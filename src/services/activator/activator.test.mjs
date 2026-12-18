@@ -548,3 +548,212 @@ test("a request that arrives while the service is being stopped waits for the st
     await r.close();
   }
 });
+
+// ---- passive feeds (LOR-1406) ---------------------------------------------------------------------------------------------------------------------------------------------
+// The head keeps `browser-live`'s activity feed open for as long as a page is visible, whether or not a browser is in use. It is a server-sent stream whose own keepalive bytes kept
+// the service running for as long as a tab was open; a feed is passive: not a reason to start the service, not a reason to keep it, joined to it only while it runs.
+
+/** The live service's two kinds of request: the feed (`/live/activity`, which never ends) and an ordinary one. */
+async function feedRig({ rules = { used: (event) => event?.used === true } } = {}) {
+  const backendPort = await freePort();
+  const feeds = [];
+  const service = createServer((req, res) => {
+    if (req.method === "GET" && req.url.split("?")[0] === "/live/activity") {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write(": connected\n\n");
+      feeds.push(res);
+      return;
+    }
+    res.end("live");
+  });
+  const starts = [];
+  let running = false;
+  const docker = {
+    async inspect() {
+      return { running, restarting: false, health: null, exitCode: 0, error: "" };
+    },
+    async start() {
+      starts.push("start");
+      await new Promise((resolve) => service.listen(backendPort, "127.0.0.1", resolve));
+      running = true;
+    },
+    async stop() {
+      running = false;
+      feeds.length = 0;
+      service.closeAllConnections();
+      await new Promise((resolve) => service.close(resolve));
+    },
+  };
+  const clock = { now: 9_000_000 };
+  const target = { name: "live", port: 0, backendPort, containers: ["vera-browser-live"], passive: [{ path: "/live/activity", inUse: "used" }] };
+  const activator = createActivator({ targets: [target], docker, idleMs: IDLE_MS, inUseRules: rules, statusPort: 0, now: () => clock.now, pollMs: 5, tickMs: 3_600_000 });
+  await activator.start();
+  const port = activator.portOf("live");
+  const clients = [];
+  /** One feed, as the head's relay opens it: a request with a connection of its own that is read until it ends. */
+  const openFeed = (path = "/live/activity") => {
+    const feed = { text: "", status: null, ended: false };
+    const req = request({ host: "127.0.0.1", port, path, agent: false });
+    req.on("response", (res) => {
+      feed.status = res.statusCode;
+      res.on("data", (chunk) => (feed.text += chunk.toString()));
+      res.on("end", () => (feed.ended = true));
+      res.on("close", () => (feed.ended = true));
+    });
+    req.on("error", () => (feed.ended = true));
+    req.end();
+    clients.push(req);
+    return feed;
+  };
+  const until = async (done, what) => {
+    for (let i = 0; i < 400 && !done(); i += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.ok(done(), what);
+  };
+  return {
+    activator, clock, port, starts, feeds, openFeed, until,
+    running: () => running,
+    status: () => activator.status().targets[0],
+    /** An ordinary request, and the moment its connection has closed (closing is activity: the clock is moved only after it). */
+    ordinary: async (path = "/panel") => {
+      const answer = await ask(port, path);
+      await until(() => activator.status().targets[0].connections === 0, "the request's connection closed");
+      return answer;
+    },
+    close: async () => {
+      for (const req of clients) req.destroy();
+      await activator.close();
+      if (service.listening) await new Promise((resolve) => service.close(resolve));
+    },
+  };
+}
+
+test("a feed on its own never starts the service: it is held open with an empty stream, and is ended when something else starts the service, so its client opens it again on the real one", async () => {
+  const r = await feedRig();
+  try {
+    const held = r.openFeed();
+    await r.until(() => held.status === 200 && held.text.includes("the service is stopped"), "the feed was answered with an empty stream");
+    assert.deepEqual(r.starts, [], "a feed is not a reason to start the service");
+    assert.equal(r.status().phase, "stopped");
+    assert.equal(r.status().feeds, 1);
+    assert.equal(r.status().connections, 0, "a feed is not a request the service answers");
+
+    assert.equal((await ask(r.port, "/panel")).text, "live", "an ordinary request starts it and is answered");
+    await r.until(() => held.ended, "the held feed ended when the service started");
+    const again = r.openFeed();
+    await r.until(() => again.text.includes(": connected"), "the reopened feed is the service's own");
+    assert.equal(r.starts.length, 1);
+    assert.equal(r.status().feeds, 1);
+  } finally {
+    await r.close();
+  }
+});
+
+test("a feed that stays open is not use: its opening, its bytes and its closing neither keep the service up nor start it again; the idle stop ends it and its retry is held", async () => {
+  const r = await feedRig();
+  try {
+    await r.ordinary();
+    r.clock.now += IDLE_MS - 1000;
+    const feed = r.openFeed();
+    await r.until(() => feed.text.includes(": connected"), "joined to the running service");
+    r.feeds[0].write(": keepalive\n\n");
+    r.feeds[0].write('event: activity\ndata: {"used":false,"profiles":[]}\n\n');
+    await r.until(() => feed.text.includes("keepalive") && feed.text.includes('"used":false'), "bytes passed through");
+    r.clock.now += 2000;
+    await r.activator.tick();
+    assert.equal(r.running(), false, "the feed's open, its keepalive and an event that says nothing is in use did not reset the idle clock");
+    await r.until(() => feed.ended, "the stop ended the joined feed");
+
+    const retry = r.openFeed();
+    await r.until(() => retry.status === 200 && retry.text.includes("the service is stopped"), "the client's retry is held");
+    assert.equal(r.starts.length, 1, "the retry did not start the service again");
+    assert.equal(r.status().phase, "stopped");
+  } finally {
+    await r.close();
+  }
+});
+
+test("a feed event that says something is in use is activity; the next quiet period stops the service", async () => {
+  const r = await feedRig();
+  try {
+    await r.ordinary();
+    const feed = r.openFeed();
+    await r.until(() => feed.text.includes(": connected"), "joined");
+    r.clock.now += IDLE_MS - 1000;
+    r.feeds[0].write('event: activity\ndata: {"used":true}\n\n');
+    await r.until(() => feed.text.includes('"used":true'), "the event reached the client unchanged");
+    r.clock.now += IDLE_MS - 1000;
+    await r.activator.tick();
+    assert.equal(r.running(), true, "a browser in use a moment ago");
+    r.clock.now += 2000;
+    await r.activator.tick();
+    assert.equal(r.running(), false, "and not any more");
+  } finally {
+    await r.close();
+  }
+});
+
+test("an event split across chunks is read whole, and one that is not JSON says nothing", async () => {
+  const r = await feedRig();
+  try {
+    await r.ordinary();
+    const feed = r.openFeed();
+    await r.until(() => feed.text.includes(": connected"), "joined");
+    r.clock.now += IDLE_MS - 1000;
+    r.feeds[0].write("event: activity\ndata: {\"us");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    r.feeds[0].write('ed":true}\n\n');
+    await r.until(() => feed.text.includes('"used":true}'), "delivered");
+    r.feeds[0].write("event: activity\ndata: not json\n\n");
+    await r.until(() => feed.text.includes("not json"), "delivered");
+    r.clock.now += 1500;
+    await r.activator.tick();
+    assert.equal(r.running(), true, "the split event counted: the last ordinary request is older than the idle period");
+  } finally {
+    await r.close();
+  }
+});
+
+test("only a GET of a passive path is passive: another path, another method and a path that only starts the same are the service's, and a query string does not matter", async () => {
+  const r = await feedRig();
+  try {
+    assert.equal((await ask(r.port, "/live/activity-other")).text, "live");
+    assert.equal(r.starts.length, 1, "a path that only starts like the feed's is an ordinary request");
+    await r.activator.tick();
+    assert.equal((await ask(r.port, "/live/activity", { body: "x" })).text, "live", "a POST of the feed's path is ordinary");
+    assert.equal(r.starts.length, 1);
+    const feed = r.openFeed("/live/activity?pictures=0");
+    await r.until(() => feed.text.includes(": connected"), "a query string leaves it the feed");
+    r.clock.now += IDLE_MS + 1000;
+    await r.activator.tick();
+    assert.equal(r.running(), false, "the feed with a query is passive too");
+  } finally {
+    await r.close();
+  }
+});
+
+test("a passive path that names a rule the activator does not have is refused at construction, not discovered when the feed arrives", () => {
+  assert.throws(
+    () => createActivator({ targets: [{ name: "live", port: 0, backendPort: 1, containers: ["c"], passive: [{ path: "/f", inUse: "nope" }] }], docker: {}, idleMs: IDLE_MS }),
+    /names the rule "nope"/,
+  );
+});
+
+test("a connection to a target with passive paths that sends its request in pieces, or a request the service answers, reaches the service byte for byte", async () => {
+  const r = await feedRig();
+  try {
+    const body = "p".repeat(5000);
+    const answer = await new Promise((resolve, reject) => {
+      const socket = netConnect({ host: "127.0.0.1", port: r.port });
+      let text = "";
+      socket.on("data", (chunk) => (text += chunk.toString()));
+      socket.on("close", () => resolve(text));
+      socket.on("error", reject);
+      socket.write("POST /split HT");
+      setTimeout(() => socket.write(`TP/1.1\r\nhost: x\r\ncontent-length: ${body.length}\r\nconnection: close\r\n\r\n${body}`), 30);
+    });
+    assert.match(answer, /^HTTP\/1\.1 200 OK/);
+    assert.match(answer, /live$/);
+  } finally {
+    await r.close();
+  }
+});

@@ -6,7 +6,7 @@
 //   VERA_LAZY_TARGETS        the targets, as `service-spec.mjs` computed them from the tenant (JSON): address, backend port and containers of each service
 //   VERA_LAZY_IDLE_MINUTES   how long a service may go without a request before it is stopped (default 15; 0 never stops one)
 //   VERA_DOCKER_SOCKET       the lazy guard's socket, the only Docker this service reaches
-import { ACTIVATOR_PORT, DEFAULT_IDLE_MINUTES } from "../../install/lazy-services.mjs";
+import { ACTIVATOR_PORT, DEFAULT_IDLE_MINUTES, FEED_RULES } from "../../install/lazy-services.mjs";
 import { createActivator } from "./activator.mjs";
 import { createDockerClient } from "./docker-client.mjs";
 
@@ -36,6 +36,7 @@ const activator = createActivator({
   targets,
   docker: createDockerClient({ socketPath }),
   idleMs,
+  inUseRules: FEED_RULES,
   statusPort: ACTIVATOR_PORT,
   // A look at least every half minute, and four times in an idle period when that is shorter: a service stops at most one look after it is due.
   tickMs: idleMs === 0 ? 30_000 : Math.min(30_000, Math.max(1000, idleMs / 4)),
