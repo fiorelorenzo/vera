@@ -14,6 +14,28 @@ const approvalDecisionSchema: Schema<IApprovalDecision> = new Schema<IApprovalDe
   messageId: { type: String, immutable: true },
   decision: { type: String, enum: [...APPROVAL_DECISIONS], required: true, immutable: true },
   reason: { type: String, maxlength: 500, immutable: true },
+  summary: {
+    type: new Schema(
+      {
+        recipients: {
+          type: new Schema(
+            { count: { type: Number, required: true }, domains: { type: [String], default: [] } },
+            { _id: false },
+          ),
+        },
+        amount: { type: String, maxlength: 40 },
+        host: { type: String, maxlength: 253 },
+        file: {
+          type: new Schema(
+            { name: { type: String, required: true, maxlength: 120 }, sizeBytes: { type: Number } },
+            { _id: false },
+          ),
+        },
+      },
+      { _id: false },
+    ),
+    immutable: true,
+  },
   decidedAt: { type: Date, required: true, immutable: true },
   /** Set once, after the approved call ran: a row that has one is never settled again. */
   outcome: { type: String, enum: [...APPROVAL_OUTCOMES] },

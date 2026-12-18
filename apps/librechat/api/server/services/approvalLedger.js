@@ -8,7 +8,8 @@ const db = require('~/models');
  * Two writers, one row per decision on one paused tool call:
  *  - `recordApprovalDecisions`, at the resume route once the person's decision has been claimed:
  *    who, what (a code), which conversation and tool, when. Reject, respond, approve and edit all
- *    land here, and the arguments never do.
+ *    land here, and the arguments never do; a short summary of the facts (recipient count and
+ *    domains, an amount, a page host, a file name and size) does (`buildApprovalSummary`).
  *  - `recordApprovalOutcome`, when an approved call ends, with the same `done` / `failed` /
  *    `unknown` words the receipts use. The receipts call it for a call `toolApproval.ask` gates;
  *    for every other MCP call the person approved in a card (a browser mount's, asked by a hook)
@@ -205,6 +206,9 @@ async function recordApprovalDecisions({
         files: request.files,
       });
     }
+    /** Required here, like `GenerationJobManager` below: the write path loads with every MCP call. */
+    const { buildApprovalSummary } = require('@librechat/api');
+    const summary = buildApprovalSummary(request);
     rows.push({
       user: userId,
       conversationId,
@@ -215,6 +219,7 @@ async function recordApprovalDecisions({
       ...(agentId && { agentId }),
       ...(pendingAction.responseMessageId && { messageId: pendingAction.responseMessageId }),
       decision,
+      ...(summary && { summary }),
       ...(decision === 'reject' &&
         typeof resolution.reason === 'string' &&
         resolution.reason.length > 0 && { reason: resolution.reason.slice(0, MAX_REASON_CHARS) }),
@@ -445,6 +450,7 @@ async function listApprovalLedger({ viewerId, tenantId, canReadAll, state, q, cu
       outcome: row.outcome ?? null,
       withheld: row.withheld ?? null,
       reason: row.reason ?? null,
+      ...(row.summary && { summary: row.summary }),
       who: { name: userName.get(String(row.user)) ?? null, own },
       voice: (row.agentId && voiceName.get(row.agentId)) || null,
       conversation: own

@@ -20,8 +20,11 @@ The decision on an approval card (approve, reject, edit, respond, with a reject 
   One row per tool call of the card: user, conversation, pending action, tool call id, the tool
   as the agent holds it (`send_gmail_message_mcp_gws-personal`), the tool and server split on the
   last `_mcp_`, agent, the response message id, the decision **as its code**, a reject's reason
-  cut to 500 characters, and the time. **Never the arguments, the edited arguments or a respond
-  text**: the conversation has the original arguments, and an edited call is shown as edited.
+  cut to 500 characters, a `summary` and the time. The summary is drawn by code from the facts the card's band
+  shows (`buildApprovalSummary`): recipient count and domains, an amount, a page host, a file name and size, and
+  nothing else. **Never the arguments, the edited arguments, a message, a document, an address's local part or a
+  respond text**: the conversation has the original arguments, and an edited call is shown as edited. A row
+  recorded before summaries, or of a call with no such fact, has none and renders as before.
   An unrecognized decision is stored as `reject`, because that is what the route turns it into.
   A unique index on conversation, action and tool call id makes a retried write a no-op.
 - **Write point 2, the receipts.** `_call` passes `onOutcome` to `openWriteReceipt`; the store
@@ -80,8 +83,9 @@ Without a page, "who approved this and when" means opening the conversation.
   sentence in the cards: a manager cannot open
   someone else's chat in LibreChat, so no link is offered. An own row opens `/c/<id>` while the conversation
   exists and says "Conversazione eliminata" after.
-- **What a row says.** The ledger holds no argument and no reply text, so the summary says what became of the
-  call, not what the call was: `done`, `failed`, `unknown`, replayed, refused, or no outcome kept for a tool that
+- **What a row says.** The tool column is the tool's name as a title; the summary cell leads with the stored facts
+  ("3 recipients at acme.com, gmail.com · Amount 120 €") when the row has them, and under it says what became of the
+  call: `done`, `failed`, `unknown`, replayed, refused, or no outcome kept for a tool that
   does not pass the receipts; an edit adds "Argomenti modificati prima dell'esecuzione"; a reject shows its
   reason (typed by the person, 500 characters at most, two lines on the page). The object that ran is in the
   conversation the row opens. Decision state is derived from the stored code, outcome and decision time, never stored:

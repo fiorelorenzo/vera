@@ -19,7 +19,10 @@ const mockJobs = {
 };
 
 jest.mock('~/models', () => mockDb);
-jest.mock('@librechat/api', () => ({ GenerationJobManager: mockJobs }));
+jest.mock('@librechat/api', () => ({
+  GenerationJobManager: mockJobs,
+  buildApprovalSummary: jest.requireActual('@librechat/api').buildApprovalSummary,
+}));
 jest.mock('~/db/models', () => ({
   User: { find: (...args) => mockUsers(...args) },
   Agent: { find: (...args) => mockAgents(...args) },
@@ -57,6 +60,57 @@ const pendingAction = {
     review_configs: [],
   },
 };
+
+describe('approval summary at decision time', () => {
+  it('stores recipient count and domains and the facts, never the body, a local part or document text', async () => {
+    mockDb.recordApprovalDecisions.mockClear();
+    await recordApprovalDecisions({
+      userId: 'u1',
+      conversationId: 'c1',
+      pendingAction: {
+        actionId: 'act_s',
+        payload: {
+          type: 'tool_approval',
+          action_requests: [
+            {
+              name: 'send_gmail_message_mcp_gws-personal',
+              tool_call_id: 'call_s',
+              arguments: {
+                to: ['mario.rossi@acme.com', 'anna@gmail.com'],
+                cc: 'boss.secret@acme.com',
+                subject: 'Merger',
+                body: 'CONFIDENTIAL merger text for mario.rossi',
+                document: 'CONFIDENTIAL document text',
+              },
+            },
+          ],
+          review_configs: [],
+        },
+      },
+      decisions: [{ tool_call_id: 'call_s', decision: 'approve' }],
+    });
+    const [[rows]] = mockDb.recordApprovalDecisions.mock.calls;
+    expect(rows[0].summary).toEqual({
+      recipients: { count: 3, domains: ['acme.com', 'gmail.com'] },
+    });
+    const text = JSON.stringify(rows);
+    for (const leaked of ['mario', 'rossi', 'boss', 'secret', 'CONFIDENTIAL', 'Merger']) {
+      expect(text).not.toContain(leaked);
+    }
+  });
+
+  it('records no summary for a call whose arguments carry no fact', async () => {
+    mockDb.recordApprovalDecisions.mockClear();
+    await recordApprovalDecisions({
+      userId: 'u1',
+      conversationId: 'c1',
+      pendingAction,
+      decisions: [{ tool_call_id: 'call_b', decision: 'approve' }],
+    });
+    const [[rows]] = mockDb.recordApprovalDecisions.mock.calls;
+    expect(rows[0]).not.toHaveProperty('summary');
+  });
+});
 
 describe('recordApprovalDecisions', () => {
   beforeEach(() => jest.clearAllMocks());

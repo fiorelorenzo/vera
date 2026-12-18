@@ -1,4 +1,4 @@
-import { summarize } from '../summary';
+import { factLines, summarize, toolTitle } from '../summary';
 import type { LedgerRow } from '../types';
 
 const row = (over: Partial<LedgerRow>): LedgerRow => ({
@@ -68,5 +68,35 @@ describe('summarize', () => {
     expect(summarize(row({ decision: 'respond', state: 'answered' })).main).toBe(
       'com_ledger_summary_answered',
     );
+  });
+});
+
+describe('toolTitle', () => {
+  it('words snake, kebab and camel case names as a title', () => {
+    expect(toolTitle('send_gmail_message')).toBe('Send gmail message');
+    expect(toolTitle('createJiraIssue')).toBe('Create jira issue');
+  });
+});
+
+describe('factLines', () => {
+  it('has no line for a row without a summary', () => {
+    expect(factLines(null)).toEqual([]);
+    expect(factLines(undefined)).toEqual([]);
+  });
+
+  it('words each stored fact', () => {
+    expect(
+      factLines({
+        recipients: { count: 1, domains: ['acme.com'] },
+        amount: '120 EUR',
+        host: 'pay.example.com',
+        file: { name: 'a.pdf', sizeBytes: 2048 },
+      }),
+    ).toEqual([
+      { key: 'com_ledger_fact_recipients_at_one', values: { count: 1, domains: 'acme.com' } },
+      { key: 'com_ledger_fact_amount', values: { amount: '120 EUR' } },
+      { key: 'com_ledger_fact_page', values: { host: 'pay.example.com' } },
+      { key: 'com_ledger_fact_file_sized', values: { name: 'a.pdf', size: '2.0 KB' } },
+    ]);
   });
 });

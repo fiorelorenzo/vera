@@ -17,6 +17,18 @@ export const APPROVAL_WITHHELD = ['replay', 'refused'] as const;
 export type ApprovalWithheld = (typeof APPROVAL_WITHHELD)[number];
 
 /**
+ * What the call did, drawn by code from the facts band at decision time (`buildApprovalSummary`). Only these closed fields exist:
+ * a count and the domains of the recipients (never an address's local part), an amount, the host of a page, a file's name and size.
+ * No message, no document text. Stored as data and worded by the page in the person's language.
+ */
+export type ApprovalSummary = {
+  recipients?: { count: number; domains: string[] };
+  amount?: string;
+  host?: string;
+  file?: { name: string; sizeBytes?: number };
+};
+
+/**
  * One decision on one paused tool call. Never holds the arguments, the edited arguments or a
  * `respond` text: the conversation has the arguments, and this row says who decided what, when.
  */
@@ -36,6 +48,8 @@ export type ApprovalDecision = {
   decision: ApprovalDecisionCode;
   /** The reason typed with a reject, cut to 500 characters. */
   reason?: string;
+  /** Absent on rows recorded before summaries existed, and on calls whose arguments carry no fact. */
+  summary?: ApprovalSummary;
   decidedAt: Date;
   outcome?: ApprovalOutcome;
   outcomeAt?: Date;
