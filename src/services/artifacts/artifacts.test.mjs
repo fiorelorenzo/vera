@@ -435,26 +435,37 @@ test("an existing artifact written by the old command is listed, opened and clos
   }
 });
 
-test("a run's id is stamped from the dispatch header only, never from a body or an argument", async () => {
+test("a new artifact carries no run stamp, whatever header or body field names a run", async () => {
   const s = await start();
   try {
     const made = await s.call("POST", "/artifacts", { body: { ...BODY, runId: "forged-run" }, headers: { "x-vera-run": "eng-731" } });
     assert.equal(made.status, 201);
-    const manifest = JSON.parse(readFileSync(join(s.dir, "demo-one", "artifact.json"), "utf8"));
-    assert.equal(manifest.runId, "eng-731", "the header, not the body");
-    assert.equal((await (await s.call("GET", "/artifacts/demo-one")).json()).runId, "eng-731", "a reader can tell whose card it belongs on");
-    assert.equal((await (await s.call("GET", "/artifacts")).json()).items[0].runId, "eng-731");
+    assert.equal("runId" in JSON.parse(readFileSync(join(s.dir, "demo-one", "artifact.json"), "utf8")), false, "neither the header nor the body is stamped");
+    assert.equal("runId" in (await (await s.call("GET", "/artifacts/demo-one")).json()), false);
 
-    const plain = await s.call("POST", "/artifacts", { body: { ...BODY, slug: "demo-two", runId: "forged-run" } });
-    assert.equal(plain.status, 201);
-    assert.equal("runId" in JSON.parse(readFileSync(join(s.dir, "demo-two", "artifact.json"), "utf8")), false, "no header, no stamp");
-
-    const bad = await s.call("POST", "/artifacts", { body: { ...BODY, slug: "demo-three" }, headers: { "x-vera-run": "not a run id!" } });
-    assert.equal(bad.status, 400);
+    const odd = await s.call("POST", "/artifacts", { body: { ...BODY, slug: "demo-two" }, headers: { "x-vera-run": "not a run id!" } });
+    assert.equal(odd.status, 201, "the header is no longer read, so it can no longer be refused");
 
     const mcp = await s.call("POST", "/mcp", { body: { jsonrpc: "2.0", id: 1, method: "initialize", params: {} } });
     const sid = mcp.headers.get("mcp-session-id");
-    const viaTool = await s.call("POST", "/mcp", { headers: { "mcp-session-id": sid, "x-vera-run": "eng-1" }, body: { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "publish_artifact", arguments: { ...BODY, slug: "demo-four", runId: "eng-1" } } } });
+    const viaTool = await s.call("POST", "/mcp", { headers: { "mcp-session-id": sid }, body: { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "publish_artifact", arguments: { ...BODY, slug: "demo-four", runId: "eng-1" } } } });
     assert.match(JSON.stringify(await viaTool.json()), /unknown argument\(s\): runId/, "the model's own tool has no runId to set");
+  } finally { s.stop(); }
+});
+
+test("a record an earlier release stamped with a run still lists, opens, is seen and closes", async () => {
+  const s = await start();
+  try {
+    mkdirSync(join(s.dir, "stamped"));
+    writeFileSync(join(s.dir, "stamped", "index.html"), HTML);
+    writeFileSync(join(s.dir, "stamped", "artifact.json"), JSON.stringify({ slug: "stamped", title: "Stamped", project: "p", question: "q", createdAt: "2026-10-19T09:11:57Z", by: "x", runId: "eng-731" }));
+    const listed = (await (await s.call("GET", "/artifacts")).json()).items.find((i) => i.slug === "stamped");
+    assert.equal(listed.title, "Stamped");
+    const one = await s.call("GET", "/artifacts/stamped");
+    assert.equal(one.status, 200);
+    assert.equal((await one.json()).title, "Stamped");
+    assert.equal((await s.call("GET", "/artifacts/stamped?html=1")).status, 200);
+    assert.equal((await s.call("POST", "/artifacts/stamped/seen")).status, 200);
+    assert.equal((await s.call("POST", "/artifacts/stamped/close")).status, 200);
   } finally { s.stop(); }
 });

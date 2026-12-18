@@ -33,7 +33,6 @@ import { SEEN_BY_MAX, SHARE_MAX_USERS, USER_ID, readShare, sharedWith } from "..
 export const PUBLIC_TOKEN = /^[A-Za-z0-9_-]{32}$/;
 export const SLUG = /^[a-z0-9][a-z0-9-]{1,62}$/;
 /** A dispatch run's identifier (`lor-731`, `task-4f2a1c`): what an artifact a run published is filed under, so the run's card can show it. */
-export const RUN_ID = /^[A-Za-z0-9._-]{1,64}$/;
 export const STAGING_PREFIX = ".tmp-";
 export const MANIFEST_MAX_BYTES = 16 * 1024;
 export const LIMITS = Object.freeze({ title: 120, project: 64, question: 300, by: 64, files: 1000, pathChars: 1024, segmentChars: 255, segments: 16, questions: 6, questionId: 32, options: 6, option: 80, answer: 600 });
@@ -300,7 +299,6 @@ export function createArtifactStore({ dir, retentionDays = 14, maxBytes = 32 * 1
       ...(readShare(m.share) ? { share: readShare(m.share) } : {}),
       ...(typeof m.publicToken === "string" && PUBLIC_TOKEN.test(m.publicToken) ? { publicToken: m.publicToken } : {}),
       ...(seenByOf(m.seenBy) ? { seenBy: seenByOf(m.seenBy) } : {}),
-      ...(typeof m.runId === "string" && RUN_ID.test(m.runId) ? { runId: m.runId } : {}),
     };
   }
 
@@ -314,13 +312,13 @@ export function createArtifactStore({ dir, retentionDays = 14, maxBytes = 32 * 1
     return null;
   }
 
-  /** What a caller is shown: the manifest without the stamp, with its `role`. The owner also sees `share` (always) and `seenBy`; a reader sees neither, nor the conversation and run it was made from, and `seen`/`seenAt` are the reader's own. */
+  /** What a caller is shown: the manifest without the stamp, with its `role`. The owner also sees `share` (always) and `seenBy`; a reader sees neither, nor the conversation it was made from, and `seen`/`seenAt` are the reader's own. */
   function viewFor({ userId: _userId, share: shared, seenBy, publicToken, legacyExpiry: _legacy, ...rest }, caller) {
     if (roleOf({ userId: _userId, share: shared }, caller) === "owner") {
       return { ...rest, role: "owner", public: Boolean(publicToken), ...(publicToken ? { publicToken } : {}), share: shared ?? { everyone: false, users: [] }, ...(seenBy ? { seenBy } : {}) };
     }
-    // The owner's conversation and the run that made it are theirs: a reader gets the artifact, not where it came from.
-    const { conversationId: _conversation, runId: _run, postDue: _due, ...visible } = rest;
+    // The owner's conversation is theirs: a reader gets the artifact, not where it came from.
+    const { conversationId: _conversation, postDue: _due, ...visible } = rest;
     const mine = typeof caller?.userId === "string" ? seenBy?.[caller.userId] : undefined;
     return { ...visible, role: "reader", public: Boolean(publicToken), seen: Boolean(mine), seenAt: mine ?? null };
   }
@@ -436,9 +434,6 @@ export function createArtifactStore({ dir, retentionDays = 14, maxBytes = 32 * 1
     if (total > maxBytes) throw fail(413, "too_large", `the artifact is ${total} bytes, the limit is ${maxBytes}`);
     const custom = files.find((f) => f.rel === "thumb.png");
     if (custom && (custom.bytes.length > THUMB_MAX_BYTES || !custom.bytes.subarray(0, 8).equals(PNG_MAGIC))) throw fail(400, "invalid_field", "thumb.png must be a PNG of at most 2 MiB");
-    // The run that publishes, stamped as the person is: it comes from the dispatch server's own header (`http.mjs`), never from an argument or a body.
-    if (ctx?.runId !== undefined && !(typeof ctx.runId === "string" && RUN_ID.test(ctx.runId))) throw fail(400, "invalid_field", `the run id must match ${RUN_ID.source}`);
-    const runId = ctx?.runId;
     // days until it clears itself (1 to 365), null for never, omitted for the installation default.
     const days = input.expiresInDays === undefined ? retentionDays : input.expiresInDays;
     if (days !== null && !(typeof days === "number" && Number.isInteger(days) && days >= 1 && days <= 365)) throw fail(400, "invalid_field", "expiresInDays must be a whole number of days from 1 to 365, or null for never");
@@ -472,7 +467,7 @@ export function createArtifactStore({ dir, retentionDays = 14, maxBytes = 32 * 1
         if (exists && caller !== undefined && !access.owns((await readManifest(slug)) ?? {}, caller)) throw fail(409, "exists", `${slug} is taken: publish under another id`);
         const createdAt = isoSeconds(now());
         const expiresAt = days === null ? null : isoSeconds(now() + days * 86400 * 1000);
-        await writeManifestAtomic(stage, { slug, title, project, question, createdAt, expiresAt, by, ...(questions.length ? { questions } : {}), ...(conversationId ? { conversationId } : {}), ...(caller === undefined ? {} : access.stamp(caller)), ...(runId ? { runId } : {}) });
+        await writeManifestAtomic(stage, { slug, title, project, question, createdAt, expiresAt, by, ...(questions.length ? { questions } : {}), ...(conversationId ? { conversationId } : {}), ...(caller === undefined ? {} : access.stamp(caller)) });
         let old = null;
         if (exists) {
           old = path.join(root, `${STAGING_PREFIX}old-${slug}-${process.pid}`);

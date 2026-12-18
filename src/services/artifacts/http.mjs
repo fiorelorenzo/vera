@@ -43,9 +43,6 @@ import { createTools } from "./tools.mjs";
 const digest = (v) => createHash("sha256").update(v).digest();
 const same = (a, b) => typeof a === "string" && typeof b === "string" && b !== "" && timingSafeEqual(digest(a), digest(b));
 
-/** The header the dispatch server sets on a worker's publish, naming the run (docs/servers/artifacts.md). */
-export const RUN_HEADER = "x-vera-run";
-
 const presentedKey = (req) => {
   const auth = req.headers.authorization || "";
   return auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
@@ -216,8 +213,7 @@ export function createArtifactsServer({ store, key, operatorKey = () => null, ma
       if (method === "POST") {
         const body = await json(req, res);
         if (body === undefined) return undefined;
-        // The run that publishes, when the dispatch server says so for a worker (`x-vera-run`): a header, since a body or an argument is the model's to write.
-        const r = await store.publish(body, caller, { runId: req.headers[RUN_HEADER] });
+        const r = await store.publish(body, caller);
         return send(res, 201, { ...r, url: urlOf(r.slug) });
       }
       return await problem(req, res, 405, "method_not_allowed", "use GET or POST");
