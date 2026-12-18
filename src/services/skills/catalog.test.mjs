@@ -9,7 +9,6 @@ import { createStore, personActor, teamActor } from "./store.mjs";
 import { createTeamRoutes } from "./team-http.mjs";
 import { buildCatalog, personalCounts } from "./catalog.mjs";
 import { serveMcp } from "./mcp-http.mjs";
-import { workerSkills } from "../../agents/worker-skills.mjs";
 
 const ADMIN = teamActor("admin@example.com");
 const desc = (what) => `Use when ${what} and nobody has said how yet.`;
@@ -49,7 +48,6 @@ async function withWorld(fn) {
     product(root, "shared", "using-memory");
     product(root, "head", "asking-in-chat");
     product(root, "head", "narrow-one", ["acme"]);
-    product(root, "worker", "opening-changes");
     const store = createStore({ dir: join(root, "repo"), knownVoices: ["chat", "acme"], reservedNames: () => [] });
     await store.init();
     await store.teamWrite({ name: "weekly-report", description: desc("the weekly report is due"), body: "Gather the numbers." }, ADMIN);
@@ -64,12 +62,11 @@ async function withWorld(fn) {
 
 const byName = (catalog) => Object.fromEntries(catalog.skills.map((s) => [s.name, s]));
 
-test("a skill's readers follow its origin and tree: shared reaches both, head the voices, worker the agents, team only voices", async () => {
+test("a skill's readers follow its origin and tree: shared reaches both, head the voices, team only voices", async () => {
   await withWorld(async ({ root, store }) => {
     const rows = byName(await buildCatalog({ tenant: tenant(), store, repoRoot: root }));
     assert.deepEqual([rows["using-memory"].origin, rows["using-memory"].group, rows["using-memory"].voices, rows["using-memory"].agents], ["product", "shared", true, true]);
     assert.deepEqual([rows["asking-in-chat"].voices, rows["asking-in-chat"].agents], [true, false]);
-    assert.deepEqual([rows["opening-changes"].voices, rows["opening-changes"].agents], [false, true]);
     assert.deepEqual([rows["weekly-report"].origin, rows["weekly-report"].voices, rows["weekly-report"].agents], ["team", true, false]);
   });
 });
@@ -86,11 +83,11 @@ test("a person's library skills are counted, never listed: the catalog lists onl
   });
 });
 
-test("the agents' column is exactly what a dispatched worker is given", async () => {
+test("the agents' column is exactly what a person's machines are given", async () => {
   await withWorld(async ({ root, store }) => {
     const catalog = await buildCatalog({ tenant: tenant(), store, repoRoot: root });
     const forAgents = catalog.skills.filter((s) => s.agents).map((s) => s.name).sort();
-    assert.deepEqual(forAgents, workerSkills(root).map((s) => s.name).sort());
+    assert.deepEqual(forAgents, ["using-memory"]);
   });
 });
 
@@ -105,7 +102,7 @@ test("a voice-only product skill names its voices, and one open to every voice n
 test("the tenant's switch is honoured: no head trees means no voice reads a product skill", async () => {
   await withWorld(async ({ root, store }) => {
     const off = byName(await buildCatalog({ tenant: tenant({ skillTrees: { head: false } }), store, repoRoot: root }));
-    for (const name of ["using-memory", "asking-in-chat", "opening-changes"]) assert.equal(off[name].voices, false, name);
+    for (const name of ["using-memory", "asking-in-chat"]) assert.equal(off[name].voices, false, name);
     assert.equal(off["weekly-report"].voices, true, "the team's skills do not depend on the product trees");
     const restricted = byName(await buildCatalog({ tenant: tenant({ skillTrees: { head: true, voices: ["chat"] } }), store, repoRoot: root }));
     assert.equal(restricted["narrow-one"].voices, false, "the skill names a voice the tenant does not let see product skills");

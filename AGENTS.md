@@ -122,8 +122,8 @@ packages/
                   `features.watch`, off by default, docs/servers/watch.md
   pages-mcp/      MCP server that saves drafts and documents with version-checked writes: a stale `baseRevision` is refused, never merged over;
                   `features.pages`, off by default, docs/servers/pages.md
-skills/           the product's own skills, three trees by audience: `shared` (the head's voices and the
-                  dispatched workers), `head` (the head only), `worker` (dispatched workers only); one lint
+skills/           the product's own skills, two trees by audience: `shared` (the head's voices and a
+                  person's machines), `head` (the head only); one lint
                   (`src/services/skills/lint-trees.mjs`, run by `pnpm run check`); docs/skills.md
 deploy/
   compose/        compose.yml (parametric) and the LibreChat config template
@@ -290,12 +290,12 @@ reads the web and mail. Widening a skill's audience is the person's call alone a
 service moves what was written before the libraries (the learned top level, the head's personal skills, the tenant's two prompt files) into
 them, once (`docs/skills.md`, "Each person's library"). `docs/skills.md` has the whole account.
 
-**The product's own skills are a separate thing**: `skills/shared`, `skills/head` and
-`skills/worker` in this repo, linted by one gate and neutral (no person, client or path of one
+**The product's own skills are a separate thing**: `skills/shared` and `skills/head`
+in this repo, linted by one gate and neutral (no person, client or path of one
 installation: those live in the tenant or in a person's own library). The head
 mounts `shared` and `head` read-only at `/skills-product` and lists them in `DEPLOYMENT_SKILLS_DIR`
-before the team's `/skills/team`, so a commit to a product skill reaches the next message; a dispatched
-worker gets `shared` and `worker` in the form omp reads (`src/agents/worker-skills.mjs`).
+before the team's `/skills/team`, so a commit to a product skill reaches the next message; a person's
+machines get `shared` through their library bundle.
 A library or team skill can never reuse a product name.
 
 **The team's skills and personal skills.** An administrator writes skills for everyone from the Settings

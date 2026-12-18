@@ -1,6 +1,6 @@
 // Every skill Vera has, who reads it and where it comes from. One read, for the Settings area's Skills list:
 //
-//   product   `skills/shared|head|worker` of this checkout (the same trees the head mounts and `worker-skills.mjs` stages)
+//   product   `skills/shared|head` of this checkout (the trees the head mounts; `shared` also reaches a person's machines)
 //   team      `team/<name>` of the skills repository, written by an administrator
 //   libraries each person's own library in the skills repository (`people/<key>/`: what they wrote, what the learner kept, what a coding
 //             agent added): COUNTED, never listed
@@ -10,16 +10,14 @@
 // They are derived from the same rules the delivery uses, not stored anywhere:
 //   - the head's voices get the product's `shared` and `head` trees (narrowed by `skillTrees.voices` and the skill's own
 //     `metadata.voices`) and every team skill (a person's own skills reach that person's voices alone, never through this list);
-//   - the coding agents get exactly `workerSkills()` (`src/agents/worker-skills.mjs`: `shared` + `worker`), and no
-//     team skill reaches them.
-import { HEAD_TREES, PRODUCT_REPO_ROOT, productSkillVoices, readProductSkills } from "../../tenant/skill-trees.mjs";
-import { workerSkills } from "../../agents/worker-skills.mjs";
+//   - a person's coding agents (their machines) get the `shared` tree, and no team skill reaches them.
+import { HEAD_TREES, MACHINE_TREES, PRODUCT_REPO_ROOT, productSkillVoices, readProductSkills } from "../../tenant/skill-trees.mjs";
 import { textIn } from "../../render/tenant-text.mjs";
 import { librarySkillsRel } from "../../tenant/library-layout.mjs";
 import { userKeyOf } from "../../tenant/memory-bank.mjs";
 
 /** The product trees in the order a person reads them: what both readers share first. */
-const GROUP_ORDER = ["shared", "head", "worker"];
+const GROUP_ORDER = ["shared", "head"];
 
 /**
  * How many personal skills the head holds and how many people wrote them: two numbers, never a name, a title or an id. `null`
@@ -53,11 +51,10 @@ export async function buildCatalog({ tenant, store, mongo = null, repoRoot = PRO
   const everyVoice = tenant.voices.map((v) => v.id);
   const named = (ids) => ids.map((id) => label.get(id) ?? id);
 
-  // Product skills: the head's voices read `shared` and `head` (unless the tenant turned the head's trees off), the coding agents
-  // read what `workerSkills` stages.
+  // Product skills: the head's voices read `shared` and `head` (unless the tenant turned the head's trees off), the machines
+  // read `shared`.
   const headOn = tenant.skillTrees?.head !== false;
   const eligible = productSkillVoices(tenant);
-  const agentNames = new Set(workerSkills(repoRoot).map((s) => s.name));
   const product = readProductSkills(undefined, repoRoot)
     .map((skill) => {
       const headTree = HEAD_TREES.includes(skill.tree);
@@ -70,7 +67,7 @@ export async function buildCatalog({ tenant, store, mongo = null, repoRoot = PRO
         voices: seen.length > 0,
         // A voice-only skill names the voices when they are not all of them.
         voiceNames: seen.length > 0 && seen.length < everyVoice.length ? named(seen) : null,
-        agents: !skill.error && agentNames.has(skill.name),
+        agents: !skill.error && MACHINE_TREES.includes(skill.tree),
         ...(skill.error ? { error: skill.error } : {}),
       };
     })

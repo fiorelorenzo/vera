@@ -1767,7 +1767,7 @@ const SkillsSchema = z
   })
   .strict();
 
-// The product's own skill trees (`skills/shared`, `skills/head`, `skills/worker`, docs/skills.md). Every field has a
+// The product's own skill trees (`skills/shared`, `skills/head`, docs/skills.md). Every field has a
 // default, so the block is only written to change one. `head` mounts `shared` and `head` into the head next to the learned
 // skills; `voices` narrows which voices of the tenant see the
 // head's product skills at all (unset: every voice), and a skill's own `metadata.voices` narrows it further.

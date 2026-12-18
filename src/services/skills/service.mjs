@@ -7,7 +7,7 @@ import { createStore } from "./store.mjs";
 import { createTools } from "./tools.mjs";
 import { textIn } from "../../render/tenant-text.mjs";
 import { librarySkillsRel } from "../../tenant/library-layout.mjs";
-import { HEAD_TREES, PRODUCT_REPO_ROOT, WORKER_TREES, headSkillScopes, productSkillVoices, readProductSkills } from "../../tenant/skill-trees.mjs";
+import { HEAD_TREES, PRODUCT_REPO_ROOT, MACHINE_TREES, headSkillScopes, productSkillVoices, readProductSkills } from "../../tenant/skill-trees.mjs";
 
 export const SCOPE_SYNC_SECONDS = 300;
 export const SYNC_SECONDS = 600;
@@ -83,7 +83,7 @@ export function createService({ tenant, dir, remote, auth, agentsFile, learnerSt
     sourcesTmpDir,
     onChange: syncScopes,
     reservedNames: () => readProductSkills(undefined, repoRoot).map((s) => s.name),
-    productSkills: () => readProductSkills(WORKER_TREES, repoRoot).filter((s) => !s.error).map((s) => ({ name: s.name, description: s.description })),
+    productSkills: () => readProductSkills(MACHINE_TREES, repoRoot).filter((s) => !s.error).map((s) => ({ name: s.name, description: s.description })),
   });
 
   const learner = complete
