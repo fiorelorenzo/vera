@@ -93,7 +93,8 @@ async function supervise(t, f, env = {}) {
     child.kill("SIGTERM");
     await once(child, "exit");
   });
-  await until(() => /listening on port/.test(log.text), "the supervisor listens");
+  const accounts = JSON.parse(readFileSync(f.config, "utf8")).accounts.length;
+  await until(() => (log.text.match(/listening on 0\.0\.0\.0:\d+/g) ?? []).length >= accounts, "the supervisor listens on every account's port");
   return { child, log };
 }
 
@@ -213,6 +214,18 @@ test("an account signed in again has its running process stopped, and the next c
   await assert.rejects(get(ann), /ECONNREFUSED/, "and nothing listens on her port any more");
   assert.match(log.text, /ann: stopping, its entry changed/);
   assert.ok(alive(second.pid), "sam's is not touched");
+});
+
+test("two accounts called at the same moment are given different ports, and each request reaches its own account's process", { skip }, async (t) => {
+  const ports = [await freePort(), await freePort(), await freePort()];
+  const names = ["sam", "ann", "joe"];
+  const f = fixture(t, names.map((account, i) => ({ account, port: ports[i] })));
+  for (const name of names) signIn(f.data, name);
+  await supervise(t, f);
+  const answers = await Promise.all(ports.map((port) => get(port)));
+  const bodies = answers.map((a) => JSON.parse(a.body));
+  assert.deepEqual(bodies.map((b) => b.TELEGRAM_SESSION_NAME), names.map((name) => join(f.data, name, "telegram")), "each port answers with its own account's process");
+  assert.equal(new Set(bodies.map((b) => b.MCP_PORT)).size, 3, "no two processes were given one port");
 });
 
 test("the container's healthcheck passes with every signed-in account idle, and wakes none", { skip }, async (t) => {

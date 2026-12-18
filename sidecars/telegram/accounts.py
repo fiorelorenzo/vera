@@ -98,11 +98,11 @@ def marker(item: dict) -> float:
         return 0.0
 
 
-def start(item: dict) -> "tuple[subprocess.Popen, tuple[str, int]]":
-    """Start upstream's server for one account, on the loopback and a free port; the process and the address it listens on."""
+def start(item: dict, avoid: "set[int]" = frozenset()) -> "tuple[subprocess.Popen, tuple[str, int]]":
+    """Start upstream's server for one account, on the loopback and a free port that no other account's process has been given (`avoid`); the process and the address it listens on."""
     item["home"].mkdir(parents=True, exist_ok=True, mode=0o700)
     (item["home"] / "transcripts").mkdir(exist_ok=True, mode=0o700)
-    port = lazyproxy.free_loopback_port()
+    port = lazyproxy.free_loopback_port(avoid)
     env = {**environment(item), "MCP_HOST": "127.0.0.1", "MCP_PORT": str(port)}
     return subprocess.Popen(item["argv"], env=env, cwd=str(APP_DIR)), ("127.0.0.1", port)
 
@@ -124,7 +124,9 @@ def supervise(path: Path) -> int:
 
     def begin(item: dict):
         marks[item["account"]] = marker(item)
-        return start(item)
+        # The ports the other accounts' processes were given: one that is still starting has not bound its port, and a port it is about to bind must not be given to this one too.
+        taken = {other.upstream[1] for other in accounts.values() if other.child is not None and other.upstream is not None}
+        return start(item, taken)
 
     def make(item: dict) -> lazyproxy.LazyAccount:
         account = item["account"]
@@ -141,8 +143,6 @@ def supervise(path: Path) -> int:
         )
 
     accounts = {account: make(item) for account, item in items.items()}
-    for account, item in items.items():
-        log(f"{account} listening on port {item['port']}, its process starts on the first call")
 
     async def reload() -> None:
         nonlocal items, seen_config

@@ -143,8 +143,6 @@ def supervise(items: list[dict]) -> int:
         )
         for item in items
     }
-    for item in items:
-        log(f"{item['name']} listening on 127.0.0.1:{item['port']}, its process starts on the first call")
     asyncio.run(lazyproxy.serve(accounts))
     return 0
 

@@ -234,7 +234,8 @@ async function supervise(t, f, env = {}) {
     child.kill("SIGTERM");
     await once(child, "exit");
   });
-  await until(() => /listening on 127\.0\.0\.1:\d+/.test(log.text), "the supervisor listens");
+  const accounts = JSON.parse(readFileSync(f.config, "utf8")).accounts.length;
+  await until(() => (log.text.match(/listening on 127\.0\.0\.1:\d+/g) ?? []).length >= accounts, "the supervisor listens on every account's port");
   return { child, log };
 }
 
@@ -460,4 +461,110 @@ test("a standing stream is not a request: it does not keep the process up, it en
   assert.equal(f.started().length, 1, "and the process is still not running");
   assert.equal((await rpc(port, sid, { id: 5, method: "tools/list" })).status, 200, "the next request starts it, on the session the client holds");
   assert.equal(f.started().length, 2);
+});
+
+// ---- Keep-alive sockets: the client reuses one socket for its POSTs and then its standing stream ---------------------------------------------------------------------------------------------
+function keepAlive(t, port) {
+  const socket = net.connect(port, "127.0.0.1");
+  socket.on("error", () => {});
+  t.after(() => socket.destroy());
+  const state = { buf: Buffer.alloc(0), closed: false };
+  socket.on("data", (chunk) => (state.buf = Buffer.concat([state.buf, chunk])));
+  socket.on("close", () => (state.closed = true));
+  const head = () => {
+    const end = state.buf.indexOf("\r\n\r\n");
+    if (end < 0) return null;
+    const text = state.buf.subarray(0, end).toString("latin1");
+    const headers = Object.fromEntries(text.split("\r\n").slice(1).map((line) => [line.slice(0, line.indexOf(":")).toLowerCase(), line.slice(line.indexOf(":") + 1).trim()]));
+    return { end: end + 4, status: Number(text.split(" ")[1]), headers };
+  };
+  const write = (method, path, headers, payload) => {
+    const body = payload === undefined ? "" : JSON.stringify(payload);
+    const lines = [`${method} ${path} HTTP/1.1`, `Host: 127.0.0.1:${port}`, ...Object.entries(headers).map(([k, v]) => `${k}: ${v}`)];
+    if (payload !== undefined) lines.push("content-type: application/json", "accept: application/json, text/event-stream", `content-length: ${Buffer.byteLength(body)}`);
+    socket.write(`${lines.join("\r\n")}\r\n\r\n${body}`);
+  };
+  return {
+    socket,
+    state,
+    // One request and its whole answer (a body with a length), the socket left open.
+    async call(method, path, headers, payload) {
+      write(method, path, headers, payload);
+      await until(() => {
+        const h = head();
+        return h && state.buf.length >= h.end + Number(h.headers["content-length"] ?? 0);
+      }, "the answer");
+      const h = head();
+      const total = h.end + Number(h.headers["content-length"] ?? 0);
+      const text = state.buf.subarray(h.end, total).toString("utf8");
+      state.buf = state.buf.subarray(total);
+      return { status: h.status, headers: h.headers, text, json: () => JSON.parse(text) };
+    },
+    // The head of an answer that has no end (the standing stream).
+    async open(path, headers) {
+      write("GET", path, headers);
+      await until(() => head(), "the stream's head");
+      return head();
+    },
+  };
+}
+const rpcOn = (conn, sid, message) => conn.call("POST", "/mcp", sid ? { "mcp-session-id": sid } : {}, { jsonrpc: "2.0", ...message });
+
+test("a standing stream that arrives on a keep-alive socket that carried POSTs is still a stream: the process stops with it open, and the stream is closed then", { skip: skipLazy }, async (t) => {
+  const port = await freePort();
+  const f = lazyFixture(t, [{ name: "gws-personal", port, clientFile: "a.json" }], { "a.json": CLIENT });
+  await supervise(t, f, { LAZYPROXY_KEEPALIVE_TIMEOUT: "60" });
+  const conn = keepAlive(t, port);
+
+  const init = await rpcOn(conn, null, { id: 1, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "t", version: "0" } } });
+  const sid = init.headers["mcp-session-id"];
+  const pid = init.json().result.pid;
+  assert.equal((await rpcOn(conn, sid, { method: "notifications/initialized" })).status, 202);
+  assert.equal((await rpcOn(conn, sid, { id: 2, method: "tools/list" })).status, 200);
+  const stream = await conn.open("/mcp", { accept: "text/event-stream", "mcp-session-id": sid });
+  assert.equal(stream.status, 200);
+  await until(() => conn.state.buf.length > stream.end, "the pings of the stream arrive");
+
+  await until(() => !alive(pid), "the process stops with the stream open on the socket that carried the POSTs");
+  await until(() => conn.state.closed, "and the stream is closed when it stops");
+});
+
+test("a session id is carried over on a reused socket: both requests of one keep-alive socket are answered, under the client's id", { skip: skipLazy }, async (t) => {
+  const port = await freePort();
+  const f = lazyFixture(t, [{ name: "gws-personal", port, clientFile: "a.json" }], { "a.json": CLIENT });
+  await supervise(t, f, { LAZYPROXY_KEEPALIVE_TIMEOUT: "1" });
+  const { sid, pid } = await openSession(port);
+  await until(() => !alive(pid), "the idle process is stopped");
+
+  const conn = keepAlive(t, port);
+  const first = await rpcOn(conn, sid, { id: 2, method: "tools/list" });
+  const second = await rpcOn(conn, sid, { id: 3, method: "tools/list" });
+  for (const answer of [first, second]) {
+    assert.equal(answer.status, 200);
+    assert.equal(answer.headers["mcp-session-id"], sid, "the client is told the id it holds");
+    assert.notEqual(answer.json().result.session, sid, "the new process knows it by another");
+  }
+  assert.equal(first.json().result.session, second.json().result.session, "carried over once for the socket");
+});
+
+test("a client that stalls in the middle of a request, or holds a socket with nothing to ask, does not hold the process up", { skip: skipLazy }, async (t) => {
+  const port = await freePort();
+  const f = lazyFixture(t, [{ name: "gws-personal", port, clientFile: "a.json" }], { "a.json": CLIENT });
+  await supervise(t, f, { LAZYPROXY_READ_TIMEOUT: "1", LAZYPROXY_KEEPALIVE_TIMEOUT: "1" });
+
+  // A body that is promised and never comes.
+  const stalled = net.connect(port, "127.0.0.1");
+  stalled.on("error", () => {});
+  let stalledClosed = false;
+  stalled.on("close", () => (stalledClosed = true));
+  stalled.write('POST /mcp HTTP/1.1\r\nHost: x\r\ncontent-type: application/json\r\ncontent-length: 100\r\n\r\n{"jsonrpc"');
+  await until(() => f.started().length === 1, "the request started the process");
+  const { pid } = f.started()[0];
+  await until(() => stalledClosed, "the stalled client is dropped");
+  await until(() => !alive(pid), "and the process is not held by it");
+
+  // A keep-alive socket that asks nothing more.
+  const idle = keepAlive(t, port);
+  assert.equal((await idle.call("GET", "/mcp", {})).status, 200);
+  await until(() => idle.state.closed, "the idle keep-alive socket is dropped");
 });

@@ -15,6 +15,8 @@ What it does for one account:
   being answered, keeps the process up. A client's standing stream for server messages (a `GET` that accepts `text/event-stream`, which the MCP client opens after `initialize` and holds) is not a
   request: it does not keep the process up, it is closed when the process stops, and while the process is not running it is answered 405 (the spec's "no stream here", which a client takes without an
   error and without retrying) instead of waking the process.
+- A client that begins a request and goes quiet (`LAZYPROXY_READ_TIMEOUT`, 30 s), or holds a keep-alive socket with nothing to ask (`LAZYPROXY_KEEPALIVE_TIMEOUT`, 120 s), is dropped. Every request is
+  classified, not only a connection's first: the standing stream usually arrives on a socket that carried POSTs.
 - A session survives the process. An MCP session lives in the server process's memory, so a client that comes back after an idle stop holds an id the new process answers 404 for. The listener
   remembers the `initialize` request of each session it saw opened; when a request carries the id of a session an earlier process issued, it runs `initialize` and `notifications/initialized`
   again on the new process (one connection of its own), swaps in the new id in the request and the client's id back in the answer: the client never sees the stop.
@@ -45,6 +47,10 @@ READY_POLL = 0.1
 STOP_GRACE = 10
 DEFAULT_IDLE = 600.0
 DEFAULT_START_TIMEOUT = 60.0
+# A client that has begun a request and goes quiet, and one that holds a keep-alive socket open with nothing to ask, are dropped after these many seconds
+# (`LAZYPROXY_READ_TIMEOUT`, `LAZYPROXY_KEEPALIVE_TIMEOUT`): neither may hold a process up. A response being sent is not waited on this way.
+DEFAULT_READ_TIMEOUT = 30.0
+DEFAULT_KEEPALIVE_TIMEOUT = 120.0
 
 
 def env_seconds(name: str, default: float) -> float:
@@ -55,11 +61,14 @@ def env_seconds(name: str, default: float) -> float:
         return default
 
 
-def free_loopback_port() -> int:
-    """A port nothing listens on at the moment, on the loopback."""
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
+def free_loopback_port(avoid: "frozenset[int] | set[int]" = frozenset()) -> int:
+    """A port nothing listens on at the moment, on the loopback, and that is not one in `avoid` (the ports processes that are starting have been given and may not have bound yet)."""
+    while True:
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        if port not in avoid:
+            return port
 
 
 def stop_child(child: subprocess.Popen) -> None:
@@ -111,6 +120,8 @@ class LazyAccount:
         self._lock: "Optional[asyncio.Lock]" = None
         self._starting: "Optional[asyncio.Future]" = None
         self.reinit_timeout = 30.0
+        self.read_timeout = env_seconds("LAZYPROXY_READ_TIMEOUT", DEFAULT_READ_TIMEOUT)
+        self.keepalive_timeout = env_seconds("LAZYPROXY_KEEPALIVE_TIMEOUT", DEFAULT_KEEPALIVE_TIMEOUT)
         # How many times a process has been started: a session is tied to the one that issued it.
         self.generation = 0
         # The sessions clients hold (client's id to what opened it), and the tasks of the connections that are standing streams (they carry no request).
@@ -140,6 +151,7 @@ class LazyAccount:
                 self.log(f"{self.name}: cannot listen on {self.listen_on[0]}:{self.listen_on[1]}: {exc}")
             return
         self._listen_error = ""
+        self.log(f"{self.name}: listening on {self.listen_on[0]}:{self.listen_on[1]}, its process starts on the first call")
 
     async def close(self) -> None:
         """Stop listening, end the open connections and stop the process."""
@@ -213,6 +225,10 @@ class LazyAccount:
                     try:
                         _, probe = await asyncio.open_connection(*upstream)
                         probe.close()
+                        # Something listens there; it is the process's only if the process is still alive a moment later (a port that was taken between its choice and the bind kills it).
+                        await asyncio.sleep(READY_POLL)
+                        if child.poll() is not None:
+                            raise RuntimeError(f"it exited with {child.returncode} before it listened")
                         break
                     except OSError:
                         if loop.time() > deadline:
@@ -256,25 +272,33 @@ class LazyAccount:
     async def _serve(self, conn: "_Conn", reader: asyncio.StreamReader, writer: asyncio.StreamWriter, task) -> None:
         buf = b""
         while True:
-            head, buf = await _read_head(reader, buf)
+            head, buf = await _read_head(reader, buf, lambda pending: self._head_timeout(conn, pending))
             if head is None:
                 break
             request = _Request(head)
+            # Every request is classified, not only the first of a connection: a client reuses its keep-alive socket, so the standing stream usually arrives on one that carried POSTs.
+            kind = self._classify(request, head)
             if conn.kind is None:
-                conn.kind = self._classify(request, head)
-                if conn.kind == "probe" and not self.running():
+                conn.kind = kind
+                if kind == "probe" and not self.running():
                     await self._reply(writer, 200, '{"status": "idle"}', "application/json")
                     return
-                if conn.kind == "stream" and not self.running():
+                if kind == "request":
+                    conn.counted = True
+                    self.connections += 1
+            if kind == "stream":
+                if not self.running():
                     # The client's standing stream for server messages: with the process stopped it is not worth waking it for. 405 is the spec's "no stream here", which a client takes without
                     # an error and does not retry; the next request it makes starts the process.
                     await self._reply(writer, 405, "no stream while the process is not running", extra="Allow: POST, DELETE\r\n")
                     return
-                if conn.kind == "request":
-                    conn.counted = True
-                    self.connections += 1
-                elif conn.kind == "stream":
-                    self.streams.add(task)
+                if conn.counted:
+                    # It was counted as a connection with a request: the stream is not one, and what it carries is not activity.
+                    conn.counted = False
+                    self.connections -= 1
+                    self.last = time.monotonic()
+                conn.kind = "stream"
+                self.streams.add(task)
             if conn.kind != "probe":
                 if conn.kind == "request":
                     self.last = time.monotonic()
@@ -295,7 +319,7 @@ class LazyAccount:
             if request.chunked:
                 conn.raw = True
             elif request.method == "POST" and 0 < request.length <= MAX_INSPECT:
-                body, buf = await _read_exact(reader, buf, request.length)
+                body, buf = await _read_exact(reader, buf, request.length, self.read_timeout)
             else:
                 streamed = request.length
 
@@ -316,7 +340,7 @@ class LazyAccount:
             conn.sent += 1
             conn.writer.write(head + body)
             if streamed:
-                buf = await _pass_exact(reader, conn.writer, buf, streamed, self._touch(conn))
+                buf = await _pass_exact(reader, conn.writer, buf, streamed, self._touch(conn), self.read_timeout)
             await conn.writer.drain()
             if conn.raw:
                 break
@@ -327,7 +351,7 @@ class LazyAccount:
             if conn.raw:
                 touch = self._touch(conn)
                 while True:
-                    data = await reader.read(CHUNK)
+                    data = await _read(reader, lambda: None if conn.sent > conn.seen else self.read_timeout)
                     if not data:
                         break
                     touch()
@@ -346,12 +370,19 @@ class LazyAccount:
         return "request"
 
     def _touch(self, conn: "_Conn") -> Callable[[], None]:
-        """What marks traffic as activity: every kind of connection but a health probe and a standing stream."""
-        if conn.kind == "request":
-            def touch() -> None:
+        """What marks traffic as activity: every connection but a health probe and a standing stream (read when the traffic comes: a connection becomes a stream when one arrives on it)."""
+        def touch() -> None:
+            if conn.kind == "request":
                 self.last = time.monotonic()
-            return touch
-        return lambda: None
+        return touch
+
+    def _head_timeout(self, conn: "_Conn", buf: bytes) -> "Optional[float]":
+        """How long to wait for the rest of a request head, or for the next one: not while a response is still being sent (a long call), and not on a standing stream."""
+        if buf:
+            return self.read_timeout
+        if conn.kind == "stream" or conn.sent > conn.seen:
+            return None
+        return self.keepalive_timeout
 
     async def _connect_upstream(self, conn: "_Conn", client_writer: asyncio.StreamWriter) -> None:
         """The connection to the process (opened again when the process has been started anew since)."""
@@ -533,7 +564,28 @@ class _Request:
         return [(key, value) for key, value in self.headers if key.lower() not in skip]
 
 
-async def _read_head(reader: asyncio.StreamReader, buf: bytes) -> "tuple[Optional[bytes], bytes]":
+async def _read(reader: asyncio.StreamReader, timeout: "Optional[float] | Callable[[], Optional[float]]") -> bytes:
+    """What the client sends next. A client that goes quiet for `timeout` seconds is dropped: it must not hold a process up for ever. `timeout` may be a function, asked again every second (a
+    wait that began while a response was still being sent starts counting when the response is done); None waits for ever."""
+    if not callable(timeout):
+        try:
+            return await asyncio.wait_for(reader.read(CHUNK), timeout)
+        except asyncio.TimeoutError:
+            raise ConnectionError("the client stopped sending") from None
+    since = time.monotonic()
+    while True:
+        limit = timeout()
+        now = time.monotonic()
+        if limit is None:
+            since = now
+        try:
+            return await asyncio.wait_for(reader.read(CHUNK), 1.0 if limit is None else max(0.05, min(1.0, since + limit - now)))
+        except asyncio.TimeoutError:
+            if limit is not None and time.monotonic() - since >= limit:
+                raise ConnectionError("the client stopped sending") from None
+
+
+async def _read_head(reader: asyncio.StreamReader, buf: bytes, timeout: "Callable[[bytes], Optional[float]]") -> "tuple[Optional[bytes], bytes]":
     """The next request head (up to the blank line) and what follows it; None when the client ended with nothing to say."""
     while True:
         end = buf.find(b"\r\n\r\n")
@@ -541,7 +593,7 @@ async def _read_head(reader: asyncio.StreamReader, buf: bytes) -> "tuple[Optiona
             return buf[: end + 4], buf[end + 4 :]
         if len(buf) > MAX_HEAD:
             raise ValueError("request head too large")
-        data = await reader.read(CHUNK)
+        data = await _read(reader, lambda: timeout(buf))
         if not data:
             if buf.strip():
                 raise ValueError("request ended inside its head")
@@ -549,16 +601,16 @@ async def _read_head(reader: asyncio.StreamReader, buf: bytes) -> "tuple[Optiona
         buf += data
 
 
-async def _read_exact(reader: asyncio.StreamReader, buf: bytes, length: int) -> "tuple[bytes, bytes]":
+async def _read_exact(reader: asyncio.StreamReader, buf: bytes, length: int, timeout: float) -> "tuple[bytes, bytes]":
     while len(buf) < length:
-        data = await reader.read(CHUNK)
+        data = await _read(reader, timeout)
         if not data:
             raise ConnectionError("request ended inside its body")
         buf += data
     return buf[:length], buf[length:]
 
 
-async def _pass_exact(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, buf: bytes, length: int, touch: Callable[[], None]) -> bytes:
+async def _pass_exact(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, buf: bytes, length: int, touch: Callable[[], None], timeout: float) -> bytes:
     """Pass `length` bytes of a body (what is already in `buf` first) and return what is left over."""
     while True:
         take, buf = buf[:length], buf[length:]
@@ -567,7 +619,7 @@ async def _pass_exact(reader: asyncio.StreamReader, writer: asyncio.StreamWriter
         if length <= 0:
             return buf
         await writer.drain()
-        buf = await reader.read(CHUNK)
+        buf = await _read(reader, timeout)
         if not buf:
             raise ConnectionError("request ended inside its body")
         touch()
