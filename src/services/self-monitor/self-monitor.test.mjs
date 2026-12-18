@@ -257,13 +257,13 @@ test("a service that always runs is broken when it is stopped, whatever the acti
   const h = harness();
   try {
     await allServices(h);
-    h.up.delete("dispatch");
-    h.stopped.add("dispatch");
-    h.activator.status = idle("dispatch");
+    h.up.delete("escalation");
+    h.stopped.add("escalation");
+    h.activator.status = idle("escalation");
     await h.pass();
     await h.pass();
     assert.equal(h.pushed.length, 1);
-    assert.equal(h.pushed[0].payload.text, "vera-dispatch is not working: container is exited.");
+    assert.equal(h.pushed[0].payload.text, "vera-escalation is not working: container is exited.");
   } finally {
     h.done();
   }
