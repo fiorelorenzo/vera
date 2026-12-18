@@ -799,11 +799,18 @@ const isExpectedMCPTool = (toolName) =>
   toolName?.includes(Constants.mcp_delimiter) &&
   !toolName.startsWith(mcpServerPinPrefix) &&
   !isActionTool(toolName);
-const createExpectedMCPToolsUnavailableError = (agentName, cause) => {
+/** TENANT-ONLY: the connectors whose sign-in has not happened, named so a failure never reads as a model-account problem. */
+const describeSignInNeeded = (serverNames) =>
+  serverNames.length === 1
+    ? `the connector "${serverNames[0]}" needs a sign-in`
+    : `the connectors ${serverNames.map((name) => `"${name}"`).join(', ')} need a sign-in`;
+const createExpectedMCPToolsUnavailableError = (agentName, cause, signInServers = []) => {
   const subject = agentName ? `Agent "${agentName}"` : 'The agent';
-  const error = new Error(
-    `${subject} is configured to use MCP tools, but none are available. Verify that the MCP server is connected and this agent can access its selected tools, then try again.`,
-  );
+  const reason =
+    signInServers.length > 0
+      ? `none are available because ${describeSignInNeeded(signInServers)} that has not happened yet. Ask the person to sign in to it, then try again.`
+      : 'none are available. Verify that the MCP server is connected and this agent can access its selected tools, then try again.';
+  const error = new Error(`${subject} is configured to use MCP tools, but ${reason}`);
   error.name = 'AgentToolInitializationError';
   error.code = AGENT_EXPECTED_MCP_TOOLS_UNAVAILABLE;
   error.status = 503;
@@ -835,6 +842,7 @@ const isBuiltInTool = (toolName) =>
  * @param {string|null} [params.streamId] - Stream ID for resumable mode
  * @param {number} [params.jobCreatedAt] - The generation epoch that owns emitted tool events
  * @param {AbortSignal} [params.signal] - Effective run cancellation signal
+ * @param {boolean} [params.waitForOAuthSignIn=true] - TENANT-ONLY: false for a run nobody is held up by (a subagent): each connector that needs a sign-in is offered to the person once and left out of the run, instead of the run waiting for the sign-in
  * @param {import('@librechat/api').UpstreamTokenProvider} [params.upstreamTokenProvider]
  * @param {import('@librechat/api').UpstreamTokenProviderResolver} [params.upstreamTokenProviderResolver]
  * @returns {Promise<{
@@ -859,6 +867,7 @@ async function loadToolDefinitionsWrapper({
   attachedEnvironmentOptOut,
   accessibleMcpServerNames,
   signal,
+  waitForOAuthSignIn = true,
   upstreamTokenProvider: suppliedUpstreamTokenProvider,
   upstreamTokenProviderResolver,
 }) {
@@ -1391,15 +1400,38 @@ async function loadToolDefinitionsWrapper({
     pendingOAuthStarts.set(serverName, pendingOAuthStart);
   }
 
-  if (
-    shouldAwaitOAuthSignIn({
-      res,
-      streamId,
-      unattended,
-      pending: pendingOAuthServers.size,
-      logger,
-    })
-  ) {
+  const awaitsSignIn = shouldAwaitOAuthSignIn({
+    res,
+    streamId,
+    unattended,
+    pending: pendingOAuthServers.size,
+    logger,
+  });
+  /** Servers the run goes without because their sign-in has not happened. */
+  const signedInServers = new Set();
+  if (awaitsSignIn && !waitForOAuthSignIn) {
+    const serverNames = orderMCPServerNames(pendingOAuthServers, mcpServerLookupOrder);
+    logger.info(
+      `[Tool Definitions] MCP OAuth required for ${serverNames.length} server(s); offering sign-in and leaving them out of this run`,
+    );
+    await Promise.all(
+      serverNames.map(async (serverName, index) => {
+        try {
+          const pendingOAuthStart = await getPendingOAuthStartForEmit(serverName);
+          if (pendingOAuthStart) {
+            await initializationOAuth
+              .forServer(serverName, index)
+              .start(pendingOAuthStart.authURL, pendingOAuthStart.options);
+          }
+        } catch (error) {
+          if (isFatalAgentInitializationError(error, { signal })) {
+            throw error;
+          }
+          logger.debug('[Tool Definitions] MCP OAuth prompt unavailable for one server');
+        }
+      }),
+    );
+  } else if (awaitsSignIn) {
     const serverNames = orderMCPServerNames(pendingOAuthServers, mcpServerLookupOrder);
     logger.info(
       `[Tool Definitions] MCP OAuth required for ${serverNames.length} server(s); emitting events and waiting`,
@@ -1457,6 +1489,9 @@ async function loadToolDefinitionsWrapper({
       .filter((result) => result.success)
       .map((result) => result.serverName);
 
+    for (const serverName of successfulServers) {
+      signedInServers.add(serverName);
+    }
     if (successfulServers.length > 0) {
       logger.info(
         `[Tool Definitions] Reloading tools after OAuth for ${successfulServers.length} server(s)`,
@@ -1496,8 +1531,11 @@ async function loadToolDefinitionsWrapper({
     }
   }
 
+  const signInServers = orderMCPServerNames(pendingOAuthServers, mcpServerLookupOrder).filter(
+    (serverName) => !signedInServers.has(serverName),
+  );
   if (hasExpectedMCPTools && mcpResolution?.resolvedToolCount === 0) {
-    throw createExpectedMCPToolsUnavailableError(agent.name);
+    throw createExpectedMCPToolsUnavailableError(agent.name, undefined, signInServers);
   }
 
   /** @type {Record<string, string>} */
@@ -1604,6 +1642,10 @@ async function loadToolDefinitionsWrapper({
     }
   }
 
+  if (signInServers.length > 0) {
+    dynamicToolContextMap.mcp_sign_in_needed = `The tools of ${describeSignInNeeded(signInServers)} that has not happened, so they are not available in this run. If the task needs one of them, say which connector needs the sign-in; otherwise carry on without it.`;
+  }
+
   approvalMetadata.attach(toolDefinitions);
   return {
     toolRegistry,
@@ -1667,6 +1709,7 @@ async function loadAgentTools({
   codeExecutionContext: providedCodeExecutionContext,
   attachedEnvironmentOptOut,
   accessibleMcpServerNames,
+  waitForOAuthSignIn,
   upstreamTokenProvider,
   upstreamTokenProviderResolver,
 }) {
@@ -1686,12 +1729,14 @@ async function loadAgentTools({
         attachedEnvironmentOptOut,
         accessibleMcpServerNames,
         signal,
+        waitForOAuthSignIn,
         upstreamTokenProvider,
         upstreamTokenProviderResolver,
       });
     } catch (error) {
       if (
         isFatalAgentInitializationError(error, { signal }) ||
+        error?.code === AGENT_EXPECTED_MCP_TOOLS_UNAVAILABLE ||
         isContentFilterError(error) ||
         !agent.tools?.some(isExpectedMCPTool)
       ) {

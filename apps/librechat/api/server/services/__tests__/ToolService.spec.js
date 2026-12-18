@@ -2155,6 +2155,94 @@ describe('ToolService - Action Capability Gating', () => {
       });
     });
 
+    describe('a run that does not wait for a sign-in (a subagent)', () => {
+      const capabilities = [AgentCapabilities.tools];
+      const readyTool = `list${Constants.mcp_delimiter}Drive`;
+      const wixTool = `edit${Constants.mcp_delimiter}Wix`;
+      const readyCatalog = { [readyTool]: { type: 'function', function: { name: readyTool } } };
+
+      const setUp = () => {
+        mockGetEndpointsConfig.mockResolvedValue(createEndpointsConfig(capabilities));
+        mockResolveConfigServers.mockResolvedValue({
+          Drive: { type: 'streamable-http', url: 'https://mcp.example.com/drive' },
+          Wix: { type: 'streamable-http', url: 'https://mcp.example.com/wix', requiresOAuth: true },
+        });
+        mockGetMCPServerTools.mockResolvedValue(null);
+        mockFlowManager.getFlowState.mockResolvedValue(null);
+        mockLoadToolDefinitions.mockImplementation(async (params, deps) => {
+          const drive = await deps.getOrFetchMCPServerTools(params.userId, 'Drive');
+          await deps.getOrFetchMCPServerTools(params.userId, 'Wix');
+          return {
+            toolDefinitions: drive ? [{ name: readyTool }] : [],
+            toolRegistry: new Map(),
+            hasDeferredTools: false,
+            mcpResolution: { resolvedToolCount: drive ? 1 : 0 },
+          };
+        });
+        reinitMCPServer.mockImplementation(async ({ serverName, returnOnOAuth, oauthStart }) => {
+          if (returnOnOAuth === false) {
+            /** The flow window: nobody signs in, so this would hold the run for ten minutes. */
+            return new Promise(() => {});
+          }
+          if (serverName === 'Wix') {
+            await oauthStart('https://auth.example.com/wix');
+            return { availableTools: null };
+          }
+          return { availableTools: readyCatalog };
+        });
+      };
+
+      const authPrompts = () =>
+        mockSendEvent.mock.calls.filter(([, event]) => event.data?.delta?.auth);
+
+      it('starts with the ready connectors, offers the sign-in once and names the connector', async () => {
+        setUp();
+
+        const result = await loadAgentTools({
+          req: createMockReq(capabilities),
+          res: { writableEnded: false },
+          agent: { id: 'agent_123', tools: [readyTool, wixTool] },
+          definitionsOnly: true,
+          waitForOAuthSignIn: false,
+        });
+
+        expect(result.toolDefinitions).toEqual([{ name: readyTool }]);
+        expect(reinitMCPServer).not.toHaveBeenCalledWith(
+          expect.objectContaining({ returnOnOAuth: false }),
+        );
+        expect(authPrompts()).toHaveLength(1);
+        expect(authPrompts()[0][1].data.delta.auth).toBe('https://auth.example.com/wix');
+        expect(result.dynamicToolContextMap.mcp_sign_in_needed).toContain('"Wix"');
+      });
+
+      it('fails naming the connector when it was the only one', async () => {
+        setUp();
+        mockLoadToolDefinitions.mockImplementation(async (params, deps) => {
+          await deps.getOrFetchMCPServerTools(params.userId, 'Wix');
+          return {
+            toolDefinitions: [],
+            toolRegistry: new Map(),
+            hasDeferredTools: false,
+            mcpResolution: { resolvedToolCount: 0 },
+          };
+        });
+
+        await expect(
+          loadAgentTools({
+            req: createMockReq(capabilities),
+            res: { writableEnded: false },
+            agent: { id: 'agent_123', tools: [wixTool] },
+            definitionsOnly: true,
+            waitForOAuthSignIn: false,
+          }),
+        ).rejects.toMatchObject({
+          code: 'AGENT_EXPECTED_MCP_TOOLS_UNAVAILABLE',
+          message: expect.stringContaining('"Wix" needs a sign-in'),
+        });
+        expect(authPrompts()).toHaveLength(1);
+      });
+    });
+
     it('fences resumable MCP OAuth definition events to the owning job epoch', async () => {
       const req = createMockReq([AgentCapabilities.tools]);
       const res = { writableEnded: false };
