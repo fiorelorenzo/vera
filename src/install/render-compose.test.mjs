@@ -17,13 +17,13 @@ const withoutMemory = (t) => {
 
 test("the profiles are one per enabled service plus the ingress service the tenant asks for", () => {
   const standard = composeTenant({ features: "standard" });
-  assert.deepEqual(profilesFor(standard, valuesOf(standard)), ["dispatch", "escalation", "websearch", "reap", "self-monitor", "routine-notify", "watch", "pages", "artifacts", "settings", "secrets-broker", "memory-gate", "hindsight", "proxy"]);
+  assert.deepEqual(profilesFor(standard, valuesOf(standard)), ["dispatch", "escalation", "websearch", "activator", "reap", "self-monitor", "routine-notify", "watch", "pages", "artifacts", "settings", "secrets-broker", "memory-gate", "hindsight", "proxy"]);
   const minimal = composeTenant({ features: "minimal", ingress: { kind: "none" } });
-  assert.deepEqual(profilesFor(minimal, valuesOf(minimal)), ["websearch"], "no ingress kind none runs no proxy and no tunnel");
+  assert.deepEqual(profilesFor(minimal, valuesOf(minimal)), ["websearch", "activator"], "no ingress kind none runs no proxy and no tunnel");
   const tunnel = composeTenant({ features: "minimal", ingress: { kind: "tunnel" } });
-  assert.deepEqual(profilesFor(tunnel, valuesOf(tunnel)), ["websearch", "tunnel"]);
+  assert.deepEqual(profilesFor(tunnel, valuesOf(tunnel)), ["websearch", "activator", "tunnel"]);
   const internal = composeTenant({ features: "minimal", ingress: { kind: "internal" } });
-  assert.deepEqual(profilesFor(internal, valuesOf(internal)), ["websearch", "proxy"]);
+  assert.deepEqual(profilesFor(internal, valuesOf(internal)), ["websearch", "activator", "proxy"]);
 });
 
 test("the reaper runs wherever dispatch does, and nowhere else", () => {
@@ -137,6 +137,16 @@ test("compose.env gets the box's paths, the images (from install.env or the defa
   assert.ok(lines.includes("DOCKER_GID=998"));
   const bare = composeProfileLines(tenant, { home: "/h", tenantDir: "/t", clientsDir: "/c", env: {}, values: valuesOf(tenant) });
   assert.ok(!bare.lines.some((l) => l.startsWith("DOCKER_GID")));
+});
+
+test("how long a request-only service may idle is the install's setting: compose.env carries it when install.env names it, 0 included, and a value that is not a whole number of minutes is refused", () => {
+  const tenant = composeTenant({ features: "minimal" });
+  const lines = (env) => composeProfileLines(tenant, { home: "/h", tenantDir: "/t", clientsDir: "/c", env, values: valuesOf(tenant) }).lines;
+  assert.ok(lines({ VERA_LAZY_IDLE_MINUTES: "5" }).includes("VERA_LAZY_IDLE_MINUTES=5"));
+  assert.ok(lines({ VERA_LAZY_IDLE_MINUTES: "0" }).includes("VERA_LAZY_IDLE_MINUTES=0"), "0 keeps them running");
+  assert.ok(!lines({}).some((l) => l.startsWith("VERA_LAZY_IDLE_MINUTES")), "unset: compose.yml's 15");
+  assert.ok(!lines({ VERA_LAZY_IDLE_MINUTES: "" }).some((l) => l.startsWith("VERA_LAZY_IDLE_MINUTES")));
+  for (const bad of ["-1", "1.5", "ten", "15m", "999999"]) assert.throws(() => lines({ VERA_LAZY_IDLE_MINUTES: bad }), /whole number of minutes/, bad);
 });
 
 test("the sandbox image of compose.env is the tenant's own, else the release's (the Chrome variant when asked), and only where the workspace runs", () => {

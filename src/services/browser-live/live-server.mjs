@@ -204,7 +204,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const { openCdp } = await import("./cdp-session.mjs");
   const { tenantDir } = await import("../../tenant/tenant-dir.mjs");
   const tenant = loadTenant(tenantDir());
+  // `BROWSER_LIVE_PORT` is the address its clients use (the Host header must name it); behind the activator the service listens on `BROWSER_LIVE_LISTEN_PORT` instead (`src/install/lazy-services.mjs`).
   const port = Number(process.env.BROWSER_LIVE_PORT) || DEFAULT_PORT;
+  const listenPort = Number(process.env.BROWSER_LIVE_LISTEN_PORT) || port;
   const keyFile = process.env.BROWSER_GATE_KEY_FILE ?? browserGateKeyFile(defaultStateDir(tenant.id));
   const log = (line) => process.stdout.write(`${new Date().toISOString()} ${line}\n`);
   const { allProfiles, mayUseProfile, profileRecordsFile, readProfileRecords } = await import("../browser-broker/profile-access.mjs");
@@ -257,7 +259,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const authorize = createAuthorizer({ tenant, tenantId: tenant.id, aud: "browser-live" });
   const { createLogos } = await import("../../render/logos.mjs");
   const server = createLiveServer({ reader, logos: createLogos(), readKey: () => readBrowserGateKey(keyFile), port, tenant, authorize, mounts: () => listed.map((p) => p.name), scopeOf: (t, caller) => (name) => { const p = listed.find((x) => x.name === name); return p !== undefined && mayUseProfile(t, caller, p); } });
-  server.listen(port, HOST, () => log(`listening on ${HOST}:${port} profiles=${listed.map((p) => `${p.name}:${p.port}`).join(",")}`));
+  server.listen(listenPort, HOST, () => log(`listening on ${HOST}:${listenPort} (clients use ${port}) profiles=${listed.map((p) => `${p.name}:${p.port}`).join(",")}`));
   for (const sig of ["SIGTERM", "SIGINT"]) {
     process.on(sig, () => {
       reader.stop();

@@ -73,19 +73,22 @@ function harness(over = {}) {
   const tenant = composeTenant({ features: "standard", ingress: { kind: "none" } }, (t) => { t.access.ownerUserId = "owner-1"; });
   const pushed = [];
   const up = new Set();
+  // Services the daemon shows as exited, and what the activator says of the request-only ones (`undefined`: not asked).
+  const stopped = new Set();
+  const activator = { status: undefined };
   const state = { push: async (payload) => ({ sent: 1, failed: [] }), ...over };
   let minute = 0;
   const pass = async () => {
     minute += 1;
-    const seen = new Map([...up].map((name) => [name, { state: "running", health: null }]));
+    const seen = new Map([...[...up].map((name) => [name, { state: "running", health: null }]), ...[...stopped].map((name) => [name, { state: "exited", health: null }])]);
     await runSelfMonitor({
       repoRoot: "/opt/vera",
       tenant: tenant.id,
       env: { VERA_CLIENTS_DIR: "/nonexistent" },
-      deps: { resolved: { tenant, tenantDir: "/nonexistent" }, stateDir: dir, now: new Date(Date.UTC(2026, 10, 1, 10, minute)), ps: async () => seen, ingress: async () => ({ status: "pass" }), server: async () => ({ status: "skipped" }), log: () => {}, push: async (payload, opts) => { pushed.push({ payload, opts }); return state.push(payload); } },
+      deps: { resolved: { tenant, tenantDir: "/nonexistent" }, stateDir: dir, now: new Date(Date.UTC(2026, 10, 1, 10, minute)), ps: async () => seen, lazy: async () => activator.status, ingress: async () => ({ status: "pass" }), server: async () => ({ status: "skipped" }), log: () => {}, push: async (payload, opts) => { pushed.push({ payload, opts }); return state.push(payload); } },
     }, () => {});
   };
-  return { dir, tenant, pushed, up, pass, state, done: () => rmSync(dir, { recursive: true, force: true }) };
+  return { dir, tenant, pushed, up, stopped, activator, pass, state, done: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
 const allServices = async (h) => {
@@ -197,5 +200,71 @@ test("with no owner user id nothing is pushed and the change stays owed", async 
     assert.match(readFileSync(join(dir, "state.json"), "utf8"), /"owes": "down"/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const idle = (...names) => new Map(names.map((name) => [name, { phase: "stopped", reason: null }]));
+
+test("a request-only service that the activator has stopped while idle is healthy for as long as it is idle, and says nothing to the owner", async () => {
+  const h = harness();
+  try {
+    await allServices(h);
+    for (const name of ["pages", "artifacts", "websearch"]) {
+      assert.ok(h.up.delete(name), `the standard tenant runs ${name}`);
+      h.stopped.add(name);
+    }
+    h.activator.status = idle(...h.stopped);
+    for (let i = 0; i < 5; i += 1) await h.pass();
+    assert.equal(h.pushed.length, 0, "an idle service is the design, not a failure");
+    assert.equal(Object.values(readState(h.dir).checks).filter((c) => c.status === "broken").length, 0);
+  } finally {
+    h.done();
+  }
+});
+
+test("a request-only service that is stopped and failed to start on its last request, or whose activator does not answer, is broken: the owner is told, in the activator's words", async () => {
+  const h = harness();
+  try {
+    await allServices(h);
+    h.up.delete("pages");
+    h.stopped.add("pages");
+    h.activator.status = new Map([["pages", { phase: "failed", reason: "vera-pages stopped right after it was started (exit code 1)" }]]);
+    await h.pass();
+    await h.pass();
+    assert.equal(h.pushed.length, 1);
+    assert.equal(h.pushed[0].payload.text, "vera-pages is not working: container is exited: it did not start on its last request (vera-pages stopped right after it was started (exit code 1)).");
+    // The next request starts it: the activator says so, the container runs, and the recovery is told once.
+    h.stopped.delete("pages");
+    h.up.add("pages");
+    h.activator.status = new Map([["pages", { phase: "running", reason: null }]]);
+    await h.pass();
+    await h.pass();
+    assert.equal(h.pushed.length, 2);
+    assert.equal(h.pushed[1].payload.text, "vera-pages is working again.");
+    // A stopped service with an activator that is gone cannot be started by anyone.
+    h.up.delete("artifacts");
+    h.stopped.add("artifacts");
+    h.activator.status = null;
+    await h.pass();
+    await h.pass();
+    assert.match(h.pushed.at(-1).payload.text, /vera-artifacts is not working: container is exited, and the activator that starts it on a request does not answer/);
+  } finally {
+    h.done();
+  }
+});
+
+test("a service that always runs is broken when it is stopped, whatever the activator says", async () => {
+  const h = harness();
+  try {
+    await allServices(h);
+    h.up.delete("dispatch");
+    h.stopped.add("dispatch");
+    h.activator.status = idle("dispatch");
+    await h.pass();
+    await h.pass();
+    assert.equal(h.pushed.length, 1);
+    assert.equal(h.pushed[0].payload.text, "vera-dispatch is not working: container is exited.");
+  } finally {
+    h.done();
   }
 });

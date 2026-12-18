@@ -239,12 +239,12 @@ test("renderLegal: writes both pages, titled with persona.name", () => {
 
 // --- services (F4): zero delegation services; websearch has no tenant flag at all ------------------------
 
-test("the services an acme-shaped tenant runs: websearch (no flag), never dispatch/escalation/browser-broker/budget-guard", () => {
+test("the services an acme-shaped tenant runs: websearch (no flag) and the activator that holds its address, never dispatch/escalation/browser-broker/budget-guard", () => {
   const dir = fixtureTenantDirForSchemaOnly();
   try {
     const { features } = mergeValues({}, loadTenant(dir));
     const running = Object.entries(SERVICE_FEATURE).filter(([, flag]) => flag === null || features[flag] !== false).map(([name]) => name);
-    assert.deepEqual(running, ["websearch"]);
+    assert.deepEqual(running, ["websearch", "activator"]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

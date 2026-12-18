@@ -20,6 +20,8 @@ export const SERVICE_FEATURE = {
   escalation: "escalation",
   "browser-broker": "browser",
   websearch: null,
+  // The address of every request-only service (`src/install/lazy-services.mjs`): web search is always on, so this is too, and it holds the address of whichever of the others the tenant runs.
+  activator: null,
   "budget-guard": "budgetGuard",
   // The hourly reap of finished runs' worktrees, which runs wherever dispatch does.
   reap: "dispatch",

@@ -388,12 +388,22 @@ One Compose service per service of the product, behind a Compose profile of the 
 | `memory-gate`, `hindsight`, `hindsight-relay` | the memory gate, Hindsight behind it, and the model relay for a plan |
 | `budget-guard` | the scheduled reading of every limit window (it never stops anything) |
 | `self-monitor`, `docker-guard-monitor` | the installation's own check and the read-only Docker it asks which containers run |
+| `activator`, `docker-guard-lazy` | the address of every request-only service (`websearch`, `pages`, `artifacts`, `browser-live`, `workspace` with `sandbox-egress` and `docker-guard-sandbox`): it starts one on its first request and stops it after an idle period, and the only Docker it may call (below) |
 | `docker-guard-agents`, `agents-probe` | the guard through which `dispatch` starts a coding agent's container, and a container shaped like one that proves the paths an agent uses |
 | `subscription-proxy` | each person's own Claude and ChatGPT plan, served to the head with no API key (`features.subscriptionProxy`, off by default) |
 | `gws`, `gws-accounts`, `openwa`, `telegram-mcp`, `telegram-gate`, `telegram-login` | the servers the install hosts: Google Workspace, WhatsApp and Telegram (below) |
 | `meilisearch` | search over conversation history (`features.meilisearch`) |
 
 What a service runs, and with which environment, is `src/install/service-spec.mjs`, computed from the tenant with the same function the services read it with; a test fails when it and `deploy/compose/compose.yml` disagree. Every service is confined the same way: uid 1000, a read-only root filesystem with a tmpfs `/tmp`, no Linux capability, no privilege gain, the credentials and the tenant mounted read-only. [architecture.md](architecture.md#what-each-service-can-reach) draws the boundaries.
+
+### Services that start on their first request
+
+Seven containers only answer requests, so they are stopped while nobody uses them and started by the `activator` when the first request comes (`docs/architecture.md`, "Request-only services start on their first request"): `websearch`, `pages`, `artifacts`, `browser-live`, and the workspace with `sandbox-egress` and `docker-guard-sandbox`. Their clients do not change: each address (`127.0.0.1:8320`, `8325`, `8327`, `8326`, `8330` unless the tenant file says otherwise) is the activator's, which starts the container, waits until it takes connections and joins the client to it. The first request after an idle period waits for the start, a second or two.
+
+- **How long they idle**: `VERA_LAZY_IDLE_MINUTES` in `install.env` (whole minutes, 15 by default; `0` never stops one, the same as before). It reaches the activator at the next `veractl up`.
+- **After `up` or an update** every one of them runs, since `docker compose up -d` starts every service of the project; the activator stops each one when its idle period has passed.
+- **`docker stats` and `docker ps`** show the idle ones as absent or exited: that is the design. `veractl doctor` and the installation's check read the activator's status (`GET http://127.0.0.1:8340/status`: `stopped`, `starting`, `running` or `failed` with a reason for each) and count a stopped service as healthy when it says `stopped`. A service whose last start failed, or an activator that does not answer, is a failure (`vera-pages: fail (container is exited: it did not start on its last request (...))`). `doctor`'s server checks ask the servers the tenant file names first, so the ones with a healthcheck are started by `doctor` itself.
+- **A rollback** to a release from before the activator removes the activator and its guard before that release's services start, which listen on the addresses the activator held.
 
 ### Servers the install hosts
 

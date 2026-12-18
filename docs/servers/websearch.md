@@ -128,7 +128,7 @@ Other services reuse the guarded reader with `import { fetchPage, htmlToText, re
 
 ## Checking it
 
-`veractl doctor` shows `server websearch` (a real `web_fetch` of `https://example.com/` with the bearer) and `service vera-websearch` (running and healthy). A `refused:` answer to a public URL points at the box's DNS or egress, not at the service.
+`veractl doctor` shows `server websearch` (a real `web_fetch` of `https://example.com/` with the bearer) and `service vera-websearch` (running and healthy, or stopped while idle: it starts on its first request, `docs/install.md`, "Services that start on their first request"). A `refused:` answer to a public URL points at the box's DNS or egress, not at the service.
 
 ## Limits
 

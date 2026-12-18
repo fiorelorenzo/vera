@@ -35,7 +35,7 @@ test("a service is the tenant's own flag's: dispatch and browser off take their 
 test("with every gated feature off only the services with no tenant flag are left (the web search, which always runs)", () => {
   const features = mergeValues({}, tenantWithFeatures({ dispatch: false, escalation: false, browser: false, budgetGuard: false, memory: false })).features;
   const left = enabled(features);
-  assert.deepEqual(left, ["websearch"]);
+  assert.deepEqual(left, ["websearch", "activator"]);
 });
 
 test("the skills service runs only for a tenant that turns the feature on, on that tenant's own port", () => {

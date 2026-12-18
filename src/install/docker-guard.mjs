@@ -12,9 +12,10 @@
 // container a verb names (an object this harness did not make is refused even when its name matches), and pipes the
 // answer back. Everything it refuses it logs, with the reason, to stderr.
 //
-// It has five modes, one container each (`deploy/compose/compose.yml`): the browser's (this policy), the coding agents' (`DOCKER_GUARD_MODE=agents`),
+// It has six modes, one container each (`deploy/compose/compose.yml`): the browser's (this policy), the coding agents' (`DOCKER_GUARD_MODE=agents`),
 // the sandbox runs' (`DOCKER_GUARD_MODE=sandbox`: code on a voice's folder, one container per call), the Settings service's (`DOCKER_GUARD_MODE=settings`: the browser's calls
-// plus the administration of the compose project) and the installation's own check's (`DOCKER_GUARD_MODE=monitor`: one list of the project's containers, read only).
+// plus the administration of the compose project), the installation's own check's (`DOCKER_GUARD_MODE=monitor`: one list of the project's containers, read only) and the activator's
+// (`DOCKER_GUARD_MODE=lazy`: look at, start and stop the containers of the services that start on request, and no other container).
 //
 // What it does not do, stated plainly: it is not a sandbox for the broker process (a compromised broker can still start
 // and stop the tenant's own browser containers, which is its job), and it forwards what it allows unrewritten, so the
@@ -848,7 +849,7 @@ const EXEC_KEYS = new Set(["AttachStdin", "AttachStdout", "AttachStderr", "Tty",
  * @param {{ project?: string, images?: string[], imageRepos?: string[], bindRoots?: string[], guards?: string[], self?: string }} [options]
  *   `images` are exact references (a pinned digest, a local tag); `imageRepos` are repositories whose tag may move (the head's overlay image is retagged by a rebuild).
  */
-export function settingsPolicyFromTenant(tenant, { project = "vera", images = [], imageRepos = [], bindRoots = [], guards = ["vera-docker-guard", "vera-docker-guard-agents", "vera-docker-guard-sandbox", "vera-docker-guard-monitor"], self = "vera-docker-guard-settings", backupImage, backupRecord, backupDefaultDir, backupKeepOut = [], updateImage, updateRoot } = {}) {
+export function settingsPolicyFromTenant(tenant, { project = "vera", images = [], imageRepos = [], bindRoots = [], guards = ["vera-docker-guard", "vera-docker-guard-agents", "vera-docker-guard-sandbox", "vera-docker-guard-monitor", "vera-docker-guard-lazy"], self = "vera-docker-guard-settings", backupImage, backupRecord, backupDefaultDir, backupKeepOut = [], updateImage, updateRoot } = {}) {
   if (!/^[a-z0-9][a-z0-9_-]*$/.test(project)) throw new Error(`docker-guard: ${JSON.stringify(project)} is not a compose project name`);
   const roots = bindRoots.filter((r) => typeof r === "string" && isAbsolute(r)).map((r) => normalize(r).replace(/\/+$/, "")).filter((r) => r !== "" && r !== "/");
   return {
@@ -1095,6 +1096,50 @@ export function decideMonitor(policy, { method, path, query = new URLSearchParam
 }
 
 /**
+ * The lazy policy (`DOCKER_GUARD_MODE=lazy`): what the activator asks the daemon for, and nothing else. It may read the state of, start and stop exactly the named containers (the services that
+ * start on request and what they need, `src/install/lazy-services.mjs`); it creates nothing, removes nothing, execs nothing, reads no log and names no other container, by name or by id.
+ *
+ * @param {{ containers: string[], project?: string }} options
+ */
+export function lazyPolicy({ containers, project = "vera" }) {
+  if (!/^[a-z0-9][a-z0-9_-]*$/.test(project)) throw new Error(`docker-guard: ${JSON.stringify(project)} is not a compose project name`);
+  if (!Array.isArray(containers) || containers.length === 0) throw new Error("docker-guard: the lazy mode needs the names of the containers it may start and stop (DOCKER_GUARD_LAZY_CONTAINERS)");
+  for (const name of containers) if (!/^[a-z0-9][a-z0-9_-]*$/.test(name)) throw new Error(`docker-guard: ${JSON.stringify(name)} is not a container name`);
+  return { kind: "lazy", tenantId: "(none)", project: { name: project }, prefix: project, image: "(none: no container is created)", containers: new Set(containers), ids: new Map() };
+}
+
+/** The longest a stop may wait for a container before the daemon kills it, in seconds. */
+const LAZY_STOP_MAX_SECONDS = 60;
+
+/**
+ * The verdict for the lazy policy: the daemon's ping, and for each named container its state (`GET /containers/<name>/json`), `POST /containers/<name>/start` and `POST /containers/<name>/stop`
+ * (with, at most, the seconds the container is given). A body or any other query is refused: the daemon would read a start's body as a host configuration on an old API.
+ */
+export function decideLazy(policy, { method, path, query = new URLSearchParams(), body, bodyBytes = 0 }) {
+  const no = (reason) => ({ allow: false, reason });
+  let pth;
+  try {
+    pth = unversioned(decodeURIComponent(path));
+  } catch {
+    return no("the path has a malformed percent-escape");
+  }
+  if ((method === "GET" || method === "HEAD") && pth === "/_ping") return { allow: true };
+  const m = pth.match(/^\/containers\/([^/]+)\/(json|start|stop)$/);
+  if (!m) return no(`${method} ${pth} is not a call the activator makes`);
+  const [, name, verb] = m;
+  if (!policy.containers.has(name)) return no(`container ${name} is not one that starts on request`);
+  if (body !== undefined || bodyBytes > 0) return no(`${verb} takes no body`);
+  const wanted = verb === "json" ? "GET" : "POST";
+  if (method !== wanted) return no(`${verb} is a ${wanted} call, not ${method}`);
+  const keys = [...query.keys()];
+  if (verb !== "stop") return keys.length === 0 ? { allow: true } : no(`${verb} takes no query`);
+  if (keys.some((key) => key !== "t") || query.getAll("t").length > 1) return no("a stop takes only the seconds the container is given (t)");
+  const seconds = query.get("t");
+  if (seconds !== null && !(/^\d{1,2}$/.test(seconds) && Number(seconds) <= LAZY_STOP_MAX_SECONDS)) return no(`t is a whole number of seconds, at most ${LAZY_STOP_MAX_SECONDS}`);
+  return { allow: true };
+}
+
+/**
  * The profile a browser object's name carries (`<prefix><profile>` and its `--egress`, `--net`, `--profile` and `--workspace` siblings), or `null` for a name that is not
  * under this tenant's prefix.
  */
@@ -1160,6 +1205,7 @@ export function decide(policy, req) {
   if (policy.kind === "sandbox") return decideSandbox(policy, req);
   if (policy.kind === "settings") return decideSettings(policy, req);
   if (policy.kind === "monitor") return decideMonitor(policy, req);
+  if (policy.kind === "lazy") return decideLazy(policy, req);
   return decideBrowser(policy, req);
 }
 
@@ -1335,7 +1381,7 @@ export function serve({ policy, socket, upstream, log = (line) => console.error(
     }
     let verdict;
     try {
-      verdict = decide(policy, { method: req.method, path: url.pathname, query: url.searchParams, body });
+      verdict = decide(policy, { method: req.method, path: url.pathname, query: url.searchParams, body, bodyBytes: raw.length });
     } catch (err) {
       verdict = { allow: false, reason: `the request could not be judged (${err.message})` };
     }
@@ -1492,9 +1538,10 @@ export function settingsOptionsFromEnv(env = process.env) {
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   loadInstallEnv();
-  const tenant = loadTenant(process.env.VERA_TENANT_DIR);
   const mode = process.env.DOCKER_GUARD_MODE;
-  const policy = mode === "agents" ? agentsPolicyFromTenant(tenant, { image: process.env.VERA_AGENT_IMAGE, network: process.env.VERA_AGENT_NETWORK, egressNetwork: process.env.VERA_AGENT_EGRESS_NETWORK, socketsDir: process.env[AGENT_SOCKETS_ENV] }) : mode === "sandbox" ? sandboxPolicyFromTenant(tenant, { image: process.env.VERA_SANDBOX_IMAGE, workspaceRoot: process.env.VERA_WORKSPACE_HOST_DIR, egressRoot: process.env[SANDBOX_SOCKETS_ENV] }) : mode === "settings" ? settingsPolicyFromTenant(tenant, settingsOptionsFromEnv()) : mode === "monitor" ? monitorPolicyFromTenant(tenant, { project: process.env.DOCKER_GUARD_PROJECT || undefined }) : policyFromTenant(tenant);
+  // The lazy guard serves no tenant: the containers it may touch are the ones its compose entry names.
+  const tenant = mode === "lazy" ? null : loadTenant(process.env.VERA_TENANT_DIR);
+  const policy = mode === "lazy" ? lazyPolicy({ containers: String(process.env.DOCKER_GUARD_LAZY_CONTAINERS ?? "").split(",").map((s) => s.trim()).filter(Boolean) }) : mode === "agents" ? agentsPolicyFromTenant(tenant, { image: process.env.VERA_AGENT_IMAGE, network: process.env.VERA_AGENT_NETWORK, egressNetwork: process.env.VERA_AGENT_EGRESS_NETWORK, socketsDir: process.env[AGENT_SOCKETS_ENV] }) : mode === "sandbox" ? sandboxPolicyFromTenant(tenant, { image: process.env.VERA_SANDBOX_IMAGE, workspaceRoot: process.env.VERA_WORKSPACE_HOST_DIR, egressRoot: process.env[SANDBOX_SOCKETS_ENV] }) : mode === "settings" ? settingsPolicyFromTenant(tenant, settingsOptionsFromEnv()) : mode === "monitor" ? monitorPolicyFromTenant(tenant, { project: process.env.DOCKER_GUARD_PROJECT || undefined }) : policyFromTenant(tenant);
   serve({ policy, socket: process.env.DOCKER_GUARD_SOCKET ?? "/var/run/docker-guard/docker.sock", upstream: process.env.DOCKER_GUARD_UPSTREAM ?? "/var/run/docker.sock" });
 }
 

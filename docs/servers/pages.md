@@ -145,4 +145,4 @@ veractl up --tenant <tenant id>
 
 ## Checking it
 
-`veractl doctor` shows `service vera-pages` (running) and `server pages`, a real `page_list` call with the bearer from that file, made as the owner.
+`veractl doctor` shows `service vera-pages` (running, or stopped while idle: it starts on its first request, `docs/install.md`, "Services that start on their first request") and `server pages`, a real `page_list` call with the bearer from that file, made as the owner.

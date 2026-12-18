@@ -428,4 +428,4 @@ happens before the store's lock is taken: a slow one (up to 60 s) holds up only 
 
 ## Checking it
 
-`veractl doctor` shows `service vera-artifacts` (running) and `server artifacts`, a real `list_artifacts` call with the bearer from the credential file, made as the owner. `GET /health` answers `{ ok: true }` without a key.
+`veractl doctor` shows `service vera-artifacts` (running, or stopped while idle: it starts on its first request and once a day to sweep expired artifacts, `docs/install.md`, "Services that start on their first request") and `server artifacts`, a real `list_artifacts` call with the bearer from the credential file, made as the owner. `GET /health` answers `{ ok: true }` without a key.

@@ -2,6 +2,7 @@ import { test } from "node:test";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 import { checkComposeServices, checkIngress, expectedServices } from "./doctor-compose.mjs";
+import { LAZY_COMPOSE_SERVICES } from "./lazy-services.mjs";
 import { WHERE, composeTenant } from "./fixture.mjs";
 
 const where = { ...WHERE, compose: "/c.yml", repoRoot: WHERE.repo };
@@ -20,13 +21,15 @@ test("every service the features enable is expected, the guard with the broker, 
 test("each expected service passes only as a running container that is not unhealthy", () => {
   const tenant = composeTenant({ features: "minimal", ingress: { kind: "internal" } });
   const rows = (map) => checkComposeServices(tenant, { ...where, psFn: () => new Map(Object.entries(map)) });
-  const door = { "head-switch": { state: "running", health: null } };
-  assert.deepEqual(rows({ websearch: { state: "running", health: null }, proxy: { state: "running", health: "healthy" }, ...door }).map((r) => r.status), ["pass", "pass", "pass"]);
+  const up = { state: "running", health: null };
+  const door = { "head-switch": up, activator: up, "docker-guard-lazy": up };
+  assert.deepEqual(rows({ websearch: { state: "running", health: null }, proxy: { state: "running", health: "healthy" }, ...door }).map((r) => r.status), ["pass", "pass", "pass", "pass", "pass"]);
+  // Without a word from the activator, a stopped request-only service is as broken as any other.
   const failed = rows({ websearch: { state: "exited", health: null }, proxy: { state: "running", health: "unhealthy" }, ...door });
-  assert.deepEqual(failed.map((r) => [r.name, r.status, r.reason]), [["vera-websearch", "fail", "container is exited"], ["vera-proxy", "fail", "container health is unhealthy"], ["vera-head-switch", "pass", undefined]]);
+  assert.deepEqual(failed.map((r) => [r.name, r.status, r.reason]), [["vera-websearch", "fail", "container is exited"], ["vera-activator", "pass", undefined], ["vera-docker-guard-lazy", "pass", undefined], ["vera-proxy", "fail", "container health is unhealthy"], ["vera-head-switch", "pass", undefined]]);
   // The door the head is reached at is judged when there is one (an installation older than it has none): a door that is not running is a head nobody reaches, and the check says it.
-  assert.deepEqual(rows({ websearch: { state: "running", health: null }, proxy: { state: "running", health: null }, "head-switch": { state: "exited", health: null } }).filter((r) => r.status === "fail").map((r) => [r.name, r.reason]), [["vera-head-switch", "container is exited"]]);
-  assert.equal(rows({ websearch: { state: "running", health: null }, proxy: { state: "running", health: null } }).length, 2, "no door on the machine: nothing to judge");
+  assert.deepEqual(rows({ websearch: up, proxy: up, activator: up, "docker-guard-lazy": up, "head-switch": { state: "exited", health: null } }).filter((r) => r.status === "fail").map((r) => [r.name, r.reason]), [["vera-head-switch", "container is exited"]]);
+  assert.equal(rows({ websearch: up, proxy: up, activator: up, "docker-guard-lazy": up }).length, 4, "no door on the machine: nothing to judge");
   assert.equal(rows({})[0].reason, "container not created");
   assert.ok(checkComposeServices(tenant, { ...where, psFn: () => null }).every((r) => r.reason === "docker compose could not be asked"));
 });
@@ -57,4 +60,35 @@ test("the installation's own check is expected with the guard it reads the conta
   assert.ok(names.includes("self-monitor") && names.includes("docker-guard-monitor"));
   const off = composeTenant({ features: "standard", ingress: { kind: "none" } }, (t) => { t.features.selfMonitor = false; });
   assert.ok(!expectedServices(off, where).some((n) => n.includes("monitor")));
+});
+
+test("doctor: a request-only service that is stopped passes while the activator says it is idle, and fails when its last start did not work or the activator does not answer", () => {
+  const tenant = composeTenant({ features: "full", browserEgress: ["example.com"] });
+  const running = Object.fromEntries(expectedServices(tenant, where).map((name) => [name, { state: "running", health: null }]));
+  const rows = (map, lazy) => Object.fromEntries(checkComposeServices(tenant, { ...where, psFn: () => new Map(Object.entries({ ...running, ...map })), lazy }).map((r) => [r.name, r]));
+  const stopped = Object.fromEntries(LAZY_COMPOSE_SERVICES.map((name) => [name, { state: "exited", health: null }]));
+  const idle = new Map(LAZY_COMPOSE_SERVICES.map((name) => [name, { phase: "stopped", reason: null }]));
+  const all = rows(stopped, idle);
+  for (const name of LAZY_COMPOSE_SERVICES) assert.deepEqual([all[`vera-${name}`].status, all[`vera-${name}`].reason], ["pass", "stopped while idle: it starts on its first request"], name);
+  assert.equal(rows({ ...stopped, pages: { state: "created", health: null } }, idle)["vera-pages"].status, "pass", "a container that was made and never started is idle too");
+  // Its last start failed: stopped, and the reason is the activator's.
+  const failed = rows(stopped, new Map([...idle, ["pages", { phase: "failed", reason: "vera-pages stopped right after it was started (exit code 1)" }]]));
+  assert.equal(failed["vera-pages"].status, "fail");
+  assert.match(failed["vera-pages"].reason, /it did not start on its last request \(vera-pages stopped right after it was started \(exit code 1\)\)/);
+  assert.equal(failed["vera-artifacts"].status, "pass", "and only that one");
+  // No activator to start it, or none that knows it.
+  assert.match(rows(stopped, null)["vera-pages"].reason, /the activator that starts it on a request does not answer/);
+  assert.match(rows(stopped, new Map())["vera-pages"].reason, /the activator does not list it/);
+  // Not asked at all (an old caller): a stopped service is a stopped service.
+  assert.equal(rows(stopped, undefined)["vera-pages"].reason, "container is exited");
+  // A service that always runs gets no such allowance, and neither does a request-only one that is dead, paused or removed.
+  assert.equal(rows({ dispatch: { state: "exited", health: null } }, idle)["vera-dispatch"].reason, "container is exited");
+  assert.equal(rows({ pages: { state: "dead", health: null } }, idle)["vera-pages"].reason, "container is dead");
+  assert.equal(rows({ pages: { state: "running", health: "unhealthy" } }, idle)["vera-pages"].status, "fail", "running and unhealthy is still unhealthy");
+  const missing = { ...running };
+  delete missing.pages;
+  assert.equal(Object.fromEntries(checkComposeServices(tenant, { ...where, psFn: () => new Map(Object.entries(missing)), lazy: idle }).map((r) => [r.name, r]))["vera-pages"].reason, "container not created");
+  // The activator and its guard always run.
+  assert.ok(expectedServices(tenant, where).includes("activator") && expectedServices(tenant, where).includes("docker-guard-lazy"));
+  assert.equal(rows({ activator: { state: "exited", health: null } }, idle)["vera-activator"].reason, "container is exited");
 });

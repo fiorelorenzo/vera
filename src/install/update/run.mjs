@@ -20,6 +20,7 @@ import { embeddingOf } from "../../services/memory-gate/hindsight-compose.mjs";
 import { DOOR_PORT, HEAD_CONTAINER, HEAD_PID_FILE, HEAD_PORT, NEXT_CONTAINER, NEXT_PORT, SWITCH_ADMIN, SWITCH_CONTAINER, writeSwitch } from "./head-switch.mjs";
 import { runMigrations } from "./migrations.mjs";
 import { composeVolumes, dropBackups, finishInterrupted, labelVolumes } from "./volume-labels.mjs";
+import { ACTIVATOR_SERVICES } from "../lazy-services.mjs";
 import { DOOR_SERVICE, agentServices, checkVerdict, drained, establishedOn, failureKeepsRelease, headImageServices, phaseOf, recoveryOps, replaceableServices, specAgents, stepsFor } from "./plan.mjs";
 import { updateRefusal } from "./release.mjs";
 import { appendLog, backupRunning, currentRecord, previousRecord, readJson, restoreSnapshot, snapshot, updatePaths, writeJson } from "./state.mjs";
@@ -244,6 +245,11 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
   }
 
   const listServices = async () => (await composeMust([], ["config", "--services"], "listing the project's services")).stdout.split("\n").map((s) => s.trim()).filter(Boolean);
+  /** Removes the containers compose made for a service the release in place does not name, by the labels compose put on them (`compose rm` refuses a service its file does not name). */
+  const removeServiceContainers = async (name) => {
+    const ids = (await docker(["ps", "-aq", "--filter", "label=com.docker.compose.project=vera", "--filter", `label=com.docker.compose.service=${name}`])).stdout.split("\n").filter(Boolean);
+    if (ids.length) await docker(["rm", "-f", ...ids]);
+  };
   const tenantFile = () => {
     try {
       return parseYaml(readFileSync(join(L.tenantDir, "tenant.yaml"), "utf8"));
@@ -599,6 +605,8 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
       say(`replacing the services the release changed (${list.length + agents.length} looked at${agents.length ? ", the agent service included: no run is working" : ""})`);
       state.replaced = [...list, ...agents];
       state.dataStarted = state.copies.length > 0;
+      // A release from before the activator (a rollback goes to one) has no such service, and the activator that is still running holds the addresses the request-only services listen on there.
+      for (const name of ACTIVATOR_SERVICES) if (!all.includes(name)) await removeServiceContainers(name);
       await composeMust([], ["up", "-d", "--no-deps", ...agents, ...list], "replacing the services");
       state.agentsDone = agents.length > 0;
       await waitServicesHealthy(state.replaced);
@@ -766,14 +774,11 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
     },
     async "services-previous"() {
       const all = await listServices();
-      await composeMust([], ["up", "-d", "--no-deps", ...(state.agentsDone ? agentServices(all) : []), ...replaceableServices(all)], "putting the services back");
-      // A service the release added has no place in the release put back: its container would be left running, unhealthy and unknown to that release's `doctor`.
+      // A service the release added has no place in the release put back: its container would be left running, unhealthy and unknown to that release's `doctor`. It goes first: the activator the
+      // release added holds the addresses the request-only services listen on in the release put back.
       const added = (state.replaced ?? []).filter((name) => !all.includes(name));
-      for (const name of added) {
-        // By the labels compose put on it (the restored compose file no longer names the service, so `compose rm` would refuse it).
-        const ids = (await docker(["ps", "-aq", "--filter", "label=com.docker.compose.project=vera", "--filter", `label=com.docker.compose.service=${name}`])).stdout.split("\n").filter(Boolean);
-        if (ids.length) await docker(["rm", "-f", ...ids]);
-      }
+      for (const name of added) await removeServiceContainers(name);
+      await composeMust([], ["up", "-d", "--no-deps", ...(state.agentsDone ? agentServices(all) : []), ...replaceableServices(all)], "putting the services back");
       state.agentsDone = false;
     },
     async "browsers-previous"() {

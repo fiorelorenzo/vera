@@ -165,6 +165,11 @@ export function composeProfileLines(tenant, { home, tenantDir, clientsDir, env, 
   // is root's group, which is the right answer on a box whose socket is root:root and the wrong one elsewhere: so say so
   // in the file rather than guess.
   if (env.DOCKER_GID) lines.push(`DOCKER_GID=${env.DOCKER_GID}`);
+  // How long a request-only service may go without a request before the activator stops it (`install.env`; compose.yml defaults to 15, and 0 never stops one).
+  if (env.VERA_LAZY_IDLE_MINUTES !== undefined && env.VERA_LAZY_IDLE_MINUTES !== "") {
+    if (!/^\d{1,5}$/.test(env.VERA_LAZY_IDLE_MINUTES)) throw new Error(`VERA_LAZY_IDLE_MINUTES is ${JSON.stringify(env.VERA_LAZY_IDLE_MINUTES)}: a whole number of minutes, 0 or more (0 never stops a service)`);
+    lines.push(`VERA_LAZY_IDLE_MINUTES=${env.VERA_LAZY_IDLE_MINUTES}`);
+  }
   const sandboxImage = tenant.features.workspace ? sandboxImageOf(tenant, { env, outDir }) : "";
   if (sandboxImage) lines.push(`VERA_SANDBOX_IMAGE=${sandboxImage}`);
   lines.push(...mongoAuthLines(tenant, { clientsDir, outDir, data }));
