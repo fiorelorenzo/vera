@@ -170,12 +170,13 @@ the installation's root. There is no hand-made host layout, no `systemd` unit an
 `veractl up --tenant <id>` is the one command a fresh machine runs: render, `docker compose ...
 up -d`, wait (bounded) for the containers it started that are not ready, such as a hosted Google account, then for `http://127.0.0.1:3080/health` (not `/api/health`, which 404s on this build),
 `sync --write` (rewrites `modelSpecs` and remembers the voice -> agent map in
-`<state>/agents.json`), `restart api` so LibreChat reads that block, `doctor`. Never `restart`
+`<state>/agents.json`), restart the head so LibreChat reads that block (behind the door the head is rolled, not restarted in place: see below), `doctor`. Never `restart`
 in place of `up -d` for an env change: `docker compose restart` does not re-read `env_file`,
 (see Traps). The head reads `librechat.yaml` once, when it starts, and `up` restarts it before the sync when it did not start on the
 file now rendered; what it started on is `<state>/head-config.json`, written whenever this tool restarts it, never a copy of the file taken at the start of a run (the installer
 renders before it calls `up`). A server that came up after the head started is not a reason to restart it: the sync's reinitialize connects it, because the fork's
 reinitialize route clears the connection layer's circuit breaker first (without that the head answered "unreachable" for minutes after the server was healthy, and each retry deepened the backoff).
+The head's restart answers on 3080 the whole time (`src/cli/lib/head-roll.mjs`, LOR-1405): `api-next` starts on the head's own image on 3082, the door moves to it, `api` restarts on the file as it is now once its streams ended and its answers finished (bounded at two minutes), the door moves back, `api-next` goes. It is the update's own sequence (`src/install/update/head-switch.mjs`), and the Settings guard's policy allows what it asks of the daemon (`docker-guard-settings.test.mjs`). An installation with no door or no `api-next`, an update in the middle (`image.next`) or a door that does not answer for the head it names gets the plain `restart api` as before. A roll that stopped after the door moved leaves it on `api-next`, which answers, and the next apply finishes it. `up -d` itself still recreates `api` when its environment or image changed; that recreate is not rolled.
 The syncs sign in once and keep the session (`src/tenant/head-session.mjs`, `<credentials>/librechat-session`): the head allows 7 sign-ins in 5 minutes, and a few applies in a row used to reach it.
 
 The overlay image is not built by `up`: `node deploy/overlay/build.mjs --tenant <id>` stamps
