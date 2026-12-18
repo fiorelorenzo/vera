@@ -3,7 +3,7 @@
  *
  * What the assistant is doing in one conversation right now, as one value. The sources that know it are
  * scattered (the newest message's tool calls, `isSubmitting`, the pending approval, the person's open questions, the
- * conversation's runs, the live browser service's activity feed), and every surface that wants to react (the browser
+ * live browser service's activity feed), and every surface that wants to react (the browser
  * panel opening by itself, the header's browser button, a face) used to derive it again. This is the one derivation.
  *
  * Pure: `reduceActivity(previous, inputs)` is a function of its two arguments, no clock and no I/O, so a recorded turn can
@@ -12,7 +12,7 @@
  * events, so a turn resumed after a reload reads the same as one watched from its start.
  *
  * Priority, highest first: waiting for the person, driving a browser, using a tool, writing or thinking (while the turn streams),
- * a browser a worker moves between turns, failed, running tasks, idle. A turn that ended in an error reads `failed` until the next one starts.
+ * a browser a worker moves between turns, failed, idle. A turn that ended in an error reads `failed` until the next one starts.
  */
 import { ContentTypes } from 'librechat-data-provider';
 import type { Agents, TMessageContentParts } from 'librechat-data-provider';
@@ -39,7 +39,6 @@ export type Activity =
    */
   | { kind: 'browser'; profile: string; by: 'chat' | 'other'; tool?: string }
   | { kind: 'waiting'; on: WaitingOn; profile?: string }
-  | { kind: 'tasks'; count: number }
   | { kind: 'failed' };
 
 export interface ActivityState {
@@ -62,8 +61,6 @@ export interface ActivityState {
   handoffs: readonly string[];
   /** The profiles a pending browser approval is for. */
   approvals: readonly string[];
-  /** What the tasks panel holds for the person: runs waiting on an answer and questions that belong to no profile. */
-  tasksWaiting: number;
 }
 
 export const IDLE_ACTIVITY: ActivityState = {
@@ -74,7 +71,6 @@ export const IDLE_ACTIVITY: ActivityState = {
   touched: [],
   handoffs: [],
   approvals: [],
-  tasksWaiting: 0,
 };
 
 /** What the live service's activity feed says of one profile, as the head parsed it. */
@@ -109,10 +105,8 @@ export interface ActivityInputs {
   /** The newest assistant message ended in an error and nothing is streaming. */
   failed: boolean;
   pendingAction: Agents.PendingAction | null;
-  /** The person's open questions: a worker's gate or a browser's password request (`profile`). */
+  /** The person's open questions: a gate or a browser's password request (`profile`). */
   asks: ReadonlyArray<{ profile: string | null }>;
-  /** This conversation's runs, as the tasks panel lists them. */
-  runs: ReadonlyArray<{ status: 'running' | 'waiting' | 'finished' | 'failed' | 'stopped' }>;
   feed: ActivityFeed | null;
   /** The page's clock. */
   now: number;
@@ -249,8 +243,6 @@ export function sameActivity(a: Activity, b: Activity): boolean {
       return b.kind === 'browser' && a.profile === b.profile && a.by === b.by && a.tool === b.tool;
     case 'waiting':
       return b.kind === 'waiting' && a.on === b.on && a.profile === b.profile;
-    case 'tasks':
-      return b.kind === 'tasks' && a.count === b.count;
     default:
       return true;
   }
@@ -297,7 +289,6 @@ export function activityOf(inputs: ActivityInputs): {
   touched: string[];
   handoffs: string[];
   approvals: string[];
-  tasksWaiting: number;
 } {
   const call = runningCall(inputs.parts, inputs.submitting);
   const fed = drivenByFeed(inputs.feed, inputs.now);
@@ -306,9 +297,6 @@ export function activityOf(inputs: ActivityInputs): {
   const handoffs = (inputs.feed?.profiles ?? [])
     .filter((profile) => profile.running && profile.handoff && profile.handoffBy === 'other')
     .map((profile) => profile.name);
-  const taskCount = inputs.runs.filter(
-    (run) => run.status === 'running' || run.status === 'waiting',
-  ).length;
 
   const waiting = waitingOf(inputs, approvals, handoffs);
   let activity: Activity;
@@ -325,21 +313,15 @@ export function activityOf(inputs: ActivityInputs): {
     activity = { kind: 'browser', profile: fed[0], by: 'other' };
   } else if (inputs.failed) {
     activity = { kind: 'failed' };
-  } else if (taskCount > 0) {
-    activity = { kind: 'tasks', count: taskCount };
   } else {
     activity = { kind: 'idle' };
   }
-  const tasksWaiting =
-    inputs.runs.filter((run) => run.status === 'waiting').length +
-    inputs.asks.filter((ask) => ask.profile == null).length;
   return {
     activity,
     driven,
     touched: browserProfilesOf(inputs.parts),
     handoffs,
     approvals,
-    tasksWaiting,
   };
 }
 
@@ -348,7 +330,7 @@ export function activityOf(inputs: ActivityInputs): {
  * read off the inputs. The previous state is returned itself when nothing changed, so a store can skip the write.
  */
 export function reduceActivity(previous: ActivityState, inputs: ActivityInputs): ActivityState {
-  const { activity, driven, touched, handoffs, approvals, tasksWaiting } = activityOf(inputs);
+  const { activity, driven, touched, handoffs, approvals } = activityOf(inputs);
   const turn = inputs.submitting && !previous.submitting ? previous.turn + 1 : previous.turn;
   if (
     turn === previous.turn &&
@@ -357,8 +339,7 @@ export function reduceActivity(previous: ActivityState, inputs: ActivityInputs):
     sameList(driven, previous.driven) &&
     sameList(touched, previous.touched) &&
     sameList(handoffs, previous.handoffs) &&
-    sameList(approvals, previous.approvals) &&
-    tasksWaiting === previous.tasksWaiting
+    sameList(approvals, previous.approvals)
   ) {
     return previous;
   }
@@ -370,6 +351,5 @@ export function reduceActivity(previous: ActivityState, inputs: ActivityInputs):
     touched,
     handoffs,
     approvals,
-    tasksWaiting,
   };
 }

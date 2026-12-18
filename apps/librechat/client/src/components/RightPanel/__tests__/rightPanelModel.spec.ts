@@ -8,7 +8,6 @@ import {
   intentFromSearch,
   keyboardWidth,
   maxWidthFor,
-  panelFor,
   pickMode,
   readWidth,
   widthKey,
@@ -61,27 +60,21 @@ describe('widths', () => {
 describe('the width kept per panel', () => {
   beforeEach(() => localStorage.clear());
 
-  it('gives both panels one default width, so switching from one to the other moves nothing', () => {
-    expect(PANEL_DEFAULT_WIDTH.tasks).toBe(PANEL_DEFAULT_WIDTH.browser);
-  });
-
-  it('starts at the panel default and keeps each panel apart', () => {
+  it('starts at the panel default and keeps what was written, rounded', () => {
     expect(readWidth(localStorage, 'browser')).toBe(PANEL_DEFAULT_WIDTH.browser);
-    expect(readWidth(localStorage, 'tasks')).toBe(PANEL_DEFAULT_WIDTH.tasks);
     writeWidth(localStorage, 'browser', 512.4);
     expect(localStorage.getItem(widthKey('browser'))).toBe('512');
     expect(readWidth(localStorage, 'browser')).toBe(512);
-    expect(readWidth(localStorage, 'tasks')).toBe(PANEL_DEFAULT_WIDTH.tasks);
   });
 
   it('reads a kept width back inside the bounds, and falls back on anything that is not a width', () => {
-    localStorage.setItem(widthKey('tasks'), '9000');
-    expect(readWidth(localStorage, 'tasks')).toBe(PANEL_MAX_WIDTH);
-    localStorage.setItem(widthKey('tasks'), 'wide');
-    expect(readWidth(localStorage, 'tasks')).toBe(PANEL_DEFAULT_WIDTH.tasks);
-    localStorage.setItem(widthKey('tasks'), '-4');
-    expect(readWidth(localStorage, 'tasks')).toBe(PANEL_DEFAULT_WIDTH.tasks);
-    expect(readWidth(undefined, 'tasks')).toBe(PANEL_DEFAULT_WIDTH.tasks);
+    localStorage.setItem(widthKey('browser'), '9000');
+    expect(readWidth(localStorage, 'browser')).toBe(PANEL_MAX_WIDTH);
+    localStorage.setItem(widthKey('browser'), 'wide');
+    expect(readWidth(localStorage, 'browser')).toBe(PANEL_DEFAULT_WIDTH.browser);
+    localStorage.setItem(widthKey('browser'), '-4');
+    expect(readWidth(localStorage, 'browser')).toBe(PANEL_DEFAULT_WIDTH.browser);
+    expect(readWidth(undefined, 'browser')).toBe(PANEL_DEFAULT_WIDTH.browser);
   });
 });
 
@@ -105,32 +98,15 @@ describe('deep links', () => {
     expect(intentFromSearch('?browser=work&control=true', 4)?.browser?.control).toBe(false);
   });
 
-  it('?ask=<gate> alone is a question that belongs to no profile: the tasks panel', () => {
-    const intent = intentFromSearch('?ask=gate-1', 5);
-    expect(intent).toEqual({ ask: 'gate-1', stamp: 5 });
-    expect(panelFor(intent!)).toBe('tasks');
-  });
-
-  it('?task=<run> opens the tasks panel on that run, and keeps a question with it', () => {
-    expect(intentFromSearch('?task=ENG-672', 6)).toEqual({ task: 'ENG-672', ask: null, stamp: 6 });
-    expect(intentFromSearch('?task=ENG-672&ask=g1', 7)).toEqual({
-      task: 'ENG-672',
-      ask: 'g1',
-      stamp: 7,
-    });
-    expect(panelFor(intentFromSearch('?task=x', 8)!)).toBe('tasks');
-    expect(panelFor(intentFromSearch('?browser=personal', 9)!)).toBe('browser');
-  });
-
-  it('the browser wins over a task when a link names both', () => {
-    expect(intentFromSearch('?browser=personal&task=ENG-1', 10)?.browser?.profile).toBe('personal');
+  it('?ask=<gate> or ?task=<run> alone opens nothing: no panel exists for them', () => {
+    expect(intentFromSearch('?ask=gate-1', 5)).toBeNull();
+    expect(intentFromSearch('?task=ENG-672', 6)).toBeNull();
   });
 
   it('ignores a value that is not the shape a route accepts, so nothing unchecked reaches a lookup', () => {
     expect(intentFromSearch('?browser=../etc', 1)).toBeNull();
     expect(intentFromSearch('?browser=A%20B', 1)).toBeNull();
     expect(intentFromSearch('?browser=' + 'a'.repeat(41), 1)).toBeNull();
-    expect(intentFromSearch('?task=a/b', 1)).toBeNull();
     expect(intentFromSearch('?ask=%3Cscript%3E', 1)).toBeNull();
     expect(intentFromSearch('?browser=personal&ask=%3Cx%3E', 1)?.browser?.ask).toBeNull();
     expect(intentFromSearch('', 1)).toBeNull();
@@ -138,7 +114,7 @@ describe('deep links', () => {
   });
 
   it('drops only the deep-link parameters from the address, and says when there were none', () => {
-    expect(withoutDeepLink('?browser=a&control=1&ask=g&task=t&model=m&x=1')).toBe('model=m&x=1');
+    expect(withoutDeepLink('?browser=a&control=1&ask=g&model=m&x=1')).toBe('model=m&x=1');
     expect(withoutDeepLink('?browser=a')).toBe('');
     expect(withoutDeepLink('?model=m')).toBeNull();
     expect(withoutDeepLink('')).toBeNull();

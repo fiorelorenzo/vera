@@ -24,9 +24,9 @@ const MARK = /\[REDACTED:[^\]]*\]/;
 const hasControl = (text) =>
   [...text].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127);
 
-/** `waiting` for a run or a schedule, `followup` for a conversation, `related` for a memory. */
+/** `waiting` for a schedule, `followup` for a conversation, `related` for a memory. */
 function sourceOf(item) {
-  if (item.kind === 'run' || item.kind === 'schedule') {
+  if (item.kind === 'schedule') {
     return SOURCES.waiting;
   }
   if (item.kind === 'topic') {
@@ -124,9 +124,9 @@ function parseAnswer(text) {
   }
 }
 
-/** The line a prompt shows for where it comes from: the conversation, the run or the schedule it names; none for a memory. */
+/** The line a prompt shows for where it comes from: the conversation or the schedule it names; none for a memory. */
 function originOf(item) {
-  if (item.kind === 'topic' || item.kind === 'run') {
+  if (item.kind === 'topic') {
     return item.title;
   }
   if (item.kind === 'schedule') {

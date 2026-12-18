@@ -71,8 +71,6 @@ export function replay(events: Recorded[], extra: Partial<ActivityInputs> = {}) 
         return `browser:${a.profile}:${a.by}`;
       case 'waiting':
         return `waiting:${a.on}${a.profile ? `:${a.profile}` : ''}`;
-      case 'tasks':
-        return `tasks:${a.count}`;
       default:
         return a.kind;
     }
@@ -139,7 +137,6 @@ export function replay(events: Recorded[], extra: Partial<ActivityInputs> = {}) 
       failed,
       pendingAction: action,
       asks: [],
-      runs: [],
       feed,
       now: e.at,
       ...extra,

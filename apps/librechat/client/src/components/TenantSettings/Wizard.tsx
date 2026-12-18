@@ -116,7 +116,7 @@ export function Wizard({
                   {done ? (
                     <span className="sr-only">
                       {' '}
-                      ({localize('com_tenant_settings_repos_step_done')})
+                      ({localize('com_tenant_settings_wizard_step_done')})
                     </span>
                   ) : null}
                 </span>

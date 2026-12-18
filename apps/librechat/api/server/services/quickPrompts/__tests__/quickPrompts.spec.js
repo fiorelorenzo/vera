@@ -5,7 +5,6 @@ const {
   digestCollections,
   MAX_TOPICS,
   MAX_MEMORY,
-  MAX_RUNS,
   MAX_SCHEDULES,
   MAX_THREADS,
   ENDED_CHARS,
@@ -57,7 +56,6 @@ beforeEach(async () => {
 });
 
 const sources = (overrides = {}) => ({
-  listRuns: jest.fn().mockResolvedValue([]),
   listMemory: jest.fn().mockResolvedValue([]),
   ...overrides,
 });
@@ -74,28 +72,21 @@ describe('the digest', () => {
     rows.push(convo(ALICE, 'Too old', 31 * DAY, now));
     rows.push({ ...convo(ALICE, 'With a body', 1000, now), messages: ['x'], text: 'secret body' });
     await db.conversations.insertMany(rows);
-    const runs = Array.from({ length: 9 }, (_, i) => ({
-      identifier: `run-${i}`,
-      title: `Run ${i}`,
-      state: 'running',
-    }));
     const memory = Array.from({ length: 50 }, (_, i) => ({ id: `m${i}`, text: `Fact ${i}` }));
     const { items } = await buildDigest({
       ...base,
       user: { id: String(ALICE) },
       db,
       sources: sources({
-        listRuns: jest.fn().mockResolvedValue(runs),
         listMemory: jest.fn().mockResolvedValue(memory),
       }),
     });
     expect(items.filter((i) => i.kind === 'topic')).toHaveLength(MAX_TOPICS);
-    expect(items.filter((i) => i.kind === 'run')).toHaveLength(MAX_RUNS);
     expect(items.filter((i) => i.kind === 'memory')).toHaveLength(MAX_MEMORY);
     expect(JSON.stringify(items)).not.toMatch(/Too old|secret body/);
   });
 
-  it("never carries a second person's conversations, schedules or runs, or a client voice's", async () => {
+  it("never carries a second person's conversations or schedules, or a client voice's", async () => {
     await db.conversations.insertMany([
       { ...convo(ALICE, 'Alice stripe retries', 1000, now), conversationId: 'c-alice' },
       { ...convo(BOB, 'Bob private plans', 1000, now), conversationId: 'c-bob' },
@@ -146,24 +137,20 @@ describe('the digest', () => {
       status: 'error',
       scheduledFor: new Date(now - MINUTE),
     });
-    const listRuns = jest.fn(async (user) =>
-      user.id === String(BOB) ? [{ identifier: 'bob-run', state: 'running' }] : [],
-    );
     const { items } = await buildDigest({
       ...base,
       user: { id: String(ALICE) },
       db,
-      sources: sources({ listRuns }),
+      sources: sources(),
     });
     const text = JSON.stringify(items);
     expect(text).toContain('Alice stripe retries');
     expect(text).toContain('Alice weekly');
-    expect(text).not.toMatch(/Bob|bob-run|Acme|Client report/);
+    expect(text).not.toMatch(/Bob|Acme|Client report/);
     expect(items.find((item) => item.ref === 'c-alice')).toMatchObject({
       asked: 'Retry the Stripe webhook',
     });
     expect(items.find((item) => item.ref === 'c-alice')).not.toHaveProperty('ended');
-    expect(listRuns).toHaveBeenCalledWith(expect.objectContaining({ id: String(ALICE) }));
   });
 
   it('names a failed, a stopped and a due schedule, failed first, at most five', async () => {
@@ -297,7 +284,7 @@ describe('what a model answer becomes', () => {
   const items = [
     { id: 't1', kind: 'topic', ref: 'c-1', title: 'A', count: 3 },
     { id: 't2', kind: 'topic', ref: 'c-2', title: 'B', count: 1 },
-    { id: 'r1', kind: 'run', ref: 'run-1', title: 'R' },
+    { id: 'r1', kind: 'schedule', ref: 'sch-1', name: 'R' },
     { id: 'm1', kind: 'memory', text: 'x' },
   ];
 
@@ -331,10 +318,10 @@ describe('what a model answer becomes', () => {
     expect(out).toEqual([{ text: exact, source: 'related', kind: 'memory' }]);
   });
 
-  it('labels by the item, never by the model: waiting for a run, a follow-up for a conversation, related for a memory', () => {
+  it('labels by the item, never by the model: waiting for a schedule, a follow-up for a conversation, related for a memory', () => {
     const out = acceptPrompts(
       [
-        { item: 'r1', text: 'Continue the run' },
+        { item: 'r1', text: 'Continue the schedule' },
         { item: 't1', text: 'Take the first one further' },
         { item: 'm1', text: 'Use what you know' },
       ],
@@ -342,7 +329,7 @@ describe('what a model answer becomes', () => {
       4,
     );
     expect(out.map((p) => p.source)).toEqual(['waiting', 'followup', 'related']);
-    expect(out[0]).toMatchObject({ ref: 'run-1', origin: 'R' });
+    expect(out[0]).toMatchObject({ ref: 'sch-1', origin: 'R' });
     expect(out[1]).toMatchObject({ ref: 'c-1', origin: 'A' });
     expect(out[2]).not.toHaveProperty('origin');
   });
@@ -585,7 +572,6 @@ describe('what the screen reads', () => {
   const deps = (over = {}) => ({
     getSet: async (id) => sets.findOne({ user: id }),
     hasHistory: async (id) => (await db.conversations.findOne({ user: id })) != null,
-    listRuns: jest.fn().mockResolvedValue([]),
     schedules: db.schedules,
     conversations: db.conversations,
     ...over,
@@ -624,7 +610,7 @@ describe('what the screen reads', () => {
     expect((await promptsFor({ user, config, now, deps: deps() })).prompts).toEqual([]);
   });
 
-  it('drops a prompt whose run closed or whose schedule is gone, and keeps the rest', async () => {
+  it('drops a prompt whose schedule is gone and a run prompt written by an earlier version, and keeps the rest', async () => {
     await db.schedules.insertOne({
       id: 'alive',
       user: ALICE,
@@ -633,22 +619,13 @@ describe('what the screen reads', () => {
       enabled: true,
     });
     await put([
-      { text: 'Run open', source: 'waiting', kind: 'run', ref: 'run-1' },
-      { text: 'Run closed', source: 'waiting', kind: 'run', ref: 'run-2' },
+      { text: 'Run of an earlier version', source: 'waiting', kind: 'run', ref: 'run-1' },
       { text: 'Schedule alive', source: 'waiting', kind: 'schedule', ref: 'alive' },
       { text: 'Schedule gone', source: 'waiting', kind: 'schedule', ref: 'gone' },
       { text: 'Memory', source: 'related', kind: 'memory' },
     ]);
-    const listRuns = jest
-      .fn()
-      .mockResolvedValue([{ identifier: 'RUN-1', waitingOn: { question: 'q' } }]);
-    const out = await promptsFor({
-      user,
-      config: { ...config, max: 8 },
-      now,
-      deps: deps({ listRuns }),
-    });
-    expect(out.prompts.map((p) => p.text)).toEqual(['Run open', 'Schedule alive', 'Memory']);
+    const out = await promptsFor({ user, config: { ...config, max: 8 }, now, deps: deps() });
+    expect(out.prompts.map((p) => p.text)).toEqual(['Schedule alive', 'Memory']);
   });
 
   it('keeps a follow-up while its conversation stands where it was, with its conversation, and drops it once it moved on or is gone', async () => {
@@ -696,14 +673,6 @@ describe('what the screen reads', () => {
       { text: 'Old again', source: 'again', kind: 'topic' },
     ]);
     expect((await promptsFor({ user, config, now, deps: deps() })).prompts).toEqual([]);
-  });
-
-  it('keeps the run prompts when dispatch does not answer', async () => {
-    await put([{ text: 'Run open', source: 'waiting', kind: 'run', ref: 'run-1' }]);
-    const listRuns = jest.fn().mockRejectedValue(new Error('down'));
-    expect(
-      (await promptsFor({ user, config, now, deps: deps({ listRuns }) })).prompts,
-    ).toHaveLength(1);
   });
 
   it('shows nothing to a person who cleared, and a cleared person keeps nothing', async () => {

@@ -43,8 +43,6 @@ jest.mock('~/data-provider', () => ({
   usePinConversationMutation: () => ({ mutate: jest.fn() }),
 }));
 
-jest.mock('~/hooks/useTenantRuns', () => ({ useConversationAgentCounts: () => null }));
-
 jest.mock('react-router-dom', () => ({
   useParams: () => ({ conversationId: mockRouteConversationId }),
 }));

@@ -68,7 +68,6 @@ export function expressionOf(activity: Activity, listening = false): FaceExpress
     case 'writing':
       return 'thinking';
     case 'tool':
-    case 'tasks':
       return 'working';
     case 'browser':
       return 'browsing';

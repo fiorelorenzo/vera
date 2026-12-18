@@ -37,7 +37,7 @@ const MAX_CANDIDATES = 200;
  * @param {() => ReturnType<typeof digestCollections>} [deps.getDb]
  * @param {(userId: string) => Promise<object | null>} deps.loadUser the person as a plain object (`_id`, `email`, `role`)
  * @param {(user: object) => Promise<string | null> | string | null} deps.rootAgentOf the agent of the person's root voice
- * @param {{ listRuns: Function, listMemory: Function }} deps.sources
+ * @param {{ listMemory: Function }} deps.sources
  * @param {(request: object, user: object) => Promise<{ text: string, usage?: object }>} deps.complete
  * @param {() => number} [deps.now]
  * @param {{ info: Function, warn: Function }} [deps.log]

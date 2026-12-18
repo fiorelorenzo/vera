@@ -1,46 +1,24 @@
-// The handful of phrases the dispatch/escalation harness posts directly into a LibreChat
-// conversation itself, never through the model: the run-started and run-finished lines
-// `dispatch.mjs` posts around a worker's life, and the handoff-closed/handoff-
-// expired lines `escalation/handoff.mjs` posts around a browser handoff.
+// The handful of phrases the escalation, budget, routine and watch services post directly into a
+// LibreChat conversation or a push themselves, never through the model: the handoff-closed/handoff-
+// expired lines `escalation/handoff.mjs` posts around a browser handoff, the usage and health
+// pushes, and the routine and watch notices.
 // Nothing about `render-prompt.mjs`'s persona rule ("Answer in ${language} unless the person
 // you are answering writes another language") reaches these: that rule lives in the prompt
 // the model reads, and these lines are never seen by a model at all, so they defaulted to
-// English regardless of the tenant reading them (reported 2026-09-22: the first thing the owner
-// read about the very run this issue itself asked for was "started on `vera`,
-// branch ...", in English, inside an Italian conversation).
+// English regardless of the tenant reading them.
 //
 // Keyed the same way `render-prompt.mjs`'s own `languageName` reduces a BCP 47 tag (the
 // lowercased primary subtag: "it-IT" and "it" both resolve to "it"), so a tenant's `locale`
 // field drives both without a second convention. Unlike `languageName`, this table has to
 // carry full phrases, not language names, so it only holds the locales an actual tenant uses
 // today (`it`) plus `en`, the fallback for anything else: a wrapper phrase this table does not
-// carry should read as plain English, never throw and never block the underlying event (a
-// run starting or finishing) on a translation that does not exist yet.
+// carry should read as plain English, never throw and never block the underlying event on a
+// translation that does not exist yet.
 //
-// `clipReadable` and `clipToBytes` exist because the started/finished lines used to build
-// their own clip with a bare `s.slice(0, n) + "..."`: a character-count cut with no regard for
-// where a word ends, so a long task description or worker report reads as if it just stopped
-// mid-word ("Usa le skill del..."), and the trailing "..." is indistinguishable from the
-// author's own ellipsis, so a reader cannot tell "the sentence trails off" from "content is
-// missing" (a worker's own final report, and the task description that started the
-// same run, both cut this way in one live conversation, read by the owner as a broken/truncated
-// message). The counts themselves (120, 1200) were not derived from anything either: the only
-// real bounds on a chat line are the ones the transport imposes, so `clipToBytes` takes those
-// bounds (see `librechat-say.mjs`) and nothing here picks a length by feel.
+// `clipReadable` and `clipToBytes` cut a text at a word and at the only real bounds on a chat line,
+// the ones the transport imposes (see `librechat-say.mjs`); nothing here picks a length by feel.
 const STRINGS = {
   en: {
-    started: (id, repo, branch, what) => `Assignment **${id}** started on \`${repo}\`, branch \`${branch}\`: ${what}`,
-    // A research assignment has no repo and no branch.
-    startedResearch: (id, what) => `Research assignment **${id}** started: ${what}`,
-    outcomeFinished: "finished",
-    outcomeFailed: (exitCode) => (exitCode === 130 ? "stopped" : `failed (exit ${exitCode})`),
-    finished: (id, outcome, elapsed, subject) => `Assignment **${id}** ${outcome}${elapsed ? ` after ${elapsed}` : ""}: ${subject}`,
-    // A research run's id names nothing the person knows (its card is in the same thread), and the noun is the research itself. The lead is the heading without its subject, which a push leads with.
-    finishedResearchLead: (exitCode, elapsed) => `Research ${exitCode === 0 ? "finished" : exitCode === 130 ? "stopped" : `failed (exit ${exitCode})`}${elapsed ? ` after ${elapsed}` : ""}`,
-    finishedResearch: (exitCode, elapsed, subject) => `${STRINGS.en.finishedResearchLead(exitCode, elapsed)}: ${subject}`,
-    noReport: "No report was produced. Its trace is in `run_output`.",
-    // Said under a report the chat message carries only the start of (`finish-notice.mjs`).
-    reportExcerpt: "This is the start of the report: the whole of it, with its sources, is in the agents panel.",
     // The words around a tenant's own name. `legal` are the two page titles
     // (`render-legal.mjs`: "<word> · <persona>"); `pushTitle` is the title of a push whose caller
     // named no sender and whose tenant has no persona name to stand in (`librechat-say.mjs`).
@@ -153,42 +131,11 @@ const STRINGS = {
       panelRequired: "a handoff is shown in the browser panel, which is off for this installation (features.browserPanel), so nothing was opened",
       // Another person's handoff holds the one slot (several users): nothing of it is told.
       slotBusy: "the browser handoff is in use right now, try again in a few minutes",
-      // The two answers a dispatched worker's permission question offers the owner (worker-supervisor).
-      workerGateAllow: "Yes, allow",
-      workerGateDeny: "No",
-      // The two answers to the question a push that would publish changed agent configuration (.mcp.json, .claude/, ...) raises.
-      workerConfigPushAnyway: "Push it anyway",
-      workerConfigDrop: "Drop those changes",
       // The reason a handoff started from the browser panel's "take control" shows on the phone and on the screen's gate.
       panelHandoffReason: "Taking control of this browser from the browser panel",
       notAssistants: (requestedBy, deadline) => `the open handoff was requested by ${requestedBy}, not by Vera; it closes when it is answered or at ${deadline}`,
       otherProfile: (profile) => `the open handoff is on another profile (${profile}); this one has none open`,
       notRevoked: (message, deadline) => `the screen could not be closed (${message}); it is still open and expires at ${deadline}`,
-    },
-    // What a dispatched worker's permission question says to the person (`harness-local/worker-supervisor.mjs`):
-    // the action in plain words, never a tool or a run id. The command itself is shown under the question, as the agent wrote it.
-    worker: {
-      // omp's own approval question (`harness-local/approval-prompt.mjs`): the action in plain words, why omp asks in the person's settings' terms, and the command or the call as the agent wrote it under it.
-      approval: {
-        question: (what, why, detail) => `A coding agent asks before it ${what}${why ? ` (${why})` : ""}.\n\n${detail}`,
-        what: { execute: "runs a command", edit: "changes a file", delete: "deletes a file", move: "moves a file", read: "reads files", search: "searches files", fetch: "reads the web", other: "uses a tool" },
-        why: {
-          mode: "your approval settings ask before this kind of action",
-          pattern: (rule) => `a command that always asks: ${rule}`,
-          restricted: (folder) => `a folder that always asks: ${folder}`,
-          critical: "the command looks destructive",
-          target: "this file or folder has not been approved yet",
-          other: (reason) => reason,
-        },
-        forSession: "Yes, and do not ask again for this in this assignment",
-        forFolder: (folder) => `Yes, for everything in ${folder}`,
-        forFile: "Yes, for this file",
-      },
-      configTitle: "Push a branch that changes agent configuration",
-      configQuestion: (files, more) => `A coding agent is about to push a branch that changes agent configuration: ${files}${more > 0 ? ` and ${more} more` : ""}.\n\nEvery coding agent that opens this repository loads these files (MCP servers, hooks, permission rules). Push them as they are, or drop those changes from the branch and push the rest?`,
-      // The agent's plan waiting for approval and its own question, as the push and the run's row say them (the plan and the form themselves are shown in the task panel).
-      planQuestion: (title) => `A coding agent has a plan ready${title ? `: ${title}` : ""}. Read it, then approve it or ask for changes.`,
-      askQuestion: (text) => `A coding agent asks: ${text}`,
     },
     // What the scheduled-chat notifier (`routine-notify/notify.mjs`) says and who it says
     // it as. `reasons` is keyed by the head's `disabledReason` codes; `failed` and `interrupted`
@@ -241,15 +188,6 @@ const STRINGS = {
     },
   },
   it: {
-    started: (id, repo, branch, what) => `Incarico **${id}** avviato su \`${repo}\`, branch \`${branch}\`: ${what}`,
-    startedResearch: (id, what) => `Incarico di ricerca **${id}** avviato: ${what}`,
-    outcomeFinished: "completato",
-    outcomeFailed: (exitCode) => (exitCode === 130 ? "fermato" : `fallito (uscita ${exitCode})`),
-    finished: (id, outcome, elapsed, subject) => `Incarico **${id}** ${outcome}${elapsed ? ` dopo ${elapsed}` : ""}: ${subject}`,
-    finishedResearchLead: (exitCode, elapsed) => `Ricerca ${exitCode === 0 ? "completata" : exitCode === 130 ? "fermata" : `fallita (uscita ${exitCode})`}${elapsed ? ` dopo ${elapsed}` : ""}`,
-    finishedResearch: (exitCode, elapsed, subject) => `${STRINGS.it.finishedResearchLead(exitCode, elapsed)}: ${subject}`,
-    noReport: "Nessun report prodotto. La traccia è in `run_output`.",
-    reportExcerpt: "Questo è l'inizio del report: il testo intero, con le fonti, è nel pannello Agenti.",
     legal: { privacy: "Privacy", terms: "Termini" },
     pushTitle: "Assistente",
     usageAlert: {
@@ -341,35 +279,10 @@ const STRINGS = {
       noneOpen: "nessun handoff è aperto",
       panelRequired: "un handoff si mostra nel pannello del browser, che per questa installazione è spento (features.browserPanel): non ho aperto nulla",
       slotBusy: "l'handoff del browser è in uso in questo momento, riprova tra qualche minuto",
-      workerGateAllow: "Sì, consenti",
-      workerGateDeny: "No",
-      workerConfigPushAnyway: "Pubblica comunque",
-      workerConfigDrop: "Togli quelle modifiche",
       panelHandoffReason: "Prendo il controllo di questo browser dal pannello del browser",
       notAssistants: (requestedBy, deadline) => `l'handoff aperto è stato richiesto da ${requestedBy}, non dall'assistente; si chiude quando riceve risposta o alle ${deadline}`,
       otherProfile: (profile) => `l'handoff aperto è su un altro profilo (${profile}); su questo non ce n'è nessuno`,
       notRevoked: (message, deadline) => `non è stato possibile chiudere lo schermo (${message}); è ancora aperto e scade alle ${deadline}`,
-    },
-    worker: {
-      approval: {
-        question: (what, why, detail) => `Un agente di codice chiede prima di ${what}${why ? ` (${why})` : ""}.\n\n${detail}`,
-        what: { execute: "eseguire un comando", edit: "modificare un file", delete: "cancellare un file", move: "spostare un file", read: "leggere dei file", search: "cercare nei file", fetch: "leggere il web", other: "usare uno strumento" },
-        why: {
-          mode: "le tue impostazioni di approvazione chiedono prima di questo tipo di azione",
-          pattern: (rule) => `un comando che chiede sempre: ${rule}`,
-          restricted: (folder) => `una cartella che chiede sempre: ${folder}`,
-          critical: "il comando sembra distruttivo",
-          target: "questo file o questa cartella non è ancora stato approvato",
-          other: (reason) => reason,
-        },
-        forSession: "Sì, e non chiedere più per questo in questo incarico",
-        forFolder: (folder) => `Sì, per tutto ciò che c'è in ${folder}`,
-        forFile: "Sì, per questo file",
-      },
-      configTitle: "Pubblicare un ramo che cambia la configurazione degli agenti",
-      configQuestion: (files, more) => `Un agente di codice sta per pubblicare un ramo che cambia la configurazione degli agenti: ${files}${more > 0 ? ` e altri ${more}` : ""}.\n\nOgni agente di codice che apre questo repository carica questi file (server MCP, hook, regole di permesso). Li pubblico così come sono, oppure tolgo quelle modifiche dal ramo e pubblico il resto?`,
-      planQuestion: (title) => `Un agente di codice ha pronto un piano${title ? `: ${title}` : ""}. Leggilo, poi approvalo o chiedi modifiche.`,
-      askQuestion: (text) => `Un agente di codice chiede: ${text}`,
     },
     routine: {
       from: "Pianificazioni",
@@ -450,15 +363,6 @@ export function clipReadable(s, n) {
   return text.length <= n ? text : wordSafeCut(text, n);
 }
 
-/**
- * `s` on one line, cut at a word to at most `n` characters with a closing ellipsis when it did not fit, so a cut is never read as the author's own ending ("... di"): the
- * subject of a notice whose point is what follows it, where `clipReadable`'s bare cut would leave a question that stops mid-sentence.
- */
-export function excerpt(s, n) {
-  const text = String(s ?? "").replace(/\s+/g, " ").trim();
-  return text.length <= n ? text : `${wordSafeCut(text, n - 1)}…`;
-}
-
 /** First `n` characters of `text` (which is longer than `n`), backed off to the last whitespace
  * unless the cut already lands on a word end. No whitespace to back off to means one long
  * token, so it is cut hard. A trailing high surrogate is dropped so a pair is never split. */
@@ -502,7 +406,7 @@ export function clipToBytes(s, maxBytes, marker = "") {
  * A notification or a toast is plain text: an OS notification, a browser toast and a lock
  * screen never render markdown, so `**bold**`, `` `code` ``, `[link](url)` and `- item` reached
  * the owner as literal punctuation (reported 2026-09-30, on both push notifications and the
- * toast for a finished dispatch run). This is the one place the chat message's markdown is
+ * toast for a finished scheduled run). This is the one place the chat message's markdown is
  * reduced to what a reader would have seen rendered, and the result is what the inbox route
  * hands to the toast and what `librechat-say.mjs` puts in the push payload, so the client
  * and the service worker never carry a second implementation.

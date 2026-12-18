@@ -14,8 +14,6 @@ import { Constants, ContentTypes, QueryKeys } from 'librechat-data-provider';
 import type { TMessage } from 'librechat-data-provider';
 import { isSubmittingFamily, pendingApprovalActionFamily } from '@librechat/chat/react';
 import { useTenantAsks } from '~/hooks/useTenantAsks';
-import { groupRuns } from '~/hooks/useTenantRuns';
-import { useConversationRunsIndex } from '~/hooks/useTenantRunPanel';
 import store from '~/store';
 import { IDLE_ACTIVITY, nextFeedExpiry, reduceActivity } from './activityModel';
 import type { ActivityFeed, ActivityState } from './activityModel';
@@ -49,12 +47,10 @@ export function useActivitySync(feed: ActivityFeed | null): void {
     enabled: false,
   });
   const { asks } = useTenantAsks();
-  const { data: summaries } = useConversationRunsIndex(conversationId);
   const [tick, setTick] = useState(0);
 
   const response = useMemo(() => newestResponse(messages), [messages]);
   const pending = useMemo(() => asks.filter((ask) => ask.status === 'pending'), [asks]);
-  const runs = useMemo(() => groupRuns(summaries).runs, [summaries]);
 
   // The feed ages by itself: a profile stops being driven some seconds after its tabs last moved, with no new event to say so.
   useEffect(() => {
@@ -73,12 +69,11 @@ export function useActivitySync(feed: ActivityFeed | null): void {
       failed: response.errored && !submitting,
       pendingAction,
       asks: pending.map((ask) => ({ profile: ask.profile })),
-      runs,
       feed,
       now: Date.now(),
     });
     if (next !== state) {
       setState(next);
     }
-  }, [state, setState, submitting, response, pendingAction, pending, runs, feed, tick]);
+  }, [state, setState, submitting, response, pendingAction, pending, feed, tick]);
 }

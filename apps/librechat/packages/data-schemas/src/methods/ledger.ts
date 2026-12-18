@@ -33,7 +33,7 @@ export const API_KEY_PROVIDER_KINDS: readonly string[] = [
   'vertex',
 ];
 
-/** The kind a coding-agent row is tagged with (`tenantRunLedger.js`). */
+/** The kind a coding-agent row is tagged with (rows an earlier version wrote; they still count in what a person spent). */
 const CODING_AGENT_KIND = 'coding-agent';
 
 const DUPLICATE_KEY = 11000;

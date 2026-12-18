@@ -1,5 +1,5 @@
 import React from 'react';
-import { RecoilRoot, useRecoilState, useRecoilValue, useSetRecoilState } from 'recoil';
+import { RecoilRoot, useRecoilState, useRecoilValue } from 'recoil';
 import { Provider as JotaiProvider, createStore, useSetAtom } from 'jotai';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render, screen } from '@testing-library/react';
@@ -39,9 +39,6 @@ jest.mock('~/data-provider', () => ({
 }));
 let mockAsks: Array<{ status: string; profile: string | null }> = [];
 jest.mock('~/hooks/useTenantAsks', () => ({ useTenantAsks: () => ({ asks: mockAsks }) }));
-jest.mock('~/hooks/useTenantRunPanel', () => ({
-  useConversationRunsIndex: () => ({ data: undefined }),
-}));
 jest.mock('../ScreenView', () => ({ __esModule: true, default: () => null }));
 jest.mock('~/components/Chat/Asks/AskStack', () => ({ __esModule: true, default: () => null }));
 

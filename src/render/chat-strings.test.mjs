@@ -2,48 +2,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { chatStrings, clipReadable, clipToBytes, plainPreview } from "./chat-strings.mjs";
 
-test("resolves the tenant's language for the run-started announcement", () => {
-  assert.equal(
-    chatStrings("it-IT").started("ENG-458", "vera", "homebase/eng-458", "Run the eval harness"),
-    "Incarico **ENG-458** avviato su `vera`, branch `homebase/eng-458`: Run the eval harness",
-  );
-  assert.equal(
-    chatStrings("en-US").started("ENG-458", "vera", "homebase/eng-458", "Run the eval harness"),
-    "Assignment **ENG-458** started on `vera`, branch `homebase/eng-458`: Run the eval harness",
-  );
-});
-
-test("a research assignment's start line names no repo and no branch, in both languages", () => {
-  assert.equal(chatStrings("en").startedResearch("research-1a2b", "How do heat pumps age?"), "Research assignment **research-1a2b** started: How do heat pumps age?");
-  assert.equal(chatStrings("it").startedResearch("research-1a2b", "Come invecchiano le pompe di calore?"), "Incarico di ricerca **research-1a2b** avviato: Come invecchiano le pompe di calore?");
-});
-
-test("a research run's finish line is about the research, carries no run id, and says a failure's exit code", () => {
-  assert.equal(chatStrings("it").finishedResearch(0, "4 min", "Confronta i due proxy"), "Ricerca completata dopo 4 min: Confronta i due proxy");
-  assert.equal(chatStrings("it").finishedResearch(3, null, "Confronta i due proxy"), "Ricerca fallita (uscita 3): Confronta i due proxy");
-  assert.equal(chatStrings("en").finishedResearch(0, "4 min", "Compare the two proxies"), "Research finished after 4 min: Compare the two proxies");
-});
-
-test("a run the person stopped is announced as stopped, never as a failure with an exit code", () => {
-  assert.equal(chatStrings("it").outcomeFailed(130), "fermato");
-  assert.equal(chatStrings("en").outcomeFailed(130), "stopped");
-  assert.equal(chatStrings("it").finishedResearch(130, null, "Confronta"), "Ricerca fermata: Confronta");
-  assert.equal(chatStrings("en").finishedResearch(130, null, "Compare"), "Research stopped: Compare");
-});
-
-test("resolves the tenant's language for the run-finished announcement, both outcomes", () => {
-  const it = chatStrings("it");
-  assert.equal(it.outcomeFinished, "completato");
-  assert.match(it.outcomeFailed(2), /uscita 2/);
-  assert.equal(it.finished("ENG-458", it.outcomeFinished, "12 min", "Run the eval harness"), "Incarico **ENG-458** completato dopo 12 min: Run the eval harness");
-  assert.match(it.noReport, /Nessun report/);
-
-  const en = chatStrings("en");
-  assert.equal(en.outcomeFinished, "finished");
-  assert.match(en.outcomeFailed(2), /exit 2/);
-  assert.equal(en.finished("ENG-458", en.outcomeFinished, "12 min", "Run the eval harness"), "Assignment **ENG-458** finished after 12 min: Run the eval harness");
-});
-
 test("resolves the tenant's language for the handoff closed/expired announcements", () => {
   const it = chatStrings("it-IT");
   assert.match(it.handoffClosed("personal", "granted"), /Handoff su `personal` chiuso: granted/);
@@ -75,12 +33,13 @@ test("a handoff Vera asked for tells him to write, never that it resumes by itse
 test("falls back to English for a locale it does not carry, never throws", () => {
   assert.equal(chatStrings("fr-FR"), chatStrings("en"));
   assert.equal(chatStrings(undefined), chatStrings("en"));
-  assert.equal(chatStrings("").started("X", "r", "b", "w"), chatStrings("en-GB").started("X", "r", "b", "w"));
+  assert.equal(chatStrings("").handoffClosed("p", "ok"), chatStrings("en-GB").handoffClosed("p", "ok"));
 });
 
 test("reduces any BCP 47 tag to its primary subtag, case-insensitively", () => {
-  assert.equal(chatStrings("IT-it").outcomeFinished, "completato");
-  assert.equal(chatStrings("it").outcomeFinished, chatStrings("it-IT").outcomeFinished);
+  assert.equal(chatStrings("IT-it").pushTitle, chatStrings("it").pushTitle);
+  assert.equal(chatStrings("it").handoffClosed("p", "ok"), chatStrings("it-IT").handoffClosed("p", "ok"));
+  assert.match(chatStrings("IT-it").handoffClosed("p", "ok"), /chiuso/);
 });
 
 test("clipReadable cuts at the last word boundary, never mid-word", () => {

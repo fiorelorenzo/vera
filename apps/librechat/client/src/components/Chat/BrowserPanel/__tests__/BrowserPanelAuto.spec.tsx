@@ -41,9 +41,6 @@ jest.mock('~/data-provider', () => ({
 }));
 let mockAsks: Array<{ status: string; profile: string | null }> = [];
 jest.mock('~/hooks/useTenantAsks', () => ({ useTenantAsks: () => ({ asks: mockAsks }) }));
-jest.mock('~/hooks/useTenantRunPanel', () => ({
-  useConversationRunsIndex: () => ({ data: undefined }),
-}));
 jest.mock('../ScreenView', () => ({ __esModule: true, default: () => null }));
 jest.mock('~/components/Chat/Asks/AskStack', () => ({ __esModule: true, default: () => null }));
 
@@ -152,7 +149,7 @@ interface Controls {
   submitting: (value: boolean) => void;
   messages: (list: TMessage[]) => void;
   pending: (action: Agents.PendingAction | null) => void;
-  person: (panel: 'browser' | 'tasks' | null) => void;
+  person: (panel: 'browser' | null) => void;
 }
 let controls: Controls;
 const readout: {
@@ -162,7 +159,7 @@ const readout: {
   /** The last intent the head left, which the open panel has used (and dropped) since. */
   lastIntent: { browser?: { profile: string; control: boolean }; stamp: number } | null;
   strip: unknown;
-} = { panel: null, auto: null, intent: null, lastIntent: null, strip: null };
+} = { panel: null, auto: false, intent: null, lastIntent: null, strip: null };
 let intentSets = 0;
 
 /** What `RightPanelHost` does with the slot: the body of the panel that is open, given the intent the head left. */
@@ -248,7 +245,7 @@ beforeEach(() => {
   intentSets = 0;
   Object.assign(readout, {
     panel: null,
-    auto: null,
+    auto: false,
     intent: null,
     lastIntent: null,
     strip: null,
@@ -283,7 +280,7 @@ describe('the head opens the browser panel when the assistant drives a browser',
     await step(() => controls.messages([assistant([navigate])]));
     expect(readout.panel).toBe('browser');
     expect(readout.lastIntent?.browser).toMatchObject({ profile: 'browser', control: false });
-    expect(readout.auto).toEqual({ restore: null });
+    expect(readout.auto).toBe(true);
     expect(intentSets).toBe(1);
     // The picture's edge says the assistant is acting on this profile.
     expect(screen.getByTestId('browser-live-picture').getAttribute('data-driving')).toBe('true');
@@ -347,30 +344,8 @@ describe('the head opens the browser panel when the assistant drives a browser',
 
     fireEvent.click(strip);
     expect(readout.panel).toBe('browser');
-    expect(readout.auto).toBeNull();
+    expect(readout.auto).toBe(false);
     expect(screen.queryByTestId('browser-strip')).toBeNull();
-  });
-
-  it('with the tasks panel open and a task waiting for the person, the browser does not take its slot; with none, it does and gives it back', async () => {
-    const first = mount();
-    await step(() => controls.person('tasks'));
-    await step(() => controls.submitting(true));
-    await step(() => controls.messages([assistant([navigate])]));
-    expect(readout.panel).toBe('browser');
-    expect(readout.auto).toEqual({ restore: 'tasks' });
-    await step(() => controls.messages([assistant([done(navigate)], 'Done.')]));
-    await step(() => controls.submitting(false));
-    expect(readout.panel).toBe('tasks');
-    first.unmount();
-
-    // A question of no profile is waiting in the tasks panel: the browser stays out of its slot.
-    mockAsks = [{ status: 'pending', profile: null }];
-    mount();
-    await step(() => controls.person('tasks'));
-    await step(() => controls.submitting(true));
-    await step(() => controls.messages([assistant([navigate])]));
-    expect(readout.panel).toBe('tasks');
-    expect(readout.auto).toBeNull();
   });
 });
 
@@ -384,7 +359,7 @@ describe('the head closes what it opened the moment the browser work is over', (
     expect(readout.panel).toBe('browser');
     await step(() => controls.submitting(false));
     expect(readout.panel).toBeNull();
-    expect(readout.auto).toBeNull();
+    expect(readout.auto).toBe(false);
     expect(screen.queryByTestId('browser-live-closing')).toBeNull();
     expect(screen.queryByTestId('browser-live-keep-open')).toBeNull();
     expect(localStorage.getItem('browserPanelExpanded')).toBeNull();
@@ -430,7 +405,7 @@ describe('the head closes what it opened the moment the browser work is over', (
     await step(() => controls.messages([assistant([navigate])]));
     await step(() => controls.messages([assistant([done(navigate)], 'Opened it.')]));
     await step(() => controls.submitting(false));
-    expect(readout.auto).toBeNull();
+    expect(readout.auto).toBe(false);
     act(() => {
       jest.advanceTimersByTime(60_000);
     });

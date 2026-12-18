@@ -1,11 +1,8 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * The head's calls to the escalation service for a dispatched run's Orca gate: resolve
- * one with an option the person tapped in the task panel, or fetch the single-use address of the
- * screen or form a handoff or password gate points at. The service decides everything (the run and
- * the gate must be each other's, the option is read back from Orca, one answer per gate); this file
- * only carries the request with the key the head shares with it and the signed identity of the signed-in
+ * The head's calls to the escalation service: the person's open questions, their answers, and the
+ * browser handoff. The service decides everything; this file only carries the request with the key the head shares with it and the signed identity of the signed-in
  * person (`user`; an unsignable one fails closed, nothing is sent).
  *
  * The key is `BROWSER_GATE_KEY` (`x-browser-gate-key`), the one the browser card's chat routes
@@ -65,46 +62,6 @@ async function post(user, path, payload) {
     body = null;
   }
   return { status: response.status, body };
-}
-
-/** Resolves the gate a run holds with one of its options, by position. */
-async function resolveGate(user, { identifier, gateId, optionIndex, idempotencyKey }) {
-  try {
-    return await post(user, '/head/gate', { identifier, gateId, optionIndex, idempotencyKey });
-  } catch (error) {
-    logger.error('[TenantEscalationClient] /head/gate failed', error);
-    throw error;
-  }
-}
-
-/** The screen a worker's handoff gate points at: `{ ok: true, profile }` when it is open. */
-async function gateLink(user, { identifier, gateId }) {
-  try {
-    return await post(user, '/head/gate/link', { identifier, gateId });
-  } catch (error) {
-    logger.error('[TenantEscalationClient] /head/gate/link failed', error);
-    throw error;
-  }
-}
-
-/** What the agent's plan or its own question looks like: `{ status, body: { ok, kind, question, form } }`, `form` being `{ title, plan }` or `{ html }`. */
-async function gateForm(user, { identifier, gateId }) {
-  try {
-    return await post(user, '/head/gate/form', { identifier, gateId });
-  } catch (error) {
-    logger.error('[TenantEscalationClient] /head/gate/form failed', error);
-    throw error;
-  }
-}
-
-/** The person's answer to the agent's plan (`{ action: 'approve' }` or `{ action: 'refine', feedback }`) or to its form (`{ data }` or `{ cancel: true }`). */
-async function answerGateForm(user, { identifier, gateId, answer, idempotencyKey }) {
-  try {
-    return await post(user, '/head/gate/answer', { identifier, gateId, answer, idempotencyKey });
-  } catch (error) {
-    logger.error('[TenantEscalationClient] /head/gate/answer failed', error);
-    throw error;
-  }
 }
 
 /**
@@ -262,10 +219,6 @@ function openScreenSocket(user, { profile }) {
 }
 
 module.exports = {
-  resolveGate,
-  gateLink,
-  gateForm,
-  answerGateForm,
   listAsks,
   openAsksStream,
   submitSecret,

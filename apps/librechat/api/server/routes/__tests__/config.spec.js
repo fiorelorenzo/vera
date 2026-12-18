@@ -125,7 +125,6 @@ afterEach(() => {
   delete process.env.ADMIN_PANEL_URL;
   delete process.env.TENANT_MEMORY_URL;
   delete process.env.TENANT_GROUP_MEMORY_URL;
-  delete process.env.TENANT_DISPATCH_ENABLED;
   delete process.env.TENANT_ESCALATION_ENABLED;
   delete process.env.TENANT_BROWSER_PANEL;
   delete process.env.TENANT_MEMORY_API_KEY;
@@ -463,16 +462,6 @@ describe('GET /api/config', () => {
       const withGroup = await request(app).get('/api/config');
       expect(withGroup.body.memoryGroupEnabled).toBe(true);
       expect(JSON.stringify(withGroup.body)).not.toContain('banks/team');
-    });
-
-    it('should never say the head lists dispatched runs, even where a dispatch layer is rendered', async () => {
-      mockGetAppConfig.mockResolvedValue(baseAppConfig);
-      const app = createApp(mockUser);
-
-      expect((await request(app).get('/api/config')).body.dispatchEnabled).toBe(false);
-
-      process.env.TENANT_DISPATCH_ENABLED = 'true';
-      expect((await request(app).get('/api/config')).body.dispatchEnabled).toBe(false);
     });
 
     it('should say the head shows open questions in cards only where the escalation service is rendered', async () => {
@@ -1801,18 +1790,16 @@ describe('GET /api/config for several people', () => {
     delete process.env.TENANT_MODEL_PROVIDERS;
   });
 
-  it('offers the browser panel only to a person who holds browser.use, and the tasks tray to nobody', async () => {
+  it('offers the browser panel only to a person who holds browser.use', async () => {
     process.env.TENANT_ACCESS = JSON.stringify(access);
-    process.env.TENANT_DISPATCH_ENABLED = 'true';
     process.env.TENANT_BROWSER_PANEL = 'true';
     mockGetAppConfig.mockResolvedValue({ ...baseAppConfig, modelSpecs: specs });
     try {
       const sam = (await request(createApp(person('sam@example.com'))).get('/api/config')).body;
       const owner = (await request(createApp(person('owner@example.com'))).get('/api/config')).body;
-      expect([sam.dispatchEnabled, sam.browserPanelEnabled]).toEqual([false, false]);
-      expect([owner.dispatchEnabled, owner.browserPanelEnabled]).toEqual([false, true]);
+      expect(sam.browserPanelEnabled).toBe(false);
+      expect(owner.browserPanelEnabled).toBe(true);
     } finally {
-      delete process.env.TENANT_DISPATCH_ENABLED;
       delete process.env.TENANT_BROWSER_PANEL;
     }
   });

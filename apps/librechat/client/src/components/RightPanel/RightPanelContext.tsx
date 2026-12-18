@@ -76,7 +76,6 @@ export function RightPanelProvider({ children }: { children: ReactNode }) {
   const open = useRecoilValue(store.rightPanel);
   const [widths, setWidths] = useState<Record<RightPanelId, number>>(() => ({
     browser: readWidth(localStorage, 'browser'),
-    tasks: readWidth(localStorage, 'tasks'),
   }));
 
   const setWidth = useCallback((panel: RightPanelId, next: number) => {

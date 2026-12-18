@@ -4165,8 +4165,6 @@ export type TStartupConfig = {
   artifactsEnabled?: boolean;
   /** Product patch: the tenant turned quick prompts on. */
   quickPromptsEnabled?: boolean;
-  /** Product patch: this deployment has a dispatch layer, so the head lists its runs in the tasks tray. */
-  dispatchEnabled?: boolean;
   /** Product patch: this deployment has the escalation service, so the head shows the person's open questions in cards. */
   escalationEnabled?: boolean;
   /** Product patch: this deployment has a live browser service, so the browser shows in a panel beside the chat. */

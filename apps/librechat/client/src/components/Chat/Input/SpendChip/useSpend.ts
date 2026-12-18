@@ -7,11 +7,9 @@
  * pool's own pick (`GET /api/tenant/accounts/next`, docs/servers/subscription-proxy.md).
  */
 import { useEffect, useMemo, useRef } from 'react';
+import { Constants } from 'librechat-data-provider';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiBaseUrl, request } from 'librechat-data-provider';
-import { toTenantRun } from '~/hooks/useTenantRuns';
-import type { TenantRun } from '~/hooks/useTenantRuns';
-import { hasAgentsScope, useConversationRunsIndex } from '~/hooks/useTenantRunPanel';
 import { useUsageWindows } from '~/components/TenantSettings/usage/useUsage';
 import { conversationSpend, tightestWindow } from './spendModel';
 import type { ConversationCostAnswer, NextAccount } from './spendModel';
@@ -24,37 +22,28 @@ const NEXT_ACCOUNT_KEY = ['tenant-accounts', 'next'] as const;
 const SETTLE_MS = 1500;
 const DEFAULT_ALERTS = [0.8, 0.95];
 
-/**
- * The conversation's cost and the agents behind it. `cost` is the ledger's group for this conversation, asked again whenever an
- * agent ends (the key names the ended agents: the server writes an ended agent to the ledger before it adds up) and when a turn
- * ends; the agents still going are added from the same list their cards read, so the total and the cards agree.
- */
+/** The conversation ids the head's route accepts: a UUID. `new` and a conversation not saved yet have no cost. */
+const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const hasCostScope = (conversationId: string | null | undefined): conversationId is string =>
+  typeof conversationId === 'string' &&
+  conversationId !== Constants.NEW_CONVO &&
+  CONVERSATION_ID.test(conversationId);
+
+/** The conversation's cost: the ledger's group for this conversation, asked again when a turn ends. */
 export function useConversationSpend(
   conversationId: string | null | undefined,
   isSubmitting: boolean,
 ) {
   const queryClient = useQueryClient();
-  const scoped = hasAgentsScope(conversationId);
-  const id = scoped ? (conversationId ?? '') : '';
-  const { data: summaries } = useConversationRunsIndex(conversationId);
-  const runs: TenantRun[] = useMemo(() => (summaries ?? []).map(toTenantRun), [summaries]);
-  const endedKey = useMemo(
-    () =>
-      runs
-        .filter((run) => run.usage != null)
-        .map((run) => run.identifier)
-        .sort()
-        .join(','),
-    [runs],
-  );
+  const scoped = hasCostScope(conversationId);
+  const id = scoped ? conversationId : '';
   const { data: fresh, isError } = useQuery<ConversationCostAnswer>(
-    [...COST_KEY, id, endedKey],
+    [...COST_KEY, id],
     () => request.get(`${apiBaseUrl()}/api/tenant/usage/conversation/${encodeURIComponent(id)}`),
     { enabled: scoped, retry: false, staleTime: 0 },
   );
-  // The key changes each time an agent ends, and the answer for the new key takes a moment: until it lands the chip keeps the
-  // figure it had FOR THIS CONVERSATION. It never keeps another conversation's (switching, or a new chat after a costed one),
-  // which is why this is not `keepPreviousData`.
+  // After a turn the refetch takes a moment: until it lands the chip keeps the figure it had FOR THIS CONVERSATION. It never
+  // keeps another conversation's (switching, or a new chat after a costed one), which is why this is not `keepPreviousData`.
   const lastLedger = useRef<{ id: string; ledger: ConversationCostAnswer } | null>(null);
   if (scoped && fresh != null) {
     lastLedger.current = { id, ledger: fresh };
@@ -78,7 +67,7 @@ export function useConversationSpend(
     return () => clearTimeout(timer);
   }, [isSubmitting, scoped, queryClient]);
 
-  const spend = useMemo(() => conversationSpend(ledger, runs), [ledger, runs]);
+  const spend = useMemo(() => conversationSpend(ledger), [ledger]);
   return { spend, ledger, isError, loaded: ledger != null };
 }
 

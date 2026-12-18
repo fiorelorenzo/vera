@@ -9,7 +9,6 @@ import store from '~/store';
 import { RightPanelProvider } from '../RightPanelContext';
 import RightPanelHost from '../RightPanelHost';
 import { openRightPanel } from '../rightPanelBus';
-import { OPEN_AGENT_EVENT } from '~/components/Chat/Agents/agentBus';
 import { PANEL_DEFAULT_WIDTH, widthKey } from '../rightPanelModel';
 
 jest.mock('~/hooks', () => {
@@ -24,23 +23,12 @@ jest.mock('@librechat/client', () => ({
   useMediaQuery: (query: string) => (query.includes('reduced-motion') ? mockReduced : mockPhone),
 }));
 
-let mockDispatch = true;
-jest.mock('~/hooks/useTenantRunPanel', () => ({ useDispatchEnabled: () => mockDispatch }));
-
 const mockBrowserBody = jest.fn();
 jest.mock('~/components/Chat/BrowserPanel/BrowserPanelBody', () => ({
   __esModule: true,
   default: (props: { intent?: unknown }) => {
     mockBrowserBody(props);
     return <div data-testid="browser-body">{JSON.stringify(props.intent ?? null)}</div>;
-  },
-}));
-const mockTasksBody = jest.fn();
-jest.mock('~/components/Chat/Agents/AgentPanel', () => ({
-  __esModule: true,
-  default: (props: { intent?: unknown }) => {
-    mockTasksBody(props);
-    return <div data-testid="tasks-body">{JSON.stringify(props.intent ?? null)}</div>;
   },
 }));
 
@@ -58,7 +46,6 @@ function Panel() {
       <output data-testid="panel">{panel ?? 'none'}</output>
       <output data-testid="intent">{intent == null ? 'none' : 'set'}</output>
       <button onClick={() => setPanel('browser')}>open browser</button>
-      <button onClick={() => setPanel('tasks')}>open tasks</button>
       <button onClick={() => setPanel(null)}>close</button>
     </>
   );
@@ -107,9 +94,7 @@ beforeEach(() => {
   localStorage.clear();
   mockPhone = false;
   mockReduced = true;
-  mockDispatch = true;
   mockBrowserBody.mockClear();
-  mockTasksBody.mockClear();
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1600 });
 });
 afterEach(() => {
@@ -124,25 +109,11 @@ describe('one panel at a time', () => {
     expect(screen.queryByTestId('browser-body')).toBeNull();
   });
 
-  it('opening the agent panel closes the browser panel, in the same frame', async () => {
-    mount();
-    fireEvent.click(screen.getByText('open browser'));
-    expect(await screen.findByTestId('browser-body')).toBeTruthy();
-    expect(slot()?.getAttribute('data-panel')).toBe('browser');
-
-    fireEvent.click(screen.getByText('open tasks'));
-    expect(await screen.findByTestId('tasks-body')).toBeTruthy();
-    expect(screen.queryByTestId('browser-body')).toBeNull();
-    expect(screen.getAllByTestId('right-panel-column')).toHaveLength(1);
-    expect(slot()?.getAttribute('data-panel')).toBe('tasks');
-    expect(slot()?.getAttribute('aria-label')).toBe('Agent');
-  });
-
   it('closes with its button, and with Escape from inside it', async () => {
     mount();
-    fireEvent.click(screen.getByText('open tasks'));
-    await screen.findByTestId('tasks-body');
-    fireEvent.click(screen.getByRole('button', { name: 'Close the agent panel' }));
+    fireEvent.click(screen.getByText('open browser'));
+    await screen.findByTestId('browser-body');
+    fireEvent.click(screen.getByRole('button', { name: 'Close the browser panel' }));
     await waitFor(() => expect(slot()).toBeNull());
     expect(screen.getByTestId('panel').textContent).toBe('none');
 
@@ -185,20 +156,14 @@ describe('one panel at a time', () => {
   });
 
   it('draws nothing for a panel this deployment does not have', () => {
-    mockDispatch = false;
-    mount();
-    fireEvent.click(screen.getByText('open tasks'));
-    expect(slot()).toBeNull();
-    cleanup();
-    mockDispatch = true;
     mount('/c/new', { browser: false });
     fireEvent.click(screen.getByText('open browser'));
     expect(slot()).toBeNull();
   });
 });
 
-describe('the resize handle and the width kept per panel', () => {
-  async function openWith(panel: 'open browser' | 'open tasks') {
+describe('the resize handle and the width kept', () => {
+  async function openWith(panel: 'open browser') {
     mount();
     fireEvent.click(screen.getByText(panel));
     return screen.findByTestId('right-panel-handle');
@@ -222,21 +187,13 @@ describe('the resize handle and the width kept per panel', () => {
     expect(handle.getAttribute('aria-valuenow')).toBe('320');
   });
 
-  it('keeps the width per panel, in storage, and reads it back on the next visit', async () => {
+  it('keeps the width in storage, and reads it back on the next visit', async () => {
     const handle = await openWith('open browser');
     fireEvent.keyDown(handle, { key: 'ArrowLeft' });
     fireEvent.keyDown(handle, { key: 'ArrowLeft' });
     const kept = PANEL_DEFAULT_WIDTH.browser + 40;
     expect(localStorage.getItem(widthKey('browser'))).toBe(String(kept));
-    expect(localStorage.getItem(widthKey('tasks'))).toBeNull();
     expect(screen.getByTestId('right-panel-column').style.width).toBe(`${kept}px`);
-
-    // The other panel has a width of its own.
-    fireEvent.click(screen.getByText('open tasks'));
-    await screen.findByTestId('tasks-body');
-    expect(screen.getByTestId('right-panel-handle').getAttribute('aria-valuenow')).toBe(
-      String(PANEL_DEFAULT_WIDTH.tasks),
-    );
 
     // A fresh mount (a reload) starts from what was kept.
     cleanup();
@@ -247,11 +204,11 @@ describe('the resize handle and the width kept per panel', () => {
   });
 
   it('resets to the default on a double click', async () => {
-    const handle = await openWith('open tasks');
+    const handle = await openWith('open browser');
     fireEvent.keyDown(handle, { key: 'ArrowLeft', shiftKey: true });
-    expect(handle.getAttribute('aria-valuenow')).toBe(String(PANEL_DEFAULT_WIDTH.tasks + 80));
+    expect(handle.getAttribute('aria-valuenow')).toBe(String(PANEL_DEFAULT_WIDTH.browser + 80));
     fireEvent.doubleClick(handle);
-    expect(handle.getAttribute('aria-valuenow')).toBe(String(PANEL_DEFAULT_WIDTH.tasks));
+    expect(handle.getAttribute('aria-valuenow')).toBe(String(PANEL_DEFAULT_WIDTH.browser));
   });
 
   it('never grows past what leaves the chat its share beside a column', async () => {
@@ -297,10 +254,10 @@ describe('how it sits', () => {
   it('is a drawer over the chat where the row is too narrow for a column', async () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 900 });
     mount();
-    fireEvent.click(screen.getByText('open tasks'));
+    fireEvent.click(screen.getByText('open browser'));
     const drawer = await screen.findByTestId('right-panel-drawer');
     expect(slot()).toBeNull();
-    expect(screen.getByRole('dialog', { name: 'Agent' })).toBe(drawer);
+    expect(screen.getByRole('dialog', { name: 'Browser' })).toBe(drawer);
     expect(screen.getByRole('separator')).toBeTruthy();
   });
 
@@ -378,9 +335,6 @@ describe('how it sits', () => {
     expect(await screen.findByTestId('browser-body')).toBeTruthy();
     fireEvent.click(screen.getByText('close'));
     expect(localStorage.getItem('browserPanelExpanded')).toBe('false');
-    fireEvent.click(screen.getByText('open tasks'));
-    // The agent panel is never remembered, and does not overwrite the browser's own choice.
-    expect(localStorage.getItem('browserPanelExpanded')).toBe('false');
   });
 });
 
@@ -408,18 +362,10 @@ describe('deep links', () => {
     expect(screen.getByTestId('where').textContent).toBe('/c/new');
   });
 
-  it('?task=<run> opens the agent panel on that run', async () => {
-    mount('/c/abc?task=ENG-672');
-    const body = await screen.findByTestId('tasks-body');
-    expect(JSON.parse(body.textContent ?? '')).toMatchObject({ task: 'ENG-672' });
-    expect(screen.getByTestId('where').textContent).toBe('/c/abc');
-  });
-
-  it('?ask=<gate> alone opens the agent panel: a question that belongs to no profile', async () => {
-    mount('/c/new?ask=gate-7');
-    const body = await screen.findByTestId('tasks-body');
-    expect(JSON.parse(body.textContent ?? '')).toMatchObject({ ask: 'gate-7' });
-    expect(screen.queryByTestId('browser-body')).toBeNull();
+  it('?task=<run> or ?ask=<gate> alone opens nothing, and the address is cleaned of the question', async () => {
+    mount('/c/abc?ask=gate-7&keep=1');
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/c/abc?keep=1'));
+    expect(slot()).toBeNull();
   });
 
   it('a link with a malformed value opens nothing, and its parameters are still dropped', async () => {
@@ -428,9 +374,8 @@ describe('deep links', () => {
     expect(slot()).toBeNull();
   });
 
-  it('a link for a panel this deployment has not got opens nothing', async () => {
-    mockDispatch = false;
-    mount('/c/new?task=ENG-1');
+  it('a link for a browser this deployment has not got opens nothing', async () => {
+    mount('/c/new?browser=personal', { browser: false });
     await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/c/new'));
     expect(slot()).toBeNull();
   });
@@ -510,21 +455,10 @@ describe('a deep link on a route that is already mounted', () => {
 });
 
 describe('what a component can ask for', () => {
-  it("a message's reference to an agent opens the agent panel on it", async () => {
+  it('openRightPanel opens the browser panel on the profile the intent names', async () => {
     mount();
-    act(() => {
-      window.dispatchEvent(new CustomEvent(OPEN_AGENT_EVENT, { detail: 'ENG-5' }));
-    });
-    const body = await screen.findByTestId('tasks-body');
-    expect(JSON.parse(body.textContent ?? '')).toMatchObject({ task: 'ENG-5' });
-  });
-
-  it('openRightPanel opens whichever panel the intent names', async () => {
-    mount();
-    act(() => openRightPanel({ task: 'ENG-9' }));
-    expect(await screen.findByTestId('tasks-body')).toBeTruthy();
     act(() => openRightPanel({ browser: { profile: 'work', control: false, ask: null } }));
-    expect(await screen.findByTestId('browser-body')).toBeTruthy();
-    expect(screen.queryByTestId('tasks-body')).toBeNull();
+    const body = await screen.findByTestId('browser-body');
+    expect(JSON.parse(body.textContent ?? '')).toMatchObject({ profile: 'work' });
   });
 });

@@ -1,14 +1,11 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/fork.md.
  *
- * What the composer's account and cost chip shows, as pure rules: how a conversation's cost splits into the head's
- * turns and its agents, each as money really spent (an API key) or as what a plan would have cost, how an agent that still runs
- * is added in, and which window of the next turn's plan account is the one to show. The ledger's own answer
+ * What the composer's account and cost chip shows, as pure rules: the conversation's cost as money really spent (an API key)
+ * and as what a plan would have cost, and which window of the next turn's plan account is the one to show. The ledger's own answer
  * (`GET /api/tenant/usage/conversation/:id`, the same aggregation as the Usage area's conversation grouping) is the
- * source of every figure but a running agent's, which no ledger row has yet: that is what its run reports so far.
+ * source of every figure.
  */
-import type { TenantRun } from '~/hooks/useTenantRuns';
-import { runCost } from '~/components/Chat/Agents/agentModel';
 import { percentOf, windowState } from '~/components/TenantSettings/usage/model';
 import type { WindowState } from '~/components/TenantSettings/usage/model';
 
@@ -19,80 +16,34 @@ export interface ConversationCostAnswer {
   costUsd: number;
   subscriptionCostUsd: number;
   billableCostUsd: number;
-  /** The part of `costUsd` the agents started from the conversation spent, and the part of that which a plan covered. */
-  agentCostUsd: number;
-  agentSubscriptionCostUsd: number;
   subscription: boolean;
   rows: number;
-}
-
-/** A part of the cost: what an API key was charged (`spentUsd`) and what a plan covered, priced as an API key (`planUsd`). */
-export interface SpendPart {
-  spentUsd: number;
-  planUsd: number;
-}
-
-export interface ConversationSpend {
-  /** Everything: the head's turns, the agents that ended and what the agents still running report so far. */
-  totalUsd: number;
-  /** The head's own turns. */
-  turns: SpendPart;
-  /** The agents that ended (their rows are in the ledger). */
-  agents: SpendPart;
-  /** The agents still going: their reported cost so far, not yet spent nor plan (that is known when they end). */
-  running: { usd: number; count: number; unreported: number };
 }
 
 /** Money to the micro-dollar, as the ledger rounds it: sums of small floats leave noise past the sixth decimal. */
 export const micro = (value: number): number => Math.round(value * 1e6) / 1e6;
 const atLeastZero = (value: number): number => (value > 0 ? micro(value) : 0);
 
-const EMPTY_PART: SpendPart = { spentUsd: 0, planUsd: 0 };
+export interface ConversationSpend {
+  /** Everything the conversation cost, the ledger's `costUsd`. */
+  totalUsd: number;
+  /** What an API key was charged. */
+  spentUsd: number;
+  /** What a plan covered, priced as an API key. */
+  planUsd: number;
+}
 
-/**
- * The conversation's cost: the ledger's figure split in two by `agentCostUsd`, plus the running agents. The total is the
- * ledger's `costUsd` (the figure the Usage area shows for this conversation) plus the running agents' reports, nothing else, so
- * the parts always add up to it.
- */
+/** The conversation's cost: the ledger's figure split into what a key was charged and what a plan covered. */
 export function conversationSpend(
   ledger: ConversationCostAnswer | null | undefined,
-  runs: readonly Pick<TenantRun, 'status' | 'usage' | 'liveUsage'>[],
 ): ConversationSpend {
-  const running = { usd: 0, count: 0, unreported: 0 };
-  for (const run of runs) {
-    if (run.status !== 'running' && run.status !== 'waiting') {
-      continue;
-    }
-    // An agent whose usage is already on the record ended: its cost is the ledger's, never counted twice.
-    const cost = runCost(run);
-    if (cost.kind === 'final') {
-      continue;
-    }
-    running.count += 1;
-    if (cost.kind === 'live') {
-      running.usd += cost.costUsd;
-    } else {
-      running.unreported += 1;
-    }
-  }
-  running.usd = micro(running.usd);
-
   const cost = ledger?.costUsd ?? 0;
   const plan = ledger?.subscriptionCostUsd ?? 0;
-  const agentCost = ledger?.agentCostUsd ?? 0;
-  const agentPlan = ledger?.agentSubscriptionCostUsd ?? 0;
-  const turns =
-    ledger == null
-      ? EMPTY_PART
-      : {
-          spentUsd: atLeastZero(cost - plan - (agentCost - agentPlan)),
-          planUsd: atLeastZero(plan - agentPlan),
-        };
-  const agents =
-    ledger == null
-      ? EMPTY_PART
-      : { spentUsd: atLeastZero(agentCost - agentPlan), planUsd: atLeastZero(agentPlan) };
-  return { totalUsd: micro(cost + running.usd), turns, agents, running };
+  return {
+    totalUsd: atLeastZero(cost),
+    spentUsd: atLeastZero(cost - plan),
+    planUsd: atLeastZero(plan),
+  };
 }
 
 /** The plan a model needs an account of, or null for a model on a key or on the shared credential (no account to name). */

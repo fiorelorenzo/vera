@@ -17,8 +17,6 @@ import { QueryKeys, Constants } from 'librechat-data-provider';
 import type { TMessage } from 'librechat-data-provider';
 import { useAuthContext } from '~/hooks/AuthContext';
 import useLocalize from '~/hooks/useLocalize';
-import { RUNS_QUERY_KEY } from '~/hooks/useTenantRunPanel';
-import { useTenantRunsSync } from '~/hooks/useTenantRuns';
 import useTenantAsksStream from '~/hooks/useTenantAsksStream';
 import { toastLine } from '~/utils/inboxToast';
 import { onSseClosed } from '~/utils/sseClosed';
@@ -257,7 +255,6 @@ export default function useTenantInbox(isAuthenticated: boolean) {
   const lastEventIdRef = useRef<string | null>(sessionStorage.getItem(LAST_EVENT_KEY));
   const reportSeenRef = useRef<((force?: boolean) => void) | null>(null);
   const { pathname } = useLocation();
-  useTenantRunsSync(isAuthenticated);
   useTenantAsksStream(isAuthenticated);
 
   useEffect(() => {
@@ -280,9 +277,6 @@ export default function useTenantInbox(isAuthenticated: boolean) {
     const handle = (event: InboxEvent) => {
       lastEventIdRef.current = event.id;
       sessionStorage.setItem(LAST_EVENT_KEY, event.id);
-      /** A run's own lines (start, milestone, finish) arrive here as it works, so the run list is
-       * out of date from this event on: the run exists, or its state moved. */
-      void queryClient.invalidateQueries({ queryKey: RUNS_QUERY_KEY });
       const open = openConversationId();
       const isOpenConversation = open === event.conversationId;
 
@@ -356,12 +350,6 @@ export default function useTenantInbox(isAuthenticated: boolean) {
         }
       });
 
-      /** The list of runs changed on another device of this person (a finished run opened or cleared):
-       * refetch it now rather than at the next interval. Carries no run, so nothing to parse. */
-      sse.addEventListener('runs', () => {
-        void queryClient.invalidateQueries({ queryKey: RUNS_QUERY_KEY });
-      });
-
       /** A conversation answers by itself because a browser came back: the active-job list is polled again, so
        * the open conversation attaches to the run the server is admitting, and the thread is read fresh. */
       sse.addEventListener('resume', (e: MessageEvent) => {
@@ -392,7 +380,6 @@ export default function useTenantInbox(isAuthenticated: boolean) {
           void queryClient.invalidateQueries({ queryKey: [QueryKeys.messages, conversationId] });
         }
         void queryClient.invalidateQueries({ queryKey: [QueryKeys.allConversations] });
-        void queryClient.invalidateQueries({ queryKey: RUNS_QUERY_KEY });
       });
 
       /** Once per stream: an `error` or an `abort` is followed by the close that `onSseClosed` reports too. A stream the head

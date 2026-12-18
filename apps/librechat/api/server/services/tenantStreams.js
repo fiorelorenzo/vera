@@ -2,7 +2,7 @@
  * TENANT-ONLY. Never goes upstream: see docs/head/users-and-roles.md ("Several users: the tenant routes and clients carry the signed-in user", the subscription streams bullet).
  *
  * The long-lived subscription streams this head holds for open tabs: the inbox (`routes/tenant.js`), the live browser state
- * (`routes/tenantBrowser.js`), a run's log (`routes/tenantRuns.js`) and a subagent's activity (`convos.js` through
+ * (`routes/tenantBrowser.js`) and a subagent's activity (`convos.js` through
  * `packages/api/src/agents/subagentActivity.ts`). They never end by themselves, so an update that waits for "no connection
  * open" on the head it is replacing waited its whole cap for them (measured 2026-11-23: 600 s with 15 open, then 600 s
  * again). A stream registers itself here when it opens, and on `SIGUSR2` every one is ended with a normal end of the

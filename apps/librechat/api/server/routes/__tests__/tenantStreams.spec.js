@@ -12,8 +12,6 @@ const { EventEmitter } = require('node:events');
 const express = require('express');
 
 const mockLogger = { warn: jest.fn(), error: jest.fn(), info: jest.fn(), debug: jest.fn() };
-const mockListRuns = jest.fn();
-const mockRunOutput = jest.fn();
 
 jest.mock('~/models', () => ({
   getConvo: jest.fn(async () => null),
@@ -35,17 +33,7 @@ jest.mock('~/server/middleware', () => ({
 jest.mock('~/server/services/tenantIdentityGuard', () => ({
   requireIdentity: () => (_req, _res, next) => next(),
 }));
-jest.mock('~/server/services/TenantDispatchClient', () => ({
-  listRuns: (...args) => mockListRuns(...args),
-  runOutput: (...args) => mockRunOutput(...args),
-  answerRun: jest.fn(),
-  clearRun: jest.fn(),
-  clearFinishedRuns: jest.fn(),
-}));
-jest.mock('~/server/services/TenantEscalationClient', () => ({
-  resolveGate: jest.fn(),
-  gateLink: jest.fn(),
-}));
+jest.mock('~/server/services/TenantEscalationClient', () => ({}));
 
 const {
   HEAD_PID_FILE,
@@ -225,7 +213,6 @@ describe('the head delivering SIGUSR2 to its real subscription routes', () => {
     const app = express();
     app.use(express.json());
     app.use('/api/tenant', require('../tenant'));
-    app.use('/api/tenant/runs', require('../tenantRuns'));
     app.use('/api/tenant/browser', require('../tenantBrowser'));
     /** Stands for the chat answer stream: not in the registry, and it must outlive the signal. */
     app.get('/api/agents/chat/stream/:id', (req, res) => {
@@ -253,23 +240,19 @@ describe('the head delivering SIGUSR2 to its real subscription routes', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     endSubscriptionStreams();
-    mockListRuns.mockResolvedValue([{ identifier: 'ENG-7', state: 'running' }]);
-    mockRunOutput.mockResolvedValue({ output: 'one\ntwo', state: 'running', rows: [] });
   });
 
-  it('ends the inbox, browser and run streams normally, releases what they hold, and leaves a chat stream and the head alone', async () => {
+  it('ends the inbox and browser streams normally, releases what they hold, and leaves a chat stream and the head alone', async () => {
     const inbox = open(port, '/api/tenant/inbox/stream');
     const browser = open(port, '/api/tenant/browser/stream?pictures=0');
-    const run = open(port, '/api/tenant/runs/ENG-7/stream');
     const answer = open(port, '/api/agents/chat/stream/abc');
     await until(
       () =>
         inbox.text.includes('event: open') &&
         browser.text.includes('event: state') &&
-        run.text.includes('event: state') &&
         answer.text.includes('par'),
     );
-    expect(openStreamCount()).toBe(3);
+    expect(openStreamCount()).toBe(2);
     expect(live.seen.open).toBe(1);
     expect(bus.listenerCount('message')).toBeGreaterThan(0);
 
@@ -279,12 +262,12 @@ describe('the head delivering SIGUSR2 to its real subscription routes', () => {
     armDrainSignal({ file: path.join(os.tmpdir(), `head-${process.pid}.pid`), proc });
     proc.emit('SIGUSR2');
 
-    await until(() => inbox.ended && browser.ended && run.ended);
-    expect([inbox, browser, run].map((c) => c.aborted)).toEqual([false, false, false]);
+    await until(() => inbox.ended && browser.ended);
+    expect([inbox, browser].map((c) => c.aborted)).toEqual([false, false]);
     expect(openStreamCount()).toBe(0);
     // What each handler held for its stream is released: the bus listeners and the upstream request to the live service.
     await until(() => bus.listenerCount('message') === 0 && live.seen.open === 0);
-    expect(mockLogger.info).toHaveBeenCalledWith(expect.stringContaining('ended 3 subscription'));
+    expect(mockLogger.info).toHaveBeenCalledWith(expect.stringContaining('ended 2 subscription'));
 
     // The answer being written is untouched, and the head still serves.
     expect(answer.ended).toBe(false);
