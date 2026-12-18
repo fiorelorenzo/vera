@@ -53,8 +53,8 @@ export function createDocker({ bin = "docker", spawn = nodeSpawn, env = process.
     return r;
   }
 
-  /** A child whose stdout is the bytes of an entry. Reading it to the end throws when the child failed. */
-  function source(args, what, { env: childEnv, cmd = bin, cwd, okCodes } = {}) {
+  /** A child whose stdout is the bytes of an entry. Reading it to the end throws when the child failed; `onExit(code)` is called with the exit code of one that did not. */
+  function source(args, what, { env: childEnv, cmd = bin, cwd, okCodes, onExit } = {}) {
     const child = spawn(cmd, args, { env: base(childEnv), cwd, stdio: ["ignore", "pipe", "pipe"] });
     const w = watch(child, what, okCodes);
     return (async function* read() {
@@ -68,6 +68,8 @@ export function createDocker({ bin = "docker", spawn = nodeSpawn, env = process.
         if (!drained && child.exitCode === null && !child.killed) child.kill("SIGTERM");
       }
       await w.check();
+      // A code the reader accepted that is not 0 (tar's 1: a file changed while it was read) is told to whoever asked to hear of it.
+      if (onExit) onExit((await w.closed).code);
     })();
   }
 
@@ -115,6 +117,19 @@ export function createDocker({ bin = "docker", spawn = nodeSpawn, env = process.
       const r = await must(["ps", ...Object.entries(labels).flatMap(([k, v]) => ["--filter", `label=${k}=${v}`]), "--format", "{{.Names}}"], "listing containers");
       return r.stdout.split("\n").map((l) => l.trim()).filter(Boolean);
     },
+    /**
+     * What the engine says a container is: `{ status, image }` (`status` is `running`, `exited`, `created`, `paused`, `restarting` ...; `image` the reference it was created from, as written
+     * in compose.yml), or null when there is no such container. A refusal or an engine that does not answer is an error, never a "no".
+     */
+    async stateOf(name) {
+      const r = await run(["container", "inspect", "--format", "{{.State.Status}}\t{{.Config.Image}}", "--", name]);
+      if (r.code !== 0) {
+        if (/no such (container|object)/i.test(r.stderr)) return null;
+        throw new Error(`reading the state of ${name} failed (exit ${r.code}): ${tailOf(r.stderr || r.stdout)}`);
+      }
+      const [status, image] = r.stdout.trim().split("\t");
+      return { status, image };
+    },
     async isRunning(name) {
       const r = await run(["container", "inspect", "--format", "{{.State.Running}}", "--", name]);
       return r.code === 0 && r.stdout.trim() === "true";
@@ -140,7 +155,7 @@ export function createDocker({ bin = "docker", spawn = nodeSpawn, env = process.
    * that lets root read a file another user made 0600, and no network (`helper.mjs`, the one definition of it: the Settings guard allows exactly that shape). Mounted at /vol,
    * not /data: the image may be the database's, which declares volumes under /data.
    */
-  api.tarVolumeOut = (volume, image) => source(volumeReadArgs(volume, image), `reading the volume ${volume}`, { okCodes: [0, 1] });
+  api.tarVolumeOut = (volume, image, { onExit } = {}) => source(volumeReadArgs(volume, image), `reading the volume ${volume}`, { okCodes: [0, 1], onExit });
 
   /** Which of `paths` exist under the host directory `where`, asked through a container that mounts it (a directory this process does not see itself). */
   api.pathsPresent = async (where, image, paths) => {
@@ -154,10 +169,10 @@ export function createDocker({ bin = "docker", spawn = nodeSpawn, env = process.
    * Some paths of a directory this process cannot read itself (a directory of another home) as a tar, through a throwaway container that mounts it
    * read-only: `where` is a host directory. Exit 1 of tar ("a file changed while it was read") is a warning, as for a local tar.
    */
-  api.tarPathsOut = (where, image, { paths = ["."], excludes = [], what = String(where) } = {}) => source(
+  api.tarPathsOut = (where, image, { paths = ["."], excludes = [], what = String(where), onExit } = {}) => source(
     ["run", "--rm", "--network", "none", "--user", "1000:1000", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true", "--mount", `type=bind,src=${where},dst=/vol,readonly`, "--entrypoint", "tar", image, "-C", "/vol", "--numeric-owner", ...excludes.map((e) => `--exclude=${e}`), "-cf", "-", "--", ...paths],
     `reading ${what}`,
-    { okCodes: [0, 1] },
+    { okCodes: [0, 1], onExit },
   );
 
   /**

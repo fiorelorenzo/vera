@@ -28,3 +28,12 @@ test("a step that fails ends the backup with its error, and the later steps are 
   await assert.rejects(writeBackup({ about: { tenantId: "t" }, steps: [failing, later], sink: sink(), secret }), /dumping Hindsight's database failed/);
   assert.equal(opened, false);
 });
+
+test("what a step says while it is read that its copy is not a snapshot is logged as a warning and handed back, and the backup still completes", async () => {
+  const noisy = { meta: { kind: "volume", key: "compose:openwa-data", volume: "vera_openwa-data" }, open: async function* (report) { yield Buffer.from("x"); report("files of the volume vera_openwa-data changed while they were read"); } };
+  const logged = [];
+  const result = await writeBackup({ about: { tenantId: "t" }, steps: [noisy, step("mongo", "head", "y")], sink: sink(), secret, log: (l) => logged.push(l) });
+  assert.deepEqual(result.warnings, [{ entry: "volume:compose:openwa-data", text: "files of the volume vera_openwa-data changed while they were read" }]);
+  assert.ok(logged.includes("warning: volume:compose:openwa-data: files of the volume vera_openwa-data changed while they were read"));
+  assert.equal(result.manifest.entries.length, 2);
+});

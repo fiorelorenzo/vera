@@ -1,13 +1,8 @@
 [
  {
   "method": "GET",
-  "url": "/v1.54/containers/vera-librechat/json",
-  "label": "is running"
- },
- {
-  "method": "GET",
-  "url": "/v1.54/containers/json?filters=%7B%22label%22%3A%7B%22com.vera.browser.profile%3Dchat%22%3Atrue%2C%22com.vera.browser.tenant%3Dvera%22%3Atrue%7D%7D",
-  "label": "running with labels"
+  "url": "/v1.54/containers/vera-hindsight/json",
+  "label": "container state"
  },
  {
   "method": "GET",
@@ -18,16 +13,6 @@
   "method": "GET",
   "url": "/v1.54/volumes/vera_librechat-data",
   "label": "volume labels"
- },
- {
-  "method": "POST",
-  "url": "/v1.54/containers/vera-librechat/stop?t=30",
-  "label": "stop"
- },
- {
-  "method": "POST",
-  "url": "/v1.54/containers/vera-librechat/start",
-  "label": "start"
  },
  {
   "method": "POST",
@@ -1255,47 +1240,6 @@
   "label": "target remove"
  },
  {
-  "method": "GET",
-  "url": "/v1.54/containers/vera-librechat/json",
-  "label": "exec in container"
- },
- {
-  "method": "POST",
-  "url": "/v1.54/containers/vera-librechat/exec",
-  "body": {
-   "User": "",
-   "Privileged": false,
-   "Tty": false,
-   "AttachStdin": true,
-   "AttachStderr": true,
-   "AttachStdout": true,
-   "DetachKeys": "",
-   "Env": [
-    "MDB=LibreChat",
-    "MUSER=",
-    "MPASS="
-   ],
-   "WorkingDir": "",
-   "Cmd": [
-    "sh",
-    "-c",
-    "echo \"$MDB\""
-   ]
-  },
-  "label": "exec in container"
- },
- {
-  "method": "POST",
-  "url": "/v1.54/exec/4c98161489d12274396862310debf4822cee44d8fa1118dc9e96fc4515868d63/start",
-  "upgrade": true,
-  "label": "exec in container"
- },
- {
-  "method": "GET",
-  "url": "/v1.54/exec/4c98161489d12274396862310debf4822cee44d8fa1118dc9e96fc4515868d63/json",
-  "label": "exec in container"
- },
- {
   "method": "POST",
   "url": "/v1.54/containers/create",
   "body": {
@@ -1413,6 +1357,87 @@
   },
   "label": "bind read",
   "refusedByGuard": true
+ },
+ {
+  "method": "GET",
+  "url": "/v1.54/containers/vera-hindsight/json",
+  "label": "exec pg_dump in Hindsight's container"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/containers/vera-hindsight/exec",
+  "body": {
+   "User": "",
+   "Privileged": false,
+   "Tty": false,
+   "AttachStdin": false,
+   "AttachStderr": true,
+   "AttachStdout": true,
+   "DetachKeys": "",
+   "Env": null,
+   "WorkingDir": "",
+   "Cmd": [
+    "python3",
+    "-c",
+    "import glob, json, os, sys\nhome = \"/home/hindsight/.pg0\"\ninfo = json.load(open(home + \"/instances/hindsight/instance.json\"))\nbin = sorted(glob.glob(home + \"/installation/*/bin\"))[-1]\nenv = dict(os.environ, PGPASSWORD=info[\"password\"])\ntool = bin + \"/\" + sys.argv[1]\nos.execve(tool, [tool, \"-h\", \"127.0.0.1\", \"-p\", str(info[\"port\"]), \"-U\", info[\"username\"], \"-d\", info[\"database\"]] + sys.argv[2:], env)",
+    "pg_dump",
+    "--format=custom",
+    "--no-owner"
+   ]
+  },
+  "label": "exec pg_dump in Hindsight's container"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/exec/cca774ee470400e3b0e252bcbab7415fecdb548d20ef604363a7cff2043b26db/start",
+  "upgrade": true,
+  "label": "exec pg_dump in Hindsight's container"
+ },
+ {
+  "method": "GET",
+  "url": "/v1.54/exec/cca774ee470400e3b0e252bcbab7415fecdb548d20ef604363a7cff2043b26db/json",
+  "label": "exec pg_dump in Hindsight's container"
+ },
+ {
+  "method": "GET",
+  "url": "/v1.54/containers/vera-mongo/json",
+  "label": "exec mongodump in the database's container"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/containers/vera-mongo/exec",
+  "body": {
+   "User": "",
+   "Privileged": false,
+   "Tty": false,
+   "AttachStdin": true,
+   "AttachStderr": true,
+   "AttachStdout": true,
+   "DetachKeys": "",
+   "Env": [
+    "MDB=LibreChat",
+    "MUSER=vera",
+    "MPASS=pw"
+   ],
+   "WorkingDir": "",
+   "Cmd": [
+    "sh",
+    "-c",
+    "exec mongodump --quiet --archive --gzip --host 127.0.0.1 --port 27017 --db \"$MDB\" ${MUSER:+--username \"$MUSER\" --password \"$MPASS\" --authenticationDatabase admin}"
+   ]
+  },
+  "label": "exec mongodump in the database's container"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/exec/94b252f86e1f32793794d2786906b43b7fec3e910973dc2b6c178c8ac91b30c8/start",
+  "upgrade": true,
+  "label": "exec mongodump in the database's container"
+ },
+ {
+  "method": "GET",
+  "url": "/v1.54/exec/94b252f86e1f32793794d2786906b43b7fec3e910973dc2b6c178c8ac91b30c8/json",
+  "label": "exec mongodump in the database's container"
  },
  {
   "method": "POST",

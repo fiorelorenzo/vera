@@ -8,6 +8,7 @@ import { installPlan, treeStep } from "./sources.mjs";
 import { Writable } from "node:stream";
 import { writeBackup } from "./run.mjs";
 
+const HINDSIGHT = "ghcr.io/vectorize-io/hindsight:1.2.1@sha256:abc";
 const never = new Proxy({}, { get: () => () => { throw new Error("the engine was asked to read a directory through a container"); } });
 
 test("with a list of what the service has mounted, a tree under it is read here or is not there, and a tree outside it is an error, not a smaller copy", async () => {
@@ -87,7 +88,7 @@ test("Hindsight's entry says which embedding model made its vectors: the stamp, 
     mongo: { container: "vera-mongo", db: "LibreChat" }, composeVolumes: ["hindsight-data"], project: "vera",
   };
   for (const [running, entry] of [[false, "volume:compose:hindsight-data"], [true, "postgres:hindsight"]]) {
-    const docker = { listVolumes: async () => [], volumeLabels: async () => ({}), pathsPresent: async () => [], tarVolumeOut: () => null, isRunning: async () => running };
+    const docker = { listVolumes: async () => [], volumeLabels: async () => ({}), pathsPresent: async () => [], tarVolumeOut: () => null, stateOf: async () => ({ status: running ? "running" : "exited", image: HINDSIGHT }) };
     const modelOf = async () => {
       const step = (await installPlan(ctx, { docker })).find((s) => `${s.meta.kind}:${s.meta.key}` === entry);
       assert.ok(step, `the plan has ${entry} when Hindsight ${running ? "runs" : "does not run"}`);
@@ -118,7 +119,7 @@ function runningInstallation() {
   const reads = [];
   const forbidden = (what) => async () => { throw new Error(`a backup of a running installation must not ${what}`); };
   const docker = {
-    isRunning: async () => true,
+    stateOf: async () => ({ status: "running", image: HINDSIGHT }),
     listVolumes: async () => ["vera--shop--profile"],
     volumeLabels: async () => ({}),
     pathsPresent: async () => [],
@@ -151,6 +152,7 @@ test("the head's database is dumped by mongodump and Hindsight's by pg_dump, eac
   assert.equal(mongo.meta.encoding, "mongodump-archive-gzip");
   const postgres = steps.find((s) => s.meta.kind === "postgres");
   assert.equal(postgres.meta.encoding, "pg_dump-custom");
+  assert.equal(postgres.meta.hindsightImage, HINDSIGHT, "the entry names the Hindsight that made the schema: a restore loads it only into the same one");
   assert.ok(!steps.some((s) => s.meta.key === "compose:hindsight-data"), "Hindsight's volume is not copied as files while its database runs");
   for await (const _ of mongo.open()) void _;
   for await (const _ of postgres.open()) void _;
@@ -165,7 +167,7 @@ test("the head's database is dumped by mongodump and Hindsight's by pg_dump, eac
 
 test("a Hindsight that is not running is read as its volume's files: a stopped database is a consistent copy, and nothing is started for it", async () => {
   const { ctx, docker, root } = runningInstallation();
-  docker.isRunning = async (name) => name !== "vera-hindsight";
+  docker.stateOf = async () => ({ status: "exited", image: HINDSIGHT });
   const steps = await installPlan(ctx, { docker, visible: [root] });
   assert.ok(steps.some((s) => s.meta.kind === "volume" && s.meta.key === "compose:hindsight-data"));
   assert.ok(!steps.some((s) => s.meta.kind === "postgres"));
@@ -176,4 +178,45 @@ test("an installation with no Hindsight volume has no memory entry, running or n
   docker.volumeLabels = async (name) => (name === "vera_hindsight-data" ? null : {});
   const steps = await installPlan(ctx, { docker, visible: [root] });
   assert.ok(!steps.some((s) => s.meta.kind === "postgres" || s.meta.key === "compose:hindsight-data"));
+});
+
+test("Hindsight's files are copied only from a container that has stopped or was never started; a container in any other state is an error, and one that starts before the read stops it", async () => {
+  const { ctx, docker, root } = runningInstallation();
+  const kinds = async () => (await installPlan(ctx, { docker, visible: [root] })).filter((s) => /hindsight/.test(s.meta.key)).map((s) => `${s.meta.kind}:${s.meta.key}`);
+  for (const status of ["exited", "created"]) {
+    docker.stateOf = async () => ({ status, image: HINDSIGHT });
+    assert.deepEqual(await kinds(), ["volume:compose:hindsight-data"], status);
+  }
+  docker.stateOf = async () => null;
+  assert.deepEqual(await kinds(), ["volume:compose:hindsight-data"], "no container at all: nothing writes to the volume");
+  for (const status of ["restarting", "paused", "removing", "dead"]) {
+    docker.stateOf = async () => ({ status, image: HINDSIGHT });
+    await assert.rejects(installPlan(ctx, { docker, visible: [root] }), new RegExp(`Hindsight is ${status}`), status);
+  }
+  // Stopped when the plan is made, started by the time its files are read: not read.
+  let status = "exited";
+  docker.stateOf = async () => ({ status, image: HINDSIGHT });
+  const files = (await installPlan(ctx, { docker, visible: [root] })).find((s) => s.meta.key === "compose:hindsight-data");
+  status = "running";
+  await assert.rejects(async () => { for await (const _ of files.open(() => {})) void _; }, /Hindsight started \(running\) after the backup was planned.*run the backup again/);
+  status = "exited";
+  const chunks = [];
+  for await (const c of files.open(() => {})) chunks.push(c);
+  assert.equal(Buffer.concat(chunks).toString(), "volume vera_hindsight-data", "still stopped: its files are read");
+});
+
+test("a tar that exits 1 on a tree or a volume read while its service runs is reported by name, and a clean one says nothing", async () => {
+  const { ctx, docker, root } = runningInstallation();
+  let exit = 1;
+  docker.tarVolumeOut = (volume, _image, { onExit }) => (async function* read() { yield Buffer.from(volume); onExit(exit); })();
+  docker.stateOf = async () => ({ status: "exited", image: HINDSIGHT });
+  const steps = await installPlan(ctx, { docker, visible: [root] });
+  const said = [];
+  for (const step of steps.filter((s) => s.meta.kind === "volume")) for await (const _ of step.open((text) => said.push(`${step.meta.key}: ${text}`))) void _;
+  assert.ok(said.some((t) => /^compose:openwa-data: files of the volume vera_openwa-data changed while they were read, so its copy is not a snapshot/.test(t)));
+  assert.equal(said.length, steps.filter((s) => s.meta.kind === "volume").length);
+  said.length = 0;
+  exit = 0;
+  for (const step of steps.filter((s) => s.meta.kind === "volume")) for await (const _ of step.open((text) => said.push(text))) void _;
+  assert.deepEqual(said, []);
 });

@@ -173,7 +173,7 @@ export function createBackups({ stateDir, audit, tenantNow, docker = createDocke
       // This service has the administrator's home and the services' home (read-only) mounted, and a Docker guard that starts no container mounting any other host path.
       const steps = await installPlan(ctx, { docker, visible: [ctx.home, ctx.svcHome] });
       sink = directory.open(name);
-      await writeBackup({
+      const written = await writeBackup({
         about: { tenantId: ctx.tenantId },
         steps,
         sink: sink.stream,
@@ -184,6 +184,8 @@ export function createBackups({ stateDir, audit, tenantNow, docker = createDocke
       const { bytes } = await sink.finish();
       sink = null;
       outcome = { ...outcome, ok: true, name, bytes };
+      // What a step said while it ran that the copy is not a snapshot of (files of a running service that changed as they were read): the copy is whole and restorable, the owner is told.
+      if (written.warnings.length) outcome.warnings = written.warnings.slice(0, 10).map((w) => `${w.entry}: ${w.text}`);
       job.phase = "pruning";
       await prune(directory, scheduleOf(readRecord()).keep);
     } catch (err) {
@@ -192,7 +194,7 @@ export function createBackups({ stateDir, audit, tenantNow, docker = createDocke
     } finally {
       outcome.finishedAt = now().toISOString();
       writeRecord({ ...readRecord(), last: outcome });
-      audit.record({ actor: caller ?? null, action: scheduled ? "backup.scheduled" : "backup.run", target: job.id, outcome: outcome.ok ? "ok" : "failed", detail: { name: outcome.name, bytes: outcome.bytes } });
+      audit.record({ actor: caller ?? null, action: scheduled ? "backup.scheduled" : "backup.run", target: job.id, outcome: outcome.ok ? "ok" : "failed", detail: { name: outcome.name, bytes: outcome.bytes, warnings: outcome.warnings?.length ?? 0 } });
       job.releaseLock();
       current = null;
       arm();

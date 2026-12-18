@@ -213,6 +213,7 @@ export async function runBackupCommand(argv, { env = process.env, log = console.
     const { bytes } = await sink.finish();
     log("");
     log(`Backup written: ${join(outDir, name)} (${(bytes / 1024 / 1024).toFixed(1)} MiB, ${result.manifest.entries.length} entries).`);
+    if (result.warnings.length) log(`${result.warnings.length} part${result.warnings.length === 1 ? "" : "s"} changed while ${result.warnings.length === 1 ? "it was" : "they were"} read, since the services kept running (${result.warnings.map((w) => w.entry).join(", ")}): the copy is whole, but a file written at that moment can be torn. Take another when nobody is using them if that matters.`);
     log(secret.key ? `It is opened with the key file (fingerprint ${keyFingerprint(secret.key)}), which is not stored anywhere by this command.` : "It is opened with the passphrase you gave, which is not stored anywhere.");
     log("Keep that secret somewhere that is not this machine: without it the copy cannot be opened, and nothing can recover it.");
     return 0;

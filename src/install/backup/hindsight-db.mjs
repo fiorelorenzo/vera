@@ -12,7 +12,8 @@ const RUN_TOOL = [
   'info = json.load(open(home + "/instances/hindsight/instance.json"))',
   'bin = sorted(glob.glob(home + "/installation/*/bin"))[-1]',
   'env = dict(os.environ, PGPASSWORD=info["password"])',
-  'os.execve(bin + "/" + sys.argv[1], [sys.argv[1], "-h", "127.0.0.1", "-p", str(info["port"]), "-U", info["username"], "-d", info["database"]] + sys.argv[2:], env)',
+  'tool = bin + "/" + sys.argv[1]',
+  'os.execve(tool, [tool, "-h", "127.0.0.1", "-p", str(info["port"]), "-U", info["username"], "-d", info["database"]] + sys.argv[2:], env)',
 ].join("\n");
 
 /** What `docker exec` runs in the container: the tool, by name, with the connection filled in. */
@@ -22,7 +23,22 @@ const inContainer = (tool, args) => ["python3", "-c", RUN_TOOL, tool, ...args];
 export const dumpArgs = (container = HINDSIGHT_CONTAINER) => ["exec", container, ...inContainer("pg_dump", ["--format=custom", "--no-owner"])];
 
 /**
- * Puts a dump back over the database of a Hindsight that has just migrated an empty volume: what the dump holds replaces what is there (`--clean`), in one transaction, so a dump that
- * does not load leaves the database as the migration made it. Reads the dump on stdin.
+ * Empties the database of a Hindsight that has just migrated an empty volume: every extension and every schema but the system's, `public` made again. What the migration made is the
+ * schema of the Hindsight that is running, which a dump of another release's can differ from; loaded over it, the dump would leave the newer tables and objects and bring an older
+ * migration record, and the next start would not know what it found. One transaction: a failure leaves the migrated database as it was.
+ */
+const RESET_SQL = [
+  "BEGIN;",
+  "DO $$ DECLARE r record; BEGIN",
+  "FOR r IN SELECT extname FROM pg_extension WHERE extname <> 'plpgsql' LOOP EXECUTE format('DROP EXTENSION IF EXISTS %I CASCADE', r.extname); END LOOP;",
+  "FOR r IN SELECT nspname FROM pg_namespace WHERE nspname NOT LIKE 'pg\\_%' AND nspname <> 'information_schema' LOOP EXECUTE format('DROP SCHEMA IF EXISTS %I CASCADE', r.nspname); END LOOP;",
+  "CREATE SCHEMA public;",
+  "END $$;",
+  "COMMIT;",
+].join(" ");
+export const resetArgs = (container = HINDSIGHT_CONTAINER) => ["exec", container, ...inContainer("psql", ["--quiet", "--set=ON_ERROR_STOP=1", `--command=${RESET_SQL}`])];
+
+/**
+ * Puts a dump into the database `resetArgs` emptied, in one transaction, so a dump that does not load leaves it empty and the restore fails (`--exit-on-error`). Reads the dump on stdin.
  */
 export const restoreArgs = (container = HINDSIGHT_CONTAINER) => ["exec", "-i", container, ...inContainer("pg_restore", ["--clean", "--if-exists", "--no-owner", "--exit-on-error", "--single-transaction"])];

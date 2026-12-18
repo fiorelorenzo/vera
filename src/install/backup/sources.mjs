@@ -45,13 +45,22 @@ export const COMPOSE_VOLUMES = [
 /** Whether the tenant runs the hosted service a volume belongs to (a volume with no `hosted` is carried always). */
 const hostsService = (tenant, spec) => !spec.hosted || (tenant?.servers ?? []).some((s) => s?.hosted?.kind === spec.hosted);
 
+/**
+ * What a tar that exits 1 says: a file changed while it was read. It is not a failure (the files of a running service are copied as they are), but the copy of that tree or volume is not
+ * a snapshot, so whoever runs the backup is told which one (`report`, the writer's warning).
+ */
+const changedWhileRead = (what, report) => (code) => {
+  if (code === 1) report?.(`files of ${what} changed while they were read, so its copy is not a snapshot: a file written at that moment can be torn`);
+};
+
 /** A tar of `paths` under `base`, read here when this process can, else through a throwaway container that mounts `base` read-only. */
-export function treeSource({ base, paths, excludes = [] }, { docker, image, what }) {
+export function treeSource({ base, paths, excludes = [] }, { docker, image, what, report }) {
+  const onExit = changedWhileRead(what, report);
   if (readable(base)) {
-    return docker.source(["-C", base, "--numeric-owner", ...excludes.map((e) => `--exclude=${e}`), "-cf", "-", "--", ...paths], `reading ${what}`, { cmd: "tar", okCodes: [0, 1] });
+    return docker.source(["-C", base, "--numeric-owner", ...excludes.map((e) => `--exclude=${e}`), "-cf", "-", "--", ...paths], `reading ${what}`, { cmd: "tar", okCodes: [0, 1], onExit });
   }
   if (!image) throw new Error(`backup: ${base} cannot be read from here, and this service may not start a container that reads it`);
-  return docker.tarPathsOut(base, image, { paths, excludes, what });
+  return docker.tarPathsOut(base, image, { paths, excludes, what, onExit });
 }
 
 /**
@@ -75,7 +84,7 @@ export async function treeStep({ key, base, paths, whole = false, excludes = [],
   const meta = { kind: "tree", key, paths: whole ? [] : present, whole };
   if (excludes.length) meta.excludes = excludes;
   if (note) meta.note = note;
-  return { meta, open: () => treeSource({ base, paths: present, excludes }, { docker, image: through, what: `${key} (${base})` }) };
+  return { meta, open: (report) => treeSource({ base, paths: present, excludes }, { docker, image: through, what: `${key} (${base})`, report }) };
 }
 
 /** The tenant's git history as a `git fast-export` stream restricted to the tenant's own directory, or null when there is none to carry. */
@@ -104,20 +113,34 @@ export function mongoStep({ container, user, password, db }, { docker }) {
  * Hindsight's memory as a `pg_dump` of its Postgres, taken inside its container while it answers: a consistent snapshot of every schema, with no stop. It is what `embedding` (the model that
  * made the vectors) belongs to, as for the volume it replaces. Hindsight's own volume also holds the embedding model's download, which a restored Hindsight fetches again.
  */
-export function postgresStep({ container = HINDSIGHT_CONTAINER, embedding }, { docker }) {
-  const meta = { kind: "postgres", key: "hindsight", encoding: "pg_dump-custom" };
+export function postgresStep({ container = HINDSIGHT_CONTAINER, embedding, hindsightImage }, { docker }) {
+  // `hindsightImage` is the Hindsight that made the schema: a dump loads only into a database made by the same one (`restore.mjs`).
+  const meta = { kind: "postgres", key: "hindsight", encoding: "pg_dump-custom", hindsightImage };
   if (embedding) meta.embedding = embedding;
   return { meta, open: () => docker.source(dumpArgs(container), "dumping Hindsight's database") };
 }
 
 /**
- * Hindsight's memory: dumped by its own database while it runs; its volume's files when it does not run (a stopped database is a consistent set of files, and a dump needs a server to ask).
- * Null when the installation has no Hindsight volume.
+ * Hindsight's memory: dumped by its own database while it runs; its volume's files when its container has stopped or was never started (`exited`, `created`, or no container: a stopped
+ * database is a consistent set of files, and a dump needs a server to ask). Any other state (restarting, paused, being removed) is neither, and is an error to try again from. Null when the
+ * installation has no Hindsight volume.
+ *
+ * The state is read when the plan is made and again when the files are about to be read: a Hindsight that started in between would be read mid-write, so the copy stops.
  */
 export async function hindsightStep({ volume, logical, embedding, image }, { docker }) {
   if ((await docker.volumeLabels(volume)) === null) return null;
-  if (await docker.isRunning(HINDSIGHT_CONTAINER)) return postgresStep({ embedding }, { docker });
-  return volumeStep({ key: `compose:${logical}`, volume, logical, role: "compose", image, embedding }, { docker });
+  const state = await docker.stateOf(HINDSIGHT_CONTAINER);
+  if (state?.status === "running") return postgresStep({ embedding, hindsightImage: state.image }, { docker });
+  if (state && !["exited", "created"].includes(state.status)) throw new Error(`backup: Hindsight is ${state.status}, so neither its database can be dumped nor its files copied: try again when it is running or stopped`);
+  const files = await volumeStep({ key: `compose:${logical}`, volume, logical, role: "compose", image, embedding }, { docker });
+  if (!files) return null;
+  const open = files.open;
+  files.open = async function* guarded(report) {
+    const now = await docker.stateOf(HINDSIGHT_CONTAINER);
+    if (now && now.status !== "exited" && now.status !== "created") throw new Error(`backup: Hindsight started (${now.status}) after the backup was planned, and a database that runs is not copied as files: run the backup again`);
+    yield* open(report);
+  };
+  return files;
 }
 
 /** A docker volume's files, with the labels it carries (a made browser profile is nothing but these). */
@@ -128,7 +151,7 @@ export async function volumeStep({ key, volume, logical, role, image, embedding 
   if (logical) meta.logical = logical;
   // Hindsight's vectors belong to the model that made them: a restore onto a release that configures another is refused (`restore.mjs`).
   if (embedding) meta.embedding = embedding;
-  return { meta, open: () => docker.tarVolumeOut(volume, image) };
+  return { meta, open: (report) => docker.tarVolumeOut(volume, image, { onExit: changedWhileRead(`the volume ${volume}`, report) }) };
 }
 
 /** The names of the browser profile volumes (and their workspaces) the tenant owns. */

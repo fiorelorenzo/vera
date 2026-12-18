@@ -18,7 +18,7 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 
 import { join } from "node:path";
 import { openArchive, readEntry } from "./format.mjs";
 import { ContextError, installContext, HINDSIGHT_CONTAINER, MONGO_CONTAINER, BROWSER_OWNER_LABEL, BROWSER_TENANT_LABEL } from "./context.mjs";
-import { restoreArgs } from "./hindsight-db.mjs";
+import { resetArgs, restoreArgs } from "./hindsight-db.mjs";
 import { firstMismatch, validateManifest } from "./manifest.mjs";
 import { LEGACY_EMBEDDING, renderedEmbedding, writeStamp } from "../update/reembed.mjs";
 
@@ -164,6 +164,12 @@ export async function restoreBackup({ open, secret, stateDir, docker, deps, forc
   const backedUp = memory ? memory.embedding ?? LEGACY_EMBEDDING : null;
   if (backedUp !== null && backedUp !== renderedEmbedding()) {
     throw new RestoreError(`the memory in this backup was embedded with ${backedUp} and this release configures ${renderedEmbedding()}, so every recall of the restored memory would answer with the wrong memories. Restore it onto the release it was taken under (install that release, restore, then update), or restore a backup taken since this release`);
+  }
+  // The same for the Hindsight that made a dump: its migrations built the schema in the dump, and a Hindsight of another release migrates an empty database to another one. The dump is loaded
+  // only into the release that made it; to go to a newer one, install the old, restore, then update (the update migrates the data).
+  const dumped = manifest.entries.find((e) => e.kind === "postgres");
+  if (dumped && dumped.hindsightImage !== ctx.hindsightImage) {
+    throw new RestoreError(`the memory in this backup was dumped from ${dumped.hindsightImage ?? "a Hindsight the backup does not name"} and this release runs ${ctx.hindsightImage ?? "no Hindsight"}, which would migrate a new database to another schema than the dump's. Restore it onto the release it was taken under (install that release, restore, then update)`);
   }
   if (dryRun) {
     log(`[dry-run] would stop the installation, replace ${manifest.entries.map((e) => `${e.kind}:${e.key}`).join(", ")}, then start it again`);
@@ -332,8 +338,9 @@ async function restoreMongo(entry, ctx, docker, { log, sleep }) {
 }
 
 /**
- * Hindsight's volume is emptied and Hindsight started on it, so that it makes its database and migrates it as it does on a first start; once it answers (a migration is over), the dump is
- * loaded over that database. Hindsight is stopped again: the `up` that ends the restore starts it, on the restored data. The embedding model it downloads on that first start is not in the copy.
+ * Hindsight's volume is emptied and Hindsight started on it, so that it makes its database and migrates it as it does on a first start; once it answers (a migration is over), that database
+ * is emptied and the dump is loaded into it (`hindsight-db.mjs`). A dump that does not load fails the restore. Hindsight is stopped again: the `up` that ends the restore starts it, on the
+ * restored data. The embedding model it downloads on that first start is not in the copy.
  */
 async function restorePostgres(entry, ctx, docker, { log, sleep }) {
   const volume = `${ctx.project}_hindsight-data`;
@@ -345,6 +352,7 @@ async function restorePostgres(entry, ctx, docker, { log, sleep }) {
   log("waiting for Hindsight to make its database (it downloads its embedding model the first time) ...");
   await waitFor(() => docker.healthOf(HINDSIGHT_CONTAINER).then((h) => h === "healthy"), "Hindsight", 900_000, sleep);
   log("loading Hindsight's database ...");
+  await docker.must(resetArgs(), "emptying the database Hindsight migrated");
   await docker.sink(restoreArgs(), "loading Hindsight's database", entry.stream);
   await docker.stop([HINDSIGHT_CONTAINER]);
 }

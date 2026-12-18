@@ -12,6 +12,7 @@ import { treeSource } from "./sources.mjs";
 import { readStamp, renderedEmbedding } from "../update/reembed.mjs";
 
 const PASS = { passphrase: "a long enough passphrase" };
+const HINDSIGHT_IMAGE = "ghcr.io/vectorize-io/hindsight:1.2.1@sha256:abc";
 
 /** An installation as `veractl install` leaves it, in a temp directory: only what a restore reads. */
 function installation(id = "vera") {
@@ -22,7 +23,7 @@ function installation(id = "vera") {
   const config = join(home, ".config/vera");
   const product = join(root, "product");
   mkdirSync(join(product, "deploy/compose"), { recursive: true });
-  writeFileSync(join(product, "deploy/compose/compose.yml"), "name: vera\nservices:\n  mongodb:\n    image: mongo:8.0.20\nvolumes:\n  librechat-data:\n  hindsight-data:\n");
+  writeFileSync(join(product, "deploy/compose/compose.yml"), "name: vera\nservices:\n  mongodb:\n    image: mongo:8.0.20\n  hindsight:\n    image: " + HINDSIGHT_IMAGE + "\nvolumes:\n  librechat-data:\n  hindsight-data:\n");
   for (const dir of [state, join(state, "data"), join(state, "push"), join(config, "tenants", id), join(config, "credentials", id), join(svc, ".local/state"), join(state, "artifacts-none")]) mkdirSync(dir, { recursive: true });
   writeFileSync(join(config, "tenants", id, "tenant.yaml"), `id: ${id}\n`);
   writeFileSync(join(config, "credentials", id, "JWT_SECRET"), "fresh-secret\n", { mode: 0o600 });
@@ -224,10 +225,10 @@ function databaseEngine({ hindsightVolume = true } = {}) {
   return docker;
 }
 
-const databaseEntries = async (embedding = renderedEmbedding()) => [
+const databaseEntries = async (embedding = renderedEmbedding(), hindsightImage = HINDSIGHT_IMAGE) => [
   { meta: { kind: "tree", key: "push", paths: [], whole: true }, bytes: await tarOf([["subscriptions.json", "[1]"]]) },
   { meta: { kind: "mongo", key: "head", db: "LibreChat", encoding: "mongodump-archive-gzip" }, bytes: Buffer.from("the mongodump archive") },
-  { meta: { kind: "postgres", key: "hindsight", encoding: "pg_dump-custom", embedding }, bytes: Buffer.from("the pg_dump archive") },
+  { meta: { kind: "postgres", key: "hindsight", encoding: "pg_dump-custom", hindsightImage, embedding }, bytes: Buffer.from("the pg_dump archive") },
 ];
 
 test("a backup in the new format is restored: the head's dump goes back with mongorestore and Hindsight's with pg_restore, Hindsight made afresh and healthy first, each stopped again after", async () => {
@@ -243,6 +244,9 @@ test("a backup in the new format is restored: the head's dump goes back with mon
   assert.ok(mongo.args.includes("vera-mongo") && mongo.args.some((a) => /exec mongorestore .*--archive --gzip --drop/.test(a)), "mongorestore in the database's container");
   assert.equal(memory.bytes, "the pg_dump archive");
   assert.deepEqual(memory.args.slice(0, 3), ["exec", "-i", "vera-hindsight"]);
+  const reset = docker.calls.find((c) => /DROP SCHEMA/.test(c));
+  assert.ok(reset && /DROP EXTENSION/.test(reset) && /CREATE SCHEMA public/.test(reset), "the database Hindsight migrated is emptied, extensions and schemas, before the dump goes in");
+  assert.ok(docker.calls.indexOf(reset) < docker.calls.findIndex((c) => /^load .*pg_restore/.test(c)));
   assert.ok(memory.args.includes("pg_restore") && memory.args.includes("--clean") && memory.args.includes("--single-transaction"), "pg_restore into Hindsight's own database, in one transaction");
   const at = (re) => {
     const i = docker.calls.findIndex((c) => re.test(c));
@@ -291,4 +295,32 @@ test("a new-format backup whose memory was embedded with another model than this
     (err) => err instanceof RestoreError && /embedded with local:default and this release configures/.test(err.message),
   );
   assert.ok(!docker.calls.some((c) => / stop$/.test(c) || c.startsWith("stop ")), "the installation was not stopped");
+});
+
+test("a dump made by another Hindsight than this release runs is refused before anything is stopped or written, and so is one that does not say which", async () => {
+  for (const [hindsightImage, said] of [["ghcr.io/vectorize-io/hindsight:1.1.0@sha256:def", /dumped from ghcr\.io\/vectorize-io\/hindsight:1\.1\.0.* and this release runs ghcr\.io\/vectorize-io\/hindsight:1\.2\.1.*release it was taken under/s], [null, /dumped from a Hindsight the backup does not name/]]) {
+    const fx = installation();
+    const file = await archiveOf(fx.root, { entries: await databaseEntries(renderedEmbedding(), hindsightImage) });
+    const docker = databaseEngine();
+    await assert.rejects(restoreBackup({ open: () => createReadStream(file), secret: PASS, stateDir: fx.state, docker, deps: deps(), force: true, sleep: async () => {} }), (err) => err instanceof RestoreError && said.test(err.message));
+    assert.ok(!docker.calls.some((c) => / stop$/.test(c) || c.startsWith("stop ") || /up -d|DROP SCHEMA/.test(c)), "nothing was stopped, started or emptied");
+    assert.equal(readStamp(fx.state), null, "nothing was written");
+  }
+});
+
+test("a dump that pg_restore cannot load fails the restore and nothing after it runs: it is not reported as restored", async () => {
+  const fx = installation();
+  const file = await archiveOf(fx.root, { entries: await databaseEntries() });
+  const docker = databaseEngine();
+  const sink = docker.sink;
+  docker.sink = async (args, what, readable, opts) => {
+    if (args.some((a) => a === "pg_restore")) {
+      for await (const chunk of readable) void chunk;
+      throw new Error("loading Hindsight's database failed (exit 1): pg_restore: error: could not execute query");
+    }
+    return sink(args, what, readable, opts);
+  };
+  const record = [];
+  await assert.rejects(restoreBackup({ open: () => createReadStream(file), secret: PASS, stateDir: fx.state, docker, deps: deps(record), force: true, skipUp: true, sleep: async () => {} }), /loading Hindsight's database failed.*pg_restore/);
+  assert.deepEqual(record, ["render"], "the restore stopped there: no image was built, nothing was started");
 });

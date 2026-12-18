@@ -37,7 +37,8 @@ export function mongoAddress(uri) {
 export function composeVolumes(composeFile) {
   const doc = parseYaml(readFileSync(composeFile, "utf8"));
   const image = String(doc.services?.mongodb?.image ?? "");
-  return { project: String(doc.name ?? "vera"), volumes: Object.keys(doc.volumes ?? {}), mongoImage: image.startsWith("mongo:") ? image : null };
+  const hindsight = doc.services?.hindsight?.image;
+  return { project: String(doc.name ?? "vera"), volumes: Object.keys(doc.volumes ?? {}), mongoImage: image.startsWith("mongo:") ? image : null, hindsightImage: typeof hindsight === "string" ? hindsight : null };
 }
 
 /** Raw tenant file fields this module needs, from the tenant's own directory. */
@@ -85,6 +86,8 @@ export function installContext({ stateDir }) {
     project: compose.project,
     composeVolumes: compose.volumes,
     mongoImage: compose.mongoImage,
+    // The Hindsight this installation's release runs: the only one a dump of Hindsight's database is loaded into (`restore.mjs`).
+    hindsightImage: compose.hindsightImage,
     helperImage: env.VERA_SERVICES_IMAGE || compose.mongoImage,
     home: env.VERA_HOME,
     svcHome,
