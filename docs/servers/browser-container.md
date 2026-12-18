@@ -195,7 +195,7 @@ no other.
   Name it in `credentials:` and in the mount's `transport.env`.
 - Rotating the master changes every derived bearer; the next `up` sees the credential digest
   differ and replaces the container (volumes kept), then re-run `veractl browser token`. The services that are given the master
-  (dispatch, escalation, the broker and the live reader) are replaced by the same `up`.
+  (escalation, the broker and the live reader) are replaced by the same `up`.
 
 ## tenant.yaml
 
@@ -250,10 +250,10 @@ the old name's volumes until they are copied. Stop the old browser, make the new
 (`com.vera.browser=true`, `com.vera.browser.tenant=<tenant>`, `com.vera.browser.profile=<new name>`), copy both volumes across,
 write the new bearer (`veractl browser token --tenant <id> --voice <new name>`) and its `credentials:` line, then `veractl up`. The old
 volumes are left for the operator to delete. `up` starts again every service that reads the `containerBrowser` block when it started (the browser broker and
-its guard, the live browser reader, escalation, dispatch, the Settings service and its guard) and no other: each carries a digest of that block and of its credential
+its guard, the live browser reader, escalation, the Settings service and its guard) and no other: each carries a digest of that block and of its credential
 copies as the label `com.vera.inputs`, so a changed block makes compose recreate exactly those, and no `docker restart` by hand is needed.
 
-`features.browser` gives a tenant its browsers and nothing else: it does not delegate unless `features.dispatch` is on too. The
+`features.browser` gives a tenant its browsers and nothing else: The
 neutral prompt applies, never the corpus. A login wall on a container voice is solved by a person taking the screen ("The screen a person takes over", below).
 
 The `browser-broker` service carries `VERA_TENANT` and resolves its profiles through `browserLifecycleFor(tenant)`, which drives the containers.
@@ -281,19 +281,19 @@ On the host, `harness-container` implements the two interface methods and one le
   signed identity, the record that must still be open, every socket cut within two seconds of the record closing), sending the profile's own bearer on the upstream request
   (`screenHeaders`, derived from the master secret it holds). No link is minted and no port is published beyond the
   one every container profile already has. A profile that is not running has no screen to hand over: starting it is the broker's (it alone is behind the Docker guard),
-  so the dispatch service asks the broker's `POST /ensure` first, as the browser shim does.
+  so the escalation service asks the broker's `POST /ensure` first, as the browser shim does.
 - `handoffEnd({ profile })` shuts the screen. A browser that is not running has none open and is not an error; a refusal leaves the handoff open for the reaper.
 - `isPinned({ name })` asks `status`: a profile whose screen is open or watched is pinned, so the idle sweep does not stop the browser under a person, and a cookie import
   keeps off it.
 - `screenDriver(name)` is what the full-screen fit uses (`src/services/escalation/screen-fit.mjs`): `xrandr` and a CDP session whose `send` carries the three window
   commands, both through the front with the profile's bearer. The fit's record on disk says `remote`, so a restart of the escalation service restores a container's display; a browser that has stopped answers like a display that is gone, and the record is dropped.
 
-Neither the escalation service nor the dispatch service holds the Docker socket for this: they hold the tenant's master secret (`containerBrowser.secretFile`, mounted
-into both by the compose render) and derive the profile's bearer from it, like the broker and Settings do. No Docker request is new, so `docker-guard` is unchanged: the
+The escalation service does not hold the Docker socket for this: it holds the tenant's master secret (`containerBrowser.secretFile`, mounted
+into it by the compose render) and derives the profile's bearer from it, like the broker and Settings do. No Docker request is new, so `docker-guard` is unchanged: the
 container is run with the same flags as before (the display is in `/tmp`, which is already a tmpfs, and Xtigervnc needs no capability), and the guard's fixture still
 accepts exactly that.
 
-A handoff the dispatch service asks for records the PID namespace it was written in beside its owner's PID. On a compose install the escalation service reaps handoffs from a
+A handoff records the PID namespace it was written in beside its owner's PID. On a compose install the escalation service reaps handoffs from a
 container of its own, where that PID means nothing, so it does not close a handoff for an owner it cannot see: such a handoff ends by its deadline, by "I'm done" or by the
 person's close, never by a reaper that looked up a PID in the wrong namespace.
 
@@ -323,12 +323,12 @@ containerBrowser:
   for by name. A volume counts only when it is exactly what `create` writes (this tenant's, named for the profile its label says, a port that is a port, never a
   voice's name); the rest of the machine's volumes are never read as profiles.
 - **Removing one.** `remove` (Settings' Remove, `DELETE /v1/browsers/:name`) deletes the browser container and its egress sidecar (stopped by the removal), the network, the profile volume (cookies, logins, history) and the workspace volume, each only when it carries this product's owner label; a profile volume that is not a made profile's is left alone. A voice of the tenant file is refused (`not_removable`) and so is a profile a person holds the screen of (`profile_busy`). The Settings guard (`DOCKER_GUARD_MODE=settings`) allows a `DELETE` of a browser object under the tenant's prefix except for a voice's, so the one service that removes profiles cannot be pointed at the operator's.
-- **A screen handoff on a made profile.** On the compose profile only the broker and Settings reach Docker, each through a guard: the escalation service and the dispatch
-  server do not, so they cannot read the volume labels themselves. Where the daemon cannot be asked they ask the broker, which answers `GET /made` on the address
+- **A screen handoff on a made profile.** On the compose profile only the broker and Settings reach Docker, each through a guard: the escalation service does not, so it cannot read
+  the volume labels itself. Where the daemon cannot be asked it asks the broker, which answers `GET /made` on the address
   `BROWSER_BROKER_URL` already names for `POST /ensure` (`{ "profiles": [{ "name", "port", "purpose" }] }`, read fresh from the labels; a daemon the broker cannot read is a
   502, never an empty list). A handoff, its end, the full-screen fit and the profile list then find a made profile as they find a voice's; a name nobody made is
   still refused by name, and when neither the daemon nor the broker can be asked the refusal says so. A process that reaches the daemon (Settings, the
-  broker itself) never asks the broker. Who may use a made profile is in Settings' record of it (`<state>/settings/browser-profiles.json`), which on the compose profile the dispatch, escalation and
+  broker itself) never asks the broker. Who may use a made profile is in Settings' record of it (`<state>/settings/browser-profiles.json`), which on the compose profile the escalation, browser-broker and
   browser-live services read from the Settings directory mounted read-only at `/run/vera/settings` (`BROWSER_PROFILE_RECORDS_FILE`): the services' home is not the administrator's, so without
   the mount a made profile would be nobody's to use, and a handoff on it would read as not open.
 - **`create`** makes the volume and starts nothing: an empty profile costs a volume until it is used. The name is Settings' (lowercase letters, digits and dashes,
@@ -374,7 +374,7 @@ What this does not do. It does not prove a site considers the profile signed in 
 
 ## The raw debugging door
 
-`/cdp-raw` on the front's published port is Chrome's own DevTools surface for a person's coding agents (the head's machine relay and the broker's `/raw/<profile>` reach it; nothing else is meant to):
+`/cdp-raw` on the front's published port is Chrome's own DevTools surface for a person's own tools on their machines (the head's machine relay and the broker's `/raw/<profile>` reach it; nothing else is meant to):
 
 - HTTP, proxied to Chrome's own loopback port: `GET /cdp-raw/json/version`, `GET /cdp-raw/json/list` and `/cdp-raw/json`, `PUT` (or `GET`) `/cdp-raw/json/new?<url>`, `GET /cdp-raw/json/close/<id>`, `GET /cdp-raw/json/activate/<id>`. Chrome's other endpoints (`/json/protocol`) and other verbs are refused.
 - WebSocket: `/cdp-raw/devtools/browser/<id>` and `/cdp-raw/devtools/page/<id>`, piped both ways byte for byte once Chrome has answered the upgrade; no cap on a frame (a screenshot is large).
@@ -396,23 +396,20 @@ shows; it cannot decide who opens a TCP connection to a port). What the containe
 
 - **A bearer per profile, derived, never shared.** `HMAC-SHA256(master, "vera-browser:<tenant>:<profile>")`. A profile's front takes only its own: the other profile's bearer, another
   tenant's bearer for the same name and the master itself are all a 401 on `/mcp`, `/cdp`, `/screen` and the screen's `/websockify` upgrade (`front.test.mjs`, "a bearer derived for one
-  profile opens none of another profile's doors"). The master is a file in the credential root: the four services that derive bearers (dispatch, escalation, the browser broker and the
-  live reader) each get their own read-only copy, the Settings service reads the whole root (it is the administrator's side), and no agent container gets any of it. A coding agent's container gets only the worktree, its repository's git directory, what the run staged and its own login directory, over a network of its
-  own, with the environment the run names (`agent-container.mjs`); the agents' Docker guard refuses a bind outside the dispatch roots; and a tenant file that names a browser's bearer
-  or the master in `containerHarness.workerEnv` does not load (`compose-profile.mjs`).
+  profile opens none of another profile's doors"). The master is a file in the credential root: the three services that derive bearers (escalation, the browser broker and the
+  live reader) each get their own read-only copy, the Settings service reads the whole root (it is the administrator's side), and no other container gets any of it: a sandbox run mounts its own folder and home only.
 - **The front's doors.** Everything that can change the browser needs the bearer: `/mcp`, `/cdp`, `/screen`, and the screen's WebSocket, which are all bearer-checked (the screen is the
   whole browser: while a handoff held it open, anything that reached the port could otherwise type into it). Chrome's own debugging port is never published, and `/json/new`, `/json/close` and
   the CDP socket are not served at all. Only `/health` takes no bearer: a process that can open a TCP connection to the port learns that the browser is up and nothing else.
-- **A worker cannot open the connection.** The front is published on `127.0.0.1:<port>` of the host by the egress sidecar, and a worker runs on the agents' internal network (`vera-agent-runs`, whose only way out is its run's egress proxy; the route-out bridge is `vera-agents`,
-  172.30.5.0/24), a bridge of its own: not the host's loopback, and not the default bridge the sidecars sit on (Docker keeps bridge networks apart).
+- **A neutral container cannot open the connection.** The front is published on `127.0.0.1:<port>` of the host by the egress sidecar, and another container runs on a bridge of its own (the proof's, 172.30.5.0/24):
+  not the host's loopback, and not the default bridge the sidecars sit on (Docker keeps bridge networks apart).
 - **The isolation proof** (`deploy/install/browser-isolation-proof.sh`) starts two people's browsers in a throwaway
-  Docker-in-Docker, memory off, the second person's screen held open by a handoff, and three workers of the first person, made with a worker's confinement, on the agents' network, on
+  Docker-in-Docker, memory off, the second person's screen held open by a handoff, and three neutral containers of the first person (unprivileged, with nothing else of the product in them), on a bridge of their own, on
   the default bridge and on the host's network, given the second person's port, the first person's own bearer and the master secret. The first cannot connect to anything; the other two
   get a 404 for `/json/new`, `/json/close` and the CDP socket and a 401 for every call to `/mcp`, `/cdp`, `/screen` and `/websockify`; no page is opened in the second person's browser
   and no cookie planted.
 
-What this does not do. A process that holds a person's own bearer is that person's, wherever it runs: the bearer is the whole credential, so a worker must never be given one (a run is given
-none). `/health` is open to anything that reaches the port. The browser broker's `/ensure`, `/state` and `/made` want the service key the head and the services share (`x-browser-gate-key`), and a
+What this does not do. A process that holds a person's own bearer is that person's, wherever it runs: the bearer is the whole credential, so no other container is given one. `/health` is open to anything that reaches the port. The browser broker's `/ensure`, `/state` and `/made` want the service key the head and the services share (`x-browser-gate-key`), and a
 call that carries a signed identity is held to the profiles that person may use. The egress sidecar's proxy port cuts every peer that is not the browser container it serves. And all of it is a boundary against a process of another person's
 agents, not against the host: whoever holds the Docker socket or the master secret holds every browser.
 

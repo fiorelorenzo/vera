@@ -45,8 +45,7 @@ before they reach for the server.
 ## A billing vendor, read-only
 
 A billing connector (`billing-production`, `payments-production`) is the same decision for a
-different reason: the voice sees the same records as a coding worker started in the client's
-project, and nothing it does should change one.
+different reason: the voice sees the client's real billing records, and nothing it does should change one.
 
 - The key is a restricted key named for the read-only role, created in the vendor's console in live
   mode through the client's browser profile (`docs/servers/browser-profile.md`): every resource on

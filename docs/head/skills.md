@@ -1,6 +1,6 @@
 # Skills in the head
 
-How the head loads and shows skills. A skill is a directory with a `SKILL.md`; the head reads the product's skills, the team's, each person's own library and the learned ones, hot-reloads them when files change, and shows everything that reaches the signed-in person on the Skills page. What skills are, who writes them and how they reach coding agents is in `docs/skills.md`; this page is the head's side, with the lines an upstream merge must keep.
+How the head loads and shows skills. A skill is a directory with a `SKILL.md`; the head reads the product's skills, the team's, each person's own library and the learned ones, hot-reloads them when files change, and shows everything that reaches the signed-in person on the Skills page. What skills are, who writes them and how they reach a person's machines is in `docs/skills.md`; this page is the head's side, with the lines an upstream merge must keep.
 
 ## The deployment-skills hot reload
 

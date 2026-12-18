@@ -95,8 +95,7 @@ Both routes need the shared key described under "Accepted residual risk" below.
    standing approval for a class on a site.
 4. **The shim still holds.** `decide` (`POST /browser-gate`) approves a gated call only against that one-shot approval,
    once. Without one it refuses at once, with no gate, no push and no link, in words that tell the model the chat
-   asks first and to call again exactly as before. A call from a worker or a scheduled run has no chat, so its
-   refusal says so and tells it to stop. Handoff, password and worker gates are untouched.
+   asks first and to call again exactly as before. A call from a scheduled run has no chat, so its refusal says so and tells it to stop. Handoff and password gates are untouched.
 
 The answer is **a yes for that call only**: a retry with a different argument, another page open, or another rule matching is
 asked again, and `BROWSER_APPROVAL_MS` bounds how long an unused yes stays valid. `BROWSER_ASK_MS` (6 hours) is how long an ask is remembered for `chat-decision` and for the idempotent replay.
@@ -237,14 +236,11 @@ password appears.
   including for a call that would have been allowed and before a question would have been asked.
   The shim then reports how a call it let through ended (`POST /browser-gate/outcome`), a second
   row against the same decision. That report is best effort: the action has already happened.
-- **Who started the run is not an argument.** The shim reads `BROWSER_INITIATOR` (`person`,
-  `worker`, `scheduled`, `memory`; unset means `unknown`, never `person`; the LibreChat mounts set
+- **Who started the run is not an argument.** The shim reads `BROWSER_INITIATOR` (`person`, `worker`, `scheduled`, `memory`; `worker` is kept for an unattended agent and nothing sets it now; unset means `unknown`, never `person`; the LibreChat mounts set
   `person` in the rendered `librechat.yaml` and `render-librechat.mjs`)
   and `BROWSER_RUN_ID` from the environment its launcher gave it and sends them with every
   call; the server never looks at the tool arguments for either. A value outside the kinds
-  stops the shim at start, and a bad one on the wire is stored as `unknown`. Whatever launches a
-  shim for a dispatched worker, a schedule or a memory pass has to set them; nothing does today,
-  because a worker reaches a profile through the broker's raw door and does not pass through this shim.
+  stops the shim at start, and a bad one on the wire is stored as `unknown`. Whatever launches a shim for an unattended agent, a schedule or a memory pass has to set them; nothing does today.
 - **Accepted residual risk.** `/browser-gate` has always been an unauthenticated loopback
   endpoint (the shim runs in a host-networked container, so a secret would have to live in that
   container's environment too). `/browser-gate/outcome` and `/browser-gate/snapshot` (a process that can post one can blind the head's
@@ -276,26 +272,19 @@ Shipping the log anywhere else is out of scope.
 
 ### How a gate reaches the person's phone, and where it is answered
 
-A browser confirmation is not one of these any more: it is asked in the chat (the next section). The text
-below covers handoffs, password requests and a worker's questions.
+A browser confirmation is not one of these any more: it is asked in the chat (the next section). The text below covers handoffs and password requests.
 
-Every question that must reach the person outside the chat (a screen handoff, a password request, a
-gate a dispatched worker opened) is a gate in the escalation service's own store (one file per gate under
+Every question that must reach the person outside the chat (a screen handoff or a password request) is a gate in the escalation service's own store (one file per gate under
 `~/.local/state/agent-escalation/gates/`), and `escalation` service turns each new
 pending one into a Web Push.
 
-- **Which gates.** `src/services/escalation/gate-routing.mjs`: every pending gate in the store. One that
-  names a dispatch run (its `runId`, or the run whose record holds it) carries that run's conversation
-  and, when the head's task panel can answer it, opens that panel; the service's own (no run) and one the
-  run's panel cannot answer open a question card in the head.
+- **Which gates.** Every pending gate in the store (`gate-delivery.mjs`): a password request and any other gate open a question card in the head; a screen handoff opens the browser panel on its screen.
 - **The push.** `gate-delivery.mjs` calls `pushToEveryDevice` in `src/services/notify/librechat-say.mjs`:
   every recorded subscription, whatever the presence file says (the chat's routing would hold a phone behind
   an active desktop, and a question has to reach the device in the person's hand), dead subscriptions pruned.
   The payload is `{ from, text, path, tag, conversationId? }`: `text` is the question's first paragraph as
   plain text with every address removed, `path` is **a path of the head's own app, never an address**
-  (`src/shared/push-path.mjs`: `/c/<conversation>?task=<run>` for a run's panel,
-  `/c/new?browser=<profile>&ask=<gateId>` for a password request, `/c/new?ask=<gateId>` for any other gate) and
-  `tag` is `gate-<gateId>` (`run-<run>` for a run's panel). `librechat-say.mjs` refuses a payload with a `url` or
+  (`src/shared/push-path.mjs`: `/c/new?browser=<profile>&ask=<gateId>` for a password request, `/c/new?ask=<gateId>` for any other gate) and `tag` is `gate-<gateId>`. `librechat-say.mjs` refuses a payload with a `url` or
   a `path` that leaves the origin, and the service worker (`client/sw/tenant-push.js`) opens or focuses the
   installed app on the path and nothing else. `deliver()` returns the tag and `server.mjs` keeps it in
   `postedGates`, because the tag is also how the notification is taken off the person's other devices when
@@ -388,7 +377,7 @@ Container mounts work the same way (the container's front serves `/json/list` wi
 What stays true when it is on, in one list (the full version is "Not covered" below, and the rules that make it
 as small as it is): a page's own script and server read what is typed into it; a model that scripted an earlier
 session of the same profile can leave state the site's own code will run (a stored payload); the filter has gaps
-and is a whole-value oracle; a same-uid process (dispatch workers) can read the claim key and the value while
+and is a whole-value oracle; a same-uid process can read the claim key and the value while
 `ptrace_scope` is 0; Chrome's own save-password prompt on the person's phone is not preventable from the page; the
 value is in the memory of three processes while held; a site with its own service worker cannot be asked on.
 
@@ -684,13 +673,10 @@ shim's own calls (it timed out and was given up on) is dropped rather than relay
 **What the key does not protect against.** It protects against the browser. It does not protect
 against another process of the same uid: on this box the live shims run as `dev`,
 `kernel.yama.ptrace_scope` is 0, and such a process can read the key and the request id from
-`/proc/<shim pid>/mem` (reproduced) and claim the value with no browser at all. A dispatched worker,
-a coding agent with a shell as the same uid, is such a process, and a worker is a tool the chat voice
-holds, so **dispatch workers are inside this feature's trust boundary today**. The same process can
+`/proc/<shim pid>/mem` (reproduced) and claim the value with no browser at all. A tool with a shell as the same uid is such a process. The same process can
 read the value itself out of the memory of the escalation service, of the shim, and of Chrome, so no
 bearer key would change that; what would is an operator's decision, and nothing here changes a system
-setting: `kernel.yama.ptrace_scope=1` (a process may only read its own descendants' memory), or
-running the MCP processes under a uid the workers do not have. Binding the claim to the shim's pid
+setting: `kernel.yama.ptrace_scope=1` (a process may only read its own descendants' memory), or running the MCP processes under a uid the other tools do not have. Binding the claim to the shim's pid
 through a unix socket with a peer-credential check was considered and not built: Node cannot read
 `SO_PEERCRED` without a native addon, and it would not stop a same-uid process that reads the value
 from memory directly.
@@ -712,8 +698,7 @@ carried the value. `/browser-gate/secret/*` log only an event name, the host, th
 first eight characters of a request id.
 
 **Pinned, and refused when it moved.** A request records the page origin (scheme, host, port), the
-browser profile (CDP port), the run and the claim key's hash. Only a `person` conversation or a
-`worker` may ask. `scheduled`, `memory` and `unknown` initiators are refused, but note what that is
+browser profile (CDP port), the run and the claim key's hash. Only a `person` conversation or a `worker` (an unattended agent's initiator; nothing sets it now) may ask. `scheduled`, `memory` and `unknown` initiators are refused, but note what that is
 worth: every LibreChat browser mount sets `BROWSER_INITIATOR=person` (`render-librechat.mjs`), and a
 LibreChat scheduled chat runs with the voice and tools of an interactive one
 (`docs/scheduling.md`), so a scheduled chat, or an injected page during one, still passes the check
@@ -775,7 +760,7 @@ the form is the control:
   tunnel, where Cloudflare terminates TLS: the same trust the tenant already gives it for every chat message.
   The head's own page script can read the field: the head is the product's own code, and a browser profile
   the model drives must not be signed in to the head (it would hold the person's session, which can answer
-  questions too; the same holds for the task panel's routes).
+  questions too).
 - Availability, not secrecy: when the MCP's list of pages cannot be matched to the debugging port even
   after the allowances above (a page opened between the reads on every try, a target type the MCP hides),
   a request is refused and a hold is kept; a page open under a name the guard no longer forwards makes
@@ -1040,7 +1025,7 @@ tests refuse a body that is not a picture, a size over the cap, a directory of s
 
 **Off by default: `features.browserPanel` (needs `browser` and `escalation`, and `auth.kind: email-only`, see "Who may see it" below).** The per-profile card in the chat only knows what
 a tool result said, so it is as old as the last call. With the flag on, the head shows the browser as it is now in a fixed,
-resizable panel on the right, in the right panel slot it shares with the tasks panel (`docs/head/tasks.md`, "The right panel slot": a column
+resizable panel on the right, in the right panel slot (a column
 only while the chat keeps at least 560 px beside it, a drawer over the chat's right edge on a narrower row, a bottom sheet under 768 px).
 The header's globe toggle, at the right end of the header, opens it, and carries a live dot and the number of open tabs only while the
 panel is open: the tabs need the panel's own stream. Closed, the toggle knows what the activity feed says (below) and no more: whether a profile runs, "In use" while the
@@ -1049,32 +1034,30 @@ Vera drives one, amber "Needs you" for a browser question the panel was not brou
 conversation, "spento" when its port does not answer; the profiles the Settings area made are chips too, by the name that was typed, see "Which profiles it lists"), the chosen profile's tabs with a thumbnail, title, address and a badge
 (`In primo piano`, `ferma`, `nascosta: <reason>`, cut to the card with its full words as a tooltip; an empty `about:blank` or new-tab page is "Scheda vuota", never "pagina riservata"; its avatar, in the card, in the blank history step and in the phone strip, is a dashed page icon (`BlankTabIcon`, the size of the `xs` logo tile), never the letters of "Scheda vuota"), one large picture of the chosen tab that follows the page near live (a "Live" chip while a front frame is under 3 s old, else its age), the tabs as a wrapping grid of cards (`repeat(auto-fill, minmax(8rem, 1fr))`, two columns at the default 440 px, more when the panel is wider, carried by the panel's own vertical scroll: no row that scrolls sideways), and that tab's navigation history as a
 list of steps with the current one marked and the forward ones in grey. The front-tab badge says only that the tab is in front,
-never who is driving it: Vera, an omp worker or the person may be. The panel's only action is "Prendi il controllo", which
+never who is driving it: Vera or the person may be. The panel's only action is "Prendi il controllo", which
 starts the same screen handoff `request_handoff` starts (or, on a profile with a handoff already open, opens its screen: the button stays on and says "Su questo profilo c'è un handoff aperto"), and the screen opens in full screen with the remote fit (the button, a link or push with `control=1`, the panel's question, the person's own open handoff shown again after a reload, and the Settings wizards; Escape or the toolbar button leaves it). When that handoff (`requestedBy: person`) ends with no answer inside its window,
 the chat line names the profile as the panel does ("Il controllo del browser Main è scaduto senza risposta; il link è revocato.",
-`escalation/handoff.mjs` `expiredLine`) and does not say a requester stays blocked; a handoff Vera or a worker asked for keeps
+`escalation/handoff.mjs` `expiredLine`) and does not say a requester stays blocked; a handoff Vera asked for keeps
 "Handoff su `main` scaduto senza risposta; ... Chi lo aveva richiesto resta bloccato." A gated click's Yes and No stay in the chat as the approval card and
 also show in the panel, on the profile that asked; one answer resolves both.
 
 **The head opens and closes the panel by itself (`docs/decisions.md`, "Browsers" and "How the browser panel opens and closes").**
 *One activity state.* `client/src/hooks/Activity` derives, per conversation, what Vera is doing (idle, thinking, writing, using a tool with its
-connector, driving a browser with its profile, waiting for the person on an approval, a question or a handoff, running tasks, failed) from the newest
-message's tool calls, `isSubmitting`, the pending approval, the person's open questions, the conversation's runs and the activity feed. `reduceActivity` is a pure
+connector, driving a browser with its profile, waiting for the person on an approval, a question or a handoff, failed) from the newest
+message's tool calls, `isSubmitting`, the pending approval, the person's open questions, and the activity feed. `reduceActivity` is a pure
 function and `useActivitySync`, mounted once in `Presentation`, is its only writer; a component reads `useActivity`. It is derived from state, not folded from stream events, so a turn resumed
 after a reload reads like one watched from its start. `hooks/Activity/__tests__/activityModel.spec.ts` replays five recorded turns (a plain answer, a tool call, a browser call, an approval, a failure).
 *The activity feed.* `GET /live/activity` on the live service, `GET /api/tenant/browser/activity` on the head, is a second kind of stream the head keeps open whenever the page is
 visible, panel or not: per profile whether it runs, who holds it (`handoffBy`) and `changedAt`, when its tabs last moved (a tab opened, closed or navigated, another one in front; the service's clock).
 It carries no title, address, history or picture, the reader reads for it only each tab's visibility (no `Page.getNavigationHistory`), and **no capture ever starts for it**: `wantsPictures` counts only subscribers that
-asked for pictures, and `live-reader.test.mjs` and `live-server.test.mjs` pin that with the fake debugging port. A worker that navigates a profile (workers drive `chrome-profiles` directly and
-never reach the chat's tool stream) therefore shows within about 2 s: a profile whose tabs moved in the last 6 s (`BROWSER_BUSY_MS`) reads as in use.
+asked for pictures, and `live-reader.test.mjs` and `live-server.test.mjs` pin that with the fake debugging port. A profile that something other than the chat navigates therefore shows within about 2 s: a profile whose tabs moved in the last 6 s (`BROWSER_BUSY_MS`) reads as in use.
 *Opening.* `useBrowserPanelAuto` (in `Presentation`, beside the slot) opens the panel on the first browser call of a turn, on that profile, on the 300 ms frame easing with its content fading in
-and the picture's edge lit while it drives (below; there is no "driving" badge); and brings it forward for a pending browser approval or a handoff Vera or a worker asked the person to take, on that profile, the approval's
+and the picture's edge lit while it drives (below; there is no "driving" badge); and brings it forward for a pending browser approval or a handoff Vera asked the person to take, on that profile, the approval's
 card in view (a handoff opens the profile's screen, as its push does). The change is the head's, not the person's: `rightPanelAuto` marks it, and neither the opening nor the closing is written to the remembered key
-(`browserPanelExpanded`). A close the person makes while a turn runs holds until the next turn: nothing reopens it, an approval waits in the chat and the toggle turns amber. With the tasks panel open and something
-in it waiting for the person (a run's question, a question of no profile) the browser does not take the slot; the toggle shows the dot. A panel that replaced the tasks panel gives it back when it closes. On a phone nothing
+(`browserPanelExpanded`). A close the person makes while a turn runs holds until the next turn: nothing reopens it, an approval waits in the chat and the toggle turns amber.  On a phone nothing
 rises by itself: a strip above the composer (the site's logo, the page's title, a small live picture, the V mark) says so and a tap opens the sheet; the strip is the panel in its small form, so the picture stream is open
 for it under the same capture rules. Under reduced motion the panel simply appears and disappears.
-*A hidden page.* Hiding the page only pauses capture: both streams (`useLiveSse`'s `paused`) close their connection but keep the last live state, the last activity feed and the held pictures, so nothing the person sees changes. On return the connection reopens behind the last state, with no loader and no `connecting` flash, until the first event replaces it. The feed's ages are read at the moment the page was hidden (`ActivityFeed.frozenAt`) until its first event after the return, so a worker-driven profile does not read as idle for the silence alone and the head neither closes nor reopens the panel because of visibility. A turn or handoff that really ended meanwhile closes the panel as usual. Only a closed panel (or the stream disabled for another reason) drops what the stream held.
+*A hidden page.* Hiding the page only pauses capture: both streams (`useLiveSse`'s `paused`) close their connection but keep the last live state, the last activity feed and the held pictures, so nothing the person sees changes. On return the connection reopens behind the last state, with no loader and no `connecting` flash, until the first event replaces it. The feed's ages are read at the moment the page was hidden (`ActivityFeed.frozenAt`) until its first event after the return, so a profile driven by someone else does not read as idle for the silence alone and the head neither closes nor reopens the panel because of visibility. A turn or handoff that really ended meanwhile closes the panel as usual. Only a closed panel (or the stream disabled for another reason) drops what the stream held.
 *Closing.* The moment the turn has ended and nothing holds it (no approval pending, no handoff open, no profile driven by someone other than this chat), a panel the head opened closes, and the phone strip goes with it: no grace, no countdown, no pin ("Tieni aperto" and the "done" pill are gone). The chat's own last moves are not another driver's: the feed keeps a profile busy for 6 s after its tabs last moved, so at the end of the turn the head remembers the feed's `changedAt` of every profile the chat called (`ActivityState.touched`, `baselineOf` in `autoModel.ts`) and counts such a profile as driven by someone else only if its tabs moved after that; a profile the chat never called counts from its first move. A panel the person opened never closes by itself.
 *Motion.* The frame keeps the right panel's width easing (`motion.panelMs`, `motion.panelEasing`); tabs and chips fade in, the live dot and the chips change colour on `motion.fastMs`, and while Vera drives the profile a light runs round the picture's blue edge (a conic gradient in `--status-info` over a thin `--status-info-border` frame,
 the `browser-edge-running` class in `style.css`, a 2.4 s loop that stops with the drive; a still blue edge under `prefers-reduced-motion`). The waiting pill for an approval or a handoff stays. The dock rule is the right panel's (`rightPanelModel.ts`: a column only while the chat keeps 560 px beside the panel's width, 440 by default); the browser model keeps no copy.
@@ -1156,8 +1139,8 @@ on disk), at most `BROWSER_FRAME_MAX` (40) for `BROWSER_FRAME_TTL_MS` (15 minute
 
 **Which profiles it lists.** Every profile the person may use, not only the ones a voice mounts: the tenant's browser mounts, and the profiles the
 Settings area made (`<state>/settings/browser-profiles.json`, with the owner each was made for) that the box's registry still lists, through the
-harness adapter's `list()` (`src/services/browser-broker/profile-access.mjs`, asked by the live service every 10 s while a panel is open and by the
-dispatch server's `/head` surface, so the two never disagree). A made profile is named as typed (`e2e-scratch`), a mount by its title. A mount is reached by `canReachServer` and a made profile only by the person it was made for
+harness adapter's `list()` (`src/services/browser-broker/profile-access.mjs`, asked by the live service every 10 s while a panel is open
+and by the escalation service, so the two never disagree). A made profile is named as typed (`e2e-scratch`), a mount by its title. A mount is reached by `canReachServer` and a made profile only by the person it was made for
 (a record with no owner is the installation owner's; no role overrides an owner). `?browser=<name>` resolves by the panel's name or the registry's own.
 A profile of the machine that is neither mounted nor made here is nobody's, as in the Settings area, unless the tenant sets
 `browserPanel.machineProfiles: true`: then every profile of the registry is listed, named as the registry names it (`scratch`), and the
@@ -1168,14 +1151,14 @@ and on a box that serves several tenants it holds the others' profiles and the o
 service carries the person's signed identity on top of the shared key (audience `browser-live`, capability `browser.use`), and the stream, the pictures and the
 take-control button are scoped by `mayUseProfile` (`src/services/browser-broker/profile-access.mjs`): a mount is reached by `canReachServer` (a mount with an `owner` is
 that person's alone, and the installation's owner does not get another person's), a profile Settings made only by the person it was made for. A picture of someone
-else's profile is a 404, and the dispatch server's `/head` surface and the escalation service's `/head/screen/*` ask the same question by the profile's host name
+else's profile is a 404, and the escalation service's `/head/screen/*` ask the same question by the profile's host name
 (`mayUseProfileNamed`): another person's handoff, screen or profile is "not found", never "forbidden". This is the app's separation. The browser's own is below.
 
 **Isolation at the browser.** The scoping above stops the head from showing or handing over another person's profile; it does not stop a process that
 opens a TCP connection to that profile's debugging port. What does, per harness:
 
 - Each profile is a container behind a per-profile bearer (`docs/servers/browser-container.md`, "Isolation between people"). The front accepts only
-  that bearer on `/mcp`, `/cdp`, `/screen` and the screen's `/websockify` upgrade, Chrome's own port is not published, and a worker of one person runs on a network that cannot
+  that bearer on `/mcp`, `/cdp`, `/screen` and the screen's `/websockify` upgrade, Chrome's own port is not published, and another container runs on a network that cannot
   reach another's published port at all. `deploy/install/browser-isolation-proof.sh` is the Docker-in-Docker proof of exactly that.
 
 **Take control.** The head's `POST /api/tenant/browser/handoff` calls the escalation service's `POST /head/handoff/request` (the head's key, the signed identity for audience `escalation`, `browser.use`;
@@ -1183,7 +1166,7 @@ opens a TCP connection to that profile's debugging port. What does, per harness:
 the live service reported for that profile (`handoffProfile`, from the harness's `browserProfiles.list()`; absent, the button is off). **A profile that is
 off can be taken**: the head surface starts it first through the adapter's `up` (`ensureUp`, idempotent), and the panel shows "Starting <profile>…" while it
 comes up; a start that fails is the answer, in words, and no handoff is opened. The handoff's gate is created **silent** (`silent: true`, `requestedBy:
-"person"`): the person is looking at the screen already, so no push goes to their devices (`gate-delivery.mjs`; one Vera or a worker asks for is
+"person"`): the person is looking at the screen already, so no push goes to their devices (`gate-delivery.mjs`; one Vera asks for is
 pushed as ever). The request may carry `page`, an `http(s)` address (the head answers 400 to anything else), and the handoff opens the window on it: the browser wizard's sign-in step passes the site's sign-in page.
 It is recorded as requested **by the person** (`requestedBy: "person"`), not by Vera: `end_handoff` closes only a handoff the
 Vera asked for, so it refuses this one, and text on a page that talks the model into calling it cannot end the screen while the person is
@@ -1198,23 +1181,23 @@ one on another profile, still refuses, and the refusal names who holds the slot 
 noVNC): the person clicks and types on it, on a phone too (tap is a click, a long press a right click, two fingers scroll, a keyboard
 button types, a paste button sends the clipboard). It reaches the screen over the head's own session, never a link: the page asks the
 head for a 20-second single-use ticket and opens a same-origin WebSocket that the head bridges to the escalation service's loopback
-`/head/screen/<profile>` (`docs/servers/dispatch.md`, "The screen is shown inside the head"). A handoff Vera or a worker asked for opens
-the same way: its push carries `/c/<conversation>?browser=<profile>&control=1`, and a worker's "open" in the task panel opens the panel on
+`/head/screen/<profile>` (`docs/servers/handoff.md`, "The screen is shown inside the head"). A handoff Vera asked for opens
+the same way: its push carries `/c/<conversation>?browser=<profile>&control=1`; the panel opens on
 that profile in control mode. Closing the panel leaves the handoff to its deadline (20 minutes); **Done** ends it.
 
 **"Ho finito".** "Done" in the screen calls the head's `POST /api/tenant/screen/<profile>/done`, which asks the escalation service's
 `/head/screen/done`: a handoff recorded `requestedBy: "person"` is closed at once with the very `endHandoff` the chat's `end_handoff` uses
-(`requester: "person"`); one Vera or a worker asked for is answered "I'm done" on its own gate (which resumes whoever waits), and
+(`requester: "person"`); one Vera asked for is answered "I'm done" on its own gate (which resumes whoever waits), and
 the screen closes with it within seconds. The panel knows which is which from the live stream: each profile carries `handoffBy`
 (`person`, `other` or `null`), taken from `heldBy` in the `HUMAN_HAS_CONTROL` answer of the escalation service's `/browser-gate/control`
-(`person` only for `requestedBy: "person"`; no worker or Vera name is ever sent). The stream keeps `handoffProfile` while a handoff is held.
+(`person` only for `requestedBy: "person"`; no Vera name is ever sent). The stream keeps `handoffProfile` while a handoff is held.
 
 **The conversation resumes by itself.** The chat voice does not exist between turns, so a handoff it asked for used to end with
 "write here to pick it up". Now the handoff's poller (`pollAndClose` in `escalation/handoff.mjs`) asks the head to start the conversation's
 next turn when the person answers it (`resumeAfterHandoff`, then `resume` in `src/services/notify/librechat-say.mjs`, which calls the head's
 `POST /api/tenant/resume` with the inbox sender token). A take-control the person started from the panel resumes the conversation it was
 started from only when that conversation's latest turn called a tool of the same browser mount (the head decides, `latestTurnUsed` in
-`api/server/services/tenantResume.js`); a worker's handoff resumes on its gate as before, an expired one never resumes. The head waits for a
+`api/server/services/tenantResume.js`); a handoff resumes on its gate as before, an expired one never resumes. The head waits for a
 turn that is still answering, then admits one `continue` delivery of the agent trigger service under the thread's leaf, as the
 conversation's own person, and tells the open tabs (`resume` on the inbox stream) to listen for the run. The turn's input is a fixed
 English line the model reads plus one JSON line; the chat draws it as a system line ("Hai restituito il browser Main",
@@ -1278,15 +1261,15 @@ What it enforces, per request:
 What the host does NOT enforce, because the host has no identity there: the browser mounts themselves. The profile
 broker and the shim run in the head's container once per mount and know no user; a tool call on `browser-b` made on
 behalf of A is not refused by them. The fork must refuse a tool call on a connector the user cannot reach
-(`canReachServer`, per `servers[].owner` and `roles[].connectors`) before it reaches the mount. The dispatch server's
+(`canReachServer`, per `servers[].owner` and `roles[].connectors`) before it reaches the mount. The escalation service's
 handoff and the browser question routes scope by the run's owner (their own sections); `escalation/handoff.mjs`
 lists every profile of the harness (`browserProfiles.list()`) for its own matching and must be scoped by whoever owns
 that surface.
 
-### The broker's raw door: a coding agent drives a profile over DevTools
+### The broker's raw door: a person's own tool drives a profile over DevTools
 
 `src/services/browser-broker/profile-broker.mjs` serves `/raw/<profile>/json/...` and `/raw/<profile>/devtools/...` (HTTP, and a WebSocket upgrade on `/devtools/browser/<id>` or
-`/devtools/page/<id>`), the broker's hop of the chain that lets a person's coding agents on a connected machine drive that person's profiles with plain Chrome DevTools clients. The
+`/devtools/page/<id>`), the broker's hop of the chain that lets a person's own tools on a connected machine drive that person's profiles with plain Chrome DevTools clients. The
 caller is the head's machine relay, never a person's machine directly. Both a voice's profile and a made profile work.
 
 - **Who may call.** The service key header (`x-browser-gate-key`) and a signed identity (`x-vera-identity`) allowed to use that profile, the same per-identity check `/ensure` makes.
@@ -1302,17 +1285,17 @@ caller is the head's machine relay, never a person's machine directly. Both a vo
 
 `profile-broker-raw.test.mjs` holds each refusal, the rewritten JSON, a piped WebSocket, the sweep with an open socket and the audit rows, against a fake front.
 
-### A coding agent on a connected machine asks for a handoff
+### A tool on a connected machine asks for a handoff
 
-A coding agent driving a profile through the raw door meets a login wall like any other agent, and has the same way out: `vera browser handoff <profile> "<reason>" [--page <url>] [--timeout-min N]` on the machine, `vera browser handoff --end <profile>` to close it. The command is the client of the head's machine relay (`/api/machines/remote/browser/<profile>/handoff`, `docs/head/machines.md`, "Machines: pairing and the relay"), which asks the escalation service (`POST /head/handoff/machine`, the same code as its profile-scoped surface `/handoff/<profile>`: `request_handoff`, `end_handoff`) as the machine's person, so the handoff is the one every other asker opens:
+A tool driving a profile through the raw door meets a login wall like any other, and has the same way out: `vera browser handoff <profile> "<reason>" [--page <url>] [--timeout-min N]` on the machine, `vera browser handoff --end <profile>` to close it. The command is the client of the head's machine relay (`/api/machines/remote/browser/<profile>/handoff`, `docs/head/machines.md`, "Machines: pairing and the relay"), which asks the escalation service (`POST /head/handoff/machine`, the same code as its profile-scoped surface `/handoff/<profile>`: `request_handoff`, `end_handoff`) as the machine's person, so the handoff is the one every other asker opens:
 
 - **Whose gate.** The relay signs the person's identity for audience `escalation` and sends the head's key; the escalation service creates the gate with that user id and it is not silent (only a handoff the person took from the panel is), so it is pushed to their devices and opens `/c/new?browser=<profile>&control=1`, there being no conversation.
 - **Who asked.** `x-vera-machine` names the machine, and only the `/handoff/<profile>` surface reads it (`src/services/escalation/machine-handoff.mjs`; a value that is not a machine id is a 400). The record is `requestedBy: "machine:<id>"`: the chat's `end_handoff` cannot close it and a machine's `end_handoff` closes only what that machine opened. The screen route reports it as `heldBy: "machine"`, the owner's "I am done" answers its gate like an agent's, and the chat line when it ends says the agent resumes by itself. `timeoutMin` is the window of the handoff (default 20 minutes, up to 60), because the agent waits for it.
 - **Taking it.** The person takes the screen from the push, from its link, or from the panel's "Take control" on that profile, which stays on while a handoff is open. Their take-control is attached to the agent's handoff: no second record, browser handoff or gate is made, and "I'm done" in the screen answers the agent's gate, which ends its wait (exit 0, the same as when the handoff is answered anywhere else).
-- **One at a time.** The box's one handoff slot is shared with Vera and workers. A refusal comes back in the service's words and the command prints it and exits 2; it does not retry.
+- **One at a time.** The box's one handoff slot is shared with Vera. A refusal comes back in the service's words and the command prints it and exits 2; it does not retry.
 - **How it waits.** The relay's `GET` reads the handoff record through the escalation service's `/head/screen/status`, not the profile's `state` in the list (which follows the page's own tick and can lag by seconds), and adds the head's clock so the command can tell an expiry (exit 3) from an answer (exit 0).
 
-Tests: `machinesRemote.handoff.spec.js` (the relay), `tenantClients.spec.js` (the wire to the escalation service), `machine-handoff.test.mjs`, `handoff-surface.test.mjs` (escalation) and `multi-user.test.mjs` (dispatch's copy), `screen-route.test.mjs` (`heldBy`), `vera.browser.test.mjs` (the command against a fake head), `handoff-attach.test.mjs` (the person's take-control attaches to the agent's handoff, and answering it ends the agent's wait), `BrowserPanel.spec.tsx` (the panel's button on a handed-over profile).
+Tests: `machinesRemote.handoff.spec.js` (the relay), `tenantClients.spec.js` (the wire to the escalation service), `machine-handoff.test.mjs`, `handoff-surface.test.mjs` (escalation) and `multi-user.test.mjs`, `screen-route.test.mjs` (`heldBy`), `vera.browser.test.mjs` (the command against a fake head), `handoff-attach.test.mjs` (the person's take-control attaches to the agent's handoff, and answering it ends the agent's wait), `BrowserPanel.spec.tsx` (the panel's button on a handed-over profile).
 
 ### Saving a file from a profile into the person's workspace
 
@@ -1361,7 +1344,7 @@ account where a tab shows it (`docs/servers/settings.md`, "Browser profiles and 
 
 ### Telling a voice which profile is for what
 
-A voice that can drive several of a person's profiles learns which one is signed in to a site from one tool, `list_browser_profiles`, on the dispatch server. It takes no argument and
+A voice that can drive several of a person's profiles learns which one is signed in to a site from one tool, `list_browser_profiles`, on the escalation server. It takes no argument and
 answers one line per profile of the person it speaks to:
 
 ```
@@ -1373,7 +1356,7 @@ Browser profiles of the person you speak to, with what each is signed in to (a p
 (`src/services/browser-broker/profile-listing.mjs`, served by `src/services/escalation/browser-profiles-tool.mjs`.) The model opens a site with the browser tools of the server in brackets, which is
 how it already tells the profiles apart: the server's name is part of every browser tool's own name.
 
-**Whose.** The person is the signed identity the head puts on every call to the dispatch server (`identityServers`, `docs/servers/dispatch.md`, "Several users"): never an argument, never
+**Whose.** The person is the signed identity the head puts on every call to the escalation server (`identityServers`, `docs/multi-user.md`): never an argument, never
 something the model writes. The answer holds the profiles that caller may use (`mayUseProfile`, the rule the browser panel and the screen handoff apply: a mount by `canReachServer`, so by its
 `owner`, and a profile made in Settings by the person it was made for). Another person's profile is not in the answer, not even by name. A person who holds `browser.use` and has no profile is told so in one sentence;
 a person without `browser.use` is refused (a 403, as for `request_handoff`). A profile that no browser mount drives has no tools to call and is left out.
@@ -1393,12 +1376,12 @@ figures are for a chat voice (ceiling 20,000, one mount `browser`, seven eager b
 | --- | --- | --- | --- |
 | The list in the browser tools' descriptions | 7 eager tools x 651 characters = about 3,050 budget tokens (15% of the ceiling), and the same again for every mount a voice has | No: a description is read when the head connects to the server [INFERENCE], so a sign-in detected later shows only after a reconnect | No: the shim is a stdio child of the head that signs for no listing (a mount with `--handoff-tools` signs only for the handoff, `docs/servers/handoff.md`), so the text can only be the mount owner's, and a mount names one profile |
 | A section rendered into the voice's prompt at `veractl sync` | 651 characters on every turn of every conversation, used or not | No: only as fresh as the last sync | No: a voice's prompt is the same for every person who may use it |
-| A listing tool on the dispatch server | **216 budget tokens** for the schema (322 characters, 1.1% of 20,000), once, and the 651 characters of answer only on a turn that calls it | Yes: read at the call | Yes: the signed identity of the call |
+| A listing tool on the escalation server | **216 budget tokens** for the schema (322 characters, 1.1% of 20,000), once, and the 651 characters of answer only on a turn that calls it | Yes: read at the call | Yes: the signed identity of the call |
 
 The tool is the only one of the three that is both per person and current, which settles it before the cost does. It is eager without the tenant file naming it: `sync-agents.mjs` adds
-`list_browser_profiles_mcp_dispatch` to the eager set of every voice that mounts `dispatch` and a browser mount (`src/tenant/auto-eager.mjs`), so the model has it in hand when a site is named and no `tool_search` round trip
+`list_browser_profiles_mcp_escalation` to the eager set of every voice that mounts `escalation` and a browser mount (`src/tenant/auto-eager.mjs`), so the model has it in hand when a site is named and no `tool_search` round trip
 stands in front of it. It is priced like any eager tool: a voice it would push over its ceiling fails the sync naming the tools, as for any tool (raising a ceiling is an operator's decision); a voice opts out by denying the tool
-(`deny.dispatch`). Run `veractl sync` after a change and read the voice's budget line. A client voice that drives one profile has the handoff tools on its own browser mount (`--handoff-tools`), which do not carry the
+(`deny.escalation`). Run `veractl sync` after a change and read the voice's budget line. A client voice that drives one profile has the handoff tools on its own browser mount (`--handoff-tools`), which do not carry the
 tool: it has nothing to choose between, and the listing there would name the person's other profiles to a client's voice, which that surface exists to prevent.
 
 The listing is a function of the caller and the voice mounts it knows nothing about: a voice that mounts only some of its person's browser servers is still told all of the person's profiles, and a profile it has no

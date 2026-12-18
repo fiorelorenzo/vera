@@ -27,7 +27,7 @@ Tenant-only files; upstream's own pages (skills, prompts, the agents marketplace
   `<Spinner>` or `animate-spin` that stood for a section waiting is a `Loading`. Progress that is not a wait for content (upload
   rings, streaming cursors, an agent's 'working' dots) keeps its own form. A merge of upstream must turn any new `Skeleton`
   or `animate-spin` loader into `Loading`/`InlineMark`. LibreChat's own streaming indicators are untouched.
-- **The toggles of a sheet.** Under 768px the right panels are bottom sheets, so the tasks chip's chevron points up instead of
+- **The toggles of a sheet.** Under 768px the right panels are bottom sheets, so the browser toggle's chevron points up instead of
   right. The browser toggle keeps its globe on every layout (not the bottom-sheet icons it replaced).
 - **A merge of upstream must keep** the shell in the pages above (`Projects/ProjectsView.tsx` is upstream's file: its
   `ProjectsNavBar` is gone and the page is `PageShell`).
@@ -101,8 +101,6 @@ No schema of `data-schemas` is added (nothing shared is rebuilt): a link is a re
   `{ ok, tools?, call?: { ok, count? }, code?, reason? }` with `code` one of `not_connection`, `auth`, `host_not_found`, `unreachable`, `tls`, `ssh`, `database_missing`, `not_available`, `call_failed`, `timeout`, `failed`: the launcher's and dbhub's own text is read only to class
   the failure (from dbhub's `Fatal error:` line, never from the connection line it prints first) and is never returned or logged. The connection is in no log, no answer and no process argument. Specs: `api/server/routes/__tests__/tenantPostgresTest.spec.js`,
   `api/server/services/__tests__/tenantDatabaseProbe.spec.js`. The wizard's side is `components/TenantSettings/connectors/wizard/PostgresForm.tsx`, `DatabaseCheck.tsx` and `connectors/postgresOps.ts`.
-- **One coding agent.** omp is the only coding agent, so the head has no picker: no composer chip, no `/api/tenant/agents` route, no coding agents table in
-  the Models and accounts area and no Gemini sign-in proxy. The agent's name is the one constant `AGENT_NAME` in `Chat/Agents/agentModel.ts`.
 - **Plan accounts.** `api/server/routes/tenantAccounts.js` is a second proxy, at `/api/tenant/accounts`, to the same service's
   `/v1/accounts` (the Claude and ChatGPT sign-ins of the subscription proxy). Same rules as the settings proxy (404 unless the
   service is configured, bearer plus the signed identity for audience `settings` on every call, no
@@ -122,30 +120,6 @@ No schema of `data-schemas` is added (nothing shared is rebuilt): a link is a re
   none, an unknown one hides nothing) and shows a model in use that needs an account as unavailable, in words. The Usage windows
   draw one reading per plan account (`accountId`, `accountLabel`, `service` of a `kind: subscription` reading). Specs:
   `routes/__tests__/tenantAccounts.spec.js`, `TenantSettings/__tests__/accounts.*.test.*`, `Chat/Input/__tests__/ModelChip.spec.tsx`.
-- **The GitHub app.** The installation has one GitHub App, created from a manifest, and each person connects their own GitHub to it
-  (`docs/servers/settings.md`, "The GitHub app"). Both are round trips through github.com, so `api/server/routes/tenantGithub.js` owns what the
-  browser does, at `/api/tenant/github`, and the Settings service decides everything else. `POST /app/start` and `POST /user/start` (behind
-  `requireJwtAuth`, as the signed-in person) ask the service for the manifest or the sign-in address plus a single-use state and binding, keep the
-  binding in an `HttpOnly`, `SameSite=Lax` cookie of that path (ten minutes, `Secure` behind https; `vera_gh_app`, `vera_gh_user`, and
-  `vera_gh_user_to`, which only says where the person started) and answer `{ action, manifest }` or `{ url }`: never the binding or the state.
-  The three GETs GitHub sends the browser to (`/app/callback`, `/user/callback`, `/installed`) take no session, because the person is the one the
-  service recorded with the state: `/app/callback` and `/user/callback` send `{ code, state, binding: <cookie> }` to the service with the bearer
-  and no identity header, clear the cookies and answer a 302 into the head, `/settings?area=connections&tab=repositories&github=app|connected|installed` or, for
-  a person who started from their own Connections page, `/settings?area=my-connections&tab=repositories&github=connected` (`returnTo` is `connections` or `settings`; an earlier
-  `repositories` means `settings` and `account` means `connections`, for a return begun before the update); a missing cookie (never asked of the service), a state
-  from another browser, a replay and a person who said no on GitHub are `github=error&reason=<code>` and nothing was stored. The Settings proxy
-  forwards only `GET /github`, `DELETE /github/app` (forget the app here: it stays on GitHub) and `DELETE /github/user`; the old token form
-  (`PUT`/`DELETE /github`) is gone. `TenantSettings/github/` draws it: `GithubApp` (state as icon and words, the accounts it is installed on as a
-  `Grid`, "Install it on another account", `CreateApp`, whose manifest goes to GitHub as a real form POST the page submits itself, and
-  `RemoveAppDialog`), `YourGithub` (the person's own connection), `GithubNotice` and `useGithubReturn` (the one-line notice of a return, read from
-  `?github=&reason=` and then taken out of the address). `YourGithub` is drawn once, on the Repositories tab of the person's own Connections page (`Connections/repos/RepositoriesTab.tsx`,
-  `returnTo` `connections`): it is each person's own, an administrator's included, so the administrator's Connections area does not draw it, and `/settings` is the head's
-  own not-found for a member anyway; the Account section of Impostazioni has no GitHub section any more. That tab is offered with the page's other tabs where the Connections answer says
-  `may.repositories` (on an installation with coding agents, `repositories.add`, which `dispatch.use` holds, or `settings.write`; the same rule as the list's `canAdd`), never after
-  the list answers, which asks GitHub and can take seconds; it holds, after Your GitHub (or a line saying there is no app yet), the person's own repositories with Remove, the shared ones they are offered (the administrator's, no Remove)
-  and **Add repositories**, which opens `RepoPicker`. The repository rows say whether the app is installed on each
-  and what the signed-in person can do on it (`use.code` and the service's own `use.message`), with a button to connect when that is the reason; a
-  repository has no key of its own any more. Specs: `routes/__tests__/tenantGithub.spec.js`, `TenantSettings/__tests__/github.test.tsx`, `repos.test.tsx`, `Connections/__tests__/repositories.tab.test.tsx`.
 - **What the chat holds follows Settings.** The startup config (the picker's `modelChoices`, the voices, the sections), the
   endpoints, the models and the agents are cached by the client, so without a refresh an account added and given to
   the person would stay out of an open chat's model picker, and the chip would draw its model with no mark, until a reload. `TenantSettings/refreshHead.ts`
@@ -209,8 +183,7 @@ panel offered add/edit/remove to the ADMIN role only (it is no longer drawn at a
 - **Tags** (`packages/api/src/agents`): `ledger.ts` reads `TENANT_MODEL_PROVIDERS` once per value and resolves a row's provider
   from its own model (`resolveModelProvider`, `ledgerTags`); `recordCollectedUsage`, `createDetachedSubagentUsageRecorder` and
   `recordFallbackTokenUsage` take a `ledger` context (voice, project, run) and spread the tags into every row, so a chat turn,
-  a foreground subagent, a detached subagent, a title and a summary are all tagged. `runUsage.ts` (`prepareRunLedgerDocs`)
-  prices a coding-agent run. `AgentClient.ledgerContext()` (`api/server/controllers/agents/client.js`) supplies the voice
+  a foreground subagent, a detached subagent, a title and a summary are all tagged. `AgentClient.ledgerContext()` (`api/server/controllers/agents/client.js`) supplies the voice
   (`options.agent.id`) and the project (`options.chatProjectId`); `responses.js`, `openai.js` and `GeminiImageGen.js` tag theirs.
   It also supplies the endpoint, `options.agent.endpoint`, not `options.agent.provider`: `initializeAgent` sets `agent.endpoint` to the
   endpoint name (a custom one's, `claude` for a Claude plan) and then overwrites `agent.provider` with the SDK's wire protocol
@@ -221,13 +194,11 @@ panel offered add/edit/remove to the ADMIN role only (it is no longer drawn at a
 - **Runs** (`api/server/services/tenantRunLedger.js`): `routes/tenantRuns.js` hands each list it reads to `runLedger().observe`,
   which writes the ended runs with usage and watches the person's live ones. A failure there is logged and never reaches the list.
 - **Route** (`api/server/routes/tenantUsage.js`, mounted at `/api/tenant/usage`, TENANT-ONLY): scoping by `tenantAccess`
-  (`accessOf(user).kind === 'admin'`). Specs: `routes/__tests__/tenantUsage.spec.js`, `services/__tests__/tenantRunLedger.spec.js`,
+  (`accessOf(user).kind === 'admin'`). Specs: `routes/__tests__/tenantUsage.spec.js`,
   `packages/api/src/agents/ledger.spec.ts`, `packages/data-schemas/src/methods/ledger.spec.ts`.
 - **Conversation cost**: `GET /api/tenant/usage/conversation/:id` is `aggregateUsage` with a `conversationId` and the same
-  `shape()` as the grouped route, after writing the conversation's ended agents (`runLedger().ingest`); the groups carry
-  `agentCostUsd` and `agentSubscriptionCostUsd` (rows with a `runId`). The composer chip is `Chat/Input/SpendChip/` (`spendModel.ts`
-  the pure rules, `useSpend.ts` the reads, `SpendChip.tsx`, `UsageRings.tsx` the concentric rings), mounted in `ChatForm.tsx` after the model chip; an agent's card cost is
-  `runCost` in `Chat/Agents/agentModel.ts`. Specs: `Chat/Input/SpendChip/__tests__/*`, `Chat/Agents/__tests__/{AgentLaunchCard,launchModel}.spec.*`,
+  `shape()` as the grouped route. The composer chip is `Chat/Input/SpendChip/` (`spendModel.ts`
+  the pure rules, `useSpend.ts` the reads, `SpendChip.tsx`, `UsageRings.tsx` the concentric rings), mounted in `ChatForm.tsx` after the model chip. Specs: `Chat/Input/SpendChip/__tests__/*`,
   `TenantSettings/__tests__/usage.panel.test.tsx`.
 - **Ledger on**: `src/render/render-librechat.mjs` writes `transactions: { enabled: true }` for every tenant.
 

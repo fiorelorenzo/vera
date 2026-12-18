@@ -10,7 +10,7 @@ The secrets broker is the one process that opens the value of a machine key (`se
 | Code | `src/services/secrets-broker/` (`leases.mjs`, `ledger.mjs`, `reader.mjs`, `http.mjs`, `service.mjs`) |
 | Port | `BROKER_PORT` (default 8336) on the host's loopback only |
 | State | `<services' state>/broker/leases.json` (the ledger) and `audit.jsonl`, both 0600 |
-| Auth | the broker's **service key** (`<state>/broker.key`, made once by `veractl render`, mounted read-only into dispatch and the broker; Settings reads it from the state directory it owns) and two narrower keys, one for each service of the sandbox: the egress service's (`<state>/sandbox-egress.key`) and the workspace service's (`<state>/sandbox-jobs.key`, below) |
+| Auth | the broker's **service key** (`<state>/broker.key`, made once by `veractl render`, mounted read-only into the broker; Settings reads it from the state directory it owns) and two narrower keys, one for each service of the sandbox: the egress service's (`<state>/sandbox-egress.key`) and the workspace service's (`<state>/sandbox-jobs.key`, below) |
 
 ## What it is given, and what it never sees
 
@@ -112,7 +112,7 @@ A sandbox run is given no key in its environment. What it is given, at its start
 
 Every command that leases takes `--host <name>`, the host it is for (what a standing approval is tied to; git and Docker say it by themselves). A key that asks first (above) makes the command wait for the person's answer.
 
-Each use is its own lease (60 s unless `--ttl`), given back as soon as the value has been handed on, so a run holds none while it idles and the audit says what was used and when. It fails closed: no channel, a key that is not granted, a refused token, a job that has ended or a broker that does not answer gives no value and a sentence, and nothing falls back to anything else. A sandbox run that named keys has the same two variables and the same four routes, through a socket instead of dispatch (`docs/servers/workspace.md`, "Keys"); the token it holds is a job's, minted for that one call, and a key that asks first is lent there only against a standing approval for the host, since a sandbox cannot ask.
+Each use is its own lease (60 s unless `--ttl`), given back as soon as the value has been handed on, so a run holds none while it idles and the audit says what was used and when. It fails closed: no channel, a key that is not granted, a refused token, a job that has ended or a broker that does not answer gives no value and a sentence, and nothing falls back to anything else. A sandbox run that named keys has the same two variables and the same four routes, through a socket (`docs/servers/workspace.md`, "Keys"); the token it holds is a job's, minted for that one call, and a key that asks first is lent there only against a standing approval for the host, since a sandbox cannot ask.
 
 Tests: `src/services/sandbox-egress/lease-relay.test.mjs` runs the real helper against the real broker through the sandbox's lease socket (a value, a file, a variable, a key that is not named, not granted, injected or asking first, another person's token, the run's end), and `src/services/workspace/sandbox-lease-docker.test.mjs` does it in a real container.
 

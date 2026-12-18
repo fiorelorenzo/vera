@@ -11,7 +11,7 @@ The `websearch` service gives voices three ways to reach the public web: `web_fe
 | Port | 8320 on loopback (`WEBSEARCH_PORT` overrides it, for a second instance next to the service) |
 | Auth | `Authorization: Bearer` from the file the `WEBSEARCH_API_KEY` credential names (0600, 32 random bytes in hex, created at first start, never logged); `WEBSEARCH_TOKEN_FILE` overrides the path |
 
-The service runs no coding agent and spawns no process; a test fails on any `child_process` import in the package.
+The service spawns no process; a test fails on any `child_process` import in the package.
 
 ## What it is given, and what it never sees
 
@@ -56,7 +56,7 @@ A voice whose own model can search does not get the MCP `web_search`: the model 
 
 `hasNativeWebSearch` (`src/providers/model-providers.mjs`) is the one place this table lives; `agentModelFields` writes the agent's parameter from it, and `webSearchToolOffered` and `offeredToolKeys` decide the MCP tool, so `veractl sync` and the rest of the stack never disagree. A voice is never given a tool that can only fail, and a voice that searches natively never gets a slower second search. Native search with the voices' own function tools next to it is enabled only for the providers listed above; on the others a wrong guess would fail every message of the agent, not just the search.
 
-A broad or multi-source question is `web_research` (below), not a loop of `web_search` calls: a snippet is not a page. A voice never steers a web question to the dispatch research run (`docs/servers/dispatch.md`, "Research runs"): it is the older way, a coding agent in a scratch directory, and goes when the dispatch runtime does.
+A broad or multi-source question is `web_research` (below), not a loop of `web_search` calls: a snippet is not a page. 
 
 **The role's bit.** The head strips a provider's search tool from a turn whose role lacks `WEB_SEARCH.USE`. `interface.webSearch` is `true` in the rendered `librechat.yaml`, and `veractl sync-roles` writes the bit for each role from the `websearch` connector: a role whose `connectors` list omits `websearch` has no native search either. The head re-seeds the bit at every start, so a role that dropped the connector holds it again until the next `veractl apply --roles` (`docs/multi-user.md`).
 

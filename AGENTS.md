@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Orientation for any contributor and any coding agent (Claude Code, Codex, Cursor, omp or another) working in this repository. It says what Vera is, how the repository is laid out, how a deployment runs, the rules that hold the architecture in place, and how to test and land a change. `CLAUDE.md` imports this file and adds nothing but Claude Code specifics. A fact here that stops being true belongs to whoever changes it: delete the stale sentence, do not soften it into a maybe.
+Orientation for any contributor and any coding agent (Claude Code, Codex, Cursor or another) working in this repository. It says what Vera is, how the repository is laid out, how a deployment runs, the rules that hold the architecture in place, and how to test and land a change. `CLAUDE.md` imports this file and adds nothing but Claude Code specifics. A fact here that stops being true belongs to whoever changes it: delete the stale sentence, do not soften it into a maybe.
 
 Naming: the product is Vera. Its admin CLI is `veractl` (the machine client is `vera`), its environment variables start with `VERA_` and its images, services and paths are named `vera-*`. `LOR-n` references are the maintainers' tracker ids, kept because commit messages and docs cite them; a contributor can ignore them.
 
@@ -14,7 +14,7 @@ A reader with only this repo should be able to answer all five without opening a
    runs it (`VERA_CLIENTS_DIR`, default `~/.config/vera/credentials`): a bare value, or, when it was
    typed in the head's Settings area, encrypted (`src/secrets/vault.mjs`, key in `<config home>/vault.key`; an envelope names its key, `veractl vault rekey` moves every secret to a new one, and `<state>/settings/secret-index.sealed` lists everything the installation holds). A key
    a paired machine reads is named in `secrets:` (a typed entry, personal or shared by role: a credential or a sealed file of its own, with its grants, `src/secrets/secret-schema.mjs`) and
-   comes back only as a short-lived lease from the secrets broker (`src/services/secrets-broker`, `docs/servers/secrets-broker.md`), audited, through the head's `secrets` routes for a machine and the run channel for a run.
+   comes back only as a short-lived lease from the secrets broker (`src/services/secrets-broker`, `docs/servers/secrets-broker.md`), audited, through the head's `secrets` routes for a machine and the sandbox's lease relay for a job.
 3. **How does a voice get a tool?** `tenant.yaml`'s `voices[].servers` names which of the
    tenant's `servers:` that voice mounts; `deny`/`keep` narrow it per server, `eager` decides
    whether a mounted tool arrives with its schema loaded or waits behind `tool_search`.
@@ -28,8 +28,8 @@ A reader with only this repo should be able to answer all five without opening a
 
 Vera is one product serving several tenants. A tenant is a person or a team with its
 own persona, one or more **voices** (agents bound to one identity, with that identity's tools
-and nothing else), its own domain, its own credentials, and, where it turns the feature on, its
-own assignments to coding agents. The product itself knows no person and no client:
+and nothing else), its own domain and its own credentials. Vera does no coding: a repository change is
+done with the owner's own tools, outside Vera (`docs/decisions.md`, "Vera does no coding"). The product itself knows no person and no client:
 everything that makes one deployment different from another is a file in that tenant's
 directory (`<tenants root>/<id>/tenant.yaml`), and this repo's code is what turns that file into a
 running deployment. The tenants are not in this repository: they are a separate private
@@ -48,113 +48,100 @@ The layers, each replaceable without touching the others:
    own transport, auth and identity.
 5. **Memory**: Hindsight, self-hosted, one archive per person plus one group archive per
    installation, bound by the memory gate, never by trust.
-6. **Dispatch**: a script, not an agent, that turns a Linear issue (`dispatch_issue`) or a
-   one-line description (`dispatch_repo_task`) into an assignment for a coding agent (omp, the only one, over its RPC protocol), done in its own git worktree by a detached supervisor, and a research
-   question (`dispatch_research`) into a report omp writes from the web, in a scratch directory.
-   Words: a person and a voice say "assignment" (it: "incarico") for the work and "agent" (it: "agente") for
-   who does it; "run", "worker" and "dispatch" stay internal (`docs/servers/dispatch.md`, "Words").
-7. **Escalation**: the channel an agent uses to ask a human back (a gate pushed to the owner's phone by
-   Vera, or a `worker-ask` question), all kept in a gate store the escalation service owns, and
-   the service behind a mutating browser call's question, which is asked in the chat, not on the
-   phone.
-   Linear is never a channel: nothing writes there as an app, and nothing there starts
-   or resumes work.
-8. **Agents and browsers**: `features.dispatch` runs each coding agent, and `features.browser` each client voice's Chrome, in a container of the
-   product's own images; the gates live in a store the escalation service owns. No orchestrator app sits under any of it.
+6. **Escalation**: the channel an agent uses to ask a human back (a gate pushed to the owner's phone by
+   Vera), all kept in a gate store the escalation service owns, and the service behind a mutating
+   browser call's question, which is asked in the chat, not on the phone.
+   Linear is never a channel: nothing writes there as an app, and nothing there starts or resumes work.
+7. **Browsers and the sandbox**: `features.browser` runs each client voice's Chrome in a container of the
+   product's own images, and `features.workspace` gives each voice a file area and a sandbox container per
+   call that runs files and scripts, never repository changes; the gates live in a store the escalation
+   service owns. No orchestrator app sits under any of it.
 
 ## Layout
 
 ```
-packages/
-  core/           tenant schema + loader, the agent sync (voices, mounts, eager sets,
-                  ceilings), tool costing, brand rendering
-  cli/            the `veractl` binary: render, sync, doctor, up
-  omp-rpc/        a small client for omp's RPC protocol (`omp --mode rpc`, v2) over stdio (it replaced the ACP client):
-                  what a dispatch run needs and nothing else (ready and protocol negotiation, open_session, set_event_filter,
-                  prompt with its prompt_result, abort, extension dialogs), and the scripted fake omp the tests drive
-  harness/        what the browser and the run share and neither owns: the typed run-event log (`run-events.mjs`), cookie injection, page close, the session reader
-  harness-container/ a client voice's Chrome and chrome-devtools-mcp in a hardened container of its own (docs/servers/browser-container.md); `for-tenant.mjs` builds one tenant's
-                  profiles (every call answers `NotEnabled` when `features.browser` is off); image under `deploy/browser-container/`
-  harness-local/  what `features.dispatch` runs: `gate-broker.mjs` (a file-backed store the escalation service owns, no orchestrator behind it),
-                  `tenant-runner.mjs` (a tenant's worker runner and the environment its agents are given), `budget-guard.mjs` and the worker runner, which starts each
-                  coding agent as `docker run` of the worker image (`agent-container.mjs`, `agent-stage.mjs`; `docs/servers/dispatch.md`); what omp is configured with in a run is `dispatch.agent` of the tenant file, turned into the run's `config.yml` by `omp-config.mjs`.
-                  Every call to `omp` lives here; the host's own PATH and `~/.omp` are never read
-  dispatch-mcp/   MCP server that gives coding agents their assignments and reads them back
-  escalation/     pushes an agent's question (or a handoff, or a password request) to the phone through
-                  Vera and takes the answer inside the app (question cards, the browser panel's screen); holds the browser gate's
-                  decision, whose question is asked in the chat (`preflight`, `chat-decision`)
-                  and pushes a new artifact once (`artifacts-watch.mjs`, `features.artifacts`)
-                  and serves the browser handoff tools (`request_handoff`, `end_handoff`, `list_browser_profiles`) to a voice's `escalation` server, a browser mount's `--handoff-tools`,
-                  the panel's "take control" and a connected machine's relay (`handoff-mcp.mjs`; the dispatch service still answers the same tools until LOR-1257)
-  browser-guard/  the stdio shim and the profile broker in front of Chrome, and the live reader behind
-                  the head's browser panel (`live-server.mjs`; `features.browserPanel`, off by default,
-                  docs/servers/browser.md)
-  memory/         Hindsight compose, the memory defenses and the memory gate (`gate.mjs`, run tokens, the
-                  key every agent reaches Hindsight through); Hindsight
-                  is a service of the install (`hindsight-compose.mjs`: its
-                  address, its env file; `banks.mjs`: the installer's two archives, docs/servers/hindsight.md)
-  openwa/         OpenWA, the WhatsApp gateway behind a person's own `openwa` server (the install runs it itself, one
-                  `hosted: { kind: openwa }` server and one session per person, docs/install.md)
-  telegram/       telegram-mcp behind a bearer gate, each person's Telegram account behind their own
-                  `telegram` server: `accounts.py` (the supervisor, one process a person started on the first call, with `lazyproxy.py`), `pair.py` and `unlink.py` (Connections signs an account in and out with them) (docs/servers/telegram.md)
-  gws/            what runs inside the Google Workspace image for the accounts an install hosts: the supervisor
-                  (`accounts.py`), the account-pinning guard (`guard.py`) and the container's healthcheck; docs/servers/gws.md
-  broker/         the secrets broker (the `secrets-broker` compose service, on `features.settings`): the one reader of a machine key's value, which it hands out only as a lease bound to a run,
-                  a paired machine or a sandbox job, bounded in time and revocable; a run uses one through `vera-lease` (`deploy/lease`, in the worker and the sandbox images), with no value in its environment
-                  (docs/servers/secrets-broker.md)
-  settings/       the Settings service (the `settings` compose service, `features.settings`): the
-                  git-backed history of a tenant's configuration, the validated, capability-checked, audited change an admin
-                  makes from the head, its apply plan (the same steps as `veractl up`) and the vault-written credentials;
-                  the head never writes a host file (docs/servers/settings.md). A Google account is added
-                  from the connector catalog (`google-accounts.mjs`: its client file through the vault, its sign-in on a browser's screen, docs/servers/gws.md)
-  connect/        the client a person's machine runs to stay in step with their skills, rules, memory and connectors: `vera.mjs`, `connect.sh`; since 1.2.0 it also installs three generic hooks (sources in `hooks/`,
-                  embedded in `vera.mjs` by `embed-hooks.mjs`) and runs the browser door for the person's Vera browsers; since 1.3.0 it writes the person's Vera connectors into the agents under their Vera names;
-                  plain Node, no dependencies; served by the head at `/connect.sh` and `/connect/vera.mjs` (docs/head/machines.md, "Machines: the client")
-  skills/         the self-learning skills loop: the git-backed skill store with its
-                  lint gate and scope rules, the reflection loop, the owner's chat tools and the
-                  service that runs them (docs/skills.md)
-  routine-notify/ polls the head's scheduled chats and pushes what they did to the phone; `features.routineNotify`, off by default, docs/scheduling.md
-  artifacts/      the artifacts service: the one writer of the artifacts directory, an HTTP API
-                  and an MCP server over it, used by the head, the chat voice, any coding agent and a command-line
-                  client; `features.artifacts`, off by default,
-                  docs/servers/artifacts.md
-  watch-mcp/      MCP server that watches a URL or price and alerts once per change;
-                  `features.watch`, off by default, docs/servers/watch.md
-  pages-mcp/      MCP server that saves drafts and documents with version-checked writes: a stale `baseRevision` is refused, never merged over;
-                  `features.pages`, off by default, docs/servers/pages.md
-skills/           the product's own skills, two trees by audience: `shared` (the head's voices and a
-                  person's machines), `head` (the head only); one lint
+src/
+  tenant/         the tenant schema and loader (`tenant.mjs`, `tenant-fields.mjs`, `capabilities.mjs`), the fields the product has retired, which the
+                  loader drops with a logged line (`retired-fields.mjs`), the old-name aliases (`handoff-alias.mjs`, `assignment-tools.mjs`), tool costing inputs,
+                  `tenant.example.yaml` and the two fixtures `tenant.homebase.fixture.yaml` and `tenant.acme.fixture.yaml`
+  render/         what turns a tenant file into files: `librechat.yaml`, env files, prompts, legal pages, brand assets and avatars
+                  (`render/brand/`), the agent sync (`sync-agents.mjs`: voices, mounts, eager sets, ceilings), the i18n parity check
+  cli/            the `veractl` binary (`cli/bin/veractl.mjs`) and its commands in `cli/lib/`: render, sync, doctor, up, vault, browser
+  install/        the compose installer (`veractl install`, `update`, `backup`, `restore`, `coding-data`), the compose renderer and the service table
+                  (`service-spec.mjs`), the Docker allow-list policies (`docker-guard.mjs`: settings, jobs, monitor) and the doctor's compose rows
+  providers/      the model gateway and its providers (`provider-gateway.mjs`, `provider-client.mjs`), the subscription proxy (`subscription-proxy.mjs`, docs/servers/subscription-proxy.md),
+                  model access and grants, the spend ledger and usage windows
+  secrets/        the vault (`vault.mjs`, `secret-rekey.mjs`), the typed secret schema and index, the signed identity (`identity*.mjs`), the broker's client and the browser gate's key
+  browsers/       a client voice's Chrome: profiles, the broker's docker calls, `for-tenant.mjs` (every call answers `NotEnabled` when `features.browser` is off),
+                  cookie injection, page close, the session reader; image under `deploy/browser-container/` (docs/servers/browser-container.md)
+  shared/         what several parts use and none owns: tool costing, durations, push helpers, socket forwarding, the egress proxy, CA and leases
+  services/       one directory per service of an installation, each a compose service:
+    escalation/     pushes an agent's question (or a handoff, or a password request) to the phone through Vera and takes the answer inside the app (question
+                    cards, the browser panel's screen); holds the gate store (`gate-store.mjs`, a file-backed store this service owns) and the browser gate's
+                    decision, whose question is asked in the chat (`browser-gate*.mjs`, `chat-decision`); pushes a new artifact once (`artifacts-watch.mjs`,
+                    `features.artifacts`); serves the browser handoff tools (`request_handoff`, `end_handoff`, `list_browser_profiles`) to a voice's `escalation`
+                    server, a browser mount's `--handoff-tools`, the panel's "take control" and a connected machine's relay (`handoff-mcp.mjs`)
+    notify/         the push sender and the chat poster the other services share (`web-push.mjs`, `push-routing.mjs`, `librechat-say.mjs`); not a service of its own
+    browser-broker/ the profile broker in front of Chrome (docs/servers/browser.md)
+    browser-live/   the live reader behind the head's browser panel (`features.browserPanel`, off by default)
+    memory-gate/    the memory gate (`gate.mjs`, memory keys, the model relay Hindsight reaches its model through) and Hindsight's compose and banks
+                    (`hindsight-compose.mjs`, `banks.mjs`, docs/servers/hindsight.md)
+    secrets-broker/ the one reader of a machine key's value, which it hands out only as a lease bound to a paired machine or a sandbox job, bounded in time and revocable
+                    (`features.settings`; docs/servers/secrets-broker.md); a job uses one through `vera-lease` (`deploy/lease`, in the sandbox image)
+    settings/       the Settings service (`features.settings`): the git-backed history of a tenant's configuration, the validated, capability-checked, audited
+                    change an admin makes from the head, its apply plan (the same steps as `veractl up`) and the vault-written credentials; the head never writes
+                    a host file (docs/servers/settings.md). A Google account is added from the connector catalog (`google-accounts.mjs`, docs/servers/gws.md)
+    skills/         the self-learning skills loop: the git-backed skill store with its lint gate and scope rules, the reflection loop, the owner's chat tools
+                    and the service that runs them (docs/skills.md)
+    workspace/      a file area per person with a folder per voice, and `workspace_run`, one sandbox container per call (docs/servers/workspace.md);
+    sandbox-egress/ the proxy a sandbox run reaches the public internet through, and the lease relay for its keys
+    websearch/      `web_search`, `web_fetch` and `web_research`, the research run on the model gateway (docs/servers/websearch.md)
+    artifacts/      the one writer of the artifacts directory: an HTTP API and an MCP server over it, used by the head, the chat voice and a command-line client;
+                    `features.artifacts`, off by default (docs/servers/artifacts.md)
+    watch/          watches a URL or price and alerts once per change; `features.watch`, off by default (docs/servers/watch.md)
+    pages/          saves drafts and documents with version-checked writes: a stale `baseRevision` is refused, never merged over; `features.pages`, off by default (docs/servers/pages.md)
+    routine-notify/ polls the head's scheduled chats and pushes what they did to the phone; `features.routineNotify`, off by default (docs/scheduling.md)
+    budget-guard/   reads every subscription account's limit windows and the per-person spend, and pushes the person (`features.budgetGuard`)
+    self-monitor/   the once-a-minute check of the installation that pushes the owner (`features.selfMonitor`)
+    activator/      starts the services that wait for their first request and stops them after an idle period (docs/install.md)
+guard/            the stdio shim in front of Chrome (`mcp-shim.mjs`), the gate rules for its tools, the chat approval hook and the workspace tools a voice's mount offers
+connect/          the client a person's machine runs to stay in step with their skills, rules, memory and connectors: `vera.mjs`, `connect.sh`; it installs three generic hooks
+                  (sources in `hooks/`, embedded in `vera.mjs` by `embed-hooks.mjs`), runs the browser door for the person's Vera browsers and writes the person's Vera
+                  connectors into the agents on that machine under their Vera names; plain Node, no dependencies; served by the head at `/connect.sh` and
+                  `/connect/vera.mjs` (docs/head/machines.md, "Machines: the client")
+sidecars/         what runs inside the images of the hosted accounts: `gws/` (the Google Workspace supervisor, the account-pinning guard, docs/servers/gws.md), `telegram/`
+                  (the supervisor, `pair.py` and `unlink.py` that Connections signs an account in and out with, docs/servers/telegram.md) and `openwa/` (the WhatsApp gateway's env, docs/install.md)
+skills/           the product's own skills, two trees by audience: `shared` (the head's voices and a person's machines), `head` (the head only); one lint
                   (`src/services/skills/lint-trees.mjs`, run by `pnpm run check`); docs/skills.md
+tools/            `evals/` (the deterministic eval run and its model double, docs/evals-model-double.md), `proofs/` (the install, update, registry, sync, connector,
+                  Google and browser-isolation proofs `deploy/install/*-proof.sh` start), `ci-boot.mjs`, `det-stack.mjs`, `memory-recall-compare.mjs`
 deploy/
   compose/        compose.yml (parametric) and the LibreChat config template
   overlay/        brand assets stamped onto the fork image, per tenant
-  install/        the installer (`install.sh`), the services and worker images' Dockerfile and the install proofs
+  install/        the installer (`install.sh`), the services image's Dockerfile, the release scripts and the install proofs
   browser-container/ the browser container's image
-  fork/           for `apps/librechat`: `upstream.json` (the upstream release the fork is on), `dropped-paths.txt`
-                  (what of upstream's tree this repo does not carry), `sync.mjs` (take an upstream release or
-                  fix in, the base rebuilt from the record), `base-image.mjs` (the
-                  base image, labelled with the source tree) and `base-tag.mjs` (its tag)
-  pins/           `manifest.json`, the one list of every pinned tool (where it is pinned, where its newest release is
-                  found, how its checksum or digest is computed) and `bump.mjs`, which a person runs by hand
-                  when preparing a release to open one pull request per tool that is behind (`docs/install.md`, "Pins")
-apps/librechat    the LibreChat fork, plain files, no upstream history; outside the pnpm workspace
-examples/         `tenants/example/`, a complete invented tenant directory (`tenant.yaml`, `prompts/`,
-                  `legal/`, brand assets); the real tenants live outside this repository (see
-                  "What this repo is")
-docs/             architecture, fork, tenants, cli, overlay, design, servers/*,
-                  write-approval-gate
+  sandbox/        the sandbox image a workspace run starts from (`Dockerfile`, `sandbox-entry`, `egress-forward.mjs`)
+  lease/          `vera-lease` and `docker-credential-vera-lease`, the clients of the secrets broker's leases
+  fork/           for `apps/librechat`: `upstream.json` (the upstream release the fork is on), `dropped-paths.txt` (what of upstream's tree this repo does not
+                  carry), `sync.mjs` (take an upstream release or fix in, the base rebuilt from the record), `base-image.mjs` (the base image, labelled with the
+                  source tree) and `base-tag.mjs` (its tag)
+  pins/           `manifest.json`, the one list of every pinned tool (where it is pinned, where its newest release is found, how its checksum or digest is computed)
+                  and `bump.mjs`, which a person runs by hand when preparing a release to open one pull request per tool that is behind (`docs/install.md`, "Pins")
+  ci/, test-sandbox/ the nightly report, and the preload every host test runs under (a home, temp dir and `VERA_*` roots of its own, loopback only)
+apps/librechat    the LibreChat fork, plain files, no upstream history; its own npm lockfile and build
+examples/         `tenants/example/`, a complete invented tenant directory (`tenant.yaml`, `prompts/`, `legal/`, brand assets); the real tenants live outside this
+                  repository (see "What this repo is")
+docs/             architecture, fork, tenants, cli, overlay, design, head/*, servers/*, agents/*, decisions, write-approval-gate, and the other pages `README.md` lists
 ```
 
 **`apps/librechat` is the LibreChat fork as a plain directory of this repo, without upstream's history**
-(it used to be a submodule of a separate fork repository). It is outside the
-pnpm workspace, since the fork has its own npm lockfile and build,
+(it used to be a submodule of a separate fork repository). It is apart from the
+root's pnpm install, since the fork has its own npm lockfile and build,
 and a change to it lands in the same PR as the change that needs it. Upstream comes in with
 `node deploy/fork/sync.mjs` (`docs/fork.md`). It is most of the source of this repo, plus its `node_modules` where installed, so scope a recursive grep to
-`packages`, `deploy` or `docs` instead of the repo root.
-`dispatch.mjs` asks `workerRunnerFor(tenant)` for its worktrees and workers, `browser-guard/profile-broker.mjs` asks `browserLifecycleFor(tenant)` for its `list`/`up`,
-`escalation/*` asks the gate store and the browser profiles for the gate and the handoff, and `src/services/budget-guard/budget-guard.mjs` measures the windows itself. omp is
-the one coding agent: nothing outside `src/agents` shells out to it. The places that name it are `src/tenant/capabilities.mjs` (the agent list) and its messages
-(see "Reaching the box's own tools" below and `docs/architecture.md`'s couplings table).
+`src`, `deploy` or `docs` instead of the repo root.
+`escalation/*` asks the gate store and the browser profiles for the gate and the handoff, `src/services/budget-guard/budget-guard.mjs` measures the windows itself,
+and every call that names `docker` lives in `src/browsers`, `src/install` or `src/services/workspace` (see "Reaching the box's own tools" below and `docs/architecture.md`'s couplings table).
 
 ## How the deployment runs
 
@@ -205,73 +192,32 @@ It adds a row for each path a container takes to the host's services (`path agen
 with the same functions, and pushes the owner when a check has failed twice in a row and again when it has passed twice in a row (`pushToEveryDevice`, never through the chat: the
 head may be what is down). It leaves `<state>/self-monitor/state.json`, which Settings shows at the top of Features (`docs/install.md`, "The installation tells you when a part stops working").
 
-### Delegation has three entrances, one cap
+### A gate is how an agent asks a human back
 
-The dispatch server no longer lists the tools below to a voice (LOR-1258: Vera takes coding out; the service itself goes in later cards): a tenant file that still names them loads, and the loader drops each name with a logged line (`src/tenant/assignment-tools.mjs`). What follows is how the service works until it is removed.
-
-`dispatch_issue` carries a Linear issue to a PR with green CI, which a person merges: asking for it from Vera is the consent,
-and nothing on the Linear side (a label, a comment, a mention) ever starts or resumes a run
-(the `agent`-label pickup loop and the comment-reply inbox are retired). A worker writes
-to Linear as the owner, with the owner's own key. `dispatch_repo_task` takes a repo the tenant offers (`list_repos`) plus a sentence
-and opens a PR that never merges on its own; an ad-hoc task has no card, so its final message
-is the whole answer. `dispatch_research` takes a question and answers with a report: a coding agent that searches the web and reads the pages
-in a scratch directory it alone writes in (no repo, no PR, a permission policy that only allows or denies, never asks),
-whose final message is the report; the scratch directory goes with the run, the report stays in its event log (`docs/servers/dispatch.md`, "Research runs"). All three reserve through the same `flock`, share one cap of live runs (`dispatch.maxLiveRuns`, two by default), and are a script, not an agent: querying Linear, filtering, resolving the
-repo and moving state is mechanical work a model gets intermittently wrong, so judgement stays
-inside the worker. omp is the one coding agent; dispatch refuses a reservation when it is not ready for the person (the worker image is in place and the person holds a usable account of the subscription pool or a key), `docs/servers/dispatch.md`, "Workers over omp's RPC protocol, in plain worktrees". `list_repos` is the read that tells `chat` which repos exist and what each
-one already does, so a job a repo already automates is matched by name before a browser or
-a credential is asked for; it is deferred behind `tool_search`, and `chat.md` names it.
-The three worker contracts are `src/services/dispatch/dispatch-issue-prompt.md`,
-`dispatch-task-prompt.md` and `dispatch-research-prompt.md`. A finished run's worktree (a research run's scratch directory) is removed by
-`src/services/reap/reap.mjs`, the moment the worker ends and again every hour (the `reap` service of the compose project), which only cleans up and
-never starts anything; an issue run is kept until its issue is Done with a merged PR.
-A coding agent's container is given no address of the host (a host firewall such as UFW may drop them): it mounts only the agents' directory of Unix sockets, read-only (`<root>/run/sockets/agents/`; Hindsight's model relay has `<root>/run/sockets/memory/`, reached through the `hindsight-relay` container), and `src/agents/agent-entry.mjs` forwards `127.0.0.1:8319`, `8333` and `8335` in the container to the run channel, the memory gate and the model relay (`docs/servers/dispatch.md`, "What a worker sees: a container of its own"). Its security options are exactly `no-new-privileges`, a seccomp profile of the repository (Docker's default plus the namespace calls bubblewrap needs, `src/agents/agent-seccomp.json`) and `apparmor=unconfined`, which the agents guard allows and no other set: Codex builds its own sandbox in there, and runs in codex-acp's `workspace-write` mode so that every approval it asks reaches the supervisor (`docs/servers/dispatch.md`, "What a worker sees: a container of its own").
-
-### A worker can ask back
-
-Two channels, not interchangeable: a **gate** (a named-option choice: `worker-ask --gate`, or an
-a tool call omp's permission gate puts to the supervisor, which the supervisor turns into one through `GateBroker.create`) and
-`worker-ask`/`answer_run` (the question sits on the run record, not a socket, so a restart of
-Vera or the container never loses it; `list_runs` shows it as `waitingOn`, and `chat`
-carries it into the conversation). A gate is a file in the gate store
-(`~/.local/state/agent-escalation/gates/`, `src/services/escalation/gate-store.mjs`): written once
-under a fresh id, answered by one exclusive create of its `.resolved.json`, so two processes
-racing to answer it cannot both win and a restart loses nothing. It carries the `runId` of the
-dispatch run it blocks (null for the service's own handoff and password requests) and a `kind`
-(`gate`, `handoff` or `password`) its creator sets, never read from the question's text. A gate
-reaches the phone through the escalation service: `src/services/escalation/server.mjs` lists the
-pending gates every few seconds and delivers each one (`gate-routing.mjs`: to the dispatch run
-named by its `runId`, or as the service's own). The run keeps the gate on its own record (id,
-options, kind), and `waitingOn` says what it waits on. The owner answers in the head, for every tenant (there is no switch and no decision page). A gate the run's task panel can answer is pushed with no link and opens
-`/c/<conversation>?task=<run>`, where the panel answers a question, a gate or a screen handoff by their tap, through
-the head's own routes, the dispatch server's `/head` surface and the escalation service's `/head/gate` (a URL and a key
-the model does not have). Any other gate (no run, or one the panel cannot answer) is a push that opens a question card
-in the head (`/c/new?ask=<gateId>`); a choice or a question in words of a run with no conversation (started from the
-dispatch service) is one of these, and `worker-ask` of such a run opens a gate even without `--gate`, since no chat
-carries a question that sits only on the record, and a password request opens a card where it is typed in one step
-(`/c/new?browser=<profile>&ask=<gateId>`); the answer resolves the gate with `gateBroker.resolve()`. The owner answers
-once (one claim set for the panel and the cards), the chat voice's model is not on the path, and a link never enters a
-run record or a conversation the model reads, which is what keeps a page the model visits from approving
-its own action. That holds against the chat voice. It does not hold against a dispatch worker that is not sandboxed, a model
-running as the same user, which can read the dispatch bearer and the `0600` gate key and so call `/head`
-and `/head/gate` (it could already write a gate's answer file and
-answer through `/mcp`): like `request_secret`'s, the claim is about the chat voice and a page, not about
-another process of the same uid. Both channels fail closed: an unreachable escalation service, a failing gate broker
-call, a poll timeout, or an ambiguous resolution all refuse rather than assume yes. A gate nobody
-answers is closed as `expired` after `gates.pendingTtlHours` (48 by default) and an answered one is
-deleted after `gates.resolvedTtlDays` (7), both tenant settings; a gate whose run has ended is closed
-at once (`docs/servers/dispatch.md`, "Answering a worker from the head").
+A **gate** is a named-option question (or a typed password, or a screen handoff) an agent is blocked on. It is a file in the gate store
+(`~/.local/state/agent-escalation/gates/`, `src/services/escalation/gate-store.mjs`): written once under a fresh id, answered by one exclusive create of
+its `.resolved.json`, so two processes racing to answer it cannot both win and a restart loses nothing. It carries a `kind` (`gate`, `handoff`,
+`password`, `plan` or `ask`) its creator sets, never read from the question's text. The escalation service (`src/services/escalation/server.mjs`) lists the
+pending gates every few seconds and pushes each one to the owner's phone (`gate-delivery.mjs`): a password request is a push that opens the browser
+panel on the request (`/c/new?browser=<profile>&ask=<gateId>`), a screen handoff opens the panel with its screen (`?browser=<profile>&control=1`), and any
+other gate opens a question card in the head (`/c/new?ask=<gateId>`). The owner answers in the head, for every tenant (there is no switch and no decision
+page), through the head's own routes and the escalation service's `/head/ask/*` routes (a URL and a key the model does not have), and the answer
+resolves the gate. The owner answers once, the chat voice's model is not on the path, and a link never enters a conversation the model reads, which is what
+keeps a page the model visits from approving its own action. That holds against the chat voice and a page; it is not a claim about another process of the
+same uid, which could already write a gate's answer file. The path fails closed: an unreachable escalation service, a failing gate store call, a poll timeout or
+an ambiguous resolution all refuse rather than assume yes. A gate nobody answers is closed as `expired` after `gates.pendingTtlHours` (48 by default) and an
+answered one is deleted after `gates.resolvedTtlDays` (7), both tenant settings.
 
 ### A screen handoff is shown inside the head
 
-A handoff (`request_handoff`, a dispatched worker's `worker-handoff`, or the browser panel's "Take control") hands a Chrome profile's
+A handoff (`request_handoff`, a connected machine's `vera browser handoff`, or the browser panel's "Take control") hands a Chrome profile's
 screen to the owner. There is no link to it: nothing is minted, pushed, logged or returned to a model. The browser containers start a
 websockify on `127.0.0.1:609<slot>` (`CHROME_PROFILES_HANDOFF_LOOPBACK`) and the handoff record keeps only that port; the escalation
 service's loopback `/head/screen/*` (`src/services/escalation/screen-route.mjs`, the head's key and the person's signed identity,
 `browser.use`, the handoff and the profile both theirs) is the one client of it, and the head bridges it to the page over a
 same-origin WebSocket opened with a 20-second single-use ticket (`apps/librechat/api/server/routes/tenantScreen.js`) into the
 browser panel's `ScreenView`. The push a handoff raises carries only an in-app path (`?browser=<profile>&control=1`). A closed handoff
-cuts the socket within two seconds. `docs/servers/dispatch.md`, "The screen is shown inside the head".
+cuts the socket within two seconds (`docs/servers/browser.md`, "The screen is shown inside the head").
 
 ### Vera learns from its own conversations
 
@@ -308,29 +254,24 @@ resolved and readable by its author alone and is never shared. `docs/skills.md`,
 
 ## Reaching the box's own tools
 
-Every call that names `docker`, `git worktree` or `omp` lives in `src/agents` or `src/browsers`, and a caller reaches it through the
+Every call that names `docker` lives in `src/browsers`, `src/install` or `src/services/workspace`, and a caller reaches it through the
 one constructor of its tenant, never by naming the tool itself:
 
-- `workerRunnerFor(tenant)` (`src/agents/tenant-runner.mjs`) holds what dispatch needs: `git worktree` create and remove, the repo's setup command, the repo list,
-  Linear issue/status/comment through Linear's API, and `startWorker`, which starts the detached supervisor that speaks omp's RPC protocol to the agent. It is built from the tenant's
-  `dispatch:` block and `containerHarness.workerEnv`. What a worker did is the typed event log `src/agents/run-events.mjs` describes, not text; `docs/servers/dispatch.md`,
-  "Workers over omp's RPC protocol", has the whole account and the permission policy.
 - `browserProfilesFor(tenant)` and `browserLifecycleFor(tenant)` (`src/browsers/for-tenant.mjs`) give the browser broker, the handoff, Settings and the live reader a
   tenant's browser profiles. A tenant with `features.browser` off has none, and each call answers `NotEnabled` (`src/shared/not-enabled.mjs`): a caller MUST check the result's
   `enabled` field.
-- The gate store is `src/services/escalation/gate-store.mjs` (create, list, resolve, keyed by dispatch run id or by `kind`), which `src/services/escalation/served.mjs` hands to the
-  escalation service; a gate is keyed by the run it blocks, and there is no run, task or worktree bookkeeping beside it.
+- The gate store is `src/services/escalation/gate-store.mjs` (create, list, resolve, keyed by `kind`), which `src/services/escalation/served.mjs` hands to the
+  escalation service; there is no run, task or worktree bookkeeping beside it.
 - A model call (`translate`, `complete`) goes over HTTP with the tenant's key to the provider that carries the model (`src/providers/provider-gateway.mjs`, `provider-client.mjs`):
   `anthropic` (at its `baseURL` when it has one), `openai`, `google` or `openai-compatible`, or a plan through the subscription proxy. No vendor CLI is involved.
 
-A check such as `grep -rn "harness-local" src/services/escalation` shows the import path that reaches the store; read it for what it proves: no CLI shellout and no vendor argv left in the caller.
-There is no `harness` field in a tenant file: what an installation runs is `features.dispatch` and `features.browser`, and a tenant file that names `harness` does not load. Do not add a second
+There is no `harness` field in a tenant file: what an installation runs is its `features` (`features.browser` and the others), and a tenant file that names `harness` does not load. Do not add a second
 way to reach these tools in a caller.
 
 ## Installing on a machine with only Docker
 
 The install needs nothing but Docker (`docs/install.md`): `deploy/install/install.sh`
-gets the two images (`deploy/install/Dockerfile`, targets `services` and `worker`) and runs `veractl install` (`src/install`) in a
+gets the services image (`deploy/install/Dockerfile`, target `services`) and runs `veractl install` (`src/install`) in a
 container, which scaffolds the tenant, makes the credentials, builds the head image, creates the first admin and runs `veractl up`. Every
 service is a compose service of `deploy/compose/compose.yml` (profile = service name) running `src/install/run-service.mjs`,
 whose command and environment come from `service-spec.mjs`; a test fails when `compose.yml` and that table disagree, so a new service is
@@ -338,8 +279,6 @@ added in both. The browser broker reaches Docker only through `docker-guard` (`s
 browser broker asks the daemon for is a change to the guard's policy and its fixture. `veractl backup` and `veractl restore` (`src/install/backup`, `docs/install.md`, "Backup and restore") write and restore the whole of such an installation as one encrypted file
 whose key is the owner's, never beside it: a new part of an installation's state is a new entry in `src/install/backup/sources.mjs` and a place for it in `restore.mjs`'s `treeTarget`, and a
 row in `docs/architecture.md`'s table of what is lost without what. The Settings area's Backup (owner only) runs the same code from `src/services/settings/backups.mjs`.
-
-A coding agent works on a repository through the installation's **one GitHub App**: an administrator makes it from Settings, Connections, Repositories (GitHub's manifest flow, the app public so an organisation can install it) and each person, an administrator included, connects their own GitHub account to it from their own Connections page, Repositories (the administrator's area does not show anyone's own link). The Settings service (`src/services/settings/github.mjs`) is the only holder of the app's private key and client secret and of every person's access and refresh tokens, all sealed by the vault under `<state>/settings/github`, never in the tenant file, an answer, the audit trail, a log, the head, a model or an agent's container. A run on a repository of `dispatch.repos` is reserved only when the app is installed there AND the person's own GitHub says they can push to it (`POST /v1/github/access`; the refusal says what to do); its agent is given a key to its own run channel, never a token that can write: its git is pointed at the channel (`/worker/<id>/git/...`, `src/services/dispatch/git-bridge.mjs`), which forwards a fetch and a push with an installation token narrowed to that one repository (renewed before it expires, so a run longer than an hour keeps pushing) after checking that a push names the run's own branch and nothing else, whatever script, alias or `git -c` made it, and the `gh` wrapper of the worker image asks `GET /worker/<id>/github-token`, which answers with a read-only token; and the pull request is opened by the dispatch service through the run's `open_pull_request` tool with the person's own user token, so the person is its author (`src/services/dispatch/run-github.mjs`, `src/tenant/github-settings.mjs`, `docs/servers/settings.md`, "The GitHub App"). The clone and fetch of the installation's repository folder use a read-only installation token. The earlier token connection (`dispatch.github`, `CONN_GITHUB`) and per-repository keys are gone: a tenant file that names either does not load.
 
 `veractl version`, `update` and `rollback` (`src/install/update`, `docs/install.md`, "Updating, rolling back and the version") put a release (a version and its images by digest, published as `<registry>/vera-release:<version>`) in place with the head answering the whole time: on this profile 3080 is the door (`head-switch`, a Caddy), the head listens on 3081 and an update starts the next one beside it on 3082 (`api-next`), proves it, moves the door, runs `doctor` and only then lets the old head go; a failed check puts everything back (`plan.mjs` is the order and what undoes each step, `run.mjs` the only file that touches the machine). A migration only adds (`migrations.mjs`); a release that changes the embedding model Hindsight is rendered with re-embeds its vectors in the `data` step, with Hindsight stopped and its volume copied aside (`reembed.mjs`, `docs/servers/hindsight.md`, "Embeddings and ranking"), since a migration never stops a service. The Settings area's Updates starts the updater through one container shape its Docker guard accepts (`update/helper.mjs`). Never pull or run an image of a release by a tag.
 
@@ -354,24 +293,23 @@ equal to `compose.yml`), and `veractl doctor` fails, naming the server, one that
 A tenant's `voices[]` are its agents, and each voice's `servers` list names which of the tenant's
 top-level `servers:` it mounts (a voice reaches a server only by naming it), then `deny`/`keep`
 narrow which of that server's tools it actually gets. A server appears in the top-level `servers:` once. A tenant of the personal shape has a `chat`
-voice that carries the memory, the dispatch tools and the owner's own accounts, and may spawn its
+voice that carries the memory and the owner's own accounts, and may spawn its
 client voices as named subagents, never itself (`allowSelf: false`; WhatsApp is the `openwa` server, `docs/servers/openwa.md`, not a browser tab); each client voice carries its
 own accounts, tracker, browser profile and nothing of anyone else's. Isolation
 is the mount, not who owns the credential behind it, and the mount holds at execution too (the
 fork refuses a call naming a tool the agent does not hold, `docs/head/approvals.md`). The `homebase` and
-`acme` fixtures (`packages/core/tenant.*.fixture.yaml`) are the two shapes worked out, and
+`acme` fixtures (`src/tenant/tenant.*.fixture.yaml`) are the two shapes worked out, and
 `docs/tenants.md` is where the schema and the per-shape rules live; the generic server kinds
 (`docs/servers/tracker.md`, `browser-profile.md`, `handoff.md` (a flag of a browser mount), `shared-key-readonly.md`,
 `per-user-server.md`, `database.md`) say how each kind of mount is built and what it may not do.
 
 **A login wall is a handoff the voice makes itself.** `request_handoff` hands
 one Chrome profile's screen to the owner and returns the link; `end_handoff` closes it when they
-write that they are done. `chat` gets them from `dispatch` and may name any profile it drives; a
+write that they are done. `chat` gets them from the `escalation` server and may name any profile it drives; a
 client voice gets them from its own browser mount, which carries `--handoff-tools` and asks the same
 process at `/handoff/<profile>`, where the profile is the mount's own (`docs/servers/handoff.md`). The gate behind the phone
-notification is pushed by the escalation service like every other gate (see "A worker can ask
-back"); a gate it cannot deliver for over a minute (no push subscription, every device refusing)
-is what `doctor`'s `escalation-gates` row reports. `docs/servers/dispatch.md` has the
+notification is pushed by the escalation service like every other gate (see "A gate is how an agent asks a human back"); a gate it cannot deliver for over a minute (no push subscription, every device refusing)
+is what `doctor`'s `escalation-gates` row reports. `docs/servers/handoff.md` has the
 mechanics.
 A bot challenge (Cloudflare, reCAPTCHA, hCaptcha, Turnstile, in English or Italian) is the one wall
 the voice does not have to recognise: `browser-guard/mcp-shim.mjs` detects it in the result of a
@@ -387,17 +325,16 @@ is held). The attacker it is built against is the model itself: it is refused in
 where the model ran `evaluate_script`, an init script, a `javascript:`/`data:` address or a tool the
 guard does not know (then `request_handoff`), it blocks script, recorders and named files while a
 password is held, clears the field when the hold ends, and withholds any tool result that carries the
-value. Its claim key does not protect against another process of the same uid, and dispatch workers
-are one wherever they are not sandboxed (a worker is in a container of its own, `docs/servers/dispatch.md`, "What a worker sees": the key file is not in its view).
+value. Its claim key does not protect against another process of the same uid.
 
 **Several users (`docs/multi-user.md`).** There is one mode: the product always assumes several people, and a fresh
 installation starts with its creator as `access.owner` and administrator (single-user mode no longer exists). The head signs the signed-in person's identity (`x-vera-identity`, an HMAC the host
-services verify with `<config home>/identity/<tenant id>.key`, `src/secrets/identity.mjs`) into every call to dispatch, escalation, the live
+services verify with `<config home>/identity/<tenant id>.key`, `src/secrets/identity.mjs`) into every call to escalation, the live
 browser service and the watcher; no service reads a user id from a body, a query, a tool argument or `_meta`. A run, a gate, a
 browser question, a push subscription, a watch, a memory bank, a browser profile, a page and an artifact belongs to the user it was made for
 (`src/tenant/scope.mjs`: a record with no stamp belongs to `access.owner`, which is the whole migration), and a record that is
 not yours is "not found". What a person may do is the role they hold in the tenant file (`src/tenant/capabilities.mjs`:
-`settings.read`, `settings.write`, `credentials.write`, `users.manage`, `dispatch.use`, `browser.use`, `skills.create`, `connectors.add_supported`, `connectors.add_custom`, `browsers.add`, `repositories.add`, `secrets.write` (the first three additions held by `settings.write`, `browsers.add` by `browser.use` and `repositories.add` by `dispatch.use`), plus the voices and
+`settings.read`, `settings.write`, `credentials.write`, `users.manage`, `browser.use`, `skills.create`, `connectors.add_supported`, `connectors.add_custom`, `browsers.add`, `secrets.write` (the first three additions held by `settings.write`, `browsers.add` by `browser.use`), plus the voices and
 connectors a role gets); the role is read from the file by email, never from what the head sends.
 
 **Subscriptions are a pool of accounts given to people (`docs/servers/subscription-proxy.md`).**
@@ -408,18 +345,17 @@ HMAC of its credential name under the identity key) and a note naming who it is 
 so only a request whose model is `<prefix>/<model>` is served, by that account alone. Before every request of a turn the head asks the
 Settings service which accounts the verified session user may spend (`GET /v1/accounts/route`, the signed identity, never a client value
 or a model's output) and puts one prefix in front of the model, the next account's when one answers with a limit; taking an account away
-applies on the next request. A repeated sign-in to an account someone else holds asks before moving it. On a compose install the coding agents spend the same pool: each run is given a relay's address and a token of its own run, and the dispatch service's relay asks the same route as the person (`src/services/dispatch/agent-relay.mjs`). No token ever leaves the proxy,
+applies on the next request. A repeated sign-in to an account someone else holds asks before moving it. No token ever leaves the proxy,
 which also reads each account's windows for that area's account rows and the budget guard.
 
 **The memory rule.** Two archives (`docs/decisions.md`): one bank per person, which every
 agent of that person reads and writes (the chat voice, every client voice, every coding agent), and one group bank per
 installation, `team-memory` (`memory: group`). Every mount is single-bank: no tool takes a `bank_id`, and the multi-bank
 `/mcp/` endpoint is never mounted. Every agent reaches Hindsight only through the memory gate (`src/services/memory-gate/gate.mjs`), which
-holds the real key; the head presents `MEMORY_GATE_KEY` and the bank the head filled for the verified user, a dispatched worker
-presents a per-run token bound to its person's bank and tags, a person's own coding agents on any machine present a memory key they made on
+holds the real key; the head presents `MEMORY_GATE_KEY` and the bank the head filled for the verified user, a person's own coding agents on any machine present a memory key they made on
 the memory page (`src/services/memory-gate/memory-keys.mjs`, reached through the head's `/api/memory/remote`, which relays nothing else; a connected machine's key (`vm_`) is checked by the head, which relays as itself with the person's bank and a `machine:<id>` tag, `docs/head/machines.md`, "Machines: pairing and the relay"), and the gate adds the caller's tags to every write in code, never by a
 prompt. A write to the group archive goes through the approval card only (the group server's write tools are in `approval.ask`;
-saying yes in the chat approves nothing), and a worker never mounts the group. That every agent of a person reads all of that person's
+saying yes in the chat approves nothing), and only a voice's group mount reaches the group archive. That every agent of a person reads all of that person's
 archive, a client voice included, is an accepted, documented risk of the design (`docs/servers/hindsight.md`): do not put per-client walls
 back. The head's memory page (`/memory`) reads both archives with `TENANT_MEMORY_URL`,
 `TENANT_GROUP_MEMORY_URL` and `TENANT_MEMORY_API_KEY`, which `render-env` writes from `tenant.yaml`, never by an argument from the
@@ -461,7 +397,7 @@ network) are not gated: gating Vera's eyes protects nothing. (While a password r
 open or a typed password is held the shim does refuse a few reads, `get_network_request` among
 them, and withholds a result that carries the value; `docs/servers/browser.md`.) While a handoff is
 open on the profile every mutating call is refused (`HUMAN_HAS_CONTROL`), and after it ends the
-first one is refused until `take_snapshot` ran again (`docs/servers/dispatch.md`).
+first one is refused until `take_snapshot` ran again (`docs/servers/browser.md`).
 Every browser mount (`browser` and the client mounts) also keeps a picture of the page after each page-changing call, for the
 head's browser card: `--page-frames` in each mount's `args`, a JPEG in the container's `/tmp` for 15 minutes and at most 40 (each tab's newest kept longest),
 withheld while a handoff is open (fail closed), on a bot challenge, or while a password field holds a value, and, on a mount
@@ -473,7 +409,7 @@ profile's own debugging port while a panel is open (tabs, navigation history, a 
 never starting a profile), withholds a picture where the shim withholds a frame and never photographs a non-web tab or a host on a closed list (password managers, banks, account and QR pairing pages), and the chat keeps one line per profile and the approval
 card; the panel's one action is "take control", the same handoff `request_handoff` starts (`docs/servers/browser.md`, "The browser panel").
 
-**The per-tenant write list.** A tenant with no coding agents has no shim to phone
+**The per-tenant write list.** A tenant has no shim to phone
 home to, so `tenant.yaml`'s `servers[].writeTools` names each server's mutating tools and the
 renderer merges them (deduplicated) into LibreChat's own endpoint-level
 `endpoints.agents.toolApproval.ask` plus a card `reason`: the click is the structural card
@@ -507,8 +443,8 @@ little higher than printed.
 
 `src/render/sync-agents.mjs` fails and writes nothing when a voice's eager set crosses its
 own ceiling, naming the expensive tools; raising a ceiling is a decision of the tenant's operator, not a fix.
-One tool is eager without a voice's `eager` list naming it: `list_browser_profiles_mcp_dispatch`, on every voice that mounts `dispatch` and a browser mount
-(`src/tenant/auto-eager.mjs`), counted against the ceiling like the rest; `deny.dispatch` opts a voice out.
+One tool is eager without a voice's `eager` list naming it: `list_browser_profiles_mcp_escalation`, on every voice that mounts `escalation` and a browser mount
+(`src/tenant/auto-eager.mjs`), counted against the ceiling like the rest; `deny.escalation` opts a voice out.
 
 ## How the maintainers track work
 
@@ -518,7 +454,7 @@ The maintainers track work in Linear, workspace and team in `.github/workflow.js
 - Its body states an observable outcome, not a list of files to touch, and carries no `type(scope):` prefix (commits and PR titles keep Conventional Commits).
 - Linear never starts or resumes product work: it is a record, not a trigger. A card moves to `Done` only once the PR is merged and verified.
 
-The procedure for filing a card, writing on it, opening the PR and merging is the workflow kit's skills in `.agents/skills/` (`linear-ticket`, `linear-content`, `pr-creation`; a copy sits in `.claude/skills/` for Claude Code), reading the data in `.github/workflow.json`. `ci`'s `kit` job runs `python3 .github/kit/bin/kit.py check` and, on a pull request, `python3 .github/kit/bin/pr_lint.py --github`; a hook refuses a malformed Linear write before it is sent, in Claude Code and in omp (`.github/kit/README.md`). The kit's files are copies of a shared workflow kit: do not edit them here, change the source and sync. This repository's own steps for a PR are in `docs/agents/pr-creation.md`.
+The procedure for filing a card, writing on it, opening the PR and merging is the workflow kit's skills in `.agents/skills/` (`linear-ticket`, `linear-content`, `pr-creation`; a copy sits in `.claude/skills/` for Claude Code), reading the data in `.github/workflow.json`. `ci`'s `kit` job runs `python3 .github/kit/bin/kit.py check` and, on a pull request, `python3 .github/kit/bin/pr_lint.py --github`; a hook refuses a malformed Linear write before it is sent, in the coding agents the kit has a hook for (`.github/kit/README.md`). The kit's files are copies of a shared workflow kit: do not edit them here, change the source and sync. This repository's own steps for a PR are in `docs/agents/pr-creation.md`.
 
 ## Design
 
@@ -545,8 +481,8 @@ login page: look at it rendered before saying it looks right.
 
 Install with `pnpm install --frozen-lockfile` (what `ci` runs). `apps/librechat` has its own npm lockfile and install, outside the pnpm workspace.
 
-- **`pnpm run check`**: `node --check` on every `.mjs` under `packages` and `deploy`, the i18n parity check and the skills lint (`src/services/skills/lint-trees.mjs`). Run it before every push.
-- **`pnpm test`**: the host unit suite, `node --import ./deploy/test-sandbox/setup.mjs --test` over `packages/**/*.test.mjs` and `deploy/**/*.test.mjs`. While working, run the one file you changed with the same preload (`node --import ./deploy/test-sandbox/setup.mjs --test packages/<pkg>/<file>.test.mjs`); CI runs the whole suite through the same preload. The preload gives each test file its own home, temp dir, XDG and `VERA_*` roots and an environment with no tenant, vault or credential variable of yours, and it refuses a connection to anything but loopback (the process exits non-zero). A test never reads the machine it runs on. A test that needs a binary or an engine the machine may lack takes `skip: needs(...)` or `needsBinary(...)` from `deploy/test-sandbox/prerequisites.mjs`: skipped with the reason on your machine, a failure when `CI` is set. Real binaries an opt-in test drives (`CHROME_BIN`, `CHROME_DEVTOOLS_MCP`, `VERA_REAL_OMP`) are the only variables of yours that get through.
+- **`pnpm run check`**: `node --check` on every `.mjs` under `src`, `guard`, `connect`, `tools` and `deploy`, the i18n parity check and the skills lint (`src/services/skills/lint-trees.mjs`). Run it before every push.
+- **`pnpm test`**: the host unit suite, `node --import ./deploy/test-sandbox/setup.mjs --test` over `src`, `guard`, `connect`, `tools`, `sidecars` and `deploy` (`**/*.test.mjs`). While working, run the one file you changed with the same preload (`node --import ./deploy/test-sandbox/setup.mjs --test src/<dir>/<file>.test.mjs`); CI runs the whole suite through the same preload. The preload gives each test file its own home, temp dir, XDG and `VERA_*` roots and an environment with no tenant, vault or credential variable of yours, and it refuses a connection to anything but loopback (the process exits non-zero). A test never reads the machine it runs on. A test that needs a binary or an engine the machine may lack takes `skip: needs(...)` or `needsBinary(...)` from `deploy/test-sandbox/prerequisites.mjs`: skipped with the reason on your machine, a failure when `CI` is set. Real binaries an opt-in test drives (`CHROME_BIN`, `CHROME_DEVTOOLS_MCP`, `VERA_REAL_OMP`) are the only variables of yours that get through.
 - **The fork** (`apps/librechat`): `npm ci`, `npm run build:packages`, `npx eslint .`, `npm run typecheck` and `npm run test:ci` in each workspace are what CI runs on the fork: the `fork` job on a pull request (ESLint on the changed files, the type-check, jest on the related specs), the whole of it every night (`docs/fork.md`, "Continuous integration").
 - **`pnpm run eval:det`**: the deterministic eval tier, with the model and the MCP servers replaced by a double (`docs/evals-model-double.md`).
 - **`veractl sync --tenant <id>`** without `--write` prints each voice's tool budget against its ceiling; **`veractl doctor --tenant <id>`** is the only check that a running deployment works (see "How the deployment runs").
@@ -554,7 +490,7 @@ Install with `pnpm install --frozen-lockfile` (what `ci` runs). `apps/librechat`
 Rules for a test:
 
 - It checks behaviour that matters to a consumer, not incidental structure, wiring or a string in the source.
-- Fixtures are invented: the two fixtures `homebase` and `acme` (`packages/core/tenant.*.fixture.yaml`) and `examples/tenants/example/` (`example.com` and `example.test` domains). A literal that looks like a key is never committed: build it at run time (`` `gate-head-key-${"g".repeat(36)}` ``).
+- Fixtures are invented: the two fixtures `homebase` and `acme` (`src/tenant/tenant.*.fixture.yaml`) and `examples/tenants/example/` (`example.com` and `example.test` domains). A literal that looks like a key is never committed: build it at run time (`` `gate-head-key-${"g".repeat(36)}` ``).
 - A host test never asks for a free port and starts a server on it later: listen on port 0 and read the port the server got (`src/shared/listening-server.fixture.mjs`, `startListeningServer`; `startDeadPort` for a service that is down). A test waits for a process or a state with a bounded wait for the condition, never a fixed sleep.
 
 ## Traps
@@ -568,14 +504,13 @@ Each of these cost someone time once. They are written as rules; `docs/` has the
 - **A bad skill file freezes the head's catalog, it does not break it.** The deployment-skill loader throws on a duplicate name or invalid frontmatter, and the hot reload then keeps the previous catalog and only logs a warning until the directory changes again (`docker logs vera-librechat | grep deploymentSkills`). The service writes only files the lint passed; a hand edit in the skills repo is the way to hit this. The layout is exactly `<dir>/<name>/SKILL.md`: a nested group directory is ignored without a word. The head reads a list of directories (`DEPLOYMENT_SKILLS_DIR=a:b:c`): a duplicate name inside one directory still freezes the catalog, but a name an earlier directory already has is skipped with a warning in the later one, so the product's trees (listed first) are never shadowed or frozen by a learned skill.
 - **An `veractl up` that stops at `sync` leaves the head on the last synced agents, and a new voice broken.** `render` writes each voice's `agent_id` from `<state>/agents.json` (what the last `sync --write` remembered), so a sync that fails after `up -d` recreated the container does not empty every voice; a voice the sync never created still renders `agent_id: ""` and answers "Model spec mismatch" until a sync succeeds. The usual cause is a voice's eager set crossing its ceiling on schema drift alone (a tool's schema grew), or a connector mounted by no voice (Settings refuses that before saving). Run `veractl sync --tenant <id>` (no `--write`) before `up` when a tool's schema may have moved. Raising a ceiling is not the fix: defer a tool behind `tool_search` instead, and leave the ceiling to the tenant's operator.
 - **The `pull_request` CI event sometimes does not fire on a first push to a new branch.** Push an empty commit (`git commit --allow-empty -m "..."`) to retrigger it rather than assuming CI is broken.
-- **`node --check a b` checks only the first file.** This repo's own `check` script (`package.json`) runs `find packages deploy -name '*.mjs' ... | xargs -0 -n1 node --check` for exactly that reason: one invocation per file, never a batch.
+- **`node --check a b` checks only the first file.** This repo's own `check` script (`package.json`) runs `find src guard connect tools deploy -name '*.mjs' ... | xargs -0 -n1 node --check` for exactly that reason: one invocation per file, never a batch.
 - **`guard` is copied alone into the head's image (`/app/browser-guard`, `deploy/overlay/build.mjs`).** The shim and the approval hook run there with no package around them, so an import that leaves the directory is `ERR_MODULE_NOT_FOUND` at start and every browser mount dies, while the unit suite stays green: `veractl up` then stops at `sync` with the browser schemas unreadable. `standalone-mount.test.mjs` copies the directory alone and starts the shim from it; keep anything the container runs importing only relative paths.
 - **`Page.printToPDF` answers "not implemented" in a headful Chrome, and the browser container's Chrome is headful.** `save_page_pdf_to_workspace` (`guard/workspace-tools.mjs`) therefore tries it and falls back to the page's pictures in a PDF (`guard/image-pdf.mjs`); a fake that always prints would hide that, so `fake-profile.fixture.mjs` has `printable: false`. The shim hands a file's bytes to the workspace service itself and the tool answers with facts only: a change that returns the bytes (or base64) in a result puts the file through the model again (`docs/servers/browser.md`, "Saving a file from a profile into the person's workspace").
 - **LibreChat's health endpoint is `/health`, not `/api/health`.** The latter 404s on this build; `doctor` and `up` both poll the real one.
 - **The picker crops every avatar to a circle.** Anything outside a 224-of-256 safe radius is cut, which is why the mark generator scales the subject 1.14x to that radius on purpose.
 - **A failed client build used to leave `docker build` of the fork green.** The fork's Dockerfile ran `npm run frontend; npm prune ...` (a `;`), so the RUN took the last step's exit code: a `packages/client` parse error shipped the previous local build's assets under a fresh tag (`COPY . .` carries the working tree's gitignored `client/dist`), and a data-schemas tsdown failure (`--isolatedDeclarations`, a missing explicit type) shipped an image with no `client/dist` at all. The Dockerfile is upstream's now, byte for byte, and its `&&` chain fails the image; `deploy/fork/base-image.mjs` checks the built image for a non-empty `client/dist/assets` from outside, and `fork-gate` runs the whole `npm run frontend` when a PR touches `packages/data-schemas` or `packages/data-provider`. Still grep the served chunk for a string you just changed after a base build.
 - **Running `src/services/notify/librechat-say.mjs` against a throwaway container still touches live state.** Every path it uses is an env override with a *live* default: `LIBRECHAT_INBOX_URL` (loopback 3080, the real head of the machine) and `LIBRECHAT_PUSH_FILE` (`~/.local/state/librechat-push/subscriptions.json`, the real subscription list). A proof run that only overrides the URL still reads and rewrites the live subscription file, because the sender prunes a subscription the push service reports dead (410/404) on every send. Override both when pointing the client anywhere that is not the live stack.
-- **A scripted fake omp does not prove a plan or approval flow: run the real omp once.** omp 19.4.1 mounts `propose` as a command of its shell in plan mode, so the guard hook sees a `bash` call `propose <title>`, not a tool named `propose`; a gate keyed on the tool name never fired and `--plan-yolo` approved the plan itself (found by a real run through the supervisor, `omp-gate-extension.mjs` `proposeInputOf`). Likewise, omp's approval prompt over RPC is a plain-text `select`, not a structured request. When a change is about omp's own behaviour, a throwaway run with a small model (supervisor + `ompLaunch`, a fake gate broker) costs about 20 seconds and a cent.
 - **Fork specs in a linked worktree need a node_modules of their own layout.** Symlinking the main checkout's `apps/librechat/node_modules` wholesale makes `@librechat/*` and `librechat-data-provider` resolve to the MAIN checkout's unbuilt packages ("Cannot find module '@librechat/data-schemas'"). Make `node_modules` a real directory of symlinks to main's entries, except `@librechat/*` (relative links to this worktree's `packages/*`) and `librechat-data-provider`, then `npm run build:data-provider`, `build:data-schemas` and `build:client-package` here. `vite build` then still fails at the service worker (ELOOP through the symlink); the bundle compiled by then. Also, an agent's `edit`/`read`/`grep` tools may resolve a RELATIVE path against the main checkout rather than the worktree: use absolute worktree paths.
   - The relative links are written from `apps/librechat/node_modules`: `librechat-data-provider` is `../packages/data-provider` (one level up), while `@librechat/client|data-schemas|api` are `../../packages/*` (from inside `node_modules/@librechat`); a wrong depth shows as "Cannot find module 'librechat-data-provider' from packages/client/dist".
   - Run client specs with `npx jest --coverage=false <files>`: the default coverage pass instruments every file and turns a four-file run into a 100 s timeout. A full multi-suite `npx jest` in `client/` takes over three minutes: start it async and wait once.
@@ -586,12 +521,12 @@ Each of these cost someone time once. They are written as rules; `docs/` has the
   - `git worktree add ... && cmd &` backgrounds the whole chain, worktree creation included, so the next line races it: create the worktree first, then background only the install.
 - **A failed `npm run build` in `apps/librechat/packages/chat` still leaves a usable `dist/*.cjs`, so client specs pass on it while `dist/*.d.ts` is missing.** The build declares types with `--isolatedDeclarations`: an exported component, hook or constant without an explicit type or return type (`forwardRef(...)` assigned to an untyped const, a function returning JSX) fails the `rolldown-plugin-dts` step with `TS9007` or `TS9010`, and `| tail` hides it. Read the whole output once, give every export of the new file an explicit type (`ReactNode`, `ForwardRefExoticComponent<...>`, a `Record<...>`), and rebuild until it prints "Build complete" with no ERROR: a second identical run changes nothing. Client specs resolve `@librechat/chat/components` through `dist`, so rebuild the package after every change to it before running them.
 - **A build of a fork package killed half way leaves it without types.** `npm run build:data-provider` is `clean && tsdown && tsc` (the declarations come last, from `tsc`), so a run cut off by a short command timeout or a background deadline leaves `dist/` with JavaScript and no `dist/types`, and `npm run typecheck` in `packages/api` then reports hundreds of unrelated errors such as `has no exported member 'Agents'`. Run a package build in the foreground with a timeout of minutes, and confirm `dist/types` exists before reading a typecheck. A change to `packages/data-provider/src` needs that rebuild before `packages/api` can see it, and the `api/` specs need `npm run build:api` for `@librechat/api` (they load its `dist`).
-- **A test that listens takes an ephemeral port, never a fixed one.** The host suite runs its files concurrently, and two suites can run on one machine (a CI run, an agent's own `pnpm test`), so a test listens on port 0 and reads the address (`server.address().port`), or, when a child it starts must be told the port before it binds (a fake `chrome-devtools-mcp`, `chrome --remote-debugging-port`), asks `freePort()` in `packages/browser-guard/free-port.fixture.mjs`; code under test gets the address as an argument or environment variable, never from a production default (the shim's 9391, the 939x debugging range), and a number such as 9391 in a test is only data. A fixed port shows as `EADDRINUSE`, `no reply to tools/call` or `no reply to new_page` in files your change never touched. CI serializes the steps that still bind a fixed host port or own a fixed name (the fork's base image build, the deterministic stack's port, the mock e2e suite's ports, the images workflow's registry login, the Docker-in-Docker proofs) with `flock` on lock files that `.github/workflows/ci.yml` and the other workflows name; a run on the machine of a self-hosted runner takes the same locks the workflows take. A job that waits for a lock counts the wait against its `timeout-minutes`. The host unit suite takes none.
+- **A test that listens takes an ephemeral port, never a fixed one.** The host suite runs its files concurrently, and two suites can run on one machine (a CI run, an agent's own `pnpm test`), so a test listens on port 0 and reads the address (`server.address().port`), or, when a child it starts must be told the port before it binds (a fake `chrome-devtools-mcp`, `chrome --remote-debugging-port`), asks `freePort()` in `guard/free-port.fixture.mjs`; code under test gets the address as an argument or environment variable, never from a production default (the shim's 9391, the 939x debugging range), and a number such as 9391 in a test is only data. A fixed port shows as `EADDRINUSE`, `no reply to tools/call` or `no reply to new_page` in files your change never touched. CI serializes the steps that still bind a fixed host port or own a fixed name (the fork's base image build, the deterministic stack's port, the mock e2e suite's ports, the images workflow's registry login, the Docker-in-Docker proofs) with `flock` on lock files that `.github/workflows/ci.yml` and the other workflows name; a run on the machine of a self-hosted runner takes the same locks the workflows take. A job that waits for a lock counts the wait against its `timeout-minutes`. The host unit suite takes none.
 - **Never stop a process by pattern, and run local e2e on ports other than CI's.** `pkill -f` and `killall` match a spec name or a command fragment in other jobs' processes too (a selected spec's name is on every other command line that lists it). Stop only the pids you started. A local e2e run uses ports of its own, not CI's (3394, the 189xx and 190xx set, 19190 and 19191), so that a stray process of one never answers for the other.
 - **A fork spec never mocks a module with `{ virtual: true }`, and a hook that boots the server takes `BOOT_TIMEOUT_MS`.** Jest shares one resolver across the spec files of a worker and caches a mock's id per requiring file, so a virtual mock of a module that exists is applied or silently missed depending on which specs shared the worker: the trunk suite failed in a different file on each of five pushes. `deploy/fork/spec-mocks.test.mjs` fails on the option; `docs/fork.md`, "Rules the specs follow", has the rest.
 - **A wave of PRs runs on the hosted runners' own capacity.** A PR run is `check`, `fork` and `e2e` (the smoke specs and the ones the PR edited) plus `ci`, each on a VM of its own, so parallel PRs do not wait for one another and need no integration branch to save runner time. The whole fork suites, the image, `boot` and `det` run at night (`docs/fork.md`, "Continuous integration"). Integrate a batch's branches into one branch when the PRs depend on each other (merge, not rebase, so each PR closes as merged). A draft PR runs only the secret scan and the kit checks; marking it ready runs the rest.
 - **A secret-shaped literal in a batch branch cannot be fixed on the integration branch.** `secrets` scans the tree and then the PR's commits with `--first-parent`, which reads each merge as one diff: a merged literal still fails the commit scan after a later commit removed it, while the tree scan passes. Amend the branch that introduced it, rebuild the integration branch from `main`, and build fake keys at run time in tests (`` `gate-head-key-${"g".repeat(36)}` ``), which `gitleaks` does not read as a key.
-- **LibreChat drops a tool name's prefix when it equals the server's name.** `dispatch_issue` on the `dispatch` server is mounted as `issue_mcp_dispatch`, `dispatch_repo_task` as `repo_task_mcp_dispatch`. A client match on the full name never fires (the launch card did not draw); match the name as it is stored in a message.
+- **LibreChat drops a tool name's prefix when it equals the server's name.** A tool `<server>_<x>` on the server `<server>` is mounted as `<x>_mcp_<server>`. A client match on the full name never fires; match the name as it is stored in a message.
 - **Signing in as the owner for an end-to-end check needs no password.** Mint a session inside the head with its own `createSession` (a script under `/app/api` that requires `~/db` and `~/models`, removed afterwards) and set `refreshToken` plus `token_provider=librechat` on the head's origin, in the browser tool or over an emulator's devtools socket. One session per browser: a refresh rotates the token, so two browsers sharing one sign each other out, and so does a test script that calls `/api/auth/refresh` itself: read the page's own bearer from the browser tool's recorded requests (`tab.requests()`, `requestHeaders.authorization`) instead. The browser tool's tabs share one cookie jar, so two people are tested one after the other, not in two tabs. Delete each minted session by the `_id` the mint returned (`deleteOne({ _id })`), never by user or by time window: a real user's own devices hold sessions of the same user, and a `deleteMany` over a time window signs them out of every device.
 - **A `createStorageAtom` (jotai `atomWithStorage` with `getOnInit`) reads localStorage once, when its module loads.** A spec that seeds storage after the import still sees the default; seed it, then load the module inside `jest.isolateModules` (see `client/src/store/autoScroll.spec.ts`). The default is never written back on read, so a key nobody wrote can change its default for everyone who never chose; only a stored value is a choice.
 - **A spec that fakes timers must run the timers due now after a query-cache write, and an atom's `onSet` runs after the children's effects.** React Query tells its observers from a zero-delay timer, so with jest's fake clock `client.setQueryData(...)` renders nothing until `jest.advanceTimersByTime(0)` runs inside the `act` (the activity and browser panel specs do it in `step`). And a Recoil atom effect's `onSet` fires after the effects of the components that set it have run: a flag a component resets in an effect is already reset when `onSet` looks, which is why the head's own opening of the browser panel is announced with a counter (`announceAutoPanelChange`, `store/rightPanel.ts`) and not with a second atom the effect reads.
@@ -606,7 +541,7 @@ language; the artifacts do not. The one exception is not an exception to that ru
 user-facing strings on a surface read by that tenant's users.
 Every identifier stays English regardless: a voice's `id`, every file name, every comment in
 this repo. Tools are named after the role, never the person (`tell_owner`, not a tool named
-after whoever the owner is): the name is read by every worker in every repo and by any future
+after whoever the owner is): the name is read by every agent in every repo and by any future
 clone of this setup.
 
 **No em dashes.** Comma, colon, parentheses.
@@ -669,12 +604,6 @@ subagent resumed after approval and a policy refusal (`pnpm run eval:det`,
 `docs/evals-model-double.md`). A voice's `deny` list and its mount list are enforced at
 execution by the fork (a call naming a tool the agent does not hold gets `Tool X not found`,
 `docs/fork.md`), so a scenario for that is a plain pass, not a known gap.
-
-**The isolated install proof is run by hand, not by CI**. `deploy/install/isolation-proof.sh` starts `docker:dind` with no
-bind mount and an egress policy that allows the public internet only, runs `install.sh` in it from zero, then `doctor --compose`, a chat turn, a memory
-round trip through the gate, a browser handoff and a repo task, and fails on any refused connection (`CONTRIBUTING.md`, "Proofs of the install path"). The nightly's install lane
-covers the install from the registry, so run this one before a change to the install path, to egress or to what an installation reaches. It takes the
-Docker-in-Docker lock the workflows use; any other proof of yours takes it too.
 
 **Changing a tenant.** A tenant is its own repository (the operator's tenants repository, cloned
 under the tenants root, `docs/tenants.md`), so a change to one is an ordinary commit and push

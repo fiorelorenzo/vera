@@ -393,7 +393,7 @@ voices:
 
   # A voice that belongs to one person. `owner` (an email) makes it that person's alone: nobody else sees it in the picker, in Settings or in a
   # run, and an administrator or the installation's owner is nobody else. It mounts only servers owned by the same person and the installation's own
-  # services (memory, dispatch, skills...); the load refuses any other server.
+  # services (memory, escalation, skills...); the load refuses any other server.
   - id: personal
     label: Personal
     description: The owner's own voice, with the owner's own notes.
@@ -415,7 +415,6 @@ voices:
     ceiling: 5000
 
 features:
-  # Starting a real, costed coding-agent worker.
   # The structural approval gate in front of a mutating browser/tool call.
   escalation: false
   # An MCP server that drives a real browser profile.
@@ -450,7 +449,7 @@ features:
   artifacts: false
   # The browser panel in the head: a fixed, collapsible panel with every browser profile, its
   # tabs, the front tab's picture and each tab's history, live (`browser-live` service).
-  # Needs `browser`, `escalation` and `dispatch`, and `auth.kind: email-only` (no per-user scoping yet). Settings: the
+  # Needs `browser` and `escalation`, and `auth.kind: email-only` (no per-user scoping yet). Settings: the
   # `browserPanel:` block (`neverPicture`, `neverPictureWords`, `pictures`), every field defaulted. Off, the chat draws a card per browser profile as before.
   browserPanel: false
   # suggested first messages under the greeting of a new chat, written for each person in the background from their own
@@ -504,7 +503,7 @@ credentials:
 # on omits this entirely. `tokenRef` names an entry in `credentials` above, never a value.
 # inbox:
 #   senders:
-#     - name: dispatch
+#     - name: notify
 #       tokenRef: EXAMPLE_INBOX_TOKEN
 #       userId: "000000000000000000000000"
 

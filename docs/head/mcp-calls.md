@@ -16,23 +16,18 @@ The catalog read (`GET /api/mcp/tools`) keeps its own backoff, five minutes afte
 agent sync asks for a reinitialize when the list is empty (`src/tenant/head-tools.mjs`) rather than waiting for the list to fill. A merge of upstream must keep the call before `reinitMCPServer`
 (it is also before the re-inspection `resolveMCPReinitializeConfig` does inside it). Spec: `api/server/routes/__tests__/mcp.spec.js`, "clears the server circuit breaker before it reconnects".
 
-## Which conversation a run reports back into
+## Which conversation a call came from
 
 This change patches an upstream file in place
 rather than adding a new one: four lines in `packages/api/src/mcp/MCPManager.ts`, right where
 `tools/call` is sent. They put the current conversation id in the call's `_meta` as
 `librechat/conversationId`, **for loopback servers only**.
 
-This makes two things possible, both of which used to go to "the most recently updated
-conversation" instead: a worker's `tell_owner` lands in the thread the work was asked for
-in, and so does the end-of-run announcement, which can arrive an hour and several
-conversations later. The dispatch server records it with the run
-(`~/.local/state/agent-pickup/runs/<slug>.json`, field `conversationId`) and hands it back to
-`POST /api/tenant/inbox`.
+This lets a server that acts for a conversation know which one: the escalation service files a screen handoff the model asked for under the conversation it came from, and the skills service reads the id for the conversation a skill change belongs to. Without it both went to "the most recently updated conversation".
 
 **Loopback only is the point, not a shortcut.** A hosted tracker, a notetaker's API or any other remote server has no business being told which conversation is open; the check is on the configured `url`, so a server that is not on this machine never receives the field.
 
-**The obvious config-level way does not work, and its failure is quiet.** LibreChat already resolves `{{LIBRECHAT_BODY_CONVERSATIONID}}` inside a server's `headers` (`ALLOWED_BODY_FIELDS` in `packages/api/src/utils/env.ts`), so one line in `librechat.yaml` looks like the whole job. It works, and it also makes the server **request-scoped**, meaning its connection is built per request and never at startup. The startup log then reads `[MCP][dispatch] Tools: undefined`, `/api/mcp/tools` does not list it, and `sync-agents.mjs` aborts with "dispatch exposes no tools after three attempts" (its own guard, which exists so a sync cannot silently strip an agent's tools). The tools keep working in the meantime, so nothing looks broken until the next sync. `librechat.yaml` carries that note where the header would have gone.
+**The obvious config-level way does not work, and its failure is quiet.** LibreChat already resolves `{{LIBRECHAT_BODY_CONVERSATIONID}}` inside a server's `headers` (`ALLOWED_BODY_FIELDS` in `packages/api/src/utils/env.ts`), so one line in `librechat.yaml` looks like the whole job. It works, and it also makes the server **request-scoped**, meaning its connection is built per request and never at startup. The startup log then reads `[MCP][<server>] Tools: undefined`, `/api/mcp/tools` does not list it, and `sync-agents.mjs` aborts with "<server> exposes no tools after three attempts" (its own guard, which exists so a sync cannot silently strip an agent's tools). The tools keep working in the meantime, so nothing looks broken until the next sync. `librechat.yaml` carries that note where the header would have gone.
 
 **Cost of the in-place patch**: an upstream bump can conflict here, unlike a new file under
 `tenant/`. It is four lines around an unchanged `connection!.client.request(...)` call, marked

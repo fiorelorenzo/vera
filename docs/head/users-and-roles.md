@@ -6,18 +6,11 @@ The head side of the section above (`docs/multi-user.md`, "Who a person is: the 
 the identity is signed from `req.user` only (`services/tenantIdentity.js`), never read from a
 body, a query or a tool argument.
 
-- **Dispatch client** (`services/TenantDispatchClient.js`). Every function takes the `user` first (`listRuns(user)`,
-  `runOutput(user, id, ...)`, `answerRun`, `requestHandoff`, `endHandoff`) and sends `identityHeaders(user, {aud:'dispatch'})` on
-  every request. The one process-wide MCP session stays: the server keeps sessions in a plain `Map` bound to no identity
-  (`src/services/dispatch/server.mjs`), so what makes a call somebody's is the header on each request, `initialize` included.
-  The retry-once on a 400 is unchanged and re-signs. With several users an unsignable user (no `VERA_IDENTITY_KEY`, no
-  email) throws an error marked `unidentified`; nothing is sent.
-- **Escalation client** (`services/TenantEscalationClient.js`): `resolveGate(user, ...)` and `gateLink(user, ...)` send
-  `aud: 'escalation'` next to `x-browser-gate-key`, with the same fail-closed rule.
-- **Routes.** `routes/tenantRuns.js` passes `req.user` to the clients (the "runs carry no owner" caveat is gone: the stream's
-  "is this run listed" check is against the caller's own list, so another person's run is a 404). `routes/tenantBrowser.js`
-  adds `aud: 'browser-live'` to the live service's `/live/stream` and `/live/picture/...` and passes the user to the handoff
-  start and end (aud `dispatch`); nothing is cached per process. `services/tenantIdentityGuard.js` (`requireIdentity(aud)`)
+- **Escalation client** (`services/TenantEscalationClient.js`): every function takes the `user` first (`listAsks(user)`, `answerAsk`, `submitSecret`,
+  `requestHandoff`, `machineHandoff`, the `screen*` calls) and sends `identityHeaders(user, {aud:'escalation'})` next to `x-browser-gate-key` on every
+  request. With several users an unsignable user (no `VERA_IDENTITY_KEY`, no email) throws an error marked `unidentified`; nothing is sent.
+- **Routes.** `routes/tenantBrowser.js` adds `aud: 'browser-live'` to the live service's `/live/stream` and `/live/picture/...` and passes the user
+  to the handoff start (aud `escalation`); nothing is cached per process. `services/tenantIdentityGuard.js` (`requireIdentity(aud)`)
   answers 401 before the handler when several users are on and the session cannot be signed.
 - **Subscription streams end on a signal, for an update's drain.** The streams every open tab holds (`GET /api/tenant/inbox/stream`,
   `/api/tenant/browser/stream`, `/api/tenant/runs/:id/stream` and a subagent's `.../activity`) never end by themselves, so an update waiting for

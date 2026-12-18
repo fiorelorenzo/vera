@@ -13,7 +13,7 @@ ANTHROPIC_API_KEY=sk-ant-... ./deploy/install/install.sh --registry ghcr.io/<own
 ## What you need
 
 - A Linux machine with a Docker engine (the socket at `/var/run/docker.sock`, the engine on this machine; a `DOCKER_HOST` is refused) and a user that may use it. Docker Compose does not have to be installed: the installer's image carries the plugin.
-- Memory: 4 GB is enough for the head, its database and the services of the `minimal` preset. A coding-agent run and a browser each want about 2 GB more while they run. Memory (Hindsight, in `standard` and `full`) holds up to 3 GB of RAM for its own database and embedding model (about 1 GB of it after a start), so a machine that runs it wants 8 GB.
+- Memory: 4 GB is enough for the head, its database and the services of the `minimal` preset. A browser and a sandbox run each want about 2 GB more while they run. Memory (Hindsight, in `standard` and `full`) holds up to 3 GB of RAM for its own database and embedding model (about 1 GB of it after a start), so a machine that runs it wants 8 GB.
 - For `acme` (the default): the name in `--domain` resolves to this machine and ports 80 and 443 reach it from the internet. For `internal`: a name your clients resolve and a CA file you install on them. For `tunnel`: a Cloudflare tunnel token, and no inbound port at all.
 - The product images, from one of three places:
   - **a registry** (`--registry <prefix>` or `VERA_REGISTRY`), either a published release (`--release <version>`) or the `vera-services` image by tag (`--version`, default `latest`) with the head's base image named by `--head-image`;
@@ -56,7 +56,7 @@ The presets are a starting point for the Settings area:
 | Preset | Runs beside the head |
 | --- | --- |
 | `minimal` | web search and page reading |
-| `standard` | delegation to coding agents, the question channel (`escalation`), push to the phone, pages, artifacts, watches, notices of scheduled chats, the Settings area, the installation's self-check, and memory: Hindsight with each person's archive and the group's |
+| `standard` | the question channel (`escalation`), push to the phone, pages, artifacts, watches, notices of scheduled chats, the Settings area, the installation's self-check, and memory: Hindsight with each person's archive and the group's |
 | `full` | `standard` plus the browser (a Chrome in a container, allowed to reach only the hosts you list), the browser panel, the budget guard and the workspace (a file area per person, a folder per voice) |
 
 Skills (the learning loop pushes to a git repository of your own) are left to Settings in every preset.
@@ -91,8 +91,7 @@ It is idempotent. A second run keeps the tenant, every credential and the admin,
                               svc/<service>/ (each service's own copy of its credentials), update/, data/ (the head's data)
   home/                 HOME of every other service: working state only
     .local/state/       run records, the gate store, handoffs, receipts
-    projects/           the repositories a coding agent may work in
-  run/sockets/          the directories of Unix sockets between services, coding agents and sandbox runs
+  run/sockets/          the directories of Unix sockets between services and sandbox runs
 ```
 
 Everything stateful is in the root and in the engine's volumes. `veractl backup` writes all of it as one encrypted file; copying two directories is not a backup (it leaves out the volumes, the database's consistency and the meaning of the vault key). The volumes `openwa-data` and `telegram-data` hold WhatsApp and Telegram logins (a backup carries them, copied while their containers run, when the tenant hosts those servers), and `data/gws-accounts/` holds Google sign-ins: keep any copy of them as private as a credential.
@@ -107,7 +106,7 @@ A release is a version and a set of five images pinned by digest (an older manif
 
 `install.sh` reads the labels with `docker inspect`, pulls each image by digest and refuses one that is not pinned by digest. The installation then records the version it runs, which is what `update` starts from. An installation made without `--release` (from a checkout, or by tag) has no version: `version` says so, and any release is newer than none.
 
-**Publishing.** `.github/workflows/release.yml` publishes a release when a `v*` tag is pushed. A maintainer approves it (the build jobs run in the `release` environment), then each image is built natively per architecture (amd64 and arm64), merged into one multi-arch index, given build provenance and pushed to `ghcr.io/<owner>/vera-*` with the workflow's own `GITHUB_TOKEN`. The release manifest image and a GitHub Release come last. A manual run with `dry_run: true` builds both architectures without pushing. A published version is never moved: the workflow refuses a version that already exists. The manifest is built by `node deploy/install/release.mjs publish --registry <prefix> --version <v> --head <image> --services <image> --worker <image> [--browser <image>] [--from <version>]`, which pushes each image, reads its digest from the registry's own answer and pushes the manifest last. If you run your own fork, its releases are published to your own registry the same way.
+**Publishing.** `.github/workflows/release.yml` publishes a release when a `v*` tag is pushed. A maintainer approves it (the build jobs run in the `release` environment), then each image is built natively per architecture (amd64 and arm64), merged into one multi-arch index, given build provenance and pushed to `ghcr.io/<owner>/vera-*` with the workflow's own `GITHUB_TOKEN`. The release manifest image and a GitHub Release come last. A manual run with `dry_run: true` builds both architectures without pushing. A published version is never moved: the workflow refuses a version that already exists. The manifest is built by `node deploy/install/release.mjs publish --registry <prefix> --version <v> --head <image> --services <image> [--browser <image>] [--sandbox <image>] [--sandbox-chrome <image>] [--from <version>]`, which pushes each image, reads its digest from the registry's own answer and pushes the manifest last. If you run your own fork, its releases are published to your own registry the same way.
 
 **A private registry** needs a pull token on the server. Create a personal access token (classic) with the `read:packages` scope and no other (a fine-grained token cannot read GitHub Packages), and give `install.sh` two variables, never arguments:
 
@@ -152,26 +151,7 @@ The proxy sets security headers, an upload ceiling and long timeouts for a strea
 
 ## Model access
 
-The head and the services reach models the way `models.providers` says ([tenants.md](tenants.md#models)). From the services' side only the `anthropic` provider is reached directly: the services that call a model (translation of a run's report, the skills loop) read the same credential file the head does, and with a `baseURL` on the provider they call that address.
-
-### Coding agents
-
-The one coding agent is omp, run over its RPC protocol in a container of the worker image, started by the `dispatch` service, in git worktrees under `home/.local/state/agent-pickup`. It is paid for in one of two ways, and both work on the same installation:
-
-- **A subscription.** omp spends the Claude and ChatGPT accounts an administrator gave the person under Models and accounts, the same accounts the chat spends, through a relay in the dispatch service. It has no sign-in of its own, and nothing on the machine is signed in ([servers/subscription-proxy.md](servers/subscription-proxy.md)).
-- **An API key**, through the environment `containerHarness.workerEnv` names (credential names, never values). The installer sets `ANTHROPIC_API_KEY`; add `OPENAI_API_KEY` from Settings. A run that spends the pool is not also given that key, and one with no account runs on the key.
-
-omp's memory is the person's own archive, behind the memory gate.
-
-### Repositories and GitHub
-
-A run finds a repository under the services' `home/projects` (`dispatch.repoRoots`). You do not clone one by hand and you do not set a token by hand: the installation has **one GitHub App**, made from Settings, Connections, Repositories, and each person connects their own GitHub account to it. There is no token to paste and none to rotate.
-
-1. **Create the app.** In Settings, "Create the GitHub app". Type the name of the GitHub organisation that should own it, or leave it empty for your own account. Your browser goes to GitHub, which asks you to confirm the app (its name, three permissions: contents and pull requests read and write, and metadata; no webhook), and sends you back. The app is public so any organisation can install it, and its private key and secrets are sealed by the vault. This needs `domain` to be the address your browser reaches the installation at, because GitHub sends you back there. On a GitHub Enterprise server (`dispatch.repoHost`) the area asks which host to make it on.
-2. **Install it on each account that owns a repository** the agents will work on. An organisation owner has to approve it there.
-3. **Add the repositories**, by their GitHub address. The installation clones each with a token of the app narrowed to that one repository and read only, keeps it fetched, reads its setup command and offers it to the coding agents, to every role or the roles you choose.
-
-Each person then opens their Connections page and connects their own GitHub account. From then on a run of theirs on a repository works only if their GitHub says they can push to it and the app is installed there. The run's agent is given a token of the app for that one repository (renewed when it runs out), pushes its branch, and **the pull request is opened as the person**, with access the agent never holds ([servers/dispatch.md](servers/dispatch.md)).
+The head and the services reach models the way `models.providers` says ([tenants.md](tenants.md#models)). From the services' side only the `anthropic` provider is reached directly: the services that call a model (translation, the skills loop, research) read the same credential file the head does, and with a `baseURL` on the provider they call that address.
 
 ## Memory: Hindsight inside the installation
 
@@ -181,10 +161,9 @@ Each person then opens their Connections page and connects their own GitHub acco
 - **Its model.** Hindsight extracts what a retain keeps with a model: the tenant's memory model, `models.routing.memoryAgent`, paid with that provider's key (`anthropic`, `openai`, `google` or `openai-compatible`). `veractl render` opens the key from the vault and writes it, with Hindsight's own key, to `<state>/hindsight.env` (0600). A `bedrock` or `vertex` memory model is refused by the render, since Hindsight cannot sign those requests. A key still to be given in Settings does not stop Hindsight from starting: a retain says why it failed.
 - **A plan as its model.** A memory model on a `subscription` provider needs `features.subscriptionProxy`. The proxy answers on the host's loopback, which Hindsight's bridge does not have, so Hindsight calls a model relay instead: the memory gate listens on a Unix socket, `<root>/run/sockets/memory/model-relay.sock`, and a small container, `hindsight-relay`, on Hindsight's bridge at `172.30.6.12` forwards port 8334 to it. The account that pays is the one given to the memory role in Settings, Models and accounts ("Memory"); with none given a retain fails and says so.
 - **The archives.** Before the rest of the stack comes up, the installer waits for Hindsight, then creates the owner's archive (`<id>-owner`) and the group's (`<id>-team`) with Memory Defense on in redaction mode. Another person's archive, `<id>-owner-<user key>`, is made on their first write. Re-running the installer changes none of this.
-- **What a coding agent has.** An agent's container is on the agents' bridge, where the host's loopback is not. The install makes three directories of sockets under its root, `<root>/run/sockets/agents/`, `<root>/run/sockets/memory/` and `<root>/run/sockets/sandbox/` (uid 1000, mode 0755, sockets 0660; the third is the sandbox egress service's, below). In the agents' directory dispatch listens on `run.sock` (the run's channel); with the subscription proxy on, dispatch also listens on `relay.sock`. The agent's container mounts only that directory, read-only, and a forwarder in it (`src/agents/agent-entry.mjs`) exposes `127.0.0.1:8319` and `8335` for the two. A run has no memory: the gate listens on the host's loopback for the head and the people's own agents only.
-- **What a sandbox run has.** A run of `workspace_run` has no network interface. The third directory, `<root>/run/sockets/sandbox/`, holds the egress service's control socket (`control.sock`, which the workspace service asks for a person's socket) and one directory per person, `u-<id>/`, with that person's proxy socket in it (0700 and 0600); the run is bound its own person's directory read-only, and its image's entry pipes `127.0.0.1:3128` in the container to the socket. The proxy resolves names itself, reaches public addresses only, refuses the installation's own services, keeps a log and a request limit for each person and adds the keys a person's sandbox holds with `inject` (`docs/servers/workspace.md`, "Network"). It is on wherever `features.workspace` is, and `doctor` expects its container.
+- **What a sandbox run has.** A run of `workspace_run` has no network interface. The directory `<root>/run/sockets/sandbox/` (the install makes it beside `<root>/run/sockets/memory/`, uid 1000, mode 0755, sockets 0660) holds the egress service's control socket (`control.sock`, which the workspace service asks for a person's socket) and one directory per person, `u-<id>/`, with that person's proxy socket in it (0700 and 0600); the run is bound its own person's directory read-only, and its image's entry pipes `127.0.0.1:3128` in the container to the socket. The proxy resolves names itself, reaches public addresses only, refuses the installation's own services, keeps a log and a request limit for each person and adds the keys a person's sandbox holds with `inject` (`docs/servers/workspace.md`, "Network"). It is on wherever `features.workspace` is, and `doctor` expects its container.
 - **What a voice has.** The `chat` voice mounts `hindsight` (the person's archive) and `team-memory` (the group's, every write behind an approval card) and keeps their read tools and the three that write.
-- **A person's own coding agents.** Each person makes memory keys on the memory page ("Connect coding agents"); their own omp, Claude Code or Codex, on this machine or any other, then read and write that person's archive through the head's address (`/api/memory/remote`) or, on this machine, the gate at `127.0.0.1:8333`, the gate's rules included. `memory.loopbackPorts: { api, ui }` (off by default) publishes Hindsight's API and UI on the host's `127.0.0.1` for a tool that cannot be pointed at the gate; it is never on another interface.
+- **A person's own tools.** Each person makes memory keys on the memory page ("Connect coding agents"); their own omp, Claude Code or Codex, on this machine or any other, then read and write that person's archive through the head's address (`/api/memory/remote`) or, on this machine, the gate at `127.0.0.1:8333`, the gate's rules included. `memory.loopbackPorts: { api, ui }` (off by default) publishes Hindsight's API and UI on the host's `127.0.0.1` for a tool that cannot be pointed at the gate; it is never on another interface.
 
 ## Browsers
 
@@ -255,7 +234,7 @@ The same three are `veractl version`, `veractl update` and `veractl rollback` ([
 
 ### What an update leaves of the coding work
 
-An update never deletes the run records, worktrees and clones that the dispatch service left (the run records are the only account of past assignments, and a deletion cannot be undone). While any of `home/.local/state/agent-pickup`, `home/projects` and `settings/github` exists, the update's log says so in one line, naming the command:
+An update never deletes the run records, worktrees and clones that earlier releases left (the run records are the only account of past assignments, and a deletion cannot be undone). While any of `home/.local/state/agent-pickup`, `home/projects` and `settings/github` exists, the update's log says so in one line, naming the command:
 
 ```sh
 ./deploy/install/install.sh coding-data                 # what is left, with sizes; changes nothing
@@ -289,7 +268,6 @@ Everything reaches the head at `127.0.0.1:3080`: the services, the proxy or the 
 | The head's streams | a generation's state is in the memory of the process that runs it | the head that started an answer stays until its connections end (`--drain`); an answer longer than the cap is cut with the head |
 | A browser profile's Chrome | one Chrome holds a profile's directory | the `browsers` step above brings each profile onto the new image, stopping a running one first |
 | A screen handoff that is open | a WebSocket from the page through the head to the browser's display | the handoff itself lives in the escalation service and the browser container; the page reconnects through the new head with a new single-use ticket |
-| The coding agents | a run's supervisor is a process of `dispatch` | replaced last, when no run is working |
 | The database, Hindsight, OpenWA, telegram-mcp | one data directory, or one login a second client unlinks | not replaced unless the release changes their image (or Hindsight's embedding model), and then in place: the head cannot reach its database for the seconds its container takes, and a memory call fails and says so |
 | The door | it is what keeps the head answering | never replaced by an update; a release that moves its pin is applied by the next `veractl up` |
 
@@ -371,7 +349,7 @@ docker exec -it vera-librechat sh        # the head
 
 ### The installation tells you when a part stops working
 
-With `features.selfMonitor` on (`standard` and `full` turn it on; Settings, Features, "Tell me when something stops working"), the `self-monitor` service runs `veractl self-monitor` once a minute. Each pass asks what `veractl doctor` asks on this profile, with the same functions: every container the features enable is running and not unhealthy, the way in answers, and, every five minutes, every header-key server that declares a `healthcheck` answers a real `tools/call`, which is how a connector whose key expired is seen. On a compose installation it also reads the health of `agents-probe`, `hindsight-relay`, `dispatch` and `memory-gate`.
+With `features.selfMonitor` on (`standard` and `full` turn it on; Settings, Features, "Tell me when something stops working"), the `self-monitor` service runs `veractl self-monitor` once a minute. Each pass asks what `veractl doctor` asks on this profile, with the same functions: every container the features enable is running and not unhealthy, the way in answers, and, every five minutes, every header-key server that declares a `healthcheck` answers a real `tools/call`, which is how a connector whose key expired is seen. On a compose installation it also reads the health of `hindsight-relay` and `memory-gate`.
 
 What the owner is told, and when:
 
@@ -392,7 +370,7 @@ One Compose service per service of the product, behind a Compose profile of the 
 | `api`, `mongodb` | the head and its database (always) |
 | `head-switch` | the door at `127.0.0.1:3080`; forwards to the head on 3081, or to the next head while an update is checked |
 | `proxy` or `tunnel` | the ingress (`caddy`, `cloudflared`) |
-| `escalation` | a worker's question, a gate, a handoff, the push to the phone |
+| `escalation` | an agent's question, a gate, a handoff, the push to the phone |
 | `browser-broker`, `docker-guard`, `browser-live` | starts a Chrome container per voice and the only Docker it may call; the live reader behind the head's browser panel |
 | `websearch` | page reading, and a search for a voice whose model cannot search the web itself |
 | `skills`, `watch`, `pages`, `routine-notify`, `artifacts` | the learning loop, URL and price watches, saved documents, notices of scheduled chats, the artifacts service |
@@ -439,9 +417,7 @@ Each person links their own WhatsApp or Telegram from the Connections page, not 
 
 ## Known limits
 
-- The services share one home: a compromised `watch` can read the run records, and each service holds the credentials it uses.
+- The services share one home: a compromised `watch` can read what the others keep in that home, and each service holds the credentials it uses.
 - Services run in the machine's network namespace and listen on loopback, so the network does not keep a service from the database: Mongo's own password does, and only the head and the services that read conversations hold it.
-- A repository's own setup command (`dispatch.setupCommands`, a lockfile's scripts) runs in the `dispatch` container, not in the agent's: treat a repository you do not trust as you would on any machine.
-- A repository's own `.git/config` is read-only to the agent: an agent that wants to push does `git push origin HEAD`, not `git push -u`.
 - The Settings service holds the administrator's home, so it can change the tenant, the credentials and the project; it reaches Docker only through its guard.
 - Hindsight's first start takes minutes and its memory use is large; a machine below 8 GB should use `--no-memory` or the `minimal` preset.

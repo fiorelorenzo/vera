@@ -8,7 +8,7 @@ A finished `list_issues`, `get_events` or Stripe list call would otherwise be a 
 - **Files.** `safe.ts` (text cleaning, URL allowlist, result unwrapping), `linear.ts`,
   `calendar.ts` and `stripe.ts` (three pure parsers, each returning a plain data object or `null`),
   `index.ts` (`hasToolResultCard`, `parseToolResultCard`, `collectToolResultCards`) and
-  `ToolResultCard.tsx` (the three card components and the dispatch). Wired into `ToolCall.tsx`
+  `ToolResultCard.tsx` (the three card components and the choice between them). Wired into `ToolCall.tsx`
   (`packages/chat/src/components/parts/`: one `ToolResultCard` under the row, through the host's `renderResultCards`, `AppToolResultCards` in `Providers/hostSlots.tsx`), `ToolCallGroup.tsx` and `ActivityPhaseGroup.tsx` (which
   draw the cards of their calls under the fold, as they do `groupAttachments`, and publish
   `ToolResultCardsHoistedContext` so the calls inside do not draw them a second time) and
