@@ -137,10 +137,7 @@ describe('capabilities', () => {
       'browser.use',
     ]);
     expect(grantsOf(undefined)).toEqual([]);
-    expect(grantsOf(['browser.use', 'settings.write'])).toEqual([
-      'settings.write',
-      'browser.use',
-    ]);
+    expect(grantsOf(['browser.use', 'settings.write'])).toEqual(['settings.write', 'browser.use']);
   });
 });
 
