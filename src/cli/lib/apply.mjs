@@ -53,7 +53,7 @@ export async function runApply({ repoRoot, tenant: tenantId, class: restartClass
     else {
       log(`[dry-run] render avatars --tenant ${tenantId} (a voice's picture is drawn before the sync uploads it)`);
       log(`[dry-run] sync --write --tenant ${tenantId}`);
-      log(`[dry-run] restart the head (the next head answers while it restarts; plain restart where there is no door), then wait for it`);
+      log(`[dry-run] docker compose ... restart the head (the next head answers while it restarts; plain docker compose restart api where there is no door), then wait for it`);
     }
     if (roles) log(`[dry-run] node src/render/sync-roles.mjs --write (VERA_TENANT_DIR=${tenantDir})`);
     return { exitCode: 0 };
