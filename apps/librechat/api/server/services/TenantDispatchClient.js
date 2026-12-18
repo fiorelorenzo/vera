@@ -43,12 +43,18 @@ function identityOf(user) {
   return headers;
 }
 
+/** The dispatch service is retired: an installation that still names it has nothing listening there. A connection that cannot be made is "not available" (`unavailable: true`), which a
+ * caller reads as the service being absent, not as a failure worth an error line on every poll. */
 async function post(headers, body) {
-  return fetch(BASE_URL, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}`, ...headers },
-    body: JSON.stringify(body),
-  });
+  try {
+    return await fetch(BASE_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}`, ...headers },
+      body: JSON.stringify(body),
+    });
+  } catch (cause) {
+    throw Object.assign(new Error('dispatch is not available'), { unavailable: true, cause });
+  }
 }
 
 async function ensureSession(user) {
@@ -132,7 +138,9 @@ async function listRuns(user, { conversationId } = {}) {
       conversationId === undefined ? {} : { conversationId },
     );
   } catch (error) {
-    logger.error('[TenantDispatchClient] head_list_runs failed', error);
+    if (!error.unavailable) {
+      logger.error('[TenantDispatchClient] head_list_runs failed', error);
+    }
     throw error;
   }
 }

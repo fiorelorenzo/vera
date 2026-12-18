@@ -42,7 +42,7 @@
 # directory is the project directory: a different name would recreate both.
 name: vera
 
-# The compose profile's shared service shape: see the long comment above the `dispatch` service.
+# The compose profile's shared service shape: see the long comment above `escalation`.
 # Every default below is what an inactive profile parses with; a tenant on the compose profile gets the real values
 # from compose.env (`src/cli/lib/render.mjs`).
 #
@@ -61,14 +61,14 @@ x-service-env: &service-env
   VERA_WORKSPACE_DIR: /run/vera/workspace
   LIBRECHAT_VAPID_FILE: /run/vera/vapid.json
   BROWSER_GATE_KEY_FILE: /run/vera/browser-gate.key
-  # Where a service that asks the secrets broker (dispatch) reads the broker's service key, and where the broker listens (`BROKER_PORT`, the loopback; the same address for all).
+  # Where a service that asks the secrets broker reads the broker's service key, and where the broker listens (`BROKER_PORT`, the loopback; the same address for all).
   BROKER_KEY_FILE: /run/vera/broker.key
-  # Where a service that verifies a signed identity reads the head's identity key (mounted only into those that do: dispatch, escalation, watch, browser-live, browser-broker, pages, workspace, artifacts, memory-gate,
+  # Where a service that verifies a signed identity reads the head's identity key (mounted only into those that do: escalation, watch, browser-live, browser-broker, pages, workspace, artifacts, memory-gate,
   # skills; and web search, which needs it to name the plan account given to it).
   VERA_IDENTITY_KEY_FILE: /run/vera/identity.key
   # The code the image carries (read-only); the services read it from here, never from a home.
   VERA_REPO_ROOT: /opt/vera
-  # Where a service that reads the profiles Settings made finds its records: the Settings directory is mounted read-only at /run/vera/settings into those that read it (dispatch, escalation, browser-live, browser-broker).
+  # Where a service that reads the profiles Settings made finds its records: the Settings directory is mounted read-only at /run/vera/settings into those that read it (escalation, browser-live, browser-broker).
   BROWSER_PROFILE_RECORDS_FILE: /run/vera/settings/browser-profiles.json
 
 x-svc-home: &svc-home ${VERA_SVC_HOME:-/nonexistent}:${VERA_SVC_HOME:-/nonexistent}
@@ -84,8 +84,8 @@ x-sandbox-egress-key-mount: &sandbox-egress-key-mount ${VERA_STATE:-/nonexistent
 x-sandbox-jobs-key-mount: &sandbox-jobs-key-mount ${VERA_STATE:-/nonexistent}/sandbox-jobs.key:/run/vera/sandbox-jobs.key:ro
 x-settings-records-mount: &settings-records-mount ${VERA_STATE:-/nonexistent}/settings:/run/vera/settings:ro
 # The two directories of Unix sockets (`src/shared/agent-sockets.mjs`, `<root>/run/sockets/{agents,memory}` in compose.env), made by the installer and `veractl up` and mounted at their own paths,
-# since the daemon resolves a bind's source on the host and the agents guard names the same path. `agents`: dispatch's run channel and model relay and the memory gate's run-token
-# listener, which a coding agent's container is given read-only. `memory`: Hindsight's model relay, which `hindsight-relay` puts on a port of Hindsight's bridge.
+# since the daemon resolves a bind's source on the host and a guard names the same path. `agents`: the memory gate's run-token
+# listener (nothing else listens there since the agent services were retired). `memory`: Hindsight's model relay, which `hindsight-relay` puts on a port of Hindsight's bridge.
 x-agent-sockets-mount: &agent-sockets-mount ${VERA_AGENT_SOCKETS:-/nonexistent}:${VERA_AGENT_SOCKETS:-/nonexistent}
 x-memory-sockets-mount: &memory-sockets-mount ${VERA_MEMORY_SOCKETS:-/nonexistent}:${VERA_MEMORY_SOCKETS:-/nonexistent}
 # The third directory (`sandbox`): the sandbox egress service's control socket and one directory per person with that person's egress socket in it. The egress service listens in it; the workspace
@@ -106,13 +106,6 @@ x-service: &service
   environment: *service-env
   pids_limit: 512
   mem_limit: 512m
-
-# The same, from the image that ships the coding agents (omp only when built in) (`deploy/install/Dockerfile`, target `worker`).
-x-service-worker: &service-worker
-  <<: *service
-  image: ${VERA_WORKER_IMAGE:-vera-worker:latest}
-  pids_limit: 2048
-  mem_limit: 4g
 
 services:
   api: &head
@@ -654,56 +647,12 @@ services:
   # one thing everywhere) with the credentials directory laid over it read-only. A service that must
   # write a secret does not exist: the installer makes every credential before the first start.
   #
-  # Three of them reach Docker, each through a guard's socket (`src/install/docker-guard.mjs`) and
+  # Some of them reach Docker, each through a guard's socket (`src/install/docker-guard.mjs`) and
   # none with the daemon's own: `browser-broker` through `docker-guard` (the calls and container shapes the
-  # browser harness makes), `dispatch` through `docker-guard-agents`, `settings` through `docker-guard-settings`
+  # browser harness makes), `settings` through `docker-guard-settings`
   # (the browser harness's calls and the administration of this project). The guards are the only containers
   # that mount the daemon's socket (docs/architecture.md, "What holds the Docker socket").
   # ---------------------------------------------------------------------------------------------
-  dispatch:
-    <<: *service-worker
-    container_name: vera-dispatch
-    labels:
-      com.vera.inputs: ${VERA_INPUTS_DISPATCH:-none}
-    profiles: [dispatch]
-    command: ["node", "src/install/run-service.mjs", "dispatch"]
-    environment:
-      <<: *service-env
-      # The coding agents run in containers of their own (src/agents/agent-container.mjs), started through the agents guard, never the
-      # daemon's own socket, on a network that has no route to the host's loopback. Nothing of the host is reached by an address (a host firewall drops a container's packets to it):
-      # the run's channel, and with the subscription proxy and Settings on the agents' model relay (for the run's own token), are Unix sockets in this directory, which each
-      # agent's container is given read-only; the memory gate's run-token listener is a socket in it too (below).
-      DOCKER_HOST: unix:///run/docker-guard/docker.sock
-      VERA_AGENT_IMAGE: ${VERA_WORKER_IMAGE:-vera-worker:latest}
-      # An agent is on the INTERNAL network `vera-agent-runs`, which has no route out; the only thing with one is that run's egress sidecar, which the supervisor makes on `vera-agents`
-      # (the route-out bridge) and joins to the internal one (`src/agents/egress-sidecar-container.mjs`).
-      VERA_AGENT_NETWORK: vera-agent-runs
-      VERA_AGENT_EGRESS_NETWORK: vera-agents
-      VERA_AGENT_SOCKETS: ${VERA_AGENT_SOCKETS:-/nonexistent}
-    depends_on:
-      docker-guard-agents:
-        condition: service_started
-    volumes:
-      - *svc-home
-      - *tenant-mount
-      - ${VERA_STATE:-/nonexistent}/svc/dispatch/credentials:/run/vera/credentials:ro
-      - *identity-mount
-      - *push-mount
-      - *vapid-mount
-      - *gate-key-mount
-      - docker-guard-agents-socket:/run/docker-guard:ro
-      - *settings-records-mount
-      - *agent-sockets-mount
-      # The secrets broker's service key, read-only: dispatch asks it for a run's leases, as that run, once it has checked the run's own key.
-      - *broker-key-mount
-    # The run's channel is how every agent reaches its run: a service that is up and has no listener there is not a service that works (docs/servers/dispatch.md).
-    healthcheck:
-      test: ["CMD", "node", "src/install/socket-health.mjs", "${VERA_AGENT_SOCKETS:-/nonexistent}/run.sock"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 60s
-
   escalation:
     <<: *service
     container_name: vera-escalation
@@ -766,80 +715,6 @@ services:
       - *tenant-mount
       - /var/run/docker.sock:/var/run/docker.sock
       - docker-guard-socket:/run/docker-guard
-
-  # The only Docker dispatch may call: containers of the worker image, on the agents' network, with the confinement of agent-container.mjs and binds only
-  # under the directories the tenant's dispatch settings name (docker-guard.mjs, `DOCKER_GUARD_MODE=agents`). Not on the host's network: it is the
-  # service that creates the agents' bridge. It is given the agents' socket directory's path (never the directory): the one bind of it an agent's container may have.
-  docker-guard-agents:
-    image: ${VERA_SERVICES_IMAGE:-vera-services:latest}
-    container_name: vera-docker-guard-agents
-    labels:
-      com.vera.inputs: ${VERA_INPUTS_DOCKER_GUARD_AGENTS:-none}
-    restart: ${COMPOSE_RESTART_POLICY:-unless-stopped}
-    profiles: [dispatch]
-    init: true
-    user: "1000:1000"
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    tmpfs: ["/tmp"]
-    working_dir: /opt/vera
-    pids_limit: 128
-    mem_limit: 256m
-    networks:
-      agents: {}
-      agent-runs: {}
-    command: ["node", "src/install/docker-guard.mjs"]
-    environment:
-      HOME: ${VERA_SVC_HOME:-/nonexistent}
-      VERA_TENANT_DIR: /run/vera/tenant
-      DOCKER_GUARD_MODE: agents
-      DOCKER_GUARD_SOCKET: /run/docker-guard/docker.sock
-      DOCKER_GUARD_UPSTREAM: /var/run/docker.sock
-      VERA_AGENT_IMAGE: ${VERA_WORKER_IMAGE:-vera-worker:latest}
-      # An agent is on the INTERNAL network `vera-agent-runs`, which has no route out; the only thing with one is that run's egress sidecar, which the supervisor makes on `vera-agents`
-      # (the route-out bridge) and joins to the internal one (`src/agents/egress-sidecar-container.mjs`).
-      VERA_AGENT_NETWORK: vera-agent-runs
-      VERA_AGENT_EGRESS_NETWORK: vera-agents
-      VERA_AGENT_SOCKETS: ${VERA_AGENT_SOCKETS:-/nonexistent}
-    group_add:
-      - "${DOCKER_GID:-0}"
-    volumes:
-      - *tenant-mount
-      - /var/run/docker.sock:/var/run/docker.sock
-      - docker-guard-agents-socket:/run/docker-guard
-
-  # A container shaped like a coding agent's, which does nothing but prove the way one reaches the installation. It is on the agents' network with the agents' socket directory
-  # read-only at the fixed path and the forwarders an agent's container starts (`agent-entry.mjs`), and its healthcheck asks each channel the installation serves at the loopback address an
-  # agent is given (`src/install/agent-paths.mjs`, `VERA_AGENT_PATHS`). The installation's own check reads its health, and `veractl doctor` runs the same program in it and names the path.
-  # It is the worker image so that it is the same container an agent's is, and has no credential, no worktree and no other mount.
-  agents-probe:
-    image: ${VERA_WORKER_IMAGE:-vera-worker:latest}
-    container_name: vera-agents-probe
-    restart: ${COMPOSE_RESTART_POLICY:-unless-stopped}
-    profiles: [dispatch]
-    init: true
-    user: "1000:1000"
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    tmpfs: ["/tmp"]
-    working_dir: /opt/vera
-    command: ["node", "src/agents/agent-entry.mjs", "sleep", "infinity"]
-    environment:
-      VERA_AGENT_PATHS: ${VERA_AGENT_PATHS:-run}
-    networks:
-      agents: {}
-    volumes:
-      - ${VERA_AGENT_SOCKETS:-/nonexistent}:/run/vera/agent-sockets:ro
-    healthcheck:
-      test: ["CMD", "node", "src/install/agent-paths.mjs"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 90s
-    pids_limit: 64
-    mem_limit: 128m
 
   # The only Docker the installation's own check may call (docker-guard.mjs, `DOCKER_GUARD_MODE=monitor`): one list of this project's containers with their
   # state and health, read only. It starts with the check it serves.
@@ -1264,26 +1139,6 @@ services:
       - *push-mount
       - *vapid-mount
 
-  # The hourly reap of finished runs' worktrees (src/services/reap/reap.mjs, through reap.sh). A run's supervisor is a process of the
-  # dispatch container, and the reaper keeps a worktree whose supervisor is still alive by looking for it in /proc, so this container joins dispatch's
-  # process namespace: it sees the same supervisors and nothing else of the host. It mounts what dispatch does for the worktrees and the run records
-  # (the services' home) and the tenant, and nothing more: no socket, no push key, no credential.
-  reap:
-    <<: *service-worker
-    container_name: vera-reap
-    labels:
-      com.vera.inputs: ${VERA_INPUTS_REAP:-none}
-    profiles: [reap]
-    pid: "service:dispatch"
-    command: ["node", "src/install/run-service.mjs", "reap"]
-    depends_on:
-      dispatch:
-        condition: service_started
-    volumes:
-      - *svc-home
-      - *tenant-mount
-      - ${VERA_STATE:-/nonexistent}/svc/reap/credentials:/run/vera/credentials:ro
-
   # The installation's own check (`veractl self-monitor`, once a minute, src/services/self-monitor/self-monitor.mjs). It asks the daemon which containers run through the monitor guard's
   # read-only socket, calls the connectors that declare a healthcheck with the keys of its own credential copy, and pushes the owner through the push directory and key the other
   # pushers hold. What it has seen is `state.json` in its own directory, which the Settings service reads. The Docker address and the project name are what only a container needs.
@@ -1474,7 +1329,6 @@ volumes:
   hindsight-data:
   # The compose profile's: the guard's socket, and the proxy's certificates and config.
   docker-guard-socket:
-  docker-guard-agents-socket:
   docker-guard-sandbox-socket:
   docker-guard-settings-socket:
   docker-guard-monitor-socket:
@@ -1489,24 +1343,6 @@ volumes:
   telegram-data:
 
 networks:
-  # The coding agents' bridge: a route to the internet (the model, git, a package registry) and to nothing of the project. The host's
-  # loopback is not reachable from it, so no database and no service answers an agent, and no address of the host is named for it either (a host firewall drops a container's packets to
-  # the host): what an agent reaches of the installation is a directory of Unix sockets. The fixed name is what the agents guard names; the fixed subnet is as it always was, so an existing
-  # installation's network is not made again.
-  agents:
-    name: vera-agents
-    driver: bridge
-    ipam:
-      config:
-        - subnet: 172.30.5.0/24
-          gateway: 172.30.5.1
-  # The network a run's agent is on: internal, so the daemon gives it no route to anything but the containers on it. The one other container on it is that run's egress sidecar (a proxy that is also on
-  # `agents`, above, and is the run's only way out); a raw socket, a DNS lookup that is not a container's name and a proxy variable the agent ignores all fail at the kernel. The guard that creates it is the agents guard,
-  # which is attached to it only so that Compose makes it; the agents guard names it (`VERA_AGENT_NETWORK`) and lets exactly the agents' containers and the sidecars join.
-  agent-runs:
-    name: vera-agent-runs
-    driver: bridge
-    internal: true
   # A private bridge for `api` -> `meilisearch` reachability only. `internal: true` gives it no
   # route to the outside world; the static subnet is what lets `MEILI_HOST` above name a fixed
   # address instead of a container name `api` could never resolve anyway (`network_mode: host`

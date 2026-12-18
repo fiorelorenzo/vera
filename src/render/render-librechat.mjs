@@ -18,6 +18,7 @@
 // mismatch" (measured 2026-10-15 and again 2026-10-20, from a change saved in Settings).
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { featureOf } from "../tenant/tenant.mjs";
+import { liveServers } from "../tenant/assignment-tools.mjs";
 import { textIn } from "./tenant-text.mjs";
 import { legalPage } from "./render-legal.mjs";
 import { isBrowserMount } from "../../guard/gated-tools.mjs";
@@ -498,7 +499,7 @@ function buildTitlePrompt(tenant) {
  * (`tenant.mjs`'s `superRefine`) already refuses a voice that mounts a gated server while its
  * feature is off, so this only ever trims an unmounted, merely-declared server. */
 function enabledServers(tenant) {
-  return tenant.servers.filter((server) => {
+  return liveServers(tenant).filter((server) => {
     const feature = featureOf(server);
     return feature === undefined || tenant.features[feature] !== false;
   });

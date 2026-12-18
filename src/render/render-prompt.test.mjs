@@ -217,11 +217,9 @@ test("describeIntent adds the language instruction for that voice only", () => {
   });
 });
 
-test("no voice is told it hands work to coding workers, even one that mounts dispatch on a tenant with the feature on", () => {
+test("no voice is told it hands work to coding workers, on a tenant that still has the feature on", () => {
   withTenant("tenant.homebase.fixture.yaml", {}, (tenant, tenantDir) => {
     assert.equal(tenant.features.dispatch, true);
-    const dispatchVoice = tenant.voices.find((v) => tenant.servers.some((s) => v.servers.includes(s.name) && featureOf(s) === "dispatch"));
-    assert.ok(dispatchVoice, "the fixture has a voice that mounts dispatch");
     for (const voice of tenant.voices) {
       const rendered = renderPrompt(tenant, voice.id, { tenantDir });
       assert.doesNotMatch(rendered, /not a coding agent|worktree|hand work to/, `voice ${voice.id}`);

@@ -12,16 +12,16 @@ import { browserGateKeyFile, readBrowserGateKey } from "../../secrets/browser-ga
 import { DEFAULT_IMAGE as DEFAULT_BROWSER_IMAGE } from "../../browsers/config.mjs";
 import { OWNER_LABEL, PROFILE_LABEL, TENANT_LABEL } from "../../browsers/docker.mjs";
 import { installEnvText, parseEnvFile } from "../install.mjs";
-import { liveRuns } from "./agents.mjs";
 import { containerArgs } from "./container.mjs";
 import { COPY_LABEL, DATA_COMPONENTS, changedComponents, composeImages, copyVolumeArgs, imageLabel, snapshotVolume } from "./data.mjs";
 import { ALLOW_MOVE, LEGACY_EMBEDDING, REEMBED_CONTAINER, embeddingMove, finishArgs, needsReembed, parseSpace, probeArgs, readStamp, reembedArgs, reembedSummary, renderedEmbedding, spaceNeededKb, writeStamp } from "./reembed.mjs";
 import { embeddingOf } from "../../services/memory-gate/hindsight-compose.mjs";
 import { DOOR_PORT, DOOR_RELOAD_ARGS, HEAD_CONTAINER, HEAD_PORT, NEXT_CONTAINER, NEXT_PORT, SWITCH_CONTAINER, doorForwardsTo, endStreamsArgs, writeSwitch } from "./head-switch.mjs";
 import { runMigrations } from "./migrations.mjs";
+import { retireAgents } from "./retire-agents.mjs";
 import { composeVolumes, dropBackups, finishInterrupted, labelVolumes } from "./volume-labels.mjs";
 import { ACTIVATOR_SERVICES } from "../lazy-services.mjs";
-import { DOOR_SERVICE, agentServices, checkVerdict, drained, establishedOn, failureKeepsRelease, headImageServices, phaseOf, recoveryOps, replaceableServices, specAgents, stepsFor } from "./plan.mjs";
+import { DOOR_SERVICE, checkVerdict, drained, establishedOn, failureKeepsRelease, headImageServices, phaseOf, recoveryOps, replaceableServices, specAgents, stepsFor } from "./plan.mjs";
 import { updateRefusal } from "./release.mjs";
 import { appendLog, backupRunning, currentRecord, previousRecord, readJson, restoreSnapshot, snapshot, updatePaths, writeJson } from "./state.mjs";
 
@@ -29,7 +29,7 @@ import { appendLog, backupRunning, currentRecord, previousRecord, readJson, rest
 const ASK_MS = 240_000;
 
 /** What an update waits for, unless it is told otherwise (seconds). */
-export const DEFAULTS = Object.freeze({ drainSeconds: 600, agentsWaitSeconds: 6 * 3600, healthSeconds: 180, doctorAttempts: 3, doctorPauseSeconds: 20 });
+export const DEFAULTS = Object.freeze({ drainSeconds: 600, retireWaitSeconds: 1800, healthSeconds: 180, doctorAttempts: 3, doctorPauseSeconds: 20 });
 
 export class UpdateError extends Error {
   constructor(message, { code = "failed" } = {}) {
@@ -42,9 +42,8 @@ export class UpdateError extends Error {
  * @typedef {Object} Plan
  * @property {string} id
  * @property {"update" | "rollback"} kind
- * @property {boolean} [resume] - finish an update that stopped at `agents`
  * @property {{ version: string | null, images: Record<string, string>, from?: string }} target
- * @property {{ drainSeconds?: number, agentsWaitSeconds?: number, healthSeconds?: number, doctorAttempts?: number, doctorPauseSeconds?: number, allowDowntime?: boolean }} [options]
+ * @property {{ drainSeconds?: number, retireWaitSeconds?: number, healthSeconds?: number, doctorAttempts?: number, doctorPauseSeconds?: number, allowDowntime?: boolean }} [options]
  */
 
 /**
@@ -93,7 +92,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
   mkdirSync(p.dir, { recursive: true });
   const existingEnv = existsSync(L.installEnv) ? parseEnvFile(readFileSync(L.installEnv, "utf8")) : {};
   const before = currentRecord({ state: L.state, installEnv: existingEnv });
-  const state = { layout: "switch", direct: false, candidate: false, files: false, twoBack: null, built: null, replaced: [], agentsDone: false, copies: [], dataStarted: false, move: null, reembedded: false };
+  const state = { layout: "switch", direct: false, candidate: false, files: false, twoBack: null, built: null, replaced: [], copies: [], dataStarted: false, move: null, reembedded: false };
 
   // ---- status, log, lock ------------------------------------------------------------------------------------------------------
   const status = { id: plan.id, kind: plan.kind, to: target.version, from: before.version, startedAt, finishedAt: null, phase: "starting", step: "resolve", outcome: "running", message: null, agentsRunning: 0, heartbeat: startedAt };
@@ -420,8 +419,8 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
   const steps = {
     async resolve() {
       // A backup stops Hindsight and the head while it reads their volumes, and an update changes them: not at the same time (the backup refuses the other way round).
-      if (!plan.resume && backupRunning(L.state, io.now())) throw new UpdateError("a backup is running: it reads the volumes this would change. Try again when it has finished. Nothing was changed", { code: "refused" });
-      if (plan.kind === "update" && !plan.resume) {
+      if (backupRunning(L.state, io.now())) throw new UpdateError("a backup is running: it reads the volumes this would change. Try again when it has finished. Nothing was changed", { code: "refused" });
+      if (plan.kind === "update") {
         // The release that runs now may be updated to itself when its Hindsight vectors belong to another model than it renders: that update is what re-embeds them.
         const why = updateRefusal(before.version, target, { allowSame: needsReembed(L.state) });
         if (why) throw new UpdateError(why, { code: "refused" });
@@ -589,16 +588,12 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
     async services() {
       const all = await listServices();
       const list = replaceableServices(all);
-      // The agent group goes with the others when no run is working (a run would be cut off): then the check below and `doctor` see the agents' paths of the
-      // release, and the `agents` step has nothing left to do. A working run keeps the group on the previous release until it ends.
-      const agents = liveRuns(L.svcHome, { now: io.now() }).length === 0 ? agentServices(all) : [];
-      say(`replacing the services the release changed (${list.length + agents.length} looked at${agents.length ? ", the agent service included: no run is working" : ""})`);
-      state.replaced = [...list, ...agents];
+      say(`replacing the services the release changed (${list.length} looked at)`);
+      state.replaced = list;
       state.dataStarted = state.copies.length > 0;
       // A release from before the activator (a rollback goes to one) has no such service, and the activator that is still running holds the addresses the request-only services listen on there.
       for (const name of ACTIVATOR_SERVICES) if (!all.includes(name)) await removeServiceContainers(name);
-      await composeMust([], ["up", "-d", "--no-deps", ...agents, ...list], "replacing the services");
-      state.agentsDone = agents.length > 0;
+      await composeMust([], ["up", "-d", "--no-deps", ...list], "replacing the services");
       await waitServicesHealthy(state.replaced);
       // Upstream's re-embed leaves a guard that refuses a vector from a server on another model. It comes off now that the one that runs is on the new one, not before: with it, nothing could write
       // in between.
@@ -704,21 +699,20 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
       state.candidate = false;
     },
 
-    async agents() {
-      if (state.agentsDone) return;
-      const names = agentServices(await listServices());
-      const deadline = io.now() + opts.agentsWaitSeconds * 1000;
-      for (let round = 0; ; round++) {
-        const working = liveRuns(L.svcHome, { now: io.now() });
-        write({ agentsRunning: working.length });
-        if (working.length === 0) break;
-        if (io.now() >= deadline) {
-          throw new UpdateError(`${working.length} coding agent run(s) are still working: the agent service keeps the previous release until they end (run \`veractl update --to ${target.version}\` again)`, { code: "agents" });
-        }
-        if (round % 12 === 0) say(`${working.length} coding agent run(s) are working: the agent service is replaced when they end`);
-        await io.sleep(5000);
-      }
-      await composeMust([], ["up", "-d", "--no-deps", ...names], "replacing the agent service");
+    // The coding agents' services the previous release ran and this one does not (`retire-agents.mjs`): removed once, after the working runs end (a bounded wait), and nothing to do on an installation
+    // that has none. A removal the engine refuses is said and left for the next update: the release is in place either way.
+    async "retire-agents"() {
+      await retireAgents({
+        docker,
+        project: "vera",
+        svcHome: L.svcHome,
+        socketsDir: join(L.root, "run", "sockets", "agents"),
+        waitSeconds: opts.retireWaitSeconds,
+        say,
+        sleep: io.sleep,
+        now: io.now,
+        progress: (working) => write({ agentsRunning: working }),
+      });
     },
 
     async finish() {
@@ -736,7 +730,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
     },
   };
 
-  const recordOf = (extra = {}) => ({ version: target.version, images: target.images, overlay: readLine(join(L.state, "image")), installedAt: new Date(io.now()).toISOString(), ...(state.reembedded || (plan.resume && before.reembedded === true) ? { reembedded: true } : {}), ...(embeddingOf(hindsightEnvText()) ? { embedding: embeddingOf(hindsightEnvText()) } : {}), ...extra });
+  const recordOf = () => ({ version: target.version, images: target.images, overlay: readLine(join(L.state, "image")), installedAt: new Date(io.now()).toISOString(), ...(state.reembedded ? { reembedded: true } : {}), ...(embeddingOf(hindsightEnvText()) ? { embedding: embeddingOf(hindsightEnvText()) } : {}) });
 
   // ---- recovery ---------------------------------------------------------------------------------------------------------------
   const ops = {
@@ -768,8 +762,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
       // release added holds the addresses the request-only services listen on in the release put back.
       const added = (state.replaced ?? []).filter((name) => !all.includes(name));
       for (const name of added) await removeServiceContainers(name);
-      await composeMust([], ["up", "-d", "--no-deps", ...(state.agentsDone ? agentServices(all) : []), ...replaceableServices(all)], "putting the services back");
-      state.agentsDone = false;
+      await composeMust([], ["up", "-d", "--no-deps", ...replaceableServices(all)], "putting the services back");
     },
     async "browsers-previous"() {
       // Best effort: the previous release is back and answering, and a browser that stays on the newer image is started again from the tag when it is asked for.
@@ -796,9 +789,8 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
   const finished = () => new Date(io.now()).toISOString();
   try {
     write({ step: "resolve", phase: phaseOf("resolve") });
-    if (!plan.resume) await steps.resolve();
-    else say(`finishing the update to ${target.version}: the agent service`);
-    for (const step of stepsFor({ kind: plan.kind, resume: plan.resume, direct: state.direct })) {
+    await steps.resolve();
+    for (const step of stepsFor({ kind: plan.kind, direct: state.direct })) {
       if (step === "resolve") continue;
       at = step;
       write({ step, phase: phaseOf(step) });
@@ -811,7 +803,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
     const message = err.message ?? String(err);
     say(`${at} failed: ${message}`);
     if (failureKeepsRelease(at)) {
-      // The head and the services run the release already; what is left is the agent service, which a running agent keeps from being replaced yet.
+      // The head and the services run the release already; what is left is the retirement of the coding agents' services, which the next update tries again.
       let stampFailure = "";
       try {
         commitStamp();
@@ -820,11 +812,10 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
         stampFailure = `; the stamp of Hindsight's embedding model could not be written (${stampErr.message}): until it is, a render by hand is refused`;
         say(`the stamp could not be written: ${stampErr.message}`);
       }
-      writeJson(p.release, recordOf({ pending: ["agents"] }));
+      writeJson(p.release, recordOf());
       await dropCopies().catch(() => {});
-      const outcome = err.code === "agents" ? "waiting" : "failed";
-      write({ outcome, message: `${message}${stampFailure}`, finishedAt: finished() });
-      return { outcome, message: `${message}${stampFailure}` };
+      write({ outcome: "failed", message: `${message}${stampFailure}`, finishedAt: finished() });
+      return { outcome: "failed", message: `${message}${stampFailure}` };
     }
     const wanted = recoveryOps(at, { layout: state.layout });
     if (err.code === "refused" || err.code === "busy" || !state.files) {

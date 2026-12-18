@@ -6,25 +6,26 @@ import { join } from "node:path";
 import { parse } from "yaml";
 import { renderLibrechat } from "../../render/render-librechat.mjs";
 import { loadTenant } from "../../tenant/tenant.mjs";
-import { AGENT_GROUP, HEAD_IMAGE_SERVICES, STEPS, agentServices, checkVerdict, drained, establishedOn, failureKeepsRelease, headImageServices, recoveryOps, replaceableServices, specAgents, stepsFor } from "./plan.mjs";
+import { HEAD_IMAGE_SERVICES, STEPS, checkVerdict, drained, establishedOn, failureKeepsRelease, headImageServices, recoveryOps, replaceableServices, specAgents, stepsFor } from "./plan.mjs";
 
 const ids = STEPS.map((s) => s.id);
 const at = (id) => ids.indexOf(id);
 
 test("the head that answers is not touched until the next one has passed doctor and the door has moved to it", () => {
   const order = stepsFor({ kind: "update" });
-  const need = ["candidate", "switch", "check", "drain-old", "replace-head", "switch-back", "drain-next", "agents", "finish"];
+  const need = ["candidate", "switch", "check", "drain-old", "replace-head", "switch-back", "drain-next", "retire-agents", "finish"];
   assert.deepEqual(order.filter((s) => need.includes(s)), need, "the order of the seamless part");
   // The two steps that stop the running head's container (making it again from the release's image) come after the check and after its connections have drained.
   assert.ok(order.indexOf("replace-head") > order.indexOf("check") && order.indexOf("replace-head") > order.indexOf("drain-old"));
-  // The services a running agent lives in are the last thing replaced.
-  assert.ok(order.indexOf("agents") > order.indexOf("drain-next"));
+  // What the previous release left of the coding agents' services is the last thing removed, once the new release answers.
+  assert.ok(order.indexOf("retire-agents") > order.indexOf("drain-next"));
 });
 
-test("a rollback does not migrate, a resumed update does only the agents, and a rollback without a door skips the dance", () => {
+test("a rollback does not migrate or retire the agents' services, and a rollback without a door skips the dance", () => {
   assert.ok(stepsFor({ kind: "update" }).includes("migrate"));
   assert.ok(!stepsFor({ kind: "rollback" }).includes("migrate"));
-  assert.deepEqual(stepsFor({ kind: "update", resume: true }), ["agents", "finish"]);
+  assert.ok(stepsFor({ kind: "update" }).includes("retire-agents") && !stepsFor({ kind: "rollback" }).includes("retire-agents"), "the release a rollback returns to runs them");
+  assert.ok(!STEPS.some((s) => s.id === "agents"), "there is no step that waits for the agents to replace them");
   const direct = stepsFor({ kind: "rollback", direct: true });
   assert.ok(direct.includes("direct-swap") && direct.includes("check"));
   for (const gone of ["candidate", "switch", "drain-old", "replace-head", "switch-back", "drain-next"]) assert.ok(!direct.includes(gone), gone);
@@ -35,7 +36,6 @@ test("a service's data is copied aside after the render and before the first ser
   const order = stepsFor({ kind: "update" });
   assert.ok(order.indexOf("render") < order.indexOf("data") && order.indexOf("data") < order.indexOf("services"));
   assert.ok(!stepsFor({ kind: "rollback" }).includes("data"), "a rollback that would need the data back is refused before it starts (update-cli.mjs)");
-  assert.ok(!stepsFor({ kind: "update", resume: true }).includes("data"));
   // The copy goes back before anything is made again from the files put back, so the old image starts on the data it knows.
   for (const step of ["services", "browsers", "candidate", "switch", "check", "drain-old", "replace-head", "switch-back", "drain-next"]) {
     const ops = recoveryOps(step);
@@ -47,7 +47,6 @@ test("a volume without the project's labels is made again after the service data
   const order = stepsFor({ kind: "update" });
   assert.ok(order.indexOf("data") < order.indexOf("volumes") && order.indexOf("volumes") < order.indexOf("services"));
   assert.ok(!stepsFor({ kind: "rollback" }).includes("volumes"));
-  assert.ok(!stepsFor({ kind: "update", resume: true }).includes("volumes"));
   // A failure in it is undone like one in `data`: its containers are removed, so the previous release's services are made again, after the volume is whole (`restore-data` finishes it).
   assert.deepEqual(recoveryOps("volumes"), recoveryOps("data"));
 });
@@ -93,20 +92,17 @@ test("without a door the head went with its port: it is made again where it was 
 });
 
 test("a failure once the head and the services run the release goes back to nothing, and every step has a verdict", () => {
-  assert.deepEqual(recoveryOps("agents"), []);
-  assert.equal(failureKeepsRelease("agents"), true);
+  assert.deepEqual(recoveryOps("retire-agents"), []);
+  assert.equal(failureKeepsRelease("retire-agents"), true);
   assert.equal(failureKeepsRelease("drain-next"), false);
   for (const id of ids) assert.doesNotThrow(() => recoveryOps(id), id);
   assert.throws(() => recoveryOps("nonsense"), /unknown step/);
   assert.ok(at("direct-swap") < at("candidate"));
 });
 
-test("the services an update replaces on its own leave out the heads, the door and the agents' own", () => {
-  const all = ["api", "api-next", "head-switch", "mongodb", "dispatch", "reap", "docker-guard-agents", "escalation", "settings", "docker-guard-settings", "hindsight"];
+test("the services an update replaces on its own leave out the heads and the door", () => {
+  const all = ["api", "api-next", "head-switch", "mongodb", "escalation", "settings", "docker-guard-settings", "hindsight"];
   assert.deepEqual(replaceableServices(all), ["docker-guard-settings", "escalation", "hindsight", "mongodb", "settings"]);
-  for (const name of AGENT_GROUP) assert.ok(!replaceableServices(all).includes(name));
-  assert.deepEqual(agentServices(all), ["docker-guard-agents", "dispatch", "reap"], "the guard dispatch waits for first");
-  assert.deepEqual(agentServices(["api", "escalation"]), [], "an installation with no coding agents has none to replace");
 });
 
 test("doctor is run again for a service that was just replaced, and a check that keeps failing is a failed update", () => {

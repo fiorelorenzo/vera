@@ -2,11 +2,9 @@
 // THIS table is the one place that says what that command and its environment are, computed from the tenant with `mergeValues`
 // (`src/tenant/service-values.mjs`), so a port, a token file or a retention changed in the tenant file reaches a container.
 import { posix } from "node:path";
-import { SETTINGS_CREDENTIAL } from "../tenant/tenant.mjs";
 import { SERVICE_FEATURE, mergeValues } from "../tenant/service-values.mjs";
 import { API_KEY_FILE, MANAGEMENT_KEY_FILE } from "../providers/subscription-proxy.mjs";
 import { credentialOf, providerOfRef, serviceModelRef } from "../providers/model-providers.mjs";
-import { servesAgentsFromPool } from "../tenant/agent-pool.mjs";
 import { MEMORY_GATE_KEY_FILE } from "../services/memory-gate/gate-key.mjs";
 import { GWS_IMAGE, HOSTED_PROFILES, OPENWA_IMAGE, OPENWA_PORT, TELEGRAM_IMAGE, TELEGRAM_PORT, hostedOf } from "../tenant/hosted-servers.mjs";
 import { SCHEDULES } from "./schedule.mjs";
@@ -15,7 +13,7 @@ import { HINDSIGHT_LOOPBACK } from "../services/memory-gate/hindsight-compose.mj
 
 /**
  * @typedef {Object} ServiceDef
- * @property {"services"|"worker"} image - which image runs it: `worker` ships omp and the coding agents.
+ * @property {"services"} image - which image runs it.
  * @property {string} script - the entry, relative to the repository root.
  * @property {string} [interpreter] - what runs `script` when it is not a node script (`bash` for a shell one); `node` by default.
  * @property {(v: ReturnType<typeof mergeValues>) => string[]} [args]
@@ -23,6 +21,12 @@ import { HINDSIGHT_LOOPBACK } from "../services/memory-gate/hindsight-compose.mj
  * @property {boolean} [docker] - needs the Docker API (through the guard socket, never the daemon's own).
  * @property {boolean} [push] - sends Web Push to the owner's devices (`pushToEveryDevice`, `pushToSubscribers`): compose.yml gives it the push directory and the VAPID key, and no other service has them.
  */
+
+/**
+ * The compose services the product no longer runs: the coding agents' service, its worktree reaper and, with them, the two guards the update retires (`update/retire-agents.mjs`).
+ * A render removes the credential copies they were given (`svc/<service>/credentials`), and an update from a release that ran them removes the containers.
+ */
+export const RETIRED_SERVICES = Object.freeze(["dispatch", "reap"]);
 
 /** The head's Mongo, published on loopback by compose.yml; every service shares the host's network namespace. */
 export const MONGO_URI = "mongodb://127.0.0.1:27018/LibreChat";
@@ -34,7 +38,6 @@ const TMP = (v, home) => ({ TMPDIR: `${home}/.cache/tmp` });
 
 /** @type {Record<string, ServiceDef>} */
 export const SERVICES = {
-  dispatch: { image: "worker", script: "src/services/dispatch/server.mjs", push: true },
   escalation: { image: "services", script: "src/services/escalation/server.mjs", push: true },
   "browser-broker": { image: "services", script: "src/services/browser-broker/profile-broker.mjs", env: (v) => ({ VERA_TENANT: v.tenant }), docker: true },
   // The request-only services listen on a backend port of their own (`lazy-services.mjs`): the address their clients use is the activator's, which starts them on the first request. The panel's service
@@ -104,10 +107,6 @@ export const SERVICES = {
   // The gate between every agent and Hindsight. It reads the real key and the head's key from the credentials it is given, never from its command line.
   "memory-gate": { image: "services", script: "src/services/memory-gate/server.mjs", args: (v) => ["--port", String(v.ports.memoryGate)] },
   "budget-guard": { image: "services", script: "src/services/budget-guard/budget-guard.mjs", push: true },
-  // The hourly pass of the worktree reaper. The worker image has git, `gh` and the product's tree; `reap.sh` is its entry, which holds the lock and the
-  // time limit. It shares dispatch's process namespace (compose.yml): a run's supervisor is a process of the dispatch container, and the reaper
-  // keeps a worktree whose supervisor is still alive.
-  reap: { image: "worker", script: "src/services/reap/reap.sh", interpreter: "bash" },
   // The installation's own check, once a minute. It asks the daemon for the project's containers through a read-only guard of its own (compose.yml), judges them with `doctor`'s
   // rules, probes the connectors that declare a healthcheck, and pushes the owner through the push directory and key the other pushers hold. It runs no coding agent.
   "self-monitor": { image: "services", script: "src/cli/bin/veractl.mjs", args: (v) => ["self-monitor", "--tenant", v.tenant], push: true },
@@ -151,16 +150,6 @@ const googleClientFiles = (t) => hostedOf(t, "google-workspace").map((server) =>
 const MODEL_REFS = ["ANTHROPIC_API_KEY", "ANTHROPIC_ENDPOINT_URL"];
 const inboxRefs = (t) => (t.inbox?.senders ?? []).map((s) => s.tokenRef);
 const agentRefs = (t) => Object.values(t.containerHarness?.workerEnv ?? {});
-/**
- * The Linear key dispatch reads (`dispatch.linearTokenFile`), when the tenant names it as a file of the credentials the service is given
- * (`/run/vera/credentials/<tenant>/<file>`): the one place a path of the tenant file is a path of the container, so the file is handed over by name.
- */
-const linearFiles = (t) => {
-  const prefix = `/run/vera/credentials/${t.id}/`;
-  const file = t.dispatch?.linearTokenFile;
-  const name = typeof file === "string" && file.startsWith(prefix) ? file.slice(prefix.length) : "";
-  return name && !name.includes("/") && name !== "." && name !== ".." ? [{ file: name }] : [];
-};
 const modelRefs = (t) => MODEL_REFS.filter((ref) => ref in t.credentials);
 /** The credential of the model provider service `id` calls with a key (an API-key provider; a plan has none, `planFiles`). */
 const providerRefs = (t, id) => {
@@ -169,13 +158,6 @@ const providerRefs = (t, id) => {
 };
 /** The credential of the research model's provider, where the tenant has a research model: `web_search` and `web_research` are the only calls the service makes to a provider. */
 const researchRefs = (t) => providerRefs(t, "research");
-/**
- * What the dispatch service holds to serve the agents' model relay (`src/services/dispatch/agent-relay.mjs`), where the agents spend the person's accounts of the pool: the proxy's
- * client key (it puts the account's prefix on the model and calls the proxy with it). The Settings service's key it also uses (to ask which accounts a person may spend, signed as that
- * person) is given to dispatch on every install (`SETTINGS_CREDENTIAL`, which the GitHub calls need too). Nothing of the management key: the relay reads no account list of its own.
- * Only on an install that serves its agents from the pool (`servesAgentsFromPool`).
- */
-const relayRefs = (t) => (servesAgentsFromPool(t) ? [{ file: API_KEY_FILE }] : []);
 /** The proxy's client and management keys, for a service whose model is on a plan: it reads which accounts are given to it and calls the proxy with the client key (`core/service-subscription.mjs`). */
 const planFiles = (t, id) => (providerOfRef(t, serviceModelRef(t, id))?.kind === "subscription" ? [{ file: API_KEY_FILE }, { file: MANAGEMENT_KEY_FILE }] : []);
 /** True for a server on the install's own loopback: one of its containers, which the check already watches (and which may need the head's identity key to be called). */
@@ -193,9 +175,6 @@ const masterFile = (t) => (t.containerBrowser?.secretFile ? { file: t.containerB
 
 /** @type {Record<string, (tenant: import("../tenant/tenant.mjs").Tenant) => (string | { file: string })[]>} */
 export const SERVICE_CREDENTIALS = {
-  // The master secret too, for a tenant on the container browser: the panel's take-control and a worker's handoff open a profile's screen from here.
-  // The skills service's key too, when the tenant has one: a run is given its person's library and writes back to it through this process, which signs the person's identity.
-  dispatch: (t) => ["DISPATCH_API_KEY", SETTINGS_CREDENTIAL, ...(t.features.skills ? ["SKILLS_API_KEY"] : []), ...inboxRefs(t), ...modelRefs(t), ...agentRefs(t), ...linearFiles(t), ...providerRefs(t, "translation"), ...planFiles(t, "translation"), ...relayRefs(t), ...[masterFile(t)].filter(Boolean)],
   // The master secret too, for a tenant on the container browser: the handoff opens a profile's screen with that profile's own derived key.
   escalation: (t) => ["DISPATCH_API_KEY", ...inboxRefs(t), ...modelRefs(t), ...[masterFile(t)].filter(Boolean)],
   "browser-broker": (t) => [masterFile(t)].filter(Boolean),
@@ -225,8 +204,6 @@ export const SERVICE_CREDENTIALS = {
   activator: () => [],
   // The header keys of the servers it probes with a real call (`doctor`'s server check, `probedServers`).
   "self-monitor": (t) => probedServers(t).map((server) => server.auth.ref),
-  // It removes worktrees and asks `gh` about a merged pull request only for an issue run: no credential of its own (a run that needs one is kept, never removed on a guess).
-  reap: () => [],
   "gws-accounts": googleClientFiles,
   // With a memory model on a plan the gate's process also runs the relay Hindsight reaches the proxy through (`src/services/memory-gate/model-relay.mjs`): it reads which accounts are given to the memory role and calls the proxy.
   // The cleanup's merge step spends the same accounts; a memory model on an API key is not given to the gate, and the step is skipped with that reason.
@@ -271,17 +248,15 @@ export function credentialFilesOf(name, tenant) {
  * The blocks of the tenant file a service reads once, when it starts, beyond the credential files it is given (`SERVICE_CREDENTIALS`). `up -d` recreates a container only when its
  * compose definition changed, so `render-compose.mjs` folds each of these, with the content of the service's credential copies, into one digest the service carries as a label
  * (`com.vera.inputs`, compose.yml): a service whose input changed is started again by the next `up`, and one whose input did not is left running. The docker guards are compose services with no
- * `SERVICES` row: the browser guard and the settings guard build their policy from `containerBrowser`, the agents guard from `dispatch`.
+ * `SERVICES` row: the browser guard and the settings guard build their policy from `containerBrowser`.
  */
 export const TENANT_INPUTS = {
-  dispatch: ["containerBrowser"],
   escalation: ["containerBrowser"],
   "browser-broker": ["containerBrowser"],
   "browser-live": ["containerBrowser"],
   settings: ["containerBrowser"],
   "docker-guard": ["containerBrowser"],
   "docker-guard-settings": ["containerBrowser"],
-  "docker-guard-agents": ["dispatch"],
   // The caps a run is held to (`workspace.jobs`) and the image (`sandbox`) are read once, when the service and its guard start.
   workspace: ["workspace", "sandbox"],
   "docker-guard-sandbox": ["workspace", "sandbox"],
@@ -334,7 +309,7 @@ export function enabledServices(values) {
  * @param {string} name
  * @param {ReturnType<typeof serviceValues>} values
  * @param {{ repo: string, home: string, node?: string }} where
- * @returns {{ image: "services"|"worker", command: string[], env: Record<string, string>, docker: boolean, schedule?: import("./schedule.mjs").Schedule }}
+ * @returns {{ image: "services", command: string[], env: Record<string, string>, docker: boolean, schedule?: import("./schedule.mjs").Schedule }}
  */
 export function serviceSpec(name, values, { repo, home, node = "node" }) {
   const def = SERVICES[name];

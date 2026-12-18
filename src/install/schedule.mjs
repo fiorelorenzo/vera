@@ -48,8 +48,6 @@ export function delayUntilNext(schedule, { now, firstRun }) {
 /** The schedules of the services that run a job on a clock, in one place (`service-spec.test.mjs` reads them against compose.yml). */
 export const SCHEDULES = {
   "budget-guard": { every: 600, first: 120 },
-  // The reaper's hourly pass (a run's own end already reaps its worktree; this is the retry).
-  reap: { every: 3600, first: 300 },
   // The installation's own check, once a minute; a break is told after two checks in a row fail.
   "self-monitor": { every: 60, first: 60 },
 };

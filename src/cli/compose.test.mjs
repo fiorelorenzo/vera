@@ -214,11 +214,11 @@ test("every service of the compose profile is confined: host network on loopback
   for (const name of PROFILE_SERVICES.filter((n) => !["proxy", "tunnel"].includes(n))) assert.equal(compose.services[name].user, "1000:1000", name);
 });
 
-test("only the six guards hold the Docker socket; the broker, dispatch, the workspace, the settings service, the installation's check and the activator reach Docker through a guard's socket", () => {
+test("only the five guards hold the Docker socket; the broker, the workspace, the settings service, the installation's check and the activator reach Docker through a guard's socket", () => {
   const compose = loadCompose();
   const holders = Object.entries(compose.services).filter(([, service]) => (service.volumes ?? []).some((v) => String(v).includes("docker.sock"))).map(([name]) => name).sort();
-  assert.deepEqual(holders, ["docker-guard", "docker-guard-agents", "docker-guard-lazy", "docker-guard-monitor", "docker-guard-sandbox", "docker-guard-settings"]);
-  for (const [name, volume] of [["browser-broker", "docker-guard-socket"], ["dispatch", "docker-guard-agents-socket"], ["workspace", "docker-guard-sandbox-socket"], ["settings", "docker-guard-settings-socket"], ["self-monitor", "docker-guard-monitor-socket"], ["activator", "docker-guard-lazy-socket"]]) {
+  assert.deepEqual(holders, ["docker-guard", "docker-guard-lazy", "docker-guard-monitor", "docker-guard-sandbox", "docker-guard-settings"]);
+  for (const [name, volume] of [["browser-broker", "docker-guard-socket"], ["workspace", "docker-guard-sandbox-socket"], ["settings", "docker-guard-settings-socket"], ["self-monitor", "docker-guard-monitor-socket"], ["activator", "docker-guard-lazy-socket"]]) {
     const service = compose.services[name];
     if (name !== "self-monitor" && name !== "activator") assert.equal(service.environment.DOCKER_HOST, "unix:///run/docker-guard/docker.sock", name);
     else assert.equal(service.environment.VERA_DOCKER_SOCKET, "/run/docker-guard/docker.sock", name);
@@ -226,13 +226,10 @@ test("only the six guards hold the Docker socket; the broker, dispatch, the work
     assert.ok(!JSON.stringify(service).includes("/var/run/docker.sock:"), `${name} never holds the daemon's own`);
     assert.equal(service.group_add, undefined, `${name} needs no docker group: the guard's socket is its own`);
   }
-  assert.equal(compose.services["docker-guard-agents"].environment.DOCKER_GUARD_MODE, "agents");
   assert.equal(compose.services["docker-guard-settings"].environment.DOCKER_GUARD_MODE, "settings");
   assert.equal(compose.services["docker-guard-monitor"].environment.DOCKER_GUARD_MODE, "monitor");
   assert.equal(compose.services["docker-guard-lazy"].environment.DOCKER_GUARD_MODE, "lazy");
   assert.equal(compose.services["docker-guard-sandbox"].environment.DOCKER_GUARD_MODE, "sandbox");
-  assert.equal(compose.services["docker-guard-agents"].network_mode, undefined, "the agents guard is the one that creates the agents' bridge");
-  assert.ok(compose.services["docker-guard-agents"].networks.agents !== undefined);
 });
 
 test("the settings guard allows exactly the images the project runs and mounts exactly the directories its services mount", () => {
@@ -260,32 +257,19 @@ test("the settings guard allows exactly the images the project runs and mounts e
   for (const variable of binds) assert.ok(roots.includes(variable), `${variable} is mounted from the host and is not a root of the settings guard`);
 });
 
-test("the agents' bridge has a fixed name and subnet, and nothing of the host is reached by an address on it: dispatch listens on a socket of the directory the agents are given", () => {
+test("the coding agents' services are not in the file: no dispatch, reaper, agents guard or probe, no network of theirs, no socket volume and no worker image", () => {
   const compose = loadCompose();
-  assert.equal(compose.networks.agents.name, "vera-agents");
-  assert.equal(compose.networks.agents.ipam.config[0].gateway, "172.30.5.1");
+  for (const name of ["dispatch", "reap", "docker-guard-agents", "agents-probe"]) assert.equal(compose.services[name], undefined, name);
+  assert.equal(compose.networks.agents, undefined);
+  assert.equal(compose.networks["agent-runs"], undefined);
+  assert.equal(compose.volumes["docker-guard-agents-socket"], undefined);
+  assert.ok(!/vera-agent-runs|vera-agents\b|VERA_AGENT_NETWORK|VERA_AGENT_EGRESS_NETWORK|VERA_AGENT_IMAGE|VERA_AGENT_PATHS|docker-guard-agents|agents-probe/.test(JSON.stringify(compose)), "nothing names them either");
+  // Nothing listens in the agents' directory of sockets any more; the Settings service still finds it made (read-only) until the code that makes it goes.
   const sockets = "${VERA_AGENT_SOCKETS:-/nonexistent}";
-  for (const name of ["dispatch", "docker-guard-agents"]) assert.equal(compose.services[name].environment.VERA_AGENT_SOCKETS, sockets, `${name} names the agents' socket directory`);
-  assert.ok(compose.services.dispatch.volumes.includes(`${sockets}:${sockets}`), "dispatch listens in it");
-  assert.ok(!compose.services["docker-guard-agents"].volumes.some((v) => String(v).includes("sockets")), "the guard names the directory and never mounts it");
-  // No service names an address of a bridge's gateway: a host firewall drops a container's packets to the host, and that is what such an address is.
+  assert.equal(compose.services["memory-gate"].environment.VERA_AGENT_SOCKETS, undefined);
+  assert.deepEqual(Object.entries(compose.services).filter(([, svc]) => JSON.stringify(svc.volumes ?? []).includes("VERA_AGENT_SOCKETS")).map(([n]) => n), ["settings"]);
+  assert.ok(compose.services.settings.volumes.includes(`${sockets}:${sockets}:ro`));
   assert.ok(!/DISPATCH_WORKER_ADDR|MEMORY_GATE_WORKER_ADDR|172\.30\.[56]\.1\b/.test(JSON.stringify(compose.services)), "no listener on a bridge gateway");
-  assert.equal(compose.services.dispatch.depends_on["docker-guard-agents"].condition, "service_started");
-});
-
-test("an agent is on an internal network and its run's egress sidecar is the one thing with a route out: the guard and dispatch name both networks", () => {
-  const compose = loadCompose();
-  // The agent's network is internal: the daemon gives it no route to anything but the containers on it.
-  assert.equal(compose.networks["agent-runs"].name, "vera-agent-runs");
-  assert.equal(compose.networks["agent-runs"].internal, true);
-  assert.notEqual(compose.networks.agents.internal, true, "the route-out network is the one that was always there");
-  for (const name of ["dispatch", "docker-guard-agents"]) {
-    assert.equal(compose.services[name].environment.VERA_AGENT_NETWORK, "vera-agent-runs", `${name} names the internal network as the agents'`);
-    assert.equal(compose.services[name].environment.VERA_AGENT_EGRESS_NETWORK, "vera-agents", `${name} names the route-out network the sidecar is made on`);
-  }
-  // Compose makes the internal network because the agents guard is on it; no other service is.
-  assert.ok("agent-runs" in compose.services["docker-guard-agents"].networks);
-  assert.deepEqual(Object.entries(compose.services).filter(([, service]) => service.networks && "agent-runs" in service.networks).map(([name]) => name), ["docker-guard-agents"]);
 });
 
 test("no service is given a home that holds the administrator's files: the services' home, a copy of their own credentials, the tenant read-only, and a few named mounts", () => {
@@ -330,9 +314,9 @@ test("the secrets broker is the one service besides settings that opens the vaul
     ].sort(),
   );
   assert.equal(compose.services["secrets-broker"].environment.VERA_VAULT_KEY_FILE, "/run/vera/vault/vault.key");
-  // The vault's own key is the broker's and settings' alone; the broker's service key is mounted read-only into the service that asks it (dispatch) and nowhere else.
+  // The vault's own key is the broker's and settings' alone; the broker's service key is mounted read-only into the service that asks it and nowhere else.
   const has = (name, needle) => compose.services[name].volumes.map(String).some((v) => v.includes(needle));
-  assert.deepEqual(Object.keys(SERVICES).filter((n) => has(n, "broker.key")).sort(), ["dispatch", "secrets-broker"]);
+  assert.deepEqual(Object.keys(SERVICES).filter((n) => has(n, "broker.key")).sort(), ["secrets-broker"]);
   // The sandbox egress service reads run traffic, so it is given a key of its own, narrower than the service key, and the broker (which accepts it) is the only other holder.
   assert.deepEqual(Object.keys(SERVICES).filter((n) => has(n, "sandbox-egress.key")).sort(), ["sandbox-egress", "secrets-broker"]);
   assert.equal(compose.services["sandbox-egress"].environment.BROKER_KEY_FILE, "/run/vera/sandbox-egress.key");
@@ -348,13 +332,13 @@ test("only the services that push to a phone get the push key, and only the ones
   const compose = loadCompose();
   const has = (name, needle) => compose.services[name].volumes.map(String).some((v) => v.includes(needle));
   const pushers = Object.keys(SERVICES).filter((n) => has(n, "librechat-vapid.json")).sort();
-  assert.deepEqual(pushers, ["budget-guard", "dispatch", "escalation", "routine-notify", "self-monitor", "watch"]);
+  assert.deepEqual(pushers, ["budget-guard", "escalation", "routine-notify", "self-monitor", "watch"]);
   // The table says which services push (`push: true`) and compose gives each the key AND the directory, and no other service either.
   assert.deepEqual(Object.keys(SERVICES).filter((n) => SERVICES[n].push).sort(), pushers);
   assert.deepEqual(Object.keys(SERVICES).filter((n) => has(n, "/run/vera/push")).sort(), pushers);
   // The head's shared key: the two services that answer the head's browser routes, the live reader behind the panel, which answers nobody without it, and the browser broker,
   // which starts browsers only for a caller that holds it.
-  assert.deepEqual(Object.keys(SERVICES).filter((n) => has(n, "browser-gate.key")).sort(), ["browser-broker", "browser-live", "dispatch", "escalation"]);
+  assert.deepEqual(Object.keys(SERVICES).filter((n) => has(n, "browser-gate.key")).sort(), ["browser-broker", "browser-live", "escalation"]);
   assert.deepEqual(Object.keys(SERVICES).filter((n) => has(n, "/run/vera/artifacts")).sort(), ["artifacts", "escalation"]);
   assert.ok(compose.services.escalation.volumes.map(String).some((v) => v.endsWith("/run/vera/artifacts:ro")), "escalation only reads them");
 });
@@ -376,18 +360,14 @@ test("the sandbox egress service and the workspace service share one directory o
   assert.ok(compose.services["sandbox-egress"].healthcheck.test.includes(`${sockets}/control.sock`), "the container is healthy when its control socket answers");
 });
 
-test("every service has a process limit, and the worker image's is the larger", () => {
+test("every service has a process limit", () => {
   const compose = loadCompose();
-  for (const name of [...Object.keys(SERVICES), "docker-guard", "docker-guard-agents", "proxy", "tunnel"]) assert.ok(compose.services[name].pids_limit > 0, name);
-  assert.ok(compose.services.dispatch.pids_limit > compose.services.watch.pids_limit);
+  for (const name of [...Object.keys(SERVICES), "docker-guard", "proxy", "tunnel"]) assert.ok(compose.services[name].pids_limit > 0, name);
 });
 
-test("the services that run omp or an agent use the worker image and the rest the services image", () => {
+test("every service of the table runs from the services image", () => {
   const compose = loadCompose();
-  for (const [name, def] of Object.entries(SERVICES)) {
-    const image = compose.services[name].image;
-    assert.match(image, def.image === "worker" ? /VERA_WORKER_IMAGE/ : /VERA_SERVICES_IMAGE/, name);
-  }
+  for (const name of Object.keys(SERVICES)) assert.match(compose.services[name].image, /VERA_SERVICES_IMAGE/, name);
 });
 
 test("the proxy is the only wide bind of the project and its own files are the rendered Caddyfile and two volumes", () => {
@@ -404,23 +384,20 @@ test("every command of a profile service runs run-service.mjs by its own name, s
   for (const name of Object.keys(SERVICES)) assert.deepEqual(compose.services[name].command, ["node", "src/install/run-service.mjs", name]);
 });
 
-test("the reaper joins dispatch's process namespace, which is how it tells a run whose supervisor is alive", () => {
+test("no service joins another's process namespace", () => {
   const compose = loadCompose();
-  assert.equal(compose.services.reap.pid, "service:dispatch");
-  assert.equal(compose.services.reap.depends_on.dispatch.condition, "service_started");
-  for (const name of Object.keys(SERVICES).filter((n) => n !== "reap")) assert.equal(compose.services[name].pid, undefined, `${name} keeps its own process namespace`);
-  assert.ok(!compose.services.reap.volumes.map(String).some((v) => /docker\.sock|vapid|identity|browser-gate/.test(v)), "no socket and no key");
+  for (const name of Object.keys(SERVICES)) assert.equal(compose.services[name].pid, undefined, `${name} keeps its own process namespace`);
 });
 
 test("the identity key is mounted read-only into exactly the services that verify a signed identity, and the vault key into none but the secrets broker (settings has the administrator's home)", () => {
   const compose = loadCompose();
   const has = (name, needle) => compose.services[name].volumes.map(String).some((v) => v.includes(needle));
-  assert.deepEqual(Object.keys(SERVICES).filter((n) => has(n, "/run/vera/identity.key")).sort(), ["artifacts", "browser-broker", "browser-live", "dispatch", "escalation", "memory-gate", "pages", "skills", "watch", "websearch", "workspace"]);
+  assert.deepEqual(Object.keys(SERVICES).filter((n) => has(n, "/run/vera/identity.key")).sort(), ["artifacts", "browser-broker", "browser-live", "escalation", "memory-gate", "pages", "skills", "watch", "websearch", "workspace"]);
   for (const name of Object.keys(SERVICES).filter((n) => n !== "secrets-broker")) for (const v of compose.services[name].volumes.map(String)) {
     assert.ok(!v.includes("vault.key") && !v.includes("VERA_VAULT"), `${name} mounts ${v}`);
     if (v.includes("identity.key")) assert.ok(v.endsWith(":ro"), `${name}: the identity key is read-only`);
   }
-  assert.equal(compose.services.dispatch.environment.VERA_IDENTITY_KEY_FILE, "/run/vera/identity.key");
+  assert.equal(compose.services.escalation.environment.VERA_IDENTITY_KEY_FILE, "/run/vera/identity.key");
 });
 
 test("the audit and vault keys are in the administrator's home alone: no service but settings mounts the config home's audit, vault or identity-by-directory", () => {

@@ -57,6 +57,6 @@ test("a changed containerBrowser block moves exactly the services that read it",
     const [voice] = Object.keys(tenant.containerBrowser.voices);
     tenant.containerBrowser.voices[`${voice}-renamed`] = tenant.containerBrowser.voices[voice];
     delete tenant.containerBrowser.voices[voice];
-    assert.deepEqual(changed(before, digests(tenant, clients, dir)), ["browser-broker", "browser-live", "dispatch", "docker-guard", "docker-guard-settings", "escalation", "settings"]);
+    assert.deepEqual(changed(before, digests(tenant, clients, dir)), ["browser-broker", "browser-live", "docker-guard", "docker-guard-settings", "escalation", "settings"]);
   });
 });

@@ -157,7 +157,7 @@ These name an installation by its root (`--root`, `$VERA_ROOT`, default `/srv/ve
 
 ```
 veractl version  [--check] [--json] [--root <dir>] [--tenant <id>]
-veractl update   [--to <version>] [--dry-run] [--drain <seconds>] [--wait-agents <seconds>] [--root <dir>] [--tenant <id>]
+veractl update   [--to <version>] [--dry-run] [--drain <seconds>] [--root <dir>] [--tenant <id>]
 veractl rollback [--allow-downtime] [--dry-run] [--root <dir>] [--tenant <id>]
 ```
 

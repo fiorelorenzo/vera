@@ -17,7 +17,7 @@ const withoutMemory = (t) => {
 
 test("the profiles are one per enabled service plus the ingress service the tenant asks for", () => {
   const standard = composeTenant({ features: "standard" });
-  assert.deepEqual(profilesFor(standard, valuesOf(standard)), ["dispatch", "escalation", "websearch", "activator", "reap", "self-monitor", "routine-notify", "watch", "pages", "artifacts", "settings", "secrets-broker", "memory-gate", "hindsight", "proxy"]);
+  assert.deepEqual(profilesFor(standard, valuesOf(standard)), ["escalation", "websearch", "activator", "self-monitor", "routine-notify", "watch", "pages", "artifacts", "settings", "secrets-broker", "memory-gate", "hindsight", "proxy"]);
   const minimal = composeTenant({ features: "minimal", ingress: { kind: "none" } });
   assert.deepEqual(profilesFor(minimal, valuesOf(minimal)), ["websearch", "activator"], "no ingress kind none runs no proxy and no tunnel");
   const tunnel = composeTenant({ features: "minimal", ingress: { kind: "tunnel" } });
@@ -26,18 +26,20 @@ test("the profiles are one per enabled service plus the ingress service the tena
   assert.deepEqual(profilesFor(internal, valuesOf(internal)), ["websearch", "activator", "proxy"]);
 });
 
-test("the reaper runs wherever dispatch does, and nowhere else", () => {
-  const standard = composeTenant({ features: "standard" });
-  assert.ok(profilesFor(standard, valuesOf(standard)).includes("reap"));
+test("a tenant that still says features.dispatch starts none of the coding agents' services, and one that does not starts the same set", () => {
+  const on = composeTenant({ features: "standard" });
+  assert.equal(on.features.dispatch, true);
   const off = composeTenant({ features: "standard" });
   off.features.dispatch = false;
-  assert.ok(!profilesFor(off, valuesOf(off)).includes("reap"), "no dispatch, no worktree to reap");
+  const profiles = profilesFor(on, valuesOf(on));
+  for (const name of ["dispatch", "reap", "docker-guard-agents", "agents-probe"]) assert.ok(!profiles.includes(name), name);
+  assert.deepEqual(profilesFor(off, valuesOf(off)), profiles);
 });
 
 test("the full preset brings the browser broker, the panel's reader and the timers", () => {
   const full = composeTenant({ features: "full", browserEgress: ["example.com"] });
   const profiles = profilesFor(full, valuesOf(full));
-  for (const name of ["browser-broker", "browser-live", "reap"]) assert.ok(profiles.includes(name), name);
+  for (const name of ["browser-broker", "browser-live"]) assert.ok(profiles.includes(name), name);
   assert.ok(!profiles.includes("budget-guard"), "the guard has windows to measure only with a subscription or a per-user allowance");
 });
 
@@ -360,7 +362,7 @@ test("a service builds the database address from its password file when it reads
 test("only the two services that read the database are given its password; the password's file is the copy they were given", () => {
   for (const n of ["skills", "routine-notify"]) assert.ok(credentialFilesOf(n, composeTenant({ features: "full", browserEgress: ["example.com"] }, (t) => { t.features.skills = true; t.skills = { repo: "o/s" }; t.credentials.SKILLS_API_KEY = "skills.token"; })).includes("mongo-password.secret"), n);
   const t = composeTenant({ features: "standard" });
-  for (const n of ["websearch", "budget-guard", "dispatch", "watch", "pages", "artifacts", "escalation", "browser-broker"]) assert.ok(!credentialFilesOf(n, t).includes("mongo-password.secret"), `${n} has no database password`);
+  for (const n of ["websearch", "budget-guard", "watch", "pages", "artifacts", "escalation", "browser-broker"]) assert.ok(!credentialFilesOf(n, t).includes("mongo-password.secret"), `${n} has no database password`);
   const v = serviceValues(t, WHERE);
   assert.equal(v.mongoPasswordFile, `${WHERE.clientsDir}/${t.id}/mongo-password.secret`);
 });

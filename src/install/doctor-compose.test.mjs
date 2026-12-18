@@ -10,8 +10,9 @@ const where = { ...WHERE, compose: "/c.yml", repoRoot: WHERE.repo };
 test("every service the features enable is expected, the guard with the broker, the proxy with its ingress kind", () => {
   const full = composeTenant({ features: "full", browserEgress: ["example.com"] });
   const names = expectedServices(full, where);
-  for (const name of ["dispatch", "docker-guard-agents", "escalation", "browser-broker", "docker-guard", "websearch", "proxy", "memory-gate", "hindsight"]) assert.ok(names.includes(name), name);
+  for (const name of ["escalation", "browser-broker", "docker-guard", "websearch", "proxy", "memory-gate", "hindsight"]) assert.ok(names.includes(name), name);
   assert.ok(!names.includes("tunnel"));
+  for (const name of ["dispatch", "reap", "docker-guard-agents", "agents-probe"]) assert.ok(!names.includes(name), `${name} is not run any more, whatever features.dispatch says`);
   assert.ok(names.includes("workspace") && names.includes("docker-guard-sandbox"), "the workspace service and the guard its runs go through");
   assert.ok(names.includes("sandbox-egress"), "and the proxy a run reaches the internet through");
   const noWorkspace = composeTenant({ features: "minimal" });
@@ -82,7 +83,7 @@ test("doctor: a request-only service that is stopped passes while the activator 
   // Not asked at all (an old caller): a stopped service is a stopped service.
   assert.equal(rows(stopped, undefined)["vera-pages"].reason, "container is exited");
   // A service that always runs gets no such allowance, and neither does a request-only one that is dead, paused or removed.
-  assert.equal(rows({ dispatch: { state: "exited", health: null } }, idle)["vera-dispatch"].reason, "container is exited");
+  assert.equal(rows({ escalation: { state: "exited", health: null } }, idle)["vera-escalation"].reason, "container is exited");
   assert.equal(rows({ pages: { state: "dead", health: null } }, idle)["vera-pages"].reason, "container is dead");
   assert.equal(rows({ pages: { state: "running", health: "unhealthy" } }, idle)["vera-pages"].status, "fail", "running and unhealthy is still unhealthy");
   const missing = { ...running };

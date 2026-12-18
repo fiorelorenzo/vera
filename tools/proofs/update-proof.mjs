@@ -453,7 +453,7 @@ async function stepBroken() {
   await publish(VERSIONS.broken);
   await startLoop("b");
   const t0 = Date.now();
-  const r = await installSh(["update", "--to", VERSIONS.broken, "--drain", "60", "--wait-agents", "60"]);
+  const r = await installSh(["update", "--to", VERSIONS.broken, "--drain", "60"]);
   out(`install.sh update exited ${r.code} after ${Math.round((Date.now() - t0) / 1000)} s`);
   const loop = await stopLoop("b");
   assert(r.code === 1, `the update of a broken release exited ${r.code}, not 1`);

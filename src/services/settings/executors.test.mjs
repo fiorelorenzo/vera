@@ -70,7 +70,7 @@ test("the plan of a restart class", () => {
 
 test("a feature's services, and a switch is read from parsed features", () => {
   assert.deepEqual(servicesOfFeature("budgetGuard"), ["budget-guard"]);
-  assert.deepEqual(servicesOfFeature("dispatch"), ["dispatch", "reap"]);
+  assert.deepEqual(servicesOfFeature("dispatch"), [], "the coding agents have no service any more");
   assert.deepEqual(servicesOfFeature("watch"), ["watch"]);
   assert.deepEqual(servicesOfFeature("meilisearch"), []);
   assert.deepEqual(serviceChanges({ watch: true, pages: false }, { watch: false, pages: true }), { enable: ["pages"], disable: ["watch"] });
