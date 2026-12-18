@@ -260,13 +260,13 @@ test("the settings guard allows exactly the images the project runs and mounts e
   for (const variable of binds) assert.ok(roots.includes(variable), `${variable} is mounted from the host and is not a root of the settings guard`);
 });
 
-test("the agents' bridge has a fixed name and subnet, and nothing of the host is reached by an address on it: dispatch and the gate listen on sockets of the directory the agents are given", () => {
+test("the agents' bridge has a fixed name and subnet, and nothing of the host is reached by an address on it: dispatch listens on a socket of the directory the agents are given", () => {
   const compose = loadCompose();
   assert.equal(compose.networks.agents.name, "vera-agents");
   assert.equal(compose.networks.agents.ipam.config[0].gateway, "172.30.5.1");
   const sockets = "${VERA_AGENT_SOCKETS:-/nonexistent}";
-  for (const name of ["dispatch", "docker-guard-agents", "memory-gate"]) assert.equal(compose.services[name].environment.VERA_AGENT_SOCKETS, sockets, `${name} names the agents' socket directory`);
-  for (const name of ["dispatch", "memory-gate"]) assert.ok(compose.services[name].volumes.includes(`${sockets}:${sockets}`), `${name} listens in it`);
+  for (const name of ["dispatch", "docker-guard-agents"]) assert.equal(compose.services[name].environment.VERA_AGENT_SOCKETS, sockets, `${name} names the agents' socket directory`);
+  assert.ok(compose.services.dispatch.volumes.includes(`${sockets}:${sockets}`), "dispatch listens in it");
   assert.ok(!compose.services["docker-guard-agents"].volumes.some((v) => String(v).includes("sockets")), "the guard names the directory and never mounts it");
   // No service names an address of a bridge's gateway: a host firewall drops a container's packets to the host, and that is what such an address is.
   assert.ok(!/DISPATCH_WORKER_ADDR|MEMORY_GATE_WORKER_ADDR|172\.30\.[56]\.1\b/.test(JSON.stringify(compose.services)), "no listener on a bridge gateway");

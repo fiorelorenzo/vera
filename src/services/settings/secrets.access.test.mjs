@@ -17,12 +17,12 @@ secrets:
     file: secrets/admin-own.secret
     owner: ${ADMIN.email}
     grants:
-      - { person: ${ADMIN.email}, surface: run }
+      - { person: ${ADMIN.email}, surface: machine:ci-1 }
   keeper-own:
     file: secrets/keeper-own.secret
     owner: ${KEEPER.email}
     grants:
-      - { person: ${KEEPER.email}, surface: run, mode: ask }
+      - { person: ${KEEPER.email}, surface: machine:ci-1, mode: ask }
   team-deploy:
     file: secrets/team-deploy.secret
     class: shared
@@ -30,10 +30,10 @@ secrets:
     type: ssh-key
     owner: ${ADMIN.email}
     grants:
-      - { surface: run, mode: ask }
+      - { surface: machine:ci-1, mode: ask }
 `;
 
-const run = (person, over = {}) => ({ kind: "run", run: "ENG-1150", runId: `run-${person.split("@")[0]}`, person, ...over });
+const run = (person, over = {}) => ({ kind: "machine", machine: "ci-1", person, ...over });
 
 async function setup(t) {
   const s = await makeSettings({ tenantText: withSecrets });
@@ -90,10 +90,10 @@ test("standing approvals are listed to their giver and to whoever reads settings
   await assert.rejects(api.withdrawApproval(ADMIN, keepers.id), (err) => err.status === 404);
   await assert.rejects(api.withdrawApproval(EDITOR, mine.id), (err) => err.status === 404);
   // The next lease asks again once the approval that served it is withdrawn.
-  const lease = (await s.broker.issue(run(ADMIN.email, { runId: "run-x" }), { secret: "team-deploy", scope: HOST })).lease;
+  const lease = (await s.broker.issue(run(ADMIN.email), { secret: "team-deploy", scope: HOST })).lease;
   assert.equal(lease.approval.id, mine.id);
   assert.equal((await api.withdrawApproval(KEEPER, mine.id)).approval.state, "withdrawn");
-  await assert.rejects(s.broker.issue(run(ADMIN.email, { runId: "run-x" }), { secret: "team-deploy", scope: HOST }), (err) => err.code === "approval_required");
+  await assert.rejects(s.broker.issue(run(ADMIN.email), { secret: "team-deploy", scope: HOST }), (err) => err.code === "approval_required");
   assert.equal((await api.withdrawApproval(KEEPER, keepers.id)).approval.state, "withdrawn");
   assert.deepEqual((await api.approvals(KEEPER, { state: "active" })).approvals, []);
   assert.ok(s.audit.list({ limit: 20 }).some((e) => e.action === "approval.withdraw" && e.outcome === "ok"), "a withdrawal is in Settings' own trail");

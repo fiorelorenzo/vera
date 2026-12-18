@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createBrokerClient, BrokerError } from "../../secrets/broker-client.mjs";
 import { createBrokerServer } from "./http.mjs";
-import { DEPLOY, MACHINE, MEMBER, OWNER, RUN, VALUE, makeBroker } from "./broker.fixture.mjs";
+import { DEPLOY, MACHINE, MEMBER, OWNER, PEER, VALUE, makeBroker } from "./broker.fixture.mjs";
 
 const KEY = `broker-key-${"k".repeat(40)}`;
 const EGRESS_KEY = `egress-key-${"e".repeat(40)}`;
@@ -37,11 +37,11 @@ test("no key, a wrong key and a token that is not a job's are refused before any
   }
 });
 
-test("a run, a machine and a job each lease, use and lose a key through the client, and the answers are never cached", async (t) => {
+test("two machines and a job each lease, use and lose a key through the client, and the answers are never cached", async (t) => {
   const { f, url, client, relay } = await start(t);
-  const run = await client.issue(RUN(), { secret: "deploy-token" });
+  const run = await client.issue(PEER(), { secret: "deploy-token" });
   assert.equal(run.value, undefined);
-  const used = await client.use(RUN(), run.lease.id);
+  const used = await client.use(PEER(), run.lease.id);
   assert.equal(used.value, DEPLOY);
   const machine = await client.issue(MACHINE(), { secret: "deploy-token", reveal: true });
   assert.equal(machine.value, DEPLOY);
@@ -51,11 +51,11 @@ test("a run, a machine and a job each lease, use and lose a key through the clie
   const leased = await job.issue({ secret: "deploy-token" });
   assert.equal((await job.use(leased.lease.id)).value, DEPLOY);
   assert.equal((await client.list({ state: "active" })).leases.length, 3);
-  const res = await raw(url, `/v1/leases/${run.lease.id}/value`, { method: "POST", token: KEY, body: { caller: RUN() } });
+  const res = await raw(url, `/v1/leases/${run.lease.id}/value`, { method: "POST", token: KEY, body: { caller: PEER() } });
   assert.equal(res.headers.get("cache-control"), "no-store");
-  // Ends: the run's, then the job's, then the machine gives its own back.
-  assert.deepEqual(await client.revoke({ run: "ENG-1149" }, { label: "run ended" }), { revoked: 1 });
-  await assert.rejects(client.use(RUN(), run.lease.id), (err) => err instanceof BrokerError && err.code === "lease_ended" && err.status === 409);
+  // Ends: the first machine's, then the job's, then the machine gives its own back.
+  assert.deepEqual(await client.revoke({ machine: "ci-1" }, { label: "machine removed" }), { revoked: 1 });
+  await assert.rejects(client.use(PEER(), run.lease.id), (err) => err instanceof BrokerError && err.code === "lease_ended" && err.status === 409);
   assert.deepEqual(await client.revokeJob("job-1", { label: "job ended" }), { revoked: 1 });
   await assert.rejects(job.use(leased.lease.id), (err) => err.status === 401, "the job's token is gone with the job");
   await client.release(MACHINE(), machine.lease.id);
@@ -66,13 +66,13 @@ test("a run, a machine and a job each lease, use and lose a key through the clie
 test("a job's token opens the lease routes for its own keys and nothing else: no list, no revoke, no minting, and the body cannot name another caller", async (t) => {
   const { url, client } = await start(t);
   const { token } = await client.mintJob({ person: OWNER, job: "job-2", secrets: ["deploy-token"] });
-  for (const [path, method, body] of [["/v1/leases", "GET"], ["/v1/leases/revoke", "POST", { run: "ENG-1149" }], ["/v1/job-tokens", "POST", { person: OWNER, job: "x", secrets: ["deploy-token"] }], ["/v1/job-tokens/job-2/revoke", "POST", {}], ["/v1/job-tokens/revoke", "POST", { prefix: "job-" }]]) {
+  for (const [path, method, body] of [["/v1/leases", "GET"], ["/v1/leases/revoke", "POST", { machine: "ci-1" }], ["/v1/job-tokens", "POST", { person: OWNER, job: "x", secrets: ["deploy-token"] }], ["/v1/job-tokens/job-2/revoke", "POST", {}], ["/v1/job-tokens/revoke", "POST", { prefix: "job-" }]]) {
     assert.equal((await raw(url, path, { method, ...relayed(token), body: body ?? undefined })).status, 403, `${method} ${path}`);
   }
-  // It says it is a run of another person: the token decides who it is.
-  const asOther = await raw(url, "/v1/leases", { method: "POST", ...relayed(token), body: { secret: "keeper-own", caller: RUN({ person: "keeper@example.com" }) } });
+  // It says it is a machine of another person: the token decides who it is.
+  const asOther = await raw(url, "/v1/leases", { method: "POST", ...relayed(token), body: { secret: "keeper-own", caller: PEER({ person: "keeper@example.com" }) } });
   assert.equal(asOther.status, 404);
-  const own = await raw(url, "/v1/leases", { method: "POST", ...relayed(token), body: { secret: "deploy-token", caller: RUN({ person: "keeper@example.com" }) } });
+  const own = await raw(url, "/v1/leases", { method: "POST", ...relayed(token), body: { secret: "deploy-token", caller: PEER({ person: "keeper@example.com" }) } });
   assert.equal(own.status, 201);
   assert.equal((await own.json()).lease.holder.person, OWNER);
 });
@@ -118,7 +118,7 @@ test("a client that cannot reach the broker says so and never falls back to anyt
 
 test("approvals and the access record are the services' alone: a job's token neither records a yes nor reads who held what, and a yes the services record opens the lease", async (t) => {
   const { url, client, relay } = await start(t);
-  await assert.rejects(client.issue(RUN(), { secret: "ask-key" }), (err) => err.status === 409 && err.code === "approval_required");
+  await assert.rejects(client.issue(PEER(), { secret: "ask-key" }), (err) => err.status === 409 && err.code === "approval_required");
   const { approval } = await client.approve({ person: OWNER, secret: "ask-key", kind: "standing", scope: "host:prod.example.com" }, { label: "task panel", email: OWNER });
   const minted = await client.mintJob({ person: OWNER, job: "job-2", secrets: ["ask-key"] }, { label: "sandbox" });
   const job = relay(minted.token);
@@ -155,9 +155,9 @@ test("the sandbox egress key leases an injected key for a person's sandbox and r
   const { lease } = await egress.issue(SANDBOX(), { secret: "sandbox-api", scope: "host:api.sandbox.test" });
   assert.equal((await egress.use(SANDBOX(), lease.id)).value, `${VALUE}-sandbox`);
   const forbidden = (err) => err instanceof BrokerError && err.status === 403 && err.code === "forbidden";
-  // Another caller, whatever it is: a machine's, a run's, a job's.
+  // Another caller, whatever it is: a machine's, a job's.
   await assert.rejects(egress.grants(MACHINE()), forbidden);
-  await assert.rejects(egress.issue(RUN(), { secret: "deploy-token" }), forbidden);
+  await assert.rejects(egress.issue(PEER(), { secret: "deploy-token" }), forbidden);
   await assert.rejects(egress.issue({ kind: "job", job: "j", person: OWNER, allowed: ["deploy-token"] }, { secret: "deploy-token" }), forbidden);
   await assert.rejects(egress.issue(MACHINE(), { secret: "deploy-token", reveal: true }), forbidden);
   // Every other route, with the right caller too.
@@ -212,7 +212,7 @@ test("the workspace service's key mints a job's token and ends it, and opens not
   const forbidden = (err) => err instanceof BrokerError && err.status === 403 && err.code === "forbidden";
   await assert.rejects(workspace.grants(MACHINE()), forbidden);
   await assert.rejects(workspace.issue(MACHINE(), { secret: "deploy-token", reveal: true }), forbidden);
-  await assert.rejects(workspace.issue(RUN(), { secret: "deploy-token" }), forbidden);
+  await assert.rejects(workspace.issue(PEER(), { secret: "deploy-token" }), forbidden);
   for (const [path, method, body] of [
     ["/v1/grants", "POST", { caller: MACHINE() }],
     ["/v1/leases", "GET"],

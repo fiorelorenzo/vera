@@ -19,7 +19,7 @@ The image is pinned by tag and digest (`HINDSIGHT_IMAGE` in `src/services/memory
 
 - Hindsight is given its own key, the memory model's key or relay address, and its volume. It sees no credential of the installation and is reachable only from the gate's side of the bridge.
 - The memory gate holds the real Hindsight key and the head's key (`MEMORY_GATE_KEY`); no caller holds the Hindsight key. A caller is bound to one bank by what it presents (below).
-- A dispatched worker never receives the Hindsight key, only a per-run token; a person's own coding agent receives a memory key, never the head's key.
+- A person's own coding agent receives a memory key, never the head's key; a dispatched worker gets no memory token any more (run tokens and the gate's worker socket are retired with dispatch).
 
 ## Configuration in `tenant.yaml`
 
@@ -79,7 +79,6 @@ The renderers write the literal `{{VERA_USER_BANK}}` (`BANK_PLACEHOLDER`, `bankT
 `src/services/memory-gate/gate.mjs` (the `memory-gate` service, loopback port 8333) sits between every agent and Hindsight. It holds the real Hindsight key and no caller does. A caller is bound to one bank:
 
 - **The head** presents `MEMORY_GATE_KEY` (`src/services/memory-gate/gate-key.mjs`) as a bearer token. The bank is the one in the URL, which the head fills per signed-in person (`{{VERA_USER_BANK}}`), never from the browser or the model. The group server's mount sends its author in `X-Memory-Tags` (`by:{{VERA_USER_KEY}}`, the verified user's key, so an administrator sees who wrote each group memory). The calling voice comes with each tool call as the head's own `_meta` (`vera/agentId`, set from the agent whose tool runs; a tool argument cannot reach it, `docs/head/mcp-calls.md`, "Which voice is calling a memory server"). The gate maps it to a voice (`agents.json`, the voice to agent map the sync writes, mounted into the gate's container) and adds that voice's tags (`client:<slug>` from `voices[].client` in `tenant.yaml`, read again when either file changes) to every write on the one `memory` server every voice mounts. A write by an agent that is no voice of a tenant that has a client voice is refused (403, its reads pass), since it could not be tagged; the agent is removed from the call before it is forwarded. A worker's and a memory key's calls ignore it.
-- **A dispatched worker** presents a per-run token (`run-tokens.mjs`: `issueRunToken`, `revokeRunTokens`) bound to its person's bank and to its tags (`project:<repo>`). Any other bank in the URL is refused and an `X-Memory-Tags` header is ignored. A worker is a container on the agents' internal network with no route to the host's loopback, so the gate also listens on a Unix socket, `memory.sock` in the agents' directory of sockets (`<root>/run/sockets/agents/`, `VERA_AGENT_SOCKETS`), next to dispatch's `run.sock`. The worker's container mounts that directory read-only and starts a forwarder on its own loopback from `127.0.0.1:8333` to `memory.sock` (`src/agents/agent-entry.mjs`; `docs/servers/dispatch.md`, "What a worker sees: a container of its own"), so the run's URL is `http://127.0.0.1:8333` (`gateOrigin` in `src/services/dispatch/run-memory.mjs`). That socket serves run tokens only: the head's key is refused on it as an unknown token. The gate makes the socket when it starts, and stops with a sentence naming the path when it cannot.
 - **A person's own coding agents** (omp, Claude Code, Codex, on the machine the assistant runs on or any other, outside any dispatch run)
   present a **memory key**, `mk_` + 64 hex (`src/services/memory-gate/memory-keys.mjs`). A person makes one on the memory page ("Connect coding
   agents"), names it, sees it once with settings ready to paste, and revokes it there; any person whose role shows the memory page can.
@@ -88,7 +87,7 @@ The renderers write the literal `{{VERA_USER_BANK}}` (`BANK_PLACEHOLDER`, `bankT
   key alone, so a memory key cannot list, make or revoke keys. The gate keeps `<sha256(key)>.json` (id, bank, name, prefix, created) and
   `<sha256(key)>.used` (the last use, written at most once a minute) in `MEMORY_KEYS_DIR`, default `~/.local/state/vera/<tenant
   id>/memory-keys` beside the cleanup's state, all 0600; the key itself is written nowhere. At most 20 keys per archive.
-  A key is bound to its person's bank and adds no tags, like a run token that does not expire: another bank, the cleanup, the keys and
+  A key is bound to its person's bank, adds no tags and does not expire; an `X-Memory-Tags` header is ignored on it: another bank, the cleanup, the keys and
   every refused call are refused to it as to a worker, and it is served on the loopback listener only, never on the agents' socket.
   **Where a tool reaches the gate.** From any machine, through the head's own origin: `/api/memory/remote/mcp/<bank>/` and
   `/api/memory/remote/v1/default/banks/<bank>/...` (`docs/head/memory.md`, "Memory keys and the remote memory path"), the same tunnel or proxy
@@ -182,7 +181,7 @@ A recall used to be slow compared with a retain because of the cross-encoder; wi
 
 - **The agent's wait.** omp gives up on a recall at `hindsight.recallTimeoutMs`, 30 s by default. A run's staged configuration sets it to 120 s (`OMP_RECALL_TIMEOUT_MS` in `src/agents/omp-config.mjs`; the default of `dispatch.agent.memory.recallTimeoutMs`, which Settings may change), so a slow recall succeeds instead of being reported as a failure.
 
-In a worker's container the gate is the container's own `127.0.0.1:8333`, forwarded to the gate's socket, and the run's staged `config.yml` names the gate and the run's token (`stageOmpContainerDir` in `src/agents/agent-stage.mjs`, from `ompConfigOf` in `src/agents/omp-config.mjs`). What a run's token reaches (its person's bank, with the repository's tag added to a write, and nothing else) is held by `src/services/dispatch/run-memory.test.mjs`. A retain is queued by omp, sent in the background a few seconds later or when the turn ends, and taken by Hindsight as an asynchronous job.
+A coding agent's retain is queued by omp, sent in the background a few seconds later or when the turn ends, and taken by Hindsight as an asynchronous job.
 
 ## Cleaning an archive
 

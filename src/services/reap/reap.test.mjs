@@ -119,20 +119,3 @@ test("dry runs and runs that never got a worktree are skipped", async () => {
   writeFileSync(join(RUNS, "eng-7002.json"), JSON.stringify({ identifier: "ENG-7002", kind: "issue", state: "running", worktree: join(home, "nowhere", "eng-7002"), dryRun: true }));
   assert.equal(await reap.reapFinished(), 0);
 });
-
-test("reaping a run revokes its memory tokens", async () => {
-  const { loadTenant } = await import("../../tenant/tenant.mjs");
-  const { issueRunMemory } = await import("../dispatch/run-memory.mjs");
-  const { lookupRunToken } = await import("../memory-gate/run-tokens.mjs");
-  const { defaultRunsDir } = await import("../memory-gate/run-tokens.mjs");
-  const tenant = loadTenant(tenantDir);
-  const scratch = join(researchScratchRoot(), "research-7003");
-  mkdirSync(scratch, { recursive: true });
-  mkdirSync(RUNS, { recursive: true });
-  writeFileSync(join(RUNS, "research-7003.json"), JSON.stringify({ identifier: "research-7003", kind: "research", state: "finished", worktree: scratch, startedAt: new Date().toISOString() }));
-  const memory = issueRunMemory({ tenant, record: { kind: "research" }, identifier: "research-7003" });
-  const runsDir = defaultRunsDir(tenant.id);
-  assert.notEqual(lookupRunToken({ runsDir, token: memory.token }), null, "issued under the tenant's own runs directory");
-  assert.equal(await reap.reapResearch(), 1);
-  assert.equal(lookupRunToken({ runsDir, token: memory.token }), null, "revoked with the run");
-});

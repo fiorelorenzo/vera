@@ -27,7 +27,7 @@ The head's page for what Vera remembers (a list, a map, a cleanup and the keys a
 - **Removing a memory.** Rimuovi is in the three-dot menu of a card (`MemoryCards.tsx`, `RowMenu`) and asks first (`MemoryRemoval.tsx`); Annulla stays
   eight seconds. `services/memoryRemoval.js` does it as the memory gate's invalidation, the one the cleanup uses (`PATCH /memories/<id>` with `state: invalidated`
   and the reason `removed by <user id> from the memory page`; `state: valid` puts it back, docs/servers/hindsight.md, "Cleaning an archive"), never a delete. The
-  The gate takes that `PATCH` from the head's key only: a run token or a memory key is 403, as is any id in a bank other than the token's (`gate.test.mjs`). The
+  The gate takes that `PATCH` from the head's key only: a memory key is 403, as is any id in a bank other than the key's (`gate.test.mjs`). The
   bank is the session's (`memoryTarget`), so an id of another person's bank is a 404 `MEMORY_NOT_FOUND`; the team archive (`?archive=group`) is refused with 403
   `MEMORY_REMOVAL_FORBIDDEN` unless the person is the owner or in an admin role (`mayRemoveFrom`); a memory Hindsight will not curate (an observation is derived)
   is 409 `MEMORY_NOT_REMOVABLE`. The list marks each card `removable` (a world or experience memory, still valid, in an archive the person may remove from), so the

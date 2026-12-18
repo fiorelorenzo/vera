@@ -191,7 +191,7 @@ export function composeProfileLines(tenant, { home, tenantDir, clientsDir, env, 
   if (tenant.features.subscriptionProxy) lines.push(`VERA_SUBSCRIPTION_PROXY_PORT=${subscriptionProxyPort(env)}`);
   // The services that get a credentials directory of their own: every one that runs from the services or worker image.
   // The channels a coding agent's container is served (`agents-probe` asks each from inside a container shaped like one).
-  const channels = [...(profiles.includes("dispatch") ? ["run"] : []), ...(profiles.includes("memory-gate") ? ["memory"] : []), ...(profiles.includes("dispatch") && servesAgentsFromPool(tenant) ? ["relay"] : [])];
+  const channels = [...(profiles.includes("dispatch") ? ["run"] : []), ...(profiles.includes("dispatch") && servesAgentsFromPool(tenant) ? ["relay"] : [])];
   if (channels.length) lines.push(`VERA_AGENT_PATHS=${channels.join(",")}`);
   const services = profiles.filter((n) => !["proxy", "tunnel", "settings", "hindsight", "head-switch", HINDSIGHT_LOOPBACK.profile, HINDSIGHT_RELAY_SERVICE.profile].includes(n));
   // The hosted Google accounts' container is not one of `SERVICES`, but it is given its own copy of the OAuth client files like one.

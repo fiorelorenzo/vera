@@ -103,7 +103,7 @@ A tenant with `features.browser` off has no browser profiles and every call answ
 | `src/services/dispatch` | `workerRunnerFor(tenant)` for worktrees, workers and repositories; a model gateway for the report of a finished run | neutral |
 | `src/services/escalation` | the gate broker; the browser profiles object for handoffs (list, up, handoff, handoff end) | neutral |
 | `src/services/browser-broker/profile-broker.mjs` | a profiles object given by its constructor | neutral |
-| `src/services/memory-gate` | Hindsight's HTTP and MCP endpoints and per-run tokens | neutral |
+| `src/services/memory-gate` | Hindsight's HTTP and MCP endpoints and the people's memory keys | neutral |
 | `src/services/budget-guard`, `src/providers` | the subscription proxy's readings and the spend ledger | neutral |
 | `src/render/sync-agents.mjs` | `tenant.yaml` and the head's HTTP API | neutral |
 | `src/cli` | `docker compose`, the proxy's and tunnel's own HTTP endpoints | neutral |

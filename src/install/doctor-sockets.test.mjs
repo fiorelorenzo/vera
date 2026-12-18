@@ -23,10 +23,10 @@ const onPlan = () => composeTenant({ features: "standard" }, (t) => {
 });
 const asks = (calls, answer) => async (container, command) => { calls.push([container, command]); return answer(container, command); };
 
-test("the channels an installation serves its agents are the run channel, the gate's, and the relay when the pool serves them", () => {
+test("the channels an installation serves its agents are the run channel and the relay when the pool serves them", () => {
   const tenant = onPlan();
-  assert.deepEqual(agentChannelsOf(tenant, ["dispatch", "memory-gate"]), ["run", "memory", "relay"]);
-  assert.deepEqual(agentChannelsOf({ ...tenant, features: { ...tenant.features, subscriptionProxy: false } }, ["dispatch", "memory-gate"]), ["run", "memory"]);
+  assert.deepEqual(agentChannelsOf(tenant, ["dispatch", "memory-gate"]), ["run", "relay"]);
+  assert.deepEqual(agentChannelsOf({ ...tenant, features: { ...tenant.features, subscriptionProxy: false } }, ["dispatch", "memory-gate"]), ["run"]);
   assert.deepEqual(agentChannelsOf(tenant, ["escalation"]), []);
 });
 
@@ -35,17 +35,16 @@ test("every path passes when the probe container and Hindsight's own container r
   const rows = await checkSocketPaths(onPlan(), {
     where: WHERE,
     execFn: asks(calls, (container) => (container === AGENTS_PROBE
-      ? { code: 0, stdout: "ok run: the run's channel (dispatch): answered 404\nok memory: the memory gate: answered 404\nok relay: the agents' model relay (dispatch): answered 404\n", stderr: "" }
+      ? { code: 0, stdout: "ok run: the run's channel (dispatch): answered 404\nok relay: the agents' model relay (dispatch): answered 404\n", stderr: "" }
       : { code: 0, stdout: "401", stderr: "" })),
   });
   assert.deepEqual(rows.map((r) => [r.name, r.status]), [
     ["path agents -> the run's channel (dispatch)", "pass"],
-    ["path agents -> the memory gate", "pass"],
     ["path agents -> the agents' model relay (dispatch)", "pass"],
     ["path Hindsight -> its model relay", "pass"],
   ]);
   assert.deepEqual(calls.map(([container]) => container), [AGENTS_PROBE, HINDSIGHT_CONTAINER]);
-  assert.deepEqual(calls[0][1], ["env", "VERA_AGENT_PATHS=run,memory,relay", "node", "src/install/agent-paths.mjs"]);
+  assert.deepEqual(calls[0][1], ["env", "VERA_AGENT_PATHS=run,relay", "node", "src/install/agent-paths.mjs"]);
   assert.ok(calls[1][1].includes("http://172.30.6.12:8334/v1/messages"), "Hindsight's own container, at the address it is given");
   assert.equal(calls[1][1][0], "python3", "Hindsight's image has no curl (0.10 on), so the probe is its own python");
 });
@@ -54,15 +53,14 @@ test("a path that fails is named, with what to look at; the others still pass", 
   const rows = await checkSocketPaths(onPlan(), {
     where: WHERE,
     execFn: async (container) => (container === AGENTS_PROBE
-      ? { code: 1, stdout: "ok run: x: answered 404\nFAIL memory: the memory gate: the connection was closed at once: the socket is missing or nothing listens on it (memory.sock)\nok relay: x: answered 404\n", stderr: "" }
+      ? { code: 1, stdout: "ok run: x: answered 404\nFAIL relay: the agents' model relay (dispatch): the connection was closed at once: the socket is missing or nothing listens on it (relay.sock)\n", stderr: "" }
       : { code: 1, stdout: "", stderr: "Traceback (most recent call last):\nurllib.error.URLError: <urlopen error timed out>" }),
   });
   const byName = Object.fromEntries(rows.map((r) => [r.name, r]));
   assert.equal(byName["path agents -> the run's channel (dispatch)"].status, "pass");
-  const gate = byName["path agents -> the memory gate"];
-  assert.equal(gate.status, "fail");
-  assert.match(gate.reason, /memory\.sock/);
-  assert.match(gate.reason, /cannot reach the memory gate/);
+  const relay = byName["path agents -> the agents' model relay (dispatch)"];
+  assert.equal(relay.status, "fail");
+  assert.match(relay.reason, /relay\.sock/);
   const hindsight = byName["path Hindsight -> its model relay"];
   assert.equal(hindsight.status, "fail");
   assert.match(hindsight.reason, /could not reach its model relay at http:\/\/172\.30\.6\.12:8334/);
@@ -77,7 +75,7 @@ test("a probe container that is not running fails every agent path by name, and 
 });
 
 test("a key's memory model has no relay to reach", async () => {
-  const rows = await checkSocketPaths(composeTenant({ features: "standard" }), { where: WHERE, execFn: async () => ({ code: 0, stdout: "ok run: x: answered 404\nok memory: x: answered 404\n", stderr: "" }) });
+  const rows = await checkSocketPaths(composeTenant({ features: "standard" }), { where: WHERE, execFn: async () => ({ code: 0, stdout: "ok run: x: answered 404\n", stderr: "" }) });
   assert.ok(!rows.some((r) => r.name.includes("Hindsight")));
 });
 

@@ -25,36 +25,38 @@ secrets:
     owner: ${OWNER}
     grants:
       - { surface: machine:desktop-2 }
-      - { person: ${OWNER}, surface: run }
+      - { person: ${OWNER}, surface: machine:ci-1 }
+      - { person: ${OWNER}, surface: machine:ci-2 }
       - { person: ${OWNER}, surface: sandbox }
   aws-keys:
     file: secrets/aws-keys.secret
     type: cloud
     owner: ${OWNER}
     grants:
-      - { person: ${OWNER}, surface: run }
+      - { person: ${OWNER}, surface: machine:ci-1 }
   registry-login:
     file: secrets/registry-login.secret
     owner: ${OWNER}
     grants:
-      - { person: ${OWNER}, surface: run }
+      - { person: ${OWNER}, surface: machine:ci-1 }
   ask-key:
     file: secrets/ask-key.secret
     owner: ${OWNER}
     grants:
-      - { person: ${OWNER}, surface: run, mode: ask }
+      - { person: ${OWNER}, surface: machine:ci-1, mode: ask }
+      - { person: ${OWNER}, surface: machine:ci-2, mode: ask }
       - { person: ${OWNER}, surface: sandbox, mode: ask }
-  run-only:
-    file: secrets/run-only.secret
+  ci-only:
+    file: secrets/ci-only.secret
     owner: ${OWNER}
     grants:
-      - { run: ENG-1149 }
+      - { surface: machine:ci-2 }
   keeper-own:
     file: secrets/keeper-own.secret
     owner: ${KEEPER}
     grants:
       - { surface: machine:laptop }
-      - { surface: run }
+      - { surface: machine:ci-1 }
   team-ssh:
     file: secrets/team-ssh.secret
     class: shared
@@ -62,7 +64,6 @@ secrets:
     type: ssh-key
     owner: ${OWNER}
     grants:
-      - { surface: run }
       - { surface: sandbox }
       - { surface: machine:ci-1 }
   unset-key:
@@ -85,7 +86,7 @@ export function makeBroker({ owner = OWNER } = {}) {
   const env = { ...process.env, VERA_CLIENTS_DIR: t.clients, VERA_VAULT_KEY_FILE: join(t.scratch, "vault.key") };
   const seal = (name, value) => writeVaultCredential(join(t.clients, "homebase", "secrets", `${name}.secret`), value, { aad: `homebase/secrets/${name}`, env });
   seal("deploy-token", DEPLOY);
-  seal("run-only", `${VALUE}-run-only`);
+  seal("ci-only", `${VALUE}-ci-only`);
   seal("ask-key", `${VALUE}-ask`);
   seal("aws-keys", JSON.stringify(AWS));
   seal("registry-login", REGISTRY);
@@ -112,5 +113,6 @@ export function makeBroker({ owner = OWNER } = {}) {
   };
 }
 
-export const RUN = (over = {}) => ({ kind: "run", run: "ENG-1149", runId: "run_1", person: OWNER, ...over });
+/** A paired machine that is not `MACHINE`: the second caller a test needs, granted most of what the first is. */
+export const PEER = (over = {}) => ({ kind: "machine", machine: "ci-1", person: OWNER, ...over });
 export const MACHINE = (over = {}) => ({ kind: "machine", machine: "desktop-2", person: OWNER, ...over });

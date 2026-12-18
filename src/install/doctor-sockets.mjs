@@ -1,7 +1,7 @@
 // What `veractl doctor` proves of the paths a host firewall used to cut (UFW's default drops a container's packets to the host, and the paths that were addresses of the host
 // were dead on such a server while every container stayed "healthy"). Each path is asked from inside a container, the way the thing that uses it reaches it, and the one that fails is named:
 //
-//   agents -> run channel / memory gate / model relay   `agent-paths.mjs` run in `agents-probe`, a container shaped like an agent's (the agents' network, the sockets read-only, the
+//   agents -> run channel / model relay   `agent-paths.mjs` run in `agents-probe`, a container shaped like an agent's (the agents' network, the sockets read-only, the
 //                                                       forwarders an agent's container starts), which also runs it as its own healthcheck
 //   Hindsight -> its model relay                        a POST made with the container's own python at the `hindsight-relay` service's address on its bridge (only for a memory model on a plan)
 //
@@ -16,11 +16,10 @@ import { expectedServices } from "./doctor-compose.mjs";
 export const AGENTS_PROBE = "vera-agents-probe";
 export const HINDSIGHT_CONTAINER = "vera-hindsight";
 
-/** The channels this installation serves its agents: dispatch's run channel, the memory gate's listener for run tokens, and the model relay when the pool serves them. */
+/** The channels this installation serves its agents: dispatch's run channel, and the model relay when the pool serves them. */
 export function agentChannelsOf(tenant, expected) {
   return [
     ...(expected.includes("dispatch") ? ["run"] : []),
-    ...(expected.includes("memory-gate") ? ["memory"] : []),
     ...(expected.includes("dispatch") && servesAgentsFromPool(tenant) ? ["relay"] : []),
   ];
 }

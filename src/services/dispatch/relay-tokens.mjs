@@ -1,9 +1,9 @@
 // Per-run tokens for the agents' model relay (`agent-relay.mjs`). A coding agent in a container of the compose install spends the accounts of the subscription pool
 // its person holds, and the only thing it is given for that is one of these: a random token bound to the run, the person's user id and email, and nothing of the proxy.
 //
-// The dispatch service issues a token when the run starts and revokes it when the run ends (the same two moments as the run's memory token, `run-memory.mjs`). A token is a file
+// The dispatch service issues a token when the run starts and revokes it when the run ends. A token is a file
 // `<dir>/<sha256(token)>.json` (0600) holding `{ runId, userId, email, expiresAt }`, so the file names on disk are not the credential. It is a store of its own, not the memory
-// gate's `memory-runs`: a token that reaches the gate (an omp configuration file carries one) must never be a way to spend a plan, and the other way round.
+// gate's: a token that reaches the gate must never be a way to spend a plan, and the other way round.
 //
 // What a token cannot do: name another person. The identity the relay signs for the Settings service is built from the file, never from the request, so a token of person A can
 // only ever ask for person A's accounts, and a revoked, expired or unknown token is refused before anything is asked.

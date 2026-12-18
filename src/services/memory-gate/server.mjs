@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// The memory gate as a service (`memory-gate` service): loopback, port 8333 (`--port` or MEMORY_GATE_PORT), and on the compose install also a Unix socket in the agents' socket directory (`VERA_AGENT_SOCKETS`) for run tokens, and Hindsight's model relay on a socket in the memory directory (`VERA_MEMORY_SOCKETS`).
+// The memory gate as a service (`memory-gate` service): loopback, port 8333 (`--port` or MEMORY_GATE_PORT), and on the compose install Hindsight's model relay on a socket in the memory directory (`VERA_MEMORY_SOCKETS`).
 // Reads, per start and never from argv: the real Hindsight key (the tenant's `HINDSIGHT_API_KEY` credential, through the vault
 // reader) and the head's key (`memory-gate.key` under the tenant's credential root). Hindsight's address is MEMORY_GATE_HINDSIGHT_URL, else
-// the install's own Hindsight service on the compose profile, else http://127.0.0.1:8888 (`hindsight-compose.mjs`); run tokens live in MEMORY_RUNS_DIR (default `defaultRunsDir(<tenant id>)`), shared with the dispatch service.
+// the install's own Hindsight service on the compose profile, else http://127.0.0.1:8888 (`hindsight-compose.mjs`).
 // The people's memory keys (`memory-keys.mjs`) live in MEMORY_KEYS_DIR (default `~/.local/state/vera/<tenant id>/memory-keys`, beside the cleanup's state).
 // The same process runs the memory cleanup (`cleanup-runner.mjs`): on the schedule of the tenant's `memory.cleanup`, and by hand through the gate's `/cleanup/<bank>`.
 // Its state lives in MEMORY_CLEANUP_DIR (default `~/.local/state/vera/<tenant id>/memory-cleanup`). Its merge step calls the memory model (`memory-model.mjs`): the provider's
@@ -19,13 +19,12 @@ import { startGate } from "./gate.mjs";
 import { createVoiceTags } from "./voice-tags.mjs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { AGENT_CHANNELS, AGENT_SOCKETS_ENV, HINDSIGHT_RELAY, MEMORY_SOCKETS_ENV } from "../../shared/agent-sockets.mjs";
+import { HINDSIGHT_RELAY, MEMORY_SOCKETS_ENV } from "../../shared/agent-sockets.mjs";
 import { MEMORY_GATE_PORT, readMemoryGateKey } from "./gate-key.mjs";
 import { defaultKeysDir } from "./memory-keys.mjs";
 import { hindsightUrlFor, memoryPlan } from "./hindsight-compose.mjs";
 import { startModelRelay } from "./model-relay.mjs";
 import { createServiceSubscription } from "../../providers/service-subscription.mjs";
-import { defaultRunsDir } from "./run-tokens.mjs";
 import { createCleanupRunner } from "./cleanup-runner.mjs";
 import { memoryModel } from "./memory-model.mjs";
 
@@ -55,12 +54,10 @@ const cleanup = createCleanupRunner({
 
 const gate = await startGate({
   port,
-  workerSocket: process.env[AGENT_SOCKETS_ENV] ? join(process.env[AGENT_SOCKETS_ENV], AGENT_CHANNELS.memory.socket) : undefined,
   hindsightUrl,
   hindsightKey,
   headKey,
   keysDir: process.env.MEMORY_KEYS_DIR ?? defaultKeysDir(tenant.id),
-  runsDir: process.env.MEMORY_RUNS_DIR ?? defaultRunsDir(tenant.id),
   voices: createVoiceTags({
     tenantFile: join(tenantDir(), "tenant.yaml"),
     agentsFile: process.env.VERA_AGENTS_FILE ?? join(homedir(), ".local", "state", "vera", tenant.id, "agents.json"),

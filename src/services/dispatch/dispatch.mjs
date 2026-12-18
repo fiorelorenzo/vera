@@ -78,7 +78,6 @@ import { repoCatalog } from "./repo-catalog.mjs";
 import { leavingRepos, repoSyncStateFile } from "./repo-sync.mjs";
 import { GATE_LINK } from "./gate-kind.mjs";
 import { renderMemorySection } from "./memory-section.mjs";
-import { issueRunMemory, memoryStage, revokeRunMemory, runsHaveMemory } from "./run-memory.mjs";
 import { chatgptModelsOf, personOfRecord, plansHeld, plansHeldSync, poolServed, issueRunRelay, revokeRunRelay, tenantPoolRoute, unavailableSentenceSync } from "./run-relay.mjs";
 import { tenantApprovalRoute } from "./approval-route.mjs";
 import { APPROVAL_MODES, effectiveApproval } from "../../tenant/approval.mjs";
@@ -1415,22 +1414,12 @@ async function internalReserve({ identifier, reason, max, kind = "issue", repo, 
 
 // --- materialization (detached) ----------------------------------------------
 
-const memorySection = () => {
-  try {
-    return renderMemorySection(runsHaveMemory(freshTenant()));
-  } catch {
-    return "";
-  }
-};
+// A run is given no memory since it no longer has a token of the gate's: its brief has no memory section.
+const memorySection = () => renderMemorySection(false);
 
-/** Removes the run's tokens, the memory gate's and the agents' relay's, and ends the leases it holds on keys: the run ended, failed to start or was reaped. Quiet when there is no tenant to name the directories. */
+/** Removes the run's token of the agents' relay and ends the leases it holds on keys: the run ended, failed to start or was reaped. Quiet when there is no tenant to name the directories. */
 function revokeRunTokens(identifier) {
   void runLeases().endRun(identifier);
-  try {
-    revokeRunMemory({ tenantId: tenant().id, identifier });
-  } catch (e) {
-    log(`MEMORY TOKEN REVOKE FAILED ${identifier}: ${String(e.message || e).slice(0, 200)}`);
-  }
   try {
     revokeRunRelay({ tenantId: tenant().id, identifier });
   } catch (e) {
@@ -1668,18 +1657,9 @@ async function internalMaterialize(identifier) {
 
     const eventsFile = record.eventsFile ?? eventsPathOf(identifier);
 
-    // The run's way into its person's memory archive, through the gate and with a token of its own (run-memory.mjs). omp has its own memory
-    // backend, which the sandbox's staged config points at the gate. A failure here
-    // loses the archive and nothing else, as the channel above does.
-    let memory = null;
-    try {
-      memory = issueRunMemory({ tenant: freshTenant(), record, identifier });
-    } catch (e) {
-      log(`MEMORY SETUP FAILED ${identifier}: ${String(e.message || e).slice(0, 200)}`);
-    }
     const relay = await runRelayFor({ record, identifier });
     // The library of the person the run is for (the skills given to their coding agents, and their rules), as the skills service answers for the signed identity of that person alone.
-    // A research run has no repository and is given none, as it is given no product skills. Losing it loses the library and nothing else, as the channel and the memory above do.
+    // A research run has no repository and is given none, as it is given no product skills. Losing it loses the library and nothing else, as the channel above does.
     let library = null;
     if (offersLibrary(record.kind ?? "issue")) {
       try {
@@ -1699,7 +1679,6 @@ async function internalMaterialize(identifier) {
       prompt: buildSpec(identifier, record, branch),
       ...(isResearch ? { mode: "research" } : { approval }),
       mcpServers,
-      ...(memory ? { memory: memoryStage(memory) } : {}),
       ...(relay ? { relay } : {}),
       ...(github ? { github } : {}),
       ...(library ? { library } : {}),
