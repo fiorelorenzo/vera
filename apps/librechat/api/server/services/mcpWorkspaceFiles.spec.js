@@ -169,6 +169,105 @@ describe('the files an approval card names', () => {
       ]);
     });
 
+    describe('a call a subagent makes', () => {
+      const scope = (agentId) => ({
+        agent_id: agentId,
+        run_id: 'run_child',
+        subagent_type: agentId,
+        parent_tool_call_id: 'toolu_parent',
+      });
+      /** The folder each voice would answer from: a name, a size and a digest of its own. */
+      const folders = { elia: 'ee', lucia: 'cc' };
+      const askAs = async (agents, subagent) => {
+        const identities = [];
+        const result = await describeApprovalFiles({
+          ...base,
+          agents,
+          payload: { ...payloadFor(NAME, written), ...(subagent ? { subagent } : {}) },
+          fetchImpl: async (_url, init) => {
+            const voice = claimsOf(init.headers['x-vera-identity']).voice;
+            identities.push(voice);
+            return answer(200, {
+              name: `${voice}-a.pdf`,
+              type: 'application/pdf',
+              size: voice === 'lucia' ? 4096 : 7,
+              sha256: folders[voice].repeat(32),
+            });
+          },
+        });
+        return { identities, files: result.action_requests[0].files };
+      };
+
+      it("names the file of the subagent's voice, where the agents that hold the tool are not one voice", async () => {
+        /** The parent chat voice holds the tool as well as the voice that makes the call. */
+        const agents = [holder('agent_elia'), holder('agent_lucia')];
+        const old = await askAs(agents);
+        expect(old.identities).toEqual([]);
+        expect(old.files).toEqual([
+          { argument: 'base64_content', path: 'invoices/a.pdf', unverified: true },
+        ]);
+        const { identities, files } = await askAs(agents, scope('agent_lucia'));
+        expect(identities).toEqual(['lucia']);
+        expect(files).toEqual([
+          expect.objectContaining({
+            argument: 'base64_content',
+            path: 'invoices/a.pdf',
+            name: 'lucia-a.pdf',
+            sizeBytes: 4096,
+            sha256: 'cc'.repeat(32),
+          }),
+        ]);
+      });
+
+      it("reads the subagent's voice, never the parent's, when only the parent is among the agents that hold the tool", async () => {
+        const agents = [holder('agent_elia')];
+        const old = await askAs(agents);
+        expect(old.identities).toEqual(['elia']);
+        expect(old.files[0].sha256).toBe('ee'.repeat(32));
+        const { identities, files } = await askAs(agents, scope('agent_lucia'));
+        expect(identities).toEqual(['lucia']);
+        expect(files[0].sha256).toBe('cc'.repeat(32));
+      });
+
+      it('says the file is not verified, and looks in no folder, for a subagent that is no voice', async () => {
+        const { identities, files } = await askAs([holder('agent_elia')], scope('agent_other'));
+        expect(identities).toEqual([]);
+        expect(files).toEqual([
+          { argument: 'base64_content', path: 'invoices/a.pdf', unverified: true },
+        ]);
+      });
+
+      it('sends the bytes of the folder the card showed: the same voice, held to the same digest', async () => {
+        const bytes = Buffer.from('lucia invoice');
+        const digest = require('crypto').createHash('sha256').update(bytes).digest('hex');
+        const voices = [];
+        const fetchImpl = async (_url, init) => {
+          voices.push(claimsOf(init.headers['x-vera-identity']).voice);
+          return {
+            ok: true,
+            status: 200,
+            headers: new Map([['content-length', String(bytes.length)]]),
+            arrayBuffer: async () => bytes,
+          };
+        };
+        const send = (sha256) =>
+          attachWorkspaceFiles({
+            toolArguments: written,
+            refs: [FILE_REF],
+            user,
+            agentId: 'agent_lucia',
+            expected: [
+              { argument: 'base64_content', path: 'invoices/a.pdf', sha256, source: 'card' },
+            ],
+            env,
+            fetchImpl,
+          });
+        expect((await send(digest)).base64_content).toBe(bytes.toString('base64'));
+        expect(voices).toEqual(['lucia']);
+        await expect(send('00'.repeat(32))).rejects.toThrow(/changed after the approval card/);
+      });
+    });
+
     it('owningAgentId is null rather than a guess', () => {
       const keys = new Set();
       expect(owningAgentId({ name: NAME, wholeServerKeys: keys, agents: [], env })).toBeNull();

@@ -353,9 +353,26 @@ function owningAgentId({ name, wholeServerKeys, agents, env }) {
 }
 
 /**
+ * The agent that made the calls of a pause when the SDK says so: a call a subagent makes is paused through the parent conversation, and the
+ * payload then names the child agent that owns it (`subagent.agent_id`, the same id the tool is later created and run with). The parent
+ * chat voice, or any other agent of the run that holds the tool, is not that agent, so it is never used in its place.
+ *
+ * @returns {string | null} the id of the subagent that owns the pause, or null for a call of the run's own graph
+ */
+function subagentOwnerId(payload) {
+  const id = payload?.subagent?.agent_id;
+  return typeof id === 'string' && id !== '' ? id : null;
+}
+
+/** The subagent as the owner of a folder: itself when it is a voice, null when it is no voice (nothing to read, and nobody else's folder is). */
+function subagentVoiceOwner(subagentId, env) {
+  return voiceOfAgent(subagentId, env) === undefined ? null : subagentId;
+}
+
+/**
  * The approval payload with, on each request that writes a workspace path where a tool takes a file, what the head will read for it:
  * `files: [{ argument, path, name, type, sizeBytes, modifiedAt, sha256 }]` (`error` when the file cannot be read, `unverified` when the voice that owns the call
- * is not known, so no folder was looked in), so the card names the file, its size and the start of its digest, which the send is held to, and
+ * is not known, so no folder was looked in; a pause bridged from a subagent names that subagent, and its voice is the one read), so the card names the file, its size and the start of its digest, which the send is held to, and
  * never holds the bytes. The `arguments` are not touched, so what the person approves and what the receipt binds is what the model wrote. A
  * payload with no such request is returned as it was; nothing here throws.
  *
@@ -400,6 +417,7 @@ async function describeApprovalFiles({
       return payload;
     }
     const servers = (await getServerConfigs()) ?? {};
+    const subagentId = subagentOwnerId(payload);
     const requests = [];
     for (const request of payload.action_requests) {
       if (!mentions(request)) {
@@ -409,21 +427,14 @@ async function describeApprovalFiles({
       const args =
         typeof request.arguments === 'string' ? JSON.parse(request.arguments) : request.arguments;
       const refs = [];
-      let owner = null;
+      let wholeServerKeys = null;
       for (const [serverName, config] of Object.entries(servers)) {
         for (const ref of config?.fileRefs ?? []) {
           if (request.name === `${ref.tool}${delimiter}${normalizeServerName(serverName)}`) {
             refs.push(ref);
-            owner ??= owningAgentId({
-              name: request.name,
-              wholeServerKeys: new Set(
-                [serverName, normalizeServerName(serverName)].map(
-                  (n) => `${wholeServerPrefix}${n}`,
-                ),
-              ),
-              agents,
-              env,
-            });
+            wholeServerKeys ??= new Set(
+              [serverName, normalizeServerName(serverName)].map((n) => `${wholeServerPrefix}${n}`),
+            );
           }
         }
       }
@@ -431,7 +442,16 @@ async function describeApprovalFiles({
         requests.push(request);
         continue;
       }
-      /** Whose folder the call will read is the voice of the agent that owns it; where that is not one voice, the card says it did not check. */
+      /**
+       * Whose folder the call will read is the voice of the agent that makes it. A subagent's call is made by the subagent the SDK names (an agent
+       * that is no voice owns no folder to read): the parent chat voice, or another voice of the run that holds the tool too, is not asked, since the
+       * card would then read nobody's folder or another's. Any other call is the one voice of the run's agents that hold the tool; where that is not
+       * one voice, the card says it did not check.
+       */
+      const owner =
+        subagentId === null
+          ? owningAgentId({ name: request.name, wholeServerKeys, agents, env })
+          : subagentVoiceOwner(subagentId, env);
       const files =
         owner === null
           ? refs.flatMap((ref) => {
