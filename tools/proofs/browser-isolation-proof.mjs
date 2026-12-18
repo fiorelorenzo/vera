@@ -1,19 +1,19 @@
 #!/usr/bin/env node
-// One person's browser profiles, unreachable from another person's agents, proven in a Docker-in-Docker host.
+// One person's browser profiles, unreachable from another person's containers, proven in a Docker-in-Docker host.
 //
 //   deploy/install/browser-isolation-proof.sh [options]        (takes the box's DinD lock, then runs this)
 //
 // In the dind (memory off, no head, no database: only what a browser needs): the browser image, two people's browsers started by the real container harness
-// (`src/browsers`), the second person's screen held open by a handoff, and three workers of the first person (the confinement `agent-container.mjs` gives a
-// dispatched worker: no capability, read-only root, uid 1000), one per network a worker could be on, told the second person's port and given the first person's own bearer and
-// the master secret on top. `browser-isolation-proof/attack.mjs` is what the workers run, `inner.mjs` what judges the answers.
+// (`src/browsers`), the second person's screen held open by a handoff, and three neutral containers of the first person (an unprivileged container: no capability, read-only root,
+// uid 1000, no other part of the product in it), one per network a container could be on, told the second person's port and given the first person's own bearer and
+// the master secret on top. `browser-isolation-proof/attack.mjs` is what the containers run, `inner.mjs` what judges the answers.
 //
 // What is the product: the browser image built from this checkout (`deploy/browser-container`: the front, the egress sidecar), `src/browsers`, the confinement flags.
-// What is not: the compose install around it (the head, the services) and the agents' network's own definition, which here is a bridge with the compose file's subnet.
+// What is not: the compose install around it (the head, the services); the second network here is a plain user-defined bridge.
 //
 // Options:
 //   --browser-image <ref>    the browser image to prove (default: built from this checkout as vera-browser:lor777-<id>, removed afterwards)
-//   --worker-image <ref>     the image the workers run, any with node (default vera-services:cut, the services image)
+//   --peer-image <ref>       the image the neutral containers run, any with node (default vera-services:cut, the services image)
 //   --only proxy             run only the check that the egress sidecar's proxy port cuts a peer that is not its browser
 //   --keep                   leave the dind running at the end (named in the last line); remove it with `docker rm -fv <name>`
 //   --log <file>             also write the whole log there
@@ -35,7 +35,7 @@ if (process.argv.includes("--help") || process.argv.includes("-h")) {
   process.exit(0);
 }
 
-const { values: opts } = parseArgs({ options: { "browser-image": { type: "string" }, "worker-image": { type: "string", default: "vera-services:cut" }, keep: { type: "boolean", default: false }, only: { type: "string" }, log: { type: "string" } } });
+const { values: opts } = parseArgs({ options: { "browser-image": { type: "string" }, "peer-image": { type: "string", default: "vera-services:cut" }, keep: { type: "boolean", default: false }, only: { type: "string" }, log: { type: "string" } } });
 const runId = randomBytes(4).toString("hex");
 const name = `browseriso-${runId}`;
 const network = `${name}-net`;
@@ -83,7 +83,7 @@ async function main() {
     await docker(["build", "-q", "-t", browserImage, join(REPO, "deploy/browser-container")], { must: true });
     state.builtImage = browserImage;
   }
-  for (const ref of [browserImage, opts["worker-image"]]) await docker(["image", "inspect", ref], { must: true });
+  for (const ref of [browserImage, opts["peer-image"]]) await docker(["image", "inspect", ref], { must: true });
 
   // The dind: its own network, no bind mount, a memory ceiling so a runaway cannot take the box with it.
   let subnet;
@@ -104,7 +104,7 @@ async function main() {
   }
   out(`the dind ${name}: engine ${(await dx(["docker", "info", "--format", "{{.ServerVersion}}"], { must: true })).stdout.trim()}, memory off in the installation (no Hindsight, no head)`);
 
-  for (const ref of [browserImage, opts["worker-image"]]) {
+  for (const ref of [browserImage, opts["peer-image"]]) {
     const t0 = Date.now();
     await run("sh", ["-c", 'docker save "$1" | docker exec -i "$2" docker load', "sh", ref, name], { must: true });
     out(`loaded ${ref} (${Math.round((Date.now() - t0) / 1000)} s)`);
@@ -112,7 +112,7 @@ async function main() {
   // The proof's own files, and the source files of the harness it runs, copied into the dind's filesystem (not bind-mounted from this machine) and laid over the services image's copy of
   // the same files one by one: the packages' `node_modules` (symlinks into this checkout's store) stays the image's own.
   const overlay = [];
-  for (const dir of ["src/browsers", "src/agents"]) {
+  for (const dir of ["src/browsers"]) {
     for (const file of readdirSync(join(REPO, dir)).filter((f) => f.endsWith(".mjs") && !/\.(test|fixture)\.mjs$/.test(f))) overlay.push([join(REPO, dir, file), `/proof/pkg/${dir.split("/")[1]}/${file}`, `/opt/vera/${dir}/${file}`]);
   }
   await dx(["mkdir", "-p", "/proof/pkg/harness-container", "/proof/pkg/harness"], { must: true });
@@ -123,7 +123,7 @@ async function main() {
     "docker",
     ["exec", name, "docker", "run", "--rm", "--network", "host", "--user", "0", "-w", "/opt/vera", "-v", "/var/run/docker.sock:/var/run/docker.sock", "-v", "/proof:/proof:ro",
       ...overlay.flatMap(([, copy, target]) => ["-v", `${copy}:${target}:ro`]),
-      "-e", `PROOF_ONLY=${opts.only ?? ""}`, "-e", `PROOF_BROWSER_IMAGE=${browserImage}`, "-e", `PROOF_WORKER_IMAGE=${opts["worker-image"]}`, "--entrypoint", "node", opts["worker-image"], "/proof/inner.mjs"],
+      "-e", `PROOF_ONLY=${opts.only ?? ""}`, "-e", `PROOF_BROWSER_IMAGE=${browserImage}`, "-e", `PROOF_PEER_IMAGE=${opts["peer-image"]}`, "--entrypoint", "node", opts["peer-image"], "/proof/inner.mjs"],
     { echo: true },
   );
   if (inner.stderr.trim()) out(inner.stderr.trim().split("\n").slice(-8).join("\n"));

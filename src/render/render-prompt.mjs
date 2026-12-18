@@ -29,7 +29,7 @@
 //     person's prompt: it is read for that person alone.
 //
 // No voice is told it hands work to coding workers: Vera does no coding work (docs/decisions.md), so the header is the same
-// for every voice whatever the tenant's `features.dispatch` still says.
+// for every voice whatever a tenant file still says of `features.dispatch`.
 //
 // The header names the voice it renders. The voice that is Vera itself (`softDefault`,
 // or a tenant's only voice) is the persona (`persona.name`, `persona.description`); every other

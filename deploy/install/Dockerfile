@@ -82,8 +82,8 @@ ARG BUILDX_SHA256_ARM64=46c0f334772de3cb0b341cc415caf7339fb5cfc8b8438ebcb5a10e7f
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl git util-linux \
     && rm -rf /var/lib/apt/lists/*
-# git 2.40 or newer is a requirement of the product, not a convenience (bookworm ships 2.39): dispatch reads attributes for its own git calls from an empty tree
-# (`GIT_ATTR_SOURCE`, 2.40), and refuses to start in a container harness without it (src/agents/safe-git.mjs, `assertGitVersion`). The base is trixie for that reason.
+# git 2.40 or newer is a requirement of the product, not a convenience (bookworm ships 2.39): the check below keeps the base from going back to an older git.
+# The base is trixie for that reason.
 RUN v="$(git --version | sed 's/[^0-9.]//g')" && dpkg --compare-versions "$v" ge 2.40 || { echo "git $v is older than 2.40"; exit 1; }
 
 # The docker CLI (the browser broker starts browser containers through the mounted socket), the

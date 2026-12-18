@@ -31,7 +31,6 @@ test("tenant.acme.fixture.yaml validates", () => {
   const result = TenantSchema.safeParse(parseYaml(raw));
   assert.ok(result.success, result.success ? "" : result.error.issues.map((i) => i.message).join("; "));
   assert.equal(result.data.id, "acme");
-  assert.equal(result.data.features.dispatch, false);
   // The three vendor connectors, each in its own auth shape (per-user OAuth for
   // crm/slack, one shared header key for campaigns). Beyond them, the per-user Google
   // Workspace connector (`oauth-user`), live in this fixture even though a deployed tenant
@@ -272,7 +271,6 @@ test("renderPrompt: an acme render (no agents) carries its own persona and nothi
   const tenantDir = fixtureTenantDir();
   try {
     const tenant = loadTenant(tenantDir);
-    assert.equal(tenant.features.dispatch, false);
     const rendered = renderPrompt(tenant, "acme", { tenantDir });
     // Nothing about Sam, his profile or his engagements.
     assert.doesNotMatch(rendered, /\bSam\b/i);

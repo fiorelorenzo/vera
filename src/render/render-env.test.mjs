@@ -521,13 +521,12 @@ test("the workspace address and the voice map are rendered with features.workspa
 });
 
 // The dispatch service is gone: a tenant file that still says `features.dispatch` never tells the head to ask for runs.
-test("TENANT_DISPATCH_ENABLED is rendered for no tenant, whatever features.dispatch says", () => {
+test("TENANT_DISPATCH_ENABLED is rendered for no tenant", () => {
   const tenant = fixtureTenant();
-  assert.equal(tenant.features.dispatch, true);
   const text = renderEnv(tenant);
   assert.doesNotMatch(text, /TENANT_DISPATCH_ENABLED|DISPATCH_HEAD_URL/);
   assert.doesNotMatch(text, /\{\{(?!VERA_USER_BANK)/);
-  tenant.features.dispatch = false;
+  tenant.features.dispatch = true;
   assert.doesNotMatch(renderEnv(tenant), /TENANT_DISPATCH_ENABLED/);
 });
 

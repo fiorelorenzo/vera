@@ -13,7 +13,7 @@
 //                  the host and path of the catalog's first key entry. A throwaway CA made by this run signs their certificate; it is trusted by an extra layer on the services image and on the head's
 //                  image (NODE_EXTRA_CA_CERTS): that layer is the proof's own, a real server needs none. The stand-ins listen on a public-looking address added to the dind's loopback
 //                  (34.120.5.50, which the connector address guard accepts) and, to show the guard refuse, on a private one (10.77.5.50); the dind's hosts file names them.
-//                  The worker image is the services image under another tag: no coding agent runs in this proof. The model is nothing: a real agent turn needs one, so "asks first" is proven from the rendered
+//                  The model is nothing: a real agent turn needs one, so "asks first" is proven from the rendered
 //                  approval policy, the head's own policy function applied to it, and the check route's refusal (see the evidence, "what proves asks")
 //   in the dind    no egress policy: this is not the isolation proof. The dind has no bind mount, and is removed with everything it made. Memory (Hindsight) is off
 //
@@ -196,7 +196,6 @@ async function makePki() {
 
 const servicesImage = `vera-services:${tag}`;
 const servicesBase = `vera-services-base:${tag}`;
-const workerImage = `vera-worker:${tag}`;
 const headProofImage = `vera-librechat:${tag}`;
 
 /** The one line that makes a throwaway CA trusted by Node: the services' and the head's own trust store. A real server needs none of it. */
@@ -270,9 +269,6 @@ async function loadImages() {
   const compose = readFileSync(join(REPO, "deploy/compose/compose.yml"), "utf8");
   const refs = [...new Set([...compose.matchAll(/^\s+image:\s+(\S+)\s*$/gm)].map((m) => m[1]).filter((r) => !r.includes("$") && !r.includes("@") && /mongo|meilisearch/.test(r)))];
   for (const ref of refs) if ((await docker(["image", "inspect", ref])).code === 0) await load(ref);
-  // `install.sh` wants a worker image of the version it is given. Nothing starts one here (no coding agent runs), so it is the services image under the worker's name.
-  await dx(["docker", "tag", servicesImage, workerImage], { must: true });
-  out(`${workerImage} is ${servicesImage} under another tag: the proof starts no coding agent`);
 }
 
 /** The Docker build context as a tar on stdin, so nothing of this machine's disk is bind-mounted into the dind. */

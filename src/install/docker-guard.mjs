@@ -30,7 +30,7 @@ import { loadInstallEnv } from "../tenant/install.mjs";
 import { loadTenant } from "../tenant/tenant.mjs";
 import { DEFAULT_IMAGE, DEFAULT_PREFIX, createdOf } from "../browsers/config.mjs";
 import { CREATED_LABEL, FRONT_PORT, OWNER_LABEL, PORT_LABEL, PROFILE_LABEL, PURPOSE_LABEL, TENANT_LABEL } from "../browsers/docker.mjs";
-import { SANDBOX_SOCKETS_ENV } from "../shared/agent-sockets.mjs";
+import { SANDBOX_SOCKETS_ENV } from "../shared/sockets.mjs";
 import { badBackupDir } from "./backup/sink.mjs";
 import { HELPER_LABEL, HELPER_NAME, HELPER_PREFIX, TARGET_AT, VOLUME_AT, VOLUME_READ, targetCommandOf } from "./backup/helper.mjs";
 import { SANDBOX_EGRESS_DIR, SANDBOX_ENV, SANDBOX_HOME, SANDBOX_LABEL, SANDBOX_LEASE_TOKEN, SANDBOX_LEASE_TOKEN_ENV, SANDBOX_MAX_CODE_BYTES, SANDBOX_PERSON, SANDBOX_PREFIX, SANDBOX_HOST_KEYS, SANDBOX_RUNTIMES, SANDBOX_TMPFS_OPTIONS, SANDBOX_TOP_KEYS, SANDBOX_USER, SANDBOX_VOICE, SANDBOX_WORK, capsOf } from "../services/workspace/sandbox-shape.mjs";

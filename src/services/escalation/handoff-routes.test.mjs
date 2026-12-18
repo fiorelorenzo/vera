@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readLast } from "./decision-log.mjs";
-import { writeBrowserSecret, writeTenant } from "../dispatch/multi-user.fixture.mjs";
+import { writeBrowserSecret, writeTenant } from "../../shared/multi-user.fixture.mjs";
 import { startListeningServer } from "../../shared/listening-server.fixture.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));

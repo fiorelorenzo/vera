@@ -8,9 +8,7 @@
 //              SERVICE pinned (never the page's or the model's word for it), takes one value and posts it here;
 //              it goes into the secret store exactly as the phone form's value used to (`secret-store.mjs`), so
 //              `fill_secret` is unchanged. The value is never logged, echoed, put in a gate, a run record or a push.
-//   gate       a worker's question that belongs to no run, or one the run's panel cannot answer: options to tap,
-//              or a line of text when it offered none. Answered once (the claim set the run's panel shares).
-//   (a gate a run's panel can answer is that panel's, `head-gate-route.mjs`; it is not listed here.)
+//   gate       a question in the gate store: options to tap, or a line of text when it offered none. Answered once.
 //
 // What it refuses, and why:
 //   - a question that is not the caller's: with several users a gate or a request belongs to the person it was
@@ -18,7 +16,7 @@
 //   - a password request that is not pending, and a value that is not 8 to 1024 characters on one line;
 //   - a gate answered by position when it has options, never by free text (an option is read back from the
 //     store here, never from the browser), and free text only for a gate that offered none;
-//   - a second answer: the claim set is shared with the run's panel and a retry with the same idempotency key
+//   - a second answer: a retry with the same idempotency key
 //     gets the first answer's receipt.
 import { ownsRecord } from "../../tenant/scope.mjs";
 import { decideGate } from "./approval-decisions.mjs";
@@ -49,21 +47,16 @@ const passwordStatus = (status) => ({ pending: "pending", submitted: "answered",
  * @param {ReturnType<import("./secret-store.mjs").createSecretStore>} deps.secrets
  * @param {() => Promise<object[]>} deps.listGates - every gate in the store (pending and recently answered), as the broker shapes them
  * @param {(gateId: string) => Promise<object|null>} deps.getGate
- * @param {(gate: object) => Promise<{ kind: string, run: string|null, held?: boolean, headAnswerable?: boolean }>} deps.route - `gate-routing.mjs`
  * @param {(gateId: string, resolution: string) => Promise<void>} deps.resolveGate
- * @param {(identifier: string, gateId: string, opts: { by: string }) => boolean} [deps.settle] - dispatch.mjs's `settleGate`
  * @param {{ postedGates: Record<string, object> }} deps.state
  * @param {Set<string>} deps.claims
  * @param {() => void} deps.save
  * @param {(...args: string[]) => void} [deps.log]
  * @param {() => number} [deps.now]
  */
-export function createHeadAsks({ tenant, secrets, listGates, getGate, route, resolveGate, settle = () => false, state, claims, save, log = () => {}, now = Date.now }) {
+export function createHeadAsks({ tenant, secrets, listGates, getGate, resolveGate, state, claims, save, log = () => {}, now = Date.now }) {
   const mine = (caller, userId) => ownsRecord(tenant(), caller, userId);
   const recent = (at) => at !== null && at !== undefined && now() - Number(at) < SETTLED_VISIBLE_MS;
-
-  /** True for a gate the run's own panel answers: that panel, not a card here, is where it is shown. */
-  const forTheRunPanel = (routed) => routed.kind === "dispatch" && routed.held === true && routed.headAnswerable === true;
 
   /**
    * The caller's open questions (and ones closed in the last minute, so another device sees them end).
@@ -86,13 +79,11 @@ export function createHeadAsks({ tenant, secrets, listGates, getGate, route, res
       for (const gate of await listGates()) {
         if (gate.kind !== "gate") continue;
         if (gate.status !== "pending" && !recent(Date.parse(gate.resolvedAt ?? ""))) continue;
-        const routed = await route(gate);
-        if (!mine(caller, routed.userId ?? gate.userId)) continue;
-        if (gate.status === "pending" && forTheRunPanel(routed)) continue;
+        if (!mine(caller, gate.userId)) continue;
         const status = gate.status === "pending" ? "pending" : String(gate.resolution ?? "").startsWith("expired") ? "expired" : "answered";
         asks.push({
           id: gate.id, kind: "gate", status, question: String(gate.question ?? "").slice(0, QUESTION_SHOWN), options: gate.options ?? [], profile: null,
-          run: routed.run ?? null, createdAt: gate.createdAt, ...(leaseOf(gate) ? { lease: leaseOf(gate) } : {}),
+          createdAt: gate.createdAt, ...(leaseOf(gate) ? { lease: leaseOf(gate) } : {}),
         });
       }
     }
@@ -147,15 +138,10 @@ export function createHeadAsks({ tenant, secrets, listGates, getGate, route, res
 
     const gate = await getGate(gateId);
     if (!gate || gate.kind !== "gate") return refuse(404, "no-ask", "there is no such question for you");
-    const routed = await route(gate);
-    // The run's person, else the person the gate itself was made for.
-    if (!mine(caller, routed.userId ?? gate.userId)) return refuse(404, "no-ask", "there is no such question for you");
+    if (!mine(caller, gate.userId)) return refuse(404, "no-ask", "there is no such question for you");
     const posted = (state.postedGates[gateId] ??= { runId: gate.runId ?? null, postedAt: new Date(now()).toISOString() });
     const replay = () => (key && posted.resolvedKey === key ? ok({ replay: true, gateId }) : refuse(409, "answered", "this question was already answered"));
-    if (posted.resolvedAt || gate.status !== "pending") {
-      if (routed.run) settle(routed.run, gateId, { by: "gone" });
-      return replay();
-    }
+    if (posted.resolvedAt || gate.status !== "pending") return replay();
     const options = gate.options ?? [];
     if (options.length > 0 && !hasOption) return refuse(400, "invalid", "this question is answered with one of its options");
     if (options.length === 0 && !hasText) return refuse(400, "invalid", "this question offered no options: answer with a line of text");
@@ -174,11 +160,7 @@ export function createHeadAsks({ tenant, secrets, listGates, getGate, route, res
       save,
       now: () => new Date(now()).toISOString(),
     });
-    if (verdict !== "resolved") {
-      if (routed.run && !posted.resolvedBy) settle(routed.run, gateId, { by: "gone" });
-      return replay();
-    }
-    if (routed.run) settle(routed.run, gateId, { by: "user" });
+    if (verdict !== "resolved") return replay();
     log(`gate ${gateId} answered from the head`);
     return ok({ replay: false, gateId });
   }

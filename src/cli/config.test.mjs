@@ -114,8 +114,8 @@ test("an import that is not a valid tenant is refused before anything is written
   const { dir, tenantDir } = scratch(t);
   const before = readFileSync(join(tenantDir, "tenant.yaml"), "utf8");
   const bad = join(dir, "bad.yaml");
-  writeFileSync(bad, before.replace(/^  dispatch: true$/m, "  dispatch: sideways"));
-  await assert.rejects(runConfig({ tenant: "homebase", subcommand: "import", file: bad }, collect().log), /dispatch/);
+  writeFileSync(bad, before.replace(/^  escalation: true$/m, "  escalation: sideways"));
+  await assert.rejects(runConfig({ tenant: "homebase", subcommand: "import", file: bad }, collect().log), /escalation/);
   await assert.rejects(runConfig({ tenant: "homebase", subcommand: "import", file: join(dir, "missing.yaml") }, collect().log), /could not be read/);
   assert.equal(readFileSync(join(tenantDir, "tenant.yaml"), "utf8"), before);
 });

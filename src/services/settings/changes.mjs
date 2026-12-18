@@ -9,7 +9,7 @@
 import { lookup } from "node:dns/promises";
 import { BlockedTargetError, parseTarget, resolvePublic } from "../websearch/url-guard.mjs";
 import { parse as parseYaml } from "yaml";
-import { featureOf, parseTenantText, retiredPaths } from "../../tenant/tenant.mjs";
+import { parseTenantText, retiredPaths } from "../../tenant/tenant.mjs";
 import { retiredPathText } from "../../tenant/retired-fields.mjs";
 import { KIND_SPEC, credentialOf } from "../../providers/model-providers.mjs";
 import { contrastRatio } from "../../render/brand/contrast.mjs";
@@ -21,7 +21,7 @@ import { MAX_IMAGE_SIDE, MIN_IMAGE_SIDE, imageSize } from "./image-size.mjs";
 import { modelProblems } from "./models.mjs";
 import { NO_CATALOG, additionCapabilities, additionsOf } from "./connector-adds.mjs";
 import { isDatabaseServer } from "./connector-catalog/database.mjs";
-import { isInstallServer, isMessagingServer, refsOfServer } from "./servers.mjs";
+import { isInstallServer, isMessagingServer, isOwnServer, refsOfServer } from "./servers.mjs";
 import { foreignProblems, personalVerdict, refsOfPersonal } from "./personal.mjs";
 import { secretProblems } from "./secret-rules.mjs";
 
@@ -145,7 +145,7 @@ async function connectorProblems(before, after, resolve, replaced = new Set(), c
     const prior = priorServers.get(server.name);
     if (prior && JSON.stringify(prior) === JSON.stringify(server)) continue;
     const at = `servers: "${server.name}"`;
-    if (featureOf(server) !== undefined || server.name === "websearch" || isBrowserMount(server.name)) {
+    if (isOwnServer(server) || server.name === "websearch" || isBrowserMount(server.name)) {
       problems.push({ path: "servers", message: `${at} is run by the installation and is changed by the operator, not from the head` });
       continue;
     }
@@ -206,7 +206,7 @@ async function connectorProblems(before, after, resolve, replaced = new Set(), c
     problems.push(...credentialRefProblems(server, prior, after, managed, at));
   }
   for (const [name, prior] of priorServers) {
-    if (!next.has(name) && (featureOf(prior) !== undefined || name === "websearch" || isBrowserMount(name))) problems.push({ path: "servers", message: `servers: "${name}" is run by the installation and cannot be removed from the head` });
+    if (!next.has(name) && (isOwnServer(prior) || name === "websearch" || isBrowserMount(name))) problems.push({ path: "servers", message: `servers: "${name}" is run by the installation and cannot be removed from the head` });
   }
   return { problems, needsCredentials };
 }
@@ -390,7 +390,7 @@ export async function prepareChange({ text, ops = [], afterText: given, files = 
     problems.push(...secretProblems(before, after, { credentials: after.credentials, managed, editable: editableRefs(after), personal: refsOfPersonal(after, "", { others: true }), newRef: NEW_REF }));
     problems.push(...(own !== null ? own.problems : foreignProblems(before, after, actor)));
     // The providers, their models and what may pick them. A reference to a provider or model that was never there is the schema's.
-    if (paths.some((path) => ["models", "voices", "roles", "access"].includes(path[0]) || (path[0] === "dispatch" && path[1] === "agent"))) {
+    if (paths.some((path) => ["models", "voices", "roles", "access"].includes(path[0]))) {
       const models = await modelProblems({ before, after, managed, newRef: NEW_REF, checkUrl: (url) => checkConnectorUrl(url, resolve), replaced: new Set(replacedRefs) });
       if (models.needsCredentials) capabilities.add(CAPABILITY.credentials);
       problems.push(...models.policy);

@@ -11,7 +11,7 @@
 // it calls the relay of `model-relay.mjs`, which spends the accounts given to the memory role, at the address of the `hindsight-relay` service on its bridge (a forwarder to
 // the relay's Unix socket: no packet leaves the bridge for the host's own address, which a host firewall would drop).
 import { splitModelRef, providerOfRef, credentialOf } from "../../providers/model-providers.mjs";
-import { HINDSIGHT_RELAY } from "../../shared/agent-sockets.mjs";
+import { HINDSIGHT_RELAY } from "../../shared/sockets.mjs";
 
 /** The image, by tag and digest. A tag only says what was meant; the digest is what runs (the same string as `services.hindsight.image` in compose.yml, which a test keeps equal). */
 export const HINDSIGHT_IMAGE = "ghcr.io/vectorize-io/hindsight:1.2.1@sha256:d2bc230a714e933affd63753e181a0579328fdcbbc021800a76e0bc7b6e76b31";

@@ -4,8 +4,6 @@
 //   baseline            one chat turn answered by the model double: the conversation the update must leave as it was
 //   loop                a request loop against the head's door until SIGTERM: how many requests, how many were not answered, the longest wait
 //   stream              a slow generation read as the head's page reads it (SSE) until it ends: the one an update must not cut
-//   task-start          a stub coding agent's assignment, started; prints its identifier
-//   task-wait <id>      waits for that assignment to end and prints how
 //   conversation <id>   how many messages the conversation has and whether the baseline's reply is still there
 //   settings <call>     `update` | `rollback` | `check` | `state` through the Settings service, as the head makes the call, then (for the first two) follows the
 //                       update's own status until it ends, printing each phase it passes with the time
@@ -15,14 +13,13 @@ import { readFileSync } from "node:fs";
 import { request } from "node:http";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { HEAD, addRepository, dispatchClient, log, settingsClient, signIn, until } from "./isolation-steps.mjs";
+import { HEAD, log, settingsClient, signIn, until } from "./head-client.mjs";
 import { layoutFor } from "../../src/install/install.mjs";
 
 export const BASELINE_PROMPT = "[upd:baseline] say that the installation answers";
 export const BASELINE_REPLY = "The installation answers before the update.";
 export const STREAM_PROMPT = "[upd:stream] answer slowly";
 export const STREAM_END = "END-OF-STREAM";
-const REPO = "https://github.com/octocat/Hello-World";
 
 const result = (value) => process.stdout.write(`RESULT ${JSON.stringify(value)}\n`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -149,35 +146,6 @@ async function stream(L) {
   result({ conversationId, startedAt, endedAt, events, final, chars: text.length, complete });
 }
 
-/** A stub agent that works for a long while: an assignment that is still running when an update replaces the services around it. */
-async function taskStart(L, tenantId) {
-  const session = await signIn(L);
-  addRepository(L, REPO);
-  const call = await dispatchClient(L, tenantId, session);
-  const name = REPO.split("/").pop();
-  await until(`${name} among the repositories an agent can work on`, async () => {
-    const listed = await call("list_repos", {});
-    return (Array.isArray(listed) ? listed : listed?.repos ?? []).some((r) => (r.repo ?? r) === name);
-  }, { timeoutMs: 240_000, everyMs: 5000 });
-  const started = await call("dispatch_repo_task", { repo: name, task: "Work for a long while: this is the update proof's stub agent.", reason: "update proof" });
-  if (typeof started?.identifier !== "string") throw new Error(`the assignment was not started: ${JSON.stringify(started).slice(0, 300)}`);
-  log(`assignment ${started.identifier} started`);
-  result({ identifier: started.identifier, startedAt: Date.now() });
-}
-
-async function taskWait(L, tenantId, { id }) {
-  const session = await signIn(L);
-  const call = await dispatchClient(L, tenantId, session);
-  const run = await until(`assignment ${id} to end`, async () => {
-    const listed = await call("list_runs", {});
-    const row = (Array.isArray(listed) ? listed : listed?.runs ?? []).find((r) => r.identifier === id);
-    if (row) log(`  ${id}: ${row.state}`);
-    return row && !["running", "starting", "queued", "waiting"].includes(row.state) ? row : null;
-  }, { timeoutMs: 1_500_000, everyMs: 15_000 });
-  log(`assignment ${id} ended ${run.state}`);
-  result({ identifier: id, state: run.state, exitCode: run.exitCode ?? null, endedAt: Date.now() });
-}
-
 /** The Settings service as the head calls it; for an update or a rollback it then follows the update's own status to its end. */
 async function settings(L, tenantId, { call: what, to }) {
   const session = await signIn(L);
@@ -221,7 +189,7 @@ async function settings(L, tenantId, { call: what, to }) {
   result({ seen, final });
 }
 
-const STEPS = { baseline, conversation, loop, stream, "task-start": taskStart, "task-wait": taskWait, settings };
+const STEPS = { baseline, conversation, loop, stream, settings };
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: { root: { type: "string" }, tenant: { type: "string", default: "vera" }, to: { type: "string" }, id: { type: "string" } } });

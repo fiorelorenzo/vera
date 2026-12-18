@@ -3,7 +3,7 @@
 // directory it was given: the program is told `http://127.0.0.1:<port>` (or the forwarder's address on a bridge), and a host firewall has nothing to say about a file.
 //
 // A socket that is not there, or that nobody listens on, is an error the caller sees at once: the connection is closed (a client reads it as a reset, not a hang) and `onError`
-// is told why, so a log can name the socket. Two places run it: `src/agents/agent-entry.mjs` inside an agent's container, and `src/install/socket-forward.mjs`
+// is told why, so a log can name the socket. It is run by `src/install/socket-forward.mjs`
 // as the `hindsight-relay` service.
 import { createServer, connect } from "node:net";
 

@@ -123,7 +123,6 @@ function withTenant(fixtureName, { edit } = {}, fn) {
 
 test("a tenant with agents renders the five blocks: the neutral rules and the persona between the markers, for every voice", () => {
   withTenant("tenant.homebase.fixture.yaml", {}, (tenant, tenantDir) => {
-    assert.equal(tenant.features.dispatch, true);
     assert.equal(tenant.owner.name, "Sam");
     const body = (rules) =>
       SKELETON + NEUTRAL_RULES + MID + `${tenant.persona.description}\n` + MID2 + rules + MEMORY_TEXT + MID3 + SURFACES_TEXT + MID4 + VOICE_TEXT;
@@ -184,9 +183,8 @@ test("renderPrompt names the voice when it does not exist", () => {
 });
 
 test("a tenant with no agents renders its own persona, the neutral rules and no worker wording", () => {
-  // The example has `features.dispatch` off: its render carries only its own persona, voice prompt and prompts/*.md files.
+  // The example has no agents: its render carries only its own persona, voice prompt and prompts/*.md files.
   withTenant("tenant.example.yaml", {}, (tenant, tenantDir) => {
-    assert.equal(tenant.features.dispatch, false);
     const rendered = renderPrompt(tenant, "chat", { tenantDir });
     assert.doesNotMatch(rendered, /Sam|Rivers/);
     assert.doesNotMatch(rendered, /not a coding agent|worktree/);
@@ -217,9 +215,9 @@ test("describeIntent adds the language instruction for that voice only", () => {
   });
 });
 
-test("no voice is told it hands work to coding workers, on a tenant that still has the feature on", () => {
-  withTenant("tenant.homebase.fixture.yaml", {}, (tenant, tenantDir) => {
-    assert.equal(tenant.features.dispatch, true);
+test("no voice is told it hands work to coding workers, on a tenant file that still has the retired feature flag", () => {
+  withTenant("tenant.homebase.fixture.yaml", { edit: (t) => { t.features.dispatch = true; } }, (tenant, tenantDir) => {
+    assert.equal(tenant.features.dispatch, undefined, "the retired flag is dropped on load");
     for (const voice of tenant.voices) {
       const rendered = renderPrompt(tenant, voice.id, { tenantDir });
       assert.doesNotMatch(rendered, /not a coding agent|worktree|hand work to/, `voice ${voice.id}`);
@@ -231,24 +229,21 @@ test("no voice is told it hands work to coding workers, on a tenant that still h
 // The head swaps the signed-in person's own rules and profile in for BLOCK 1's and BLOCK 2's bodies, so each body is
 // wrapped in a pair of marker lines, and with the markers taken out the text is what it would be without them.
 test("BLOCK 1's body is the neutral rules and BLOCK 2's the persona, each between the head's markers, and nothing else is marked", () => {
-  for (const agents of [true, false]) {
-    withTenant("tenant.homebase.fixture.yaml", {}, (tenant, tenantDir) => {
-      tenant.features.dispatch = agents;
-      for (const voice of tenant.voices) {
-        const rendered = renderPrompt(tenant, voice.id, { tenantDir });
-        const rules = rendered.match(/<!-- vera:rules -->\n([\s\S]*?)<!-- \/vera:rules -->\n/);
-        const profile = rendered.match(/<!-- vera:profile -->\n([\s\S]*?)<!-- \/vera:profile -->\n/);
-        assert.equal(rules[1], dewrap(NEUTRAL_RULES), `agents ${agents}/${voice.id}: the neutral rules, whole`);
-        assert.equal(profile[1], `${tenant.persona.description}\n`, `agents ${agents}/${voice.id}: the persona description, whole`);
-        assert.equal(rendered.split("<!-- ").length - 1, 4, "two pairs, no more");
-        assert.ok(rendered.indexOf("=== BLOCK 1") < rendered.indexOf(VERA_RULES_MARKERS.open));
-        assert.ok(rendered.indexOf(VERA_RULES_MARKERS.close) < rendered.indexOf("=== BLOCK 2"));
-        assert.ok(rendered.indexOf("=== BLOCK 2") < rendered.indexOf(VERA_PROFILE_MARKERS.open));
-        assert.ok(rendered.indexOf(VERA_PROFILE_MARKERS.close) < rendered.indexOf("=== BLOCK 3"));
-        assert.doesNotMatch(withoutMarkers(rendered), /vera:(rules|profile)/);
-      }
-    });
-  }
+  withTenant("tenant.homebase.fixture.yaml", {}, (tenant, tenantDir) => {
+    for (const voice of tenant.voices) {
+      const rendered = renderPrompt(tenant, voice.id, { tenantDir });
+      const rules = rendered.match(/<!-- vera:rules -->\n([\s\S]*?)<!-- \/vera:rules -->\n/);
+      const profile = rendered.match(/<!-- vera:profile -->\n([\s\S]*?)<!-- \/vera:profile -->\n/);
+      assert.equal(rules[1], dewrap(NEUTRAL_RULES), `${voice.id}: the neutral rules, whole`);
+      assert.equal(profile[1], `${tenant.persona.description}\n`, `${voice.id}: the persona description, whole`);
+      assert.equal(rendered.split("<!-- ").length - 1, 4, "two pairs, no more");
+      assert.ok(rendered.indexOf("=== BLOCK 1") < rendered.indexOf(VERA_RULES_MARKERS.open));
+      assert.ok(rendered.indexOf(VERA_RULES_MARKERS.close) < rendered.indexOf("=== BLOCK 2"));
+      assert.ok(rendered.indexOf("=== BLOCK 2") < rendered.indexOf(VERA_PROFILE_MARKERS.open));
+      assert.ok(rendered.indexOf(VERA_PROFILE_MARKERS.close) < rendered.indexOf("=== BLOCK 3"));
+      assert.doesNotMatch(withoutMarkers(rendered), /vera:(rules|profile)/);
+    }
+  });
 });
 
 test("dewrap keeps each marker on a line of its own, and still joins the wrapped lines of the body between them", () => {

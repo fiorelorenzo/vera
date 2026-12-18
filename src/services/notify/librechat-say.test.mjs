@@ -4,7 +4,7 @@ import http from "node:http";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { useInboxTenant } from "../dispatch/multi-user.fixture.mjs";
+import { useInboxTenant } from "../../shared/multi-user.fixture.mjs";
 
 // The endpoint, token and subscription list are read at import, so they are pointed at a mock
 // inbox and an empty state directory before the module loads: nothing here can touch the live
