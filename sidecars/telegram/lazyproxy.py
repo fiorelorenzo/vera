@@ -8,10 +8,16 @@ What it does for one account:
 
 - Nothing runs before the first connection that sends something. A connection that sends nothing (a port probe) does not start the process.
 - The first request starts the process and waits, bounded by `start_timeout`, until it accepts connections; every connection that arrives meanwhile waits for the same start. The request that
-  was held is then forwarded as it arrived (the bytes are not parsed, so a header or a path reaches the process exactly as the client sent it).
+  was held is then forwarded as it arrived: its head is read (to see the method, the length of its body and the MCP session id) and passed on unchanged but for that one header, its body and the
+  answers are passed as they come, so a path or any other header reaches the process exactly as the client sent it.
 - A start that fails (the process exits, never listens, cannot be started) answers every waiting client `503` with a short text and is tried again by the next connection: nothing is cached.
-- With no connection open and nothing sent or received for `idle` seconds the process is stopped (`idle <= 0` never stops it). A connection that stays open, such as a stream a client holds,
-  keeps the process up.
+- With no request open and nothing sent or received for `idle` seconds the process is stopped (`idle <= 0` never stops it). A connection that carries a request, open or in the middle of
+  being answered, keeps the process up. A client's standing stream for server messages (a `GET` that accepts `text/event-stream`, which the MCP client opens after `initialize` and holds) is not a
+  request: it does not keep the process up, it is closed when the process stops, and while the process is not running it is answered 405 (the spec's "no stream here", which a client takes without an
+  error and without retrying) instead of waking the process.
+- A session survives the process. An MCP session lives in the server process's memory, so a client that comes back after an idle stop holds an id the new process answers 404 for. The listener
+  remembers the `initialize` request of each session it saw opened; when a request carries the id of a session an earlier process issued, it runs `initialize` and `notifications/initialized`
+  again on the new process (one connection of its own), swaps in the new id in the request and the client's id back in the answer: the client never sees the stop.
 - `probe`, when given, is the start of a health request (`b"GET /health "`): while the process is not running the listener answers it itself, 200, without starting anything; while it runs the
   probe is forwarded and counts as neither a connection nor activity, so a container's periodic check neither wakes an idle account nor keeps a busy-looking one alive.
 """
@@ -19,7 +25,10 @@ What it does for one account:
 from __future__ import annotations
 
 import asyncio
+import collections
+import json
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -28,6 +37,10 @@ import time
 from typing import Callable, Optional
 
 CHUNK = 65536
+MAX_HEAD = 65536
+MAX_INSPECT = 65536
+MAX_SESSIONS = 256
+MAX_REPLAY_ANSWER = 1 << 20
 READY_POLL = 0.1
 STOP_GRACE = 10
 DEFAULT_IDLE = 600.0
@@ -97,6 +110,12 @@ class LazyAccount:
         self.last = time.monotonic()
         self._lock: "Optional[asyncio.Lock]" = None
         self._starting: "Optional[asyncio.Future]" = None
+        self.reinit_timeout = 30.0
+        # How many times a process has been started: a session is tied to the one that issued it.
+        self.generation = 0
+        # The sessions clients hold (client's id to what opened it), and the tasks of the connections that are standing streams (they carry no request).
+        self.sessions: "collections.OrderedDict[str, _Session]" = collections.OrderedDict()
+        self.streams: set = set()
         self._handlers: set = set()
         self._listen_error = ""
 
@@ -144,6 +163,9 @@ class LazyAccount:
             self.ready = False
             self.log(f"{self.name}: stopping ({reason})")
             await asyncio.get_running_loop().run_in_executor(None, stop_child, child)
+            # A standing stream ends with the process it was on; the client's retry is answered 405 until its next request starts the process.
+            for stream in list(self.streams):
+                stream.cancel()
 
     def _idle_now(self) -> bool:
         return self.idle > 0 and self.connections == 0 and time.monotonic() - self.last >= self.idle
@@ -205,94 +227,394 @@ class LazyAccount:
                 await loop.run_in_executor(None, stop_child, child)
                 raise
             self.ready = True
+            self.generation += 1
             self.last = time.monotonic()
             self.log(f"{self.name}: started, listening on {upstream[0]}:{upstream[1]}")
+
+    # ---- one client connection -------------------------------------------------------------------------------------------------------------------------------------------------------------
 
     async def _handle(self, client_reader: asyncio.StreamReader, client_writer: asyncio.StreamWriter) -> None:
         task = asyncio.current_task()
         self._handlers.add(task)
-        counted = False
-        upstream_writer = None
+        conn = _Conn()
         try:
-            head = await client_reader.read(CHUNK)
-            if not head:
-                return
-            quiet = self.probe is not None and head.startswith(self.probe)
-            if quiet and not self.running():
-                await self._reply(client_writer, 200, '{"status": "idle"}', "application/json")
-                return
-            if not quiet:
-                self.connections += 1
-                counted = True
+            await self._serve(conn, client_reader, client_writer, task)
+        except (ConnectionError, OSError, ValueError):
+            pass
+        finally:
+            if conn.counted:
+                self.connections -= 1
                 self.last = time.monotonic()
+            self.streams.discard(task)
+            if conn.responses is not None:
+                conn.responses.cancel()
+            for writer in (client_writer, conn.writer):
+                if writer is not None:
+                    writer.close()
+            self._handlers.discard(task)
+
+    async def _serve(self, conn: "_Conn", reader: asyncio.StreamReader, writer: asyncio.StreamWriter, task) -> None:
+        buf = b""
+        while True:
+            head, buf = await _read_head(reader, buf)
+            if head is None:
+                break
+            request = _Request(head)
+            if conn.kind is None:
+                conn.kind = self._classify(request, head)
+                if conn.kind == "probe" and not self.running():
+                    await self._reply(writer, 200, '{"status": "idle"}', "application/json")
+                    return
+                if conn.kind == "stream" and not self.running():
+                    # The client's standing stream for server messages: with the process stopped it is not worth waking it for. 405 is the spec's "no stream here", which a client takes without
+                    # an error and does not retry; the next request it makes starts the process.
+                    await self._reply(writer, 405, "no stream while the process is not running", extra="Allow: POST, DELETE\r\n")
+                    return
+                if conn.kind == "request":
+                    conn.counted = True
+                    self.connections += 1
+                elif conn.kind == "stream":
+                    self.streams.add(task)
+            if conn.kind != "probe":
+                if conn.kind == "request":
+                    self.last = time.monotonic()
                 reason = self.refuse() if self.refuse is not None else None
                 if reason:
-                    await self._reply(client_writer, 503, reason)
+                    await self._reply(writer, 503, reason)
                     return
                 try:
                     await self.ensure()
                 except Exception as exc:  # noqa: BLE001 - whatever stopped it from starting is the client's 503 and the log's line
                     self.log(f"{self.name}: not started: {exc}")
-                    await self._reply(client_writer, 503, f"{self.name} could not be started: {exc}")
+                    await self._reply(writer, 503, f"{self.name} could not be started: {exc}")
                     return
+
+            # The body: kept whole when it is a small POST (an `initialize` is remembered), passed on as it comes otherwise.
+            body = b""
+            streamed = 0
+            if request.chunked:
+                conn.raw = True
+            elif request.method == "POST" and 0 < request.length <= MAX_INSPECT:
+                body, buf = await _read_exact(reader, buf, request.length)
+            else:
+                streamed = request.length
+
+            action = None
             try:
-                upstream_reader, upstream_writer = await asyncio.open_connection(*self.upstream)
+                head, action = await self._sessions_for(request, head, body)
+            except Exception as exc:  # noqa: BLE001 - a session that cannot be carried over is the client's 503
+                self.log(f"{self.name}: cannot carry the session over: {exc}")
+                await self._reply(writer, 503, f"{self.name} could not carry the session over: {exc}")
+                return
+            try:
+                await self._connect_upstream(conn, writer)
             except OSError as exc:
                 self.log(f"{self.name}: its process does not answer: {exc}")
-                await self._reply(client_writer, 503, f"{self.name} does not answer")
+                await self._reply(writer, 503, f"{self.name} does not answer")
                 return
-            upstream_writer.write(head)
-            await upstream_writer.drain()
-            await self._relay(client_reader, client_writer, upstream_reader, upstream_writer, quiet)
-        except (ConnectionError, OSError):
-            pass
-        finally:
-            if counted:
-                self.connections -= 1
+            conn.actions.append(action)
+            conn.sent += 1
+            conn.writer.write(head + body)
+            if streamed:
+                buf = await _pass_exact(reader, conn.writer, buf, streamed, self._touch(conn))
+            await conn.writer.drain()
+            if conn.raw:
+                break
+        # The client sent all it had or switched to raw bytes: pass what is left of it, then wait for the response to the last request.
+        if conn.writer is not None:
+            if buf:
+                conn.writer.write(buf)
+            if conn.raw:
+                touch = self._touch(conn)
+                while True:
+                    data = await reader.read(CHUNK)
+                    if not data:
+                        break
+                    touch()
+                    conn.writer.write(data)
+                    await conn.writer.drain()
+            if conn.writer.can_write_eof():
+                conn.writer.write_eof()
+            if conn.responses is not None:
+                await asyncio.shield(conn.responses)
+
+    def _classify(self, request: "_Request", head: bytes) -> str:
+        if self.probe is not None and head.startswith(self.probe):
+            return "probe"
+        if request.method == "GET" and b"text/event-stream" in head.lower():
+            return "stream"
+        return "request"
+
+    def _touch(self, conn: "_Conn") -> Callable[[], None]:
+        """What marks traffic as activity: every kind of connection but a health probe and a standing stream."""
+        if conn.kind == "request":
+            def touch() -> None:
                 self.last = time.monotonic()
-            for writer in (client_writer, upstream_writer):
-                if writer is not None:
-                    writer.close()
-            self._handlers.discard(task)
+            return touch
+        return lambda: None
 
-    async def _relay(self, client_reader, client_writer, upstream_reader, upstream_writer, quiet: bool) -> None:
-        up = asyncio.ensure_future(self._pipe(client_reader, upstream_writer, quiet, True))
-        down = asyncio.ensure_future(self._pipe(upstream_reader, client_writer, quiet, False))
-        try:
-            done, _ = await asyncio.wait({up, down}, return_when=asyncio.FIRST_COMPLETED)
-            # The client only finished sending (a half-close): the response is still on its way. Anything else ends the exchange.
-            if down not in done and up.result() == "eof":
-                await down
-        finally:
-            for pipe in (up, down):
-                pipe.cancel()
-            await asyncio.gather(up, down, return_exceptions=True)
+    async def _connect_upstream(self, conn: "_Conn", client_writer: asyncio.StreamWriter) -> None:
+        """The connection to the process (opened again when the process has been started anew since)."""
+        if conn.writer is not None and conn.generation == self.generation:
+            return
+        if conn.responses is not None:
+            conn.responses.cancel()
+        if conn.writer is not None:
+            conn.writer.close()
+        reader, writer = await asyncio.open_connection(*self.upstream)
+        conn.writer, conn.generation = writer, self.generation
+        conn.sent = conn.seen = 0
+        conn.actions.clear()
+        conn.responses = asyncio.ensure_future(self._respond(conn, reader, client_writer))
 
-    async def _pipe(self, reader, writer, quiet: bool, half_close: bool) -> str:
+    async def _respond(self, conn: "_Conn", reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        """Pass the process's answers on. The head of each answer is read to carry the session id (the rest of it is passed as it comes)."""
+        touch = self._touch(conn)
+        buf = b""
         try:
             while True:
                 data = await reader.read(CHUNK)
                 if not data:
-                    if half_close and writer.can_write_eof():
-                        writer.write_eof()
-                    return "eof"
-                if not quiet:
-                    self.last = time.monotonic()
-                writer.write(data)
+                    return
+                touch()
+                if conn.raw or conn.sent == conn.seen:
+                    writer.write(data)
+                    await writer.drain()
+                    continue
+                buf += data
+                end = buf.find(b"\r\n\r\n")
+                if end < 0:
+                    if len(buf) > MAX_HEAD:
+                        conn.raw = True
+                        writer.write(buf)
+                        buf = b""
+                    continue
+                head, buf = buf[: end + 4], buf[end + 4 :]
+                status = _status(head)
+                if status >= 200:
+                    conn.seen += 1
+                    action = conn.actions.popleft() if conn.actions else None
+                    head = self._answer(head, action)
+                writer.write(head + buf)
+                buf = b""
                 await writer.drain()
         except (ConnectionError, OSError):
-            return "error"
+            return
+        finally:
+            writer.close()
+
+    # ---- the MCP session id --------------------------------------------------------------------------------------------------------------------------------------------------------------
+    # A session is the server process's memory of an `initialize`: a process that has been stopped and started again does not know the id a client holds and answers 404, which a client has to
+    # notice and answer by starting over. Nothing here depends on that: the listener remembers each session's `initialize` request, and when a request arrives with the id of a session
+    # a previous process issued it makes the new process initialize the same way (`initialize`, then `notifications/initialized`, on a connection of its own), puts the new id in the request
+    # and puts the id the client knows back in the answer, so the client keeps one id for as long as it likes and never sees a 404 for an idle stop.
+
+    async def _sessions_for(self, request: "_Request", head: bytes, body: bytes) -> "tuple[bytes, object]":
+        sid = request.header("mcp-session-id")
+        if sid:
+            session = self.sessions.get(sid)
+            if session is None:
+                return head, None
+            self.sessions.move_to_end(sid)
+            if session.generation != self.generation:
+                await self._reinitialize(session)
+            if session.upstream != sid:
+                head = _set_header(head, "mcp-session-id", session.upstream)
+            return head, ("delete" if request.method == "DELETE" else "map", sid)
+        if request.method == "POST" and body and b'"initialize"' in body:
+            try:
+                message = json.loads(body)
+            except ValueError:
+                return head, None
+            if isinstance(message, dict) and message.get("method") == "initialize":
+                return head, ("learn", _Session(request.target, request.replay_headers(), body))
+        return head, None
+
+    def _answer(self, head: bytes, action) -> bytes:
+        if action is None:
+            return head
+        kind = action[0]
+        if kind == "learn":
+            sid = _header(head, "mcp-session-id")
+            if sid:
+                session = action[1]
+                session.upstream, session.generation = sid, self.generation
+                self.sessions[sid] = session
+                while len(self.sessions) > MAX_SESSIONS:
+                    self.sessions.popitem(last=False)
+            return head
+        if kind == "delete":
+            self.sessions.pop(action[1], None)
+        if _header(head, "mcp-session-id") is not None:
+            head = _set_header(head, "mcp-session-id", action[1])
+        return head
+
+    async def _reinitialize(self, session: "_Session") -> None:
+        async with session.lock:
+            if session.generation == self.generation:
+                return
+            generation = self.generation
+            host, port = self.upstream
+            answer = await _post(host, port, session, session.body, None, self.reinit_timeout)
+            status = _status(answer)
+            sid = _header(answer, "mcp-session-id")
+            if status != 200 or not sid:
+                raise RuntimeError(f"the new process refused the session (initialize answered {status})")
+            ready = await _post(host, port, session, b'{"jsonrpc":"2.0","method":"notifications/initialized"}', sid, self.reinit_timeout)
+            if not 200 <= _status(ready) < 300:
+                raise RuntimeError(f"the new process refused the session (initialized answered {_status(ready)})")
+            session.upstream, session.generation = sid, generation
+            self.log(f"{self.name}: a session of a previous process carried over to the new one")
 
     @staticmethod
-    async def _reply(writer: asyncio.StreamWriter, status: int, body: str, content_type: str = "text/plain; charset=utf-8") -> None:
-        reason = {200: "OK", 503: "Service Unavailable"}[status]
+    async def _reply(writer: asyncio.StreamWriter, status: int, body: str, content_type: str = "text/plain; charset=utf-8", extra: str = "") -> None:
+        reason = {200: "OK", 400: "Bad Request", 405: "Method Not Allowed", 503: "Service Unavailable"}[status]
         payload = body.encode()
-        head = f"HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\nContent-Length: {len(payload)}\r\nConnection: close\r\n\r\n"
+        head = f"HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\nContent-Length: {len(payload)}\r\n{extra}Connection: close\r\n\r\n"
         try:
             writer.write(head.encode() + payload)
             await writer.drain()
         except (ConnectionError, OSError):
             pass
+
+
+class _Conn:
+    """What one client connection to the listener has: what it is (a health probe, a standing stream, anything else), and its connection to the process."""
+
+    def __init__(self):
+        self.kind: "Optional[str]" = None
+        self.counted = False
+        self.raw = False
+        self.writer: "Optional[asyncio.StreamWriter]" = None
+        self.responses: "Optional[asyncio.Future]" = None
+        self.generation = -1
+        self.sent = 0
+        self.seen = 0
+        self.actions: "collections.deque" = collections.deque()
+
+
+class _Session:
+    """An MCP session as the client knows it: the request that opened it (to open the same on a new process) and the id the current process knows it by."""
+
+    def __init__(self, target: str, headers: "list[tuple[str, str]]", body: bytes):
+        self.target = target
+        self.headers = headers
+        self.body = body
+        self.upstream = ""
+        self.generation = -1
+        self.lock = asyncio.Lock()
+
+
+class _Request:
+    def __init__(self, head: bytes):
+        lines = head[:-4].decode("latin-1").split("\r\n")
+        parts = lines[0].split(" ")
+        if len(parts) != 3 or not parts[2].startswith("HTTP/1."):
+            raise ValueError("not an HTTP/1.x request")
+        self.method, self.target = parts[0], parts[1]
+        self.headers = []
+        for line in lines[1:]:
+            if ":" in line:
+                key, value = line.split(":", 1)
+                self.headers.append((key.strip(), value.strip()))
+        lengths = [value for name, value in self.headers if name.lower() == "content-length"]
+        self.chunked = any(name.lower() == "transfer-encoding" for name, _ in self.headers)
+        self.length = int(lengths[0]) if lengths and lengths[0].isdigit() else 0
+
+    def header(self, name: str) -> "Optional[str]":
+        for key, value in self.headers:
+            if key.lower() == name:
+                return value
+        return None
+
+    def replay_headers(self) -> "list[tuple[str, str]]":
+        """The headers to open the same session again with: the client's own, less what belongs to one connection or one body."""
+        skip = {"content-length", "connection", "keep-alive", "transfer-encoding", "te", "upgrade", "expect", "mcp-session-id", "proxy-connection"}
+        return [(key, value) for key, value in self.headers if key.lower() not in skip]
+
+
+async def _read_head(reader: asyncio.StreamReader, buf: bytes) -> "tuple[Optional[bytes], bytes]":
+    """The next request head (up to the blank line) and what follows it; None when the client ended with nothing to say."""
+    while True:
+        end = buf.find(b"\r\n\r\n")
+        if end >= 0:
+            return buf[: end + 4], buf[end + 4 :]
+        if len(buf) > MAX_HEAD:
+            raise ValueError("request head too large")
+        data = await reader.read(CHUNK)
+        if not data:
+            if buf.strip():
+                raise ValueError("request ended inside its head")
+            return None, b""
+        buf += data
+
+
+async def _read_exact(reader: asyncio.StreamReader, buf: bytes, length: int) -> "tuple[bytes, bytes]":
+    while len(buf) < length:
+        data = await reader.read(CHUNK)
+        if not data:
+            raise ConnectionError("request ended inside its body")
+        buf += data
+    return buf[:length], buf[length:]
+
+
+async def _pass_exact(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, buf: bytes, length: int, touch: Callable[[], None]) -> bytes:
+    """Pass `length` bytes of a body (what is already in `buf` first) and return what is left over."""
+    while True:
+        take, buf = buf[:length], buf[length:]
+        writer.write(take)
+        length -= len(take)
+        if length <= 0:
+            return buf
+        await writer.drain()
+        buf = await reader.read(CHUNK)
+        if not buf:
+            raise ConnectionError("request ended inside its body")
+        touch()
+
+
+def _status(head: bytes) -> int:
+    try:
+        return int(head.split(b" ", 2)[1])
+    except (IndexError, ValueError):
+        return 0
+
+
+def _header(head: bytes, name: str) -> "Optional[str]":
+    match = re.search(rb"(?im)^" + re.escape(name.encode()) + rb":[ \t]*([^\r\n]*)", head)
+    return match.group(1).decode("latin-1").strip() if match else None
+
+
+def _set_header(head: bytes, name: str, value: str) -> bytes:
+    return re.sub(rb"(?im)^(" + re.escape(name.encode()) + rb":)[ \t]*[^\r\n]*", lambda m: m.group(1) + b" " + value.encode("latin-1"), head, count=1)
+
+
+async def _post(host: str, port: int, session: _Session, body: bytes, session_id: "Optional[str]", timeout: float) -> bytes:
+    """One POST for a session, on a connection of its own that the server closes after answering. Returns what it answered, head first."""
+    lines = [f"POST {session.target} HTTP/1.1"]
+    lines += [f"{key}: {value}" for key, value in session.headers if key.lower() != "accept-encoding"]
+    lines += ["Accept-Encoding: identity", f"Content-Length: {len(body)}", "Connection: close"]
+    if session_id:
+        lines.append(f"mcp-session-id: {session_id}")
+    reader, writer = await asyncio.open_connection(host, port)
+    try:
+        writer.write(("\r\n".join(lines) + "\r\n\r\n").encode("latin-1") + body)
+        await writer.drain()
+
+        async def read_all() -> bytes:
+            chunks = []
+            size = 0
+            while size < MAX_REPLAY_ANSWER:
+                data = await reader.read(CHUNK)
+                if not data:
+                    break
+                chunks.append(data)
+                size += len(data)
+            return b"".join(chunks)
+
+        return await asyncio.wait_for(read_all(), timeout)
+    finally:
+        writer.close()
 
 
 async def serve(accounts: "dict[str, LazyAccount]", *, hook: "Optional[Callable[[], object]]" = None) -> None:

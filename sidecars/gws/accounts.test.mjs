@@ -150,15 +150,58 @@ def main():
     with open(os.path.join(os.environ["STUB_RECORD"], "started.%d" % os.getpid()), "w") as f:
         json.dump(seen, f)
 
+    sessions, ready = set(), set()
+
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
-        def do_GET(self):
-            body = json.dumps({**seen, "path": self.path, "host": self.headers.get("Host")}).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
+        def send(self, status, body=b"", headers=()):
+            self.send_response(status)
+            for k, v in headers:
+                self.send_header(k, v)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+        def do_GET(self):
+            sid = self.headers.get("mcp-session-id")
+            if "text/event-stream" in (self.headers.get("Accept") or ""):
+                # The standing stream of a client: it never ends by itself.
+                if sid not in sessions:
+                    return self.send(404, b"session not found")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                try:
+                    while True:
+                        self.wfile.write(b": ping\\n\\n")
+                        self.wfile.flush()
+                        time.sleep(0.2)
+                except OSError:
+                    return
+            body = json.dumps({**seen, "path": self.path, "host": self.headers.get("Host")}).encode()
+            self.send(200, body, [("Content-Type", "application/json")])
+        def do_POST(self):
+            message = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
+            sid = self.headers.get("mcp-session-id")
+            method = message.get("method")
+            if method == "initialize":
+                sid = os.urandom(8).hex()
+                sessions.add(sid)
+                with open(os.path.join(os.environ["STUB_RECORD"], "initialize.%d.%d" % (os.getpid(), len(sessions))), "w") as f:
+                    f.write(sid)
+                body = json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": {"pid": os.getpid()}}).encode()
+                return self.send(200, body, [("Content-Type", "application/json"), ("mcp-session-id", sid)])
+            if sid not in sessions:
+                return self.send(404, b"session not found")
+            if method == "notifications/initialized":
+                ready.add(sid)
+                return self.send(202)
+            if sid not in ready:
+                return self.send(400, b"not initialized")
+            body = json.dumps({"jsonrpc": "2.0", "id": message.get("id"), "result": {"pid": os.getpid(), "session": sid}}).encode()
+            self.send(200, body, [("Content-Type", "application/json"), ("mcp-session-id", sid)])
+        def do_DELETE(self):
+            sessions.discard(self.headers.get("mcp-session-id"))
+            self.send(200)
         def log_message(self, *args):
             pass
 
@@ -332,4 +375,89 @@ test("the container's health check passes with every account idle and wakes none
 
 test("the two copies of the lazy listener (here and in the telegram supervisor's directory) are the same file", { skip }, () => {
   assert.equal(readFileSync(join(HERE, "lazyproxy.py"), "utf8"), readFileSync(join(HERE, "..", "telegram", "lazyproxy.py"), "utf8"));
+});
+
+// ---- A session and a standing stream across an idle stop ------------------------------------------------------------------------------------------------------------------------------------
+const request = (port, { method = "GET", path = "/mcp", headers = {}, body } = {}) =>
+  new Promise((resolve, reject) => {
+    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const req = http.request({ host: "127.0.0.1", port, method, path, agent: false, timeout: 30000, headers: { connection: "close", ...(payload ? { "content-type": "application/json", accept: "application/json, text/event-stream", "content-length": Buffer.byteLength(payload) } : {}), ...headers } }, (res) => {
+      let text = "";
+      res.setEncoding("utf8");
+      res.on("data", (chunk) => (text += chunk));
+      res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, text, json: () => JSON.parse(text) }));
+    });
+    req.on("error", reject);
+    req.on("timeout", () => req.destroy(new Error("timeout")));
+    req.end(payload);
+  });
+const rpc = (port, sid, message) => request(port, { method: "POST", headers: sid ? { "mcp-session-id": sid } : {}, body: { jsonrpc: "2.0", ...message } });
+const openSession = async (port) => {
+  const init = await rpc(port, null, { id: 1, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "t", version: "0" } } });
+  const sid = init.headers["mcp-session-id"];
+  assert.equal((await rpc(port, sid, { method: "notifications/initialized" })).status, 202);
+  return { sid, pid: init.json().result.pid };
+};
+
+test("a client's session survives an idle stop: its old session id is answered by the new process, and the client never sees another id or a 404", { skip: skipLazy }, async (t) => {
+  const port = await freePort();
+  const f = lazyFixture(t, [{ name: "gws-personal", port, clientFile: "a.json" }], { "a.json": CLIENT });
+  const { log } = await supervise(t, f);
+  const initializes = () => readdirSync(f.record).filter((name) => name.startsWith("initialize.")).length;
+
+  const { sid, pid } = await openSession(port);
+  const before = await rpc(port, sid, { id: 2, method: "tools/list" });
+  assert.equal(before.status, 200);
+  assert.equal(before.json().result.session, sid, "while the process is the one that issued it the id is untouched");
+
+  await until(() => !alive(pid), "the idle process is stopped");
+  const after = await rpc(port, sid, { id: 3, method: "tools/list" });
+  assert.equal(after.status, 200, "the id the process that stopped issued is honoured by the new one");
+  assert.notEqual(after.json().result.pid, pid, "a new process answered");
+  assert.notEqual(after.json().result.session, sid, "the new process knows the session by an id of its own");
+  assert.equal(after.headers["mcp-session-id"], sid, "and the client is told the id it already holds");
+  assert.equal(initializes(), 2, "one initialize on the new process, run by the listener");
+  assert.match(log.text, /a session of a previous process carried over/);
+  assert.equal((await rpc(port, sid, { id: 4, method: "tools/list" })).json().result.pid, after.json().result.pid, "carried over once, not on every request");
+
+  // Several requests at once after the next stop: one carry-over between them.
+  await until(() => !alive(after.json().result.pid), "stopped again");
+  const answers = await Promise.all([1, 2, 3].map((id) => rpc(port, sid, { id: 10 + id, method: "tools/list" })));
+  assert.deepEqual(answers.map((a) => a.status), [200, 200, 200]);
+  assert.equal(initializes(), 3);
+
+  // Ending the session ends it for the process too; an id nobody opened is the process's own 404.
+  assert.equal((await request(port, { method: "DELETE", headers: { "mcp-session-id": sid } })).status, 200);
+  assert.equal((await rpc(port, sid, { id: 20, method: "tools/list" })).status, 404);
+  assert.equal((await rpc(port, "never-opened", { id: 21, method: "tools/list" })).status, 404);
+});
+
+test("a standing stream is not a request: it does not keep the process up, it ends when the process stops, and with the process stopped it is answered 405 without waking it", { skip: skipLazy }, async (t) => {
+  const port = await freePort();
+  const f = lazyFixture(t, [{ name: "gws-personal", port, clientFile: "a.json" }], { "a.json": CLIENT });
+  const { log } = await supervise(t, f);
+  const { sid, pid } = await openSession(port);
+
+  let ended = false;
+  let chunks = 0;
+  const stream = http.request({ host: "127.0.0.1", port, path: "/mcp", agent: false, headers: { accept: "text/event-stream", "mcp-session-id": sid } }, (res) => {
+    assert.equal(res.statusCode, 200);
+    res.on("data", () => (chunks += 1));
+    res.on("end", () => (ended = true));
+    res.on("close", () => (ended = true));
+  });
+  stream.on("error", () => (ended = true));
+  stream.end();
+  await until(() => chunks > 0, "the stream carries the process's pings");
+
+  await until(() => !alive(pid), "the process is stopped although the stream is open");
+  assert.match(log.text, /gws-personal: stopping \(idle for 1\.5s\)/);
+  await until(() => ended, "the stream is closed when the process stops");
+
+  const retry = await request(port, { headers: { accept: "text/event-stream", "mcp-session-id": sid } });
+  assert.equal(retry.status, 405, "the client's retry is told there is no stream");
+  await sleep(300);
+  assert.equal(f.started().length, 1, "and the process is still not running");
+  assert.equal((await rpc(port, sid, { id: 5, method: "tools/list" })).status, 200, "the next request starts it, on the session the client holds");
+  assert.equal(f.started().length, 2);
 });
