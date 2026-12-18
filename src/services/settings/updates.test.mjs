@@ -195,14 +195,3 @@ test("a rollback needs an earlier release, and asks for exactly the rollback com
   }
 });
 
-test("an update that stopped at the agent service is finished by asking again, without the registry", async () => {
-  const w = await installation({ running: "1.1.0", pending: ["agents"], published: [] });
-  try {
-    await w.registry.close();
-    await w.updates.run(ADMIN, {});
-    const args = w.ran[0];
-    assert.deepEqual(args.slice(args.indexOf("update")), ["update", "--from-settings", "--root", w.root, "--tenant", "t", "--to", "1.1.0"]);
-  } finally {
-    rmSync(w.root, { recursive: true, force: true });
-  }
-});

@@ -22,7 +22,6 @@ import { HOSTED_CONTAINERS, INPUT_SERVICES, SERVICES, TENANT_INPUTS, credentialE
 import { DEFAULT_MONGO_URI, MONGO_USER } from "../shared/mongo-uri.mjs";
 import { HINDSIGHT_ENV_FILE, HINDSIGHT_LOOPBACK, HINDSIGHT_RELAY_SERVICE, hindsightEnv, loopbackPortsOf, memoryPlan, runsHindsight } from "../services/memory-gate/hindsight-compose.mjs";
 import { hostedAccounts, hostedOf, telegramAccounts } from "../tenant/hosted-servers.mjs";
-import { servesAgentsFromPool } from "../tenant/agent-pool.mjs";
 import { HEAD_PORT, NEXT_PORT, writeSwitch } from "./update/head-switch.mjs";
 import { currentRecord } from "./update/state.mjs";
 import { ALLOW_MOVE, settleStamp } from "./update/reembed.mjs";
@@ -189,10 +188,7 @@ export function composeProfileLines(tenant, { home, tenantDir, clientsDir, env, 
   // The subscription proxy is a third party's container with no `SERVICES` row: `COMPOSE_PROFILES` gets its profile from `features.subscriptionProxy`
   // (`src/cli/lib/render.mjs`), not from here, and its port is what compose.yml interpolates.
   if (tenant.features.subscriptionProxy) lines.push(`VERA_SUBSCRIPTION_PROXY_PORT=${subscriptionProxyPort(env)}`);
-  // The services that get a credentials directory of their own: every one that runs from the services or worker image.
-  // The channels a coding agent's container is served (`agents-probe` asks each from inside a container shaped like one).
-  const channels = [...(profiles.includes("dispatch") ? ["run"] : []), ...(profiles.includes("dispatch") && servesAgentsFromPool(tenant) ? ["relay"] : [])];
-  if (channels.length) lines.push(`VERA_AGENT_PATHS=${channels.join(",")}`);
+  // The services that get a credentials directory of their own: every one that runs from the services image.
   const services = profiles.filter((n) => !["proxy", "tunnel", "settings", "hindsight", "head-switch", HINDSIGHT_LOOPBACK.profile, HINDSIGHT_RELAY_SERVICE.profile].includes(n));
   // The hosted Google accounts' container is not one of `SERVICES`, but it is given its own copy of the OAuth client files like one.
   if (hostedOf(tenant, "google-workspace").length) services.push("gws-accounts");

@@ -7,8 +7,6 @@ import { isBrowserMount } from "../../guard/gated-tools.mjs";
 
 /** The key the listing is stored under on an agent: `<tool>_mcp_<server>`, the server's name never being a prefix of it. */
 export const PROFILE_LIST_TOOL_KEY = "list_browser_profiles_mcp_escalation";
-/** The same listing on the dispatch server, for a voice whose tenant declares no `escalation` server. */
-export const PROFILE_LIST_TOOL_KEY_ON_DISPATCH = "list_browser_profiles_mcp_dispatch";
 
 /**
  * The tool keys that are eager on `voice` whatever its `eager` list says. A voice opts out by denying the tool on the server that lists it
@@ -20,5 +18,5 @@ export function autoEagerKeys(voice) {
   const servers = voice.servers ?? [];
   if (!servers.some(isBrowserMount)) return [];
   if (servers.includes("escalation")) return [PROFILE_LIST_TOOL_KEY];
-  return servers.includes("dispatch") ? [PROFILE_LIST_TOOL_KEY_ON_DISPATCH] : [];
+  return [];
 }

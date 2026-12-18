@@ -49,6 +49,7 @@ import { headSkillScopes } from "../tenant/skill-trees.mjs";
 import { ALL_TOOLS_PIN, isOpenEnded, isOthersConnector, isPinnedPersonal } from "../shared/open-ended-server.mjs";
 import { BROWSER_UA, headSession, headSessionFile } from "../tenant/head-session.mjs";
 import { toolsOf as listTools } from "../tenant/head-tools.mjs";
+import { liveServers } from "../tenant/assignment-tools.mjs";
 
 // The tenant this run syncs: `VERA_TENANT_DIR` (what `veractl sync` sets), else
 // `VERA_TENANT` under the tenants root. A second tenant is a second directory there, not a
@@ -189,7 +190,7 @@ const toolsOf = (server, headers) => listTools(server, { base: BASE, headers });
 // which today is always true since no server is shared.
 async function resolveLife(headers, costs) {
   const life = new Map(tenant.voices.map((v) => [v.id, []]));
-  for (const server of tenant.servers) {
+  for (const server of liveServers(tenant)) {
     const owners = tenant.voices.filter((v) => v.servers.includes(server.name));
     if (!owners.length) {
       throw new Error(`${server.name} is a defined server but no voice mounts it: it would be silently unreachable from every agent`);

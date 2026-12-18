@@ -520,14 +520,13 @@ test("the workspace address and the voice map are rendered with features.workspa
   assert.doesNotMatch(text, /\{\{(?!VERA_USER_BANK)/);
 });
 
-// The head lists dispatched runs (the tasks tray) only for a tenant that has a dispatch layer.
-test("TENANT_DISPATCH_ENABLED is rendered for a tenant with features.dispatch and for no other", () => {
+// The dispatch service is gone: a tenant file that still says `features.dispatch` never tells the head to ask for runs.
+test("TENANT_DISPATCH_ENABLED is rendered for no tenant, whatever features.dispatch says", () => {
   const tenant = fixtureTenant();
   assert.equal(tenant.features.dispatch, true);
-  const on = renderEnv(tenant);
-  assert.match(on, /^TENANT_DISPATCH_ENABLED=true$/m);
-  assert.doesNotMatch(on, /\{\{(?!VERA_USER_BANK)/);
-
+  const text = renderEnv(tenant);
+  assert.doesNotMatch(text, /TENANT_DISPATCH_ENABLED|DISPATCH_HEAD_URL/);
+  assert.doesNotMatch(text, /\{\{(?!VERA_USER_BANK)/);
   tenant.features.dispatch = false;
   assert.doesNotMatch(renderEnv(tenant), /TENANT_DISPATCH_ENABLED/);
 });

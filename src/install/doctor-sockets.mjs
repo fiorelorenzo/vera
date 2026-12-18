@@ -1,28 +1,14 @@
 // What `veractl doctor` proves of the paths a host firewall used to cut (UFW's default drops a container's packets to the host, and the paths that were addresses of the host
 // were dead on such a server while every container stayed "healthy"). Each path is asked from inside a container, the way the thing that uses it reaches it, and the one that fails is named:
 //
-//   agents -> run channel / model relay   `agent-paths.mjs` run in `agents-probe`, a container shaped like an agent's (the agents' network, the sockets read-only, the
-//                                                       forwarders an agent's container starts), which also runs it as its own healthcheck
-//   Hindsight -> its model relay                        a POST made with the container's own python at the `hindsight-relay` service's address on its bridge (only for a memory model on a plan)
+//   Hindsight -> its model relay   a POST made with the container's own python at the `hindsight-relay` service's address on its bridge (only for a memory model on a plan)
 //
-// Both go through `docker exec` on a container of the project, which the settings guard allows, so the same check runs from the Settings service. The thing that talks to Docker is an
+// It goes through `docker exec` on a container of the project, which the settings guard allows, so the same check runs from the Settings service. The thing that talks to Docker is an
 // argument (`execFn`), as for the other doctor checks.
 import { spawn } from "node:child_process";
-import { AGENT_CHANNELS } from "../shared/agent-sockets.mjs";
-import { servesAgentsFromPool } from "../tenant/agent-pool.mjs";
 import { HINDSIGHT_RELAY_SERVICE, memoryPlan } from "../services/memory-gate/hindsight-compose.mjs";
-import { expectedServices } from "./doctor-compose.mjs";
 
-export const AGENTS_PROBE = "vera-agents-probe";
 export const HINDSIGHT_CONTAINER = "vera-hindsight";
-
-/** The channels this installation serves its agents: dispatch's run channel, and the model relay when the pool serves them. */
-export function agentChannelsOf(tenant, expected) {
-  return [
-    ...(expected.includes("dispatch") ? ["run"] : []),
-    ...(expected.includes("dispatch") && servesAgentsFromPool(tenant) ? ["relay"] : []),
-  ];
-}
 
 /** `docker exec <container> <command...>` without holding the event loop. Resolves `{ code, stdout, stderr }`; a docker that cannot be started is code 127. */
 export function dockerExec(container, command, { timeoutMs = 30_000 } = {}) {
@@ -66,31 +52,11 @@ export async function checkHindsightRelay(tenant, { execFn = dockerExec } = {}) 
   return [{ name, status: "fail", reason: `Hindsight's container could not reach its model relay at ${url} (${(r.stderr || `exit ${r.code}`).trim().split("\n").pop().slice(0, 200)}): the hindsight-relay service or the gate's socket model-relay.sock is not serving, and a memory model on a plan cannot be called` }];
 }
 
-/** The agents' paths, asked inside the probe container. */
-export async function checkAgentPaths(tenant, expected, { execFn = dockerExec } = {}) {
-  const channels = agentChannelsOf(tenant, expected);
-  if (channels.length === 0) return [];
-  const label = (name) => `path agents -> ${AGENT_CHANNELS[name].what}`;
-  const r = await execFn(AGENTS_PROBE, ["env", `VERA_AGENT_PATHS=${channels.join(",")}`, "node", "src/install/agent-paths.mjs"]);
-  if (notRunning(r)) return channels.map((name) => ({ name: label(name), status: "fail", reason: `${AGENTS_PROBE} is not running, so nothing proves the way a coding agent's container reaches it` }));
-  const rows = new Map();
-  for (const line of r.stdout.split("\n")) {
-    const m = /^(ok|FAIL) (\w+): .*?: (.*)$/.exec(line);
-    if (m) rows.set(m[2], { ok: m[1] === "ok", detail: m[3] });
-  }
-  return channels.map((name) => {
-    const row = rows.get(name);
-    if (row?.ok) return { name: label(name), status: "pass", reason: `${row.detail}, from inside a container shaped like a coding agent's` };
-    return { name: label(name), status: "fail", reason: `${row ? row.detail : `the probe said nothing of it (${(r.stderr || `exit ${r.code}`).trim().split("\n").pop().slice(0, 200)})`}: an agent's container cannot reach ${AGENT_CHANNELS[name].what}; check that its service is running and that ${AGENT_CHANNELS[name].socket} is in the agents' socket directory` };
-  });
-}
-
 /**
  * The rows of the report.
  * @param {import("../tenant/tenant.mjs").Tenant} tenant
- * @param {{ where: Parameters<typeof expectedServices>[1], execFn?: typeof dockerExec }} args
+ * @param {{ execFn?: typeof dockerExec }} args
  */
-export async function checkSocketPaths(tenant, { where, execFn = dockerExec }) {
-  const expected = expectedServices(tenant, where);
-  return [...(await checkAgentPaths(tenant, expected, { execFn })), ...(await checkHindsightRelay(tenant, { execFn }))];
+export async function checkSocketPaths(tenant, { execFn = dockerExec } = {}) {
+  return checkHindsightRelay(tenant, { execFn });
 }

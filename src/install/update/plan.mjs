@@ -23,11 +23,12 @@
 //   replace-head   its container is made again from the release's image, then the services that name that image (`HEAD_IMAGE_SERVICES`)
 //   switch-back the door moves to it
 //   drain-next  the candidate answers what it had been asked, then goes
-//   agents      the services a running coding agent lives in are replaced once no agent is working
+//   retire-agents  the release that stops running the coding agents' services removes what the previous one left of them (`retire-agents.mjs`): once, after the last working run ends or a
+//               bounded wait, and nothing on an installation that has none
 //   finish      the record, the snapshot and what the release replaced
 //
-// Anything that fails up to and including `drain-next` puts the installation back to the release it came from (`recoveryOps`). A failure in `agents` does not: the head and
-// the services already run the release, and what is left is one service the work in it keeps from being replaced yet.
+// Anything that fails up to and including `drain-next` puts the installation back to the release it came from (`recoveryOps`). A failure in `retire-agents` does not: the head and
+// the services already run the release, and what is left is containers no release runs any more, which the next update removes.
 
 import { parse as parseYaml } from "yaml";
 
@@ -51,7 +52,7 @@ export const STEPS = Object.freeze([
   { id: "replace-head", phase: "head" },
   { id: "switch-back", phase: "switching" },
   { id: "drain-next", phase: "draining" },
-  { id: "agents", phase: "agents" },
+  { id: "retire-agents", phase: "agents" },
   { id: "finish", phase: "done" },
 ]);
 
@@ -61,42 +62,30 @@ export const phaseOf = (step) => STEPS.find((s) => s.id === step)?.phase ?? "sta
 export const indexOfStep = (step) => ids.indexOf(step);
 
 /**
- * The steps an update runs. A fresh update runs them all; finishing one that stopped at `agents` runs the last two; a rollback does not migrate (the release it returns to
+ * The steps an update runs. A rollback does not migrate (the release it returns to
  * runs on what the newer one left, which only added; and it takes no copy of a service's data: one that would have to be restored is refused in `resolve`; nor does it make a volume
  * again: that is an update's). On a layout with no door yet (`direct`, an installation made before it existed) the door is put up in `switch`, and the
  * head that answered goes with it: the one moment of an update that is not seamless, and it happens once.
- * @param {{ kind: "update" | "rollback", resume?: boolean, direct?: boolean }} how - `direct`: the release a rollback goes back to has no door in front of its head
+ * @param {{ kind: "update" | "rollback", direct?: boolean }} how - `direct`: the release a rollback goes back to has no door in front of its head
  */
-export function stepsFor({ kind, resume = false, direct = false }) {
-  if (resume) return ["agents", "finish"];
+export function stepsFor({ kind, direct = false }) {
   const between = new Set(["candidate", "switch", "check", "drain-old", "replace-head", "switch-back", "drain-next"]);
   return ids.filter((id) => {
-    if (kind === "rollback" && (id === "migrate" || id === "data" || id === "volumes")) return false;
+    if (kind === "rollback" && (id === "migrate" || id === "data" || id === "volumes" || id === "retire-agents")) return false;
     if (id === "direct-swap") return direct;
     if (direct && between.has(id) && id !== "check") return false;
     return true;
   });
 }
 
-/** The services an update never replaces itself or in the middle: the heads (their own steps), the door, and the services a running agent lives in (`AGENT_GROUP`). */
+/** The services an update never replaces itself or in the middle: the heads (their own steps) and the door. */
 export const HEAD_SERVICES = Object.freeze(["api", "api-next"]);
 export const DOOR_SERVICE = "head-switch";
-/**
- * Dispatch runs each coding agent's supervisor inside its own container, `reap` joins that container's process namespace, and the agents guard is the daemon connection every
- * agent's standard input and output goes through: replacing one of them ends a run that is working. They are replaced when none is: with the other services when no run is working
- * as the update starts them (the usual case), else in the `agents` step once the last one ends. `agents-probe` goes with them, since its health is whether an agent's container
- * reaches dispatch: a new probe in front of the previous dispatch is unhealthy for no fault of either.
- */
-export const AGENT_GROUP = Object.freeze(["dispatch", "reap", "docker-guard-agents", "agents-probe"]);
-
-/** The services `up -d` is asked for in `services`: every one of the project except the two heads, the door and the agent group. */
+/** The services `up -d` is asked for in `services`: every one of the project except the two heads and the door. */
 export function replaceableServices(all) {
-  const skip = new Set([...HEAD_SERVICES, DOOR_SERVICE, ...AGENT_GROUP]);
+  const skip = new Set([...HEAD_SERVICES, DOOR_SERVICE]);
   return all.filter((name) => !skip.has(name)).sort();
 }
-
-/** The services of the agent group the installation has, in the order they are brought up (the guard first: dispatch waits for it). */
-export const agentServices = (all) => ["docker-guard-agents", "dispatch", "reap", "agents-probe"].filter((name) => all.includes(name));
 
 /**
  * The services besides the heads whose configuration names the head's image (`${LIBRECHAT_IMAGE}`): the Settings guard, which allows that image by name. `services` replaces them
@@ -123,7 +112,7 @@ export const headImageServices = (all) => HEAD_IMAGE_SERVICES.filter((name) => a
  * On a layout with no door (`direct`) a failure from `switch` on finds the door built and the head that answered stopped to free its port: the door is taken down and the head is
  * made again where it was, which is the same gap the update made going the other way.
  *
- * `agents` and `finish` undo nothing: the release is in place.
+ * `retire-agents` and `finish` undo nothing: the release is in place.
  * @param {string} step
  * @param {{ layout?: "switch" | "direct" }} [options] - the layout the installation had before the update
  * @returns {string[]}
@@ -132,7 +121,7 @@ export function recoveryOps(step, { layout = "switch" } = {}) {
   const at = indexOfStep(step);
   if (at < 0) throw new Error(`unknown step "${step}"`);
   if (at <= indexOfStep("snapshot")) return [];
-  if (at >= indexOfStep("agents")) return [];
+  if (at >= indexOfStep("retire-agents")) return [];
   // The head of a rollback without a door was stopped to be made again: there is no running head to go back to, and the files of the release it left are not what it was started from.
   if (step === "direct-swap") return [];
   if (at <= indexOfStep("render")) return ["restore-files"];
@@ -147,7 +136,7 @@ export function recoveryOps(step, { layout = "switch" } = {}) {
 
 /** Whether a failure in `step` is one the installation goes back from (`recoveryOps` is not empty, or the release was being put in place) rather than one it reports and keeps. */
 export function failureKeepsRelease(step) {
-  return indexOfStep(step) >= indexOfStep("agents");
+  return indexOfStep(step) >= indexOfStep("retire-agents");
 }
 
 /**

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { layoutFor } from "./install.mjs";
 import { createServer } from "node:http";
-import { UsageError, parseUpdateArgs, runStart, runVersion, withDefaultTimeout } from "./update-cli.mjs";
+import { UPDATE_USAGE, UsageError, parseUpdateArgs, runStart, runVersion, withDefaultTimeout } from "./update-cli.mjs";
 import { readJson, updatePaths } from "./update/state.mjs";
 import { digest, fakeRegistry, releaseOf } from "./update/registry-fixture.mjs";
 
@@ -88,7 +88,7 @@ test("a dry run says what would happen and starts nothing", async () => {
     assert.equal(code, 0);
     assert.equal(w.calls.length, 0);
     assert.ok(w.logs.some((l) => /1\.0\.0 -> 1\.1\.0/.test(l)));
-    assert.ok(w.logs.some((l) => /steps: resolve, pull, snapshot, files, migrate, render, data, volumes, services, browsers, candidate, switch, check, drain-old, replace-head, switch-back, drain-next, agents, finish/.test(l)));
+    assert.ok(w.logs.some((l) => /steps: resolve, pull, snapshot, files, migrate, render, data, volumes, services, browsers, candidate, switch, check, drain-old, replace-head, switch-back, drain-next, retire-agents, finish/.test(l)));
   } finally {
     await w.cleanup();
   }
@@ -113,15 +113,19 @@ test("a rollback goes to the release the last update replaced, and with none to 
   }
 });
 
-test("an update that stopped at the agent service is finished by running it again, without asking the registry", async () => {
+test("an old release record that says an update stopped at the agent service is read as an installation like any other: the registry is asked and nothing is resumed", async () => {
   const w = await installation({ running: "1.1.0", pending: ["agents"], published: [] });
   try {
-    assert.equal(await runStart("update", {}, { env: w.env, log: w.io.log, io: w.io }), 0);
-    assert.equal(readJson(w.p.plan).resume, true);
-    assert.equal(readJson(w.p.plan).target.version, "1.1.0");
+    await assert.rejects(runStart("update", {}, { env: w.env, log: w.io.log, io: w.io }), /no release is published/);
+    assert.equal(readJson(w.p.plan), null, "no plan was written");
   } finally {
     await w.cleanup();
   }
+});
+
+test("--wait-agents is not an option any more", () => {
+  assert.throws(() => parseUpdateArgs("update", ["--wait-agents", "60"]), /unknown option --wait-agents/);
+  assert.doesNotMatch(UPDATE_USAGE, /wait-agents|coding agents/);
 });
 
 test("one update at a time: a running one, alive by its heartbeat, refuses a second", async () => {

@@ -398,7 +398,7 @@ test("the boot's own render turns on every profile the fixture's services need, 
   for (const match of readFileSync(join(REPO_ROOT, "deploy", "compose", "compose.yml"), "utf8").matchAll(/^ {4}profiles:\n((?: {6}- .+\n)+)/gm)) {
     for (const line of match[1].trim().split("\n")) declared.add(line.replace(/^\s*- /, "").trim());
   }
-  const expectations = { homebase: ["dispatch", "escalation", "browser-broker", "memory-gate", "hindsight", "proxy", "head-switch"], acme: ["proxy", "head-switch", "websearch"] };
+  const expectations = { homebase: ["escalation", "browser-broker", "memory-gate", "hindsight", "proxy", "head-switch"], acme: ["proxy", "head-switch", "websearch"] };
   for (const [id, expected] of Object.entries(expectations)) {
     const dir = mkdtempSync(join(tmpdir(), `ci-boot-compose-${id}-`));
     try {

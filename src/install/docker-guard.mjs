@@ -12,7 +12,7 @@
 // container a verb names (an object this harness did not make is refused even when its name matches), and pipes the
 // answer back. Everything it refuses it logs, with the reason, to stderr.
 //
-// It has six modes, one container each (`deploy/compose/compose.yml`): the browser's (this policy), the coding agents' (`DOCKER_GUARD_MODE=agents`),
+// It has five modes, one container each (`deploy/compose/compose.yml`): the browser's (this policy),
 // the sandbox runs' (`DOCKER_GUARD_MODE=sandbox`: code on a voice's folder, one container per call), the Settings service's (`DOCKER_GUARD_MODE=settings`: the browser's calls
 // plus the administration of the compose project), the installation's own check's (`DOCKER_GUARD_MODE=monitor`: one list of the project's containers, read only) and the activator's
 // (`DOCKER_GUARD_MODE=lazy`: look at, start and stop the containers of the services that start on request, and no other container).
@@ -30,9 +30,7 @@ import { loadInstallEnv } from "../tenant/install.mjs";
 import { loadTenant } from "../tenant/tenant.mjs";
 import { DEFAULT_IMAGE, DEFAULT_PREFIX, createdOf } from "../browsers/config.mjs";
 import { CREATED_LABEL, FRONT_PORT, OWNER_LABEL, PORT_LABEL, PROFILE_LABEL, PURPOSE_LABEL, TENANT_LABEL } from "../browsers/docker.mjs";
-import { AGENT_ENTRY, AGENT_LABEL, AGENT_PREFIX, EGRESS_PROXY_ENV, NO_ROUTE_DNS, OMP_STAGED_DIR, agentSecurityOptSent } from "../agents/agent-container.mjs";
-import { EGRESS_ENV, EGRESS_LABEL, EGRESS_LIMITS, EGRESS_PORT, EGRESS_SIDECAR_FILE, EGRESS_SUFFIX } from "../agents/egress-sidecar-container.mjs";
-import { AGENT_SOCKETS_ENV, AGENT_SOCKETS_TARGET, SANDBOX_SOCKETS_ENV } from "../shared/agent-sockets.mjs";
+import { SANDBOX_SOCKETS_ENV } from "../shared/agent-sockets.mjs";
 import { badBackupDir } from "./backup/sink.mjs";
 import { HELPER_LABEL, HELPER_NAME, HELPER_PREFIX, TARGET_AT, VOLUME_AT, VOLUME_READ, targetCommandOf } from "./backup/helper.mjs";
 import { SANDBOX_EGRESS_DIR, SANDBOX_ENV, SANDBOX_HOME, SANDBOX_LABEL, SANDBOX_LEASE_TOKEN, SANDBOX_LEASE_TOKEN_ENV, SANDBOX_MAX_CODE_BYTES, SANDBOX_PERSON, SANDBOX_PREFIX, SANDBOX_HOST_KEYS, SANDBOX_RUNTIMES, SANDBOX_TMPFS_OPTIONS, SANDBOX_TOP_KEYS, SANDBOX_USER, SANDBOX_VOICE, SANDBOX_WORK, capsOf } from "../services/workspace/sandbox-shape.mjs";
@@ -59,34 +57,13 @@ export function policyFromTenant(tenant) {
 }
 
 // What the Docker CLI sends for a flag it was not given: null, false, 0, "", an empty list or map, a list or map of those, and -1 for "default swappiness".
-/**
- * The agents policy (`DOCKER_GUARD_MODE=agents`): what dispatch may ask the daemon for to run a coding agent in a container of its own
- * (`src/agents/agent-container.mjs`). One image (the worker image), one network, names under one prefix, binds only under the
- * roots the tenant's dispatch settings name, and the same confinement as the browsers'. Nothing else of the API. The one bind that is not under those roots is the agents' socket
- * directory (`socketsDir`): that directory itself, at `AGENT_SOCKETS_TARGET`, read-only, and nothing above or below it.
- *
- * With `egressNetwork` (the route-out network, `VERA_AGENT_EGRESS_NETWORK`) `network` is the INTERNAL one the agents are on, and the guard also lets one egress sidecar per run be made on the route-out
- * network (`checkEgressCreate`) and joined to the internal one: the only container that is on both. An agent's container then must be given the resolver that routes nowhere.
- *
- * @param {{ id: string, dispatch?: { worktreeRoot?: string, repoRoots?: string[], extraRepos?: string[] } }} tenant
- */
-export function agentsPolicyFromTenant(tenant, { image, network, egressNetwork, home = homedir(), socketsDir }) {
-  if (!image || !network) throw new Error("docker-guard: the agents policy needs VERA_AGENT_IMAGE and VERA_AGENT_NETWORK");
-  const expand = (p) => (p === "~" ? home : p.startsWith("~/") ? join(home, p.slice(2)) : p);
-  const d = tenant.dispatch ?? {};
-  const clean = (p) => normalize(expand(p)).replace(/\/+$/, "");
-  const stageRoot = clean("~/.cache/tmp");
-  // A research run has no worktree: its scratch directory is `<state>/research/<run>` of the dispatch service (`researchScratchRoot`), mounted read-write and nothing of git beside it.
-  const roots = [d.worktreeRoot ?? "~/.local/state/agent-pickup/worktrees", ...(d.repoRoots ?? ["~/projects"]), ...(d.extraRepos ?? [])].map(clean).concat(clean("~/.local/state/agent-pickup/research"), stageRoot);
-  return { kind: "agents", tenantId: tenant.id, image, network, prefix: AGENT_PREFIX(tenant.id), label: AGENT_LABEL, roots, stageRoot, socketsDir: socketsDir ? clean(socketsDir) : null, egressNetwork: egressNetwork || null, ids: new Map() };
-}
-
 const zero = (v) => v === null || v === undefined || v === false || v === 0 || v === -1 || v === "" || (Array.isArray(v) && v.every(zero)) || (typeof v === "object" && !Array.isArray(v) && Object.values(v).every(zero));
 // HostConfig maps whose keys are the setting: {"/t": ""} is a tmpfs and {"80/tcp": [{}]} publishes a port, so a map with a key is never empty.
 const HOST_MAPS = new Set(["Tmpfs", "PortBindings", "Sysctls", "StorageOpt"]);
 const hostZero = (key, v) => (HOST_MAPS.has(key) ? v === null || v === undefined || (typeof v === "object" && !Array.isArray(v) && Object.keys(v).length === 0) : zero(v));
 // A voice name (single hyphens, never `--`, which is the structural separator) and one of the four suffixes of `namesFor`.
 const NAME_TAIL = /^[a-z0-9]+(?:[_-][a-z0-9]+)*(--(egress|net|profile|workspace))?$/;
+const BIND = /^([^:]+):([^:]+)(?::(ro|rw))?$/;
 
 // The daemon (Go) reads a JSON key without regard to case, folds Unicode (the long s and the Kelvin sign included) and lets the last duplicate win,
 // so `{"CapDrop": ["ALL"], "capdrop": []}` is the second one to it and the first one to a parser that is case-sensitive. The guard closes the gap two
@@ -261,204 +238,11 @@ export function checkCreateBody(policy, name, body) {
   return null;
 }
 
-/** The three names a run on a repository the GitHub App covers is given, an address and a key for its own channel and the host (`run-github.mjs`): the one exception to the product's `VERA_` names. Never a token. */
-const AGENT_ENV_ALLOWED = /^(?:VERA_RUN_CHANNEL|VERA_RUN_KEY|VERA_GITHUB_HOST)=/;
-/**
- * And the three kinds of `GIT_CONFIG_*` that point a covered run's git at its channel (`github-run-env.mjs`): the count, and `url.<the run's channel>/git/<repo>.git.insteadOf` set to the repository's
- * own https address. Nothing else of git's environment (a program git would run, a proxy, a config file) is one a run may set.
- */
-const AGENT_GIT_ROUTE_ENV = [
-  /^GIT_CONFIG_COUNT=[1-9]$/,
-  /^GIT_CONFIG_KEY_[0-9]=url\.http:\/\/127\.0\.0\.1:[0-9]{1,5}\/worker\/[A-Za-z0-9._-]{1,64}\/git\/[A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,100}\.git\.insteadOf$/,
-  /^GIT_CONFIG_VALUE_[0-9]=https:\/\/[A-Za-z0-9.:-]{1,253}\/[A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,100}$/,
-];
-// A digit is part of a name (`GIT_CONFIG_KEY_0`, which names any setting git has): `[A-Z0-9_]`, not `[A-Z_]`.
-const AGENT_ENV_FORBIDDEN = /^(PATH|HOME|LD_[A-Z0-9_]+|DYLD_[A-Z0-9_]+|NODE_[A-Z0-9_]+|NPM_[A-Z0-9_]+|GIT_[A-Z0-9_]+|DOCKER_[A-Z0-9_]+|VERA_[A-Z0-9_]+)=/;
-const BIND = /^([^:]+):([^:]+)(?::(ro|rw))?$/;
-
-/**
- * The reason a `src:dst[:mode]` bind is refused for an agent, or `null`: same path both sides, absolute, no `..`, under a root the tenant's dispatch settings name.
- * The stage directory (`~/.cache/tmp`) is never mounted whole, and a run's staged omp directory (`dispatch-<run slug>.omp-agent`: the memory gate's address and
- * the run's token) only read-only and only into the container whose name carries that run's slug: another run's directory is refused.
- */
-function agentBindProblem(policy, bind, name) {
-  const m = BIND.exec(String(bind));
-  if (!m) return `bind ${bind} is not src:dst[:ro|rw]`;
-  const [, src, dst, mode] = m;
-  if (!isAbsolute(src) || src.split("/").includes("..") || normalize(src) !== src.replace(/\/+$/, "")) return `bind ${bind} is not a clean absolute path`;
-  if (policy.socketsDir) {
-    if (src === policy.socketsDir) return dst === AGENT_SOCKETS_TARGET && mode === "ro" ? null : `bind ${bind}: the agents' socket directory is mounted read-only at ${AGENT_SOCKETS_TARGET}`;
-    if (policy.socketsDir.startsWith(`${src}/`) || src.startsWith(`${policy.socketsDir}/`)) return `bind ${bind} holds or is inside the agents' socket directory, which is bound only as itself`;
-  }
-  if (dst === AGENT_SOCKETS_TARGET) return `bind ${bind}: ${AGENT_SOCKETS_TARGET} is where the agents' socket directory is mounted, from nowhere else`;
-  if (!policy.roots.some((root) => src === root || src.startsWith(`${root}/`))) return `bind ${bind} is outside the directories a run may use (${policy.roots.join(", ")})`;
-  if (src !== dst) return `bind ${bind} maps a path to another one`;
-  if (src === policy.stageRoot) return `bind ${bind} is the stage directory, which holds what every run was given: a run mounts only what was staged for it`;
-  for (const segment of src.split("/")) {
-    const staged = OMP_STAGED_DIR.exec(segment);
-    if (!staged) continue;
-    const own = String(name).startsWith(policy.prefix) ? /^(.+)-[0-9a-f]{6}$/.exec(String(name).slice(policy.prefix.length))?.[1] : undefined;
-    if (staged[1] !== own) return `bind ${bind} is the omp directory staged for run ${staged[1]}, not for this container (${name})`;
-    if (mode !== "ro") return `bind ${bind}: a run's staged omp directory is mounted read-only`;
-  }
-  return null;
-}
-
-/**
- * One agent container-create body (a run: its worktree and its sockets, no volume) against the confined shape.
- * @returns {string | null}
- */
-export function checkAgentCreate(policy, name, body) {
-  if (!objectOrNull(body)) return "the create body is not an object";
-  const folded = foldCollision(body);
-  if (folded) return folded;
-  const stray = unknownKey(body, TOP_KEYS);
-  if (stray) return `field ${stray} is not spelt as one the agents harness sets`;
-  if (body.Image !== policy.image) return `image ${JSON.stringify(body.Image)} is not the worker image ${policy.image}`;
-  if (body.User !== "1000:1000") return "an agent runs as 1000:1000";
-  if ((body.Labels ?? {})[policy.label] !== "true") return `the container is not labelled ${policy.label}=true`;
-  if (!zero(body.Entrypoint)) return "an entrypoint override is refused";
-  const proxyEnv = policy.egressNetwork ? new RegExp(`^${EGRESS_PROXY_ENV}=http://run:[0-9a-f]{48}@${escapeRegExp(policy.prefix)}[a-z0-9]+(?:[_-][a-z0-9]+)*${EGRESS_SUFFIX}:${EGRESS_PORT}$`) : null;
-  for (const entry of body.Env ?? []) if (AGENT_ENV_FORBIDDEN.test(entry) && !/^HOME=\/tmp$/.test(entry) && !AGENT_ENV_ALLOWED.test(entry) && !AGENT_GIT_ROUTE_ENV.some((allowed) => allowed.test(entry)) && !proxyEnv?.test(entry)) return `environment ${String(entry).split("=")[0]} is not one a run may set`;
-  for (const key of ["ExposedPorts", "Healthcheck", "OnBuild", "Shell", "NetworkDisabled", "MacAddress"]) if (!zero(body[key])) return `field ${key} must be empty`;
-  // `zero` reads {"/data": {}} (an anonymous volume at /data) as empty, since its one value is: any entry of this map is a volume, so the map must have no key.
-  if (body.Volumes !== undefined && body.Volumes !== null && (!objectOrNull(body.Volumes) || Object.keys(body.Volumes).length > 0)) return "field Volumes must be empty: an agent has its binds and no anonymous volume";
-  const host = body.HostConfig ?? {};
-  if (!objectOrNull(host)) return "HostConfig is not an object";
-  const strayHost = unknownKey(host, HOST_KEYS);
-  if (strayHost) return `host setting ${strayHost} is not spelt as one the agents harness sets`;
-  if (host.Privileged) return "a privileged container is refused";
-  // The resolver is the one thing of DNS an agent may set, and only the one that routes nowhere, which is required when it has a sidecar: with none, docker's own would answer a name from outside the network.
-  const allowedNonZero = new Set(["Init", "CapDrop", "SecurityOpt", "ReadonlyRootfs", "Tmpfs", "PidsLimit", "Memory", "MemorySwap", "ShmSize", "RestartPolicy", "NetworkMode", "Binds", "LogConfig", "AutoRemove", ...(policy.egressNetwork ? ["Dns"] : [])]);
-  for (const key of Object.keys(host)) if (!allowedNonZero.has(key) && !hostZero(key, host[key])) return `host setting ${key} is refused (privilege, a host namespace, a device, a port or a DNS override)`;
-  if (policy.egressNetwork && JSON.stringify(host.Dns) !== JSON.stringify([NO_ROUTE_DNS])) return `the container's resolver must be ${NO_ROUTE_DNS}, which routes nowhere: a name is resolved by the run's egress proxy, never from the network`;
-  if (host.Init !== true) return "the container must run under an init process";
-  if (JSON.stringify(host.CapDrop) !== JSON.stringify(["ALL"])) return "every Linux capability must be dropped";
-  const securityOpt = agentSecurityOptSent();
-  if (!Array.isArray(host.SecurityOpt) || host.SecurityOpt.length !== securityOpt.length || !securityOpt.every((opt) => host.SecurityOpt.includes(opt))) {
-    return "an agent's container runs with exactly no-new-privileges, the agents' seccomp profile (agent-seccomp.json) and apparmor=unconfined: any other security option, profile or the lack of one is refused";
-  }
-  if (host.ReadonlyRootfs !== true) return "the root filesystem must be read-only";
-  for (const path of Object.keys(host.Tmpfs ?? {})) if (path !== "/tmp") return `tmpfs ${path} is refused`;
-  if (host.RestartPolicy?.Name && host.RestartPolicy.Name !== "no") return "a restart policy is refused";
-  if (host.NetworkMode !== policy.network) return `network ${JSON.stringify(host.NetworkMode)} is not the agents' network ${policy.network}`;
-  const nc = body.NetworkingConfig;
-  if (nc !== undefined && nc !== null) {
-    if (!objectOrNull(nc) || unknownKey(nc, new Set(["EndpointsConfig"]))) return "NetworkingConfig names something other than EndpointsConfig";
-    for (const [endpoint, config] of Object.entries(nc.EndpointsConfig ?? {})) if (endpoint !== host.NetworkMode || !zero(config)) return "NetworkingConfig attaches the container to a network HostConfig does not name";
-  }
-  const log = host.LogConfig;
-  if (log !== undefined && log !== null && (!objectOrNull(log) || unknownKey(log, new Set(["Type", "Config"])) || !["", "json-file", "local"].includes(log.Type ?? "") || !zero(log.Config ?? {}))) return "a log driver other than json-file or local, or with options, is refused";
-  if (!Number.isFinite(host.PidsLimit) || host.PidsLimit <= 0) return "a process limit is required";
-  if (!Number.isFinite(host.Memory) || host.Memory <= 0 || host.MemorySwap !== host.Memory) return "a memory limit with no swap is required";
-  if (!(host.Binds ?? []).length) return "an agent needs its worktree";
-  for (const bind of host.Binds ?? []) {
-    const why = agentBindProblem(policy, bind, name);
-    if (why) return why;
-  }
-  if (!zero(host.Mounts)) return "an agent is given no mount (a volume, a tmpfs): its worktree and its sockets are binds";
-  return null;
-}
-
-const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-/**
- * One run's egress sidecar's create body (`egress-sidecar-container.mjs`): the worker image running exactly the sidecar's program, as 1000:1000 with no capability, a read-only root, one small tmpfs, the
- * agents' socket directory read-only and nothing else, and the ROUTE-OUT network, which an agent's container never is on. Its environment is its proxy token, its run and its egress key, each in the one shape it has.
- * @returns {string | null}
- */
-export function checkEgressCreate(policy, name, body) {
-  if (!policy.egressNetwork || !policy.socketsDir) return "this installation has no egress network or no agents' socket directory, so no run's sidecar is made";
-  if (!objectOrNull(body)) return "the create body is not an object";
-  const folded = foldCollision(body);
-  if (folded) return folded;
-  const stray = unknownKey(body, TOP_KEYS);
-  if (stray) return `field ${stray} is not spelt as one the egress sidecar's creation sets`;
-  if (body.Image !== policy.image) return `image ${JSON.stringify(body.Image)} is not the worker image ${policy.image}`;
-  if (body.User !== "1000:1000") return "the sidecar runs as 1000:1000";
-  const labels = body.Labels ?? {};
-  if (labels[EGRESS_LABEL] !== "true" || Object.keys(labels).length !== 1) return `the sidecar carries the label ${EGRESS_LABEL}=true and no other`;
-  if (!zero(body.Entrypoint)) return "an entrypoint override is refused";
-  if (JSON.stringify(body.Cmd) !== JSON.stringify(["node", AGENT_ENTRY, "node", EGRESS_SIDECAR_FILE])) return "the sidecar runs exactly the agent entry and the egress sidecar's program";
-  const envShapes = [/^HOME=\/tmp$/, new RegExp(`^${EGRESS_ENV.token}=[0-9a-f]{48}$`), new RegExp(`^${EGRESS_ENV.key}=[0-9a-f]{64}$`), new RegExp(`^${EGRESS_ENV.run}=[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)];
-  for (const entry of body.Env ?? []) if (!envShapes.some((shape) => shape.test(String(entry)))) return `environment ${String(entry).split("=")[0]} is not one the egress sidecar is given`;
-  for (const key of ["ExposedPorts", "Healthcheck", "OnBuild", "Shell", "NetworkDisabled", "MacAddress"]) if (!zero(body[key])) return `field ${key} must be empty`;
-  if (body.Volumes !== undefined && body.Volumes !== null && (!objectOrNull(body.Volumes) || Object.keys(body.Volumes).length > 0)) return "field Volumes must be empty";
-  const host = body.HostConfig ?? {};
-  if (!objectOrNull(host)) return "HostConfig is not an object";
-  const strayHost = unknownKey(host, HOST_KEYS);
-  if (strayHost) return `host setting ${strayHost} is not spelt as one the egress sidecar's creation sets`;
-  if (host.Privileged) return "a privileged container is refused";
-  const allowedNonZero = new Set(["Init", "CapDrop", "SecurityOpt", "ReadonlyRootfs", "Tmpfs", "PidsLimit", "Memory", "MemorySwap", "RestartPolicy", "NetworkMode", "Binds", "LogConfig", "AutoRemove"]);
-  for (const key of Object.keys(host)) if (!allowedNonZero.has(key) && !hostZero(key, host[key])) return `host setting ${key} is refused for the egress sidecar`;
-  if (host.Init !== true) return "the container must run under an init process";
-  if (JSON.stringify(host.CapDrop) !== JSON.stringify(["ALL"])) return "every Linux capability must be dropped";
-  if (JSON.stringify(host.SecurityOpt) !== JSON.stringify(["no-new-privileges:true"])) return "the sidecar runs with exactly no-new-privileges";
-  if (host.ReadonlyRootfs !== true) return "the root filesystem must be read-only";
-  if (JSON.stringify(Object.keys(host.Tmpfs ?? {})) !== JSON.stringify(["/tmp"]) || host.Tmpfs["/tmp"] !== EGRESS_LIMITS.tmpfs) return "the sidecar has one tmpfs, /tmp, of the size it is given";
-  if (host.RestartPolicy?.Name && host.RestartPolicy.Name !== "no") return "a restart policy is refused";
-  if (host.NetworkMode !== policy.egressNetwork) return `network ${JSON.stringify(host.NetworkMode)} is not the route-out network ${policy.egressNetwork}`;
-  const nc = body.NetworkingConfig;
-  if (nc !== undefined && nc !== null) {
-    if (!objectOrNull(nc) || unknownKey(nc, new Set(["EndpointsConfig"]))) return "NetworkingConfig names something other than EndpointsConfig";
-    for (const [endpoint, config] of Object.entries(nc.EndpointsConfig ?? {})) if (endpoint !== host.NetworkMode || !zero(config)) return "NetworkingConfig attaches the container to a network HostConfig does not name";
-  }
-  const log = host.LogConfig;
-  if (log !== undefined && log !== null && (!objectOrNull(log) || unknownKey(log, new Set(["Type", "Config"])) || !["", "json-file", "local"].includes(log.Type ?? "") || !zero(log.Config ?? {}))) return "a log driver other than json-file or local, or with options, is refused";
-  if (host.PidsLimit !== EGRESS_LIMITS.pids) return `the sidecar's process limit is ${EGRESS_LIMITS.pids}`;
-  if (host.Memory !== EGRESS_LIMITS.memory || host.MemorySwap !== EGRESS_LIMITS.memory) return "the sidecar's memory limit is the one it is given, with no swap";
-  if (JSON.stringify(host.Binds) !== JSON.stringify([`${policy.socketsDir}:${AGENT_SOCKETS_TARGET}:ro`])) return "the sidecar's one bind is the agents' socket directory, read-only";
-  if (!zero(host.Mounts)) return "the sidecar is given no mount";
-  return null;
-}
-
-/** The verdict for one request under the agents policy. */
-export function decideAgents(policy, { method, path, query = new URLSearchParams(), body }) {
-  const no = (reason) => ({ allow: false, reason });
-  try {
-    decodeURIComponent(path);
-  } catch {
-    return no("the path has a malformed percent-escape");
-  }
-  const p = unversioned(path);
-  let m;
-  if ((method === "GET" || method === "HEAD") && p === "/_ping") return { allow: true };
-  if (method === "GET" && p === "/version") return { allow: true };
-  if (method === "GET" && (m = p.match(/^\/images\/(.+)\/json$/))) return decodeURIComponent(m[1]) === policy.image ? { allow: true } : no("image is not the worker image");
-  if (method === "POST" && p === "/containers/create") {
-    const name = query.get("name");
-    if (typeof name !== "string" || !name.startsWith(policy.prefix) || !NAME_TAIL.test(name.slice(policy.prefix.length))) return no(`container name ${JSON.stringify(name)} is not under ${policy.prefix}`);
-    const why = name.endsWith(EGRESS_SUFFIX) ? checkEgressCreate(policy, name, body) : checkAgentCreate(policy, name, body);
-    return why ? no(why) : { allow: true };
-  }
-  // The run's sidecar joins the internal network the agents are on before it starts: that one container, that one network, nothing set on the endpoint.
-  if (method === "POST" && policy.egressNetwork && (m = p.match(/^\/networks\/([^/]+)\/connect$/))) {
-    if (decodeURIComponent(m[1]) !== policy.network) return no(`only the agents' network ${policy.network} may be joined`);
-    if (!objectOrNull(body) || foldCollision(body) || unknownKey(body, new Set(["Container", "EndpointConfig"])) || !zero(body.EndpointConfig ?? {})) return no("network connect names a container and nothing set on its endpoint");
-    const container = containerName(policy, body.Container);
-    if (!(typeof container === "string" && container.startsWith(policy.prefix) && container.endsWith(EGRESS_SUFFIX) && NAME_TAIL.test(container.slice(policy.prefix.length)))) return no("only a run's egress sidecar joins the agents' network after it is made");
-    return { allow: true, owns: { kind: "container", name: container, label: [EGRESS_LABEL, "true"] } };
-  }
-  if ((m = p.match(/^\/containers\/([^/]+)\/(json|logs|start|stop|kill|wait|attach|resize)$/)) || (m = p.match(/^\/containers\/([^/]+)()$/))) {
-    const ref = decodeURIComponent(m[1]);
-    const name = policy.ids.get(ref) ?? ref;
-    const verb = m[2];
-    if (!(typeof name === "string" && name.startsWith(policy.prefix) && NAME_TAIL.test(name.slice(policy.prefix.length)))) return no(`container ${ref} is not one of this harness's`);
-    if (method === "GET" && (verb === "json" || verb === "logs")) return { allow: true };
-    if (method === "POST" && ["wait", "attach", "resize"].includes(verb)) return { allow: true };
-    // A run's egress sidecar carries its own label, which the daemon is asked for before a verb that changes it (an agent's carries the agent label, which the guard's `labelOk` reads by default).
-    const owns = { kind: "container", name: ref, ...(name.endsWith(EGRESS_SUFFIX) ? { label: [EGRESS_LABEL, "true"] } : {}) };
-    if (method === "POST" && ["start", "stop", "kill"].includes(verb)) return { allow: true, owns };
-    if (method === "DELETE" && verb === "") return { allow: true, owns };
-  }
-  return no(`${method} ${p} is not a call the agents harness makes`);
-}
-
 // -- the sandbox policy --------------------------------------------------------------------------------
 // What the workspace service asks the daemon for to run code on a person's files (`src/services/workspace/sandbox.mjs`, docs/servers/workspace.md): one container per call, of the
 // sandbox image, with the calling voice's folder and that voice's home as its mounts, no network interface and, where the installation runs the sandbox egress service, one more mount: the directory
 // of the calling person's own egress socket, read-only. Its own mode and its own guard container, so the service that can start
-// a run cannot start a coding agent or a browser, and dispatch cannot start a run. The shape is `sandboxCreateBody` (`src/services/workspace/sandbox-shape.mjs`), which the service builds and this checks.
+// a run cannot start a browser, and no other service can start a run. The shape is `sandboxCreateBody` (`src/services/workspace/sandbox-shape.mjs`), which the service builds and this checks.
 
 const SANDBOX_ID = /^[0-9a-f]{12}$/;
 const SANDBOX_LOG_SIZE = /^(\d{1,5})m$/;
@@ -569,7 +353,7 @@ export function checkSandboxCreate(policy, name, body) {
   if (host.AutoRemove !== false) return "AutoRemove is false: the service removes its own run";
   if (host.Init !== true) return "the container must run under an init process";
   if (JSON.stringify(host.CapDrop) !== JSON.stringify(["ALL"])) return "every Linux capability must be dropped";
-  if (!Array.isArray(host.SecurityOpt) || host.SecurityOpt.length !== 1 || host.SecurityOpt[0] !== "no-new-privileges:true") return "a run has no-new-privileges and Docker's own seccomp profile, nothing else (not the agents' profile, which allows user namespaces)";
+  if (!Array.isArray(host.SecurityOpt) || host.SecurityOpt.length !== 1 || host.SecurityOpt[0] !== "no-new-privileges:true") return "a run has no-new-privileges and Docker's own seccomp profile, nothing else";
   if (host.ReadonlyRootfs !== true) return "the root filesystem must be read-only";
   const tmpfs = Object.entries(host.Tmpfs ?? {});
   if (tmpfs.length !== 1 || tmpfs[0][0] !== "/tmp" || tmpfs[0][1] !== SANDBOX_TMPFS_OPTIONS) return `a run's only tmpfs is /tmp, ${SANDBOX_TMPFS_OPTIONS}`;
@@ -849,7 +633,7 @@ const EXEC_KEYS = new Set(["AttachStdin", "AttachStdout", "AttachStderr", "Tty",
  * @param {{ project?: string, images?: string[], imageRepos?: string[], bindRoots?: string[], guards?: string[], self?: string }} [options]
  *   `images` are exact references (a pinned digest, a local tag); `imageRepos` are repositories whose tag may move (the head's overlay image is retagged by a rebuild).
  */
-export function settingsPolicyFromTenant(tenant, { project = "vera", images = [], imageRepos = [], bindRoots = [], guards = ["vera-docker-guard", "vera-docker-guard-agents", "vera-docker-guard-sandbox", "vera-docker-guard-monitor", "vera-docker-guard-lazy"], self = "vera-docker-guard-settings", backupImage, backupRecord, backupDefaultDir, backupKeepOut = [], updateImage, updateRoot } = {}) {
+export function settingsPolicyFromTenant(tenant, { project = "vera", images = [], imageRepos = [], bindRoots = [], guards = ["vera-docker-guard", "vera-docker-guard-sandbox", "vera-docker-guard-monitor", "vera-docker-guard-lazy"], self = "vera-docker-guard-settings", backupImage, backupRecord, backupDefaultDir, backupKeepOut = [], updateImage, updateRoot } = {}) {
   if (!/^[a-z0-9][a-z0-9_-]*$/.test(project)) throw new Error(`docker-guard: ${JSON.stringify(project)} is not a compose project name`);
   const roots = bindRoots.filter((r) => typeof r === "string" && isAbsolute(r)).map((r) => normalize(r).replace(/\/+$/, "")).filter((r) => r !== "" && r !== "/");
   return {
@@ -1201,7 +985,6 @@ function checkShape(body, { allowed, nonzero }) {
  * @returns {{ allow: true, owns?: { kind: "container" | "network" | "volume", name: string } } | { allow: false, reason: string }}
  */
 export function decide(policy, req) {
-  if (policy.kind === "agents") return decideAgents(policy, req);
   if (policy.kind === "sandbox") return decideSandbox(policy, req);
   if (policy.kind === "settings") return decideSettings(policy, req);
   if (policy.kind === "monitor") return decideMonitor(policy, req);
@@ -1541,7 +1324,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const mode = process.env.DOCKER_GUARD_MODE;
   // The lazy guard serves no tenant: the containers it may touch are the ones its compose entry names.
   const tenant = mode === "lazy" ? null : loadTenant(process.env.VERA_TENANT_DIR);
-  const policy = mode === "lazy" ? lazyPolicy({ containers: String(process.env.DOCKER_GUARD_LAZY_CONTAINERS ?? "").split(",").map((s) => s.trim()).filter(Boolean) }) : mode === "agents" ? agentsPolicyFromTenant(tenant, { image: process.env.VERA_AGENT_IMAGE, network: process.env.VERA_AGENT_NETWORK, egressNetwork: process.env.VERA_AGENT_EGRESS_NETWORK, socketsDir: process.env[AGENT_SOCKETS_ENV] }) : mode === "sandbox" ? sandboxPolicyFromTenant(tenant, { image: process.env.VERA_SANDBOX_IMAGE, workspaceRoot: process.env.VERA_WORKSPACE_HOST_DIR, egressRoot: process.env[SANDBOX_SOCKETS_ENV] }) : mode === "settings" ? settingsPolicyFromTenant(tenant, settingsOptionsFromEnv()) : mode === "monitor" ? monitorPolicyFromTenant(tenant, { project: process.env.DOCKER_GUARD_PROJECT || undefined }) : policyFromTenant(tenant);
+  const policy = mode === "lazy" ? lazyPolicy({ containers: String(process.env.DOCKER_GUARD_LAZY_CONTAINERS ?? "").split(",").map((s) => s.trim()).filter(Boolean) }) : mode === "sandbox" ? sandboxPolicyFromTenant(tenant, { image: process.env.VERA_SANDBOX_IMAGE, workspaceRoot: process.env.VERA_WORKSPACE_HOST_DIR, egressRoot: process.env[SANDBOX_SOCKETS_ENV] }) : mode === "settings" ? settingsPolicyFromTenant(tenant, settingsOptionsFromEnv()) : mode === "monitor" ? monitorPolicyFromTenant(tenant, { project: process.env.DOCKER_GUARD_PROJECT || undefined }) : policyFromTenant(tenant);
   serve({ policy, socket: process.env.DOCKER_GUARD_SOCKET ?? "/var/run/docker-guard/docker.sock", upstream: process.env.DOCKER_GUARD_UPSTREAM ?? "/var/run/docker.sock" });
 }
 

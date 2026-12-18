@@ -28,7 +28,7 @@ test("an address the install serves passes: the product's own services, a hosted
   const header = (ref) => ({ kind: "header", header: "Authorization", ref, scheme: "Bearer" });
   const found = reach(
     [
-      http("dispatch-too", "http://127.0.0.1:8319/mcp"),
+      http("escalation-too", "http://127.0.0.1:8321/mcp"),
       http("gws-personal", "http://127.0.0.1:8771/mcp", { hosted: { kind: "google-workspace", clientFile: "google-oauth-personal.pat" } }),
       http("openwa", "http://127.0.0.1:2785/mcp", { owner: "ann@example.com", auth: header("OPENWA_API_KEY"), hosted: { kind: "openwa", account: "ann" } }),
       http("telegram", "http://127.0.0.1:2786/mcp", { owner: "ann@example.com", auth: header("TELEGRAM_MCP_TOKEN"), hosted: { kind: "telegram", account: "ann", apiIdFile: "telegram-api-id.secret", apiHashFile: "telegram-api-hash.secret" } }),
@@ -65,7 +65,7 @@ test("a path of the box, in the command or in a script it runs, is named; so is 
 test("a package the image carries, the browser guard, /tmp and the system's own are the install's", () => {
   const found = reach([
     stdio("dbhub-staging", "sh", ["-c", "umask 077\nprintf 'dsn = \"%s\"' \"$DSN\" > /tmp/dbhub.toml\nexec node /app/mcp/node_modules/@bytebase/dbhub/dist/index.js --transport stdio --config=/tmp/dbhub.toml\n"]),
-    stdio("tool", "/usr/bin/env", ["node", "/app/browser-guard/mcp-shim.mjs", "--", "node", "/app/browser-guard/mcp-http-client.mjs", "--browserUrl", "http://127.0.0.1:8319"]),
+    stdio("tool", "/usr/bin/env", ["node", "/app/browser-guard/mcp-shim.mjs", "--", "node", "/app/browser-guard/mcp-http-client.mjs", "--browserUrl", "http://127.0.0.1:8321"]),
   ]);
   assert.deepEqual(named(found), []);
 });

@@ -17,6 +17,7 @@ import { createdOf } from "../browsers/config.mjs";
 import { GWS_USER_SERVER_PORT, OPENWA_PORT, TELEGRAM_PORT, hostedAccounts, hostedOf } from "./hosted-servers.mjs";
 import { defaultValues, featuresFromTenant } from "./service-values.mjs";
 import { loopbackServerPort } from "./tenant.mjs";
+import { liveServers } from "./assignment-tools.mjs";
 
 /** The directories of an image a server may name: the head's tree minus its data volume, the scratch directory and the system's own. */
 const IMAGE_ROOTS = ["/app/browser-guard/", "/app/mcp/", "/tmp/", "/usr/", "/bin/", "/sbin/", "/lib/", "/etc/ssl/", "/dev/null", "/dev/stdin", "/dev/stdout", "/dev/stderr", "/proc/self/"];
@@ -43,7 +44,6 @@ export function installPorts(tenant) {
     const server = (tenant.servers ?? []).find((s) => s.name === name);
     return server ? loopbackServerPort(server) : undefined;
   };
-  own("dispatch", tenant.dispatch?.port ?? base.dispatch, "the dispatch service");
   own("escalation", base.escalation, "the escalation service");
   own("browser", base.broker, "the browser broker");
   ports.set(base.websearch, "the web search service");
@@ -130,7 +130,7 @@ function judgePath(path) {
 export function checkInstallReach(tenant) {
   const ports = installPorts(tenant);
   const found = [];
-  for (const server of tenant.servers ?? []) {
+  for (const server of liveServers(tenant)) {
     const reasons = [];
     if (server.transport.kind === "streamable-http") {
       const reason = judgeAddress(server.transport.url, ports);
