@@ -941,7 +941,7 @@ services:
       - *identity-mount
 
   # The memory gate between every agent and Hindsight (src/services/memory-gate/gate.mjs). Reads the real Hindsight key and the head's key from
-  # its credentials copy; run tokens live in the services' shared home, where the dispatch service writes them.
+  # its credentials copy.
   memory-gate:
     <<: *service
     container_name: vera-memory-gate
@@ -951,9 +951,8 @@ services:
     command: ["node", "src/install/run-service.mjs", "memory-gate"]
     environment:
       <<: *service-env
-      # Besides the loopback, the gate listens on a Unix socket in the agents' directory, for run tokens only (no address of the host, which a firewall drops), and, with the memory
-      # model on a plan, serves Hindsight's model relay (src/services/memory-gate/model-relay.mjs) on a socket of the memory directory, which `hindsight-relay` below puts on a port of Hindsight's bridge.
-      VERA_AGENT_SOCKETS: ${VERA_AGENT_SOCKETS:-/nonexistent}
+      # The gate listens on the loopback (port 8333) and, with the memory model on a plan, serves Hindsight's model relay (src/services/memory-gate/model-relay.mjs) on a socket of the memory
+      # directory, which `hindsight-relay` below puts on a port of Hindsight's bridge.
       VERA_MEMORY_SOCKETS: ${VERA_MEMORY_SOCKETS:-/nonexistent}
       # The voice -> agent map `veractl sync` writes: the gate tags a write with the client of the voice whose agent the head names, one file mounted read-only like the skills service's.
       VERA_AGENTS_FILE: /run/vera/agents.json
@@ -963,11 +962,10 @@ services:
       - ${VERA_STATE:-/nonexistent}/svc/memory-gate/credentials:/run/vera/credentials:ro
       # The identity key, to compute the prefix of the account given to the memory role (a memory model on a plan: the relay, src/services/memory-gate/model-relay.mjs).
       - *identity-mount
-      - *agent-sockets-mount
       - *memory-sockets-mount
       - ${VERA_STATE:-/nonexistent}/agents.json:/run/vera/agents.json:ro
     healthcheck:
-      test: ["CMD", "node", "src/install/socket-health.mjs", "${VERA_AGENT_SOCKETS:-/nonexistent}/memory.sock"]
+      test: ["CMD", "node", "-e", "require('net').connect(8333,'127.0.0.1').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))"]
       interval: 30s
       timeout: 5s
       retries: 3

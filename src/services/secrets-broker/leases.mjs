@@ -2,21 +2,20 @@
 // for a bounded time and that can be revoked. The value is never in the lease and never in a file of the caller's: it is read from its sealed store by `use`, each time,
 // for a lease that is still alive, and handed to the caller that holds the lease and to nobody else.
 //
-//   caller    who asks. Three kinds, each proved to the broker in its own way (`server.mjs`):
+//   caller    who asks. Two kinds, each proved to the broker in its own way (`server.mjs`):
 //               machine  a paired machine, for its person: `{ kind: "machine", machine, person }`, asserted by the Settings service, which the head's relay reached with the machine's key.
-//               run      a coding agent's assignment, for the person it works for: `{ kind: "run", run, runId, person }`, asserted by dispatch after it checked the run's own key and that the run lives.
 //               job      a sandbox job: `{ kind: "job", job, person, allowed }`, built from the job's own token, which names the keys the job may ask for.
-//             A run's EGRESS PROXY is the same run asking with `via: "egress"`: a different principal, so a run cannot use or give back a lease the proxy holds, and the only one that may lease a key that
-//             says `inject` (`secret-schema.mjs`), only for one of the hosts that key names. A run asking for itself is refused such a key: it is delivered by the proxy, as a header, and never held by the run.
-//             The sandbox egress service (`src/services/sandbox-egress`) is the same thing for a person's sandbox runs: `{ kind: "job", job, person, via: "egress" }`, asserted by a service that holds the
-//             broker's key, judged as the surface `sandbox` and never as a job's token (it names no keys of its own, so what it may lease is what the grants give that person's sandbox).
+//             The sandbox egress service (`src/services/sandbox-egress`) leases for a person's sandbox runs as `{ kind: "job", job, person, via: "egress" }`, asserted by a service that holds the
+//             broker's key, judged as the surface `sandbox` and never as a job's token (it names no keys of its own, so what it may lease is what the grants give that person's sandbox). It is the only
+//             caller that may lease a key that says `inject` (`secret-schema.mjs`), only for one of the hosts that key names; a job asking for itself is refused such a key.
+//             Any other kind, a coding agent's `run` included, is refused: dispatch no longer holds leases.
 //   grant     decided by `secret-schema.mjs` (`granted`) on what the tenant file says AT EACH USE, not when the lease was made: a grant taken away ends the lease at its next use. A machine
-//             is the surface `machine:<id>`; a run is the surface `run` and the run itself; a job is the surface `sandbox`.
-//   lease     `issue` (bounded: `TTL`), `use` (the value; audited each time), `release` (the holder gives it back), `revoke` (an operator, or the end of a run, ends any), `sweep` (ends and
+//             is the surface `machine:<id>`; a job is the surface `sandbox`.
+//   lease     `issue` (bounded: `TTL`), `use` (the value; audited each time), `release` (the holder gives it back), `revoke` (an operator, or the end of a job, ends any), `sweep` (ends and
 //             records the leases that ran out). A lease that ended is never revived; a caller asks again, and is judged again.
 //   asking    a grant whose `mode` is `ask` lends the key only against an APPROVAL: the person's yes to this one lease (`once`, which the caller that was asked uses once, within
 //             minutes) or a STANDING one for one key and one scope (a host or a repository), which any lease of that person for that key and scope uses until it expires after 30 days or is
-//             withdrawn. Without one the issue is a 409 `approval_required`; asking the person is the caller's service's job (a run's gate, the chat's card), which then records the yes here.
+//             withdrawn. Without one the issue is a 409 `approval_required`; asking the person is the caller's service's job (the chat's card), which then records the yes here.
 //   access    `access` says, from the audit chain, who held which key and when, for as long as the chain goes back: the Settings Access views read it. It never holds a value.
 //   audit     every issue, use, release, revoke and expiry is an entry of the broker's own keyed chain (`src/services/settings/audit.mjs`), a refusal too, and no answer is given if its entry
 //             cannot be written. An entry names the key, the caller, the lease and what happened, never the value.
@@ -26,10 +25,9 @@ import { normalizeEmail, roleOf } from "../../tenant/capabilities.mjs";
 import { BrokerError } from "../../secrets/broker-client.mjs";
 import { withheldReason } from "../settings/secret-withheld.mjs";
 
-/** How long a lease lives, in seconds, by who holds it: the default it is given, and the most a caller may ask for. A run asks again when its lease ends. */
+/** How long a lease lives, in seconds, by who holds it: the default it is given, and the most a caller may ask for. A caller asks again when its lease ends. */
 export const TTL = Object.freeze({
   machine: Object.freeze({ default: 120, max: 600 }),
-  run: Object.freeze({ default: 900, max: 3600 }),
   job: Object.freeze({ default: 300, max: 900 }),
 });
 /** The most leases one caller may hold at once. */
@@ -45,27 +43,21 @@ const SCOPE = /^(?:host:[A-Za-z0-9][A-Za-z0-9.:-]{0,189}|repo:[A-Za-z0-9_][A-Za-
 const fail = (status, code, message) => new BrokerError(status, code, message);
 const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}$/;
-const RUN_INSTANCE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
 export const LEASE_ID = /^ls_[0-9a-f]{24}$/;
 
 /** What each kind of caller is, as the grants see it: the surface a read is made from. */
-const SURFACE = { machine: (caller) => machineSurface(caller.machine), run: () => "run", job: () => "sandbox" };
+const SURFACE = { machine: (caller) => machineSurface(caller.machine), job: () => "sandbox" };
 
 /** The caller as the engine uses it, or a 400. `job` callers are built by `jobCaller`, never from a request body. */
 function callerOf(raw, { allowJob = false } = {}) {
   const kind = raw?.kind;
-  if (kind !== "machine" && kind !== "run" && !(kind === "job" && (allowJob || raw.via === "egress"))) throw fail(400, "invalid", "caller.kind is machine or run");
+  if (kind === "run") throw fail(400, "invalid", "a run is no caller of the broker any more: dispatch holds no leases, a caller is a machine or a job");
+  if (kind !== "machine" && !(kind === "job" && (allowJob || raw.via === "egress"))) throw fail(400, "invalid", "caller.kind is machine or job");
   const person = normalizeEmail(raw.person);
   if (!EMAIL.test(person)) throw fail(400, "invalid", "caller.person is an email address");
   if (kind === "machine") {
     if (typeof raw.machine !== "string" || !MACHINE_ID.test(raw.machine)) throw fail(400, "invalid", "caller.machine is a machine id");
     return { kind, person, machine: raw.machine };
-  }
-  if (kind === "run") {
-    if (typeof raw.run !== "string" || !RUN_ID.test(raw.run)) throw fail(400, "invalid", "caller.run is a run id");
-    if (typeof raw.runId !== "string" || !RUN_INSTANCE.test(raw.runId)) throw fail(400, "invalid", "caller.runId is the run's own id");
-    if (raw.via !== undefined && raw.via !== "egress") throw fail(400, "invalid", "caller.via is egress or absent");
-    return { kind, person, run: raw.run, runId: raw.runId, ...(raw.via ? { via: raw.via } : {}) };
   }
   if (raw.via !== undefined) {
     if (raw.via !== "egress") throw fail(400, "invalid", "caller.via is egress or absent");
@@ -76,10 +68,10 @@ function callerOf(raw, { allowJob = false } = {}) {
 }
 
 const principalOf = (caller) =>
-  caller.kind === "machine" ? `machine:${caller.machine}:${caller.person}` : caller.kind === "run" ? `run:${caller.run}:${caller.runId}:${caller.person}${caller.via ? `:${caller.via}` : ""}` : `job:${caller.job}:${caller.person}${caller.via ? `:${caller.via}` : ""}`;
+  caller.kind === "machine" ? `machine:${caller.machine}:${caller.person}` : `job:${caller.job}:${caller.person}${caller.via ? `:${caller.via}` : ""}`;
 
 /** What a lease says about who holds it: for the audit and the list, never a credential. */
-const holderOf = (caller) => ({ kind: caller.kind, person: caller.person, ...(caller.machine ? { machine: caller.machine } : {}), ...(caller.run ? { run: caller.run, runId: caller.runId } : {}), ...(caller.via ? { via: caller.via } : {}), ...(caller.job ? { job: caller.job } : {}) });
+const holderOf = (caller) => ({ kind: caller.kind, person: caller.person, ...(caller.machine ? { machine: caller.machine } : {}), ...(caller.via ? { via: caller.via } : {}), ...(caller.job ? { job: caller.job } : {}) });
 
 /** `host` or `host:port` as an injected key's host is written. */
 const hostText = ({ host, port }) => (port === 443 ? host : `${host}:${port}`);
@@ -161,7 +153,7 @@ export function createBroker({ current, read, audit, ledger, now = Date.now }) {
   }
 
   /** The grant context of a caller: who, in which roles, from where. */
-  const contextOf = (tenant, caller) => ({ person: caller.person, roles: [roleOf(tenant, caller.person).name], surface: SURFACE[caller.kind](caller), run: caller.kind === "run" ? caller.run : undefined });
+  const contextOf = (tenant, caller) => ({ person: caller.person, roles: [roleOf(tenant, caller.person).name], surface: SURFACE[caller.kind](caller)});
 
   /**
    * The entry a caller may lease, or a refusal: a name that does not exist, one the caller is not granted and one a job did not list all say the same thing, so a caller learns of no key it
@@ -175,10 +167,10 @@ export function createBroker({ current, read, audit, ledger, now = Date.now }) {
     if (!granted(entry, contextOf(tenant, caller))) return deny("not granted", 404, "not_found", "there is no such key for this caller");
     const why = withheldReason(tenant, config, entry);
     if (why !== null) return deny("withheld", 403, "forbidden", why);
-    // An injected key is the egress proxy's: it adds the key to the requests of a run or a sandbox to its hosts, and nothing else of theirs ever holds it.
+    // An injected key is the egress proxy's: it adds the key to the requests of a sandbox to its hosts, and nothing else of theirs ever holds it.
     if (caller.via === "egress" && entry.inject === null) return deny("not an injected key", 404, "not_found", "there is no such key for this caller");
     if (caller.kind !== "machine" && caller.via !== "egress" && entry.inject !== null) {
-      return deny("delivered by the egress proxy only", 403, "egress_only", `this key is added to the ${caller.kind === "run" ? "run's" : "sandbox's"} requests to ${entry.inject.hosts.map(hostText).join(", ")} by its egress proxy: it is never given to the ${caller.kind === "run" ? "run" : "sandbox"}, so call the API without it`);
+      return deny("delivered by the egress proxy only", 403, "egress_only", `this key is added to the sandbox's requests to ${entry.inject.hosts.map(hostText).join(", ")} by its egress proxy: it is never given to the sandbox, so call the API without it`);
     }
     return { entry };
   }
@@ -268,7 +260,7 @@ export function createBroker({ current, read, audit, ledger, now = Date.now }) {
       const caller = callerOf(raw, { allowJob });
       const { tenant, config } = await load("lease.grants", { email: caller.person });
       const secrets = [...typedSecrets(tenant.secrets)]
-        // A key the egress proxy adds is listed to the run that has it (it says `inject`), though the run cannot lease it.
+        // A key the egress proxy adds is listed to the sandbox that has it (it says `inject`), though the sandbox cannot lease it.
         .filter(([name]) => {
           const found = entryFor(tenant, config, caller, name);
           return found.error === undefined || found.error.code === "egress_only";
@@ -370,17 +362,15 @@ export function createBroker({ current, read, audit, ledger, now = Date.now }) {
     },
 
     /**
-     * Ends every live lease that matches `filter` (`{ id }`, or any of `run`, `runId`, `machine`, `person`, `job`, `secret`): the operator's revoke, a run's end, a machine taken out.
+     * Ends every live lease that matches `filter` (`{ id }`, or any of `machine`, `person`, `job`, `secret`): the operator's revoke, a job's end, a machine taken out.
      * `by` names who or what did it, for the audit (`{ email?, label }`). Returns how many it ended.
      */
     async revoke(filter = {}, by = {}) {
-      const keys = ["id", "run", "runId", "machine", "person", "job", "secret"].filter((key) => filter[key] !== undefined);
-      if (keys.length === 0) throw fail(400, "invalid", "say which leases: id, run, runId, machine, person, job or secret");
+      const keys = ["id", "machine", "person", "job", "secret"].filter((key) => filter[key] !== undefined);
+      if (keys.length === 0) throw fail(400, "invalid", "say which leases: id, machine, person, job or secret");
       const wanted = { ...filter, ...(filter.person ? { person: normalizeEmail(filter.person) } : {}) };
       const match = (lease) =>
         (wanted.id === undefined || lease.id === wanted.id) &&
-        (wanted.run === undefined || lease.holder.run === wanted.run) &&
-        (wanted.runId === undefined || lease.holder.runId === wanted.runId) &&
         (wanted.machine === undefined || lease.holder.machine === wanted.machine) &&
         (wanted.person === undefined || lease.holder.person === wanted.person) &&
         (wanted.job === undefined || lease.holder.job === wanted.job) &&
@@ -494,7 +484,7 @@ export function createBroker({ current, read, audit, ledger, now = Date.now }) {
       if (Number.isNaN(from)) throw fail(400, "invalid", "since is an ISO time");
       const most = Math.min(Math.max(Number.isInteger(limit) ? limit : 200, 1), 1000);
       const who = person === undefined ? undefined : normalizeEmail(person);
-      const holderFrom = (detail) => ({ kind: detail.kind, person: detail.person, ...(detail.machine ? { machine: detail.machine } : {}), ...(detail.run ? { run: detail.run, runId: detail.runId } : {}), ...(detail.via ? { via: detail.via } : {}), ...(detail.job ? { job: detail.job } : {}) });
+      const holderFrom = (detail) => ({ kind: detail.kind, person: detail.person, ...(detail.machine ? { machine: detail.machine } : {}), ...(detail.via ? { via: detail.via } : {}), ...(detail.job ? { job: detail.job } : {}) });
       const rows = new Map();
       const refusals = [];
       for (const entry of audit.list({ limit: Number.MAX_SAFE_INTEGER }).reverse()) {

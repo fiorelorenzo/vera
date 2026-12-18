@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { startListeningServer } from "../../shared/listening-server.fixture.mjs";
 import { createBrokerClient } from "../../secrets/broker-client.mjs";
-import { DEPLOY, MACHINE, RUN, makeBroker } from "./broker.fixture.mjs";
+import { DEPLOY, MACHINE, PEER, makeBroker } from "./broker.fixture.mjs";
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "service.mjs");
 const KEY = `broker-key-${"s".repeat(40)}`;
@@ -43,18 +43,18 @@ test("a lease survives a restart of the process and so does a revocation; the st
   const first = await startListeningServer({ script: SCRIPT, portEnv: "BROKER_PORT", env });
   children.push(first.child);
   let client = createBrokerClient({ url: first.base, key: () => KEY });
-  const live = (await client.issue(RUN(), { secret: "deploy-token" })).lease;
+  const live = (await client.issue(PEER(), { secret: "deploy-token" })).lease;
   const gone = (await client.issue(MACHINE(), { secret: "deploy-token" })).lease;
   await client.revoke({ id: gone.id }, { label: "test" });
-  assert.equal((await client.use(RUN(), live.id)).value, DEPLOY);
+  assert.equal((await client.use(PEER(), live.id)).value, DEPLOY);
   // A caller that names itself something else, over the real socket, is another caller.
-  await assert.rejects(client.use(RUN({ runId: "run_2" }), live.id), (err) => err.status === 404);
+  await assert.rejects(client.use(PEER({ machine: "ci-2" }), live.id), (err) => err.status === 404);
   first.child.kill("SIGTERM");
   await new Promise((resolve) => first.child.on("exit", resolve));
   const second = await startListeningServer({ script: SCRIPT, portEnv: "BROKER_PORT", env });
   children.push(second.child);
   client = createBrokerClient({ url: second.base, key: () => KEY });
-  assert.equal((await client.use(RUN(), live.id)).value, DEPLOY, "the lease lives through the restart");
+  assert.equal((await client.use(PEER(), live.id)).value, DEPLOY, "the lease lives through the restart");
   await assert.rejects(client.use(MACHINE(), gone.id), (err) => err.code === "lease_ended");
   const ledger = join(env.VERA_STATE_DIR, "broker", "leases.json");
   assert.equal(statSync(ledger).mode & 0o777, 0o600);
