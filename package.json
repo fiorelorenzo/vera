@@ -23,7 +23,7 @@
     "test": "node --import ./deploy/test-sandbox/setup.mjs --test \"src/**/*.test.mjs\" \"guard/**/*.test.mjs\" \"connect/**/*.test.mjs\" \"tools/**/*.test.mjs\" \"sidecars/**/*.test.mjs\" \"deploy/**/*.test.mjs\""
   },
   "dependencies": {
-    "mongodb": "^6.20.0",
+    "mongodb": "^7.9.1",
     "sharp": "^0.35.6",
     "tldts": "^7",
     "yaml": "^2.6.1",
