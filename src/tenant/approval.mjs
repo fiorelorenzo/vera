@@ -14,11 +14,8 @@
 // What is not theirs, whatever they choose: no push but the run's own branch, no credential path, no eval, browser, computer or debug
 // (`src/agents/run-guards.mjs`); those are the run's guards, not an approval, and nothing here reaches them.
 //
-// The role bounds the choice (`capabilities.mjs`, `accessOf().approval`): `maxMode` is the most permissive mode a person of the role may pick, and `allowPatterns: false`
-// takes the always-allowed commands away. A person's saved choice that is looser than their role allows is cut to it when a run starts (`effectiveApproval`), so lowering a role's
-// cap applies to the next assignment without anyone saving anything. Pure: no I/O, no import of the tenant schema (the schema imports this file).
-
-import { accessOf } from "./capabilities.mjs";
+// No role bounds the choice any more and the tenant file holds no default: the installation's default is the one below. A person's saved choice is cut to a cap when a run starts
+// (`effectiveApproval`); the cap is now always the unbounded one. This file goes with the dispatch service. Pure: no I/O.
 
 /** omp's approval modes, by how much each lets through without asking, least first. */
 export const APPROVAL_MODES = Object.freeze(["always-ask-cached", "always-ask", "write", "yolo"]);
@@ -71,10 +68,8 @@ export const exceedsCap = (mode, cap) => cap.maxMode !== null && rankOf(mode) > 
 /** The mode a person gets: theirs, or the cap when theirs is looser than the cap allows. */
 export const clampMode = (mode, cap) => (exceedsCap(mode, cap) ? cap.maxMode : mode);
 
-/** The role's bound for `who`: administrators and the installation's owner hold none. */
-export function approvalCapOf(tenant, who) {
-  return accessOf(tenant, who).approval;
-}
+/** The bound on a person's choice: none (the role field that held one is retired). */
+const UNBOUNDED = Object.freeze({ maxMode: null, allowPatterns: true });
 
 // omp reads a pattern trimmed and with its whitespace collapsed; a pattern is a glob whose only wildcard is `*`.
 const tidy = (text) => text.trim().replace(/\s+/gu, " ");
@@ -144,20 +139,14 @@ export function checkAgainstCap(change, cap) {
   return null;
 }
 
-/** The installation's default as the tenant file says it (`dispatch.approval`), whole. */
-export function defaultApproval(tenant) {
-  const given = tenant?.dispatch?.approval ?? {};
-  return {
-    mode: given.mode ?? DEFAULT_MODE,
-    ask: [...(given.ask ?? DEFAULT_ASK)],
-    allow: [...(given.allow ?? [])],
-    restrictedFolders: [...(given.restrictedFolders ?? [])],
-  };
+/** The installation's default, whole (the tenant file no longer says it). */
+export function defaultApproval() {
+  return { mode: DEFAULT_MODE, ask: [...DEFAULT_ASK], allow: [], restrictedFolders: [] };
 }
 
 /** What a person's saved fields make of the default: theirs where they set one, the default's where they did not. */
 export function chosenApproval(tenant, stored) {
-  const base = defaultApproval(tenant);
+  const base = defaultApproval();
   const own = stored !== null && typeof stored === "object" ? stored : {};
   const out = { ...base };
   for (const key of FIELDS) if (own[key] !== undefined && own[key] !== null) out[key] = Array.isArray(own[key]) ? [...own[key]] : own[key];
@@ -172,7 +161,7 @@ export function chosenApproval(tenant, stored) {
  * @returns {{ effective: Approval, chosen: Approval, cap: ApprovalCap, limited: { mode: boolean, allow: boolean } }}
  */
 export function effectiveApproval(tenant, who, stored = null) {
-  const cap = approvalCapOf(tenant, who);
+  const cap = UNBOUNDED;
   const chosen = chosenApproval(tenant, stored);
   const mode = clampMode(chosen.mode, cap);
   const allow = cap.allowPatterns ? chosen.allow : [];
@@ -189,27 +178,3 @@ export function effectiveApproval(tenant, who, stored = null) {
  * @param {Pick<Approval, "ask" | "allow">} approval
  */
 export const bashPatterns = ({ ask, allow }) => [...ask.map((match) => ({ match, approval: "prompt" })), ...allow.map((match) => ({ match, approval: "allow" }))];
-
-const looseness = (cap) => (cap.maxMode === null ? APPROVAL_MODES.length : rankOf(cap.maxMode));
-
-/**
- * What a change to the roles loosens for anyone that the actor does not hold themself: for every person a role (before or after) or the owner names, and a person in no role, a bound
- * that is looser after than before and looser than the actor's own. A person who may manage users cannot hand out a freer approval than theirs (`settings.mjs` refuses it, as it does a capability).
- * @returns {string[]} what would be given: `approval mode yolo`, `approval commands that never ask`
- */
-export function capsLoosenedBeyond(before, after, actorEmail) {
-  const people = new Set(["", "nobody-in-particular@example.invalid"]);
-  for (const tenant of [before, after]) {
-    for (const role of tenant.roles ?? []) for (const email of role.members ?? []) people.add(email);
-    if (tenant.access?.owner) people.add(tenant.access.owner);
-  }
-  const mine = approvalCapOf(before, actorEmail);
-  const beyond = new Set();
-  for (const email of people) {
-    const was = approvalCapOf(before, email);
-    const now = approvalCapOf(after, email);
-    if (looseness(now) > looseness(was) && looseness(now) > looseness(mine)) beyond.add(`approval mode ${now.maxMode ?? "yolo"}`);
-    if (now.allowPatterns && !was.allowPatterns && !mine.allowPatterns) beyond.add("approval commands that never ask");
-  }
-  return [...beyond];
-}

@@ -340,8 +340,7 @@ export async function checkEscalationGates(tenant, fetchFn = fetch, port = Numbe
  * bearer token the tool calls use. A push that failed, a working copy left dirty, a voice whose
  * agent id is unknown (its scope is never written, so it would see every skill) and a learner
  * that is not running on a tenant with a gateway are each a fail. `fetchFn` and `tokenFn` are
- * injectable, same shape as `checkEscalationGates`. The push credential is `skills.tokenRef`'s (a fine-grained GitHub token, typed in Settings), else the GitHub App's token
- * through Settings; a tenant that names a credential holding no value and has no Settings to fall back on fails here, naming the credential. `pushTokenFn(ref)` reads it (default: the
+ * injectable, same shape as `checkEscalationGates`. The push credential is `skills.tokenRef`'s (a fine-grained GitHub token, typed in Settings); a tenant that names a credential holding no value fails here, naming the credential. `pushTokenFn(ref)` reads it (default: the
  * credentials directory, through the vault). */
 export async function checkSkills(tenant, { clientsDir = installClientsDir(), fetchFn = fetch, tokenFn, pushTokenFn } = {}) {
   const name = "skills";
@@ -353,7 +352,7 @@ export async function checkSkills(tenant, { clientsDir = installClientsDir(), fe
     return { name, status: "fail", reason: `no SKILLS_API_KEY file to authenticate with (${e.code ?? e.message})` };
   }
   const pushRef = tenant.skills.repo ? tenant.skills.tokenRef : null;
-  if (pushRef && !tenant.features.settings) {
+  if (pushRef) {
     let value = "";
     try {
       value = (pushTokenFn ?? ((ref) => readCredential(resolveCredentialPath(clientsDir, tenant, tenant.credentials[ref]), { aad: credentialAad(tenant.id, ref) })))(pushRef).trim();
@@ -370,8 +369,8 @@ export async function checkSkills(tenant, { clientsDir = installClientsDir(), fe
   } catch (e) {
     return { name, status: "fail", reason: `skills service unreachable: ${e.message}` };
   }
-  // Git asking for a username means the service had no credential: on a compose install it has none of its own, only the token of `skills.tokenRef` or the GitHub App's token through Settings.
-  const noCredential = (error) => (/could not read Username/i.test(String(error)) ? ` (the service holds no GitHub credential: create a fine-grained GitHub token for ${tenant.skills.repo ?? "the skills repository"} with Contents read and write, type it in Settings as a credential and name it in skills.tokenRef (docs/skills.md)${tenant.features.settings ? ", or have an administrator install the installation's GitHub app on that repository" : ""}, or give the box git credentials)` : "");
+  // Git asking for a username means the service had no credential: on a compose install it has none of its own, only the token of `skills.tokenRef`.
+  const noCredential = (error) => (/could not read Username/i.test(String(error)) ? ` (the service holds no GitHub credential: create a fine-grained GitHub token for ${tenant.skills.repo ?? "the skills repository"} with Contents read and write, type it in Settings as a credential and name it in skills.tokenRef (docs/skills.md), or give the box git credentials)` : "");
   if (body.repo?.lastPushOk === false) return { name, status: "fail", reason: `the skills repo cannot push: ${body.repo.lastPushError}${noCredential(body.repo.lastPushError)}` };
   if (body.repo?.lastPullError) return { name, status: "fail", reason: `the skills repo cannot pull: ${body.repo.lastPullError}${noCredential(body.repo.lastPullError)}` };
   if (body.repo?.dirty) return { name, status: "fail", reason: "the skills working copy has uncommitted changes" };

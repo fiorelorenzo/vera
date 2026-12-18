@@ -216,10 +216,10 @@ test("each enabled service gets its own copy of its credential files, 0600 in 07
     const tenant = composeTenant({ features: "standard" });
     const clients = join(dir, "creds");
     mkdirSync(join(clients, tenant.id), { recursive: true });
-    for (const file of ["watch.token", "pages.token", "dispatch-inbox.token", "dispatch.token", "jwt-secret.secret", "settings.token"]) writeFileSync(join(clients, tenant.id, file), `value of ${file}\n`);
+    for (const file of ["watch.token", "pages.token", "inbox.token", "dispatch.token", "jwt-secret.secret", "settings.token"]) writeFileSync(join(clients, tenant.id, file), `value of ${file}\n`);
     const out = join(dir, "state");
     const report = renderServiceCredentials(tenant, { outDir: out, clientsDir: clients, services: ["watch", "pages"] });
-    assert.deepEqual(readdirSync(join(out, "svc/watch/credentials", tenant.id)).sort(), ["dispatch-inbox.token", "watch.token"]);
+    assert.deepEqual(readdirSync(join(out, "svc/watch/credentials", tenant.id)).sort(), ["inbox.token", "watch.token"]);
     assert.deepEqual(readdirSync(join(out, "svc/pages/credentials", tenant.id)), ["pages.token"]);
     assert.equal(statSync(join(out, "svc/pages/credentials", tenant.id, "pages.token")).mode & 0o777, 0o600);
     assert.equal(statSync(join(out, "svc/pages/credentials", tenant.id)).mode & 0o777, 0o700);

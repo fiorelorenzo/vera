@@ -99,12 +99,11 @@ test("standing approvals are listed to their giver and to whoever reads settings
   assert.ok(s.audit.list({ limit: 20 }).some((e) => e.action === "approval.withdraw" && e.outcome === "ok"), "a withdrawal is in Settings' own trail");
 });
 
-test("over HTTP the Access view, the lease approvals and a person's own approval settings are three different routes, each answered for the person who signed it", async (t) => {
+test("over HTTP the Access view and the lease approvals are two different routes, each answered for the person who signed it", async (t) => {
   const { s } = await setup(t);
   const people = { admin: ADMIN, keeper: KEEPER };
   const server = createServer({
     settings: s.settings,
-    approvals: { read: async (caller) => ({ own: "approval settings", of: caller.email }) },
     bearer: () => "k".repeat(40),
     identify: (headers) => (people[headers["x-vera-identity"]] ? { ok: true, caller: people[headers["x-vera-identity"]] } : { ok: false, status: 401, reason: "nobody" }),
   });
@@ -117,6 +116,5 @@ test("over HTTP the Access view, the lease approvals and a person's own approval
   const access = await call("/v1/access?secret=team-deploy");
   assert.deepEqual([access.status, access.cache, [...new Set(access.json.rows.map((row) => row.secret))]], [200, "no-store", ["team-deploy"]]);
   assert.deepEqual((await call("/v1/lease-approvals?state=active")).json, { approvals: [] });
-  assert.deepEqual((await call("/v1/approvals", { as: "keeper" })).json, { own: "approval settings", of: KEEPER.email });
   assert.equal((await call(`/v1/lease-approvals/ap_${"0".repeat(24)}/withdraw`, { method: "POST", as: "keeper" })).status, 404);
 });

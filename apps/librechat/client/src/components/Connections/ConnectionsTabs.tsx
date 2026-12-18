@@ -10,7 +10,6 @@ const LABEL = {
   connectors: 'com_connections_tab_connectors',
   browsers: 'com_connections_tab_browsers',
   machines: 'com_connections_tab_machines',
-  repositories: 'com_connections_tab_repositories',
   access: 'com_connections_tab_access',
 } as const;
 

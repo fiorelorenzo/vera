@@ -339,7 +339,7 @@ describe('the Connections area that four areas became', () => {
     }
   });
 
-  it.each(['connectors', 'browsers', 'machines', 'repositories'])(
+  it.each(['connectors', 'browsers', 'machines'])(
     'opens the area on the matching tab for the old ?area=%s',
     (old) => {
       open(`/settings?area=${old}&add=supported`);

@@ -119,7 +119,7 @@ describe('the old addresses of the merged areas', () => {
     expect(areaFor(null)).toEqual({ id: null });
   });
 
-  it.each(['connectors', 'browsers', 'machines', 'repositories'])(
+  it.each(['connectors', 'browsers', 'machines'])(
     'open the Connections area on the tab that was ?area=%s',
     (old) => {
       expect(areaFor(old)).toEqual({ id: 'connections', tab: old });

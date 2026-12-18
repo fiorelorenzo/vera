@@ -68,13 +68,13 @@ export function presetFeatures(preset) {
   const base = Object.fromEntries(FEATURE_KEYS.map((flag) => [flag, false]));
   if (preset === "minimal") return base;
   // Memory is Hindsight, a service of the install with its database in a volume of its own, and the tenant's memory model to extract with.
-  const standard = { ...base, settings: true, dispatch: true, escalation: true, inboxPush: true, pages: true, artifacts: true, watch: true, routineNotify: true, memory: true, selfMonitor: true };
+  const standard = { ...base, settings: true, escalation: true, inboxPush: true, pages: true, artifacts: true, watch: true, routineNotify: true, memory: true, selfMonitor: true };
   if (preset === "standard") return standard;
   // `full`: every service that needs nothing from outside the box. The skills loop (a private git repository to push to) is left to Settings.
   return { ...standard, browser: true, browserPanel: true, budgetGuard: true, workspace: true };
 }
 
-const PORTS = { dispatch: 8319, escalation: 8321, websearch: 8320, watch: 8324, pages: 8325, workspace: 8330, artifacts: 8327, browser: 9391, memory: MEMORY_GATE_PORT };
+const PORTS = { escalation: 8321, websearch: 8320, watch: 8324, pages: 8325, workspace: 8330, artifacts: 8327, browser: 9391, memory: MEMORY_GATE_PORT };
 
 /** The credentials a tenant carries, by ref: the file name each lives in and how its value is made. */
 const CREDENTIAL_FILES = {
@@ -83,6 +83,8 @@ const CREDENTIAL_FILES = {
   JWT_SECRET: { file: "jwt-secret.secret", recipe: "hex32" },
   JWT_REFRESH_SECRET: { file: "jwt-refresh-secret.secret", recipe: "hex32" },
   TENANT_PUSH_PUBLIC_KEY: { file: "push-public-key.secret", recipe: "vapid-public" },
+  INBOX_TOKEN: { file: "inbox.token", recipe: "hex32" },
+  // Not written for a new install. An installation made before the coding agents left keeps these two in its tenant file, and `credentialPlan` reads their recipes.
   DISPATCH_API_KEY: { file: "dispatch.token", recipe: "hex32" },
   DISPATCH_INBOX_TOKEN: { file: "dispatch-inbox.token", recipe: "hex32" },
   WEBSEARCH_API_KEY: { file: "websearch.token", recipe: "hex32" },
@@ -149,7 +151,6 @@ export function buildTenant(answers) {
   // fresh install has no key for until the person gives one).
   mount(header("websearch", PORTS.websearch, { timeout: 600000, healthcheck: { tool: "web_fetch", args: { url: "https://example.com/" } } }));
   if (features.settings) need("SETTINGS_API_KEY");
-  if (features.dispatch) { need("DISPATCH_API_KEY"); mount(header("dispatch", PORTS.dispatch)); }
   // The handoff tools (`request_handoff`, `end_handoff`, `list_browser_profiles`): the escalation service's own server, reached with the head's key, so no credential is named.
   if (features.escalation) mount(header("escalation", PORTS.escalation, { auth: { kind: "none" } }));
   if (features.watch) { need("WATCH_API_KEY"); mount(header("watch", PORTS.watch, { healthcheck: { tool: "watch_list", args: {} } })); }
@@ -208,7 +209,7 @@ export function buildTenant(answers) {
       {
         id: "chat",
         label: persona,
-        description: "The everyday voice: asks instead of assuming, and delegates work when it can.",
+        description: "The everyday voice: asks instead of assuming, and uses the tools it is given.",
         softDefault: true,
         prompt: "prompts/voice/chat.md",
         avatar: { kind: "initial", hue: "graphite" },
@@ -225,10 +226,10 @@ export function buildTenant(answers) {
     features,
     credentials,
     deploy: { ingress: ingressBlock(ingress, credentials, need) },
-    ...(features.dispatch ? { containerHarness: containerHarness(baseUrl, need) } : {}),
-    ...(features.inboxPush ? { inbox: { senders: [{ name: "dispatch", tokenRef: "DISPATCH_INBOX_TOKEN", userId }] } } : {}),
+    ...(features.inboxPush ? { inbox: { senders: [{ name: "inbox", tokenRef: "INBOX_TOKEN", userId }] } } : {}),
   };
-  if (features.inboxPush) need("DISPATCH_INBOX_TOKEN");
+  if (features.inboxPush) need("INBOX_TOKEN");
+  if (baseUrl) need("ANTHROPIC_ENDPOINT_URL");
   if (features.browser) {
     tenant.containerBrowser = { secretFile: BROWSER_MASTER_FILE, voices: { chat: { port: PORTS.browser, egress: [...(answers.browserEgress ?? [])] } } };
   }
@@ -266,15 +267,6 @@ function ingressBlock(ingress, credentials, need) {
   if (ingress.kind === "acme" && ingress.email) block.email = ingress.email;
   if (ingress.kind === "tunnel") { need("TUNNEL_TOKEN"); block.tunnelTokenRef = "TUNNEL_TOKEN"; }
   return block;
-}
-
-// What the coding agents are handed in their environment: the API key under the name omp reads it by, and the endpoint in front of it (`ANTHROPIC_BASE_URL`) when
-// the installation has one. The admin adds whatever another agent needs (OPENAI_API_KEY for codex) from Settings; a pull request needs nothing
-// here, GitHub is connected once in the Repositories area.
-function containerHarness(baseUrl, need) {
-  if (!baseUrl) return { workerEnv: { ANTHROPIC_API_KEY: "ANTHROPIC_API_KEY" } };
-  need("ANTHROPIC_ENDPOINT_URL");
-  return { workerEnv: { ANTHROPIC_API_KEY: "ANTHROPIC_API_KEY", ANTHROPIC_BASE_URL: "ANTHROPIC_ENDPOINT_URL" } };
 }
 
 /** The port a stdio browser mount drives (`--browserUrl http://127.0.0.1:<port>`), or null. */
@@ -331,7 +323,7 @@ service it runs, one archive for each person and one for the group.
 ### Two archives
 
 - **The person's archive** (\`memory\`) holds what the agents working for them have learned: preferences, decisions, people, projects. It is one archive with no
-  \`bank_id\`; every voice of the person reads all of it, and a coding agent they dispatch writes to the same one. Memories carry tags (\`client:<name>\`,
+  \`bank_id\`; every voice of the person reads and writes all of it. Memories carry tags (\`client:<name>\`,
   \`project:<repo>\`); a write by a voice that works for a client gets \`client:<name>\` automatically. To narrow a recall pass \`tags\` with \`tags_match: any\`; never filter by default.
 - **The group archive** (\`team-memory\`) is what everyone on this installation shares. Read it when a question is about shared work. Writing there always shows
   the approval card and happens only on the person's tap: a "yes" typed in the chat is not a yes. Propose a group memory only for shared work (a convention, a

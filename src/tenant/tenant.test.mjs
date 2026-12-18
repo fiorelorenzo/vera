@@ -105,25 +105,6 @@ test("an unknown top-level key fails the load, naming the key", () => {
   }
 });
 
-// A repository is shared with roles (or everyone) or owned by people, never both.
-test("owners and roles on one repository fail the load", () => {
-  const tenant = parseYaml(readFileSync(join(HERE, "tenant.example.yaml"), "utf8"));
-  const load = (repos) => {
-    const dir = tenantDirWith(stringifyYaml({ ...tenant, dispatch: { ...(tenant.dispatch ?? {}), repos } }));
-    try {
-      return loadTenant(dir);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  };
-  assert.throws(() => load([{ url: "https://github.com/acme/widgets", owners: ["ann@example.com"], roles: ["member"] }]), /either shared with roles or owned by people, not both/);
-  assert.throws(() => load([{ url: "https://github.com/acme/widgets", owners: [] }]), /owners/);
-  assert.throws(() => load([{ url: "https://github.com/acme/widgets", owners: ["ann@example.com", " ANN@example.com "] }]), /twice/);
-  assert.throws(() => load([{ url: "https://github.com/acme/widgets", owners: ["not an email"] }]), /email/);
-  const ok = load([{ url: "https://github.com/acme/widgets", owners: [" Ann@Example.com "] }, { url: "https://github.com/acme/gadgets", roles: ["member"] }]);
-  assert.deepEqual(ok.dispatch.repos[0].owners, ["ann@example.com"], "owners are trimmed and lower-case");
-});
-
 test("an unknown nested key fails the load, naming the key", () => {
   const tenant = parseYaml(readFileSync(join(HERE, "tenant.example.yaml"), "utf8"));
   tenant.persona.middleName = "typo'd in";
@@ -731,8 +712,6 @@ test("a key the schema does not know is refused, one that used to exist included
   const cases = [
     [["deploy", "profile"], "compose"],
     [["deploy", "credentialRoot"], "/srv/vera/example/secrets"],
-    [["dispatch", "sandbox"], "bubblewrap"],
-    [["dispatch", "protectedBranches"], ["main"]],
     [["skills", "groups"], []],
     [["features", "answerFromHead"], true],
     [["gates", "publicUrl"], "https://gates.example.test"],
@@ -1141,14 +1120,14 @@ test("skillTrees defaults to both on with every voice, and names only voices the
   const dir = exampleWith(() => {});
   try {
     const tenant = loadTenant(dir);
-    assert.deepEqual(tenant.skillTrees, { head: true, workers: true });
+    assert.deepEqual(tenant.skillTrees, { head: true });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-  const narrowed = exampleWith((t) => { t.skillTrees = { head: false, workers: false, voices: [t.voices[0].id] }; });
+  const narrowed = exampleWith((t) => { t.skillTrees = { head: false, voices: [t.voices[0].id] }; });
   try {
     const tenant = loadTenant(narrowed);
-    assert.deepEqual(tenant.skillTrees, { head: false, workers: false, voices: [tenant.voices[0].id] });
+    assert.deepEqual(tenant.skillTrees, { head: false, voices: [tenant.voices[0].id] });
   } finally {
     rmSync(narrowed, { recursive: true, force: true });
   }

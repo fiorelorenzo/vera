@@ -90,12 +90,12 @@ test("the exported JSON Schema carries the metadata on every property node", () 
   visit(schema, "");
   assert.deepEqual(missing, []);
 
-  const dispatch = schema.properties.dispatch.properties;
-  assert.equal(dispatch.maxLiveRuns.default, 2);
-  assert.equal(dispatch.maxLiveRuns.maximum, 16);
-  assert.equal(dispatch.maxLiveRuns.type, "integer");
-  assert.equal(dispatch.maxLiveRuns["x-vera"].help.en, "How many runs may be live at once on this machine.", "the zod .describe() text is the English help");
-  assert.equal(dispatch.maxLiveRuns.description, dispatch.maxLiveRuns["x-vera"].help.en);
+  const gates = schema.properties.gates.properties;
+  assert.equal(gates.pendingTtlHours.default, 48);
+  assert.equal(gates.pendingTtlHours.maximum, 720);
+  assert.equal(gates.pendingTtlHours.type, "integer");
+  assert.equal(gates.pendingTtlHours["x-vera"].help.en, "Hours before an unanswered question is closed as expired.", "the zod .describe() text is the English help");
+  assert.equal(gates.pendingTtlHours.description, gates.pendingTtlHours["x-vera"].help.en);
   assert.deepEqual(schema.properties.features.properties.dispatch["x-vera"].services, ["dispatch"]);
   assert.ok(schema.required.includes("persona") && !schema.required.includes("owner"));
 });

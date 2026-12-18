@@ -605,10 +605,10 @@ const server = createServer(async (req, res) => {
   // tenant route, never by the model: the same shared key as the chat routes above, checked before
   // the body is read. The route answers with the status it decides (`head-gate-route.mjs`).
   const headRoutes = {
-    "/head/gate": [headGate, ["dispatch.use", "browser.use"]],
-    "/head/gate/link": [headGateLink, ["dispatch.use", "browser.use"]],
-    "/head/gate/form": [headGateForm, "dispatch.use"],
-    "/head/gate/answer": [headGateAnswer, "dispatch.use"],
+    "/head/gate": [headGate, ["settings.write", "browser.use"]],
+    "/head/gate/link": [headGateLink, ["settings.write", "browser.use"]],
+    "/head/gate/form": [headGateForm, "settings.write"],
+    "/head/gate/answer": [headGateAnswer, "settings.write"],
     "/head/handoff/request": [handoffMcp.headRoutes.request, "browser.use"],
     "/head/handoff/machine": [handoffMcp.headRoutes.machine, "browser.use"],
     "/head/screen/status": [screenRoute.status, "browser.use"],
@@ -664,7 +664,7 @@ const server = createServer(async (req, res) => {
     "/head/asks": { list: true },
     "/head/ask/secret": { cap: "browser.use", run: (payload, caller) => headAsks.submitSecret(payload, caller) },
     "/head/ask/secret/cancel": { cap: "browser.use", run: (payload, caller) => headAsks.cancelSecret(payload, caller) },
-    "/head/ask/gate": { cap: "dispatch.use", run: (payload, caller) => headAsks.answerGate(payload, caller) },
+    "/head/ask/gate": { cap: "settings.write", run: (payload, caller) => headAsks.answerGate(payload, caller) },
   };
   // An open head learns that its questions changed from this stream, not from its next poll. It carries no question: the head
   // refetches its own list, which is scoped to the signed identity above, so one person's stream says nothing of another's.
@@ -679,7 +679,7 @@ const server = createServer(async (req, res) => {
     let checked;
     try {
       const passwords = authorizeHead(req.headers, "browser.use");
-      checked = passwords.ok ? passwords : authorizeHead(req.headers, "dispatch.use");
+      checked = passwords.ok ? passwords : authorizeHead(req.headers, "settings.write");
     } catch (e) {
       log(`head ask stream: identity could not be checked: ${e.message}`);
       return refuse(503, { ok: false, code: "no-identity", reason: "this service cannot tell who is asking, so it answers nobody" });
@@ -727,7 +727,7 @@ const server = createServer(async (req, res) => {
     }
     try {
       const answer = askRoute.list
-        ? await headAsks.list(checked.caller, { password: authorizeHead(req.headers, "browser.use").ok, gate: authorizeHead(req.headers, "dispatch.use").ok })
+        ? await headAsks.list(checked.caller, { password: authorizeHead(req.headers, "browser.use").ok, gate: authorizeHead(req.headers, "settings.write").ok })
         : await askRoute.run(payload, checked.caller);
       return reply(answer.status, answer.body);
     } catch (e) {

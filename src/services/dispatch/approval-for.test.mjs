@@ -1,4 +1,4 @@
-// How a run's omp is told to ask: what its person chose (the Settings service's answer, asked as them), cut to their role against the tenant file as it is now, and the strictest mode
+// How a run's omp is told to ask: what its person chose (the Settings service's answer, asked as them) and the strictest mode
 // where the Settings service cannot say. Two people on the same installation are started with different approval.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
@@ -17,8 +17,6 @@ mkdirSync(join(home, ".local/state/agent-pickup/runs"), { recursive: true });
 const tenant = buildTenant({ domain: "vera.example.test", adminEmail: OWNER.email, adminUserId: OWNER.userId, features: "minimal" });
 tenant.features.settings = true;
 tenant.credentials.SETTINGS_API_KEY ??= "settings.token";
-// Ann is held to `always-ask` and may name no command that never asks; Bob is in no role and holds nothing back.
-tenant.roles = [{ name: "juniors", capabilities: {}, members: ["ann@example.com"], grants: ["dispatch.use"], approval: { maxMode: "always-ask", allowPatterns: false } }];
 for (const [rel, text] of Object.entries(tenantFiles(tenant))) {
   mkdirSync(dirname(join(tenantDir, rel)), { recursive: true });
   writeFileSync(join(tenantDir, rel), text);
@@ -44,12 +42,6 @@ test("two people are started with different approval: each is asked as themself,
   assert.deepEqual(bob, chose["u-bob"]);
   assert.deepEqual(cat, chose["u-cat"]);
   assert.deepEqual(asked, [{ userId: "u-bob", email: "bob@example.com" }, { userId: "u-cat", email: "cat@example.com" }]);
-});
-
-test("a person's role cuts what they chose, against the tenant file as it is now: a mode looser than the cap is the cap, and commands that never ask are not applied", async () => {
-  chose["u-ann"] = { mode: "yolo", ask: [], allow: ["pnpm test*"], restrictedFolders: [] };
-  const ann = await dispatch.approvalFor(record("u-ann", "ann@example.com"));
-  assert.deepEqual(ann, { mode: "always-ask", ask: [], allow: [], restrictedFolders: [] });
 });
 
 test("when the Settings service cannot say, the run asks for every write and command, whatever the default is, and keeps the default's lists", async () => {

@@ -64,12 +64,11 @@ import { gitRemoteNote, openPullRequestStep } from "./git-note.mjs";
 import { assertCardFits, cardOf, cardSection, workflowOf } from "./repo-card.mjs";
 import { finishNotice } from "./finish-notice.mjs";
 import { ownsRecord, stampOf } from "../../tenant/scope.mjs";
-import { canUseRepo } from "../../tenant/capabilities.mjs";
 import { ompState } from "../../agents/agent-state.mjs";
 import { agentContainerFromEnv } from "../../agents/agent-container.mjs";
 import { awaitControlResult, controlPathOf, isSubagentId, sendControl } from "../../agents/run-control.mjs";
 import { KEY_ENV_NAMES } from "../../agents/pool-env.mjs";
-import { ompSettingsOf } from "../../agents/omp-config.mjs";
+import { OMP_DEFAULT_SETTINGS } from "../../agents/omp-config.mjs";
 import { safeGitSync, worktreeGitSync } from "../../agents/safe-git.mjs";
 import { supervisorAlive } from "./supervisor-alive.mjs";
 import { tenantDir } from "./tenant-dir.mjs";
@@ -184,10 +183,9 @@ function freshTenant() {
 
 async function repoMap(identifier = "a repo", caller) {
   const listed = (await runner().listRepos());
-  // A repository added from Settings may be offered to chosen roles only. A personal one to its owners only, and a folder the clone sync is removing to nobody (read per call).
-  const current = freshTenant();
+  // A folder the clone sync is removing is offered to nobody (read per call).
   const leaving = leavingRepos(repoSyncStateFile(HOME));
-  return new Map(listed.repos.filter((r) => canUseRepo(current, whoOf(caller), r.name, { leaving })).map((r) => [r.name, { path: r.path }]));
+  return new Map(listed.repos.filter((r) => !leaving.has(r.name)).map((r) => [r.name, { path: r.path }]));
 }
 
 // The repo resolution `dispatch_repo_task` (kind: "task", below) needs: a name or absolute path of a
@@ -1668,13 +1666,13 @@ async function internalMaterialize(identifier) {
     let library = null;
     if (offersLibrary(record.kind ?? "issue")) {
       try {
-        library = (await runLibrary()?.view(identifier, record.userId ?? null, { machine: freshTenant().skills?.machine ?? null })) ?? null;
+        library = (await runLibrary()?.view(identifier, record.userId ?? null)) ?? null;
       } catch (e) {
         log(`LIBRARY SETUP FAILED ${identifier}: ${String(e.message || e).slice(0, 200)}`);
       }
     }
-    // What omp is configured with: the installation's settings as the file holds them now, so a change in Settings is what the next run starts with.
-    const agent = ompSettingsOf(freshTenant());
+    // What omp is configured with: the settings every run starts from (the tenant file no longer carries any).
+    const agent = OMP_DEFAULT_SETTINGS;
     const approval = isResearch ? null : await approvalFor({ ...record, identifier });
     const started = (await runner().startWorker({
       runId: record.runId,

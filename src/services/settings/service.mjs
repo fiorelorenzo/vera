@@ -60,12 +60,11 @@ const { readIdentityKey, identityKeyFile } = await import("../../secrets/identit
 const identityFile = process.env.VERA_IDENTITY_KEY_FILE ?? identityKeyFile(id);
 const access = await loadAccess({ tenantFile: join(tenantDir, "tenant.yaml"), identityKey: () => readIdentityKey(identityFile) });
 
-const { settings, accounts, approvals, linkedAccounts, googleAccounts, backups, updates, health, where } = await wireSettings({ tenant, tenantDir, can: access.can });
+const { settings, accounts, linkedAccounts, googleAccounts, backups, updates, health, where } = await wireSettings({ tenant, tenantDir, can: access.can });
 
 const server = createServer({
   settings,
   accounts,
-  approvals,
   linkedAccounts,
   googleAccounts,
   backups,
@@ -74,15 +73,6 @@ const server = createServer({
   bearer: () => {
     try {
       return readFileSync(keyFile, "utf8").trim();
-    } catch {
-      return "";
-    }
-  },
-  // The skills service's own bearer opens one route (`POST /v1/github/skills-token`); read at each call, since the service makes its file at its first start.
-  skillsBearer: () => {
-    try {
-      const ref = tenant.credentials.SKILLS_API_KEY;
-      return ref ? readFileSync(resolveCredentialPath(clientsDir(), tenant, ref), "utf8").trim() : "";
     } catch {
       return "";
     }

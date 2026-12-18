@@ -9,8 +9,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { optIn } from "../../deploy/test-sandbox/prerequisites.mjs";
 import { OmpRpcClient } from "./omp-rpc/index.mjs";
-import { parseTenantText } from "../tenant/tenant.mjs";
-import { ompConfigOf, ompSettingsOf } from "./omp-config.mjs";
+import { OMP_DEFAULT_SETTINGS, ompConfigOf } from "./omp-config.mjs";
 import { stageOmpContainerDir } from "./agent-stage.mjs";
 import { ompLaunch, sessionModelRef } from "./harnesses.mjs";
 import { removeStaged } from "./worker-skills.mjs";
@@ -18,15 +17,13 @@ import { removeStaged } from "./worker-skills.mjs";
 const REAL_OMP = process.env.VERA_REAL_OMP;
 const OMP_TIER = optIn("VERA_REAL_OMP", "the path of the real omp binary");
 const HERE = dirname(fileURLToPath(import.meta.url));
-const FIXTURE = readFileSync(join(HERE, "..", "tenant", "tenant.homebase.fixture.yaml"), "utf8");
-const tenantWith = (agent) => parseTenantText(`${FIXTURE}\ndispatch:\n  agent: ${JSON.stringify(agent)}\n`);
-
+const anthropic = (id) => ({ selector: `anthropic/${id}`, provider: "anthropic", plan: null });
 /** What the real omp reports for a run staged with `agent`: `{ model: "<provider>/<id>", thinking }`. */
 async function reported(agent) {
   const stage = mkdtempSync(join(tmpdir(), "omp-config-real-"));
   const home = mkdtempSync(join(tmpdir(), "omp-config-real-home-"));
   try {
-    const staged = stageOmpContainerDir({ stageDir: stage, identifier: "REAL-1", config: ompConfigOf(ompSettingsOf(tenantWith(agent))), mcp: "{\"mcpServers\":{}}" });
+    const staged = stageOmpContainerDir({ stageDir: stage, identifier: "REAL-1", config: ompConfigOf({ ...OMP_DEFAULT_SETTINGS, ...agent }), mcp: "{\"mcpServers\":{}}" });
     const launch = ompLaunch({ ompGate: join(HERE, "omp-gate-extension.mjs"), ompAgentConfig: staged.config, ompMcpFile: staged.mcp });
     const client = new OmpRpcClient({ command: launch.command, args: launch.args, cwd: stage, env: { ...launch.env, HOME: home, PATH: `${dirname(REAL_OMP)}:/usr/bin:/bin`, ANTHROPIC_API_KEY: "unused" }, inheritEnv: false, ownGroup: true });
     try {
@@ -44,8 +41,8 @@ async function reported(agent) {
 }
 
 test("the real omp starts on a generated config.yml and reports the configured model and thinking level; other settings, other model", { skip: OMP_TIER, timeout: 120_000 }, async () => {
-  assert.deepEqual(await reported({ models: { default: "claude/claude-sonnet-5" }, thinking: "low" }), { model: "anthropic/claude-sonnet-5", thinking: "low" });
-  assert.deepEqual(await reported({ models: { default: "claude/claude-opus-5", smol: "claude/claude-haiku-4-5-20251001" }, thinking: "xhigh" }), { model: "anthropic/claude-opus-5", thinking: "xhigh" });
+  assert.deepEqual(await reported({ models: { default: anthropic("claude-sonnet-5") }, thinking: "low" }), { model: "anthropic/claude-sonnet-5", thinking: "low" });
+  assert.deepEqual(await reported({ models: { default: anthropic("claude-opus-5"), smol: anthropic("claude-haiku-4-5-20251001") }, thinking: "xhigh" }), { model: "anthropic/claude-opus-5", thinking: "xhigh" });
 });
 
 /** A real omp in an empty home, started as the supervisor starts a run's: `{ env }` is what it is given (a key, or nothing). */

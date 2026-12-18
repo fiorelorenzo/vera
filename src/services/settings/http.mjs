@@ -42,25 +42,7 @@
 //   POST   /v1/browsers/:name/accounts/confirm  { host, account? } a site the person says they are signed in to, kept as a note
 //   POST   /v1/browsers/:name/cookies/preview   { text } what an import would do, counts only
 //   POST   /v1/browsers/:name/cookies    { text } puts a cookie export into the profile: counts back, never a value
-//   GET    /v1/repos                     the repositories the coding agents work on, each with how it stands, or `enabled: false` with the reason
-//   POST   /v1/repos                     { url } or { urls } adds repositories by their addresses in one change (201): the caller's own (`repositories.add`), or with { shared: true, roles? } shared ones (`settings.write`)
-//   PUT    /v1/repos/:name               { roles: string[] | null } changes who is offered it (null: every role)
-//   DELETE /v1/repos/:name               removes a shared one, or takes the caller out of a personal one's owners (the entry goes with the last)
-//   GET    /v1/github                    the installation's GitHub app (live check, where it is installed) and the caller's own GitHub connection, never a token or a secret
-//   GET    /v1/github/repositories[?fresh=1]  the repositories the app is installed on that the caller's own GitHub can push to, marked added, shared or available against the list, reused a minute (`fresh=1` asks GitHub again); needs repositories.add; 409 no_app or not_connected
-//   POST   /v1/github/recheck           forgets what was cached of the app, where it is installed and what each person may do, so the next read asks GitHub again (the area calls it on coming back from GitHub's install page and on "check again")
-//   POST   /v1/github/app/start         { org?, name?, host? } the manifest an administrator's browser posts to GitHub to make the app, with the single-use state and binding of the callback
-//   POST   /v1/github/callbacks/app      { code, state, binding } the head's callback after GitHub made the app: converts the code and seals the app. Bearer only: no signed-in person at that moment
-//   DELETE /v1/github/app                forgets the app and every person's tokens (the app stays on GitHub)
-//   POST   /v1/github/user/start        { returnTo? } GitHub's authorize address for the caller's own connection, with the state and binding
-//   POST   /v1/github/callbacks/user     { code, state, binding } the head's callback after a person authorised the app: seals their tokens. Bearer only
-//   DELETE /v1/github/user               disconnects the caller's own GitHub and revokes its token
-//   POST   /v1/github/access             { repo, host? } for the dispatch service: may the caller have a run on it (the app is installed there and their own GitHub can push)
-//   POST   /v1/github/run-token          { repo, host?, access? } for the dispatch service: an installation token of the app narrowed to that one repository: `access` read (the default, contents and pull requests read: what an agent can reach) or write (contents and pull requests write: only the dispatch service's push bridge holds it)
 //   GET    /v1/accounts/route?service=&model=  ALSO for the websearch service, with ITS OWN bearer (WEBSEARCH_API_KEY; the only route that bearer opens) and the identity the head signed for the audience `websearch`, forwarded as it came: which accounts that person may spend for `web_research` (`account` is ignored under that bearer)
-//   POST   /v1/github/skills-token       (no body, no identity) for the skills service, with ITS OWN bearer (SKILLS_API_KEY; the only route that bearer opens): the same, contents write, on the tenant's skills.repo (404 no_skills_repo without one)
-//   POST   /v1/github/clone-token        { repo, host? } for the dispatch service: the same, contents read only, for the clone and fetch (no person is asked about)
-//   POST   /v1/github/pull-request       { repo, host?, head, base?, title, body?, draft? } for the dispatch service: opens it with the caller's own user token
 //   GET    /v1/logos/connector/:name     the picture of a connector (the icon its server declares, else its host's favicon), or 404: the page draws a letter mark
 //   GET    /v1/logos/site/:profile/:host the picture of one of the sites a browser profile is signed in to (its own favicon), or 404; bytes, not JSON, served inert
 //   POST   /v1/connectors/test           { url, key? }, { catalog, key? } or { server } does the address (a catalog entry's, or a saved connector's with its saved key) answer like an MCP server; a saved connector's outcome is kept as its last check
@@ -107,8 +89,6 @@
 //   GET    /v1/accounts/route?service=&model=&account=  { service, autoSwitch, accounts: [{ id, prefix }] }: the accounts a turn may spend FOR THAT MODEL, in order (the one named first; one only when the person turned the switch off); the head's own read, per turn
 //   GET    /v1/accounts/preferences      { preferences: { claude, codex } } each { autoSwitch, account }: the caller's own, switching to another account when one reaches its limit
 //   PUT    /v1/accounts/preferences      { service, autoSwitch?, account? } sets the caller's own; an account the caller does not hold is refused (404)
-//   GET    /v1/approvals                 the caller's own approval settings for their assignments, what they set, the default, what their role allows and what a run of theirs is started with (`dispatch.use`)
-//   PUT    /v1/approvals                 { mode?, ask?, allow?, restrictedFolders? } changes the caller's own, each a value or null (the default); what the role does not allow is a 422
 //
 // A request body is JSON of at most 4 MB and is never logged (the log line holds the method, the path and the status); a response is never cached.
 import { createServer as createHttpServer } from "node:http";
@@ -126,7 +106,6 @@ const PROFILE = /^[a-z][a-z0-9-]{1,31}$/;
 const SERVER_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const CATALOG_ID = /^[a-z][a-z0-9-]{1,30}$/;
 const SITE_HOST = /^[a-z0-9.-]{4,253}$/;
-const REPO_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$/;
 const FLOW_ID = /^[0-9a-f]{24}$/;
 
 class HttpError extends Error {
@@ -184,12 +163,10 @@ const LOGO_HEADERS = {
  * @param {{
  *   settings: ReturnType<import("./settings.mjs").createSettings>,
  *   accounts?: ReturnType<import("./accounts.mjs").createAccounts>,
- *   approvals?: ReturnType<import("./approvals.mjs").createApprovals>,
  *   backups?: ReturnType<import("./backups.mjs").createBackups>,
  *   updates?: ReturnType<import("./updates.mjs").createUpdates>,
  *   health?: ReturnType<import("./health.mjs").createHealth>,
  *   bearer: () => string,
- *   skillsBearer?: () => string,
  *   websearchBearer?: () => string,
  *   identifyWebsearch?: (headers: Record<string, unknown>) => { ok: true, caller: { email: string, userId?: string } } | { ok: false, status: number, reason: string },
  *   linkedAccounts?: ReturnType<import("./linked-accounts.mjs").createLinkedAccounts>,
@@ -198,7 +175,7 @@ const LOGO_HEADERS = {
  *   log?: (line: object) => void,
  * }} options
  */
-export function createServer({ settings, accounts, approvals, linkedAccounts, googleAccounts, backups, updates, health, bearer, skillsBearer = () => "", websearchBearer = () => "", identifyWebsearch = () => ({ ok: false, status: 401, reason: "no identity for the websearch service" }), identify, log = () => {} }) {
+export function createServer({ settings, accounts, linkedAccounts, googleAccounts, backups, updates, health, bearer, websearchBearer = () => "", identifyWebsearch = () => ({ ok: false, status: 401, reason: "no identity for the websearch service" }), identify, log = () => {} }) {
   return createHttpServer(async (req, res) => {
     const started = Date.now();
     const url = new URL(req.url ?? "/", "http://localhost");
@@ -218,12 +195,6 @@ export function createServer({ settings, accounts, approvals, linkedAccounts, go
       const key = bearer();
       const given = auth.startsWith("Bearer ") ? auth.slice(7) : "";
       if (!key || !given || !sameSecret(given, key)) {
-        // The skills service's own bearer opens one route, the token of the skills repository, and nothing else: it signs no identity, so no other route would take it.
-        const skillsKey = skillsBearer();
-        if (req.method === "POST" && url.pathname === "/v1/github/skills-token" && skillsKey && given && sameSecret(given, skillsKey)) {
-          who = "skills-service";
-          return send(200, await settings.github.skillsToken());
-        }
         // The websearch service's own bearer opens one route, the accounts a person may spend, and only for the identity the head signed for it (audience `websearch`) that the service
         // forwards unchanged: it holds no key that signs a person, so a forged or Settings-audience identity is refused here.
         const websearchKey = websearchBearer();
@@ -234,13 +205,6 @@ export function createServer({ settings, accounts, approvals, linkedAccounts, go
           return send(200, await accounts.route(forwarded.caller, url.searchParams.get("service"), { model: url.searchParams.get("model") ?? undefined }));
         }
         throw new HttpError(401, "the key is wrong", "unauthorized");
-      }
-      // The two callbacks of the GitHub flows. The head has no signed-in person when GitHub sends the browser back, so there is no identity to check: the bearer says it is
-      // the head, and the person is the one the single-use state names (`github.mjs`).
-      if (req.method === "POST" && (url.pathname === "/v1/github/callbacks/app" || url.pathname === "/v1/github/callbacks/user")) {
-        who = "github-callback";
-        const body = await readJson(req);
-        return send(200, url.pathname.endsWith("/app") ? await settings.github.completeApp(body) : await settings.github.completeUser(body));
       }
       const identity = identify(req.headers);
       if (!identity.ok) throw new HttpError(identity.status, identity.reason, identity.status === 401 ? "unauthorized" : "forbidden");
@@ -332,27 +296,6 @@ export function createServer({ settings, accounts, approvals, linkedAccounts, go
         if (req.method === "POST" && seg.length === 4 && seg[2] === "accounts" && seg[3] === "confirm" && PROFILE.test(seg[1])) return send(200, await settings.browsers.confirm(caller, seg[1], await readJson(req)));
         if (req.method === "POST" && seg.length === 4 && seg[2] === "cookies" && seg[3] === "preview" && PROFILE.test(seg[1])) return send(200, await settings.browsers.preview(caller, seg[1], await readJson(req)));
       }
-      if (seg[0] === "repos") {
-        if (req.method === "GET" && seg.length === 1) return send(200, await settings.repos.list(caller));
-        if (req.method === "POST" && seg.length === 1) return send(201, await settings.repos.add(caller, await readJson(req)));
-        if (req.method === "PUT" && seg.length === 2 && REPO_NAME.test(seg[1])) return send(200, await settings.repos.setRoles(caller, seg[1], await readJson(req)));
-        if (req.method === "DELETE" && seg.length === 2 && REPO_NAME.test(seg[1])) return send(200, await settings.repos.remove(caller, seg[1]));
-      }
-      if (seg[0] === "github") {
-        if (seg.length === 1 && req.method === "GET") return send(200, await settings.github.show(caller));
-        if (seg.length === 2 && seg[1] === "repositories" && req.method === "GET") return send(200, await settings.github.reachable(caller, { fresh: url.searchParams.get("fresh") === "1" }));
-        if (seg.length === 2 && seg[1] === "recheck" && req.method === "POST") return send(200, await settings.github.recheck(caller));
-        if (seg.length === 3 && seg[1] === "app" && seg[2] === "start" && req.method === "POST") return send(200, await settings.github.startApp(caller, await readJson(req)));
-        if (seg.length === 2 && seg[1] === "app" && req.method === "DELETE") return send(200, await settings.github.removeApp(caller));
-        if (seg.length === 3 && seg[1] === "user" && seg[2] === "start" && req.method === "POST") return send(200, await settings.github.startUser(caller, await readJson(req)));
-        if (seg.length === 2 && seg[1] === "user" && req.method === "DELETE") return send(200, await settings.github.disconnectUser(caller));
-        if (seg.length === 2 && req.method === "POST") {
-          if (seg[1] === "access") return send(200, await settings.github.access(caller, await readJson(req)));
-          if (seg[1] === "run-token") return send(200, await settings.github.runToken(caller, await readJson(req)));
-          if (seg[1] === "clone-token") return send(200, await settings.github.cloneToken(caller, await readJson(req)));
-          if (seg[1] === "pull-request") return send(200, await settings.github.pullRequest(caller, await readJson(req)));
-        }
-      }
       if (req.method === "POST" && seg[0] === "connectors" && seg[1] === "test" && seg.length === 2) return send(200, await settings.testConnector(caller, await readJson(req)));
       // The catalog of supported connectors, the probe of one by its address, what its tools would do by default, the
       // classification of a custom connector's tools, and the last check of a connector (recorded by the head's own route only).
@@ -419,10 +362,6 @@ export function createServer({ settings, accounts, approvals, linkedAccounts, go
             if (seg.length === 4 && seg[3] === "address" && req.method === "POST") return send(200, await googleAccounts.address(caller, seg[2], await readJson(req)));
           }
         }
-      }
-      if (approvals !== undefined && seg[0] === "approvals" && seg.length === 1) {
-        if (req.method === "GET") return send(200, await approvals.read(caller));
-        if (req.method === "PUT") return send(200, await approvals.write(caller, await readJson(req)));
       }
       if (accounts !== undefined && seg[0] === "accounts") {
         if (seg.length === 1 && req.method === "GET") return send(200, await accounts.list(caller));

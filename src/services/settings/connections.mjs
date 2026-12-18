@@ -19,7 +19,6 @@ import { ChangeError } from "./changes.mjs";
 import { checkProblem } from "./connector-checks.mjs";
 import { CAPABILITY } from "./fields.mjs";
 import { isClientVoice, isMine, isPersonal, ownerOf } from "./personal.mjs";
-import { mayAddRepos } from "./repos.mjs";
 import { isInstallServer } from "./servers.mjs";
 
 const array = (value) => (Array.isArray(value) ? value : []);
@@ -164,8 +163,7 @@ export function createConnections({ current, can, change, undo, head, credential
       signIns,
       voices: usable.map((voice) => ({ id: voice.id, label: voice.label, client: isClientVoice(voice, servers) })),
       mounts: Object.fromEntries(mine.map((name) => [name, usable.filter((voice) => array(voice.servers).includes(name)).map((voice) => voice.id)])),
-      // `repositories`: the page offers its Repositories tab from this, with the rest of the page, rather than after the repository list (which asks GitHub) answers.
-      may: { supported: can(cur.tenant, email, CAPABILITY.addSupported), custom: can(cur.tenant, email, CAPABILITY.addCustom), browser: can(cur.tenant, email, CAPABILITY.addBrowser), repositories: mayAddRepos(cur.tenant, email, can) },
+      may: { supported: can(cur.tenant, email, CAPABILITY.addSupported), custom: can(cur.tenant, email, CAPABILITY.addCustom), browser: can(cur.tenant, email, CAPABILITY.addBrowser) },
       browsers: await browsers.list(caller, { own: true }),
     };
   }

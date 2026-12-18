@@ -22,17 +22,17 @@ export const EDITOR = { email: "editor@example.com", name: "Ed Editor", userId: 
 export const READER = { email: "reader@example.com", name: "Rae Reader", userId: "u-reader" };
 export const USERMGR = { email: "usermgr@example.com", name: "Uma Manager", userId: "u-usermgr" };
 export const NOBODY = { email: "nobody@example.com", name: "No Body", userId: "u-nobody" };
-// two people who may start coding-agent runs and nothing else (each connects their own GitHub).
+// two people who hold no capability of their own.
 export const ALICE = { email: "alice@example.com", name: "Alice Dev", userId: "u-alice" };
 export const BOB = { email: "bob@example.com", name: "Bob Dev", userId: "u-bob" };
 // A person who names and grants the keys machines read, and may see the Settings area, and holds nothing else.
 export const KEEPER = { email: "keeper@example.com", name: "Kay Keeper", userId: "u-keeper" };
 
 const GRANTS = {
-  [ADMIN.email]: ["settings.read", "settings.write", "credentials.write", "users.manage", "dispatch.use", "secrets.write"],
+  [ADMIN.email]: ["settings.read", "settings.write", "credentials.write", "users.manage", "secrets.write"],
   [KEEPER.email]: ["settings.read", "secrets.write"],
-  [ALICE.email]: ["dispatch.use"],
-  [BOB.email]: ["dispatch.use"],
+  [ALICE.email]: [],
+  [BOB.email]: [],
   [EDITOR.email]: ["settings.read", "settings.write"],
   [READER.email]: ["settings.read"],
   [USERMGR.email]: ["settings.read", "users.manage"],
@@ -64,8 +64,7 @@ export function makeTenantDir() {
   mkdirSync(join(dir, "prompts", "voice"), { recursive: true });
   mkdirSync(join(dir, "legal"), { recursive: true });
   mkdirSync(join(dir, "brand"), { recursive: true });
-  // A `dispatch:` block of one default, so that a test of the repositories has the block a change edits.
-  writeFileSync(join(dir, "tenant.yaml"), `${readFileSync(FIXTURE, "utf8")}\ndispatch:\n  branchPrefix: dispatch\n`);
+  writeFileSync(join(dir, "tenant.yaml"), readFileSync(FIXTURE, "utf8"));
   writeFileSync(join(dir, "prompts", "voice", "chat.md"), "You are Aria.\n");
   const clients = join(scratch, "credentials");
   mkdirSync(join(clients, "homebase"), { recursive: true });
@@ -77,9 +76,6 @@ export function makeTenantDir() {
  * connects to anything (`resolveHost` below answers every name with a public address, and a real transport would then go there).
  */
 const unreachable = () => Object.assign(new Error("getaddrinfo ENOTFOUND (the tests of this package have no network)"), { code: "ENOTFOUND" });
-const offlineGithub = async () => {
-  throw unreachable();
-};
 const offlineFetch = async () => {
   throw unreachable();
 };
@@ -93,7 +89,7 @@ const offlineTransport = () => {
 };
 
 /** Everything wired together. `resolveHost` answers every name with a public address unless a test passes another. */
-export async function makeSettings({ executor = fakeExecutor(), rebuild = "queue", resolveHost = async () => [{ address: "93.184.216.34" }], env = {}, sharedRepo = false, browserProfilesFor, dispatchStatus, githubTransport = offlineGithub, githubNow, connectorTransport = offlineTransport, modelTransport = offlineTransport, proxyFetch = offlineFetch, can: canOf = can, connectorCatalog, tenantText, brokerFor = (engine) => engine } = {}) {
+export async function makeSettings({ executor = fakeExecutor(), rebuild = "queue", resolveHost = async () => [{ address: "93.184.216.34" }], env = {}, sharedRepo = false, browserProfilesFor, connectorTransport = offlineTransport, modelTransport = offlineTransport, proxyFetch = offlineFetch, can: canOf = can, connectorCatalog, tenantText, brokerFor = (engine) => engine } = {}) {
   const t = makeTenantDir();
   if (sharedRepo) {
     // The live layout: the tenants root is the repository, with other tenants beside this one.
@@ -117,6 +113,6 @@ export async function makeSettings({ executor = fakeExecutor(), rebuild = "queue
   const engine = openBroker({ tenantDir: t.dir, stateDir: join(state, "broker"), env: childEnv });
   // `brokerFor` puts something between Settings and the engine (the real HTTP surface and client, for a test of the door).
   const broker = await brokerFor(engine);
-  const settings = createSettings({ tenantId: "homebase", tenantDir: t.dir, store, audit, jobs, executor, scratchDir: state, can: canOf, env: childEnv, broker, resolveHost, ...(connectorCatalog ? { connectorCatalog } : {}), ...(browserProfilesFor ? { browserProfilesFor } : {}), ...(dispatchStatus ? { dispatchStatus } : {}), ...(githubTransport ? { githubTransport } : {}), ...(githubNow ? { githubNow } : {}), ...(connectorTransport ? { connectorTransport } : {}), ...(modelTransport ? { modelTransport } : {}), ...(proxyFetch ? { proxyFetch } : {}) });
+  const settings = createSettings({ tenantId: "homebase", tenantDir: t.dir, store, audit, jobs, executor, scratchDir: state, can: canOf, env: childEnv, broker, resolveHost, ...(connectorCatalog ? { connectorCatalog } : {}), ...(browserProfilesFor ? { browserProfilesFor } : {}), ...(connectorTransport ? { connectorTransport } : {}), ...(modelTransport ? { modelTransport } : {}), ...(proxyFetch ? { proxyFetch } : {}) });
   return { ...t, store, audit, jobs, executor, settings, broker: engine, env: childEnv, state };
 }

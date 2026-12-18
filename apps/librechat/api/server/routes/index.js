@@ -65,8 +65,6 @@ const tenantAsks = require('./tenantAsks');
 const tenantScreen = require('./tenantScreen');
 /** TENANT-ONLY (see routes/tenantSettings.js). Must never reach a pr/* branch. */
 const tenantSettings = require('./tenantSettings');
-/** TENANT-ONLY (see routes/tenantGithub.js). Must never reach a pr/* branch. */
-const tenantGithub = require('./tenantGithub');
 /** TENANT-ONLY (see routes/tenantConnectorCheck.js). Must never reach a pr/* branch. */
 const tenantConnectorCheck = require('./tenantConnectorCheck');
 /** TENANT-ONLY (see routes/tenantPostgresTest.js). Must never reach a pr/* branch. */
@@ -79,8 +77,6 @@ const tenantLibrary = require('./tenantLibrary');
 const tenantUsage = require('./tenantUsage');
 /** TENANT-ONLY (see routes/tenantAccounts.js). Must never reach a pr/* branch. */
 const tenantAccounts = require('./tenantAccounts');
-/** TENANT-ONLY (see routes/tenantApprovals.js). Must never reach a pr/* branch. */
-const tenantApprovals = require('./tenantApprovals');
 /** TENANT-ONLY (see routes/tenantQuickPrompts.js). Must never reach a pr/* branch. */
 const tenantQuickPrompts = require('./tenantQuickPrompts');
 /** TENANT-ONLY (see routes/tenantInvites.js). Must never reach a pr/* branch. */
@@ -106,14 +102,12 @@ module.exports = {
   tenantAsks,
   tenantScreen,
   tenantSettings,
-  tenantGithub,
   tenantConnectorCheck,
   tenantPostgresTest,
   tenantTeamSkills,
   tenantLibrary,
   tenantUsage,
   tenantAccounts,
-  tenantApprovals,
   tenantQuickPrompts,
   tenantInvites,
   tenantPeople,

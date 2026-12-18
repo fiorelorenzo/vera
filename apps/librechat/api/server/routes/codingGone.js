@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Vera no longer does coding work (docs/decisions.md), so the routes that served it answer 404 as if they did not exist:
  * the run panel (`/api/tenant/runs`), the GitHub connection (`/api/tenant/github`), the approval ledger (`/api/approvals`) and the
- * approval settings proxy (`/api/tenant/approvals`). The routers stay in the tree, unmounted, until the cards that delete them land.
+ * approval settings proxy (`/api/tenant/approvals`, whose router is gone). The routers of the run panel and of the GitHub connection stay in the tree, unmounted, until the cards that delete them land.
  */
 const GONE_PREFIXES = [
   '/api/approvals',

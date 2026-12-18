@@ -72,7 +72,7 @@ Every top-level key is listed here. `req` means the loader refuses the file with
 | `features` | yes | one switch per optional part of the product |
 | `credentials`, `secrets` | `credentials` yes | credential names and files; keys a paired machine may read |
 | `deploy`, `inbox`, `retention`, `spend`, `memory`, `gates` | no | ingress, inbound messages, conversation lifetime, allowances, memory tuning, question lifetimes |
-| `dispatch`, `containerBrowser`, `containerHarness` | no | coding agents, browser containers, the agents' environment |
+| `containerBrowser` | no | browser containers |
 | `settings`, `skills`, `artifacts`, `browserPanel`, `quickPrompts`, `skillTrees` | no | the blocks of the features of the same name |
 
 ### `id`, `owner`, `persona`
@@ -165,12 +165,12 @@ access:
 roles:
   - name: sales
     members: [sam@example.com]
-    grants: [dispatch.use]
+    grants: [browser.use]
     voices: [support]
     connectors: [crm]
 ```
 
-This is the model of who may do what; [multi-user.md](multi-user.md) explains it in full: grants (`settings.read`, `settings.write`, `credentials.write`, `users.manage`, `dispatch.use`, `browser.use`, `skills.create`, `connectors.add_supported`, `connectors.add_custom`, `browsers.add`, `repositories.add`, `secrets.write`), `sections`, `voicePicker`, `models`, `approval`, and what the loader refuses. `roles[].capabilities` and `roles[].system` carry the head's own per-feature and admin permissions (validated against the head's lists); a role holds exactly what it names. A role name must not be `user`, `admin`, `members` or `permissions`, and one person holds exactly one role. At most one role is `admin: true`, and it carries no grants of its own.
+This is the model of who may do what; [multi-user.md](multi-user.md) explains it in full: grants (`settings.read`, `settings.write`, `credentials.write`, `users.manage`, `browser.use`, `skills.create`, `connectors.add_supported`, `connectors.add_custom`, `browsers.add`, `secrets.write`), `sections`, `voicePicker`, `models`, and what the loader refuses. `roles[].capabilities` and `roles[].system` carry the head's own per-feature and admin permissions (validated against the head's lists); a role holds exactly what it names. A role name must not be `user`, `admin`, `members` or `permissions`, and one person holds exactly one role. At most one role is `admin: true`, and it carries no grants of its own.
 
 Roles are applied by the sync (`veractl apply --class sync --roles`), not at start, because the head has no yaml for custom roles. The head reads who holds a role from its environment, so a change of members is a render.
 
@@ -362,7 +362,7 @@ deploy:
   ingress: { kind: acme, email: ops@example.com }     # acme | internal | tunnel | none (install.md, Public access)
 inbox:
   senders:
-    - { name: dispatch, tokenRef: DISPATCH_INBOX_TOKEN, userId: "64f0c0ffee0000000000abcd", email: owner@example.com }
+    - { name: inbox, tokenRef: INBOX_TOKEN, userId: "64f0c0ffee0000000000abcd", email: owner@example.com }
 retention: { conversationsDays: 90, mode: all }       # 1 to 365 days; temporary | all
 spend:
   alerts: [0.8, 0.95]                                 # ascending shares of a window at which administrators are told
@@ -380,34 +380,7 @@ gates: { pendingTtlHours: 48, resolvedTtlDays: 7 }
 - `memory.loopbackPorts` needs `features.memory`. `memory.cleanup` merges duplicate memories on a schedule (`daily`, `weekly` or `off`; `at` is `HH:MM` in `locale.timezone`, else UTC; `staleExperienceDays` archives old experiences, 0 keeps all; facts about the world are never archived).
 - `gates`: how long an unanswered question stays open and how long an answered one is kept.
 
-### `dispatch`, `containerBrowser`, `containerHarness`
-
-```yaml
-dispatch:
-  worktreeRoot: ~/.local/state/agent-pickup/worktrees
-  repoRoots: [~/projects]            # scanned three levels deep for repositories
-  extraRepos: []
-  repos: [{ url: https://github.com/example-org/example-repo, roles: [member] }]
-  repoHost: github.example.com       # one GitHub Enterprise host besides github.com
-  branchPrefix: dispatch
-  maxLiveRuns: 2
-  port: 8319
-  askTimeoutMinutes: 30
-  eventsMaxBytes: 8388608
-  commitName: Example Bot
-  commitEmail: bot@example.com
-  setupCommands: { example-repo: pnpm install }
-  approval: { mode: yolo, ask: ["gh pr merge*"], allow: [], restrictedFolders: [] }
-  agent: { models: { default: claude/claude-opus-5 }, thinking: high, memory: { enabled: true }, rules: "Keep commits small.", skills: { enabled: true, ignored: [] } }
-  linearTokenFile: linear.token      # optional issue-tracker integration
-  linearTeamId: ...
-```
-
-Defaults are those shown where a value is given (`worktreeRoot`, `repoRoots`, `branchPrefix: dispatch`, `maxLiveRuns: 2`, `port: 8319`, `askTimeoutMinutes: 30`, `eventsMaxBytes: 8388608`, `approval.mode: yolo`). The service reads the block as each run starts, so a change applies to the next run.
-
-- `repos`: repositories the installation clones into the first `repoRoots` entry and keeps fetched, written by Settings and each person's Connections page. An entry has `roles` (who is offered it, none meaning everyone) or `owners` (emails: it is theirs alone), never both; two entries cannot clone into one folder name; a role named must exist. `repoHost` is the operator's. GitHub access is not a credential of the tenant file: the installation has one GitHub App ([install.md](install.md#repositories-and-github)).
-- `approval` is what a person's assignments ask for until they choose otherwise: `mode` (`always-ask-cached`, `always-ask`, `write`, `yolo`), `ask` (shell commands that always ask, `*` the only wildcard; the default names what changes something outside the branch or the machine), `allow` (commands that never ask) and `restrictedFolders` (folders where every call asks). `roles[].approval` and `access.member.approval` bound how far a person may loosen it.
-- `agent.models` takes the roles `default`, `smol`, `slow`, `plan`, `commit`, `task` and `vision`; each names a model of an `anthropic`, `openai` or `google` provider or a `subscription` provider. A model the providers do not list, a `bedrock`, `vertex` or `openai-compatible` provider, or an unknown role does not load. `agent.thinking` is `minimal`, `low`, `medium`, `high`, `xhigh`, `max` or `auto`. `agent.memory` takes `enabled`, `autoRecall`, `autoRetain`, `recallBudget` (`low`, `mid`, `high`) and `recallTimeoutMs`. `agent.rules` is put at the top of every brief. `agent.skills.ignored` names skills the agent does not use.
+### `containerBrowser`
 
 ```yaml
 containerBrowser:                    # required with features.browser, refused without it
@@ -417,8 +390,6 @@ containerBrowser:                    # required with features.browser, refused w
   created: { egress: [], portFrom: 8940, portTo: 8960 }                 # what a profile made in Settings is given
   # image, prefix, runtime (for example runsc), memory (2g), pidsLimit (512), cpus: optional
   # idleMinutes: minutes without a browser call before the broker stops a profile (default 15); the next call starts it again
-containerHarness:
-  workerEnv: { ANTHROPIC_API_KEY: ANTHROPIC_API_KEY }   # variable name -> credential name
 ```
 
 `containerBrowser.voices` has one entry per browser, named after a voice id or the profile a browser mount drives (its `identity`); the mount names the same port. `egress` lists the only hosts the browser may reach (`host`, `*.suffix`, optionally `:port`) or `public` for any host on the public internet, never a private or loopback address. `containerHarness` is refused without `features.dispatch`; it gives every coding agent its environment. A variable that changes where code is loaded from, and a credential that is a browser's bearer, are refused.
@@ -450,11 +421,13 @@ A grant names a person, a role, a surface (`machine:<id>`) or one run, and a rea
 | `artifacts` | `dir`, `retentionDays` (14), `noticeDays` (10, less than `retentionDays`), `maxBytes` (33554432, 64 KiB to 256 MiB) | `features.artifacts` |
 | `browserPanel` | `neverPicture` (host patterns the panel never photographs, added to a built-in list of password managers, banks and account pages), `neverPictureWords`, `pictures` (per browser mount, `on` or `off`), `machineProfiles` | `features.browserPanel` |
 | `quickPrompts` | `max` (4, 1 to 8), `fallback` (fixed prompts for a person with no conversation yet) | `features.quickPrompts` |
-| `skillTrees` | `head` (mount the shared and head trees into the head), `workers` (give a coding agent the shared and worker trees), `voices` (the voices that see the head's product skills; unset every voice, empty none) | always; it only narrows |
+| `skillTrees` | `head` (mount the shared and head trees into the head), `voices` (the voices that see the head's product skills; unset every voice, empty none) | always; it only narrows |
 
 ### Retired fields
 
 A field the product stops reading is listed in `src/tenant/retired-fields.mjs`. A file that still carries one loads: the loader drops the field before validation and logs one line naming it (`tenant.yaml: <file> "<path>" is retired and ignored; remove it`), and `veractl doctor` shows a `retired-fields` warning listing each so it can be removed from the tenants repository. A change made from Settings that adds one back is refused.
+
+Retired with the coding agents (LOR-1280): the `dispatch` block (repositories, `repoHost`, approval defaults, the agent's models and memory, the issue-tracker keys, the port), `containerHarness`, `skillTrees.workers`, `skills.machine`, a role's and `access.member`'s `approval`, and the grants `dispatch.use` and `repositories.add` (dropped from a role's `grants`). `features.dispatch` stays while the dispatch service does: it still answers the browser handoffs. An inbox sender keeps whatever name and `tokenRef` it has; a new install names its sender `inbox`.
 
 ## The settings schema
 

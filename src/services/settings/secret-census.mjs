@@ -5,7 +5,6 @@
 //   - the tenant's credentials (`credentials:`): a file of the tenant's credentials folder, or a `{ path }` of the shared folder; bare or an envelope bound to `<tenant>/<ref>`
 //   - a machine key (`secrets:`): a sealed file of its own bound to `<tenant>/secrets/<name>`, or an alias of a credential (a record with no value of its own)
 //   - a sealed file under `secrets/` that no key names any more (removing a name never deleted its file): an orphan, listed so a rekey still moves it
-//   - the GitHub App (`<state>/settings/github`): the app's `secrets` and each person's `tokens`, envelopes inside JSON records
 //   - the hosted accounts: a Google account's client file (sealed, in the credentials folder), its sign-in (the container's own file under `data/gws-accounts`), and the
 //     WhatsApp and Telegram sessions, which live in their container's volume (listed, never touched)
 import { readFileSync, readdirSync } from "node:fs";
@@ -20,7 +19,7 @@ import { credentialAad } from "../../secrets/vault.mjs";
 import { isPersonal, ownerOf } from "./personal.mjs";
 import { refsOfServer } from "./servers.mjs";
 
-/** The Settings service's own state directory for a tenant (`<state>/settings`, where `wire.mjs` keeps its audit trail and jobs and `github.mjs` its records). */
+/** The Settings service's own state directory for a tenant (`<state>/settings`, where `wire.mjs` keeps its audit trail and jobs). */
 export const settingsDirOf = (tenantId, env = process.env) => join(env.VERA_STATE_DIR ?? defaultStateDir(tenantId), "settings");
 
 /** The directories the records' stores are under, for this tenant, this environment and this Settings state directory. */
@@ -28,7 +27,6 @@ export function secretRoots({ tenant, env = process.env, settingsDir }) {
   return {
     credentials: credentialRootFor(tenant, clientsDir(env)),
     clients: clientsDir(env),
-    github: join(settingsDir, "github"),
     data: env.VERA_DATA ?? join(dirname(settingsDir), "data"),
   };
 }
@@ -112,24 +110,6 @@ export function censusOf({ tenant, roots }) {
         if (server.hosted[field]) records.push({ id: `hosted/${server.name}/${word}`, type: "hosted-account", ...held, origin: "hosted", note, store: { kind: "sealed-file", root: "credentials", path: server.hosted[field], aad: credentialAad(tenantId, server.hosted[field]) } });
       }
     }
-  }
-
-  // The GitHub App's records: what github.mjs keeps under <state>/settings/github, read here only to say where each envelope is.
-  const app = jsonOf(join(roots.github, "app.json"));
-  if (app && typeof app.secrets === "string") {
-    records.push({ id: "github/app", type: "github-app", ...held, origin: "github", note: "the GitHub App's client secret and private key", store: { kind: "sealed-field", root: "github", path: "app.json", field: "secrets", aad: credentialAad(tenantId, "github-app") } });
-  }
-  let users = [];
-  try {
-    users = readdirSync(join(roots.github, "users")).filter((name) => /^[0-9a-f]{40}\.json$/.test(name));
-  } catch {
-    // no one has connected a GitHub account
-  }
-  for (const name of users) {
-    const user = jsonOf(join(roots.github, "users", name));
-    if (!user || user.uid === undefined) continue;
-    const email = typeof user.email === "string" ? user.email.trim().toLowerCase() : "";
-    records.push({ id: `github/user/${name.slice(0, -".json".length)}`, type: "github-token", ...(email ? { class: "personal", owner: email, roles: [] } : held), origin: "github", note: "a person's own GitHub access and refresh tokens", store: { kind: "sealed-field", root: "github", path: `users/${name}`, field: "tokens", aad: credentialAad(tenantId, `github-user/${user.uid}`) } });
   }
   return records;
 }

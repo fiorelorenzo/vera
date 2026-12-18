@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { isMemoryServer, isOwnService, serviceGate, serviceGates } from "./service-servers.mjs";
 
 test("the installation's own services are told from connectors by name", () => {
-  assert.deepEqual(serviceGate({ name: "dispatch" }), { capability: "dispatch.use" });
+  assert.deepEqual(serviceGate({ name: "dispatch" }), { capability: "browser.use" });
   assert.deepEqual(serviceGate({ name: "skills" }), { section: "skills" });
   assert.deepEqual(serviceGate({ name: "watch" }), {});
   assert.equal(serviceGate({ name: "hindsight" }), null, "a server is not memory by its name");
@@ -13,7 +13,7 @@ test("the installation's own services are told from connectors by name", () => {
 
 test("serviceGates lists only the services among the servers, and the pickers leave out services and browser mounts", () => {
   const servers = [{ name: "dispatch" }, { name: "browser-sam" }, { name: "crm" }, { name: "pages" }];
-  assert.deepEqual(serviceGates(servers), { dispatch: { capability: "dispatch.use" }, pages: {} });
+  assert.deepEqual(serviceGates(servers), { dispatch: { capability: "browser.use" }, pages: {} });
   assert.deepEqual(servers.filter((server) => !isOwnService(server)).map((server) => server.name), ["crm"]);
 });
 

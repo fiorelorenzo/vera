@@ -48,7 +48,7 @@ const SUPERVISOR = join(HERE, "worker-supervisor.mjs");
 const GATE_BROKER = join(HERE, "..", "services", "escalation", "gate-store.mjs");
 const GATE_EXTENSION = join(HERE, "omp-gate-extension.mjs");
 
-/** Mirrors `DispatchSettingsSchema` in src/tenant/tenant.mjs; `worker-runner.test.mjs` asserts they agree. */
+/** The runner's settings: the tenant file no longer carries a `dispatch:` block (LOR-1280), so these are what a runner is built with. */
 export const DEFAULTS = {
   worktreeRoot: "~/.local/state/agent-pickup/worktrees",
   repoRoots: ["~/projects"],
@@ -231,7 +231,7 @@ function withOmpGate(staged, { stageDir, slug, askTimeoutMinutes, approval }) {
 
 /**
  * @param {Partial<typeof DEFAULTS> & { linearTokenFile?: string, linearTeamId?: string }} [given] - the tenant's `dispatch` block.
- * @param {{ linear?: ReturnType<typeof createLinear>, home?: string, tmpDir?: string, supervisorFile?: string, gateBrokerModule?: string, spawnFn?: typeof spawn, workerSkills?: false | { repoRoot?: string }, workerEnv?: () => Record<string, string>, githubClone?: (run: { remoteUrls: string[] }) => Promise<{ origin: string, token: string } | null> }} [deps] - `workerSkills: false` is the tenant's `skillTrees.workers: false`: the run gets no product skills. `workerEnv` is extra environment for the agent's process, evaluated at each start. `githubClone` answers, for a repository (its remotes), the read-only installation token its fetch is made with, or null.
+ * @param {{ linear?: ReturnType<typeof createLinear>, home?: string, tmpDir?: string, supervisorFile?: string, gateBrokerModule?: string, spawnFn?: typeof spawn, workerSkills?: false | { repoRoot?: string }, workerEnv?: () => Record<string, string>, githubClone?: (run: { remoteUrls: string[] }) => Promise<{ origin: string, token: string } | null> }} [deps] - `workerSkills: false`: the run gets no product skills. `workerEnv` is extra environment for the agent's process, evaluated at each start. `githubClone` answers, for a repository (its remotes), the read-only installation token its fetch is made with, or null.
  * @returns {WorkerRunner}
  */
 export function createWorkerRunner(given = {}, deps = {}) {

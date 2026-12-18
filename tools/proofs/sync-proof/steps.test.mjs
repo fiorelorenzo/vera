@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { parseDocument } from "yaml";
 import { parseTenantText } from "../../../src/tenant/tenant.mjs";
 import { buildTenant } from "../../../src/install/scaffold.mjs";
-import { trimTenant } from "../github-proof/tenant-edit.mjs";
+import { trimTenant } from "./tenant-edit.mjs";
 import { CLIENT_FILE, SERVER, addServer } from "./steps.mjs";
 
 const scaffold = () => parseDocument(JSON.stringify(buildTenant({ id: "vera", domain: "proof.example.test", ingress: { kind: "none" }, features: "minimal", model: { kind: "gateway", url: "http://192.0.2.1:4410" }, adminEmail: "admin@example.test" })));

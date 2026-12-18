@@ -189,7 +189,7 @@ test("a product skill of the same name wins, an unsafe name or path is left out 
     assert.equal(existsSync(join(stage, "outside.txt")), false);
     const none = prepareWorkerSkills({ stageDir: join(stage, "n"), slug: "run-n", repoRoot: join(stage, "nowhere"), library: { skills: [], rules: { profile: "", rules: "  ", writing: "" } } });
     assert.deepEqual(none, { skills: {}, names: [], staged: [], readDirs: [], rules: "" });
-    // No product trees (the tenant's `skillTrees.workers: false`) still gives the person's library.
+    // No product trees (`product: false`) still gives the person's library.
     const only = prepareWorkerSkills({ stageDir: join(stage, "o"), slug: "run-o", repoRoot: root, product: false, library });
     assert.deepEqual(only.names, ["keeping-notes", "fine-skill-here"], "with no product skill to win, the person's own copy is given");
   });

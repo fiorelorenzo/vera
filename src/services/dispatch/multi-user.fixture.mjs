@@ -1,5 +1,5 @@
 // A tenant with several users, for the multi-user tests: the homebase fixture with an owner,
-// two people in a role that holds `dispatch.use` and `browser.use` (Alice and Bob), one (Dan) in a role that holds
+// two people in a role that holds `settings.write` (what a run answers to, since `dispatch.use` is retired) and `browser.use` (Alice and Bob), one (Dan) in a role that holds
 // `browser.use` alone, and one person (Carol) in no role, who holds what the built-in `member` role holds: nothing. The browser mounts each name an owner. Not a test: the helper the dispatch and escalation tests share.
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -31,10 +31,9 @@ export function writeBrowserSecret(clientsDir) {
 export const BROWSER_MASTER = "m".repeat(48);
 
 /**
- * Writes `tenant.yaml` under `dir`. `dispatch` is lines of a `dispatch:` block added to the tenant (the fixture has none): a test that starts a real supervisor
- * against an agent that lives in its own fake home says there which sandbox it means.
+ * Writes `tenant.yaml` under `dir`, the homebase fixture with a team's access and the two browser mounts' owners.
  */
-export function writeTenant(dir, { dispatch = null, browserPorts = BROWSER_PORTS } = {}) {
+export function writeTenant(dir, { browserPorts = BROWSER_PORTS } = {}) {
   let text = readFileSync(join(HERE, "..", "..", "tenant", "tenant.homebase.fixture.yaml"), "utf8");
   // The two browser mounts of the fixture (identities `personal` and `studio`) belong to Alice and Bob.
   const owned = text.replace("identity: personal\n    owner: sam@example.com\n", `identity: personal\n    owner: ${USERS.alice.email}\n`).replace("identity: studio\n    owner: sam@example.com\n", `identity: studio\n    owner: ${USERS.bob.email}\n`);
@@ -54,7 +53,7 @@ roles:
   - name: team
     capabilities: {}
     members: [${USERS.alice.email}, ${USERS.bob.email}]
-    grants: [dispatch.use, browser.use]
+    grants: [settings.write, browser.use]
   - name: browsers
     capabilities: {}
     members: [${USERS.dan.email}]
@@ -62,10 +61,9 @@ roles:
   - name: runners
     capabilities: {}
     members: [${USERS.erin.email}]
-    grants: [dispatch.use]
+    grants: [settings.write]
 `;
   text = text.replaceAll("9391", String(browserPorts.personal)).replaceAll("9394", String(browserPorts.studio));
-  if (dispatch?.length) text = `${text.trimEnd()}\ndispatch:\n${dispatch.map((line) => `  ${line}`).join("\n")}\n`;
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "tenant.yaml"), text);
 }

@@ -23,7 +23,7 @@ function product(root, tree, name, voices) {
 
 const tenant = (extra = {}) => ({
   voices: [{ id: "chat", label: "Vera" }, { id: "acme", label: "Acme" }],
-  skillTrees: { head: true, workers: true },
+  skillTrees: { head: true },
   ...extra,
 });
 
@@ -102,12 +102,12 @@ test("a voice-only product skill names its voices, and one open to every voice n
   });
 });
 
-test("the tenant's switches are honoured: no head trees means no voice reads a product skill, no workers means no agent does", async () => {
+test("the tenant's switch is honoured: no head trees means no voice reads a product skill", async () => {
   await withWorld(async ({ root, store }) => {
-    const off = byName(await buildCatalog({ tenant: tenant({ skillTrees: { head: false, workers: false } }), store, repoRoot: root }));
-    for (const name of ["using-memory", "asking-in-chat", "opening-changes"]) assert.deepEqual([off[name].voices, off[name].agents], [false, false], name);
+    const off = byName(await buildCatalog({ tenant: tenant({ skillTrees: { head: false } }), store, repoRoot: root }));
+    for (const name of ["using-memory", "asking-in-chat", "opening-changes"]) assert.equal(off[name].voices, false, name);
     assert.equal(off["weekly-report"].voices, true, "the team's skills do not depend on the product trees");
-    const restricted = byName(await buildCatalog({ tenant: tenant({ skillTrees: { head: true, workers: true, voices: ["chat"] } }), store, repoRoot: root }));
+    const restricted = byName(await buildCatalog({ tenant: tenant({ skillTrees: { head: true, voices: ["chat"] } }), store, repoRoot: root }));
     assert.equal(restricted["narrow-one"].voices, false, "the skill names a voice the tenant does not let see product skills");
   });
 });

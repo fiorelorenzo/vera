@@ -9,7 +9,6 @@ import { canReachServer } from "../../tenant/scope.mjs";
 import { parseTenantText } from "../../tenant/tenant.mjs";
 import { makeSettings } from "./test-support.mjs";
 import { planOps } from "./connections.mjs";
-import { mayAddRepos } from "./repos.mjs";
 import { personalVerdict } from "./personal.mjs";
 
 const person = (email) => ({ email, name: email, userId: `u-${email}` });
@@ -96,7 +95,7 @@ const refused = (promise, status, match) =>
 test("a member who holds the add capabilities and not settings.read adds a catalog connector: stamped with their email, mounted on their voice, theirs alone", async (t) => {
   const s = await make(t);
   const view = await s.settings.connections.view(ANN);
-  assert.deepEqual(view.may, { supported: true, custom: true, browser: false, repositories: false });
+  assert.deepEqual(view.may, { supported: true, custom: true, browser: false });
   assert.deepEqual(view.mine, []);
   assert.deepEqual(view.config.voices, [], "the page is told nothing about voices");
   await refused(s.settings.state(ANN), 403, /settings\.read/);
@@ -116,18 +115,6 @@ test("a member who holds the add capabilities and not settings.read adds a catal
   assert.deepEqual(mine.mine, ["linear"]);
   assert.equal(mine.config.servers.find((x) => x.name === "linear").owner, "ann@example.com");
   assert.ok(s.audit.list({ limit: 10 }).some((e) => e.action === "connection.change" && e.outcome === "ok"), "the audit names the action");
-});
-
-test("the page is told whether to offer its Repositories tab: whoever may add one on an installation with coding agents, and nobody on one without", async (t) => {
-  const withAgents = await make(t, { tenantText: (text) => `${text}\n${ROLES.replace("grants: []", "grants: [dispatch.use]")}` });
-  const offered = async (s, who) => (await s.settings.connections.view(who)).may.repositories;
-  assert.equal(await offered(withAgents, CAL), true, "dispatch.use holds repositories.add: a person's own");
-  assert.equal(await offered(withAgents, EDITOR), true, "settings.write: one shared with roles");
-  assert.equal(await offered(withAgents, ANN), false, "adding connectors is not adding repositories");
-  const loaded = await withAgents.tenantNow();
-  const may = (features) => mayAddRepos({ ...loaded, features: { ...loaded.features, ...features } }, EDITOR.email, realCan);
-  assert.equal(may({ dispatch: true }), true);
-  assert.equal(may({ dispatch: false }), false, "no coding agents, no repositories to add");
 });
 
 test("the service stamps the owner whatever the request says", async (t) => {
@@ -154,7 +141,7 @@ test("a custom connector with a key needs credentials.write like any other; one 
   assert.equal((await s.tenantNow()).servers.find((x) => x.name === "crm").owner, "ann@example.com");
   // Cal holds no add capability: she sees only what the page says she may do, and cannot add.
   const view = await s.settings.connections.view(CAL);
-  assert.deepEqual(view.may, { supported: false, custom: false, browser: false, repositories: false });
+  assert.deepEqual(view.may, { supported: false, custom: false, browser: false });
   await refused(s.settings.connections.change(CAL, adding(view.revision, supported())), 403, /connectors\.add_supported/);
   assert.equal((await s.tenantNow()).servers.some((x) => x.name === "linear"), false, "nothing of the refused change was saved");
 });

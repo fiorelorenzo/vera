@@ -11,7 +11,7 @@ const head = (who) => ({ [IDENTITY_HEADER]: signIdentity(who, KEY, { now: NOW })
 
 const multi = {
   access: { owner: "owner@example.com", member: { grants: [], voices: ["*"], connectors: ["*"] } },
-  roles: [{ name: "sales", members: ["sam@example.com"], grants: ["dispatch.use"], voices: ["*"], connectors: ["crm"] }],
+  roles: [{ name: "sales", members: ["sam@example.com"], grants: ["browser.use"], voices: ["*"], connectors: ["crm"] }],
   servers: [
     { name: "browser-owner", owner: "owner@example.com" },
     { name: "browser-sam", owner: "sam@example.com" },
@@ -40,12 +40,12 @@ test("no identity is a 401, a valid one names the user, only the owner's email i
 
 test("authorize adds the capability check: a member is a 403 on dispatch, a sales user is not", () => {
   const stranger = { uid: "u-x", email: "x@example.com" };
-  assert.equal(authorize(head(stranger), ctx(multi), "dispatch.use").status, 403);
-  assert.equal(authorize(head(SAM), ctx(multi), "dispatch.use").ok, true);
+  assert.equal(authorize(head(stranger), ctx(multi), "browser.use").status, 403);
+  assert.equal(authorize(head(SAM), ctx(multi), "browser.use").ok, true);
   assert.equal(authorize(head(SAM), ctx(multi), "settings.read").status, 403);
   assert.equal(authorize(head(OWNER), ctx(multi), "settings.read").ok, true);
-  assert.equal(authorize({}, ctx(multi), "dispatch.use").status, 401, "no identity is checked before the capability");
-  assert.equal(authorize({}, ctx({ access: { owner: "owner@example.com" }, roles: [] }), "dispatch.use").status, 401, "no identity is a 401 whatever the tenant");
+  assert.equal(authorize({}, ctx(multi), "browser.use").status, 401, "no identity is checked before the capability");
+  assert.equal(authorize({}, ctx({ access: { owner: "owner@example.com" }, roles: [] }), "browser.use").status, 401, "no identity is a 401 whatever the tenant");
 });
 
 test("a record belongs to its user; an unstamped one to the owner", () => {

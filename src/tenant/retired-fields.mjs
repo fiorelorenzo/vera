@@ -15,9 +15,19 @@
 
 /** @type {readonly RetiredField[]} */
 export const RETIRED_FIELDS = Object.freeze([
-  // `dispatch_create_issue` was their only reader; the Linear server files cards now.
-  { path: ["dispatch", "linearInitiative"] },
-  { path: ["dispatch", "linearRepoLabel"] },
+  // Coding left Vera (LOR-1280): the delegation settings, the agents' environment, the role bounds on assignments' approval and the
+  // two capabilities that only assignments used. `features.dispatch` stays: the dispatch service, which still answers the browser
+  // handoffs, is switched on by it until it is deleted.
+  { path: ["dispatch"] },
+  { path: ["containerHarness"] },
+  { path: ["skillTrees", "workers"] },
+  { path: ["skills", "machine"] },
+  { path: ["roles", "*", "approval"] },
+  { path: ["access", "member", "approval"] },
+  { path: ["roles", "*", "grants"], value: "dispatch.use" },
+  { path: ["roles", "*", "grants"], value: "repositories.add" },
+  { path: ["access", "member", "grants"], value: "dispatch.use" },
+  { path: ["access", "member", "grants"], value: "repositories.add" },
 ]);
 
 /** The loaded tenants' dropped paths, for `veractl doctor` (a tenant object has no room for a field the schema refuses). */

@@ -1,9 +1,8 @@
-import { Brain, Database, Monitor, Plug, ShieldCheck, UserRound } from 'lucide-react';
+import { Brain, Database, Monitor, Plug, UserRound } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { CleanupPanel } from '~/components/MemoryBrowser/CleanupPanel';
 import ConnectionsSection from '~/components/Connections';
 import type { TranslationKeys } from '~/hooks';
-import ApprovalSection from './ApprovalSection';
 import RegistrySection from './RegistrySection';
 
 /** What decides whether a person is offered a section: what the head answered for them (`/api/config`), never a guess. */
@@ -12,8 +11,6 @@ export type PersonAccess = {
   settingsEnabled: boolean;
   /** The memory page is mounted. */
   memoryBrowserEnabled: boolean;
-  /** The person may give assignments to coding agents (`dispatch.use`) on an installation that runs them: what the head answered in `/api/config`. */
-  dispatchEnabled: boolean;
   sees: (section: 'connections' | 'memory') => boolean;
 };
 
@@ -39,7 +36,7 @@ const Memory = () => (
 
 /**
  * A person's own sections of Impostazioni (2026-12-01, One settings page for everyone and Which pages live in the rail): account and profile, this device's
- * preferences, Connessioni, how the person's assignments ask for approval, Memoria's tools, data and privacy. Skills are a page of the rail, not a section. `my-connections` is not `connections`: that id is
+ * preferences, Connessioni, Memoria's tools, data and privacy. Skills are a page of the rail, not a section. `my-connections` is not `connections`: that id is
  * the administrator's area, whose address has always meant everyone's connections.
  */
 export const PERSON_AREAS: PersonArea[] = [
@@ -67,14 +64,6 @@ export const PERSON_AREAS: PersonArea[] = [
     wide: true,
     offered: ({ settingsEnabled, sees }) => settingsEnabled && sees('connections'),
     View: ConnectionsSection,
-  },
-  {
-    id: 'agent-approvals',
-    icon: ShieldCheck,
-    title: 'com_settings_person_approvals',
-    text: 'com_settings_person_approvals_text',
-    offered: ({ settingsEnabled, dispatchEnabled }) => settingsEnabled && dispatchEnabled,
-    View: ApprovalSection,
   },
   {
     id: 'memory',

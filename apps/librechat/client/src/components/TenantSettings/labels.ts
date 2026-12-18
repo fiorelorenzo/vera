@@ -137,24 +137,21 @@ export const CAPABILITIES = [
   'settings.write',
   'credentials.write',
   'users.manage',
-  'dispatch.use',
   'browser.use',
   'skills.create',
   'connectors.add_supported',
   'connectors.add_custom',
   'browsers.add',
-  'repositories.add',
   'secrets.write',
 ] as const;
 
 /**
  * What a grant holds besides itself (`IMPLIED` in `src/tenant/capabilities.mjs`): `settings.write` holds the three
- * additions, `browser.use` holds making a browser profile and `dispatch.use` holds adding a repository of one's own, so a role that has either is shown with those ticked and fixed.
+ * additions, and `browser.use` holds making a browser profile, so a role that has either is shown with those ticked and fixed.
  */
 export const IMPLIED: Partial<Record<Capability, readonly Capability[]>> = {
   'settings.write': ['connectors.add_supported', 'connectors.add_custom', 'browsers.add'],
   'browser.use': ['browsers.add'],
-  'dispatch.use': ['repositories.add'],
 };
 
 /** The grant among `held` that already holds `capability`, or undefined (the first in the list's order). */
@@ -180,10 +177,6 @@ const CAPABILITY_KEYS = {
     'com_tenant_settings_cap_users_manage',
     'com_tenant_settings_cap_users_manage_help',
   ],
-  'dispatch.use': [
-    'com_tenant_settings_cap_dispatch_use',
-    'com_tenant_settings_cap_dispatch_use_help',
-  ],
   'browser.use': [
     'com_tenant_settings_cap_browser_use',
     'com_tenant_settings_cap_browser_use_help',
@@ -203,10 +196,6 @@ const CAPABILITY_KEYS = {
   'browsers.add': [
     'com_tenant_settings_cap_browsers_add',
     'com_tenant_settings_cap_browsers_add_help',
-  ],
-  'repositories.add': [
-    'com_tenant_settings_cap_repositories_add',
-    'com_tenant_settings_cap_repositories_add_help',
   ],
   'secrets.write': [
     'com_tenant_settings_cap_secrets_write',

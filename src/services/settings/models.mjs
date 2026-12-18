@@ -35,8 +35,6 @@ function modelHolders(doc) {
   for (const [index, voice] of (Array.isArray(doc?.voices) ? doc.voices : []).entries()) add(`voices[${index}].model`, `the voice "${voice?.label ?? voice?.id}"`, voice?.model);
   for (const [index, role] of (Array.isArray(doc?.roles) ? doc.roles : []).entries()) for (const [at, ref] of (Array.isArray(role?.models) ? role.models : []).entries()) add(`roles[${index}].models[${at}]`, `the role "${role?.name}"`, ref);
   for (const [at, ref] of (Array.isArray(doc?.access?.member?.models) ? doc.access.member.models : []).entries()) add(`access.member.models[${at}]`, "the member role", ref);
-  // The models of the coding agent's roles.
-  for (const [role, ref] of Object.entries(isObject(doc?.dispatch?.agent?.models) ? doc.dispatch.agent.models : {})) add(`dispatch.agent.models.${role}`, `the coding agent's "${role}" model`, ref);
   return out;
 }
 

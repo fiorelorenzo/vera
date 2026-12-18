@@ -44,25 +44,18 @@ test("access.multiUser is an unknown key: the single-user switch is gone", () =>
   assert.match(load((t) => { t.access = { owner: "owner@example.com", multiUser: false }; }).error, /multiUser/);
 });
 
-test("omp is the only coding agent: a tenant that names none loads, with no choice among agents on it", () => {
-  assert.equal(load((t) => { delete t.dispatch; }).error, undefined);
-  const bare = load((t) => { t.dispatch = { port: 8319 }; });
-  assert.equal(bare.error, undefined);
-  for (const key of ["harnesses", "defaultHarness"]) assert.equal(key in bare.tenant.dispatch, false);
-});
-
 test("roles carry grants, voices and connectors that must exist; the admin role carries none", () => {
   const ok = load((t) => {
     team(t);
-    t.roles = [{ name: "sales", capabilities: {}, members: ["sam@example.com"], grants: ["dispatch.use", "browser.use"], voices: ["chat"], connectors: ["example-tracker"] }];
+    t.roles = [{ name: "sales", capabilities: {}, members: ["sam@example.com"], grants: ["browser.use"], voices: ["chat"], connectors: ["example-tracker"] }];
   });
   assert.equal(ok.error, undefined);
-  assert.deepEqual(ok.tenant.roles[0].grants, ["dispatch.use", "browser.use"]);
+  assert.deepEqual(ok.tenant.roles[0].grants, ["browser.use"]);
   assert.match(load((t) => { team(t); t.roles = [{ name: "sales", capabilities: {}, grants: ["settings.reed"] }]; }).error, /grants/);
   assert.match(load((t) => { team(t); t.roles = [{ name: "sales", capabilities: {}, voices: ["ghost"] }]; }).error, /voice "ghost"/);
   assert.match(load((t) => { team(t); t.roles = [{ name: "sales", capabilities: {}, connectors: ["ghost"] }]; }).error, /connector "ghost"/);
   assert.match(load((t) => { team(t); t.access.member = { voices: ["ghost"] }; }).error, /access\.member lists voice "ghost"/);
-  assert.match(load((t) => { team(t); t.roles = [{ name: "boss", admin: true, capabilities: {}, grants: ["dispatch.use"] }]; }).error, /carries capability, system or section grants/);
+  assert.match(load((t) => { team(t); t.roles = [{ name: "boss", admin: true, capabilities: {}, grants: ["browser.use"] }]; }).error, /carries capability, system or section grants/);
 });
 
 test("a server may name its owner, lowercased, and a service of the installation cannot have one", () => {
@@ -141,14 +134,14 @@ test("what the head is told is the owner, the roles' grants and members, and the
     team(t);
     t.roles = [
       { name: "ops", admin: true, capabilities: {}, members: ["Boss@Example.com"] },
-      { name: "sales", capabilities: {}, members: ["sam@example.com"], grants: ["dispatch.use"], voices: ["chat"], connectors: ["example-tracker"] },
+      { name: "sales", capabilities: {}, members: ["sam@example.com"], grants: ["browser.use"], voices: ["chat"], connectors: ["example-tracker"] },
     ];
   });
   const head = accessForHead(tenant);
   assert.equal(head.owner, "owner@example.com");
   assert.deepEqual(head.roles.map((r) => [r.name, r.admin, r.members, r.grants]), [
     ["ops", true, ["boss@example.com"], []],
-    ["sales", false, ["sam@example.com"], ["dispatch.use"]],
+    ["sales", false, ["sam@example.com"], ["browser.use"]],
   ]);
   assert.deepEqual(head.member, { grants: [], voices: ["*"], connectors: ["*"], models: [], voicePicker: false }, "no sections listed: none exported, every section; no models listed: the voice's own only; the voice picker is off");
   assert.equal(head.agents, "central");

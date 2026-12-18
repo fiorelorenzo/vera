@@ -20,13 +20,11 @@
 //   settings.write     change features, voices, connectors, appearance; undo a change
 //   credentials.write  set, replace or remove a credential (never read one back)
 //   users.manage       change who holds which role
-//   dispatch.use       start workers, see and answer one's own runs and questions
 //   browser.use        use one's own browser profiles, their panel and "take control"
 //   skills.create      write personal skills in the head's own skills page; a personal skill is its author's alone
 //   connectors.add_supported  add a connector from the catalog of supported ones; the connector is what the catalog lists, nothing else
 //   connectors.add_custom     add a connector by its address, one the catalog does not list
 //   browsers.add       make a new, empty browser profile
-//   repositories.add   add a repository of one's own; held by `dispatch.use`
 //   secrets.write      name a machine key, grant it to machines and set its value; a machine reads one only through its grant, never by this capability
 //
 // The three additions are held per role like the rest, and today's grants already hold them, so nobody loses what they can do
@@ -40,26 +38,23 @@
 // members of the admin role see every section. `agents` (the person's own agents in the head's builder) is the one section
 // that also depends on the installation: with `access.agents: central` (the default) nobody builds agents in the head, an
 // administrator included, because the voices are edited in Settings only; with `personal`, the roles whose sections hold
-// `agents` do. Chats, the browser panel (`browser.use`) and the task tray (`dispatch.use`) are not sections: chats are always on and the other two are
-// capabilities. A role's sections decide what the rail shows, what our own page routes answer and which of the head's role
+// `agents` do. Chats and the browser panel (`browser.use`) are not sections: chats are always on and the panel is a
+// capability. A role's sections decide what the rail shows, what our own page routes answer and which of the head's role
 // permission bits `sync-roles` writes (`sections.mjs`).
 //
-// `dispatch.use` and `browser.use` are held per role like every other capability; the `settings.*`, `credentials.write`
+// `browser.use` is held per role like every other capability; the `settings.*`, `credentials.write`
 // and `users.manage` grants are read from the file the same way.
 //
 // Pure: no I/O, no import of the tenant schema (the schema imports this file for the names).
 
 import { serviceGate } from "./service-servers.mjs";
-import { parseRepoUrl } from "./repo-url.mjs";
 
-export const CAPABILITIES = Object.freeze(["settings.read", "settings.write", "credentials.write", "users.manage", "dispatch.use", "browser.use", "skills.create", "connectors.add_supported", "connectors.add_custom", "browsers.add", "repositories.add", "secrets.write"]);
+export const CAPABILITIES = Object.freeze(["settings.read", "settings.write", "credentials.write", "users.manage", "browser.use", "skills.create", "connectors.add_supported", "connectors.add_custom", "browsers.add", "secrets.write"]);
 
 /** What a grant holds besides itself: the additions that `settings.write` and `browser.use` already allowed before they were capabilities of their own. */
 export const IMPLIED = Object.freeze({
   "settings.write": Object.freeze(["connectors.add_supported", "connectors.add_custom", "browsers.add"]),
   "browser.use": Object.freeze(["browsers.add"]),
-  // whoever may start a run on a repository may add their own.
-  "dispatch.use": Object.freeze(["repositories.add"]),
 });
 
 /** `grants` and what they imply (`IMPLIED`), as a set. */
@@ -112,21 +107,19 @@ function pickerOf(tenant, who) {
 }
 
 /**
- * What a person holds: `{ email, role, kind, grants: Set<string>, voices: string[], connectors: string[], models: string[], voicePicker: boolean, approval: { maxMode, allowPatterns } }`.
+ * What a person holds: `{ email, role, kind, grants: Set<string>, voices: string[], connectors: string[], models: string[], voicePicker: boolean }`.
  * `voices` and `connectors` are `["*"]` for everything, else the ids and server names allowed. `models` is the model
  * references (`<provider id>/<model id>`) the person may pick besides their voice's own: `["*"]` for an administrator, else
  * the role's list, which is empty (the voice's own model only) when it names none. `voicePicker` is whether they see the
- * voice picker: a switch of their role, off by default, for an administrator too. `approval` is what their role leaves of how their assignments ask for approval
- * (`approval.mjs`): `maxMode` is the most permissive approval mode they may pick (null: any) and `allowPatterns` whether they may name commands that never ask; an administrator holds no bound.
+ * voice picker: a switch of their role, off by default, for an administrator too.
  */
 export function accessOf(tenant, who) {
   const found = roleOf(tenant, who);
   const email = emailOf(who);
   const voicePicker = pickerOf(tenant, who);
-  if (found.kind === "admin") return { email, role: found.name, kind: found.kind, grants: new Set(CAPABILITIES), voices: [ALL], connectors: [ALL], models: [ALL], voicePicker, approval: { maxMode: null, allowPatterns: true } };
+  if (found.kind === "admin") return { email, role: found.name, kind: found.kind, grants: new Set(CAPABILITIES), voices: [ALL], connectors: [ALL], models: [ALL], voicePicker };
   const source = found.kind === "custom" ? found.role : tenant?.access?.member ?? {};
-  const approval = { maxMode: source.approval?.maxMode ?? null, allowPatterns: source.approval?.allowPatterns !== false };
-  return { email, role: found.name, kind: found.kind, grants: withImplied(source.grants ?? []), voices: listOf(source.voices), connectors: listOf(source.connectors), models: [...(source.models ?? [])], voicePicker, approval };
+  return { email, role: found.name, kind: found.kind, grants: withImplied(source.grants ?? []), voices: listOf(source.voices), connectors: listOf(source.connectors), models: [...(source.models ?? [])], voicePicker };
 }
 
 /** Whether `who` sees the voice picker (`accessOf().voicePicker`). */
@@ -134,31 +127,6 @@ export const canPickVoice = (tenant, who) => accessOf(tenant, who).voicePicker;
 
 /** The model references `who` may pick besides their voice's own (`["*"]`: every model). */
 export const modelsOf = (tenant, who) => accessOf(tenant, who).models;
-
-/**
- * Whether `who` is offered the repository `name`: a repository an administrator added from Settings may be offered to chosen roles only
- * (`dispatch.repos[].roles`: a declared role's name, or `member`); every other repository, and every repository with no such list, is offered to everyone,
- * and an administrator is offered all of them. `who: null` is the host itself (the command line).
- *
- * A personal repository (`dispatch.repos[].owners`) is offered to its owners only, an administrator included. A folder whose name is in
- * `leaving` (the dispatch service is removing it: its entry is gone, or its last owner left) is offered to nobody until it is gone.
- */
-export function canUseRepo(tenant, who, name, { leaving = new Set() } = {}) {
-  if (leaving.has(name)) return false;
-  if (who === null || who === undefined) return true;
-  const entry = (tenant?.dispatch?.repos ?? []).find((repo) => {
-    const parsed = parseRepoUrl(repo.url, { host: tenant.dispatch.repoHost });
-    return parsed.ok && parsed.name === name;
-  });
-  if (entry?.owners !== undefined) {
-    const email = emailOf(who);
-    return email !== "" && entry.owners.some((owner) => normalizeEmail(owner) === email);
-  }
-  const found = roleOf(tenant, who);
-  if (found.kind === "admin") return true;
-  if (entry === undefined || entry.roles === undefined) return true;
-  return entry.roles.includes(found.name);
-}
 
 /** Whether `who` (an email or anything with one) holds `capability`. An unknown capability name is a bug and throws. */
 export function can(tenant, who, capability) {
@@ -222,8 +190,7 @@ export function gateAllows(tenant, who, gate) {
 /**
  * The sections of the rail a role can be given, in the order a person reads them. `agents` is a person's own agents in the
  * head's builder (only with `access.agents: personal`); `connections` is the Connections page (the connectors a person added for
- * themselves, the ones they sign in to with their own account, and their own browsers; it replaced the MCP settings panel). Chats, the browser panel (`browser.use`), the task
- * tray (`dispatch.use`) and, for those who hold `settings.read`, the Settings area are not sections.
+ * themselves, the ones they sign in to with their own account, and their own browsers; it replaced the MCP settings panel). Chats, the browser panel (`browser.use`) and, for those who hold `settings.read`, the Settings area are not sections.
  */
 export const SECTIONS = Object.freeze(["agents", "skills", "schedules", "files", "connections", "artifacts", "memory", "approvals"]);
 

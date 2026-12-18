@@ -50,7 +50,6 @@ function agentContainerOf(tenant) {
  */
 export function workerRunnerFor(tenant) {
   return createWorkerRunner(tenant.dispatch, {
-    ...(tenant.skillTrees?.workers === false ? { workerSkills: false } : {}),
     workerEnv: () => containerWorkerEnv(tenant),
     githubClone: cloneTokensFor(tenant),
     // A run with no stamp is the owner's (scope.mjs): the login it is given is the owner's too.

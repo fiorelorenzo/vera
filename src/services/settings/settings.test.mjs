@@ -125,13 +125,14 @@ test("the memory cleanup's schedule is an administrator's to set, applies on nex
 });
 
 test("a retired field the file still carries is removed from the head by an administrator, and only removed", async (t) => {
-  const s = await makeSettings({ tenantText: (text) => text.replace("dispatch:\n  branchPrefix: dispatch\n", "dispatch:\n  branchPrefix: dispatch\n  linearInitiative: Old initiative\n  linearRepoLabel: repo:old\n") });
+  const s = await makeSettings({ tenantText: (text) => `${text}\ndispatch:\n  linearInitiative: Old initiative\n  linearRepoLabel: repo:old\ncontainerHarness:\n  workerEnv:\n    ANTHROPIC_API_KEY: ANTHROPIC_API_KEY\n` });
   t.after(s.cleanup);
   await rejects(s.settings.change(ADMIN, { ops: [{ op: "set", path: ["dispatch", "linearInitiative"], value: "Another" }] }), { status: 403, match: /set by the operator/ });
-  await rejects(s.settings.change(READER, { ops: [{ op: "unset", path: ["dispatch", "linearInitiative"] }] }), { status: 403, code: "forbidden" });
-  await s.settings.change(ADMIN, { ops: [{ op: "unset", path: ["dispatch", "linearInitiative"] }, { op: "unset", path: ["dispatch", "linearRepoLabel"] }] });
-  assert.deepEqual(parseYaml(readFileSync(join(s.dir, "tenant.yaml"), "utf8")).dispatch, { branchPrefix: "dispatch" });
-  await rejects(s.settings.change(ADMIN, { ops: [{ op: "unset", path: ["dispatch", "branchPrefix"] }] }), { status: 403, match: /set by the operator/ });
+  await rejects(s.settings.change(READER, { ops: [{ op: "unset", path: ["dispatch"] }] }), { status: 403, code: "forbidden" });
+  await s.settings.change(ADMIN, { ops: [{ op: "unset", path: ["dispatch"] }, { op: "unset", path: ["containerHarness"] }] });
+  const saved = parseYaml(readFileSync(join(s.dir, "tenant.yaml"), "utf8"));
+  assert.equal(saved.dispatch, undefined);
+  assert.equal(saved.containerHarness, undefined);
 });
 
 test("an invalid result is refused with the field named, a stale revision with a conflict", async (t) => {
@@ -603,21 +604,6 @@ test("who manages users may not hand out what they do not hold", async (t) => {
   const everything = await s.settings.change(ADMIN, { ops: [{ op: "append", path: ["roles"], value: role({ name: "wide", members: ["w@example.com"], grants: ["credentials.write", "users.manage"] }) }] });
   assert.equal(everything.unchanged, false);
   await rejects(s.settings.change(USERMGR, { ops: [{ op: "append", path: ["roles", 1, "members"], value: "me@example.com" }] }), { status: 403, match: /credentials\.write/ });
-});
-
-test("who manages users may not free a role's assignments from approval more than their own role is freed", async (t) => {
-  const s = await makeSettings();
-  t.after(s.cleanup);
-  const role = (over) => ({ name: "ops", capabilities: {}, members: ["someone@example.com"], grants: ["settings.read"], ...over });
-  // Held in a role of their own that goes no further than `write`, the user manager gives no role a looser mode or the commands that never ask.
-  const mine = role({ name: "mgr", members: ["usermgr@example.com"], grants: ["settings.read", "users.manage"], approval: { maxMode: "write", allowPatterns: false } });
-  await s.settings.change(ADMIN, { ops: [{ op: "set", path: ["roles"], value: [mine, role({ approval: { maxMode: "always-ask-cached", allowPatterns: false } })] }] });
-  await rejects(s.settings.change(USERMGR, { ops: [{ op: "set", path: ["roles"], value: [mine, role({ approval: { maxMode: "yolo" } })] }] }), { status: 403, match: /approval mode yolo/ });
-  await rejects(s.settings.change(USERMGR, { ops: [{ op: "set", path: ["roles"], value: [mine, role({ approval: { maxMode: "write", allowPatterns: true } })] }] }), { status: 403, match: /approval commands that never ask/ });
-  const ok = await s.settings.change(USERMGR, { ops: [{ op: "set", path: ["roles"], value: [mine, role({ approval: { maxMode: "always-ask", allowPatterns: false } })] }] });
-  assert.equal(ok.unchanged, false);
-  // An administrator gives whatever they like.
-  assert.equal((await s.settings.change(ADMIN, { ops: [{ op: "set", path: ["roles"], value: [mine, role({ approval: { maxMode: "yolo" } })] }] })).unchanged, false);
 });
 
 test("nobody learns anything, and nothing is written, before the capability is checked: a snapshot of hand edits waits for it", async (t) => {
