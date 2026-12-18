@@ -110,7 +110,8 @@ test("a preflight render makes none of the box's directories, a real one still m
     renderComposeProfile(tenant, { ...where, preflight: true });
     for (const path of [where.svcHome, where.data, where.pushState]) assert.ok(!existsSync(path), `${path} was not made`);
     renderComposeProfile(tenant, where);
-    assert.ok(existsSync(join(where.svcHome, "projects")), "a real render still makes the repository folder the services use");
+    assert.ok(existsSync(join(where.svcHome, ".local", "state")), "a real render makes the services' state folder");
+    assert.ok(!existsSync(join(where.svcHome, "projects")), "and no repository folder: nothing clones repositories any more");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

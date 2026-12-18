@@ -7,6 +7,7 @@
 // person's work, but the service that would finish it is going), and what a run left on disk (`<svc home>/.local/state/agent-pickup`: records, transcripts, worktrees) is not touched.
 import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { codingDataNotice } from "../coding-data.mjs";
 
 /** The compose services removed, in the order the engine is asked (the service first, then what it shared a namespace with, then the guard its calls went through). */
 export const RETIRED_CONTAINER_SERVICES = Object.freeze(["reap", "dispatch", "agents-probe", "docker-guard-agents"]);
@@ -155,5 +156,8 @@ export async function retireAgents({ docker, project, svcHome, stateDir, sockets
   if (out.failed.length) {
     say(`could not finish retiring the agents' services: ${out.failed.join("; ")}. The next update tries again; to finish now, run by hand: ${out.by_hand.length ? out.by_hand.join(" ; ") : "(a listing failed: `docker ps -a --filter label=com.docker.compose.project=" + project + "` shows what is left)"}`);
   }
+  // What the coding work left in files is never removed by an update (the run records are the only account of past assignments): the owner is told the command that exports and removes it.
+  const notice = codingDataNotice({ svcHome, stateDir });
+  if (notice) say(notice);
   return out;
 }

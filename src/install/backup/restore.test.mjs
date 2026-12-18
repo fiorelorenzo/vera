@@ -383,3 +383,29 @@ test("a dump that pg_restore cannot load fails the restore and nothing after it 
   await assert.rejects(restoreBackup({ open: () => createReadStream(file), secret: PASS, stateDir: fx.state, docker, deps: deps(record), force: true, skipUp: true, sleep: async () => {} }), /loading Hindsight's database failed.*pg_restore/);
   assert.deepEqual(record, ["render"], "the restore stopped there: no image was built, nothing was started");
 });
+
+test("restoring a backup made before the coding work was dropped reads past its run records and GitHub App records, and restores the rest", async () => {
+  const fx = installation();
+  const svc = mkdtempSync(join(tmpdir(), "old-svc-"));
+  mkdirSync(join(svc, "agent-pickup/runs"), { recursive: true });
+  mkdirSync(join(svc, "agent-escalation"), { recursive: true });
+  writeFileSync(join(svc, "agent-pickup/runs/eng-1.json"), "{}");
+  writeFileSync(join(svc, "agent-escalation/gate.json"), "{\"open\":true}");
+  const oldState = mkdtempSync(join(tmpdir(), "old-state-"));
+  mkdirSync(join(oldState, "settings/github"), { recursive: true });
+  writeFileSync(join(oldState, "settings/github/app.json"), "{}");
+  writeFileSync(join(oldState, "settings/audit.jsonl"), "{\"kept\":true}");
+  const bytesOf = async (opts, deps) => { const chunks = []; for await (const c of treeSource(opts, { docker: createDocker(), what: "old", ...deps })) chunks.push(c); return Buffer.concat(chunks); };
+  const entries = [
+    { meta: { kind: "tree", key: "state", paths: ["settings"], whole: false }, bytes: await bytesOf({ base: oldState, paths: ["settings"] }) },
+    { meta: { kind: "tree", key: "svc-state", paths: [], whole: true, excludes: ["./agent-pickup/worktrees"] }, bytes: await bytesOf({ base: svc, paths: ["."], excludes: ["./agent-pickup/worktrees"] }) },
+  ];
+  const file = await archiveOf(fx.root, { entries });
+  const ctxSvc = join(fx.root, "home/.local/state");
+  const result = await restoreBackup({ open: () => createReadStream(file), secret: PASS, stateDir: fx.state, docker: fakeEngine(), deps: deps(), force: true, skipUp: true, sleep: async () => {} });
+  assert.deepEqual(result.applied, ["tree:state", "tree:svc-state"]);
+  assert.equal(readFileSync(join(ctxSvc, "agent-escalation/gate.json"), "utf8"), "{\"open\":true}", "the rest of the services' state is back");
+  assert.equal(existsSync(join(ctxSvc, "agent-pickup")), false, "the run records are not put back");
+  assert.equal(readFileSync(join(fx.state, "settings/audit.jsonl"), "utf8"), "{\"kept\":true}", "the rest of Settings' state is back");
+  assert.equal(existsSync(join(fx.state, "settings/github")), false, "the sealed GitHub App records are not");
+});

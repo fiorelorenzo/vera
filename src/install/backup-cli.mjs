@@ -73,7 +73,7 @@ export function parseBackupArgs(command, argv) {
 }
 
 /** A prompt that does not echo what is typed when `secret` is set. */
-function makeAsk(stdin = process.stdin, stdout = process.stdout) {
+export function makeAsk(stdin = process.stdin, stdout = process.stdout) {
   const muted = { on: false };
   const out = new Writable({ write(chunk, enc, cb) { if (!muted.on) stdout.write(chunk, enc); cb(); } });
   const rl = createInterface({ input: stdin, output: out, terminal: stdin.isTTY === true });
@@ -141,7 +141,8 @@ export async function resolveSecret(opts, { mode, kind, outDir, env, ask, log })
   return { passphrase };
 }
 
-function resolveRootAndTenant(opts, env) {
+/** The installation a command is about: `--root` (or `$VERA_ROOT`, default /srv/vera) and its tenant (`--tenant`, or the one the root holds). */
+export function resolveRootAndTenant(opts, env) {
   const root = resolve(opts.root ?? env.VERA_ROOT ?? DEFAULT_ROOT);
   let id = opts.tenant;
   if (!id) {

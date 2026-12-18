@@ -225,7 +225,7 @@ VERA_BACKUP_PASSPHRASE=... ./deploy/install/install.sh backup --out /mnt/offsite
 | the workspace | every person's files, trash included (only with `features.workspace`) |
 | the rest | saved artifacts, the skills working copy, push subscriptions, the agent id map, the escalation gate store and the services' working state (watches, pages, scheduled-chat notices) |
 
-It does not hold the images (the product's: `install.sh` gets them), the search index (the head rebuilds it), caches, a coding agent's worktrees and repositories (`home/projects`: they are git clones), a made profile's Chrome cache, or the update history. The proxy's certificates are carried, so a restored `acme` ingress does not ask the certificate authority again. [architecture.md](architecture.md#what-a-backup-carries) lists what is lost for good without each part.
+It does not hold the images (the product's: `install.sh` gets them), the search index (the head rebuilds it), caches, a made profile's Chrome cache, or the update history. Nor does it hold what the coding work of earlier releases left on disk (the run records and worktrees in `home/.local/state/agent-pickup`, the clones in `home/projects`, the sealed GitHub App records in `settings/github`): a copy made before this was dropped carries the first and the last, and a restore of it reads past them. `install.sh coding-data` lists what is left, writes the run records to an archive and removes all three after you confirm. The proxy's certificates are carried, so a restored `acme` ingress does not ask the certificate authority again. [architecture.md](architecture.md#what-a-backup-carries) lists what is lost for good without each part.
 
 **While it runs**, nothing is stopped or restarted: the head, Hindsight, OpenWA, Telegram and every browser profile keep answering, and a running browser profile stays running and a stopped one stays stopped. Each part is read in the way that is as consistent as that allows, and what is not fully consistent is said here:
 
@@ -252,6 +252,18 @@ An installation runs a release. An update puts the next release in place while t
 ```
 
 The same three are `veractl version`, `veractl update` and `veractl rollback` ([cli.md](cli.md)). In the Settings area, Updates (for `settings.write`) shows the running version, whether a newer one exists and the progress of an update, and has "Update" and "Go back". A release is the one thing an update takes: nothing is ever pulled by a tag that can move. `VERA_REGISTRY` (in `install.env`) says where releases come from.
+
+### What an update leaves of the coding work
+
+An update never deletes the run records, worktrees and clones that the dispatch service left (the run records are the only account of past assignments, and a deletion cannot be undone). While any of `home/.local/state/agent-pickup`, `home/projects` and `settings/github` exists, the update's log says so in one line, naming the command:
+
+```sh
+./deploy/install/install.sh coding-data                 # what is left, with sizes; changes nothing
+./deploy/install/install.sh coding-data remove          # asks about an export of the run records, then for the word "delete"
+./deploy/install/install.sh coding-data remove --yes    # no questions: exports to the default place, then deletes
+```
+
+Nothing removes them by itself, and a deletion without a person present is only ever the one that passed `--yes`. [cli.md](cli.md#coding-data) has the options.
 
 ### How an update keeps the head answering
 
