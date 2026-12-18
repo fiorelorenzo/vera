@@ -229,6 +229,9 @@ jobs:
           subject-digest: ${{ steps.merge.outputs.sandbox-chrome }}
           push-to-registry: true
 
+      # The `--worker` label is a placeholder, NOT a worker image (none is built): releases made before this change require a `vera-release.worker` label with a valid digest ref
+      # (`validateRelease` of the installed code throws "names no worker image" without one, in `veractl update` and in Settings), so an installation that has not updated yet could not
+      # read this manifest and could never start the update. It names the services image's digest. Drop it, with `worker` in `release.mjs`, once no installation older than this change remains.
       # Last: a release exists only once its manifest image does. Every image is given pinned by digest, so release.mjs pushes none of them again.
       - name: Publish the release manifest
         run: |
@@ -238,6 +241,7 @@ jobs:
             --source "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --head "$r/vera-librechat@${{ steps.merge.outputs.librechat }}" \
             --services "$r/vera-services@${{ steps.merge.outputs.services }}" \
+            --worker "$r/vera-services@${{ steps.merge.outputs.services }}" \
             --browser "$r/vera-browser@${{ steps.merge.outputs.browser }}" \
             --sandbox "$r/vera-sandbox@${{ steps.merge.outputs.sandbox }}" \
             --sandbox-chrome "$r/vera-sandbox-chrome@${{ steps.merge.outputs.sandbox-chrome }}" | tee release.log

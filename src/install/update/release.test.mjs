@@ -48,8 +48,8 @@ test("a manifest made while the coding agents existed still parses with its work
   const tagged = { ...old, images: { ...old.images, worker: "ghcr.io/owner/vera-worker:latest" } };
   assert.throws(() => validateRelease(tagged), /worker image .* not pinned by digest/, "what it names is still held to a digest");
   const now = release("2.0.0");
-  assert.equal("worker" in validateRelease(now).images, false);
-  assert.equal(Object.keys(releaseLabels(now)).some((k) => k.endsWith(".worker")), false, "a release made now publishes no worker label");
+  assert.equal("worker" in validateRelease(now).images, false, "the code reads a manifest with no worker label (the workflow still sets one, a placeholder, for installations that require it)");
+  assert.equal(Object.keys(releaseLabels(now)).some((k) => k.endsWith(".worker")), false);
   assert.equal(releaseDockerfile(now).includes("worker"), false);
 });
 

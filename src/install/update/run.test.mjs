@@ -13,8 +13,10 @@ const images = (c) => ({ head: `r/librechat@${digest(c)}`, services: `r/vera-ser
 // What the previous release left of the coding agents' services: compose does not remove them, so the update looks for them by their labels and networks.
 const LEFTOVER = () => ({
   containers: [["c1", "vera-dispatch", "dispatch"], ["c2", "vera-reap", "reap"], ["c3", "vera-docker-guard-agents", "docker-guard-agents"], ["c4", "vera-agents-probe", "agents-probe"]],
-  attached: [["c5", "vera-agent-run-x"]],
+  // dispatch and reap are on the host's network (`network_mode: host`): only the guard, the probe and a run's own container sit on the two networks.
+  attached: [["c3", "vera-docker-guard-agents"], ["c4", "vera-agents-probe"], ["c5", "vera-agent-run-x"]],
   networks: ["vera-agents", "vera-agent-runs", "vera-memory"],
+  volumes: ["vera_docker-guard-agents-socket", "vera_librechat-data"],
 });
 const COMPOSE = "name: vera\nservices:\n  api:\n    image: x\n  api-next:\n    image: x\n";
 const SERVICES = ["api", "api-next", "head-switch", "mongodb", "escalation", "settings", "docker-guard-settings", "activator", "docker-guard-lazy"];
@@ -23,7 +25,7 @@ const SERVICES = ["api", "api-next", "head-switch", "mongodb", "escalation", "se
  * An installation on disk (a root, its state and install.env, a tenant with no browser) and an engine that answers from a script: every `docker` call is recorded in order,
  * the door is the file the switch writes, and a head answers on the port a test has up.
  */
-function world({ current = "1.0.0", doctor = [0], layoutDoor = true, health = {}, procNet = () => "", runs = [], previous = null, composeText = COMPOSE, candidateUp = true, signal = "ok", onSync = null, services = SERVICES, leftover = null } = {}) {
+function world({ current = "1.0.0", doctor = [0], layoutDoor = true, health = {}, procNet = () => "", runs = [], previous = null, composeText = COMPOSE, candidateUp = true, signal = "ok", onSync = null, services = SERVICES, leftover = null, listFails = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), "update-run-"));
   const L = { ...layoutFor(root, "t"), tenantId: "t" };
   for (const dir of [L.state, L.configHome, join(L.tenantDir), join(L.product, "deploy/compose"), L.svcHome]) mkdirSync(dir, { recursive: true });
@@ -53,7 +55,7 @@ function world({ current = "1.0.0", doctor = [0], layoutDoor = true, health = {}
     mkdirSync(runDir, { recursive: true });
     writeFileSync(join(runDir, `${r}.json`), JSON.stringify({ identifier: r, state: "running", worktree: null }));
   }
-  const left = leftover ? structuredClone(leftover) : { containers: [], attached: [], networks: [] };
+  const left = leftover ? structuredClone(leftover) : { containers: [], attached: [], networks: [], volumes: [] };
   const socketsDir = join(root, "run", "sockets", "agents");
   const lines = [];
   const io = {
@@ -84,8 +86,20 @@ function world({ current = "1.0.0", doctor = [0], layoutDoor = true, health = {}
         if (signal === "throw") throw new Error("docker is gone");
         return signal === "fail" ? { code: 1, stdout: "", stderr: "cat: can't open '/tmp/librechat-head.pid': No such file or directory" } : out();
       }
-      if (args[0] === "ps" && args.some((a) => String(a).startsWith("{{.ID}}"))) return out(left.containers.map(([id, name, service]) => `${id} ${name} ${service}`).join("\n"));
-      if (args[0] === "ps" && args.includes("-aq") && args.some((a) => String(a).startsWith("network="))) return out(left.attached.map(([id]) => id).join("\n"));
+      // The engine ANDs repeated filters, so a query that names two services finds nothing.
+      const filters = args.flatMap((a, i) => (args[i - 1] === "--filter" ? [String(a)] : []));
+      if (args[0] === "ps" && args.some((a) => String(a).startsWith("{{.ID}}"))) {
+        if (listFails) return { code: 1, stdout: "", stderr: "Cannot connect to the Docker daemon" };
+        const labelsOf = ([, , service]) => ({ "com.docker.compose.project": "vera", "com.docker.compose.service": service });
+        const wanted = filters.filter((f) => f.startsWith("label=")).map((f) => f.slice(6).split("="));
+        return out(left.containers.filter((c) => wanted.every(([k, v]) => labelsOf(c)[k] === v)).map(([id, name, service]) => `${id} ${name} ${service}`).join("\n"));
+      }
+      if (args[0] === "ps" && args.includes("-aq") && filters.some((f) => f.startsWith("network="))) {
+        const nets = filters.filter((f) => f.startsWith("network=")).map((f) => f.slice(8));
+        return out(nets.every((n) => left.networks.includes(n)) ? left.attached.map(([id]) => id).join("\n") : "");
+      }
+      if (args[0] === "volume" && args[1] === "ls") return out(left.volumes.join("\n"));
+      if (args[0] === "volume" && args[1] === "rm") { left.volumes = left.volumes.filter((v) => v !== args[2]); return out(); }
       if (args[0] === "network" && args[1] === "ls") return out(left.networks.join("\n"));
       if (args[0] === "network" && args[1] === "rm") { left.networks = left.networks.filter((n) => n !== args[2]); return out(); }
       if (args[0] === "rm" && args[1] === "-f" && args.slice(2).some((id) => left.containers.some(([c]) => c === id) || left.attached.some(([c]) => c === id))) {
@@ -240,12 +254,14 @@ const retired = (w) => callsOf(w, /^docker (rm -f|network rm) /);
 test("what the previous release left of the coding agents' services is removed once the new release answers, after the working run ends", async () => {
   const w = world({ runs: ["run-a"], leftover: LEFTOVER() });
   mkdirSync(w.socketsDir, { recursive: true });
+  for (const name of ["dispatch", "reap"]) mkdirSync(join(w.L.state, "svc", name, "credentials"), { recursive: true });
   for (const name of ["run.sock", "relay.sock", "memory.sock"]) writeFileSync(join(w.socketsDir, name), "");
   try {
     let wakes = 0;
     w.setOnSleep(() => {
       // The run ends after the update has waited for it for a while.
       if (w.calls.some((l) => /compose .* up -d --no-deps api$/.test(l)) && ++wakes === 4) rmSync(join(w.runDir, "run-a.json"));
+      if (existsSync(join(w.runDir, "run-a.json"))) assert.ok(existsSync(join(w.L.state, "svc", "dispatch", "credentials")), "the credentials dispatch has mounted stay while it waits for a run");
     });
     const result = await runUpdate({ layout: w.L, plan: { id: "u6", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
     assert.equal(result.outcome, "done");
@@ -255,7 +271,9 @@ test("what the previous release left of the coding agents' services is removed o
     assert.ok(wakes >= 4, "it waited for the run");
     assert.ok(w.calls.indexOf("docker network rm vera-agents") > removal && w.calls.includes("docker network rm vera-agent-runs"), "then the two networks");
     assert.equal(w.calls.includes("docker network rm vera-memory"), false, "no other network is touched");
-    assert.deepEqual(w.left, { containers: [], attached: [], networks: ["vera-memory"] });
+    assert.deepEqual(w.left, { containers: [], attached: [], networks: ["vera-memory"], volumes: ["vera_librechat-data"] });
+    assert.ok(w.calls.includes("docker volume rm vera_docker-guard-agents-socket"), "the guard's engine volume goes too");
+    assert.equal(existsSync(join(w.L.state, "svc", "dispatch")) || existsSync(join(w.L.state, "svc", "reap")), false, "their credential copies go after the wait, not at the render");
     assert.equal(existsSync(join(w.socketsDir, "run.sock")) || existsSync(join(w.socketsDir, "relay.sock")), false, "dispatch's sockets are gone");
     assert.equal(existsSync(join(w.socketsDir, "memory.sock")), false, "nor the old run-token listener of the memory gate");
     assert.equal(existsSync(w.socketsDir), true, "the directory stays: the Settings service mounts it");
@@ -294,6 +312,29 @@ test("an update from a release whose manifest names a worker image to one that n
     assert.equal(w.calls.filter((l) => /^docker run /.test(l)).some((l) => /VERA_WORKER_IMAGE/.test(l) && l.includes(images("b").services)), false, "the release's own render is not given a worker image");
   } finally {
     w.cleanup();
+  }
+});
+
+test("a listing the engine refuses is said and is not read as nothing to retire; a removal it refuses prints the commands to finish by hand", async () => {
+  const w = world({ leftover: LEFTOVER(), listFails: true });
+  try {
+    const result = await runUpdate({ layout: w.L, plan: { id: "u-lf", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
+    assert.equal(result.outcome, "done");
+    assert.ok(w.lines.some((l) => /could not list the project's containers: Cannot connect to the Docker daemon/.test(l)));
+    assert.ok(w.lines.some((l) => /could not finish retiring.*docker ps -a --filter label=com\.docker\.compose\.project=vera/.test(l)));
+  } finally {
+    w.cleanup();
+  }
+  const v = world({ leftover: LEFTOVER() });
+  const exec = v.io.exec;
+  v.io.exec = async (cmd, args) => (args[0] === "network" && args[1] === "rm" && args[2] === "vera-agents" ? { code: 1, stdout: "", stderr: "network vera-agents has active endpoints" } : exec(cmd, args));
+  try {
+    const result = await runUpdate({ layout: v.L, plan: { id: "u-nf", kind: "update", target: target("1.1.0"), options: FAST }, io: v.io });
+    assert.equal(result.outcome, "done");
+    assert.ok(v.lines.some((l) => /to finish now, run by hand: docker network rm vera-agents/.test(l)), v.lines.join("\n"));
+    assert.ok(v.left.networks.includes("vera-agents") && !v.left.networks.includes("vera-agent-runs"), "the other network went");
+  } finally {
+    v.cleanup();
   }
 });
 

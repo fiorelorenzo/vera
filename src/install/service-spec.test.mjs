@@ -71,11 +71,10 @@ test("the budget guard runs from the services image", () => {
   assert.equal(serviceSpec("browser-broker", values, { repo: REPO, home: HOME }).docker, true);
 });
 
-test("the coding agents' service and its reaper have no row: a tenant that still says features.dispatch runs neither, and their credential copies are retired by name", () => {
+test("the coding agents' service and its reaper have no row: a tenant that still says features.dispatch runs neither", () => {
   for (const name of ["dispatch", "reap"]) {
     assert.equal(SERVICES[name], undefined, name);
     assert.equal(SERVICE_CREDENTIALS[name], undefined, name);
-    assert.ok(RETIRED_SERVICES.includes(name), name);
     assert.throws(() => serviceSpec(name, serviceValues(fullTenant(), WHERE), { repo: REPO, home: HOME }), /no service called/);
   }
   const tenant = fullTenant();
@@ -89,7 +88,7 @@ test("a service without a container definition is a loud error naming where to a
   assert.throws(() => serviceSpec("nope", serviceValues(fullTenant(), WHERE), { repo: REPO, home: HOME }), /no service called "nope"/);
 });
 
-import { RETIRED_SERVICES, SERVICE_CREDENTIALS, credentialFilesOf } from "./service-spec.mjs";
+import { SERVICE_CREDENTIALS, credentialFilesOf } from "./service-spec.mjs";
 
 test("a service is given only the credential files it uses: its own key, the inbox tokens it posts with, the model and the agents' keys where it calls them", () => {
   const tenant = fullTenant();

@@ -18,7 +18,7 @@ import { configHome, subscriptionProxyPort } from "../tenant/install.mjs";
 import { AGENT_SOCKETS_ENV, MEMORY_SOCKETS_ENV, SANDBOX_SOCKETS_ENV, ensureSocketDirs, socketDirsOf } from "../shared/agent-sockets.mjs";
 import { renderCaddyfile } from "./caddy.mjs";
 import { renderTunnelConfig, tunnelCredentialContents } from "./tunnel.mjs";
-import { HOSTED_CONTAINERS, INPUT_SERVICES, RETIRED_SERVICES, SERVICES, TENANT_INPUTS, credentialEntriesOf, enabledServices, inputsVarOf, serviceValues } from "./service-spec.mjs";
+import { HOSTED_CONTAINERS, INPUT_SERVICES, SERVICES, TENANT_INPUTS, credentialEntriesOf, enabledServices, inputsVarOf, serviceValues } from "./service-spec.mjs";
 import { DEFAULT_MONGO_URI, MONGO_USER } from "../shared/mongo-uri.mjs";
 import { HINDSIGHT_ENV_FILE, HINDSIGHT_LOOPBACK, HINDSIGHT_RELAY_SERVICE, hindsightEnv, loopbackPortsOf, memoryPlan, runsHindsight } from "../services/memory-gate/hindsight-compose.mjs";
 import { hostedAccounts, hostedOf, telegramAccounts } from "../tenant/hosted-servers.mjs";
@@ -282,7 +282,7 @@ export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirn
       mkdirSync(vaultRingDir(vaultEnv), { recursive: true, mode: 0o700 });
     }
   }
-  for (const r of renderServiceCredentials(tenant, { outDir, clientsDir, services, retire: [...Object.keys(SERVICES), ...RETIRED_SERVICES, ...Object.keys(HOSTED_CONTAINERS)] })) wrote.push(join(outDir, "svc", r.service));
+  for (const r of renderServiceCredentials(tenant, { outDir, clientsDir, services, retire: [...Object.keys(SERVICES), ...Object.keys(HOSTED_CONTAINERS)] })) wrote.push(join(outDir, "svc", r.service));
 
   // The door the head is reached at. A render keeps the head the switch points at (an update may have moved it to the next head) and never moves it.
   if (!preflight) writeSwitch(outDir);
