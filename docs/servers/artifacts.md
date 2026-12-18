@@ -215,7 +215,7 @@ shell or the head. The one cost: a page cannot frame another file of its own art
 
 ## MCP tools
 
-`POST /mcp` (streamable HTTP, JSON replies, `mcp-session-id`). A request after `initialize` with no session header is a 400; one carrying a session id the service does not hold (expired, or the service restarted) is a 404 `Session not found`, which is the signal an MCP client answers by initializing again.
+`POST /mcp` (streamable HTTP, JSON replies, stateless): `initialize` issues no `mcp-session-id`, no request needs one and a stale one is ignored, and a `GET` for a standing stream or a `DELETE` is a 405. The service is stopped when idle and started again by the next request (`docs/install.md`, "Services that start on their first request"), and the head's MCP client does not start a new session on a 404, so there is no session to lose. The same holds for `pages`, `workspace`, `watch`, `skills` (`src/services/skills/mcp-http.mjs`) and `websearch`.
 
 | Tool | Does |
 | --- | --- |

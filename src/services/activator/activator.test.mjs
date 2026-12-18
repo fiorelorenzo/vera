@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, request } from "node:http";
-import { createServer as createNetServer } from "node:net";
+import { connect as netConnect, createServer as createNetServer } from "node:net";
 import { freePort } from "../../../guard/free-port.fixture.mjs";
 import { MAX_AWAITED_MS, createActivator } from "./activator.mjs";
 
@@ -277,6 +277,29 @@ test("a request still waiting for its answer keeps its service up however quiet 
   } finally {
     await activator.close();
     if (service.listening) await new Promise((resolve) => service.close(resolve));
+  }
+});
+
+test("a connection that stays open and says nothing (a keep-alive, a pooled socket) is not activity: it neither keeps the service up nor outlives its stop", async () => {
+  const r = await rig();
+  try {
+    await ask(r.port);
+    const idle = netConnect({ host: "127.0.0.1", port: r.port });
+    await new Promise((resolve) => idle.once("connect", resolve));
+    const closed = new Promise((resolve) => idle.once("close", resolve));
+    // Open since the clock below; nothing has crossed it since.
+    r.clock.now += IDLE_MS - 1000;
+    await r.activator.tick();
+    assert.equal(r.daemon.running("vera-pages"), true, "not idle for the whole period yet");
+    assert.ok(r.activator.status().targets[0].connections >= 1, "the open connection is a connection, not work");
+    r.clock.now += 2000;
+    await r.activator.tick();
+    assert.equal(r.daemon.running("vera-pages"), false, "an open socket with no bytes did not hold it up");
+    await closed;
+    // A client whose pooled socket was closed by the stop just connects again.
+    assert.equal((await ask(r.port, "/next")).text, "pages:GET /next:");
+  } finally {
+    await r.close();
   }
 });
 

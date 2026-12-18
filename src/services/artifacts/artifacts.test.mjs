@@ -282,7 +282,7 @@ async function mcpClient(base, key = AGENT) {
   const post = (body, session) => fetch(`${base}/mcp`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${key}`, ...owner(), ...(session ? { "mcp-session-id": session } : {}) }, body: JSON.stringify(body) });
   const init = await post({ jsonrpc: "2.0", id: ++id, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } } });
   const session = init.headers.get("mcp-session-id");
-  assert.ok(session);
+  assert.equal(session, null, "stateless: no session id is issued");
   await post({ jsonrpc: "2.0", method: "notifications/initialized" }, session);
   return {
     async list() {
@@ -330,32 +330,32 @@ test("MCP: tools/list names the four tools and tools/call round-trips publish, l
   }
 });
 
-test("MCP: a session id the server does not know is 404 so the client starts a new one, a missing id stays 400", async () => {
+test("MCP: the endpoint is stateless: no session id is issued or asked for, a stale one is ignored, and a standing stream or a session delete is a 405", async () => {
   const s = await start();
   try {
     const list = (session) => s.call("POST", "/mcp", { headers: session ? { "mcp-session-id": session } : {}, body: { jsonrpc: "2.0", id: 1, method: "tools/list" } });
-    const stale = await list("stale-123");
-    assert.equal(stale.status, 404);
-    assert.deepEqual((await stale.json()).error, { code: -32001, message: "Session not found" });
-    assert.equal((await list()).status, 400);
-    // What the client does on that 404: initialize again and carry on.
+    // A client that held a session of a process that was stopped and started again carries on: nothing to be lost.
+    for (const session of [undefined, "stale-123"]) {
+      const answered = await list(session);
+      assert.equal(answered.status, 200, `session ${session}`);
+      assert.equal((await answered.json()).result.tools.length > 0, true);
+    }
     const init = await s.call("POST", "/mcp", { body: { jsonrpc: "2.0", id: 2, method: "initialize", params: {} } });
     assert.equal(init.status, 200);
-    const fresh = await list(init.headers.get("mcp-session-id"));
-    assert.equal(fresh.status, 200);
-    assert.equal((await fresh.json()).result.tools.length > 0, true);
+    assert.equal(init.headers.get("mcp-session-id"), null);
+    assert.equal((await s.call("GET", "/mcp")).status, 405, "no standing stream to hold");
+    assert.equal((await s.call("DELETE", "/mcp", { headers: { "mcp-session-id": "stale-123" } })).status, 405);
   } finally {
     s.stop();
   }
 });
 
-test("MCP: a call without a session is refused, and a wrong key never reaches the tools", async () => {
+test("MCP: a wrong key never reaches the tools", async () => {
   const s = await start();
   try {
-    const res = await s.call("POST", "/mcp", { body: { jsonrpc: "2.0", id: 1, method: "tools/list" } });
-    assert.equal(res.status, 400);
     const noKey = await s.call("POST", "/mcp", { key: "z".repeat(40), body: { jsonrpc: "2.0", id: 1, method: "initialize" } });
     assert.equal(noKey.status, 401);
+    assert.equal((await s.call("POST", "/mcp", { key: "z".repeat(40), body: { jsonrpc: "2.0", id: 1, method: "tools/list" } })).status, 401);
   } finally {
     s.stop();
   }
