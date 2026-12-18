@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createReadStream, createWriteStream } from "node:fs";
@@ -8,7 +8,7 @@ import { createDocker } from "./docker.mjs";
 import { ArchiveError, createArchiveWriter } from "./format.mjs";
 import { buildManifest } from "./manifest.mjs";
 import { RestoreError, freshReasons, restoreBackup, treeTarget, verifyArchive } from "./restore.mjs";
-import { treeSource } from "./sources.mjs";
+import { treeSource, treeStep } from "./sources.mjs";
 import { readStamp, renderedEmbedding } from "../update/reembed.mjs";
 
 const PASS = { passphrase: "a long enough passphrase" };
@@ -110,6 +110,65 @@ test("the workspace tree goes back to the workspace folder of the data directory
   assert.deepEqual(treeTarget("workspace", { workspaceDir: "/data/workspace" }), { base: "/data/workspace", secret: false });
   assert.deepEqual(freshReasons({ counts: { conversations: 0, messages: 0, files: 0, users: 1 }, workspaceEntries: 1 }), ["1 workspace folder"]);
   assert.deepEqual(freshReasons({ counts: { conversations: 0, messages: 0, files: 0, users: 1 }, workspaceEntries: 0 }), []);
+});
+
+/** Every path under `root` as `relative path -> kind, mode and (for a file) content`, so a round trip is one deepEqual. */
+function treeOf(root, base = root, out = {}) {
+  for (const name of readdirSync(root).sort()) {
+    const full = join(root, name);
+    const st = lstatSync(full);
+    const rel = full.slice(base.length + 1);
+    if (st.isDirectory()) {
+      out[rel] = `dir ${(st.mode & 0o777).toString(8)}`;
+      treeOf(full, base, out);
+    } else out[rel] = `file ${(st.mode & 0o777).toString(8)} ${readFileSync(full, "utf8")}`;
+  }
+  return out;
+}
+
+test("two people's workspace folders, with their voices, homes and trash and files of different modes, come back from a backup with the same content and modes, and what the installation held there is replaced", async () => {
+  const fx = installation();
+  const source = mkdtempSync(join(tmpdir(), "workspace-source-"));
+  const files = [
+    ["people/u-uA/files/elia/notes.md", "alice's notes", 0o644],
+    ["people/u-uA/files/elia/invoices/2026-11/Fattura.pdf", "%PDF alice", 0o600],
+    ["people/u-uA/files/lucia/run.sh", "#!/bin/sh\necho alice", 0o755],
+    ["people/u-uA/home/elia/.local/pypkgs/pkg.py", "x = 1", 0o640],
+    ["people/u-uA/trash/elia/2026-12-01T10-00-00-000Z-abc123/item", "deleted by alice", 0o664],
+    ["people/u-uB/files/elia/return.txt", "bob's tax return", 0o400],
+    ["people/u-uB/files/elia/shared/readme.txt", "bob's readme", 0o660],
+    ["people/u-uB/files/mail/tool", "#!/bin/sh\necho bob", 0o700],
+  ];
+  for (const [rel, text, mode] of files) {
+    mkdirSync(join(source, rel, ".."), { recursive: true });
+    writeFileSync(join(source, rel), text);
+    chmodSync(join(source, rel), mode);
+  }
+  // Folders of different modes too, whatever the umask of the machine the test runs on.
+  chmodSync(join(source, "people/u-uA/files/elia/invoices"), 0o750);
+  chmodSync(join(source, "people/u-uB"), 0o700);
+  chmodSync(join(source, "people/u-uB/files/elia/shared"), 0o770);
+  const step = await treeStep({ key: "workspace", base: source, whole: true }, { docker: createDocker() });
+  assert.deepEqual(step.meta, { kind: "tree", key: "workspace", paths: [], whole: true });
+  const chunks = [];
+  for await (const c of step.open()) chunks.push(c);
+  const file = await archiveOf(fx.root, { entries: [{ meta: step.meta, bytes: Buffer.concat(chunks) }] });
+
+  // The installation being restored onto holds a person's file of its own, which a restore replaces whole.
+  const target = join(fx.state, "data", "workspace");
+  mkdirSync(join(target, "people/u-uZ/files/elia"), { recursive: true });
+  writeFileSync(join(target, "people/u-uZ/files/elia/stale.txt"), "stale");
+  const docker = fakeEngine({ counts: { conversations: 1, messages: 1, files: 0, users: 3 } });
+  const result = await restoreBackup({ open: () => createReadStream(file), secret: PASS, stateDir: fx.state, docker, deps: deps(), force: true, sleep: async () => {} });
+
+  assert.deepEqual(result.applied, ["tree:workspace"]);
+  const expected = treeOf(source);
+  assert.deepEqual(treeOf(target), expected, "every folder and file, with its mode and content, is the backup's, and the file that was there is gone");
+  assert.equal(expected["people/u-uB/files/elia/return.txt"], "file 400 bob's tax return");
+  assert.equal(expected["people/u-uA/files/lucia/run.sh"].startsWith("file 755 "), true);
+  assert.equal(statSync(join(target, "people/u-uB/files/elia/return.txt")).mode & 0o777, 0o400);
+  assert.equal(statSync(join(target, "people/u-uB")).mode & 0o777, 0o700);
+  assert.equal(existsSync(join(target, "people/u-uZ")), false);
 });
 
 test("a wrong passphrase stops a restore before the machine is looked at, let alone changed", async () => {
