@@ -33,7 +33,12 @@ async function followRedirect(flags) {
     proxied.push(req.url);
     res.writeHead(403).end("refused by the egress proxy");
   });
-  proxy.on("connect", (req, socket) => socket.end("HTTP/1.1 403 Forbidden\r\n\r\n"));
+  // Besides the page under test, Chrome sends its own background traffic (component updates, Google services) through the proxy: a CONNECT per host, answered with a 403 and torn down with
+  // Chrome, sometimes with a reset. Node hands a CONNECT socket over with no error listener, so that reset would be an uncaught exception failing whatever test is running.
+  proxy.on("connect", (req, socket) => {
+    socket.on("error", () => {});
+    socket.end("HTTP/1.1 403 Forbidden\r\n\r\n");
+  });
   const web = await listen((req, res) => {
     if (req.url === "/file.pdf") return void res.writeHead(302, { location: `http://127.0.0.1:${target.address().port}/internal` }).end();
     res.writeHead(200).end("page");
