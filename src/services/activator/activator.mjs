@@ -33,6 +33,7 @@ export const MAX_AWAITED_MS = 2 * 60 * 60_000;
  *   host?: string,
  *   tickMs?: number,
  *   startTimeoutMs?: number,
+ *   dependencyGraceMs?: number,
  *   pollMs?: number,
  *   listenAttempts?: number,
  *   listenRetryMs?: number,
@@ -40,7 +41,7 @@ export const MAX_AWAITED_MS = 2 * 60 * 60_000;
  *   log?: (line: string) => void,
  * }} options
  */
-export function createActivator({ targets, docker, idleMs, statusPort, host = "127.0.0.1", tickMs = 30_000, startTimeoutMs = 60_000, pollMs = 150, listenAttempts = 60, listenRetryMs = 1000, now = Date.now, log = () => {} }) {
+export function createActivator({ targets, docker, idleMs, statusPort, host = "127.0.0.1", tickMs = 30_000, startTimeoutMs = 60_000, dependencyGraceMs = 5000, pollMs = 150, listenAttempts = 60, listenRetryMs = 1000, now = Date.now, log = () => {} }) {
   const states = new Map(targets.map((t) => [t.name, { phase: "stopped", since: now(), reason: null, lastActivity: now(), lastWake: now(), conns: new Map(), busy: null }]));
   const listeners = new Map();
   let statusServer = null;
@@ -62,13 +63,21 @@ export function createActivator({ targets, docker, idleMs, statusPort, host = "1
       probe.once("error", () => resolve(false));
     });
 
-  /** Waits until a container is running, and healthy where its image says how to tell. A container that stops again is the failure, with its exit code. */
-  async function ready(name) {
-    const deadline = Date.now() + startTimeoutMs;
+  /**
+   * Waits until a container is running. The one that serves the client (`serving`) must also be healthy where its image says how to tell, as long as it takes. A container it needs (the workspace's way
+   * out) is waited for only for `dependencyGraceMs` while its health is still starting: its healthcheck interval is not what a first request should wait for. One that is unhealthy, or stops
+   * again, is the failure, with its exit code.
+   */
+  async function ready(name, { serving }) {
+    const started = Date.now();
+    const deadline = started + startTimeoutMs;
     for (;;) {
       const info = await docker.inspect(name);
       if (info === null) throw new Error(`the container ${name} does not exist`);
-      if (info.running && !info.restarting && (info.health === null || info.health === "healthy")) return;
+      if (info.running && !info.restarting) {
+        if (info.health === null || info.health === "healthy") return;
+        if (!serving && info.health === "starting" && Date.now() - started >= dependencyGraceMs) return;
+      }
       if (!info.running && !info.restarting) throw new Error(`${name} stopped right after it was started (${exitedWith(info)})`);
       if (info.health === "unhealthy") throw new Error(`${name} is unhealthy`);
       if (Date.now() >= deadline) throw new Error(`${name} was not ready after ${Math.round(startTimeoutMs / 1000)} s`);
@@ -90,22 +99,27 @@ export function createActivator({ targets, docker, idleMs, statusPort, host = "1
     }
   }
 
+  /**
+   * Starts every container of the target, in order, and then waits for each: what a container needs is running by the time a request reaches it, since the service only asks for it when a call
+   * is made, so none is held up behind another's start. The service itself must be healthy and listening before a client is joined to it.
+   */
   async function bringUp(t) {
     for (const name of t.containers) {
       const info = await docker.inspect(name);
       if (info === null) throw new Error(`the container ${name} does not exist`);
       if (!info.running) await docker.start(name);
-      await ready(name);
     }
+    for (const name of t.containers) await ready(name, { serving: name === t.containers.at(-1) });
     await listening(t);
   }
 
   /** Starts the target's containers if they are not up; one start is shared by every connection that waits for it, and its failure is theirs. */
   function ensureUp(t) {
     const s = states.get(t.name);
+    // A stop in progress first: until it is over the service is still `running` by its phase, and a request that finds it so would be joined to a process that is going away.
+    if (s.busy?.kind === "stop") return s.busy.promise.then(() => ensureUp(t));
     if (s.phase === "running") return Promise.resolve();
     if (s.busy?.kind === "start") return s.busy.promise;
-    if (s.busy?.kind === "stop") return s.busy.promise.then(() => ensureUp(t));
     const promise = (async () => {
       s.phase = "starting";
       s.since = now();

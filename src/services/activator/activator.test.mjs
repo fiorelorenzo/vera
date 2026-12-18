@@ -99,7 +99,7 @@ async function rig({ containers = ["vera-pages"], idleMs = IDLE_MS, broken = {},
   const clock = { now: 1_000_000 };
   const logs = [];
   const target = { name: "pages", port: 0, backendPort, containers, ...(wakeEveryMs ? { wakeEveryMs } : {}) };
-  const activator = createActivator({ targets: [target], docker: daemon.docker, idleMs, statusPort: 0, now: () => clock.now, log: (line) => logs.push(line), pollMs: 5, startTimeoutMs: 2000, tickMs: 3_600_000 });
+  const activator = createActivator({ targets: [target], docker: daemon.docker, idleMs, statusPort: 0, now: () => clock.now, log: (line) => logs.push(line), pollMs: 5, startTimeoutMs: 2000, dependencyGraceMs: 200, tickMs: 3_600_000 });
   await activator.start();
   return { activator, daemon, clock, logs, port: activator.portOf("pages"), phase: () => activator.status().targets[0], close: async () => { await activator.close(); await daemon.close(); } };
 }
@@ -348,22 +348,44 @@ test("a service that never listens is a failed start that says so, not a request
   }
 });
 
-test("a group starts its containers in order, each ready before the next, the service last; and stops them in reverse", async () => {
+test("a group starts its containers in order, all of them before any is waited for, the service last; and stops them in reverse", async () => {
   const containers = ["vera-sandbox-egress", "vera-docker-guard-sandbox", "vera-workspace"];
   const r = await rig({ containers, health: { "vera-sandbox-egress": "starting" } });
   try {
-    // The proxy's own health decides when it is ready: the guard behind it is not started before.
     const first = ask(r.port);
     await new Promise((resolve) => setTimeout(resolve, 60));
-    assert.deepEqual(r.daemon.calls.filter(([verb]) => verb === "start"), [["start", "vera-sandbox-egress"]], "waiting for the first to be healthy");
-    r.daemon.add("vera-sandbox-egress", { running: true, health: "healthy" });
-    assert.equal((await first).text, "pages:GET /:");
-    assert.deepEqual(r.daemon.calls.filter(([verb]) => verb === "start"), [["start", "vera-sandbox-egress"], ["start", "vera-docker-guard-sandbox"], ["start", "vera-workspace"]]);
+    assert.deepEqual(r.daemon.calls.filter(([verb]) => verb === "start"), [["start", "vera-sandbox-egress"], ["start", "vera-docker-guard-sandbox"], ["start", "vera-workspace"]], "no container waits for another's health to be started");
+    assert.equal((await first).text, "pages:GET /:", "answered once the way out has had its grace, not after its healthcheck interval");
     r.clock.now += IDLE_MS;
     await r.activator.tick();
     assert.deepEqual(r.daemon.calls.filter(([verb]) => verb === "stop"), [["stop", "vera-workspace"], ["stop", "vera-docker-guard-sandbox"], ["stop", "vera-sandbox-egress"]]);
   } finally {
     await r.close();
+  }
+});
+
+test("a container the service needs is not waited for past the grace while its health is still starting, and the service's own health is waited for as long as it takes", async () => {
+  // The way out has a slow healthcheck (30 s between checks): a first request after an idle period waits a moment for it, not for the interval.
+  const dependency = await rig({ containers: ["vera-sandbox-egress", "vera-workspace"], health: { "vera-sandbox-egress": "starting" } });
+  dependency.close = async () => { await dependency.activator.close(); await dependency.daemon.close(); };
+  try {
+    const t0 = Date.now();
+    assert.equal((await ask(dependency.port)).text, "pages:GET /:");
+    assert.ok(Date.now() - t0 < 1500, `answered in ${Date.now() - t0} ms, not after the dependency's healthcheck`);
+    assert.deepEqual(dependency.daemon.calls.filter(([verb]) => verb === "start"), [["start", "vera-sandbox-egress"], ["start", "vera-workspace"]]);
+  } finally {
+    await dependency.close();
+  }
+  // The service that answers the client is another matter: it is not joined to a client before it is healthy.
+  const serving = await rig({ health: { "vera-pages": "starting" } });
+  try {
+    const pending = ask(serving.port);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    assert.equal(serving.phase().phase, "starting", "still waiting for the service's own health, past the dependency grace");
+    serving.daemon.add("vera-pages", { running: true, health: "healthy" });
+    assert.equal((await pending).text, "pages:GET /:");
+  } finally {
+    await serving.close();
   }
 });
 
@@ -373,7 +395,7 @@ test("a dependency that is unhealthy is the failure, named", async () => {
     const answer = await ask(r.port);
     assert.equal(answer.status, 503);
     assert.match(answer.text, /vera-sandbox-egress is unhealthy/);
-    assert.equal(r.daemon.calls.some(([verb, name]) => verb === "start" && name === "vera-workspace"), false, "the service is not started on top of a broken dependency");
+    assert.equal(r.activator.status().targets[0].phase, "failed");
   } finally {
     await r.close();
   }
@@ -494,4 +516,35 @@ test("an address still held by the old service of an update is waited for, then 
   const never = createActivator({ targets: [{ name: "pages", port: stuck.address().port, backendPort: 1, containers: ["vera-pages"] }], docker: daemon.docker, idleMs: IDLE_MS, listenRetryMs: 1, listenAttempts: 3, tickMs: 3_600_000 });
   await assert.rejects(never.start(), /EADDRINUSE/);
   await new Promise((resolve) => stuck.close(resolve));
+});
+
+test("a request that arrives while the service is being stopped waits for the stop, starts it again and is answered, never joined to the process going away", async () => {
+  const r = await rig();
+  try {
+    await ask(r.port);
+    // The stop takes a while.
+    const stop = r.daemon.docker.stop;
+    let release;
+    const gate = new Promise((resolve) => (release = resolve));
+    let stopping;
+    const stopStarted = new Promise((resolve) => (stopping = resolve));
+    r.daemon.docker.stop = async (name) => {
+      stopping();
+      await gate;
+      return stop(name);
+    };
+    r.clock.now += IDLE_MS;
+    const ticking = r.activator.tick();
+    await stopStarted;
+    const answered = ask(r.port, "/during-stop");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(r.daemon.calls.filter(([verb]) => verb === "start").length, 1, "nothing is started on top of a stop that is not over");
+    release();
+    await ticking;
+    assert.equal((await answered).text, "pages:GET /during-stop:", "started again once the stop was over, and answered by the new process");
+    assert.equal(r.daemon.calls.filter(([verb]) => verb === "start").length, 2);
+    assert.equal(r.phase().phase, "running");
+  } finally {
+    await r.close();
+  }
 });

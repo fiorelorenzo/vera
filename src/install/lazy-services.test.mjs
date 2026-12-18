@@ -10,7 +10,7 @@ import { freePort } from "../../guard/free-port.fixture.mjs";
 import { createActivator } from "../services/activator/activator.mjs";
 import { createDockerClient } from "../services/activator/docker-client.mjs";
 import { lazyPolicy, serve } from "./docker-guard.mjs";
-import { LAZY_CONTAINERS, LAZY_SERVICES, backendPortOf, isLazyComposeService, lazyTargets, readActivatorStatus } from "./lazy-services.mjs";
+import { ACTIVATOR_PORT, LAZY_CONTAINERS, LAZY_SERVICES, RESERVED_PORTS, backendPortOf, isLazyComposeService, lazyTargets, readActivatorStatus } from "./lazy-services.mjs";
 
 const ask = (port, path = "/") =>
   new Promise((resolve, reject) => {
@@ -128,4 +128,17 @@ test("readActivatorStatus: the services of a target by name, the reason of a fai
     server.close();
   }
   assert.equal(await readActivatorStatus({ port }), null, "a port nobody holds");
+});
+
+test("a client address on a port the activator or a backend uses, or two services on one port, is refused rather than started to fail", () => {
+  const ports = { pages: 8325, websearch: 8320, workspace: 8330, artifacts: 8327, live: 8326 };
+  const all = ["websearch", "pages", "artifacts", "browser-live", "workspace"];
+  assert.equal(lazyTargets({ ports }, all).length, 5);
+  assert.deepEqual(RESERVED_PORTS, [ACTIVATOR_PORT, 8341, 8342, 8343, 8344, 8345]);
+  for (const port of RESERVED_PORTS) assert.throws(() => lazyTargets({ ports: { ...ports, pages: port } }, all), new RegExp(`pages: port ${port} is the activator's`), String(port));
+  assert.equal(lazyTargets({ ports: { ...ports, pages: 8339 } }, all).length, 5, "8339 is free");
+  assert.equal(lazyTargets({ ports: { ...ports, pages: 8346 } }, all).length, 5, "and so is 8346");
+  assert.throws(() => lazyTargets({ ports: { ...ports, artifacts: 8325 } }, all), /artifacts and pages are both on port 8325/);
+  // A service the tenant does not run is not judged: its port is nobody's.
+  assert.equal(lazyTargets({ ports: { ...ports, pages: 8341 } }, ["websearch"]).length, 1);
 });

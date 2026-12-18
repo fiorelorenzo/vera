@@ -33,6 +33,9 @@ export const LAZY_SERVICES = {
 /** The compose services that are the activator itself and its guard: always on, and only in a release that has request-only services (an update to or from one that has none removes them). */
 export const ACTIVATOR_SERVICES = ["activator", "docker-guard-lazy"];
 
+/** The ports the activator itself and the request-only services' backends listen on: no client address may be one of them. */
+export const RESERVED_PORTS = [ACTIVATOR_PORT, ...Object.values(LAZY_SERVICES).map((row) => row.backend)];
+
 /** The compose services the activator starts and stops: every member of every group. */
 export const LAZY_COMPOSE_SERVICES = [...new Set(Object.values(LAZY_SERVICES).flatMap((row) => row.group))];
 
@@ -56,8 +59,15 @@ export const isLazyComposeService = (service) => LAZY_COMPOSE_SERVICES.includes(
  * @returns {{ name: string, port: number, backendPort: number, services: string[], containers: string[], wakeEveryMs?: number }[]}
  */
 export function lazyTargets(values, enabled) {
-  return Object.entries(LAZY_SERVICES)
-    .filter(([name]) => enabled.includes(name))
+  const wanted = Object.entries(LAZY_SERVICES).filter(([name]) => enabled.includes(name));
+  const taken = new Map();
+  for (const [name, row] of wanted) {
+    const port = values.ports[row.port];
+    if (RESERVED_PORTS.includes(port)) throw new Error(`${name}: port ${port} is the activator's or the backend of a request-only service (${RESERVED_PORTS[0]} to ${RESERVED_PORTS.at(-1)}): give the service another port`);
+    if (taken.has(port)) throw new Error(`${name} and ${taken.get(port)} are both on port ${port}: the activator holds one address for each`);
+    taken.set(port, name);
+  }
+  return wanted
     .map(([name, row]) => ({ name, port: values.ports[row.port], backendPort: row.backend, services: row.group, containers: row.group.map(containerOf), ...(row.wakeEveryMs ? { wakeEveryMs: row.wakeEveryMs } : {}) }));
 }
 

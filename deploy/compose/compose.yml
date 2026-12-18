@@ -1210,6 +1210,8 @@ services:
       timeout: 5s
       retries: 3
       start_period: 30s
+      # Healthy within a second or two of a start: the activator starts this container for the first request after an idle period and waits for it (`start_interval` is the check's pace during `start_period`).
+      start_interval: 1s
 
   routine-notify:
     <<: *service
