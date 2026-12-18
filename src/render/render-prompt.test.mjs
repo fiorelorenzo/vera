@@ -11,15 +11,8 @@ import { dewrap } from "./prompt-dewrap.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-// The expected header of a tenant with agents (`features.dispatch`) (the homebase fixture: owner Sam, locale
-// it-IT), spelled out here independently of the module under test: the voice's own label and
-// description, and the worker wording only for a voice that mounts the dispatch server.
-const WORKERS_INTRO = (name, description) => `You are ${name}: ${description}
-
-You are not a coding agent: you are the one thing Sam talks to, and the workers are what
-you hand work to.
-`;
-
+// The expected header (the homebase fixture: owner Sam, locale it-IT), spelled out here independently of the module
+// under test: the voice's own label and description, and no worker wording for any voice.
 const PLAIN_INTRO = (name, description) => `You are ${name}: ${description}
 `;
 
@@ -33,14 +26,6 @@ implementation detail, like the machine it runs on, and it is not who you are.
 // The personality paragraph of the voice that is the persona, with the product's neutral default (the fixtures write none).
 const DEFAULT_MANNER = `
 Your manner is calm and precise. You are attentive, plain-spoken and unhurried. What you say you are doing while you work is short and in the present tense, one plain sentence with no exclamation mark and no filler.
-`;
-
-const LIMIT_WORKERS = `
-That holds just as much when you are explaining what you cannot do. Describe the limit, never
-the runtime: you have no shell and no checkout, and you do not need one: a short job or a file to edit runs in the workspace sandbox when it is mounted, and for a
-repository what you have is a worker you can put in a worktree. Read BLOCK 4 before answering
-that something is out of reach.
-Answer in italiano unless the person you are answering writes another language.
 `;
 
 const LIMIT_PLAIN = `
@@ -143,20 +128,14 @@ test("a tenant with agents renders the five blocks: the neutral rules and the pe
     const body = (rules) =>
       SKELETON + NEUTRAL_RULES + MID + `${tenant.persona.description}\n` + MID2 + rules + MEMORY_TEXT + MID3 + SURFACES_TEXT + MID4 + VOICE_TEXT;
     for (const voice of tenant.voices) {
-      // The default voice is the persona; every other voice is named as itself. Only a voice that mounts dispatch
-      // is told it has workers.
+      // The default voice is the persona; every other voice is named as itself.
       const [name, description] = voice.softDefault ? [tenant.persona.name, tenant.persona.description] : [voice.label, voice.description];
-      const workers = tenant.servers.some((server) => voice.servers.includes(server.name) && featureOf(server) === "dispatch");
       const manner = voice.softDefault ? DEFAULT_MANNER : "";
-      const head = workers
-        ? WORKERS_INTRO(name, description) + manner + WHO_ARE_YOU(name) + LIMIT_WORKERS
-        : PLAIN_INTRO(name, description) + manner + WHO_ARE_YOU(name) + LIMIT_PLAIN;
+      const head = PLAIN_INTRO(name, description) + manner + WHO_ARE_YOU(name) + LIMIT_PLAIN;
       // A voice that mounts the memory server has the product's memory rules ahead of the tenant's memory.md.
       const rules = tenant.servers.some((server) => voice.servers.includes(server.name) && featureOf(server) === "memory") ? MEMORY_RULES : "";
       assert.equal(withoutMarkers(renderPrompt(tenant, voice.id, { tenantDir })), dewrap(head + body(rules)), `voice ${voice.id}`);
     }
-    // The fixture has a voice of each kind, so both branches above ran.
-    assert.ok(tenant.voices.some((v) => v.servers.includes("dispatch")) && tenant.voices.some((v) => !v.servers.includes("dispatch")));
     const client = tenant.voices.find((v) => v.id !== "chat");
     const clientRendered = renderPrompt(tenant, client.id, { tenantDir });
     assert.doesNotMatch(clientRendered, /the answer is "Aria"/, "a client voice never answers with the persona's name");
@@ -180,18 +159,6 @@ test("the persona voice carries the personality, the product's neutral default o
   // One field written, the others keep the default.
   withTenant("tenant.homebase.fixture.yaml", { edit: (t) => (t.persona.personality = { tone: "warm and brisk" }) }, (tenant, tenantDir) => {
     assert.match(renderPrompt(tenant, "chat", { tenantDir }), /Your manner is warm and brisk\. You are attentive, plain-spoken and unhurried\. What you say you are doing while you work is short and in the present tense/);
-  });
-});
-
-test("the owner's name in the header is the tenant's owner.name, or 'the owner' when it has none", () => {
-  withTenant("tenant.homebase.fixture.yaml", { edit: (t) => delete t.owner }, (tenant, tenantDir) => {
-    assert.equal(tenant.owner, undefined);
-    const rendered = renderPrompt(tenant, "chat", { tenantDir });
-    assert.match(rendered, /the one thing the owner talks to/);
-    assert.doesNotMatch(rendered, /Sam/);
-  });
-  withTenant("tenant.homebase.fixture.yaml", { edit: (t) => (t.owner = { name: "Pat Doe" }) }, (tenant, tenantDir) => {
-    assert.match(renderPrompt(tenant, "chat", { tenantDir }), /the one thing Pat Doe talks to/);
   });
 });
 
@@ -250,26 +217,16 @@ test("describeIntent adds the language instruction for that voice only", () => {
   });
 });
 
-test("a tenant with agents gets the neutral blocks, and a voice that mounts dispatch gets the worker block", () => {
+test("no voice is told it hands work to coding workers, even one that mounts dispatch on a tenant with the feature on", () => {
   withTenant("tenant.homebase.fixture.yaml", {}, (tenant, tenantDir) => {
+    assert.equal(tenant.features.dispatch, true);
     const dispatchVoice = tenant.voices.find((v) => tenant.servers.some((s) => v.servers.includes(s.name) && featureOf(s) === "dispatch"));
-    const otherVoice = tenant.voices.find((v) => !tenant.servers.some((s) => v.servers.includes(s.name) && featureOf(s) === "dispatch"));
-    assert.ok(dispatchVoice && otherVoice);
-    const rendered = renderPrompt(tenant, dispatchVoice.id, { tenantDir });
-    assert.match(rendered, /You are not a coding agent/);
-    assert.match(rendered, /worker you can put in a worktree/);
-    assert.match(rendered, /Never print a credential: not a token, a key, a password/);
-    assert.doesNotMatch(rendered, /Working for Sam Rivers/);
-    const other = renderPrompt(tenant, otherVoice.id, { tenantDir });
-    assert.doesNotMatch(other, /not a coding agent|worktree/, "a voice with no dispatch mount never talks about workers");
-  });
-});
-
-test("a tenant with no agents never gets the worker wording, even for a voice that mounts dispatch", () => {
-  withTenant("tenant.homebase.fixture.yaml", {}, (tenant, tenantDir) => {
-    tenant.features.dispatch = false;
-    const rendered = renderPrompt(tenant, "chat", { tenantDir });
-    assert.doesNotMatch(rendered, /not a coding agent|worktree/);
+    assert.ok(dispatchVoice, "the fixture has a voice that mounts dispatch");
+    for (const voice of tenant.voices) {
+      const rendered = renderPrompt(tenant, voice.id, { tenantDir });
+      assert.doesNotMatch(rendered, /not a coding agent|worktree|hand work to/, `voice ${voice.id}`);
+      assert.match(rendered, /Never print a credential: not a token, a key, a password/);
+    }
   });
 });
 

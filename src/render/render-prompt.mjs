@@ -28,12 +28,8 @@
 //     (BLOCK 2) from their library, when they have them. A person's profile can name their own clients, so it never reaches another
 //     person's prompt: it is read for that person alone.
 //
-// The boundary for the wording about workers is the voice, not only the tenant: a `local` or a
-// `container` tenant delegates to real coding workers (on the box, or in the worker container), but
-// only a voice that mounts the `dispatch` server can hand work to one, so only that voice's header
-// says so and points at BLOCK 4. Every other voice (a client voice, a tenant with no worker) gets no
-// rules addressed to a worker.
-// The schema's default harness (`none`) fails safe.
+// No voice is told it hands work to coding workers: Vera does no coding work (docs/decisions.md), so the header is the same
+// for every voice whatever the tenant's `features.dispatch` still says.
 //
 // The header names the voice it renders. The voice that is Vera itself (`softDefault`,
 // or a tenant's only voice) is the persona (`persona.name`, `persona.description`); every other
@@ -95,25 +91,12 @@ function languageName(locale) {
  * tenant's `prompts/surfaces.md` cites by block number.
  *
  * `manner` is the persona's personality paragraph (`personality.mjs`), for the voice that is the persona only.
- * `workers` is true for a voice of a tenant whose harness runs workers (`local` or `container`) that
- * mounts dispatch: only then does the header say Vera is not a coding agent and hands work
- * to workers.
  */
-function personaHeader({ name, description, manner, locale, owner, workers }) {
-  const you = workers
-    ? `You are ${name}: ${description}
-
-You are not a coding agent: you are the one thing ${owner} talks to, and the workers are what
-you hand work to.`
-    : `You are ${name}: ${description}`;
+function personaHeader({ name, description, manner, locale }) {
+  const you = `You are ${name}: ${description}`;
   // Only the voice that is Vera itself has the personality; a client voice speaks in the client's own register.
   const intro = manner ? `${you}\n\n${manner}` : you;
-  const limit = workers
-    ? `Describe the limit, never the runtime: you have no shell and no checkout, and you do not need
-one: a short job or a file to edit runs in the workspace sandbox when it is mounted, and for a
-repository what you have is a worker you can put in a worktree. Read BLOCK 4 before answering
-that something is out of reach.`
-    : `Describe the limit, never the runtime, and never answer that something is out of reach before
+  const limit = `Describe the limit, never the runtime, and never answer that something is out of reach before
 you have read BLOCK 4.`;
   const skeleton = `The five blocks below are ordered on purpose. The first is the set of rules that hold whatever
 else is loaded; the second says who Vera works for, in its tenant's own words. The
@@ -201,18 +184,12 @@ export function renderPrompt(tenant, voiceId, { tenantDir } = {}) {
   const surfacesText = readFileSync(join(tenantDir, "prompts", "surfaces.md"), "utf8");
   const voiceText = readFileSync(join(tenantDir, voice.prompt), "utf8");
 
-  const owner = tenant.owner?.name ?? "the owner";
-  // A tenant with `features.dispatch` runs coding agents (in containers of the worker image), so a voice that mounts the
-  // dispatch server hands work to them.
-  const workers = tenant.features.dispatch && mountsFeature(tenant, voice, "dispatch");
   const isPersona = voice.softDefault === true || tenant.voices.length === 1;
   const header = personaHeader({
     name: isPersona ? tenant.persona.name : textIn(tenant, voice.label),
     description: isPersona ? tenant.persona.description : textIn(tenant, voice.description),
     manner: isPersona ? mannerOf(tenant.persona.personality) : "",
     locale: tenant.locale.default,
-    owner,
-    workers,
   });
 
   // BLOCK 1's and BLOCK 2's bodies are the neutral rules and the persona, each between markers, so the head can put the
