@@ -1,6 +1,7 @@
 import { buildApprovalSummary } from './approvalSummary';
 
-const BODY = 'Dear Mario, the wire details are IBAN IT60X0542811101000000123456 and the contract is attached.';
+const BODY =
+  'Dear Mario, the wire details are IBAN IT60X0542811101000000123456 and the contract is attached.';
 const DOCUMENT = 'CONFIDENTIAL: the merger with Initech closes on Friday.';
 
 describe('buildApprovalSummary', () => {
@@ -18,7 +19,18 @@ describe('buildApprovalSummary', () => {
       recipients: { count: 5, domains: ['acme.com', 'gmail.com', 'example.org'] },
     });
     const text = JSON.stringify(summary);
-    for (const leaked of ['mario', 'rossi', 'anna', 'conti', 'ceo.private', 'luca', 'hidden', 'Merger', 'Dear', 'IBAN']) {
+    for (const leaked of [
+      'mario',
+      'rossi',
+      'anna',
+      'conti',
+      'ceo.private',
+      'luca',
+      'hidden',
+      'Merger',
+      'Dear',
+      'IBAN',
+    ]) {
       expect(text).not.toContain(leaked);
     }
   });

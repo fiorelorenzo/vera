@@ -29,15 +29,9 @@ export function factLines(facts: LedgerFacts | null | undefined): FactLine[] {
   if (recipients != null && recipients.count > 0) {
     const domains = recipients.domains.join(', ');
     const one = recipients.count === 1;
+    const kind = domains === '' ? 'recipients' : 'recipients_at';
     lines.push({
-      key:
-        domains === ''
-          ? one
-            ? 'com_ledger_fact_recipients_one'
-            : 'com_ledger_fact_recipients_other'
-          : one
-            ? 'com_ledger_fact_recipients_at_one'
-            : 'com_ledger_fact_recipients_at_other',
+      key: `com_ledger_fact_${kind}_${one ? 'one' : 'other'}` as TranslationKeys,
       values: { count: recipients.count, domains },
     });
   }
