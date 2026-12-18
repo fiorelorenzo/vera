@@ -5,7 +5,7 @@ name: Release
 # into one multi-arch index, attested (build provenance), published to `ghcr.io/<owner>/vera-*`, and the release manifest image and a GitHub Release are created.
 # No install proof runs here: the nightly proves installs.
 #
-# Images: the head (`vera-librechat`, built from `apps/librechat`), `vera-services`, `vera-worker`, `vera-browser`, `vera-sandbox` and its Chrome variant `vera-sandbox-chrome` (`deploy/sandbox/Dockerfile`). The manifest image
+# Images: the head (`vera-librechat`, built from `apps/librechat`), `vera-services`, `vera-browser`, `vera-sandbox` and its Chrome variant `vera-sandbox-chrome` (`deploy/sandbox/Dockerfile`). The manifest image
 # (`<registry>/vera-release:<version>`, `deploy/install/release.mjs`) pins each of them by digest; it keeps the name the installer reads until the rename card lands.
 #
 # A manual run with `dry_run: true` builds every image for both architectures without pushing anything and without approval (a branch is not a `v*` tag, so the
@@ -97,13 +97,12 @@ jobs:
       fail-fast: false
       matrix:
         arch: [amd64, arm64]
-        image: [librechat, services, worker, browser, sandbox, sandbox-chrome]
+        image: [librechat, services, browser, sandbox, sandbox-chrome]
         include:
           - { arch: amd64, runner: ubuntu-latest }
           - { arch: arm64, runner: ubuntu-24.04-arm }
           - { image: librechat, repo: vera-librechat, context: apps/librechat, file: apps/librechat/Dockerfile, target: "" }
           - { image: services, repo: vera-services, context: ".", file: deploy/install/Dockerfile, target: services }
-          - { image: worker, repo: vera-worker, context: ".", file: deploy/install/Dockerfile, target: worker }
           - { image: browser, repo: vera-browser, context: deploy/browser-container, file: deploy/browser-container/Dockerfile, target: "" }
           - { image: sandbox, repo: vera-sandbox, context: ".", file: deploy/sandbox/Dockerfile, target: sandbox }
           - { image: sandbox-chrome, repo: vera-sandbox-chrome, context: ".", file: deploy/sandbox/Dockerfile, target: chrome }
@@ -186,7 +185,7 @@ jobs:
         id: merge
         run: |
           set -euo pipefail
-          for image in librechat services worker browser sandbox sandbox-chrome; do
+          for image in librechat services browser sandbox sandbox-chrome; do
             repo="$REGISTRY/vera-$image"
             tags=(-t "$repo:$VERSION")
             if [ "$image" = librechat ]; then tags+=(-t "$repo:$BASE_TAG"); fi
@@ -210,12 +209,6 @@ jobs:
           subject-name: ghcr.io/${{ github.repository_owner }}/vera-services
           subject-digest: ${{ steps.merge.outputs.services }}
           push-to-registry: true
-      - name: Attest the worker image
-        uses: actions/attest-build-provenance@v4
-        with:
-          subject-name: ghcr.io/${{ github.repository_owner }}/vera-worker
-          subject-digest: ${{ steps.merge.outputs.worker }}
-          push-to-registry: true
       - name: Attest the browser image
         uses: actions/attest-build-provenance@v4
         with:
@@ -236,6 +229,9 @@ jobs:
           subject-digest: ${{ steps.merge.outputs.sandbox-chrome }}
           push-to-registry: true
 
+      # The `--worker` label is a placeholder, NOT a worker image (none is built): releases made before this change require a `vera-release.worker` label with a valid digest ref
+      # (`validateRelease` of the installed code throws "names no worker image" without one, in `veractl update` and in Settings), so an installation that has not updated yet could not
+      # read this manifest and could never start the update. It names the services image's digest. Drop it, with `worker` in `release.mjs`, once no installation older than this change remains.
       # Last: a release exists only once its manifest image does. Every image is given pinned by digest, so release.mjs pushes none of them again.
       - name: Publish the release manifest
         run: |
@@ -245,7 +241,7 @@ jobs:
             --source "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --head "$r/vera-librechat@${{ steps.merge.outputs.librechat }}" \
             --services "$r/vera-services@${{ steps.merge.outputs.services }}" \
-            --worker "$r/vera-worker@${{ steps.merge.outputs.worker }}" \
+            --worker "$r/vera-services@${{ steps.merge.outputs.services }}" \
             --browser "$r/vera-browser@${{ steps.merge.outputs.browser }}" \
             --sandbox "$r/vera-sandbox@${{ steps.merge.outputs.sandbox }}" \
             --sandbox-chrome "$r/vera-sandbox-chrome@${{ steps.merge.outputs.sandbox-chrome }}" | tee release.log

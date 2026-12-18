@@ -83,7 +83,7 @@
 // on, and `docker compose config` resolves the WHOLE project with them: a service that lost
 // its profile, or a variable its block needs that the render no longer writes, fails here and
 // not on the first `veractl up` of a box. Only `api`, `mongodb` and `meilisearch` are then
-// started: the other services run from the services and worker images a release publishes, and
+// started: the other services run from the services image a release publishes, and
 // the nightly's `install` lane boots those from a published release. The proxy is not booted
 // either: the issue's surface list is the application's, and TLS termination is the
 // deployment's own acceptance (`docs/install.md`), not a CI container's; its Caddyfile is
@@ -792,7 +792,7 @@ async function runBootCheckInner({ tenant: tenantId, base, break: breakWhat }, b
 
   // 4. Up the three services this job proves, then health. `up -d <services>` starts those and
   // what they depend on, whatever profiles compose.env turned on: the others need the services
-  // and worker images and, several of them, the host's ports (header, what is booted).
+  // image and, several of them, the host's ports (header, what is booted).
   sh("docker", [...composeArgs, "up", "-d", ...BOOTED_SERVICES]);
   state.started = true;
   try {

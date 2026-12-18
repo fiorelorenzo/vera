@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // publishes a release of Vera (docs/install.md, "Installing a published release").
 //
-//   node deploy/install/release.mjs publish --registry <prefix> --version <1.4.0> --services <image> --worker <image> --head <image> [--browser <image>] [--sandbox <image>] [--sandbox-chrome <image>] [--from <version>] [--source <repository url>]
+//   node deploy/install/release.mjs publish --registry <prefix> --version <1.4.0> --services <image> [--worker <image>] --head <image> [--browser <image>] [--sandbox <image>] [--sandbox-chrome <image>] [--from <version>] [--source <repository url>]
 //
 // Each image is pushed under `<prefix>/<name>:<version>`, its digest is read from the registry's own answer, and `<prefix>/vera-release:<version>`, a manifest of labels built
 // from nothing, is pushed last. An image already given as `<name>@sha256:<digest>` is not pushed again. `--from` is the oldest release that may update straight to this one, for a
@@ -28,7 +28,7 @@ const { values, positionals } = parseArgs({
   options: { registry: { type: "string", default: process.env.VERA_REGISTRY }, version: { type: "string" }, head: { type: "string" }, services: { type: "string" }, worker: { type: "string" }, browser: { type: "string" }, sandbox: { type: "string" }, "sandbox-chrome": { type: "string" }, from: { type: "string" }, source: { type: "string" } },
 });
 if (positionals[0] !== "publish" || !values.version || !values.registry) {
-  console.error("usage: node deploy/install/release.mjs publish --registry <prefix> --version <1.4.0> --head <image> --services <image> --worker <image> [--browser <image>] [--sandbox <image>] [--sandbox-chrome <image>] [--from <version>] [--source <repository url>]");
+  console.error("usage: node deploy/install/release.mjs publish --registry <prefix> --version <1.4.0> --head <image> --services <image> [--browser <image>] [--sandbox <image>] [--sandbox-chrome <image>] [--from <version>] [--source <repository url>]");
   process.exit(2);
 }
 try {

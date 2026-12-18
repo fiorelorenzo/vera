@@ -82,7 +82,7 @@ export function installEnvText(existing, given) {
 }
 
 /** The install.env keys an installer run takes from its own environment. */
-export const INSTALL_ENV_KEYS = ["VERA_SVC_HOME", "VERA_SERVICES_IMAGE", "VERA_WORKER_IMAGE", "VERA_PROXY_IMAGE", "VERA_TUNNEL_IMAGE", "VERA_REGISTRY", "VERA_HEAD_IMAGE", "DOCKER_GID"];
+export const INSTALL_ENV_KEYS = ["VERA_SVC_HOME", "VERA_SERVICES_IMAGE", "VERA_PROXY_IMAGE", "VERA_TUNNEL_IMAGE", "VERA_REGISTRY", "VERA_HEAD_IMAGE", "DOCKER_GID"];
 
 export function parseEnvFile(text) {
   const out = {};
@@ -243,7 +243,7 @@ export async function runInstall({ parsed, opts, io }) {
   if (opts.env.VERA_RELEASE_VERSION && !existsSync(recordFile)) {
     writeJson(recordFile, {
       version: opts.env.VERA_RELEASE_VERSION,
-      images: { head: headBase, services: installEnv.VERA_SERVICES_IMAGE, worker: installEnv.VERA_WORKER_IMAGE, ...(opts.env.VERA_BROWSER_IMAGE_REF ? { browser: opts.env.VERA_BROWSER_IMAGE_REF } : {}), ...(opts.env.VERA_SANDBOX_IMAGE_REF ? { sandbox: opts.env.VERA_SANDBOX_IMAGE_REF } : {}), ...(opts.env.VERA_SANDBOX_CHROME_IMAGE_REF ? { "sandbox-chrome": opts.env.VERA_SANDBOX_CHROME_IMAGE_REF } : {}) },
+      images: { head: headBase, services: installEnv.VERA_SERVICES_IMAGE, ...(opts.env.VERA_BROWSER_IMAGE_REF ? { browser: opts.env.VERA_BROWSER_IMAGE_REF } : {}), ...(opts.env.VERA_SANDBOX_IMAGE_REF ? { sandbox: opts.env.VERA_SANDBOX_IMAGE_REF } : {}), ...(opts.env.VERA_SANDBOX_CHROME_IMAGE_REF ? { "sandbox-chrome": opts.env.VERA_SANDBOX_CHROME_IMAGE_REF } : {}) },
       overlay: existsSync(imageFile) ? readFileSync(imageFile, "utf8").trim() : null,
       installedAt: new Date().toISOString(),
       // The model Hindsight's vectors will belong to, for the rollback check (`update-cli.mjs`): what an earlier render of this installation said, else this release's.

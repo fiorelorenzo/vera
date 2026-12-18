@@ -22,10 +22,10 @@
 #
 # Options of this script (the rest, up to the end, go to the installer: `veractl install --help`):
 #   --root <dir>        where the box keeps its files (default /srv/vera)
-#   --registry <prefix> pull <prefix>/vera-services and <prefix>/vera-worker (default: $VERA_REGISTRY);
+#   --registry <prefix> pull <prefix>/vera-services (default: $VERA_REGISTRY);
 #                       with neither a registry nor --source, the images must already be on the machine (docker load)
 #   --version <tag>     the image tag to pull or to build (default: latest)
-#   --release <version> install a release: `<registry>/vera-release:<version>` names the head, services, worker and browser images by digest (published by
+#   --release <version> install a release: `<registry>/vera-release:<version>` names the head, services, browser and sandbox images by digest (published by
 #                       `node deploy/install/release.mjs publish`), and the installation records it as the version it runs. Needs a registry
 #   --source <dir>      build the images from this checkout instead of pulling them
 #   --head-image <ref>  the base image the head is built from (default: $VERA_HEAD_IMAGE)
@@ -96,7 +96,6 @@ if [ -n "$REGISTRY" ] && [ -n "${VERA_REGISTRY_USER:-}" ] && [ -n "${VERA_REGIST
 fi
 
 SERVICES_IMAGE="vera-services:$VERSION"
-WORKER_IMAGE="vera-worker:$VERSION"
 BROWSER_REF=""
 SANDBOX_REF=""
 SANDBOX_CHROME_REF=""
@@ -106,18 +105,16 @@ case "$SUB" in
     # An installation that exists runs these in its own services image (`veractl update` pulls the release's images itself, with the login the installer kept).
     [ -f "$INSTALL_ENV" ] || die "$SUB: no installation under $ROOT (no $INSTALL_ENV)"
     SERVICES_IMAGE="$(sed -n 's/^VERA_SERVICES_IMAGE=//p' "$INSTALL_ENV" | tail -n 1)"
-    WORKER_IMAGE="$(sed -n 's/^VERA_WORKER_IMAGE=//p' "$INSTALL_ENV" | tail -n 1)"
     [ -n "$SERVICES_IMAGE" ] || die "$SUB: $INSTALL_ENV names no VERA_SERVICES_IMAGE"
     docker image inspect "$SERVICES_IMAGE" >/dev/null 2>&1 || die "$SUB: the installation's services image $SERVICES_IMAGE is not on this machine"
     ;;
   *)
 if [ -n "$SOURCE" ]; then
   [ -f "$SOURCE/deploy/install/Dockerfile" ] || die "$SOURCE is not a checkout of this repository (no deploy/install/Dockerfile)"
-  echo "building $SERVICES_IMAGE and $WORKER_IMAGE from $SOURCE ..."
+  echo "building $SERVICES_IMAGE from $SOURCE ..."
   docker build -f "$SOURCE/deploy/install/Dockerfile" --target services -t "$SERVICES_IMAGE" "$SOURCE"
-  docker build -f "$SOURCE/deploy/install/Dockerfile" --target worker -t "$WORKER_IMAGE" "$SOURCE"
 elif [ -n "$RELEASE" ]; then
-  # A release: one small image of labels names the head, services, worker and browser images, each by digest. What runs is those digests, and the installation
+  # A release: one small image of labels names the head, services, browser and sandbox images, each by digest. What runs is those digests, and the installation
   # records the version, so `veractl update` knows what it is updating from.
   [ -n "$REGISTRY" ] || die "--release needs --registry <prefix> (or VERA_REGISTRY)"
   REGISTRY="${REGISTRY%/}"
@@ -130,14 +127,13 @@ elif [ -n "$RELEASE" ]; then
   }
   [ "$(release_label version)" = "$RELEASE" ] || die "the image tagged $RELEASE is not release $RELEASE"
   SERVICES_IMAGE="$(release_label services)"
-  WORKER_IMAGE="$(release_label worker)"
   BROWSER_REF="$(release_label browser)"
   SANDBOX_REF="$(release_label sandbox)"
   # The Chrome variant is only recorded: it is pulled when an administrator turns it on (`sandbox.chrome`), and by `veractl update` then.
   SANDBOX_CHROME_REF="$(release_label sandbox-chrome)"
   [ -z "$HEAD_IMAGE" ] || [ "$HEAD_IMAGE" = "$(release_label head)" ] || die "--head-image names another head than release $RELEASE does: a release names its own"
   HEAD_IMAGE="$(release_label head)"
-  for ref in "$SERVICES_IMAGE" "$WORKER_IMAGE" "$HEAD_IMAGE" "$BROWSER_REF" "$SANDBOX_REF"; do
+  for ref in "$SERVICES_IMAGE" "$HEAD_IMAGE" "$BROWSER_REF" "$SANDBOX_REF"; do
     [ -n "$ref" ] || continue
     case "$ref" in *@sha256:*) ;; *) die "release $RELEASE names an image that is not pinned by digest: $ref" ;; esac
     echo "pulling $ref ..."
@@ -145,20 +141,17 @@ elif [ -n "$RELEASE" ]; then
   done
 elif [ -z "$REGISTRY" ]; then
   # No registry: the images must already be here (an air-gapped machine: `docker load` them first).
-  docker image inspect "$SERVICES_IMAGE" "$WORKER_IMAGE" >/dev/null 2>&1 \
-    || die "no registry and no $SERVICES_IMAGE / $WORKER_IMAGE here: pass --registry <prefix> (or set VERA_REGISTRY), --source <checkout> to build them, or docker load them first"
-  echo "using $SERVICES_IMAGE and $WORKER_IMAGE, already on this machine"
+  docker image inspect "$SERVICES_IMAGE" >/dev/null 2>&1 \
+    || die "no registry and no $SERVICES_IMAGE here: pass --registry <prefix> (or set VERA_REGISTRY), --source <checkout> to build it, or docker load it first"
+  echo "using $SERVICES_IMAGE, already on this machine"
 else
   REGISTRY="${REGISTRY%/}"
-  for name in vera-services vera-worker; do
-    echo "pulling $REGISTRY/$name:$VERSION ..."
-    docker pull "$REGISTRY/$name:$VERSION"
-    docker tag "$REGISTRY/$name:$VERSION" "$name:$VERSION"
-  done
+  echo "pulling $REGISTRY/vera-services:$VERSION ..."
+  docker pull "$REGISTRY/vera-services:$VERSION"
+  docker tag "$REGISTRY/vera-services:$VERSION" "vera-services:$VERSION"
   # What the project runs is the digest of what was pulled, not the tag: a tag can move under a running install. The digest is recorded in
   # install.env by the installer, so a later `up` and the Settings service run exactly these bytes.
   SERVICES_IMAGE="$(docker image inspect --format '{{index .RepoDigests 0}}' "$REGISTRY/vera-services:$VERSION")"
-  WORKER_IMAGE="$(docker image inspect --format '{{index .RepoDigests 0}}' "$REGISTRY/vera-worker:$VERSION")"
 fi
     ;;
 esac
@@ -241,7 +234,7 @@ done
 docker run --rm $TTY --network host $DOCKER_CONFIG_MOUNT --user 1000:1000 --group-add "$DOCKER_GID" \
   -v "$ROOT:$ROOT" -v /var/run/docker.sock:/var/run/docker.sock $MOUNTS \
   -e HOME="$ROOT/admin" -e VERA_SVC_HOME="$ROOT/home" -e VERA_ROOT="$ROOT" -e VERA_REPO_ROOT="$ROOT/product" \
-  -e VERA_SERVICES_IMAGE="$SERVICES_IMAGE" -e VERA_WORKER_IMAGE="$WORKER_IMAGE" \
+  -e VERA_SERVICES_IMAGE="$SERVICES_IMAGE" \
   -e DOCKER_GID="$DOCKER_GID" ${REGISTRY:+-e VERA_REGISTRY="$REGISTRY"} ${HEAD_IMAGE:+-e VERA_HEAD_IMAGE="$HEAD_IMAGE"} \
   ${RELEASE:+-e VERA_RELEASE_VERSION="$RELEASE"} ${BROWSER_REF:+-e VERA_BROWSER_IMAGE_REF="$BROWSER_REF"} \
   ${SANDBOX_REF:+-e VERA_SANDBOX_IMAGE_REF="$SANDBOX_REF"} ${SANDBOX_CHROME_REF:+-e VERA_SANDBOX_CHROME_IMAGE_REF="$SANDBOX_CHROME_REF"} $PASS \

@@ -135,7 +135,7 @@ test("compose.env gets the box's paths, the images (from install.env or the defa
   assert.ok(lines.includes("VERA_TENANT_DIR=/t"));
   assert.ok(lines.includes("VERA_CLIENTS_DIR=/c"));
   assert.ok(lines.includes("VERA_SERVICES_IMAGE=svc:2"));
-  assert.ok(lines.includes(`VERA_WORKER_IMAGE=${DEFAULT_IMAGES.VERA_WORKER_IMAGE}`));
+  assert.ok(!lines.some((l) => l.startsWith("VERA_WORKER_IMAGE")), "no worker image is named: there is none");
   assert.ok(lines.includes("DOCKER_GID=998"));
   const bare = composeProfileLines(tenant, { home: "/h", tenantDir: "/t", clientsDir: "/c", env: {}, values: valuesOf(tenant) });
   assert.ok(!bare.lines.some((l) => l.startsWith("DOCKER_GID")));
@@ -403,7 +403,7 @@ test("the database's settings are names of this product's own, rendered explicit
 });
 
 test("a process that read the old release's image names at its start cannot hold compose on them: they are dropped like the database's settings", () => {
-  const env = withoutOwned({ PATH: "/bin", VERA_SERVICES_IMAGE: "services@old", VERA_WORKER_IMAGE: "worker@old", VERA_PROXY_IMAGE: "proxy@old", VERA_TUNNEL_IMAGE: "tunnel@old", VERA_HEAD_IMAGE: "kept: compose does not read it" });
+  const env = withoutOwned({ PATH: "/bin", VERA_SERVICES_IMAGE: "services@old", VERA_PROXY_IMAGE: "proxy@old", VERA_TUNNEL_IMAGE: "tunnel@old", VERA_HEAD_IMAGE: "kept: compose does not read it" });
   assert.deepEqual(env, { PATH: "/bin", VERA_HEAD_IMAGE: "kept: compose does not read it" });
   assert.deepEqual(Object.keys(DEFAULT_IMAGES).filter((name) => name in env), []);
 });

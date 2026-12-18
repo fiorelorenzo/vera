@@ -16,8 +16,8 @@ ANTHROPIC_API_KEY=sk-ant-... ./deploy/install/install.sh --registry ghcr.io/<own
 - Memory: 4 GB is enough for the head, its database and the services of the `minimal` preset. A coding-agent run and a browser each want about 2 GB more while they run. Memory (Hindsight, in `standard` and `full`) holds up to 3 GB of RAM for its own database and embedding model (about 1 GB of it after a start), so a machine that runs it wants 8 GB.
 - For `acme` (the default): the name in `--domain` resolves to this machine and ports 80 and 443 reach it from the internet. For `internal`: a name your clients resolve and a CA file you install on them. For `tunnel`: a Cloudflare tunnel token, and no inbound port at all.
 - The product images, from one of three places:
-  - **a registry** (`--registry <prefix>` or `VERA_REGISTRY`), either a published release (`--release <version>`) or the `vera-services` and `vera-worker` images by tag (`--version`, default `latest`) with the head's base image named by `--head-image`;
-  - **a checkout** (`--source <dir>`): the installer builds `vera-services` and `vera-worker` from it, and the head's base image comes from `node deploy/fork/base-image.mjs`, which builds it from `apps/librechat`;
+  - **a registry** (`--registry <prefix>` or `VERA_REGISTRY`), either a published release (`--release <version>`) or the `vera-services` image by tag (`--version`, default `latest`) with the head's base image named by `--head-image`;
+  - **a checkout** (`--source <dir>`): the installer builds `vera-services` from it, and the head's base image comes from `node deploy/fork/base-image.mjs`, which builds it from `apps/librechat`;
   - **the machine itself**: with neither a registry nor `--source`, the images must already be on the machine (`docker load`, for an air-gapped one).
 - A model: an Anthropic API key, and optionally the address of an endpoint that speaks the Anthropic Messages API in front of it. Other providers, and each person's own Claude or ChatGPT plan, are added from Settings afterwards ([Model access](#model-access)).
 
@@ -99,7 +99,7 @@ Everything stateful is in the root and in the engine's volumes. `veractl backup`
 
 ## Installing a published release
 
-A release is a version and a set of images pinned by digest: the head (`vera-librechat`), `vera-services`, `vera-worker`, `vera-browser`, and the two images sandbox runs execute in: `vera-sandbox` (Python 3 with uv, pandas, numpy, requests and openpyxl; Node 26 with npm and pnpm; a compiler toolchain, git, curl, jq, sqlite3, pandoc, ffmpeg, poppler and fonts, with the pip, uv and npm caches under the person's home) and `vera-sandbox-chrome` (the same with headless Chrome). `<registry>/vera-release:<version>` is a small image of labels that names each image by digest (`com.vera.release.version`, `.head`, `.services`, `.worker`, `.browser`, `.sandbox`, `.sandbox-chrome`, and optionally `.from`). `sandbox.chrome: true` in the tenant file selects the Chrome variant, which an update then pulls; `sandbox.image` replaces the release's image with an administrator's own. `veractl doctor` has a `sandbox-image` row that names the image that runs. It exists only once its images do.
+A release is a version and a set of five images pinned by digest (an older manifest that also names `vera-worker`, the coding agents' image, still parses; no release made now builds, pulls or attests it; its manifest still carries a `worker` label, a placeholder holding the services digest, so installations that require the label can read it): the head (`vera-librechat`), `vera-services`, `vera-browser`, and the two images sandbox runs execute in: `vera-sandbox` (Python 3 with uv, pandas, numpy, requests and openpyxl; Node 26 with npm and pnpm; a compiler toolchain, git, curl, jq, sqlite3, pandoc, ffmpeg, poppler and fonts, with the pip, uv and npm caches under the person's home) and `vera-sandbox-chrome` (the same with headless Chrome). `<registry>/vera-release:<version>` is a small image of labels that names each image by digest (`com.vera.release.version`, `.head`, `.services`, `.worker`, `.browser`, `.sandbox`, `.sandbox-chrome`, and optionally `.from`). `sandbox.chrome: true` in the tenant file selects the Chrome variant, which an update then pulls; `sandbox.image` replaces the release's image with an administrator's own. `veractl doctor` has a `sandbox-image` row that names the image that runs. It exists only once its images do.
 
 ```sh
 ./deploy/install/install.sh --registry ghcr.io/<owner> --release 1.4.0 --domain vera.example.com --admin-email you@example.com
@@ -307,7 +307,6 @@ Everything the product installs or pulls from outside this repository is pinned 
 
 | Pinned | Where | Pinned to |
 | --- | --- | --- |
-| omp, `gh` | `deploy/install/Dockerfile` (worker image) | version and the sha256 of the release asset, per architecture |
 | the Docker CLI, Compose and Buildx plugins | `deploy/install/Dockerfile` (services image) | version and the sha256 of the download, per architecture |
 | pnpm | `package.json`, `deploy/install/Dockerfile` | version and the registry's integrity value, held to the 9 line |
 | the base images, Caddy, the Docker-in-Docker image of the proofs | `Dockerfile`s, `compose.yml`, `src/install/render-compose.mjs`, `src/install/service-spec.mjs`, `tools/proofs/isolation-image.mjs` | the tag, and the digest of its manifest list |

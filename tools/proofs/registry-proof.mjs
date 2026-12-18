@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The install from a private registry and nothing else. `docker:dind` that starts empty, `install.sh --registry <prefix> --release <version>` run in it with the login a person
 // gives it (`VERA_REGISTRY_USER`, `VERA_REGISTRY_TOKEN`), and then what a person does with the result: doctor, a sign-in as the administrator and a chat turn answered by the
-// model double. Nothing of this checkout's product is built or loaded into the host: the head's base image, the services, the worker and the browser are pulled from the registry
+// model double. Nothing of this checkout's product is built or loaded into the host: the head's base image, the services and the browser are pulled from the registry
 // by the digests the release names, and the proof fails when any of them is on the host by another way.
 //
 //   deploy/install/registry-proof.sh --registry ghcr.io/<owner> --release <version> [options]        (takes the box's DinD lock, then runs this)
@@ -175,7 +175,7 @@ async function startDouble() {
 
 // ---- the install ------------------------------------------------------------------------------------------------------------------------
 
-const release = { head: "", services: "", worker: "", browser: "" };
+const release = { head: "", services: "", browser: "" };
 
 async function install() {
   heading(`3. install.sh --registry ${opts.registry} --release ${opts.release}, with the login a person gives it`);

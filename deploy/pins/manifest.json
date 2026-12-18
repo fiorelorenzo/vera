@@ -1,36 +1,5 @@
 {
   "tools": {
-    "omp": {
-      "scope": "dispatch",
-      "source": { "kind": "github-release", "repo": "can1357/oh-my-pi", "tagPrefix": "v" },
-      "hashes": {
-        "amd64": { "url": "https://github.com/can1357/oh-my-pi/releases/download/{tag}/omp-linux-x64" },
-        "arm64": { "url": "https://github.com/can1357/oh-my-pi/releases/download/{tag}/omp-linux-arm64" }
-      },
-      "changelog": "https://github.com/can1357/oh-my-pi/compare/v{from}...v{version}",
-      "notes": "omp is the one coding agent. Read its changelog for anything that touches `omp acp`, `--config` overlays, `tools.approvalMode`, the auth broker and account pool, `skills.customDirectories` and the `hindsight` memory settings, and check that the flags the worker starts it with (`--offline --no-spotlight --no-judge`) still exist (docs/servers/dispatch.md, \"One agent: omp\").",
-      "sites": [
-        { "file": "deploy/install/Dockerfile", "pattern": "^ARG OMP_VERSION=(?<version>\\S+)$" },
-        { "file": "deploy/install/Dockerfile", "pattern": "^ARG OMP_SHA256_AMD64=(?<amd64>[0-9a-f]{64})$" },
-        { "file": "deploy/install/Dockerfile", "pattern": "^ARG OMP_SHA256_ARM64=(?<arm64>[0-9a-f]{64})$" },
-        { "file": "docs/servers/dispatch.md", "pattern": "; v(?<version>\\d+\\.\\d+\\.\\d+), asset `omp-linux-" }
-      ]
-    },
-    "gh": {
-      "scope": "dispatch",
-      "source": { "kind": "github-release", "repo": "cli/cli", "tagPrefix": "v" },
-      "hashes": {
-        "amd64": { "url": "https://github.com/cli/cli/releases/download/{tag}/gh_{version}_linux_amd64.tar.gz" },
-        "arm64": { "url": "https://github.com/cli/cli/releases/download/{tag}/gh_{version}_linux_arm64.tar.gz" }
-      },
-      "changelog": "https://github.com/cli/cli/compare/v{from}...v{version}",
-      "notes": "The `gh` a worker runs is the wrapper `deploy/install/gh` around this binary: check that the wrapper's arguments still mean the same in the release notes.",
-      "sites": [
-        { "file": "deploy/install/Dockerfile", "pattern": "^ARG GH_VERSION=(?<version>\\S+)$" },
-        { "file": "deploy/install/Dockerfile", "pattern": "^ARG GH_SHA256_AMD64=(?<amd64>[0-9a-f]{64})$" },
-        { "file": "deploy/install/Dockerfile", "pattern": "^ARG GH_SHA256_ARM64=(?<arm64>[0-9a-f]{64})$" }
-      ]
-    },
     "docker-cli": {
       "scope": "deploy",
       "source": { "kind": "url-listing", "url": "https://download.docker.com/linux/static/stable/x86_64/", "pattern": "docker-(\\d+\\.\\d+\\.\\d+)\\.tgz" },
