@@ -325,6 +325,7 @@ const startServer = async () => {
   /* Route modules build their rate limiters as they load, so they load only after the
    * startup checks have applied `rateLimits` from librechat.yaml. */
   const routes = require('./routes');
+  const { mountCodingGone } = require('./routes/codingGone');
 
   const indexPath = path.join(appConfig.paths.dist, 'index.html');
   let indexHTML = fs.readFileSync(indexPath, 'utf8');
@@ -489,7 +490,8 @@ const startServer = async () => {
   /* API Endpoints */
   app.use('/api/auth', preAuthTenantMiddleware, routes.auth);
   app.use('/api/insights', routes.insights);
-  app.use('/api/approvals', routes.approvals);
+  /** Retired: Vera no longer does coding work, so its run, GitHub and approval routes answer 404 (routes/codingGone.js). */
+  mountCodingGone(app);
   app.use('/api/memory-browser', routes.memoryBrowser);
   app.use('/api/machines', routes.machines);
   app.use('/api/browser-frames', routes.browserFrames);
@@ -518,8 +520,6 @@ const startServer = async () => {
   app.use('/api/tenant/invites', routes.tenantInvites);
   /** TENANT-ONLY: the out-of-band message channel for this deployment. */
   app.use('/api/tenant', routes.tenant);
-  /** TENANT-ONLY: the live run panel, read-only. */
-  app.use('/api/tenant/runs', routes.tenantRuns);
   /** TENANT-ONLY: the live browser panel's stream, pictures and handoff (404 unless TENANT_BROWSER_PANEL). */
   app.use('/api/tenant/browser', routes.tenantBrowser);
   /** TENANT-ONLY: the question cards' reads and answers: a password request, a gate no run's panel answers. */
@@ -528,8 +528,6 @@ const startServer = async () => {
   app.use('/api/tenant/screen', routes.tenantScreen);
   /** TENANT-ONLY: the Settings area's proxy to the host's Settings service. */
   app.use('/api/tenant/settings', routes.tenantSettings);
-  /** TENANT-ONLY: the GitHub app's round trips through github.com; three of its calls take no session, the cookie is the check. */
-  app.use('/api/tenant/github', routes.tenantGithub);
   /** TENANT-ONLY: the PostgreSQL wizard's check of a connection through the database server, before the connector is saved. */
   app.use('/api/tenant/connectors/postgres', routes.tenantPostgresTest);
   /** TENANT-ONLY: the connector wizards' Check step, a connector's state, tools and one free read as the person. */
@@ -542,8 +540,6 @@ const startServer = async () => {
   app.use('/api/tenant/usage', routes.tenantUsage);
   /** TENANT-ONLY: the person's own Claude and ChatGPT plan accounts, a proxy to the Settings service's accounts API (404 unless TENANT_SETTINGS_URL). */
   app.use('/api/tenant/accounts', routes.tenantAccounts);
-  /** TENANT-ONLY: how the person's own coding-agent assignments ask for approval, a proxy to the Settings service's approvals API (404 unless TENANT_SETTINGS_URL). */
-  app.use('/api/tenant/approvals', routes.tenantApprovals);
   /** TENANT-ONLY: a person's quick prompts and their "Clear suggestions". */
   app.use('/api/tenant/quick-prompts', routes.tenantQuickPrompts);
   /** TENANT-ONLY: what the Settings People view needs from the head: profiles (`settings.read`) and memory counts (`users.manage`). */

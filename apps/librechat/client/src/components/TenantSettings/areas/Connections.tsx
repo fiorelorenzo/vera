@@ -7,7 +7,6 @@ import type { ConnectionsTab } from '~/components/Connections/tabs';
 import { isHeadConnector } from '../labels';
 import { useAllMachines } from '../useAllMachines';
 import { useBrowsers } from '../useBrowsers';
-import { useRepos } from '../useRepos';
 import Browsers from './Browsers';
 import Connectors from './Connectors';
 import Machines from './Machines';
@@ -35,12 +34,13 @@ export default function Connections(props: AreaProps) {
   const browsers = useBrowsers(true);
   const asked = props.tab ?? params.get('tab');
   // Machines are for whoever manages people: the tab is offered where the head answers it, and kept while it is still being asked if it is the one wanted.
+  // The Repositories tab (and with it the GitHub connection) is gone: Vera no longer does coding work.
   const offered = TABS.filter(
-    (tab) => tab !== 'machines' || machines.isSuccess || (machines.isLoading && asked === tab),
+    (tab) =>
+      tab !== 'repositories' &&
+      (tab !== 'machines' || machines.isSuccess || (machines.isLoading && asked === tab)),
   );
   const tab = tabFrom(asked, offered);
-  // Back from GitHub's install page, the repositories are not read until the service has forgotten its cached "not installed" (the Repositories tab does that).
-  const repos = useRepos(tab !== 'repositories');
   const access = useAccess();
   const counts: Partial<Record<ConnectionsTab, number | null>> = {
     connectors: ((props.state.config.servers ?? []) as Array<Record<string, any>>).filter(
@@ -48,7 +48,6 @@ export default function Connections(props: AreaProps) {
     ).length,
     browsers: browsers.data ? browsers.data.profiles.length : null,
     machines: machines.data ? machines.data.machines.length : null,
-    repositories: repos.data ? repos.data.repos.length : null,
     access: access.data ? access.data.rows.length : null,
   };
   const choose = (next: ConnectionsTab) =>

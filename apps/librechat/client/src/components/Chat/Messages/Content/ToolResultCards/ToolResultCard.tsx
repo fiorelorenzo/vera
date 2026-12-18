@@ -11,7 +11,6 @@ import { stripeAmountScale } from './stripe';
 import type { StripeCardData, StripeRow, StripeTone } from './stripe';
 import { logger, formatCalendarDay, formatDay, formatMoney } from '~/utils';
 import { Reveal } from '~/components/Chat/Reveal';
-import AgentLaunchCard from '~/components/Chat/Agents/AgentLaunchCard';
 import { AGENT_START_TOOL } from '~/components/Chat/Agents/launchModel';
 import store from '~/store';
 
@@ -725,14 +724,9 @@ export function ToolResultCard({
       return null;
     }
   }, [name, output]);
+  // The launch card of a started run is gone: Vera no longer does coding work.
   if (AGENT_START_TOOL.test(name)) {
-    return (
-      <Reveal ids={[callId && `card:${callId}`]}>
-        <CardErrorBoundary>
-          <AgentLaunchCard callId={callId} output={output} toolName={name} />
-        </CardErrorBoundary>
-      </Reveal>
-    );
+    return null;
   }
   if (data == null) {
     return null;

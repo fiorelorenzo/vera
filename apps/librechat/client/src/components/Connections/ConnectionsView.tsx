@@ -36,7 +36,6 @@ import {
   WIZARD_KEYS,
   rememberedWizard,
 } from '~/components/TenantSettings/connectors/wizard/common';
-import { useRepos } from '~/components/TenantSettings/useRepos';
 import { useCatalog } from '~/components/TenantSettings/connectors/wizard/api';
 import { keyStatus } from '~/components/TenantSettings/connectors/ops';
 import { ProfileWizard } from '~/components/TenantSettings/browsers/ProfileWizard';
@@ -51,7 +50,7 @@ import type { ConnectionsTab } from './tabs';
 import { LIST_REFRESH_MS, useMachines } from './machines/api';
 import { MachineWizardHost } from './machines/ConnectMachineWizard';
 import { MachinesTab } from './machines/MachinesTab';
-import { RepositoriesTab, rowsOf } from './repos/RepositoriesTab';
+import { RepositoriesTab } from './repos/RepositoriesTab';
 import { AccessTab } from './access/AccessTab';
 import { useAccess } from './access/api';
 import type { Flag } from './machines/model';
@@ -109,15 +108,10 @@ function ConnectionsBody({ state, lang, onJob }: BodyProps) {
   const nothing = !mayAdd && own.length === 0 && shared.length === 0;
 
   // The tab on show, and the machines the page lists (kept fresh only while the person is on that tab).
-  // The repositories tab is offered with the others, where the service says the person may add a repository (`may.repositories`); the list, which asks GitHub and can take a few seconds, only fills in its count.
-  const repos = useRepos(may.repositories);
-  const rows = repos.data?.enabled ? rowsOf(repos.data.repos) : null;
-  const reposShown = rows ? rows.own.length + rows.shared.length : null;
   const offeredTabs: ConnectionsTab[] = [
     'connectors',
     ...(showBrowsers ? (['browsers'] as const) : []),
     'machines',
-    ...(may.repositories ? (['repositories'] as const) : []),
     'access',
   ];
   const tab = tabFrom(params.get('tab'), offeredTabs);
@@ -131,7 +125,6 @@ function ConnectionsBody({ state, lang, onJob }: BodyProps) {
     connectors: own.length + shared.length,
     browsers: profiles.length,
     machines: machines.data ? machines.data.machines.length : null,
-    repositories: reposShown,
     access: access.data ? access.data.rows.length : null,
   };
   /** What this person's role lets them give a machine (a box their role cannot see is not offered). */
