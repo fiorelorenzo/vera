@@ -325,7 +325,6 @@ const startServer = async () => {
   /* Route modules build their rate limiters as they load, so they load only after the
    * startup checks have applied `rateLimits` from librechat.yaml. */
   const routes = require('./routes');
-  const { mountCodingGone } = require('./routes/codingGone');
 
   const indexPath = path.join(appConfig.paths.dist, 'index.html');
   let indexHTML = fs.readFileSync(indexPath, 'utf8');
@@ -490,8 +489,7 @@ const startServer = async () => {
   /* API Endpoints */
   app.use('/api/auth', preAuthTenantMiddleware, routes.auth);
   app.use('/api/insights', routes.insights);
-  /** Retired: Vera no longer does coding work, so its run, GitHub and approval routes answer 404 (routes/codingGone.js). */
-  mountCodingGone(app);
+  app.use('/api/approvals', routes.approvals);
   app.use('/api/memory-browser', routes.memoryBrowser);
   app.use('/api/machines', routes.machines);
   app.use('/api/browser-frames', routes.browserFrames);

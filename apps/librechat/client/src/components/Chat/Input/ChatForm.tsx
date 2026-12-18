@@ -79,7 +79,6 @@ import useHasAccess from '~/hooks/Roles/useHasAccess';
 import useDictation from '~/hooks/Input/useDictation';
 import { useGetStartupConfig } from '~/data-provider';
 import { lazyWithRecovery } from '~/lib/assets/lazy';
-import AgentChips from '~/components/Chat/Agents/AgentChips';
 import ModelChip from './ModelChoice/ModelChip';
 import SpendChip from './SpendChip/SpendChip';
 import TextareaHeader from './TextareaHeader';
@@ -701,8 +700,6 @@ const ChatForm = memo(function ChatForm({
       quote={index === 0 && quotesEnabled && <QuoteButton conversationId={conversationId} />}
       queue={
         <>
-          {/* TENANT-ONLY: the agents of this conversation, above the composer. */}
-          {index === 0 && <AgentChips conversationId={conversationId} />}
           {steering.enabled && (
             <Queue
               steering={steering}

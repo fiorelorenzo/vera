@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * A deep link for a right panel (`?browser=`, `?ask=`, `?task=`) names a panel, and the panels live beside a
+ * A deep link for a right panel (`?browser=`) names a panel, and the panels live beside a
  * chat. On any other route of the head (a page, the settings, a search) there is no slot to open, so the link is carried
  * to a new chat with its parameters, once, and the slot there reads it.
  */

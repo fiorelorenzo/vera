@@ -7,11 +7,10 @@
  *             many conversations carried the title and the date of the last one; at most 15. The newest 8 of the last 14 days also
  *             carry where they stand (the owner's choice of 2026-11-30): the person's first request (`asked`, 240
  *             characters) and the end of the assistant's last reply (`ended`, its last 400 characters). No other message is read.
- *   run       an open dispatch run (title and whether it waits on the person); at most 5
  *   schedule  a schedule of the person's that failed, stopped or is due within a day; at most 5
  *   memory    items of the person's own bank, newest first, never a `client:<x>` item and never a redacted one; at most 20
  *
- * Every query carries the person's id: conversations by `user`, schedules and runs by `user`, the bank by the URL the person's
+ * Every query carries the person's id: conversations by `user`, schedules by `user`, the bank by the URL the person's
  * own id names. A client voice's conversations and schedules are left out (only the person's root voice is read), so a prompt can
  * never name a client's work on a screen another voice also draws. What the model is shown carries no id of the database and no
  * email (`promptFor` strips every `ref` and `at`), and the digest is never logged: the job logs the person's id, the model, the
@@ -30,7 +29,6 @@ const FAILURE_WINDOW_MS = 7 * DAY_MS;
 const DUE_WINDOW_MS = DAY_MS;
 const MAX_CONVERSATION_ROWS = 200;
 const MAX_TOPICS = 15;
-const MAX_RUNS = 5;
 const MAX_SCHEDULES = 5;
 const MAX_SCHEDULE_ROWS = 50;
 const MAX_MEMORY = 20;
@@ -41,8 +39,6 @@ const ASKED_CHARS = 240;
 const ENDED_CHARS = 400;
 const TITLE_CHARS = 100;
 const DEFAULT_TITLES = new Set(['', 'new chat', 'nuova chat', 'untitled']);
-/** The states of a dispatch run that is still going (`LIVE_STATES` in `routes/tenantRuns.js`). */
-const LIVE_RUN_STATES = new Set(['starting', 'running']);
 
 const clean = (value, max) => {
   const flat = String(value ?? '')
@@ -238,39 +234,16 @@ async function schedulesOf(db, userId, rootAgentId, now) {
     }));
 }
 
-/** The runs of the person that are going or wait on them; the person's own list, as dispatch scopes it. */
-async function runsOf(listRuns, user) {
-  const runs = await listRuns(user);
-  if (!Array.isArray(runs)) {
-    return [];
-  }
-  return runs
-    .filter(
-      (run) =>
-        typeof run?.identifier === 'string' &&
-        (run.waitingOn != null || LIVE_RUN_STATES.has(String(run.state))),
-    )
-    .sort((a, b) => Number(b.waitingOn != null) - Number(a.waitingOn != null))
-    .slice(0, MAX_RUNS)
-    .map((run, index) => ({
-      id: `r${index + 1}`,
-      kind: 'run',
-      ref: run.identifier,
-      title: clean(run.title ?? run.identifier, TITLE_CHARS),
-      state: run.waitingOn != null ? 'waiting for the person' : 'running',
-    }));
-}
-
 /**
  * The digest of one person.
  * @param {object} args
- * @param {{ _id?: unknown, id?: string, email?: string }} args.user the person (the memory bank and dispatch scope by it)
+ * @param {{ _id?: unknown, id?: string, email?: string }} args.user the person (the memory bank scopes by it)
  * @param {string | null} args.rootAgentId the agent of the person's root voice
  * @param {number} args.now
  * @param {number} args.max the setting's maximum, part of the hash
  * @param {string | null} args.model the model's reference, part of the hash
  * @param {ReturnType<typeof digestCollections>} args.db
- * @param {{ listRuns: Function, listMemory: Function }} args.sources
+ * @param {{ listMemory: Function }} args.sources
  * @param {(message: string) => void} [args.warn] a source that failed is skipped, never the whole digest
  * @returns {Promise<{ items: object[], hash: string }>}
  */
@@ -287,14 +260,12 @@ async function buildDigest({ user, rootAgentId, now, max, model, db, sources, wa
       return [];
     }
   };
-  const [topics, schedules, runs, memory] = await Promise.all([
+  const [topics, schedules, memory] = await Promise.all([
     guarded('conversations', () => topicsOf(db, userId, rootAgentId, now)),
     guarded('schedules', () => schedulesOf(db, userId, rootAgentId, now)),
-    guarded('runs', () => runsOf(sources.listRuns, user)),
     guarded('memory', () => sources.listMemory(user, { limit: MAX_MEMORY })),
   ]);
   const items = [
-    ...runs,
     ...schedules,
     ...topics,
     ...memory.slice(0, MAX_MEMORY).map((entry, index) => ({
@@ -309,7 +280,6 @@ async function buildDigest({ user, rootAgentId, now, max, model, db, sources, wa
 
 module.exports = {
   MAX_TOPICS,
-  MAX_RUNS,
   MAX_SCHEDULES,
   MAX_MEMORY,
   MAX_THREADS,

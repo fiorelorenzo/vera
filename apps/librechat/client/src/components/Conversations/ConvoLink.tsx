@@ -20,10 +20,6 @@ interface ConvoLinkProps {
   keyShortcuts?: string;
   /** Id of text that adds context the title does not carry, such as the chat's project. */
   describedBy?: string;
-  /** A second line under the title (the agents mark). Absent, the row's DOM is unchanged. */
-  meta?: React.ReactNode;
-  /** Overrides the button's accessible name, for a row whose second line carries state. */
-  ariaLabel?: string;
   children: React.ReactNode;
 }
 
@@ -55,8 +51,6 @@ const ConvoLink: React.FC<ConvoLinkProps> = ({
   localize,
   keyShortcuts,
   describedBy,
-  meta,
-  ariaLabel,
   children,
 }) => {
   const [isOverflowing, setIsOverflowing] = useState(false);
@@ -173,7 +167,6 @@ const ConvoLink: React.FC<ConvoLinkProps> = ({
       aria-keyshortcuts={keyShortcuts}
       aria-describedby={describedBy}
       aria-label={
-        ariaLabel ??
         (isSharedBadgeVisible
           ? localize('com_ui_conversation_label_shared', {
               title: title || localize('com_ui_untitled'),
@@ -181,8 +174,8 @@ const ConvoLink: React.FC<ConvoLinkProps> = ({
           : localize('com_ui_conversation_label', {
               title: title || localize('com_ui_untitled'),
             })) +
-          (isGenerating ? `, ${localize('com_ui_generating')}` : '') +
-          (isUnseen && !isGenerating ? `, ${localize('com_ui_unread')}` : '')
+        (isGenerating ? `, ${localize('com_ui_generating')}` : '') +
+        (isUnseen && !isGenerating ? `, ${localize('com_ui_unread')}` : '')
       }
     >
       <span
@@ -191,14 +184,7 @@ const ConvoLink: React.FC<ConvoLinkProps> = ({
       >
         {children}
       </span>
-      {meta != null ? (
-        <span className="flex min-w-0 flex-1 flex-col">
-          {titleSpan}
-          {meta}
-        </span>
-      ) : (
-        titleSpan
-      )}
+      {titleSpan}
     </button>
   );
 };

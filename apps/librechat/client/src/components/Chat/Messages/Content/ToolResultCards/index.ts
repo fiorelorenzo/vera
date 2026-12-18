@@ -6,20 +6,15 @@ import { LINEAR_TOOL, parseLinearIssues } from './linear';
 import type { LinearCardData } from './linear';
 import { STRIPE_TOOL, parseStripeList } from './stripe';
 import type { StripeCardData } from './stripe';
-import { AGENT_START_TOOL } from '~/components/Chat/Agents/launchModel';
 import { isRecord } from './safe';
 
 export type ToolResultCardData = LinearCardData | CalendarCardData | StripeCardData;
 
-/** Whether a mounted tool name (`<tool>_mcp_<server>`) is one a card exists for. The tools that start a coding
- * agent have the launch card: it is drawn from the call's `structuredContent`, not parsed from `output`. */
+/** Whether a mounted tool name (`<tool>_mcp_<server>`) is one a card exists for. */
 export function hasToolResultCard(name: unknown): boolean {
   return (
     typeof name === 'string' &&
-    (LINEAR_TOOL.test(name) ||
-      CALENDAR_TOOL.test(name) ||
-      STRIPE_TOOL.test(name) ||
-      AGENT_START_TOOL.test(name))
+    (LINEAR_TOOL.test(name) || CALENDAR_TOOL.test(name) || STRIPE_TOOL.test(name))
   );
 }
 

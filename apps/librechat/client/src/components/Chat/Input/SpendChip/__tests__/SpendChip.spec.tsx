@@ -28,11 +28,10 @@ jest.mock('../../ModelChoice/useModelChoice', () => ({
 }));
 
 let mockLedger: ConversationCostAnswer | undefined;
-let mockRuns: Array<Record<string, unknown>> = [];
 let mockNext: { account: NextAccount | null; none: boolean; isLoading?: boolean };
 jest.mock('../useSpend', () => ({
   useConversationSpend: () => ({
-    spend: jest.requireActual('../spendModel').conversationSpend(mockLedger, mockRuns),
+    spend: jest.requireActual('../spendModel').conversationSpend(mockLedger),
     isError: false,
     loaded: mockLedger != null,
   }),
@@ -55,8 +54,6 @@ const ledger = (overrides: Partial<ConversationCostAnswer> = {}): ConversationCo
   costUsd: 0.0127,
   subscriptionCostUsd: 0.0047,
   billableCostUsd: 0.008,
-  agentCostUsd: 0.006,
-  agentSubscriptionCostUsd: 0.004,
   subscription: false,
   rows: 8,
   ...overrides,
@@ -85,7 +82,6 @@ describe('SpendChip', () => {
       { ref: 'key/opus', providerKind: 'anthropic' },
     ];
     mockLedger = ledger();
-    mockRuns = [];
     mockNext = { account, none: false };
   });
 
@@ -205,35 +201,9 @@ describe('SpendChip', () => {
     const table = screen.getByTestId('spend-table');
     expect(within(table).getByText('Spent (API key)')).toBeInTheDocument();
     expect(within(table).getByText('Would have cost (plan)')).toBeInTheDocument();
-    const turns = screen.getByTestId('spend-turns');
-    expect(turns).toHaveTextContent('Chat turns');
-    expect(turns).toHaveTextContent('$0.0060');
-    expect(turns).toHaveTextContent('$0.0007');
-    const agents = screen.getByTestId('spend-agents');
-    expect(agents).toHaveTextContent('$0.0020');
-    expect(agents).toHaveTextContent('$0.0040');
-    expect(screen.getByTestId('spend-total')).toHaveTextContent('$0.01');
-  });
-
-  it('adds an agent that is still running to the total and says it is counted when it ends', async () => {
-    mockRuns = [{ status: 'running', usage: null, liveUsage: { costUsd: 0.5 } }];
-    mount();
-    expect(screen.getByTestId('spend-chip-total')).toHaveTextContent('$0.51');
-    await userEvent.click(screen.getByTestId('spend-chip-button'));
-    expect(screen.getByTestId('spend-running')).toHaveTextContent('report $0.50 so far');
-  });
-
-  it('says a running agent has reported no cost instead of counting a zero', async () => {
-    mockLedger = ledger({
-      costUsd: 0,
-      subscriptionCostUsd: 0,
-      agentCostUsd: 0,
-      agentSubscriptionCostUsd: 0,
-    });
-    mockRuns = [{ status: 'running', usage: null, liveUsage: null }];
-    mount();
-    await userEvent.click(screen.getByTestId('spend-chip-button'));
-    expect(screen.getByTestId('spend-running')).toHaveTextContent('have reported no cost yet');
+    const total = screen.getByTestId('spend-total');
+    expect(total).toHaveTextContent('$0.0080');
+    expect(total).toHaveTextContent('$0.0047');
   });
 
   it('shows the cost alone on a model that is not on a plan, and no account section', async () => {
@@ -269,6 +239,6 @@ describe('SpendChip', () => {
 describe('the chip and the usage area agree', () => {
   it("shows the figure the conversation route answers, which is the Usage area's row for the conversation", () => {
     const answer = ledger();
-    expect(conversationSpend(answer, []).totalUsd).toBe(answer.costUsd);
+    expect(conversationSpend(answer).totalUsd).toBe(answer.costUsd);
   });
 });

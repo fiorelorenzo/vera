@@ -1,6 +1,6 @@
 import React, { memo, useId, useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useDrag } from 'react-dnd';
-import { Link2, SquareTerminal } from 'lucide-react';
+import { Link2 } from 'lucide-react';
 import { useRecoilValue } from 'recoil';
 import { useParams } from 'react-router-dom';
 import { useToastContext, useMediaQuery } from '@librechat/client';
@@ -21,8 +21,6 @@ import { isCodeConversation } from '~/components/Chat/PullRequest/code';
 import PullRequestRowMark from '~/components/Chat/PullRequest/RowMark';
 import { useNavigateToConvo, useLocalize, useShiftKey } from '~/hooks';
 import ConversationEndpointIcon from './ConversationEndpointIcon';
-import { AGENT_STATE, agentTotal, urgentState } from '~/components/Chat/Agents/agentModel';
-import { useConversationAgentCounts } from '~/hooks/useTenantRuns';
 import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
 import { focusableInRow, resolveRowBeside } from './focus';
 import { areConversationRenderPropsEqual } from './utils';
@@ -347,46 +345,8 @@ function Conversation({
     <ConvoActions {...convoOptionsProps} hasInteracted={hasInteracted} />
   ) : null;
 
-  /* The row reads its own counts, so it works in every list that draws it and re-renders only when its
-   * own numbers change, whatever the memo comparison says about its props. */
-  const agentCounts = useConversationAgentCounts(conversationId);
-  const agentState = urgentState(agentCounts);
-  const agentStyle = agentState != null ? AGENT_STATE[agentState] : null;
-  const agentTotalCount = agentCounts != null ? agentTotal(agentCounts) : 0;
-  const agentCountText =
-    agentTotalCount === 1
-      ? localize('com_ui_agents_count_one')
-      : localize('com_ui_agents_count_other', { 0: agentTotalCount });
-  const isWaiting = agentState === 'waiting';
   const rowRule =
     'before:absolute before:bottom-1 before:left-0 before:top-1 before:w-0.5 before:rounded-full';
-  const agentsMeta =
-    agentStyle != null ? (
-      <span className="text-text-secondary mt-0.5 flex min-w-0 items-center gap-1.5 text-xs">
-        <SquareTerminal className="size-3.5 shrink-0" aria-hidden="true" />
-        <span className="truncate">{agentCountText}</span>
-        <span
-          className={cn(
-            'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-1.5',
-            agentStyle.pill,
-          )}
-        >
-          <agentStyle.icon className="size-3.5" aria-hidden="true" />
-          {localize(agentStyle.key)}
-        </span>
-      </span>
-    ) : undefined;
-  let agentsLabel: string | undefined;
-  if (agentStyle != null) {
-    const shownTitle = title || localize('com_ui_untitled');
-    agentsLabel = localize('com_ui_agents_row_label', {
-      0: isSharedBadgeVisible
-        ? localize('com_ui_conversation_label_shared', { title: shownTitle })
-        : shownTitle,
-      1: agentCountText,
-      2: localize(agentStyle.key),
-    });
-  }
 
   return (
     <div
@@ -394,18 +354,10 @@ function Conversation({
       data-conversation-id={conversationId}
       className={cn(
         'group focus-visible:ring-text-primary relative flex h-12 w-full items-center rounded-lg outline-hidden focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset',
-        agentStyle == null && 'md:h-9',
+        'md:h-9',
         isActiveConvo || isPopoverActive
-          ? cn(
-              'bg-surface-nav-selected',
-              rowRule,
-              isWaiting ? 'before:bg-status-warning' : 'before:bg-text-primary',
-            )
-          : cn(
-              'hover:bg-surface-nav-hover',
-              isWaiting && rowRule,
-              isWaiting && 'before:bg-status-warning',
-            ),
+          ? cn('bg-surface-nav-selected', rowRule, 'before:bg-text-primary')
+          : 'hover:bg-surface-nav-hover',
       )}
       onPointerEnter={(event) => {
         if (event.pointerType === 'mouse') {
@@ -489,8 +441,6 @@ function Conversation({
               .filter(Boolean)
               .join(' ') || undefined
           }
-          meta={agentsMeta}
-          ariaLabel={agentsLabel}
         >
           {/* Status sits on the avatar so the row's trailing edge stays free for its badges
               and menu. A running chat is the face's own working expression, never a loader

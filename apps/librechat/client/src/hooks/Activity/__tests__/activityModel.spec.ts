@@ -68,23 +68,19 @@ describe('activityModel: five recorded turns', () => {
 });
 
 describe('activityModel: waiting on the person', () => {
-  it('a question, a handoff of the assistant and the running tasks fill the gaps between turns, in that order', () => {
+  it('a question and a handoff of the assistant fill the gaps between turns, in that order', () => {
     const base: ActivityInputs = {
       submitting: false,
       parts: [],
       failed: false,
       pendingAction: null,
       asks: [],
-      runs: [],
       feed: null,
       now: 0,
     };
     const run = (inputs: Partial<ActivityInputs>) =>
       reduceActivity(IDLE_ACTIVITY, { ...base, ...inputs }).activity;
-    expect(
-      run({ runs: [{ status: 'running' }, { status: 'waiting' }, { status: 'finished' }] }),
-    ).toEqual({ kind: 'tasks', count: 2 });
-    expect(run({ asks: [{ profile: 'browser' }], runs: [{ status: 'running' }] })).toEqual({
+    expect(run({ asks: [{ profile: 'browser' }] })).toEqual({
       kind: 'waiting',
       on: 'question',
       profile: 'browser',
@@ -108,7 +104,6 @@ describe('activityModel: waiting on the person', () => {
     expect(
       run({
         pendingAction: pending({ id: 'c', name: 'ask' }, 'ask_user_question'),
-        runs: [{ status: 'running' }],
       }),
     ).toEqual({ kind: 'waiting', on: 'question' });
   });
@@ -120,7 +115,6 @@ describe('activityModel: waiting on the person', () => {
       failed: false,
       pendingAction: null,
       asks: [],
-      runs: [],
       feed: null,
       now: 0,
     };

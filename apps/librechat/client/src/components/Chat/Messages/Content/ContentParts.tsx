@@ -60,7 +60,6 @@ import { AnswerSourcesProvider, SourcesList } from '~/components/Web/AnswerSourc
 import Sources from '~/components/Web/Sources';
 import { collectToolResultCards } from './ToolResultCards';
 import { BrowserSessionsProvider } from './ToolResultCards/BrowserSessions';
-import { StructuredResultsProvider } from '~/components/Chat/Agents/StructuredResults';
 import { browserCallIds } from './ToolResultCards/browserSessions';
 import ToolCallGroup from './ToolCallGroup';
 import { blocksLiveFold } from './live';
@@ -1657,18 +1656,16 @@ const ContentParts = memo(function ContentParts(props: ContentPartsProps) {
                       isSubmitting={props.isLatestMessage === true && props.isSubmitting}
                     >
                       <ArrivalProvider live={props.isLatestMessage === true && props.isSubmitting}>
-                        <StructuredResultsProvider attachments={attachments}>
-                          <AnswerSourcesProvider
-                            content={props.content}
-                            searchResults={props.searchResults}
-                          >
-                            <ContentPartsBody
-                              {...props}
-                              resumeAuthors={props.resumeAuthors ?? messageContent.resumeAuthors}
-                            />
-                            <SourcesList />
-                          </AnswerSourcesProvider>
-                        </StructuredResultsProvider>
+                        <AnswerSourcesProvider
+                          content={props.content}
+                          searchResults={props.searchResults}
+                        >
+                          <ContentPartsBody
+                            {...props}
+                            resumeAuthors={props.resumeAuthors ?? messageContent.resumeAuthors}
+                          />
+                          <SourcesList />
+                        </AnswerSourcesProvider>
                       </ArrivalProvider>
                     </BrowserSessionsProvider>
                   </SoleToolContext.Provider>

@@ -1,14 +1,11 @@
 /**
  * TENANT-ONLY. The head ends every subscription stream it holds for an update's drain, with a normal end of response. `sse.js`
- * reports that as a single `readystatechange` to CLOSED (no `error`, no `abort`), so the inbox and a run's log must reconnect on it, once,
- * and a run that ended on its own (`end`) must not.
+ * reports that as a single `readystatechange` to CLOSED (no `error`, no `abort`), so the inbox must reconnect on it, once.
  */
 import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook } from '@testing-library/react';
-import { AuthContext } from '~/hooks/AuthContext';
 import useTenantInbox from '../useTenantInbox';
-import { useTenantRunStream } from '../useTenantRunPanel';
 
 type Listener = (event: unknown) => void;
 
@@ -57,8 +54,7 @@ jest.mock('sse.js', () => ({
 }));
 jest.mock('@librechat/client', () => ({ useToastContext: () => ({ showToast: jest.fn() }) }));
 jest.mock('react-router-dom', () => ({ useLocation: () => ({ pathname: '/c/new' }) }));
-jest.mock('~/hooks/useTenantRuns', () => ({ useTenantRunsSync: jest.fn() }));
-/** Both ways in: the inbox reads the helper, the run log reads the context itself. Not the real module: it imports half the app. */
+/** Both ways in: the inbox reads the helper, other readers the context itself. Not the real module: it imports half the app. */
 jest.mock('~/hooks/AuthContext', () => {
   const { createContext } = jest.requireActual('react');
   return {
@@ -136,56 +132,5 @@ describe('the inbox stream', () => {
     act(() => inbox()[1].endNormally());
     act(() => jest.advanceTimersByTime(RETRY_MS * 3));
     expect(inbox()).toHaveLength(2);
-  });
-});
-
-describe('a run stream', () => {
-  const mount = () =>
-    renderHook(() => useTenantRunStream('ENG-7'), {
-      wrapper: ({ children }: { children: React.ReactNode }) => (
-        <AuthContext.Provider value={{ token: 'tok' } as never}>{children}</AuthContext.Provider>
-      ),
-    });
-  const runs = () => MockStream.instances.filter((s) => s.url === '/api/tenant/runs/ENG-7/stream');
-
-  it('reconnects when the head ends it with the run still going, and replaces the log with the fresh connection', () => {
-    const { result, unmount } = mount();
-    act(() => runs()[0].fire('lines', { data: JSON.stringify({ lines: ['a', 'b'] }) }));
-    act(() => runs()[0].fire('state', { data: JSON.stringify({ state: 'running' }) }));
-    expect(result.current.lines).toEqual(['a', 'b']);
-
-    act(() => runs()[0].endNormally());
-    expect(result.current.status).toBe('reconnecting');
-    act(() => jest.advanceTimersByTime(RETRY_MS));
-    expect(runs()).toHaveLength(2);
-
-    act(() => runs()[1].fire('lines', { data: JSON.stringify({ lines: ['a', 'b', 'c'] }) }));
-    expect(result.current.lines).toEqual(['a', 'b', 'c']);
-    unmount();
-  });
-
-  it('does not reconnect once the run has ended and said so, nor twice after an error', () => {
-    const { unmount } = mount();
-    act(() => runs()[0].fire('end', { data: JSON.stringify({ state: 'done' }) }));
-    act(() => runs()[0].endNormally());
-    act(() => jest.advanceTimersByTime(RETRY_MS * 3));
-    expect(runs()).toHaveLength(1);
-    unmount();
-
-    const again = mount();
-    const before = runs().length;
-    act(() => runs()[before - 1].fail(500));
-    act(() => jest.advanceTimersByTime(RETRY_MS * 3));
-    expect(runs()).toHaveLength(before + 1);
-    again.unmount();
-  });
-
-  it('does not retry a run the route no longer knows', () => {
-    const { result, unmount } = mount();
-    act(() => runs()[0].fail(404));
-    act(() => jest.advanceTimersByTime(RETRY_MS * 3));
-    expect(runs()).toHaveLength(1);
-    expect(result.current.status).toBe('unknown');
-    unmount();
   });
 });

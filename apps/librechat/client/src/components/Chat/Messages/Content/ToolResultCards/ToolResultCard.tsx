@@ -11,7 +11,6 @@ import { stripeAmountScale } from './stripe';
 import type { StripeCardData, StripeRow, StripeTone } from './stripe';
 import { logger, formatCalendarDay, formatDay, formatMoney } from '~/utils';
 import { Reveal } from '~/components/Chat/Reveal';
-import { AGENT_START_TOOL } from '~/components/Chat/Agents/launchModel';
 import store from '~/store';
 
 type Localize = (key: TranslationKeys, options?: Record<number, string | number>) => string;
@@ -667,7 +666,7 @@ function StripeListCard({
   );
 }
 
-/* ---------------------------------------------------------------- Dispatch */
+/* -------------------------------------------------------------- Boundary */
 
 /** A card that throws while drawing must not take the message down: it draws nothing instead. */
 export class CardErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -714,7 +713,7 @@ export function ToolResultCard({
 }: {
   name: string;
   output?: string | null;
-  /** The call's id: the key of its `structuredContent`, which the launch card is drawn from. */
+  /** The call's id: the key its card is revealed by. */
   callId?: string;
 }) {
   const data = useMemo(() => {
@@ -724,10 +723,6 @@ export function ToolResultCard({
       return null;
     }
   }, [name, output]);
-  // The launch card of a started run is gone: Vera no longer does coding work.
-  if (AGENT_START_TOOL.test(name)) {
-    return null;
-  }
   if (data == null) {
     return null;
   }

@@ -3,7 +3,7 @@
  *
  * The right panel slot: one place at the right of the chat holds at most one panel, so which one is a single
  * atom, and opening one closes the other by construction. The browser panel stays remembered open on a desktop, as the
- * left conversations column is (the key the browser panel always used); the tasks panel is never remembered.
+ * left conversations column is (the key the browser panel always used).
  *
  * The head also opens the browser panel by itself while the assistant drives a browser. That is not the
  * person's choice and never becomes the remembered one: the head announces each such change (`announceAutoPanelChange`) just
@@ -25,14 +25,10 @@ function browserWasOpen(): boolean {
   }
 }
 
-/**
- * Set while the panel on screen was opened by the head itself, not by the person: `restore` is the panel it replaced (the
- * tasks panel, when nothing waited on the person), brought back when the head closes it. A panel the person opened, or one
- * they pinned open, is `null`, and never closes by itself.
- */
-const rightPanelAuto = atom<{ restore: RightPanelId | null } | null>({
+/** True while the panel on screen was opened by the head itself, not by the person. A panel the person opened, or one they pinned open, never closes by itself. */
+const rightPanelAuto = atom<boolean>({
   key: 'rightPanelAuto',
-  default: null,
+  default: false,
 });
 
 /** Changes of the slot the head announced and the atom has not yet reported: each is one that is not the person's choice. */
@@ -40,8 +36,7 @@ let announcedAutoChanges = 0;
 
 /**
  * The head is about to open or close the browser panel itself: the change is not the person's, so it is not remembered. Call it
- * only for a change that will happen (the slot is not already what it is about to be set to), and not for the tasks panel,
- * which is never remembered anyway.
+ * only for a change that will happen (the slot is not already what it is about to be set to).
  */
 export function announceAutoPanelChange(): void {
   announcedAutoChanges += 1;
@@ -56,9 +51,6 @@ const rightPanel = atom<RightPanelId | null>({
         setSelf('browser');
       }
       onSet((next) => {
-        if (next === 'tasks') {
-          return;
-        }
         if (announcedAutoChanges > 0) {
           announcedAutoChanges -= 1;
           return;
@@ -85,14 +77,9 @@ const browserStrip = atom<{ profile: string; kind: 'driving' | 'attention' } | n
 /** What a deep link or a push asked for, until the panel's body has used it. */
 const rightPanelIntent = atom<RightPanelIntent | null>({ key: 'rightPanelIntent', default: null });
 
-/** The run whose transcript the agent panel shows (the `tasks` panel of the slot), by identifier: the chips mark
- * the open one, and the panel reads it. */
-const agentPanelRun = atom<string | null>({ key: 'agentPanelRun', default: null });
-
 export default {
   rightPanel,
   rightPanelAuto,
   rightPanelIntent,
-  agentPanelRun,
   browserStrip,
 };

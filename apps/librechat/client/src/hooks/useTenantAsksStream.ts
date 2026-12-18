@@ -1,11 +1,10 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * The stream an open head holds for its questions. A gate a worker raises, or a password request, used to reach
+ * The stream an open head holds for its questions. A password request or a gate used to reach
  * the head only at the next poll of `useTenantAsks` (10 s while nothing was pending). The escalation service says, over
  * `GET /api/tenant/asks/stream`, each time the set of questions changed, with no question in the event, and the head then
- * refetches its own list (which the service scopes to the signed identity) and the runs of its conversations, whose panel
- * is where a run's own question is answered. The poll stays as the path while the stream is down (`useAsksStreamLive`),
+ * refetches its own list (which the service scopes to the signed identity). The poll stays as the path while the stream is down (`useAsksStreamLive`),
  * and a reconnect refetches once for what it missed.
  *
  * Mounted once, from `useTenantInbox`, which holds the head's other stream.
@@ -16,7 +15,6 @@ import type { SSEvent } from 'sse.js';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuthContext } from '~/hooks/AuthContext';
 import { ASKS_QUERY_KEY, useEscalationEnabled } from '~/hooks/useTenantAsks';
-import { RUNS_QUERY_KEY } from '~/hooks/useTenantRunPanel';
 import { onSseClosed } from '~/utils/sseClosed';
 
 const RETRY_MS = 3_000;
@@ -55,7 +53,6 @@ export default function useTenantAsksStream(isAuthenticated: boolean) {
     let closed = false;
     const refetch = () => {
       void queryClient.invalidateQueries({ queryKey: ASKS_QUERY_KEY });
-      void queryClient.invalidateQueries({ queryKey: RUNS_QUERY_KEY });
     };
 
     const connect = () => {

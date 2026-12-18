@@ -4,21 +4,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { request } from 'librechat-data-provider';
 import { useConversationSpend } from '../useSpend';
 
-let mockRuns: Array<Record<string, unknown>> = [];
 const A = '11111111-1111-4111-8111-111111111111';
 const B = '22222222-2222-4222-8222-222222222222';
 
 jest.mock('librechat-data-provider', () => {
   const actual = jest.requireActual('librechat-data-provider');
   return { ...actual, request: { ...actual.request, get: jest.fn() } };
-});
-jest.mock('~/hooks/useTenantRuns', () => ({ toTenantRun: (run: unknown) => run }));
-jest.mock('~/hooks/useTenantRunPanel', () => {
-  const actual = jest.requireActual('~/hooks/useTenantRunPanel');
-  return {
-    hasAgentsScope: actual.hasAgentsScope,
-    useConversationRunsIndex: () => ({ data: mockRuns }),
-  };
 });
 jest.mock('~/components/TenantSettings/usage/useUsage', () => ({ useUsageWindows: () => ({}) }));
 
@@ -28,8 +19,6 @@ const answer = (conversationId: string, costUsd: number) => ({
   costUsd,
   subscriptionCostUsd: 0,
   billableCostUsd: costUsd,
-  agentCostUsd: 0,
-  agentSubscriptionCostUsd: 0,
   subscription: false,
   rows: 1,
 });
@@ -68,7 +57,6 @@ describe('useConversationSpend', () => {
   beforeEach(() => {
     get.mockReset();
     deferred = [];
-    mockRuns = [];
   });
 
   it('shows no cost in a new chat opened after a costed conversation', async () => {
@@ -99,21 +87,5 @@ describe('useConversationSpend', () => {
     await waitFor(() => expect(deferred.some((d) => d.id === B)).toBe(true));
     await land(B);
     await waitFor(() => expect(view.result.current.spend.totalUsd).toBe(1.5));
-  });
-
-  it("keeps the conversation's own figure while an ended agent makes the ledger be asked again", async () => {
-    ledgerAnswers({ [A]: 0.2 });
-    mockRuns = [];
-    const view = setup(A);
-    await waitFor(() => expect(deferred.length).toBe(1));
-    await land(A);
-    await waitFor(() => expect(view.result.current.spend.totalUsd).toBe(0.2));
-
-    // An agent ended: the key changes, the new answer is pending, and the chip must not drop to zero meanwhile.
-    mockRuns = [{ identifier: 'agent-1', status: 'done', usage: { costUsd: 0.1 } }];
-    view.rerender({ id: A });
-    await waitFor(() => expect(deferred.some((d) => d.id === A)).toBe(true));
-    expect(view.result.current.spend.totalUsd).toBe(0.2);
-    expect(view.result.current.loaded).toBe(true);
   });
 });

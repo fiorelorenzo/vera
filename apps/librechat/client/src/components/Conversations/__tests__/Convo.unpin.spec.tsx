@@ -51,8 +51,6 @@ jest.mock('~/data-provider', () => ({
   }),
 }));
 
-jest.mock('~/hooks/useTenantRuns', () => ({ useConversationAgentCounts: () => null }));
-
 jest.mock('react-router-dom', () => ({
   useParams: () => ({ conversationId: 'other-convo' }),
 }));

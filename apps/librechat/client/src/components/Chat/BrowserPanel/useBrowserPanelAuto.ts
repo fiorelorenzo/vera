@@ -11,8 +11,6 @@
  *     choice: the person's own persisted open or closed stays what they last chose.
  *   - A person who closes the panel while a turn runs is obeyed until the next turn: nothing reopens it, an approval waits
  *     in the chat and the header's browser button turns amber instead.
- *   - With the tasks panel open and something in it waiting for the person, the browser does not take the slot; the button
- *     shows the live dot.
  *   - On a phone nothing rises by itself: a strip above the composer says a browser is in use, and a tap opens the sheet.
  */
 import { useContext, useEffect, useRef } from 'react';
@@ -96,8 +94,8 @@ export default function useBrowserPanelAuto(): void {
     if (!available) {
       return;
     }
-    // The person closed it during this turn, or the tasks panel holds something for them: the browser button says so instead.
-    if (held.current === state.turn || (panel === 'tasks' && state.tasksWaiting > 0)) {
+    // The person closed it during this turn: the browser button says so instead.
+    if (held.current === state.turn) {
       return;
     }
     if (mode === 'sheet') {
@@ -115,7 +113,7 @@ export default function useBrowserPanelAuto(): void {
     });
     if (!open) {
       announceAutoPanelChange();
-      setAuto({ restore: panel === 'tasks' ? 'tasks' : null });
+      setAuto(true);
       setPanel('browser');
     }
     // Only a new want acts: the panel and the mode are read as they are when it arrives.
@@ -130,19 +128,17 @@ export default function useBrowserPanelAuto(): void {
   }, [open, strip, setStrip]);
 
   // What the head opened is closed the moment the browser work is over; one the person opened never is.
-  const headOpened = (open && auto != null) || strip != null;
+  const headOpened = (open && auto) || strip != null;
   const settled = headOpened && browserWorkOver(state, feed, baseline.current ?? new Map());
   useEffect(() => {
     if (!settled) {
       return;
     }
     setStrip(null);
-    if (open && auto != null) {
+    if (open && auto) {
       selfClose.current = true;
-      if (auto.restore == null) {
-        announceAutoPanelChange();
-      }
-      setPanel(auto.restore);
+      announceAutoPanelChange();
+      setPanel(null);
     }
     // `open` and `auto` are what this closes; a change of them while settled is not a new settling.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -150,8 +146,8 @@ export default function useBrowserPanelAuto(): void {
 
   // Once the panel is gone, so is the mark: the next time it opens it is the person's unless the head says otherwise.
   useEffect(() => {
-    if (!open && auto != null) {
-      setAuto(null);
+    if (!open && auto) {
+      setAuto(false);
     }
   }, [open, auto, setAuto]);
 }

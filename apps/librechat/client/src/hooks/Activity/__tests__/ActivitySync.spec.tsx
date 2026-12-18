@@ -15,9 +15,6 @@ jest.mock('~/hooks', () => {
   return { useLocalize: () => (key: string) => en[key] ?? key };
 });
 jest.mock('~/hooks/useTenantAsks', () => ({ useTenantAsks: () => ({ asks: [] }) }));
-jest.mock('~/hooks/useTenantRunPanel', () => ({
-  useConversationRunsIndex: () => ({ data: undefined }),
-}));
 jest.mock('@librechat/client', () => ({
   TooltipAnchor: ({ render: node }: { render: React.ReactNode }) => node,
 }));

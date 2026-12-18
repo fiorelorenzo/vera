@@ -44,7 +44,6 @@ import { useActiveJobs, useRunningConversationsQuery } from '~/data-provider';
 import { facetFilterCountAtom, resetFacetsAtom } from './facets';
 import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
 import { groupConversations, cn } from '~/utils';
-import { useRunCounts } from '~/hooks/useTenantRuns';
 import Convo from './Convo';
 import store from '~/store';
 import { Loading, StillPlaceholder } from '~/components/Loading';
@@ -213,22 +212,9 @@ const DateLabel: FC<DateLabelProps> = memo(
 
 DateLabel.displayName = 'DateLabel';
 
-/** The floating group's header: DateLabel's look, but it names no date, so it must not announce one. */
-const AgentsLabel: FC = memo(() => {
-  const localize = useLocalize();
-  return (
-    <h2 className="text-text-secondary mt-0 pt-1 pl-1" style={{ fontSize: '0.7rem' }}>
-      {localize('com_ui_agents_group')}
-    </h2>
-  );
-});
-
-AgentsLabel.displayName = 'AgentsLabel';
-
 type FlattenedItem =
   | { type: 'header'; groupName: string; count?: number }
-  | { type: 'agents-header' }
-  | { type: 'convo'; convo: TConversation; agents?: boolean }
+  | { type: 'convo'; convo: TConversation }
   | { type: 'loading' };
 
 const Conversations: FC<ConversationsProps> = ({
@@ -345,38 +331,16 @@ const Conversations: FC<ConversationsProps> = ({
     [rawConversations],
   );
 
-  /** Conversations with coding agents float above the date groups, the one that waits first. Not while
-   *  searching, in the archive or under a filter, where the list means something else; and not the pinned
-   *  ones, which float in their own section and still show their mark. A conversation whose agents are not
-   *  in the loaded pages is simply absent: nothing is fetched for it. */
-  const { counts: runCounts } = useRunCounts();
-  const floatsAgents = !search.query && !isArchivedView && filterTags.length === 0;
-  const agentConversations = useMemo(() => {
-    if (!floatsAgents || runCounts.length === 0) {
-      return [];
-    }
-    const order = new Map(runCounts.map((entry, index) => [entry.conversationId, index]));
-    return filteredConversations
-      .filter((convo) => convo.pinned !== true && order.has(convo.conversationId ?? ''))
-      .sort((a, b) => order.get(a.conversationId ?? '')! - order.get(b.conversationId ?? '')!);
-  }, [floatsAgents, runCounts, filteredConversations]);
-
   /** The pinned section carries pins except in the archive or during search, when it is
    *  hidden. Keep matching pins in the Chats results instead of showing an empty list. */
   const includePinned = isArchivedView || !!search.query;
   const datedConversations = useMemo(() => {
-    const floated = new Set(agentConversations.map((convo) => convo.conversationId));
-    return groupConversations(
-      floated.size > 0
-        ? filteredConversations.filter((convo) => !floated.has(convo.conversationId))
-        : filteredConversations,
-      {
-        field: sort.field,
-        direction: sort.direction,
-        includePinned,
-      },
-    );
-  }, [agentConversations, filteredConversations, includePinned, sort.direction, sort.field]);
+    return groupConversations(filteredConversations, {
+      field: sort.field,
+      direction: sort.direction,
+      includePinned,
+    });
+  }, [filteredConversations, includePinned, sort.direction, sort.field]);
   /** Running chats this list holds no row for — filed in a project, pinned, or past the
    *  loaded pages — join the Running group only while nothing narrows the list: a search
    *  or filter result that grew rows it did not match would stop reading as that result. */
@@ -454,12 +418,6 @@ const Conversations: FC<ConversationsProps> = ({
   const flattenedItems = useMemo(() => {
     const items: FlattenedItem[] = [];
     if (isChatsExpanded) {
-      if (agentConversations.length > 0) {
-        items.push({ type: 'agents-header' });
-        items.push(
-          ...agentConversations.map((convo) => ({ type: 'convo' as const, convo, agents: true })),
-        );
-      }
       groupedConversations.forEach(([groupName, convos]) => {
         items.push({
           type: 'header',
@@ -474,7 +432,7 @@ const Conversations: FC<ConversationsProps> = ({
       }
     }
     return items;
-  }, [agentConversations, groupedConversations, isLoading, isChatsExpanded]);
+  }, [groupedConversations, isLoading, isChatsExpanded]);
 
   // Store flattenedItems in a ref for keyMapper to access without recreating cache
   const flattenedItemsRef = useRef(flattenedItems);
@@ -494,13 +452,8 @@ const Conversations: FC<ConversationsProps> = ({
           if (item.type === 'header') {
             return `header-${item.groupName}-${index === 0 ? 'first' : 'sub'}`;
           }
-          if (item.type === 'agents-header') {
-            return 'agents-header';
-          }
           if (item.type === 'convo') {
-            return item.agents === true
-              ? `convo-${item.convo.conversationId}-a`
-              : `convo-${item.convo.conversationId}`;
+            return `convo-${item.convo.conversationId}`;
           }
           if (item.type === 'loading') {
             return 'loading';
@@ -534,21 +487,6 @@ const Conversations: FC<ConversationsProps> = ({
     });
     return () => cancelAnimationFrame(frameId);
   }, [flattenedItems, containerRef]);
-
-  /** Outside the floating group (searching, a filter, the archive) a row's mark still changes its height
-   *  without changing the items, so its cached height is dropped when the counts move. */
-  useEffect(() => {
-    if (floatsAgents) {
-      return;
-    }
-    const frameId = requestAnimationFrame(() => {
-      cache.clearAll();
-      if (containerRef.current && 'recomputeRowHeights' in containerRef.current) {
-        containerRef.current.recomputeRowHeights(0);
-      }
-    });
-    return () => cancelAnimationFrame(frameId);
-  }, [floatsAgents, runCounts, cache, containerRef]);
 
   /** CellMeasurerCache(fixedWidth) keys heights by row, not width. Rows first measured
    *  at a narrow width (e.g. mid expand-animation from a collapsed sidebar) would
@@ -590,14 +528,6 @@ const Conversations: FC<ConversationsProps> = ({
               isAlphabetical={isAlphabeticalSort(sort.field)}
               count={item.count}
             />
-          </MeasuredRow>
-        );
-      }
-
-      if (item.type === 'agents-header') {
-        return (
-          <MeasuredRow key={key} {...rowProps}>
-            <AgentsLabel />
           </MeasuredRow>
         );
       }

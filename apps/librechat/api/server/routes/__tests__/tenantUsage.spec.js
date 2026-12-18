@@ -16,15 +16,7 @@ jest.mock('~/server/middleware', () => ({
     next();
   },
 }));
-const mockListRuns = jest.fn();
-const mockIngest = jest.fn();
 jest.mock('~/models', () => ({ aggregateUsage: (...args) => mockAggregateUsage(...args) }));
-jest.mock('~/server/services/TenantDispatchClient', () => ({
-  listRuns: (...args) => mockListRuns(...args),
-}));
-jest.mock('~/server/services/tenantRunLedger', () => ({
-  runLedger: () => ({ ingest: (...args) => mockIngest(...args) }),
-}));
 jest.mock('@librechat/data-schemas', () => ({
   logger: { warn: jest.fn(), error: jest.fn(), info: jest.fn(), debug: jest.fn() },
   USAGE_GROUP_BY: ['person', 'voice', 'model', 'provider', 'project', 'conversation', 'day'],
@@ -292,7 +284,6 @@ describe('GET /api/tenant/usage', () => {
     });
 
     beforeEach(() => {
-      delete process.env.TENANT_DISPATCH_ENABLED;
       mockAggregateUsage.mockResolvedValue({ groups: [{ key: C1, ...c1 }], totals: c1 });
     });
 
@@ -340,40 +331,6 @@ describe('GET /api/tenant/usage', () => {
       const res = await request(app).get(`/api/tenant/usage/conversation/${C1}`);
       expect(res.status).toBe(200);
       expect(res.body).toMatchObject({ costUsd: 0, agentCostUsd: 0, rows: 0, subscription: false });
-    });
-
-    it("writes the conversation's ended agents to the ledger before it adds up, only where dispatch exists", async () => {
-      await request(app).get(`/api/tenant/usage/conversation/${C1}`);
-      expect(mockListRuns).not.toHaveBeenCalled();
-
-      process.env.TENANT_DISPATCH_ENABLED = 'true';
-      const runs = [{ identifier: 'task-1', conversationId: C1, usage: { costUsd: 0.5 } }];
-      mockListRuns.mockResolvedValue(runs);
-      const order = [];
-      mockIngest.mockImplementation(async () => order.push('ingest'));
-      mockAggregateUsage.mockImplementation(async () => {
-        order.push('aggregate');
-        return { groups: [{ key: C1, ...c1 }], totals: c1 };
-      });
-      const res = await request(app).get(`/api/tenant/usage/conversation/${C1}`);
-      expect(res.status).toBe(200);
-      expect(mockListRuns).toHaveBeenCalledWith(expect.objectContaining({ id: MEMBER.id }), {
-        conversationId: C1,
-      });
-      expect(mockIngest).toHaveBeenCalledWith(
-        expect.objectContaining({ id: MEMBER.id }),
-        runs,
-        expect.anything(),
-      );
-      expect(order).toEqual(['ingest', 'aggregate']);
-    });
-
-    it('still answers when dispatch cannot be reached', async () => {
-      process.env.TENANT_DISPATCH_ENABLED = 'true';
-      mockListRuns.mockRejectedValue(new Error('down'));
-      const res = await request(app).get(`/api/tenant/usage/conversation/${C1}`);
-      expect(res.status).toBe(200);
-      expect(res.body.costUsd).toBe(0.0127);
     });
 
     it('refuses a malformed conversation id and says when the ledger could not be read', async () => {

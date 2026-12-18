@@ -4,19 +4,15 @@
  * An out-of-band message channel for this deployment. The dispatch layer on the host
  * (the owner's `librechat-say` script, and the `dispatch-mcp` server that headless omp
  * workers talk to) posts a message straight into a conversation as the assistant, and every
- * open tab is told about it over SSE so it renders without a reload. The same stream tells a
- * person's open devices that their run list changed (event `runs`, `services/tenantEvents.js`).
+ * open tab is told about it over SSE so it renders without a reload.
  *
  * Why this is not `POST /api/agents/v1/events`: that endpoint is the right way to make the
  * agent *do* work asynchronously, and it spends a model call to produce its own words. Here
  * the words already exist. A worker's note has to reach Luca verbatim, at no cost, and with
  * the run's identity on it, so it is a write and a fan-out, not a generation.
  *
- * A note from a dispatch run (`run` in the body) is only ever written into the conversation the run
- * reports into. A run with no conversation of its own, or whose conversation is gone, keeps its notes in
- * the tasks panel (its record and report hold them, and its push opens `?task=<run>`): it is never
- * posted into "the most recently touched conversation". Only a sender that is not a run
- * (the handoff and usage notices, a person's own command-line `say`) still falls back to that thread.
+ * A sender with no target named, or a stale one (the handoff and usage notices, a person's own
+ * command-line `say`), falls back to the most recently touched conversation.
  */
 const express = require('express');
 const fs = require('node:fs');
@@ -29,13 +25,10 @@ const { createInboxOrder, TIMING: TURN_TIMING } = require('~/server/services/ten
 const db = require('~/models');
 const { parseResume, resumeConversation } = require('~/server/services/tenantResume');
 
-/** The shape of a dispatch run's identifier (the one `dispatch-mcp` and `tenantRuns.js` accept). */
-const RUN_IDENTIFIER = /^[A-Za-z0-9._-]{1,64}$/;
-
 const router = express.Router();
 
-/** In-process fan-out, shared with `tenantRuns.js`. */
-const { bus, announceRunsChanged } = require('~/server/services/tenantEvents');
+/** In-process fan-out of the inbox stream. */
+const { bus } = require('~/server/services/tenantEvents');
 const { trackStream } = require('~/server/services/tenantStreams');
 
 /** Heartbeat below every proxy idle timeout in the path (tailscale serve, then the browser). */
@@ -311,24 +304,14 @@ router.post('/inbox', express.json({ limit: '256kb' }), async (req, res) => {
    * assistant repo): the toast uses it, so the client carries no markdown stripper of its own. */
   const preview =
     typeof req.body?.preview === 'string' ? req.body.preview.trim().slice(0, 600) : '';
-  /** The dispatch run that is speaking, when one is (`say({ run })` on the host). */
-  const run =
-    typeof req.body?.run === 'string' && RUN_IDENTIFIER.test(req.body.run) ? req.body.run : null;
 
   try {
     let conversationId =
       typeof req.body?.conversationId === 'string' ? req.body.conversationId : null;
     let convo = conversationId ? await db.getConvo(userId, conversationId) : null;
 
-    if (!convo && run) {
-      /** A run that reports into no conversation (started from outside the chat), or into one that is
-       * gone: its notes live in the tasks panel, not in some other thread. The list is told
-       * to refetch, since the run's own start, milestone or finish is what moved it. */
-      announceRunsChanged(userId, [run]);
-      return res.status(200).json({ run, conversationId: null, inTasks: true });
-    }
     if (!convo) {
-      /** A sender that is not a run, with no target named or a stale one: the most recently touched
+      /** No target named or a stale one: the most recently touched
        * conversation is where he is actually looking, and a note in a thread he cannot see is a note
        * that did not arrive. */
       const page = await db.getConvosByCursor(userId, {
@@ -478,15 +461,6 @@ router.get('/inbox/stream', requireJwtAuth, (req, res) => {
   };
   bus.on('message', onMessage);
 
-  /** The person's run list changed (a run cleared on another device): tell this one to refetch.
-   * Not replayed on reconnect: the stream's `open` already makes the client refetch the list. */
-  const onRuns = (event) => {
-    if (event.userId === userId) {
-      write({ id: event.id, at: event.at, runs: event.runs }, 'runs');
-    }
-  };
-  bus.on('runs', onRuns);
-
   /** A conversation is about to answer by itself: the tab listens for the run. Not replayed on reconnect. */
   const onResume = (event) => {
     if (event.userId === userId) {
@@ -508,7 +482,6 @@ router.get('/inbox/stream', requireJwtAuth, (req, res) => {
   const cleanup = () => {
     clearInterval(beat);
     bus.off('message', onMessage);
-    bus.off('runs', onRuns);
     bus.off('resume', onResume);
   };
   trackStream(res, () => {

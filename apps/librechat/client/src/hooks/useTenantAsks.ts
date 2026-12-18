@@ -2,12 +2,11 @@
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The data layer of the question cards: the questions that reach the signed-in person
- * through a push (or the chat) and are answered inside the app. Two kinds belong here; a dispatched run's own
- * gate is the task panel's (`useTenantRuns`):
+ * through a push (or the chat) and are answered inside the app. Two kinds belong here:
  *
  *   password   a request the browser guard made: the card shows the site and the profile the escalation service
  *              pinned and takes one value;
- *   gate       a worker's question that belongs to no run, or one the run's panel cannot answer: options to tap,
+ *   gate       a question with options to tap,
  *              or a line of text when it offered none.
  *
  * UI-free. The list is one query, refetched when the head's stream says it changed (`useTenantAsksStream`), on a short interval
@@ -23,7 +22,7 @@ import { useCallback, useContext, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { QueryKeys } from 'librechat-data-provider';
 import type { TStartupConfig } from 'librechat-data-provider';
-// The context itself, not `useAuthContext`: see `useTenantRunPanel.ts`.
+// The context itself, not `useAuthContext`: that hook imports half the app.
 import { AuthContext } from '~/hooks/AuthContext';
 import { useAsksStreamLive } from '~/hooks/useTenantAsksStream';
 

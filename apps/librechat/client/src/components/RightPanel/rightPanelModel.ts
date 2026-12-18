@@ -2,11 +2,11 @@
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * What the right panel slot decides without drawing anything: which panels exist, how wide each may be, how a
- * width is kept, and what a deep link (`?browser=`, `&control=1`, `&ask=`, `?task=`) asks the slot to open. Pure, so the
+ * width is kept, and what a deep link (`?browser=`, `&control=1`, `&ask=`) asks the slot to open. Pure, so the
  * rules are testable without a render.
  */
 
-export type RightPanelId = 'browser' | 'tasks';
+export type RightPanelId = 'browser';
 
 /** How the open panel sits: beside the chat, over it at the right edge, or as a bottom sheet. */
 export type RightPanelMode = 'column' | 'drawer' | 'sheet';
@@ -16,17 +16,11 @@ export interface RightPanelIntent {
   /** `auto`: the head raised it itself (a handoff the assistant asked for), not the person's tap; its screen opens in the
    * panel, never full screen over the chat. */
   browser?: { profile: string; control: boolean; ask: string | null; auto?: boolean };
-  task?: string | null;
-  /** A question that belongs to no profile: it opens the tasks panel. */
-  ask?: string | null;
   stamp: number;
 }
 
-/** One default for both panels: switching from one to the other must not move the chat beside them. */
-const DEFAULT_WIDTH = 440;
 export const PANEL_DEFAULT_WIDTH: Record<RightPanelId, number> = {
-  browser: DEFAULT_WIDTH,
-  tasks: DEFAULT_WIDTH,
+  browser: 440,
 };
 export const PANEL_MIN_WIDTH = 320;
 export const PANEL_MAX_WIDTH = 720;
@@ -34,7 +28,7 @@ export const PANEL_MAX_WIDTH = 720;
 export const CHAT_MIN_WIDTH = 560;
 export const KEY_STEP = 20;
 export const KEY_STEP_LARGE = 80;
-/** The phone breakpoint: the same 768px the tasks tray always used. */
+/** The phone breakpoint. */
 export const PHONE_QUERY = '(max-width: 767px)';
 
 export const widthKey = (panel: RightPanelId) => `rightPanel:width:${panel}`;
@@ -110,33 +104,24 @@ export function keyboardWidth(
 /** A profile as a head route names it: a mount name or a host profile name. */
 const PROFILE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const GATE = /^[A-Za-z0-9_-]{1,80}$/;
-const RUN = /^[A-Za-z0-9._-]{1,64}$/;
 
-export const DEEP_LINK_PARAMS = ['browser', 'control', 'ask', 'task'] as const;
+export const DEEP_LINK_PARAMS = ['browser', 'control', 'ask'] as const;
 
 /**
  * What the query string asks the slot to open, or `null`. `?browser=<profile>` opens the browser panel on it (with
- * `&control=1` on its screen view and `&ask=<gate>` on that question); `?ask=<gate>` alone is a question that belongs to
- * no profile and opens the tasks panel; `?task=<run>` opens the tasks panel on that run. A malformed value is ignored,
+ * `&control=1` on its screen view and `&ask=<gate>` on that question). A malformed value is ignored,
  * so nothing unchecked reaches a lookup.
  */
 export function intentFromSearch(search: string, stamp: number): RightPanelIntent | null {
   const params = new URLSearchParams(search);
   const profile = params.get('browser');
   const ask = params.get('ask');
-  const task = params.get('task');
   const validAsk = ask != null && GATE.test(ask) ? ask : null;
   if (profile != null && PROFILE.test(profile)) {
     return {
       browser: { profile, control: params.get('control') === '1', ask: validAsk },
       stamp,
     };
-  }
-  if (task != null && RUN.test(task)) {
-    return { task, ask: validAsk, stamp };
-  }
-  if (validAsk != null) {
-    return { ask: validAsk, stamp };
   }
   return null;
 }
@@ -151,9 +136,4 @@ export function withoutDeepLink(search: string): string | null {
     params.delete(name);
   }
   return params.toString();
-}
-
-/** The panel an intent opens. */
-export function panelFor(intent: RightPanelIntent): RightPanelId {
-  return intent.browser != null ? 'browser' : 'tasks';
 }

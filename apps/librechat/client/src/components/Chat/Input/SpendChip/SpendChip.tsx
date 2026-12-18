@@ -2,11 +2,11 @@
  * TENANT-ONLY. Never goes upstream: see docs/fork.md.
  *
  * The composer's account and cost chip, beside the model chip: which plan account the next turn spends and how close
- * it is to its limit, and what this conversation has cost, its agents included. The chip is one small control: the plan's windows
+ * it is to its limit, and what this conversation has cost. The chip is one small control: the plan's windows
  * as concentric rings (weekly outside, 5-hour inside), the tightest window's number beside them only in warning or error, then the
  * conversation's total as an amount alone. The words (every window and how it stands) are in its accessible name, its tooltip and the popover. A tap opens the details: the
- * account and every one of its windows (the Usage area's own bars), and the cost as rows of "chat turns" and "agents", each as money
- * spent (an API key) or what a plan would have cost, plus what a running agent reports so far. A turn on an API key or a shared plan
+ * account and every one of its windows (the Usage area's own bars), and the cost as money
+ * spent (an API key) and what a plan would have cost. A turn on an API key or a shared plan
  * has no account to name, so the chip shows the cost alone; a chat with nothing spent and no plan shows nothing.
  */
 import * as Ariakit from '@ariakit/react';
@@ -80,7 +80,6 @@ function PartRow({
 
 function CostTable({ spend, lang }: { spend: ConversationSpend; lang: string }) {
   const localize = useLocalize();
-  const { running } = spend;
   return (
     <section aria-labelledby="spend-cost-title" className="flex flex-col gap-1.5">
       <h3 id="spend-cost-title" className="text-text-primary m-0 text-sm font-medium">
@@ -100,42 +99,14 @@ function CostTable({ spend, lang }: { spend: ConversationSpend; lang: string }) 
         </thead>
         <tbody>
           <PartRow
-            testId="spend-turns"
-            label={localize('com_ui_spend_row_turns')}
-            {...spend.turns}
-            lang={lang}
-          />
-          <PartRow
-            testId="spend-agents"
-            label={localize('com_ui_spend_row_agents')}
-            {...spend.agents}
+            testId="spend-total"
+            label={localize('com_ui_spend_total')}
+            spentUsd={spend.spentUsd}
+            planUsd={spend.planUsd}
             lang={lang}
           />
         </tbody>
-        <tfoot>
-          <tr className="border-border-light border-t" data-testid="spend-total">
-            <th scope="row" className="text-text-primary pt-1.5 pr-2 text-left text-sm font-medium">
-              {localize('com_ui_spend_total')}
-            </th>
-            <td
-              colSpan={2}
-              className="text-text-primary pt-1.5 pl-2 text-right text-sm font-medium tabular-nums"
-            >
-              {formatUsd(spend.totalUsd, lang)}
-            </td>
-          </tr>
-        </tfoot>
       </table>
-      {running.count > 0 && (
-        <p className="text-text-secondary m-0 text-xs" data-testid="spend-running">
-          {running.usd > 0 || running.unreported === 0
-            ? localize('com_ui_spend_running', { amount: formatUsd(running.usd, lang) })
-            : localize('com_ui_spend_running_unreported')}
-          {running.unreported > 0 && running.usd > 0 && (
-            <> {localize('com_ui_spend_running_some_unreported', { count: running.unreported })}</>
-          )}
-        </p>
-      )}
     </section>
   );
 }
@@ -171,7 +142,7 @@ export default function SpendChip({
   const popover = Ariakit.usePopoverStore({ placement: 'top-start' });
   const open = Ariakit.useStoreState(popover, 'open');
 
-  const hasCost = spend.totalUsd > 0 || spend.running.count > 0;
+  const hasCost = spend.totalUsd > 0;
   // Nothing to say: no account to name (a key, the shared plan, none read yet or none given: the model chip already says
   // a model needs an account) and nothing spent.
   // Until the account answers, the chip holds its place with the small V rather than popping in.

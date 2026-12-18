@@ -39,14 +39,6 @@ async function rootAgentOf(person) {
   return typeof agentId === 'string' && agentId !== '' ? agentId : null;
 }
 
-/** Dispatch's list of the person's runs; none where the tenant has no dispatch layer behind the head. */
-async function listRuns(person) {
-  if (process.env.TENANT_DISPATCH_ENABLED !== 'true') {
-    return [];
-  }
-  return require('~/server/services/TenantDispatchClient').listRuns(person);
-}
-
 /** The person's own memory, through the same read-only bank reader as the memory page. */
 const listMemory = (person, options) =>
   require('~/server/services/memoryBrowser').listMemoryForDigest(person, options);
@@ -62,7 +54,7 @@ function startQuickPromptsJob() {
     job = createQuickPromptsJob({
       loadUser: loadPerson,
       rootAgentOf,
-      sources: { listRuns, listMemory },
+      sources: { listMemory },
       complete: (request, person) => require('./model').completeForPerson(request, person),
     });
     const started = job.start();
@@ -93,7 +85,6 @@ async function readPrompts(user, now = Date.now()) {
       getSet,
       hasHistory: async (userId) =>
         (await db.conversations.findOne({ user: userId }, { projection: { _id: 1 } })) != null,
-      listRuns,
       schedules: db.schedules,
       conversations: db.conversations,
     },

@@ -46,10 +46,7 @@ const mongoose = require('mongoose');
 const { logger, USAGE_GROUP_BY } = require('@librechat/data-schemas');
 const { modelProviderIndex, legacyChatProvider } = require('@librechat/api');
 const { requireJwtAuth } = require('~/server/middleware');
-const { getTransactionsConfig } = require('@librechat/api');
 const { accessOf } = require('~/server/services/tenantAccess');
-const { listRuns } = require('~/server/services/TenantDispatchClient');
-const { runLedger } = require('~/server/services/tenantRunLedger');
 const db = require('~/models');
 
 const router = express.Router();
@@ -62,7 +59,7 @@ const DAY_MS = 24 * 3600_000;
 const DEFAULT_WINDOW_DAYS = 30;
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 const OBJECT_ID = /^[0-9a-f]{24}$/i;
-/** The shape of a conversation id the head sends: a UUID, the one dispatch and `tenantRuns.js` accept. */
+/** The shape of a conversation id the head sends: a UUID. */
 const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** `from` of a conversation's whole history. */
 const EPOCH = new Date(0);
@@ -212,7 +209,7 @@ router.get('/', requireJwtAuth, async (req, res) => {
   }
 });
 
-/** The whole of a conversation's ledger rows as the person has them, with the conversation's own ended agents written first. */
+/** The whole of a conversation's ledger rows as the person has them. */
 router.get('/conversation/:conversationId', requireJwtAuth, async (req, res) => {
   const { conversationId } = req.params;
   if (!CONVERSATION_ID.test(conversationId)) {
@@ -221,18 +218,6 @@ router.get('/conversation/:conversationId', requireJwtAuth, async (req, res) => 
   const userId = String(req.user?.id ?? '');
   if (!OBJECT_ID.test(userId)) {
     return res.status(401).json({ code: 'unauthorized', reason: 'no signed-in person' });
-  }
-
-  /** An agent that ended since the runs list was last read is not in the ledger yet: write it now, so the total has it. */
-  if (process.env.TENANT_DISPATCH_ENABLED === 'true') {
-    try {
-      const runs = await listRuns(req.user, { conversationId });
-      await runLedger().ingest(req.user, runs, {
-        transactions: getTransactionsConfig(req.config),
-      });
-    } catch (error) {
-      logger.warn('[tenant/usage] could not write the conversation agents to the ledger', error);
-    }
   }
 
   try {

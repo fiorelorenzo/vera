@@ -55,8 +55,6 @@ const publishedArtifactAnswers = require('./publishedArtifactAnswers');
 const publishedArtifactShare = require('./publishedArtifactShare');
 /** TENANT-ONLY (see routes/tenant.js). Must never reach a pr/* branch. */
 const tenant = require('./tenant');
-/** TENANT-ONLY (see routes/tenantRuns.js). Must never reach a pr/* branch. */
-const tenantRuns = require('./tenantRuns');
 /** TENANT-ONLY (see routes/tenantBrowser.js). Must never reach a pr/* branch. */
 const tenantBrowser = require('./tenantBrowser');
 /** TENANT-ONLY (see routes/tenantAsks.js). Must never reach a pr/* branch. */
@@ -97,7 +95,6 @@ module.exports = {
   publishedArtifactAnswers,
   publishedArtifactShare,
   tenant,
-  tenantRuns,
   tenantBrowser,
   tenantAsks,
   tenantScreen,

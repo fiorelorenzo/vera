@@ -1,6 +1,6 @@
 /* eslint-disable i18next/no-literal-string */
 import React, { useState } from 'react';
-import { RecoilRoot, useRecoilState } from 'recoil';
+import { RecoilRoot } from 'recoil';
 import { Provider as JotaiProvider, createStore } from 'jotai';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Constants } from 'librechat-data-provider';
@@ -13,7 +13,6 @@ import type { BrowserLiveValue } from '../BrowserLiveContext';
 import BrowserPanelBody from '../BrowserPanelBody';
 import BrowserPanelToggle from '../BrowserPanelToggle';
 import { RightPanelProvider } from '~/components/RightPanel/RightPanelContext';
-import store from '~/store';
 import { liveSummary, parseLiveState } from '../liveModel';
 import type { LiveSelection, LiveState } from '../liveModel';
 
@@ -1063,7 +1062,7 @@ describe('the panel: what a person can do', () => {
     expect(mockScreen).toHaveBeenCalledTimes(1);
   });
 
-  it('hands the question stack the host profile name of the chosen profile, and the unscoped ones to the tasks', () => {
+  it('hands the question stack the host profile name of the chosen profile', () => {
     renderPanel(body());
     expect(JSON.parse(screen.getByTestId('ask-stack').getAttribute('data-scope') ?? '')).toEqual({
       profile: 'personal',
@@ -1337,35 +1336,6 @@ describe('the provider', () => {
       </BrowserLiveProvider>,
     );
     expect(screen.getByTestId('open').textContent).toBe('true');
-  });
-
-  it('is open exactly when the slot holds the browser panel: the tasks panel in it is a closed browser panel, and no stream', () => {
-    mockLiveStream.mockReturnValue({ state: STATE, receivedAt: 1, status: 'live' });
-    const Slot = () => {
-      const [panel, setPanel] = useRecoilState(store.rightPanel);
-      return (
-        <>
-          <output data-testid="slot">{panel ?? 'none'}</output>
-          <button type="button" onClick={() => setPanel('tasks')}>
-            tasks
-          </button>
-        </>
-      );
-    };
-    renderPanel(
-      <BrowserLiveProvider>
-        <Probe />
-        <Slot />
-      </BrowserLiveProvider>,
-    );
-    fireEvent.click(screen.getByText('toggle'));
-    expect(screen.getByTestId('slot').textContent).toBe('browser');
-    fireEvent.click(screen.getByText('tasks'));
-    expect(screen.getByTestId('open').textContent).toBe('false');
-    expect(mockLiveStream).toHaveBeenLastCalledWith(false, true, false);
-    // Closing the browser panel does not close a panel that has since taken its place.
-    fireEvent.click(screen.getByText('toggle'));
-    expect(screen.getByTestId('slot').textContent).toBe('browser');
   });
 
   it('reveal chooses a profile and opens the panel', () => {

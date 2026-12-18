@@ -35,58 +35,6 @@
       "count": 1
     }
   },
-  "client/src/components/Chat/Agents/AgentChips.tsx": {
-    "shadcn/no-arbitrary-values": {
-      "count": 2
-    }
-  },
-  "client/src/components/Chat/Agents/AgentLoader.tsx": {
-    "shadcn/no-arbitrary-values": {
-      "count": 3
-    }
-  },
-  "client/src/components/Chat/Agents/GateForms.tsx": {
-    "design/disabled-recipe": {
-      "count": 2
-    },
-    "shadcn/no-restyle": {
-      "count": 2
-    },
-    "shadcn/no-unknown-classes": {
-      "count": 1
-    }
-  },
-  "client/src/components/Chat/Agents/HelperList.tsx": {
-    "shadcn/no-unknown-classes": {
-      "count": 1
-    }
-  },
-  "client/src/components/Chat/Agents/RunChanges.tsx": {
-    "shadcn/no-arbitrary-values": {
-      "count": 1
-    }
-  },
-  "client/src/components/Chat/Agents/RunOutcome.tsx": {
-    "shadcn/no-arbitrary-values": {
-      "count": 1
-    },
-    "shadcn/no-unknown-classes": {
-      "count": 1
-    }
-  },
-  "client/src/components/Chat/Agents/RunTranscript.tsx": {
-    "shadcn/no-restyle": {
-      "count": 6
-    }
-  },
-  "client/src/components/Chat/Agents/TranscriptRows.tsx": {
-    "shadcn/no-arbitrary-values": {
-      "count": 4
-    },
-    "shadcn/no-unknown-classes": {
-      "count": 1
-    }
-  },
   "client/src/components/Chat/Asks/GateAsk.tsx": {
     "design/disabled-recipe": {
       "count": 1
@@ -1367,11 +1315,6 @@
       "count": 3
     }
   },
-  "client/src/components/TenantSettings/areas/Agent.tsx": {
-    "shadcn/no-restyle": {
-      "count": 4
-    }
-  },
   "client/src/components/TenantSettings/areas/Backup.tsx": {
     "shadcn/require-static-classes": {
       "count": 5
@@ -1513,26 +1456,6 @@
       "count": 1
     }
   },
-  "client/src/components/TenantSettings/github/CreateApp.tsx": {
-    "shadcn/require-static-classes": {
-      "count": 2
-    }
-  },
-  "client/src/components/TenantSettings/github/GithubApp.tsx": {
-    "shadcn/require-static-classes": {
-      "count": 1
-    }
-  },
-  "client/src/components/TenantSettings/github/RemoveAppDialog.tsx": {
-    "shadcn/require-static-classes": {
-      "count": 1
-    }
-  },
-  "client/src/components/TenantSettings/github/YourGithub.tsx": {
-    "shadcn/require-static-classes": {
-      "count": 3
-    }
-  },
   "client/src/components/TenantSettings/linked/LinkAccountDialog.tsx": {
     "shadcn/require-static-classes": {
       "count": 3
@@ -1666,31 +1589,6 @@
   "client/src/components/TenantSettings/people/RoleCard.tsx": {
     "shadcn/require-static-classes": {
       "count": 2
-    }
-  },
-  "client/src/components/TenantSettings/person/ApprovalSection.tsx": {
-    "shadcn/no-restyle": {
-      "count": 1
-    }
-  },
-  "client/src/components/TenantSettings/repos/AddRepo.tsx": {
-    "shadcn/require-static-classes": {
-      "count": 1
-    }
-  },
-  "client/src/components/TenantSettings/repos/Offered.tsx": {
-    "shadcn/require-static-classes": {
-      "count": 1
-    }
-  },
-  "client/src/components/TenantSettings/repos/RemoveRepoDialog.tsx": {
-    "shadcn/require-static-classes": {
-      "count": 1
-    }
-  },
-  "client/src/components/TenantSettings/repos/RepoPicker.tsx": {
-    "shadcn/require-static-classes": {
-      "count": 3
     }
   },
   "client/src/components/TenantSettings/skills/RemoveSkillDialog.tsx": {

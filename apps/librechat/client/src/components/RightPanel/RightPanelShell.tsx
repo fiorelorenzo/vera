@@ -60,7 +60,7 @@ export interface RightPanelShellProps {
   resizeLabel: string;
   /** Something small at the right of the title (a count, a state). */
   headerExtra?: ReactNode;
-  /** A sheet that is only as tall as its content (the task list), not most of the screen (a picture). */
+  /** A sheet that is only as tall as its content (a short list), not most of the screen (a picture). */
   fit?: boolean;
   children: ReactNode;
 }
