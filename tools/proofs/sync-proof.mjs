@@ -11,8 +11,7 @@
 // in 5 minutes are not reached).
 //
 // What is the product and what is not: everything is the product (the services image built from this checkout, `install.sh`, the head's image, the real Google Workspace image). The doubles:
-// the Google OAuth client file is invented (the account never calls Google: `doctor` proves the process answers `tools/list`), the model is nothing (no turn is made), and the worker image
-// is the services image under another tag (no coding agent runs).
+// the Google OAuth client file is invented (the account never calls Google: `doctor` proves the process answers `tools/list`), the model is nothing (no turn is made).
 //
 // Options:
 //   --head-image <ref>   the head's base image (default: the one `deploy/fork/base-image.mjs` names for this source tree)
@@ -118,7 +117,6 @@ async function cleanup() {
 }
 
 const servicesImage = `vera-services:${tag}`;
-const workerImage = `vera-worker:${tag}`;
 
 async function buildImages(headImage) {
   heading("1. the services image, built from this checkout");
@@ -164,7 +162,6 @@ async function loadImages(headImage) {
   const refs = [...new Set([...compose.matchAll(/^\s+image:\s+(\S+)\s*$/gm)].map((m) => m[1]).filter((r) => !r.includes("$") && !r.includes("@") && /mongo|meilisearch/.test(r)))];
   for (const ref of [servicesImage, headImage]) await load(ref);
   for (const ref of refs) if ((await docker(["image", "inspect", ref])).code === 0) await load(ref);
-  await dx(["docker", "tag", servicesImage, workerImage], { must: true });
 }
 
 const installArgs = (headImage) => ["sh", "/root/install.sh", "--version", tag, "--head-image", headImage, "--root", ROOT, "--id", TENANT,

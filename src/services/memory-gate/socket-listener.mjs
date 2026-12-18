@@ -1,4 +1,4 @@
-// A listener on a Unix socket, for a host service that is reached by a container through a directory it is given (`src/shared/agent-sockets.mjs`), never through a
+// A listener on a Unix socket, for a host service that is reached by a container through a directory it is given (`src/shared/sockets.mjs`), never through a
 // network address: a host firewall decides what reaches the host's addresses, and a file is not one of them.
 //
 // A socket file a service that was killed left behind is removed, since nothing else listens there (one service, one socket); anything that is not a socket at that path is

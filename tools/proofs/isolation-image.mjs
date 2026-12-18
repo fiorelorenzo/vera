@@ -1,4 +1,4 @@
-// The Docker-in-Docker image the isolation proof runs in, pinned by tag and digest, and when it is pulled.
+// The Docker-in-Docker image the proofs run in, pinned by tag and digest, and when it is pulled.
 // A tag moves and Docker Hub rations anonymous pulls, so the image is pulled only when this machine does not already hold the pinned digest: a runner that has
 // run the proof once never asks the registry again, and a rate limit cannot turn the trunk red.
 

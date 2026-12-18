@@ -26,11 +26,10 @@ test("the profiles are one per enabled service plus the ingress service the tena
   assert.deepEqual(profilesFor(internal, valuesOf(internal)), ["websearch", "activator", "proxy"]);
 });
 
-test("a tenant that still says features.dispatch starts none of the coding agents' services, and one that does not starts the same set", () => {
-  const on = composeTenant({ features: "standard" });
-  assert.equal(on.features.dispatch, true);
+test("a tenant that still says features.dispatch (retired) starts none of the coding agents' services, and one that does not starts the same set", () => {
+  const on = composeTenant({ features: "standard" }, (t) => { t.features.dispatch = true; });
+  assert.equal(on.features.dispatch, undefined, "the loader drops the retired flag");
   const off = composeTenant({ features: "standard" });
-  off.features.dispatch = false;
   const profiles = profilesFor(on, valuesOf(on));
   for (const name of ["dispatch", "reap", "docker-guard-agents", "agents-probe"]) assert.ok(!profiles.includes(name), name);
   assert.deepEqual(profilesFor(off, valuesOf(off)), profiles);

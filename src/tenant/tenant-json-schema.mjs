@@ -3,11 +3,11 @@
 // The schema is walked here, and the metadata a screen needs (a label and help text in Italian and
 // English, a group, a restart class) lives in a parallel table keyed by the field's path,
 // `tenant-fields.mjs`, which zod's own `z.toJSONSchema` has no place for. A field's English help
-// falls back to its `.describe()` text, which is where the older settings (`dispatch.*`, `gates.*`)
+// falls back to its `.describe()` text, which is where the older settings (`gates.*`)
 // already keep it.
 //
 // Path syntax, one string per property of an object at any depth:
-//   `features.dispatch`          a property
+//   `features.browser`           a property
 //   `voices[].avatar.hue`        a property of every element of an array
 //   `brand.palette.*.fg`         a property of every value of a record
 // A property that appears under several arms of a union (`auth.kind`) has one entry for all of

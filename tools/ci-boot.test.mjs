@@ -329,13 +329,12 @@ test("renderTemplateWithoutLine removes exactly the APP_TITLE line from the ship
 // --- the fixture, materialised ---------------------------------------------------------------------
 
 test("materializeTenantDir turns each fixture into a compose tenant that loads, with only the meilisearch substitution", () => {
-  for (const [id, dispatch] of [["acme", false], ["homebase", true]]) {
+  for (const id of ["acme", "homebase"]) {
     const dir = mkdtempSync(join(tmpdir(), `ci-boot-tenant-${id}-`));
     const tenantDir = join(dir, "tenant");
     try {
       const shape = materializeTenantDir({ fixturePath: join(REPO_ROOT, "src", "tenant", `tenant.${id}.fixture.yaml`), tenantDir });
       // The features are the fixture's own: a leg boots the shape the installation runs.
-      assert.equal(shape.features.dispatch, dispatch);
       assert.equal(shape.features.meilisearch, true);
       // loadTenant re-reads what was written: the throwaway directory is a real tenant the same
       // loader the CLI uses accepts.

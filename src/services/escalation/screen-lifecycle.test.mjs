@@ -9,7 +9,7 @@ import { createServer } from "node:http";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { writeBrowserSecret, writeTenant } from "../dispatch/multi-user.fixture.mjs";
+import { writeBrowserSecret, writeTenant } from "../../shared/multi-user.fixture.mjs";
 import { startFakeFront } from "./fake-front.fixture.mjs";
 
 // The handshake nonce from RFC 6455's own example, encoded here so no key-shaped literal is committed.

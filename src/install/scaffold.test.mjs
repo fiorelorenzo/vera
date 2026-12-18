@@ -44,7 +44,7 @@ test("the defaults are neutral: a generic id and persona, the standard preset, t
   const tenant = load(base);
   assert.equal(tenant.id, "vera");
   assert.equal(tenant.persona.name, "Vera");
-  assert.equal(tenant.features.dispatch, false, "a new install is not given the coding agents");
+  assert.equal("dispatch" in tenant.features, false, "a new install is not given the coding agents");
   assert.equal(tenant.features.browser, false);
   assert.equal(tenant.features.skills, false, "skills needs a repository of its own: left to Settings");
   assert.equal(tenant.deploy.ingress.kind, "acme");
@@ -95,7 +95,7 @@ test("a fresh scaffold names no delegation: no dispatch feature, server, key, ha
   for (const features of FEATURE_PRESETS) {
     const tenant = buildTenant({ ...base, features, browserEgress: features === "full" ? ["example.com"] : [] });
     const text = tenantFiles(tenant)["tenant.yaml"];
-    assert.equal(tenant.features.dispatch, false, features);
+    assert.equal("dispatch" in tenant.features, false, features);
     assert.equal(tenant.containerHarness, undefined, features);
     assert.equal(tenant.dispatch, undefined, features);
     assert.equal(tenant.servers.some((server) => server.name === "dispatch"), false, features);

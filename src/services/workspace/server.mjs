@@ -32,7 +32,7 @@ import { createRoutes } from "./routes.mjs";
 import { dockerClient, socketOf } from "./docker-api.mjs";
 import { createSandbox } from "./sandbox.mjs";
 import { controlClient } from "../sandbox-egress/control.mjs";
-import { SANDBOX_SOCKETS_ENV } from "../../shared/agent-sockets.mjs";
+import { SANDBOX_SOCKETS_ENV } from "../../shared/sockets.mjs";
 
 const argv = process.argv.slice(2);
 const portArg = argv.indexOf("--port");

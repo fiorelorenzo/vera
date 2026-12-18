@@ -494,7 +494,7 @@ function buildTitlePrompt(tenant) {
 
 /** The servers a disabled feature drops before anything else in this module ever
  * sees them: `featureOf` names the `features` flag that gates a server (by name for
- * `dispatch`, `escalation`, `browser`; by its `memory` field for a memory server); one with no flag is not
+ * `escalation`, `browser`; by its `memory` field for a memory server); one with no flag is not
  * feature-gated at all and always passes through. The tenant schema's own load-time check
  * (`tenant.mjs`'s `superRefine`) already refuses a voice that mounts a gated server while its
  * feature is off, so this only ever trims an unmounted, merely-declared server. */

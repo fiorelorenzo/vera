@@ -19,7 +19,7 @@ import { startGate } from "./gate.mjs";
 import { createVoiceTags } from "./voice-tags.mjs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { HINDSIGHT_RELAY, MEMORY_SOCKETS_ENV } from "../../shared/agent-sockets.mjs";
+import { HINDSIGHT_RELAY, MEMORY_SOCKETS_ENV } from "../../shared/sockets.mjs";
 import { MEMORY_GATE_PORT, readMemoryGateKey } from "./gate-key.mjs";
 import { defaultKeysDir } from "./memory-keys.mjs";
 import { hindsightUrlFor, memoryPlan } from "./hindsight-compose.mjs";

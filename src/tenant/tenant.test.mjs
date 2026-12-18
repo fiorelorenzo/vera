@@ -1489,12 +1489,11 @@ test("features.browserPanel defaults off and needs browser and escalation", () =
   }
 });
 
-test("features.browserPanel runs without features.dispatch: the live reader is planned and the delegation service is not", () => {
-  const dir = exampleWith((t) => { panelOn(t); t.features.dispatch = false; });
+test("features.browserPanel runs with no delegation: the live reader is planned and the delegation service is not", () => {
+  const dir = exampleWith((t) => { panelOn(t); });
   try {
     const tenant = loadTenant(dir);
     assert.equal(tenant.features.browserPanel, true);
-    assert.equal(tenant.features.dispatch, false);
     const services = enabledServices(mergeValues({}, tenant));
     assert.ok(services.includes("browser-live"));
     assert.ok(!services.includes("dispatch"));

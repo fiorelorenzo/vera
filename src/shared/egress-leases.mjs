@@ -1,6 +1,6 @@
 // How a run's egress proxy holds the leases of the keys it adds to the run's requests.
 //
-// The proxy asks the run's channel (`/worker/<id>`, dispatch) with the run's EGRESS key (`src/services/dispatch/run-key.mjs`), and dispatch asks the broker as that run `via: "egress"`: the one caller that may
+// The proxy asks the secrets broker (through `src/services/sandbox-egress/broker-channel.mjs`) for the lease of each key it adds, as the one caller that may
 // lease a key that says `inject`, and only for a host that key names. One lease per key and host, made when the proxy first needs it and made again, quietly, when its clock runs out. The value is read
 // from the lease for EACH request (`value`), so the broker judges the grant at every request, writes one `lease.use` row for it (the key, the host, the lease; never the value), and a lease that ended
 // early stops the next request at once.

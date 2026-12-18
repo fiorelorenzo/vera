@@ -48,7 +48,7 @@ export function liveShapedTenant() {
   return t;
 }
 
-const EXPECTED = ["dispatch", "containerHarness", "skillTrees.workers", "skills.machine", "roles[0].approval", "access.member.approval", "roles[0].grants (dispatch.use)", "roles[0].grants (repositories.add)", "access.member.grants (repositories.add)"];
+const EXPECTED = ["features.dispatch", "dispatch", "containerHarness", "skillTrees.workers", "skills.machine", "roles[0].approval", "access.member.approval", "roles[0].grants (dispatch.use)", "roles[0].grants (repositories.add)", "access.member.grants (repositories.add)"];
 
 test("dropRetired removes a key, a key under every element, and one string of a list, naming each", () => {
   const doc = { a: { b: 1, c: 2 }, roles: [{ x: 1, grants: ["p", "q"] }, { grants: ["q"] }, { grants: ["p"] }] };
@@ -62,12 +62,12 @@ test("a file with every retired field loads, each is logged once and named by th
   const lines = [];
   const tenant = parseTenantText(text, "tenant.yaml", { log: (l) => lines.push(l) });
   assert.equal(lines.length, EXPECTED.length);
-  assert.match(lines[0], /"dispatch" is retired and ignored; remove it/);
+  assert.match(lines[0], /"features.dispatch" is retired and ignored; remove it/);
   assert.equal(tenant.dispatch, undefined);
   assert.equal(tenant.containerHarness, undefined);
   assert.deepEqual(tenant.skillTrees, { head: true }, "the dropped field falls back to its default");
   assert.equal(tenant.skills.machine, undefined);
-  assert.equal(tenant.features.dispatch, true, "the feature flag is not retired: the dispatch service still reads it");
+  assert.equal(tenant.features.dispatch, undefined);
   assert.equal(tenant.roles[0].approval, undefined);
   assert.deepEqual(tenant.roles[0].grants, ["browser.use"]);
   assert.equal(tenant.access.member.approval, undefined);

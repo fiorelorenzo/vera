@@ -6,7 +6,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse } from "yaml";
-import { AGENT_CHANNELS, HINDSIGHT_RELAY, ensureSocketDirs, socketDirsOf } from "../shared/agent-sockets.mjs";
+import { HINDSIGHT_RELAY, ensureSocketDirs, socketDirsOf } from "../shared/sockets.mjs";
 import { HINDSIGHT_RELAY_SERVICE, extractionTarget } from "../services/memory-gate/hindsight-compose.mjs";
 import { composeProfileLines, profilesFor } from "./render-compose.mjs";
 import { serviceValues } from "./service-spec.mjs";
@@ -26,11 +26,11 @@ const onPlan = () => composeTenant({ features: "standard" }, (t) => {
 });
 const lines = (tenant, env = {}) => composeProfileLines(tenant, { home: "/srv/vera/admin", tenantDir: "/t", clientsDir: "/c", env, values: serviceValues(tenant, WHERE) });
 
-test("compose.env names the three socket directories under the install's root, and nothing of the install's own addresses is among its lines", () => {
+test("compose.env names the two socket directories under the install's root, and nothing of the install's own addresses is among its lines", () => {
   const { lines: out } = lines(onPlan());
-  assert.ok(out.includes("VERA_AGENT_SOCKETS=/srv/vera/run/sockets/agents") && out.includes("VERA_MEMORY_SOCKETS=/srv/vera/run/sockets/memory") && out.includes("VERA_SANDBOX_SOCKETS=/srv/vera/run/sockets/sandbox"));
-  assert.ok(lines(onPlan(), { VERA_ROOT: "/data/a" }).lines.includes("VERA_AGENT_SOCKETS=/data/a/run/sockets/agents"));
-  assert.deepEqual(socketDirsOf("/srv/vera"), { agents: "/srv/vera/run/sockets/agents", memory: "/srv/vera/run/sockets/memory", sandbox: "/srv/vera/run/sockets/sandbox" });
+  assert.ok(!out.some((line) => line.startsWith("VERA_AGENT_SOCKETS")) && out.includes("VERA_MEMORY_SOCKETS=/srv/vera/run/sockets/memory") && out.includes("VERA_SANDBOX_SOCKETS=/srv/vera/run/sockets/sandbox"));
+  assert.ok(lines(onPlan(), { VERA_ROOT: "/data/a" }).lines.includes("VERA_MEMORY_SOCKETS=/data/a/run/sockets/memory"));
+  assert.deepEqual(socketDirsOf("/srv/vera"), { memory: "/srv/vera/run/sockets/memory", sandbox: "/srv/vera/run/sockets/sandbox" });
 });
 
 test("the directories are made by the installer's and `up`'s call, readable by anyone who may open them and writable by the owner alone", () => {
@@ -39,7 +39,7 @@ test("the directories are made by the installer's and `up`'s call, readable by a
     const made = ensureSocketDirs(root);
     for (const dir of Object.values(made)) assert.equal(statSync(dir).mode & 0o777, 0o755);
     assert.deepEqual(ensureSocketDirs(root), made, "again changes nothing");
-    assert.ok(existsSync(join(root, "run", "sockets", "agents")));
+    assert.ok(!existsSync(join(root, "run", "sockets", "agents")), "nothing listens in an agents' directory any more, so none is made");
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -75,16 +75,13 @@ test("Hindsight reaches a plan at the relay service's address on its own bridge,
 });
 
 test("each socket is made by the service that listens on it, in the directory its readers are given, and the health of each is the container's", () => {
-  const dir = "${VERA_AGENT_SOCKETS:-/nonexistent}";
   const mem = "${VERA_MEMORY_SOCKETS:-/nonexistent}";
-  assert.deepEqual(Object.values(AGENT_CHANNELS).map((c) => c.socket), ["run.sock", "memory.sock", "relay.sock"]);
-  assert.equal(compose.services.dispatch, undefined, "dispatch no longer listens in the agents' directory");
   const gate = compose.services["memory-gate"];
   assert.ok(gate.volumes.includes(`${mem}:${mem}`));
-  assert.ok(!gate.volumes.includes(`${dir}:${dir}`) && gate.environment.VERA_AGENT_SOCKETS === undefined, "the gate has no listener in the agents' directory");
+  assert.equal(gate.environment.VERA_AGENT_SOCKETS, undefined);
   assert.ok(gate.healthcheck.test.join(" ").includes("8333"), "the gate's health is its loopback port");
-  // The settings guard knows the two directories as bind roots, and not the install's whole root.
+  // The settings guard knows the directories as bind roots, and not the install's whole root.
   const roots = String(compose.services["docker-guard-settings"].environment.DOCKER_GUARD_BIND_ROOTS);
-  assert.ok(roots.includes(dir) && roots.includes(mem), "the settings guard lets a container of the project mount these two directories");
+  assert.ok(roots.includes(mem) && roots.includes("${VERA_SANDBOX_SOCKETS"), "the settings guard lets a container of the project mount these directories");
   assert.ok(!roots.includes("${VERA_ROOT"), "and not the install's whole root");
 });

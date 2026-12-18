@@ -1,13 +1,9 @@
 // The head's open questions arrive over a stream, not at the next poll.
 //
-// A worker's question (`worker-ask --gate`) is a file in the gate store, written by the worker's own process, and a password
-// request is an entry of this service's secret store. Nothing tells the head either was made, so its list refreshed every
-// 10 s while nothing was pending (`useTenantAsks`). This is the "something changed" signal behind `GET /head/asks/stream`:
+// A question in the gate store is a file written by another process, and a password request is an entry of this service's secret
+// store. Nothing tells the head either was made, so its list refreshed every 10 s while nothing was pending (`useTenantAsks`). This is the "something changed" signal behind `GET /head/asks/stream`:
 // it carries no question and no person, only that the set of gates or requests moved, and the head's card then refetches its
 // own list, which the service scopes to the signed identity as before (so a stream cannot carry another person's question).
-//
-// A coding agent's plain question (`worker-ask` without a gate) is in its run record, not in the gate store: the signature carries the open
-// ones too (`openQuestionsSignature` of dispatch), so it reaches the head as fast as a gate and the head's runs refetch with the list.
 //
 // It watches the gate store's directory (inotify answers within milliseconds) and also compares a cheap signature on an
 // interval, so a filesystem that does not report a change, or a request made inside this process, still shows within `pollMs`.
