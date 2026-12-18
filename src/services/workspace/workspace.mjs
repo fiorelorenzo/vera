@@ -68,6 +68,12 @@ function imageTypeOf(buffer) {
   return null;
 }
 const looksBinary = (buffer) => buffer.includes(0);
+/**
+ * A file with a second name on disk (a hard link). The service never makes one in a folder and a run cannot link across its two mounts, so one that is there was put there from outside the folder
+ * and may share its bytes with a file of another person or voice: like a symlink, it is not read, listed or searched. (The temporary file of a write has two names for an instant, and is never resolved.)
+ */
+const hasTwoNames = (st) => st?.isFile() && st.nlink > 1;
+const LINKED = "that file is hard-linked to another name: it is refused like a symlink";
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 
 export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxTextBytes = DEFAULTS.maxTextBytes, maxBinaryBytes = DEFAULTS.maxBinaryBytes, maxImageBytes = DEFAULTS.maxImageBytes, maxSaveBytes = DEFAULTS.maxSaveBytes, trashDays = DEFAULTS.trashDays, now = Date.now }) {
@@ -219,7 +225,7 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
       const entries = [];
       for (const name of names.slice(0, DEFAULTS.listLimit)) {
         const st = await lstat(join(r.abs, name)).catch(() => null);
-        if (!st || st.isSymbolicLink()) continue;
+        if (!st || st.isSymbolicLink() || hasTwoNames(st)) continue;
         const { path: _p, ...rest } = describe(name, st);
         entries.push({ name, ...rest });
       }
@@ -229,7 +235,7 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
     async stat(caller, { path } = {}) {
       const r = await resolve(caller, path);
       if (!r.ok) return r;
-      if (!r.st) return fail("not found");
+      if (!r.st || hasTwoNames(r.st)) return fail("not found");
       return { ok: true, ...describe(shownPath(caller, r.voice, r.segs), r.st) };
     },
 
@@ -238,6 +244,7 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
       if (!r.ok) return r;
       if (!r.st) return fail("not found");
       if (!r.st.isFile()) return fail("that is a folder; use workspace_list");
+      if (hasTwoNames(r.st)) return fail(LINKED);
       if (encoding !== undefined && encoding !== "utf8" && encoding !== "base64") return fail("encoding is utf8 or base64");
       if (!Number.isInteger(offset) || offset < 0) return fail("offset must be a non-negative integer");
       const cap = encoding === "base64" ? maxBinaryBytes : maxTextBytes;
@@ -267,6 +274,7 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
       if (!r.ok) return r;
       if (!r.st) return fail("not found");
       if (!r.st.isFile()) return fail("that is a folder, not a file");
+      if (hasTwoNames(r.st)) return fail(LINKED);
       const tooBig = (size) => ({ ok: false, status: 413, error: `that file is ${size} bytes, over the ${maxBytes} bytes a file can be handed to another tool` });
       if (r.st.size > maxBytes) return tooBig(r.st.size);
       const handle = await open(r.abs, fsc.O_RDONLY | fsc.O_NOFOLLOW).catch((e) => e);
@@ -274,6 +282,7 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
       try {
         const st = await handle.stat();
         if (!st.isFile()) return fail("that is a folder, not a file");
+        if (hasTwoNames(st)) return fail(LINKED);
         if (st.size > maxBytes) return tooBig(st.size);
         const buffer = Buffer.alloc(st.size);
         let read = 0;
@@ -329,6 +338,7 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
       if (!target.ok) return target;
       if (!target.st) return fail("not found");
       if (!target.st.isFile()) return fail("that is a folder");
+      if (hasTwoNames(target.st)) return fail(LINKED);
       if (target.st.size > maxTextBytes) return fail(`only files up to ${maxTextBytes} bytes can be edited`);
       const text = (await readNoFollow(target.abs))?.toString("utf8");
       if (text === undefined || text === null) return fail("not found");
@@ -385,7 +395,7 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
           return;
         }
         const st = await lstat(abs).catch(() => null);
-        if (!st || st.isSymbolicLink()) return;
+        if (!st || st.isSymbolicLink() || hasTwoNames(st)) return;
         if (st.isDirectory()) {
           for (const name of (await readdir(abs).catch(() => [])).sort()) {
             if (name.startsWith(".ws-")) continue;
