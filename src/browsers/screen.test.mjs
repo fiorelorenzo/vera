@@ -16,6 +16,8 @@ async function fakeVnc() {
   const server = createNet((s) => {
     sockets.add(s);
     s.on("close", () => sockets.delete(s));
+    // The screen can drop its side with an echo still in flight; the stand-in's socket then sees a reset, or a write to a socket that is gone. With no error listener either is an uncaught exception that fails whatever test is running.
+    s.on("error", () => {});
     s.write("RFB 003.008\n");
     s.on("data", (d) => s.write(d.toString().toUpperCase()));
   });
