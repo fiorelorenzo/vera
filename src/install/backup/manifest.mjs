@@ -6,6 +6,7 @@
 //   tree     a directory's selected paths as a tar; `key` says which place of an installation it belongs to (`TREE_KEYS`)
 //   history  the tenant's git history as a `git fast-export` stream (the working files travel as the `tenant` tree)
 //   mongo    the head's database as a `mongodump --archive --gzip` stream
+//   postgres Hindsight's database as a `pg_dump` custom-format stream (older copies carry Hindsight's volume as a `volume` entry instead, and are still restored)
 //   volume   a docker volume's files as a tar, with the labels it carried (a made browser profile IS its labels)
 import { createHash } from "node:crypto";
 
@@ -15,7 +16,7 @@ export const PRODUCT = "vera";
 /** The places of an installation a tree can belong to. A restore maps each to a directory of the machine it restores onto. */
 export const TREE_KEYS = ["tenant", "config", "credentials", "credentials-shared", "state", "svc-state", "skills", "artifacts", "workspace", "push", "data", "gws-accounts"];
 
-export const KINDS = ["tree", "history", "mongo", "volume"];
+export const KINDS = ["tree", "history", "mongo", "postgres", "volume"];
 const ID = /^[a-z][a-z0-9-]{0,62}$/;
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 const KEY = /^[a-z][a-z0-9:-]{0,80}$/;

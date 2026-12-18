@@ -223,10 +223,11 @@ test("a writer step is reported as an id from the fixed set", async () => {
   assert.equal(phaseId("mongo:head"), "database");
   assert.equal(phaseId("tree:state"), "files");
   assert.equal(phaseId("profile:chrome:x"), "files");
+  assert.equal(phaseId("postgres:hindsight"), "database", "Hindsight's dump is a database step, as the head's is");
   for (const id of BACKUP_PHASES) assert.equal(phaseId(id), id);
 });
 
-test("a backup is refused while an update runs, since it would stop Hindsight and read the volumes the update is changing, and is allowed again when the updater is dead or done", async () => {
+test("a backup is refused while an update runs, since the update stops Hindsight and rewrites its volume, which a backup read meanwhile would hold half of, and is allowed again when the updater is dead or done", async () => {
   const fx = installation();
   const { backups } = make(fx);
   const status = join(fx.state, "update", "status.json");

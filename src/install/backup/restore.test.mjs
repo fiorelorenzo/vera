@@ -199,3 +199,96 @@ test("a backup of memory embedded with this release's model is restored, and the
   assert.ok(result.applied.includes("volume:compose:hindsight-data"));
   assert.deepEqual(seen, [renderedEmbedding()]);
 });
+
+/** The engine of a restore of databases: what `exec -i` is given on stdin is kept, with the command, and Hindsight reports healthy on its third look. */
+function databaseEngine({ hindsightVolume = true } = {}) {
+  const docker = fakeEngine();
+  const realSink = docker.sink;
+  const loads = [];
+  let looks = 0;
+  Object.assign(docker, {
+    loads,
+    async sink(args, what, readable, opts) {
+      if (args[0] !== "exec") return realSink(args, what, readable, opts);
+      const chunks = [];
+      for await (const c of readable) chunks.push(c);
+      docker.calls.push(`load ${args.find((a) => /mongorestore|pg_restore/.test(a))?.slice(0, 40) ?? args.join(" ")}`);
+      loads.push({ args, bytes: Buffer.concat(chunks).toString() });
+    },
+    async volumeLabels() { return hindsightVolume ? {} : null; },
+    async emptyVolume(volume) { docker.calls.push(`empty ${volume}`); },
+    async healthOf() { looks += 1; return looks < 3 ? "starting" : "healthy"; },
+    async createVolume() {},
+    async tarVolumeIn(name, _image, stream) { docker.calls.push(`volume ${name}`); for await (const chunk of stream) void chunk; },
+  });
+  return docker;
+}
+
+const databaseEntries = async (embedding = renderedEmbedding()) => [
+  { meta: { kind: "tree", key: "push", paths: [], whole: true }, bytes: await tarOf([["subscriptions.json", "[1]"]]) },
+  { meta: { kind: "mongo", key: "head", db: "LibreChat", encoding: "mongodump-archive-gzip" }, bytes: Buffer.from("the mongodump archive") },
+  { meta: { kind: "postgres", key: "hindsight", encoding: "pg_dump-custom", embedding }, bytes: Buffer.from("the pg_dump archive") },
+];
+
+test("a backup in the new format is restored: the head's dump goes back with mongorestore and Hindsight's with pg_restore, Hindsight made afresh and healthy first, each stopped again after", async () => {
+  const fx = installation();
+  const file = await archiveOf(fx.root, { entries: await databaseEntries() });
+  const docker = databaseEngine();
+  const record = [];
+  const result = await restoreBackup({ open: () => createReadStream(file), secret: PASS, stateDir: fx.state, docker, deps: deps(record), force: true, sleep: async () => {} });
+
+  assert.deepEqual(result.applied, ["tree:push", "mongo:head", "postgres:hindsight"]);
+  const [mongo, memory] = docker.loads;
+  assert.equal(mongo.bytes, "the mongodump archive");
+  assert.ok(mongo.args.includes("vera-mongo") && mongo.args.some((a) => /exec mongorestore .*--archive --gzip --drop/.test(a)), "mongorestore in the database's container");
+  assert.equal(memory.bytes, "the pg_dump archive");
+  assert.deepEqual(memory.args.slice(0, 3), ["exec", "-i", "vera-hindsight"]);
+  assert.ok(memory.args.includes("pg_restore") && memory.args.includes("--clean") && memory.args.includes("--single-transaction"), "pg_restore into Hindsight's own database, in one transaction");
+  const at = (re) => {
+    const i = docker.calls.findIndex((c) => re.test(c));
+    assert.ok(i > -1, `the engine was asked ${re}`);
+    return i;
+  };
+  assert.ok(at(/up -d mongodb$/) < at(/^load .*mongorestore/) && at(/^load .*mongorestore/) < at(/^stop vera-mongo$/));
+  assert.ok(at(/^empty vera_hindsight-data$/) < at(/up -d hindsight$/), "an old database is emptied before Hindsight makes its own");
+  assert.ok(at(/up -d hindsight$/) < at(/^load .*pg_restore/) && at(/^load .*pg_restore/) < at(/^stop vera-hindsight$/), "loaded between its start and its stop");
+  assert.ok(!docker.calls.some((c) => c === "volume vera_hindsight-data"), "its files are not unpacked");
+  assert.deepEqual(record, ["render", "buildHead", "up"]);
+});
+
+test("a restore of the new format onto an installation whose Hindsight has no volume yet starts it on a fresh one, and does not empty what is not there", async () => {
+  const fx = installation();
+  const file = await archiveOf(fx.root, { entries: await databaseEntries() });
+  const docker = databaseEngine({ hindsightVolume: false });
+  await restoreBackup({ open: () => createReadStream(file), secret: PASS, stateDir: fx.state, docker, deps: deps(), force: true, skipUp: true, sleep: async () => {} });
+  assert.ok(!docker.calls.some((c) => c.startsWith("empty ")));
+  assert.ok(docker.calls.some((c) => /up -d hindsight$/.test(c)));
+});
+
+test("a backup in the old format is still restored: Hindsight's volume is unpacked as files and the database dump goes back the same way", async () => {
+  const fx = installation();
+  const entries = [
+    { meta: { kind: "tree", key: "push", paths: [], whole: true }, bytes: await tarOf([["subscriptions.json", "[1]"]]) },
+    { meta: { kind: "mongo", key: "head", db: "LibreChat", encoding: "mongodump-archive-gzip" }, bytes: Buffer.from("the mongodump archive") },
+    memoryVolume(renderedEmbedding()),
+    { meta: { kind: "volume", key: "browser:vera--shop--profile", volume: "vera--shop--profile", role: "browser", labels: { "com.vera.browser": "true" } }, bytes: Buffer.alloc(0) },
+  ];
+  const file = await archiveOf(fx.root, { entries });
+  const docker = databaseEngine();
+  const result = await restoreBackup({ open: () => createReadStream(file), secret: PASS, stateDir: fx.state, docker, deps: deps(), force: true, skipUp: true, sleep: async () => {} });
+  assert.deepEqual(result.applied, ["tree:push", "mongo:head", "volume:compose:hindsight-data", "volume:browser:vera--shop--profile"]);
+  assert.ok(docker.calls.includes("volume vera_hindsight-data") && docker.calls.includes("volume vera--shop--profile"));
+  assert.ok(!docker.calls.some((c) => /up -d hindsight$|pg_restore/.test(c)), "no Hindsight is started and no dump is loaded for the old format");
+  assert.equal(docker.loads.length, 1, "only the head's dump");
+});
+
+test("a new-format backup whose memory was embedded with another model than this release configures is refused before anything is stopped", async () => {
+  const fx = installation();
+  const file = await archiveOf(fx.root, { entries: await databaseEntries("local:default") });
+  const docker = databaseEngine();
+  await assert.rejects(
+    restoreBackup({ open: () => createReadStream(file), secret: PASS, stateDir: fx.state, docker, deps: deps(), force: true, sleep: async () => {} }),
+    (err) => err instanceof RestoreError && /embedded with local:default and this release configures/.test(err.message),
+  );
+  assert.ok(!docker.calls.some((c) => / stop$/.test(c) || c.startsWith("stop ")), "the installation was not stopped");
+});

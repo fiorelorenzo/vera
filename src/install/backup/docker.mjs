@@ -119,6 +119,11 @@ export function createDocker({ bin = "docker", spawn = nodeSpawn, env = process.
       const r = await run(["container", "inspect", "--format", "{{.State.Running}}", "--", name]);
       return r.code === 0 && r.stdout.trim() === "true";
     },
+    /** The container's health (`healthy`, `starting`, `unhealthy`), or `none` when its image has no check or it does not exist. */
+    async healthOf(name) {
+      const r = await run(["container", "inspect", "--format", "{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}", "--", name]);
+      return r.code === 0 ? r.stdout.trim() : "none";
+    },
     async stop(names) {
       if (names.length) await must(["stop", "--time", "30", ...names], `stopping ${names.join(", ")}`);
     },

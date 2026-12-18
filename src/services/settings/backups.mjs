@@ -42,10 +42,10 @@ const fail = (message, code, status) => new ChangeError(message, { code, status 
 /** The steps a copy goes through, as ids the page words in the person's language (never a step name of the writer). */
 export const BACKUP_PHASES = Object.freeze(["starting", "database", "files", "closing", "pruning"]);
 
-/** `starting`, `closing` and `pruning` pass through; a writer step is `<kind>:<key>`: a database or else files. */
+/** `starting`, `closing` and `pruning` pass through; a writer step is `<kind>:<key>`: a database (the head's, Hindsight's) or else files. */
 export function phaseId(step) {
   if (BACKUP_PHASES.includes(step)) return step;
-  return String(step).startsWith("mongo:") ? "database" : "files";
+  return /^(mongo|postgres):/.test(String(step)) ? "database" : "files";
 }
 
 export function createBackups({ stateDir, audit, tenantNow, docker = createDocker(), now = () => new Date(), log = () => {} }) {
@@ -171,14 +171,13 @@ export function createBackups({ stateDir, audit, tenantNow, docker = createDocke
     let sink = null;
     try {
       // This service has the administrator's home and the services' home (read-only) mounted, and a Docker guard that starts no container mounting any other host path.
-      const groups = await installPlan(ctx, { docker, visible: [ctx.home, ctx.svcHome] });
+      const steps = await installPlan(ctx, { docker, visible: [ctx.home, ctx.svcHome] });
       sink = directory.open(name);
       await writeBackup({
         about: { tenantId: ctx.tenantId },
-        groups,
+        steps,
         sink: sink.stream,
         secret: { key },
-        docker,
         phase: (p) => { job.phase = phaseId(p); },
         log: (line) => log({ level: "info", msg: "backup", line }),
       });

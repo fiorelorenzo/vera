@@ -64,3 +64,9 @@ test("a source that was read to its end is not killed while its process is still
   }
   assert.deepEqual(kills, ["SIGTERM"], "a reader that stops early ends the process");
 });
+
+test("a container's health is what its check says, and `none` for one with no check or no such container", async () => {
+  assert.equal(await createDocker({ spawn: fakeSpawn({ code: 0, stdout: "healthy\n" }) }).healthOf("vera-hindsight"), "healthy");
+  assert.equal(await createDocker({ spawn: fakeSpawn({ code: 0, stdout: "none\n" }) }).healthOf("vera-hindsight"), "none");
+  assert.equal(await createDocker({ spawn: fakeSpawn({ code: 1, stderr: "Error: No such container" }) }).healthOf("vera-hindsight"), "none");
+});

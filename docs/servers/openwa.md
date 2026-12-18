@@ -9,7 +9,7 @@ OpenWA gives a person's own WhatsApp account to their voices as an MCP server: o
 | Compose service | `openwa` (container `vera-openwa`, profile `openwa`), the pinned image of [OpenWA](https://github.com/rmyndharis/OpenWA) 0.34.0 (MIT), `ghcr.io/rmyndharis/openwa` |
 | Port | `127.0.0.1:2785`, and its own `POST /mcp` is the MCP endpoint (`MCP_ENABLED=true`); the head reaches it on loopback |
 | Sidecar files | `sidecars/openwa/openwa.env.example` is the shape of `<state>/openwa.env` |
-| State | the named volume `vera_openwa-data` (Chromium profile and SQLite): each person's linked device. It is the account: not in the install's data directory and not covered by its backup |
+| State | the named volume `vera_openwa-data` (Chromium profile and SQLite): each person's linked device. It is the account: not in the install's data directory, but carried by its backup, copied while OpenWA runs (a file written at that instant can be torn, and the person then links the device again: `docs/install.md`, "Backup and restore") |
 | Container | read-only root, no capability beyond what the entrypoint needs to drop privileges, `mem_limit: 2g`, no `docker.sock` |
 
 Engine `whatsapp-web.js`: a real headless Chromium, which upstream rates as the lower ban-risk engine and the only one whose `MessageHistory` can read a chat. One session per linked account costs about 300 to 500 MB inside the 2g ceiling: two or three people fit, more need a larger `mem_limit` in `deploy/compose/compose.yml`. Upstream's `docker-proxy` sidecar and `docker.sock` mount are left out on purpose (a socket handed to the app is host-root-equivalent), and so are its Postgres, Redis and MinIO profiles: it runs on SQLite and local storage.

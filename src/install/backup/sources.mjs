@@ -1,7 +1,9 @@
-// What a backup of a compose installation holds, as an ordered plan of groups. A group is the entries that can be read while the same
-// writers are stopped (`quiesce`): the head while its database and files are read, Hindsight, OpenWA or Telegram while its volume is, a browser while its profile is.
-// Everything else (the credentials, the tenant, the services' state) is written whole by its writers (a temporary file and a rename, an
-// exclusive create), so it is read with the services running.
+// What a backup of a compose installation holds, as an ordered plan of steps. Nothing is stopped for any of them: the head, Hindsight, OpenWA, Telegram and every browser profile
+// keep running, and each part is read in the way that is as consistent as that allows:
+//   - the head's database and Hindsight's are dumped by their own server (`mongodump`, `pg_dump`), each a snapshot taken by the database itself;
+//   - the credentials, the tenant and the services' state are written whole by their writers (a temporary file and a rename, an exclusive create);
+//   - the files of the head, the workspace, the artifacts and the volumes of OpenWA, Telegram, the proxy and the browser profiles are copied as they are while their service runs: a file
+//     that is being written as it is read can be torn (`docs/install.md`, "Backup and restore", says which and what that costs).
 //
 // A step is `{ meta, open }`: `meta` is what the manifest lists, `open()` starts producing the entry's bytes (a child process, so nothing is read
 // until it is the entry's turn). Steps are built here from what is on the machine now, and only for what exists: a feature that is off has no
@@ -10,7 +12,8 @@ import { accessSync, constants, existsSync, readFileSync, readdirSync, statSync 
 import { join } from "node:path";
 import { embeddingOf } from "../../services/memory-gate/hindsight-compose.mjs";
 import { readStamp } from "../update/reembed.mjs";
-import { BROWSER_OWNER_LABEL, BROWSER_PROFILE_LABEL, BROWSER_TENANT_LABEL, HEAD_CONTAINER, HINDSIGHT_CONTAINER, OPENWA_CONTAINER, TELEGRAM_CONTAINER } from "./context.mjs";
+import { BROWSER_OWNER_LABEL, BROWSER_TENANT_LABEL, HINDSIGHT_CONTAINER } from "./context.mjs";
+import { dumpArgs } from "./hindsight-db.mjs";
 
 const readable = (path) => {
   try {
@@ -28,15 +31,15 @@ const isDir = (path) => {
   }
 };
 
-/** The compose volumes a backup carries, and what has to stop for each to be read whole. Sockets and caches are not state. */
+/** The compose volumes a backup carries. Sockets and caches are not state. Hindsight's volume is read as a database dump while it runs (`hindsightStep`), as its files only when it does not. */
 export const COMPOSE_VOLUMES = [
-  { name: "librechat-data", quiesce: [HEAD_CONTAINER] },
-  { name: "hindsight-data", quiesce: [HINDSIGHT_CONTAINER] },
+  { name: "librechat-data" },
+  { name: "hindsight-data" },
   // The messaging sessions: each linked WhatsApp account and each signed-in Telegram account, and the key a person's OpenWA key is checked against. Carried only when the tenant hosts the service.
-  { name: "openwa-data", quiesce: [OPENWA_CONTAINER], hosted: "openwa" },
-  { name: "telegram-data", quiesce: [TELEGRAM_CONTAINER], hosted: "telegram" },
-  { name: "proxy-data", quiesce: [] },
-  { name: "proxy-config", quiesce: [] },
+  { name: "openwa-data", hosted: "openwa" },
+  { name: "telegram-data", hosted: "telegram" },
+  { name: "proxy-data" },
+  { name: "proxy-config" },
 ];
 
 /** Whether the tenant runs the hosted service a volume belongs to (a volume with no `hosted` is carried always). */
@@ -97,6 +100,26 @@ export function mongoStep({ container, user, password, db }, { docker }) {
   };
 }
 
+/**
+ * Hindsight's memory as a `pg_dump` of its Postgres, taken inside its container while it answers: a consistent snapshot of every schema, with no stop. It is what `embedding` (the model that
+ * made the vectors) belongs to, as for the volume it replaces. Hindsight's own volume also holds the embedding model's download, which a restored Hindsight fetches again.
+ */
+export function postgresStep({ container = HINDSIGHT_CONTAINER, embedding }, { docker }) {
+  const meta = { kind: "postgres", key: "hindsight", encoding: "pg_dump-custom" };
+  if (embedding) meta.embedding = embedding;
+  return { meta, open: () => docker.source(dumpArgs(container), "dumping Hindsight's database") };
+}
+
+/**
+ * Hindsight's memory: dumped by its own database while it runs; its volume's files when it does not run (a stopped database is a consistent set of files, and a dump needs a server to ask).
+ * Null when the installation has no Hindsight volume.
+ */
+export async function hindsightStep({ volume, logical, embedding, image }, { docker }) {
+  if ((await docker.volumeLabels(volume)) === null) return null;
+  if (await docker.isRunning(HINDSIGHT_CONTAINER)) return postgresStep({ embedding }, { docker });
+  return volumeStep({ key: `compose:${logical}`, volume, logical, role: "compose", image, embedding }, { docker });
+}
+
 /** A docker volume's files, with the labels it carries (a made browser profile is nothing but these). */
 export async function volumeStep({ key, volume, logical, role, image, embedding }, { docker }) {
   const labels = await docker.volumeLabels(volume);
@@ -108,22 +131,15 @@ export async function volumeStep({ key, volume, logical, role, image, embedding 
   return { meta, open: () => docker.tarVolumeOut(volume, image) };
 }
 
-/** `[{ volume, profile, labels }]` for the browser profile volumes (and their workspaces) the tenant owns. */
+/** The names of the browser profile volumes (and their workspaces) the tenant owns. */
 export async function browserVolumes({ tenantId }, { docker }) {
-  const names = await docker.listVolumes({ [BROWSER_OWNER_LABEL]: "true", [BROWSER_TENANT_LABEL]: tenantId });
-  const out = [];
-  for (const volume of names.sort()) {
-    const labels = (await docker.volumeLabels(volume)) ?? {};
-    out.push({ volume, profile: labels[BROWSER_PROFILE_LABEL] ?? null, labels });
-  }
-  return out;
+  return (await docker.listVolumes({ [BROWSER_OWNER_LABEL]: "true", [BROWSER_TENANT_LABEL]: tenantId })).sort();
 }
 
-/** Entries of the stateful parts of the admin side of a compose installation, in the order a restore wants them. */
+/** The steps of the stateful parts of the admin side of a compose installation, in the order a restore wants them. Nothing in them stops a service. */
 export async function installPlan(ctx, { docker, visible }) {
   const image = ctx.helperImage;
   const deps = { docker, image, visible };
-  const groups = [];
   const steps = [];
   const add = (step) => { if (step) steps.push(step); };
 
@@ -140,37 +156,26 @@ export async function installPlan(ctx, { docker, visible }) {
   add(await treeStep({ key: "push", base: ctx.pushDir, whole: true }, deps));
   add(await treeStep({ key: "state", base: ctx.stateDir, paths: adminStatePaths(ctx.stateDir) }, deps));
   add(await treeStep({ key: "svc-state", base: ctx.svcState, whole: true, excludes: ["./agent-pickup/worktrees"] }, deps));
-  groups.push({ quiesce: [], steps: steps.splice(0) });
 
-  // The head's own files and database: read while the head is stopped, so that a conversation is never half in the dump and its upload not yet on disk.
+  // The head's files and its database, read while the head runs: the database is dumped by its own server, the files are copied as they are.
   add(await treeStep({ key: "data", base: ctx.dataDir, paths: ["images", "uploads", "gws", "gws-accounts", "subscription-proxy"] }, deps));
   add(mongoStep({ ...ctx.mongo }, deps));
   const own = new Map(COMPOSE_VOLUMES.map((v) => [v.name, v]));
   for (const logical of ctx.composeVolumes) {
-    if (!own.has(logical)) continue;
     const spec = own.get(logical);
-    if (spec.quiesce[0] !== HEAD_CONTAINER) continue;
-    add(await volumeStep({ key: `compose:${logical}`, volume: `${ctx.project}_${logical}`, logical, role: "compose", image }, deps));
-  }
-  groups.push({ quiesce: [HEAD_CONTAINER], steps: steps.splice(0) });
-
-  for (const logical of ctx.composeVolumes) {
-    const spec = own.get(logical);
-    if (!spec || spec.quiesce[0] === HEAD_CONTAINER || !hostsService(ctx.tenant, spec)) continue;
-    const embedding = logical === "hindsight-data" ? readStamp(ctx.stateDir) ?? embeddingOf(existsSync(join(ctx.stateDir, "hindsight.env")) ? readFileSync(join(ctx.stateDir, "hindsight.env"), "utf8") : null) : null;
-    const step = await volumeStep({ key: `compose:${logical}`, volume: `${ctx.project}_${logical}`, logical, role: "compose", image, embedding }, deps);
-    if (step) groups.push({ quiesce: spec.quiesce, steps: [step] });
+    if (!spec || !hostsService(ctx.tenant, spec)) continue;
+    const volume = `${ctx.project}_${logical}`;
+    if (logical === "hindsight-data") {
+      const embedding = readStamp(ctx.stateDir) ?? embeddingOf(existsSync(join(ctx.stateDir, "hindsight.env")) ? readFileSync(join(ctx.stateDir, "hindsight.env"), "utf8") : null);
+      add(await hindsightStep({ volume, logical, embedding, image }, deps));
+    } else {
+      add(await volumeStep({ key: `compose:${logical}`, volume, logical, role: "compose", image }, deps));
+    }
   }
 
-  // A browser profile: stopped while its volume is read and left stopped: the broker wakes it on the next call, and a restart here would leave it up outside the broker's idle clock.
-  for (const { volume, profile, labels } of await browserVolumes({ tenantId: ctx.tenantId }, deps)) {
-    const step = await volumeStep({ key: `browser:${volume}`, volume, role: "browser", image }, deps);
-    if (!step) continue;
-    const containers = profile ? await docker.runningWithLabels({ [BROWSER_TENANT_LABEL]: ctx.tenantId, [BROWSER_PROFILE_LABEL]: profile }) : [];
-    step.meta.labels = labels;
-    groups.push({ quiesce: containers, steps: [step], leaveStopped: true });
-  }
-  return groups.filter((g) => g.steps.length);
+  // A browser profile's volume, copied as it is: a running profile stays running and a stopped one stays stopped (the broker wakes it on the next call and puts it to sleep by its own idle clock).
+  for (const volume of await browserVolumes({ tenantId: ctx.tenantId }, deps)) add(await volumeStep({ key: `browser:${volume}`, volume, role: "browser", image }, deps));
+  return steps;
 }
 
 /** The files of the admin's state directory a restore needs: what `render` does not write again. */
