@@ -706,6 +706,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
         docker,
         project: "vera",
         svcHome: L.svcHome,
+        stateDir: L.state,
         socketsDir: join(L.root, "run", "sockets", "agents"),
         waitSeconds: opts.retireWaitSeconds,
         say,

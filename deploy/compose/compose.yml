@@ -84,8 +84,8 @@ x-sandbox-egress-key-mount: &sandbox-egress-key-mount ${VERA_STATE:-/nonexistent
 x-sandbox-jobs-key-mount: &sandbox-jobs-key-mount ${VERA_STATE:-/nonexistent}/sandbox-jobs.key:/run/vera/sandbox-jobs.key:ro
 x-settings-records-mount: &settings-records-mount ${VERA_STATE:-/nonexistent}/settings:/run/vera/settings:ro
 # The two directories of Unix sockets (`src/shared/agent-sockets.mjs`, `<root>/run/sockets/{agents,memory}` in compose.env), made by the installer and `veractl up` and mounted at their own paths,
-# since the daemon resolves a bind's source on the host and a guard names the same path. `agents`: the memory gate's run-token
-# listener (nothing else listens there since the agent services were retired). `memory`: Hindsight's model relay, which `hindsight-relay` puts on a port of Hindsight's bridge.
+# since the daemon resolves a bind's source on the host and a guard names the same path. `agents`: nothing listens there any more (the agent services and the memory gate's run-token
+# listener are gone); the Settings service still finds it made. `memory`: Hindsight's model relay, which `hindsight-relay` puts on a port of Hindsight's bridge.
 x-agent-sockets-mount: &agent-sockets-mount ${VERA_AGENT_SOCKETS:-/nonexistent}:${VERA_AGENT_SOCKETS:-/nonexistent}
 x-memory-sockets-mount: &memory-sockets-mount ${VERA_MEMORY_SOCKETS:-/nonexistent}:${VERA_MEMORY_SOCKETS:-/nonexistent}
 # The third directory (`sandbox`): the sandbox egress service's control socket and one directory per person with that person's egress socket in it. The egress service listens in it; the workspace

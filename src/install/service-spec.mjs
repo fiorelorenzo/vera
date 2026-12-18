@@ -22,12 +22,6 @@ import { HINDSIGHT_LOOPBACK } from "../services/memory-gate/hindsight-compose.mj
  * @property {boolean} [push] - sends Web Push to the owner's devices (`pushToEveryDevice`, `pushToSubscribers`): compose.yml gives it the push directory and the VAPID key, and no other service has them.
  */
 
-/**
- * The compose services the product no longer runs: the coding agents' service, its worktree reaper and, with them, the two guards the update retires (`update/retire-agents.mjs`).
- * A render removes the credential copies they were given (`svc/<service>/credentials`), and an update from a release that ran them removes the containers.
- */
-export const RETIRED_SERVICES = Object.freeze(["dispatch", "reap"]);
-
 /** The head's Mongo, published on loopback by compose.yml; every service shares the host's network namespace. */
 export const MONGO_URI = "mongodb://127.0.0.1:27018/LibreChat";
 
