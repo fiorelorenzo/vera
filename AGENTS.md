@@ -96,7 +96,7 @@ packages/
   openwa/         OpenWA, the WhatsApp gateway behind a person's own `openwa` server (the install runs it itself, one
                   `hosted: { kind: openwa }` server and one session per person, docs/install.md)
   telegram/       telegram-mcp behind a bearer gate, each person's Telegram account behind their own
-                  `telegram` server: `accounts.py` (the supervisor, one process a person), `pair.py` and `unlink.py` (Connections signs an account in and out with them) (docs/servers/telegram.md)
+                  `telegram` server: `accounts.py` (the supervisor, one process a person started on the first call, with `lazyproxy.py`), `pair.py` and `unlink.py` (Connections signs an account in and out with them) (docs/servers/telegram.md)
   gws/            what runs inside the Google Workspace image for the accounts an install hosts: the supervisor
                   (`accounts.py`), the account-pinning guard (`guard.py`) and the container's healthcheck; docs/servers/gws.md
   broker/         the secrets broker (the `secrets-broker` compose service, on `features.settings`): the one reader of a machine key's value, which it hands out only as a lease bound to a run,
