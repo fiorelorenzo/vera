@@ -88,3 +88,33 @@ export function writeSwitch(stateDir, port = readActive(stateDir)) {
   writeFileSync(caddyfile, renderSwitchCaddyfile({ port }));
   return port;
 }
+
+/** The `docker` arguments that make the door read the Caddyfile `writeSwitch` just wrote: a reload opens no new connection and drops none. */
+export const DOOR_RELOAD_ARGS = Object.freeze(["exec", SWITCH_CONTAINER, "caddy", "reload", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile", "--address", SWITCH_ADMIN]);
+
+/**
+ * The `docker` arguments that ask the head in `container` to end its subscription streams (every open tab's inbox, browser panel, run log, subagent activity) by signalling
+ * the head's own process with `SIGUSR2`; each tab opens them again on the head the door sends it to now. The pid is checked to be a number before `kill`: the shell's builtin
+ * answers 0 to `kill -USR2 ""` and signals nothing, so a head with no pid file would have been reported as asked.
+ */
+export const endStreamsArgs = (container) => ["exec", container, "sh", "-c", `pid="$(cat ${HEAD_PID_FILE})" && case "$pid" in ""|*[!0-9]*) exit 3 ;; esac && kill -USR2 "$pid"`];
+
+/**
+ * Asks the door (a request that carries `X-Vera-Probe` is answered with the port of the head it forwards to) until it says `port`, up to `tries` times a second apart.
+ * @param {{ fetch: typeof fetch, sleep: (ms: number) => Promise<void> }} io
+ * @returns {Promise<{ ok: boolean, seen: string }>} `seen` is the last answer, for the message of a failure
+ */
+export async function doorForwardsTo(port, { fetch: get, sleep }, tries = 15) {
+  let seen = "no answer";
+  for (let i = 0; i < tries; i++) {
+    try {
+      const res = await get(`http://127.0.0.1:${DOOR_PORT}/health`, { headers: { "x-vera-probe": "1" } });
+      seen = `${res.status} from ${res.headers.get("x-vera-head") ?? "no head"}`;
+      if (res.status === 200 && res.headers.get("x-vera-head") === String(port)) return { ok: true, seen };
+    } catch (err) {
+      seen = err.cause?.code ?? err.message;
+    }
+    await sleep(1000);
+  }
+  return { ok: false, seen };
+}

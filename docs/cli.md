@@ -110,7 +110,7 @@ What the Settings service asks the host to do after it committed a change, as on
 
 | Class | Does |
 | --- | --- |
-| `sync` | `sync --write`, restart the head's `api` container, wait for it |
+| `sync` | `sync --write`, restart the head's `api` container behind the door without a gap (`head-roll.mjs`), wait for it |
 | `render` | exactly `up`: render, recreate, sync, restart, doctor |
 | `doctor` | only the health check |
 

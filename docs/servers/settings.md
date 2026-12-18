@@ -342,7 +342,7 @@ change wins. A credential change is at least `render`.
 | Class | Steps |
 | --- | --- |
 | `live` | none: read the next time it is used |
-| `sync` | `veractl apply --class sync`: `sync --write`, restart the head's api container, wait for it |
+| `sync` | `veractl apply --class sync`: `sync --write`, restart the head's api container behind the door (the next head answers while it restarts, so chats keep working), wait for it |
 | `service` | restart the named services |
 | `render` | `veractl apply --class render --skip-doctor --skip-sync` (= `veractl up` up to the head running what was rendered: render, recreate), start the services a feature switch added and stop and remove the ones it took away, restart the named services, `veractl apply --class sync` (after the restarts: a sync inside `up` asked the head for a new browser's tools while the broker still ran the old tenant), and **last** `veractl apply --class doctor` (a doctor run inside `up` would report a new service not running before it is started) |
 | `rebuild` | baked into the head's image (the brand, the legal pages). `settings.rebuild: queue` (default): does the `render` steps and says the image must be rebuilt, which an operator does (`deploy/overlay/build.mjs`, several minutes). `run`: builds first |

@@ -395,3 +395,27 @@ test("at the daemon: a verb on a container that is not the project's, or is the 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// LOR-1405: a Settings apply restarts the head behind the door the way an update replaces it (`src/cli/lib/head-roll.mjs`), so this policy has to let the service start the
+// next head (`api-next`, container `vera-librechat-next`, from the head's own image) and run the two commands the roll execs: the door's reload and the head's end of its streams.
+test("the next head's create and the two execs of a head roll are allowed, and the next head is no way around the image and privilege rules", () => {
+  const nextCreate = fixture("create vera-librechat-next (the head beside the head: derived from the create of `api`, for what compose.yml changes in `api-next`: name, service label, port, scheduler off)");
+  assert.equal(judge(nextCreate).allow, true, JSON.stringify(judge(nextCreate)));
+  const next = (mutate) => {
+    const item = clone(nextCreate);
+    mutate(item.body);
+    return judge(item);
+  };
+  assert.match(refusal(next((b) => { b.Image = "vera-librechat-evil:1"; })), /not one this install runs/);
+  assert.match(refusal(next((b) => { b.HostConfig.Privileged = true; })), /privileged/);
+  assert.match(refusal(next((b) => { b.HostConfig.Binds.push("/etc:/host:ro"); })), /outside the install's own directories/);
+  for (const container of ["vera-head-switch", "vera-librechat", "vera-librechat-next"]) {
+    for (const label of ["exec create: the door reloads its configuration (docker exec, no stdin)", "exec create: a head is asked to end its subscription streams (docker exec, no stdin)"]) {
+      const item = fixture(label);
+      item.url = `/v1.56/containers/${container}/exec`;
+      const verdict = judge(item);
+      assert.equal(verdict.allow, true, `${container}: ${JSON.stringify(verdict)}`);
+      assert.equal(verdict.execFor, container);
+    }
+  }
+});

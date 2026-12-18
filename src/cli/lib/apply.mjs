@@ -2,7 +2,7 @@
 // host to do after it committed a change, one command so the service never composes host steps itself.
 //
 //   --class sync     the change is to agents (a voice, its prompt, its tools, its picture): draw the avatars, `sync --write`, restart the head's api
-//                    container so it reads the new modelSpecs, wait for it. `veractl up` ends the same way.
+//                    container so it reads the new modelSpecs (behind the door: `head-roll.mjs` keeps 3080 answering), wait for it. `veractl up` ends the same way.
 //   --class doctor   only the health check (what the service runs last, after the units a change added are installed)
 //   --skip-doctor    with render: everything `up` does except its final doctor
 //   --skip-sync      with render: stop once the head runs what was rendered (no sync, no doctor). The Settings service then restarts the
@@ -53,7 +53,7 @@ export async function runApply({ repoRoot, tenant: tenantId, class: restartClass
     else {
       log(`[dry-run] render avatars --tenant ${tenantId} (a voice's picture is drawn before the sync uploads it)`);
       log(`[dry-run] sync --write --tenant ${tenantId}`);
-      log(`[dry-run] docker compose ... restart api, then wait for the head to answer`);
+      log(`[dry-run] restart the head (the next head answers while it restarts; plain restart where there is no door), then wait for it`);
     }
     if (roles) log(`[dry-run] node src/render/sync-roles.mjs --write (VERA_TENANT_DIR=${tenantDir})`);
     return { exitCode: 0 };

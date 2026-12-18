@@ -17,7 +17,7 @@ import { containerArgs } from "./container.mjs";
 import { COPY_LABEL, DATA_COMPONENTS, changedComponents, composeImages, copyVolumeArgs, imageLabel, snapshotVolume } from "./data.mjs";
 import { ALLOW_MOVE, LEGACY_EMBEDDING, REEMBED_CONTAINER, embeddingMove, finishArgs, needsReembed, parseSpace, probeArgs, readStamp, reembedArgs, reembedSummary, renderedEmbedding, spaceNeededKb, writeStamp } from "./reembed.mjs";
 import { embeddingOf } from "../../services/memory-gate/hindsight-compose.mjs";
-import { DOOR_PORT, HEAD_CONTAINER, HEAD_PID_FILE, HEAD_PORT, NEXT_CONTAINER, NEXT_PORT, SWITCH_ADMIN, SWITCH_CONTAINER, writeSwitch } from "./head-switch.mjs";
+import { DOOR_PORT, DOOR_RELOAD_ARGS, HEAD_CONTAINER, HEAD_PORT, NEXT_CONTAINER, NEXT_PORT, SWITCH_CONTAINER, doorForwardsTo, endStreamsArgs, writeSwitch } from "./head-switch.mjs";
 import { runMigrations } from "./migrations.mjs";
 import { composeVolumes, dropBackups, finishInterrupted, labelVolumes } from "./volume-labels.mjs";
 import { ACTIVATOR_SERVICES } from "../lazy-services.mjs";
@@ -188,24 +188,14 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
 
   /** The door answers, when a request asks, with the port of the head it forwards to (`head-switch.mjs`). */
   async function confirmDoor(port) {
-    let seen = "no answer";
-    for (let i = 0; i < 15; i++) {
-      try {
-        const res = await io.fetch(`http://127.0.0.1:${DOOR_PORT}/health`, { headers: { "x-vera-probe": "1" } });
-        seen = `${res.status} from ${res.headers.get("x-vera-head") ?? "no head"}`;
-        if (res.status === 200 && res.headers.get("x-vera-head") === String(port)) return;
-      } catch (err) {
-        seen = err.cause?.code ?? err.message;
-      }
-      await io.sleep(1000);
-    }
-    throw new UpdateError(`the door does not forward to the head on ${port} (${seen})`);
+    const { ok, seen } = await doorForwardsTo(port, io);
+    if (!ok) throw new UpdateError(`the door does not forward to the head on ${port} (${seen})`);
   }
 
   async function moveDoor(port) {
     say(`the door moves to the head on ${port}`);
     writeSwitch(L.state, port);
-    const r = await docker(["exec", SWITCH_CONTAINER, "caddy", "reload", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile", "--address", SWITCH_ADMIN]);
+    const r = await docker([...DOOR_RELOAD_ARGS]);
     if (r.code !== 0) throw new UpdateError(`the door did not reload (exit ${r.code}): ${tail(r)}`);
     await confirmDoor(port);
   }
@@ -219,7 +209,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
    */
   async function endStreams(container, what) {
     try {
-      const r = await docker(["exec", container, "sh", "-c", `pid="$(cat ${HEAD_PID_FILE})" && case "$pid" in ""|*[!0-9]*) exit 3 ;; esac && kill -USR2 "$pid"`]);
+      const r = await docker(endStreamsArgs(container));
       if (r.code === 0) say(`${what}: its subscription streams were asked to end (the tabs open them again)`);
       else say(`${what}: its subscription streams could not be ended (exit ${r.code}: ${tail(r)}); waiting for them as before`);
     } catch (err) {
