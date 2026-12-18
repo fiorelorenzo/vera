@@ -45,7 +45,6 @@ A change to the installer, to egress, to the update path or to what an installat
 | `deploy/install/isolation-proof.sh` | an install from zero in a host that has no bind mount and no route to your machine, then a chat turn, a memory round trip, a browser handoff, a repository task and a browser profile's accounts; it fails if any container of the installation tried to reach outside the public internet |
 | `deploy/install/registry-proof.sh --registry <prefix> --release <version>` | an install from a registry on a host that holds no image: every image comes from the release's digests, then `doctor` and a sign-in with a chat turn |
 | `deploy/install/update-proof.sh` | an update, a failed update that rolls itself back, and a rollback, with a request loop, a streaming answer and a running agent in flight: no request fails and the data is as it was |
-| `deploy/install/github-proof.sh` | the GitHub App: made through the manifest flow, two people connecting their own accounts, a run's token narrowed to one repository, the pull request opened as the person |
 | `deploy/install/sync-proof.sh` | repeated installs and syncs with a hosted Google account, with the head not restarted for a container that had to be waited for |
 | `deploy/install/connector-proof.sh`, `google-proof.sh` | the connector wizards and the Google account wizard |
 | `deploy/install/browser-isolation-proof.sh` | one person's browser profiles are unreachable from another's |

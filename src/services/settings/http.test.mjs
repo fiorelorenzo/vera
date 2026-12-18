@@ -53,7 +53,7 @@ test("every /v1 call needs the key and a named person; health needs neither", as
   const ok = await call("/v1/state");
   assert.equal(ok.status, 200);
   assert.equal(ok.headers.get("cache-control"), "no-store");
-  assert.deepEqual(ok.json.capabilities, ["settings.read", "settings.write", "credentials.write", "users.manage", "connectors.add_supported", "connectors.add_custom", "browsers.add", "repositories.add", "secrets.write"]);
+  assert.deepEqual(ok.json.capabilities, ["settings.read", "settings.write", "credentials.write", "users.manage", "connectors.add_supported", "connectors.add_custom", "browsers.add", "secrets.write"]);
   assert.equal((await call("/nope")).status, 404);
   assert.equal((await call("/v1/nope")).status, 404);
 });
@@ -410,55 +410,26 @@ test("the linked accounts' routes reach the service with the caller, the body on
   assert.equal((await call(`/v1/linked-accounts/flows/${id}/input`, { method: "GET" })).status, 404);
 });
 
-test("the GitHub app's two callbacks need the key and no person; every other GitHub route needs a named person; a callback with nothing valid is a 400 and stores nothing", async (t) => {
+test("the routes of the GitHub app, the repositories and the assignments' approval are gone: each answers 404 to a named person, whoever they are", async (t) => {
   const { call } = await start(t);
-  const body = { code: "abc", state: "s".repeat(32), binding: "b" };
-  for (const path of ["/v1/github/callbacks/app", "/v1/github/callbacks/user"]) {
-    assert.equal((await call(path, { method: "POST", body, bearer: null, identity: null })).status, 401, "the key is still required");
-    const refused = await call(path, { method: "POST", body, identity: null });
-    assert.equal(refused.status, 400, "no identity needed: the state names the person, and this one names nobody");
-    assert.equal(refused.json.code, "bad_state");
+  for (const identity of ["admin-token", "editor-token", "reader-token"]) {
+    for (const [path, method, body] of [
+      ["/v1/github", "GET"],
+      ["/v1/github/repositories", "GET"],
+      ["/v1/github/recheck", "POST", {}],
+      ["/v1/github/app/start", "POST", {}],
+      ["/v1/github/callbacks/app", "POST", { code: "abc", state: "s".repeat(32), binding: "b" }],
+      ["/v1/github/callbacks/user", "POST", { code: "abc", state: "s".repeat(32), binding: "b" }],
+      ["/v1/github/user/start", "POST", {}],
+      ["/v1/github/run-token", "POST", { repo: "acme/widgets" }],
+      ["/v1/github/clone-token", "POST", { repo: "acme/widgets" }],
+      ["/v1/github/skills-token", "POST", {}],
+      ["/v1/repos", "GET"],
+      ["/v1/repos", "POST", { url: "https://github.com/acme/widgets" }],
+      ["/v1/repos/widgets", "DELETE"],
+      ["/v1/approvals", "GET"],
+      ["/v1/approvals", "PUT", { mode: "write" }],
+    ]) assert.equal((await call(path, { method, ...(body === undefined ? {} : { body }), identity })).status, 404, `${identity} ${method} ${path}`);
   }
-  assert.equal((await call("/v1/github", { identity: null })).status, 401);
-  assert.equal((await call("/v1/github/user/start", { method: "POST", body: {}, identity: null })).status, 401);
-  assert.equal((await call("/v1/github/run-token", { method: "POST", body: { repo: "acme/widgets" }, identity: null })).status, 401);
-  assert.equal((await call("/v1/github/callbacks/app", { method: "GET", identity: null })).status, 401, "a GET of the callback is not a callback");
-  const view = await call("/v1/github");
-  assert.equal(view.status, 200);
-  assert.equal(view.json.app, null);
-  assert.equal((await call("/v1/github", { method: "PUT", body: { token: "x" } })).status, 404, "the token connection of ENG-781 is gone");
-});
-
-test("GET /v1/github/repositories needs a named person who may add repositories, reads `fresh` and answers the app's absence in words", async (t) => {
-  const { call } = await start(t);
-  assert.equal((await call("/v1/github/repositories", { identity: null })).status, 401);
-  assert.equal((await call("/v1/github/repositories", { identity: "reader-token" })).status, 403, "settings.read alone adds nothing");
-  const none = await call("/v1/github/repositories");
-  assert.deepEqual([none.status, none.json.code], [409, "no_app"]);
-  assert.deepEqual([(await call("/v1/github/repositories?fresh=1")).status, (await call("/v1/github/repositories", { method: "POST", body: {} })).status], [409, 404]);
-});
-
-test("the skills service's own bearer opens the skills repository's token and no other route; the Settings key does not open it", async (t) => {
-  const SKILLS = "s".repeat(40);
-  const { call } = await start(t, {}, { skillsBearer: () => SKILLS });
-  const asSkills = (path, method = "POST", body = {}) => call(path, { method, body: method === "GET" ? undefined : body, bearer: SKILLS, identity: null });
-  const noRepo = await asSkills("/v1/github/skills-token");
-  assert.deepEqual([noRepo.status, noRepo.json.code], [404, "no_skills_repo"], "it is past the key: a tenant with no skills repository has no token to make");
-  for (const [path, method, body] of [
-    ["/v1/github/run-token", "POST", { repo: "acme/widgets" }],
-    ["/v1/github/clone-token", "POST", { repo: "acme/widgets" }],
-    ["/v1/github/access", "POST", { repo: "acme/widgets" }],
-    ["/v1/github/pull-request", "POST", { repo: "acme/widgets", head: "x", title: "t" }],
-    ["/v1/github/callbacks/app", "POST", { code: "abc", state: "s".repeat(32), binding: "b" }],
-    ["/v1/github", "GET"],
-    ["/v1/credentials", "POST", { name: "X", value: "y" }],
-    ["/v1/github/skills-token", "GET"],
-  ]) assert.equal((await asSkills(path, method, body)).status, 401, `${method} ${path} is not for that key`);
-  assert.equal((await asSkills("/v1/github/skills-token", "POST", {})).status, 404, "still only that route");
-  assert.equal((await call("/v1/github/skills-token", { method: "POST", body: {}, bearer: "x".repeat(40), identity: null })).status, 401, "a wrong key");
-  assert.equal((await call("/v1/github/skills-token", { method: "POST", body: {} })).status, 404, "the Settings key, with an identity, finds no such route: the skills bearer is its one door");
-  assert.equal((await call("/v1/github/skills-token", { method: "POST", body: {}, identity: null })).status, 401);
-  assert.equal((await call("/v1/github/run-token", { method: "POST", body: { repo: "acme/widgets" }, identity: null })).status, 401, "and the Settings key still needs its identity");
-  const none = await start(t);
-  assert.equal((await none.call("/v1/github/skills-token", { method: "POST", body: {}, bearer: SKILLS, identity: null })).status, 401, "with no skills key held, nothing opens it");
+  assert.equal((await call("/v1/github", { identity: null })).status, 401, "a request that names nobody is still refused first");
 });

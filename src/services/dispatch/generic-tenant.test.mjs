@@ -19,9 +19,10 @@ writeFileSync(join(dir, "tenant.yaml"), readFileSync(join(HERE, "..", "..", "ten
 const tenant = loadTenant(dir);
 process.on("exit", () => rmSync(dir, { recursive: true, force: true }));
 
-test("a tenant with no dispatch block gets the neutral defaults: no commit identity, no Linear constants", () => {
-  assert.equal(tenant.dispatch.port, DEFAULTS.port);
-  for (const key of ["commitEmail", "linearInitiative", "linearRepoLabel", "linearTeamId", "linearTokenFile"]) assert.equal(tenant.dispatch[key], undefined, key);
+test("a tenant has no dispatch block at all: the runner's defaults are neutral, with no commit identity and no Linear constants", () => {
+  assert.equal(tenant.dispatch, undefined);
+  assert.equal(DEFAULTS.port, 8319);
+  for (const key of ["commitEmail", "linearInitiative", "linearRepoLabel", "linearTeamId", "linearTokenFile"]) assert.equal(DEFAULTS[key], undefined, key);
 });
 
 test("the tenant directory is named by the environment, never defaulted to a tenant", () => {
@@ -31,7 +32,7 @@ test("the tenant directory is named by the environment, never defaulted to a ten
 });
 
 test("port and token file come from the tenant, not from a constant", () => {
-  assert.equal(dispatchPort(tenant.dispatch), 8319);
+  assert.equal(dispatchPort(undefined), 8319);
   assert.equal(dispatchPort({ port: 9100 }), 9100);
   assert.equal(dispatchTokenFile(tenant, "/clients"), join("/clients", tenant.id, "dispatch.token"));
   assert.equal(dispatchTokenFile({ id: "t", credentials: { DISPATCH_API_KEY: { path: "shared/d.token" } } }, "/clients"), "/clients/shared/d.token");

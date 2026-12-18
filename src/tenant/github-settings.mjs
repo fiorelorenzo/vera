@@ -151,47 +151,6 @@ export function createTokenCache({ now = Date.now, marginMs = TOKEN_RENEW_MARGIN
   };
 }
 
-/** How long a refusal of the skills token is remembered: a push asks three times under the store's lock, and each ask may wait for Settings. */
-export const SKILLS_REFUSAL_MS = 5 * 60_000;
-
-/**
- * The skills repository's push token for the skills service, `() => Promise<string | null>`: `POST /v1/github/skills-token` on the Settings service with the skills service's OWN bearer
- * (`key`, its `SKILLS_API_KEY`) and no identity: Settings opens that one route to it and nothing else, so the service holds no key that signs a person. The token is held until
- * `TOKEN_RENEW_MARGIN_MS` before it expires, in memory only; a refusal is held `SKILLS_REFUSAL_MS` and thrown again with Settings' own words (or "could not be reached"), so the store
- * can report why there was no token and Settings is not asked for the same refusal every call.
- *
- * @param {{ tenant: object, key: () => string, fetchFn?: typeof fetch, timeoutMs?: number, now?: () => number }} options
- */
-export function createSkillsAuth({ tenant, key, fetchFn = fetch, timeoutMs = SETTINGS_TIMEOUT_MS, now = Date.now }) {
-  const cached = createTokenCache({ now });
-  let refused = null;
-  async function ask() {
-    let answer;
-    try {
-      const res = await fetchFn(`${settingsUrlFor(tenant)}/v1/github/skills-token`, { method: "POST", headers: { authorization: `Bearer ${key()}` }, signal: AbortSignal.timeout(timeoutMs) });
-      let body = null;
-      try {
-        body = JSON.parse(await res.text());
-      } catch {
-        body = null;
-      }
-      answer = { status: res.status, body };
-    } catch {
-      return { ok: false, message: UNREACHABLE, unreachable: true };
-    }
-    if (answer.status === 200 && typeof answer.body?.token === "string" && answer.body.token !== "") return { ok: true, token: answer.body.token, expiresAt: Date.parse(answer.body.expiresAt) || 0 };
-    return { ok: false, message: String(answer.body?.message ?? `The Settings service refused the request (${answer.status}).`) };
-  }
-  return async () => {
-    if (refused && refused.until > now()) throw new Error(refused.message);
-    const made = await cached("skills", ask);
-    if (made.ok) return made.token;
-    // "Could not be reached" is not remembered: Settings may be up a minute later, and the call that found it down waited the timeout once already.
-    if (!made.unreachable) refused = { message: made.message, until: now() + SKILLS_REFUSAL_MS };
-    throw new Error(made.message);
-  };
-}
-
 /**
  * The read-only installation token the clone and fetch of a repository use, as `{ origin, token }` for git's `http.<origin>/.extraHeader`, or null when the app cannot make one
  * (not set up, not installed on that repository, Settings out of reach): a public repository still clones without one, and a private one fails with the `app` code that says to

@@ -133,7 +133,7 @@ export const rulesSection = (text) => (text ? `\n\n## Standing instructions of t
  * tree: a checkout with no `skills/` directory simply gives the worker no product skills.
  *
  * @param {{ stageDir: string, slug: string, repoRoot?: string, product?: boolean, library?: { skills?: Array<object>, rules?: { profile?: string, rules?: string, writing?: string } } | null }} args
- *   `product: false` leaves the product's trees out (the tenant's `skillTrees.workers: false`); `library` is what the skills service gave for the run's person.
+ *   `product: false` leaves the product's trees out; `library` is what the skills service gave for the run's person.
  * @returns {{ skills: { ompConfig?: string, personDir?: string }, names: string[], staged: string[], readDirs: string[], rules: string }}
  *   `staged` are the paths created for this run, which the supervisor removes when the run ends. `readDirs` are the live skill trees omp reads in place (its overlay names them):
  *   the permission policy lets the run read them. `rules` is the person's always-on text, which the caller puts in the brief.

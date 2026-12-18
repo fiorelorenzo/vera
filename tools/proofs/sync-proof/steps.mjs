@@ -18,7 +18,7 @@ import { layoutFor } from "../../../src/install/install.mjs";
 import { loadTenant } from "../../../src/tenant/tenant.mjs";
 import { headSession, headSessionFile, BROWSER_UA } from "../../../src/tenant/head-session.mjs";
 import { writeHeadConfig } from "../../../src/cli/lib/up.mjs";
-import { trimTenant } from "../github-proof/tenant-edit.mjs";
+import { trimTenant } from "./tenant-edit.mjs";
 
 export const SERVER = "gws-proof";
 export const SERVER_PORT = 8771;

@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { createCloneTokens, createGithubSettings } from "../../tenant/github-settings.mjs";
 import { loadTenant } from "../../tenant/tenant.mjs";
-import { createRepoSync, repoFolders, repoSyncStateFile } from "./repo-sync.mjs";
+import { createRepoSync, repoSyncStateFile } from "./repo-sync.mjs";
 import { tenantDir } from "./tenant-dir.mjs";
 
 /**
@@ -25,12 +25,8 @@ export function startRepoSync(served, { home = homedir(), env = process.env, log
     return current.tenant;
   };
   const sync = createRepoSync({
-    repos: () => {
-      const tenant = tenantNow();
-      // No agents, no repositories to offer: a run cannot start, so nothing is cloned.
-      if (!tenant.features.dispatch) return null;
-      return { entries: tenant.dispatch.repos, host: tenant.dispatch.repoHost, setupCommands: tenant.dispatch.setupCommands, ...repoFolders(tenant.dispatch, home) };
-    },
+    // The list of repositories left the tenant file with the delegation settings (LOR-1280): nothing is cloned and nothing is removed any more, so the clones already on disk stay as they are.
+    repos: () => null,
     cloneToken: createCloneTokens({ settings: settings ?? createGithubSettings({ tenant: tenantNow, env }) }),
     stateFile: repoSyncStateFile(home),
     log: (line) => log(line),

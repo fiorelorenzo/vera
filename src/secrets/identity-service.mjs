@@ -3,7 +3,7 @@
 // and to the service's own name (the audience a head-signed value may name).
 //
 //   const authorize = createAuthorizer({ tenant, tenantId, aud: "dispatch" });
-//   const checked = authorize(req.headers, "dispatch.use");   // { ok: true, caller } | { ok: false, status, reason }
+//   const checked = authorize(req.headers, "browser.use");   // { ok: true, caller } | { ok: false, status, reason }
 //
 // `tenant` may be a function, for a service that reloads its tenant file.
 import { authorize } from "../tenant/scope.mjs";

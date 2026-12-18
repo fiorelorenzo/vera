@@ -18,6 +18,7 @@ const WHERE = { repo: REPO, home: HOME, tenantDir: `${HOME}/.config/vera/tenants
 /** The full preset plus the skills service (it needs a repository of its own: no preset turns it on). Memory is in the preset: the scaffold makes its servers and its key. */
 function fullTenant(over = {}) {
   const tenant = buildTenant({ domain: "vera.example.test", adminEmail: "admin@vera.example.test", features: "full", browserEgress: ["example.com"], ...over });
+  if (tenant.features.settings) tenant.features.dispatch = true;
   // The budget guard runs where there is a window to read: a per-user allowance is one.
   tenant.spend = { perUser: { start: 5_000_000, refill: 5_000_000, interval: { value: 1, unit: "days" } } };
   if (tenant.features.browser) {
@@ -97,16 +98,15 @@ test("a service is given only the credential files it uses: its own key, the inb
   const of = (name) => credentialFilesOf(name, tenant);
   assert.deepEqual(of("pages"), ["pages.token"]);
   assert.deepEqual(of("artifacts"), ["artifacts-operator.token", "artifacts.token"], "the operator key is the one optional file: a root without it leaves the key off");
-  assert.deepEqual(of("watch"), ["dispatch-inbox.token", "watch.token"]);
-  assert.deepEqual(of("routine-notify"), ["dispatch-inbox.token", "mongo-password.secret"]);
+  assert.deepEqual(of("watch"), ["inbox.token", "watch.token"]);
+  assert.deepEqual(of("routine-notify"), ["inbox.token", "mongo-password.secret"]);
   assert.deepEqual(of("browser-broker"), ["browser-master"]);
   // Nothing hands out the head's keys, another service's bearer, or the vault; the settings key goes to the services that call the Settings service's own routes (dispatch, for the GitHub App's tokens).
   const all = new Set(Object.keys(SERVICE_CREDENTIALS).flatMap(of));
   for (const secret of ["jwt-secret.secret", "creds-key.secret", "creds-iv.secret", "jwt-refresh-secret.secret"]) assert.ok(!all.has(secret), secret);
   assert.ok(of("dispatch").includes("settings.token"), "dispatch asks the Settings service for a run's GitHub token");
   for (const name of ["watch", "pages", "websearch", "escalation", "artifacts"]) assert.ok(!of(name).includes("settings.token"), `${name} has no use for the settings key`);
-  assert.ok(!of("watch").includes("pages.token") && !of("pages").includes("watch.token") && !of("websearch").includes("dispatch.token"));
-  assert.ok(of("dispatch").includes("dispatch.token") && of("dispatch").includes("anthropic-api-key.secret"), "the agents' key");
+  assert.ok(!of("watch").includes("pages.token") && !of("pages").includes("watch.token") && !of("websearch").includes("inbox.token"));
   // The research model's key is the one provider key the service holds (`web_search` and `web_research` are its only calls to a provider), whichever voice calls it.
   const mixed = fullTenant();
   assert.deepEqual(credentialFilesOf("websearch", mixed), [mixed.credentials.ANTHROPIC_API_KEY, "websearch.token"].sort(), "the research model's provider key");

@@ -93,18 +93,6 @@ function realInstall(root = mkdtempSync(join(tmpdir(), "census-"))) {
   writeFileSync(join(state, "data/gws-accounts/gws-work/credentials/work@example.test.json"), JSON.stringify({ token: fake("signin") }), { mode: 0o600 });
   for (const file of ["openwa-api-key.secret", "telegram-mcp-token.secret", "openwa-admin.key", "telegram-api-id.secret", "telegram-api-hash.secret"]) writeFileSync(join(creds, file), `${fake(file)}\n`, { mode: 0o600 });
 
-  // The GitHub App's records, as `github.mjs` writes them.
-  const gh = join(state, "settings", "github");
-  mkdirSync(join(gh, "users"), { recursive: true });
-  const appValue = JSON.stringify({ clientSecret: fake("ghsecret"), privateKey: fake("ghpem") });
-  writeFileSync(join(gh, "app.json"), `${JSON.stringify({ version: 1, host: "github.com", id: 5, slug: "vera-app", clientId: "Iv1.fixture", secrets: seal(appValue, { key, aad: credentialAad(ID, "github-app") }) }, null, 2)}\n`);
-  values.set("github/app", { value: appValue, aad: credentialAad(ID, "github-app") });
-  for (const [uid, email] of [["u-owner", OWNER], ["u-member", MEMBER]]) {
-    const tokens = JSON.stringify({ access: fake(`${uid}-access`), refresh: fake(`${uid}-refresh`) });
-    const file = `${createHash("sha256").update(uid).digest("hex").slice(0, 40)}.json`;
-    writeFileSync(join(gh, "users", file), `${JSON.stringify({ version: 1, uid, email, login: uid, host: "github.com", tokens: seal(tokens, { key, aad: credentialAad(ID, `github-user/${uid}`) }) }, null, 2)}\n`);
-    values.set(`github/user/${file.slice(0, -5)}`, { value: tokens, aad: credentialAad(ID, `github-user/${uid}`) });
-  }
   return { root, home, state, config, clients, creds, tenantDir, env, tenant: loaded, values, settingsDir: join(state, "settings") };
 }
 
@@ -140,26 +128,24 @@ function assertAllReadable(fx, records) {
 
 const IDS = [
   "credential/CONN_ALPHA", "credential/CONN_BETA", "credential/CONN_PLAIN", "credential/CONN_SHARED", "credential/OPENWA_API_KEY", "credential/TELEGRAM_MCP_TOKEN",
-  "github/app", "github/user/", "hosted/gws-work/client", "hosted/gws-work/sign-in", "hosted/openwa", "hosted/telegram", "hosted/openwa/admin-key", "hosted/telegram/api-id", "hosted/telegram/api-hash",
+  "hosted/gws-work/client", "hosted/gws-work/sign-in", "hosted/openwa", "hosted/telegram", "hosted/openwa/admin-key", "hosted/telegram/api-id", "hosted/telegram/api-hash",
   "machine-key/alpha-alias", "machine-key/member-own", "machine-key/pitchbox-env", "machine-key/prod-ssh", "machine-key/stripe-key", "machine-key/team-dsn", "orphan/retired-key",
 ];
 
-test("the census finds every secret of the installation, typed, classed and placed, the GitHub App and the hosted accounts included", () => {
+test("the census finds every secret of the installation, typed, classed and placed, the hosted accounts included", () => {
   const fx = realInstall();
   const roots = secretRoots({ tenant: fx.tenant, env: fx.env, settingsDir: fx.settingsDir });
   const records = canonical(ID, censusOf({ tenant: fx.tenant, roots })).entries;
-  const byId = Object.fromEntries(records.map((r) => [r.id.replace(/^(github\/user\/).*/, "$1"), r]));
-  const found = records.map((r) => r.id.replace(/^(github\/user\/).*/, "$1")).filter((id) => !/^credential\/(?!CONN_|OPENWA|TELEGRAM)/.test(id));
+  const byId = Object.fromEntries(records.map((r) => [r.id, r]));
+  const found = records.map((r) => r.id).filter((id) => !/^credential\/(?!CONN_|OPENWA|TELEGRAM)/.test(id));
   for (const wanted of IDS) assert.ok(found.includes(wanted), `${wanted} is in the index`);
-  assert.equal(records.filter((r) => r.id.startsWith("github/user/")).length, 2);
+  assert.equal(records.some((r) => r.id.startsWith("github/")), false, "the GitHub App is gone: its records are not listed");
   assert.deepEqual([byId["machine-key/prod-ssh"].type, byId["machine-key/prod-ssh"].class, byId["machine-key/prod-ssh"].owner], ["ssh-key", "personal", OWNER]);
   assert.deepEqual([byId["machine-key/team-dsn"].type, byId["machine-key/team-dsn"].class, byId["machine-key/team-dsn"].roles], ["dsn", "shared", ["member"]]);
   assert.deepEqual(byId["machine-key/alpha-alias"].store, { kind: "alias", of: "credential/CONN_ALPHA" }, "an alias is a record with no value of its own");
-  assert.deepEqual([byId["github/app"].type, byId["hosted/gws-work/client"].type, byId["hosted/gws-work/sign-in"].store.kind, byId["hosted/openwa"].store.kind], ["github-app", "hosted-account", "container", "container"]);
+  assert.deepEqual([byId["hosted/gws-work/client"].type, byId["hosted/gws-work/sign-in"].store.kind, byId["hosted/openwa"].store.kind], ["hosted-account", "container", "container"]);
   assert.equal(byId["hosted/openwa"].owner, OWNER);
   assert.equal(byId["orphan/retired-key"].origin, "orphan", "a sealed file no key names is found, so a rekey moves it too");
-  const users = records.filter((r) => r.id.startsWith("github/user/"));
-  assert.deepEqual(users.map((u) => u.owner).sort(), [MEMBER, OWNER]);
   assert.equal(new Set(records.map((r) => r.id)).size, records.length);
 });
 

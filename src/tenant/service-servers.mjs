@@ -2,7 +2,7 @@
 // OUTSIDE services a person's assistant may use (Linear, a mailbox, the web); the installation's own services are not on that list,
 // because something else already decides who reaches them:
 //
-//   dispatch                   the `dispatch.use` capability (and the service itself refuses a call the caller may not make)
+//   dispatch                   the `browser.use` capability: what the service still answers is the browser handoffs (and it refuses a call the caller may not make)
 //   skills, artifacts          the section of the same name (`capabilities.mjs`, `SECTIONS`)
 //   watch, pages, workspace, escalation   nobody is kept out: each keeps one record per person, so a person only ever sees their own
 //
@@ -17,7 +17,7 @@ import { isBrowserMount } from "../../guard/gated-tools.mjs";
 
 /** What decides who reaches each named service: a capability, a section, or `{}` (nothing: everyone does). */
 export const SERVICE_GATES = Object.freeze({
-  dispatch: Object.freeze({ capability: "dispatch.use" }),
+  dispatch: Object.freeze({ capability: "browser.use" }),
   escalation: Object.freeze({}),
   watch: Object.freeze({}),
   pages: Object.freeze({}),

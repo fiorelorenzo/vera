@@ -9,7 +9,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,7 +25,7 @@ const RUNS = join(home, ".local/state/agent-pickup/runs");
 mkdirSync(join(home, ".cache/tmp"), { recursive: true });
 mkdirSync(RUNS, { recursive: true });
 const tenantDir = join(home, "tenant");
-writeTenant(tenantDir, { dispatch: ["maxLiveRuns: 16"] });
+writeTenant(tenantDir);
 const keyFile = join(home, "identity.key");
 writeFileSync(keyFile, `${KEY}\n`);
 Object.assign(process.env, { HOME: home, TMPDIR: join(home, ".cache/tmp"), VERA_TENANT_DIR: tenantDir, DISPATCH_DRY_RUN: "1", VERA_IDENTITY_KEY_FILE: keyFile });
@@ -55,6 +55,9 @@ const ready = async (child) => {
 };
 
 after(() => rmSync(home, { recursive: true, force: true }));
+
+/** The reservation counts the runs in progress against the default cap of two, which the retries of earlier tests would fill: each retry test starts from none. */
+const clearRuns = () => { for (const file of readdirSync(RUNS)) rmSync(join(RUNS, file)); };
 
 test("stopping a running agent tells its supervisor to end the turn, marks the record, and a second stop changes nothing", async () => {
   const child = fakeSupervisor();
@@ -134,6 +137,7 @@ test("a note is refused when it is empty, too long, for a run that is over, or f
 });
 
 test("a retry of a failed task is a new assignment with the same request and conversation, and the old one points at it", () => {
+  clearRuns();
   writeRun("task-failed", alice, { state: "failed", exitCode: 1, finishedAt: "2026-10-15T10:05:00.000Z", repoName: "any", task: "fix the flaky test", conversationId: CONVERSATION });
   const out = dispatch.retryRun("task-failed", { idempotencyKey: "tap-0002-abcd", caller: alice });
   assert.equal(out.ok, true);
@@ -148,6 +152,7 @@ test("a retry of a failed task is a new assignment with the same request and con
 });
 
 test("a retry of a failed research keeps the question and its context, and a stopped run can be given again too", () => {
+  clearRuns();
   writeRun("research-failed", alice, { kind: "research", state: "failed", exitCode: 1, researchQuestion: "which proxy is faster?", context: "for the phone", repoName: null });
   const out = dispatch.retryRun("research-failed", { caller: alice });
   assert.equal(out.ok, true);
@@ -159,6 +164,7 @@ test("a retry of a failed research keeps the question and its context, and a sto
 });
 
 test("a retry is refused for a run that is going, that finished well, that is someone else's, or whose first retry still runs", () => {
+  clearRuns();
   writeRun("task-r-live", alice);
   writeRun("task-r-ok", alice, { state: "finished", exitCode: 0 });
   writeRun("task-r-bobs", bob, { state: "failed", exitCode: 1, repoName: "any", task: "x" });
@@ -405,6 +411,7 @@ test("a sub-agent's supervisor that does not answer is reported as unreachable, 
 });
 
 test("an assignment asked to plan first is recorded so, and a retry plans first again; a research is never planned", () => {
+  clearRuns();
   const task = dispatch.dispatchTask({ repo: "any", task: "tidy the parser", plan: true, caller: alice });
   assert.equal(readRun(task.identifier).plan, true);
   const plain = dispatch.dispatchTask({ repo: "any", task: "tidy the lexer", caller: alice });

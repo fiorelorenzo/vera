@@ -57,7 +57,7 @@ test("a person without settings.read reaches the Connections routes and no other
   const view = await call("/v1/connections");
   assert.equal(view.status, 200);
   assert.deepEqual(Object.keys(view.json).sort(), ["browsers", "capabilities", "config", "connectorChecks", "credentials", "jobs", "may", "mine", "mounts", "ownServices", "revision", "signIns", "voices"]);
-  assert.deepEqual(view.json.may, { supported: true, custom: true, browser: false, repositories: false });
+  assert.deepEqual(view.json.may, { supported: true, custom: true, browser: false });
 
   const added = await call("/v1/connections/changes", { method: "POST", body: { ops: [{ op: "append", path: ["servers"], value: linear }], expectedRevision: view.json.revision } });
   assert.equal(added.status, 200, JSON.stringify(added.json));

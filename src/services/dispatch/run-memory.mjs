@@ -23,8 +23,8 @@ export function projectTag(repoName) {
 /** Whether this tenant gives its workers an archive: the memory feature on and a personal memory server declared. */
 export const hasPersonalMemory = (tenant) => Boolean(tenant?.features?.memory) && personalServer(tenant) !== null;
 
-/** Whether a run is given memory: the tenant has an archive for workers and its coding-agent settings (`dispatch.agent.memory`, Settings) do not turn it off. */
-export const runsHaveMemory = (tenant) => hasPersonalMemory(tenant) && tenant.dispatch?.agent?.memory?.enabled !== false;
+/** Whether a run is given memory: the tenant has an archive for workers. */
+export const runsHaveMemory = (tenant) => hasPersonalMemory(tenant);
 
 /**
  * The run's memory, or null when the tenant has none for workers or its coding-agent settings turn it off. `record` is the run's record: `userId` is the person who dispatched it

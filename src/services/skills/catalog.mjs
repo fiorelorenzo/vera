@@ -43,7 +43,7 @@ export async function personalCounts(mongo) {
 
 /**
  * @param {object} args
- * @param {{ voices: Array<{id: string, label: unknown}>, skillTrees?: {head?: boolean, workers?: boolean, voices?: string[]} }} args.tenant
+ * @param {{ voices: Array<{id: string, label: unknown}>, skillTrees?: {head?: boolean, voices?: string[]} }} args.tenant
  * @param {ReturnType<import("./store.mjs").createStore>} args.store
  * @param {ReturnType<import("./mongo.mjs").createMongo> | null} [args.mongo]
  * @param {string} [args.repoRoot]
@@ -54,10 +54,10 @@ export async function buildCatalog({ tenant, store, mongo = null, repoRoot = PRO
   const named = (ids) => ids.map((id) => label.get(id) ?? id);
 
   // Product skills: the head's voices read `shared` and `head` (unless the tenant turned the head's trees off), the coding agents
-  // read what `workerSkills` stages (unless `skillTrees.workers` is false).
+  // read what `workerSkills` stages.
   const headOn = tenant.skillTrees?.head !== false;
   const eligible = productSkillVoices(tenant);
-  const agentNames = new Set(tenant.skillTrees?.workers === false ? [] : workerSkills(repoRoot).map((s) => s.name));
+  const agentNames = new Set(workerSkills(repoRoot).map((s) => s.name));
   const product = readProductSkills(undefined, repoRoot)
     .map((skill) => {
       const headTree = HEAD_TREES.includes(skill.tree);

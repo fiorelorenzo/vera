@@ -4,7 +4,6 @@ import {
   RefreshCw,
   ArrowLeft,
   Bot,
-  Terminal,
   Boxes,
   ChevronRight,
   History as HistoryIcon,
@@ -45,7 +44,6 @@ import {
 import { ChangeSummary } from './ChangeSummary';
 import { areaFor } from './models/pool';
 import type { Staged } from './ops';
-import Agent from './areas/Agent';
 import Connections from './areas/Connections';
 import Features from './areas/Features';
 import Models from './areas/Models';
@@ -120,13 +118,6 @@ const AREAS: Area[] = [
     text: 'com_tenant_settings_area_models_text',
     wide: true,
     View: Models,
-  },
-  {
-    id: 'agent',
-    icon: Terminal,
-    title: 'com_tenant_settings_area_agent',
-    text: 'com_tenant_settings_area_agent_text',
-    View: Agent,
   },
   {
     id: 'people',
@@ -267,7 +258,6 @@ export default function SettingsView() {
   const areas = AREAS.filter(
     (a) =>
       (a.id !== 'skills' || startupConfig?.teamSkillsEnabled === true) &&
-      a.id !== 'agent' &&
       (a.id !== 'backup' || backups.isSuccess) &&
       (a.id !== 'updates' || updates.isSuccess || updates.data !== undefined),
   );
@@ -283,7 +273,6 @@ export default function SettingsView() {
     a.offered({
       settingsEnabled: enabled,
       memoryBrowserEnabled: startupConfig?.memoryBrowserEnabled === true,
-      dispatchEnabled: startupConfig?.dispatchEnabled === true,
       sees,
     }),
   );

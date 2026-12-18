@@ -11,7 +11,7 @@
 // the chat voice's model.
 //
 // What it refuses, and why:
-//   - a screen handoff asked of an account without `browser.use`, and any other gate asked of one without `dispatch.use`
+//   - a screen handoff asked of an account without `browser.use`, and any other gate asked of one without `settings.write`
 //     (the route's door lets in either capability; the gate's kind decides which one is needed);
 //   - a gate the named run's record does not hold: the head names a run AND a gate, and they must be
 //     each other's, so a request cannot resolve some other gate by guessing its id;
@@ -27,7 +27,7 @@ import { askResolution, planResolution } from "../../tenant/gate-form.mjs";
 
 const ALL = { dispatch: true, browser: true };
 
-/** A screen handoff is a browser question (`browser.use`); every other gate of a run is the run's (`dispatch.use`). */
+/** A screen handoff is a browser question (`browser.use`); every other gate of a run is the run's (`settings.write`: `dispatch.use` is retired, LOR-1280, and the runs still finishing are the administrators'). */
 const allowed = (kind, can) => (kind === "handoff" ? can.browser === true : can.dispatch === true);
 
 const IDENTIFIER = /^[A-Za-z0-9._-]{1,64}$/;

@@ -23,8 +23,6 @@ function load(edit) {
   }
 }
 const composeOn = (doc) => { doc.deploy = {}; };
-/** A compose tenant that runs agents (`features.dispatch`), which is what a `containerHarness` block is for. */
-const agentsOn = (doc) => { composeOn(doc); doc.features.dispatch = true; };
 
 test("a tenant with no ingress set loads, and the renderers read it as acme", () => {
   const tenant = load(composeOn);
@@ -61,28 +59,6 @@ test("a certificate contact is an email and only for acme", () => {
   assert.equal(load((d) => { composeOn(d); d.deploy.ingress = { kind: "acme", email: "ops@example.test" }; }).deploy.ingress.email, "ops@example.test");
   assert.throws(() => load((d) => { composeOn(d); d.deploy.ingress = { kind: "acme", email: "nope" }; }));
   assert.throws(() => load((d) => { composeOn(d); d.deploy.ingress = { kind: "internal", email: "ops@example.test" }; }), /only used with kind "acme"/);
-});
-
-test("containerHarness (the agents' environment) is for a tenant that runs agents", () => {
-  assert.throws(() => load((d) => { d.features.dispatch = false; d.containerHarness = { workerEnv: {} }; }), /containerHarness. block \(the agents' environment\) is set but features.dispatch is off/);
-  assert.deepEqual(load((d) => { agentsOn(d); d.containerHarness = { workerEnv: {} }; }).containerHarness.workerEnv, {});
-});
-
-test("the agents' environment names credentials that exist, and never a variable that changes what the process is", () => {
-  const withEnv = (workerEnv) => (d) => { agentsOn(d); d.containerHarness = { workerEnv }; };
-  assert.deepEqual(load((d) => { withEnv({ OPENAI_API_KEY: "CRM_ACME_CLIENT_ID" })(d); }).containerHarness.workerEnv, { OPENAI_API_KEY: "CRM_ACME_CLIENT_ID" });
-  assert.throws(() => load(withEnv({ OPENAI_API_KEY: "NOPE" })), /names undefined credential "NOPE"/);
-  for (const name of ["PATH", "HOME", "LD_PRELOAD", "NODE_OPTIONS", "GIT_SSH_COMMAND", "VERA_TENANT_DIR", "DOCKER_HOST", "NPM_CONFIG_REGISTRY"]) {
-    assert.throws(() => load(withEnv({ [name]: "CRM_ACME_CLIENT_ID" })), /cannot be set for a coding agent/, name);
-  }
-  assert.throws(() => load(withEnv({ "lower-case": "CRM_ACME_CLIENT_ID" })), /an environment variable name/);
-});
-
-test("a coding agent is never given a browser's bearer, whatever the variable is called", () => {
-  const withBearer = (file, ref = "BROWSER_ACME_TOKEN") => (d) => { agentsOn(d); d.credentials[ref] = file; d.containerHarness = { workerEnv: { OPENAI_API_KEY: ref } }; };
-  assert.throws(() => load(withBearer("browser-acme.token")), /a browser's bearer \(or the secret one is derived from\): a coding agent must never hold it/);
-  assert.throws(() => load(withBearer("browser-studio-shop.token", "SHOP_KEY")), /a coding agent must never hold it/);
-  assert.ok(load(withBearer("openai-key.secret", "OPENAI_KEY")).containerHarness.workerEnv, "an ordinary credential still is");
 });
 
 test("the browser block is required only when the tenant has a browser (features.browser)", () => {

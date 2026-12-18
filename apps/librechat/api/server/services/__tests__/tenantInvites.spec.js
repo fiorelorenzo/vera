@@ -25,7 +25,7 @@ const ACCESS = {
     {
       name: 'Support',
       members: ['sam@example.com', 'sue@example.com'],
-      grants: ['dispatch.use'],
+      grants: ['browser.use'],
       voices: ['aria'],
     },
     { name: 'Viewers', members: ['vic@example.com'], grants: [], voices: ['aria'] },
@@ -38,7 +38,7 @@ const ACCESS = {
     {
       name: 'Leads',
       members: ['lee@example.com'],
-      grants: ['users.manage', 'dispatch.use'],
+      grants: ['users.manage', 'browser.use'],
       voices: ['*'],
     },
   ],

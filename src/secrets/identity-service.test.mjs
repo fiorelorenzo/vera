@@ -18,11 +18,11 @@ test("a service reads the key per request and authorizes against its own audienc
     const authorize = createAuthorizer({ tenant, tenantId: "t", aud: "dispatch" });
     const header = { [IDENTITY_HEADER]: signIdentity({ uid: "u1", email: "owner@example.com", aud: "dispatch" }, KEY) };
     assert.equal(readServiceIdentityKey("t"), null);
-    assert.equal(authorize(header, "dispatch.use").status, 401, "no key file: every identified request is refused");
+    assert.equal(authorize(header, "browser.use").status, 401, "no key file: every identified request is refused");
     writeFileSync(file, `${KEY}\n`);
-    assert.equal(authorize(header, "dispatch.use").ok, true, "the key is picked up without a restart");
+    assert.equal(authorize(header, "browser.use").ok, true, "the key is picked up without a restart");
     const wrong = { [IDENTITY_HEADER]: signIdentity({ uid: "u1", email: "owner@example.com", aud: "escalation" }, KEY) };
-    assert.equal(authorize(wrong, "dispatch.use").status, 401);
+    assert.equal(authorize(wrong, "browser.use").status, 401);
   } finally {
     delete process.env[IDENTITY_KEY_FILE_ENV];
     rmSync(dir, { recursive: true, force: true });

@@ -40,14 +40,12 @@ import { serviceGate } from "./service-servers.mjs";
 import { HANDOFF_TOOLS_FLAG, WORKSPACE_TOOLS_FLAG, offersHandoff, profileOfMount, writesWorkspaceFlag } from "../services/browser-broker/profile-mount.mjs";
 import { CAPABILITIES, SECTIONS, AGENT_MODES, ALL as SCOPE_ALL } from "./capabilities.mjs";
 import { SECRET_NAME, SecretSchema, entryProblems } from "../secrets/secret-schema.mjs";
-import { APPROVAL_MODES, DEFAULT_ASK, DEFAULT_MODE, MAX_ENTRY_CHARS, MAX_FOLDERS, MAX_PATTERNS } from "./approval.mjs";
 import { aliasMovedHandoffTools } from "./handoff-alias.mjs";
 import { dropRetiredAssignmentTools } from "./assignment-tools.mjs";
 import { ACCOUNT_ID, CREDENTIAL_FILE_NAME, GWS_USER_SERVER_PORT, OPENWA_PORT, TELEGRAM_PORT, hostedOf, portOf } from "./hosted-servers.mjs";
 import { unpinnedStdioPackage } from "../shared/stdio-pin.mjs";
 import { KIND_SPEC, NATIVE_SEARCH_KINDS, PROVIDER_ID_PATTERN, PROVIDER_KINDS, RESERVED_ENDPOINT_NAMES, SUBSCRIPTION_SERVICES, credentialOf, endpointOf, libreChatProviderName, rendersBuiltInAnthropic, providerOfRef, splitModelRef } from "../providers/model-providers.mjs";
 import { ALL_MODELS, normalizeWho, roleNameOf, whoKind } from "../providers/model-grants.mjs";
-import { OMP_DEFAULT_SETTINGS, OMP_MODEL_ROLES, OMP_RECALL_BUDGETS, OMP_THINKING_LEVELS, ompModelProblems } from "../agents/omp-config.mjs";
 
 // Credential VALUES are forbidden anywhere in a tenant file, not just in fields shaped to hold
 // one: a comment, a stray paste, or a default in the wrong key all leak the same way. This is
@@ -1197,8 +1195,7 @@ export function loopbackServerPort(server) {
   }
 }
 
-import { REPO_HOST_PATTERN, parseRepoUrl } from "./repo-url.mjs";
-import { IngressSchema, ContainerHarnessSchema, MemorySchema, checkComposeProfile } from "./compose-profile.mjs";
+import { IngressSchema, MemorySchema, checkComposeProfile } from "./compose-profile.mjs";
 
 // Where and how this tenant's installation is reached. Vera has one way to run, the compose installation: every service of the product is a compose service and a
 // reverse proxy of its own terminates TLS (`ingress`).
@@ -1413,15 +1410,6 @@ export const SYSTEM_CAPABILITIES = [
 // (`sync-roles.mjs`) pushes over the admin HTTP API, and the renderer reads nothing from it:
 // the tenant's `interface:` block already carries the fixed, deployment-wide toggles,
 // and no part of it is derived from a role name.
-// What a role leaves of how its members' assignments ask for approval (`approval.mjs`): the most permissive approval mode they may pick and whether they may name
-// commands that never ask. Unset, nothing is held back; refused on the admin role, which holds no bound.
-const ApprovalCapSchema = z
-  .object({
-    maxMode: z.enum(APPROVAL_MODES).optional().describe("The most permissive approval mode this role's members may choose for their assignments: always-ask-cached, always-ask, write or yolo (never ask). Unset: any."),
-    allowPatterns: z.boolean().default(true).describe("Whether this role's members may name shell commands that never ask. Off: the list they saved is not applied."),
-  })
-  .strict();
-
 const RoleSchema = z
   .object({
     name: nonEmpty(),
@@ -1463,8 +1451,6 @@ const RoleSchema = z
     // The models (`<provider id>/<model id>`) this role's members may pick besides their voice's own. Empty: the voice's
     // own model only. Refused on the admin role, which may pick every model. Each reference is checked against the providers.
     models: z.array(nonEmpty()).default([]),
-    // How far this role's members may loosen the approval of their assignments (`approval.mjs`). Refused on the admin role.
-    approval: ApprovalCapSchema.optional(),
   })
   .strict();
 
@@ -1483,8 +1469,6 @@ const MemberAccessSchema = z
     voicePicker: z.boolean().default(false),
     // As `roles[].models`.
     models: z.array(nonEmpty()).default([]),
-    // As `roles[].approval`.
-    approval: ApprovalCapSchema.optional(),
   })
   .strict();
 
@@ -1608,13 +1592,6 @@ function checkRoles(tenant, ctx) {
           code: "custom",
           path: ["roles", index, "models"],
           message: `admin role "${role.name}" lists models, but its members may pick every model already; this document needs members only`,
-        });
-      }
-      if (role.approval !== undefined) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["roles", index, "approval"],
-          message: `admin role "${role.name}" caps how its members' assignments ask for approval, but an administrator holds no bound; this document needs members only`,
         });
       }
     }
@@ -1758,14 +1735,8 @@ const SkillsSchema = z
     // noreply address, so a tenant never gets somebody else's identity by default.
     gitEmail: z.string().email().optional(),
     // The credential the service pushes with: a fine-grained GitHub token for this one repository (Contents read and write), named in `credentials:`. Set, it is used for every
-    // git call that talks to the remote, and the GitHub App's token (Settings) is the fallback only while the credential holds no value. Unset, the App's token is the push.
+    // git call that talks to the remote. Unset, the box's own git credentials push.
     tokenRef: nonEmpty().optional(),
-    // The id this installation's own box has among the machines of a person's library. A dispatched run is given the library skills that reach coding agents with no
-    // machine restriction; with this set it is also given the ones restricted to this machine (the skills about this box). Unset, a run gets the unrestricted skills only.
-    machine: z
-      .string()
-      .regex(/^[a-z0-9][a-z0-9-]{0,39}$/, "must be lowercase letters, digits and hyphens, at most 40, starting with a letter or digit")
-      .optional(),
     limits: z
       .object({
         perVoice: z.number().int().positive(),
@@ -1800,12 +1771,11 @@ const SkillsSchema = z
 
 // The product's own skill trees (`skills/shared`, `skills/head`, `skills/worker`, docs/skills.md). Every field has a
 // default, so the block is only written to change one. `head` mounts `shared` and `head` into the head next to the learned
-// skills; `workers` gives a dispatched worker `shared` and `worker`; `voices` narrows which voices of the tenant see the
+// skills; `voices` narrows which voices of the tenant see the
 // head's product skills at all (unset: every voice), and a skill's own `metadata.voices` narrows it further.
 const SkillTreesSchema = z
   .object({
     head: z.boolean().default(true),
-    workers: z.boolean().default(true),
     voices: z.array(nonEmpty()).optional(),
   })
   .strict();
@@ -1896,168 +1866,6 @@ const LocaleSchema = z.preprocess(
     }),
 );
 
-// What the coding agent does in an assignment, set here and edited in Settings, never read from a machine: the model of each of its roles (a model of `models.providers[]`, as
-// `<provider id>/<model id>`, one the agent can reach: `omp-config.mjs`), the thinking level, its memory, the installation's standing instructions for it and the skills it may not use. The run's
-// `config.yml` is built from this block each time a run starts, so a change applies to the next run. Every field has a default, so the block is only written to change one.
-const DispatchAgentSchema = z
-  .object({
-    models: keyedRecord(OMP_MODEL_ROLES, nonEmpty())
-      .default({})
-      .describe("The model each role of the coding agent uses, by role (default, smol, slow, plan, commit, task, vision): a model of one of the providers, as <provider id>/<model id>. A role left out is the agent's own choice among the models the run can spend."),
-    thinking: z
-      .enum(OMP_THINKING_LEVELS)
-      .optional()
-      .describe("How hard the coding agent thinks on a model that can reason: minimal, low, medium, high, xhigh or max, or auto, which lets it pick for each turn. Unset: its own default (high)."),
-    memory: z
-      .object({
-        enabled: z.boolean().default(OMP_DEFAULT_SETTINGS.memory.enabled).describe("Give an assignment its person's memory archive through the memory gate (when the installation has memory). Off: an assignment has no memory."),
-        autoRecall: z.boolean().optional().describe("Recall from the archive on the first turn of the assignment. Unset: on."),
-        autoRetain: z.boolean().optional().describe("Retain the transcript to the archive as the assignment goes and at its end. Unset: on."),
-        recallBudget: z.enum(OMP_RECALL_BUDGETS).optional().describe("How much a recall may search: low, mid or high. Unset: mid."),
-        recallTimeoutMs: z.number().int().min(1000).max(600_000).default(OMP_DEFAULT_SETTINGS.memory.recallTimeoutMs).describe("How long the agent waits for the archive to answer a recall, in milliseconds."),
-      })
-      .strict()
-      .prefault({})
-      .describe("The memory an assignment has."),
-    rules: z.string().max(8000).optional().describe("Standing instructions for every assignment of this installation, put at the top of each brief before the person's own."),
-    skills: z
-      .object({
-        enabled: z.boolean().default(true).describe("Give the coding agent skills at all. Off: it reads none, the product's, the person's and the repository's own."),
-        ignored: z.array(nonEmpty()).default([]).describe("Names of skills the coding agent does not use, whichever tree they come from."),
-      })
-      .strict()
-      .prefault({})
-      .describe("The skills the coding agent may use."),
-  })
-  .strict();
-
-// How this tenant's delegation behaves. Every field has a default, so a tenant that never mentions `dispatch:` gets the box-neutral behaviour, and every field carries a
-// one-line description (`.describe`) so a settings screen can be generated from this schema.
-export const DispatchSettingsSchema = z
-  .object({
-    worktreeRoot: nonEmpty()
-      .default("~/.local/state/agent-pickup/worktrees")
-      .describe("Directory under which each run's git worktree is created, as <root>/<repo>/<name>."),
-    repoRoots: z
-      .array(nonEmpty())
-      .min(1)
-      .default(["~/projects"])
-      .describe("Directories scanned (three levels deep) for git repositories a run can work in."),
-    extraRepos: z
-      .array(nonEmpty())
-      .default([])
-      .describe("Individual repository paths to offer in addition to the ones found under repoRoots."),
-    repoHost: z
-      .string()
-      .regex(REPO_HOST_PATTERN, "a host name: lower-case letters, digits, dots and hyphens, no port")
-      .optional()
-      .describe("A GitHub Enterprise host the repositories of `repos` may be cloned from, besides github.com. Set by whoever runs the installation: a key saved for a repository is sent to this host and to github.com only."),
-    repos: z
-      .array(
-        z
-          .object({
-            url: nonEmpty().describe("The repository's https address, https://<host>/<owner>/<repository>."),
-            roles: z
-              .array(nonEmpty())
-              .min(1)
-              .optional()
-              .describe("The roles whose members are offered this repository (`list_repos`, `dispatch_repo_task`): a declared role's name or `member`. Unset: every role. An administrator is always offered every shared repository."),
-            // A personal repository. Its owners (emails) are the only people offered it, an administrator included; the entry goes with its last owner. Never together with `roles`.
-            owners: z
-              .array(z.string().trim().toLowerCase().email("a repository owner must be an email address"))
-              .min(1)
-              .optional()
-              .describe("The people this repository is theirs alone: only they are offered it (`list_repos`, `dispatch_repo_task`), an administrator included. Set from Connections when a person adds a repository; never together with `roles`."),
-          })
-          .strict(),
-      )
-      .default([])
-      .describe("Repositories the installation clones into the first of repoRoots and keeps fetched, added from the Settings area; each is offered to a run like any other repository."),
-    branchPrefix: nonEmpty()
-      .default("dispatch")
-      .describe("Prefix of the branch each run works on, e.g. dispatch/eng-12."),
-    // What a person's assignments ask for until they choose otherwise (`approval.mjs`). Each person's own choice, bounded by their role, replaces it field by field.
-    approval: z
-      .object({
-        mode: z.enum(APPROVAL_MODES).default(DEFAULT_MODE).describe("The approval mode a person's assignments start from: always-ask-cached, always-ask, write or yolo (never ask)."),
-        ask: z.array(nonEmpty().max(MAX_ENTRY_CHARS)).max(MAX_PATTERNS).default([...DEFAULT_ASK]).describe("Shell commands that always ask, whatever the mode; `*` is the only wildcard."),
-        allow: z.array(nonEmpty().max(MAX_ENTRY_CHARS)).max(MAX_PATTERNS).default([]).describe("Shell commands that never ask (unless one of `ask` names them too); `*` is the only wildcard."),
-        restrictedFolders: z.array(nonEmpty().max(MAX_ENTRY_CHARS)).max(MAX_FOLDERS).default([]).describe("Folders where every call asks, whatever the mode."),
-      })
-      .strict()
-      .prefault({})
-      .describe("How a person's assignments ask for approval until they choose otherwise in their own settings."),
-    askTimeoutMinutes: z
-      .number()
-      .int()
-      .min(1)
-      .max(1440)
-      .default(30)
-      .describe("How long a run waits for the owner's answer to a permission question before treating it as a no."),
-    eventsMaxBytes: z
-      .number()
-      .int()
-      .min(65_536)
-      .max(268_435_456)
-      .default(8_388_608)
-      .describe("How many bytes one run's typed event log may reach (its whole transcript: tool calls, thoughts, plans, diffs). Past it a `truncated` marker is written and only permission questions, usage and the final answer are kept."),
-    maxLiveRuns: z
-      .number()
-      .int()
-      .min(1)
-      .max(16)
-      .default(2)
-      .describe("How many runs may be live at once on this machine."),
-    linearTokenFile: nonEmpty()
-      .optional()
-      .describe("File holding the Linear API key runs use to read, move and comment on their issue; unset means runs have no issue tracker."),
-    linearTeamId: nonEmpty()
-      .optional()
-      .describe("Id of the Linear team a run's issue lives in; unset means runs have no issue tracker."),
-    port: z
-      .number()
-      .int()
-      .min(1)
-      .max(65535)
-      .default(8319)
-      .describe("Loopback port the dispatch server listens on, and the one a worker's own channel connects to."),
-    commitEmail: nonEmpty()
-      .optional()
-      .describe("Email a worker commits under (git user.email); unset means it uses the repository's own git identity."),
-    commitName: nonEmpty()
-      .optional()
-      .describe("Name a worker commits under (git user.name), beside commitEmail: an agent's container has no git identity of its own."),
-    setupCommands: z
-      .record(z.string(), z.string())
-      .prefault({})
-      .describe("Per repository name, the command run in a fresh worktree before the agent starts (for example pnpm install); a repo not listed is detected from its lockfile."),
-    agent: DispatchAgentSchema.prefault({}).describe("What the coding agent does in an assignment: its models by role, thinking level, memory, standing instructions and skills."),
-  })
-  .strict()
-  .superRefine((d, ctx) => {
-    for (const [index, repo] of d.repos.entries()) {
-      // A repository is shared with roles (or everyone) or owned by people, never both.
-      if (repo.owners !== undefined && repo.roles !== undefined) {
-        ctx.addIssue({ code: "custom", path: ["repos", index, "owners"], message: `dispatch.repos[${index}] has owners and roles: a repository is either shared with roles or owned by people, not both` });
-      }
-      if (repo.owners !== undefined && new Set(repo.owners).size !== repo.owners.length) {
-        ctx.addIssue({ code: "custom", path: ["repos", index, "owners"], message: `dispatch.repos[${index}].owners names the same person twice` });
-      }
-    }
-    // An address is judged by the one parser (https, GitHub or the configured host, `<host>/<owner>/<repo>`), and a repository's
-    // folder is its name, so two cannot share one.
-    const names = new Set();
-    for (const [index, repo] of d.repos.entries()) {
-      const parsed = parseRepoUrl(repo.url, { host: d.repoHost });
-      if (!parsed.ok) {
-        ctx.addIssue({ code: "custom", path: ["repos", index, "url"], message: `dispatch.repos[${index}].url: ${parsed.reason}` });
-        continue;
-      }
-      if (names.has(parsed.name)) ctx.addIssue({ code: "custom", path: ["repos", index, "url"], message: `dispatch.repos[${index}] would be cloned into the folder "${parsed.name}", which another repository of the list already uses` });
-      names.add(parsed.name);
-    }
-  });
-
 export const TenantSchema = z
   .object({
     id: nonEmpty(),
@@ -2105,8 +1913,6 @@ export const TenantSchema = z
       })
       .strict()
       .prefault({}),
-    // The settings of the coding-agent runs (`features.dispatch`).
-    dispatch: DispatchSettingsSchema.prefault({}),
     // required when `features.browser` is on (checked by `checkContainerBrowser`):
     // a client voice's Chrome in a hardened container of its own, see docs/servers/browser-container.md.
     containerBrowser: ContainerBrowserSchema.optional(),
@@ -2114,8 +1920,6 @@ export const TenantSchema = z
     sandbox: SandboxSchema.prefault({}),
     // What the workspace service's sandbox runs may use (`features.workspace`).
     workspace: WorkspaceSchema.prefault({}),
-    // The credentials the coding agents run with. Optional; see `compose-profile.mjs`.
-    containerHarness: ContainerHarnessSchema.optional(),
     // How the installation is reached (`ingress`). A tenant file with no `deploy:` block parses as `{}`.
     deploy: DeploySchema.prefault({}),
     // The tokens->userId map render-env.mjs renders for the fork's inbox push route.
@@ -2154,22 +1958,13 @@ export const TenantSchema = z
     browserPanel: BrowserPanelSchema.prefault({}),
     // The quick prompts' settings; read only where `features.quickPrompts` is on, defaults otherwise.
     quickPrompts: QuickPromptsSchema.prefault({}),
-    // Which of the product's skill trees the head and the dispatched workers load; defaults load all of them.
+    // Which of the product's skill trees the head loads; defaults load all of them.
     skillTrees: SkillTreesSchema.prefault({}),
   })
   .strict()
   .superRefine((tenant, ctx) => {
     const serverNames = new Set(tenant.servers.map((s) => s.name));
     const credentialRefs = new Set(Object.keys(tenant.credentials));
-    // A role of the coding agent names a model the installation lists and the agent can reach, or the file does not load (the agent would silently choose another).
-    for (const { path, message } of ompModelProblems(tenant)) ctx.addIssue({ code: "custom", path, message });
-    // The roles a repository is offered to are roles of this tenant (or the built-in member role).
-    for (const [index, repo] of tenant.dispatch.repos.entries()) {
-      const known = new Set(["member", ...tenant.roles.filter((role) => !role.admin).map((role) => role.name)]);
-      for (const name of repo.roles ?? []) {
-        if (!known.has(name)) ctx.addIssue({ code: "custom", path: ["dispatch", "repos", index, "roles"], message: `dispatch.repos[${index}] is offered to "${name}", which is not a role of this tenant (or the built-in "member")` });
-      }
-    }
 
     // A secret is one credential or one file of its own, a file stays under the credentials folder and no two share one; its class, roles and grants are consistent (`secret-schema.mjs`).
     const secretFiles = new Map();

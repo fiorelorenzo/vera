@@ -70,15 +70,6 @@ test("a tenant with its memory feature off, or with no personal memory server, g
   assert.equal(renderMemorySection(false), "");
 });
 
-test("memory switched off in the coding agent's settings gives a run no archive and no token, while the tenant keeps its archive for everything else", () => {
-  const off = { ...tenant, dispatch: { ...tenant.dispatch, agent: { ...tenant.dispatch.agent, memory: { ...tenant.dispatch.agent.memory, enabled: false } } } };
-  assert.equal(hasPersonalMemory(off), true);
-  assert.equal(runsHaveMemory(off), false);
-  assert.equal(runsHaveMemory(tenant), true);
-  assert.equal(issueRunMemory({ tenant: off, record: { kind: "task", repoName: "x" }, identifier: "X-2", runsDir: join(home, "none-agent") }), null);
-  assert.equal(existsSync(join(home, "none-agent")), false, "no token was issued");
-});
-
 test("omp is given the connection to stage (the gate's origin, the run's token and the person's bank) and no MCP server", () => {
   const memory = issue({ kind: "task", repoName: "demo" }, "TASK-W");
   assert.deepEqual(memoryStage(memory), { url: "http://127.0.0.1:8333", token: memory.token, bank: "homebase" });

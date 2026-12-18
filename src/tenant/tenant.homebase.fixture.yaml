@@ -633,9 +633,6 @@ containerBrowser:
       port: 9391
     studio:
       port: 9394
-containerHarness:
-  workerEnv:
-    ANTHROPIC_API_KEY: ANTHROPIC_API_KEY
 
 features:
   dispatch: true

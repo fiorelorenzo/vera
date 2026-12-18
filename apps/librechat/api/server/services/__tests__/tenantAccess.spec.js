@@ -63,7 +63,7 @@ const tenantFixture = () => ({
       name: 'sales',
       admin: false,
       members: ['Sam@Example.com', 'dup@example.com'],
-      grants: ['dispatch.use'],
+      grants: ['browser.use'],
       voices: ['support'],
       connectors: ['crm', 'dispatch'],
       sections: ['agents', 'schedules', 'connections'],
@@ -358,13 +358,13 @@ describe('tenantAccess against packages/core (the host rule)', () => {
     expect(access.canReachConnector(user('olga@example.com'), 'notes')).toBe(false);
     expect(access.canReachConnector(undefined, 'notes')).toBe(false);
     // the installation's own services follow their capability or section, never a role's `connectors` (sam lists neither
-    // watch nor skills; olga lists dispatch nowhere and holds no dispatch.use; the member lists dispatch and holds no grant)
+    // watch nor skills; olga lists dispatch nowhere but holds browser.use, which is what the dispatch server's handoffs answer to; the member lists dispatch and holds no grant)
     expect(access.canReachConnector(user('sam@example.com'), 'dispatch')).toBe(true);
     // A handoff is a tool of each browser mount, not a server of its own, so a `handoff-*` name is an ordinary
-    // shared server now: only a role's `connectors` reaches it (sam's lists neither it nor `*`), and it no longer rides on dispatch.use
+    // shared server now: only a role's `connectors` reaches it (sam's lists neither it nor `*`), and it no longer rides on browser.use
     expect(access.canReachConnector(user('sam@example.com'), 'handoff-x')).toBe(false);
     expect(access.canReachConnector(user('boss@example.com'), 'handoff-x')).toBe(true);
-    expect(access.canReachConnector(user('olga@example.com'), 'dispatch')).toBe(false);
+    expect(access.canReachConnector(user('olga@example.com'), 'dispatch')).toBe(true);
     expect(access.canReachConnector(user('rando@example.com'), 'dispatch')).toBe(false);
     expect(access.canReachConnector(user('olga@example.com'), 'watch')).toBe(true);
     expect(access.canReachConnector(user('olga@example.com'), 'skills')).toBe(false);
@@ -372,7 +372,7 @@ describe('tenantAccess against packages/core (the host rule)', () => {
     expect(access.canReachConnector(user('sam@example.com'), 'artifacts')).toBe(false);
     // the first declared role that lists the email wins
     expect(access.accessOf(user('dup@example.com')).grants).toEqual(
-      new Set(['dispatch.use', 'repositories.add']),
+      new Set(['browser.use', 'browsers.add']),
     );
     expect(access.canUseVoice(user('dup@example.com'), 'other')).toBe(false);
     // a declared role with an empty voices list holds every voice
@@ -380,7 +380,7 @@ describe('tenantAccess against packages/core (the host rule)', () => {
     // everyone else is the member role, and an unnamed caller is a member too
     expect(access.canUseVoice(user('rando@example.com'), 'sales-bot')).toBe(false);
     expect(access.canUseVoice(user('rando@example.com'), 'support')).toBe(true);
-    expect(access.can(user('rando@example.com'), 'dispatch.use')).toBe(false);
+    expect(access.can(user('rando@example.com'), 'browser.use')).toBe(false);
     expect(access.can({ id: 'x' }, 'settings.read')).toBe(true);
     expect(access.can(null, 'settings.write')).toBe(false);
   });

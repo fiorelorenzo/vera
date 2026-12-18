@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { loadTenant } from "../tenant/tenant.mjs";
+import { loadTenant, parseTenantText } from "../tenant/tenant.mjs";
+import { renderSecrets } from "../render/render-env.mjs";
 import { FEATURE_PRESETS, INGRESS_KINDS, buildTenant, checkAnswers, credentialPlan, presetFeatures, tenantFiles } from "./scaffold.mjs";
 import { mountOfProfile } from "../services/browser-broker/profile-mount.mjs";
 
@@ -43,7 +44,7 @@ test("the defaults are neutral: a generic id and persona, the standard preset, t
   const tenant = load(base);
   assert.equal(tenant.id, "vera");
   assert.equal(tenant.persona.name, "Vera");
-  assert.equal(tenant.features.dispatch, true);
+  assert.equal(tenant.features.dispatch, false, "a new install is not given the coding agents");
   assert.equal(tenant.features.browser, false);
   assert.equal(tenant.features.skills, false, "skills needs a repository of its own: left to Settings");
   assert.equal(tenant.deploy.ingress.kind, "acme");
@@ -77,18 +78,55 @@ test("memory is in the standard and full presets: the owner's archive, the group
   assert.match(tenantFiles(buildTenant({ ...base, features: "minimal" }))["prompts/memory.md"], /keeps no long-term memory/);
 });
 
-test("an API key puts the key in the agents' environment; an address in front of it goes to the provider and to the agents too", () => {
+test("an API key is the provider's; an address in front of it goes to the provider", () => {
   const key = load(base);
-  assert.deepEqual(key.containerHarness.workerEnv, { ANTHROPIC_API_KEY: "ANTHROPIC_API_KEY" });
   assert.equal(key.models.providers[0].kind, "anthropic");
   assert.equal(key.models.providers[0].baseURL, undefined);
+  assert.equal(key.credentials.ANTHROPIC_ENDPOINT_URL, undefined);
   const proxied = load({ ...base, anthropicBaseUrl: "https://llm.example.test/" });
   assert.equal(proxied.models.providers[0].kind, "anthropic");
   assert.equal(proxied.models.providers[0].baseURL, "https://llm.example.test");
-  assert.deepEqual(proxied.containerHarness.workerEnv, { ANTHROPIC_API_KEY: "ANTHROPIC_API_KEY", ANTHROPIC_BASE_URL: "ANTHROPIC_ENDPOINT_URL" });
   assert.ok(proxied.credentials.ANTHROPIC_API_KEY && proxied.credentials.ANTHROPIC_ENDPOINT_URL);
   assert.equal(proxied.models.services.research, undefined, "an endpoint in front of the key may not carry the search tool");
   assert.ok(key.models.services.research);
+});
+
+test("a fresh scaffold names no delegation: no dispatch feature, server, key, harness or sender, and no voice that delegates", () => {
+  for (const features of FEATURE_PRESETS) {
+    const tenant = buildTenant({ ...base, features, browserEgress: features === "full" ? ["example.com"] : [] });
+    const text = tenantFiles(tenant)["tenant.yaml"];
+    assert.equal(tenant.features.dispatch, false, features);
+    assert.equal(tenant.containerHarness, undefined, features);
+    assert.equal(tenant.dispatch, undefined, features);
+    assert.equal(tenant.servers.some((server) => server.name === "dispatch"), false, features);
+    assert.equal(tenant.credentials.DISPATCH_API_KEY, undefined, features);
+    assert.equal(tenant.credentials.DISPATCH_INBOX_TOKEN, undefined, features);
+    assert.doesNotMatch(text, /containerHarness|DISPATCH_|delegat/i, features);
+    assert.doesNotMatch(tenant.voices[0].description, /delegat/i, features);
+  }
+  assert.deepEqual(buildTenant(base).inbox.senders.map((sender) => [sender.name, sender.tokenRef]), [["inbox", "INBOX_TOKEN"]]);
+});
+
+test("an install made before the rename keeps its sender `dispatch` and DISPATCH_INBOX_TOKEN: it loads and its token is still the head's", () => {
+  const clientsDir = mkdtempSync(join(tmpdir(), "scaffold-clients-"));
+  const outDir = mkdtempSync(join(tmpdir(), "scaffold-out-"));
+  try {
+    const tenant = buildTenant(base);
+    tenant.inbox.senders = [{ name: "dispatch", tokenRef: "DISPATCH_INBOX_TOKEN", userId: "65f0c0ffee0000000000abcd" }];
+    delete tenant.credentials.INBOX_TOKEN;
+    tenant.credentials.DISPATCH_INBOX_TOKEN = "dispatch-inbox.token";
+    tenant.features.dispatch = true;
+    const loaded = parseTenantText(tenantFiles(tenant)["tenant.yaml"], "tenant.yaml");
+    assert.deepEqual(loaded.inbox.senders, [{ name: "dispatch", tokenRef: "DISPATCH_INBOX_TOKEN", userId: "65f0c0ffee0000000000abcd" }]);
+    mkdirSync(join(clientsDir, loaded.id), { recursive: true });
+    for (const file of Object.values(loaded.credentials)) writeFileSync(join(clientsDir, loaded.id, file), `${file}-value\n`);
+    const written = readFileSync(renderSecrets(loaded, { clientsDir, outDir }).path, "utf8");
+    assert.match(written, /^TENANT_INBOX_TOKENS=\{"dispatch-inbox.token-value":"65f0c0ffee0000000000abcd"\}$/m);
+    assert.doesNotMatch(written, /^DISPATCH_INBOX_TOKEN=/m);
+  } finally {
+    rmSync(clientsDir, { recursive: true, force: true });
+    rmSync(outDir, { recursive: true, force: true });
+  }
 });
 
 test("the full preset has a browser whose allowed hosts are the answer and nothing else", () => {

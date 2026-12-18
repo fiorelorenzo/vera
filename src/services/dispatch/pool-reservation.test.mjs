@@ -16,11 +16,12 @@ mkdirSync(join(home, ".cache/tmp"), { recursive: true });
 mkdirSync(join(home, ".local/state/agent-pickup/runs"), { recursive: true });
 
 const tenant = buildTenant({ domain: "vera.example.test", adminEmail: OWNER.email, adminUserId: OWNER.userId, features: "standard" });
+tenant.features.dispatch = true;
 tenant.features.subscriptionProxy = true;
 tenant.features.settings = true;
 tenant.credentials.SETTINGS_API_KEY ??= "settings.token";
-// Ann is a person with a role that may give assignments; the owner may as an administrator.
-tenant.roles = [{ name: "team", capabilities: {}, members: ["ann@example.com"], grants: ["dispatch.use"] }];
+// Ann is a person with a role that may read the runs (`settings.write`); the owner may as an administrator.
+tenant.roles = [{ name: "team", capabilities: {}, members: ["ann@example.com"], grants: ["settings.write"] }];
 for (const [rel, text] of Object.entries(tenantFiles(tenant))) {
   mkdirSync(dirname(join(tenantDir, rel)), { recursive: true });
   writeFileSync(join(tenantDir, rel), text);
@@ -113,16 +114,3 @@ test("another person's accounts are not this person's: each caller is asked as t
   assert.deepEqual(asked, [], "a person whose identity carries no id cannot be asked for, so none of the owner's is borrowed for them");
 });
 
-test("the installation's key still serves omp for a person with no account", () => {
-  forget();
-  const file = join(clients, tenant.id, tenant.credentials.ANTHROPIC_API_KEY);
-  held[OWNER.userId] = { claude: false, codex: false };
-  assert.match(refusal(), /no account to spend/, "no account and no key");
-  writeFileSync(file, `sk-ant-${"k".repeat(20)}\n`);
-  forget();
-  try {
-    assert.equal(refusal(), null, "API keys keep working for a person with no account");
-  } finally {
-    rmSync(file, { force: true });
-  }
-});

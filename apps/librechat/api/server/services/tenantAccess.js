@@ -29,20 +29,17 @@ const CAPABILITIES = Object.freeze([
   'settings.write',
   'credentials.write',
   'users.manage',
-  'dispatch.use',
   'browser.use',
   'skills.create',
   'connectors.add_supported',
   'connectors.add_custom',
   'browsers.add',
-  'repositories.add',
   'secrets.write',
 ]);
 /** What a grant holds besides itself (`IMPLIED` in `src/tenant/capabilities.mjs`). */
 const IMPLIED = Object.freeze({
   'settings.write': ['connectors.add_supported', 'connectors.add_custom', 'browsers.add'],
   'browser.use': ['browsers.add'],
-  'dispatch.use': ['repositories.add'],
 });
 /** `grants` and what they imply, as a set. */
 function withImplied(grants) {
@@ -117,7 +114,7 @@ const NOBODY = Object.freeze({
  */
 const PLAIN = Object.freeze({
   kind: 'member',
-  grants: new Set(['dispatch.use', 'browser.use', 'skills.create']),
+  grants: new Set(['browser.use', 'skills.create']),
   voices: [ALL],
   connectors: [ALL],
   sections: null,

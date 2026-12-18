@@ -32,11 +32,8 @@ import { serviceChanges } from "./feature-services.mjs";
 import { isBearerRef } from "./browser-mounts.mjs";
 import { describeChange, languageOf, say, subjectFor } from "./text.mjs";
 import { accessOf, normalizeEmail } from "../../tenant/capabilities.mjs";
-import { capsLoosenedBeyond } from "../../tenant/approval.mjs";
 import { StoreError } from "./store.mjs";
 import { createBrowsers } from "./browsers.mjs";
-import { createRepos } from "./repos.mjs";
-import { createGithub } from "./github.mjs";
 import { createConnectorTest } from "./connector-test.mjs";
 import { catalog as shippedCatalog } from "./connector-catalog/index.mjs";
 import { isDatabaseServer } from "./connector-catalog/database.mjs";
@@ -104,7 +101,7 @@ const maxClass = (a, b) => (CLASS_ORDER.indexOf(a) >= CLASS_ORDER.indexOf(b) ? a
  *   in the service, `wire.mjs`); without it there is none and the browser flow answers "not enabled". `connectorCatalog` is the catalog of supported connectors, `connector-catalog/index.mjs`'s `catalog` unless a test stands in its own: `{ match(server) }` is what `connector-adds.mjs` needs to tell a supported addition from a custom one, and the wizards' doors also use `entries()`, `get(id)` and `logo(id)`. `connectorTransport` and `modelTransport`
  *   stand in for `https.request` in a test (the connector test, the discovery probe and the logo lookup; the model providers' test call and list); `proxyFetch` stands in for `fetch` toward the subscription proxy's model list.
  */
-export function createSettings({ tenantId, tenantDir, store, audit, jobs, executor, scratchDir, can, env = process.env, resolveHost, browserProfilesFor = () => ({ list: async () => notEnabled("Browser profiles are not available here.") }), dispatchStatus = async () => null, connectorCatalog = shippedCatalog, githubTransport, githubNow, connectorTransport, modelTransport, proxyFetch, broker = createBrokerClient({ env }) }) {
+export function createSettings({ tenantId, tenantDir, store, audit, jobs, executor, scratchDir, can, env = process.env, resolveHost, browserProfilesFor = () => ({ list: async () => notEnabled("Browser profiles are not available here.") }), connectorCatalog = shippedCatalog, connectorTransport, modelTransport, proxyFetch, broker = createBrokerClient({ env }) }) {
   const lock = new Mutex();
   const credentials = createCredentials({ env });
   const testLog = openTestLog({ file: join(scratchDir, "model-tests.json") });
@@ -367,7 +364,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
       // Whoever may manage users may not hand out what they do not hold: no new grant, no new membership of a role that holds more,
       // no promotion to the administrators, and not a new owner.
       if (verdict.paths.some((path) => path[0] === "roles" || path[0] === "access")) {
-        const beyond = [...grantedBeyond(tenantNow, verdict.tenant, (cap) => can(tenantNow, caller.email, cap)), ...capsLoosenedBeyond(tenantNow, verdict.tenant, caller.email)];
+        const beyond = grantedBeyond(tenantNow, verdict.tenant, (cap) => can(tenantNow, caller.email, cap));
         if (beyond.length > 0) throw new ChangeError(`you can only give what you hold yourself; this change would give ${beyond.join(", ")}`, { code: "forbidden", status: 403, problems: beyond.map((cap) => ({ path: "roles", message: `${cap} is not yours to give` })) });
       }
     }
@@ -569,10 +566,6 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
   // Logos: one fetcher for connectors and sites, behind the address policy of the connector test; its cache lives as long as this service.
   const logos = createLogos({ ...(resolveHost ? { resolveHost } : {}), ...(connectorTransport ? { transport: connectorTransport } : {}) });
   const browsers = createBrowsers({ file: join(scratchDir, "browser-profiles.json"), audit, tenantNow: async () => (await current()).tenant, can, adapterFor: browserProfilesFor, current, change, logos, log: (line) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...line })}\n`) });
-  // The repositories the coding agents work on: a change to `dispatch.repos` made through `change`, and how each stands, from the dispatch service.
-  // The installation's GitHub App and each person's own GitHub (`github.mjs`): its records are the service's own files, not the tenant file, so connecting or refreshing is no change.
-  const github = createGithub({ current, need, can, head: () => store.head(), audit, tenantId, dir: join(scratchDir, "github"), env, ...(githubTransport ? { transport: githubTransport } : {}), ...(githubNow ? { now: githubNow } : {}), log: (line) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...line })}\n`) });
-  const repos = createRepos({ current, need, change, head: () => store.head(), can, dispatchStatus, githubView: github.reposView });
   // What a person sees of the connectors and browsers that are theirs, and the one change they make to them (`connections.mjs`).
   const connections = createConnections({ current, can, change, undo, head: () => store.head(), credentials, connectorChecks, jobs, browsers, record: recordConnectorCheck, audit, history: () => store.history({ limit: 500 }) });
   // The connectors a connected machine of a person receives, asked by the head's relay (`machine-connectors.mjs`).
@@ -1011,5 +1004,5 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
     });
   }
 
-  return { state, schema, textFile, imageFile, tools, history, diff, audit: auditLog, jobs: jobList, job, change, undo, importText, retry, browsers, connections, machineConnectors, secrets, repos, github, connectorLogo, connectorCatalogView, connectorCatalogLogo, discoverConnector, proposeTools, classifyConnector, recordConnectorCheck, keepCheck: (name, body) => connectorChecks.record(name, body), testConnector, testModel, refreshModels, listPlanModels, catalogAction, scheduleModelRefresh, stopModelRefresh: () => catalog.stop(), scheduleBrowserAccounts: (options) => browsers.start(options), stopBrowserAccounts: () => browsers.stop() };
+  return { state, schema, textFile, imageFile, tools, history, diff, audit: auditLog, jobs: jobList, job, change, undo, importText, retry, browsers, connections, machineConnectors, secrets, connectorLogo, connectorCatalogView, connectorCatalogLogo, discoverConnector, proposeTools, classifyConnector, recordConnectorCheck, keepCheck: (name, body) => connectorChecks.record(name, body), testConnector, testModel, refreshModels, listPlanModels, catalogAction, scheduleModelRefresh, stopModelRefresh: () => catalog.stop(), scheduleBrowserAccounts: (options) => browsers.start(options), stopBrowserAccounts: () => browsers.stop() };
 }

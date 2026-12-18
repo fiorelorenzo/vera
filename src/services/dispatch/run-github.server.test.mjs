@@ -38,7 +38,7 @@ const readRun = (identifier) => JSON.parse(readFileSync(join(RUNS, `${identifier
 
 before(async () => {
   fake = await startFakeSettings({ identityKey: KEY });
-  writeTenant(tenantDir, { dispatch: [`repoRoots: ["${join(home, "projects")}"]`, "repos:", "  - url: https://github.com/acme/widgets"] });
+  writeTenant(tenantDir);
   const file = join(tenantDir, "tenant.yaml");
   const text = readFileSync(file, "utf8");
   assert.match(text, /^credentials:\n/m);
@@ -160,35 +160,3 @@ test("open_pull_request is listed on a run that works on a covered repository on
   assert.equal((await server.call("/worker/task-plain", "open_pull_request", { title: "t" })).isError, true);
 });
 
-test("a reservation on a repository of dispatch.repos is refused with the Settings service's words, unchanged, and nothing is reserved", async () => {
-  const words = "Connect your own GitHub from Settings, Repositories, before an agent can work on acme/widgets for you.";
-  fake.rules.access = () => ({ allowed: false, code: "not_connected", message: words });
-  // The runs the tests above wrote would fill the cap.
-  for (const file of readdirSync(RUNS)) rmSync(join(RUNS, file));
-  const before = readdirSync(RUNS).sort();
-  const alice = { userId: USERS.alice.uid, email: USERS.alice.email, isOwner: false, via: "identity" };
-  // `dispatchTask` blocks its process while the reservation subprocess runs, so it runs in a process of its own and this one keeps answering as the Settings service.
-  const script = `const d = await import(${JSON.stringify(pathToFileURL(join(HERE, "dispatch.mjs")).href)}); try { console.log(JSON.stringify({ ok: d.dispatchTask({ repo: "widgets", task: "Fix it", caller: ${JSON.stringify(alice)} }) })); } catch (e) { console.log(JSON.stringify({ error: e.message })); } process.exit(0);`;
-  const outcome = await new Promise((resolve) => execFile(process.execPath, ["--input-type=module", "-e", script], { env: process.env }, (_error, out) => resolve(JSON.parse(out.trim().split("\n").pop()))));
-  assert.equal(outcome.error, words, "the service's sentence, as it said it");
-  assert.deepEqual(readdirSync(RUNS).sort(), before, "no run record was written");
-  assert.deepEqual(fake.requests.map((r) => ({ path: r.path, uid: r.uid, email: r.email, body: r.body })), [{ path: "/v1/github/access", uid: USERS.alice.uid, email: USERS.alice.email, body: { repo: "acme/widgets", host: "github.com" } }]);
-});
-
-test("list_repos marks a covered repository for the person asking: Settings' words when blocked, 'unknown' when it cannot be asked, nothing for a repository the app does not cover", async () => {
-  const dispatch = await import("./dispatch.mjs");
-  const alice = { userId: USERS.alice.uid, email: USERS.alice.email, isOwner: false, via: "identity" };
-  fake.rules.access = () => ({ allowed: false, code: "not_installed", message: "Install the app on acme/widgets." });
-  const [row] = await dispatch.listTrackedRepos({ caller: alice });
-  assert.equal(row.repo, "widgets");
-  assert.deepEqual(row.github, { state: "blocked", code: "not_installed", message: "Install the app on acme/widgets." });
-  fake.rules.access = () => ({ allowed: true, code: "ok", message: "" });
-  const bob = { userId: USERS.bob.uid, email: USERS.bob.email, isOwner: false, via: "identity" };
-  assert.deepEqual((await dispatch.listTrackedRepos({ caller: bob }))[0].github, { state: "ready" });
-  const handPlaced = join(home, "projects", "hand-placed");
-  mkdirSync(handPlaced, { recursive: true });
-  execFileSync("git", ["init", "-q", handPlaced]);
-  const rows = await dispatch.listTrackedRepos({ caller: bob });
-  assert.equal(rows.find((r) => r.repo === "hand-placed").github, undefined, "a repository the app does not cover is not marked");
-  rmSync(handPlaced, { recursive: true, force: true });
-});

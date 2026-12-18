@@ -4,7 +4,6 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DispatchSettingsSchema } from "../tenant/tenant.mjs";
 import { DEFAULTS, createWorkerRunner, scanRepos, setupCommandFor } from "./worker-runner.mjs";
 import { createLinear } from "./linear-api.mjs";
 import { pinFile, readPin } from "./worktree-pin.mjs";
@@ -35,13 +34,6 @@ function sandbox() {
   const runner = (given = {}, deps = {}) => createWorkerRunner({ worktreeRoot: join(root, "wt"), repoRoots: [join(root, "projects")], ...given }, { home: root, tmpDir: join(root, "tmp"), agentContainer: { image: "vera-worker:test", network: "vera-agents", tenantId: "t" }, ...deps });
   return { root, repo, runner, cleanup: () => removeStaged(root) };
 }
-
-test("the runner defaults are the tenant schema's defaults", () => {
-  // `agent` is what an assignment's omp is configured with (`omp-config.mjs`), read from the tenant afresh at each run; `approval` is each person's to set and the dispatch service's to read (`dispatch.mjs`): the runner is handed neither with its own settings.
-  const { linearTokenFile, linearTeamId, agent, approval, ...fromSchema } = DispatchSettingsSchema.parse({});
-  assert.deepEqual(fromSchema, DEFAULTS);
-  assert.equal(approval.mode, "yolo", "what a person starts from");
-});
 
 test("the runner has the methods dispatch calls", () => {
   const r = createWorkerRunner();
@@ -542,7 +534,7 @@ test("a run is given its person's library: skills where omp reads skills, rules 
     removeStaged(person);
     removeStaged(cdir);
 
-    // The tenant's `skillTrees.workers: false` leaves the product's skills out and not the person's: their directory is still the overlay's. A research run is given none of it.
+    // A run with `product: false` leaves the product's skills out and not the person's: their directory is still the overlay's. A research run is given none of it.
     await start({ workerSkills: false });
     assert.match(readFileSync(configs[1].settings.skills.ompConfig, "utf8"), new RegExp(JSON.stringify(person).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
     assert.doesNotMatch(readFileSync(configs[1].settings.skills.ompConfig, "utf8"), /skills\/shared/);

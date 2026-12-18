@@ -31,8 +31,6 @@ export const CAPABILITY = {
   addSupported: "connectors.add_supported",
   addCustom: "connectors.add_custom",
   addBrowser: "browsers.add",
-  // A repository of one's own (`repos.mjs`, `personal.mjs`); `dispatch.use` holds it.
-  addRepo: "repositories.add",
   // name a key a machine may read, grant it, set its value (`secrets.mjs`); reading one is the grant on the key, never this.
   secrets: "secrets.write",
 };
@@ -104,10 +102,6 @@ const RULES = [
   ["models.providers[].grants", CAPABILITY.users],
   // When the guard tells the administrators (`spend.alerts`); the allowance itself (`spend.perUser`) stays the operator's.
   ["spend.alerts", CAPABILITY.write],
-  // The repositories the install clones for the coding agents (`dispatch.repos`). The host they may come from (`dispatch.repoHost`) and the rest of `dispatch` stay the operator's.
-  ["dispatch.repos", CAPABILITY.write],
-  // What the coding agent does in an assignment (its models by role, thinking level, memory, standing instructions, skills): read afresh as each run starts. The rest of `dispatch` stays the operator's.
-  ["dispatch.agent", CAPABILITY.write],
   // When the memory cleanup runs and how old an experience may get. `memory.loopbackPorts` (a port of the machine) stays the operator's.
   ["memory.cleanup", CAPABILITY.write],
   ["credentials", CAPABILITY.credentials],

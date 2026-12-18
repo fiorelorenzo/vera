@@ -1,7 +1,7 @@
 // The dispatch side's client of the Settings service's GitHub routes, and the clone token path (the repository sync and the fetch a run makes before it cuts its worktree).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createCloneTokens, createGithubSettings, createSkillsAuth } from "./github-settings.mjs";
+import { createCloneTokens, createGithubSettings } from "./github-settings.mjs";
 import { cloneTokensFor } from "./github-settings.mjs";
 import { verifyIdentity } from "../secrets/identity.mjs";
 
@@ -83,33 +83,3 @@ test("the fetch before a worktree: a repository of dispatch.repos gets its clone
   assert.equal((await clone({ remoteUrls: ["https://github.com/acme/widgets"] })).token, "ghs_clone_1", "and back: the held one");
 });
 
-test("the skills token is asked for with the skills service's own bearer and no identity, held until ten minutes before it expires, and a refusal is held five minutes and thrown with Settings' own words", async () => {
-  let clock = Date.parse("2026-11-20T10:00:00Z");
-  let answer = (n) => ({ status: 200, body: { token: `ghs_skills_${n}`, expiresAt: new Date(clock + 60 * MINUTE).toISOString() } });
-  const seen = [];
-  const fetchFn = async (url, init) => {
-    seen.push({ url, init });
-    const { status, body } = answer(seen.length);
-    return { status, text: async () => JSON.stringify(body) };
-  };
-  const auth = createSkillsAuth({ tenant, key: () => "skills-bearer", fetchFn, now: () => clock });
-  assert.equal(await auth(), "ghs_skills_1");
-  assert.equal(seen[0].url, "http://settings.test:9100/v1/github/skills-token");
-  assert.equal(seen[0].init.headers.authorization, "Bearer skills-bearer");
-  assert.equal(seen[0].init.headers["x-vera-identity"], undefined, "it signs no one's identity");
-  assert.equal(seen[0].init.body, undefined, "the tenant's own skills repository is Settings' to name, never this side's");
-  clock += 49 * MINUTE;
-  assert.equal(await auth(), "ghs_skills_1");
-  assert.equal(seen.length, 1);
-  clock += 2 * MINUTE;
-  answer = () => ({ status: 404, body: { ok: false, code: "not_installed", message: "Install the app on acme/skills." } });
-  await assert.rejects(auth(), /Install the app on acme\/skills\./);
-  await assert.rejects(auth(), /Install the app on acme\/skills\./);
-  await assert.rejects(auth(), /Install the app on acme\/skills\./);
-  assert.equal(seen.length, 2, "three pushes' asks, one request");
-  clock += 6 * MINUTE;
-  answer = (n) => ({ status: 200, body: { token: `ghs_skills_${n}`, expiresAt: new Date(clock + 60 * MINUTE).toISOString() } });
-  assert.equal(await auth(), "ghs_skills_3", "asked again after the window");
-  const down = createSkillsAuth({ tenant, key: () => "k", fetchFn: async () => { throw new Error("ECONNREFUSED"); } });
-  await assert.rejects(down(), /Settings service could not be reached/);
-});

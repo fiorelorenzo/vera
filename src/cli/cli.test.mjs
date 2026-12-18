@@ -609,9 +609,9 @@ test("checkSkills: passes only when the repo pushes, is clean, every voice has a
   assert.match((await run({ ...healthyStatus, repo: { lastPushOk: false, lastPushError: "rejected" } })).reason, /cannot push: rejected/);
   const bare = { ...healthyStatus, repo: { lastPushOk: false, lastPushError: "fatal: could not read Username for 'https://github.com'" } };
   assert.match((await run(bare)).reason, /holds no GitHub credential: create a fine-grained GitHub token for the skills repository .* name it in skills\.tokenRef/, "the way out is named");
-  assert.doesNotMatch((await run(bare)).reason, /GitHub app/, "without Settings the App is not offered");
+  assert.doesNotMatch((await run(bare)).reason, /GitHub app/, "the App is gone: it is not offered");
   const withSettings = { ...skillsTenant, features: { skills: true, settings: true }, skills: { port: 8323, repo: "acme/skills" } };
-  assert.match((await checkSkills(withSettings, { tokenFn: () => "t", fetchFn: statusOf(bare) })).reason, /fine-grained GitHub token for acme\/skills .*skills\.tokenRef.*or have an administrator install the installation's GitHub app on that repository/);
+  assert.doesNotMatch((await checkSkills(withSettings, { tokenFn: () => "t", fetchFn: statusOf(bare) })).reason, /GitHub app/, "not even with Settings on");
   assert.match((await run({ ...healthyStatus, repo: { lastPushOk: true, dirty: true } })).reason, /uncommitted/);
   assert.match((await run({ ...healthyStatus, agents: ["chat"] })).reason, /acme/);
   assert.match((await run({ ...healthyStatus, learner: null })).reason, /learner is not running/);
@@ -633,7 +633,7 @@ test("checkSkills: a tenant with no repo reports local, and a tokenRef without a
   assert.equal(remote.reason, undefined, "a tenant with a repo is reported as before");
 });
 
-test("checkSkills: a skills.tokenRef whose credential holds no value is a fail that names it when Settings' App is no fallback, and does not stop the row when it is", async () => {
+test("checkSkills: a skills.tokenRef whose credential holds no value is a fail that names it, whether or not Settings is on", async () => {
   const named = { ...skillsTenant, skills: { port: 8323, repo: "acme/skills", tokenRef: "CONN_SKILLS_PUSH" }, credentials: { ...skillsTenant.credentials, CONN_SKILLS_PUSH: "skills-push.token" } };
   const calls = [];
   const fetchFn = async (...args) => (calls.push(args), statusOf(healthyStatus)());
@@ -644,9 +644,9 @@ test("checkSkills: a skills.tokenRef whose credential holds no value is a fail t
   const unreadable = await checkSkills(named, { tokenFn: () => "t", fetchFn, pushTokenFn: () => { throw Object.assign(new Error("gone"), { code: "ENOENT" }); } });
   assert.match(unreadable.reason, /CONN_SKILLS_PUSH, which holds no value/);
   assert.equal((await checkSkills(named, { tokenFn: () => "t", fetchFn: statusOf(healthyStatus), pushTokenFn: () => "github_pat_x\n" })).status, "pass");
-  // With Settings on, the App's token is the fallback: the service's own push result decides.
-  const withApp = { ...named, features: { skills: true, settings: true } };
-  assert.equal((await checkSkills(withApp, { tokenFn: () => "t", fetchFn: statusOf(healthyStatus), pushTokenFn: () => "" })).status, "pass");
+  // The App is no fallback any more: with Settings on, an empty credential is the same fail.
+  const withSettings = { ...named, features: { skills: true, settings: true } };
+  assert.equal((await checkSkills(withSettings, { tokenFn: () => "t", fetchFn: statusOf(healthyStatus), pushTokenFn: () => "" })).status, "fail");
 });
 
 test("checkOpenIdConfig: skipped, not applicable for any auth.kind but google-sso", async () => {

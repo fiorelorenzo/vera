@@ -18,7 +18,7 @@ access:
 roles:
   - name: sales
     members: [sam@example.com]
-    grants: [dispatch.use]
+    grants: [browser.use]
     voices: [support]
     connectors: [crm]
 servers:
@@ -28,7 +28,7 @@ servers:
     memory: personal                 # one archive per person; the memory gate binds it
 ```
 
-Every field has a label, a help text in Italian and English, a group and a restart class in `src/tenant/tenant-fields.mjs`. What the schema refuses: an `access` block with no `owner`; a role or `member` naming a voice or connector the tenant does not have; `grants`, `sections`, `models` or `approval` on the `admin: true` role (it holds everything); `servers[].owner` on a service of the installation (`dispatch`, `escalation`, a memory server, `skills`, `watch`, `pages`, `artifacts`) or absent on a browser mount; `scope: user` on anything but a personal memory server; a person who is a member of two roles.
+Every field has a label, a help text in Italian and English, a group and a restart class in `src/tenant/tenant-fields.mjs`. What the schema refuses: an `access` block with no `owner`; a role or `member` naming a voice or connector the tenant does not have; `grants`, `sections`, or `models` on the `admin: true` role (it holds everything); `servers[].owner` on a service of the installation (`dispatch`, `escalation`, a memory server, `skills`, `watch`, `pages`, `artifacts`) or absent on a browser mount; `scope: user` on anything but a personal memory server; a person who is a member of two roles.
 
 ## Who a person is: the signed identity
 
@@ -58,16 +58,14 @@ A role edited in the file applies to the next call, and nothing the head signs c
 | `settings.write` | change features, voices, connectors, appearance; undo |
 | `credentials.write` | set, replace or remove a credential (never read back) |
 | `users.manage` | change who holds which role; make invite and reset links |
-| `dispatch.use` | start coding agents, see and answer one's own runs, gates and questions |
 | `browser.use` | use one's own browser profiles, their panel and "take control" |
 | `skills.create` | write personal skills on the head's Skills page; off for the built-in member role, on for administrators |
 | `connectors.add_supported` | add a connector from the catalog of supported services |
 | `connectors.add_custom` | add a connector by its address |
 | `browsers.add` | make a new, empty browser profile (using it is `browser.use`) |
-| `repositories.add` | add a repository of one's own; only its owners are offered it |
 | `secrets.write` | name a key a connected machine may read, say which machines and which person may, and set its value; reading a key needs the grant on the key, never this capability |
 
-Some grants hold others, so no installation loses anything when a capability is split out: `settings.write` holds `connectors.add_supported`, `connectors.add_custom` and `browsers.add`; `browser.use` holds `browsers.add`; `dispatch.use` holds `repositories.add`. The rule is `IMPLIED` in `src/tenant/capabilities.mjs`, and the head carries the same table (a spec compares the two). In the Settings area, People and roles shows such a switch ticked and fixed, naming the grant that holds it.
+Some grants hold others, so no installation loses anything when a capability is split out: `settings.write` holds `connectors.add_supported`, `connectors.add_custom` and `browsers.add`; `browser.use` holds `browsers.add`. The rule is `IMPLIED` in `src/tenant/capabilities.mjs`, and the head carries the same table (a spec compares the two). In the Settings area, People and roles shows such a switch ticked and fixed, naming the grant that holds it.
 
 `can(tenant, who, capability)` is the one question every surface asks. The `settings.*`, `credentials.write` and `users.manage` grants are always read from the file. `canUseVoice` and `canUseConnector` answer for a role's `voices` and `connectors`.
 
@@ -91,7 +89,6 @@ A voice with `owner: <email>` is that person's alone: nobody else sees it in the
 Each role and `access.member` carry:
 
 - **`sections`**: the parts of Vera its people see: `agents` (only with `personal`), `skills`, `schedules` (scheduled chats), `files`, `connections` (the Connections page: a person's own connectors, the ones they sign in to, their own browsers), `artifacts`, `memory`, `approvals`. Unset is every section; `[]` is chats only. The owner and the admin role see everything. Chats, the browser panel (`browser.use`) and the task tray (`dispatch.use`) are not sections.
-- **`approval`**: `maxMode`, the most permissive approval mode (`always-ask-cached`, `always-ask`, `write`, `yolo`) its people may choose for their own assignments, and `allowPatterns: false` to take away the shell commands they could list as never asking. A person sets their own from their own settings page and the role only bounds it. Unset, nothing is held back.
 - **`models`**: the models, as `<provider id>/<model id>`, its people may pick besides their voice's own. Empty is the voice's own model only; the owner and the admin role may pick every model. The head answers the person's allowed models and choices in `/api/config` and enforces them at execution.
 - **`voicePicker`**: whether its people see the voice picker. Off by default for every role, so a new member can ask anything before understanding voices. With it off the person's start voice is the voice marked `softDefault` when their role holds it, else the first voice the role holds; every new chat opens on it. The server does not trust the screen: a request that starts a new conversation on any other voice is refused with 403 `tenant_voice_picker_off`, and is not moved to the default voice instead. A conversation that already exists keeps working on its own voice. A scheduled chat the head's scheduler fires keeps running on its stored voice; where one is saved, a person with the picker off may give it only their start voice. Turning the switch on brings the picker back on the next load.
 
@@ -125,7 +122,7 @@ Two more kinds of skill sit beside them. The team's skills are written by an adm
 | Surface | How it is scoped | Where |
 | --- | --- | --- |
 | Runs (list, output, answer, send, the head's per-conversation list and transcripts) | stamped `userId` on reserve and filtered by ownership; the cap on live runs stays global | `src/services/dispatch/` |
-| Gates and handoffs | the gate carries `userId` (a run's gate takes the run's); the head's gate routes check the key, the identity (audience `escalation`, `dispatch.use`) and that the run is the caller's | `src/services/escalation/gate-store.mjs`, `src/services/escalation/head-gate-route.mjs` |
+| Gates and handoffs | the gate carries `userId` (a run's gate takes the run's); the head's gate routes check the key, the identity (audience `escalation`, `settings.write` while runs still finish) and that the run is the caller's | `src/services/escalation/gate-store.mjs`, `src/services/escalation/head-gate-route.mjs` |
 | Pushes | subscriptions and presence are filtered by recipient; an entry with no `userId` is the owner's; a post goes through the recipient's own inbox sender and refuses rather than borrow another's | `src/services/notify/librechat-say.mjs` |
 | Browser questions | keyed to the signed identity; a decision is accepted only from the user asked | `src/services/escalation/browser-gate-route.mjs` |
 | Bot challenge, password request | go to the profile's owner (`servers[].owner`, then `inbox.senders[].email` or `access.ownerUserId` to a user id); no owner or no id means refused | `src/services/escalation/profile-recipient.mjs` |

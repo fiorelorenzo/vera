@@ -23,7 +23,7 @@ import type { Scope } from '../people/ops';
 const config = {
   access: { owner: 'Owner@Example.com' },
   roles: [
-    { name: 'Sales', members: ['sam@example.com', 'Kim@example.com'], grants: ['dispatch.use'] },
+    { name: 'Sales', members: ['sam@example.com', 'Kim@example.com'], grants: ['browser.use'] },
     { name: 'Boss', admin: true, members: [] },
     { name: 'Empty', grants: [] },
   ],
@@ -103,19 +103,17 @@ describe('role name validation', () => {
 });
 
 describe('capabilities', () => {
-  it('names the twelve in the order a person reads them, each with a name and a help key', () => {
+  it('names the ten in the order a person reads them, each with a name and a help key', () => {
     expect(CAPABILITIES).toEqual([
       'settings.read',
       'settings.write',
       'credentials.write',
       'users.manage',
-      'dispatch.use',
       'browser.use',
       'skills.create',
       'connectors.add_supported',
       'connectors.add_custom',
       'browsers.add',
-      'repositories.add',
       'secrets.write',
     ]);
     expect(CAPABILITIES.map((c) => capKey(c))).toEqual([
@@ -123,13 +121,11 @@ describe('capabilities', () => {
       'com_tenant_settings_cap_settings_write',
       'com_tenant_settings_cap_credentials_write',
       'com_tenant_settings_cap_users_manage',
-      'com_tenant_settings_cap_dispatch_use',
       'com_tenant_settings_cap_browser_use',
       'com_tenant_settings_cap_skills_create',
       'com_tenant_settings_cap_connectors_add_supported',
       'com_tenant_settings_cap_connectors_add_custom',
       'com_tenant_settings_cap_browsers_add',
-      'com_tenant_settings_cap_repositories_add',
       'com_tenant_settings_cap_secrets_write',
     ]);
     expect(capKey('users.manage', '_help')).toBe('com_tenant_settings_cap_users_manage_help');
@@ -141,9 +137,9 @@ describe('capabilities', () => {
       'browser.use',
     ]);
     expect(grantsOf(undefined)).toEqual([]);
-    expect(grantsOf(['dispatch.use', 'settings.write'])).toEqual([
+    expect(grantsOf(['browser.use', 'settings.write'])).toEqual([
       'settings.write',
-      'dispatch.use',
+      'browser.use',
     ]);
   });
 });
@@ -155,8 +151,6 @@ describe('what a grant already holds', () => {
     );
     expect(heldBy('browsers.add', ['browser.use'])).toBe('browser.use');
     expect(heldBy('browsers.add', ['browser.use', 'settings.write'])).toBe('settings.write');
-    expect(heldBy('repositories.add', ['dispatch.use'])).toBe('dispatch.use');
-    expect(heldBy('repositories.add', ['settings.write'])).toBeUndefined();
   });
 
   it('leaves an addition switchable for a role that holds neither', () => {

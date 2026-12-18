@@ -41,7 +41,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadTenant } from "../../tenant/tenant.mjs";
 import { createAuthorizer } from "../../secrets/identity-service.mjs";
-import { can, canUseRepo } from "../../tenant/capabilities.mjs";
+import { can } from "../../tenant/capabilities.mjs";
 import { tenantId } from "../../tenant/tenant-dir.mjs";
 import { browserProfilesFor } from "../../browsers/for-tenant.mjs";
 // The handoff tools moved to the escalation service (`escalation/handoff-mcp.mjs`); this server answers the same ones on the addresses a tenant file rendered before the move
@@ -92,7 +92,7 @@ function currentTenant() {
 const PATH = "/mcp";
 const HEAD_PATH = "/head";
 // Where the repositories added from Settings stand (cloning, ready, failed), for the Settings service. Read only; the one holder of
-// `settings.read` may ask, as the person it signs the request for; so may a holder of `repositories.add`, who is told only about the repositories offered to them.
+// `settings.read` may ask, as the person it signs the request for.
 const REPOS_PATH = "/repos";
 let repoSync = null;
 const TOKEN_FILE = dispatchTokenFile(SERVED_TENANT);
@@ -136,10 +136,11 @@ const TOKEN = loadOrCreateToken();
 // person. No header is a 401, and every tool names the capability it needs. /worker/<id> is not behind this: it is a
 // run's own surface, bound to the URL it was handed, not to a person.
 const authorize = createAuthorizer({ tenant: currentTenant, tenantId: tenantId(), aud: "dispatch" });
-const DISPATCH_USE = "dispatch.use";
+// What a run is: `dispatch.use` is retired (LOR-1280), so the runs that are still finishing are the administrators', who hold `settings.write`; the service goes with the agents.
+const RUNS_USE = "settings.write";
 const BROWSER_USE = "browser.use";
 const TOOL_CAPABILITY = new Map([
-  ...["head_list_runs", "head_run_counts", "head_run_events", "head_run_output", "head_answer_run", "head_clear_run", "head_clear_finished_runs", "head_stop_run", "head_message_run", "head_subagent_message", "head_subagent_stop", "head_retry_run", "head_run_changes"].map((n) => [n, DISPATCH_USE]),
+  ...["head_list_runs", "head_run_counts", "head_run_events", "head_run_output", "head_answer_run", "head_clear_run", "head_clear_finished_runs", "head_stop_run", "head_message_run", "head_subagent_message", "head_subagent_stop", "head_retry_run", "head_run_changes"].map((n) => [n, RUNS_USE]),
   ...["request_handoff", "end_handoff", "head_request_handoff", "list_browser_profiles"].map((n) => [n, BROWSER_USE]),
 ]);
 const mayCall = (caller, name) => !TOOL_CAPABILITY.has(name) || can(currentTenant(), caller.email, TOOL_CAPABILITY.get(name));
@@ -586,7 +587,7 @@ async function handleMessage(msg, sessionId, run = null, handoffProfile = null, 
   }
   if (method === "tools/list") {
     const tools = isWorker ? workerTools(run) : head ? HEAD_TOOLS : handoffProfile ? handoffScopeTools(handoffProfile) : TOOLS;
-    // Only what this caller may call: a member with no `dispatch.use` is not shown a tool that would refuse them.
+    // Only what this caller may call: a member with no `browser.use` is not shown a tool that would refuse them.
     return { body: rpcResult(id, { tools: isWorker ? tools : tools.filter((t) => mayCall(caller, t.name)) }) };
   }
   if (method === "tools/call") {
@@ -753,15 +754,13 @@ const server = createServer(async (req, res) => {
     caller = checked.caller;
     if (url === REPOS_PATH) {
       const tenantNow = currentTenant();
-      const readsAll = can(tenantNow, caller.email, "settings.read");
-      const allowed = req.method === "GET" && (readsAll || can(tenantNow, caller.email, "repositories.add"));
-      const status = allowed ? (repoSync?.status() ?? { enabled: false, repos: [] }) : null;
+      const allowed = req.method === "GET" && can(tenantNow, caller.email, "settings.read");
       res.writeHead(allowed ? 200 : req.method === "GET" ? 403 : 405, { "content-type": "application/json", "cache-control": "no-store" });
-      res.end(JSON.stringify(allowed ? (readsAll ? status : { ...status, repos: (status.repos ?? []).filter((row) => canUseRepo(tenantNow, caller.email, row.name)) }) : { error: "forbidden" }));
+      res.end(JSON.stringify(allowed ? (repoSync?.status() ?? { enabled: false, repos: [] }) : { error: "forbidden" }));
       return;
     }
     // A caller who holds nothing this surface serves has no business with it at all.
-    const served = handoffProfile ? [BROWSER_USE] : [DISPATCH_USE, BROWSER_USE];
+    const served = handoffProfile ? [BROWSER_USE] : [RUNS_USE, BROWSER_USE];
     if (!served.some((cap) => can(currentTenant(), caller.email, cap))) {
       res.writeHead(403, { "content-type": "application/json" });
       res.end(JSON.stringify(rpcError(null, -32000, "forbidden")));

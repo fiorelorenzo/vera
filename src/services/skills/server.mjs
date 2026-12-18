@@ -17,7 +17,6 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { loadTenant } from "../../tenant/tenant.mjs";
 import { modelGatewayFor } from "../../providers/provider-gateway.mjs";
-import { createSkillsAuth } from "../../tenant/github-settings.mjs";
 import { credentialReader } from "../../secrets/credential-reader.mjs";
 import { createSkillsPushAuth } from "./push-auth.mjs";
 import { resolveCredentialPath } from "../../render/render-env.mjs";
@@ -69,11 +68,9 @@ const log = (event) => process.stdout.write(`${JSON.stringify({ at: new Date().t
 const gateway = modelGatewayFor(tenant);
 const complete = tenant.models.services.skills ? (args) => gateway.complete({ ...args, service: "skills" }) : null;
 
-// The push is made with the credential `skills.tokenRef` names (a fine-grained GitHub token for the skills repository, typed in Settings), else, while that holds no value or is not named, with the installation's GitHub App:
-// Settings alone holds the app's key and makes a token narrowed to the skills repository, for this service's own bearer: it holds no key that signs a person. A remote the operator pointed
-// elsewhere (a GitHub token is never given to another host) keeps the box's own git credentials, and so does a tenant with neither source.
-const appAuth = tenant.skills.repo && tenant.features.settings ? createSkillsAuth({ tenant, key: () => token }) : null;
-const auth = process.env.VERA_SKILLS_REMOTE || !tenant.skills.repo ? null : createSkillsPushAuth({ ref: tenant.skills.tokenRef, read: credentialReader(tenant), app: appAuth });
+// The push is made with the credential `skills.tokenRef` names (a fine-grained GitHub token for the skills repository, typed in Settings). A remote the operator pointed elsewhere (a GitHub
+// token is never given to another host) keeps the box's own git credentials, and so does a tenant with no `skills.tokenRef`.
+const auth = process.env.VERA_SKILLS_REMOTE || !tenant.skills.repo ? null : createSkillsPushAuth({ ref: tenant.skills.tokenRef, read: credentialReader(tenant) });
 
 const mongo = createMongo();
 // The team skills' API, and the identity every chat tool acts as. The tenant file is read again for every request, so a
@@ -100,7 +97,7 @@ const service = createService({
   tenant,
   dir,
   // `VERA_SKILLS_REMOTE` points the service at another remote (a local bare repo in a
-  // proof run); unset, it is the tenant's GitHub repo, pushed with the token of `skills.tokenRef`, else the GitHub App's token when Settings is set up (else the box's own git credentials).
+  // proof run); unset, it is the tenant's GitHub repo, pushed with the token of `skills.tokenRef` (else the box's own git credentials).
   remote: process.env.VERA_SKILLS_REMOTE ?? (tenant.skills.repo ? `https://github.com/${tenant.skills.repo}.git` : null),
   auth,
   // The voice -> agent map `veractl sync` writes: the sync runs on the administrator's side, so compose mounts that file here and names it.

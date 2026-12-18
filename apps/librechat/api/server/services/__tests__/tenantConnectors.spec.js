@@ -16,7 +16,7 @@ const ACCESS = {
       name: 'sales',
       admin: false,
       members: ['sam@example.com'],
-      grants: ['dispatch.use'],
+      grants: ['browser.use'],
       voices: ['*'],
       connectors: ['crm', 'dispatch', 'browser-sam'],
     },

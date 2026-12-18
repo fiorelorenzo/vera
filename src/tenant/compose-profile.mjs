@@ -55,26 +55,11 @@ export const MemorySchema = z
   })
   .strict();
 
-// Environment variable names a coding agent's process must never be handed from a settings
-// screen: they redirect where code is loaded from, or what the process is.
-const FORBIDDEN_WORKER_ENV = /^(PATH|HOME|USER|SHELL|PWD|TMPDIR|LD_[A-Z_]+|DYLD_[A-Z_]+|NODE_[A-Z_]+|NPM_[A-Z_]+|GIT_[A-Z_]+|VERA_[A-Z_]+|DOCKER_[A-Z_]+)$/;
-
-// Which credentials the coding agents run with. Names only, like every credential reference: the value is a file under the
-// credential root.
-export const ContainerHarnessSchema = z
-  .object({
-    workerEnv: z
-      .record(z.string().regex(/^[A-Z][A-Z0-9_]*$/, "an environment variable name: capital letters, digits and _"), z.string().min(1))
-      .default({})
-      .describe("Environment variables handed to every coding agent, each the name of a credential holding its value (for example ANTHROPIC_API_KEY: ANTHROPIC_API_KEY for an omp run on a key). A pull request needs none: GitHub is connected once from the Settings area, and its token is given to a run on a repository it covers."),
-  })
-  .strict();
-
 /**
- * The cross-field rules of the deploy block and of the container harness's own block. Run
+ * The cross-field rules of the deploy and memory blocks. Run
  * after `tenant.mjs`'s own.
  *
- * @param {{ id: string, deploy: { ingress?: { kind: string, tunnelTokenRef?: string, tunnelCredentialsRef?: string, tunnelId?: string, email?: string } }, containerHarness?: { workerEnv: Record<string,string> }, models: { providers: { kind: string }[] }, credentials: Record<string, unknown> }} tenant
+ * @param {{ id: string, deploy: { ingress?: { kind: string, tunnelTokenRef?: string, tunnelCredentialsRef?: string, tunnelId?: string, email?: string } }, models: { providers: { kind: string }[] }, credentials: Record<string, unknown> }} tenant
  * @param {import("zod").RefinementCtx} ctx
  */
 export function checkComposeProfile(tenant, ctx) {
@@ -102,22 +87,5 @@ export function checkComposeProfile(tenant, ctx) {
 
   if (tenant.memory?.loopbackPorts && !tenant.features?.memory) {
     issue(["memory", "loopbackPorts"], "memory.loopbackPorts publishes the install's own Hindsight: it needs features.memory on");
-  }
-
-  const stack = tenant.containerHarness;
-  if (stack && !tenant.features?.dispatch) {
-    issue(["containerHarness"], "a `containerHarness` block (the agents' environment) is set but features.dispatch is off");
-    return;
-  }
-  // A coding agent never holds a browser's bearer: the bearer is what separates one person's browser from another's, and a worker is the process an injected page talks to.
-  // The master secret every bearer is derived from is no credential at all (`containerBrowser.secretFile` is not in `credentials:`), but a name could still point at its file.
-  const bearerRefs = new Set((tenant.servers ?? []).map((server) => server.transport?.env?.BROWSER_TOKEN).filter((ref) => typeof ref === "string"));
-  for (const [name, ref] of Object.entries(stack?.workerEnv ?? {})) {
-    if (FORBIDDEN_WORKER_ENV.test(name)) issue(["containerHarness", "workerEnv", name], `${name} cannot be set for a coding agent from the tenant file (it changes where code is loaded from or what the process is)`);
-    if (!(ref in tenant.credentials)) issue(["containerHarness", "workerEnv", name], `containerHarness.workerEnv ${name} names undefined credential "${ref}"`);
-    const file = tenant.credentials[ref];
-    if (bearerRefs.has(ref) || (typeof file === "string" && (file === tenant.containerBrowser?.secretFile || /^browser-[a-z0-9-]+\.token$/.test(file)))) {
-      issue(["containerHarness", "workerEnv", name], `containerHarness.workerEnv ${name} names credential "${ref}", a browser's bearer (or the secret one is derived from): a coding agent must never hold it`);
-    }
   }
 }
