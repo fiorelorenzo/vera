@@ -142,6 +142,8 @@ const SUBAGENT_GRAPH_LOAD_CONCURRENCY = 4;
  * @param {boolean} [definitionsOnly=false] - When true, returns only serializable
  *   tool definitions without creating full tool instances (for event-driven mode)
  * @param {number} [jobCreatedAt] - The generation epoch that owns emitted tool events
+ * @param {boolean} [waitForOAuthSignIn=true] - TENANT-ONLY: false for a subagent, which starts with the
+ *   connectors that are ready and leaves out one whose sign-in has not happened (the person is still offered it)
  */
 function createToolLoader(
   req,
@@ -152,6 +154,7 @@ function createToolLoader(
   jobCreatedAt,
   upstreamTokenProvider,
   upstreamTokenProviderResolver,
+  waitForOAuthSignIn = true,
 ) {
   /**
    * @param {object} params
@@ -195,6 +198,7 @@ function createToolLoader(
         attachedEnvironmentOptOut,
         definitionsOnly,
         accessibleMcpServerNames,
+        waitForOAuthSignIn,
         upstreamTokenProvider,
         upstreamTokenProviderResolver,
       });
@@ -1458,6 +1462,7 @@ const initializeClientWithProvider = async ({
               jobCreatedAt,
               upstreamTokenProvider,
               upstreamTokenProviderResolver,
+              false,
             ),
             requestFiles,
             authorizedRunFiles: getAuthorizedRunFileSnapshot({
