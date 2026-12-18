@@ -1,14 +1,13 @@
-// The product's own skills: three trees under `<repo>/skills`, one per audience, each in
+// The product's own skills: two trees under `<repo>/skills`, one per audience, each in
 // the layout the head's deployment-skill loader and every coding agent already read,
 // `<tree>/<name>/SKILL.md` plus optional `references/*.md`.
 //
-//   shared/   procedures both the head (Vera's voices) and a dispatched worker follow
+//   shared/   procedures the head (Vera's voices) and a person's own machines follow
 //   head/     procedures only the head's voices follow
-//   worker/   procedures only a dispatched coding-agent worker follows
 //
 // Who loads what: the head mounts `shared` and `head` next to the installation's learned skills
-// (which stay in their own per-installation git repo, `docs/skills.md`); a dispatched worker gets
-// `shared` and `worker` (`src/agents/worker-skills.mjs`). A skill names its tree in
+// (which stay in their own per-installation git repo, `docs/skills.md`); a person's machines get
+// `shared` through the library bundle. A skill names its tree in
 // `metadata.audience` (the lint checks it equals the directory) and may narrow the head's voices
 // with `metadata.voices`; absent, every voice the tenant lets see product skills does.
 //
@@ -21,11 +20,11 @@ import { fileURLToPath } from "node:url";
 import YAML from "yaml";
 import { PEOPLE_DIRNAME } from "./library-layout.mjs";
 
-export const SKILL_TREES = Object.freeze(["shared", "head", "worker"]);
+export const SKILL_TREES = Object.freeze(["shared", "head"]);
 /** The trees the head mounts, in load order: product names win over a learned skill of the same name. */
 export const HEAD_TREES = Object.freeze(["shared", "head"]);
-/** The trees a dispatched worker gets. */
-export const WORKER_TREES = Object.freeze(["shared", "worker"]);
+/** The trees a person's machines get. */
+export const MACHINE_TREES = Object.freeze(["shared"]);
 
 /** This checkout's repo root (`src/tenant/../..`): where `skills/` lives. */
 export const PRODUCT_REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");

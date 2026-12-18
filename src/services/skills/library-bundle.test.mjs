@@ -23,7 +23,7 @@ const description = (what) => `Use when ${what} and the result has not been chec
 const ALL = "memory,skills,rules";
 
 function productRoot(root) {
-  for (const [tree, name] of [["shared", "using-notes"], ["worker", "opening-things"], ["head", "voice-only"]]) {
+  for (const [tree, name] of [["shared", "using-notes"], ["head", "voice-only"]]) {
     const dir = join(root, "skills", tree, name);
     mkdirSync(join(dir, "references"), { recursive: true });
     writeFileSync(join(dir, "SKILL.md"), `---\nname: ${name}\ndescription: ${description(name)}\nmetadata:\n  audience: ${tree}\n---\nBody of ${name}.\n`);
@@ -75,14 +75,14 @@ async function seed(store) {
   await lib.notes.write("laptop", "LAPTOP-SECRET notes.", person, { why: "seed" });
 }
 
-test("a machine's bundle holds its skills with every file, the product's shared and worker skills, the rules and its own notes", async () => {
+test("a machine's bundle holds its skills with every file, the product's shared skills, the rules and its own notes", async () => {
   await withApi(async ({ get, store }) => {
     await seed(store);
     const res = await get("/v1/library/bundle");
     assert.equal(res.status, 200);
     const body = await res.json();
     const names = body.skills.map((s) => s.name).sort();
-    assert.deepEqual(names, ["desk-only", "on-every-machine", "opening-things", "using-notes"]);
+    assert.deepEqual(names, ["desk-only", "on-every-machine", "using-notes"]);
     const every = body.skills.find((s) => s.name === "on-every-machine");
     assert.equal(every.origin, "authored");
     assert.deepEqual(every.files.map((f) => f.path), ["SKILL.md", "references/ref.md"]);
@@ -173,7 +173,7 @@ test("the other machine's view has its own notes and its own skills", async () =
   await withApi(async ({ get, store }) => {
     await seed(store);
     const body = await (await get("/v1/library/bundle", { machine: "laptop" })).json();
-    assert.deepEqual(body.skills.map((s) => s.name).sort(), ["laptop-only", "on-every-machine", "opening-things", "using-notes"]);
+    assert.deepEqual(body.skills.map((s) => s.name).sort(), ["laptop-only", "on-every-machine", "using-notes"]);
     assert.match(body.rules.notes, /LAPTOP-SECRET/);
     assert.ok(!JSON.stringify(body).includes("16 GB"));
   });
