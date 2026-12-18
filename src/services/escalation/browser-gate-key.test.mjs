@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
-import { writeTenant } from "../dispatch/multi-user.fixture.mjs";
+import { writeTenant } from "../../shared/multi-user.fixture.mjs";
 import { startListeningServer } from "../../shared/listening-server.fixture.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));

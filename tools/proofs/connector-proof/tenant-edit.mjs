@@ -1,8 +1,8 @@
 // What the connector proof changes in the tenant file between `install.sh --skip-up` and the install that starts the services. The trimming (memory, the watch, the
-// pages and the other services the proof does not use, and the voice's mounts of them) is the GitHub proof's, imported as it is. The roles are this proof's: who may add what.
+// pages and the other services the proof does not use, and the voice's mounts of them) is the sync proof's, imported as it is. The roles are this proof's: who may add what.
 //
 // Pure functions on a `yaml` Document, so the same code runs in the installation (`steps.mjs`) and is tested against a scaffolded tenant.
-export { trimTenant, TRIMMED_FEATURES, TRIMMED_SERVERS } from "../github-proof/tenant-edit.mjs";
+export { trimTenant, TRIMMED_FEATURES, TRIMMED_SERVERS } from "../sync-proof/tenant-edit.mjs";
 
 /**
  * The people of the proof and what each holds. Every role but the administrators' holds `settings.read` (the area opens) and the one capability that is its point; nobody holds

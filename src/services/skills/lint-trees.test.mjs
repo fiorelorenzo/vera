@@ -30,18 +30,16 @@ test("a clean skill in each tree passes, voices optional in the head's trees", (
   withTrees({
     "shared/doing-one/SKILL.md": GOOD("doing-one", "shared"),
     "head/doing-two/SKILL.md": GOOD("doing-two", "head", "  voices: [chat]\n"),
-    "worker/doing-three/SKILL.md": GOOD("doing-three", "worker"),
   }, (problems) => assert.equal(problems, ""));
 });
 
-test("the audience must be the tree, a worker skill names no voice, and a name is used once", () => {
+test("the audience must be the tree, and a name is used once", () => {
   withTrees({
     "shared/doing-one/SKILL.md": GOOD("doing-one", "head"),
-    "worker/doing-one/SKILL.md": GOOD("doing-one", "worker", "  voices: [chat]\n"),
+    "head/doing-one/SKILL.md": GOOD("doing-one", "head"),
   }, (problems) => {
     assert.match(problems, /shared\/doing-one: metadata\.audience is "head" but the skill sits in shared/);
-    assert.match(problems, /worker\/doing-one: a worker skill names no voices/);
-    assert.match(problems, /worker\/doing-one: the name is already used by shared\/doing-one/);
+    assert.match(problems, /head\/doing-one: the name is already used by shared\/doing-one/);
   });
 });
 
@@ -112,11 +110,11 @@ test("a skill:// link must resolve to a tree its reader loads", () => {
     "shared/linking-out/SKILL.md": GOOD("linking-out", "shared").replace("Do the thing.", "See skill://head-only and skill://nowhere-at-all and skill://shared-peer."),
     "shared/shared-peer/SKILL.md": GOOD("shared-peer", "shared"),
     "head/head-only/SKILL.md": GOOD("head-only", "head"),
-    "worker/links-shared/SKILL.md": GOOD("links-shared", "worker").replace("Do the thing.", "See skill://shared-peer and skill://head-only."),
+    "head/links-shared/SKILL.md": GOOD("links-shared", "head").replace("Do the thing.", "See skill://shared-peer and skill://head-only."),
   }, (problems) => {
     assert.match(problems, /shared\/linking-out: SKILL\.md links skill:\/\/head-only \(head\/\), which a shared reader does not load/);
     assert.match(problems, /shared\/linking-out: SKILL\.md links skill:\/\/nowhere-at-all, which is in no product tree/);
-    assert.match(problems, /worker\/links-shared: SKILL\.md links skill:\/\/head-only/);
+    assert.doesNotMatch(problems, /head\/links-shared/);
     assert.doesNotMatch(problems, /links skill:\/\/shared-peer/);
   });
 });

@@ -18,7 +18,6 @@ const WHERE = { repo: REPO, home: HOME, tenantDir: `${HOME}/.config/vera/tenants
 /** The full preset plus the skills service (it needs a repository of its own: no preset turns it on). Memory is in the preset: the scaffold makes its servers and its key. */
 function fullTenant(over = {}) {
   const tenant = buildTenant({ domain: "vera.example.test", adminEmail: "admin@vera.example.test", features: "full", browserEgress: ["example.com"], ...over });
-  if (tenant.features.settings) tenant.features.dispatch = true;
   // The budget guard runs where there is a window to read: a per-user allowance is one.
   tenant.spend = { perUser: { start: 5_000_000, refill: 5_000_000, interval: { value: 1, unit: "days" } } };
   if (tenant.features.browser) {
@@ -79,7 +78,7 @@ test("the coding agents' service and its reaper have no row: a tenant that still
     assert.throws(() => serviceSpec(name, serviceValues(fullTenant(), WHERE), { repo: REPO, home: HOME }), /no service called/);
   }
   const tenant = fullTenant();
-  assert.equal(tenant.features.dispatch, true, "the full preset still turns the feature on, as the live tenant does");
+  tenant.features.dispatch = true; // a built tenant object: the loader would have dropped the retired flag
   const running = enabledServices(serviceValues(tenant, WHERE));
   assert.ok(!running.includes("dispatch") && !running.includes("reap"));
   assert.equal(Object.values(SERVICES).some((def) => def.image !== "services"), false, "every service runs from the services image");

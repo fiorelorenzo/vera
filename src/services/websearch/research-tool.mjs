@@ -23,7 +23,7 @@ import { readApiKey, subscriptionProxyUrl } from "../../providers/subscription-p
 import { credentialReader } from "../../secrets/credential-reader.mjs";
 import { clientsDir, subscriptionProxyPort } from "../../tenant/install.mjs";
 import { DEFAULT_SETTINGS_PORT } from "../../tenant/tenant.mjs";
-import { PLAN_NAME, PoolRouteError, ROUTE_TIMEOUT_MS, answerOf, unavailableSentence } from "../dispatch/pool-route.mjs";
+import { PLAN_NAME, PoolRouteError, ROUTE_TIMEOUT_MS, answerOf, unavailableSentence } from "./pool-route.mjs";
 import { researchTarget, searchSources } from "./provider-search.mjs";
 import { runResearch } from "./research.mjs";
 import { readPageText } from "./web-fetch.mjs";

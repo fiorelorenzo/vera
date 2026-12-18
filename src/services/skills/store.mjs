@@ -76,7 +76,7 @@ export function actorLabel(actor) {
  * @param {(event: object) => void} [config.log]
  * @param {(event: {action: string, name: string|null}) => Promise<void>|void} [config.onChange]
  * @param {() => Iterable<string>} [config.reservedNames]  names the product's own skill trees own; a write under one is refused
- * @param {() => Array<{name: string, description: string}>} [config.productSkills]  the product's skills a coding agent gets (`shared` and `worker`), with their descriptions: what an
+ * @param {() => Array<{name: string, description: string}>} [config.productSkills]  the product's skills a coding agent gets (the `shared` tree), with their descriptions: what an
  *   automatic writer's new skill is compared with besides the person's and the team's
  * @param {Partial<import("./lint.mjs").LIBRARY_LIMITS>} [config.libraryLimits]  the limits of each person's library
  * @param {typeof import("./sources.mjs").gitFetch} [config.fetchSource]  how an external source is fetched; tests pass a fetch of a local repository

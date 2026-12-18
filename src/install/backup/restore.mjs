@@ -21,6 +21,7 @@ import { ContextError, installContext, HINDSIGHT_CONTAINER, MONGO_CONTAINER, BRO
 import { resetArgs, restoreArgs } from "./hindsight-db.mjs";
 import { firstMismatch, validateManifest } from "./manifest.mjs";
 import { LEGACY_EMBEDDING, renderedEmbedding, writeStamp } from "../update/reembed.mjs";
+import { BACKUP_LEFT_OUT } from "../coding-data.mjs";
 
 /** A restore that cannot go on, with the one thing to do about it. */
 export class RestoreError extends Error {
@@ -258,7 +259,9 @@ async function applyEntry(entry, state, { docker, log, sleep }) {
       else if (meta.key === "tenant") {
         if (!state.historyImported) rmSync(join(base, ctx.tenantId), { recursive: true, force: true });
       } else for (const p of meta.paths ?? []) rmSync(join(base, p), { recursive: true, force: true });
-      await docker.sink(["-C", base, "--no-same-owner", "-xpf", "-"], `restoring ${meta.key}`, entry.stream, { cmd: "tar" });
+      // An older backup may carry what a backup no longer does (the coding work's run records, the sealed GitHub App records): it is read past, not put back.
+      const skip = (BACKUP_LEFT_OUT[meta.key] ?? []).map((e) => `--exclude=${e}`);
+      await docker.sink(["-C", base, "--no-same-owner", ...skip, "-xpf", "-"], `restoring ${meta.key}`, entry.stream, { cmd: "tar" });
       if (secret) secureDirs(base, meta);
       if (meta.key === "tenant") await commitTenant(ctx, docker);
       return null;

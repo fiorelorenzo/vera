@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
-import { USERS, writeBrowserSecret, writeTenant } from "../dispatch/multi-user.fixture.mjs";
+import { USERS, writeBrowserSecret, writeTenant } from "../../shared/multi-user.fixture.mjs";
 import { escalationText } from "../../render/chat-strings.mjs";
 import { startFakeFront } from "./fake-front.fixture.mjs";
 

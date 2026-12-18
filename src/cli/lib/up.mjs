@@ -18,7 +18,7 @@ import { avatarDigests, avatarsChanged, markAvatarsPending } from "./avatars.mjs
 import { runDoctor, composeFileFor } from "./doctor.mjs";
 import { SERVICES_TIMEOUT_MS, listProjectServices, waitForServices } from "./compose-wait.mjs";
 import { resolveTenant } from "./tenant-resolve.mjs";
-import { ensureSocketDirs } from "../../shared/agent-sockets.mjs";
+import { ensureSocketDirs } from "../../shared/sockets.mjs";
 import { parseEnvFile } from "../../install/install.mjs";
 import { DOOR_SERVICE } from "../../install/update/plan.mjs";
 import { SWITCH_CONTAINER } from "../../install/update/head-switch.mjs";
@@ -114,7 +114,7 @@ export async function runUp({ repoRoot, tenant: tenantId, compose: composeArg, d
 
   if (dryRun) {
     log(`[dry-run] render all --tenant ${tenantId} --out ${outDir}`);
-    log("[dry-run] make <root>/run/sockets/agents, memory and sandbox (the directories the services listen in and the containers are given)");
+    log("[dry-run] make <root>/run/sockets/memory and sandbox (the directories the services listen in and the containers are given)");
     log(`[dry-run] docker ${composeArgs.join(" ")} (the door, head-switch, by itself: recreated only when its configuration changed)`);
     log(`[dry-run] wait for every container up -d started to be ready (up to ${SERVICES_TIMEOUT_MS / 1000}s)`);
     log(`[dry-run] wait for ${HEALTH_URL} to answer 200 (poll up to ${HEALTH_TIMEOUT_MS / 1000}s)`);

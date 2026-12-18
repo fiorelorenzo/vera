@@ -13,8 +13,6 @@ export const WHERE = { repo: REPO, home: HOME, tenantDir: `${HOME}/.config/vera/
 /** @param {Record<string, any>} [answers] @param {(tenant: any) => void} [edit] a change applied to the scaffold before it is written. */
 export function composeTenant(answers = {}, edit = () => {}) {
   const tenant = buildTenant({ domain: "vera.example.test", adminEmail: "admin@vera.example.test", ...answers });
-  // The compose tests are about the services of an installation that still runs the coding agents, which a scaffold no longer turns on.
-  if (answers.features !== "minimal") tenant.features.dispatch = true;
   edit(tenant);
   const dir = mkdtempSync(join(tmpdir(), "compose-tenant-"));
   try {

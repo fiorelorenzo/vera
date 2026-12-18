@@ -24,7 +24,7 @@ The store is a directory:
 
 ```
 <dir>/<id>/index.html        the page, stored as written
-<dir>/<id>/artifact.json     { slug, title, project, question, by, createdAt, expiresAt?, seenAt?, questions?, conversationId?, posted?, userId?, runId?, share?, seenBy?, publicToken? }
+<dir>/<id>/artifact.json     { slug, title, project, question, by, createdAt, expiresAt?, seenAt?, questions?, conversationId?, posted?, userId?, share?, seenBy?, publicToken? }
 <dir>/<id>/thumb.png         optional, 640x400
 <dir>/<id>/...               whatever index.html references by relative path (images, css, sheet.png)
 ```
@@ -45,11 +45,8 @@ the person it was published for, and the manifest's `userId` says who:
   service, `/artifacts*` answers 401 and a tool answers an error. `/health` stays open.
 - **Writer by writer.** The chat voice: the person whose conversation it is. A tool of the box's operator (a command-line
   client of the API, an omp or Claude Code session with the mount in its own config): the installation's owner, through the
-  **operator key** below. A dispatched worker publishes through its run's own channel
-  (`dispatch` at `/worker/<id>`: `publish_artifact`, `list_artifacts`, `get_artifact`), never with the operator key: the dispatch
-  server calls this service's REST API with the service's key, the identity of the run's person signed for audience `artifacts`, and the
-  header `x-vera-run: <run id>`, which is stored as the manifest's `runId` (only the REST publish reads it, never a body or a tool
-  argument). The worker reads back only artifacts whose `runId` is its own. An
+  **operator key** below. A record written by an earlier release may carry a `runId` (the run that published it); nothing reads or writes it any more, and
+  an `x-vera-run` header on a publish is ignored. An
   artifact with no `userId`, for instance one written before the installation had several users, is the owner's.
 - **Not found, not forbidden.** An artifact is private to its person until they share it (see "Sharing"). What each caller sees:
   - the owner: everything, and every write (`answers`, `posted`, `close`, `share`, the sweep);

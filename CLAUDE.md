@@ -11,9 +11,8 @@
 - `filing-linear-issues` (the product's own skill, `skills/shared`) before creating or editing an
   issue: the plan caps, the label-group rules and the traps a first write otherwise pays for one at
   a time are in it.
-- `opening-a-pull-request` and `ui-visual-review` (the product's own worker skills,
-  `skills/worker`) for the PR checks and for looking at a UI change rendered before claiming it
-  looks right.
+- `opening-a-pull-request` and `ui-visual-review` (in the owner's own skills library, not in this repo)
+  for the PR checks and for looking at a UI change rendered before claiming it looks right.
 
 ## Hard rules
 

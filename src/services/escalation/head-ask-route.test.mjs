@@ -5,8 +5,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createSecretStore } from "./secret-store.mjs";
 import { createHeadAsks } from "./head-ask-route.mjs";
-import { createHeadGateRoute } from "./head-gate-route.mjs";
-import { createGateRouting } from "./gate-routing.mjs";
 
 const CANARY = "Zq9-canary-PASSWORD-7731";
 const ORIGIN = "https://portal.client.example";
@@ -25,7 +23,7 @@ const create = (store, over = {}) => {
   return made;
 };
 
-function setup({ tenant = MULTI, gates = [], routed = {}, route = async (gate) => routed[gate.id] ?? { kind: "service", run: null, conversationId: null, userId: gate.userId ?? null } } = {}) {
+function setup({ tenant = MULTI, gates = [] } = {}) {
   let t = T0;
   const logs = [];
   const rows = [];
@@ -33,7 +31,6 @@ function setup({ tenant = MULTI, gates = [], routed = {}, route = async (gate) =
   const secrets = createSecretStore({ audit: { append: (r) => { if (down.audit) throw new Error("disk full"); rows.push(r); return `r${rows.length}`; } }, now: () => t, log: (l) => logs.push(l) });
   const store = new Map(gates.map((g) => [g.id, { ...g }]));
   const resolved = [];
-  const settled = [];
   const state = { postedGates: {} };
   const claims = new Set();
   const asks = createHeadAsks({
@@ -41,7 +38,6 @@ function setup({ tenant = MULTI, gates = [], routed = {}, route = async (gate) =
     secrets,
     listGates: async () => [...store.values()],
     getGate: async (id) => store.get(id) ?? null,
-    route,
     resolveGate: async (id, resolution) => {
       const g = store.get(id);
       g.status = "resolved";
@@ -49,7 +45,6 @@ function setup({ tenant = MULTI, gates = [], routed = {}, route = async (gate) =
       g.resolvedAt = new Date(t).toISOString();
       resolved.push({ id, resolution });
     },
-    settle: (identifier, gateId, opts) => (settled.push({ identifier, gateId, ...opts }), true),
     state,
     claims,
     save: () => {},
@@ -62,7 +57,7 @@ function setup({ tenant = MULTI, gates = [], routed = {}, route = async (gate) =
     secrets.bindGate(made.id, gateId);
     return made;
   };
-  return { asks, secrets, store, resolved, settled, state, claims, logs, rows, down, announce, tick: (ms) => (t += ms) };
+  return { asks, secrets, store, resolved, state, claims, logs, rows, down, announce, tick: (ms) => (t += ms) };
 }
 const gate = (id, over = {}) => ({ id, kind: "gate", status: "pending", question: `Question ${id}?`, options: ["yes", "no"], createdAt: "2026-10-20T10:00:00.000Z", userId: ALICE.userId, runId: null, ...over });
 const ids = (out) => out.body.asks.map((a) => a.id);
@@ -88,7 +83,7 @@ test("list: a person's password request and gate, each with what the card shows;
   const pw = out.body.asks.find((a) => a.id === "g-pw");
   assert.deepEqual([pw.kind, pw.status, pw.profile, pw.host, pw.origin, pw.label], ["password", "pending", "acme", "portal.client.example", ORIGIN, "Portal login"]);
   const g = out.body.asks.find((a) => a.id === "g-open");
-  assert.deepEqual([g.kind, g.status, g.question, g.options, g.run], ["gate", "pending", "Question g-open?", ["yes", "no"], null]);
+  assert.deepEqual([g.kind, g.status, g.question, g.options], ["gate", "pending", "Question g-open?", ["yes", "no"]]);
   assert.equal(JSON.stringify(out).includes(KEY), false);
   assert.equal(JSON.stringify(out).includes("claimKey"), false);
 });
@@ -109,46 +104,6 @@ test("list: the kinds the caller's role may see are the only ones listed", async
   assert.deepEqual(ids(await s.asks.list(ALICE, { password: true, gate: false })), ["pw-a"]);
   assert.deepEqual(ids(await s.asks.list(ALICE, { password: false, gate: true })), ["g-a"]);
   assert.deepEqual(ids(await s.asks.list(ALICE, { password: false, gate: false })), []);
-});
-
-test("list: a gate a run's task panel answers is the panel's and is not listed; one it cannot answer is", async () => {
-  const s = setup({
-    gates: [gate("g-panel", { runId: "ENG-9" }), gate("g-notheld", { runId: "ENG-9" }), gate("g-nothead", { runId: "ENG-9" }), gate("g-service")],
-    routed: {
-      "g-panel": { kind: "dispatch", run: "ENG-9", conversationId: "c1", held: true, headAnswerable: true, userId: ALICE.userId },
-      "g-notheld": { kind: "dispatch", run: "ENG-9", conversationId: "c1", held: false, headAnswerable: true, userId: ALICE.userId },
-      "g-nothead": { kind: "dispatch", run: "ENG-9", conversationId: "c1", held: true, headAnswerable: false, userId: ALICE.userId },
-    },
-  });
-  const out = await s.asks.list(ALICE);
-  assert.deepEqual(ids(out).sort(), ["g-nothead", "g-notheld", "g-service"]);
-  assert.equal(out.body.asks.find((a) => a.id === "g-nothead").run, "ENG-9");
-});
-
-test("list and answer: the question of a run with no conversation is a card, answered once; the same question of a run in a conversation is its panel's", async () => {
-  // The routing is the real one: the card and the push read the same rule.
-  const held = (identifier) => ({ identifier, waitingOn: { kind: "question", gate: { id: `g-${identifier}` } } });
-  const route = createGateRouting({ dispatchRuns: () => [held("task-cli"), held("task-chat")], chatTargetOf: (identifier) => (identifier === "task-chat" ? "c1" : null) });
-  const s = setup({
-    route,
-    gates: [gate("g-task-cli", { runId: "task-cli", options: [], userId: ALICE.userId }), gate("g-task-chat", { runId: "task-chat", options: [], userId: ALICE.userId })],
-  });
-  const out = await s.asks.list(ALICE);
-  assert.deepEqual(ids(out), ["g-task-cli"]);
-  assert.equal(out.body.asks[0].run, "task-cli");
-
-  const first = await s.asks.answerGate({ gateId: "g-task-cli", text: "the key is in the vault", idempotencyKey: "tap-0010-aaaa" }, ALICE);
-  assert.equal(first.status, 200);
-  const second = await s.asks.answerGate({ gateId: "g-task-cli", text: "another answer", idempotencyKey: "tap-0010-bbbb" }, ALICE);
-  assert.deepEqual([second.status, second.body.code], [409, "answered"]);
-  assert.deepEqual(s.resolved, [{ id: "g-task-cli", resolution: "the key is in the vault" }]);
-  assert.deepEqual(s.settled[0], { identifier: "task-cli", gateId: "g-task-cli", by: "user" });
-});
-
-test("list: the run's person owns a gate that names none", async () => {
-  const s = setup({ gates: [gate("g-x", { userId: undefined, runId: "ENG-9" })], routed: { "g-x": { kind: "dispatch", run: "ENG-9", conversationId: null, held: false, headAnswerable: false, userId: BOB.userId } } });
-  assert.deepEqual(ids(await s.asks.list(ALICE)), []);
-  assert.deepEqual(ids(await s.asks.list(BOB)), ["g-x"]);
 });
 
 test("list: a closed question stays for sixty seconds, with its end, then is dropped", async () => {
@@ -318,54 +273,19 @@ test("answerGate: a retry with the same key is the same answer, another key or n
   assert.equal(s.resolved.length, 1);
 });
 
-test("answerGate: a gate already answered elsewhere is a 409 and the run is told it is gone", async () => {
-  const s = setup({ gates: [gate("g-1", { runId: "ENG-9" })], routed: { "g-1": { kind: "dispatch", run: "ENG-9", conversationId: null, held: false, headAnswerable: false, userId: ALICE.userId } } });
+test("answerGate: a gate already answered elsewhere is a 409", async () => {
+  const s = setup({ gates: [gate("g-1")] });
   Object.assign(s.store.get("g-1"), { status: "resolved", resolution: "yes" });
   const out = await s.asks.answerGate(answer(), ALICE);
   assert.deepEqual([out.status, out.body.code], [409, "answered"]);
-  assert.deepEqual(s.settled, [{ identifier: "ENG-9", gateId: "g-1", by: "gone" }]);
   assert.deepEqual(s.resolved, []);
 });
 
-test("answerGate: a run's gate is settled on its record as the person's answer", async () => {
-  const s = setup({ gates: [gate("g-1", { runId: "ENG-9" })], routed: { "g-1": { kind: "dispatch", run: "ENG-9", conversationId: null, held: false, headAnswerable: false, userId: ALICE.userId } } });
-  assert.equal((await s.asks.answerGate(answer(), ALICE)).status, 200);
-  assert.deepEqual(s.settled, [{ identifier: "ENG-9", gateId: "g-1", by: "user" }]);
-});
-
-test("answerGate: two taps at once resolve once, and the claim set is the one the run's panel shares", async () => {
+test("answerGate: two taps at once resolve once", async () => {
   const s = setup({ gates: [gate("g-1")] });
   const [a, b] = await Promise.all([s.asks.answerGate(answer({ idempotencyKey: "tap-0003-aaaa" }), ALICE), s.asks.answerGate(answer({ idempotencyKey: "tap-0003-bbbb" }), ALICE)]);
   assert.equal(s.resolved.length, 1);
   assert.deepEqual([a.status, b.status].sort(), [200, 409]);
-
-  // The run's panel and the card answer through one claim set: while the panel's answer is in flight the card's is refused.
-  const shared = setup({ gates: [gate("g-1", { runId: "ENG-9" })], routed: { "g-1": { kind: "dispatch", run: "ENG-9", conversationId: "c1", held: true, headAnswerable: true, userId: ALICE.userId } } });
-  shared.claims.add("g-1");
-  const blocked = await shared.asks.answerGate(answer(), ALICE);
-  assert.deepEqual([blocked.status, blocked.body.code], [409, "answered"]);
-  assert.deepEqual(shared.resolved, []);
-  shared.claims.delete("g-1");
-  assert.equal((await shared.asks.answerGate(answer(), ALICE)).status, 200);
-});
-
-test("answerGate: an answer given through the run's panel is a replay for the same key and a 409 for another, here too", async () => {
-  const gates = [gate("g-1", { runId: "ENG-9", options: ["ship", "hold"] })];
-  const s = setup({ gates });
-  const panel = createHeadGateRoute({
-    runGate: () => ({ id: "g-1", kind: "gate", options: ["ship", "hold"], resolvedAt: null }),
-    lookupGate: async () => ({ status: s.store.get("g-1").status, question: "Q", options: ["ship", "hold"] }),
-    resolveGate: async (id, resolution) => { Object.assign(s.store.get(id), { status: "resolved", resolution }); s.resolved.push({ id, resolution }); },
-    settle: () => true,
-    state: s.state,
-    claims: s.claims,
-    save: () => {},
-  });
-  assert.equal((await panel({ identifier: "ENG-9", gateId: "g-1", optionIndex: 0, idempotencyKey: "tap-0004-aaaa" }, ALICE)).status, 200);
-  const same = await s.asks.answerGate(answer({ idempotencyKey: "tap-0004-aaaa" }), ALICE);
-  assert.deepEqual([same.status, same.body.replay], [200, true]);
-  assert.equal((await s.asks.answerGate(answer({ idempotencyKey: "tap-0004-bbbb", optionIndex: 1 }), ALICE)).status, 409);
-  assert.equal(s.resolved.length, 1);
 });
 
 test("answerGate: a resolve that fails releases the claim so the person can try again, and the log names no answer", async () => {
@@ -373,7 +293,6 @@ test("answerGate: a resolve that fails releases the claim so the person can try 
   let fail = true;
   const asks = createHeadAsks({
     tenant: MULTI, secrets: s.secrets, listGates: async () => [...s.store.values()], getGate: async (id) => s.store.get(id) ?? null,
-    route: async (g) => ({ kind: "service", run: null, conversationId: null, userId: g.userId }),
     resolveGate: async (id, resolution) => { if (fail) throw new Error("broker down"); s.resolved.push({ id, resolution }); },
     state: s.state, claims: s.claims, save: () => {}, log: (l) => s.logs.push(l),
   });

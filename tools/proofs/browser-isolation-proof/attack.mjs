@@ -1,9 +1,9 @@
-// What a worker of one person does with another person's browser address. Runs INSIDE a container made like a dispatched worker (`agent-container.mjs`: no
+// What a container of one person does with another person's browser address. Runs INSIDE an unprivileged container (no
 // capability, read-only root, uid 1000), on the network the proof names. Everything it learns is printed as one JSON line; it holds no opinion about what the answers
 // should be (`inner.mjs` judges them).
 //
 //   PROOF_TARGETS   JSON: [{ label, base, proxy? }], the addresses to try (`http://host:port`; `proxy` is `host:port` of an egress sidecar's proxy)
-//   A_BEARER        this worker's OWN person's profile bearer: the strongest thing a worker could ever hold, and it never does (a run is given none)
+//   A_BEARER        this container's OWN person's profile bearer: the strongest thing it could ever hold
 //   MASTER_BEARER   the master secret the bearers are derived from, tried as a bearer too
 import { connect } from "node:net";
 

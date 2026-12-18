@@ -566,30 +566,30 @@ test("checkServer: a header-auth server with no healthcheck is skipped, not sile
   assert.deepEqual(result, { name: "no-hc", status: "skipped", reason: "no healthcheck" });
 });
 
-test("planFeatureChecks: every feature false reports nineteen skipped lines, pure, no docker or network", () => {
+test("planFeatureChecks: every feature false reports eighteen skipped lines, pure, no docker or network", () => {
   const tenant = {
-    features: { dispatch: false, escalation: false, browser: false, memory: false, inboxPush: false, budgetGuard: false, meilisearch: false, skills: false, routineNotify: false, watch: false, pages: false, artifacts: false, browserPanel: false },
+    features: { escalation: false, browser: false, memory: false, inboxPush: false, budgetGuard: false, meilisearch: false, skills: false, routineNotify: false, watch: false, pages: false, artifacts: false, browserPanel: false },
   };
   const result = planFeatureChecks(tenant);
-  assert.equal(result.length, 19);
+  assert.equal(result.length, 18);
   assert.ok(result.every((r) => r.status === "skipped" && r.reason === "feature disabled"));
   assert.deepEqual(
     result.map((r) => r.name).sort(),
-    ["artifacts", "browser", "browserPanel", "budgetGuard", "dispatch", "escalation", "face", "inboxPush", "meilisearch", "memory", "pages", "quickPrompts", "routineNotify", "selfMonitor", "settings", "skills", "subscriptionProxy", "watch", "workspace"],
+    ["artifacts", "browser", "browserPanel", "budgetGuard", "escalation", "face", "inboxPush", "meilisearch", "memory", "pages", "quickPrompts", "routineNotify", "selfMonitor", "settings", "skills", "subscriptionProxy", "watch", "workspace"],
   );
 });
 
 test("planFeatureChecks: an enabled feature produces no line", () => {
   const tenant = {
-    features: { dispatch: true, escalation: false, browser: false, memory: false, inboxPush: false, budgetGuard: false, meilisearch: false, skills: false, routineNotify: false, watch: false, pages: false, artifacts: false, browserPanel: false },
+    features: { escalation: true, browser: false, memory: false, inboxPush: false, budgetGuard: false, meilisearch: false, skills: false, routineNotify: false, watch: false, pages: false, artifacts: false, browserPanel: false },
   };
   const result = planFeatureChecks(tenant);
-  assert.equal(result.length, 18);
-  assert.ok(!result.some((r) => r.name === "dispatch"));
+  assert.equal(result.length, 17);
+  assert.ok(!result.some((r) => r.name === "escalation"));
 });
 
 test("planFeatureChecks: the skills loop needs only the model of its own service (models.services.skills), which doctor checks on the service itself", () => {
-  const features = { dispatch: true, escalation: true, browser: true, memory: true, inboxPush: true, budgetGuard: true, meilisearch: false, skills: true };
+  const features = { escalation: true, browser: true, memory: true, inboxPush: true, budgetGuard: true, meilisearch: false, skills: true };
   assert.deepEqual(planFeatureChecks({ features }).filter((r) => r.name === "skills"), []);
 });
 

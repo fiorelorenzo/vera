@@ -18,7 +18,7 @@
 //                  SCREEN path (a browser harness whose tab keeps the address, read by the service) is NOT in this proof: a real Chrome in the browser container cannot reach the stand-in through
 //                  its egress rules. The tab-reading relay is proved by unit tests (`src/services/settings/google-accounts.test.mjs`).
 //                  The head is the base image of main, not the fork's new wizard: the proof does not exercise the UI, and the head proxy's new routes are not in that image, so the Settings
-//                  routes are called directly with the bearer and the signed identity (as the head does). The worker image is the services image under another tag: no coding agent runs.
+//                  routes are called directly with the bearer and the signed identity (as the head does).
 //   in the dind    no egress policy: this is not the isolation proof. The dind has no bind mount, and is removed with everything it made. Memory (Hindsight) is off
 //
 // In order: 1 images and CA  2 the dind, the images streamed in (the real Google Workspace image too)  3 the stand-in for Google, its names in the dind's hosts  4 `install.sh` (standard preset, trimmed to
@@ -187,7 +187,6 @@ async function makePki() {
 // ---- images ---------------------------------------------------------------------------------------------------------------------------
 
 const servicesImage = `vera-services:${tag}`;
-const workerImage = `vera-worker:${tag}`;
 
 async function buildImages(headImage) {
   heading("1. images: the services image built from this checkout, the head's base image and the Google Workspace image from this machine's store");
@@ -253,9 +252,6 @@ async function loadImages(headImage) {
   const compose = readFileSync(join(REPO, "deploy/compose/compose.yml"), "utf8");
   const refs = [...new Set([...compose.matchAll(/^\s+image:\s+(\S+)\s*$/gm)].map((m) => m[1]).filter((r) => !r.includes("$") && !r.includes("@") && /mongo|meilisearch/.test(r)))];
   for (const ref of refs) if ((await docker(["image", "inspect", ref])).code === 0) await load(ref);
-  // `install.sh` wants a worker image of the version it is given. Nothing starts one here (no coding agent runs), so it is the services image under the worker's name.
-  await dx(["docker", "tag", servicesImage, workerImage], { must: true });
-  out(`${workerImage} is ${servicesImage} under another tag: the proof starts no coding agent`);
 }
 
 /** The Docker build context as a tar on stdin, so nothing of this machine's disk is bind-mounted into the dind. */

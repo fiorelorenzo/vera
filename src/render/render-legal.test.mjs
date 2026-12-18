@@ -65,7 +65,6 @@ models:
 servers: []
 voices: []
 features:
-  dispatch: false
   escalation: false
   browser: false
   memory: false

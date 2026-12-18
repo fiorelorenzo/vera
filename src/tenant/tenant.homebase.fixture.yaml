@@ -635,7 +635,6 @@ containerBrowser:
       port: 9394
 
 features:
-  dispatch: true
   escalation: true
   browser: true
   memory: true

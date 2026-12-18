@@ -334,7 +334,6 @@ voices:
     ceiling: 5000
 
 features:
-  dispatch: false
   escalation: false
   browser: false
   memory: false

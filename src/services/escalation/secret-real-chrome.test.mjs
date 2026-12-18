@@ -24,7 +24,7 @@ import { createHash } from "node:crypto";
 import { KNOWN_TOOLS } from "../../../guard/secret-tools.mjs";
 import { looseListing } from "../browser-broker/listing.fixture.mjs";
 import { freePort } from "../../../guard/free-port.fixture.mjs";
-import { writeBrowserSecret, writeTenant } from "../dispatch/multi-user.fixture.mjs";
+import { writeBrowserSecret, writeTenant } from "../../shared/multi-user.fixture.mjs";
 import { startListeningServer } from "../../shared/listening-server.fixture.mjs";
 import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
 import { needs } from "../../../deploy/test-sandbox/prerequisites.mjs";

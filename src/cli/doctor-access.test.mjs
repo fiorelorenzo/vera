@@ -17,7 +17,7 @@ function scratch() {
   mkdirSync(join(dir, "clients", "t"), { recursive: true });
   return { dir, keyFile: join(dir, "identity.key"), clientsDir: join(dir, "clients") };
 }
-const tenant = (extra = {}) => ({ id: "t", access: { owner: "owner@example.com" }, features: { dispatch: true }, credentials: {}, deploy: {}, ...extra });
+const tenant = (extra = {}) => ({ id: "t", access: { owner: "owner@example.com" }, features: { escalation: true }, credentials: {}, deploy: {}, ...extra });
 
 test("the access row passes when the identity key is private, and says nothing of a dispatch server any more", () => {
   const s = scratch();

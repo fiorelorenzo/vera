@@ -2,7 +2,7 @@
 // profile's own bearer, `POST /screen` to open, close and ask about the screen of a handoff and `GET /websockify` for its stream (a fake that answers the upgrade and echoes). Not a test: the
 // helper the tests of the handoff share, so that the real container adapter is what they drive, over a real socket, and nothing of a box stands in for it.
 import { createServer } from "node:http";
-import { BROWSER_MASTER } from "../dispatch/multi-user.fixture.mjs";
+import { BROWSER_MASTER } from "../../shared/multi-user.fixture.mjs";
 import { deriveToken } from "../../browsers/token.mjs";
 
 /**

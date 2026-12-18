@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { useInboxTenant } from "../dispatch/multi-user.fixture.mjs";
+import { useInboxTenant } from "../../shared/multi-user.fixture.mjs";
 
 // Subscription and presence files are read at import: point them at a scratch directory first,
 // so nothing here reads or prunes the live subscription list.

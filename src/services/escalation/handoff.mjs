@@ -19,10 +19,8 @@
 // password (the skill's own note: "the window is the control, not the token"), so a second
 // open link is how the owner taps the wrong one and drives the wrong browser as themselves. The
 // ration is enforced by one file, `current.json` under `~/.local/state/agent-handoff/`,
-// guarded by the same `flock` pattern `src/services/dispatch/dispatch.mjs` uses for its own
-// reservation: the check-and-write has to be atomic across every process on the box that can
-// ask (the dispatch-mcp server for Vera, `worker-handoff.mjs` for a worker), not just
-// within one of them.
+// guarded by a `flock`: the check-and-write has to be atomic across every process on the box that can
+// ask, not just within one of them.
 //
 // A held lock is reclaimed two ways, both cheap to tell apart and both logged with which one
 // fired:
@@ -30,13 +28,10 @@
 //     window, so the run that asked is long past caring and the browser should not stay
 //     exposed on the theory that somebody might.
 //   - **owner gone**: `process.kill(record.pid, 0)` throws `ESRCH`. The process that asked for
-//     it died before it could close its own handoff: a worker's blocking CLI killed with its
-//     run, or `dispatch` service restarted mid-handoff (its own PID is what gets
-//     recorded for an vera-originated request, so a restart changes it exactly the way a
-//     killed worker process disappears).
+//     it died before it could close its own handoff: a service restarted mid-handoff (its own PID is what gets
+//     recorded for a Vera-originated request).
 // Either way the record is marked, never deleted (`status` moves to `interrupted`/`expired`, the
-// `note` says why; `handoff-state.mjs` has the whole machine), the same reason `dispatch.mjs`
-// marks a dead reservation `stale` instead of erasing it: evidence survives.
+// `note` says why; `handoff-state.mjs` has the whole machine), evidence survives.
 //
 // Closing is proactive, not just lazy. `reapHandoff()` is called on the escalation service's
 // own poll cadence (`server.mjs`, already ticking every few seconds for `pollGates`) so an
@@ -57,7 +52,6 @@ import { tenantDir } from "../../tenant/tenant-dir.mjs";
 import { chatStrings, escalationText } from "../../render/chat-strings.mjs";
 import { pushTitle } from "../notify/librechat-say.mjs";
 import { ownsRecord, recipientOf } from "../../tenant/scope.mjs";
-import { attachGate } from "../dispatch/dispatch.mjs";
 import { escalationHealthy } from "./browser-gate.mjs";
 import { HANDOFF_STATUS, isOpen, canTransition, ownerIdentity, ownerReplaced, ownerVisible, openHandoffs } from "./handoff-state.mjs";
 import { redactLink } from "./handoff-link.mjs";
@@ -73,11 +67,10 @@ const STATE_DIR = join(HOME, ".local/state/agent-handoff");
 const LOCK = join(STATE_DIR, "handoff.lock");
 const CURRENT_FILE = join(STATE_DIR, "current.json");
 const LOG_FILE = join(STATE_DIR, "handoff.log");
-// The tenant-push route's own client, beside dispatch.mjs in the product, not a
-// corpus file reached by absolute path any more.
+// The tenant-push route's own client.
 const LIBRECHAT_SAY = join(dirname(THIS_FILE), "..", "notify", "librechat-say.mjs");
 
-// Lazy, not module-scope, same reason dispatch.mjs's own `tenant()` is: this file loads
+// Lazy, not module-scope, this file loads
 // with no tenant configured (a test, CI) and only the two chat announcements below ever need the
 // tenant's `locale` — everything else here (the gate broker, the browser profiles adapter,
 // above) already resolves with no tenant object at all.
@@ -245,8 +238,7 @@ function pidAlive(pid) {
 }
 
 // The critical section: read the current record, decide whether it still holds the box, write
-// the new one before the lock is released. Runs inside `flock -x`, the same wrapping shape
-// `dispatch.mjs` uses for `internalReserve`, so two callers on the box can never both see
+// the new one before the lock is released. Runs inside `flock -x`, so two callers on the box can never both see
 // "nothing open" at once.
 function internalAcquire({ profile, reason, requestedBy, timeoutMs, pid, userId }) {
   const existing = readCurrent();
@@ -571,15 +563,6 @@ export async function requestHandoff({
 
   // `conversationId` is the chat the push opens on (`handoffPathFor`), never an address of the screen.
   updateCurrent(record.id, { gateId, runId, conversationId: conversationId ?? null });
-  // A worker's handoff is on its run's record too, as a `handoff` with its option, so the
-  // head's task panel can answer it and open its screen in the panel.
-  if (String(requestedBy).startsWith("worker:")) {
-    try {
-      attachGate(String(requestedBy).slice("worker:".length), { id: gateId, kind: "handoff", question: text.s.handoffQuestion(profileName, reasonText), options: text.s.handoffOptions });
-    } catch {
-      // The run's record is gone: the handoff itself stands.
-    }
-  }
   log(`handoff ${record.id} (${profileName}) open for ${requestedBy}: ${reasonText}`);
 
   const outcome = pollAndClose({ id: record.id, profile: profileName, gateId, deadline: record.deadline, conversationId, requestedBy, userId });

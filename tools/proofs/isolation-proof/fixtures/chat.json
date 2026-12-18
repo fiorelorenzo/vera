@@ -1,8 +1,0 @@
-{
-  "fixtures": [
-    {
-      "match": { "userMessage": "[iso:chat]" },
-      "response": { "content": "The isolated install answers." }
-    }
-  ]
-}

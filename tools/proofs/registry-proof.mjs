@@ -141,8 +141,8 @@ async function startDouble() {
   const aimock = realpathSync(join(REPO, "node_modules/@copilotkit/aimock"));
   cpSync(aimock, join(dir, "aimock"), { recursive: true, dereference: true });
   cpSync(join(REPO, "tools/evals/double/serve.mjs"), join(dir, "serve.mjs"));
-  cpSync(join(REPO, "tools/proofs/isolation-proof/fixtures"), join(dir, "fixtures"), { recursive: true });
-  const config = JSON.parse(readFileSync(join(REPO, "tools/proofs/isolation-proof/aimock.json"), "utf8"));
+  cpSync(join(REPO, "tools/proofs/registry-proof/fixtures"), join(dir, "fixtures"), { recursive: true });
+  const config = JSON.parse(readFileSync(join(REPO, "tools/proofs/registry-proof/aimock.json"), "utf8"));
   writeFileSync(join(dir, "aimock.json"), JSON.stringify({ ...config, host: "127.0.0.1", port: DOUBLE_PORT }, null, 2));
   writeFileSync(join(dir, "Dockerfile"), `FROM ${node}\nWORKDIR /double\nCOPY . /double\nUSER 1000:1000\nCMD ["node", "/double/serve.mjs", "--port", "${DOUBLE_PORT}", "--aimock", "/double/aimock"]\n`);
   const tarball = await new Promise((resolve, reject) => {
@@ -248,7 +248,7 @@ async function main() {
     assert(r.code === 0, `doctor --compose exited ${r.code}`);
   });
   await check("the administrator signs in and a chat turn is answered by the model double", async () => {
-    const r = await inInstall(["node", "tools/proofs/isolation-steps.mjs", "chat", "--root", ROOT, "--tenant", TENANT]);
+    const r = await inInstall(["node", "tools/proofs/registry-proof/chat-step.mjs", "--root", ROOT, "--tenant", TENANT]);
     assert(r.code === 0, "the chat step failed");
   });
   assert(!leaks(transcript, credentials.token), "the registry token is in this proof's own log");

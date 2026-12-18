@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The one lint for the product's three skill trees (`skills/shared`, `skills/head`, `skills/worker`).
+// The one lint for the product's two skill trees (`skills/shared`, `skills/head`).
 // It is the same gate every learned skill passes (`lintSkill`: a `Use when` trigger, bounded
 // size, no credentials, no addresses, no em dashes, no crude injection payloads) plus what only a
 // product skill has to satisfy:
@@ -8,10 +8,10 @@
 //     optional flat `references/*.md`: anything else in a tree is something the loader silently ignores;
 //   - frontmatter of `name`, `description` and `metadata` alone, `metadata` of `audience` and an optional
 //     `voices` list alone, so nothing loads with a warning on every reload;
-//   - `metadata.audience` equals the tree it sits in, and a `worker` skill names no voice;
-//   - one name across the three trees, because a learned skill, a Claude Code plugin and omp's custom
+//   - `metadata.audience` equals the tree it sits in;
+//   - one name across the two trees, because a learned skill, a Claude Code plugin and omp's custom
 //     directories all resolve by name;
-//   - a `skill://<name>` link points at a skill the same audience can read (a worker skill never links a
+//   - a `skill://<name>` link points at a skill the same audience can read (a `shared` skill never links a
 //     `head` one);
 //   - neutrality: no person, client, host or path of any one installation. The product is built so it can
 //     go public; what is true of one installation lives in that installation's tenant directory, learned
@@ -29,7 +29,7 @@ import { lintSkill } from "./lint.mjs";
 import { parseSkillMd } from "./skill-format.mjs";
 
 /** Trees a skill in `tree` may link to with `skill://`. */
-const LINKABLE = { shared: ["shared"], head: ["shared", "head"], worker: ["shared", "worker"] };
+const LINKABLE = { shared: ["shared"], head: ["shared", "head"] };
 
 // What makes a skill one installation's own that holds for any installation: a path on a machine, a retired orchestrator.
 // Case-insensitive; each entry is a pattern with the reason shown when it is found.
@@ -141,9 +141,8 @@ export function lintTrees(repoRoot = PRODUCT_REPO_ROOT, { terms = installationTe
       if (!meta) problems.push(`${label}: metadata with an audience is required`);
       for (const key of Object.keys(meta ?? {})) if (!ALLOWED_META.has(key)) problems.push(`${label}: metadata key "${key}" is not allowed (only audience, voices)`);
       if (meta && meta.audience !== tree) problems.push(`${label}: metadata.audience is "${meta.audience}" but the skill sits in ${tree}/`);
-      if (tree === "worker" && meta?.voices !== undefined) problems.push(`${label}: a worker skill names no voices (metadata.voices is the head's)`);
       if (fm.name !== name) problems.push(`${label}: the directory is "${name}" but the frontmatter name is "${fm.name}"`);
-      if (owner.has(name)) problems.push(`${label}: the name is already used by ${owner.get(name)}/${name}; names are unique across the three trees`);
+      if (owner.has(name)) problems.push(`${label}: the name is already used by ${owner.get(name)}/${name}; names are unique across the two trees`);
       else owner.set(name, tree);
 
       const references = readReferences(dir, label, problems);

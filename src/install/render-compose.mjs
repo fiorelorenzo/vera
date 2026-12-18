@@ -15,7 +15,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, wr
 import { dirname, join } from "node:path";
 import { resolveCredentialPath } from "../render/render-env.mjs";
 import { configHome, subscriptionProxyPort } from "../tenant/install.mjs";
-import { AGENT_SOCKETS_ENV, MEMORY_SOCKETS_ENV, SANDBOX_SOCKETS_ENV, ensureSocketDirs, socketDirsOf } from "../shared/agent-sockets.mjs";
+import { MEMORY_SOCKETS_ENV, SANDBOX_SOCKETS_ENV, ensureSocketDirs, socketDirsOf } from "../shared/sockets.mjs";
 import { renderCaddyfile } from "./caddy.mjs";
 import { renderTunnelConfig, tunnelCredentialContents } from "./tunnel.mjs";
 import { HOSTED_CONTAINERS, INPUT_SERVICES, SERVICES, TENANT_INPUTS, credentialEntriesOf, enabledServices, inputsVarOf, serviceValues } from "./service-spec.mjs";
@@ -31,7 +31,7 @@ import { ALLOW_MOVE, settleStamp } from "./update/reembed.mjs";
  * The image variables are in it for a second reason: `install.env` is read into a CLI process once, at its start, and an update rewrites that file in the middle of its run, so
  * a process that kept the old release's image names would have compose leave every service on it.
  */
-export const COMPOSE_OWNED = ["VERA_DB_AUTH_MODE", "VERA_DB_URI", "VERA_DB_USER", "VERA_DB_PASSWORD", "VERA_SERVICES_IMAGE", "VERA_PROXY_IMAGE", "VERA_TUNNEL_IMAGE", "VERA_SANDBOX_IMAGE", AGENT_SOCKETS_ENV, MEMORY_SOCKETS_ENV, SANDBOX_SOCKETS_ENV];
+export const COMPOSE_OWNED = ["VERA_DB_AUTH_MODE", "VERA_DB_URI", "VERA_DB_USER", "VERA_DB_PASSWORD", "VERA_SERVICES_IMAGE", "VERA_PROXY_IMAGE", "VERA_TUNNEL_IMAGE", "VERA_SANDBOX_IMAGE", MEMORY_SOCKETS_ENV, SANDBOX_SOCKETS_ENV];
 export function withoutOwned(env) {
   const out = { ...env };
   for (const name of COMPOSE_OWNED) delete out[name];
@@ -149,7 +149,6 @@ export function composeProfileLines(tenant, { home, tenantDir, clientsDir, env, 
     // The root the installation lives under (`<root>/admin` is the administrator's home): the Settings guard names it as the one directory an updater container may mount.
     `VERA_ROOT=${root}`,
     // The directories of Unix sockets the services listen in and the containers are given; the settings guard names them as bind roots, never the whole root.
-    `${AGENT_SOCKETS_ENV}=${sockets.agents}`,
     `${MEMORY_SOCKETS_ENV}=${sockets.memory}`,
     `${SANDBOX_SOCKETS_ENV}=${sockets.sandbox}`,
     `VERA_SVC_HOME=${svcHome}`,
@@ -252,7 +251,7 @@ export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirn
     }
     // The services' home is the installer's to make (`veractl install` does), and the Settings container, which runs this render for a change that needs one, has
     // the administrator's home and not that one: the path is not there to make. It is made on the host by the installer, and the daemon mounts it from there.
-    for (const dir of [join(svcHome, ".cache", "tmp"), join(svcHome, ".local", "state"), join(svcHome, "projects")]) {
+    for (const dir of [join(svcHome, ".cache", "tmp"), join(svcHome, ".local", "state")]) {
       try {
         mkdirSync(dir, { recursive: true });
       } catch (error) {
