@@ -211,7 +211,7 @@ export function renderPrompt(tenant, voiceId, { tenantDir } = {}) {
   // call's live status, and the head's own description of it is English with an English
   // example, so without this line the label comes out in English inside an Italian chat.
   if (voice.describeIntent) {
-    rendered += `\n\nThe \`intent\` field of a tool call is read by the person you are talking to. Write it in ${languageName(tenant.locale.default)}, as a short sentence in the present progressive naming what this call does, unless they write another language.\n`;
+    rendered += `\n\nWhere a tool call has an \`intent\` field, it is read by the person you are talking to. Write it in ${languageName(tenant.locale.default)}, as a short sentence in the present progressive naming what this call does (tools without the field need nothing), unless they write another language.\n`;
   }
 
   return dewrap(rendered);

@@ -214,7 +214,7 @@ test("describeIntent adds the language instruction for that voice only", () => {
     tenant.locale = { default: "it-IT", supported: ["it-IT"] };
     tenant.voices.find((v) => v.id === "chat").describeIntent = true;
     const withIntent = renderPrompt(tenant, "chat", { tenantDir });
-    assert.match(withIntent, /The `intent` field of a tool call is read by the person you are talking to\. Write it in italiano/);
+    assert.match(withIntent, /Where a tool call has an `intent` field, it is read by the person you are talking to\. Write it in italiano/);
     assert.doesNotMatch(renderPrompt(tenant, "support", { tenantDir }), /`intent` field/);
   });
 });
@@ -265,3 +265,10 @@ test("dewrap keeps each marker on a line of its own, and still joins the wrapped
   assert.ok(tight.includes("profile line one profile line two"));
 });
 
+
+test("a deferred describeIntent voice gets the same language instruction", () => {
+  withTenant("tenant.example.yaml", {}, (tenant, tenantDir) => {
+    tenant.voices.find((v) => v.id === "chat").describeIntent = "deferred";
+    assert.match(renderPrompt(tenant, "chat", { tenantDir }), /Where a tool call has an `intent` field/);
+  });
+});

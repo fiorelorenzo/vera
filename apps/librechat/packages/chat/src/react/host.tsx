@@ -129,8 +129,10 @@ export type ToolCallChrome = {
   mcpServerNames: readonly string[];
   /** The title a person knows a connector by (never its mounted name); the readable name when it is not configured. */
   connectorTitle: (serverName: string) => string;
-  /** A connector tool's name as a step reads it, in the person's language. */
-  toolStepLabel: (toolName: string) => string;
+  /** A connector tool's name as a step reads it, in the person's language. `serverName` tells apart a name several servers share (`run`). */
+  toolStepLabel: (toolName: string, serverName?: string) => string;
+  /** A short sentence for a tool that has one, in the person's language; undefined for a tool without one. Stands in for a raw command when a step carries no `intent`. */
+  toolStepSentence: (toolName: string, serverName?: string) => string | undefined;
   bindMCPOAuth: (serverName: string) => Promise<unknown>;
   bindActionOAuth: (actionId: string) => Promise<unknown>;
   /** Opens a URL in a new tab. Called synchronously inside the sign-in click. */
@@ -149,6 +151,7 @@ const emptyChrome: ToolCallChrome = {
   mcpServerNames: [],
   connectorTitle: (serverName) => serverName,
   toolStepLabel: (toolName) => toolName,
+  toolStepSentence: () => undefined,
   bindMCPOAuth: () => Promise.resolve(undefined),
   bindActionOAuth: () => Promise.resolve(undefined),
   openUrl: () => undefined,

@@ -1,4 +1,5 @@
 import { useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import { EModelEndpoint } from 'librechat-data-provider';
 import { AttachmentGroup, SubagentCall as PackageSubagentCall } from '@librechat/chat/components';
 import type { SubagentCallProps, SubagentCallContext } from '@librechat/chat/components';
@@ -11,6 +12,7 @@ import MessageIcon from '~/components/Share/MessageIcon';
 import { MCPAppViews } from '~/components/MCPUIResource';
 import { useMCPServerNames } from '~/hooks/MCP';
 import { useLocalize } from '~/hooks';
+import { toolStepSentence } from '~/utils/toolSteps';
 
 const agentMessage = { endpoint: EModelEndpoint.agents, isCreatedByUser: false } as TMessage;
 const renderAgentIcon = (agent: Agent | undefined) => (
@@ -30,9 +32,15 @@ export default function SubagentCall(props: SubagentCallProps) {
   const agentsMap = useAgentsMapContext();
   const mcpServerNames = useMCPServerNames();
   const translate = useLocalize();
+  const language = useTranslation().i18n.language;
   const localize = useCallback<SubagentCallContext['localize']>(
     (key, values) => translate(key as TranslationKeys, values),
     [translate],
+  );
+  const sentence = useCallback<NonNullable<SubagentCallContext['toolStepSentence']>>(
+    (tool, server) =>
+      toolStepSentence(tool, (key) => translate(key as TranslationKeys), language, server),
+    [translate, language],
   );
   return (
     <PackageSubagentCall
@@ -44,6 +52,7 @@ export default function SubagentCall(props: SubagentCallProps) {
       localize={localize}
       renderAgentIcon={renderAgentIcon}
       renderAttachments={renderAttachments}
+      toolStepSentence={sentence}
     />
   );
 }

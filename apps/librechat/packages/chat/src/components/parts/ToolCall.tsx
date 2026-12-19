@@ -379,7 +379,7 @@ export default function ToolCall({
     }
     if (isMCPToolCall && connectorName) {
       if (intent == null) {
-        return mcpToolName === '' ? undefined : toolStepLabel(mcpToolName);
+        return mcpToolName === '' ? undefined : toolStepLabel(mcpToolName, mcpServerName);
       }
       return localize('com_ui_via_server', { 0: connectorName });
     }
@@ -394,6 +394,7 @@ export default function ToolCall({
     connectorName,
     intent,
     mcpToolName,
+    mcpServerName,
     domain,
     localize,
     toolStepLabel,

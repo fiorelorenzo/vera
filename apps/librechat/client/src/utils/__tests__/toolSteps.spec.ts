@@ -1,8 +1,10 @@
+import english from '~/locales/en/translation.json';
 import italian from '~/locales/it/translation.json';
 import type { TranslationKeys } from '~/hooks';
-import { toolStepLabel } from '../toolSteps';
+import { toolStepLabel, toolStepSentence } from '../toolSteps';
 
 const localize = (key: TranslationKeys) => (italian as Record<string, string>)[key] ?? key;
+const localizeEn = (key: TranslationKeys) => (english as Record<string, string>)[key] ?? key;
 
 describe('toolStepLabel', () => {
   it('reads a known verb and object in Italian on an Italian page', () => {
@@ -19,6 +21,22 @@ describe('toolStepLabel', () => {
   it('leaves the connector words for a tool it does not know, never half translated', () => {
     expect(toolStepLabel('list_widgets', localize, 'it')).toBe('List widgets');
     expect(toolStepLabel('frobnicate', localize, 'it')).toBe('Frobnicate');
+  });
+
+  it('names the workspace tools by a sentence, with or without the server prefix', () => {
+    expect(toolStepLabel('run', localize, 'it', 'workspace')).toBe(
+      'Esegue uno script nello spazio di lavoro',
+    );
+    expect(toolStepLabel('workspace_read', localize, 'it')).toBe(
+      'Legge un file dello spazio di lavoro',
+    );
+    expect(toolStepLabel('run', localizeEn, 'en', 'workspace')).toBe(
+      'Runs a script in the workspace',
+    );
+  });
+
+  it('does not take a `run` of another server for the workspace', () => {
+    expect(toolStepSentence('run', localize, 'it', 'github')).toBeUndefined();
   });
 
   it('leaves an English page, and any other language, on the connector words', () => {
