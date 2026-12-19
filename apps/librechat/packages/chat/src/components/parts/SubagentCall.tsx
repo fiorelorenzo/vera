@@ -28,6 +28,7 @@ import { useToolPreparation } from './preparation';
 import { isError } from '../../core/parts/output';
 import { useFailedReveal } from './reveal';
 import { FOLD_GLYPH_CLASS } from './rows';
+import { isModelViewAttachment } from './attachmentTypes';
 
 export interface SubagentCallProps {
   toolCallId: string;
@@ -416,6 +417,10 @@ export default function SubagentCall({
     [openDetails],
   );
   useFailedReveal(hasError && canOpenDetails, revealFailure);
+  /** A hoisted card still keeps the pictures its child calls showed the model. */
+  const cardAttachments = hideAttachments
+    ? attachments?.filter(isModelViewAttachment)
+    : attachments;
 
   return (
     <>
@@ -514,8 +519,8 @@ export default function SubagentCall({
         </ul>
       </Button>
 
-      {!hideAttachments && attachments != null && attachments.length > 0
-        ? renderAttachments(attachments)
+      {cardAttachments != null && cardAttachments.length > 0
+        ? renderAttachments(cardAttachments)
         : null}
     </>
   );

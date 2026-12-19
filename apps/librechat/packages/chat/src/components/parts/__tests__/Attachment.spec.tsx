@@ -172,4 +172,44 @@ describe('AttachmentGroup', () => {
     expect(screen.queryByRole('button', { name: /files$/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'results.zip' })).toBeInTheDocument();
   });
+  describe('a picture a tool showed the model', () => {
+    const seen = (overrides: Record<string, unknown> = {}) =>
+      file({
+        filename: 'floor-plan.png',
+        filepath: '/images/floor-plan.png',
+        type: 'image/png',
+        width: 640,
+        height: 480,
+        modelView: true,
+        ...overrides,
+      });
+    const renderWithImages = (ui: ReactElement) =>
+      render(
+        <MessagePartsHostProvider
+          host={createMessagePartsHost({
+            renderImage: ({ imagePath, altText }) => <img src={imagePath} alt={altText} />,
+          })}
+        >
+          {ui}
+        </MessagePartsHostProvider>,
+      );
+
+    it('stays folded in the card until the reader opens it', () => {
+      renderWithImages(<AttachmentGroup attachments={[seen()]} />);
+
+      expect(screen.queryByRole('img', { name: 'floor-plan.png' })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Show 1 files' }));
+      expect(screen.getByRole('img', { name: 'floor-plan.png' })).toHaveAttribute(
+        'src',
+        '/images/floor-plan.png',
+      );
+    });
+
+    it('does not fold a picture the tool made for the person', () => {
+      renderWithImages(<AttachmentGroup attachments={[seen({ modelView: undefined })]} />);
+
+      expect(screen.getByRole('img', { name: 'floor-plan.png' })).toBeInTheDocument();
+      expect(screen.queryByTestId('model-view-images')).not.toBeInTheDocument();
+    });
+  });
 });

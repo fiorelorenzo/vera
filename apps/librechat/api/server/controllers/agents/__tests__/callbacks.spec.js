@@ -798,6 +798,26 @@ describe('createToolEndCallback', () => {
     },
   );
 
+  it.each([
+    ['view_image_mcp_workspace', true],
+    ['flux', false],
+  ])(
+    'marks the picture of %s as seen by the model only when an MCP tool returned it (%s)',
+    async (name, modelView) => {
+      const { saveBase64Image } = require('~/server/services/Files/process');
+      saveBase64Image.mockResolvedValue({ file_id: 'picture' });
+      const callback = createToolEndCallback({ req, res, artifactPromises });
+      const content = [{ type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } }];
+      await callback(
+        { output: { name, tool_call_id: 'call-view', artifact: { content } } },
+        { run_id: 'run-view', thread_id: 'thread-view', provider: 'anthropic' },
+      );
+      const [attachment] = await Promise.all(artifactPromises);
+      expect(attachment).toMatchObject({ toolCallId: 'call-view', messageId: 'run-view' });
+      expect(attachment.modelView).toBe(modelView ? true : undefined);
+    },
+  );
+
   it.each(['createToolEndCallback', 'createResponsesToolEndCallback'])(
     '%s preserves memory payloads and their execution owner',
     async (factoryName) => {

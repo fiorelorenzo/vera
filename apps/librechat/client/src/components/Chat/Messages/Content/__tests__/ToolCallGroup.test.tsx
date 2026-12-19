@@ -434,6 +434,20 @@ describe('ToolCallGroup image hoisting', () => {
     expect(group.getAttribute('data-count')).toBe('2');
   });
 
+  it('never hoists a picture a tool showed the model under the group', () => {
+    const seen = { ...imageAttachment, modelView: true } as unknown as TAttachment;
+    renderGroup({ ...baseProps, groupAttachments: [seen, fileAttachment] });
+
+    expect(screen.getByTestId('attachment-group').getAttribute('data-count')).toBe('1');
+  });
+
+  it('draws no attachment group when only a model-view picture is left to hoist', () => {
+    const seen = { ...imageAttachment, modelView: true } as unknown as TAttachment;
+    renderGroup({ ...baseProps, groupAttachments: [seen] });
+
+    expect(screen.queryByTestId('attachment-group')).not.toBeInTheDocument();
+  });
+
   it('keeps correlated App views outside the collapsed panel across disclosure toggles', () => {
     const appAttachment = {
       type: Tools.ui_resources,
