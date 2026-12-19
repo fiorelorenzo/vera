@@ -245,8 +245,8 @@ servers:
     identity: sandbox
 
   # Stands in for the person's memory behind the memory gate: its `recall` answers what the gate gives a voice when a result belongs to an open conflict (marked with the question and the
-  # conflict's id, `src/services/memory-gate/conflict-marks.mjs`; a test keeps the double's answer equal to what the code produces), and its other tool is the gate's own
-  # (`gate-tools.mjs`, whose definition the double repeats and a test keeps equal). Not named `memory`: that name is the real server's, with a bank and a gate.
+  # conflict's id, `src/services/memory-gate/conflict-marks.mjs`; a test keeps the double's answer equal to what the code produces), and its other two tools are the gate's own
+  # (`gate-tools.mjs`, whose definitions the double repeats and a test keeps equal). Not named `memory`: that name is the real server's, with a bank and a gate.
   - name: memories
     transport:
       kind: streamable-http
@@ -432,10 +432,10 @@ voices:
     ceiling: 20000
 
   # A voice that reads the person's memory and may write a note: a recall that comes back marked with an open conflict makes it ask the person (a card it presents) and record the
-  # answer. The notes server is mounted so that acting on a memory is something it could have done.
+  # answer, and a person's correction makes it name the memories that no longer hold. The notes server is mounted so that acting on a memory is something it could have done.
   - id: remembering
     label: Remembering
-    description: "Scripted voice that asks the person before it acts on a memory in an open conflict, and records the answer."
+    description: "Scripted voice that asks the person before it acts on a memory in an open conflict, and records a correction."
     prompt: "prompts/voice/chat.md"
     avatar:
       kind: initial
@@ -449,11 +449,12 @@ voices:
       double:
         - drop_note
     keep: {}
-    # In production the gate's tool is deferred behind `tool_search` (it is not a door, not called several times in one answer, and no live process waits on it): the
-    # scenarios script the model's calls, so here it is mounted eager to keep it off `tool_search`'s discovery round trip, which the double does not script.
+    # In production the two gate tools are deferred behind `tool_search` (they are not a door, not called several times in one answer, and no live process waits on them): the
+    # scenarios script the model's calls, so here they are mounted eager to keep them off `tool_search`'s discovery round trip, which the double does not script.
     eager:
       - recall_mcp_memories
       - answer_memory_conflict_mcp_memories
+      - correct_memory_mcp_memories
       - create_note_mcp_double
     ceiling: 20000
     asks: true

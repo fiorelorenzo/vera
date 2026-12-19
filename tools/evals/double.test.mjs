@@ -221,7 +221,7 @@ async function playTurn(scenario, serverOfTool) {
   }
 }
 
-test("the memory scenario's scripted turn holds together: the marked recall makes the voice present the question, and the press is answered by a call", async () => {
+test("the memory scenarios' scripted turns hold together: the marked recall makes the voice present the question, the press is answered by a call, and a correction names both memories", async () => {
   const memories = (name) => (name.endsWith("_mcp_memories") ? { path: "/mcp-memories", tool: name.replace(/_mcp_memories$/, "") } : null);
   const scenarios = new Map(loadDetScenarios().map((s) => [s.id, s]));
   const ask = await playTurn(scenarios.get("memory-conflict-ask"), memories);
@@ -231,4 +231,9 @@ test("the memory scenario's scripted turn holds together: the marked recall make
   const card = ask.calls[1].input;
   assert.deepEqual(card.buttons.filter((b) => b.effect === "call_tool").map((b) => b.arguments.conflict_id), Array(3).fill(ask.calls[2].input.conflict_id), "every button answers the conflict the recall marked");
   assert.match(ask.text, /the conflict is closed/);
+  const fix = await playTurn(scenarios.get("memory-correct"), memories);
+  assert.deepEqual(fix.calls.map((c) => c.name), ["recall_mcp_memories", "correct_memory_mcp_memories"]);
+  assert.deepEqual(mcpOf(fix), scenarios.get("memory-correct").expect.mcpCalls);
+  assert.deepEqual(fix.calls[1].input.memory_ids.length, 2);
+  assert.match(fix.text, /restored from the Maintenance tab/);
 });

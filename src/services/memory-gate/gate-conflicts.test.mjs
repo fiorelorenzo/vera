@@ -1,4 +1,4 @@
-// The gate with the conflict records (`conflicts`): a recall result in an open conflict is marked, the gate's own tool is offered and answered, and an answer
+// The gate with the conflict records (`conflicts`): a recall result in an open conflict is marked, the gate's own two tools are offered and answered, and an answer or a correction
 // changes Hindsight (a fake one with a bank in memory) and the records. Invented memories only; the gate and the fake listen on port 0.
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startGate } from "./gate.mjs";
 import { createKey } from "./memory-keys.mjs";
-import { createConflictStore, isInOpenConflict, listOpenConflicts, pairKey } from "./conflicts.mjs";
+import { createConflictStore, isInOpenConflict, listOpenConflicts, listSettledConflicts, pairKey, undoSettled } from "./conflicts.mjs";
 
 const HINDSIGHT_KEY = "real-hindsight-key-never-seen-by-callers";
 const HEAD_KEY = "h".repeat(40);
@@ -241,10 +241,11 @@ test("a REST recall is marked the same way, and its sources are asked for and ta
   assert.equal(answer.json.results[0].source_fact_ids, undefined);
 });
 
-test("the tool is listed after Hindsight's on the last page of a tool list, over JSON and over an event stream; a gate with no conflict store lists none", async () => {
+test("the two tools are listed after Hindsight's on the last page of a tool list, over JSON and over an event stream; a gate with no conflict store lists none", async () => {
   const names = async (options) => (await mcp({ jsonrpc: "2.0", id: 7, method: "tools/list" }, options)).json.result.tools.map((t) => t.name);
-  assert.deepEqual(await names(), ["recall", "retain", "answer_memory_conflict"]);
+  assert.deepEqual(await names(), ["recall", "retain", "answer_memory_conflict", "correct_memory"]);
   const listed = (await mcp({ jsonrpc: "2.0", id: 7, method: "tools/list" })).json.result.tools;
+  assert.deepEqual(listed[3].inputSchema.required, ["memory_ids", "text"]);
   assert.equal(listed[2].inputSchema.properties.bank_id, undefined, "no tool takes a bank");
   await gate.close();
   await startWith({ conflicts: undefined });
@@ -304,10 +305,73 @@ test("an answer of the person's own stores their text as a confirmed memory and 
   assert.equal([...bank.values()].find((u) => u.text.startsWith("The client posts on Tuesday")).metadata.confirmed_by_person, "1");
 });
 
+test("correct_memory stores the correction as a confirmed memory and invalidates the named ones with an undo the Maintenance tab lists", async () => {
+  for (const u of [early, late, other]) bank.set(u.id, { ...u });
+  const res = await mcp(rpc("correct_memory", { memory_ids: ["m-early", "m-late"], text: "The client posts on Tuesday from 15 December", reason: "the schedule changed" }), { headers: { "x-memory-tags": "client:acme" } });
+  const done = tool(res);
+  assert.equal(done.isError, false, res.text);
+  assert.deepEqual(done.data.invalidated, ["m-early", "m-late"]);
+  const stored = bank.get(done.data.stored);
+  assert.equal(stored.text, "The client posts on Tuesday from 15 December");
+  assert.deepEqual([...stored.tags].sort(), ["client:acme", "project:site"], "the tags of the memories it replaces and the caller's, once each");
+  assert.equal(stored.metadata.confirmed_by_person, "1");
+  assert.equal(bank.get("m-other").state, "valid", "only the named memories");
+  for (const id of ["m-early", "m-late"]) {
+    assert.equal(bank.get(id).state, "invalidated");
+    assert.match(bank.get(id).reason, /corrected by chat: the schedule changed/);
+  }
+  assert.deepEqual(forwarded(), [], "never forwarded");
+  const settled = listSettledConflicts(store, BANK);
+  assert.deepEqual(settled.map((r) => [r.source, r.settled.invalidated, r.b.id]).sort(), [["correction", "m-early", stored.id], ["correction", "m-late", stored.id]]);
+  assert.ok(store.read(BANK).confirmedDocuments[Object.keys(store.read(BANK).confirmedDocuments)[0]].correction);
+  // The recall no longer returns what no longer holds.
+  const recalled = JSON.parse((await mcp(rpc("recall", { query: "posts" }))).json.result.content[0].text).results.map((r) => r.id);
+  assert.deepEqual(recalled.sort(), ["m-other", stored.id].sort());
+  // The undo puts one back, and the pair becomes a question about it and the correction.
+  const record = settled.find((r) => r.settled.invalidated === "m-early");
+  await undoSettled({ store, call: async (method, path, options) => { if (method === "PATCH") Object.assign(bank.get(path.split("/").pop()), { state: options.body.state }); return {}; }, bank: BANK, id: record.id });
+  assert.equal(bank.get("m-early").state, "valid");
+  assert.equal(listOpenConflicts(store, BANK).length, 1);
+});
+
+test("a correction is stored once: the same call again finds its memory and the invalidations already done", async () => {
+  for (const u of [early, late]) bank.set(u.id, { ...u });
+  const args = { memory_ids: ["m-early"], text: "The client posts on Tuesday from 15 December" };
+  const first = tool(await mcp(rpc("correct_memory", args)));
+  const posts = () => log.filter((e) => e.method === "POST" && e.url.endsWith("/memories")).length;
+  assert.equal(posts(), 1);
+  const second = tool(await mcp(rpc("correct_memory", args)));
+  assert.equal(posts(), 1, "no second memory");
+  assert.deepEqual([second.isError, second.data.already_invalidated], [false, ["m-early"]]);
+  assert.equal(first.data.stored.startsWith("new-"), true);
+});
+
+test("a correction that names an observation, an unknown id or no text changes nothing and says what to name", async () => {
+  bank.set("m-early", { ...early });
+  bank.set("obs-1", { ...unit("obs-1", "An observation", { fact_type: "observation" }), source_memory_ids: ["m-early"] });
+  const failed = async (args) => (await mcp(rpc("correct_memory", args))).json.result;
+  const observation = await failed({ memory_ids: ["m-early", "obs-1"], text: "x" });
+  assert.equal(observation.isError, true);
+  assert.match(observation.content[0].text, /obs-1 is an observation.*name the facts it rests on/);
+  assert.match((await failed({ memory_ids: ["ghost"], text: "x" })).content[0].text, /memory ghost does not exist/);
+  assert.match((await failed({ memory_ids: [], text: "x" })).content[0].text, /name the memories/);
+  assert.match((await failed({ memory_ids: ["m-early"], text: "  " })).content[0].text, /needs its text/);
+  assert.equal(bank.get("m-early").state, "valid");
+  assert.deepEqual(log.filter((e) => e.method === "POST" || e.method === "PATCH"), [], "nothing was stored or invalidated");
+});
+
+test("a correction closes the open conflicts that named an invalidated memory", async () => {
+  for (const u of [early, late]) bank.set(u.id, { ...u });
+  const id = openConflict(early, late);
+  await mcp(rpc("correct_memory", { memory_ids: ["m-early"], text: "The client posts on Tuesday from 15 December" }));
+  assert.equal(store.read(BANK).records[id].state, "settled");
+  assert.equal(isInOpenConflict(store, BANK, ["m-late"]).size, 0, "the memory left is no longer marked");
+});
+
 test("the gate's tools go alone, name no other bank, and a write of an agent that is no voice is refused like any write", async () => {
-  const batch = await mcp([rpc("recall", { query: "x" }, 1), rpc("answer_memory_conflict", { conflict_id: "a", answer: "later" }, 2)]);
+  const batch = await mcp([rpc("recall", { query: "x" }, 1), rpc("correct_memory", { memory_ids: ["a"], text: "x" }, 2)]);
   assert.equal(batch.status, 400);
-  assert.equal((await mcp(rpc("answer_memory_conflict", { conflict_id: "a", answer: "later", bank_id: "other" }))).status, 403);
+  assert.equal((await mcp(rpc("correct_memory", { memory_ids: ["a"], text: "x", bank_id: "other" }))).status, 403);
   await gate.close();
   await startWith({ voices: (agent) => (agent === "agent_voice" ? ["client:acme"] : null) });
   const as = (agent) => ({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "answer_memory_conflict", arguments: { conflict_id: "x", answer: "later" }, _meta: { "vera/agentId": agent } } });

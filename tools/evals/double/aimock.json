@@ -600,6 +600,48 @@
               "additionalProperties": false
             },
             "result": "{\"status\":\"ok\",\"conflict_id\":\"ab52ff3461496a5f\",\"answer\":\"keep_b\",\"closed\":true,\"invalidated\":\"3f2a1c40-7b1e-4d0a-9a51-0c11aa000001\"}"
+          },
+          {
+            "name": "correct_memory",
+            "description": "Record that earlier memories no longer hold. Pass the ids of the recalled memories it replaces and the corrected fact, one self-contained sentence with its date. The correction is stored as confirmed and the named memories are invalidated (restorable), so they stop coming back in recall. Use it instead of retaining that earlier notes no longer hold.",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "memory_ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 1,
+                  "maxItems": 10,
+                  "description": "The ids of the memories that no longer hold: facts, as a recall lists them."
+                },
+                "text": {
+                  "type": "string",
+                  "description": "The corrected memory.",
+                  "maxLength": 2000
+                },
+                "reason": {
+                  "type": "string",
+                  "description": "Why they no longer hold, in a few words.",
+                  "maxLength": 400
+                },
+                "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 20,
+                  "description": "Tags for the correction, as for retain."
+                }
+              },
+              "required": [
+                "memory_ids",
+                "text"
+              ],
+              "additionalProperties": false
+            },
+            "result": "{\"status\":\"ok\",\"stored\":\"7c3d9e10-52aa-4b0e-8e11-0c11aa000003\",\"invalidated\":[\"3f2a1c40-7b1e-4d0a-9a51-0c11aa000001\",\"3f2a1c40-7b1e-4d0a-9a51-0c11aa000002\"],\"note\":\"The invalidated memories can be restored from the Maintenance tab of the Memory page.\"}"
           }
         ]
       }

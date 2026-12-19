@@ -21,8 +21,8 @@
 // is dropped from the answer, so a model reads one memory where it read the fact and its observation; a caller that sets it keeps its value.
 //
 // With the cleanup's conflict records (`conflicts`, `conflicts.mjs`) the gate also marks, in code, every recall result (MCP or REST) whose memory is in an open conflict, with the
-// question and the conflict's id (`conflict-marks.mjs`), and adds a tool to every mount's `tools/list` that it answers itself, never forwarded: `answer_memory_conflict`
-// (`gate-tools.mjs`). A call of it goes alone, not in a batch.
+// question and the conflict's id (`conflict-marks.mjs`), and adds two tools to every mount's `tools/list` that it answers itself, never forwarded: `answer_memory_conflict` and
+// `correct_memory` (`gate-tools.mjs`). A call of them goes alone, not in a batch.
 //
 // The first request the gate sees for a bank (since it started) that is a write, or for a bank Hindsight already has, waits for Memory Defense to
 // be on for it: the bank's config is read and, when the policy is not there, written, with the gate's own key. A person's bank is made
@@ -323,7 +323,7 @@ function reply(res, status, body) {
  * key's calls carry their own tags and are never given a voice's. Without it, no voice's tags are added.
  *
  * `conflicts`, when given, is the conflict store the cleanup keeps (`createConflictStore`, `cleanup.conflicts`): with it the gate marks recall results that are in an open conflict and
- * offers and answers `answer_memory_conflict` (`gate-tools.mjs`); without it a mount is Hindsight's tools as they are.
+ * offers and answers `answer_memory_conflict` and `correct_memory` (`gate-tools.mjs`); without it a mount is Hindsight's tools as they are.
  *
  * @param {{ port?: number, hindsightUrl: string, hindsightKey: string, headKey: string, keysDir?: string, now?: () => number, voices?: (agentId: string) => string[] | null, themes?: { catalogue: (bank: string) => object, members: (bank: string) => object }, conflicts?: object, cleanup?: { start: (bank: string, trigger: string) => "started"|"running"|"recent", status: (bank: string) => object } }} options
  * @returns {Promise<{ close: () => Promise<void>, port: number }>}
@@ -415,7 +415,8 @@ export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headK
 
   /**
    * A call of one of the gate's own tools (`gate-tools.mjs`), answered here with its JSON-RPC response and never forwarded; null when the body holds none. The tool acts on the bank in the
-   * URL, with Memory Defense on for it first when the bank exists (an answer of the person's own is stored as a memory).
+   * URL, with Memory Defense on for it first when the bank exists (the correction stores a memory, and a tool never names a memory of a bank that does not), and the voice that
+   * calls it gives the correction its tags as for any write.
    */
   async function ownTool(json, target, caller) {
     const calls = messagesOf(json).filter((m) => m && typeof m === "object" && m.method === "tools/call" && GATE_TOOL_NAMES.has(m.params?.name));
