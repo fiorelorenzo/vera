@@ -5,6 +5,7 @@ const {
   StepTypes,
   StepEvents,
   ContentTypes,
+  Constants,
   FileContext,
   ErrorTypes,
   UsageEvents,
@@ -876,6 +877,11 @@ function writeAttachmentUpdate(res, streamId, attachment, expectedCreatedAt) {
   writeAttachment(res, streamId, attachment, expectedCreatedAt);
 }
 
+/** Whether a tool call's name is an MCP tool's (`<tool>_mcp_<server>`). */
+function isMCPToolName(name) {
+  return typeof name === 'string' && name.includes(Constants.mcp_delimiter);
+}
+
 /**
  *
  * @param {Object} params
@@ -1069,6 +1075,11 @@ function createToolEndCallback({ req, res, artifactPromises, streamId = null, jo
               messageId: metadata.run_id,
               toolCallId: output.tool_call_id,
               conversationId: metadata.thread_id,
+              /** Product patch: a picture an MCP tool returns is there for the model to look at
+               *  (`view_image`, a screenshot). It stays folded inside that tool call's card; only
+               *  a tool whose job is a picture for the person (the built-in image tools) shows it
+               *  as the answer's own attachment (docs/head/tool-files.md, "A picture a tool returns for the model"). */
+              ...(isMCPToolName(output.name) ? { modelView: true } : {}),
             });
             if (!streamId && !res.headersSent) {
               return fileMetadata;

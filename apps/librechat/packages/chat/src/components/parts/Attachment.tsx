@@ -453,11 +453,69 @@ export default function Attachment({ attachment }: { attachment?: TAttachment })
   return <FileAttachment attachment={attachment} />;
 }
 
-export function AttachmentGroup({ attachments }: { attachments?: TAttachment[] }): ReactNode {
+/** A picture an MCP tool returned for the model to look at (`modelView`, set by the head's tool-end callback). */
+export const isModelViewImage = (attachment: TAttachment): boolean =>
+  (attachment as { modelView?: boolean }).modelView === true && isImageAttachment(attachment);
+
+/** The pictures a tool call showed the model, folded inside the call's card until the reader asks. */
+const ModelViewImages = memo(({ attachments }: { attachments: TAttachment[] }) => {
+  const localize = useLocalize();
+  const panelId = useId();
+  const [isExpanded, setIsExpanded] = useState(false);
+  const { ref: expandRef } = useExpandCollapse(isExpanded);
+  const count = attachments.length;
+  const label = isExpanded
+    ? localize('com_ui_hide_n_files', { 0: String(count) })
+    : localize('com_ui_show_n_files', { 0: String(count) });
+  return (
+    <div className="my-2 w-full max-w-full" data-testid="model-view-images">
+      <button
+        type="button"
+        aria-expanded={isExpanded}
+        aria-controls={panelId}
+        aria-label={label}
+        onClick={() => setIsExpanded((prev) => !prev)}
+        className="text-text-secondary hover:text-text-primary focus-visible:ring-focus-subtle inline-flex max-w-full items-center gap-2 rounded-lg py-1 pe-2 text-sm transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
+      >
+        <FilesIcon className="size-4 shrink-0" aria-hidden="true" />
+        <span className="shrink-0 font-medium">
+          {localize('com_ui_n_files', { 0: String(count) })}
+        </span>
+        <ChevronDown
+          className={
+            isExpanded
+              ? 'size-4 shrink-0 rotate-180 transition-transform duration-200 ease-out'
+              : 'size-4 shrink-0 transition-transform duration-200 ease-out'
+          }
+          aria-hidden="true"
+        />
+      </button>
+      <div id={panelId} className="part-fold" data-open={isExpanded ? 'true' : 'false'}>
+        <div className="overflow-hidden" ref={expandRef} aria-hidden={!isExpanded}>
+          {isExpanded && (
+            <div className="flex flex-col gap-2.5 pt-1">
+              {attachments.map((attachment, index) => (
+                <ImageAttachment
+                  attachment={attachment}
+                  key={renderAttachmentKey('model-view', attachment, index)}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+});
+ModelViewImages.displayName = 'ModelViewImages';
+
+export function AttachmentGroup({ attachments: all }: { attachments?: TAttachment[] }): ReactNode {
   const { classifyAttachment } = useFilesHost();
-  if (!attachments || attachments.length === 0) {
+  if (!all || all.length === 0) {
     return null;
   }
+  const modelViewImages = all.filter(isModelViewImage);
+  const attachments = modelViewImages.length > 0 ? all.filter((a) => !isModelViewImage(a)) : all;
 
   const fileAttachments: TAttachment[] = [];
   const imageAttachments: TAttachment[] = [];
@@ -587,6 +645,7 @@ export function AttachmentGroup({ attachments }: { attachments?: TAttachment[] }
           ))}
         </div>
       )}
+      {modelViewImages.length > 0 && <ModelViewImages attachments={modelViewImages} />}
     </>
   );
 }

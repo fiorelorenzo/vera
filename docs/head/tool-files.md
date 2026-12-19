@@ -28,6 +28,15 @@ module replaces that export with a wrapper around the original. Nothing on disk 
   module the Graph uses and drives a real `Run` with a scripted model, so an upgrade that moves the function fails the
   spec. Check it after every `@librechat/agents` bump.
 
+## A picture an MCP tool returns for the model stays in the tool's card
+
+`workspace_view_image` and a browser's page frames answer with an image content block so the model can look. `createToolEndCallback`
+(`api/server/controllers/agents/callbacks.js`) still stores the picture (the model's view of it and the file stay reachable), but when
+the tool is an MCP tool (its name carries `_mcp_`) the attachment is marked `modelView: true`. `AttachmentGroup` (`packages/chat`) draws such a
+picture folded behind a "Show 1 files" toggle inside the tool call's own card, a subagent's child call included, and never as the answer's
+own picture. A tool whose job is a picture for the person (the built-in image tools: Flux, Stable Diffusion, Gemini) is not an MCP tool and
+keeps its attachment unfolded. Specs: `callbacks.spec.js` and `Attachment.spec.tsx`.
+
 ## A file a tool hands back by link
 
 workspace-mcp saves a download (`get_gmail_attachment_content`, `get_drive_file_download_url`, and `get_gmail_message_content`
