@@ -213,7 +213,9 @@ async function assertFromRegistry() {
 
 // ---- what a person does with it ---------------------------------------------------------------------------------------------------------
 
-const inInstall = (command, o = {}) => dx(["docker", "run", "--rm", "--network", "host", "--user", "1000:1000", "--group-add", state.dockerGid, "-v", `${ROOT}:${ROOT}`, "-v", "/var/run/docker.sock:/var/run/docker.sock",
+// `mounts` adds `-v` pairs: the services image ships `src/` but not this checkout's `tools/`, so a proof step written under `tools/` is copied into the host and mounted.
+const inInstall = (command, { mounts = [], ...o } = {}) => dx(["docker", "run", "--rm", "--network", "host", "--user", "1000:1000", "--group-add", state.dockerGid, "-v", `${ROOT}:${ROOT}`, "-v", "/var/run/docker.sock:/var/run/docker.sock",
+  ...mounts.flatMap((m) => ["-v", m]),
   "-e", `HOME=${ROOT}/admin`, "-e", `VERA_SVC_HOME=${ROOT}/home`, "-e", `VERA_ROOT=${ROOT}`, "-e", `VERA_REPO_ROOT=${ROOT}/product`, release.services, ...command], { echo: true, ...o });
 
 async function check(label, fn) {
@@ -248,7 +250,8 @@ async function main() {
     assert(r.code === 0, `doctor --compose exited ${r.code}`);
   });
   await check("the administrator signs in and a chat turn is answered by the model double", async () => {
-    const r = await inInstall(["node", "tools/proofs/registry-proof/chat-step.mjs", "--root", ROOT, "--tenant", TENANT]);
+    await docker(["cp", join(REPO, "tools/proofs"), `${name}:/root/proofs`], { must: true });
+    const r = await inInstall(["node", "tools/proofs/registry-proof/chat-step.mjs", "--root", ROOT, "--tenant", TENANT], { mounts: ["/root/proofs:/opt/vera/tools/proofs:ro"] });
     assert(r.code === 0, "the chat step failed");
   });
   assert(!leaks(transcript, credentials.token), "the registry token is in this proof's own log");
