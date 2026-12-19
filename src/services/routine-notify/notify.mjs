@@ -10,6 +10,8 @@
 // What gets a message, and why:
 //   success          one short note, in the run's own conversation, so the push opens the result. It carries the first line of the
 //                    answer when there is one, so the phone says what came out and not only that something did.
+//                    Exception: an answer whose first line is exactly the locale's `quiet` marker is a check that found nothing
+//                    to report; it is recorded as handled and sends nothing.
 //   error            ONE message for the first failure after a success (or after a schedule was
 //                    switched back on). A schedule that fails every night is not a notification
 //                    every night; the switch-off below is the second and last message.
@@ -41,6 +43,13 @@ function clip(text, max) {
 function errorText(error, strings) {
   const flat = clip(error, ERROR_CLIP);
   return strings.errors?.[flat] ?? flat;
+}
+
+/** True when the answer's first line is the locale's quiet marker: case, surrounding space and a trailing full stop ignored, nothing else. */
+export function isQuiet(line, strings) {
+  if (!line || !strings.quiet) return false;
+  const norm = (t) => t.trim().replace(/\.+$/, "").trim().toLowerCase();
+  return norm(line) === norm(strings.quiet);
 }
 
 /** @returns {{ cursor: string|null, seen: string[], lastOutcome: Record<string,"success"|"error">, disabled: string[] }} */
@@ -92,7 +101,7 @@ export function planNotifications({ runs, disabled, names, state, resultLines = 
       messages.push({
         key,
         conversationId: run.conversationId,
-        text: line ? strings.successLine(name, line) : strings.success(name),
+        text: isQuiet(line, strings) ? null : line ? strings.successLine(name, line) : strings.success(name),
         apply: (s) => { s.lastOutcome[run.scheduleId] = "success"; done(s); },
       });
     } else if (run.status === "error") {
