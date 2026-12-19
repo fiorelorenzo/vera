@@ -12,7 +12,7 @@ The product decisions behind Vera, grouped by surface. Each one states what is d
 - D4: the GitHub App goes (the skills history was later left unpushed altogether, 2026-12-19).
 - D5: the sandbox, the workspace and the sandbox image stay, and drop the repo-task scope: they run files and scripts, not repository changes.
 - D6: `dispatch_create_issue` and `dispatch_tracker_counts` are deleted; the Linear MCP servers cover them.
-- D7: the `dispatch` server name and the `*_mcp_dispatch` tool keys get a one-release alias, then a forced rename by the normaliser.
+- D7: the `dispatch` server name and the `*_mcp_dispatch` tool keys got a one-release alias and the retired fields a dropping normaliser. Both shims are gone (2026-12-19): handoff tool keys are the escalation server's only, and a tenant file naming a formerly retired key fails to load with a message saying to delete it.
 - D8: the history of runs on disk and clones stays until the final removal, and is deleted only after an export prompt.
 - D9: the worker image removal ships in its own release with a rollback note.
 - D10: the ten `skills/worker` skills move to the owner's own skills library before the tree is deleted.

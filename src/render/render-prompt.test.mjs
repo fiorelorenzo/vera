@@ -219,17 +219,6 @@ test("describeIntent adds the language instruction for that voice only", () => {
   });
 });
 
-test("no voice is told it hands work to coding workers, on a tenant file that still has the retired feature flag", () => {
-  withTenant("tenant.homebase.fixture.yaml", { edit: (t) => { t.features.dispatch = true; } }, (tenant, tenantDir) => {
-    assert.equal(tenant.features.dispatch, undefined, "the retired flag is dropped on load");
-    for (const voice of tenant.voices) {
-      const rendered = renderPrompt(tenant, voice.id, { tenantDir });
-      assert.doesNotMatch(rendered, /not a coding agent|worktree|hand work to/, `voice ${voice.id}`);
-      assert.match(rendered, /Never print a credential: not a token, a key, a password/);
-    }
-  });
-});
-
 // The head swaps the signed-in person's own rules and profile in for BLOCK 1's and BLOCK 2's bodies, so each body is
 // wrapped in a pair of marker lines, and with the markers taken out the text is what it would be without them.
 test("BLOCK 1's body is the neutral rules and BLOCK 2's the persona, each between the head's markers, and nothing else is marked", () => {

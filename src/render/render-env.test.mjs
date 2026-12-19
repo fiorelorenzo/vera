@@ -520,14 +520,12 @@ test("the workspace address and the voice map are rendered with features.workspa
   assert.doesNotMatch(text, /\{\{(?!VERA_USER_BANK)/);
 });
 
-// The dispatch service is gone: a tenant file that still says `features.dispatch` never tells the head to ask for runs.
+// The dispatch service is gone: the head is never told to ask for runs.
 test("TENANT_DISPATCH_ENABLED is rendered for no tenant", () => {
   const tenant = fixtureTenant();
   const text = renderEnv(tenant);
   assert.doesNotMatch(text, /TENANT_DISPATCH_ENABLED|DISPATCH_HEAD_URL/);
   assert.doesNotMatch(text, /\{\{(?!VERA_USER_BANK)/);
-  tenant.features.dispatch = true;
-  assert.doesNotMatch(renderEnv(tenant), /TENANT_DISPATCH_ENABLED/);
 });
 
 // The head's question cards exist only for a tenant that has the escalation service.

@@ -1,8 +1,8 @@
 // Vera no longer hands coding work to agents: the `dispatch` server lists none of the assignment tools below (`dispatch_issue`, `dispatch_repo_task`,
 // `dispatch_research`, `list_repos`, `list_runs`, `run_output`, `dispatch_answer_run`, `dispatch_send_to_run`); handoffs come from the escalation server. A tenant file
 // written before that still names them (a voice's `eager`, `keep.dispatch`, `deny.dispatch`, the dispatch server's `approval`, `readTools`, `writeTools`), and it must
-// keep loading, so the loader drops those names, says so in one line each (the retired-fields convention), and no voice is mounted an assignment tool.
-// Removing this alias, with the dispatch tool-key alias, is a later card. Pure: it rewrites the parsed tenant it is given and returns what it dropped.
+// keep loading, so the loader drops those names, says so in one line each, and no voice is mounted an assignment tool.
+// Removing this, once no tenant file names them, is a later card. Pure: it rewrites the parsed tenant it is given and returns what it dropped.
 
 /** The tools of the dispatch server that no longer exist. */
 export const RETIRED_ASSIGNMENT_TOOLS = Object.freeze(["dispatch_issue", "dispatch_repo_task", "dispatch_research", "list_repos", "list_runs", "run_output", "dispatch_answer_run", "dispatch_send_to_run"]);
@@ -14,7 +14,7 @@ const KEYS = new Set(RETIRED_ASSIGNMENT_TOOLS.flatMap((tool) => [`${tool}_mcp_di
 
 /**
  * @param {{ servers: Array<any>, voices: Array<any> }} tenant
- * @returns {string[]} the paths dropped, as the retired-fields rows name them.
+ * @returns {string[]} the paths dropped.
  */
 export function dropRetiredAssignmentTools(tenant) {
   const dropped = [];
@@ -39,7 +39,7 @@ export function dropRetiredAssignmentTools(tenant) {
   return dropped;
 }
 
-// The dispatch service is gone, so the `dispatch` server of a tenant file has nothing behind it (the handoff tools it once answered are the escalation server's, `handoff-alias.mjs`).
+// The dispatch service is gone, so the `dispatch` server of a tenant file has nothing behind it (the handoff tools it once answered are the escalation server's).
 // The file keeps loading as written, with the server where it is (Settings addresses `servers[index]` of the file, so nothing may be taken out of the list); everything that reads the list to
 // mount, sync or probe a server leaves it out (`liveServers`), so the head is never pointed at an address nobody serves. A tool key of a voice that names it stays in `eager`: a key is
 // intersected with what the voice mounts (`sync-agents.mjs`), so it is eager on nothing. Removing this, with the tools above, is a later card.

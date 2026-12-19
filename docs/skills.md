@@ -30,7 +30,7 @@ skills service ──reads──▶ Mongo (conversations, messages, agents)
   the actor and the conversation it came from are in the commit trailers. The top level of the working copy holds no skill:
   what the learner learns lands in the person's own library.
 - **The history stays local.** The service creates the repository on first start (`git init`) and never pushes it or fetches from a remote; no remote is configured and no token is asked for.
-  `veractl backup` carries the whole working copy, `.git` included (the `skills` tree of `src/install/backup/sources.mjs`), so the history survives a restore. A tenant file that still names `skills.repo` or `skills.tokenRef` is told the field is retired (`docs/tenants.md`).
+  `veractl backup` carries the whole working copy, `.git` included (the `skills` tree of `src/install/backup/sources.mjs`), so the history survives a restore. A tenant file that still names `skills.repo` or `skills.tokenRef` fails to load, told to delete it (`docs/tenants.md`).
 - **The head reads the working copy directly**, as LibreChat "deployment skills": no database
   copy, no import step. The fork hot-reloads those directories
   (`DEPLOYMENT_SKILLS_WATCH_INTERVAL_MS`, `docs/head/skills.md`); writing the file is deploying it.

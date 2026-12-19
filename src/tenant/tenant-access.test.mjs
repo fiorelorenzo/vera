@@ -86,7 +86,6 @@ test("the browser panel, dispatch and escalation are allowed under any sign-in",
   const panel = (t) => {
     t.features.browser = true;
     t.features.escalation = true;
-    t.features.dispatch = true;
     t.features.browserPanel = true;
     t.containerBrowser = { secretFile: "browser-master", voices: { chat: { port: 19700 } } };
   };
@@ -217,17 +216,6 @@ test("the voice picker: off for every role and the member role by default, a swi
   assert.equal(canPickVoice(member.tenant, "owner@example.com"), true, "an owner in no role follows the member role: list them in a role to give them a switch of their own");
 
   assert.match(load((t) => { team(t); t.roles = [{ name: "sales", capabilities: {}, voicePicker: "yes" }]; }).error, /voicePicker/);
-});
-
-test("a shared sign-in loads with the delegation and question services: they are role-based like every other capability", () => {
-  const sso = (t) => {
-    t.auth = { kind: "google-sso", allowedDomain: "acme.example.com" };
-    t.credentials.GOOGLE_OIDC_CLIENT_ID = "google-oidc-client-id.secret";
-    t.credentials.GOOGLE_OIDC_CLIENT_SECRET = "google-oidc-client-secret.secret";
-    t.features.dispatch = true;
-  };
-  assert.doesNotMatch(load(sso).error ?? "", /features\.dispatch is refused/);
-  assert.doesNotMatch(load((t) => { sso(t); team(t); }).error ?? "", /features\.dispatch is refused/);
 });
 
 test("sections and the agents setting: the schema accepts the closed lists and refuses the rest, and an unset list is no key", () => {

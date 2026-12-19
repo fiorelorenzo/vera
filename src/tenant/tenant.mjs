@@ -29,7 +29,7 @@ import { parse as parseYaml } from "yaml";
 import { enumMessage, fieldMessage, withoutShadowedIssues } from "../shared/zod-messages.mjs";
 import { toolPatternToRegex } from "../shared/tool-pattern.mjs";
 import { RESERVED_PORTS } from "../install/lazy-services.mjs";
-import { RETIRED_FIELDS, dropRetired, rememberDropped, retiredLine, retiredPathText } from "./retired-fields.mjs";
+import { RETIRED_FIELDS, findRetired, retiredMessage } from "./retired-fields.mjs";
 import { CLIENT_LOCALES, normalizeClientLocale } from "../render/client-locales.mjs";
 import { checkTextMap, textsOf } from "../render/tenant-text.mjs";
 import { FACE_EXPRESSIONS } from "../render/brand/face.mjs";
@@ -40,7 +40,6 @@ import { serviceGate } from "./service-servers.mjs";
 import { HANDOFF_TOOLS_FLAG, WORKSPACE_TOOLS_FLAG, offersHandoff, profileOfMount, writesWorkspaceFlag } from "../services/browser-broker/profile-mount.mjs";
 import { CAPABILITIES, SECTIONS, AGENT_MODES, ALL as SCOPE_ALL } from "./capabilities.mjs";
 import { SECRET_NAME, SecretSchema, entryProblems } from "../secrets/secret-schema.mjs";
-import { aliasMovedHandoffTools } from "./handoff-alias.mjs";
 import { dropRetiredAssignmentTools } from "./assignment-tools.mjs";
 import { ACCOUNT_ID, CREDENTIAL_FILE_NAME, GWS_USER_SERVER_PORT, OPENWA_PORT, TELEGRAM_PORT, hostedOf, portOf } from "./hosted-servers.mjs";
 import { unpinnedStdioPackage } from "../shared/stdio-pin.mjs";
@@ -2367,15 +2366,13 @@ export function loadTenant(dir) {
  * service runs on a change before it writes anything. `label` names the file in the messages.
  *
  * @param {string} raw - the YAML text.
- * Retired fields (`retired-fields.mjs`) are dropped before validation and each is named in one line to `log` (stderr by default); with
- * `refuseRetired` the file is refused instead, naming each, except the paths in `tolerate` (what the file already carried): what
- * Settings runs on an edit, so a change cannot add a retired field back.
+ * A file naming a formerly retired field (`retired-fields.mjs`) is refused, one message per field, all listed.
  *
  * @param {string} [label] - what to call it in an error (a path).
- * @param {{ retired?: readonly import("./retired-fields.mjs").RetiredField[], log?: (line: string) => void, refuseRetired?: boolean, tolerate?: Iterable<string> }} [options]
+ * @param {{ retired?: readonly import("./retired-fields.mjs").RetiredField[], log?: (line: string) => void }} [options]
  * @returns {Tenant}
  */
-export function parseTenantText(raw, label = "tenant.yaml", { retired = RETIRED_FIELDS, log = (line) => console.error(line), refuseRetired = false, tolerate = [] } = {}) {
+export function parseTenantText(raw, label = "tenant.yaml", { retired = RETIRED_FIELDS, log = (line) => console.error(line) } = {}) {
   const filePath = label;
 
   if (CREDENTIAL_VALUE_PATTERN.test(raw)) {
@@ -2389,16 +2386,10 @@ export function parseTenantText(raw, label = "tenant.yaml", { retired = RETIRED_
     throw new Error(`tenant.yaml: ${filePath} is not valid YAML (${err.message})`);
   }
 
-  const dropped = dropRetired(parsed, retired);
-  if (refuseRetired) {
-    const allowed = new Set(tolerate);
-    const added = dropped.filter((d) => !allowed.has(d.text));
-    if (added.length > 0) {
-      const issues = added.map((d) => ({ path: d.path, message: `${d.text} is retired: it is no longer read, so it cannot be set` }));
-      throw Object.assign(new Error(issues.map((issue) => `tenant.yaml: ${label} ${retiredPathText(issue.path)}: ${issue.message}`).join("\n")), { issues });
-    }
-  } else {
-    for (const d of dropped) log(retiredLine(label, d.text));
+  const gone = findRetired(parsed, retired);
+  if (gone.length > 0) {
+    const issues = gone.map((d) => ({ path: d.path, message: retiredMessage(d.text) }));
+    throw Object.assign(new Error(issues.map((issue) => `tenant.yaml: ${filePath} ${issue.message}`).join("\n")), { issues });
   }
 
   const result = TenantSchema.safeParse(parsed, { error: fieldMessage });
@@ -2409,26 +2400,8 @@ export function parseTenantText(raw, label = "tenant.yaml", { retired = RETIRED_
     throw Object.assign(new Error(messages.join("\n")), { issues: issues.map((issue) => ({ path: issue.path, message: issue.message })) });
   }
 
-  const tenant = aliasMovedHandoffTools(result.data);
-  // The assignment tools the dispatch server no longer lists: a name in the file is dropped like a retired field, so an old file still loads.
-  const droppedTools = dropRetiredAssignmentTools(tenant).map((text) => ({ path: [], text }));
-  if (!refuseRetired) for (const d of droppedTools) log(retiredLine(label, d.text));
-  rememberDropped(tenant, [...dropped, ...droppedTools]);
+  const tenant = result.data;
+  // The assignment tools the dispatch server no longer lists: a name in the file is dropped with a line, so an old file still loads.
+  for (const text of dropRetiredAssignmentTools(tenant)) log(`tenant.yaml: ${label} "${text}" is retired and ignored; remove it`);
   return tenant;
-}
-
-/**
- * The retired fields a tenant text carries, as `parseTenantText` names them; nothing is logged or validated. Settings reads it from the
- * file as it stands, to tolerate those in an edit's result.
- *
- * @param {string} raw
- * @param {readonly import("./retired-fields.mjs").RetiredField[]} [retired]
- * @returns {string[]}
- */
-export function retiredPaths(raw, retired = RETIRED_FIELDS) {
-  try {
-    return dropRetired(parseYaml(raw), retired).map((d) => d.text);
-  } catch {
-    return [];
-  }
 }
