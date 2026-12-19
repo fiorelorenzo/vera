@@ -466,7 +466,9 @@ export default function ToolCall({
   }
 
   /** A hoisted card still keeps the pictures its tool showed the model: the hoist never draws them. */
-  const cardAttachments = hideAttachments ? attachments?.filter(isModelViewAttachment) : attachments;
+  const cardAttachments = hideAttachments
+    ? attachments?.filter(isModelViewAttachment)
+    : attachments;
   return (
     <Reveal ids={[toolCallId]}>
       {/* The live region gets a STABLE in-progress value: the streaming

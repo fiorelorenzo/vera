@@ -512,7 +512,8 @@ export function AttachmentGroup({ attachments: all }: { attachments?: TAttachmen
     return null;
   }
   const modelViewImages = all.filter(isModelViewAttachment);
-  const attachments = modelViewImages.length > 0 ? all.filter((a) => !isModelViewAttachment(a)) : all;
+  const attachments =
+    modelViewImages.length > 0 ? all.filter((a) => !isModelViewAttachment(a)) : all;
 
   const fileAttachments: TAttachment[] = [];
   const imageAttachments: TAttachment[] = [];

@@ -418,7 +418,9 @@ export default function SubagentCall({
   );
   useFailedReveal(hasError && canOpenDetails, revealFailure);
   /** A hoisted card still keeps the pictures its child calls showed the model. */
-  const cardAttachments = hideAttachments ? attachments?.filter(isModelViewAttachment) : attachments;
+  const cardAttachments = hideAttachments
+    ? attachments?.filter(isModelViewAttachment)
+    : attachments;
 
   return (
     <>
