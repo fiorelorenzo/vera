@@ -136,6 +136,8 @@ export function formatReport(report) {
     lines.push(`  newer ${p.b.id} (${day(p.b.date)}${p.b.tags.length ? `, ${p.b.tags.join(" ")}` : ""}): ${clip(p.b.text)}`);
     const g = p.signals ?? {};
     lines.push(`  signals: sameSubject=${g.sameSubject} bothCanHold=${g.bothCanHold} newerReplaces=${g.newerReplaces} clearFromText=${g.clearFromText}, overlap score ${p.score}`);
+    lines.push(`  attribute: ${p.attribute || "none named"}`);
+    lines.push(`  quote of the newer: ${p.replacingQuote ? `"${clip(p.replacingQuote, 200)}" (${p.quoteFound ? "found in the newer memory" : "NOT a valid span of the newer memory"})` : "none given"}`);
     if (p.reason) lines.push(`  why: ${p.reason}`);
     lines.push("");
   }

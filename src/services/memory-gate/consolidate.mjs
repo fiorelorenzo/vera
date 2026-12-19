@@ -88,6 +88,17 @@ export function linkScore(a, b, rare) {
   return 0;
 }
 
+/** The most facts of a set one entity may name and still tell two of them apart. */
+const entityCeiling = (rows, limits) => Math.max(limits.commonEntityMin, rows.length * limits.commonEntityShare);
+
+/** The entities named by two rows or more but not by a large share of the set: the ones that say two facts are about one thing. */
+export function rareEntities(rows, limits = CONSOLIDATE_LIMITS) {
+  const df = new Map();
+  for (const row of rows) for (const e of row.entities) df.set(e, (df.get(e) ?? 0) + 1);
+  const ceiling = entityCeiling(rows, limits);
+  return new Set([...df].filter(([, n]) => n >= 2 && n <= ceiling).map(([e]) => e));
+}
+
 /**
  * The pairs of rows worth scoring, found from the postings of rare entities and rare words, so a set of thousands of facts is never compared pair by
  * pair: `rare` (the entities named by two facts or more but not by a large share of the set) and `shared`, a map from `i * rows.length + j` to a count
@@ -96,10 +107,8 @@ export function linkScore(a, b, rare) {
  * @param {Array<{ entities: string[], words: Set<string> }>} rows
  */
 export function candidatePairs(rows, limits = CONSOLIDATE_LIMITS) {
-  const df = new Map();
-  for (const row of rows) for (const e of row.entities) df.set(e, (df.get(e) ?? 0) + 1);
-  const ceiling = Math.max(limits.commonEntityMin, rows.length * limits.commonEntityShare);
-  const rare = new Set([...df].filter(([, n]) => n >= 2 && n <= ceiling).map(([e]) => e));
+  const rare = rareEntities(rows, limits);
+  const ceiling = entityCeiling(rows, limits);
   // Candidate pairs come from the postings of rare entities and of rare words, so a scope of thousands of facts is never compared pair by pair.
   const wdf = new Map();
   for (const row of rows) for (const w of row.words) wdf.set(w, (wdf.get(w) ?? 0) + 1);

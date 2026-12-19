@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CONFLICT_CLASSES, CONFLICT_LIMITS, answerConflict, confirmMemory, confirmedChecker, createConflictStore, findConflicts, isInOpenConflict, listOpenConflicts, listSettledConflicts, pairKey, planConflictPairs, undoSettled } from "./conflicts.mjs";
+import { CONFLICT_CLASSES, CONFLICT_LIMITS, answerConflict, confirmMemory, confirmedChecker, conflictRequest, createConflictStore, findConflicts, isInOpenConflict, listOpenConflicts, listSettledConflicts, pairKey, planConflictPairs, quoteFoundIn, undoSettled } from "./conflicts.mjs";
 import { dryRunConflicts, formatReport, readOnly } from "./conflicts-dry-run.mjs";
 import { MERGE_TOOL, NARRATION_TOOL, consolidateFacts } from "./consolidate.mjs";
 
@@ -27,10 +27,12 @@ function modelDouble(table) {
   const callModel = async (request) => {
     const text = request.messages[0].content;
     const verdicts = [];
-    for (const m of text.matchAll(/(P\d+)\nA \[([^\]]+)\][^\n]*\nB \[([^\]]+)\]/g)) {
+    for (const m of text.matchAll(/(P\d+)\nA \[([^\]]+)\][^\n]*\nB \[([^\]]+)\]\)? ?[^\n]*/g)) {
       asked.push(`${m[2]}>${m[3]}`);
       const given = table[`${m[2]}>${m[3]}`];
-      verdicts.push({ pair: m[1], ...(given ? { sameSubject: true, bothCanHold: false, newerReplaces: false, clearFromText: false, ...given } : { class: "no_conflict" }) });
+      // A verdict that says the newer memory replaces the older quotes, unless the table says otherwise, the last three words of B (never a phrase of A).
+      const lastThree = m[0].split("\n")[2].trim().split(" ").slice(-3).join(" ");
+      verdicts.push({ pair: m[1], ...(given ? { sameSubject: true, bothCanHold: false, newerReplaces: false, clearFromText: false, attribute: "the subject's state", ...(given.newerReplaces === true ? { replacingQuote: lastThree } : {}), ...given } : { class: "no_conflict" }) });
     }
     return { stopReason: "tool_use", content: [{ type: "tool_use", name: request.toolChoice, input: { verdicts } }] };
   };
@@ -154,7 +156,7 @@ test("a stale pair is settled with the older memory invalidated and restorable; 
     const done = await findConflicts(step({ call: bank.call, callModel, facts, store }));
     assert.equal(done.counts.conflictsSettled, 1);
     assert.deepEqual(bank.patches().map((c) => [c.path, c.body.state]), [["/memories/a1", "invalidated"]], "the older side only, never deleted");
-    assert.match(bank.patches()[0].body.reason, /^cleanup: a stale state by b1: the channel is back/);
+    assert.match(bank.patches()[0].body.reason, /^cleanup: a stale state by b1 \(the subject.s state\): the channel is back \(newer memory: "to Tuesday dusk"\)/);
     assert.deepEqual(listOpenConflicts(store, "sam").map((r) => r.id).sort(), ["a2", "a3", "a4"].map((o, i) => pairKey(o, `b${i + 2}`)).sort());
     const [settled] = listSettledConflicts(store, "sam");
     assert.equal(settled.a.id, "a1");
@@ -371,5 +373,138 @@ test("a settle needs every condition: unclear text, a still-holding pair, or an 
     await findConflicts(step({ call: bank.call, callModel, facts, store }));
     assert.deepEqual(bank.patches().map((c) => c.path), ["/memories/o2"]);
     assert.equal(listOpenConflicts(store, "sam").length, 2);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------
+// Settling needs the newer memory to say so itself (LOR-1425)
+
+test("a quote counts only when it is a span of the newer memory, of three words or more, that the older memory does not also contain", () => {
+  const newer = "The pipeline went from about 24 minutes to about 10 minutes,\n  measured on the first run.";
+  const older = "The pipeline takes about 35 minutes.";
+  assert.equal(quoteFoundIn("went from about 24 minutes to about 10 minutes", newer, older), true);
+  assert.equal(quoteFoundIn("“WENT   from about 24 minutes…”", newer, older), true, "case, whitespace and a quote mark or an ellipsis around it are ignored");
+  assert.equal(quoteFoundIn("went from about 22 minutes to about 10 minutes", newer, older), false, "a paraphrase is not a span");
+  assert.equal(quoteFoundIn("about 10", newer, older), false, "two words are too few");
+  assert.equal(quoteFoundIn("", newer, older), false);
+  assert.equal(quoteFoundIn("The pipeline takes about 35 minutes", "The pipeline takes about 35 minutes today", older), false, "a phrase the older memory has says nothing about a change");
+  assert.equal(quoteFoundIn("x ".repeat(200), "x ".repeat(300), older), false, "a span as long as the memory is not a quote");
+});
+
+test("the prompt asks for the attribute and the quote, and keeps a decision and a capability, or a start and an end, both true", () => {
+  const request = conflictRequest([{ label: "P1", a: fact("a", "one"), b: fact("b", "two") }]);
+  const props = request.tools[0].input_schema.properties.verdicts.items;
+  assert.ok(props.properties.attribute && props.properties.replacingQuote);
+  assert.ok(props.required.includes("attribute") && props.required.includes("replacingQuote"));
+  assert.match(request.system, /copied word for word/);
+  assert.match(request.system, /decision, a preference or a rule of the person, and a fact about what a tool can or cannot do, both hold/);
+});
+
+// The 13 pairs the live cleanup settled on 19 December that went through the conflict step, in invented wording: 6 right, 7 wrong. `model` is what the
+// double answers; the wrong ones carry what a loose model answered (every signal generous) with the quotes the code must refuse.
+const LIVE = {
+  right: [
+    { name: "an old CI duration against a later measured one", source: "merge", entities: "dashboard ci, runners", older: "A full unit-test pass of the dashboard CI on the main branch takes about 35 minutes and holds both runners.", newer: "The dashboard CI full pass went from about 24 minutes to about 10 minutes, measured on the first main-branch run after the cache change.", quote: "went from about 24 minutes to about 10 minutes", attribute: "CI run duration", cls: "superseded" },
+    { name: "a ticket-status snapshot against a later one", source: "merge", entities: "sprint board, ticket status", older: "Ticket status on the board: 33 in Test, 16 Approved, 1 In progress (TK-20), 1 Blocked (TK-11).", newer: "The sprint board now holds 36 in Test, 1 In progress (TK-31) and 1 Blocked (TK-11). Current ticket status.", quote: "now holds 36 in Test", attribute: "sprint ticket counts", cls: "stale_state" },
+    { name: "failures listed as found against the updated status of the same cycle", source: "merge", entities: "test cycle, qa failures", older: "The tester found 4 failing qa checks in the test cycle today: TK-1, TK-2, TK-3 and TK-4.", newer: "Updated status of the test cycle: 4 qa failures in total, TK-1 and TK-2 with root cause identified, TK-3 unconfirmed, TK-4 to investigate.", quote: "Updated status of the test cycle", attribute: "state of the qa failures", cls: "stale_state" },
+    { name: "an import not completed against the same import fully completed later that day", source: "merge", entities: "demo import, staging facility", older: "The demo import on the staging facility is not completed: the structure is cloned but the full import was not run.", newer: "The demo dataset was fully imported into the staging facility with the import script.", quote: "was fully imported into the staging facility", attribute: "import status", cls: "superseded" },
+    { name: "the voice publishes without asking against the owner's later review request (one)", source: "scan", entities: "shop voice, business post", older: "The owner said the shop voice publishes its jobs end to end without asking: the business post, the social posts and the blog articles.", newer: "The owner wants to review the text of the shop's business post before it is published. The chat voice must not publish on its own without his approval.", quote: "wants to review the text of the shop's business post before it is published", attribute: "whether the voice publishes without approval", cls: "superseded" },
+    { name: "the voice publishes without asking against the owner's later review request (two)", source: "scan", entities: "shop voice, business post", older: "The shop voice publishes the business post directly, without asking the owner. It asks only for payments, deletions without a bin and messages to people.", newer: "The owner wants to review the text of the shop's business post before it is published. The chat voice must not publish on its own without his approval.", quote: "must not publish on its own without his approval", attribute: "whether the voice publishes without approval", cls: "superseded" },
+  ],
+  wrong: [
+    { name: "a queue-blocking duration against a deploy that went out before CI finished (merge, little shared)", source: "merge", entities: "dashboard", older: "With two shared runners, every PR of the dashboard holds the CI queue for about 40 minutes.", newer: "The download fix went to production before the dashboard CI finished, because the PR was already green and had tested the same files. The CI takes about 35 minutes per pass.", quote: "went to production before the dashboard CI finished", attribute: "CI duration", cls: "superseded", why: "a valid quote, but the pair shares only a topic: the real overlap is under the floor" },
+    { name: "a capability fact against the owner's decision to live with it (merge, little shared)", source: "merge", entities: "booking calendar", older: "The booking widget shows the calendar in the visitor's browser language and no URL parameter forces it; a fixed language per page needs four booking pages made by the web editor, because the assistant has no access to the widget.", newer: "The owner decided the booking calendar may stay in the visitor's browser language, without separate links per language. Not urgent.", quote: "may stay in the visitor's browser language", attribute: "calendar language", cls: "superseded", why: "a valid quote, but the real overlap is under the floor" },
+    { name: "a server pinned to one account against how to send as the group address (one)", source: "scan", entities: "google server, group address", older: "The google server was pinned to the main address on 18 Dec: its tenant file identity was changed and calls made as the group address are refused.", newer: "To send as the group address through the google server, use from_email with the group address and from_name team. The server is pinned to the main address, so group sends must set the from address explicitly.", quote: "", attribute: "which address the google server uses", cls: "superseded", why: "the newer memory does not say the older state is gone: no quote" },
+    { name: "a server pinned to one account against how to send as the group address (two)", source: "scan", entities: "google server, group address", older: "The google server is bound to the main address. The saved access was renamed from the group address, so searches as the group address are refused.", newer: "To send as the group address through the google server, use from_email with the group address and from_name team. The server is pinned to the main address, so group sends must set the from address explicitly.", quote: "the server will accept group sends now", attribute: "which address the google server uses", cls: "superseded", why: "a quote the newer memory does not contain" },
+    { name: "a server pinned to one account against how to send as the group address (three)", source: "scan", entities: "google server, group address", older: "The tenant file of the google server still lists the group address as identity and as address; it must be updated to the main address.", newer: "To send as the group address through the google server, use from_email with the group address and from_name team. The server is pinned to the main address, so group sends must set the from address explicitly.", quote: "from_email with", attribute: "google server identity", cls: "superseded", why: "a quote of two words" },
+    { name: "an unfixed config mismatch against the same server's usage note", source: "scan", entities: "google server, group address", older: "On the dev box the hooks file still names the old key of the google server, which was renamed since. The mismatch probably makes the mail check treat the team as an unsigned mailbox (unverified). Not fixed as of 22 Nov.", newer: "To send as the group address through the google server, use from_email with the group address and from_name team. The server is pinned to the main address, so group sends must set the from address explicitly.", quote: "the google server", attribute: "mail check configuration", cls: "stale_state", why: "a quote that is three words but also in the older memory" },
+    { name: "a sprint's goal and status at its start against its closing totals", source: "scan", entities: "sprint 21, story points", older: "Sprint 21 runs from 24 Nov to 11 Dec with its goal set from the browser, in state future; the connected account is the user's.", newer: "Sprint 21 (24/11 to 11/12) closed with 508 story points over 135 approved tickets, 105 added after the start; more than four times the previous sprint, because tickets were added during the sprint.", quote: "", attribute: "sprint 21 state", cls: "stale_state", why: "the closing totals do not say the start state was wrong: no quote" },
+  ],
+};
+
+const livePair = (item, n) => {
+  const base = [`o${n}`, `n${n}`];
+  return [
+    fact(base[0], item.older, { entities: item.entities, mentioned_at: ago(12), tags: ["project:alpha"] }),
+    fact(base[1], item.newer, { entities: item.entities, mentioned_at: ago(3), tags: ["project:beta"] }),
+  ];
+};
+
+for (const [kind, items] of Object.entries(LIVE)) {
+  items.forEach((item, n) => {
+    test(`live pair, ${kind}: ${item.name} ${kind === "right" ? "may settle with a valid quote" : "never settles"}`, async () => {
+      await withStore(async (store) => {
+        const facts = livePair(item, n);
+        const { callModel } = modelDouble({ [`o${n}>n${n}`]: { class: item.cls, reason: "the newer one says so", newerReplaces: true, clearFromText: true, attribute: item.attribute, replacingQuote: item.quote } });
+        const bank = fakeBank();
+        const seeds = item.source === "merge" ? [{ ids: [`o${n}`, `n${n}`] }] : [];
+        await findConflicts(step({ call: bank.call, callModel, facts, store, seeds }));
+        const [record] = Object.values(store.read("sam").records);
+        assert.equal(record.source, item.source);
+        assert.equal(record.attribute, item.attribute);
+        if (kind === "right") {
+          assert.ok(record.score >= CONFLICT_LIMITS.settleMinScore, `the real overlap ${record.score} is over the floor`);
+          assert.equal(record.quoteFound, true);
+          assert.deepEqual(bank.patches().map((c) => c.path), [`/memories/o${n}`]);
+          assert.match(bank.patches()[0].body.reason, new RegExp(`newer memory: "${item.quote.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"`));
+        } else {
+          assert.deepEqual(bank.patches(), [], item.why);
+          assert.equal(listOpenConflicts(store, "sam").length, 1, "it stays an open question");
+          assert.equal(record.eligible, false);
+        }
+      });
+    });
+  });
+}
+
+test("a pair of the merge step has no free score: the same text overlap and floor as a scanned pair decide, and a valid quote cannot lift it", async () => {
+  await withStore(async (store) => {
+    const facts = [
+      fact("m-old", "Zeta worker alpha one two three runs nightly", { entities: "", mentioned_at: ago(8) }),
+      fact("m-new", "Totally different words about quarterly planning now moved to May", { entities: "", mentioned_at: ago(2) }),
+    ];
+    const { callModel } = modelDouble({ "m-old>m-new": { class: "superseded", reason: "r", newerReplaces: true, clearFromText: true, replacingQuote: "now moved to May" } });
+    const bank = fakeBank();
+    await findConflicts(step({ call: bank.call, callModel, facts, store, seeds: [{ ids: ["m-old", "m-new"] }] }));
+    const [record] = Object.values(store.read("sam").records);
+    assert.equal(record.source, "merge");
+    assert.equal(record.score, 0, "no shared entity and no shared wording");
+    assert.equal(record.quoteFound, true);
+    assert.equal(record.eligible, false);
+    assert.deepEqual(bank.patches(), []);
+  });
+});
+
+test("a pair without a named attribute stays open, and a record from before the quote existed is never settled by a later run", async () => {
+  await withStore(async (store) => {
+    const facts = [...pairOf(1), ...pairOf(2)];
+    const { callModel } = modelDouble({ "a1>b1": { class: "stale_state", reason: "r", newerReplaces: true, clearFromText: true, attribute: "  " }, "a2>b2": { class: "stale_state", reason: "r", newerReplaces: true, clearFromText: true } });
+    const first = fakeBank();
+    await findConflicts(step({ call: first.call, callModel, facts, store }));
+    assert.deepEqual(first.patches().map((c) => c.path), ["/memories/a2"]);
+    // An open record an older version wrote: eligible, with no quote fields.
+    store.update("sam", (data) => {
+      data.records[pairKey("a1", "b1")] = { ...data.records[pairKey("a1", "b1")], eligible: true, replacingQuote: undefined, quoteFound: undefined, attribute: undefined };
+    });
+    const second = fakeBank();
+    await findConflicts(step({ call: second.call, callModel: modelDouble({}).callModel, facts, store }));
+    assert.deepEqual(second.patches(), []);
+  });
+});
+
+test("the dry run prints the quote, whether it was found, and the attribute", async () => {
+  await withStore(async (store) => {
+    const facts = [...pairOf(1), ...pairOf(2)];
+    const call = async (method, path, options) => (method === "GET" && path === "/memories/list" ? { items: options.query.type === "world" ? facts : [] } : {});
+    const table = {
+      "a1>b1": { class: "stale_state", reason: "r", newerReplaces: true, clearFromText: true, attribute: "weekly slot", replacingQuote: "moved to Tuesday dusk" },
+      "a2>b2": { class: "stale_state", reason: "r", newerReplaces: true, clearFromText: true, attribute: "weekly slot", replacingQuote: "was never here" },
+    };
+    const report = await dryRunConflicts({ call, callModel: modelDouble(table).callModel, store, bank: "sam", calls: 2, now: () => NOW });
+    const text = formatReport(report);
+    assert.match(text, /attribute: weekly slot/);
+    assert.match(text, /quote of the newer: "moved to Tuesday dusk" \(found in the newer memory\)/);
+    assert.match(text, /quote of the newer: "was never here" \(NOT a valid span of the newer memory\)/);
+    assert.equal(report.summary.wouldSettle, 1);
   });
 });
