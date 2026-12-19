@@ -103,3 +103,74 @@ export type CleanupStatus = {
   };
   last: CleanupReport | null;
 };
+
+/** What the cleanup found out about two memories of one archive that cannot both hold (`GET /api/memory-browser/questions`, the memory gate's `conflicts.mjs`). */
+export const QUESTION_CLASSES = [
+  'stale_state',
+  'superseded',
+  'detail_mismatch',
+  'real_conflict',
+  'different_context',
+  'intent_decision',
+] as const;
+export type QuestionClass = (typeof QUESTION_CLASSES)[number];
+
+/** One side of a question: the memory as retained, when it was recorded and the tags it carries. Data, never translated. */
+export type QuestionSide = {
+  id: string;
+  text: string;
+  type: MemoryType | null;
+  date: string | null;
+  tags: string[];
+};
+
+/** An open question. `a` is the memory recorded first, `b` the one recorded after it. */
+export type MemoryQuestion = {
+  id: string;
+  a: QuestionSide;
+  b: QuestionSide;
+  class: QuestionClass;
+  /** The memory model's own words about why the pair is a question; data. */
+  reason: string;
+  /** 0 changes how voices act, 1 is money and dates, 2 the rest. */
+  priority: 0 | 1 | 2;
+  createdAt: string;
+  /** The person put it off ("later"): it sits at the end of its group. */
+  deferred: boolean;
+  /** The person undid a settlement of the cleanup, so this is theirs to decide. */
+  undone: boolean;
+  /** Offered for "both hold": stored, and both memories put away, only when the person says yes. */
+  proposedRewrite?: string;
+};
+
+/** What the cleanup settled by itself: the memory it put away (`settled.side`) and the one that replaced it. */
+export type SettledQuestion = {
+  id: string;
+  a: QuestionSide;
+  b: QuestionSide;
+  class: QuestionClass;
+  reason: string;
+  /** Who settled it: the cleanup by itself, or a voice that recorded a correction. Either way it can be undone. */
+  source: 'cleanup' | 'correction';
+  settled: { invalidated: string; side: 'a' | 'b'; at: string };
+};
+
+export type QuestionsPage = {
+  bank: string;
+  open: MemoryQuestion[];
+  openCount: number;
+  nextOffset: number | null;
+  /** The last seven days, newest first, at most 100. */
+  settled: SettledQuestion[];
+  settledCount: number;
+  since: string;
+};
+
+/** What a person may answer. `both` carries `applyRewrite` only when they said yes to the proposed rewrite. */
+export type QuestionAnswer =
+  | { kind: 'keep_a' | 'keep_b' | 'later' }
+  | { kind: 'both'; applyRewrite: boolean }
+  | { kind: 'own'; text: string };
+
+/** The person's own memory switch (`GET /api/memory-browser/pause`). */
+export type PauseStatus = { bank: string; paused: boolean; at: string | null; by: string | null };

@@ -515,3 +515,15 @@ describe('the search of Impostazioni', () => {
     expect(screen.queryByRole('searchbox')).toBeNull();
   });
 });
+
+describe("the person's Memory section of Settings", () => {
+  it('holds no cleanup panel: the cleanup lives on the Memory page, under Maintenance', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { PERSON_AREAS } = require('../person/areas');
+    const memory = PERSON_AREAS.find((area: { id: string }) => area.id === 'memory');
+    const view = memory.View();
+
+    expect(view.props.section).toBe('memory');
+    expect(view.props.children).toBeUndefined();
+  });
+});

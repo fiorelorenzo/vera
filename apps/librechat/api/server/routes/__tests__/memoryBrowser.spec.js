@@ -81,6 +81,30 @@ jest.mock('~/server/services/memoryCleanup', () => ({
   isCleanupConfigured: () => mockCleanupConfigured(),
   cleanupRequest: (...args) => mockCleanupRequest(...args),
 }));
+const mockQuestionsConfigured = jest.fn();
+const mockListQuestions = jest.fn();
+const mockAnswerQuestion = jest.fn();
+const mockUndoSettlement = jest.fn();
+const mockReadPause = jest.fn();
+const mockSetPause = jest.fn();
+jest.mock('~/server/services/memoryQuestions', () => {
+  class MemoryQuestionsError extends Error {
+    constructor(status, code) {
+      super(code);
+      this.status = status;
+      this.code = code;
+    }
+  }
+  return {
+    MemoryQuestionsError,
+    isQuestionsConfigured: () => mockQuestionsConfigured(),
+    listQuestions: (...args) => mockListQuestions(...args),
+    answerQuestion: (...args) => mockAnswerQuestion(...args),
+    undoSettlement: (...args) => mockUndoSettlement(...args),
+    readPause: (...args) => mockReadPause(...args),
+    setPause: (...args) => mockSetPause(...args),
+  };
+});
 jest.mock('@librechat/data-schemas', () => ({
   logger: { warn: jest.fn(), error: jest.fn(), info: jest.fn(), debug: jest.fn() },
 }));
@@ -408,7 +432,7 @@ describe('the memory view is read only', () => {
     mockIsConfigured.mockReturnValue(true);
   });
 
-  it('registers no route but GET, the two POSTs of a removal, POST /cleanup and the memory keys (memoryKeys.spec.js)', () => {
+  it('registers no route but GET, the two POSTs of a removal, POST /cleanup, the questions, the pause and the memory keys (memoryKeys.spec.js)', () => {
     const verbs = router.stack.flatMap((layer) =>
       Object.keys(layer.route?.methods ?? {}).map((verb) => `${verb} ${layer.route.path}`),
     );
@@ -425,6 +449,11 @@ describe('the memory view is read only', () => {
       'post /items/:id/restore',
       'get /cleanup',
       'post /cleanup',
+      'get /questions',
+      'post /questions/:id/answer',
+      'post /questions/:id/undo',
+      'get /pause',
+      'put /pause',
       'get /keys',
       'post /keys',
       'delete /keys/:id',
@@ -595,5 +624,145 @@ describe('/api/memory-browser/cleanup', () => {
 
     expect(res.status).toBe(502);
     expect(res.body).toEqual({ code: 'MEMORY_UNAVAILABLE' });
+  });
+});
+
+describe('the Maintenance tab: /questions and /pause', () => {
+  const ID = 'a1b2c3d4e5f60718';
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockSignedIn = true;
+    mockQuestionsConfigured.mockReturnValue(true);
+    mockListQuestions.mockResolvedValue({ open: [], openCount: 0, settled: [], settledCount: 0 });
+    mockAnswerQuestion.mockResolvedValue({ id: ID, openCount: 0 });
+    mockUndoSettlement.mockResolvedValue({ id: ID, openCount: 1 });
+    mockReadPause.mockResolvedValue({ paused: false });
+    mockSetPause.mockResolvedValue({ paused: true });
+  });
+
+  it('every route needs a signed-in person', async () => {
+    mockSignedIn = false;
+
+    expect((await request(app).get('/api/memory-browser/questions')).status).toBe(401);
+    expect((await request(app).post(`/api/memory-browser/questions/${ID}/answer`)).status).toBe(
+      401,
+    );
+    expect((await request(app).post(`/api/memory-browser/questions/${ID}/undo`)).status).toBe(401);
+    expect((await request(app).get('/api/memory-browser/pause')).status).toBe(401);
+    expect(
+      (await request(app).put('/api/memory-browser/pause').send({ paused: true })).status,
+    ).toBe(401);
+    expect(mockListQuestions).not.toHaveBeenCalled();
+    expect(mockSetPause).not.toHaveBeenCalled();
+  });
+
+  it('lists a page of the session archive, never the one a body or a bank in the query names', async () => {
+    const res = await request(app).get(
+      '/api/memory-browser/questions?archive=group&offset=25&limit=10',
+    );
+
+    expect(res.status).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(mockListQuestions).toHaveBeenCalledWith({
+      user: expect.objectContaining({ id: 'user-1' }),
+      archive: 'group',
+      offset: 25,
+      limit: 10,
+    });
+    await request(app).get('/api/memory-browser/questions');
+    expect(mockListQuestions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ archive: 'mine', offset: 0, limit: 25 }),
+    );
+    for (const query of [
+      'bank=other',
+      'archive=everyone',
+      'limit=0',
+      'limit=500',
+      'offset=-1',
+      'limit[]=1',
+    ]) {
+      expect((await request(app).get(`/api/memory-browser/questions?${query}`)).status).toBe(400);
+    }
+    expect(mockListQuestions).toHaveBeenCalledTimes(2);
+  });
+
+  it('answers a question as the session person, and a refusal of the group archive is a code', async () => {
+    const res = await request(app)
+      .post(`/api/memory-browser/questions/${ID}/answer`)
+      .send({ answer: { kind: 'keep_b' }, by: 'someone-else' });
+
+    expect(res.status).toBe(200);
+    expect(mockAnswerQuestion).toHaveBeenCalledWith({
+      user: expect.objectContaining({ id: 'user-1' }),
+      archive: 'mine',
+      id: ID,
+      answer: { kind: 'keep_b' },
+    });
+
+    const { MemoryQuestionsError } = require('~/server/services/memoryQuestions');
+    mockAnswerQuestion.mockRejectedValue(
+      new MemoryQuestionsError(403, 'MEMORY_QUESTIONS_FORBIDDEN'),
+    );
+    const refused = await request(app)
+      .post(`/api/memory-browser/questions/${ID}/answer?archive=group`)
+      .send({ answer: { kind: 'keep_a' } });
+    expect(refused.status).toBe(403);
+    expect(refused.body).toEqual({ code: 'MEMORY_QUESTIONS_FORBIDDEN' });
+  });
+
+  it('refuses a question id that is not one, and a body that is not an answer', async () => {
+    expect(
+      (
+        await request(app)
+          .post('/api/memory-browser/questions/..%2Fkeys/answer')
+          .send({ answer: { kind: 'later' } })
+      ).status,
+    ).toBe(400);
+    expect(
+      (await request(app).post(`/api/memory-browser/questions/${ID}/answer`).send({})).status,
+    ).toBe(400);
+    expect((await request(app).post('/api/memory-browser/questions/nope/undo')).status).toBe(400);
+    expect(mockAnswerQuestion).not.toHaveBeenCalled();
+    expect(mockUndoSettlement).not.toHaveBeenCalled();
+  });
+
+  it('undoes a settlement', async () => {
+    const res = await request(app).post(`/api/memory-browser/questions/${ID}/undo`);
+
+    expect(res.status).toBe(200);
+    expect(mockUndoSettlement).toHaveBeenCalledWith({
+      user: expect.objectContaining({ id: 'user-1' }),
+      archive: 'mine',
+      id: ID,
+    });
+  });
+
+  it('is 404 without a gate and 502 when the gate fails, with a code and never its words', async () => {
+    mockQuestionsConfigured.mockReturnValue(false);
+    const none = await request(app).get('/api/memory-browser/questions');
+    expect(none.status).toBe(404);
+    expect(none.body).toEqual({ code: 'MEMORY_QUESTIONS_NOT_CONFIGURED' });
+
+    mockQuestionsConfigured.mockReturnValue(true);
+    mockListQuestions.mockRejectedValue(new Error('gate said something private'));
+    const down = await request(app).get('/api/memory-browser/questions');
+    expect(down.status).toBe(502);
+    expect(down.body).toEqual({ code: 'MEMORY_UNAVAILABLE' });
+  });
+
+  it('reads the pause, and sets it only to a true or a false', async () => {
+    expect((await request(app).get('/api/memory-browser/pause')).body).toEqual({ paused: false });
+
+    const on = await request(app).put('/api/memory-browser/pause').send({ paused: true });
+    expect(on.status).toBe(200);
+    expect(mockSetPause).toHaveBeenCalledWith(expect.objectContaining({ id: 'user-1' }), true);
+    for (const body of [{ paused: 'true' }, {}, { paused: 1 }]) {
+      expect((await request(app).put('/api/memory-browser/pause').send(body)).status).toBe(400);
+    }
+    expect(
+      (await request(app).put('/api/memory-browser/pause?bank=other').send({ paused: true }))
+        .status,
+    ).toBe(400);
+    expect(mockSetPause).toHaveBeenCalledTimes(1);
   });
 });
