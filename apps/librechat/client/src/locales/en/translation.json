@@ -420,6 +420,8 @@
   "com_ui_approval_review_first": "Open the review to see what will run before you decide.",
   "com_ui_approval_write_title": "Change in {{0}}",
   "com_ui_approval_write_text": "This changes something in {{0}} and has not happened yet. Approve to let it through, edit the details first if they are almost right, or reject to stop it.",
+  "com_ui_approval_create_file_text": "This creates the file {{0}} and has not happened yet. Approve to let it through, edit the details first if they are almost right, or reject to stop it.",
+  "com_ui_approval_edit_file_text": "This changes the file {{0}} and has not happened yet. Approve to let it through, edit the details first if they are almost right, or reject to stop it.",
   "com_ui_approval_group_shared": "What is saved here is shared with everyone on this installation, not only with you.",
   "com_ui_approval_declined": "You answered no to this action in the chat. It did not run.",
   "com_ui_approval_declined_note": "You answered no to this action in the chat and added: \"{{0}}\". It did not run.",

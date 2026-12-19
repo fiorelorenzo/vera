@@ -2345,6 +2345,7 @@ export async function createRun({
   reviewedToolApprovals,
   scheduledMCPExecution,
   recordScheduledMCPDenial,
+  onToolCallSettled,
   toolApprovalAllows,
   toolInputValidationErrors,
   sessionStartSource,
@@ -2500,6 +2501,16 @@ export async function createRun({
   reviewedToolApprovals?: ReviewedToolApprovals;
   scheduledMCPExecution?: ScheduleMCPExecution;
   recordScheduledMCPDenial?: (error: ScheduledMCPPolicyError) => Promise<boolean>;
+  /**
+   * Told once for each tool call of a finished batch, with whether the tool answered with an error. The host uses it to
+   * record how a call the person approved in a card ended, for tools that have no hook of their own (the approval ledger).
+   * A failure in it is logged and never reaches the run.
+   */
+  onToolCallSettled?: (call: {
+    toolCallId: string;
+    toolName: string;
+    failed: boolean;
+  }) => void | Promise<void>;
   /** Plugin-hook SessionStart lifecycle source: 'startup' (default) or 'resume' on HITL-rebuild paths. */
   sessionStartSource?: string;
   /** Request-scoped tool input failures consumed by the completion handler. */
@@ -3088,6 +3099,26 @@ export async function createRun({
   approvalWiring?.hooks.register('PostToolBatch', {
     hooks: [agentApprovalSession.settleBatchHook],
   });
+  if (onToolCallSettled != null) {
+    approvalWiring?.hooks.register('PostToolBatch', {
+      hooks: [
+        async (input) => {
+          for (const entry of input.entries) {
+            try {
+              await onToolCallSettled({
+                toolCallId: entry.toolUseId,
+                toolName: entry.toolName,
+                failed: entry.status === 'error',
+              });
+            } catch (error) {
+              logger.error('[createRun] onToolCallSettled failed', error);
+            }
+          }
+          return {};
+        },
+      ],
+    });
+  }
   const hitl = hitlCapable ? approvalWiring : undefined;
   const scheduledPolicy = scheduledMCPExecution
     ? createScheduledMCPRunPolicy(

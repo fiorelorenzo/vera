@@ -39,6 +39,46 @@ export function approvalWording(
   };
 }
 
+const FILE_TOOL_KEY = {
+  create_file: 'com_ui_approval_create_file_text',
+  edit_file: 'com_ui_approval_edit_file_text',
+} as const;
+
+const MAX_PATH_CHARS = 120;
+
+/** The path a file call names, from its arguments as the card holds them (a JSON text or an object). */
+function pathOf(args: string | Record<string, unknown> | undefined): string | undefined {
+  let parsed: unknown = args;
+  if (typeof args === 'string') {
+    try {
+      parsed = JSON.parse(args);
+    } catch {
+      return undefined;
+    }
+  }
+  const path = (parsed as { path?: unknown } | null | undefined)?.path;
+  if (typeof path !== 'string' || path.trim() === '') {
+    return undefined;
+  }
+  const text = path.trim();
+  return text.length > MAX_PATH_CHARS ? `${text.slice(0, MAX_PATH_CHARS)}…` : text;
+}
+
+/**
+ * The sentence of a paused `create_file` or `edit_file`, which are not MCP tools: it names the file the call will write, in the
+ * person's language, where the `reason` the head stored is what the model was told. `null` for any other call, and for a file call
+ * that names no path.
+ */
+export function fileApprovalWording(
+  toolName: string,
+  args: string | Record<string, unknown> | undefined,
+  localize: ReturnType<typeof useLocalize>,
+): string | null {
+  const key = FILE_TOOL_KEY[toolName as keyof typeof FILE_TOOL_KEY];
+  const path = key == null ? undefined : pathOf(args);
+  return key == null || path == null ? null : localize(key, { 0: path });
+}
+
 /**
  * What the person reads in place of a stored result that is their own no (`approvalDecline.ts` in the data provider): the
  * line in their language, with what they typed in the card. The stored text is what the model was told, in English, so it

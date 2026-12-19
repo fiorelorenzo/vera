@@ -18,6 +18,7 @@ const decide = (
   registry: HookRegistry,
   toolName: string,
   executingAgentId: string | null = 'agent_root',
+  toolInput: Record<string, unknown> = {},
 ) =>
   executeHooks({
     registry,
@@ -26,7 +27,7 @@ const decide = (
       hook_event_name: 'PreToolUse',
       runId: 'unknown-tool',
       toolName,
-      toolInput: {},
+      toolInput,
       toolUseId: 'tool-1',
       ...(executingAgentId != null && { executingAgentId }),
     },
@@ -141,6 +142,67 @@ describe('a call to a tool no agent of the run holds', () => {
     const wiring = buildHITLRunWiring({ enabled: true, mode: 'default' })!;
     expect(wiring.hooks.getMatchers('PreToolUse')).toHaveLength(1);
     expect((await decide(wiring.hooks, 'mcp__relax_describe__web_search')).decision).toBe('ask');
+  });
+});
+
+describe('a create_file or edit_file call for a path that is not a skill file', () => {
+  const WRITE = 'write_mcp_workspace';
+  const scratch = { path: '/tmp/check.py', content: 'print(1)' };
+  const workspaceVoice = (overrides: Partial<ToolHolder> = {}) =>
+    holder({
+      toolDefinitions: [{ name: 'create_file' }, { name: 'edit_file' }, { name: WRITE }],
+      ...overrides,
+    });
+
+  test('is denied without a pause for an agent that holds the workspace, pointing at its write tool', async () => {
+    const { hooks } = wire(workspaceVoice());
+    for (const tool of ['create_file', 'edit_file']) {
+      const result = await decide(hooks, tool, 'agent_root', scratch);
+      expect(result.decision).toBe('deny');
+      expect(result.reason).toContain(`${tool} only writes skill files`);
+      expect(result.reason).toContain(`"${WRITE}"`);
+    }
+  });
+
+  test('is denied for a subagent that holds the workspace while its parent does not', async () => {
+    const { hooks } = wire(
+      holder({
+        toolDefinitions: [{ name: 'create_file' }],
+        subagentAgentConfigs: [workspaceVoice({ id: 'agent_client' })],
+      }),
+    );
+    const sub = await decide(hooks, 'create_file', 'agent_client', scratch);
+    expect(sub.decision).toBe('deny');
+    expect(sub.reason).toContain(`"${WRITE}"`);
+  });
+
+  test('is denied, with no workspace to point at, when the agent has no code environment', async () => {
+    const { hooks } = wire(holder({ toolDefinitions: [{ name: 'create_file' }] }));
+    const result = await decide(hooks, 'create_file', 'agent_root', scratch);
+    expect(result.decision).toBe('deny');
+    expect(result.reason).toContain('no code environment');
+    expect(result.reason).not.toContain('workspace');
+  });
+
+  test('a skill file keeps the decision the policy gives it, workspace or not', async () => {
+    const { hooks } = wire(workspaceVoice());
+    const input = { path: 'skills/weekly-report/SKILL.md', content: '---' };
+    expect((await decide(hooks, 'create_file', 'agent_root', input)).decision).toBe('ask');
+    expect((await decide(hooks, 'edit_file', 'agent_root', input)).decision).toBe('ask');
+  });
+
+  test('an agent with a code environment and no workspace keeps the policy decision for a sandbox path', async () => {
+    const { hooks } = wire(
+      holder({ toolDefinitions: [{ name: 'create_file' }], codeEnvAvailable: true }),
+    );
+    expect((await decide(hooks, 'create_file', 'agent_root', scratch)).decision).toBe('ask');
+  });
+
+  test('a call from an agent the catalog has not seen, or with no path, goes to the policy', async () => {
+    const { hooks } = wire(workspaceVoice());
+    expect((await decide(hooks, 'create_file', 'agent_lazy', scratch)).decision).toBe('ask');
+    expect((await decide(hooks, 'create_file', 'agent_root', {})).decision).toBe('ask');
+    expect((await decide(hooks, 'create_file', null, scratch)).decision).toBe('ask');
   });
 });
 

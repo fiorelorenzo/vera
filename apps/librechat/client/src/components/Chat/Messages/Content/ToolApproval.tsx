@@ -24,7 +24,7 @@ import {
 import type { Agents } from 'librechat-data-provider';
 import type { KeyboardEvent } from 'react';
 import type { TranslationKeys } from '~/hooks';
-import { approvalWording } from '~/components/Chat/approval/wording';
+import { approvalWording, fileApprovalWording } from '~/components/Chat/approval/wording';
 import { ArgumentsPreview } from '~/components/Chat/approval/ArgumentsPreview';
 import {
   approvalPanelOpenFamily,
@@ -151,6 +151,7 @@ export default function ToolApproval({
    *  that is not an MCP write. */
   const description =
     (toolName != null ? approvalWording(toolName, mcpServers, localize)?.description : undefined) ??
+    (toolName != null ? fileApprovalWording(toolName, args, localize) : null) ??
     approval.description;
   /** A stored approval can lack the decision list. The hooks below still run on an empty one, and
    *  the card renders nothing for it rather than crashing the message. */

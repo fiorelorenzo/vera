@@ -36,6 +36,7 @@ jest.mock('@librechat/data-schemas', () => ({
 const {
   recordApprovalDecisions,
   recordApprovalOutcome,
+  recordNativeCallOutcome,
   listApprovalLedger,
   takeApprovedCall,
   takeApprovedFiles,
@@ -156,6 +157,42 @@ describe('recordApprovalDecisions', () => {
     expect(rows.filter((r) => r.reason != null)).toHaveLength(1);
   });
 
+  it('records a pause a subagent raised under that subagent, never under the chat voice that delegated', async () => {
+    await recordApprovalDecisions({
+      userId: 'u1',
+      conversationId: 'c1',
+      agentId: 'agent_chat_voice',
+      pendingAction: {
+        actionId: 'act_sub',
+        payload: {
+          type: 'tool_approval',
+          subagent: { agent_id: 'agent_client_voice', run_id: 'run_1', subagent_type: 'client' },
+          action_requests: [
+            { name: 'create_file', tool_call_id: 'call_f', arguments: { path: '/tmp/check.py' } },
+          ],
+          review_configs: [],
+        },
+      },
+      decisions: [{ tool_call_id: 'call_f', decision: 'approve' }],
+    });
+
+    const [row] = mockDb.recordApprovalDecisions.mock.calls[0][0];
+    expect(row.agentId).toBe('agent_client_voice');
+    expect(row.summary).toEqual({ file: { name: 'check.py' } });
+  });
+
+  it('records the run agent when the pause is not a subagent’s', async () => {
+    await recordApprovalDecisions({
+      userId: 'u1',
+      conversationId: 'c1',
+      agentId: 'agent_chat_voice',
+      pendingAction,
+      decisions: [{ tool_call_id: 'call_c', decision: 'approve' }],
+    });
+
+    expect(mockDb.recordApprovalDecisions.mock.calls[0][0][0].agentId).toBe('agent_chat_voice');
+  });
+
   it('records an unrecognized decision as the reject the resume route turns it into', async () => {
     await recordApprovalDecisions({
       userId: 'u1',
@@ -190,6 +227,75 @@ describe('recordApprovalDecisions', () => {
         decisions: [{ tool_call_id: 'call_a', decision: 'approve' }],
       }),
     ).resolves.toBe(0);
+  });
+});
+
+describe('recordNativeCallOutcome', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  const approveNative = (toolCallId, decision = 'approve') =>
+    recordApprovalDecisions({
+      userId: 'u1',
+      conversationId: 'c1',
+      pendingAction: {
+        actionId: `act_${toolCallId}`,
+        payload: {
+          type: 'tool_approval',
+          action_requests: [{ name: 'create_file', tool_call_id: toolCallId, arguments: {} }],
+          review_configs: [],
+        },
+      },
+      decisions: [{ tool_call_id: toolCallId, decision }],
+    });
+
+  it('settles the outcome of an approved tool that is not an MCP call, once', async () => {
+    await approveNative('call_n1');
+    const call = {
+      userId: 'u1',
+      conversationId: 'c1',
+      toolCallId: 'call_n1',
+      toolName: 'create_file',
+    };
+
+    await expect(recordNativeCallOutcome({ ...call, failed: false })).resolves.toBe(true);
+    expect(mockDb.settleApprovalOutcome).toHaveBeenCalledWith({
+      user: 'u1',
+      conversationId: 'c1',
+      toolCallId: 'call_n1',
+      outcome: 'done',
+      withheld: undefined,
+    });
+    await expect(recordNativeCallOutcome({ ...call, failed: true })).resolves.toBe(false);
+    expect(mockDb.settleApprovalOutcome).toHaveBeenCalledTimes(1);
+  });
+
+  it('settles a failed call as failed', async () => {
+    await approveNative('call_n2', 'edit');
+
+    await recordNativeCallOutcome({
+      userId: 'u1',
+      conversationId: 'c1',
+      toolCallId: 'call_n2',
+      toolName: 'create_file',
+      failed: true,
+    });
+
+    expect(mockDb.settleApprovalOutcome.mock.calls[0][0]).toMatchObject({ outcome: 'failed' });
+  });
+
+  it('leaves alone a call nobody approved in a card, a rejected one and an MCP call', async () => {
+    await approveNative('call_n3', 'reject');
+    const base = { userId: 'u1', conversationId: 'c1', failed: false };
+
+    await recordNativeCallOutcome({ ...base, toolCallId: 'call_n3', toolName: 'create_file' });
+    await recordNativeCallOutcome({ ...base, toolCallId: 'call_never', toolName: 'create_file' });
+    await recordNativeCallOutcome({
+      ...base,
+      toolCallId: 'call_a',
+      toolName: 'send_gmail_message_mcp_gws-personal',
+    });
+
+    expect(mockDb.settleApprovalOutcome).not.toHaveBeenCalled();
   });
 });
 
@@ -523,6 +629,20 @@ describe('listApprovalLedger: the calls waiting for an answer', () => {
     });
     expect(result.counts).toMatchObject({ pending: 1, approved: 1, all: 2 });
     expect(JSON.stringify(result)).not.toContain('secret-argument');
+  });
+
+  it('names the subagent, not the chat voice, on the row of a call it has not answered yet', async () => {
+    mockAgents.rows.current = [
+      { id: 'agent_x', name: 'Seaview' },
+      { id: 'agent_sub', name: 'Harbour' },
+    ];
+    const job = pausedJob();
+    job.metadata.pendingAction.payload.subagent = { agent_id: 'agent_sub', run_id: 'run_1' };
+    holdJobs({ c9: job });
+
+    const result = await listApprovalLedger({ viewerId: mine, canReadAll: false });
+
+    expect(result.rows[0].voice).toBe('Harbour');
   });
 
   it('asks the store for the viewer’s tenant, and for nobody else’s runs', async () => {
