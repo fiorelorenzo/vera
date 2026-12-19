@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deliver, emptyState, planNotifications, SEEN_LIMIT } from "./notify.mjs";
 import { tick } from "./tick.mjs";
+import { chatStrings } from "../../render/chat-strings.mjs";
 
 const T = (min) => new Date(Date.UTC(2026, 9, 5, 9, min));
 const run = (id, scheduleId, status, min, extra = {}) => ({ _id: id, scheduleId, status, updatedAt: T(min), conversationId: `c-${id}`, ...extra });
@@ -256,7 +257,6 @@ test("tick: a save that keeps failing does not re-send the delivered message eve
 });
 
 test("the tenant's phrasebook decides the language of every message, switch-off included", async () => {
-  const { chatStrings } = await import("../../render/chat-strings.mjs");
   const args = {
     runs: [run("r1", "s1", "success", 1), run("r2", "s2", "requires_action", 2)],
     disabled: [{ id: "s2", name: "Inbox sweep", disabledReason: "mcp_reauth_required" }],
@@ -369,4 +369,28 @@ test("tick: the first line of each success to announce is read once, and a read 
   assert.equal(sent2.length, 1);
   assert.match(sent2[0].text, /is done/);
   assert.ok(warned.some((e) => e.level === "warn" && /first line/.test(e.msg)));
+});
+
+test("a success whose first line is the quiet marker sends nothing and is not replayed", async () => {
+  for (const [locale, line] of [["en", "NOTHING to report."], ["it", " niente da segnalare. "], ["en", "Nothing to report"]]) {
+    const strings = chatStrings(locale).routine;
+    const first = await runPlan({ strings, runs: [run("r1", "s1", "success", 1)], resultLines: { "c-r1": line } });
+    assert.deepEqual(first.sent, [], line);
+    assert.deepEqual(first.state.seen, ["r1:success"]);
+    assert.equal(first.state.cursor, T(1).toISOString());
+    const again = await runPlan({ strings, state: first.state, runs: [run("r1", "s1", "success", 1)], resultLines: { "c-r1": line } });
+    assert.deepEqual(again.sent, []);
+    assert.deepEqual(planNotifications({ names, disabled: [], runs: [run("r1", "s1", "success", 1)], state: first.state, resultLines: { "c-r1": line }, strings }).messages, []);
+  }
+});
+
+test("only the exact marker is quiet: another first line or an error still notifies", async () => {
+  const other = await runPlan({ runs: [run("r1", "s1", "success", 1)], resultLines: { "c-r1": "Nothing to report, except one failed post" } });
+  assert.equal(other.sent.length, 1);
+  const wrongLocale = await runPlan({ runs: [run("r2", "s1", "success", 1)], resultLines: { "c-r2": "Niente da segnalare" } });
+  assert.equal(wrongLocale.sent.length, 1);
+  const state = emptyState();
+  state.lastOutcome.s1 = "success";
+  const failed = await runPlan({ state, runs: [run("r3", "s1", "error", 1, { error: "boom" })], resultLines: { "c-r3": "Nothing to report" } });
+  assert.equal(failed.sent.length, 1);
 });

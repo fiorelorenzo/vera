@@ -41,12 +41,15 @@ An unseen result is a run that settled (`success`, `error`, `interrupted`) after
 | Outcome | Message |
 | --- | --- |
 | `success` | one short note in the run's conversation, so the push opens the result; it carries the first line of the answer (markdown stripped, at most 140 characters), or only says the run is done when the chat has no text yet |
+| `success` whose first line is the quiet marker | nothing; see below |
 | `error` | one message for the first failure after a success; repeats are silent |
 | `requires_action` | "waiting for your approval, it expires after 24 hours" |
 | `interrupted` | stopped without a result, with the head's reason |
 | schedule switched off by the head | one message with the reason; switching it on again forgets it, so a later switch-off is said again |
 
 Messages are written in the tenant's language (`chatStrings(locale).routine` in `src/render/chat-strings.mjs`; a language the phrasebook does not carry reads as English), and so is the sender name the push shows. The error text of a failed run is the head's own and is passed through as it is.
+
+**A check that only speaks when something is wrong.** A success pushes a note every time, so a daily check would ping every day. When the first line of the answer (markdown stripped) is exactly the tenant language's quiet marker (`chatStrings(locale).routine.quiet`: `Nothing to report`, `Niente da segnalare`; case, surrounding space and a trailing full stop ignored, no other match), the notifier records the run as handled and sends nothing. Write the schedule's prompt so the voice answers with exactly the marker as its first line when everything is fine, and with what is wrong otherwise. Only a `success` can be quiet: an error with the marker still notifies, and a voice that forgets the marker produces a notification, never silence. The run stays in the scheduled chat's history.
 
 **State.** `<state>/routine-notify.<userId>.json` (0600) holds a cursor, the last outcome per schedule, the switched-off set and a bounded list of already-handled `runId:status` keys, saved after every delivered message. A first start with no file replays nothing; a corrupt file is an error, not a first start. A refused send stops the pass without recording anything after it, so it is tried again on the next poll. If a save fails after a message went out, the state that includes it is held in memory and only the save is retried, so a full disk costs one duplicate at most.
 

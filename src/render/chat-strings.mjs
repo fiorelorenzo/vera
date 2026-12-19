@@ -143,6 +143,8 @@ const STRINGS = {
     routine: {
       from: "Schedules",
       unnamed: "unnamed schedule",
+      // The first line of an answer that says a scheduled run has nothing to report: the notifier stays silent for it.
+      quiet: "Nothing to report",
       success: (name) => `Scheduled run "${name}" is done.`,
       // The same note with the first line of the answer, which is what the phone shows.
       successLine: (name, line) => `${name}: ${line}`,
@@ -287,6 +289,7 @@ const STRINGS = {
     routine: {
       from: "Pianificazioni",
       unnamed: "pianificazione senza nome",
+      quiet: "Niente da segnalare",
       success: (name) => `L'esecuzione pianificata "${name}" è completata.`,
       successLine: (name, line) => `${name}: ${line}`,
       failed: (name, error) => `L'esecuzione pianificata "${name}" è fallita${error ? `: ${error.replace(/[.\s]+$/, "")}` : ""}. Non lo ripeto finché non torna a funzionare o viene disattivata.`,
