@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The workspace service: a file area per person, a folder per voice, behind a streamable-HTTP MCP server on 127.0.0.1
-// (the nine `workspace_*` tools, and `GET /v1/file`, which hands a voice's file to the head for another tool's call: docs/servers/workspace.md). No loop, no outbound traffic.
+// (the `workspace_*` tools, `GET /v1/file`, which hands a voice's file to the head for another tool's call, and `/v1/person/*`, which the head's Files page asks: docs/servers/workspace.md). No loop, no outbound traffic.
 // Usage: node server.mjs [--port 8330]
 //
 // Environment:
@@ -74,7 +74,8 @@ const freshTenant = () => {
   }
   return currentTenant;
 };
-const tools = createTools({ workspace, sandbox, authorize: access.authorize, authorizeFiles: serviceAccess({ aud: "workspace-files" }).authorize, importLink: createImporter({ workspace, tenant: freshTenant }) });
+const filesAccess = serviceAccess({ aud: "workspace-files" });
+const tools = createTools({ workspace, sandbox, authorize: access.authorize, authorizeFiles: filesAccess.authorize, importLink: createImporter({ workspace, tenant: freshTenant }) });
 
 const server = serveMcp({
   port: PORT,
@@ -82,7 +83,7 @@ const server = serveMcp({
   serverName: "workspace",
   tools: tools.definitions,
   call: tools.call,
-  http: createRoutes({ workspace, authorize: access.authorize, tenant: freshTenant }),
+  http: createRoutes({ workspace, authorize: access.authorize, authorizeFiles: filesAccess.authorize, tenant: freshTenant }),
   status: () => ({ ok: true, quotaBytes }),
   onListening: (addr) => log({ level: "info", msg: "workspace MCP server listening", host: addr.address, port: addr.port, dir }),
 });
