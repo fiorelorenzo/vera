@@ -8,6 +8,8 @@
 // Its state lives in MEMORY_CLEANUP_DIR (default `~/.local/state/vera/<tenant id>/memory-cleanup`). Its merge step calls the memory model (`memory-model.mjs`): the provider's
 // key through the vault reader, or, on a plan, the same accounts of the memory role the relay spends.
 // Its themes step (`themes.mjs`) keeps each archive's catalogue of themes under `themes/` of that directory, which the gate serves read-only to the head at `/themes/<bank>`.
+// The questions the cleanup keeps about memories that contradict each other are served at `/conflicts/<bank>` (`conflicts.mjs`), and a person's own memory switch at `/pause/<bank>` (`pause.mjs`, its files in
+// MEMORY_PAUSE_DIR, default `~/.local/state/vera/<tenant id>/memory-pause`): both to the head's key only.
 // The voice a tool call of the head is made for (`voice-tags.mjs`) is the one `agents.json` records for the agent the head names, and the tags it adds are the tenant file's (`voices[].client`):
 // `agents.json` is VERA_AGENTS_FILE (the compose install mounts the sync's file there), else `~/.local/state/vera/<tenant id>/agents.json`.
 import { loadTenant } from "../../tenant/tenant.mjs";
@@ -27,6 +29,7 @@ import { startModelRelay } from "./model-relay.mjs";
 import { createServiceSubscription } from "../../providers/service-subscription.mjs";
 import { createCleanupRunner } from "./cleanup-runner.mjs";
 import { memoryModel } from "./memory-model.mjs";
+import { createPauseStore, defaultPauseDir } from "./pause.mjs";
 
 const argv = process.argv.slice(2);
 const portArg = argv.indexOf("--port");
@@ -64,6 +67,8 @@ const gate = await startGate({
     load: () => loadTenant(tenantDir()),
   }),
   themes: cleanup.themes,
+  conflicts: cleanup.conflicts,
+  pauses: createPauseStore(process.env.MEMORY_PAUSE_DIR ?? defaultPauseDir(tenant.id)),
   cleanup,
 });
 cleanup.startTimer();

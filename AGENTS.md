@@ -364,7 +364,7 @@ browser, and every request it makes to Hindsight is a `GET` (`docs/head/memory.m
 person's own archive, which it asks the memory gate for (`TENANT_MEMORY_CLEANUP_URL`, `MEMORY_GATE_KEY`): the gate runs the
 cleanup (`src/services/memory-gate/cleanup.mjs`) on the schedule of `memory.cleanup` and on that request, and it invalidates facts, never deletes
 them; its merge step asks the memory model which facts state the same thing and stores one new memory for them before invalidating them
-(`docs/servers/hindsight.md`, "Cleaning an archive"); its themes step keeps a catalogue of themes per archive beside the cleanup's state, never in Hindsight, which the gate serves read-only to the head at `/themes/<bank>`.
+(`docs/servers/hindsight.md`, "Cleaning an archive"); its themes step keeps a catalogue of themes per archive beside the cleanup's state, never in Hindsight, which the gate serves read-only to the head at `/themes/<bank>`. The head also asks it, with the same key and the session's bank, for the questions about memories that contradict each other (`/conflicts/<bank>`, the group archive's only for administrators) and for a person's own pause of their memory (`/pause/<bank>`), which the gate honours for every path of that person: while paused, a call answers "memory is paused" and reaches nothing.
 
 **The browser gate.** Two layers, because they catch different misses. `surfaces.md`
 (rendered into every voice's prompt) makes the model present a draft before something leaves in the owner's
