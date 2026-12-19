@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { cleanBank } from "./cleanup.mjs";
 import { startGate } from "./gate.mjs";
 import { createKey } from "./memory-keys.mjs";
-import { PLACE_TOOL, THEME_MERGE_TOOL, createThemeStore, entityKey, mapThemes, mapThemesOffThread, renameTheme } from "./themes.mjs";
+import { KIND_TOOL, PLACE_TOOL, THEME_LIMITS, THEME_MERGE_TOOL, createThemeStore, entityKey, mapThemes, mapThemesOffThread, renameTheme } from "./themes.mjs";
 
 const NOW = Date.parse("2026-12-01T12:00:00Z");
 const DAY = 86_400_000;
@@ -28,6 +28,8 @@ const SUBJECT = {
   vortex: "Vortex", slack: "Vortex",
 };
 const subjectOfName = (name) => SUBJECT[entityKey(name)] ?? null;
+/** What the model says each entity is; an entity not listed here is a tool or an idea, so `other`. */
+const KIND_OF = { seaview: "organisation", initech: "organisation", gennaro: "person", luca: "person", pitchbox: "project", "pitch box app": "project", "pitch box": "project", vortex: "project", sen: "project" };
 
 /**
  * The memory model, as an in-process double that reads the prompts the step sends and answers like a careful person: a group is placed in the listed theme of its subject, or
@@ -51,6 +53,10 @@ function memoryModelDouble({ failWith = null } = {}) {
         return existing ? { group: m[1], theme: existing.id } : { group: m[1], name: names[0] };
       });
       return answer({ placements });
+    }
+    if (request.toolChoice === KIND_TOOL.name) {
+      const kinds = [...text.matchAll(/^(E\d+): (.+) \(\d+\); memory:/gm)].map((m) => ({ entity: m[1], kind: KIND_OF[entityKey(m[2])] ?? "other" }));
+      return answer({ kinds });
     }
     if (request.toolChoice === THEME_MERGE_TOOL.name) {
       const themes = [...text.matchAll(/^(th-[0-9a-f]+): ([^;\n]+)/gm)].map((m) => ({ id: m[1], subject: subjectOfName(m[2]) }));
@@ -165,12 +171,12 @@ test("a pair of themes the model judged distinct is not asked about again, until
     const run = (list) => mapThemes({ bank: "sam", memories: list, callModel: model.callModel, store, now: () => NOW });
     await run(base);
     assert.equal(store.catalogue("sam").themes.length, 2, "a client and its blog are two subjects");
-    assert.deepEqual(model.calls, [PLACE_TOOL.name, THEME_MERGE_TOOL.name]);
+    assert.deepEqual(model.calls.filter((c) => c !== KIND_TOOL.name), [PLACE_TOOL.name, THEME_MERGE_TOOL.name]);
     await run(base);
-    assert.equal(model.calls.length, 2, "judged distinct, asked once");
+    assert.equal(model.calls.filter((c) => c !== KIND_TOOL.name).length, 2, "judged distinct, asked once");
     const grown = [...base, ...memories("blog more", [["Initech blog", "WordPress"], ["Initech blog"], ["Initech blog"], ["Initech blog"]])];
     await run(grown);
-    assert.deepEqual(model.calls.slice(2), [THEME_MERGE_TOOL.name], "asked again once the blog theme has more than half again as many memories");
+    assert.deepEqual(model.calls.filter((c) => c !== KIND_TOOL.name).slice(2), [THEME_MERGE_TOOL.name], "asked again once the blog theme has more than half again as many memories");
   });
 });
 
@@ -237,6 +243,81 @@ function fakeHindsight(rows) {
   });
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({ server, calls, url: `http://127.0.0.1:${server.address().port}` })));
 }
+test("every entity gets a kind from the model, most named first, and a run that has judged them all asks nothing more", async () => {
+  await withStore(async (store) => {
+    const model = memoryModelDouble();
+    const list = archive();
+    const first = await mapThemes({ bank: "sam", memories: list, callModel: model.callModel, store, now: () => NOW });
+    assert.deepEqual(first.failures, []);
+    const { kinds } = store.members("sam");
+    assert.equal(kinds.Seaview, "organisation");
+    assert.equal(kinds["Seaview S.r.l."], "organisation", "every spelling of an entity has its kind");
+    assert.equal(kinds.Gennaro, "person");
+    assert.equal(kinds.Pitchbox, "project");
+    assert.equal(kinds.Jira, "other");
+    assert.ok(Object.values(kinds).every((k) => ["person", "organisation", "place", "project", "other"].includes(k)));
+    assert.ok(first.counts.kindModelCalls >= 1 && first.counts.kindsAssigned > 0);
+    assert.equal(first.counts.kindsPending, 0);
+
+    const before = model.calls.length;
+    const second = await mapThemes({ bank: "sam", memories: list, callModel: model.callModel, store, now: () => NOW });
+    assert.equal(model.calls.length, before, "nothing new, nothing asked");
+    assert.equal(second.counts.kindModelCalls, 0);
+    assert.deepEqual(store.members("sam").kinds, kinds);
+  });
+});
+
+test("at most kindsPerRun entities are judged a run, the rest are counted for the next; a kind the model invents is other, an entity it skips stays unjudged", async () => {
+  await withStore(async (store) => {
+    const base = memoryModelDouble();
+    const callModel = async (request) => {
+      if (request.toolChoice !== KIND_TOOL.name) return base.callModel(request);
+      const first = base.callModel(request);
+      const answer = await first;
+      const kinds = answer.content[0].input.kinds;
+      kinds[0].kind = "spaceship";
+      return { ...answer, content: [{ ...answer.content[0], input: { kinds: kinds.slice(0, -1) } }] };
+    };
+    const run = await mapThemes({ bank: "sam", memories: archive(), callModel, store, now: () => NOW, limits: { ...THEME_LIMITS, kindsPerRun: 4, kindBatch: 4 } });
+    assert.equal(run.counts.kindModelCalls, 1);
+    assert.equal(run.counts.kindsAssigned, 3, "one entry of four was left out");
+    assert.ok(run.counts.kindsPending >= 1 + 1, "the skipped one and the ones beyond the cap wait");
+    const kinds = Object.values(store.members("sam").kinds);
+    assert.equal(kinds.length, 3 + (kinds.length - 3));
+    assert.ok(kinds.includes("other"), "an invented kind is other");
+  });
+});
+
+test("two themes are linked by how many different entities memories of one name from the other; a single shared entity is no link", async () => {
+  await withStore(async (store) => {
+    const A = "th-aaaaaaaaaa";
+    const B = "th-bbbbbbbbbb";
+    const C = "th-cccccccccc";
+    const theme = (id, seq, name) => ({ id, seq, name, aliases: [], createdAt: ago(9), updatedAt: ago(9) });
+    store.write("sam", {
+      version: 1, bank: "sam", seq: 3, updatedAt: ago(9),
+      themes: { [A]: theme(A, 1, "Seaview"), [B]: theme(B, 2, "Pitchbox"), [C]: theme(C, 3, "Initech") },
+      merged: {}, kinds: {}, links: [], ignored: {}, distinct: {}, unthemed: { memories: 0, entities: 0 }, lastRun: null,
+      entities: { seaview: A, jira: A, gennaro: A, pitchbox: B, pnpm: B, "node 22": B, vercel: B, initech: C, facebook: C },
+    });
+    const list = [
+      ...memories("seaview", [["Seaview", "Jira"], ["Seaview", "Jira"], ["Seaview", "Gennaro"]]),
+      ...memories("pitchbox", [["Pitchbox", "pnpm"], ["Pitchbox", "Node 22"], ["Pitchbox", "Vercel"]]),
+      ...memories("initech", [["Initech", "Facebook"], ["Initech", "Facebook"], ["Initech"]]),
+      // Pitchbox memories that name two entities of Seaview and one of Initech, and a Seaview memory that names one of Pitchbox.
+      ...memories("pitchbox cross", [["Pitchbox", "pnpm", "Node 22", "Jira", "Gennaro"], ["Pitchbox", "pnpm", "Node 22", "Jira"], ["Pitchbox", "pnpm", "Node 22", "Facebook"]]),
+      ...memories("seaview cross", [["Seaview", "Jira", "Vercel"]]),
+    ];
+    await mapThemes({ bank: "sam", memories: list, callModel: memoryModelDouble().callModel, store, now: () => NOW });
+    const { links } = store.catalogue("sam");
+    const between = (x, y) => links.find((l) => [l.a, l.b].sort().join() === [x, y].sort().join());
+    assert.equal(between(A, B)?.weight, 3, "Jira and Gennaro are named in Pitchbox memories, Vercel in a Seaview one");
+    assert.equal(between(B, C), undefined, "one shared entity (Facebook) is under the minimum");
+    assert.equal(between(A, C), undefined, "themes that share nothing are not linked");
+    assert.equal(links.length, 1);
+  });
+});
+
 const close = (server) => new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); });
 
 test("the cleanup pass keeps the catalogue, reports its counts, and writes nothing to Hindsight for it; without a model the step is skipped", async () => {
