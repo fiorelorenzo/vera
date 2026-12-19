@@ -95,6 +95,19 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
   };
 
   /**
+   * Waits for a run (`{ ended, endsBy }`) to end, for its remaining time plus `runSettleMs`, never more than `runWaitMs`.
+   * @returns {Promise<null | number>} null when it ended in time, else the seconds waited (at least 1)
+   */
+  async function waitForEnd(entry) {
+    const waitMs = Math.max(0, Math.min(runWaitMs, entry.endsBy - Date.now() + runSettleMs));
+    const started = Date.now();
+    let timer;
+    const ended = await Promise.race([entry.ended.then(() => true), new Promise((done) => (timer = setTimeout(done, waitMs, false)))]);
+    clearTimeout(timer);
+    return ended ? null : Math.max(1, Math.round((Date.now() - started) / 1000));
+  }
+
+  /**
    * A write a voice makes while its own run goes (the model sent `workspace_run` and `workspace_write` in one step) waits for that run to end instead of failing at once. The wait is for the run's
    * settling (`endRun`: its output synced back and the trash filled), so the write lands after the run's own changes and neither clobbers the other; the folder is never open to a tool while the container
    * may write it. Only a voice's own mutating calls wait: a read and the person on the Files page are still refused at once (the page must not hang, and a read has nothing to wait for).
@@ -104,13 +117,8 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
     if (typeof caller?.userId !== "string" || !caller.voice) return null;
     const entry = running.get(`${caller.userId}/${caller.voice}`);
     if (!entry) return null;
-    const waitMs = Math.max(0, Math.min(runWaitMs, entry.endsBy - Date.now() + runSettleMs));
-    const started = Date.now();
-    let timer;
-    const ended = await Promise.race([entry.ended.then(() => true), new Promise((done) => (timer = setTimeout(done, waitMs, false)))]);
-    clearTimeout(timer);
-    if (ended) return null;
-    const seconds = Math.max(1, Math.round((Date.now() - started) / 1000));
+    const seconds = await waitForEnd(entry);
+    if (seconds === null) return null;
     return { ok: false, status: 409, error: `409: this voice's own run is still in progress and its files are in use; waited about ${seconds} s for it to end: try again when it has ended` };
   }
 
@@ -246,6 +254,9 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
   };
 
   return {
+    /** Waits for a run `{ ended, endsBy }` to end within the same bound as a voice's own write: null when it did, else the seconds waited. */
+    waitForEnd,
+
     async list(caller, { path } = {}) {
       const r = await resolve(caller, path);
       if (!r.ok) return r;

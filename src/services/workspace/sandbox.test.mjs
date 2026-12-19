@@ -221,7 +221,7 @@ test("one run of a voice at a time, the person's cap, and the memory of all of t
   const releases = [];
   let open = true;
   const docker = fakeDocker({ hold: () => (open ? new Promise((resolve) => releases.push(() => resolve(0))) : 0) });
-  const s = setup(t, { docker, jobs: { ...JOBS, concurrentPerPerson: 2, totalMemoryMb: 6144 } });
+  const s = setup(t, { docker, runWaitMs: 100, jobs: { ...JOBS, concurrentPerPerson: 2, totalMemoryMb: 6144 } });
   const go = (caller) => s.sandbox.run(caller, { runtime: "shell", code: "sleep" });
   const first = go({ userId: "uA", voice: "chat" });
   await new Promise((resolve) => setTimeout(resolve, 50));
@@ -312,6 +312,42 @@ test("a voice's own write, edit, move, delete and restore wait for its own run t
   assert.deepEqual([existsSync(join(s.files(), "move.txt")), existsSync(join(s.files(), "moved.txt")), existsSync(join(s.files(), "delete.txt")), existsSync(join(s.files(), "gone.txt"))], [false, true, false, true]);
 });
 
+test("a second run of a voice waits for its first and runs after it, never beside it; three go one after the other", async (t) => {
+  let active = 0;
+  let overlap = false;
+  const order = [];
+  const s = setup(t, {
+    docker: fakeDocker({
+      hold: async () => {
+        if (++active > 1) overlap = true;
+        order.push("start");
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        active--;
+        return 0;
+      },
+    }),
+    jobs: { ...JOBS, concurrentPerPerson: 1 },
+  });
+  const rs = await Promise.all([1, 2, 3].map(() => s.sandbox.run(CHAT, { runtime: "shell", code: "x" })));
+  assert.deepEqual(rs.map((r) => r.ok), [true, true, true]);
+  assert.equal(overlap, false, "never two at once");
+  assert.equal(order.length, 3);
+});
+
+test("a second run that outlasts the wait is refused, saying the voice's own run was still going and about how long it waited", async (t) => {
+  let end;
+  const s = setup(t, { runWaitMs: 150, docker: fakeDocker({ hold: () => new Promise((resolve) => (end = () => resolve(0))) }) });
+  const first = s.sandbox.run(CHAT, { runtime: "shell", code: "sleep" });
+  await settle();
+  const started = Date.now();
+  const refused = await s.sandbox.run(CHAT, { runtime: "shell", code: "x" });
+  assert.equal(refused.ok, false);
+  assert.match(refused.error, /^this voice's own run was still going: waited about 1 s/);
+  assert.ok(Date.now() - started >= 140 && Date.now() - started < 2000);
+  end();
+  assert.equal((await first).ok, true);
+});
+
 test("a voice's own write that outlasts the wait is refused, saying it was its own run still going and about how long it waited", async (t) => {
   let end;
   const s = setup(t, { runWaitMs: 150, docker: fakeDocker({ hold: () => new Promise((resolve) => (end = () => resolve(0))) }) });
@@ -367,7 +403,7 @@ test("a container that will not be removed keeps its voice locked, its slot and 
       if (!removable) throw new Error("device busy");
     },
   });
-  const s = setup(t, { docker, removeRetryMs: 1, stuckRetryMs: 30, jobs: { ...JOBS, concurrentPerPerson: 1 } });
+  const s = setup(t, { docker, runWaitMs: 100, removeRetryMs: 1, stuckRetryMs: 30, jobs: { ...JOBS, concurrentPerPerson: 1 } });
   await s.workspace.write(CHAT, { path: "gone.txt", content: "precious" });
   const r = await s.sandbox.run(CHAT, { runtime: "shell", code: "rm gone.txt" });
   assert.equal(r.ok, false);
@@ -643,7 +679,7 @@ test("the keys end when the run is killed for its time, when the daemon cannot s
   assert.equal(await status(broker.container(tokenOf(broken)).grants()), 401, "the token that was minted for a run that never ran is ended");
 
   // The voice's files are busy: the call returns before any container, and the token minted for it is not left behind.
-  const busy = withKeys(t, broker);
+  const busy = withKeys(t, broker, { runWaitMs: 100 });
   const started = new Promise((resolve) => {
     busy.docker.wait = async () => {
       resolve();
