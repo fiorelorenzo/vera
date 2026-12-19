@@ -68,6 +68,23 @@ const get = (port, path = "/mcp") =>
     req.on("timeout", () => req.destroy(new Error("timeout")));
     req.end();
   });
+// What a socket the test holds open has been sent so far. The stand-in writes the head of its answer and then its body, and they reach the socket as one chunk or as two (as two when the machine is
+// busy): the first `data` event is not the answer, so every chunk is kept and `answered` waits for the whole of it.
+const collect = (socket) => {
+  const got = { bytes: Buffer.alloc(0) };
+  socket.on("data", (chunk) => (got.bytes = Buffer.concat([got.bytes, chunk])));
+  return got;
+};
+const bodyOf = (got) => {
+  const end = got.bytes.indexOf("\r\n\r\n");
+  if (end < 0) return null;
+  const length = Number(/^content-length: *(\d+)/im.exec(got.bytes.subarray(0, end).toString("latin1"))?.[1]);
+  return got.bytes.length >= end + 4 + length ? got.bytes.subarray(end + 4, end + 4 + length).toString("utf8") : null;
+};
+const answered = async (got) => {
+  await until(() => bodyOf(got) !== null, "the whole answer arrives on the open connection");
+  return bodyOf(got);
+};
 const alive = (pid) => {
   try {
     process.kill(pid, 0);
@@ -159,16 +176,21 @@ test("no process exists before the first connection; it is started by the first 
 });
 
 test("a connection that stays open keeps the process up until it closes", { skip }, async (t) => {
-  const port = await freePort();
-  const f = fixture(t, [{ account: "sam", port }]);
+  const [sam, ann] = [await freePort(), await freePort()];
+  const f = fixture(t, [{ account: "sam", port: sam }, { account: "ann", port: ann }]);
   signIn(f.data, "sam");
-  await supervise(t, f);
-  const socket = net.connect(port, "127.0.0.1");
+  signIn(f.data, "ann");
+  const { log } = await supervise(t, f);
+  const socket = net.connect(sam, "127.0.0.1");
   socket.on("error", () => {});
+  const got = collect(socket);
   socket.write(`GET /mcp HTTP/1.1\r\nHost: x\r\n\r\n`);
-  const [first] = await once(socket, "data");
-  const pid = JSON.parse(String(first).split("\r\n\r\n")[1]).pid;
-  await sleep(4000);
+  const { pid } = JSON.parse(await answered(got));
+  // Ann is called after sam's connection was made and nothing holds hers: her process being stopped for idleness proves the supervisor has gone round after sam's idle period (1.5 s) ran out, and
+  // sam's is still up. That is the state to wait for; a fixed pause only hopes the supervisor ran in it.
+  const other = JSON.parse((await get(ann)).body);
+  await until(() => !alive(other.pid), "ann's idle process is stopped");
+  assert.match(log.text, /ann: stopping \(idle for 1\.5s\)/);
   assert.ok(alive(pid), "held by the open connection");
   socket.destroy();
   await until(() => !alive(pid), "stopped once the connection is gone");
