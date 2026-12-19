@@ -287,6 +287,15 @@ export function createStore(config) {
       .map((skill) => ({ name: skill.name, description: skill.description }));
   }
 
+  /** Every team skill in full (`{ name, description, body, updatedAt }`), the dates from one git pass. */
+  async function teamTexts() {
+    const dates = await datesByName(TEAM);
+    return names(TEAM)
+      .map((name) => readSkillFromDisk(name, TEAM))
+      .filter(Boolean)
+      .map((skill) => ({ name: skill.name, description: skill.description, body: skill.body, updatedAt: dates.get(skill.name)?.updatedAt ?? null }));
+  }
+
   async function teamGet(name) {
     const skill = readSkillFromDisk(name, TEAM);
     if (!skill) return null;
@@ -448,5 +457,5 @@ export function createStore(config) {
     return readdirSync(root).filter((entry) => isPersonKey(entry) && statSync(join(root, entry)).isDirectory()).sort();
   }
 
-  return { dir, teamList, teamGet, teamAgentSkills, teamWrite, teamRemove, teamHistory, teamRevert, init, status: statusUnlocked, limits, names, readSkillFromDisk, library: libraries.of, libraryKeys, sources: sources.of, refreshSources: sources.refreshDue, git, locked, commit, snapshot, restore, skillDir, changed, reservedNames, actorLabel, teamNames: () => names(TEAM) };
+  return { dir, teamList, teamTexts, teamGet, teamAgentSkills, teamWrite, teamRemove, teamHistory, teamRevert, init, status: statusUnlocked, limits, names, readSkillFromDisk, library: libraries.of, libraryKeys, sources: sources.of, refreshSources: sources.refreshDue, git, locked, commit, snapshot, restore, skillDir, changed, reservedNames, actorLabel, teamNames: () => names(TEAM) };
 }

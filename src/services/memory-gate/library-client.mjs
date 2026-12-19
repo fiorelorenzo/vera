@@ -6,6 +6,8 @@
 // An answer that is not 2xx is an error with the skills service's `status`, `code` and `message`, so a caller tells a refusal (400, the lint) from a vanished skill (404).
 
 const TIMEOUT_MS = 20_000;
+// The reads carry a whole library (about 3,500 passages on a large one), so they get longer than a write does.
+const READ_TIMEOUT_MS = 60_000;
 
 /**
  * @param {object} options
@@ -16,7 +18,7 @@ const TIMEOUT_MS = 20_000;
  */
 export function createLibraryClient({ url, token, personKeyOf, fetch: fetcher = fetch }) {
   const origin = String(url).replace(/\/+$/, "");
-  async function request(method, path, body) {
+  async function request(method, path, body, timeoutMs = TIMEOUT_MS) {
     let res;
     try {
       res = await fetcher(`${origin}${path}`, {
@@ -24,7 +26,7 @@ export function createLibraryClient({ url, token, personKeyOf, fetch: fetcher = 
         headers: { authorization: `Bearer ${token()}`, accept: "application/json", ...(body === undefined ? {} : { "content-type": "application/json" }) },
         body: body === undefined ? undefined : JSON.stringify(body),
         redirect: "error",
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (err) {
       throw Object.assign(new Error(`the skills service did not answer: ${err.name}: ${err.message}`), { status: 503 });
@@ -50,9 +52,9 @@ export function createLibraryClient({ url, token, personKeyOf, fetch: fetcher = 
     /** Whether `bank` is a person's, so has a library of its own. */
     hasLibrary: (bank) => personKeyOf(bank) !== null,
     /** The person's always-on text and library skills (`{ rules: [{ target, text, updatedAt }], skills: [{ scope, name, description, body, updatedAt }] }`). */
-    texts: (bank) => request("GET", `/v1/maintenance/people/${keyOf(bank)}/texts`),
+    texts: (bank) => request("GET", `/v1/maintenance/people/${keyOf(bank)}/texts`, undefined, READ_TIMEOUT_MS),
     /** The team's skills, in full. */
-    teamSkills: async () => (await request("GET", "/v1/maintenance/team/skills")).skills,
+    teamSkills: async () => (await request("GET", "/v1/maintenance/team/skills", undefined, READ_TIMEOUT_MS)).skills,
     /** Opens a proposal to change the person's always-on text, as the cleanup; `{ id, state }`. `ref` makes the call idempotent. */
     propose: (bank, { target, before, after, why, evidence, ref }) => request("POST", `/v1/maintenance/people/${keyOf(bank)}/proposals`, { target, before, after, why, evidence, ref }),
     /** One proposal, with its state (`open`, `approved`, `refused`). */
