@@ -99,13 +99,13 @@ afterEach(() => {
 
 describe('who a call to the workspace service is for', () => {
   it('signs the session’s person for the Files page audience, with no voice, and sends the service’s own bearer', async () => {
-    const res = await request(app).get('/api/workspace/list?path=elia/reports');
+    const res = await request(app).get('/api/workspace/list?path=chat/reports');
 
     expect(res.status).toBe(200);
     expect(res.headers['cache-control']).toBe('no-store');
     expect(calls).toHaveLength(1);
     const [call] = calls;
-    expect(call.url).toBe('/v1/person/list?path=elia%2Freports');
+    expect(call.url).toBe('/v1/person/list?path=chat%2Freports');
     expect(call.headers.authorization).toBe(`Bearer ${API_KEY}`);
     const claims = claimsOf(call.headers['x-vera-identity']);
     expect(claims).toMatchObject({
@@ -118,15 +118,15 @@ describe('who a call to the workspace service is for', () => {
   });
 
   it.each([
-    ['list', 'GET', '/api/workspace/list?path=elia', undefined],
+    ['list', 'GET', '/api/workspace/list?path=chat', undefined],
     ['trash', 'GET', '/api/workspace/trash', undefined],
-    ['move', 'POST', '/api/workspace/move', { from: 'elia/a.txt', to: 'lucia/a.txt' }],
-    ['delete', 'POST', '/api/workspace/delete', { path: 'elia/a.txt' }],
+    ['move', 'POST', '/api/workspace/move', { from: 'chat/a.txt', to: 'research/a.txt' }],
+    ['delete', 'POST', '/api/workspace/delete', { path: 'chat/a.txt' }],
     [
       'restore',
       'POST',
       '/api/workspace/restore',
-      { id: '2026-12-19T10-00-00-000Z-ab12cd', voice: 'elia' },
+      { id: '2026-12-19T10-00-00-000Z-ab12cd', voice: 'chat' },
     ],
   ])(
     '%s is made as the session’s person whoever the request names',
@@ -142,10 +142,10 @@ describe('who a call to the workspace service is for', () => {
 
   it('never forwards a user id, a voice or any other name the browser adds, and never calls the service for it', async () => {
     const queries = [
-      '?path=elia&userId=user-2',
-      '?path=elia&uid=user-2',
-      '?path=elia&voice=lucia',
-      '?path=elia&path=lucia',
+      '?path=chat&userId=user-2',
+      '?path=chat&uid=user-2',
+      '?path=chat&voice=research',
+      '?path=chat&path=research',
       '?path[$ne]=x',
       '?user=user-2',
     ];
@@ -159,14 +159,14 @@ describe('who a call to the workspace service is for', () => {
     }
     expect((await request(app).get('/api/workspace/trash?userId=user-2')).status).toBe(400);
     for (const [route, body] of [
-      ['move', { from: 'elia/a.txt', to: 'lucia/a.txt', userId: 'user-2' }],
-      ['move', { from: 'elia/a.txt', to: 'lucia/a.txt', voice: 'lucia' }],
-      ['delete', { path: 'elia/a.txt', userId: 'user-2' }],
-      ['delete', { path: ['elia/a.txt'] }],
-      ['restore', { id: 'abc', voice: 'elia', userId: 'user-2' }],
-      ['restore', { id: ['abc'], voice: 'elia' }],
-      ['restore', { id: 'abc', voice: '../lucia' }],
-      ['restore', { id: '../abc', voice: 'elia' }],
+      ['move', { from: 'chat/a.txt', to: 'research/a.txt', userId: 'user-2' }],
+      ['move', { from: 'chat/a.txt', to: 'research/a.txt', voice: 'research' }],
+      ['delete', { path: 'chat/a.txt', userId: 'user-2' }],
+      ['delete', { path: ['chat/a.txt'] }],
+      ['restore', { id: 'abc', voice: 'chat', userId: 'user-2' }],
+      ['restore', { id: ['abc'], voice: 'chat' }],
+      ['restore', { id: 'abc', voice: '../research' }],
+      ['restore', { id: '../abc', voice: 'chat' }],
     ]) {
       const res = await request(app).post(`/api/workspace/${route}`).send(body);
       expect([route, body, res.status]).toEqual([route, body, 400]);
@@ -177,21 +177,21 @@ describe('who a call to the workspace service is for', () => {
   it('refuses an absolute path, a parent step and a backslash before the service sees them', async () => {
     for (const path of [
       '/etc/passwd',
-      '../elia/a.txt',
-      'elia/../../x',
-      'elia\\a.txt',
-      'elia/a\u0000.txt',
+      '../chat/a.txt',
+      'chat/../../x',
+      'chat\\a.txt',
+      'chat/a\u0000.txt',
       'a'.repeat(1025),
     ]) {
       const read = await request(app).get('/api/workspace/file').query({ path });
       expect([path.slice(0, 20), read.status]).toEqual([path.slice(0, 20), 400]);
       const moved = await request(app)
         .post('/api/workspace/move')
-        .send({ from: path, to: 'lucia/a.txt' });
+        .send({ from: path, to: 'research/a.txt' });
       expect([path.slice(0, 20), moved.status]).toEqual([path.slice(0, 20), 400]);
       const there = await request(app)
         .post('/api/workspace/move')
-        .send({ from: 'elia/a.txt', to: path });
+        .send({ from: 'chat/a.txt', to: path });
       expect([path.slice(0, 20), there.status]).toEqual([path.slice(0, 20), 400]);
     }
     expect((await request(app).get('/api/workspace/file')).status).toBe(400);
@@ -200,10 +200,12 @@ describe('who a call to the workspace service is for', () => {
   });
 
   it('hands the service the path cleaned of empty and dot steps, and the body it is allowed to have', async () => {
-    await request(app).post('/api/workspace/move').send({ from: 'elia//./a.txt', to: 'lucia/b/' });
+    await request(app)
+      .post('/api/workspace/move')
+      .send({ from: 'chat//./a.txt', to: 'research/b/' });
 
     expect(calls[0].url).toBe('/v1/person/move');
-    expect(JSON.parse(calls[0].body)).toEqual({ from: 'elia/a.txt', to: 'lucia/b' });
+    expect(JSON.parse(calls[0].body)).toEqual({ from: 'chat/a.txt', to: 'research/b' });
   });
 });
 
@@ -213,7 +215,7 @@ describe('what the page is told', () => {
       headers: { 'content-type': 'image/svg+xml' },
       body: Buffer.from('<svg onload="alert(1)"/>'),
     };
-    const svg = await request(app).get('/api/workspace/file?path=elia/a.svg');
+    const svg = await request(app).get('/api/workspace/file?path=chat/a.svg');
     expect(svg.status).toBe(200);
     expect(svg.headers['content-type']).toBe('application/octet-stream');
     expect(svg.headers['x-content-type-options']).toBe('nosniff');
@@ -223,7 +225,7 @@ describe('what the page is told', () => {
     const pdf = Buffer.concat([Buffer.from('%PDF-1.7\n'), crypto.randomBytes(5000)]);
     answer = { headers: { 'content-type': 'application/pdf' }, body: pdf };
     const res = await request(app)
-      .get('/api/workspace/file?path=elia/Fattura%20Wix.pdf')
+      .get('/api/workspace/file?path=chat/Fattura%20Wix.pdf')
       .buffer(true)
       .parse((r, done) => {
         const chunks = [];
@@ -253,7 +255,7 @@ describe('what the page is told', () => {
       answer = { status, body };
       const res = await request(app)
         .post('/api/workspace/move')
-        .send({ from: 'elia/a.txt', to: 'lucia/a.txt' });
+        .send({ from: 'chat/a.txt', to: 'research/a.txt' });
       expect([res.status, res.body]).toEqual([expected, { code }]);
     },
   );

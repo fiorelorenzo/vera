@@ -36,35 +36,35 @@ describe('the Files page’s requests', () => {
     mockGet.mockResolvedValue({ path: '', entries: [], truncated: false });
     const { wrapper } = setup();
 
-    renderHook(() => useFolder('elia/Fatture è 2026'), { wrapper });
+    renderHook(() => useFolder('chat/Fatture è 2026'), { wrapper });
 
     await waitFor(() => expect(mockGet).toHaveBeenCalled());
-    expect(mockGet).toHaveBeenCalledWith('/api/workspace/list?path=elia%2FFatture%20%C3%A8%202026');
+    expect(mockGet).toHaveBeenCalledWith('/api/workspace/list?path=chat%2FFatture%20%C3%A8%202026');
   });
 
   it('does not ask while it is told not to', () => {
     const { wrapper } = setup();
-    renderHook(() => useFolder('elia', false), { wrapper });
+    renderHook(() => useFolder('chat', false), { wrapper });
     expect(mockGet).not.toHaveBeenCalled();
   });
 
   it('posts only the two paths of a move, then reads every list, the trash and the previews again', async () => {
-    mockPost.mockResolvedValue({ from: 'elia/a.txt', to: 'lucia/a.txt' });
+    mockPost.mockResolvedValue({ from: 'chat/a.txt', to: 'research/a.txt' });
     const { client, wrapper } = setup();
-    const listing = renderHook(() => useFolder('elia'), { wrapper });
-    mockGet.mockResolvedValue({ path: 'elia', entries: [], truncated: false });
+    const listing = renderHook(() => useFolder('chat'), { wrapper });
+    mockGet.mockResolvedValue({ path: 'chat', entries: [], truncated: false });
     await waitFor(() => expect(listing.result.current.isSuccess).toBe(true));
     const before = mockGet.mock.calls.length;
     const spy = jest.spyOn(client, 'invalidateQueries');
     const move = renderHook(() => useMoveEntry(), { wrapper });
 
     await act(async () => {
-      await move.result.current.mutateAsync({ from: 'elia/a.txt', to: 'lucia/a.txt' });
+      await move.result.current.mutateAsync({ from: 'chat/a.txt', to: 'research/a.txt' });
     });
 
     expect(mockPost).toHaveBeenCalledWith('/api/workspace/move', {
-      from: 'elia/a.txt',
-      to: 'lucia/a.txt',
+      from: 'chat/a.txt',
+      to: 'research/a.txt',
     });
     expect(spy).toHaveBeenCalledWith(FILES_QUERY_KEY);
     await waitFor(() => expect(mockGet.mock.calls.length).toBeGreaterThan(before));
@@ -90,10 +90,10 @@ describe('the Files page’s requests', () => {
       clicked.push({ download: this.download, href: this.href });
     });
 
-    await downloadFile('elia/reports/Fattura Wix.pdf');
+    await downloadFile('chat/reports/Fattura Wix.pdf');
 
     expect(mockGetResponse).toHaveBeenCalledWith(
-      '/api/workspace/file?path=elia%2Freports%2FFattura%20Wix.pdf',
+      '/api/workspace/file?path=chat%2Freports%2FFattura%20Wix.pdf',
       { responseType: 'arraybuffer' },
     );
     expect(clicked).toEqual([{ download: 'Fattura Wix.pdf', href: 'blob:download' }]);

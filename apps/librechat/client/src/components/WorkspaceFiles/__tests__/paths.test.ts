@@ -6,21 +6,21 @@ import type { WorkspaceEntry } from '../types';
 
 describe('the paths of the Files page', () => {
   it('names a path’s parts and joins them back, from the top or from a folder', () => {
-    expect(nameOf('elia/reports/q3.txt')).toBe('q3.txt');
-    expect(parentOf('elia/reports/q3.txt')).toBe('elia/reports');
-    expect(parentOf('elia')).toBe('');
-    expect(joinPath('', 'elia')).toBe('elia');
-    expect(joinPath('elia/reports', 'q3.txt')).toBe('elia/reports/q3.txt');
+    expect(nameOf('chat/reports/q3.txt')).toBe('q3.txt');
+    expect(parentOf('chat/reports/q3.txt')).toBe('chat/reports');
+    expect(parentOf('chat')).toBe('');
+    expect(joinPath('', 'chat')).toBe('chat');
+    expect(joinPath('chat/reports', 'q3.txt')).toBe('chat/reports/q3.txt');
   });
 
   it('draws the way down to a folder, each step with the path that opens it', () => {
     expect(crumbsOf('')).toEqual([]);
-    expect(crumbsOf('elia/reports/2026')).toEqual([
-      { name: 'elia', path: 'elia' },
-      { name: 'reports', path: 'elia/reports' },
-      { name: '2026', path: 'elia/reports/2026' },
+    expect(crumbsOf('chat/reports/2026')).toEqual([
+      { name: 'chat', path: 'chat' },
+      { name: 'reports', path: 'chat/reports' },
+      { name: '2026', path: 'chat/reports/2026' },
     ]);
-    expect(prefixesOf('elia/reports')).toEqual(['elia', 'elia/reports']);
+    expect(prefixesOf('chat/reports')).toEqual(['chat', 'chat/reports']);
     expect(prefixesOf('')).toEqual([]);
   });
 });

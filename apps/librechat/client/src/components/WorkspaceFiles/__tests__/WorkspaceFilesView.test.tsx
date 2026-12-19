@@ -173,13 +173,13 @@ const bytesOf = (text: string): ArrayBuffer => {
 const TRASH: TrashItem[] = [
   {
     id: '2026-12-18T10-00-00-000Z-aa11bb',
-    voice: 'elia',
+    voice: 'chat',
     path: 'reports/old.txt',
     deletedAt: '2026-12-18T10:00:00.000Z',
   },
   {
     id: '2026-12-17T10-00-00-000Z-cc22dd',
-    voice: 'lucia',
+    voice: 'research',
     path: 'draft.md',
     deletedAt: '2026-12-17T10:00:00.000Z',
   },
@@ -218,8 +218,8 @@ describe('WorkspaceFilesView', () => {
     mockDownload.mockResolvedValue(undefined);
     (globalThis as { __docked?: boolean }).__docked = false;
     mockFolders = {
-      '': listing('', [folder('elia'), folder('lucia'), folder('mattia', null)]),
-      elia: listing('elia', [
+      '': listing('', [folder('chat'), folder('research'), folder('ideas', null)]),
+      chat: listing('chat', [
         file('notes.txt', 11),
         folder('reports'),
         file('photo.png', 2048),
@@ -227,8 +227,8 @@ describe('WorkspaceFilesView', () => {
         file('Fattura 10.pdf', 300000),
         file('Fattura 2.pdf', 300000),
       ]),
-      'elia/reports': listing('elia/reports', []),
-      lucia: listing('lucia', []),
+      'chat/reports': listing('chat/reports', []),
+      research: listing('research', []),
     };
     mockTrash = { data: { items: TRASH }, isLoading: false, isError: false, refetch: jest.fn() };
     mockBytes = { data: bytesOf('hello from a voice'), isLoading: false, isError: false };
@@ -242,7 +242,7 @@ describe('WorkspaceFilesView', () => {
     expect(rows().map((row) => row.getAttribute('data-selected'))).toHaveLength(3);
     expect(
       screen.getAllByTestId('files-entry').map((button) => button.getAttribute('data-name')),
-    ).toEqual(['elia', 'lucia', 'mattia', 'elia', 'lucia', 'mattia']);
+    ).toEqual(['chat', 'ideas', 'research', 'chat', 'ideas', 'research']);
     expect(screen.queryByTestId('files-menu')).toBeNull();
     expect(screen.queryByTestId('files-download')).toBeNull();
     expect(screen.getByTestId('files-crumbs').textContent).toBe('All folders');
@@ -253,14 +253,14 @@ describe('WorkspaceFilesView', () => {
 
     fireEvent.click(screen.getAllByTestId('files-entry')[0]);
 
-    expect(where()).toBe('/files/elia');
-    expect(screen.getByTestId('files-crumbs').textContent).toContain('elia');
+    expect(where()).toBe('/files/chat');
+    expect(screen.getByTestId('files-crumbs').textContent).toContain('chat');
     fireEvent.click(within(screen.getByTestId('files-crumbs')).getByText('All folders'));
     expect(where()).toBe('/files');
   });
 
   it('puts folders first, then files by name with numbers in order, whatever the service sent', () => {
-    renderView('/files/elia');
+    renderView('/files/chat');
 
     const names = rows().map((row) =>
       within(row).getByTestId('files-entry').getAttribute('data-name'),
@@ -276,21 +276,21 @@ describe('WorkspaceFilesView', () => {
   });
 
   it('shows a text file in the preview and puts it in the address, so the back button closes it', () => {
-    renderView('/files/elia');
+    renderView('/files/chat');
 
     fireEvent.click(within(rowOf('notes.txt')).getByTestId('files-entry'));
 
-    expect(where()).toBe('/files/elia?open=notes.txt');
+    expect(where()).toBe('/files/chat?open=notes.txt');
     const panel = screen.getByTestId('files-preview');
     expect(within(panel).getByText('hello from a voice')).toBeTruthy();
-    expect(within(panel).getByText('elia/notes.txt')).toBeTruthy();
+    expect(within(panel).getByText('chat/notes.txt')).toBeTruthy();
     fireEvent.click(screen.getByTestId('files-preview-close'));
-    expect(where()).toBe('/files/elia');
+    expect(where()).toBe('/files/chat');
     expect(screen.queryByTestId('files-preview')).toBeNull();
   });
 
   it('opens a file named in the address, and draws a picture from the bytes the head served', () => {
-    renderView('/files/elia?open=photo.png');
+    renderView('/files/chat?open=photo.png');
 
     const image = within(screen.getByTestId('files-preview')).getByTestId('files-preview-image');
     expect(image.getAttribute('src')).toBe('blob:preview');
@@ -298,44 +298,44 @@ describe('WorkspaceFilesView', () => {
   });
 
   it('draws a PDF in a frame, and gives a type with no preview a sentence and the download', () => {
-    renderView('/files/elia?open=Fattura%202.pdf');
+    renderView('/files/chat?open=Fattura%202.pdf');
     expect(
       within(screen.getByTestId('files-preview')).getByTestId('files-preview-pdf'),
     ).toBeTruthy();
 
-    renderView('/files/elia?open=data.bin');
+    renderView('/files/chat?open=data.bin');
     const panels = screen.getAllByTestId('files-preview');
     expect(within(panels[1]).getByText(/no preview/)).toBeTruthy();
     fireEvent.click(within(panels[1]).getByTestId('files-preview-download'));
-    expect(mockDownload).toHaveBeenCalledWith('elia/data.bin');
+    expect(mockDownload).toHaveBeenCalledWith('chat/data.bin');
   });
 
   it('does not draw a file past what a preview is read from, and says why a read failed', () => {
-    mockFolders.elia = listing('elia', [file('big.txt', 5 * 1024 * 1024)]);
-    renderView('/files/elia?open=big.txt');
+    mockFolders.chat = listing('chat', [file('big.txt', 5 * 1024 * 1024)]);
+    renderView('/files/chat?open=big.txt');
     expect(
       within(screen.getByTestId('files-preview')).getByText(/too large to preview/),
     ).toBeTruthy();
   });
 
   it('says a folder closed to a running agent is busy for a moment, and offers nothing to retry blindly', () => {
-    mockFolders.elia = {
+    mockFolders.chat = {
       isError: true,
       error: { response: { status: 409, data: { code: 'WORKSPACE_BUSY' } } },
       refetch: jest.fn(),
     };
-    renderView('/files/elia');
+    renderView('/files/chat');
     expect(screen.getByTestId('files-error').textContent).toContain(
       'An agent is running in this folder',
     );
   });
 
   it('says a folder that is gone is gone, and the way back to the top', () => {
-    mockFolders['elia/old'] = {
+    mockFolders['chat/old'] = {
       isError: true,
       error: { response: { status: 404, data: { code: 'WORKSPACE_NOT_FOUND' } } },
     };
-    renderView('/files/elia/old');
+    renderView('/files/chat/old');
     const alert = screen.getByTestId('files-error');
     expect(alert.textContent).toContain('not there any more');
     fireEvent.click(within(alert).getByText('All folders'));
@@ -347,8 +347,8 @@ describe('WorkspaceFilesView', () => {
       isError: true,
       error: { response: { status: 404, data: { code: 'WORKSPACE_NOT_CONFIGURED' } } },
     };
-    mockFolders.elia = mockFolders[''];
-    renderView('/files/elia');
+    mockFolders.chat = mockFolders[''];
+    renderView('/files/chat');
     expect(screen.getByTestId('files-error').textContent).toContain('no workspace to show');
     expect(within(screen.getByTestId('files-error')).queryByRole('button')).toBeNull();
     /** One sentence and nothing else: no tree, no trash, no preview to look at an empty workspace with. */
@@ -359,18 +359,18 @@ describe('WorkspaceFilesView', () => {
 
   it('retries a failed list, and shows the loader while it waits', () => {
     const refetch = jest.fn();
-    mockFolders.elia = { isError: true, error: new Error('down'), refetch };
-    renderView('/files/elia');
+    mockFolders.chat = { isError: true, error: new Error('down'), refetch };
+    renderView('/files/chat');
     fireEvent.click(within(screen.getByTestId('files-error')).getByText('Try again'));
     expect(refetch).toHaveBeenCalled();
 
-    mockFolders.lucia = { data: undefined, isLoading: true };
-    renderView('/files/lucia');
+    mockFolders.research = { data: undefined, isLoading: true };
+    renderView('/files/research');
     expect(screen.getAllByTestId('loading').length).toBeGreaterThan(0);
   });
 
   it('tells an empty folder from a voice with no folder yet', () => {
-    renderView('/files/elia/reports');
+    renderView('/files/chat/reports');
     expect(screen.getByTestId('files-empty').textContent).toContain('This folder is empty');
 
     mockFolders[''] = listing('', []);
@@ -379,8 +379,8 @@ describe('WorkspaceFilesView', () => {
   });
 
   it('moves a file to another voice’s folder, keeping its subfolder, and nothing is sent until the person confirms', () => {
-    mockFolders['elia/reports'] = listing('elia/reports', [file('q3.txt', 40)]);
-    renderView('/files/elia/reports');
+    mockFolders['chat/reports'] = listing('chat/reports', [file('q3.txt', 40)]);
+    renderView('/files/chat/reports');
 
     fireEvent.click(within(rowOf('q3.txt')).getByTestId('files-menu-move'));
     const dialog = screen.getByRole('dialog', { name: 'Move to another folder' });
@@ -388,37 +388,37 @@ describe('WorkspaceFilesView', () => {
     expect(mockMove).not.toHaveBeenCalled();
     /** The first voice other than the one the file is in is where it starts, with the file's own subfolder. */
     expect(within(dialog).getByTestId('files-move-target').textContent).toBe(
-      'lucia/reports/q3.txt',
+      'research/reports/q3.txt',
     );
 
-    fireEvent.click(within(dialog).getByLabelText('mattia'));
+    fireEvent.click(within(dialog).getByLabelText('ideas'));
     fireEvent.change(within(dialog).getByTestId('files-move-subfolder'), {
       target: { value: 'archive/2026' },
     });
     expect(within(dialog).getByTestId('files-move-target').textContent).toBe(
-      'mattia/archive/2026/q3.txt',
+      'ideas/archive/2026/q3.txt',
     );
     fireEvent.click(within(dialog).getByTestId('files-move-confirm'));
 
     expect(mockMove).toHaveBeenCalledWith(
-      { from: 'elia/reports/q3.txt', to: 'mattia/archive/2026/q3.txt' },
+      { from: 'chat/reports/q3.txt', to: 'ideas/archive/2026/q3.txt' },
       expect.any(Object),
     );
   });
 
   it('refuses a subfolder that steps out, and a move to where the file already is', () => {
-    renderView('/files/elia');
+    renderView('/files/chat');
     fireEvent.click(within(rowOf('notes.txt')).getByTestId('files-menu-move'));
     const dialog = screen.getByRole('dialog');
     const confirm = within(dialog).getByTestId('files-move-confirm') as HTMLButtonElement;
 
     fireEvent.change(within(dialog).getByTestId('files-move-subfolder'), {
-      target: { value: '../lucia' },
+      target: { value: '../research' },
     });
     expect(within(dialog).getByRole('alert').textContent).toContain('not allowed');
     expect(confirm.disabled).toBe(true);
 
-    fireEvent.click(within(dialog).getByLabelText('elia'));
+    fireEvent.click(within(dialog).getByLabelText('chat'));
     fireEvent.change(within(dialog).getByTestId('files-move-subfolder'), { target: { value: '' } });
     expect(within(dialog).getByText('It is already there.')).toBeTruthy();
     expect(confirm.disabled).toBe(true);
@@ -430,7 +430,7 @@ describe('WorkspaceFilesView', () => {
       isError: true,
       error: { response: { status: 400, data: { code: 'WORKSPACE_TAKEN' } } },
     };
-    renderView('/files/elia');
+    renderView('/files/chat');
     fireEvent.click(within(rowOf('notes.txt')).getByTestId('files-menu-move'));
     expect(screen.getByTestId('files-move-error').textContent).toContain('already in that folder');
   });
@@ -439,18 +439,18 @@ describe('WorkspaceFilesView', () => {
     jest.useFakeTimers();
     try {
       mockDelete.mockImplementation((_input: unknown, options: Succeeds) =>
-        options.onSuccess({ path: 'elia/notes.txt', trashId: '2026-12-19T10-00-00-000Z-ab12cd' }),
+        options.onSuccess({ path: 'chat/notes.txt', trashId: '2026-12-19T10-00-00-000Z-ab12cd' }),
       );
-      renderView('/files/elia');
+      renderView('/files/chat');
 
       fireEvent.click(within(rowOf('notes.txt')).getByTestId('files-menu-delete'));
 
-      expect(mockDelete).toHaveBeenCalledWith({ path: 'elia/notes.txt' }, expect.any(Object));
+      expect(mockDelete).toHaveBeenCalledWith({ path: 'chat/notes.txt' }, expect.any(Object));
       const notice = screen.getByTestId('files-notice');
       expect(notice.textContent).toContain('notes.txt moved to the trash');
       fireEvent.click(screen.getByTestId('files-notice-undo'));
       expect(mockRestore).toHaveBeenCalledWith(
-        { id: '2026-12-19T10-00-00-000Z-ab12cd', voice: 'elia' },
+        { id: '2026-12-19T10-00-00-000Z-ab12cd', voice: 'chat' },
         expect.any(Object),
       );
       act(() => {
@@ -463,47 +463,47 @@ describe('WorkspaceFilesView', () => {
   });
 
   it('deletes the open file from its preview and closes the preview', () => {
-    renderView('/files/elia?open=notes.txt');
+    renderView('/files/chat?open=notes.txt');
 
     fireEvent.click(screen.getByTestId('files-preview-delete'));
 
-    expect(mockDelete).toHaveBeenCalledWith({ path: 'elia/notes.txt' }, expect.any(Object));
-    expect(where()).toBe('/files/elia');
+    expect(mockDelete).toHaveBeenCalledWith({ path: 'chat/notes.txt' }, expect.any(Object));
+    expect(where()).toBe('/files/chat');
   });
 
   it('downloads a file by its whole path from the row and from the menu', () => {
-    renderView('/files/elia/reports');
-    mockFolders['elia/reports'] = listing('elia/reports', [file('q3.txt', 40)]);
-    renderView('/files/elia/reports');
+    renderView('/files/chat/reports');
+    mockFolders['chat/reports'] = listing('chat/reports', [file('q3.txt', 40)]);
+    renderView('/files/chat/reports');
 
     fireEvent.click(screen.getAllByTestId('files-download')[0]);
     fireEvent.click(screen.getAllByTestId('files-menu-download')[0]);
 
-    expect(mockDownload.mock.calls).toEqual([['elia/reports/q3.txt'], ['elia/reports/q3.txt']]);
+    expect(mockDownload.mock.calls).toEqual([['chat/reports/q3.txt'], ['chat/reports/q3.txt']]);
   });
 
   it('opens the trash, restores an item to its voice with the id it was given, and says where it went', () => {
     mockRestore.mockImplementation((_input: unknown, options: Succeeds) =>
-      options.onSuccess({ path: 'elia/reports/old.txt' }),
+      options.onSuccess({ path: 'chat/reports/old.txt' }),
     );
-    renderView('/files/elia');
+    renderView('/files/chat');
 
     fireEvent.click(screen.getByTestId('files-open-trash'));
 
-    expect(where()).toBe('/files/elia?view=trash');
+    expect(where()).toBe('/files/chat?view=trash');
     expect(screen.getAllByTestId('files-trash-row')).toHaveLength(2);
     fireEvent.click(
       within(screen.getAllByTestId('files-trash-row')[0]).getByTestId('files-restore'),
     );
     expect(mockRestore).toHaveBeenCalledWith(
-      { id: '2026-12-18T10-00-00-000Z-aa11bb', voice: 'elia' },
+      { id: '2026-12-18T10-00-00-000Z-aa11bb', voice: 'chat' },
       expect.any(Object),
     );
     expect(screen.getByTestId('files-notice').textContent).toContain(
-      'Restored to elia/reports/old.txt',
+      'Restored to chat/reports/old.txt',
     );
     fireEvent.click(screen.getByTestId('files-back-to-files'));
-    expect(where()).toBe('/files/elia');
+    expect(where()).toBe('/files/chat');
     expect(mockFolderCalls.some(([, enabled]) => !enabled)).toBe(true);
   });
 
@@ -525,7 +525,7 @@ describe('WorkspaceFilesView', () => {
   });
 
   it('is written in the person’s language', () => {
-    renderView('/files/elia', 'it-IT');
+    renderView('/files/chat', 'it-IT');
     expect(screen.getByText(/Quello che i tuoi agenti conservano per te/)).toBeTruthy();
     expect(screen.getByTestId('files-open-trash').textContent).toBe('Cestino');
   });
