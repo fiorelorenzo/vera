@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SkillError, cleanupActor, createStore, personActor, teamActor } from "./store.mjs";
@@ -82,5 +83,54 @@ test("the cleanup's own actor writes nothing: not a rule, not a skill, not a dec
     const { id } = await lib.proposals.create({ target: "rules/rules.md", before: "Ask before deploying.", after: "Ask before deploying to production.", why: "x" }, cleanup);
     await refused(lib.proposals.decide(id, "approve", cleanup), /not this person's library/);
     await refused(lib.proposals.create({ target: "rules/rules.md", before: "Ask before deploying.", after: "Ask always.", why: "x" }, cleanupActor("65f0c1a2b3c4d5e6f7a8b9c1")), /not this person's library/);
+  });
+});
+
+test("the texts route reads the dates in one git pass however big the library is, and the dates are the ones a list gives", async () => {
+  await withService(async ({ store, call }) => {
+    const lib = store.library(A);
+    const body = (i) => `---\nname: skill-${i}\ndescription: Use when case number ${i} comes up in a conversation with a person.\n---\n\nBody ${i}.\n`;
+    const skillPath = (i) => join(store.dir, "people", A, "skills", `skill-${i}`);
+    const commitRange = (from, to, msg, date) => {
+      for (let i = from; i < to; i++) {
+        mkdirSync(skillPath(i), { recursive: true });
+        writeFileSync(join(skillPath(i), "SKILL.md"), body(i));
+      }
+      const env = { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date };
+      execFileSync("git", ["add", "-A"], { cwd: store.dir, env });
+      execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", msg], { cwd: store.dir, env });
+    };
+    commitRange(0, 150, "first", "2026-01-01T10:00:00Z");
+    commitRange(100, 300, "second", "2026-02-01T10:00:00Z"); // 100..149 rewritten: no change in content, so only 150..299 are new
+    writeFileSync(join(skillPath(3), "SKILL.md"), body(3).replace("Body 3.", "Body 3 changed."));
+    execFileSync("git", ["add", "-A"], { cwd: store.dir });
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "third"], { cwd: store.dir, env: { ...process.env, GIT_AUTHOR_DATE: "2026-03-01T10:00:00Z", GIT_COMMITTER_DATE: "2026-03-01T10:00:00Z" } });
+    await lib.rules.write("rules.md", "Ask first.\n", personActor(A), { why: "rules" });
+
+    // A git on the PATH that counts its calls.
+    const bin = mkdtempSync(join(tmpdir(), "git-count-"));
+    const counter = join(bin, "calls");
+    const real = execFileSync("which", ["git"]).toString().trim();
+    writeFileSync(counter, "");
+    writeFileSync(join(bin, "git"), `#!/bin/sh\necho x >> '${counter}'\nexec '${real}' "$@"\n`);
+    chmodSync(join(bin, "git"), 0o755);
+    const oldPath = process.env.PATH;
+    process.env.PATH = `${bin}:${oldPath}`;
+    let res;
+    try {
+      res = await call("GET", `/v1/maintenance/people/${A}/texts`);
+    } finally {
+      process.env.PATH = oldPath;
+    }
+    const calls = readFileSync(counter, "utf8").split("\n").filter(Boolean).length;
+    rmSync(bin, { recursive: true, force: true });
+    assert.equal(res.status, 200);
+    assert.equal(res.json.skills.length, 300);
+    assert.ok(calls <= 6, `git ran ${calls} times for 300 skills`);
+    const listed = new Map((await lib.list()).map((row) => [row.name, row.updatedAt]));
+    for (const skill of res.json.skills) assert.equal(skill.updatedAt, listed.get(skill.name), skill.name);
+    assert.equal(res.json.skills.find((s) => s.name === "skill-3").updatedAt, "2026-03-01T10:00:00Z");
+    assert.equal(res.json.skills.find((s) => s.name === "skill-200").updatedAt, "2026-02-01T10:00:00Z");
+    assert.equal(res.json.skills.find((s) => s.name === "skill-3").body, "Body 3 changed.");
   });
 });

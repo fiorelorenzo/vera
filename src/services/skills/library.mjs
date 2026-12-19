@@ -114,6 +114,16 @@ export function createLibraries(k, { knownVoices, ownerName, limits: override = 
         .map((s) => summarize(s, dates));
     }
 
+    /** Every readable skill in full (`{ name, description, body, updatedAt }`), the dates from one git pass however many there are. */
+    async function texts() {
+      const dates = await k.datesByName(area);
+      return k
+        .names(area)
+        .map((n) => read(n))
+        .filter((s) => s && !s.error)
+        .map((s) => ({ name: s.name, description: s.description, body: s.body, updatedAt: dates.get(s.name)?.updatedAt ?? null }));
+    }
+
     /**
      * What one machine of this person gets: the skills that reach its coding agents (`agents: true`, on every machine or on this
      * one), each with every file, and the always-on text (the three rules files and this machine's notes). Nothing of another machine.
@@ -683,7 +693,7 @@ export function createLibraries(k, { knownVoices, ownerName, limits: override = 
       },
     };
 
-    return { key, root, list, get, view, bundle, write, edit, remove, setAudience, history, revert, limits, rules, notes, alwaysOn, proposals };
+    return { key, root, list, texts, get, view, bundle, write, edit, remove, setAudience, history, revert, limits, rules, notes, alwaysOn, proposals };
   }
 
   return { of: libraryOf, limits };

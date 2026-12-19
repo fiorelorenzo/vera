@@ -60,12 +60,7 @@ export function createMaintenanceRoutes({ store, log = () => {} }) {
             const last = (await lib.history({ file: entry.target, limit: 1 }))[0];
             rules.push({ ...entry, updatedAt: last?.at ?? null });
           }
-          const skills = [];
-          for (const row of await lib.list()) {
-            if (row.error) continue;
-            const skill = await lib.get(row.name);
-            if (skill && !skill.error) skills.push({ scope: "library", name: row.name, description: skill.description, body: skill.body, updatedAt: row.updatedAt });
-          }
+          const skills = (await lib.texts()).map((skill) => ({ scope: "library", ...skill }));
           return send(200, { key, rules, skills });
         }
         if (seg[2] === "proposals") {
@@ -102,11 +97,7 @@ export function createMaintenanceRoutes({ store, log = () => {} }) {
       }
       if (seg[0] === "team" && seg[1] === "skills") {
         if (seg.length === 2 && req.method === "GET") {
-          const skills = [];
-          for (const row of await store.teamList()) {
-            const skill = await store.teamGet(row.name);
-            if (skill) skills.push({ scope: "team", name: row.name, description: skill.description, body: skill.body, updatedAt: row.updatedAt });
-          }
+          const skills = (await store.teamTexts()).map((skill) => ({ scope: "team", ...skill }));
           return send(200, { skills });
         }
         if (seg.length === 4 && seg[3] === "edit" && req.method === "POST") {
