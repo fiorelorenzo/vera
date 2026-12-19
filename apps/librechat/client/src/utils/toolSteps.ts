@@ -29,7 +29,21 @@ const STEPS: Record<string, TranslationKeys> = {
   dispatch_issue: 'com_ui_tool_step_dispatch_issue',
   dispatch_repo_task: 'com_ui_tool_step_dispatch_repo_task',
   dispatch_research: 'com_ui_tool_step_dispatch_research',
+  workspace_run: 'com_ui_tool_step_workspace_run',
+  workspace_list: 'com_ui_tool_step_workspace_list',
+  workspace_read: 'com_ui_tool_step_workspace_read',
+  workspace_view_image: 'com_ui_tool_step_workspace_view_image',
+  workspace_write: 'com_ui_tool_step_workspace_write',
+  workspace_edit: 'com_ui_tool_step_workspace_edit',
+  workspace_move: 'com_ui_tool_step_workspace_move',
+  workspace_delete: 'com_ui_tool_step_workspace_delete',
+  workspace_search: 'com_ui_tool_step_workspace_search',
+  workspace_stat: 'com_ui_tool_step_workspace_stat',
+  workspace_import: 'com_ui_tool_step_workspace_import',
 };
+
+/** The workspace server's tools reach the head with the server's prefix stripped (`run_mcp_workspace`), a name too common to read alone. */
+const WORKSPACE_SERVER = 'workspace';
 
 const VERBS: Record<string, TranslationKeys> = {
   list: 'com_ui_tool_verb_list',
@@ -137,20 +151,45 @@ const OBJECTS: Record<string, TranslationKeys> = {
 const own = (table: Record<string, TranslationKeys>, word: string): TranslationKeys | undefined =>
   Object.prototype.hasOwnProperty.call(table, word) ? table[word] : undefined;
 
-/** A tool's name as a step reads it: Italian from the table when `lang` is Italian and the name is in it, else the tool's own words. */
+const normalize = (tool: string, server?: string): string => {
+  const name = tool.toLowerCase().replace(/[-\s]+/g, '_');
+  return server === WORKSPACE_SERVER && !name.startsWith('workspace_') ? `workspace_${name}` : name;
+};
+
+const isItalian = (lang: string): boolean => lang.toLowerCase().startsWith('it');
+
+/**
+ * A short sentence for a tool that has one in the table (English and Italian pages), or undefined. A step that carries no `intent`
+ * of its own reads this instead of the tool's raw name and command; the raw arguments stay in the expanded card.
+ */
+export function toolStepSentence(
+  tool: string,
+  localize: (key: TranslationKeys) => string,
+  lang: string,
+  server?: string,
+): string | undefined {
+  if (!isItalian(lang) && !lang.toLowerCase().startsWith('en')) {
+    return undefined;
+  }
+  const whole = own(STEPS, normalize(tool, server));
+  return whole ? localize(whole) : undefined;
+}
+
+/** A tool's name as a step reads it: the table's sentence on an English or Italian page, Italian verb and object when `lang` is Italian, else the tool's own words. */
 export function toolStepLabel(
   tool: string,
   localize: (key: TranslationKeys) => string,
   lang: string,
+  server?: string,
 ): string {
-  if (!lang.toLowerCase().startsWith('it')) {
+  const sentence = toolStepSentence(tool, localize, lang, server);
+  if (sentence) {
+    return sentence;
+  }
+  if (!isItalian(lang)) {
     return toolLabel(tool);
   }
-  const name = tool.toLowerCase().replace(/[-\s]+/g, '_');
-  const whole = own(STEPS, name);
-  if (whole) {
-    return localize(whole);
-  }
+  const name = normalize(tool, server);
   const at = name.indexOf('_');
   const verb = at > 0 ? own(VERBS, name.slice(0, at)) : undefined;
   const object = at > 0 ? own(OBJECTS, name.slice(at + 1)) : undefined;

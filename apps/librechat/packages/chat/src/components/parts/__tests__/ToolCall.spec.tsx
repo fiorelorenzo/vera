@@ -92,6 +92,7 @@ const chrome: ToolCallChrome = {
   mcpServerNames: [],
   connectorTitle: (server) => CONNECTOR_TITLES[server] ?? server,
   toolStepLabel: (tool) => tool,
+  toolStepSentence: () => undefined,
   bindMCPOAuth,
   bindActionOAuth,
   openUrl,
@@ -816,6 +817,29 @@ describe('ToolCall failure fast path', () => {
       </Host>,
     );
     expect(screen.getByTestId('subtitle')).toHaveTextContent('HTTP 429 from github.com');
+  });
+});
+
+describe('ToolCall step without an intent', () => {
+  it('reads the step label of its tool and server beside the connector, not the raw command', () => {
+    const labelled: ToolCallChrome = {
+      ...chrome,
+      toolStepLabel: (tool, server) => `${server}:${tool}`,
+    };
+    render(
+      <MessagePartsHostProvider
+        host={createMessagePartsHost({ useAutoExpandTools: () => false, useToolCallChrome: () => labelled })}
+      >
+        <ToolCall
+          initialProgress={1}
+          isSubmitting={false}
+          name={`run${d}workspace`}
+          args='{"runtime":"bash","code":"vera-lease env node tmp/posted.js"}'
+          output="ok"
+        />
+      </MessagePartsHostProvider>,
+    );
+    expect(screen.getByTestId('subtitle')).toHaveTextContent('workspace:run');
   });
 });
 

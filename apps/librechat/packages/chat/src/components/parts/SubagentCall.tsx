@@ -59,7 +59,8 @@ export type SubagentCallContext = Pick<
   ToolCallChrome,
   'localize' | 'mcpServerNames' | 'renderAttachments'
 > &
-  Pick<MessagePartsHost, 'renderAgentIcon'> & {
+  Pick<MessagePartsHost, 'renderAgentIcon'> &
+  Partial<Pick<ToolCallChrome, 'toolStepSentence'>> & {
     message: Pick<MessagePartMessage, 'messageId' | 'conversationId' | 'partIndex'>;
     isSharedConvo?: boolean;
     shareId?: string;
@@ -192,6 +193,7 @@ export default function SubagentCall({
   agentsMap,
   renderAgentIcon,
   renderAttachments,
+  toolStepSentence,
 }: SubagentCallProps & SubagentCallContext): ReactNode {
   const parentMessageId = message.messageId?.trim() ?? '';
   const partIndex = message.partIndex ?? 0;
@@ -509,6 +511,7 @@ export default function SubagentCall({
               line={line}
               localize={localize}
               mcpServerNames={mcpServerNames}
+              toolStepSentence={toolStepSentence}
             />
           ))}
         </ul>
@@ -593,12 +596,18 @@ function ToolIdentifier({
   rawName,
   localize,
   mcpServerNames,
+  toolStepSentence,
 }: {
   rawName: string;
   localize: (key: string) => string;
   mcpServerNames?: readonly string[];
+  toolStepSentence?: ToolCallChrome['toolStepSentence'];
 }): ReactNode {
   const parsed = parseToolName(rawName, mcpServerNames);
+  const sentence = parsed.mcpServer ? toolStepSentence?.(parsed.toolName, parsed.mcpServer) : undefined;
+  if (sentence) {
+    return <span className="truncate">{sentence}</span>;
+  }
   if (parsed.mcpServer) {
     return (
       <span className="inline-flex min-w-0 shrink items-baseline gap-1">
@@ -644,9 +653,10 @@ function TickerLineView({
   line,
   localize,
   mcpServerNames,
+  toolStepSentence,
 }: { line: SubagentTickerLine } & Pick<
   SubagentCallContext,
-  'localize' | 'mcpServerNames'
+  'localize' | 'mcpServerNames' | 'toolStepSentence'
 >): ReactNode {
   if (line.kind === 'writing') {
     return (
@@ -665,6 +675,10 @@ function TickerLineView({
   }
   if (line.kind === 'using_tool') {
     const prefix = localize('com_ui_subagent_ticker_using');
+    /** A step the table names in a sentence hides its raw arguments (a shell command, a script); the expanded card keeps them. */
+    const only = line.toolNames.length === 1 ? parseToolName(line.toolNames[0], mcpServerNames) : undefined;
+    const namedBySentence =
+      only?.mcpServer != null && only.mcpServer !== '' && toolStepSentence?.(only.toolName, only.mcpServer) != null;
     return (
       <li className="flex w-full items-baseline gap-1 overflow-hidden whitespace-nowrap">
         <span className="shrink-0">{prefix}</span>
@@ -672,10 +686,15 @@ function TickerLineView({
           {line.toolNames.map((name, i) => (
             <span key={`${i}-${name}`} className="flex min-w-0 items-baseline gap-1">
               {i > 0 && <span className="text-text-tertiary shrink-0">{','}</span>}
-              <ToolIdentifier rawName={name} localize={localize} mcpServerNames={mcpServerNames} />
+              <ToolIdentifier
+                rawName={name}
+                localize={localize}
+                mcpServerNames={mcpServerNames}
+                toolStepSentence={toolStepSentence}
+              />
             </span>
           ))}
-          {line.argsSnippet && (
+          {line.argsSnippet && !namedBySentence && (
             <span className="text-text-tertiary min-w-0 truncate">{`(${line.argsSnippet})`}</span>
           )}
         </span>
@@ -689,6 +708,7 @@ function TickerLineView({
           rawName={line.toolName}
           localize={localize}
           mcpServerNames={mcpServerNames}
+          toolStepSentence={toolStepSentence}
         />
         <span className="text-text-tertiary shrink-0">{'\u2192'}</span>
         <TailText text={line.outputSnippet ?? localize('com_ui_subagent_ticker_tool_done')} />

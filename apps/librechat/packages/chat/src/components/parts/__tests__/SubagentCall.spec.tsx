@@ -97,6 +97,9 @@ function SubagentCall(props: SubagentCallProps) {
       agentsMap={agents}
       localize={localize}
       mcpServerNames={mockMCPServerNames}
+      toolStepSentence={(tool, server) =>
+        server === 'workspace' && tool === 'run' ? 'Runs a script in the workspace' : undefined
+      }
       renderAgentIcon={(agent) =>
         agent?.avatar?.filepath != null ? (
           <img alt={agent.name ?? ''} src={agent.avatar.filepath} />
@@ -475,6 +478,27 @@ describe('SubagentCall', () => {
     expect(screen.getByRole('button', { name: 'Cancelled agent' })).toBeInTheDocument();
     rendered.reveal();
     expect(rendered.getSelection()).toBeNull();
+  });
+
+  it('names a workspace step by a sentence and hides its raw command', async () => {
+    const progress = progressFromEvents({
+      subagentRunId: 'child-run',
+      subagentType: 'self',
+      status: 'run_step',
+      events: [
+        event('run_step', {
+          stepDetails: {
+            type: 'tool_calls',
+            tool_calls: [
+              { id: 'inner-1', name: 'run_mcp_workspace', args: '{"code":"vera-lease env node tmp/posted.js"}' },
+            ],
+          },
+        }),
+      ],
+    });
+    renderWithState({ toolCallId: 'call-sentence', initialProgress: 0.3, isSubmitting: true, progress });
+    await waitFor(() => expect(screen.getByText('Runs a script in the workspace')).toBeInTheDocument());
+    expect(screen.queryByText(/vera-lease/)).not.toBeInTheDocument();
   });
 
   it('keeps the compact semantic ticker while selecting the shared panel', async () => {

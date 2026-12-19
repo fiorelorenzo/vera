@@ -34,6 +34,7 @@ import { modelSpecCount, toolApprovalEnabled } from "./librechat-config-check.mj
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { autoEagerKeys } from "../tenant/auto-eager.mjs";
+import { buildToolOptions } from "./tool-options.mjs";
 import { collectSchemas, estimateSet, loadToolCosts, LIBRECHAT_OWN_TOOLS } from "../shared/tool-cost.mjs";
 import { voiceSharing } from "../tenant/voice-sharing.mjs";
 import { voiceOwner } from "../tenant/capabilities.mjs";
@@ -442,12 +443,8 @@ for (const voice of ORDERED_VOICES) {
     tools: agentTools,
     // Everything not in this voice's own eager set is discovered through `tool_search` instead
     // of being described up front. The key is the tool id exactly as it appears in `tools`.
-    tool_options: {
-      ...Object.fromEntries(mounted.filter((t) => !eager.includes(t)).map((t) => [t, { defer_loading: true }])),
-      // The `*` entry is the head's own wildcard: every eligible tool of this agent, including
-      // the deferred ones once `tool_search` loads them, carries the `intent` parameter.
-      ...(voice.describeIntent ? { "*": { describe_intent: true } } : {}),
-    },
+    // Everything not in the eager set is deferred; `describeIntent` decides where the `intent` parameter goes (`tool-options.mjs`).
+    tool_options: buildToolOptions(voice, mounted, eager),
     ...(subagents ? { subagents } : {}),
     // The structural skill scope. `selected` with this voice's own ids, never the
     // default `all`: an empty list under `selected` is an empty catalog, not everyone's skills.
