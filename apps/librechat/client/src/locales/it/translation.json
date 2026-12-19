@@ -3543,7 +3543,7 @@
   "com_memory_map_kind_organisation": "Organizzazione",
   "com_memory_map_kind_place": "Luogo",
   "com_memory_map_kind_project": "Progetto",
-  "com_memory_map_kind_other": "Altro",
+  "com_memory_map_other_kind": "Altro",
   "com_memory_map_hubs": "Nascosti: {{names}}. Compaiono in ogni tema.",
   "com_memory_map_hint": "Tocca o fai clic per entrare. La rotella, due dita o i pulsanti ingrandiscono.",
   "com_memory_map_empty_title": "La mappa non è ancora pronta",

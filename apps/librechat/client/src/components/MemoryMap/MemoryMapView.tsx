@@ -58,7 +58,7 @@ export const KIND_KEY = {
   organisation: 'com_memory_map_kind_organisation',
   place: 'com_memory_map_kind_place',
   project: 'com_memory_map_kind_project',
-  other: 'com_memory_map_kind_other',
+  other: 'com_memory_map_other_kind',
 } as const satisfies Record<EntityKind, string>;
 
 const LEGEND_SHAPE = {

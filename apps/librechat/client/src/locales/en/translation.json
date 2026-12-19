@@ -4611,7 +4611,7 @@
   "com_memory_map_kind_organisation": "Organisation",
   "com_memory_map_kind_place": "Place",
   "com_memory_map_kind_project": "Project",
-  "com_memory_map_kind_other": "Other",
+  "com_memory_map_other_kind": "Other",
   "com_memory_map_hubs": "Hidden: {{names}}. They come up in every theme.",
   "com_memory_map_hint": "Tap or click to go in. The wheel, two fingers or the buttons zoom.",
   "com_memory_map_empty_title": "The map is not ready yet",
