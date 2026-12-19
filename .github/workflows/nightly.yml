@@ -16,6 +16,20 @@ on:
   schedule:
     - cron: '17 1 * * *'
   workflow_dispatch:
+    inputs:
+      lanes:
+        description: 'Lanes to run instead of the LANES list below, comma separated (for example install). Empty: the list.'
+        required: false
+        default: ''
+      release:
+        description: 'install lane: the published release to install (default: the variable NIGHTLY_INSTALL_RELEASE)'
+        required: false
+        default: ''
+      arch:
+        description: 'install lane: the architecture of the host the release is installed on'
+        type: choice
+        options: [amd64, arm64, both]
+        default: amd64
 
 env:
   # One lane per line: `<lane> on|off`. Everything after a `#` is ignored.
@@ -41,15 +55,28 @@ jobs:
     timeout-minutes: 5
     outputs:
       on: ${{ steps.list.outputs.on }}
+      arches: ${{ steps.list.outputs.arches }}
     steps:
       - id: list
+        env:
+          LANES_INPUT: ${{ inputs.lanes }}
+          ARCH_INPUT: ${{ inputs.arch }}
         run: |
           set -euo pipefail
           rows=$(printf '%s\n' "$LANES" | sed 's/#.*//' | awk 'NF')
           bad=$(awk 'NF != 2 || ($2 != "on" && $2 != "off")' <<<"$rows")
           [ -z "$bad" ] || { echo "LANES lines must read '<lane> on|off':"; echo "$bad"; exit 1; }
           on=$(awk '$2 == "on" { print $1 }' <<<"$rows" | jq -R . | jq -sc .)
-          echo "lanes on: $on"
+          # A manual run may name the lanes itself, which overrides the list (the install lane is `off` by default).
+          if [ -n "$LANES_INPUT" ]; then on=$(tr ',' '\n' <<<"$LANES_INPUT" | sed 's/[[:space:]]//g' | awk 'NF' | jq -R . | jq -sc .); fi
+          case "${ARCH_INPUT:-amd64}" in
+            amd64) arches='[{"arch":"amd64","runner":"ubuntu-latest"}]' ;;
+            arm64) arches='[{"arch":"arm64","runner":"ubuntu-24.04-arm"}]' ;;
+            both) arches='[{"arch":"amd64","runner":"ubuntu-latest"},{"arch":"arm64","runner":"ubuntu-24.04-arm"}]' ;;
+            *) echo "arch must be amd64, arm64 or both"; exit 1 ;;
+          esac
+          echo "lanes on: $on; install on: $arches"
+          echo "arches=$arches" >> "$GITHUB_OUTPUT"
           echo "on=$on" >> "$GITHUB_OUTPUT"
 
   fork-lint:
@@ -261,10 +288,15 @@ jobs:
   # <version>`, then doctor, a sign-in as the first administrator and a chat turn answered by a model double. It installs images that are already published, so it needs a release
   # in the registry (`release.yml` publishes one) and its version in the repository variable NIGHTLY_INSTALL_RELEASE; until the first release is published, the lane stays `off`.
   install:
-    name: install proof from the registry
+    name: install proof from the registry (${{ matrix.arch }})
     needs: lanes
     if: contains(fromJSON(needs.lanes.outputs.on), 'install')
-    runs-on: ubuntu-latest
+    # The night runs amd64 only. A manual run picks amd64, arm64 or both; each architecture installs on a native runner (the images are multi-arch indexes, nothing is emulated).
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.lanes.outputs.arches) }}
     timeout-minutes: 90
     permissions:
       contents: read
@@ -273,7 +305,7 @@ jobs:
       VERA_REGISTRY: ${{ vars.VERA_REGISTRY || format('ghcr.io/{0}', github.repository_owner) }}
       VERA_REGISTRY_USER: ${{ github.actor }}
       VERA_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      RELEASE: ${{ vars.NIGHTLY_INSTALL_RELEASE }}
+      RELEASE: ${{ inputs.release || vars.NIGHTLY_INSTALL_RELEASE }}
     steps:
       - uses: actions/checkout@v7
 
@@ -289,14 +321,14 @@ jobs:
 
       - name: Install the release from the registry in a host that starts empty and use it
         run: |
-          [ -n "$RELEASE" ] || { echo "set the repository variable NIGHTLY_INSTALL_RELEASE to a published release's version"; exit 1; }
+          [ -n "$RELEASE" ] || { echo "set the repository variable NIGHTLY_INSTALL_RELEASE to a published release's version, or pass release when running by hand"; exit 1; }
           deploy/install/registry-proof.sh --registry "$VERA_REGISTRY" --release "$RELEASE" --log "$RUNNER_TEMP/registry-proof.log"
 
       - name: Keep the proof's log
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: registry-proof-log
+          name: registry-proof-log-${{ matrix.arch }}
           path: ${{ runner.temp }}/registry-proof.log
           retention-days: 7
           if-no-files-found: ignore
