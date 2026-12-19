@@ -68,7 +68,7 @@ two extra tools and the URL of one profile. The `chat` voice gets `request_hando
 `list_browser_profiles` from the `escalation` server (`servers[]`: `streamable-http`, `auth: { kind: none }`, URL `http://127.0.0.1:8321/mcp`; the renderer gives it the head's key and the signed identity) for any profile it may use and does not need the flag; with it its
 mount would offer the same two names a second time.
 
-**Moved from `dispatch`.** These three tools used to come from a server named `dispatch`, a service that no longer exists. A tenant file written before the move may still name them under that server: when it declares an `escalation` server, `src/tenant/handoff-alias.mjs` reads the old names as the new server's, for one release: a voice that mounts `dispatch` mounts `escalation` too, `<tool>_mcp_dispatch` in `eager` becomes `<tool>_mcp_escalation`, a moved tool a voice denied or left out of its `keep` on `dispatch` is denied or left out on `escalation`, and the `dispatch` copies are denied so a voice is never offered a tool twice. The key rename in the file itself (the change that removes the alias) is the normaliser's. A tenant that declares no `escalation` server keeps its `dispatch` entry, and its handoff tools no longer answer.
+**Moved from `dispatch`.** These three tools used to come from a server named `dispatch`, a service that no longer exists. Their keys are the escalation server's only (`<tool>_mcp_escalation`); the old `<tool>_mcp_dispatch` keys are no longer read as an alias (removed 2026-12-19), so a voice's `eager`, `keep` and `deny` name them under `escalation`. A tenant that declares no `escalation` server keeps its `dispatch` entry, and its handoff tools no longer answer.
 
 ## The tools
 

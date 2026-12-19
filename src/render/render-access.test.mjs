@@ -58,7 +58,7 @@ test("the pages and artifacts mounts carry the placeholder for their own audienc
 test("a server named skills is signed for the skills audience, and its mount carries the placeholder for it", () => {
   const tenant = homebase((t) => {
     t.features.skills = true;
-    t.skills = { repo: "example-org/skills" };
+    t.skills = {};
     t.credentials.SKILLS_API_KEY = "skills.token";
     t.servers.push({ name: "skills", chatMenu: false, timeout: 60000, identity: "example-user", transport: { kind: "streamable-http", url: "http://127.0.0.1:8323/mcp" }, auth: { kind: "header", header: "Authorization", ref: "SKILLS_API_KEY", scheme: "Bearer" }, healthcheck: { tool: "skills_list", args: {} }, writeTools: ["skill_save"] });
     t.voices[0].servers.push("skills");

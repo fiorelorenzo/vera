@@ -140,3 +140,9 @@ console.log(JSON.stringify({ jsonrpc: "2.0", id: 2, result: { tools: [{ name: "n
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("agentToolKey strips only the server's own prefix and keeps no dispatch alias", async () => {
+  const { agentToolKey } = await import("./tool-cost.mjs");
+  assert.equal(agentToolKey("escalation", "request_handoff"), "request_handoff_mcp_escalation");
+  assert.equal(agentToolKey("dispatch", "dispatch_repo_task"), "repo_task_mcp_dispatch", "a server of that name is keyed like any other, never aliased");
+});

@@ -115,7 +115,6 @@ test("an install made before the rename keeps its sender `dispatch` and DISPATCH
     tenant.inbox.senders = [{ name: "dispatch", tokenRef: "DISPATCH_INBOX_TOKEN", userId: "65f0c0ffee0000000000abcd" }];
     delete tenant.credentials.INBOX_TOKEN;
     tenant.credentials.DISPATCH_INBOX_TOKEN = "dispatch-inbox.token";
-    tenant.features.dispatch = true;
     const loaded = parseTenantText(tenantFiles(tenant)["tenant.yaml"], "tenant.yaml");
     assert.deepEqual(loaded.inbox.senders, [{ name: "dispatch", tokenRef: "DISPATCH_INBOX_TOKEN", userId: "65f0c0ffee0000000000abcd" }]);
     mkdirSync(join(clientsDir, loaded.id), { recursive: true });

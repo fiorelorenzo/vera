@@ -516,7 +516,7 @@ test("the fields the internal services replaced are refused, not ignored (models
   assert.throws(() => loadExample((t) => { t.models.routing.translation = "claude/claude-opus-5"; }), /models\.routing: Unrecognized key\(s\) in object: 'translation'/);
   assert.throws(() => loadExample((t) => { t.models.routing.research = "claude/claude-opus-5"; }), /models\.routing: Unrecognized key\(s\) in object: 'research'/);
   assert.throws(() => loadExample((t) => { t.models.titles.model = "claude/claude-opus-5"; }), /models\.titles: Unrecognized key\(s\) in object: 'model'/);
-  assert.throws(() => loadExample((t) => { t.skills = { repo: "example/skills", learner: { model: "claude-sonnet-5" } }; t.features.skills = true; }), /Unrecognized key\(s\) in object: 'model'/);
+  assert.throws(() => loadExample((t) => { t.skills = { learner: { model: "claude-sonnet-5" } }; t.features.skills = true; }), /Unrecognized key\(s\) in object: 'model'/);
   assert.throws(() => loadExample((t) => { t.models.services.nap = { model: "claude/claude-opus-5" }; }), /models\.services: Unrecognized key\(s\) in object: 'nap'/);
 });
 

@@ -22,7 +22,7 @@ function fullTenant(over = {}) {
   tenant.spend = { perUser: { start: 5_000_000, refill: 5_000_000, interval: { value: 1, unit: "days" } } };
   if (tenant.features.browser) {
     tenant.features.skills = true;
-    tenant.skills = { repo: "example/skills" };
+    tenant.skills = {};
     tenant.credentials.SKILLS_API_KEY = "skills.token";
   }
   const dir = mkdtempSync(join(tmpdir(), "service-spec-"));
@@ -71,15 +71,13 @@ test("the budget guard runs from the services image", () => {
   assert.equal(serviceSpec("browser-broker", values, { repo: REPO, home: HOME }).docker, true);
 });
 
-test("the coding agents' service and its reaper have no row: a tenant that still says features.dispatch runs neither", () => {
+test("the coding agents' service and its reaper have no row and run nowhere", () => {
   for (const name of ["dispatch", "reap"]) {
     assert.equal(SERVICES[name], undefined, name);
     assert.equal(SERVICE_CREDENTIALS[name], undefined, name);
     assert.throws(() => serviceSpec(name, serviceValues(fullTenant(), WHERE), { repo: REPO, home: HOME }), /no service called/);
   }
-  const tenant = fullTenant();
-  tenant.features.dispatch = true; // a built tenant object: the loader would have dropped the retired flag
-  const running = enabledServices(serviceValues(tenant, WHERE));
+  const running = enabledServices(serviceValues(fullTenant(), WHERE));
   assert.ok(!running.includes("dispatch") && !running.includes("reap"));
   assert.equal(Object.values(SERVICES).some((def) => def.image !== "services"), false, "every service runs from the services image");
 });

@@ -61,8 +61,8 @@ The layers, each replaceable without touching the others:
 
 ```
 src/
-  tenant/         the tenant schema and loader (`tenant.mjs`, `tenant-fields.mjs`, `capabilities.mjs`), the fields the product has retired, which the
-                  loader drops with a logged line (`retired-fields.mjs`), the old-name aliases (`handoff-alias.mjs`, `assignment-tools.mjs`), tool costing inputs,
+  tenant/         the tenant schema and loader (`tenant.mjs`, `tenant-fields.mjs`, `capabilities.mjs`), the fields the product has retired, which make the
+                  loader refuse a file naming one (`retired-fields.mjs`), the dropped assignment tools (`assignment-tools.mjs`), tool costing inputs,
                   `tenant.example.yaml` and the two fixtures `tenant.homebase.fixture.yaml` and `tenant.acme.fixture.yaml`
   render/         what turns a tenant file into files: `librechat.yaml`, env files, prompts, legal pages, brand assets and avatars
                   (`render/brand/`), the agent sync (`sync-agents.mjs`: voices, mounts, eager sets, ceilings), the i18n parity check

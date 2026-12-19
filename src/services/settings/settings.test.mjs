@@ -124,17 +124,14 @@ test("the memory cleanup's schedule is an administrator's to set, applies on nex
   await rejects(s.settings.change(ADMIN, { ops: [{ op: "set", path: ["memory", "loopbackPorts"], value: { api: 8888, ui: 9999 } }] }), { status: 403, match: /set by the operator/ });
 });
 
-test("a retired field the file still carries is removed from the head by an administrator, and only removed", async (t) => {
-  const s = await makeSettings({ tenantText: (text) => `${text}\ndispatch:\n  linearInitiative: Old initiative\n  linearRepoLabel: repo:old\ncontainerHarness:\n  workerEnv:\n    ANTHROPIC_API_KEY: ANTHROPIC_API_KEY\n` });
+test("an edit that sets a formerly retired field is refused, and the file stays as it was", async (t) => {
+  const s = await makeSettings();
   t.after(s.cleanup);
+  const head = await s.store.head();
   await rejects(s.settings.change(ADMIN, { ops: [{ op: "set", path: ["dispatch", "linearInitiative"], value: "Another" }] }), { status: 403, match: /set by the operator/ });
-  await rejects(s.settings.change(READER, { ops: [{ op: "unset", path: ["dispatch"] }] }), { status: 403, code: "forbidden" });
-  await s.settings.change(ADMIN, { ops: [{ op: "unset", path: ["dispatch"] }, { op: "unset", path: ["containerHarness"] }] });
-  const saved = parseYaml(readFileSync(join(s.dir, "tenant.yaml"), "utf8"));
-  assert.equal(saved.dispatch, undefined);
-  assert.equal(saved.containerHarness, undefined);
+  await rejects(s.settings.change(ADMIN, { ops: [{ op: "set", path: ["containerHarness"], value: { workerEnv: {} } }] }), { match: /containerHarness/ });
+  assert.equal(await s.store.head(), head);
 });
-
 test("an invalid result is refused with the field named, a stale revision with a conflict", async (t) => {
   const s = await makeSettings();
   t.after(s.cleanup);

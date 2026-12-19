@@ -260,8 +260,8 @@ function stdioTools(server) {
 }
 
 // The tool key an agent stores, which is what `ALWAYS_LOADED` and `tool_options` are written
-// in. LibreChat strips a server-name prefix from a tool's own name, so the dispatch server's
-// `dispatch_repo_task` is mounted as `repo_task_mcp_dispatch`. Anything reading a schema has
+// in. LibreChat strips a server-name prefix from a tool's own name, so the escalation server's
+// `escalation_x` would be mounted as `x_mcp_escalation`. Anything reading a schema has
 // to apply the same rule or the two sides never line up.
 export function agentToolKey(server, toolName) {
   return `${toolName.replace(new RegExp(`^${server}_`), "")}_mcp_${server}`;

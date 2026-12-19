@@ -46,7 +46,7 @@ export { LIST_BROWSER_PROFILES_TOOL };
 /** What a voice mounting the service whole is offered. */
 export const HANDOFF_TOOLS = [REQUEST_HANDOFF_TOOL, END_HANDOFF_TOOL, LIST_BROWSER_PROFILES_TOOL];
 
-/** The names above: the tools that moved out of the dispatch server (`tenant.mjs` aliases their old `_mcp_dispatch` keys to the new server). */
+/** The names above: the tools the escalation server serves to a voice. */
 export const HANDOFF_TOOL_NAMES = Object.freeze(HANDOFF_TOOLS.map((tool) => tool.name));
 
 /** The panel's "take control": only on the head's own surface, never on what a model reaches. */
