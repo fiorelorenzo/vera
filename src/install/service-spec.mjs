@@ -99,7 +99,7 @@ export const SERVICES = {
   // the vault key, the credentials and the tenant are mounted read-only (compose.yml). It listens on the host's loopback for the Settings service and dispatch, which hold its key.
   "secrets-broker": { image: "services", script: "src/services/secrets-broker/service.mjs", env: (v, home) => ({ VERA_STATE_DIR: `${home}/.local/state/vera/${v.tenant}`, BROKER_PORT: String(v.ports.secretsBroker), ...TMP(v, home) }) },
   // The gate between every agent and Hindsight. It reads the real key and the head's key from the credentials it is given, never from its command line.
-  "memory-gate": { image: "services", script: "src/services/memory-gate/server.mjs", args: (v) => ["--port", String(v.ports.memoryGate)] },
+  "memory-gate": { image: "services", script: "src/services/memory-gate/server.mjs", args: (v) => ["--port", String(v.ports.memoryGate)], push: true },
   "budget-guard": { image: "services", script: "src/services/budget-guard/budget-guard.mjs", push: true },
   // The installation's own check, once a minute. It asks the daemon for the project's containers through a read-only guard of its own (compose.yml), judges them with `doctor`'s
   // rules, probes the connectors that declare a healthcheck, and pushes the owner through the push directory and key the other pushers hold. It runs no coding agent.

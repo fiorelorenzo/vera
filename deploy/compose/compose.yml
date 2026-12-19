@@ -837,6 +837,9 @@ services:
       - *identity-mount
       - *memory-sockets-mount
       - ${VERA_STATE:-/nonexistent}/agents.json:/run/vera/agents.json:ro
+      # The weekly memory digest is Web Push (`pushToEveryDevice`, src/services/memory-gate/digest.mjs): the push directory and the signing key.
+      - *push-mount
+      - *vapid-mount
     healthcheck:
       test: ["CMD", "node", "-e", "require('net').connect(8333,'127.0.0.1').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))"]
       interval: 30s

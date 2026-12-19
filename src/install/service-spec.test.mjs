@@ -166,7 +166,7 @@ test("the installation's check is a scheduled services-image service that runs t
 
 test("the services that send Web Push are marked in the table, and the budget guard's usage alerts are among them", () => {
   const pushers = Object.entries(SERVICES).filter(([, def]) => def.push).map(([name]) => name).sort();
-  assert.deepEqual(pushers, ["budget-guard", "escalation", "routine-notify", "self-monitor", "watch"]);
+  assert.deepEqual(pushers, ["budget-guard", "escalation", "memory-gate", "routine-notify", "self-monitor", "watch"]);
   const values = serviceValues(fullTenant(), WHERE);
   assert.equal(serviceSpec("budget-guard", values, { repo: REPO, home: HOME }).push, true);
 });
