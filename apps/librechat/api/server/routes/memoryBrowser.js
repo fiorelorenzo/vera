@@ -19,6 +19,15 @@ const {
   restoreMemory,
 } = require('~/server/services/memoryRemoval');
 const { isCleanupConfigured, cleanupRequest } = require('~/server/services/memoryCleanup');
+const {
+  MemoryQuestionsError,
+  isQuestionsConfigured,
+  listQuestions,
+  answerQuestion,
+  undoSettlement,
+  readPause,
+  setPause,
+} = require('~/server/services/memoryQuestions');
 const { REMOTE_PATH, isKeysConfigured, keysRequest } = require('~/server/services/memoryKeys');
 const {
   MIN_SEARCH_CHARS,
@@ -330,6 +339,140 @@ function cleanup(method) {
 
 router.get('/cleanup', requireJwtAuth, requireSection('memory'), cleanup('GET'));
 router.post('/cleanup', requireJwtAuth, requireSection('memory'), cleanup('POST'));
+
+/**
+ * The Maintenance tab's questions (docs/head/memory.md, "The Maintenance tab"): the memories of an archive that cannot both hold, with the
+ * answers that say what happens, and what the cleanup settled by itself this week with an undo per item. The memory gate holds them
+ * (`services/memoryQuestions.js`); the bank is the session's, the group archive's only for an administrator (403 `MEMORY_QUESTIONS_FORBIDDEN`
+ * for anyone else), and who answers is the session's, never a field of the request. A code on failure, never the gate's words.
+ */
+const QUESTION_ID = /^[a-f0-9]{16}$/;
+
+/** `value` as an integer in `[min, max]`, `fallback` when absent, `null` when it is anything else. */
+function wholeNumber(value, fallback, min, max) {
+  if (value === undefined) {
+    return fallback;
+  }
+  if (
+    typeof value !== 'string' ||
+    !/^\d{1,6}$/.test(value) ||
+    Number(value) < min ||
+    Number(value) > max
+  ) {
+    return null;
+  }
+  return Number(value);
+}
+
+/** One questions route: no cache, 404 when the gate is not configured, the answer of `run`, and a code on failure. */
+function questionRoute(parse, run) {
+  return async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const parsed = parse(req);
+    if (parsed == null) {
+      return res.status(400).json({ code: 'INVALID_MEMORY_QUESTION' });
+    }
+    if (!isQuestionsConfigured()) {
+      return res.status(404).json({ code: 'MEMORY_QUESTIONS_NOT_CONFIGURED' });
+    }
+    try {
+      res.json(await run(parsed, req.user));
+    } catch (error) {
+      if (error instanceof MemoryQuestionsError) {
+        return res.status(error.status).json({ code: error.code });
+      }
+      logger.error(`[memory-browser] memory questions failed: ${error.message}`);
+      res.status(502).json({ code: 'MEMORY_UNAVAILABLE' });
+    }
+  };
+}
+
+/** `?archive=` (`mine` by default) and nothing else but `names`; `null` when the query holds anything more. */
+function archiveQuery(query, names = []) {
+  const allowed = new Set(['archive', ...names]);
+  if (Object.keys(query).some((name) => !allowed.has(name))) {
+    return null;
+  }
+  const archive = query.archive ?? 'mine';
+  return typeof archive === 'string' && ARCHIVES.includes(archive) ? archive : null;
+}
+
+router.get(
+  '/questions',
+  requireJwtAuth,
+  requireSection('memory'),
+  questionRoute(
+    (req) => {
+      const archive = archiveQuery(req.query, ['offset', 'limit']);
+      const offset = wholeNumber(req.query.offset, 0, 0, MAX_OFFSET);
+      const limit = wholeNumber(req.query.limit, 25, 1, 50);
+      return archive == null || offset == null || limit == null ? null : { archive, offset, limit };
+    },
+    (parsed, user) => listQuestions({ user, ...parsed }),
+  ),
+);
+
+router.post(
+  '/questions/:id/answer',
+  requireJwtAuth,
+  requireSection('memory'),
+  questionRoute(
+    (req) => {
+      const archive = archiveQuery(req.query);
+      const { answer } = req.body ?? {};
+      return archive == null ||
+        !QUESTION_ID.test(req.params.id) ||
+        answer == null ||
+        typeof answer !== 'object'
+        ? null
+        : { archive, id: req.params.id, answer };
+    },
+    (parsed, user) => answerQuestion({ user, ...parsed }),
+  ),
+);
+
+router.post(
+  '/questions/:id/undo',
+  requireJwtAuth,
+  requireSection('memory'),
+  questionRoute(
+    (req) => {
+      const archive = archiveQuery(req.query);
+      return archive == null || !QUESTION_ID.test(req.params.id)
+        ? null
+        : { archive, id: req.params.id };
+    },
+    (parsed, user) => undoSettlement({ user, ...parsed }),
+  ),
+);
+
+/**
+ * The person's own memory switch: off, every voice and tool of theirs is answered "memory is paused" by the gate and reads and writes nothing; on, it
+ * goes on as before. No restart, no admin page; the installation's `features.memory` switch is the administrator's and is not this one. The person's
+ * own archive only, and the bank is the session's.
+ */
+router.get(
+  '/pause',
+  requireJwtAuth,
+  requireSection('memory'),
+  questionRoute(
+    (req) => (Object.keys(req.query).length === 0 ? {} : null),
+    (_parsed, user) => readPause(user),
+  ),
+);
+
+router.put(
+  '/pause',
+  requireJwtAuth,
+  requireSection('memory'),
+  questionRoute(
+    (req) =>
+      Object.keys(req.query).length === 0 && typeof req.body?.paused === 'boolean'
+        ? { paused: req.body.paused }
+        : null,
+    ({ paused }, user) => setPause(user, paused),
+  ),
+);
 
 /**
  * The person's memory keys: their coding agents reach their own archive with one, through `/api/memory/remote`. The gate holds

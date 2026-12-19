@@ -504,6 +504,7 @@ module.exports = {
   MemoryUnavailableError,
   memoryTarget,
   mayRemoveFrom,
+  bankName,
   isRemovable,
   memoryGet: get,
   memoryCard: toCard,
