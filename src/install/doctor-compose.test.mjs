@@ -12,7 +12,7 @@ test("every service the features enable is expected, the guard with the broker, 
   const names = expectedServices(full, where);
   for (const name of ["escalation", "browser-broker", "docker-guard", "websearch", "proxy", "memory-gate", "hindsight"]) assert.ok(names.includes(name), name);
   assert.ok(!names.includes("tunnel"));
-  for (const name of ["dispatch", "reap", "docker-guard-agents", "agents-probe"]) assert.ok(!names.includes(name), `${name} is not run any more, whatever features.dispatch says`);
+  for (const name of ["dispatch", "reap", "docker-guard-agents", "agents-probe"]) assert.ok(!names.includes(name), `${name} is not run any more`);
   assert.ok(names.includes("workspace") && names.includes("docker-guard-sandbox"), "the workspace service and the guard its runs go through");
   assert.ok(names.includes("sandbox-egress"), "and the proxy a run reaches the internet through");
   const noWorkspace = composeTenant({ features: "minimal" });

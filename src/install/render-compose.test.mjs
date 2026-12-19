@@ -26,13 +26,10 @@ test("the profiles are one per enabled service plus the ingress service the tena
   assert.deepEqual(profilesFor(internal, valuesOf(internal)), ["websearch", "activator", "proxy"]);
 });
 
-test("a tenant that still says features.dispatch (retired) starts none of the coding agents' services, and one that does not starts the same set", () => {
-  const on = composeTenant({ features: "standard" }, (t) => { t.features.dispatch = true; });
-  assert.equal(on.features.dispatch, undefined, "the loader drops the retired flag");
+test("no coding agents' services are started", () => {
   const off = composeTenant({ features: "standard" });
-  const profiles = profilesFor(on, valuesOf(on));
+  const profiles = profilesFor(off, valuesOf(off));
   for (const name of ["dispatch", "reap", "docker-guard-agents", "agents-probe"]) assert.ok(!profiles.includes(name), name);
-  assert.deepEqual(profilesFor(off, valuesOf(off)), profiles);
 });
 
 test("the full preset brings the browser broker, the panel's reader and the timers", () => {
@@ -360,7 +357,7 @@ test("a service builds the database address from its password file when it reads
 });
 
 test("only the two services that read the database are given its password; the password's file is the copy they were given", () => {
-  for (const n of ["skills", "routine-notify"]) assert.ok(credentialFilesOf(n, composeTenant({ features: "full", browserEgress: ["example.com"] }, (t) => { t.features.skills = true; t.skills = { repo: "o/s" }; t.credentials.SKILLS_API_KEY = "skills.token"; })).includes("mongo-password.secret"), n);
+  for (const n of ["skills", "routine-notify"]) assert.ok(credentialFilesOf(n, composeTenant({ features: "full", browserEgress: ["example.com"] }, (t) => { t.features.skills = true; t.skills = {}; t.credentials.SKILLS_API_KEY = "skills.token"; })).includes("mongo-password.secret"), n);
   const t = composeTenant({ features: "standard" });
   for (const n of ["websearch", "budget-guard", "watch", "pages", "artifacts", "escalation", "browser-broker"]) assert.ok(!credentialFilesOf(n, t).includes("mongo-password.secret"), `${n} has no database password`);
   const v = serviceValues(t, WHERE);
@@ -419,7 +416,7 @@ test("the skills service reads the map the sync writes: one file, made before th
 
   const dir = mkdtempSync(join(tmpdir(), "render-agents-"));
   try {
-    const tenant = composeTenant({ features: "standard", ingress: { kind: "none" } }, (t) => { withoutMemory(t); t.features.skills = true; t.skills = { repo: "o/s" }; t.credentials.SKILLS_API_KEY = "skills.token"; });
+    const tenant = composeTenant({ features: "standard", ingress: { kind: "none" } }, (t) => { withoutMemory(t); t.features.skills = true; t.skills = {}; t.credentials.SKILLS_API_KEY = "skills.token"; });
     const where = { outDir: join(dir, "state"), home: join(dir, "home"), svcHome: join(dir, "services-home"), data: join(dir, "data"), pushState: join(dir, "push"), clientsDir: join(dir, "creds") };
     renderComposeProfile(tenant, { ...where, preflight: true });
     assert.ok(!existsSync(join(where.outDir, "agents.json")), "a preflight makes nothing");
