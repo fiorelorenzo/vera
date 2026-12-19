@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { needsBinary } from "../test-sandbox/prerequisites.mjs";
@@ -20,6 +20,64 @@ async function listen(handler) {
   const server = createServer(handler);
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   return server;
+}
+
+// Every wait below ends: Chrome gets 25 s to come up, the DevTools exchange 15 s, and the stop 5 s before it is killed, inside the tests' 60 s.
+const START_MS = 25_000;
+const SESSION_MS = 15_000;
+const STOP_MS = 5_000;
+
+/** Polls `probe` every 50 ms until it answers something truthy, or throws when `deadline` (an epoch time) has passed. */
+async function until(what, deadline, probe) {
+  for (;;) {
+    const value = await probe();
+    if (value) return value;
+    if (Date.now() >= deadline) throw new Error(`${what}: not there in time`);
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
+function bounded(what, ms, work) {
+  let timer;
+  const late = new Promise((_, no) => {
+    timer = setTimeout(() => no(new Error(`${what}: no answer within ${ms} ms`)), ms);
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
+
+async function stop(chrome) {
+  if (chrome.pid === undefined || chrome.exitCode !== null || chrome.signalCode !== null) return;
+  const gone = new Promise((r) => chrome.once("exit", r));
+  chrome.kill();
+  const force = setTimeout(() => chrome.kill("SIGKILL"), STOP_MS);
+  await gone;
+  clearTimeout(force);
+}
+
+/** One DevTools socket: `send` answers with the reply to that call, and fails when the socket closes first. */
+function devtools(url) {
+  const ws = new WebSocket(url);
+  const pending = new Map();
+  let id = 0;
+  ws.addEventListener("message", (e) => {
+    const m = JSON.parse(e.data);
+    pending.get(m.id)?.resolve(m);
+  });
+  const closed = () => {
+    for (const { reject } of pending.values()) reject(new Error("the DevTools socket closed"));
+    pending.clear();
+  };
+  ws.addEventListener("close", closed);
+  const opened = new Promise((resolve, reject) => {
+    ws.addEventListener("open", resolve, { once: true });
+    ws.addEventListener("error", () => reject(new Error("the DevTools socket did not open")), { once: true });
+  });
+  const send = (method, params = {}) => new Promise((resolve, reject) => {
+    if (ws.readyState !== WebSocket.OPEN) return reject(new Error("the DevTools socket is not open"));
+    pending.set(++id, { resolve, reject });
+    ws.send(JSON.stringify({ id, method, params }));
+  });
+  return { ws, opened, send };
 }
 
 async function followRedirect(flags) {
@@ -44,38 +102,51 @@ async function followRedirect(flags) {
     res.writeHead(200).end("page");
   });
   const dir = mkdtempSync(join(tmpdir(), "proxy-flags-"));
-  // A free port, asked for and let go; Chrome binds it a moment later.
-  const probe = await listen((req, res) => res.end());
-  const port = probe.address().port;
-  await new Promise((r) => probe.close(r));
-  const chrome = spawn(process.env.CHROME_BIN || "google-chrome", ["--headless=new", "--no-sandbox", "--disable-gpu", `--remote-debugging-port=${port}`, "--remote-debugging-address=127.0.0.1", `--user-data-dir=${dir}`, ...flags(`http://127.0.0.1:${proxy.address().port}`), "about:blank"], { stdio: "ignore" });
+  // Chrome picks its debugging port itself (0) and writes it to DevToolsActivePort in its profile. A port asked for here and let go again is free for any other test file's server until Chrome
+  // binds it, and a server that holds it takes the /json/list request in Chrome's place (the broker of guard/mcp-http-client.test.mjs did, threw on the empty body and never answered).
+  const chrome = spawn(process.env.CHROME_BIN || "google-chrome", ["--headless=new", "--no-sandbox", "--disable-gpu", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1", `--user-data-dir=${dir}`, ...flags(`http://127.0.0.1:${proxy.address().port}`), "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
+  let log = "";
+  chrome.stderr.on("data", (d) => {
+    log = (log + d).slice(-2000);
+  });
+  let ended;
+  chrome.once("exit", (code, signal) => {
+    ended = code ?? signal;
+  });
+  chrome.once("error", (e) => {
+    ended = e.message;
+  });
+  let session;
   try {
-    let page;
-    for (let i = 0; i < 300 && !page; i++) {
-      await new Promise((r) => setTimeout(r, 100));
-      page = (await fetch(`http://127.0.0.1:${port}/json/list`).then((r) => r.json()).catch(() => [])).find((t) => t.type === "page");
-    }
-    assert.ok(page, "Chrome did not start");
-    const ws = new WebSocket(page.webSocketDebuggerUrl);
-    await new Promise((r) => ws.addEventListener("open", r));
-    let id = 0;
-    const pending = new Map();
-    ws.addEventListener("message", (e) => {
-      const m = JSON.parse(e.data);
-      if (m.id && pending.has(m.id)) pending.get(m.id)(m);
+    const startBy = Date.now() + START_MS;
+    const alive = () => {
+      if (ended !== undefined) throw new Error(`Chrome exited (${ended}) before it was ready:\n${log}`);
+    };
+    const port = await until("Chrome's debugging port", startBy, () => {
+      alive();
+      try {
+        // Two lines, the port and the browser's socket path: a file read half way through its write is not taken for a port.
+        return Number(/^(\d+)\n\/devtools\//.exec(readFileSync(join(dir, "DevToolsActivePort"), "utf8"))?.[1]) || false;
+      } catch {
+        return false;
+      }
     });
-    const send = (method, params = {}) => new Promise((r) => {
-      pending.set(++id, r);
-      ws.send(JSON.stringify({ id, method, params }));
+    const page = await until("Chrome's first page", startBy, async () => {
+      alive();
+      const targets = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(Math.max(100, Math.min(2_000, startBy - Date.now()))) }).then((r) => r.json()).catch(() => []);
+      return targets.find((t) => t.type === "page");
     });
-    const frameId = (await send("Page.getFrameTree")).result.frameTree.frame.id;
-    const loaded = await send("Network.loadNetworkResource", { frameId, url: `http://localhost:${web.address().port}/file.pdf`, options: { disableCache: true, includeCredentials: true } });
-    ws.close();
+    session = devtools(page.webSocketDebuggerUrl);
+    const loaded = await bounded("the DevTools exchange", SESSION_MS, (async () => {
+      await session.opened;
+      const frameId = (await session.send("Page.getFrameTree")).result.frameTree.frame.id;
+      return session.send("Network.loadNetworkResource", { frameId, url: `http://localhost:${web.address().port}/file.pdf`, options: { disableCache: true, includeCredentials: true } });
+    })());
     return { resource: loaded.result.resource, internal, proxied };
   } finally {
-    const gone = new Promise((r) => chrome.once("exit", r));
-    chrome.kill();
-    await gone;
+    session?.ws.close();
+    await stop(chrome);
+    chrome.stderr.destroy();
     for (const s of [target, proxy, web]) s.close();
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
