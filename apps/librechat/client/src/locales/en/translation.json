@@ -7442,5 +7442,16 @@
   "com_settings_search_none": "No setting matches “{{query}}”.",
   "com_settings_search_clear": "Clear search",
   "com_settings_search_count_one": "{{count}} section matches",
-  "com_settings_search_count_other": "{{count}} sections match"
+  "com_settings_search_count_other": "{{count}} sections match",
+  "com_ui_schedule_tpl_heading": "Start from a ready task",
+  "com_ui_schedule_tpl_briefing": "Morning briefing",
+  "com_ui_schedule_tpl_briefing_prompt": "Prepare my morning briefing. First today's calendar: each event with its time and anything I should prepare. Then the mail that needs a reply from me today, most important first, with one line on why. Keep it under fifteen lines. If the calendar or the mail is not connected, say so in one line and brief me on the rest.",
+  "com_ui_schedule_tpl_evening": "Evening check",
+  "com_ui_schedule_tpl_evening_prompt": "Check my calendar, my mail and my open tasks for anything that still needs me before tomorrow: a reply I owe, a deadline tomorrow, a meeting to prepare. If there is nothing, your whole answer is the line: Nothing to report\nIf there is something, list only that, most urgent first, one line each.",
+  "com_ui_schedule_tpl_tasks": "Weekly summary of open tasks",
+  "com_ui_schedule_tpl_tasks_prompt": "Summarise my open tasks for the week ahead: what is overdue, what is due this week and what has been waiting the longest. End with the three I should do first. If no task tool is connected, say so in one line.",
+  "com_ui_schedule_tpl_watch": "Daily check of a page or price",
+  "com_ui_schedule_tpl_watch_prompt": "Open [page address] and check [what to look at, for example a price or a status]. Tell me the current value and how it differs from the last time you checked. If it has not changed, your whole answer is the line: Nothing to report",
+  "com_ui_schedule_tpl_memory": "Weekly memory review",
+  "com_ui_schedule_tpl_memory_prompt": "Review what you remember about me and my work. List what looks outdated, duplicated or contradictory, and for each one say whether to keep it, merge it or forget it. Do not change anything: wait for my answer."
 }

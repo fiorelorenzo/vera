@@ -7489,5 +7489,16 @@
   "com_settings_search_none": "Nessuna impostazione corrisponde a «{{query}}».",
   "com_settings_search_clear": "Cancella la ricerca",
   "com_settings_search_count_one": "Corrisponde {{count}} sezione",
-  "com_settings_search_count_other": "Corrispondono {{count}} sezioni"
+  "com_settings_search_count_other": "Corrispondono {{count}} sezioni",
+  "com_ui_schedule_tpl_heading": "Parti da un'attività pronta",
+  "com_ui_schedule_tpl_briefing": "Riepilogo del mattino",
+  "com_ui_schedule_tpl_briefing_prompt": "Prepara il mio riepilogo del mattino. Prima il calendario di oggi: ogni evento con il suo orario e quello che devo preparare. Poi la posta a cui devo rispondere oggi, la più importante per prima, con una riga sul perché. Stai sotto le quindici righe. Se il calendario o la posta non sono collegati, dillo in una riga e fammi il riepilogo del resto.",
+  "com_ui_schedule_tpl_evening": "Controllo serale",
+  "com_ui_schedule_tpl_evening_prompt": "Controlla il mio calendario, la mia posta e le mie attività aperte: c'è qualcosa che mi serve ancora prima di domani? Una risposta che devo, una scadenza di domani, una riunione da preparare. Se non c'è niente, la tua intera risposta è la riga: Niente da segnalare\nSe c'è qualcosa, elenca solo quello, il più urgente per primo, una riga ciascuno.",
+  "com_ui_schedule_tpl_tasks": "Riepilogo settimanale delle attività aperte",
+  "com_ui_schedule_tpl_tasks_prompt": "Riassumi le mie attività aperte per la settimana che inizia: cosa è in ritardo, cosa scade questa settimana e cosa aspetta da più tempo. Chiudi con le tre da fare per prime. Se non è collegato nessuno strumento per le attività, dillo in una riga.",
+  "com_ui_schedule_tpl_watch": "Controllo giornaliero di una pagina o di un prezzo",
+  "com_ui_schedule_tpl_watch_prompt": "Apri [indirizzo della pagina] e controlla [cosa guardare, per esempio un prezzo o uno stato]. Dimmi il valore attuale e come cambia rispetto all'ultimo controllo. Se non è cambiato, la tua intera risposta è la riga: Niente da segnalare",
+  "com_ui_schedule_tpl_memory": "Revisione settimanale della memoria",
+  "com_ui_schedule_tpl_memory_prompt": "Rivedi quello che ricordi di me e del mio lavoro. Elenca ciò che sembra superato, doppio o in contraddizione e, per ognuno, dimmi se tenerlo, unirlo o dimenticarlo. Non cambiare niente: aspetta la mia risposta."
 }
