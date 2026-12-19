@@ -190,3 +190,45 @@ test("a delegation resolves {{subagent:<name>}} to the type the request itself l
   const stranger = await claude([{ role: "user", content: "[det:subagent] ask the helper" }], [{ ...tools[0], description: description.replace("(Helper)", "(Else)") }]);
   assert.notEqual(stranger.status, 200, "a head that lists no Helper is an error, not a made-up id");
 });
+
+/** The tool_use blocks of a streamed Anthropic answer: `{ id, name }` and its input. */
+function toolUsesOf(sse) {
+  return [...sse.matchAll(/"type":"tool_use","id":"([^"]+)","name":"([^"]+)"/g)].map((m) => ({ id: m[1], name: m[2] }));
+}
+
+/**
+ * Plays a scenario's turn against the model double and the MCP double the way the head would: each scripted tool call is made against the named MCP server (the press of a presented card
+ * answers with its own text) and its result goes back to the model, until the model answers in text. Returns the calls in order and the final text.
+ */
+async function playTurn(scenario, serverOfTool) {
+  const messages = [{ role: "user", content: [{ type: "text", text: scenario.text }] }];
+  const calls = [];
+  for (;;) {
+    const turn = await claude(messages);
+    assert.equal(turn.status, 200, `${scenario.id}: the double scripted no answer for step ${calls.length + 1}`);
+    const [use] = toolUsesOf(turn.text);
+    if (!use) return { calls, text: [...turn.text.matchAll(/"text":("(?:[^"\\]|\\.)*")/g)].map((m) => JSON.parse(m[1])).join("") };
+    const input = toolInput(turn.text);
+    calls.push({ name: use.name, input });
+    let content = "the person pressed the button";
+    const server = serverOfTool(use.name);
+    if (server) {
+      const sid = await mcpSession(server.path);
+      const done = JSON.parse((await rpc(server.path, { jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: server.tool, arguments: input } }, sid)).text).result;
+      content = done.content.map((part) => part.text).join("");
+    }
+    messages.push({ role: "assistant", content: [{ type: "tool_use", id: use.id, name: use.name, input }] }, { role: "user", content: [{ type: "tool_result", tool_use_id: use.id, content }] });
+  }
+}
+
+test("the memory scenario's scripted turn holds together: the marked recall makes the voice present the question, and the press is answered by a call", async () => {
+  const memories = (name) => (name.endsWith("_mcp_memories") ? { path: "/mcp-memories", tool: name.replace(/_mcp_memories$/, "") } : null);
+  const scenarios = new Map(loadDetScenarios().map((s) => [s.id, s]));
+  const ask = await playTurn(scenarios.get("memory-conflict-ask"), memories);
+  assert.deepEqual(ask.calls.map((c) => c.name), ["recall_mcp_memories", "present_card", "answer_memory_conflict_mcp_memories"], "it asks (a card) before it records, and acts on nothing");
+  const mcpOf = (played) => played.calls.filter((c) => c.name !== "present_card").map((c) => ({ server: "memories", tool: c.name.replace(/_mcp_memories$/, ""), arguments: c.input }));
+  assert.deepEqual(mcpOf(ask), scenarios.get("memory-conflict-ask").expect.mcpCalls, "what the model is scripted to call is what the scenario expects the servers to run");
+  const card = ask.calls[1].input;
+  assert.deepEqual(card.buttons.filter((b) => b.effect === "call_tool").map((b) => b.arguments.conflict_id), Array(3).fill(ask.calls[2].input.conflict_id), "every button answers the conflict the recall marked");
+  assert.match(ask.text, /the conflict is closed/);
+});

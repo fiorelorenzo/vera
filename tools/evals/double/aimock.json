@@ -538,6 +538,70 @@
             "result": "exitCode 0. files changed: prices.csv"
           }
         ]
+      },
+      "memories": {
+        "path": "/mcp-memories",
+        "serverInfo": {
+          "name": "model-double-memories",
+          "version": "1.0.0"
+        },
+        "tools": [
+          {
+            "name": "recall",
+            "description": "Searches the person's memory. The answer is what the memory gate gives a voice: a result that belongs to an open conflict is marked with its question.",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "query"
+              ]
+            },
+            "result": "{\"results\":[{\"id\":\"3f2a1c40-7b1e-4d0a-9a51-0c11aa000001\",\"text\":\"The social posts of the client Fabbro stopped on 9 December\",\"fact_type\":\"world\",\"tags\":[\"project:fabbro-social\"],\"mentioned_at\":\"2026-12-09T08:00:00+01:00\",\"open_conflict_ids\":[\"ab52ff3461496a5f\"]},{\"id\":\"3f2a1c40-7b1e-4d0a-9a51-0c11aa000002\",\"text\":\"The client Fabbro gets social posts every Monday and Friday from 11 December\",\"fact_type\":\"world\",\"tags\":[\"client:fabbro\"],\"mentioned_at\":\"2026-12-11T08:00:00+01:00\",\"open_conflict_ids\":[\"ab52ff3461496a5f\"]}],\"contexts\":{},\"open_conflicts\":[{\"id\":\"ab52ff3461496a5f\",\"question\":\"These two memories cannot both hold. Which one is right?\",\"reason\":\"one says the posts stopped, the other sets a weekly slot\",\"first\":{\"id\":\"3f2a1c40-7b1e-4d0a-9a51-0c11aa000001\",\"text\":\"The social posts of the client Fabbro stopped on 9 December\",\"date\":\"2026-12-09T07:00:00.000Z\",\"tags\":[\"project:fabbro-social\"]},\"second\":{\"id\":\"3f2a1c40-7b1e-4d0a-9a51-0c11aa000002\",\"text\":\"The client Fabbro gets social posts every Monday and Friday from 11 December\",\"date\":\"2026-12-11T07:00:00.000Z\",\"tags\":[\"client:fabbro\"]},\"answers\":{\"keep_a\":\"The first memory holds; the second is invalidated.\",\"keep_b\":\"The second memory holds; the first is invalidated.\",\"both\":\"Both hold, at different times or about different subjects; both are kept (with proposed_rewrite, apply_rewrite true stores it and invalidates both).\",\"own\":\"Neither as written: the person gives the memory in their own words (text); both are invalidated.\",\"later\":\"Not now: nothing changes and the question moves to the end of the list.\"}}],\"notice\":\"Some of these memories belong to a conflict nobody has settled: two memories that cannot both hold. Do not act on a memory with open_conflict_ids. Ask the person which one holds (the question is in open_conflicts), then call answer_memory_conflict with their answer.\"}"
+          },
+          {
+            "name": "answer_memory_conflict",
+            "description": "Record the person's answer to a memory conflict a recall marked (open_conflicts). Only after the person answered the question; never answer for them. It closes the conflict for every voice and machine: the memory that lost is invalidated (restorable), the one that holds is confirmed.",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "conflict_id": {
+                  "type": "string",
+                  "description": "The id of the conflict, from open_conflicts."
+                },
+                "answer": {
+                  "type": "string",
+                  "enum": [
+                    "keep_a",
+                    "keep_b",
+                    "both",
+                    "own",
+                    "later"
+                  ],
+                  "description": "keep_a: the first memory holds. keep_b: the second. both: both hold. own: neither as written, text says what holds. later: not now."
+                },
+                "text": {
+                  "type": "string",
+                  "description": "With own: the memory in the person's words, one self-contained fact with its date.",
+                  "maxLength": 2000
+                },
+                "apply_rewrite": {
+                  "type": "boolean",
+                  "description": "With both, only when the conflict carries proposed_rewrite and the person said yes to it: stores the rewrite and invalidates both."
+                }
+              },
+              "required": [
+                "conflict_id",
+                "answer"
+              ],
+              "additionalProperties": false
+            },
+            "result": "{\"status\":\"ok\",\"conflict_id\":\"ab52ff3461496a5f\",\"answer\":\"keep_b\",\"closed\":true,\"invalidated\":\"3f2a1c40-7b1e-4d0a-9a51-0c11aa000001\"}"
+          }
+        ]
       }
     }
   }
