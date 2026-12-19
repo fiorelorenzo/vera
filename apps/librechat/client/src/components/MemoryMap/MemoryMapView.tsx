@@ -28,7 +28,7 @@ import {
   themesScene,
 } from './scene';
 import type { Scene, SceneNode, SceneText } from './scene';
-import { NO_THEME, levelOf } from './types';
+import { NO_THEME, levelOf, themeLabel } from './types';
 import type { MapPath, MapTheme, MemoryDetail } from './types';
 import { useEntityMemories, useMapThemes, useThemeEntities } from './useMemoryMap';
 import { counted } from './words';
@@ -111,6 +111,7 @@ export default function MemoryMapView({
   const text: SceneText = useMemo(
     () => ({
       noTheme: localize('com_memory_map_no_theme'),
+      otherTheme: localize('com_memory_map_theme_other'),
       themeDetail: (theme) =>
         `${counted(localize, 'com_memory_map_memories', theme.memories, lang)}, ${counted(localize, 'com_memory_map_entities', theme.entities, lang)}`,
       themeSub: (memories) => counted(localize, 'com_memory_map_memories', memories, lang),
@@ -255,7 +256,10 @@ export default function MemoryMapView({
   ];
   if (path.theme != null) {
     crumbs.push({
-      label: path.theme.name ?? localize('com_memory_map_no_theme'),
+      label:
+        path.theme.name == null
+          ? localize('com_memory_map_no_theme')
+          : themeLabel(path.theme.name, localize('com_memory_map_theme_other')),
       to: { theme: path.theme, entity: null },
     });
   }

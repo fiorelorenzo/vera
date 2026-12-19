@@ -89,3 +89,7 @@ export const levelOf = (path: MapPath): MapLevel => {
   if (path.entity != null) return 'memories';
   return path.theme != null ? 'entities' : 'themes';
 };
+
+/** The bank's catch-all theme is literally called "placeholder": no person should read that, so it is shown as `other`. */
+export const themeLabel = (name: string, other: string): string =>
+  name.trim().toLowerCase() === 'placeholder' ? other : name;
