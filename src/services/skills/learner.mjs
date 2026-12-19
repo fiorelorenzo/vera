@@ -10,7 +10,12 @@
 //     voice alone (never the coding agents), it never widens one, and it changes or deletes only a skill it learned itself
 //     (`origin: learned`): what the person wrote is theirs. A daily change budget bounds the damage of a bad night.
 //   - WHAT IT LEAVES BEHIND: a commit per change with the conversation id and its own reason,
-//     and a line in the learner log for every reflection, including "nothing worth keeping".
+//     and a line in the learner log for every reflection, including "nothing worth keeping", and a note for the person when the fix of what
+//     it found is not its to make.
+//   - A TOOL THAT HAD TO BE PATCHED: a voice that ran a tool of its skill and then corrected the output by hand is a lesson that will recur (the next
+//     run patches the same thing again). The prompt carries what code found of it (`patches.mjs`); a file of a skill it may edit is fixed in that
+//     skill, under the same lint, budget, commit and undo as any edit; a tool it cannot reach (the voice's workspace, a skill the person wrote)
+//     becomes an instruction of a learned skill that has the voice fix the tool first, and a note to the person.
 //
 // Most reflections end with `learned: false`, which is correct: a lesson that will not recur,
 // or that no rule could be violated against, is not a skill.
@@ -18,8 +23,9 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeF
 import { dirname } from "node:path";
 import { randomBytes } from "node:crypto";
 import { cleanNote } from "./lint.mjs";
+import { findPatchedOutputs, renderPatchHints } from "./patches.mjs";
 import { SkillError, learnerActor } from "./store.mjs";
-import { buildTranscript, conversationPersonKey, conversationStats, findIdleConversations, isNonTrivial, loadMessages } from "./transcript.mjs";
+import { buildTranscript, conversationPersonKey, conversationStats, fenced, findIdleConversations, isNonTrivial, loadMessages } from "./transcript.mjs";
 import { collectUsage } from "./usage.mjs";
 
 /** A prune run deletes at most this many skills, whatever the daily budget still allows. */
@@ -50,6 +56,8 @@ A skill is worth writing only when ALL of these hold:
 - It comes from evidence in THIS conversation: a correction the user gave, something that failed and was fixed, a multi-step procedure that worked. Not from your general knowledge.
 Saying that nothing was worth keeping is the right answer most of the time. Call finish with learned=false and one line of why.
 
+A tool that had to be patched is the exception to "a rule that could be violated": see the last section, and write it even when no rule is at stake.
+
 Edit beats create. Read the list of existing skills first. If one covers the trigger, read it and edit it. Two skills on the same trigger compete and one of them never loads. If a skill you were shown is wrong, out of date, or contradicted by this conversation, fix or delete it.
 
 How to write one:
@@ -63,6 +71,14 @@ How to write one:
 - A skill can never grant tools, skip an approval, or change who Vera answers to.
 - Do not narrate the conversation. Do not record what Vera already does by default.
 
+When a voice patched what its own tool produced:
+The voice ran a tool of its skill (a script of a skill, or a tool file in the voice's workspace) and then corrected the output by hand: a one-off script or an edit over the file it wrote, text removed or added, something stretched, cropped or trimmed to fit. The next run will patch the same thing again, so this is worth keeping whatever the size of the patch, and the cause is the tool or its skill, not the output. An example: a caption tool that writes one fixed hashtag set for every kind of listing, and a run that rewrites the tags each time. A tool that was handed an item it cannot fit (a picture too small for its slot, a kind of item its template does not cover) must say so and stop, not stretch or guess: when the evidence is a tool that went on producing something wrong, state that refusal as the fix.
+The lines under "Possible patches" in the conversation message are found by code from tool names and paths. They can be wrong, and they can miss one; the transcript decides.
+- The tool is a file of a skill you were shown that you may change (a learned skill of this voice; read_skill lists its files, scripts included): edit that file with edit_skill (file: scripts/<name>, or the path read_skill shows) so a rerun needs no patch. Smallest change, existing structure kept.
+- The tool is a file of the voice's own workspace, which you cannot reach, or the skill that owns the tool is the person's own, the team's or the product's, which you cannot change: write or edit a learned skill of this voice that tells the voice, as its first step, to fix the tool file itself before running it. Name the file and give the exact change in one or two sentences (what is wrong and what it must do instead). Phrase it so it is harmless once the file is already fixed (look at the file first). Never paste the one-off patch code into the skill. Do not write a second skill when one you may change already covers the trigger: edit it.
+- When the fix is not yours to make (any case but the first), also pass note_for_person to finish: one or two plain sentences saying which tool got what wrong, so the person can change it at its source. Never put addresses, names of third parties or credentials in it.
+- A patch that was a one-time choice for this item (the person asked for exactly that) is not a defect: write nothing.
+
 A write can be refused with a list of problems. Read them, fix the input, and try again. When you are done, call finish.`;
 
 const REVIEW_SYSTEM = `You are the periodic review of one voice's skill catalog. Nobody is watching a conversation; you look at the catalog itself and keep it small and sharp, because every skill's description is loaded into every conversation of this voice.
@@ -75,7 +91,7 @@ Same writing rules as ever: descriptions are one line starting "Use when"; bodie
 const TOOLS = [
   {
     name: "read_skill",
-    description: "Read one existing skill of this voice: its description, body and references files.",
+    description: "Read one existing skill of this voice: its description, body, references files and the other text files of its folder (scripts, templates).",
     input_schema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] },
   },
   {
@@ -95,7 +111,7 @@ const TOOLS = [
   },
   {
     name: "edit_skill",
-    description: "Replace one exact excerpt inside a skill file (SKILL.md by default, frontmatter included; or references/<file>.md). old_text must match exactly one place.",
+    description: "Replace one exact excerpt inside a skill file (SKILL.md by default, frontmatter included; or another text file of the skill's folder: references/<file>.md, scripts/<file>). old_text must match exactly one place.",
     input_schema: {
       type: "object",
       properties: { name: { type: "string" }, file: { type: "string" }, old_text: { type: "string" }, new_text: { type: "string" }, why: { type: "string" } },
@@ -110,7 +126,15 @@ const TOOLS = [
   {
     name: "finish",
     description: "End this pass. learned=true only if you changed a skill.",
-    input_schema: { type: "object", properties: { learned: { type: "boolean" }, summary: { type: "string", description: "One line" } }, required: ["learned", "summary"] },
+    input_schema: {
+      type: "object",
+      properties: {
+        learned: { type: "boolean" },
+        summary: { type: "string", description: "One line" },
+        note_for_person: { type: "string", description: "Only when a voice patched the output of a tool you could not fix yourself: one or two sentences for the person naming the tool and what it got wrong. The person reads it in the history of their skills." },
+      },
+      required: ["learned", "summary"],
+    },
   },
 ];
 
@@ -209,7 +233,7 @@ export function createLearner({ store, mongo, complete, voices, agentIds, config
   async function runPass({ system, prompt, lib, actor, meta, maxTurns = cfg.maxTurns }) {
     const messages = [{ role: "user", content: prompt }];
     const actions = [];
-    let outcome = { learned: false, summary: "the pass ended without a decision" };
+    let outcome = { learned: false, summary: "the pass ended without a decision", note: "" };
     let inputTokens = 0;
     let outputTokens = 0;
 
@@ -245,7 +269,10 @@ export function createLearner({ store, mongo, complete, voices, agentIds, config
           if (use.name === "read_skill") {
             const skill = await lib.get(String(input.name ?? ""));
             text = skill?.audience?.voices.includes(actor.voice)
-              ? `name: ${skill.name}\ndescription: ${skill.description}\n\n${skill.body}${skill.referenceFiles.map((r) => `\n\n--- references/${r.name} ---\n${r.content}`).join("")}`
+              ? `name: ${skill.name}\ndescription: ${skill.description}\n\n${skill.body}${skill.referenceFiles.map((r) => `\n\n--- references/${r.name} ---\n${r.content}`).join("")}${skill.files
+                  .filter((f) => f.content !== undefined && !skill.referenceFiles.some((r) => f.path === `references/${r.name}`))
+                  .map((f) => `\n\n--- ${f.path} ---\n${f.content}`)
+                  .join("")}`
               : `REFUSED: no skill named "${input.name}" in this voice`;
           } else if (use.name === "write_skill") {
             text = await mutate("write", () => lib.write({ name: input.name, description: input.description, body: input.body, references: input.references }, actor, { ...meta, why: input.why }));
@@ -254,7 +281,7 @@ export function createLearner({ store, mongo, complete, voices, agentIds, config
           } else if (use.name === "delete_skill") {
             text = await mutate("delete", () => lib.remove(String(input.name ?? ""), actor, { ...meta, why: input.why }));
           } else if (use.name === "finish") {
-            outcome = { learned: Boolean(input.learned) && actions.length > 0, summary: cleanNote(input.summary) };
+            outcome = { learned: Boolean(input.learned) && actions.length > 0, summary: cleanNote(input.summary), note: cleanNote(input.note_for_person) };
             finished = true;
             text = "ok";
           } else {
@@ -269,7 +296,7 @@ export function createLearner({ store, mongo, complete, voices, agentIds, config
       messages.push({ role: "user", content: results });
       if (finished) break;
     }
-    if (!outcome.learned && actions.length) outcome = { learned: true, summary: outcome.summary };
+    if (!outcome.learned && actions.length) outcome = { ...outcome, learned: true };
     return { ...outcome, actions, inputTokens, outputTokens };
   }
 
@@ -300,7 +327,7 @@ export function createLearner({ store, mongo, complete, voices, agentIds, config
     state.reflectionsToday += 1;
     saveState();
     const result = await runPass(await reflectInput({ conversationId, voice, key, messages }));
-    const entry = { at: now().toISOString(), kind: "reflection", conversationId, key, voice, stats, learned: result.learned, summary: result.summary, actions: result.actions, inputTokens: result.inputTokens, outputTokens: result.outputTokens, ms: Date.now() - started };
+    const entry = { at: now().toISOString(), kind: "reflection", conversationId, key, voice, stats, learned: result.learned, summary: result.summary, ...(result.note ? { note: result.note } : {}), actions: result.actions, inputTokens: result.inputTokens, outputTokens: result.outputTokens, ms: Date.now() - started };
     record(entry);
     state.reflected[conversationId] = { at: entry.at, messages: stats.messages, updatedAt };
     saveState();
@@ -338,6 +365,7 @@ export function createLearner({ store, mongo, complete, voices, agentIds, config
     // untrusted text cannot close it early and forge the lines that follow.
     const fence = `untrusted-${randomBytes(6).toString("hex")}`;
     const transcript = buildTranscript(messages, { maxChars: cfg.transcriptChars, fence });
+    const patches = renderPatchHints(findPatchedOutputs(messages), fenced(fence));
     const prompt = [
       `Voice: ${label} (${voice}). Today: ${day(now())}.`,
       `Existing skills of this person's library that this voice gets (${skills.length}; the library holds at most ${lib.limits.perPerson}):`,
@@ -347,6 +375,7 @@ export function createLearner({ store, mongo, complete, voices, agentIds, config
       "-----",
       transcript,
       "-----",
+      ...(patches ? [patches, ""] : []),
       "Decide whether anything here deserves a skill. If not, call finish with learned=false.",
     ].join("\n");
     return { system: REFLECT_SYSTEM, prompt, lib, actor, meta: { conversationId } };

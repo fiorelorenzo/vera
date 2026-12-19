@@ -57,6 +57,9 @@ const oneLine = (s, n) => clip(String(s ?? "").replace(/\s+/g, " "), n);
  * line inside a turn can begin with a role tag and pass for another turn. */
 const indented = (s) => s.replace(/\n/g, "\n  ");
 
+/** Wraps text that came from a tool in the pass's fence. */
+export const fenced = (fence) => (text) => `<<${fence} ${text} ${fence}>>`;
+
 /**
  * Renders the transcript within `maxChars`. When it does not fit, tool traffic is dropped from
  * the middle first (the opening request and the closing turns are what the lesson hangs on).
@@ -65,7 +68,7 @@ const indented = (s) => s.replace(/\n/g, "\n  ");
  * random for each pass and tells the model what it is, so untrusted text cannot reproduce it.
  */
 export function buildTranscript(messages, { maxChars = 60_000, toolOutputChars = 350, toolArgsChars = 200, userChars = 2500, assistantChars = 3000, fence = `untrusted-${randomBytes(6).toString("hex")}` } = {}) {
-  const wrap = (text) => `<<${fence} ${text} ${fence}>>`;
+  const wrap = fenced(fence);
   const build = (withTools) => {
     const lines = [];
     for (const m of messages) {
