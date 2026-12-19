@@ -4,14 +4,11 @@
 // besides the team's area where the store writes skills.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
-import { createServer } from "node:http";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { once } from "node:events";
 import { SkillError, createStore, learnerActor, personActor } from "./store.mjs";
-import { createSkillsPushAuth } from "./push-auth.mjs";
 
 const VOICES = ["chat", "acme", "studio"];
 const KEY = "ab12cd";
@@ -130,39 +127,6 @@ test("a hand-edited skill that no longer parses is listed as broken instead of b
 
 // The live repo has a README commit, but a tenant's first deploy points at a repo created empty:
 // `git clone --branch main` of that fails, and the service must not.
-test("init clones a remote that has the branch, initialises against one that is brand new, and refuses one it cannot reach", async () => {
-  const root = mkdtempSync(join(tmpdir(), "skills-init-"));
-  try {
-    const empty = join(root, "empty.git");
-    execFileSync("git", ["init", "-q", "--bare", "-b", "main", empty]);
-    const fresh = createStore({ dir: join(root, "fresh"), remote: empty, knownVoices: VOICES });
-    await fresh.init();
-    await fresh.library(KEY).write(skill(), USER);
-    assert.equal((await fresh.push()).ok, true);
-    assert.match(git(empty, "log", "--format=%s", "main"), SUBJECT("checking-ci-before-merge", "create"));
-
-    const cloned = createStore({ dir: join(root, "cloned"), remote: empty, knownVoices: VOICES });
-    await cloned.init();
-    assert.deepEqual((await cloned.library(KEY).list()).map((s) => s.name), ["checking-ci-before-merge"]);
-
-    // A remote it cannot reach leaves no working copy and no crash: the reason is in status, and the next sync clones when the remote is there.
-    const lateRemote = join(root, "late.git");
-    const unreachable = createStore({ dir: join(root, "nowhere"), remote: lateRemote, knownVoices: VOICES });
-    const first = await unreachable.init();
-    assert.equal(existsSync(join(root, "nowhere", ".git")), false, "no unrelated local history");
-    assert.ok(first.lastPullError, "the reason is reported");
-    assert.equal((await unreachable.status()).lastPullError, first.lastPullError);
-    execFileSync("git", ["clone", "-q", empty, lateRemote, "--bare"]);
-    await unreachable.sync();
-    assert.deepEqual((await unreachable.library(KEY).list()).map((s) => s.name), ["checking-ci-before-merge"], "the sync cloned it");
-    assert.equal((await unreachable.status()).lastPullError, null);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-// A name arrives from model output on every entry point, and `join(dir, "../x")` is somebody else's
-// directory: a library's read, edit and delete must never reach outside its own skills directory.
 test("a name that is not a plain skill name never becomes a path, on any entry point", async () => {
   const root = mkdtempSync(join(tmpdir(), "skills-trav-"));
   try {
@@ -219,26 +183,6 @@ test("when the commit fails, the written skill is taken back off the disk", asyn
   });
 });
 
-test("sync pushes commits that never reached the remote, and pulling a brand-new repo is not an error", async () => {
-  const root = mkdtempSync(join(tmpdir(), "skills-sync-"));
-  try {
-    const remote = join(root, "remote.git");
-    execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
-    const store = createStore({ dir: join(root, "work"), remote, knownVoices: VOICES });
-    await store.init();
-    assert.deepEqual(await store.pull(), { moved: false }, "an unborn HEAD and an empty remote is normal");
-    await store.library(KEY).write(skill(), USER);
-    assert.equal((await store.status()).ahead, 1);
-    await store.sync();
-    assert.match(git(remote, "log", "--format=%s", "main"), SUBJECT("checking-ci-before-merge", "create"));
-    assert.equal((await store.status()).ahead, 0);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-// The head loads the product's own skills before a person's, so a library skill under a
-// product name would never be read; the write is refused for every actor, with a reason that says so.
 test("a name the product's own trees own is refused for the person and for a learner", async () => {
   await withStore({ reservedNames: () => ["keeping-notes"] }, async (store, dir, changes, lib) => {
     await refused(lib.write(skill({ name: "keeping-notes" }), USER), /belongs to a built-in skill/);
@@ -251,158 +195,7 @@ test("a name the product's own trees own is refused for the person and for a lea
 
 // The token reaches git through the environment of the one child that talks to the remote. A real smart-HTTP remote (git's own CGI behind a server that asks for Basic
 // credentials) proves the helper hands it over; a bare local path proves a store with no `auth` is unchanged.
-async function httpRemote(root, token) {
-  const bare = join(root, "remote.git");
-  execFileSync("git", ["init", "-q", "--bare", "-b", "main", bare]);
-  const challenged = [];
-  const expected = `Basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`;
-  const server = createServer((req, res) => {
-    if (req.headers.authorization !== expected) {
-      challenged.push(req.url);
-      res.writeHead(401, { "www-authenticate": 'Basic realm="skills"' }).end("no");
-      return;
-    }
-    const url = new URL(req.url, "http://localhost");
-    const cgi = spawn(join(execFileSync("git", ["--exec-path"], { encoding: "utf8" }).trim(), "git-http-backend"), [], {
-      env: { PATH: process.env.PATH, GIT_PROJECT_ROOT: root, GIT_HTTP_EXPORT_ALL: "1", REQUEST_METHOD: req.method, PATH_INFO: url.pathname, QUERY_STRING: url.search.slice(1), CONTENT_TYPE: req.headers["content-type"] ?? "", REMOTE_USER: "x-access-token", REMOTE_ADDR: "127.0.0.1", ...(req.headers["content-length"] ? { CONTENT_LENGTH: req.headers["content-length"] } : {}), ...(req.headers["content-encoding"] ? { HTTP_CONTENT_ENCODING: req.headers["content-encoding"] } : {}) },
-    });
-    req.pipe(cgi.stdin);
-    const chunks = [];
-    cgi.stdout.on("data", (c) => chunks.push(c));
-    cgi.on("close", () => {
-      const out = Buffer.concat(chunks);
-      const split = out.indexOf("\r\n\r\n");
-      const headers = {};
-      let status = 200;
-      for (const line of out.subarray(0, split).toString().split("\r\n")) {
-        const [name, ...rest] = line.split(":");
-        if (name.toLowerCase() === "status") status = Number.parseInt(rest.join(":"), 10);
-        else headers[name] = rest.join(":").trim();
-      }
-      res.writeHead(status, headers).end(out.subarray(split + 4));
-    });
-  });
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  return { bare, url: `http://127.0.0.1:${server.address().port}/remote.git`, challenged, close: () => server.close() };
-}
-
-test("the remote's token goes to the git calls that talk to the remote only, through that child's environment, and is in no config, log or error", async () => {
-  const root = mkdtempSync(join(tmpdir(), "skills-auth-"));
-  const TOKEN = "ghs_secret_token_value";
-  const remote = await httpRemote(root, TOKEN);
-  try {
-    let asked = 0;
-    const events = [];
-    const dir = join(root, "work");
-    const store = createStore({ dir, remote: remote.url, knownVoices: VOICES, log: (e) => events.push(e), auth: async () => (asked++, TOKEN) });
-    await store.init();
-    assert.equal(asked, 1, "the ls-remote of init is a call to the remote");
-    await store.library(KEY).write(skill(), USER);
-    await store.library(KEY).list();
-    await store.library(KEY).history();
-    assert.equal(asked, 1, "a commit and the reads are local: no token asked for, none given");
-    assert.deepEqual(await store.push(), { ok: true });
-    assert.equal(asked, 2);
-    assert.match(git(remote.bare, "log", "--format=%s", "main"), SUBJECT("checking-ci-before-merge", "create"));
-    assert.equal((await store.status()).ahead, 0);
-    await store.pull();
-    assert.equal(asked, 3);
-    for (const text of [git(dir, "config", "--list", "--show-origin"), readFileSync(join(dir, ".git", "config"), "utf8"), JSON.stringify(events), JSON.stringify(await store.status())]) {
-      assert.equal(text.includes(TOKEN), false);
-    }
-    // a second working copy clones through the same helper
-    const again = createStore({ dir: join(root, "second"), remote: remote.url, knownVoices: VOICES, auth: async () => TOKEN });
-    await again.init();
-    assert.equal((await again.library(KEY).list()).length, 1, "the clone had the token");
-    // the same remote without a token is refused, so the helper is what made the calls above work
-    const bare = createStore({ dir: join(root, "third"), remote: remote.url, knownVoices: VOICES });
-    assert.ok((await bare.init()).lastPullError, "refused without it");
-    assert.equal(existsSync(join(root, "third", ".git")), false);
-    assert.ok(remote.challenged.length > 0);
-  } finally {
-    remote.close();
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test("a push is made with the typed credential, and the error names the credential when it holds no value", async () => {
-  const root = mkdtempSync(join(tmpdir(), "skills-auth-"));
-  const TYPED = "github_pat_typed_value";
-  const remote = await httpRemote(root, TYPED);
-  try {
-    const auth = createSkillsPushAuth({ ref: "CONN_SKILLS_PUSH", read: () => TYPED });
-    const store = createStore({ dir: join(root, "work"), remote: remote.url, knownVoices: VOICES, auth });
-    assert.equal((await store.init()).lastPullError ?? null, null);
-    await store.library(KEY).write(skill(), USER);
-    assert.deepEqual(await store.push(), { ok: true });
-    assert.match(git(remote.bare, "log", "--format=%s", "main"), SUBJECT("checking-ci-before-merge", "create"));
-
-    // The credential holds no value: the reason git's error starts with names the credential to fill in.
-    const none = createStore({ dir: join(root, "none"), remote: remote.url, knownVoices: VOICES, auth: createSkillsPushAuth({ ref: "CONN_SKILLS_PUSH", read: () => { throw new Error("x"); } }) });
-    assert.match((await none.init()).lastPullError, /^the credential CONN_SKILLS_PUSH that skills\.tokenRef names holds no value/);
-  } finally {
-    remote.close();
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test("when the token cannot be had the call is made without it, and the reason is what status reports", async () => {
-  const root = mkdtempSync(join(tmpdir(), "skills-auth-"));
-  const remote = await httpRemote(root, "ghs_never_given");
-  try {
-    const store = createStore({ dir: join(root, "work"), remote: remote.url, knownVoices: VOICES, auth: async () => { throw new Error("The GitHub app is not installed on acme/skills."); } });
-    assert.match((await store.init()).lastPullError, /^The GitHub app is not installed on acme\/skills\./, "the reason auth gave comes first");
-    let fails = false;
-    const brokenAuth = createStore({ dir: join(root, "work2"), remote: remote.url, knownVoices: VOICES, auth: async () => (fails ? Promise.reject(new Error("Settings could not be reached.")) : null) });
-    assert.ok((await brokenAuth.init()).lastPullError);
-    execFileSync("git", ["init", "-q", "-b", "main", join(root, "work2")]);
-    execFileSync("git", ["remote", "add", "origin", remote.url], { cwd: join(root, "work2") });
-    await brokenAuth.init();
-    await brokenAuth.library(KEY).write(skill(), USER);
-    fails = true;
-    const pushed = await brokenAuth.push();
-    assert.equal(pushed.ok, false);
-    assert.match(pushed.error, /^Settings could not be reached\./);
-    assert.match((await brokenAuth.status()).lastPushError, /^Settings could not be reached\./);
-  } finally {
-    remote.close();
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test("a null auth pushes to a remote that asks for nothing, as a store with no auth does", async () => {
-  const root = mkdtempSync(join(tmpdir(), "skills-auth-"));
-  try {
-    const remote = join(root, "remote.git");
-    execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
-    let asked = 0;
-    const store = createStore({ dir: join(root, "work"), remote, knownVoices: VOICES, auth: async () => (asked++, null) });
-    await store.init();
-    await store.library(KEY).write(skill(), USER);
-    assert.deepEqual(await store.push(), { ok: true });
-    assert.ok(asked >= 2);
-    assert.match(git(remote, "log", "--format=%s", "main"), SUBJECT("checking-ci-before-merge", "create"));
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test("a token with a newline or a space in it is never given to git, and the call is made without it", async () => {
-  const root = mkdtempSync(join(tmpdir(), "skills-auth-"));
-  const remote = await httpRemote(root, "ghs_ok");
-  try {
-    for (const token of ["ghs_ok\nusername=evil", "ghs ok", ""]) {
-      const store = createStore({ dir: join(root, `w-${Buffer.from(token).toString("hex")}`), remote: remote.url, knownVoices: VOICES, auth: async () => token });
-      assert.ok((await store.init()).lastPullError, "refused, as with no token");
-    }
-  } finally {
-    remote.close();
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test("with no remote, a learned skill and an undo are commits in the local history and no git call talks to a remote", async () => {
+test("a learned skill and an undo are commits in the local history and no git call talks to a remote", async () => {
   const bin = mkdtempSync(join(tmpdir(), "skills-git-shim-"));
   const calls = join(bin, "calls.log");
   const real = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
@@ -410,18 +203,14 @@ test("with no remote, a learned skill and an undo are commits in the local histo
   const oldPath = process.env.PATH;
   process.env.PATH = `${bin}${process.platform === "win32" ? ";" : ":"}${oldPath}`;
   try {
-    await withStore({ remote: null, auth: async () => assert.fail("no remote asks for no token") }, async (store, dir, changes, lib) => {
+    await withStore({}, async (store, dir, changes, lib) => {
       const made = await lib.write(skill(), learnerActor(KEY, "chat"), { why: "learned" });
       await lib.revert(made.commit, USER);
-      await store.sync();
-      await store.pull();
-      await store.push();
       await new Promise((r) => setTimeout(r, 50));
       const subjects = git(dir, "log", "--format=%s").trim().split("\n");
       assert.equal(subjects.length, 2);
       assert.match(subjects[1], SUBJECT("checking-ci-before-merge", "create"));
       assert.equal(existsSync(area(dir, "checking-ci-before-merge", "SKILL.md")), false, "the undo removed it");
-      assert.equal((await store.status()).remote, null);
       const seen = readFileSync(calls, "utf8");
       const verbs = seen.trim().split("\n").map((l) => l.replace(/(-c \S+ )+/, "").split(" ")[0]);
       assert.ok(verbs.includes("init"), "the history is a local repository");

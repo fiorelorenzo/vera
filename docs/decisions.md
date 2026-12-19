@@ -9,7 +9,7 @@ The product decisions behind Vera, grouped by surface. Each one states what is d
 - D1: coding changes move to the owner's own tools and operational repo jobs move to sandbox skills, with nothing removed from the live tenant until the sandbox passes the invoice proof (the invoice job runs there end to end).
 - D2: multi-round web research becomes a research run on the model gateway and the page reader, with no omp.
 - D3: the connect client, machine relay, machine secret leases, memory keys and browser door stay as the owner's personal toolkit, reworded as "your machines".
-- D4: the GitHub App goes; the skills repository is pushed with a typed credential (a fine-grained token or deploy key).
+- D4: the GitHub App goes (the skills history was later left unpushed altogether, 2026-12-19).
 - D5: the sandbox, the workspace and the sandbox image stay, and drop the repo-task scope: they run files and scripts, not repository changes.
 - D6: `dispatch_create_issue` and `dispatch_tracker_counts` are deleted; the Linear MCP servers cover them.
 - D7: the `dispatch` server name and the `*_mcp_dispatch` tool keys get a one-release alias, then a forced rename by the normaliser.
@@ -196,7 +196,7 @@ The product decisions behind Vera, grouped by surface. Each one states what is d
 
 **Learned skills are written from a person's conversations, so they stay with that person.** The product skills name no person and every voice needs them; learned skills name people and habits and are not offered to another person's voice.
 
-**The skills repository is pushed with a token of its own.** `skills.tokenRef` names a credential holding a fine-grained GitHub token for that one repository (Contents read and write), which the owner creates once and types in Settings; the service refuses to push when it holds no value. Why: the token has the narrowest reach that works (one repository, contents write) with nothing else behind it, and no per-person GitHub connection exists in the product. See `docs/skills.md`.
+**The skills history stays local (decided 2026-12-19, the owner's call).** The skills service keeps its git history on the box, one commit per change with an undo, and never pushes it or fetches from a remote; `skills.repo` and `skills.tokenRef` are retired, and so is the credential that pushed. `veractl backup` carries the history. Why: a copy on GitHub was not needed in general, and it cost a credential, a retry loop and a doctor row. See `docs/skills.md`.
 
 **The head's Skills page lists everything that reaches the person and where each arrives.** Origin filters (All, Yours, Your agents', Learned, Team, Product, External), a destination filter (Everywhere, Voices, Coding agents, one chip per connected machine), a row with an origin tag and words for where it arrives, and a pinned "Always-on rules" entry with a badge of open proposals. A skill's detail shows its provenance and an audience editor, and its history with an undo per commit. Administrators see personal skills only as a count. See `docs/head/skills.md`.
 

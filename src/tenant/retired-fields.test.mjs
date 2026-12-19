@@ -42,7 +42,7 @@ export function liveShapedTenant() {
   t.skillTrees = { workers: false };
   t.features.skills = true;
   t.credentials.SKILLS_API_KEY = "skills.token";
-  t.skills = { repo: "acme/skills", machine: "box-1" };
+  t.skills = { machine: "box-1" };
   t.access.member = { grants: ["repositories.add"], approval: { maxMode: "write" } };
   t.roles = [{ name: "ops", capabilities: {}, grants: ["dispatch.use", "repositories.add", "browser.use"], approval: { maxMode: "write" }, members: ["ann@example.com"] }];
   return t;
@@ -102,4 +102,17 @@ test("the live-shaped tenant file loads and renders with the product's retired-f
   assert.ok(renderLibrechat(tenant).length > 0);
   const values = mergeValues({}, tenant);
   assert.ok(Object.keys(SERVICE_FEATURE).length > 0 && values.tenant === tenant.id);
+});
+
+test("a tenant that still names skills.repo or skills.tokenRef is told the field is gone: dropped with a log line on load, refused on an edit", () => {
+  const t = homebase();
+  t.features.skills = true;
+  t.credentials.SKILLS_API_KEY = "skills.token";
+  t.skills = { repo: "acme/skills", tokenRef: "SKILLS_API_KEY" };
+  const text = stringifyYaml(t);
+  const lines = [];
+  const tenant = parseTenantText(text, "tenant.yaml", { log: (line) => lines.push(line) });
+  assert.equal(tenant.skills.repo, undefined);
+  assert.deepEqual(lines, ['tenant.yaml: tenant.yaml "skills.repo" is retired and ignored; remove it', 'tenant.yaml: tenant.yaml "skills.tokenRef" is retired and ignored; remove it']);
+  assert.throws(() => parseTenantText(text, "tenant.yaml", { refuseRetired: true }), /skills\.repo is retired: it is no longer read, so it cannot be set/);
 });

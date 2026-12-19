@@ -22,6 +22,9 @@ export const RETIRED_FIELDS = Object.freeze([
   { path: ["containerHarness"] },
   { path: ["skillTrees", "workers"] },
   { path: ["skills", "machine"] },
+  // The skills history stays in a local git repository and is never pushed (LOR-1417): the repository to push to and the credential that pushed.
+  { path: ["skills", "repo"] },
+  { path: ["skills", "tokenRef"] },
   { path: ["roles", "*", "approval"] },
   { path: ["access", "member", "approval"] },
   { path: ["roles", "*", "grants"], value: "dispatch.use" },

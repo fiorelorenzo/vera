@@ -1724,17 +1724,12 @@ function checkMemory(tenant, ctx) {
 // them, and a tenant file only names what it changes.
 const SkillsSchema = z
   .object({
-    // The copy off the box. Unset, the skills live in a local git repository in the working copy: every change is still a commit, nothing is cloned, pulled or pushed, and `veractl backup` carries the tree.
-    repo: z.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/, "must be <owner>/<name>").optional(),
     branch: nonEmpty().default("main"),
     dir: nonEmpty().optional(),
     port: z.number().int().min(1024).max(65535).default(8323),
     // The email the service authors its commits as. Optional: unset, the package uses a GitHub
     // noreply address, so a tenant never gets somebody else's identity by default.
     gitEmail: z.string().email().optional(),
-    // The credential the service pushes with: a fine-grained GitHub token for this one repository (Contents read and write), named in `credentials:`. Set, it is used for every
-    // git call that talks to the remote. Unset, the box's own git credentials push.
-    tokenRef: nonEmpty().optional(),
     limits: z
       .object({
         perVoice: z.number().int().positive(),
@@ -2243,13 +2238,10 @@ export const TenantSchema = z
     // server, and voices that exist for its groups and its `skills` mount.
     if (tenant.features.skills) {
       if (!tenant.skills) {
-        ctx.addIssue({ code: "custom", path: ["skills"], message: "features.skills requires a `skills` block (it may name no repo: the skills are then kept in a local git repository)" });
+        ctx.addIssue({ code: "custom", path: ["skills"], message: "features.skills requires a `skills` block (the skills are kept in a local git repository)" });
       }
       if (!credentialRefs.has("SKILLS_API_KEY")) {
         ctx.addIssue({ code: "custom", path: ["credentials"], message: 'features.skills requires the credential "SKILLS_API_KEY" (the bearer token of the skills MCP server)' });
-      }
-      if (tenant.skills?.tokenRef && !credentialRefs.has(tenant.skills.tokenRef)) {
-        ctx.addIssue({ code: "custom", path: ["skills", "tokenRef"], message: `skills.tokenRef references undefined credential "${tenant.skills.tokenRef}"` });
       }
     } else if (tenant.skills) {
       ctx.addIssue({ code: "custom", path: ["skills"], message: "a `skills` block is set but features.skills is off" });
