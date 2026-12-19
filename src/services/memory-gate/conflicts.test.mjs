@@ -1,0 +1,233 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { CONFLICT_CLASSES, CONFLICT_LIMITS, answerConflict, confirmMemory, confirmedChecker, createConflictStore, findConflicts, isInOpenConflict, listOpenConflicts, listSettledConflicts, pairKey, planConflictPairs, undoSettled } from "./conflicts.mjs";
+import { MERGE_TOOL, NARRATION_TOOL, consolidateFacts } from "./consolidate.mjs";
+
+const NOW = Date.parse("2026-12-19T12:00:00Z");
+const DAY = 86_400_000;
+const ago = (days) => new Date(NOW - days * DAY).toISOString();
+const fact = (id, text, over = {}) => ({ id, text, fact_type: "world", tags: ["project:site"], entities: "", mentioned_at: ago(1), ...over });
+
+const TAILS = ["Friday noon", "Tuesday dusk", "Sunday dawn", "Thursday night", "Wednesday lunch", "Saturday brunch"];
+const NOUNS = ["zebra stripes ledger", "walnut harvest barrel", "harbour tide almanac", "quartz crystal mine", "lantern festival route", "meadow orchard fence"];
+
+/** A pair of one subject: an older memory under one tag and a newer one under another, sharing the entity `subject` and some wording. */
+const pairOf = (n, { olderDays = 10, newerDays = 2, olderOver = {}, newerOver = {} } = {}) => [
+  fact(`a${n}`, `The ${NOUNS[n]} runs on Monday`, { entities: `subject${n}`, tags: ["project:alpha"], mentioned_at: ago(olderDays), ...olderOver }),
+  fact(`b${n}`, `The ${NOUNS[n]} moved to ${TAILS[n]}`, { entities: `subject${n}`, tags: ["project:beta"], mentioned_at: ago(newerDays), ...newerOver }),
+];
+
+/** The memory model double: reads the pairs of a request and answers by `table["<older id>><newer id>"]` (a verdict object), `none` for the others. */
+function modelDouble(table) {
+  const asked = [];
+  const callModel = async (request) => {
+    const text = request.messages[0].content;
+    const verdicts = [];
+    for (const m of text.matchAll(/(P\d+)\nA \[([^\]]+)\][^\n]*\nB \[([^\]]+)\]/g)) {
+      asked.push(`${m[2]}>${m[3]}`);
+      verdicts.push({ pair: m[1], ...(table[`${m[2]}>${m[3]}`] ?? { class: "none" }) });
+    }
+    return { stopReason: "tool_use", content: [{ type: "tool_use", name: request.toolChoice, input: { verdicts } }] };
+  };
+  return { callModel, asked };
+}
+
+function fakeBank({ failPatch = false } = {}) {
+  const calls = [];
+  const call = async (method, path, options = {}) => {
+    calls.push({ method, path, body: options.body });
+    if (failPatch && method === "PATCH") throw Object.assign(new Error("PATCH answered 500"), { status: 500 });
+    if (path === "/config" && method === "GET") return { config: { retain_strategies: { consolidated: { retain_extraction_mode: "verbatim" } } } };
+    if (path.startsWith("/documents/") && method === "GET") return { memory_unit_count: 1 };
+    return {};
+  };
+  return { call, calls, patches: () => calls.filter((c) => c.method === "PATCH") };
+}
+
+const withStore = async (run) => {
+  const dir = mkdtempSync(join(tmpdir(), "memory-conflicts-"));
+  try {
+    return await run(createConflictStore(dir));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+const step = (over) => ({ bank: "sam", now: () => NOW, ...over });
+
+test("a contradicting pair saved under two different tags is a candidate in one run, newest first; a judged pair and an unrelated memory are not", async () => {
+  await withStore(async (store) => {
+    const [oldA, newA] = pairOf(1);
+    const facts = [oldA, newA, fact("other", "Lunch is at noon on Sundays", { entities: "lunch", tags: ["project:alpha"] })];
+    assert.deepEqual(planConflictPairs(facts).pairs.map((p) => [p.a, p.b]), [["a1", "b1"]]);
+    assert.deepEqual(planConflictPairs(facts, { judged: [pairKey("b1", "a1")] }).pairs, [], "a judged pair is never offered again, whichever side is named first");
+
+    const { callModel, asked } = modelDouble({ "a1>b1": { class: "real_conflict", reason: "two slots" } });
+    const bank = fakeBank();
+    const done = await findConflicts(step({ call: bank.call, callModel, facts, store }));
+    assert.deepEqual(asked, ["a1>b1"], "older first, tags of both sides irrelevant");
+    assert.equal(done.counts.conflictsFound, 1);
+    const [record] = listOpenConflicts(store, "sam");
+    assert.deepEqual([record.a.tags, record.b.tags], [["project:alpha"], ["project:beta"]], "the record keeps both memories with their tags");
+  });
+});
+
+test("a backlog larger than the cap of model calls is covered over several runs, newest first, and a covered archive costs no model call", async () => {
+  await withStore(async (store) => {
+    const facts = [1, 2, 3, 4, 5].flatMap((n) => pairOf(n, { newerDays: n }));
+    const table = Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`a${n}>b${n}`, { class: "real_conflict", reason: "x" }]));
+    const limits = { ...CONFLICT_LIMITS, callsPerRun: 1, pairsPerCall: 2 };
+    const seen = [];
+    for (const expected of [2, 2, 1]) {
+      const { callModel, asked } = modelDouble(table);
+      const done = await findConflicts(step({ call: fakeBank().call, callModel, facts, store, limits }));
+      assert.equal(done.counts.conflictModelCalls, 1);
+      assert.equal(asked.length, expected);
+      seen.push(...asked);
+    }
+    assert.deepEqual(seen, ["a1>b1", "a2>b2", "a3>b3", "a4>b4", "a5>b5"], "the newest memories first");
+    assert.equal(listOpenConflicts(store, "sam").length, 5);
+    const last = modelDouble(table);
+    const done = await findConflicts(step({ call: fakeBank().call, callModel: last.callModel, facts, store, limits }));
+    assert.deepEqual([done.counts.conflictModelCalls, last.asked.length, done.counts.conflictPairsPending], [0, 0, 0]);
+  });
+});
+
+test("six pairs are classified into the six classes, and a second run (or a forgotten judgement) never makes a second record for a pair", async () => {
+  await withStore(async (store) => {
+    const facts = CONFLICT_CLASSES.flatMap((_, i) => pairOf(i));
+    const table = Object.fromEntries(CONFLICT_CLASSES.map((cls, i) => [`a${i}>b${i}`, { class: cls, reason: `why ${cls}`, newerReplacesOlder: false, topic: i === 3 ? "behaviour" : "other" }]));
+    const first = modelDouble(table);
+    await findConflicts(step({ call: fakeBank().call, callModel: first.callModel, facts, store }));
+    const classOf = Object.fromEntries(Object.values(store.read("sam").records).map((r) => [r.a.id, r.class]));
+    assert.deepEqual(CONFLICT_CLASSES.map((_, i) => classOf[`a${i}`]), CONFLICT_CLASSES);
+    const second = modelDouble(table);
+    await findConflicts(step({ call: fakeBank().call, callModel: second.callModel, facts, store }));
+    assert.deepEqual(second.asked, [], "judged pairs are not asked again");
+    // Even with the judgements lost, the pair has one record: its key is the same whichever run finds it.
+    rmSync(join(store.dir, "sam.judged.json"));
+    const third = modelDouble(table);
+    const done = await findConflicts(step({ call: fakeBank().call, callModel: third.callModel, facts, store }));
+    assert.equal(third.asked.length, 6);
+    assert.equal(done.counts.conflictsFound, 0);
+    assert.equal(Object.keys(store.read("sam").records).length, 6);
+  });
+});
+
+test("a merge group whose facts changed state is not merged: it yields no memory and its pair becomes a conflict record; a group that only repeats still merges", async () => {
+  const group = [
+    fact("a", "The relay is disconnected since the update", { entities: "relay, update", mentioned_at: ago(5) }),
+    fact("b", "The relay is connected again since the update", { entities: "relay, update", mentioned_at: ago(1) }),
+  ];
+  const bank = fakeBank();
+  const model = async (request) => ({ stopReason: "tool_use", content: [{ type: "tool_use", name: request.toolChoice, input: request.toolChoice === MERGE_TOOL.name ? { merges: [{ ids: ["a", "b"], text: "The relay is connected again since the update." }], conflicts: [{ ids: ["a", "b"], reason: "disconnected, then connected" }] } : request.toolChoice === NARRATION_TOOL.name ? { verdicts: [] } : {} }] });
+  const merged = await consolidateFacts({ call: bank.call, callModel: model, facts: group, now: () => NOW });
+  assert.deepEqual(merged.counts, { merged: 0, mergedInto: 0, narration: 0 });
+  assert.ok(!bank.calls.some((c) => c.path === "/memories"), "no merged memory is stored");
+  assert.ok(!bank.calls.some((c) => c.method === "PATCH" && c.path.startsWith("/memories/")), "no source is invalidated");
+  assert.deepEqual(merged.conflicts.map((c) => c.ids), [["a", "b"]]);
+
+  await withStore(async (store) => {
+    // The pair shares nothing the scan would find under two tags: only the merge step's report brings it in.
+    const { callModel, asked } = modelDouble({ "a>b": { class: "stale_state", reason: "reconnected", newerReplacesOlder: true } });
+    await findConflicts(step({ call: bank.call, callModel, facts: group.map((f, i) => ({ ...f, entities: "", text: `${["alpha", "beta"][i]} one two three` })), store, seeds: merged.conflicts }));
+    assert.deepEqual(asked, ["a>b"]);
+    assert.equal(Object.values(store.read("sam").records)[0].source, "merge");
+  });
+});
+
+test("a stale pair is settled with the older memory invalidated and restorable; a detail mismatch, a flat denial and equal dates stay open", async () => {
+  await withStore(async (store) => {
+    const facts = [...pairOf(1), ...pairOf(2), ...pairOf(3), ...pairOf(4, { olderDays: 3, newerDays: 3 })];
+    const { callModel } = modelDouble({
+      "a1>b1": { class: "stale_state", reason: "the channel is back", newerReplacesOlder: true },
+      "a2>b2": { class: "detail_mismatch", reason: "two numbers", newerReplacesOlder: true },
+      "a3>b3": { class: "superseded", reason: "maybe", newerReplacesOlder: false },
+      "a4>b4": { class: "superseded", reason: "same instant", newerReplacesOlder: true },
+    });
+    const bank = fakeBank();
+    const done = await findConflicts(step({ call: bank.call, callModel, facts, store }));
+    assert.equal(done.counts.conflictsSettled, 1);
+    assert.deepEqual(bank.patches().map((c) => [c.path, c.body.state]), [["/memories/a1", "invalidated"]], "the older side only, never deleted");
+    assert.match(bank.patches()[0].body.reason, /^cleanup: a stale state by b1: the channel is back/);
+    assert.deepEqual(listOpenConflicts(store, "sam").map((r) => r.id).sort(), ["a2", "a3", "a4"].map((o, i) => pairKey(o, `b${i + 2}`)).sort());
+    const [settled] = listSettledConflicts(store, "sam");
+    assert.equal(settled.a.id, "a1");
+
+    const undo = fakeBank();
+    await undoSettled({ store, call: undo.call, bank: "sam", id: settled.id, now: () => NOW });
+    assert.deepEqual(undo.patches().map((c) => [c.path, c.body.state]), [["/memories/a1", "valid"]]);
+    assert.equal(store.read("sam").records[settled.id].state, "open", "it becomes a question");
+    const again = fakeBank();
+    await findConflicts(step({ call: again.call, callModel, facts, store }));
+    assert.deepEqual(again.patches(), [], "the cleanup does not settle what the person undid");
+    await assert.rejects(undoSettled({ store, call: undo.call, bank: "sam", id: pairKey("a2", "b2") }), /not settled/);
+  });
+});
+
+test("a confirmed memory stays valid and a newer memory contradicting it opens a conflict instead of winning by recency", async () => {
+  await withStore(async (store) => {
+    const facts = pairOf(1);
+    confirmMemory(store, "sam", "a1", { by: "the person", now: () => NOW });
+    const { callModel } = modelDouble({ "a1>b1": { class: "superseded", reason: "a newer slot", newerReplacesOlder: true } });
+    const bank = fakeBank();
+    const done = await findConflicts(step({ call: bank.call, callModel, facts, store, isConfirmed: confirmedChecker(store, "sam") }));
+    assert.deepEqual(bank.patches(), [], "the confirmed memory is not invalidated");
+    assert.equal(done.counts.conflictsSettled, 0);
+    assert.equal(listOpenConflicts(store, "sam").length, 1, "and the pair is a question");
+    assert.equal(confirmedChecker(store, "sam")({ id: "x", document_id: "d" }), false);
+  });
+});
+
+test("answers: keep one side, both, a rewrite only on a yes, one of the person's own, later; each confirms what stays and nothing is deleted", async () => {
+  await withStore(async (store) => {
+    const facts = [1, 2, 3, 4, 5].flatMap((n) => pairOf(n));
+    const table = Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`a${n}>b${n}`, { class: n === 3 ? "different_context" : "real_conflict", reason: "r", rewrite: n === 3 ? "Reports run Monday in spring and Friday after" : undefined, topic: n === 5 ? "behaviour" : n === 4 ? "money_dates" : "other" }]));
+    await findConflicts(step({ call: fakeBank().call, callModel: modelDouble(table).callModel, facts, store }));
+    const id = (n) => pairKey(`a${n}`, `b${n}`);
+    assert.deepEqual(listOpenConflicts(store, "sam").slice(0, 2).map((r) => r.a.id), ["a5", "a4"], "what changes behaviour first, then money and dates");
+    assert.deepEqual([...isInOpenConflict(store, "sam", ["a1", "zzz"]).keys()], ["a1"]);
+
+    const keepA = fakeBank();
+    await answerConflict({ store, call: keepA.call, bank: "sam", id: id(1), answer: { kind: "keep_a" }, by: "the person", now: () => NOW });
+    assert.deepEqual(keepA.patches().map((c) => c.path), ["/memories/b1"]);
+    const keepB = fakeBank();
+    await answerConflict({ store, call: keepB.call, bank: "sam", id: id(2), answer: { kind: "keep_b" }, now: () => NOW });
+    assert.deepEqual(keepB.patches().map((c) => c.path), ["/memories/a2"]);
+    let checker = confirmedChecker(store, "sam");
+    assert.deepEqual([checker({ id: "a1" }), checker({ id: "b1" }), checker({ id: "b2" })], [true, false, true]);
+
+    const bothNo = fakeBank();
+    await answerConflict({ store, call: bothNo.call, bank: "sam", id: id(3), answer: { kind: "both" }, now: () => NOW });
+    assert.deepEqual(bothNo.calls, [], "a proposed rewrite is not applied without a yes");
+    checker = confirmedChecker(store, "sam");
+    assert.deepEqual([checker({ id: "a3" }), checker({ id: "b3" })], [true, true]);
+
+    const own = fakeBank();
+    await answerConflict({ store, call: own.call, bank: "sam", id: id(4), answer: { kind: "own", text: "Reports run every other week" }, now: () => NOW });
+    const retain = own.calls.find((c) => c.method === "POST" && c.path === "/memories");
+    assert.equal(retain.body.items[0].content, "Reports run every other week");
+    assert.deepEqual(retain.body.items[0].tags.sort(), ["project:alpha", "project:beta"]);
+    assert.deepEqual(own.patches().map((c) => c.path), ["/memories/a4", "/memories/b4"], "stored first, then both invalidated");
+    assert.equal(confirmedChecker(store, "sam")({ id: "any", document_id: retain.body.items[0].document_id }), true, "the answer's own memory is confirmed");
+
+    const later = fakeBank();
+    await answerConflict({ store, call: later.call, bank: "sam", id: id(5), answer: { kind: "later" }, now: () => NOW });
+    assert.deepEqual(later.calls, []);
+    assert.equal(listOpenConflicts(store, "sam").length, 1);
+    await assert.rejects(answerConflict({ store, call: later.call, bank: "sam", id: id(1), answer: { kind: "keep_b" } }), /already closed/);
+    await assert.rejects(answerConflict({ store, call: later.call, bank: "sam", id: id(5), answer: { kind: "own", text: " " } }), /needs its text/);
+  });
+
+  await withStore(async (store) => {
+    const facts = pairOf(3);
+    await findConflicts(step({ call: fakeBank().call, callModel: modelDouble({ "a3>b3": { class: "different_context", reason: "r", rewrite: "Reports run Monday in spring and Friday after" } }).callModel, facts, store }));
+    const yes = fakeBank();
+    await answerConflict({ store, call: yes.call, bank: "sam", id: pairKey("a3", "b3"), answer: { kind: "both", applyRewrite: true }, now: () => NOW });
+    assert.equal(yes.calls.find((c) => c.method === "POST").body.items[0].content, "Reports run Monday in spring and Friday after");
+    assert.deepEqual(yes.patches().map((c) => c.path), ["/memories/a3", "/memories/b3"]);
+  });
+});

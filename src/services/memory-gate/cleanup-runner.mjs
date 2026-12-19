@@ -8,6 +8,7 @@
 import { cleanBank, listBanks, readState, writeState } from "./cleanup.mjs";
 import { cleanupSettings, isDue, nextRun } from "./cleanup-schedule.mjs";
 import { createThemeStore } from "./themes.mjs";
+import { createConflictStore } from "./conflicts.mjs";
 import { join } from "node:path";
 
 /** How often the timer looks at the schedule. */
@@ -29,6 +30,8 @@ export function createCleanupRunner({ hindsightUrl, hindsightKey, dir, loadTenan
   let tenant = loadTenant();
   /** The catalogues of themes, one file pair per bank (`themes.mjs`); the gate serves them to the head. */
   const themes = createThemeStore(join(dir, "themes"));
+  /** The conflict records and the memories the person confirmed, one file pair per bank (`conflicts.mjs`). */
+  const conflicts = createConflictStore(join(dir, "conflicts"));
   let timer = null;
   let scheduled = null;
 
@@ -48,7 +51,7 @@ export function createCleanupRunner({ hindsightUrl, hindsightKey, dir, loadTenan
       said.add(model.reason);
       log({ level: "warn", msg: "memory cleanup: memories are not merged and themes are not kept", reason: model.reason });
     }
-    const report = await cleanBank({ hindsightUrl, hindsightKey, bank, trigger, staleExperienceDays: own.staleExperienceDays, callModel: model.call ?? null, themes, now, log }).catch((err) => ({
+    const report = await cleanBank({ hindsightUrl, hindsightKey, bank, trigger, staleExperienceDays: own.staleExperienceDays, callModel: model.call ?? null, themes, conflicts, now, log }).catch((err) => ({
       bank, trigger, startedAt: new Date(now()).toISOString(), finishedAt: new Date(now()).toISOString(), outcome: "failed", counts: {}, remaining: 0, errors: [err.message],
     }));
     // Read again before writing: a run of another bank, or the schedule, may have written meanwhile. Only this run touches this bank's entry.
@@ -127,6 +130,7 @@ export function createCleanupRunner({ hindsightUrl, hindsightKey, dir, loadTenan
     start,
     status,
     themes,
+    conflicts,
     tick,
     startTimer(intervalMs = TICK_MS) {
       timer = setInterval(() => tick().catch((err) => log({ level: "warn", msg: "memory cleanup: the scheduled pass failed", error: err.message })), intervalMs);

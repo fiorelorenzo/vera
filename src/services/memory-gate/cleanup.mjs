@@ -13,6 +13,9 @@
 //     deleted: Hindsight moves the row to its archive, keeps it, and can revert it.
 //   - with the memory model (`consolidate.mjs`): facts that state the same thing are merged into one new memory and the sources are
 //     invalidated, and facts that only narrate what an assistant did in a past session are invalidated.
+//   - with the memory model too (`conflicts.mjs`): memories that cannot both hold are looked for across every tag, classified and kept as conflict records beside
+//     this state (never in Hindsight). Only a stale or a clearly superseded memory is invalidated by the run, with its reason and an undo; every other pair stays a
+//     question for the person. A memory the person confirmed is never invalidated or merged by any step.
 //   - with the memory model too (`themes.mjs`): the archive's catalogue of themes, with a canonical name and aliases for each, is brought up to date. Entities and
 //     memories are assigned to themes (mechanically where a theme already takes them), the model names the new subjects and says which themes are one subject, and the
 //     catalogue is written to the cleanup's own directory, from where the memory gate serves it to the head. Nothing is written to Hindsight.
@@ -27,6 +30,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { consolidateFacts } from "./consolidate.mjs";
+import { confirmedChecker, findConflicts } from "./conflicts.mjs";
 import { mapThemesOffThread } from "./themes.mjs";
 
 export const CLEANUP_LIMITS = Object.freeze({
@@ -168,7 +172,7 @@ const STATE_RETRY_DELAYS_MS = [1000, 4000];
  * answered 500 to one on 2026-11-18 when its database detected a deadlock with its own consolidation. Nothing else is retried: a retain is not idempotent.
  * A call waits `timeoutMs` for its answer unless it names its own (a merge's retain does, see `CONSOLIDATE_LIMITS.retainTimeoutMs`).
  */
-function bankClient({ hindsightUrl, hindsightKey, bank, timeoutMs = 120_000, retryDelaysMs = STATE_RETRY_DELAYS_MS }) {
+export function bankClient({ hindsightUrl, hindsightKey, bank, timeoutMs = 120_000, retryDelaysMs = STATE_RETRY_DELAYS_MS }) {
   const base = `${hindsightUrl.replace(/\/+$/, "")}/v1/default/banks/${encodeURIComponent(bank)}`;
   return async function call(method, path, { query, body, okStatuses = [], timeoutMs: waitMs = timeoutMs } = {}) {
     const url = new URL(`${base}${path}`);
@@ -214,16 +218,16 @@ async function listAll(call, path, { query, key, page }) {
   }
 }
 
-const emptyCounts = () => ({ duplicates: 0, incomplete: 0, stale: 0, merged: 0, mergedInto: 0, narration: 0, themes: 0, themesCreated: 0, themesMerged: 0, themesRenamed: 0, themeEntities: 0, themeMemories: 0, memoriesUnthemed: 0, themesPending: 0, themeModelCalls: 0, modelsRefreshed: 0, modelsRemoved: 0, operationsRemoved: 0, consolidationRecovered: 0 });
+const emptyCounts = () => ({ duplicates: 0, incomplete: 0, stale: 0, merged: 0, mergedInto: 0, narration: 0, themes: 0, themesCreated: 0, themesMerged: 0, themesRenamed: 0, themeEntities: 0, themeMemories: 0, memoriesUnthemed: 0, themesPending: 0, themeModelCalls: 0, conflictsFound: 0, conflictsSettled: 0, conflictPairsJudged: 0, conflictModelCalls: 0, conflictPairsPending: 0, modelsRefreshed: 0, modelsRemoved: 0, operationsRemoved: 0, consolidationRecovered: 0 });
 
 /**
  * One pass over `bank`. Each step runs even when an earlier one failed; a failed step is a line in `errors` and makes the outcome `partial`
  * (`failed` when every step failed). A bank Hindsight does not have (a person who never retained anything) is a pass with nothing to do.
- * A run never retries an operation (see the header). `callModel` is the memory model (`memory-model.mjs`); without it the merge and themes steps are skipped. `themes` is the catalogue's store (`themes.mjs`); without it the themes step is skipped.
+ * A run never retries an operation (see the header). `callModel` is the memory model (`memory-model.mjs`); without it the merge and themes steps are skipped. `themes` is the catalogue's store (`themes.mjs`); without it the themes step is skipped. `conflicts` is the conflict records' store (`conflicts.mjs`); without it the conflict step is skipped and no memory counts as confirmed.
  *
  * @returns {Promise<{ bank: string, trigger: string, startedAt: string, finishedAt: string, outcome: "done"|"partial"|"failed", counts: object, remaining: number, errors: string[] }>}
  */
-export async function cleanBank({ hindsightUrl, hindsightKey, bank, trigger, staleExperienceDays, callModel = null, themes = null, now = Date.now, limits = CLEANUP_LIMITS, log = () => {} }) {
+export async function cleanBank({ hindsightUrl, hindsightKey, bank, trigger, staleExperienceDays, callModel = null, themes = null, conflicts = null, now = Date.now, limits = CLEANUP_LIMITS, log = () => {} }) {
   const call = bankClient({ hindsightUrl, hindsightKey, bank });
   const startedAt = now();
   const counts = emptyCounts();
@@ -292,11 +296,16 @@ export async function cleanBank({ hindsightUrl, hindsightKey, bank, trigger, sta
   let listed = null;
   let planned = new Set();
   let invalidated = new Set();
+  let mergeConflicts = [];
+  /** A memory the person confirmed: no step below invalidates or merges it. */
+  let isConfirmed = () => false;
   await step("facts", async () => {
     const facts = [];
     for (const type of ["world", "experience"]) facts.push(...(await listAll(call, "/memories/list", { query: { type }, key: "items", page: PAGE })));
     listed = facts;
-    const plan = planFacts(facts, { now: now(), staleExperienceDays, minFactChars: limits.minFactChars });
+    if (conflicts) isConfirmed = confirmedChecker(conflicts, bank);
+    const byId = new Map(facts.map((f) => [f.id, f]));
+    const plan = planFacts(facts, { now: now(), staleExperienceDays, minFactChars: limits.minFactChars }).filter((item) => !isConfirmed(byId.get(item.id)));
     planned = new Set(plan.map((item) => item.id));
     const batch = plan.slice(0, limits.invalidationsPerRun);
     remaining = plan.length - batch.length;
@@ -314,9 +323,21 @@ export async function cleanBank({ hindsightUrl, hindsightKey, bank, trigger, sta
   // The facts the mechanical rules already chose are left out: a copy the next run invalidates is no source for a merge.
   if (callModel && listed) {
     await step("merge", async () => {
-      const done = await consolidateFacts({ call, callModel, facts: listed, skip: planned, now, log });
+      const done = await consolidateFacts({ call, callModel, facts: listed, skip: planned, isConfirmed, now, log });
       invalidated = done.invalidated;
+      mergeConflicts = done.conflicts;
       Object.assign(counts, { merged: done.counts.merged, mergedInto: done.counts.mergedInto, narration: done.counts.narration });
+      if (done.failures.length > 0) throw new Error(`${done.failures.length} call(s) failed, the first: ${done.failures[0]}`);
+    });
+  }
+
+  // Contradictions, across every tag: the facts the steps above invalidated are left out, and the groups the merge step refused to merge are judged first.
+  if (callModel && conflicts && listed) {
+    await step("conflicts", async () => {
+      const gone = new Set([...planned, ...invalidated]);
+      const done = await findConflicts({ call, callModel, facts: listed.filter((f) => !gone.has(f.id)), store: conflicts, bank, seeds: mergeConflicts, isConfirmed, now, log });
+      Object.assign(counts, done.counts);
+      for (const id of done.invalidated) invalidated.add(id);
       if (done.failures.length > 0) throw new Error(`${done.failures.length} call(s) failed, the first: ${done.failures[0]}`);
     });
   }

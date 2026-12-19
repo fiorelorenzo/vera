@@ -6,7 +6,8 @@
 //     two facts are linked when they share an entity few facts of that scope name and some wording, or two such entities whatever the
 //     language, or most of their wording; links are joined into groups of at most `maxClusterSize`, strongest first;
 //   - the model reads one group at a time and answers, by a forced tool call, which of its facts state the same thing and the one memory
-//     that replaces them, keeping every detail. Facts in different languages may be merged (the owner's call, 2026-11-18);
+//     that replaces them, keeping every detail, and which of them contradict each other: those are never merged, they go to the conflict path
+//     (`conflicts.mjs`). Facts in different languages may be merged (the owner's call, 2026-11-18);
 //   - an answer is checked before anything changes: only ids of the group, each in one merge, two or more per merge, a text of reasonable
 //     length, and every number of the sources still in the text (a date, a version, a count, an id). A merge that fails a check is dropped;
 //   - a merge is applied as a new memory (a synchronous retain with the `consolidated` strategy, which stores the text verbatim, under the
@@ -51,7 +52,7 @@ const timeOf = (value) => {
   const ms = Date.parse(value ?? "");
   return Number.isNaN(ms) ? null : ms;
 };
-const lastSeen = (fact) => Math.max(timeOf(fact.date) ?? 0, timeOf(fact.mentioned_at) ?? 0) || null;
+export const lastSeen = (fact) => Math.max(timeOf(fact.date) ?? 0, timeOf(fact.mentioned_at) ?? 0) || null;
 
 /** The entities Hindsight listed for a fact (a comma-separated string, or a list), lower case. */
 export function entitiesOf(fact) {
@@ -77,7 +78,7 @@ const jaccard = (a, b) => {
 };
 
 /** How strongly two facts of one scope are linked, or 0: a rare entity they share and some wording, two rare entities, or most of their wording. */
-function linkScore(a, b, rare) {
+export function linkScore(a, b, rare) {
   let sharedRare = 0;
   for (const e of a.entities) if (rare.has(e) && b.entities.includes(e)) sharedRare += 1;
   const words = jaccard(a.words, b.words);
@@ -85,6 +86,46 @@ function linkScore(a, b, rare) {
   if (sharedRare === 1 && words >= 0.25) return 0.5 + words;
   if (words >= 0.5) return words;
   return 0;
+}
+
+/**
+ * The pairs of rows worth scoring, found from the postings of rare entities and rare words, so a set of thousands of facts is never compared pair by
+ * pair: `rare` (the entities named by two facts or more but not by a large share of the set) and `shared`, a map from `i * rows.length + j` to a count
+ * that weighs a shared rare entity 1000 and a shared rare word 1 (a pair below 3 cannot reach a link).
+ *
+ * @param {Array<{ entities: string[], words: Set<string> }>} rows
+ */
+export function candidatePairs(rows, limits = CONSOLIDATE_LIMITS) {
+  const df = new Map();
+  for (const row of rows) for (const e of row.entities) df.set(e, (df.get(e) ?? 0) + 1);
+  const ceiling = Math.max(limits.commonEntityMin, rows.length * limits.commonEntityShare);
+  const rare = new Set([...df].filter(([, n]) => n >= 2 && n <= ceiling).map(([e]) => e));
+  // Candidate pairs come from the postings of rare entities and of rare words, so a scope of thousands of facts is never compared pair by pair.
+  const wdf = new Map();
+  for (const row of rows) for (const w of row.words) wdf.set(w, (wdf.get(w) ?? 0) + 1);
+  const postings = new Map();
+  const post = (key, i) => {
+    if (!postings.has(key)) postings.set(key, []);
+    postings.get(key).push(i);
+  };
+  rows.forEach((row, i) => {
+    for (const e of row.entities) if (rare.has(e)) post(`e:${e}`, i);
+    for (const w of row.words) if ((wdf.get(w) ?? 0) >= 2 && (wdf.get(w) ?? 0) <= ceiling) post(`w:${w}`, i);
+  });
+  // Count, per pair, the rare entities and rare words it shares (one pass over the postings, numeric keys), and score only the pairs that
+  // share a rare entity or three rare words: the others cannot reach a link, and scoring every pair was most of a run's time.
+  const shared = new Map();
+  for (const [key, members] of postings) {
+    if (members.length > limits.maxPosting) continue;
+    const weight = key.startsWith("e:") ? 1000 : 1;
+    for (let x = 0; x < members.length; x += 1) {
+      for (let y = x + 1; y < members.length; y += 1) {
+        const pair = members[x] * rows.length + members[y];
+        shared.set(pair, (shared.get(pair) ?? 0) + weight);
+      }
+    }
+  }
+  return { rare, shared };
 }
 
 /**
@@ -105,35 +146,7 @@ export function planClusters(facts, { limits = CONSOLIDATE_LIMITS } = {}) {
   const clusters = [];
   for (const { tags, rows } of scopes.values()) {
     if (rows.length < 2) continue;
-    const df = new Map();
-    for (const row of rows) for (const e of row.entities) df.set(e, (df.get(e) ?? 0) + 1);
-    const ceiling = Math.max(limits.commonEntityMin, rows.length * limits.commonEntityShare);
-    const rare = new Set([...df].filter(([, n]) => n >= 2 && n <= ceiling).map(([e]) => e));
-    // Candidate pairs come from the postings of rare entities and of rare words, so a scope of thousands of facts is never compared pair by pair.
-    const wdf = new Map();
-    for (const row of rows) for (const w of row.words) wdf.set(w, (wdf.get(w) ?? 0) + 1);
-    const postings = new Map();
-    const post = (key, i) => {
-      if (!postings.has(key)) postings.set(key, []);
-      postings.get(key).push(i);
-    };
-    rows.forEach((row, i) => {
-      for (const e of row.entities) if (rare.has(e)) post(`e:${e}`, i);
-      for (const w of row.words) if ((wdf.get(w) ?? 0) >= 2 && (wdf.get(w) ?? 0) <= ceiling) post(`w:${w}`, i);
-    });
-    // Count, per pair, the rare entities and rare words it shares (one pass over the postings, numeric keys), and score only the pairs that
-    // share a rare entity or three rare words: the others cannot reach a link, and scoring every pair was most of a run's time.
-    const shared = new Map();
-    for (const [key, members] of postings) {
-      if (members.length > limits.maxPosting) continue;
-      const weight = key.startsWith("e:") ? 1000 : 1;
-      for (let x = 0; x < members.length; x += 1) {
-        for (let y = x + 1; y < members.length; y += 1) {
-          const pair = members[x] * rows.length + members[y];
-          shared.set(pair, (shared.get(pair) ?? 0) + weight);
-        }
-      }
-    }
+    const { rare, shared } = candidatePairs(rows, limits);
     const edges = [];
     for (const [pair, count] of shared) {
       if (count < 3) continue;
@@ -197,7 +210,7 @@ export function narrationCandidates(facts, { now = Date.now(), limits = CONSOLID
 
 export const MERGE_TOOL = Object.freeze({
   name: "record_merges",
-  description: "Record the groups of facts that one memory can replace, each with that memory. An empty list when nothing should be merged.",
+  description: "Record the groups of facts that one memory can replace, each with that memory, and the facts that contradict each other, which no memory may replace. An empty list when there is nothing of either.",
   input_schema: {
     type: "object",
     properties: {
@@ -210,6 +223,18 @@ export const MERGE_TOOL = Object.freeze({
             text: { type: "string", description: "The one memory that replaces them, keeping every detail of every fact." },
           },
           required: ["ids", "text"],
+        },
+      },
+      conflicts: {
+        type: "array",
+        description: "Facts that cannot all hold: a later one changes a state, a number, a date, a decision or a preference an earlier one recorded. They are never merged.",
+        items: {
+          type: "object",
+          properties: {
+            ids: { type: "array", items: { type: "string" }, description: "The ids of the facts that contradict each other, two or more." },
+            reason: { type: "string", description: "What cannot hold at once, in one sentence." },
+          },
+          required: ["ids", "reason"],
         },
       },
     },
@@ -244,7 +269,7 @@ const MERGE_SYSTEM = [
   "Find groups of two or more facts that state the same thing, or describe the same decision, event, system, person or preference, so that one memory can replace them without losing anything.",
   "For each group write that memory: keep every detail of every fact in it (names, numbers, dates, versions, identifiers, reasons and conditions).",
   "Write only the memory itself: never the bracketed id or the parenthesis with the kind and date that open each line of the input.",
-  "When a later fact changes a state an earlier one recorded, keep both states with their dates.",
+  "Never merge facts that contradict each other: when a later fact changes a state, a number, a date, a decision or a preference that an earlier one recorded, or two facts cannot both hold, put them in `conflicts` and leave them out of every merge. Only facts that repeat each other are merged.",
   "Facts in different languages may be merged; write the memory in the language most of the group uses.",
   "Do not merge facts that only share a topic. When in doubt, leave a fact out of every group.",
   `Answer only by calling ${MERGE_TOOL.name}.`,
@@ -305,6 +330,21 @@ export function checkMerges(facts, input, { limits = CONSOLIDATE_LIMITS } = {}) 
   return out;
 }
 
+/**
+ * The groups of facts a model's answer reports as contradicting each other, each `{ ids, reason }`: ids of the group only, two or more.
+ *
+ * @param {Array<{ id: string }>} facts - the group the model was shown.
+ */
+export function checkConflicts(facts, input) {
+  const known = new Set(facts.map((f) => f.id));
+  const out = [];
+  for (const item of Array.isArray(input?.conflicts) ? input.conflicts : []) {
+    const ids = [...new Set((Array.isArray(item?.ids) ? item.ids : []).map(String))].filter((id) => known.has(id));
+    if (ids.length >= 2) out.push({ ids, reason: typeof item?.reason === "string" ? item.reason.trim().slice(0, 500) : "" });
+  }
+  return out;
+}
+
 /** The document a merge is stored under: the same sources always give the same id, so a retry replaces instead of duplicating. */
 export const mergedDocumentId = (ids) => `consolidated-${createHash("sha256").update([...ids].sort().join(",")).digest("hex").slice(0, 16)}`;
 
@@ -322,21 +362,24 @@ export async function ensureConsolidatedStrategy(call) {
 }
 
 /**
- * The consolidation step over one bank's listed facts. Returns the counts it adds to the run's report, the ids it invalidated (`invalidated`) and, for a dry run, what it would do.
+ * The consolidation step over one bank's listed facts. Returns the counts it adds to the run's report, the ids it invalidated (`invalidated`), the groups of facts that contradict each other and were not merged (`conflicts`) and, for a dry run, what it would do.
  *
  * @param {object} args
  * @param {(method: string, path: string, options?: object) => Promise<any>} args.call - the bank's REST client.
  * @param {(request: object) => Promise<{ content: object[], stopReason: string|null }>} args.callModel - the memory model, with its model id already set.
  * @param {object[]} args.facts - the bank's valid world and experience facts, as listed.
  * @param {Set<string>} [args.skip] - ids the run already plans to invalidate.
+ * @param {(fact: object) => boolean} [args.isConfirmed] - a memory the person confirmed: never merged, never invalidated as narration.
  * @param {boolean} [args.dryRun]
  * @param {(entry: object) => void} [args.log]
  */
-export async function consolidateFacts({ call, callModel, facts, skip = new Set(), dryRun = false, now = Date.now, limits = CONSOLIDATE_LIMITS, log = () => {} }) {
-  const live = facts.filter((f) => !skip.has(f.id));
+export async function consolidateFacts({ call, callModel, facts, skip = new Set(), isConfirmed = () => false, dryRun = false, now = Date.now, limits = CONSOLIDATE_LIMITS, log = () => {} }) {
+  const live = facts.filter((f) => !skip.has(f.id) && !isConfirmed(f));
   const byId = new Map(live.map((f) => [f.id, f]));
   const counts = { merged: 0, mergedInto: 0, narration: 0 };
   const proposals = { merges: [], narration: [] };
+  /** Groups of facts the model found contradicting each other: not merged, handed to the conflict path (`conflicts.mjs`). */
+  const conflicts = [];
   const failures = [];
   const ask = async (request) => callModel({ ...request, timeoutMs: limits.modelTimeoutMs });
 
@@ -353,7 +396,12 @@ export async function consolidateFacts({ call, callModel, facts, skip = new Set(
       failures.push(`model: ${err.message}`);
       continue;
     }
-    for (const merge of checkMerges(group, toolInput(answer, MERGE_TOOL.name), { limits })) {
+    const input = toolInput(answer, MERGE_TOOL.name);
+    const reported = checkConflicts(group, input);
+    const conflicting = new Set(reported.flatMap((c) => c.ids));
+    for (const c of reported) conflicts.push({ ...c, scope: cluster.scope });
+    for (const merge of checkMerges(group, input, { limits })) {
+      if (!merge.dropped && merge.ids.some((id) => conflicting.has(id))) merge.dropped = "a fact reported as contradicting another";
       if (dryRun || merge.dropped) {
         proposals.merges.push({ ...merge, sources: merge.ids.map((id) => byId.get(id)?.text ?? null) });
         continue;
@@ -434,5 +482,5 @@ export async function consolidateFacts({ call, callModel, facts, skip = new Set(
       }
     }
   }
-  return { counts, proposals, failures, invalidated: touched };
+  return { counts, proposals, failures, invalidated: touched, conflicts };
 }
