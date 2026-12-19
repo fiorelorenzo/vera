@@ -330,3 +330,20 @@ test("over HTTP: the routes, the status codes, no-store, and the key and the sig
   assert.equal((await call("PUT", "/v1/secrets/new-one", { as: "keeper", body: { value: "w", machineId: "desktop-2" } })).status, 200);
   assert.equal((await call("PUT", "/v1/secrets/another", { as: "editor", body: { value: "v" } })).status, 403);
 });
+
+test("an aws key is checked when it is set: a typo is refused with the field named and never the value, and a good one is sealed like any other", async (t) => {
+  const { s, api } = await setup(t);
+  const id = `AKIA${"Q".repeat(16)}`;
+  const secret = `${"k".repeat(20)}${VALUE.replace(/[^A-Za-z0-9]/g, "")}`;
+  const bad = await api.put(KEEPER, "cloud-bad", { value: JSON.stringify({ accessKeyId: id, secretAccessKey: secret, roleArn: "not-an-arn" }), type: "aws", machineId: "desktop-2" }).catch((err) => err);
+  assert.equal(bad.status, 422);
+  assert.match(bad.message, /roleArn/);
+  assert.equal(bad.message.includes(secret) || bad.message.includes(id), false);
+  assert.equal(existsSync(join(s.clients, "homebase", "secrets", "cloud-bad.secret")), false, "nothing is sealed for a value that is refused");
+  const made = await api.put(KEEPER, "cloud-ok", { value: `aws_access_key_id=${id}\naws_secret_access_key=${secret}\nregion=eu-west-1\n`, type: "aws", machineId: "desktop-2" });
+  assert.deepEqual([made.created, made.set], [true, true]);
+  assert.equal((await api.list(KEEPER)).secrets.find((row) => row.name === "cloud-ok").type, "aws");
+  // Replacing it is judged the same way.
+  await assert.rejects(api.put(KEEPER, "cloud-ok", { value: "just words" }), (err) => err.status === 422 && !err.message.includes("just words"));
+  assert.ok(!everything(s).includes(secret));
+});

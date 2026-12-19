@@ -24,6 +24,7 @@ import { createBroker } from "./leases.mjs";
 import { createBrokerServer } from "./http.mjs";
 import { openLedger } from "./ledger.mjs";
 import { createReader } from "./reader.mjs";
+import { createStsMinter } from "./sts.mjs";
 
 /** The tenant file as it is now, parsed again only when it changed: `{ tenant, config }`, `tenant` null while it does not load. */
 export function tenantReader(file) {
@@ -45,10 +46,11 @@ export function tenantReader(file) {
 }
 
 /** Everything the broker is made of, for the service below and for a test that starts it in a directory of its own. */
-export function openBroker({ tenantDir, stateDir, auditKeyFile = join(stateDir, "audit.key"), env = process.env, now = Date.now }) {
+export function openBroker({ tenantDir, stateDir, auditKeyFile = join(stateDir, "audit.key"), env = process.env, now = Date.now, fetch }) {
   const audit = openAudit({ file: join(stateDir, "audit.jsonl"), keyFile: auditKeyFile, now: () => new Date(now()) });
   const ledger = openLedger({ file: join(stateDir, "leases.json"), now });
-  return createBroker({ current: tenantReader(join(tenantDir, "tenant.yaml")), read: createReader({ env }), audit, ledger, now });
+  // `fetch` is the one call the broker makes to the outside, to AWS for the credentials of an `aws` key (`sts.mjs`): a test gives its own, and the process uses the platform's.
+  return createBroker({ current: tenantReader(join(tenantDir, "tenant.yaml")), read: createReader({ env }), audit, ledger, now, mint: createStsMinter({ fetch, now }) });
 }
 
 /** Runs only as the entry point: importing this file (a test) starts nothing. */
