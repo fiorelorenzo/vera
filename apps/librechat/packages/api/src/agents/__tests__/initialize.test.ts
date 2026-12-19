@@ -1295,7 +1295,9 @@ describe('initializeAgent: ChatProject context', () => {
       db,
     );
 
-    expect(result.additional_instructions).toMatch(/^Auxiliary Agent guidance\.\n\nCurrent date and time: /);
+    expect(result.additional_instructions).toMatch(
+      /^Auxiliary Agent guidance\.\n\nCurrent date and time: /,
+    );
     expect(result.additional_instructions).not.toContain('Project guidance');
     expect(result.tool_resources).toBeUndefined();
   });
