@@ -7,9 +7,7 @@ import {
   hasIntentArg,
   stripIntentArg,
   injectIntentParam,
-  stripIntentFromToolDefinitions,
   stripIntentLabelsFromToolDefinitions,
-  stripIntentFromToolRegistry,
   applyIntentLabels,
   sanitizeIntentLabels,
   synthesizeIntentToolOptions,
@@ -355,38 +353,6 @@ describe('stripIntentLabelsFromToolDefinitions', () => {
   it('returns the same array when nothing carries a label', () => {
     const defs = [mcpDef('a'), mcpDef('b')];
     expect(stripIntentLabelsFromToolDefinitions(defs)).toBe(defs);
-  });
-});
-
-describe('stripIntentFromToolDefinitions / stripIntentFromToolRegistry', () => {
-  it('removes the injected param only from named tools, without mutating inputs', () => {
-    const injected = injectIntentParam(mcpDef('search_mcp_docs'));
-    const sdkNative = injectIntentParam(mcpDef('read_file'));
-    const defs = [injected, sdkNative];
-    const stripped = stripIntentFromToolDefinitions(defs, ['search_mcp_docs']);
-    const searchDef = stripped.find((d) => d.name === 'search_mcp_docs');
-    expect(INTENT_ARG in (searchDef?.parameters as { properties: object }).properties).toBe(false);
-    expect(stripped.find((d) => d.name === 'read_file')).toBe(sdkNative);
-    expect(INTENT_ARG in (injected.parameters as { properties: object }).properties).toBe(true);
-  });
-
-  it('returns the same references when nothing is named', () => {
-    const defs = [injectIntentParam(mcpDef('a'))];
-    expect(stripIntentFromToolDefinitions(defs, [])).toBe(defs);
-    const registry: LCToolRegistry = new Map([['a', defs[0]]]);
-    expect(stripIntentFromToolRegistry(registry, undefined)).toBe(registry);
-  });
-
-  it('registry strip returns a NEW registry with the param removed', () => {
-    const injected = injectIntentParam(mcpDef('search_mcp_docs'));
-    const registry: LCToolRegistry = new Map([['search_mcp_docs', injected]]);
-    const next = stripIntentFromToolRegistry(registry, ['search_mcp_docs']);
-    expect(next).not.toBe(registry);
-    const props = (next?.get('search_mcp_docs')?.parameters as { properties: object }).properties;
-    expect(INTENT_ARG in props).toBe(false);
-    const originalProps = (registry.get('search_mcp_docs')?.parameters as { properties: object })
-      .properties;
-    expect(INTENT_ARG in originalProps).toBe(true);
   });
 });
 

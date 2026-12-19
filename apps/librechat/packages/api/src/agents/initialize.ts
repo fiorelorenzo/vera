@@ -821,9 +821,10 @@ export type InitializedAgent = Agent & {
    * Names of this agent's tools that received the host-injected `intent`
    * param (capability enabled AND opted in AND eligible). Threaded to the
    * tool executor via `configurable` so the arg is stripped before invoking
-   * tools that don't declare it, and stripped from schemas a self-spawn
-   * child or PTC sandbox inherits. SDK-native intent schemas are the tools'
-   * own and are never listed here.
+   * tools that don't declare it, and stripped from schemas the PTC sandbox
+   * inherits. A subagent keeps the label on its own tools, deferred ones
+   * included. SDK-native intent schemas are the tools' own and are never
+   * listed here.
    */
   intentToolNames?: string[];
   /** Marker-verified tool names whose model-authored intent labels are safe compaction guidance. */

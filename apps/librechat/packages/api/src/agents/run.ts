@@ -122,7 +122,6 @@ import {
 } from './files/runtime';
 import { resolveToolApprovalPolicy, exemptAskUserQuestionFromApproval } from '~/agents/hitl/policy';
 import { applyCustomHandoffPromptKeyCompatibility } from '~/agents/handoffPromptKeyCompatibility';
-import { stripIntentFromToolRegistry, stripIntentFromToolDefinitions } from '~/agents/intent';
 import { createAgentToolApprovalSession, bindRunToolApprovalSession } from './hitl/modes';
 import { resolveConfigHeaders, resolveModelHeaders, mergeHeaders } from '~/utils/headers';
 import { createSdkAgentRun, resolveSdkAgentBinding, SdkAgentRuntimeError } from './sdk';
@@ -503,8 +502,6 @@ type RunAgent = Omit<Agent, 'tools'> & {
   mcpToolAliases?: MCPToolAlias[];
   /** Names of tools injected with the `run_in_background` param (excluded from eager execution). */
   backgroundToolNames?: string[];
-  /** Names of tools with the host-injected `intent` param (stripped from self-spawn inputs). */
-  intentToolNames?: string[];
   /** Marker-verified tool names whose intent labels are safe compaction guidance. */
   semanticIntentToolNames?: string[];
   /**
@@ -2069,16 +2066,6 @@ function buildIsolatedAgentInputs(
       child.backgroundToolNames,
     );
   }
-  if ((child.intentToolNames?.length ?? 0) > 0) {
-    childInputs.toolDefinitions = stripIntentFromToolDefinitions(
-      childInputs.toolDefinitions,
-      child.intentToolNames,
-    );
-    childInputs.toolRegistry = stripIntentFromToolRegistry(
-      childInputs.toolRegistry,
-      child.intentToolNames,
-    );
-  }
   childInputs.toolDefinitions = shareDeferredDefinitions(
     childInputs.toolDefinitions,
     childInputs.toolRegistry,
@@ -2110,18 +2097,19 @@ function buildSubagentConfigs(
     countSubagentConfig(state);
     /**
      * Self-spawn reuses the parent's AgentInputs. When the parent has
-     * background or host-injected intent tools, provide a sanitized copy so
-     * the isolated child — which runs the direct/child-graph path rather
-     * than the host interceptors — doesn't advertise `run_in_background` /
-     * `check_background_task` or an injected `intent` param its direct tool
-     * invocations would forward to tools that never declared it. The
-     * resolver keeps a provided `agentInputs` even with `self: true`.
+     * background tools, provide a sanitized copy so the isolated child —
+     * which runs the direct/child-graph path rather than the host
+     * interceptors — doesn't advertise `run_in_background` /
+     * `check_background_task`. The resolver keeps a provided `agentInputs`
+     * even with `self: true`. The injected `intent` label stays: the host
+     * executor strips it before invoking a tool that did not declare it, in a
+     * child as in the parent, and a child that discovers a deferred tool must
+     * bind the same schema the parent would.
      */
     const hasBackground = detachedTasksEnabled || (agent.backgroundToolNames?.length ?? 0) > 0;
-    const hasInjectedIntent = (agent.intentToolNames?.length ?? 0) > 0;
-    const sanitizedToolRegistry = stripIntentFromToolRegistry(
-      stripBackgroundFromToolRegistry(agentInput.toolRegistry, agent.backgroundToolNames),
-      agent.intentToolNames,
+    const sanitizedToolRegistry = stripBackgroundFromToolRegistry(
+      agentInput.toolRegistry,
+      agent.backgroundToolNames,
     );
     configs.push({
       self: true,
@@ -2130,17 +2118,14 @@ function buildSubagentConfigs(
       description: `Spawn ${selfName} in an isolated context to handle a focused subtask. Verbose tool output stays in the child's context; only a summary returns.`,
       /** Self-spawn reuses the parent's config, so mirror the parent's recursion limit. */
       maxTurns: resolveSubagentMaxTurns(agentsEConfig, agent),
-      ...(hasBackground || hasInjectedIntent
+      ...(hasBackground
         ? {
             agentInputs: {
               ...agentInput,
               toolDefinitions: shareDeferredDefinitions(
-                stripIntentFromToolDefinitions(
-                  stripBackgroundFromToolDefinitions(
-                    agentInput.toolDefinitions,
-                    agent.backgroundToolNames,
-                  ),
-                  agent.intentToolNames,
+                stripBackgroundFromToolDefinitions(
+                  agentInput.toolDefinitions,
+                  agent.backgroundToolNames,
                 ),
                 sanitizedToolRegistry,
               ),
