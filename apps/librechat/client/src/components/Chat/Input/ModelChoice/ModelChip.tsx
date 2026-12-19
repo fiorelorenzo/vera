@@ -136,7 +136,7 @@ export default function ModelChip({
             <CircleAlert className="text-status-warning size-3.5 shrink-0" aria-hidden="true" />
           )}
           {!saving && needsPlan == null && <ProviderGlyph className="size-3.5" choice={current} />}
-          <span className="max-w-[12rem] min-w-0 truncate max-sm:sr-only">{inUse.label}</span>
+          <span className="max-w-[7rem] min-w-0 truncate sm:max-w-[12rem]">{inUse.label}</span>
           {needsPlan != null && (
             <span className="sr-only">{localize('com_ui_model_choice_needs_account_short')}</span>
           )}

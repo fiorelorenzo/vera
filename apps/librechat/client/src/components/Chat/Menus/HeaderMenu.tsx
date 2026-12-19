@@ -3,11 +3,12 @@ import * as Ariakit from '@ariakit/react';
 import { PermissionTypes, Permissions } from 'librechat-data-provider';
 import { DropdownPopup, TooltipAnchor, Button } from '@librechat/client';
 import { BookmarkFilledIcon, BookmarkIcon } from '@radix-ui/react-icons';
-import { Ellipsis, PlusCircle, ChartNoAxesGantt } from 'lucide-react';
+import { Ellipsis, Globe, PlusCircle, ChartNoAxesGantt } from 'lucide-react';
 import type { TStartupConfig } from 'librechat-data-provider';
 import type { TraceControl } from '~/components/Chat/Trace';
 import type * as t from '~/common';
 import useBookmarksAccess from '~/hooks/Chat/useBookmarksAccess';
+import { useBrowserLive } from '~/components/Chat/BrowserPanel/BrowserLiveContext';
 import { usePullRequestMenu } from '~/components/Chat/PullRequest';
 import useBookmarkItems from '~/hooks/Sharing/useBookmarkItems';
 import useMultiConvo from '~/hooks/Conversations/useMultiConvo';
@@ -47,6 +48,7 @@ export default function HeaderMenu({
     permissionType: PermissionTypes.MULTI_CONVO,
     permission: Permissions.USE,
   });
+  const browserLive = useBrowserLive();
   const pullRequest = usePullRequestMenu(pullRequestConversationId ?? '');
   const multiConvo = useMultiConvo();
   const bookmarks = useBookmarkItems({ enabled: hasAccessToBookmarks === true });
@@ -98,6 +100,16 @@ export default function HeaderMenu({
       label: localize('com_ui_trace_view'),
       icon: <ChartNoAxesGantt className="text-text-secondary size-4" />,
       onClick: trace.open,
+    });
+  }
+
+  /** The header's own Browser button is desktop only; a phone opens the same panel from here. */
+  if (browserLive != null) {
+    pushGroup({
+      id: 'header-browser',
+      label: localize('com_ui_browser_live_button'),
+      icon: <Globe className="text-text-secondary size-4" />,
+      onClick: browserLive.toggle,
     });
   }
 

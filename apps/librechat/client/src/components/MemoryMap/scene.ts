@@ -1,7 +1,7 @@
 import { boundsOf, layoutForce, layoutRings, packCircles } from './layout';
 import type { Bounds } from './layout';
 import type { MemoryType } from '../MemoryBrowser/types';
-import { NO_THEME } from './types';
+import { NO_THEME, themeLabel } from './types';
 import type { MapLevel, MapMemory, MapTheme, ThemeEntitiesAnswer, ThemesAnswer } from './types';
 
 /**
@@ -55,6 +55,8 @@ export type Scene = {
 /** What the scenes say, already in the person's words: the map draws no string of its own. */
 export type SceneText = {
   noTheme: string;
+  /** What the bank's catch-all "placeholder" theme is called to the person. */
+  otherTheme: string;
   themeDetail: (theme: { memories: number; entities: number }) => string;
   themeSub: (memories: number) => string;
   entityDetail: (mentions: number) => string;
@@ -85,7 +87,7 @@ export function themesScene(answer: ThemesAnswer, text: SceneText, place = true)
     colour: number;
   }[] = answer.themes.map((theme: MapTheme) => ({
     id: theme.id,
-    label: theme.name,
+    label: themeLabel(theme.name, text.otherTheme),
     memories: theme.memories,
     entities: theme.entities,
     colour: colourOfId(theme.id),

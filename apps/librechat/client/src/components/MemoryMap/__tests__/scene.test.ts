@@ -14,6 +14,7 @@ import type { SceneText } from '../scene';
 import type { ThemeEntitiesAnswer, ThemesAnswer } from '../types';
 
 const text: SceneText = {
+  otherTheme: 'Altro',
   noTheme: 'Senza tema',
   themeDetail: (t) => `${t.memories} ricordi, ${t.entities} persone`,
   themeSub: (n) => `${n} ricordi`,
@@ -62,6 +63,16 @@ describe('themesScene', () => {
 
     expect(grey).toMatchObject({ label: 'Senza tema', colour: GREY });
     expect(scene.nodes.filter((n) => n.colour === GREY)).toHaveLength(1);
+  });
+
+  it('never names an island "placeholder": the bank\'s catch-all theme reads as Altro', () => {
+    const scene = themesScene(
+      { ...answer, themes: [...answer.themes, theme('th-p', 'placeholder', 11650)] },
+      text,
+    );
+
+    expect(scene.nodes.map((n) => n.label)).toContain('Altro');
+    expect(scene.nodes.map((n) => n.label)).not.toContain('placeholder');
   });
 
   it('draws no grey island when nothing is left over', () => {

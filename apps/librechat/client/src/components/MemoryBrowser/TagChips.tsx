@@ -6,12 +6,13 @@ import { cleanMemoryText } from './text';
 import type { MemoryTag } from './types';
 
 /** The tag prefixes the full list groups by, in the order it shows them; anything else is `other`. */
-const GROUPS = ['client', 'project', 'role', 'other'] as const;
+const GROUPS = ['client', 'project', 'machine', 'role', 'other'] as const;
 type Group = (typeof GROUPS)[number];
 
 const GROUP_LABEL_KEY: Record<Group, TranslationKeys> = {
   client: 'com_memory_tag_group_client',
   project: 'com_memory_tag_group_project',
+  machine: 'com_memory_tag_group_machine',
   role: 'com_memory_tag_group_role',
   other: 'com_memory_tag_group_misc',
 };
@@ -29,8 +30,18 @@ function groupOf(tag: string): Group {
 }
 
 /** The value a chip shows: the tag without the prefix its group already names. */
-const labelOf = (tag: string, group: Group) =>
-  cleanMemoryText(group === 'other' ? tag : tag.slice(tag.indexOf(':') + 1));
+const labelOf = (tag: string, group: Group) => {
+  if (group === 'other') {
+    return cleanMemoryText(tag);
+  }
+  const value = cleanMemoryText(tag.slice(tag.indexOf(':') + 1));
+  /** A client or project is a slug (`sencare`, `rebase-hub`): read as a name. A machine keeps the name it was given. */
+  if (group === 'machine') {
+    return value;
+  }
+  const words = value.replace(/[-_]+/g, ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
 
 function Chip({
   tag,
@@ -46,6 +57,8 @@ function Chip({
   /** Two tags of the archive would read the same without their prefix (`client:acme`, `project:acme`): show the whole tag. */
   full?: boolean;
 }) {
+  const localize = useLocalize();
+  const group = groupOf(tag);
   return (
     <button
       type="button"
@@ -61,7 +74,11 @@ function Chip({
           : 'border-border-medium bg-presentation hover:bg-surface-hover',
       )}
     >
-      <span className="truncate">{full ? cleanMemoryText(tag) : labelOf(tag, groupOf(tag))}</span>
+      <span className="truncate">
+        {full && group !== 'other'
+          ? `${localize(GROUP_LABEL_KEY[group])}: ${labelOf(tag, group)}`
+          : labelOf(tag, group)}
+      </span>
       <span className="text-text-secondary text-xs font-semibold tabular-nums">{count}</span>
     </button>
   );
