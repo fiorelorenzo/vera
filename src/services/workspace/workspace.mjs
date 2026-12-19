@@ -26,6 +26,10 @@ export const DEFAULTS = {
   // A file saved by the browser guard (`save`): the bytes come over HTTP from a browser mount, never through a tool result, so they are not held to the MCP caps.
   maxSaveBytes: 25 * 1024 * 1024,
   trashDays: 30,
+  // How long a voice's own write waits for its own run to end (see `ownRunEnded`): the run's remaining time plus `runSettleMs` for the kill, the log, the removal of the container and the settling of the
+  // snapshot, and never more than `runWaitMs`. The cap is what a tool call is worth holding: a run may be allowed far longer, and the voice is told to come back rather than the call hanging past it.
+  runWaitMs: 120_000,
+  runSettleMs: 15_000,
   listLimit: 1000,
   searchLimit: 100,
   searchFiles: 5000,
@@ -76,13 +80,39 @@ const hasTwoNames = (st) => st?.isFile() && st.nlink > 1;
 const LINKED = "that file is hard-linked to another name: it is refused like a symlink";
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 
-export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxTextBytes = DEFAULTS.maxTextBytes, maxBinaryBytes = DEFAULTS.maxBinaryBytes, maxImageBytes = DEFAULTS.maxImageBytes, maxSaveBytes = DEFAULTS.maxSaveBytes, trashDays = DEFAULTS.trashDays, now = Date.now }) {
+export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxTextBytes = DEFAULTS.maxTextBytes, maxBinaryBytes = DEFAULTS.maxBinaryBytes, maxImageBytes = DEFAULTS.maxImageBytes, maxSaveBytes = DEFAULTS.maxSaveBytes, trashDays = DEFAULTS.trashDays, runWaitMs = DEFAULTS.runWaitMs, runSettleMs = DEFAULTS.runSettleMs, now = Date.now }) {
   mkdirSync(dir, { recursive: true });
   const root = realpathSync(dir);
   // The voices (`<user id>/<voice>`) that have a sandbox run in progress: code in a container is writing their folder, and can swap a folder for a symlink between the service's check and its use of
   // a path. Every tool that names such a folder is refused (409) until the run is settled, so no check-then-use of a path races the run.
-  const running = new Set();
+  // Each has the promise that settles when the run is settled (`ended`, resolved by `finish`) and when it must be over by (`endsBy`, `Infinity` when unknown).
+  const running = new Map();
   const busy = (caller, voice) => running.has(`${caller.userId}/${voice}`);
+  const leave = (key) => {
+    const entry = running.get(key);
+    running.delete(key);
+    entry?.finish();
+  };
+
+  /**
+   * A write a voice makes while its own run goes (the model sent `workspace_run` and `workspace_write` in one step) waits for that run to end instead of failing at once. The wait is for the run's
+   * settling (`endRun`: its output synced back and the trash filled), so the write lands after the run's own changes and neither clobbers the other; the folder is never open to a tool while the container
+   * may write it. Only a voice's own mutating calls wait: a read and the person on the Files page are still refused at once (the page must not hang, and a read has nothing to wait for).
+   * @returns {Promise<null | { ok: false, status: 409, error: string }>} null when there is no run or it ended in time
+   */
+  async function ownRunEnded(caller) {
+    if (typeof caller?.userId !== "string" || !caller.voice) return null;
+    const entry = running.get(`${caller.userId}/${caller.voice}`);
+    if (!entry) return null;
+    const waitMs = Math.max(0, Math.min(runWaitMs, entry.endsBy - Date.now() + runSettleMs));
+    const started = Date.now();
+    let timer;
+    const ended = await Promise.race([entry.ended.then(() => true), new Promise((done) => (timer = setTimeout(done, waitMs, false)))]);
+    clearTimeout(timer);
+    if (ended) return null;
+    const seconds = Math.max(1, Math.round((Date.now() - started) / 1000));
+    return { ok: false, status: 409, error: `409: this voice's own run is still in progress and its files are in use; waited about ${seconds} s for it to end: try again when it has ended` };
+  }
 
   /**
    * Where `path` is for this caller, with every existing component checked not to be a symlink.
@@ -310,6 +340,8 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
     },
 
     async write(caller, { path, content, encoding } = {}) {
+      const waited = await ownRunEnded(caller);
+      if (waited) return waited;
       const target = await resolve(caller, path, { allowEmpty: false });
       if (!target.ok) return target;
       const data = decode(content, encoding);
@@ -325,6 +357,8 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
       if (!caller?.voice) return fail("a file is saved into a voice's folder");
       if (!Buffer.isBuffer(buffer)) return fail("no content");
       if (buffer.length > maxSaveBytes) return { ok: false, status: 413, error: `a saved file is capped at ${maxSaveBytes} bytes` };
+      const waited = await ownRunEnded(caller);
+      if (waited) return waited;
       const target = await resolve(caller, path, { allowEmpty: false });
       if (!target.ok) return target;
       if (target.st && !overwrite) return { ok: false, status: 409, error: `${shownPath(caller, target.voice, target.segs)} already exists: save under another name, or say overwrite to replace it (the old file goes to the trash)` };
@@ -334,6 +368,8 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
 
     async edit(caller, { path, find, replace } = {}) {
       if (typeof find !== "string" || find === "" || typeof replace !== "string") return fail("find (not empty) and replace must be strings");
+      const waited = await ownRunEnded(caller);
+      if (waited) return waited;
       const target = await resolve(caller, path, { allowEmpty: false });
       if (!target.ok) return target;
       if (!target.st) return fail("not found");
@@ -351,6 +387,8 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
     },
 
     async move(caller, { from, to } = {}) {
+      const waited = await ownRunEnded(caller);
+      if (waited) return waited;
       const a = await resolve(caller, from, { allowEmpty: false });
       if (!a.ok) return a;
       const b = await resolve(caller, to, { allowEmpty: false });
@@ -368,6 +406,8 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
     },
 
     async delete(caller, { path } = {}) {
+      const waited = await ownRunEnded(caller);
+      if (waited) return waited;
       const r = await resolve(caller, path, { allowEmpty: false });
       if (!r.ok) return r;
       if (!r.st) return fail("not found");
@@ -436,6 +476,8 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
 
     /** Puts a trashed item back where it was (a voice restores only from its own trash). The place must be free. */
     async restore(caller, { id, voice: named } = {}) {
+      const waited = await ownRunEnded(caller);
+      if (waited) return waited;
       const r = await resolve(caller, "");
       if (!r.ok) return r;
       const voice = caller.voice ?? named;
@@ -461,13 +503,15 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
      * Files page runs nothing), for a person at their quota, and for a home still over `homeBytes` after its caches are cleared.
      * @returns {Promise<{ ok: true, run: { files: string, home: string, voice: string, person: string, snap: string, manifest: Map<string, object> } } | { ok: false, error: string }>}
      */
-    async beginRun(caller, { homeBytes }) {
+    async beginRun(caller, { homeBytes, seconds }) {
       if (!caller?.voice) return fail("a run belongs to a voice");
       if (typeof caller.userId !== "string" || !PERSON.test(caller.userId)) return fail("this person has no workspace a run can use");
       if (!VOICE.test(caller.voice)) return fail("no voice folder");
       const key = `${caller.userId}/${caller.voice}`;
       if (running.has(key)) return fail("a run of this voice is still going");
-      running.add(key);
+      let finish;
+      const ended = new Promise((done) => (finish = done));
+      running.set(key, { ended, finish, endsBy: seconds === undefined ? Infinity : Date.now() + seconds * 1000 });
       try {
         const r = await resolve(caller, "", { duringRun: true });
         if (!r.ok) throw r;
@@ -496,7 +540,7 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
           throw fsFail(error);
         }
       } catch (refusal) {
-        running.delete(key);
+        leave(key);
         return refusal?.ok === false ? refusal : fsFail(refusal);
       }
     },
@@ -520,7 +564,7 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
       } catch (error) {
         return { ...fsFail(error), snapshot: run.snap };
       } finally {
-        running.delete(run.key);
+        leave(run.key);
       }
     },
 
