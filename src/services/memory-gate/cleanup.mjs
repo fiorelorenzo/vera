@@ -31,6 +31,8 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { consolidateFacts } from "./consolidate.mjs";
 import { confirmedChecker, findConflicts } from "./conflicts.mjs";
+import { findLibraryConflicts } from "./library-conflicts.mjs";
+import { reconcileRuleRecords } from "./library-answers.mjs";
 import { mapThemesOffThread } from "./themes.mjs";
 
 export const CLEANUP_LIMITS = Object.freeze({
@@ -218,16 +220,16 @@ export async function listAll(call, path, { query, key, page }) {
   }
 }
 
-const emptyCounts = () => ({ duplicates: 0, incomplete: 0, stale: 0, merged: 0, mergedInto: 0, narration: 0, themes: 0, themesCreated: 0, themesMerged: 0, themesRenamed: 0, themeEntities: 0, themeMemories: 0, memoriesUnthemed: 0, themesPending: 0, themeModelCalls: 0, conflictsFound: 0, conflictsSettled: 0, conflictPairsJudged: 0, conflictModelCalls: 0, conflictPairsPending: 0, modelsRefreshed: 0, modelsRemoved: 0, operationsRemoved: 0, consolidationRecovered: 0 });
+const emptyCounts = () => ({ duplicates: 0, incomplete: 0, stale: 0, merged: 0, mergedInto: 0, narration: 0, themes: 0, themesCreated: 0, themesMerged: 0, themesRenamed: 0, themeEntities: 0, themeMemories: 0, memoriesUnthemed: 0, themesPending: 0, themeModelCalls: 0, conflictsFound: 0, conflictsSettled: 0, conflictPairsJudged: 0, conflictModelCalls: 0, conflictPairsPending: 0, libraryCandidates: 0, libraryPairsJudged: 0, libraryModelCalls: 0, libraryProposals: 0, libraryQuestions: 0, libraryPending: 0, libraryNoVerdict: 0, modelsRefreshed: 0, modelsRemoved: 0, operationsRemoved: 0, consolidationRecovered: 0 });
 
 /**
  * One pass over `bank`. Each step runs even when an earlier one failed; a failed step is a line in `errors` and makes the outcome `partial`
  * (`failed` when every step failed). A bank Hindsight does not have (a person who never retained anything) is a pass with nothing to do.
- * A run never retries an operation (see the header). `callModel` is the memory model (`memory-model.mjs`); without it the merge and themes steps are skipped. `themes` is the catalogue's store (`themes.mjs`); without it the themes step is skipped. `conflicts` is the conflict records' store (`conflicts.mjs`); without it the conflict step is skipped and no memory counts as confirmed.
+ * A run never retries an operation (see the header). `callModel` is the memory model (`memory-model.mjs`); without it the merge and themes steps are skipped. `themes` is the catalogue's store (`themes.mjs`); without it the themes step is skipped. `conflicts` is the conflict records' store (`conflicts.mjs`); without it the conflict step is skipped and no memory counts as confirmed. `library` is the gate's client of the skills service (`library-client.mjs`): with it and the memory model the memories are also compared with the rules and skills that reach the archive (`library-conflicts.mjs`; `group` says the archive is the group's, compared with the team's skills), and a rule proposal the person decided on the rules page closes its record.
  *
  * @returns {Promise<{ bank: string, trigger: string, startedAt: string, finishedAt: string, outcome: "done"|"partial"|"failed", counts: object, remaining: number, errors: string[] }>}
  */
-export async function cleanBank({ hindsightUrl, hindsightKey, bank, trigger, staleExperienceDays, callModel = null, themes = null, conflicts = null, now = Date.now, limits = CLEANUP_LIMITS, log = () => {} }) {
+export async function cleanBank({ hindsightUrl, hindsightKey, bank, trigger, staleExperienceDays, callModel = null, themes = null, conflicts = null, library = null, group = false, now = Date.now, limits = CLEANUP_LIMITS, log = () => {} }) {
   const call = bankClient({ hindsightUrl, hindsightKey, bank });
   const startedAt = now();
   const counts = emptyCounts();
@@ -293,6 +295,13 @@ export async function cleanBank({ hindsightUrl, hindsightKey, bank, trigger, sta
     }
   });
 
+  // A rule proposal the person decided on the rules page: approved closes its record, refused invalidates the memory it was about (with an undo).
+  if (conflicts && library && !group) {
+    await step("rule proposals", async () => {
+      await reconcileRuleRecords({ store: conflicts, call, bank, library, now, log });
+    });
+  }
+
   let listed = null;
   let planned = new Set();
   let invalidated = new Set();
@@ -338,6 +347,16 @@ export async function cleanBank({ hindsightUrl, hindsightKey, bank, trigger, sta
       const done = await findConflicts({ call, callModel, facts: listed.filter((f) => !gone.has(f.id)), store: conflicts, bank, seeds: mergeConflicts, isConfirmed, now, log });
       Object.assign(counts, done.counts);
       for (const id of done.invalidated) invalidated.add(id);
+      if (done.failures.length > 0) throw new Error(`${done.failures.length} call(s) failed, the first: ${done.failures[0]}`);
+    });
+  }
+
+  // Memories against the rules and skills that reach the archive: a proposal to change a rule, or a question about a skill. Bounded like the steps above (a cap of model calls a run).
+  if (callModel && conflicts && library && listed) {
+    await step("rules and skills", async () => {
+      const gone = new Set([...planned, ...invalidated]);
+      const done = await findLibraryConflicts({ callModel, facts: listed.filter((f) => !gone.has(f.id)), store: conflicts, bank, group, library, now, log });
+      Object.assign(counts, done.counts);
       if (done.failures.length > 0) throw new Error(`${done.failures.length} call(s) failed, the first: ${done.failures[0]}`);
     });
   }

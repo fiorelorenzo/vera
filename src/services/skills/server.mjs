@@ -25,6 +25,7 @@ import { createService } from "./service.mjs";
 import { serveMcp } from "./mcp-http.mjs";
 import { createTeamRoutes } from "./team-http.mjs";
 import { createLibraryRoutes } from "./library-http.mjs";
+import { createMaintenanceRoutes } from "./maintenance-http.mjs";
 import { collectUsage } from "./usage.mjs";
 import { buildCatalog } from "./catalog.mjs";
 import { PRODUCT_REPO_ROOT } from "../../tenant/skill-trees.mjs";
@@ -114,6 +115,9 @@ const teamRoutes = createTeamRoutes({
 // Each person's own library, for the person the identity names.
 const libraryRoutes = createLibraryRoutes({ store: service.store, authorize: named, usage: ({ key, days }) => collectUsage({ mongo, days, userKey: key }), log, repoRoot: PRODUCT_REPO_ROOT });
 
+// What the memory gate's cleanup asks: a person's rules and skills in full, a proposal opened as the cleanup, and the edit a person's answer makes (the gate holds this service's bearer, never an identity).
+const maintenanceRoutes = createMaintenanceRoutes({ store: service.store, log });
+
 const server = serveMcp({
   port: tenant.skills.port,
   token,
@@ -121,7 +125,7 @@ const server = serveMcp({
   tools: service.tools.definitions,
   call: service.tools.call,
   status: () => service.status(),
-  http: async (req, res) => (await libraryRoutes(req, res)) || teamRoutes(req, res),
+  http: async (req, res) => (await libraryRoutes(req, res)) || (await maintenanceRoutes(req, res)) || teamRoutes(req, res),
   onListening: (addr) => log({ level: "info", msg: "skills MCP server listening", host: addr.address, port: addr.port, dir }),
 });
 

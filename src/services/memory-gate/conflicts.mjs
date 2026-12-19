@@ -26,6 +26,7 @@ import { join } from "node:path";
 import { Worker } from "node:worker_threads";
 import { normalizeFact } from "./cleanup.mjs";
 import { CONSOLIDATED_STRATEGY, candidatePairs, ensureConsolidatedStrategy, entitiesOf, toolInput, wordsOf } from "./consolidate.mjs";
+import { answerLibraryConflict, kindOf } from "./library-answers.mjs";
 
 const timeOf = (value) => {
   const ms = Date.parse(value ?? "");
@@ -320,8 +321,8 @@ export async function findConflicts({ call, callModel, facts, store, bank, seeds
   const firstRun = !store.exists(bank);
   const settleCap = firstRun ? limits.firstRunSettleLimit : limits.settlePerRun;
 
-  // A side invalidated or merged since the record was made: nothing left to ask.
-  const goneSides = (record) => record.state === "open" && (!byId.has(record.a.id) || !byId.has(record.b.id));
+  // A side invalidated or merged since the record was made: nothing left to ask. A question about a rule or a skill has one memory only (`a`); the other side is a text of the library.
+  const goneSides = (record) => record.state === "open" && (!byId.has(record.a.id) || (kindOf(record) === "memory" && !byId.has(record.b.id)));
   if (!dryRun && Object.values(store.read(bank).records).some(goneSides)) {
     store.update(bank, (data) => {
       for (const record of Object.values(data.records)) {
@@ -485,7 +486,8 @@ export function isInOpenConflict(store, bank, memoryIds) {
   const wanted = new Set(memoryIds);
   const out = new Map();
   for (const record of Object.values(store.read(bank).records)) {
-    if (record.state !== "open") continue;
+    // Only a pair of memories is marked in a recall: a memory that contradicts a rule or a skill is a question for the Maintenance tab and the rules page, not a reason for a voice to stop.
+    if (record.state !== "open" || kindOf(record) !== "memory") continue;
     for (const id of [record.a.id, record.b.id]) {
       if (!wanted.has(id)) continue;
       if (!out.has(id)) out.set(id, []);
@@ -495,13 +497,27 @@ export function isInOpenConflict(store, bank, memoryIds) {
   return out;
 }
 
-/** Puts back what the cleanup invalidated for a settled conflict. The record is open again, as a question, and the cleanup never settles it again. */
+/**
+ * Puts back what the cleanup invalidated for a settled conflict. The record is open again, as a question, and the cleanup never settles it again. The memory a refused rule proposal
+ * invalidated comes back and the record is closed: the proposal is decided and a person says what to do about the rule on the rules page.
+ */
 export async function undoSettled({ store, call, bank, id, by = null, now = Date.now }) {
   const record = store.read(bank).records[id];
   if (!record) throw httpError(404, "no such conflict");
   if (record.state !== "settled" || !record.settled?.invalidated) throw httpError(409, "this conflict was not settled by the cleanup");
   await call("PATCH", `/memories/${encodeURIComponent(record.settled.invalidated)}`, { body: { state: "valid", reason: `restored${by ? ` by ${by}` : ""}: the person undid a cleanup settlement` } });
   const at = new Date(now()).toISOString();
+  if (kindOf(record) === "rule" && record.rule.proposal) {
+    store.update(bank, (data) => {
+      const r = data.records[id];
+      r.state = "answered";
+      r.answer = { kind: "undone", at, by };
+      r.previouslySettled = r.settled;
+      r.settled = undefined;
+      r.updatedAt = at;
+    }, new Date(now()));
+    return;
+  }
   store.update(bank, (data) => {
     const r = data.records[id];
     r.state = "open";
@@ -520,12 +536,14 @@ export async function undoSettled({ store, call, bank, id, by = null, now = Date
  *     stored as a new confirmed memory and both are invalidated. The rewrite is never applied without that yes;
  *   - `own`: `answer.text` is stored as a new confirmed memory and both are invalidated;
  *   - `later`: nothing changes, the question moves to the end of its group.
- * Nothing is deleted; the memory that lost is invalidated with the answer as its reason.
+ * A question about a memory that contradicts a rule or a skill (`kind` `rule` or `skill`) takes its own answers and goes through `library`, the gate's client of the skills service
+ * (`library-answers.mjs`). Nothing is deleted; the memory that lost is invalidated with the answer as its reason.
  */
-export async function answerConflict({ store, call, bank, id, answer, by = null, now = Date.now }) {
+export async function answerConflict({ store, call, bank, id, answer, library = null, by = null, now = Date.now }) {
   const record = store.read(bank).records[id];
   if (!record) throw httpError(404, "no such conflict");
   if (record.state !== "open") throw httpError(409, "this conflict is already closed");
+  if (kindOf(record) !== "memory") return answerLibraryConflict({ store, call, bank, record, answer, library, by, now });
   const at = new Date(now()).toISOString();
   const invalidate = async (memoryId, reason) => {
     try {

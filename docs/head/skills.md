@@ -105,7 +105,7 @@ The head's Skills page lists everything that reaches the signed-in person (the p
   `voices`, the tenant's voice ids), `POST /skills/:name/audience` (`{ voices?, agents?, machines?, why? }`, `machines: null` is every
   machine), `GET /history[?name&machine&file&limit]` (`file`: `rules/<file>.md` or `machines/<id>/notes.md`), `POST /undo` (`{ commit, why? }`), `GET /rules` and `PUT /rules/:file` (`profile.md`,
   `rules.md`, `writing.md`), `GET|PUT /machines/:id/notes`, `GET /proposals[?state=open|approved|refused]` and `POST /proposals/:id`
-  (`{ decision: approve|refuse, why? }`). There is no route to make a proposal (only an agent does) and none for the sources. The service
+  (`{ decision: approve|refuse, why? }`). There is no route to make a proposal (only an agent does, or the memory cleanup when a memory contradicts a rule: its `by` reads "cleanup:<person>", the card says "by the memory cleanup", and the reason names the memory and the rule with the date of each) and none for the sources. The service
   answers `{ ok: false, code, message, problems }`, which passes through with its status; the service's own 401 (the head's bearer
   refused) is a 502, as in the library client. An audience change and an undo reload the head's skills registry at once
   (`checkDeploymentSkillsNow`), so the next list has it.

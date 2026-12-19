@@ -5,6 +5,16 @@
 // nothing but GET: the client it is given refuses any other method.
 //
 //   node src/services/memory-gate/conflicts-dry-run.mjs --bank <id> [--calls N] [--json]
+//   node src/services/memory-gate/conflicts-dry-run.mjs --bank <id> --library [--library-dir <path>] [--calls N] [--json]
+//
+// With `--library` it does the same for the memories against the rules and skills that reach the archive (`library-conflicts.mjs`): a person's bank against their always-on
+// rules, machine notes and library skills, the group bank against the team's skills. It runs the same shortlist and the same model judgement for up to `--calls` batches (6
+// candidates each) and prints, per candidate, the memory (id, date, tags, full text), the passage (file or skill, date, full text), the model's verdict and reason and what a real run
+// would do (open a proposal, ask a question, wait for an open proposal, or nothing) with the rewrite it would propose. It reads the person's rules and skills through the skills service
+// with the gate's bearer exactly as the real run does, but its client refuses every method but GET at the fetch, and it passes no store to write: no proposal, no record, no judged
+// key, no skill edit. The lint's check of a rewrite is itself a POST, so it is not run: a real run may refuse a rewrite the lint dislikes.
+// `--library-dir <path>` reads the same texts straight from a skills working copy (`people/<key>/...`, `team/...`, read only, `library-dir-client.mjs`) instead of through the service, for a service that
+// does not have the maintenance routes yet; the bank's person is resolved the same way and the passages and the shortlist are the same code.
 //
 // It reads the same configuration as the memory gate (`server.mjs`): the tenant, the install's environment, the Hindsight key through the vault reader, the
 // memory model the tenant chose. In the compose install run it inside the gate's container, as that container's `memory-gate` service would run (docs/servers/hindsight.md).
@@ -13,6 +23,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bankClient, listAll, planFacts } from "./cleanup.mjs";
 import { CONFLICT_CLASSES, CONFLICT_LIMITS, confirmedChecker, createConflictStore, findConflicts } from "./conflicts.mjs";
+import { LIBRARY_LIMITS, findLibraryConflicts } from "./library-conflicts.mjs";
 
 const PAGE = 5000;
 const clip = (text, n = 160) => {
@@ -26,6 +37,67 @@ export const readOnly = (call) => async (method, path, options) => {
   if (method !== "GET") throw new Error(`dry run: refused ${method} ${path}`);
   return call(method, path, options);
 };
+
+/** `fetch` that only reads: any other method throws before a request is made. The skills service's client is built over it. */
+export const readOnlyFetch = (fetcher = fetch) => async (url, init = {}) => {
+  const method = String(init.method ?? "GET").toUpperCase();
+  if (method !== "GET") throw new Error(`dry run: refused ${method} ${url}`);
+  return fetcher(url, init);
+};
+
+/**
+ * The memories of `bank` against the rules and skills that reach it, judged and not acted on.
+ *
+ * @param {object} args
+ * @param {(method: string, path: string, options?: object) => Promise<any>} args.call - the bank's REST client (wrapped read-only here).
+ * @param {(request: object) => Promise<object>} args.callModel
+ * @param {ReturnType<typeof createConflictStore>} args.store - only read: the records and the judged pairs a real run would skip.
+ * @param {ReturnType<import("./library-client.mjs").createLibraryClient>} args.library - built over `readOnlyFetch`.
+ * @param {string} args.bank
+ * @param {boolean} [args.group] - the group archive: compared with the team's skills.
+ * @param {number} [args.calls]
+ */
+export async function dryRunLibrary({ call, callModel, store, library, bank, group = false, calls = LIBRARY_LIMITS.callsPerRun, staleExperienceDays = 180, now = Date.now }) {
+  const read = readOnly(call);
+  const facts = [];
+  for (const type of ["world", "experience"]) facts.push(...(await listAll(read, "/memories/list", { query: { type }, key: "items", page: PAGE })));
+  const planned = new Set(planFacts(facts, { now: now(), staleExperienceDays }).map((item) => item.id));
+  const done = await findLibraryConflicts({ callModel, facts: facts.filter((f) => (f.state ?? "valid") === "valid" && !planned.has(f.id)), store, bank, group, library, dryRun: true, now, limits: { ...LIBRARY_LIMITS, callsPerRun: calls } });
+  const count = (outcome) => done.candidates.filter((c) => c.outcome === outcome).length;
+  return {
+    bank,
+    group,
+    candidates: done.candidates,
+    failures: done.failures,
+    summary: { listed: facts.length, passages: done.passages, candidates: done.counts.libraryCandidates, candidatesPending: done.counts.libraryPending, modelCalls: done.counts.libraryModelCalls, wouldProposeRules: count("proposal"), wouldAskQuestions: count("question"), wouldWait: count("waits"), nothing: count("nothing"), noVerdict: done.counts.libraryNoVerdict, questionsSourceNewer: done.candidates.filter((c) => c.outcome === "question" && c.sourceNewer).length },
+  };
+}
+
+/** The library report as text: one block per candidate with both full texts, the verdict and what a real run would do, then the summary. */
+export function formatLibraryReport(report) {
+  const lines = [];
+  report.candidates.forEach((c, n) => {
+    const v = c.verdict;
+    const target = c.source.kind === "rule" ? "rule" : c.source.scope === "team" ? "team skill" : "skill";
+    const what = { proposal: "WOULD OPEN A PROPOSAL to change the rule", question: c.sourceNewer ? `WOULD ASK A QUESTION about the ${target}: the ${target} was changed AFTER the memory was recorded, so the memory is likely out of date; first answer "the memory is out of date", no rewrite proposed` : `WOULD ASK A QUESTION about the ${target}`, waits: "would wait: a proposal about this passage is already open", nothing: "nothing" }[c.outcome];
+    lines.push(`#${n + 1} ${what}  (overlap score ${c.score})`);
+    lines.push(`  memory ${c.memory.id} (${day(c.memory.date)}${c.memory.tags.length ? `, ${c.memory.tags.join(" ")}` : ", no tags"}):`);
+    lines.push(`    ${String(c.memory.text).replace(/\n/g, "\n    ")}`);
+    lines.push(`  passage of ${c.source.kind === "rule" ? `rule ${c.source.name}` : `${c.source.scope === "team" ? "team skill" : "skill"} ${c.source.name}`} (last changed ${day(c.source.date)}):`);
+    lines.push(`    ${String(c.source.passage).replace(/\n/g, "\n    ")}`);
+    lines.push(v ? `  verdict: contradicts=${v.contradicts} sameSubject=${v.sameSubject} bothCanHold=${v.bothCanHold}${v.reason ? `  why: ${v.reason}` : ""}` : "  verdict: NONE, the model skipped this candidate");
+    if (v && v.contradicts && c.outcome === "nothing") lines.push("  refused by the checks: a contradiction needs sameSubject true, bothCanHold false and a different, non-empty rewrite");
+    if (c.replacement) lines.push(`  proposed rewrite of the passage:\n    ${c.replacement.replace(/\n/g, "\n    ")}`);
+    lines.push("");
+  });
+  const s = report.summary;
+  lines.push(`bank ${report.bank} (${report.group ? "group archive, against the team's skills" : "against the person's rules, notes and library skills"}): ${s.listed} facts listed, ${s.passages} passages read, ${s.candidates} candidates shown to the model in ${s.modelCalls} model calls (${s.candidatesPending} more still waiting)`);
+  lines.push(`would open ${s.wouldProposeRules} rule proposals, ask ${s.wouldAskQuestions} questions (${s.questionsSourceNewer} of them because the text is newer than the memory), wait on ${s.wouldWait}; nothing for ${s.nothing}`);
+  lines.push(`the model gave no verdict for ${s.noVerdict} of ${s.candidates} candidates (asked again in a real run)`);
+  for (const failure of report.failures) lines.push(`failed: ${failure}`);
+  lines.push("dry run: nothing was written to Hindsight, to the conflict records or to the skills service (no proposal, no edit); the lint's check of a rewrite was not run.");
+  return lines.join("\n");
+}
 
 /**
  * @param {object} args
@@ -80,9 +152,10 @@ async function main() {
   const argv = process.argv.slice(2);
   const arg = (name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
   const bank = arg("--bank");
-  const calls = arg("--calls") === undefined ? CONFLICT_LIMITS.callsPerRun : Number(arg("--calls"));
+  const library = argv.includes("--library");
+  const calls = arg("--calls") === undefined ? (library ? LIBRARY_LIMITS.callsPerRun : CONFLICT_LIMITS.callsPerRun) : Number(arg("--calls"));
   if (!bank || !Number.isInteger(calls) || calls < 1) {
-    process.stderr.write("usage: conflicts-dry-run.mjs --bank <id> [--calls N] [--json]\n");
+    process.stderr.write("usage: conflicts-dry-run.mjs --bank <id> [--library [--library-dir <path>]] [--calls N] [--json]\n");
     process.exit(2);
   }
   // The imports below read the service's environment as the gate's container gives it (`run-service.mjs`), so they come after it is applied.
@@ -108,7 +181,34 @@ async function main() {
   }
   const call = bankClient({ hindsightUrl: hindsightUrlFor(), hindsightKey: credentialReader(tenant)("HINDSIGHT_API_KEY"), bank });
   const dir = process.env.MEMORY_CLEANUP_DIR ?? join(homedir(), ".local", "state", "vera", tenant.id, "memory-cleanup");
-  const report = await dryRunConflicts({ call, callModel: model.call, store: createConflictStore(join(dir, "conflicts")), bank, calls, staleExperienceDays: cleanupSettings(tenant).staleExperienceDays });
+  const store = createConflictStore(join(dir, "conflicts"));
+  if (library) {
+    const { createLibraryClient } = await import("./library-client.mjs");
+    const { createLibraryDirClient } = await import("./library-dir-client.mjs");
+    const { groupBank, personKeyOfBank } = await import("../../tenant/memory-bank.mjs");
+    const dirArg = arg("--library-dir");
+    if (argv.includes("--library-dir") && !dirArg) {
+      process.stderr.write("dry run: --library-dir needs a path\n");
+      process.exit(2);
+    }
+    if (!dirArg && (!tenant.features.skills || !tenant.skills || !tenant.credentials.SKILLS_API_KEY)) {
+      process.stderr.write("dry run: this installation has no skills service (features.skills and the SKILLS_API_KEY credential)\n");
+      process.exit(1);
+    }
+    const personKeyOf = (named) => personKeyOfBank(tenant, named);
+    const client = dirArg
+      ? createLibraryDirClient({ dir: dirArg, personKeyOf })
+      : createLibraryClient({ url: `http://127.0.0.1:${tenant.skills.port}`, token: () => credentialReader(tenant)("SKILLS_API_KEY"), personKeyOf, fetch: readOnlyFetch() });
+    const group = groupBank(tenant) === bank;
+    if (!group && !client.hasLibrary(bank)) {
+      process.stderr.write(`dry run: ${bank} is neither the group archive nor a person's archive with a library\n`);
+      process.exit(1);
+    }
+    const out = await dryRunLibrary({ call, callModel: model.call, store, library: client, bank, group, calls, staleExperienceDays: cleanupSettings(tenant).staleExperienceDays });
+    process.stdout.write(`${argv.includes("--json") ? JSON.stringify(out, null, 2) : formatLibraryReport(out)}\n`);
+    return;
+  }
+  const report = await dryRunConflicts({ call, callModel: model.call, store, bank, calls, staleExperienceDays: cleanupSettings(tenant).staleExperienceDays });
   process.stdout.write(`${argv.includes("--json") ? JSON.stringify(report, null, 2) : formatReport(report)}\n`);
 }
 

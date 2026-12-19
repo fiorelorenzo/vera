@@ -8,6 +8,7 @@
 // so the contradicting facts are often seen only through an observation. The sources of an observation come with the result only when the call asks for them, so on a bank
 // that has an open conflict the gate asks for them itself and takes them out of the answer again (`stripSources`), leaving the voice the recall it would have had.
 import { isInOpenConflict } from "./conflicts.mjs";
+import { kindOf } from "./library-answers.mjs";
 
 const NOTICE = "Some of these memories belong to a conflict nobody has settled: two memories that cannot both hold. Do not act on a memory with open_conflict_ids. Ask the person which one holds (the question is in open_conflicts), then call answer_memory_conflict with their answer.";
 
@@ -20,7 +21,7 @@ const ANSWERS = Object.freeze({
 });
 
 /** Whether `bank` has an open conflict: the only case in which a recall asks Hindsight for the sources of its observations. */
-export const hasOpenConflicts = (store, bank) => Object.values(store.read(bank).records).some((record) => record.state === "open");
+export const hasOpenConflicts = (store, bank) => Object.values(store.read(bank).records).some((record) => record.state === "open" && kindOf(record) === "memory");
 
 const memoryOf = (side) => ({ id: side.id, text: side.text, date: side.date, tags: side.tags });
 

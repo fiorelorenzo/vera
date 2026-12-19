@@ -9,6 +9,7 @@ import { cleanBank, listBanks, readState, writeState } from "./cleanup.mjs";
 import { cleanupSettings, isDue, nextRun } from "./cleanup-schedule.mjs";
 import { createThemeStore } from "./themes.mjs";
 import { createConflictStore } from "./conflicts.mjs";
+import { groupBank } from "../../tenant/memory-bank.mjs";
 import { join } from "node:path";
 
 /** How often the timer looks at the schedule. */
@@ -20,9 +21,11 @@ export const COOLDOWN_MS = 10 * 60_000;
  * `modelFor(tenant)` is the memory model for the consolidation step (`memory-model.mjs`): `{ call }`, or `{ reason }` when it cannot be called, in which case
  * a run does everything else and says why once in the log. It is asked again on every run, so a memory model changed in Settings applies to the next one.
  *
- * @param {{ hindsightUrl: string, hindsightKey: string, dir: string, loadTenant: () => object, modelFor?: (tenant: object) => { call?: Function, reason?: string }, now?: () => number, log?: (entry: object) => void }} options
+ * `library` is the gate's client of the skills service (`library-client.mjs`), null where the installation has no skills service: the memories are then not compared with rules and skills.
+ *
+ * @param {{ hindsightUrl: string, hindsightKey: string, dir: string, loadTenant: () => object, modelFor?: (tenant: object) => { call?: Function, reason?: string }, library?: object|null, now?: () => number, log?: (entry: object) => void }} options
  */
-export function createCleanupRunner({ hindsightUrl, hindsightKey, dir, loadTenant, modelFor = () => ({ reason: "no memory model is wired" }), now = Date.now, log = () => {} }) {
+export function createCleanupRunner({ hindsightUrl, hindsightKey, dir, loadTenant, modelFor = () => ({ reason: "no memory model is wired" }), library = null, now = Date.now, log = () => {} }) {
   const said = new Set();
   const since = now();
   /** bank -> the promise of its run in progress. */
@@ -51,7 +54,7 @@ export function createCleanupRunner({ hindsightUrl, hindsightKey, dir, loadTenan
       said.add(model.reason);
       log({ level: "warn", msg: "memory cleanup: memories are not merged and themes are not kept", reason: model.reason });
     }
-    const report = await cleanBank({ hindsightUrl, hindsightKey, bank, trigger, staleExperienceDays: own.staleExperienceDays, callModel: model.call ?? null, themes, conflicts, now, log }).catch((err) => ({
+    const report = await cleanBank({ hindsightUrl, hindsightKey, bank, trigger, staleExperienceDays: own.staleExperienceDays, callModel: model.call ?? null, themes, conflicts, library, group: groupBank(tenant) === bank, now, log }).catch((err) => ({
       bank, trigger, startedAt: new Date(now()).toISOString(), finishedAt: new Date(now()).toISOString(), outcome: "failed", counts: {}, remaining: 0, errors: [err.message],
     }));
     // Read again before writing: a run of another bank, or the schedule, may have written meanwhile. Only this run touches this bank's entry.
@@ -131,6 +134,7 @@ export function createCleanupRunner({ hindsightUrl, hindsightKey, dir, loadTenan
     status,
     themes,
     conflicts,
+    library,
     tick,
     startTimer(intervalMs = TICK_MS) {
       timer = setInterval(() => tick().catch((err) => log({ level: "warn", msg: "memory cleanup: the scheduled pass failed", error: err.message })), intervalMs);
