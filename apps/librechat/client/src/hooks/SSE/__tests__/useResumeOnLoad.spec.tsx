@@ -3129,4 +3129,145 @@ describe('useResumeOnLoad', () => {
       ]);
     });
   });
+
+  /**
+   * A resumed run saves its final response just before the server drops the job. A reload that
+   * read history in that gap holds the row the run wrote when it paused (`unfinished`), then
+   * reads the job as done, and never reads history again: the turn would be drawn as cancelled
+   * until the next reload.
+   */
+  describe('a reload that read history before the run saved its final response', () => {
+    const historyKey = [QueryKeys.messages, CONVERSATION_ID];
+    const pausedResponse = {
+      messageId: 'response-paused',
+      parentMessageId: USER_MESSAGE_ID,
+      conversationId: CONVERSATION_ID,
+      isCreatedByUser: false,
+      text: '',
+      unfinished: true,
+    } as TMessage;
+    const finishedResponse = {
+      ...pausedResponse,
+      text: 'the approved tool ran',
+      unfinished: false,
+    } as TMessage;
+
+    /** The paused history is what the reload cached; the query function answers with what the
+     *  server holds by the time the hook asks again. */
+    const renderWithServerHistory = (cached: TMessage[], persisted: () => Promise<TMessage[]>) => {
+      const queryFn = jest.fn(persisted);
+      let client: QueryClient | undefined;
+      const rendered = renderUseResumeOnLoad({
+        getMessages: () => client?.getQueryData<TMessage[]>(historyKey),
+        seedQueryClient: (queryClient) => {
+          client = queryClient;
+          queryClient.setQueryDefaults(historyKey, { queryFn });
+          queryClient.setQueryData(historyKey, cached);
+        },
+      });
+      return { ...rendered, queryFn, history: () => client?.getQueryData<TMessage[]>(historyKey) };
+    };
+
+    beforeEach(() => {
+      mockUseStreamStatus.mockReturnValue({
+        isSuccess: true,
+        isFetching: false,
+        data: { active: false, status: 'complete' },
+      });
+    });
+
+    it('reads history again once the job reads as done, so the finished turn shows', async () => {
+      const user = buildUserMessage(CONVERSATION_ID);
+      const { queryFn, history } = renderWithServerHistory([user, pausedResponse], async () => [
+        user,
+        finishedResponse,
+      ]);
+
+      await waitFor(() => expect(history()).toEqual([user, finishedResponse]));
+      expect(queryFn).toHaveBeenCalledTimes(1);
+    });
+
+    it('reads history once per visit, so a response that really was stopped does not loop', async () => {
+      const user = buildUserMessage(CONVERSATION_ID);
+      const { queryFn, history, rerender } = renderWithServerHistory(
+        [user, pausedResponse],
+        async () => [user, pausedResponse],
+      );
+
+      await waitFor(() => expect(queryFn).toHaveBeenCalledTimes(1));
+      rerender();
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(queryFn).toHaveBeenCalledTimes(1);
+      expect(history()).toEqual([user, pausedResponse]);
+    });
+
+    it('does not read history for an unfinished response a later message follows', async () => {
+      const user = buildUserMessage(CONVERSATION_ID);
+      const followUp = {
+        ...buildUserMessage(CONVERSATION_ID, 'user-message-2'),
+        parentMessageId: pausedResponse.messageId,
+      } as TMessage;
+      const answer = {
+        ...finishedResponse,
+        messageId: 'response-2',
+        parentMessageId: followUp.messageId,
+      } as TMessage;
+      const { queryFn } = renderWithServerHistory(
+        [user, pausedResponse, followUp, answer],
+        async () => [user, pausedResponse, followUp, answer],
+      );
+
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(queryFn).not.toHaveBeenCalled();
+    });
+
+    it('does not read history for a finished turn', async () => {
+      const user = buildUserMessage(CONVERSATION_ID);
+      const { queryFn } = renderWithServerHistory([user, finishedResponse], async () => [
+        user,
+        finishedResponse,
+      ]);
+
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(queryFn).not.toHaveBeenCalled();
+    });
+
+    it('leaves a live job to its stream instead of reading history', async () => {
+      mockUseStreamStatus.mockReturnValue({
+        isSuccess: true,
+        isFetching: false,
+        data: {
+          active: true,
+          status: 'running',
+          createdAt: 4242,
+          streamId: CONVERSATION_ID,
+          resumeState: {
+            aggregatedContent: [{ type: ContentTypes.TEXT, text: 'partial' }],
+            responseMessageId: pausedResponse.messageId,
+            userMessage: { messageId: USER_MESSAGE_ID, conversationId: CONVERSATION_ID },
+          },
+        },
+      });
+      const user = buildUserMessage(CONVERSATION_ID);
+      const { queryFn } = renderWithServerHistory([user, pausedResponse], async () => [
+        user,
+        finishedResponse,
+      ]);
+
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(queryFn).not.toHaveBeenCalled();
+    });
+  });
 });

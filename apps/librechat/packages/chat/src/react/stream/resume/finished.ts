@@ -23,9 +23,33 @@ export type FinishedRunSteers = {
 };
 
 /**
+ * Whether a history ends on a response still marked `unfinished`: a response nothing was sent
+ * after, which the server saved as stopped or paused. For a run that is no longer live that
+ * is either its real end or the row it wrote before it finished.
+ */
+function endsOnUnfinishedResponse(messages: TMessage[] | undefined): boolean {
+  if (messages == null) {
+    return false;
+  }
+  const parentIds = new Set<string>();
+  for (const message of messages) {
+    if (message.parentMessageId != null) {
+      parentIds.add(message.parentMessageId);
+    }
+  }
+  return messages.some(
+    (message) =>
+      message.isCreatedByUser === false &&
+      message.unfinished === true &&
+      !parentIds.has(message.messageId),
+  );
+}
+
+/**
  * Settles what a run that ended while this pane was away left behind: the reveal guard of a
- * queued turn that already landed, steers a terminal drain parked, stale local chips, and the
- * end of a run the pane left mid-stream, read from the history the server persisted.
+ * queued turn that already landed, steers a terminal drain parked, stale local chips, the
+ * history a reload read before the run saved its final response, and the end of a run the pane
+ * left mid-stream, read from the history the server persisted.
  */
 export function settleFinishedRun({
   jotaiStore,
@@ -114,9 +138,18 @@ export function settleFinishedRun({
   };
   /** A run left for a manual send is retired without a read instead of refetching on every
    *  visit; the check repeats after the read, since a receipt can settle meanwhile. */
-  if (detachedRun != null && isDetachedRunManual(jotaiStore.get, conversationId, detachedRun)) {
+  const detachedRunManual =
+    detachedRun != null && isDetachedRunManual(jotaiStore.get, conversationId, detachedRun);
+  if (detachedRunManual) {
     jotaiStore.set(detachedFamily, null);
-  } else if (detachedRun != null) {
+  }
+  /** The history this pane holds may predate the run's end. A response saved as `unfinished` is
+   *  the row a run writes when it pauses for an approval, and the resumed run rewrites it as
+   *  finished just before the server drops the job, so a reload that read history in between
+   *  finds the job done and an `unfinished` row it would draw as cancelled. The server saves the
+   *  final row before the job reads as done, so one read of history, once per visit, shows the
+   *  finished turn; a response that really was stopped reads back the same. */
+  if ((detachedRun != null && !detachedRunManual) || endsOnUnfinishedResponse(getMessages())) {
     cache.reloadMessages(conversationId).then(parkDetachedEnd, () => undefined);
   }
 }
