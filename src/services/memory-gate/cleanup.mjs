@@ -208,7 +208,7 @@ export function bankClient({ hindsightUrl, hindsightKey, bank, timeoutMs = 120_0
   };
 }
 
-async function listAll(call, path, { query, key, page }) {
+export async function listAll(call, path, { query, key, page }) {
   const out = [];
   for (let offset = 0; ; offset += page) {
     const answer = await call("GET", path, { query: { ...query, limit: page, offset } });

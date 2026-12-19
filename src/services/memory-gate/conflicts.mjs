@@ -38,6 +38,8 @@ export const CONFLICT_LIMITS = Object.freeze({
   /** The older neighbours kept for each memory. */
   neighborsPerMemory: 4,
   settlePerRun: 100,
+  /** The first run on an archive (no record file yet) settles this many at most, so what it did can be read before the rest follows. */
+  firstRunSettleLimit: 20,
   maxTextChars: 2000,
   modelTimeoutMs: 120_000,
   /** The wording two memories sharing one rare entity must also share to be a candidate pair (a contradiction rewords little less than a repeat). */
@@ -225,6 +227,10 @@ export function createConflictStore(dir) {
   };
   return {
     dir,
+    /** Whether the archive has a record file yet: false before the first run that found a conflict. */
+    exists(bank) {
+      return readJson(`${safe(bank)}.json`) !== null;
+    },
     /** The whole file of an archive (a fresh object each time). */
     read,
     /** Runs `change(data)` on the archive's data and writes it; returns what `change` returns. */
@@ -286,12 +292,15 @@ export async function findConflicts({ call, callModel, facts, store, bank, seeds
   const failures = [];
   const gone = new Set();
   const stamp = () => new Date(now());
+  const firstRun = !store.exists(bank);
+  const settleCap = firstRun ? limits.firstRunSettleLimit : limits.settlePerRun;
 
-  if (!dryRun) {
-    // A side invalidated or merged since the record was made: nothing left to ask.
+  // A side invalidated or merged since the record was made: nothing left to ask.
+  const goneSides = (record) => record.state === "open" && (!byId.has(record.a.id) || !byId.has(record.b.id));
+  if (!dryRun && Object.values(store.read(bank).records).some(goneSides)) {
     store.update(bank, (data) => {
       for (const record of Object.values(data.records)) {
-        if (record.state === "open" && (!byId.has(record.a.id) || !byId.has(record.b.id))) {
+        if (goneSides(record)) {
           record.state = "settled";
           record.settled = { gone: true, at: stamp().toISOString() };
           record.updatedAt = stamp().toISOString();
@@ -369,7 +378,16 @@ export async function findConflicts({ call, callModel, facts, store, bank, seeds
     }, stamp());
     store.markJudged(bank, batch.map((p) => p.key));
   }
-  if (dryRun) return { counts, proposals, failures, invalidated: new Set() };
+  if (dryRun) {
+    // What the real run would do with them: the same rule, the same cap, in the order it settles.
+    let settling = 0;
+    for (const p of proposals) {
+      p.wouldSettle = p.eligible && !isConfirmed(byId.get(p.a.id)) && settling < settleCap;
+      if (p.wouldSettle) settling += 1;
+      p.wouldInvalidate = p.wouldSettle ? p.a.id : null;
+    }
+    return { counts, proposals, failures, invalidated: new Set(), firstRun, settleCap };
+  }
 
   // Settle what the cleanup may settle: oldest records first, never a confirmed older side, at most `settlePerRun` a run.
   const invalidated = new Set();
@@ -377,7 +395,7 @@ export async function findConflicts({ call, callModel, facts, store, bank, seeds
     .filter((r) => r.state === "open" && r.eligible && !r.undoneAt)
     .sort((p, q) => p.createdAt.localeCompare(q.createdAt));
   for (const record of eligible) {
-    if (invalidated.size >= limits.settlePerRun) break;
+    if (invalidated.size >= settleCap) break;
     const older = byId.get(record.a.id);
     const newer = byId.get(record.b.id);
     if (!older || !newer || isConfirmed(older) || gone.has(older.id) || gone.has(newer.id)) continue;

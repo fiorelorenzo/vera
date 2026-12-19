@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CONFLICT_CLASSES, CONFLICT_LIMITS, answerConflict, confirmMemory, confirmedChecker, createConflictStore, findConflicts, isInOpenConflict, listOpenConflicts, listSettledConflicts, pairKey, planConflictPairs, undoSettled } from "./conflicts.mjs";
+import { dryRunConflicts, formatReport, readOnly } from "./conflicts-dry-run.mjs";
 import { MERGE_TOOL, NARRATION_TOOL, consolidateFacts } from "./consolidate.mjs";
 
 const NOW = Date.parse("2026-12-19T12:00:00Z");
@@ -229,5 +230,54 @@ test("answers: keep one side, both, a rewrite only on a yes, one of the person's
     await answerConflict({ store, call: yes.call, bank: "sam", id: pairKey("a3", "b3"), answer: { kind: "both", applyRewrite: true }, now: () => NOW });
     assert.equal(yes.calls.find((c) => c.method === "POST").body.items[0].content, "Reports run Monday in spring and Friday after");
     assert.deepEqual(yes.patches().map((c) => c.path), ["/memories/a3", "/memories/b3"]);
+  });
+});
+
+/** `n` stale pairs, each of its own subject and wording, every one a settle candidate. */
+const stalePairs = (n) => Array.from({ length: n }, (_, i) => [
+  fact(`o${i}`, `The tok${i}a tok${i}b tok${i}c channel is disconnected`, { entities: `subject${i}`, mentioned_at: ago(10) }),
+  fact(`n${i}`, `The tok${i}a tok${i}b tok${i}c channel is connected again`, { entities: `subject${i}`, mentioned_at: ago(2) }),
+]).flat();
+const allStale = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`o${i}>n${i}`, { class: "stale_state", reason: "reconnected", newerReplacesOlder: true }]));
+
+test("the first run on an archive settles at most 20; the next run settles the rest", async () => {
+  await withStore(async (store) => {
+    const facts = stalePairs(25);
+    const first = fakeBank();
+    const done = await findConflicts(step({ call: first.call, callModel: modelDouble(allStale(25)).callModel, facts, store }));
+    assert.equal(done.counts.conflictsSettled, 20);
+    assert.equal(first.patches().length, 20);
+    const second = fakeBank();
+    const next = await findConflicts(step({ call: second.call, callModel: modelDouble({}).callModel, facts, store }));
+    assert.equal(next.counts.conflictsSettled, 5, "the record file exists now: the normal cap applies");
+  });
+});
+
+test("a dry run lists what it would do and writes nothing: no record, no judged file, no request to Hindsight but a read", async () => {
+  await withStore(async (store) => {
+    const facts = [...stalePairs(25), ...pairOf(90, { olderOver: {}, newerOver: {} })];
+    const requests = [];
+    const call = async (method, path, options) => {
+      requests.push(`${method} ${path}`);
+      if (method !== "GET") throw new Error(`a dry run wrote: ${method} ${path}`);
+      if (path === "/memories/list") return { items: options.query.type === "world" ? facts : [] };
+      return {};
+    };
+    const table = { ...allStale(25), "a90>b90": { class: "detail_mismatch", reason: "two days" } };
+    const report = await dryRunConflicts({ call, callModel: modelDouble(table).callModel, store, bank: "sam", calls: 10, now: () => NOW });
+    assert.deepEqual(report.failures, []);
+    assert.equal(report.summary.contradicting, 26);
+    assert.equal(report.summary.byClass.stale_state, 25);
+    assert.equal(report.summary.byClass.detail_mismatch, 1);
+    assert.equal(report.summary.wouldSettle, 20, "the first run's cap");
+    assert.equal(report.summary.wouldStayOpen, 6);
+    assert.ok(report.proposals.filter((p) => p.wouldSettle).every((p) => p.wouldInvalidate === p.a.id));
+    assert.ok(requests.every((r) => r.startsWith("GET ")));
+    assert.deepEqual(readdirSync(store.dir), [], "no record file, no judged file");
+    const text = formatReport(report);
+    assert.match(text, /WOULD SETTLE: invalidate the older, o\d+/);
+    assert.match(text, /would settle: 20 \(cap 20, the first run on this archive\); would stay open: 6/);
+    assert.ok(text.split("\n").every((l) => l.length < 420));
+    await assert.rejects(readOnly(call)("PATCH", "/memories/x"), /refused PATCH/);
   });
 });
