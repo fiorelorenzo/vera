@@ -1,0 +1,603 @@
+// Memories that cannot both hold. The merge step only looks inside one set of tags and used to keep both states of a changed fact, so two
+// memories of one subject saved under different tags never met and a voice that read both picked one alone. This step (decided 2026-12-19,
+// docs/decisions.md, "Memory and skills") works on one archive's valid facts, across every tag:
+//
+//   - find: each new memory is paired with its nearest older neighbours by the entities and the wording they share, whatever their tags
+//     (`planConflictPairs`, mechanical, in a worker thread). Pairs nobody judged yet are worked through newest first, at most `callsPerRun`
+//     model calls of `pairsPerCall` pairs a run, so an archive of tens of thousands of facts is covered over several runs. A pair the model
+//     judged, contradicting or not, is never asked again (`<bank>.judged.json`). Groups the merge step found contradicting each other join the
+//     pairs first (`seeds`);
+//   - classify: the memory model sorts each pair into stale state, superseded, detail mismatch, real conflict, different context or intent
+//     recorded as a decision, and says which of the two the person cares about first. Every contradicting pair becomes a conflict record in
+//     `<bank>.json` beside the cleanup's state, never in Hindsight, like the themes catalogue; a pair has one record whatever the number of runs;
+//   - settle: only a stale state or a superseded memory that the model says a later one replaces, with dates on both sides that put it later,
+//     is settled by the cleanup: the older side is INVALIDATED (never deleted) with its reason, and `undoSettled` puts it back. Every other
+//     class stays open as a question for the person (`listOpenConflicts`, `answerConflict`);
+//   - confirmed: an answer, or a memory the person confirms, is marked confirmed in the same file. The cleanup never invalidates or merges a
+//     confirmed memory, and a newer memory contradicting it opens a conflict and never wins by recency.
+//
+// The record of a pair, `records[<pair key>]`: `{ id, a, b, class, reason, priority, state, source, eligible, proposedRewrite?, createdAt, updatedAt,
+// settled?, answer?, undoneAt?, deferredAt? }`, where `a` is the older memory and `b` the newer, each `{ id, text, type, date, tags }`; `state` is
+// `open`, `settled` (by the cleanup, or because a side is gone) or `answered` (by the person); `priority` is 0 for what changes how voices act
+// (rules, preferences, decisions, what to ask and what not), 1 for money and dates and 2 for the rest.
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { Worker } from "node:worker_threads";
+import { normalizeFact } from "./cleanup.mjs";
+import { CONSOLIDATED_STRATEGY, candidatePairs, ensureConsolidatedStrategy, entitiesOf, toolInput, wordsOf } from "./consolidate.mjs";
+
+const timeOf = (value) => {
+  const ms = Date.parse(value ?? "");
+  return Number.isNaN(ms) ? null : ms;
+};
+/**
+ * The one date of a memory in this step: when it was recorded (`mentioned_at`, the one the memory page shows as retained), else when Hindsight created it,
+ * else the event date it carries (`date`). Never the later of them: an event date can lie months ahead of the memory that mentions it ("starts in March"),
+ * and the older side of a pair, the one settling invalidates, is the one recorded first. Used for the neighbour order, a/b, the prompt, the record and the settle rule.
+ */
+export const recordedAt = (fact) => timeOf(fact.mentioned_at) ?? timeOf(fact.created_at) ?? timeOf(fact.date);
+
+export const CONFLICT_CLASSES = Object.freeze(["stale_state", "superseded", "detail_mismatch", "real_conflict", "different_context", "intent_decision"]);
+/** The two classes the cleanup settles by itself when dates and text say so. */
+const SETTLED_BY_CLEANUP = new Set(["stale_state", "superseded"]);
+const TOPIC_PRIORITY = { behaviour: 0, money_dates: 1, other: 2 };
+
+export const CONFLICT_LIMITS = Object.freeze({
+  callsPerRun: 30,
+  pairsPerCall: 8,
+  /** The older neighbours kept for each memory. */
+  neighborsPerMemory: 4,
+  settlePerRun: 100,
+  /** The first run on an archive (no record file yet) settles this many at most, so what it did can be read before the rest follows. */
+  firstRunSettleLimit: 20,
+  /** The overlap score (`planConflictPairs`) a pair needs before the cleanup may settle it by itself: stricter than a candidate's (0.6 with one shared entity), so two memories that only share a topic are never settled. */
+  settleMinScore: 0.9,
+  maxTextChars: 2000,
+  modelTimeoutMs: 120_000,
+  /** The wording two memories sharing one rare entity must also share to be a candidate pair (a contradiction rewords little less than a repeat). */
+  minWordsWithEntity: 0.1,
+  minWordsAlone: 0.4,
+  /** Passed on to the shared candidate search of `consolidate.mjs`. */
+  commonEntityShare: 0.05,
+  commonEntityMin: 20,
+  maxPosting: 30,
+});
+
+/** The key of a pair, the same whichever side is named first. */
+export const pairKey = (x, y) => createHash("sha256").update([String(x), String(y)].sort().join("|")).digest("hex").slice(0, 16);
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------
+// Find
+
+function conflictScore(a, b, rare, limits) {
+  let sharedRare = 0;
+  for (const e of a.entities) if (rare.has(e) && b.entities.includes(e)) sharedRare += 1;
+  let shared = 0;
+  for (const w of a.words) if (b.words.has(w)) shared += 1;
+  const words = a.words.size === 0 || b.words.size === 0 ? 0 : shared / (a.words.size + b.words.size - shared);
+  if (sharedRare >= 2) return 1 + words;
+  if (sharedRare === 1 && words >= limits.minWordsWithEntity) return 0.5 + words;
+  if (words >= limits.minWordsAlone) return words;
+  return 0;
+}
+
+/**
+ * The pairs worth showing the model, newest first: each memory with its `neighborsPerMemory` strongest older neighbours, whatever the tags of either.
+ * Pure: the tests call it on rows, the run on what Hindsight listed.
+ *
+ * @param {Array<{ id: string, text: string, fact_type: string, entities?: string|string[], date?: string, mentioned_at?: string }>} facts
+ * @param {object} [options]
+ * @param {Iterable<string>} [options.judged] - pair keys already judged, left out once the neighbours are chosen.
+ * @param {number} [options.limit] - at most this many pairs are returned (`total` says how many there were).
+ * @returns {{ pairs: Array<{ a: string, b: string, score: number }>, total: number }} `a` is the older memory of a pair, `b` the newer.
+ */
+export function planConflictPairs(facts, { judged = [], limit = Infinity, limits = CONFLICT_LIMITS } = {}) {
+  const done = judged instanceof Set ? judged : new Set(judged);
+  const rows = [];
+  const seen = new Set();
+  for (const fact of facts) {
+    if ((fact.fact_type !== "world" && fact.fact_type !== "experience") || seen.has(fact.id)) continue;
+    seen.add(fact.id);
+    rows.push({ id: fact.id, norm: normalizeFact(fact.text), entities: entitiesOf(fact), words: wordsOf(fact.text), seen: recordedAt(fact) ?? 0 });
+  }
+  const { rare, shared } = candidatePairs(rows, limits);
+  /** newer id -> its candidate older neighbours */
+  const byNewer = new Map();
+  for (const [pair, count] of shared) {
+    if (count < 3) continue;
+    const x = rows[Math.floor(pair / rows.length)];
+    const y = rows[pair % rows.length];
+    if (x.norm === y.norm) continue; // a repeat is the merge step's, not a contradiction
+    const xNewer = x.seen !== y.seen ? x.seen > y.seen : x.id > y.id;
+    const [newer, older] = xNewer ? [x, y] : [y, x];
+    const score = conflictScore(older, newer, rare, limits);
+    if (score <= 0) continue;
+    if (!byNewer.has(newer.id)) byNewer.set(newer.id, { seen: newer.seen, list: [] });
+    byNewer.get(newer.id).list.push({ a: older.id, b: newer.id, score });
+  }
+  const out = [];
+  for (const { seen: newerSeen, list } of byNewer.values()) {
+    list.sort((p, q) => q.score - p.score || p.a.localeCompare(q.a));
+    // The neighbours are chosen before the judged pairs are left out, so a memory is compared with the same few however many runs it takes.
+    for (const pair of list.slice(0, limits.neighborsPerMemory)) if (!done.has(pairKey(pair.a, pair.b))) out.push({ ...pair, newerSeen });
+  }
+  out.sort((p, q) => q.newerSeen - p.newerSeen || q.score - p.score || p.b.localeCompare(q.b) || p.a.localeCompare(q.a));
+  return { pairs: out.slice(0, limit).map(({ a, b, score }) => ({ a, b, score })), total: out.length };
+}
+
+/** `planConflictPairs` in a worker thread (`conflict-worker.mjs`): on a large archive it is seconds of CPU, which the gate's event loop must not spend. */
+export function planConflictPairsOffThread(facts, { judged = [], limit = Infinity, limits = CONFLICT_LIMITS } = {}) {
+  const slim = facts.map(({ id, text, fact_type, entities, date, mentioned_at }) => ({ id, text, fact_type, entities, date, mentioned_at }));
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL("./conflict-worker.mjs", import.meta.url), { workerData: { facts: slim, judged: [...judged], limit: Number.isFinite(limit) ? limit : null, limits: { ...limits } } });
+    worker.once("message", resolve);
+    worker.once("error", reject);
+    worker.once("exit", (code) => (code === 0 ? null : reject(new Error(`the conflict worker stopped with code ${code}`))));
+  });
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------
+// Classify
+
+export const CONFLICT_TOOL = Object.freeze({
+  name: "record_conflict_verdicts",
+  description: "One verdict per pair of memories: `no_conflict` (the default) or the class of the contradiction.",
+  input_schema: {
+    type: "object",
+    properties: {
+      verdicts: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            pair: { type: "string", description: "The label of the pair, such as P1." },
+            class: { type: "string", enum: ["no_conflict", ...CONFLICT_CLASSES], description: "no_conflict unless a reader acting on the wrong memory would act wrongly." },
+            sameSubject: { type: "boolean", description: "True only when both memories are about the same thing and the same attribute of it (one trial's end date, one setting, one plan), not merely the same topic." },
+            bothCanHold: { type: "boolean", description: "True when both can be true at once as written, so a reader acting on either would not act wrongly." },
+            newerReplaces: { type: "boolean", description: "True when the later memory states that the earlier one no longer holds, or reports a later state of the same attribute." },
+            clearFromText: { type: "boolean", description: "True when the text itself, not a guess, shows that the earlier memory is out of date." },
+            topic: { type: "string", enum: Object.keys(TOPIC_PRIORITY), description: "behaviour: a rule, a preference, a decision, what to ask or not to ask; money_dates: an amount, a price, a deadline, a date; other." },
+            reason: { type: "string", description: "In one sentence, what cannot hold at once." },
+            rewrite: { type: "string", description: "Only for different_context: one memory that states both, each with the time or the subject it holds for." },
+          },
+          required: ["pair", "class", "sameSubject", "bothCanHold", "newerReplaces", "clearFromText"],
+        },
+      },
+    },
+    required: ["verdicts"],
+  },
+});
+
+const CONFLICT_SYSTEM = [
+  "You review pairs of memories kept by a personal assistant. In each pair A is the memory recorded first and B the one recorded later. Decide whether a reader who acts on one of them would act wrongly because the other says something else.",
+  "The default is no_conflict. Choose it whenever both can be true at once and a reader acting on either would not act wrongly. That is the case when the two describe different dates, periods, items, people or subsets (a list of shifts for one month and another for a different month, two rows of different things),",
+  "when one records an intention, a plan or an idea and the other the event that prompted it or a related fact, when one is a decision or a rule and the other a measurement, an action or an example of it, when one restates or only adds detail to the other, or when they only share a topic.",
+  "Only when a reader could be misled pick one of these classes:",
+  "stale_state (A recorded a state that was true when it was recorded and B shows it changed, such as a channel disconnected and later reconnected, a stopped piece of work that restarted);",
+  "superseded (B is a newer decision, setting, plan or fact that replaces A on the same point);",
+  "detail_mismatch (the same attribute of the same thing has two different values, such as the end date of one trial, one price or one name, and the text does not say which is right);",
+  "real_conflict (the statements cannot both hold and nothing says which is right);",
+  "different_context (they look contradictory and a reader could plausibly apply one where the other holds, but each is true under its own time, person, place or condition);",
+  "intent_decision (they disagree about the same point, one as an intention, a plan or an idea and the other as what was decided).",
+  "Your reason must agree with your class: if it says that both hold together, that there is no real clash, or that they describe different things, the class is no_conflict. When in doubt, choose no_conflict.",
+  "Also answer four facts for every pair, each true or false: sameSubject (the same thing and the same attribute of it, not merely the same topic or product); bothCanHold (both can be true at once as written);",
+  "newerReplaces (B states that A no longer holds, or reports a later state of the same attribute); clearFromText (the text itself, not a guess, shows that A is out of date). Answer false when unsure.",
+  `Answer only by calling ${CONFLICT_TOOL.name}, with one verdict for every pair.`,
+].join(" ");
+
+const dayOf = (fact) => (recordedAt(fact) === null ? "" : new Date(recordedAt(fact)).toISOString().slice(0, 10));
+const line = (tag, fact) => `${tag} [${fact.id}] (${fact.fact_type}${dayOf(fact) ? `, recorded ${dayOf(fact)}` : ""}${(fact.tags ?? []).length > 0 ? `, tags: ${fact.tags.join(" ")}` : ""}) ${String(fact.text).replace(/\s+/g, " ").trim()}`;
+
+/** The request for one batch of pairs: `[{ label, a, b }]` with the facts themselves, the older first. */
+export function conflictRequest(pairs) {
+  const body = pairs.map((p) => `${p.label}\n${line("A", p.a)}\n${line("B", p.b)}`).join("\n\n");
+  return { system: CONFLICT_SYSTEM, messages: [{ role: "user", content: `Pairs:\n\n${body}` }], tools: [CONFLICT_TOOL], toolChoice: CONFLICT_TOOL.name, maxTokens: 4000 };
+}
+
+/**
+ * The verdicts of a model's answer, by pair label: only those the code keeps as contradictions. A verdict the model made `no_conflict`, one about two
+ * different subjects (`sameSubject` not true), and one whose two memories can both hold (`bothCanHold` not false), unless the class is `different_context`,
+ * are no conflict whatever class the model wrote: it is the structured facts that decide, not the class or the reason. `null` when the answer is no list
+ * of verdicts at all (prose, a cut answer): then nothing of the batch is judged.
+ */
+export function checkVerdicts(pairs, input) {
+  if (!Array.isArray(input?.verdicts)) return null;
+  const labels = new Set(pairs.map((p) => p.label));
+  const out = new Map();
+  for (const v of input.verdicts) {
+    const label = String(v?.pair ?? "");
+    if (!labels.has(label) || out.has(label) || !CONFLICT_CLASSES.includes(v?.class)) continue;
+    const signals = { sameSubject: v.sameSubject === true, bothCanHold: v.bothCanHold !== false, newerReplaces: v.newerReplaces === true, clearFromText: v.clearFromText === true };
+    if (!signals.sameSubject || (signals.bothCanHold && v.class !== "different_context")) continue;
+    out.set(label, {
+      class: v.class,
+      signals,
+      priority: Math.min(TOPIC_PRIORITY[v.topic] ?? 2, v.class === "intent_decision" ? 0 : 2),
+      reason: typeof v.reason === "string" ? v.reason.trim().slice(0, 1000) : "",
+      rewrite: v.class === "different_context" && typeof v.rewrite === "string" && v.rewrite.trim() ? v.rewrite.trim().slice(0, 2000) : null,
+    });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------
+// Where it lives
+
+const safe = (bank) => encodeURIComponent(bank);
+const emptyData = (bank) => ({ version: 1, bank, updatedAt: null, records: {}, confirmed: {}, confirmedDocuments: {} });
+
+/**
+ * The conflict records of each archive under `dir`: `<bank>.json` (the records, and what the person confirmed) and `<bank>.judged.json` (the keys of
+ * every pair judged, which only the run reads). Every change goes through `update`, a synchronous read-change-write, so a run and an answer made
+ * meanwhile in the same process never overwrite each other. A file that is missing or does not parse is an archive without conflicts.
+ */
+export function createConflictStore(dir) {
+  const readJson = (name) => {
+    try {
+      return JSON.parse(readFileSync(join(dir, name), "utf8"));
+    } catch {
+      return null;
+    }
+  };
+  const writeJson = (name, value) => {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const tmp = join(dir, `${name}.${process.pid}.tmp`);
+    writeFileSync(tmp, `${JSON.stringify(value)}\n`, { mode: 0o600 });
+    renameSync(tmp, join(dir, name));
+  };
+  const read = (bank) => {
+    const file = readJson(`${safe(bank)}.json`);
+    return file?.version === 1 && typeof file.records === "object" ? { ...emptyData(bank), ...file } : emptyData(bank);
+  };
+  return {
+    dir,
+    /** Whether the archive has a record file yet: false before the first run that found a conflict. */
+    exists(bank) {
+      return readJson(`${safe(bank)}.json`) !== null;
+    },
+    /** The whole file of an archive (a fresh object each time). */
+    read,
+    /** Runs `change(data)` on the archive's data and writes it; returns what `change` returns. */
+    update(bank, change, when = new Date()) {
+      const data = read(bank);
+      const result = change(data);
+      data.updatedAt = when.toISOString();
+      writeJson(`${safe(bank)}.json`, data);
+      return result;
+    },
+    judged(bank) {
+      const keys = readJson(`${safe(bank)}.judged.json`);
+      return new Set(Array.isArray(keys) ? keys : []);
+    },
+    markJudged(bank, keys) {
+      const all = this.judged(bank);
+      for (const key of keys) all.add(key);
+      writeJson(`${safe(bank)}.judged.json`, [...all]);
+    },
+  };
+}
+
+/** Whether the person confirmed a listed fact: by its id, or by the document a confirmed answer was stored under. */
+export function confirmedChecker(store, bank) {
+  const { confirmed, confirmedDocuments } = store.read(bank);
+  return (fact) => Boolean(fact && (confirmed[fact.id] || (fact.document_id && confirmedDocuments[fact.document_id]) || fact.metadata?.confirmed_by_person));
+}
+
+/** Marks a memory as confirmed by the person: no cleanup or merge invalidates or merges it from now on. */
+export function confirmMemory(store, bank, id, { by = null, now = Date.now } = {}) {
+  store.update(bank, (data) => {
+    data.confirmed[id] ??= { at: new Date(now()).toISOString(), by };
+  }, new Date(now()));
+}
+
+const snapshot = (fact, limits) => ({ id: fact.id, text: String(fact.text ?? "").slice(0, limits.maxTextChars), type: fact.fact_type, date: recordedAt(fact) === null ? null : new Date(recordedAt(fact)).toISOString(), tags: [...(fact.tags ?? [])] });
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------
+// The run
+
+/**
+ * The conflict step over one bank's listed facts: find, classify, record, settle. Returns the counts it adds to the run's report, the ids it
+ * invalidated and the failures; a dry run asks the model the same questions, writes nothing and returns what it would record in `proposals`.
+ *
+ * @param {object} args
+ * @param {(method: string, path: string, options?: object) => Promise<any>} args.call - the bank's REST client.
+ * @param {(request: object) => Promise<{ content: object[], stopReason: string|null }>} args.callModel - the memory model.
+ * @param {object[]} args.facts - the bank's valid world and experience facts, as listed.
+ * @param {ReturnType<typeof createConflictStore>} args.store
+ * @param {string} args.bank
+ * @param {Array<{ ids: string[], reason?: string }>} [args.seeds] - groups the merge step found contradicting each other: judged before any other pair.
+ * @param {(fact: object) => boolean} [args.isConfirmed]
+ */
+export async function findConflicts({ call, callModel, facts, store, bank, seeds = [], isConfirmed = () => false, dryRun = false, now = Date.now, limits = CONFLICT_LIMITS, log = () => {} }) {
+  const live = [...new Map(facts.filter((f) => f.fact_type === "world" || f.fact_type === "experience").map((f) => [f.id, f])).values()];
+  const byId = new Map(live.map((f) => [f.id, f]));
+  const counts = { conflictsFound: 0, conflictsSettled: 0, conflictPairsJudged: 0, conflictModelCalls: 0, conflictPairsPending: 0 };
+  const proposals = [];
+  const failures = [];
+  const gone = new Set();
+  const stamp = () => new Date(now());
+  const firstRun = !store.exists(bank);
+  const settleCap = firstRun ? limits.firstRunSettleLimit : limits.settlePerRun;
+
+  // A side invalidated or merged since the record was made: nothing left to ask.
+  const goneSides = (record) => record.state === "open" && (!byId.has(record.a.id) || !byId.has(record.b.id));
+  if (!dryRun && Object.values(store.read(bank).records).some(goneSides)) {
+    store.update(bank, (data) => {
+      for (const record of Object.values(data.records)) {
+        if (goneSides(record)) {
+          record.state = "settled";
+          record.settled = { gone: true, at: stamp().toISOString() };
+          record.updatedAt = stamp().toISOString();
+        }
+      }
+    }, stamp());
+  }
+
+  const judged = store.judged(bank);
+  const cap = limits.callsPerRun * limits.pairsPerCall;
+  const wanted = new Map();
+  for (const seed of seeds) {
+    const ids = [...new Set(seed.ids)].filter((id) => byId.has(id)).sort((x, y) => (recordedAt(byId.get(x)) ?? 0) - (recordedAt(byId.get(y)) ?? 0) || x.localeCompare(y));
+    for (let i = 1; i < ids.length; i += 1) {
+      const key = pairKey(ids[i - 1], ids[i]);
+      if (!judged.has(key) && !wanted.has(key)) wanted.set(key, { a: ids[i - 1], b: ids[i], source: "merge", score: 1 });
+    }
+  }
+  const scanned = await planConflictPairsOffThread(live, { judged, limit: cap, limits });
+  for (const pair of scanned.pairs) {
+    const key = pairKey(pair.a, pair.b);
+    if (!wanted.has(key)) wanted.set(key, { a: pair.a, b: pair.b, source: "scan", score: pair.score });
+  }
+  // `a` is always the memory recorded first, whatever order the listing or a merge group gave: the settle rule invalidates `a`.
+  const queue = [...wanted.entries()].slice(0, cap).map(([key, p]) => {
+    const [x, y] = [byId.get(p.a), byId.get(p.b)];
+    const swap = (recordedAt(x) ?? 0) > (recordedAt(y) ?? 0) || ((recordedAt(x) ?? 0) === (recordedAt(y) ?? 0) && p.a > p.b);
+    return [key, swap ? { ...p, a: p.b, b: p.a } : p];
+  });
+  counts.conflictPairsPending = Math.max(0, wanted.size + (scanned.total - scanned.pairs.length) - queue.length);
+
+  for (let i = 0; i < queue.length; i += limits.pairsPerCall) {
+    const batch = queue.slice(i, i + limits.pairsPerCall).map(([key, p], n) => ({ key, label: `P${n + 1}`, source: p.source, score: p.score, a: byId.get(p.a), b: byId.get(p.b) }));
+    let answer;
+    try {
+      counts.conflictModelCalls += 1;
+      answer = await callModel({ ...conflictRequest(batch), timeoutMs: limits.modelTimeoutMs });
+    } catch (err) {
+      failures.push(`model: ${err.message}`);
+      continue;
+    }
+    const verdicts = checkVerdicts(batch, toolInput(answer, CONFLICT_TOOL.name));
+    if (!verdicts) continue;
+    const records = [];
+    for (const pair of batch) {
+      const verdict = verdicts.get(pair.label);
+      if (!verdict) continue;
+      const seenA = recordedAt(pair.a);
+      const seenB = recordedAt(pair.b);
+      const at = stamp().toISOString();
+      records.push({
+        id: pair.key,
+        a: snapshot(pair.a, limits),
+        b: snapshot(pair.b, limits),
+        class: verdict.class,
+        reason: verdict.reason,
+        priority: verdict.priority,
+        state: "open",
+        source: pair.source,
+        // The cleanup may settle it by itself only when every one of these holds: a stale or superseded class, the same subject, the newer replacing the older, clear from the text, not both holding, dates on both that put the older first, and an overlap score above the settle threshold.
+        score: Math.round(pair.score * 1000) / 1000,
+        signals: verdict.signals,
+        eligible: SETTLED_BY_CLEANUP.has(verdict.class) && verdict.signals.sameSubject && verdict.signals.newerReplaces && verdict.signals.clearFromText && !verdict.signals.bothCanHold
+          && seenA !== null && seenB !== null && seenB > seenA && pair.score >= limits.settleMinScore,
+        ...(verdict.rewrite ? { proposedRewrite: verdict.rewrite } : {}),
+        createdAt: at,
+        updatedAt: at,
+      });
+    }
+    counts.conflictPairsJudged += batch.length;
+    // The model saw every pair of an answered batch: one it gave no class (a `none`, or no verdict at all) is not asked again.
+    if (dryRun) {
+      proposals.push(...records);
+      continue;
+    }
+    store.update(bank, (data) => {
+      for (const record of records) {
+        if (!data.records[record.id]) {
+          data.records[record.id] = record;
+          counts.conflictsFound += 1;
+        }
+      }
+    }, stamp());
+    store.markJudged(bank, batch.map((p) => p.key));
+  }
+  if (dryRun) {
+    // What the real run would do with them: the same rule, the same cap, in the order it settles.
+    let settling = 0;
+    for (const p of proposals) {
+      p.wouldSettle = p.eligible && !isConfirmed(byId.get(p.a.id)) && settling < settleCap;
+      if (p.wouldSettle) settling += 1;
+      p.wouldInvalidate = p.wouldSettle ? p.a.id : null;
+    }
+    return { counts, proposals, failures, invalidated: new Set(), firstRun, settleCap };
+  }
+
+  // Settle what the cleanup may settle: oldest records first, never a confirmed older side, at most `settlePerRun` a run.
+  const invalidated = new Set();
+  const eligible = Object.values(store.read(bank).records)
+    .filter((r) => r.state === "open" && r.eligible && !r.undoneAt)
+    .sort((p, q) => p.createdAt.localeCompare(q.createdAt));
+  for (const record of eligible) {
+    if (invalidated.size >= settleCap) break;
+    const older = byId.get(record.a.id);
+    const newer = byId.get(record.b.id);
+    if (!older || !newer || isConfirmed(older) || gone.has(older.id) || gone.has(newer.id)) continue;
+    const reason = `cleanup: ${record.class === "stale_state" ? "a stale state" : "superseded"} by ${newer.id}: ${record.reason}`.slice(0, 500);
+    try {
+      await call("PATCH", `/memories/${encodeURIComponent(older.id)}`, { body: { state: "invalidated", reason } });
+    } catch (err) {
+      if (err.status !== 404) failures.push(`invalidate ${older.id}: ${err.message}`);
+      continue;
+    }
+    gone.add(older.id);
+    invalidated.add(older.id);
+    store.update(bank, (data) => {
+      const r = data.records[record.id];
+      r.state = "settled";
+      r.settled = { invalidated: older.id, reason, at: stamp().toISOString() };
+      r.updatedAt = stamp().toISOString();
+    }, stamp());
+    counts.conflictsSettled += 1;
+    log({ level: "info", msg: "memory cleanup settled a contradiction", conflict: record.id, class: record.class });
+  }
+  return { counts, proposals, failures, invalidated };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------
+// What the surfaces call
+
+const httpError = (status, message) => Object.assign(new Error(message), { status });
+
+/**
+ * The open conflicts of an archive, what changes how voices act first (rules, preferences, decisions, what to ask), then money and dates, then
+ * the rest; inside a group the ones the person put off (`later`) come last, then the newest memory first.
+ */
+export function listOpenConflicts(store, bank) {
+  return Object.values(store.read(bank).records)
+    .filter((r) => r.state === "open")
+    .sort((p, q) => p.priority - q.priority || Number(Boolean(p.deferredAt)) - Number(Boolean(q.deferredAt)) || String(q.b.date ?? "").localeCompare(String(p.b.date ?? "")) || p.id.localeCompare(q.id));
+}
+
+/** What the cleanup settled by itself (and what the person answered) since `since` (an ISO time), newest first, for the "this week" list with an undo per item. */
+export function listSettledConflicts(store, bank, { since = null } = {}) {
+  return Object.values(store.read(bank).records)
+    .filter((r) => (r.state === "settled" && r.settled?.invalidated) && (since === null || r.settled.at >= since))
+    .sort((p, q) => q.settled.at.localeCompare(p.settled.at));
+}
+
+/**
+ * Which of `memoryIds` belong to an open conflict: a map from the id to the ids of the open records that name it (absent when none does). The
+ * memory gate marks a recall result with it, so a voice asks the person before it relies on that memory.
+ *
+ * @returns {Map<string, string[]>}
+ */
+export function isInOpenConflict(store, bank, memoryIds) {
+  const wanted = new Set(memoryIds);
+  const out = new Map();
+  for (const record of Object.values(store.read(bank).records)) {
+    if (record.state !== "open") continue;
+    for (const id of [record.a.id, record.b.id]) {
+      if (!wanted.has(id)) continue;
+      if (!out.has(id)) out.set(id, []);
+      out.get(id).push(record.id);
+    }
+  }
+  return out;
+}
+
+/** Puts back what the cleanup invalidated for a settled conflict. The record is open again, as a question, and the cleanup never settles it again. */
+export async function undoSettled({ store, call, bank, id, by = null, now = Date.now }) {
+  const record = store.read(bank).records[id];
+  if (!record) throw httpError(404, "no such conflict");
+  if (record.state !== "settled" || !record.settled?.invalidated) throw httpError(409, "this conflict was not settled by the cleanup");
+  await call("PATCH", `/memories/${encodeURIComponent(record.settled.invalidated)}`, { body: { state: "valid", reason: `restored${by ? ` by ${by}` : ""}: the person undid a cleanup settlement` } });
+  const at = new Date(now()).toISOString();
+  store.update(bank, (data) => {
+    const r = data.records[id];
+    r.state = "open";
+    r.eligible = false;
+    r.undoneAt = at;
+    r.previouslySettled = r.settled;
+    r.settled = undefined;
+    r.updatedAt = at;
+  }, new Date(now()));
+}
+
+/**
+ * The person's answer to an open conflict. `answer.kind`:
+ *   - `keep_a` / `keep_b`: that memory is confirmed and the other invalidated;
+ *   - `both`: both hold. Both are confirmed; with `applyRewrite: true` and a rewrite the cleanup proposed (`record.proposedRewrite`), the rewrite is
+ *     stored as a new confirmed memory and both are invalidated. The rewrite is never applied without that yes;
+ *   - `own`: `answer.text` is stored as a new confirmed memory and both are invalidated;
+ *   - `later`: nothing changes, the question moves to the end of its group.
+ * Nothing is deleted; the memory that lost is invalidated with the answer as its reason.
+ */
+export async function answerConflict({ store, call, bank, id, answer, by = null, now = Date.now }) {
+  const record = store.read(bank).records[id];
+  if (!record) throw httpError(404, "no such conflict");
+  if (record.state !== "open") throw httpError(409, "this conflict is already closed");
+  const at = new Date(now()).toISOString();
+  const invalidate = async (memoryId, reason) => {
+    try {
+      await call("PATCH", `/memories/${encodeURIComponent(memoryId)}`, { body: { state: "invalidated", reason } });
+    } catch (err) {
+      if (err.status !== 404) throw err;
+    }
+  };
+  const confirm = (data, key, field = "confirmed") => {
+    data[field][key] ??= { at, by, conflict: id };
+  };
+  const close = (data, kind, extra = {}) => {
+    const r = data.records[id];
+    r.state = "answered";
+    r.answer = { kind, at, by, ...extra };
+    r.updatedAt = at;
+  };
+
+  if (answer.kind === "later") {
+    store.update(bank, (data) => {
+      data.records[id].deferredAt = at;
+      data.records[id].updatedAt = at;
+    }, new Date(now()));
+    return;
+  }
+  if (answer.kind === "keep_a" || answer.kind === "keep_b") {
+    const [winner, loser] = answer.kind === "keep_a" ? [record.a, record.b] : [record.b, record.a];
+    await invalidate(loser.id, `answered${by ? ` by ${by}` : ""}: the person kept ${winner.id}`);
+    store.update(bank, (data) => {
+      confirm(data, winner.id);
+      close(data, answer.kind, { invalidated: loser.id });
+    }, new Date(now()));
+    return;
+  }
+  if (answer.kind === "both" && !(answer.applyRewrite === true && record.proposedRewrite)) {
+    store.update(bank, (data) => {
+      confirm(data, record.a.id);
+      confirm(data, record.b.id);
+      close(data, "both");
+    }, new Date(now()));
+    return;
+  }
+  const text = answer.kind === "own" ? String(answer.text ?? "").trim() : record.proposedRewrite;
+  if (answer.kind !== "own" && answer.kind !== "both") throw httpError(400, "unknown answer");
+  if (!text) throw httpError(400, "an answer of your own needs its text");
+  const documentId = `confirmed-${id}`;
+  await ensureConsolidatedStrategy(call);
+  await call("POST", "/memories", {
+    body: {
+      async: false,
+      items: [{
+        content: text,
+        context: "Confirmed by the person, in answer to two memories that contradicted each other",
+        tags: [...new Set([...record.a.tags, ...record.b.tags])],
+        document_id: documentId,
+        strategy: CONSOLIDATED_STRATEGY.name,
+        metadata: { confirmed_by_person: "1", resolves: `${record.a.id},${record.b.id}` },
+        timestamp: at,
+      }],
+    },
+    timeoutMs: 600_000,
+  });
+  const stored = await call("GET", `/documents/${encodeURIComponent(documentId)}`);
+  if (!(stored?.memory_unit_count > 0)) {
+    await call("DELETE", `/documents/${encodeURIComponent(documentId)}`).catch(() => {});
+    throw httpError(502, "Hindsight stored no memory from that text, so nothing was changed");
+  }
+  const reason = `answered${by ? ` by ${by}` : ""}: replaced by ${documentId}`;
+  await invalidate(record.a.id, reason);
+  await invalidate(record.b.id, reason);
+  store.update(bank, (data) => {
+    confirm(data, documentId, "confirmedDocuments");
+    close(data, answer.kind, { document: documentId, text });
+  }, new Date(now()));
+}

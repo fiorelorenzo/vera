@@ -9,6 +9,7 @@ import { cleanupSettings, isDue, lastSlot, nextRun } from "./cleanup-schedule.mj
 import { createCleanupRunner } from "./cleanup-runner.mjs";
 import { startGate } from "./gate.mjs";
 import { createKey } from "./memory-keys.mjs";
+import { confirmMemory, createConflictStore, listOpenConflicts } from "./conflicts.mjs";
 
 const DAY = 86_400_000;
 const NOW = Date.parse("2026-11-17T12:00:00Z");
@@ -124,7 +125,7 @@ test("a pass invalidates up to the cap with a reason, never retries a retain, dr
   try {
     const report = await cleanBank({ hindsightUrl: fake.url, hindsightKey: KEY, bank: "sam", trigger: "manual", staleExperienceDays: 180, now: () => NOW, limits: { ...CLEANUP_LIMITS, invalidationsPerRun: 3 } });
     assert.equal(report.outcome, "done");
-    assert.deepEqual(report.counts, { duplicates: 3, incomplete: 0, stale: 0, merged: 0, mergedInto: 0, narration: 0, themes: 0, themesCreated: 0, themesMerged: 0, themesRenamed: 0, themeEntities: 0, themeMemories: 0, memoriesUnthemed: 0, themesPending: 0, themeModelCalls: 0, modelsRefreshed: 0, modelsRemoved: 0, operationsRemoved: 1, consolidationRecovered: 3 });
+    assert.deepEqual(report.counts, { duplicates: 3, incomplete: 0, stale: 0, merged: 0, mergedInto: 0, narration: 0, themes: 0, themesCreated: 0, themesMerged: 0, themesRenamed: 0, themeEntities: 0, themeMemories: 0, memoriesUnthemed: 0, themesPending: 0, themeModelCalls: 0, conflictsFound: 0, conflictsSettled: 0, conflictPairsJudged: 0, conflictModelCalls: 0, conflictPairsPending: 0, modelsRefreshed: 0, modelsRemoved: 0, operationsRemoved: 1, consolidationRecovered: 3 });
     assert.equal(report.remaining, 1, "four copies to archive, three done, one left for the next run");
     const patches = fake.calls.filter((c) => c.method === "PATCH");
     assert.deepEqual(patches.map((c) => c.path), ["/v1/default/banks/sam/memories/dup-1", "/v1/default/banks/sam/memories/dup-2", "/v1/default/banks/sam/memories/dup-3"], "the newest copy stays");
@@ -274,5 +275,33 @@ test("a memory's state change that Hindsight answers with a 5xx (a database dead
     assert.equal(fake.calls.filter((c) => c.method === "PATCH" && c.path.endsWith("/memories/dup-1")).length, 2, "sent once more after the 500");
   } finally {
     await close(fake.server);
+  }
+});
+
+test("a run over an archive with a confirmed memory leaves it valid (also as the older copy of a duplicate) and opens a conflict with the newer memory that contradicts it", async () => {
+  const facts = [
+    { id: "dup-new", fact_type: "world", text: "Quarterly planning notes are kept in the wiki.", mentioned_at: ago(1), entities: "planning notes" },
+    { id: "dup-old", fact_type: "world", text: "Quarterly planning notes are kept in the wiki.", mentioned_at: ago(9), entities: "planning notes" },
+    { id: "c-old", fact_type: "world", text: "The invoice reminder channel posts every week on Monday", mentioned_at: ago(8), tags: ["project:alpha"], entities: "invoice reminder" },
+    { id: "c-new", fact_type: "world", text: "The invoice reminder channel posts every week on Friday now", mentioned_at: ago(2), tags: ["project:beta"], entities: "invoice reminder" },
+  ];
+  const fake = await fakeHindsight({ facts });
+  const dir = mkdtempSync(join(tmpdir(), "memory-conflicts-"));
+  const store = createConflictStore(dir);
+  confirmMemory(store, "sam", "c-old", { now: () => NOW });
+  confirmMemory(store, "sam", "dup-old", { now: () => NOW });
+  const callModel = async (request) => ({
+    stopReason: "tool_use",
+    content: [{ type: "tool_use", name: request.toolChoice, input: request.toolChoice === "record_conflict_verdicts" ? { verdicts: [{ pair: "P1", class: "superseded", sameSubject: true, bothCanHold: false, newerReplaces: true, clearFromText: true, reason: "a newer day" }] } : request.toolChoice === "record_merges" ? { merges: [] } : { verdicts: [] } }],
+  });
+  try {
+    const report = await cleanBank({ hindsightUrl: fake.url, hindsightKey: KEY, bank: "sam", trigger: "manual", staleExperienceDays: 180, callModel, conflicts: store, now: () => NOW });
+    assert.equal(report.outcome, "done", report.errors.join("; "));
+    assert.deepEqual(fake.calls.filter((c) => c.method === "PATCH" && /\/memories\//.test(c.path)), [], "no memory the person confirmed is invalidated, and the contradiction is not settled by recency");
+    assert.equal(report.counts.conflictsFound, 1);
+    assert.deepEqual(listOpenConflicts(store, "sam").map((r) => [r.a.id, r.b.id]), [["c-old", "c-new"]]);
+  } finally {
+    await close(fake.server);
+    rmSync(dir, { recursive: true, force: true });
   }
 });
