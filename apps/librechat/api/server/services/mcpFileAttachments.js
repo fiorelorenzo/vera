@@ -260,6 +260,10 @@ function attachedFilesNote(attachments) {
 
 module.exports = {
   MAX_ATTACHED_BYTES,
+  defaultDeps,
+  findOwnFile,
+  isInConversation,
+  readOwnFile,
   ConversationFileError,
   attachConversationFiles,
   attachedFilesNote,

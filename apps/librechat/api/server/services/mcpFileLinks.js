@@ -827,6 +827,7 @@ module.exports = {
   defaultDeps,
   fileLimits,
   takeBuffer,
+  storeFile,
   fileLinkPlan,
   findFileLinks,
   fetchLinkedFile,

@@ -63,13 +63,13 @@ export function typeOf(buffer, name) {
   return buffer.subarray(0, 4096).includes(0) ? "application/octet-stream" : "text/plain";
 }
 
-const json = (res, status, body) => {
+export const json = (res, status, body) => {
   res.writeHead(status, { "content-type": "application/json" });
   res.end(JSON.stringify(body));
 };
 
 /** The body, or null (after answering 413) when it passes `max` bytes; it is counted as it arrives and the socket is dropped past the cap. */
-function readCapped(req, res, max) {
+export function readCapped(req, res, max) {
   return new Promise((resolve) => {
     const declared = Number(req.headers["content-length"]);
     if (Number.isFinite(declared) && declared > max) {

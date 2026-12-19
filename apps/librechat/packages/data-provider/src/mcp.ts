@@ -343,6 +343,12 @@ const BaseOptionsSchema = z.object({
    */
   inlineFiles: z.boolean().optional(),
   /**
+   * Product patch: this is the workspace server, whose `workspace_save_attachment` and `workspace_send_to_chat` tools the head
+   * carries out itself, since only it reaches the conversation's file store (`api/server/services/mcpWorkspaceChat.js`).
+   * Unset: a tool of that name is called on the server as any other.
+   */
+  workspaceChatFiles: z.boolean().optional(),
+  /**
    * Whether this server requires OAuth authentication
    * If not specified, will be auto-detected during construction
    */
@@ -637,6 +643,7 @@ const omitServerManagedFields = <T extends z.ZodObject<z.ZodRawShape>>(schema: T
     fileRefs: true,
     sequential: true,
     inlineFiles: true,
+    workspaceChatFiles: true,
     requiresOAuth: true,
     oauthPrompt: true,
     oauthToolCatalog: true,

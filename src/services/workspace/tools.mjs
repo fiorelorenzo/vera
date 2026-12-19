@@ -17,6 +17,8 @@ const ALLOWED = {
   workspace_search: ["query", "path"],
   workspace_stat: ["path"],
   workspace_import: ["url", "path", "overwrite"],
+  workspace_save_attachment: ["file_id", "path", "overwrite"],
+  workspace_send_to_chat: ["path"],
   workspace_run: ["runtime", "code", "timeoutSeconds", "secrets"],
 };
 
@@ -66,6 +68,25 @@ export function createTools({ workspace, sandbox, authorize, authorizeFiles, imp
       },
     },
     {
+      name: "workspace_save_attachment",
+      description:
+        "Save a file of this conversation (one the person attached to a message, named by the `file_id` written under that message) into your folder, byte for byte, without its content passing through the conversation. " +
+        "Only a file of this person and of this conversation is accepted. A name that is taken is refused unless overwrite is true (the old file goes to the trash). Up to 25 MiB. Without a path the file keeps its own name. Answers with the path, size, type and sha256, never the bytes.",
+      inputSchema: {
+        type: "object",
+        properties: { file_id: { type: "string", description: "The id of the file, as written under the message" }, path: { ...PATH, description: "Where to save it in your folder; the file's own name when omitted" }, overwrite: { type: "boolean" } },
+        required: ["file_id"],
+        additionalProperties: false,
+      },
+    },
+    {
+      name: "workspace_send_to_chat",
+      description:
+        "Hand a file of your folder to the person as an attachment of your answer: it shows under the answer with a download, and nobody else can open it. Use it when the person asks for a file you made or changed. " +
+        "The bytes go from your folder to the chat without passing through the conversation. Up to 25 MiB. Answers with the file's name, type and size and its `file_id`.",
+      inputSchema: { type: "object", properties: { path: PATH }, required: ["path"], additionalProperties: false },
+    },
+    {
       name: "workspace_run",
       description:
         "Run code in a fresh container on your folder, which is its working directory and read-write: python (python3 -c), node (node -e) or shell (bash -c). Python, Node, git, curl, jq, pandoc, ffmpeg and the usual tools are installed. " +
@@ -110,6 +131,8 @@ export function createTools({ workspace, sandbox, authorize, authorizeFiles, imp
     if (name === "workspace_run" && !sandbox) return { isError: true, text: "this workspace runs no code" };
     if (name === "workspace_import" && !caller.voice) return { isError: true, text: "a file is imported into a voice's folder: the Files page imports nothing" };
     if (name === "workspace_import" && !importLink) return { isError: true, text: "this workspace imports no links" };
+    // These two move bytes between the chat's file store and this folder, which only the head can reach: it carries them out itself (`api/server/services/mcpWorkspaceChat.js`) and uses `POST /v1/put` and `GET /v1/file`.
+    if (name === "workspace_save_attachment" || name === "workspace_send_to_chat") return { isError: true, text: `${name} is carried out by the chat head and has no meaning outside a chat turn; use workspace_write or workspace_read here` };
     if (name === "workspace_view_image") {
       const r = await workspace.readImage(caller, args);
       if (!r.ok) return { isError: true, text: r.error };

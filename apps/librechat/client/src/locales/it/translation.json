@@ -6573,6 +6573,8 @@
   "com_ui_tool_step_workspace_search": "Cerca nello spazio di lavoro",
   "com_ui_tool_step_workspace_stat": "Controlla un file dello spazio di lavoro",
   "com_ui_tool_step_workspace_import": "Salva un file nello spazio di lavoro",
+  "com_ui_tool_step_workspace_save_attachment": "Salva un file della conversazione nello spazio di lavoro",
+  "com_ui_tool_step_workspace_send_to_chat": "Consegna un file dello spazio di lavoro alla chat",
   "com_toast_copied": "Copiato.",
   "com_toast_saved": "Salvato.",
   "com_toast_error": "Qualcosa è andato storto. Riprova.",
