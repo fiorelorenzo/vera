@@ -40,6 +40,15 @@ const STRINGS = {
       upMany: (count) => `${count} parts of the installation are working again:`,
       more: (count) => `and ${count} more`,
     },
+    // The weekly memory digest (`memory-gate/digest.mjs`): `open` is the questions about memories that contradict each other, `changes` what the cleanup set aside by itself in the last week.
+    memoryDigest: {
+      title: (persona) => `${persona} · memory upkeep`,
+      items: ({ open, changes }) => [
+        ...(open > 0 ? [`${open} open ${open === 1 ? "question" : "questions"}`] : []),
+        ...(changes > 0 ? [`${changes} ${changes === 1 ? "memory" : "memories"} set aside automatically this week`] : []),
+      ],
+      body: (mine, group) => [mine.length ? `${mine.join(", ")}.` : null, group.length ? `Group archive: ${group.join(", ")}.` : null].filter(Boolean).join(" "),
+    },
     // The push for a new artifact (`escalation/artifacts-watch.mjs`): the sender line is the
     // persona's name plus this, the body is the artifact's title and its project.
     artifact: {
@@ -205,6 +214,14 @@ const STRINGS = {
       up: (what) => `${what} funziona di nuovo.`,
       upMany: (count) => `${count} parti dell'installazione funzionano di nuovo:`,
       more: (count) => `e altre ${count}`,
+    },
+    memoryDigest: {
+      title: (persona) => `${persona} · manutenzione della memoria`,
+      items: ({ open, changes }) => [
+        ...(open > 0 ? [`${open} ${open === 1 ? "domanda aperta" : "domande aperte"}`] : []),
+        ...(changes > 0 ? [`${changes} ${changes === 1 ? "memoria messa da parte" : "memorie messe da parte"} in automatico questa settimana`] : []),
+      ],
+      body: (mine, group) => [mine.length ? `${mine.join(", ")}.` : null, group.length ? `Archivio del gruppo: ${group.join(", ")}.` : null].filter(Boolean).join(" "),
     },
     artifact: {
       from: (persona) => `${persona} · nuovo artefatto da guardare`,

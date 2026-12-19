@@ -329,7 +329,7 @@ test("only the services that push to a phone get the push key, and only the ones
   const compose = loadCompose();
   const has = (name, needle) => compose.services[name].volumes.map(String).some((v) => v.includes(needle));
   const pushers = Object.keys(SERVICES).filter((n) => has(n, "librechat-vapid.json")).sort();
-  assert.deepEqual(pushers, ["budget-guard", "escalation", "routine-notify", "self-monitor", "watch"]);
+  assert.deepEqual(pushers, ["budget-guard", "escalation", "memory-gate", "routine-notify", "self-monitor", "watch"]);
   // The table says which services push (`push: true`) and compose gives each the key AND the directory, and no other service either.
   assert.deepEqual(Object.keys(SERVICES).filter((n) => SERVICES[n].push).sort(), pushers);
   assert.deepEqual(Object.keys(SERVICES).filter((n) => has(n, "/run/vera/push")).sort(), pushers);

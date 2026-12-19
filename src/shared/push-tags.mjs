@@ -11,6 +11,7 @@
 //   run-<identifier>        a dispatch run's own words (start, note, end) or its question
 //   gate-<gateId>           an escalation gate's decision link
 //   usage-<provider>-<window>-<percent>  a usage-limit alert to the administrators
+//   memory-digest           the weekly memory digest: next week's replaces this one
 //   browser-ask-<toolUseId> a browser action waiting for his yes in the chat
 //   health-<check>          the installation's own check: a part stopped working, and the same part working again
 //
@@ -22,6 +23,8 @@ export const runTag = (identifier) => `run-${identifier}`;
 export const gateTag = (gateId) => `gate-${gateId}`;
 /** `usage-<provider>-<window>-<percent>`: one usage alert, so the next window's replaces it. */
 export const usageTag = (providerId, windowId, percent) => `usage-${providerId}-${windowId}-${percent}`;
+/** One tag for the weekly memory digest, so a new one replaces the last on a device. */
+export const memoryDigestTag = () => "memory-digest";
 export const browserAskTag = (toolUseId) => `browser-ask-${toolUseId}`;
 /** `health-<check>`: a check's break and its recovery share a tag, so the recovery replaces the break on the device. A check's name is any text; the tag keeps its letters and digits. */
 export const healthTag = (check) => `health-${String(check).replace(/[^A-Za-z0-9_.:-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 100) || "installation"}`;

@@ -10,6 +10,7 @@
 // Its themes step (`themes.mjs`) keeps each archive's catalogue of themes under `themes/` of that directory, which the gate serves read-only to the head at `/themes/<bank>`.
 // The questions the cleanup keeps about memories that contradict each other are served at `/conflicts/<bank>` (`conflicts.mjs`), and a person's own memory switch at `/pause/<bank>` (`pause.mjs`, its files in
 // MEMORY_PAUSE_DIR, default `~/.local/state/vera/<tenant id>/memory-pause`): both to the head's key only.
+// The weekly memory digest (`digest.mjs`) pushes each person their open questions and the week's automatic changes; its state is `digest.json` beside the cleanup's.
 // Its conflicts step (`conflicts.mjs`) keeps each archive's conflict records under `conflicts/` of that directory; the gate reads them to mark a recall result that is in an open
 // conflict and answers `answer_memory_conflict` and `correct_memory` from them (`gate-tools.mjs`).
 // The voice a tool call of the head is made for (`voice-tags.mjs`) is the one `agents.json` records for the agent the head names, and the tags it adds are the tenant file's (`voices[].client`):
@@ -29,7 +30,8 @@ import { defaultKeysDir } from "./memory-keys.mjs";
 import { hindsightUrlFor, memoryPlan } from "./hindsight-compose.mjs";
 import { startModelRelay } from "./model-relay.mjs";
 import { createServiceSubscription } from "../../providers/service-subscription.mjs";
-import { createCleanupRunner } from "./cleanup-runner.mjs";
+import { createCleanupRunner, TICK_MS } from "./cleanup-runner.mjs";
+import { createDigest } from "./digest.mjs";
 import { memoryModel } from "./memory-model.mjs";
 import { createPauseStore, defaultPauseDir } from "./pause.mjs";
 
@@ -48,14 +50,18 @@ const log = (entry) => process.stdout.write(`${JSON.stringify({ at: new Date().t
 // `hindsight-relay` service puts it on a port of Hindsight's bridge. The cleanup's merge step spends the same accounts.
 const plan = memoryPlan(tenant);
 const subscription = plan ? createServiceSubscription({ tenant, serviceId: "memory" }) : null;
+const cleanupDir = process.env.MEMORY_CLEANUP_DIR ?? join(homedir(), ".local", "state", "vera", tenant.id, "memory-cleanup");
 const cleanup = createCleanupRunner({
   hindsightUrl,
   hindsightKey,
-  dir: process.env.MEMORY_CLEANUP_DIR ?? join(homedir(), ".local", "state", "vera", tenant.id, "memory-cleanup"),
+  dir: cleanupDir,
   loadTenant: () => loadTenant(tenantDir()),
   modelFor: (current) => memoryModel(current, { readCredential: credentialReader(current), subscription }),
   log,
 });
+
+const pauses = createPauseStore(process.env.MEMORY_PAUSE_DIR ?? defaultPauseDir(tenant.id));
+const digest = createDigest({ dir: cleanupDir, conflicts: cleanup.conflicts, pauses, loadTenant: () => loadTenant(tenantDir()), log });
 
 const gate = await startGate({
   port,
@@ -70,10 +76,11 @@ const gate = await startGate({
   }),
   themes: cleanup.themes,
   conflicts: cleanup.conflicts,
-  pauses: createPauseStore(process.env.MEMORY_PAUSE_DIR ?? defaultPauseDir(tenant.id)),
+  pauses,
   cleanup,
 });
 cleanup.startTimer();
+digest.startTimer(TICK_MS);
 if (subscription && !process.env[MEMORY_SOCKETS_ENV]) throw new Error(`memory gate: the memory model is on a plan and ${MEMORY_SOCKETS_ENV} names no directory for its relay's socket`);
 const relay = subscription
   ? await startModelRelay({ path: join(process.env[MEMORY_SOCKETS_ENV], HINDSIGHT_RELAY.socket), plan, key: hindsightKey, proxyUrl: subscription.url, apiKey: () => subscription.apiKey(), prefixes: () => subscription.prefixes(plan) })
@@ -82,7 +89,7 @@ process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), level: "i
 
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, () => {
-    Promise.all([gate.close(), relay?.close(), cleanup.close()]).finally(() => process.exit(0));
+    Promise.all([gate.close(), relay?.close(), cleanup.close(), digest.close()]).finally(() => process.exit(0));
     setTimeout(() => process.exit(0), 500).unref();
   });
 }
