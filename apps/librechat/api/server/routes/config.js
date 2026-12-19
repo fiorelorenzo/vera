@@ -52,6 +52,7 @@ const {
 const { modelChoicesOf, modelLabelsOf } = require('~/server/services/tenantModel');
 const { isMemoryBrowserConfigured } = require('~/server/services/memoryBrowser');
 const { isArtifactsConfigured } = require('~/server/services/publishedArtifacts');
+const { isWorkspaceFilesConfigured } = require('~/server/services/workspaceFiles');
 const { isQuickPromptsEnabled } = require('~/server/services/quickPrompts/config');
 const { getTenantFace } = require('~/server/services/tenantFace');
 
@@ -186,6 +187,8 @@ function buildPostLoginPayload(appConfig) {
     memoryGroupEnabled: isMemoryBrowserConfigured('group'),
     /** Product patch: the box's artifacts directory is mounted, so the head offers the artifacts page. */
     artifactsEnabled: isArtifactsConfigured(),
+    /** Product patch: the tenant runs the workspace, so the rail offers the Files page (the person's own folders, one per voice). */
+    workspaceFilesEnabled: isWorkspaceFilesConfigured(),
     /** Product patch: the tenant turned quick prompts on, so the new chat screen asks for them and Account settings offers "Clear suggestions". */
     quickPromptsEnabled: isQuickPromptsEnabled(),
     /** Product patch: this deployment has the escalation service behind it, so the head lists and answers the person's

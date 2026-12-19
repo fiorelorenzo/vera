@@ -491,6 +491,7 @@ const startServer = async () => {
   app.use('/api/insights', routes.insights);
   app.use('/api/approvals', routes.approvals);
   app.use('/api/memory-browser', routes.memoryBrowser);
+  app.use('/api/workspace', routes.workspaceFiles);
   app.use('/api/machines', routes.machines);
   app.use('/api/browser-frames', routes.browserFrames);
   app.use('/api/artifacts', routes.publishedArtifacts);

@@ -47,6 +47,7 @@ const rum = require('./rum');
 const insights = require('./insights');
 const approvals = require('./approvals');
 const memoryBrowser = require('./memoryBrowser');
+const workspaceFiles = require('./workspaceFiles');
 /** TENANT-ONLY (see routes/machines.js). Must never reach a pr/* branch. */
 const machines = require('./machines');
 const browserFrames = require('./browserFrames');
@@ -89,6 +90,7 @@ module.exports = {
   insights,
   approvals,
   memoryBrowser,
+  workspaceFiles,
   machines,
   browserFrames,
   publishedArtifacts,
