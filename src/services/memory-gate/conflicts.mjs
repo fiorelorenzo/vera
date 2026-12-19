@@ -10,22 +10,30 @@
 //   - classify: the memory model sorts each pair into stale state, superseded, detail mismatch, real conflict, different context or intent
 //     recorded as a decision, and says which of the two the person cares about first. Every contradicting pair becomes a conflict record in
 //     `<bank>.json` beside the cleanup's state, never in Hindsight, like the themes catalogue; a pair has one record whatever the number of runs;
-//   - settle: only a stale state or a superseded memory that the model says a later one replaces, with dates on both sides that put it later,
-//     is settled by the cleanup: the older side is INVALIDATED (never deleted) with its reason, and `undoSettled` puts it back. Every other
-//     class stays open as a question for the person (`listOpenConflicts`, `answerConflict`);
+//   - settle: only a stale state or a superseded memory whose NEWER side itself says the older state no longer holds is settled by the cleanup.
+//     The model must name the attribute both memories state a value of (`attribute`) and quote, word for word, the span of the newer memory
+//     that states the change (`replacingQuote`); the code checks the quote is in the newer text (and not in the older) and has at least three
+//     words, and the pair has dates that put the older first and a real overlap score above the settle floor (a pair the merge step brought in
+//     is scored like any other). Every verdict echoes the ids of both memories and is dropped when they are not the pair's (a batch answered out of
+//     order never settles a pair on another pair's signals). A pair that is still eligible then goes through a confirm pass of its own, one model call
+//     for that pair alone: the model quotes the OLDER memory stating the old value of the attribute and the NEWER one stating the new value, the code
+//     finds each quote in its own memory and the two quotes must share a term. An older memory that never states the attribute cannot pass. The older side is then INVALIDATED (never deleted) with its reason, and `undoSettled` puts it back. Every
+//     other class, and a pair without a valid quote, stays open as a question for the person (`listOpenConflicts`, `answerConflict`);
 //   - confirmed: an answer, or a memory the person confirms, is marked confirmed in the same file. The cleanup never invalidates or merges a
 //     confirmed memory, and a newer memory contradicting it opens a conflict and never wins by recency.
 //
 // The record of a pair, `records[<pair key>]`: `{ id, a, b, class, reason, priority, state, source, eligible, proposedRewrite?, createdAt, updatedAt,
 // settled?, answer?, undoneAt?, deferredAt? }`, where `a` is the older memory and `b` the newer, each `{ id, text, type, date, tags }`; `state` is
-// `open`, `settled` (by the cleanup, or because a side is gone) or `answered` (by the person); `priority` is 0 for what changes how voices act
+// `open`, `settled` (by the cleanup, or because a side is gone) or `answered` (by the person); `attribute`, `replacingQuote` and `quoteFound` are what the model
+// said the two memories state a value of, the span of the newer one it says shows the change and whether the code found that span there, and `confirm`, the
+// confirm pass (`{ oldQuote, newQuote, oldFound, newFound, sharedTerms, sharedEntities, ok }`, absent when the pair was not eligible for it); `priority` is 0 for what changes how voices act
 // (rules, preferences, decisions, what to ask and what not), 1 for money and dates and 2 for the rest.
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
 import { normalizeFact } from "./cleanup.mjs";
-import { CONSOLIDATED_STRATEGY, candidatePairs, ensureConsolidatedStrategy, entitiesOf, toolInput, wordsOf } from "./consolidate.mjs";
+import { CONSOLIDATED_STRATEGY, candidatePairs, ensureConsolidatedStrategy, entitiesOf, rareEntities, toolInput, wordsOf } from "./consolidate.mjs";
 import { answerLibraryConflict, kindOf } from "./library-answers.mjs";
 
 const timeOf = (value) => {
@@ -52,8 +60,13 @@ export const CONFLICT_LIMITS = Object.freeze({
   settlePerRun: 100,
   /** The first run on an archive (no record file yet) settles this many at most, so what it did can be read before the rest follows. */
   firstRunSettleLimit: 20,
-  /** The overlap score (`planConflictPairs`) a pair needs before the cleanup may settle it by itself: stricter than a candidate's (0.6 with one shared entity), so two memories that only share a topic are never settled. */
+  /** The overlap score (`planConflictPairs`, or `scorePair` for a pair the merge step brought in) a pair needs before the cleanup may settle it by itself: stricter than a candidate's (0.6 with one shared entity), so two memories that only share a topic are never settled. */
   settleMinScore: 0.9,
+  /** The words a quote of the newer memory needs to count as the span that states the change. */
+  minQuoteWords: 3,
+  maxQuoteChars: 300,
+  /** The shortest word that counts as a term two quotes share. */
+  minTermChars: 4,
   maxTextChars: 2000,
   modelTimeoutMs: 120_000,
   /** The wording two memories sharing one rare entity must also share to be a candidate pair (a contradiction rewords little less than a repeat). */
@@ -153,16 +166,20 @@ export const CONFLICT_TOOL = Object.freeze({
           type: "object",
           properties: {
             pair: { type: "string", description: "The label of the pair, such as P1." },
+            olderId: { type: "string", description: "The id in brackets after A in this pair, copied exactly." },
+            newerId: { type: "string", description: "The id in brackets after B in this pair, copied exactly." },
             class: { type: "string", enum: ["no_conflict", ...CONFLICT_CLASSES], description: "no_conflict unless a reader acting on the wrong memory would act wrongly." },
             sameSubject: { type: "boolean", description: "True only when both memories are about the same thing and the same attribute of it (one trial's end date, one setting, one plan), not merely the same topic." },
             bothCanHold: { type: "boolean", description: "True when both can be true at once as written, so a reader acting on either would not act wrongly." },
             newerReplaces: { type: "boolean", description: "True when the later memory states that the earlier one no longer holds, or reports a later state of the same attribute." },
             clearFromText: { type: "boolean", description: "True when the text itself, not a guess, shows that the earlier memory is out of date." },
+            attribute: { type: "string", description: "What both memories state a value of, in a few words, such as \"CI run duration\" or \"import status\". Empty when they do not state a value of one attribute." },
+            replacingQuote: { type: "string", description: "Only for stale_state and superseded: a span of B, copied word for word, that itself says the state in A no longer holds (\"has gone from ... to\", \"now\", \"fully imported\", \"no longer\", \"wants to review before\"). At least three words. Empty when B does not say so itself: then nothing is settled." },
             topic: { type: "string", enum: Object.keys(TOPIC_PRIORITY), description: "behaviour: a rule, a preference, a decision, what to ask or not to ask; money_dates: an amount, a price, a deadline, a date; other." },
             reason: { type: "string", description: "In one sentence, what cannot hold at once." },
             rewrite: { type: "string", description: "Only for different_context: one memory that states both, each with the time or the subject it holds for." },
           },
-          required: ["pair", "class", "sameSubject", "bothCanHold", "newerReplaces", "clearFromText"],
+          required: ["pair", "olderId", "newerId", "class", "sameSubject", "bothCanHold", "newerReplaces", "clearFromText", "attribute", "replacingQuote"],
         },
       },
     },
@@ -184,8 +201,56 @@ const CONFLICT_SYSTEM = [
   "Your reason must agree with your class: if it says that both hold together, that there is no real clash, or that they describe different things, the class is no_conflict. When in doubt, choose no_conflict.",
   "Also answer four facts for every pair, each true or false: sameSubject (the same thing and the same attribute of it, not merely the same topic or product); bothCanHold (both can be true at once as written);",
   "newerReplaces (B states that A no longer holds, or reports a later state of the same attribute); clearFromText (the text itself, not a guess, shows that A is out of date). Answer false when unsure.",
-  `Answer only by calling ${CONFLICT_TOOL.name}, with one verdict for every pair.`,
+  "Also name the attribute: what both memories state a value of, in a few words (\"CI run duration\", \"import status\"). Two memories that state values of different attributes are not about the same subject.",
+  "For stale_state and superseded also give replacingQuote: a span of B copied word for word, at least three words, in which B itself says that the state in A no longer holds or has changed (\"has gone from 35 to 10 minutes\", \"fully imported\", \"no longer\", \"wants to review before publishing\"). A later date, a related topic or a quote that only restates the subject is not such a span. If B does not say it itself, leave replacingQuote empty: the pair is then asked to the person and never settled.",
+  "A decision, a preference or a rule of the person, and a fact about what a tool can or cannot do, both hold: a capability does not become stale because the person decided to live with it (\"the calendar follows the visitor's browser language, no parameter forces it\" and \"the owner decided the calendar may stay in the browser language\" are both true). The same goes for a note on how a setting is pinned and a later note on how to work with that setting, and for a goal or status at the start of a period and the totals at its end: both are true of their own moment. Choose no_conflict or detail_mismatch for these, never stale_state or superseded.",
+  `Answer only by calling ${CONFLICT_TOOL.name}, with one verdict for every pair, each carrying its label and the ids of its A and B copied exactly: a verdict whose ids are not the pair's is discarded.`,
 ].join(" ");
+
+export const CONFIRM_TOOL = Object.freeze({
+  name: "confirm_replacement",
+  description: "For one pair: the span of A that states the old value of the attribute and the span of B that states its new value, each copied word for word.",
+  input_schema: {
+    type: "object",
+    properties: {
+      oldQuote: { type: "string", description: "A span of A, copied word for word, at least three words, that states the OLD value of the attribute. Empty when A does not state a value of that attribute at all." },
+      newQuote: { type: "string", description: "A span of B, copied word for word, at least three words, that states the NEW value of the same attribute. Empty when B does not." },
+    },
+    required: ["oldQuote", "newQuote"],
+  },
+});
+
+const CONFIRM_SYSTEM = [
+  "A cleanup is about to invalidate memory A because memory B, recorded later, is said to replace it on one attribute. Check it. You see one pair and the attribute.",
+  "Give oldQuote: a span of A, copied word for word (at least three words), that states the old value of that attribute. Give newQuote: a span of B, copied word for word (at least three words), that states the new value of the same attribute.",
+  "Only copy: never paraphrase, translate or join two places. If A says nothing about that attribute (it states other facts about the same thing), or B does not state a value of it, leave that quote empty. An empty quote means nothing is invalidated.",
+  `Answer only by calling ${CONFIRM_TOOL.name}.`,
+].join(" ");
+
+/** The request of the confirm pass: one pair, with the attribute the first verdict named. */
+export function confirmRequest(a, b, attribute) {
+  return { system: CONFIRM_SYSTEM, messages: [{ role: "user", content: `Attribute: ${attribute}\n\n${line("A", a)}\n${line("B", b)}` }], tools: [CONFIRM_TOOL], toolChoice: CONFIRM_TOOL.name, maxTokens: 1000 };
+}
+
+/** Words too common to tie two quotes together. */
+const STOP = new Set(["with", "that", "this", "from", "have", "been", "will", "were", "their", "which", "about", "into", "than", "then", "when", "also", "dopo", "della", "delle", "degli", "dello", "nella", "nelle", "sono", "come", "alla", "alle", "anche", "perch", "stato", "status", "state", "quando", "prima"]);
+const termsOf = (quote) => new Set(squash(quote).split(/[^\p{L}\p{N}_-]+/u).filter((w) => (w.length >= CONFLICT_LIMITS.minTermChars || /\d/.test(w)) && !STOP.has(w)));
+
+/**
+ * What the confirm pass said, checked: each quote is in its own memory and not in the other, has enough words, and the two quotes share at least one
+ * term (`sharedTerms`), so they are about one thing. `sharedEntities` lists the rare entities the memories share, for the dry run's report.
+ */
+export function checkConfirmation(older, newer, input, { rare = new Set(), limits = CONFLICT_LIMITS } = {}) {
+  const oldQuote = typeof input?.oldQuote === "string" ? input.oldQuote.replace(/\s+/g, " ").trim().slice(0, 600) : "";
+  const newQuote = typeof input?.newQuote === "string" ? input.newQuote.replace(/\s+/g, " ").trim().slice(0, 600) : "";
+  const oldFound = quoteFoundIn(oldQuote, older.text, newer.text, limits);
+  const newFound = quoteFoundIn(newQuote, newer.text, older.text, limits);
+  const have = new Set(entitiesOf(newer));
+  const sharedEntities = entitiesOf(older).filter((e) => rare.has(e) && have.has(e));
+  const newTerms = termsOf(newQuote);
+  const sharedTerms = [...termsOf(oldQuote)].filter((w) => newTerms.has(w));
+  return { oldQuote, newQuote, oldFound, newFound, sharedTerms, sharedEntities, ok: oldFound && newFound && sharedTerms.length > 0 };
+}
 
 const dayOf = (fact) => (recordedAt(fact) === null ? "" : new Date(recordedAt(fact)).toISOString().slice(0, 10));
 const line = (tag, fact) => `${tag} [${fact.id}] (${fact.fact_type}${dayOf(fact) ? `, recorded ${dayOf(fact)}` : ""}${(fact.tags ?? []).length > 0 ? `, tags: ${fact.tags.join(" ")}` : ""}) ${String(fact.text).replace(/\s+/g, " ").trim()}`;
@@ -196,30 +261,58 @@ export function conflictRequest(pairs) {
   return { system: CONFLICT_SYSTEM, messages: [{ role: "user", content: `Pairs:\n\n${body}` }], tools: [CONFLICT_TOOL], toolChoice: CONFLICT_TOOL.name, maxTokens: 4000 };
 }
 
+const squash = (text) => String(text ?? "").normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+
+/**
+ * Whether `quote` is a span of the newer memory itself that can show a change: at least `minQuoteWords` words, no longer than `maxQuoteChars`, found in
+ * `newerText` (whitespace and case ignored, a quote mark or an ellipsis around it ignored) and not also in `olderText`, so a phrase the two memories share
+ * says nothing about a change.
+ */
+export function quoteFoundIn(quote, newerText, olderText = "", limits = CONFLICT_LIMITS) {
+  const needle = squash(quote).replace(/^[\s"'`“”‘’«»…。.]+|[\s"'`“”‘’«»…。.]+$/gu, "");
+  if (!needle || needle.length > limits.maxQuoteChars) return false;
+  if (needle.split(" ").filter((w) => /[\p{L}\p{N}]/u.test(w)).length < limits.minQuoteWords) return false;
+  return squash(newerText).includes(needle) && !squash(olderText).includes(needle);
+}
+
 /**
  * The verdicts of a model's answer, by pair label: only those the code keeps as contradictions. A verdict the model made `no_conflict`, one about two
  * different subjects (`sameSubject` not true), and one whose two memories can both hold (`bothCanHold` not false), unless the class is `different_context`,
- * are no conflict whatever class the model wrote: it is the structured facts that decide, not the class or the reason. `null` when the answer is no list
- * of verdicts at all (prose, a cut answer): then nothing of the batch is judged.
+ * are no conflict whatever class the model wrote: it is the structured facts that decide, not the class or the reason. Each kept verdict also carries the
+ * model's `attribute` and `replacingQuote` and `quoteFound`, the code's own check that the quote is in the newer memory (`pairs` carry `a` and `b`). `null` when the answer is no list
+ * of verdicts at all (prose, a cut answer): then nothing of the batch is judged. A verdict is also dropped when the ids it echoes (`olderId`, `newerId`)
+ * are not those of the pair its label names: the answer is then out of order, and a pair is never judged on another pair's facts. The labels of those
+ * verdicts come back in `misaligned`.
+ *
+ * @returns {{ verdicts: Map<string, object>, misaligned: Set<string> } | null}
  */
 export function checkVerdicts(pairs, input) {
   if (!Array.isArray(input?.verdicts)) return null;
   const labels = new Set(pairs.map((p) => p.label));
   const out = new Map();
+  const misaligned = new Set();
   for (const v of input.verdicts) {
     const label = String(v?.pair ?? "");
     if (!labels.has(label) || out.has(label) || !CONFLICT_CLASSES.includes(v?.class)) continue;
+    const pair = pairs.find((p) => p.label === label);
+    if (v.olderId !== pair.a?.id || v.newerId !== pair.b?.id) {
+      misaligned.add(label);
+      continue;
+    }
     const signals = { sameSubject: v.sameSubject === true, bothCanHold: v.bothCanHold !== false, newerReplaces: v.newerReplaces === true, clearFromText: v.clearFromText === true };
     if (!signals.sameSubject || (signals.bothCanHold && v.class !== "different_context")) continue;
     out.set(label, {
       class: v.class,
+      attribute: typeof v.attribute === "string" ? v.attribute.replace(/\s+/g, " ").trim().slice(0, 200) : "",
+      replacingQuote: typeof v.replacingQuote === "string" ? v.replacingQuote.replace(/\s+/g, " ").trim().slice(0, 600) : "",
+      quoteFound: typeof v.replacingQuote === "string" && quoteFoundIn(v.replacingQuote, pair.b?.text, pair.a?.text),
       signals,
       priority: Math.min(TOPIC_PRIORITY[v.topic] ?? 2, v.class === "intent_decision" ? 0 : 2),
       reason: typeof v.reason === "string" ? v.reason.trim().slice(0, 1000) : "",
       rewrite: v.class === "different_context" && typeof v.rewrite === "string" && v.rewrite.trim() ? v.rewrite.trim().slice(0, 2000) : null,
     });
   }
-  return out;
+  return { verdicts: out, misaligned };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -313,7 +406,7 @@ const snapshot = (fact, limits) => ({ id: fact.id, text: String(fact.text ?? "")
 export async function findConflicts({ call, callModel, facts, store, bank, seeds = [], isConfirmed = () => false, dryRun = false, now = Date.now, limits = CONFLICT_LIMITS, log = () => {} }) {
   const live = [...new Map(facts.filter((f) => f.fact_type === "world" || f.fact_type === "experience").map((f) => [f.id, f])).values()];
   const byId = new Map(live.map((f) => [f.id, f]));
-  const counts = { conflictsFound: 0, conflictsSettled: 0, conflictPairsJudged: 0, conflictModelCalls: 0, conflictPairsPending: 0 };
+  const counts = { conflictsFound: 0, conflictsSettled: 0, conflictPairsJudged: 0, conflictModelCalls: 0, conflictPairsPending: 0, conflictVerdictsMisaligned: 0, conflictConfirmCalls: 0 };
   const proposals = [];
   const failures = [];
   const gone = new Set();
@@ -338,11 +431,15 @@ export async function findConflicts({ call, callModel, facts, store, bank, seeds
   const judged = store.judged(bank);
   const cap = limits.callsPerRun * limits.pairsPerCall;
   const wanted = new Map();
+  // A pair the merge step brought in has no scan score: it gets the real overlap of its two texts, like any other pair, and settles only above the floor.
+  const rows = new Map(live.map((f) => [f.id, { entities: entitiesOf(f), words: wordsOf(f.text) }]));
+  const rare = rareEntities([...rows.values()], limits);
+  const scorePair = (x, y) => conflictScore(rows.get(x), rows.get(y), rare, limits);
   for (const seed of seeds) {
     const ids = [...new Set(seed.ids)].filter((id) => byId.has(id)).sort((x, y) => (recordedAt(byId.get(x)) ?? 0) - (recordedAt(byId.get(y)) ?? 0) || x.localeCompare(y));
     for (let i = 1; i < ids.length; i += 1) {
       const key = pairKey(ids[i - 1], ids[i]);
-      if (!judged.has(key) && !wanted.has(key)) wanted.set(key, { a: ids[i - 1], b: ids[i], source: "merge", score: 1 });
+      if (!judged.has(key) && !wanted.has(key)) wanted.set(key, { a: ids[i - 1], b: ids[i], source: "merge", score: scorePair(ids[i - 1], ids[i]) });
     }
   }
   const scanned = await planConflictPairsOffThread(live, { judged, limit: cap, limits });
@@ -368,8 +465,10 @@ export async function findConflicts({ call, callModel, facts, store, bank, seeds
       failures.push(`model: ${err.message}`);
       continue;
     }
-    const verdicts = checkVerdicts(batch, toolInput(answer, CONFLICT_TOOL.name));
-    if (!verdicts) continue;
+    const checked = checkVerdicts(batch, toolInput(answer, CONFLICT_TOOL.name));
+    if (!checked) continue;
+    const { verdicts, misaligned } = checked;
+    counts.conflictVerdictsMisaligned += misaligned.size;
     const records = [];
     for (const pair of batch) {
       const verdict = verdicts.get(pair.label);
@@ -386,18 +485,37 @@ export async function findConflicts({ call, callModel, facts, store, bank, seeds
         priority: verdict.priority,
         state: "open",
         source: pair.source,
-        // The cleanup may settle it by itself only when every one of these holds: a stale or superseded class, the same subject, the newer replacing the older, clear from the text, not both holding, dates on both that put the older first, and an overlap score above the settle threshold.
+        // The cleanup may settle it by itself only when every one of these holds: a stale or superseded class, the same subject and a named attribute, the newer replacing the older, clear from the text, not both holding, a quote of the newer memory that the code found there, a confirm pass whose two quotes the code found in their own memories, dates on both that put the older first, and an overlap score (real, for a pair of the merge step too) above the settle threshold.
         score: Math.round(pair.score * 1000) / 1000,
         signals: verdict.signals,
+        attribute: verdict.attribute,
+        replacingQuote: verdict.replacingQuote,
+        quoteFound: verdict.quoteFound,
         eligible: SETTLED_BY_CLEANUP.has(verdict.class) && verdict.signals.sameSubject && verdict.signals.newerReplaces && verdict.signals.clearFromText && !verdict.signals.bothCanHold
+          && verdict.attribute !== "" && verdict.quoteFound
           && seenA !== null && seenB !== null && seenB > seenA && pair.score >= limits.settleMinScore,
         ...(verdict.rewrite ? { proposedRewrite: verdict.rewrite } : {}),
         createdAt: at,
         updatedAt: at,
       });
     }
-    counts.conflictPairsJudged += batch.length;
-    // The model saw every pair of an answered batch: one it gave no class (a `none`, or no verdict at all) is not asked again.
+    // The confirm pass: what still looks settleable is asked once more, that pair alone, for the quotes of both memories.
+    for (const record of records) {
+      if (!record.eligible) continue;
+      const pair = batch.find((p) => p.key === record.id);
+      try {
+        counts.conflictConfirmCalls += 1;
+        const confirmed = await callModel({ ...confirmRequest(pair.a, pair.b, record.attribute), timeoutMs: limits.modelTimeoutMs });
+        record.confirm = checkConfirmation(pair.a, pair.b, toolInput(confirmed, CONFIRM_TOOL.name), { rare, limits });
+      } catch (err) {
+        failures.push(`model: ${err.message}`);
+        record.confirm = null;
+      }
+      record.eligible = record.confirm?.ok === true;
+    }
+    // The model saw every pair of an answered batch: one it gave no class (a `none`, or no verdict at all) is not asked again, except a pair whose only verdict was misaligned: its answer is lost, so it is asked again.
+    const answered = batch.filter((p) => verdicts.has(p.label) || !misaligned.has(p.label));
+    counts.conflictPairsJudged += answered.length;
     if (dryRun) {
       proposals.push(...records);
       continue;
@@ -410,7 +528,7 @@ export async function findConflicts({ call, callModel, facts, store, bank, seeds
         }
       }
     }, stamp());
-    store.markJudged(bank, batch.map((p) => p.key));
+    store.markJudged(bank, answered.map((p) => p.key));
   }
   if (dryRun) {
     // What the real run would do with them: the same rule, the same cap, in the order it settles.
@@ -426,14 +544,14 @@ export async function findConflicts({ call, callModel, facts, store, bank, seeds
   // Settle what the cleanup may settle: oldest records first, never a confirmed older side, at most `settlePerRun` a run.
   const invalidated = new Set();
   const eligible = Object.values(store.read(bank).records)
-    .filter((r) => r.state === "open" && r.eligible && !r.undoneAt)
+    .filter((r) => r.state === "open" && r.eligible && r.quoteFound === true && r.confirm?.ok === true && !r.undoneAt)
     .sort((p, q) => p.createdAt.localeCompare(q.createdAt));
   for (const record of eligible) {
     if (invalidated.size >= settleCap) break;
     const older = byId.get(record.a.id);
     const newer = byId.get(record.b.id);
     if (!older || !newer || isConfirmed(older) || gone.has(older.id) || gone.has(newer.id)) continue;
-    const reason = `cleanup: ${record.class === "stale_state" ? "a stale state" : "superseded"} by ${newer.id}: ${record.reason}`.slice(0, 500);
+    const reason = `cleanup: ${record.class === "stale_state" ? "a stale state" : "superseded"} by ${newer.id} (${record.attribute}): ${record.reason} (older: "${record.confirm.oldQuote}"; newer: "${record.confirm.newQuote}")`.slice(0, 900);
     try {
       await call("PATCH", `/memories/${encodeURIComponent(older.id)}`, { body: { state: "invalidated", reason } });
     } catch (err) {

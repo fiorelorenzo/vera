@@ -123,7 +123,7 @@ export async function dryRunConflicts({ call, callModel, store, bank, calls = CO
     settleCap: done.settleCap,
     proposals: done.proposals,
     failures: done.failures,
-    summary: { listed: facts.length, pairsAsked: done.counts.conflictPairsJudged, modelCalls: done.counts.conflictModelCalls, pairsPending: done.counts.conflictPairsPending, contradicting: done.proposals.length, byClass, wouldSettle: settled, wouldStayOpen: done.proposals.length - settled },
+    summary: { listed: facts.length, pairsAsked: done.counts.conflictPairsJudged, modelCalls: done.counts.conflictModelCalls, pairsPending: done.counts.conflictPairsPending, verdictsMisaligned: done.counts.conflictVerdictsMisaligned, confirmCalls: done.counts.conflictConfirmCalls, contradicting: done.proposals.length, byClass, wouldSettle: settled, wouldStayOpen: done.proposals.length - settled },
   };
 }
 
@@ -136,11 +136,20 @@ export function formatReport(report) {
     lines.push(`  newer ${p.b.id} (${day(p.b.date)}${p.b.tags.length ? `, ${p.b.tags.join(" ")}` : ""}): ${clip(p.b.text)}`);
     const g = p.signals ?? {};
     lines.push(`  signals: sameSubject=${g.sameSubject} bothCanHold=${g.bothCanHold} newerReplaces=${g.newerReplaces} clearFromText=${g.clearFromText}, overlap score ${p.score}`);
+    lines.push(`  attribute: ${p.attribute || "none named"}`);
+    lines.push(`  quote of the newer: ${p.replacingQuote ? `"${clip(p.replacingQuote, 200)}" (${p.quoteFound ? "found in the newer memory" : "NOT a valid span of the newer memory"})` : "none given"}`);
+    if (p.confirm) {
+      const c = p.confirm;
+      lines.push(`  confirm pass: ${c.ok ? "passed" : "FAILED, stays open"}`);
+      lines.push(`    older quote: ${c.oldQuote ? `"${clip(c.oldQuote, 200)}" (${c.oldFound ? "found in the older memory" : "NOT a valid span of the older memory"})` : "none given"}`);
+      lines.push(`    newer quote: ${c.newQuote ? `"${clip(c.newQuote, 200)}" (${c.newFound ? "found in the newer memory" : "NOT a valid span of the newer memory"})` : "none given"}`);
+      lines.push(`    shared terms: ${c.sharedTerms.join(", ") || "none"}; shared rare entities: ${c.sharedEntities.join(", ") || "none"}`);
+    } else if (p.confirm === null) lines.push("  confirm pass: the model call failed, stays open");
     if (p.reason) lines.push(`  why: ${p.reason}`);
     lines.push("");
   }
   const s = report.summary;
-  lines.push(`bank ${report.bank}: ${s.listed} facts listed, ${s.pairsAsked} pairs asked in ${s.modelCalls} model calls (${s.pairsPending} candidate pairs still waiting), ${s.contradicting} contradicting`);
+  lines.push(`bank ${report.bank}: ${s.listed} facts listed, ${s.pairsAsked} pairs asked in ${s.modelCalls} model calls (${s.pairsPending} candidate pairs still waiting), ${s.contradicting} contradicting; ${s.verdictsMisaligned} verdicts dropped for ids that were not their pair's, ${s.confirmCalls} confirm calls`);
   for (const [cls, n] of Object.entries(s.byClass)) lines.push(`  ${cls}: ${n}`);
   lines.push(`would settle: ${s.wouldSettle} (cap ${report.settleCap}${report.firstRun ? ", the first run on this archive" : ""}); would stay open: ${s.wouldStayOpen}`);
   for (const failure of report.failures) lines.push(`failed: ${failure}`);
