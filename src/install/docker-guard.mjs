@@ -620,6 +620,15 @@ const BARE_ID = /^(?:[0-9a-f]{64}|[0-9a-f]{12})$/;
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // A host setting of a project container that may carry a value; every other key must hold the zero the CLI sends, or is checked by name below.
 const PROJECT_HOST_NONZERO = new Set(["Init", "CapDrop", "CapAdd", "SecurityOpt", "ReadonlyRootfs", "Tmpfs", "PidsLimit", "Memory", "MemorySwap", "MemoryReservation", "ShmSize", "NanoCpus", "CpuShares", "CpuPeriod", "CpuQuota", "RestartPolicy", "Dns", "DnsOptions", "DnsSearch", "ExtraHosts", "GroupAdd", "PortBindings", "PublishAllPorts", "LogConfig", "Ulimits", "Annotations", "ConsoleSize", "AutoRemove", "OomScoreAdj", "CgroupnsMode", "ContainerIDFile", "PidMode", "IpcMode", "NetworkMode", "Binds", "Mounts", "CpusetCpus", "CpusetMems"]);
+// The capabilities a project container may add (`cap_add` of its service in deploy/compose/compose.yml), by container name; every service drops ALL first. The Caddy containers (the door, the
+// public proxy) and the Telegram gate keep the one that lets a binary with a file capability exec; OpenWA's root entrypoint chowns its volume and drops to its own user with gosu
+// (CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID) and passes a stop on to the app (KILL). Any other container, and any other capability, is refused.
+const PROJECT_CAP_ADD = {
+  "vera-head-switch": ["NET_BIND_SERVICE"],
+  "vera-proxy": ["NET_BIND_SERVICE"],
+  "vera-telegram-gate": ["NET_BIND_SERVICE"],
+  "vera-openwa": ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETGID", "SETUID", "KILL"],
+};
 // The most an exec start's body may carry: `{"Detach":false,"Tty":false}` and a console size.
 const EXEC_START_BODY_MAX = 1024;
 // How long a client may take to send it: a connection that has sent its upgrade headers is no longer under the server's own request timeout, so a stalled body would hold the socket for good.
@@ -709,8 +718,10 @@ export function checkProjectCreate(policy, name, body) {
   for (const key of Object.keys(host)) if (!PROJECT_HOST_NONZERO.has(key) && !hostZero(key, host[key])) return `host setting ${key} is refused (privilege, a host namespace or a host device)`;
   if (!["", undefined, null].includes(host.PidMode) && !/^container:[0-9a-f]{64}$/.test(host.PidMode)) return `pid mode ${JSON.stringify(host.PidMode)} is refused: a container may share another container's, never the host's`;
   if (!["", "private", "shareable", "none", undefined, null].includes(host.IpcMode)) return `ipc mode ${JSON.stringify(host.IpcMode)} is refused`;
-  // The one capability a project container may add is the one a Caddy needs to bind: compose 5.6 sends it as the daemon spells it, `CAP_NET_BIND_SERVICE` (`HostConfig.CapAdd` of a created container), where compose 5.1 sent the short name.
-  for (const cap of host.CapAdd ?? []) if (!["NET_BIND_SERVICE", "CAP_NET_BIND_SERVICE"].includes(cap)) return `capability ${cap} is refused`;
+  // A project container adds only the capabilities its own service adds in compose.yml, by name of the container: nothing a service does not declare, and none a service declares for another.
+  // Compose 5.6 sends them as the daemon spells them (`CAP_CHOWN`), compose 5.1 by their short name.
+  const allowedCaps = PROJECT_CAP_ADD[bare] ?? [];
+  for (const cap of host.CapAdd ?? []) if (!allowedCaps.includes(String(cap).replace(/^CAP_/, ""))) return `capability ${cap} is refused`;
   for (const opt of host.SecurityOpt ?? []) if (!/^no-new-privileges(:true)?$/.test(opt)) return `security option ${opt} is refused`;
   const net = host.NetworkMode;
   if (!["", "host", "default", "bridge", "none", undefined, null].includes(net) && !p.network.test(net)) return `network ${JSON.stringify(net)} is not one of this project's`;
