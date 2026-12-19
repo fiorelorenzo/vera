@@ -2,6 +2,7 @@ import {
   ENTITIES_FIRST,
   ENTITIES_MORE,
   GREY,
+  LINKS_MAX,
   MEMORIES_FIRST,
   MEMORIES_MORE,
   colourOfId,
@@ -18,7 +19,8 @@ const text: SceneText = {
   noTheme: 'Senza tema',
   themeDetail: (t) => `${t.memories} ricordi, ${t.entities} persone`,
   themeSub: (n) => `${n} ricordi`,
-  entityDetail: (n) => `${n} ricordi`,
+  kindName: (kind) => `tipo ${kind}`,
+  entityDetail: (n, kind) => `${kind}, ${n} ricordi`,
   memoryDetail: (when, type) => [type, when].filter(Boolean).join(', '),
 };
 
@@ -41,6 +43,7 @@ describe('themesScene', () => {
       theme('th-2', 'Vortex', 9870),
       theme('th-3', 'Harbor', 6240),
     ],
+    links: [],
     totalThemes: 3,
     memories: 40000,
     unthemed: { memories: 10510, entities: 300 },
@@ -94,14 +97,84 @@ describe('themesScene', () => {
   });
 });
 
+describe('the links between islands', () => {
+  const islands = (links: { a: string; b: string; weight: number }[], count = 4): ThemesAnswer => ({
+    updatedAt: null,
+    themes: Array.from({ length: count }, (_, i) => theme(`th-${i}`, `Theme ${i}`, 1000 - i * 10)),
+    links,
+    totalThemes: count,
+    memories: 4000,
+    unthemed: null,
+    hubs: [],
+  });
+
+  it('joins two islands that share people or things, the weight being how many they share', () => {
+    const scene = themesScene(islands([{ a: 'th-0', b: 'th-2', weight: 7 }]), text);
+    const at = (id: string) => scene.nodes.findIndex((n) => n.id === id);
+
+    expect(scene.edges).toEqual([{ a: at('th-0'), b: at('th-2'), weight: 7 }]);
+  });
+
+  it('draws no link to an island that is not drawn, or to itself', () => {
+    const scene = themesScene(
+      islands([
+        { a: 'th-0', b: 'th-missing', weight: 9 },
+        { a: 'th-1', b: 'th-1', weight: 9 },
+        { a: 'th-0', b: 'th-1', weight: 3 },
+      ]),
+      text,
+    );
+    expect(scene.edges).toHaveLength(1);
+  });
+
+  it('keeps each island’s strongest few and a few dozen in all, so a dense map stays readable', () => {
+    const count = 40;
+    const web: { a: string; b: string; weight: number }[] = [];
+    for (let i = 0; i < count; i += 1) {
+      for (let j = i + 1; j < count; j += 1)
+        web.push({ a: `th-${i}`, b: `th-${j}`, weight: 1 + ((i * 7 + j * 3) % 30) });
+    }
+    const scene = themesScene(islands(web, count), text, false);
+
+    expect(web).toHaveLength(780);
+    expect(scene.edges.length).toBeLessThanOrEqual(LINKS_MAX);
+    const best = Math.max(...web.map((l) => l.weight));
+    expect(scene.edges[0].weight).toBe(best);
+    expect(
+      scene.edges.every((edge, i) => i === 0 || edge.weight <= scene.edges[i - 1].weight),
+    ).toBe(true);
+  });
+});
+
 describe('entitiesScene', () => {
   const answer: ThemeEntitiesAnswer = {
     theme: { id: 'th-1', name: 'Seaview', memories: 100 },
     total: 40,
     nodes: [
-      { id: 'a', name: 'Seaview', mentions: 600, firstSeen: null, lastSeen: null },
-      { id: 'b', name: 'Mario Rossi', mentions: 300, firstSeen: null, lastSeen: null },
-      { id: 'c', name: 'Postgres', mentions: 12, firstSeen: null, lastSeen: null },
+      {
+        id: 'a',
+        name: 'Seaview',
+        kind: 'organisation' as const,
+        mentions: 600,
+        firstSeen: null,
+        lastSeen: null,
+      },
+      {
+        id: 'b',
+        name: 'Mario Rossi',
+        kind: 'person' as const,
+        mentions: 300,
+        firstSeen: null,
+        lastSeen: null,
+      },
+      {
+        id: 'c',
+        name: 'Postgres',
+        kind: 'other' as const,
+        mentions: 12,
+        firstSeen: null,
+        lastSeen: null,
+      },
     ],
     edges: [
       { a: 'a', b: 'b', weight: 50 },
@@ -118,12 +191,20 @@ describe('entitiesScene', () => {
     expect(scene.nodes.every((n) => n.colour === 2)).toBe(true);
   });
 
+  it('carries what each one is, in the shape it is drawn with and in the words of its detail', () => {
+    const scene = entitiesScene(answer, 2, text);
+
+    expect(scene.nodes.map((n) => n.entityKind)).toEqual(['organisation', 'person', 'other']);
+    expect(scene.nodes[1].detail).toBe('person, 300 ricordi');
+  });
+
   const crowd: ThemeEntitiesAnswer = {
     theme: { id: 'th-1', name: 'Seaview', memories: 5000 },
     total: 240,
     nodes: Array.from({ length: 240 }, (_, i) => ({
       id: `e${i}`,
       name: `Entity ${i}`,
+      kind: 'other' as const,
       mentions: 1000 - i,
       firstSeen: null,
       lastSeen: null,
@@ -173,8 +254,21 @@ describe('memoriesScene', () => {
     { id: 'm4', text: 'No day', type: null, at: null },
   ];
 
+  it('draws the middle in the shape of what the entity is, and names it', () => {
+    const scene = memoriesScene(
+      { id: 'e1', name: 'Seaview', kind: 'organisation' },
+      items,
+      0,
+      text,
+    );
+    expect(scene.nodes[0]).toMatchObject({
+      entityKind: 'organisation',
+      detail: 'tipo organisation',
+    });
+  });
+
   it('puts the entity in the middle, a dot a memory, and lighter ones for older days', () => {
-    const scene = memoriesScene({ id: 'e1', name: 'Mario Rossi' }, items, 0, text);
+    const scene = memoriesScene({ id: 'e1', name: 'Mario Rossi', kind: 'person' }, items, 0, text);
     const dots = scene.nodes.filter((n) => n.kind === 'memory');
 
     expect(scene.nodes[0]).toMatchObject({ kind: 'centre', label: 'Mario Rossi', x: 0, y: 0 });
@@ -195,9 +289,14 @@ describe('memoriesScene', () => {
       at: new Date(Date.UTC(2026, 10, 30) - i * 86_400_000).toISOString(),
     }));
     const dots = (limit?: number) =>
-      memoriesScene({ id: 'e', name: 'E' }, many, 0, text, false, limit).nodes.filter(
-        (n) => n.kind === 'memory',
-      );
+      memoriesScene(
+        { id: 'e', name: 'E', kind: 'other' },
+        many,
+        0,
+        text,
+        false,
+        limit,
+      ).nodes.filter((n) => n.kind === 'memory');
 
     expect(dots()).toHaveLength(MEMORIES_FIRST);
     expect(dots()[0].id).toBe('m0');
@@ -208,7 +307,7 @@ describe('memoriesScene', () => {
   it('keeps a memory’s words whole for the list, and a short label for the map', () => {
     const long = 'word '.repeat(80).trim();
     const scene = memoriesScene(
-      { id: 'e1', name: 'X' },
+      { id: 'e1', name: 'X', kind: 'other' },
       [{ id: 'm', text: long, type: null, at: null }],
       0,
       text,

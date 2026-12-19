@@ -106,6 +106,7 @@ const THEMES = {
       top: [],
     },
   ],
+  links: [{ a: 'th-aaaaaaaaaa', b: 'th-bbbbbbbbbb', weight: 9 }],
   totalThemes: 2,
   memories: 30000,
   unthemed: { memories: 5510, entities: 90 },
@@ -115,12 +116,27 @@ const ENTITIES = {
   theme: { id: 'th-aaaaaaaaaa', name: 'Seaview', memories: 14620 },
   total: 40,
   nodes: [
-    { id: 'e-mario', name: 'Mario Rossi', mentions: 312, firstSeen: null, lastSeen: null },
-    { id: 'e-portale', name: 'Portale pazienti', mentions: 288, firstSeen: null, lastSeen: null },
+    {
+      id: 'e-mario',
+      name: 'Mario Rossi',
+      kind: 'person',
+      mentions: 312,
+      firstSeen: null,
+      lastSeen: null,
+    },
+    {
+      id: 'e-portale',
+      name: 'Portale pazienti',
+      kind: 'project',
+      mentions: 288,
+      firstSeen: null,
+      lastSeen: null,
+    },
   ],
   edges: [{ a: 'e-mario', b: 'e-portale', weight: 40 }],
 };
 const MEMORIES = {
+  kind: 'person',
   total: 312,
   nextOffset: null,
   items: [
@@ -222,6 +238,18 @@ describe('the memory map on a phone', () => {
       'Portale pazienti',
     ]);
 
+    expect(
+      entities.map((row) =>
+        within(row).getByTestId('memory-map-kind-glyph').getAttribute('data-kind'),
+      ),
+    ).toEqual(['person', 'project']);
+    expect(within(entities[1]).getByText('Project, 288 memories')).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId('memory-map-kinds'))
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Person', 'Organisation', 'Place', 'Project', 'Other']);
+
     fireEvent.click(entities[0]);
     expect(mockMemories).toHaveBeenLastCalledWith('e-mario', 'all');
     expect(screen.getByTestId('memory-map')).toHaveAttribute('data-level', 'memories');
@@ -235,6 +263,7 @@ describe('the memory map on a phone', () => {
     const nodes = Array.from({ length: 150 }, (_, i) => ({
       id: `e${i}`,
       name: `Entity ${i}`,
+      kind: 'other',
       mentions: 500 - i,
       firstSeen: null,
       lastSeen: null,
@@ -271,6 +300,28 @@ describe('the memory map on a phone', () => {
 });
 
 describe('the memory map on a desktop', () => {
+  it('says what the line between two islands means, and draws it', () => {
+    renderMap();
+
+    expect(screen.getByTestId('memory-map-themes-legend')).toHaveTextContent(
+      'A line joins islands that share people or things: the thicker, the more they share.',
+    );
+  });
+
+  it('names every shape in a legend of the entities, the map showing them', () => {
+    renderMap();
+    fireEvent.click(screen.getByTestId('memory-map-host'));
+    act(() => screen.getByTestId('memory-map-host').focus());
+    fireEvent.keyDown(screen.getByTestId('memory-map-host'), { key: 'Enter' });
+
+    expect(screen.getByTestId('memory-map')).toHaveAttribute('data-level', 'entities');
+    expect(
+      within(screen.getByTestId('memory-map-kinds'))
+        .getAllByTestId('memory-map-kind-glyph')
+        .map((glyph) => glyph.getAttribute('data-kind')),
+    ).toEqual(['person', 'organisation', 'place', 'project', 'other']);
+  });
+
   it('draws one canvas for the level and the same nodes are in the list beside it', () => {
     renderMap();
 

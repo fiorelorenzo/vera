@@ -31,10 +31,11 @@ const ANSWER: SearchAnswer = {
     {
       id: 'e-mario',
       name: 'Mario Rossi',
+      kind: 'person',
       mentions: 312,
       theme: { id: 'th-aaaaaaaaaa', name: 'Seaview' },
     },
-    { id: 'e-loose', name: 'Marina', mentions: 1, theme: null },
+    { id: 'e-loose', name: 'Marina', kind: 'other', mentions: 1, theme: null },
   ],
   memories: [
     {

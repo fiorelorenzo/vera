@@ -2,6 +2,7 @@ import { ChevronRight } from 'lucide-react';
 import { useRecoilValue } from 'recoil';
 import { TypeChip } from '../MemoryBrowser/MemoryCards';
 import { cleanMemoryText } from '../MemoryBrowser/text';
+import KindGlyph from './KindGlyph';
 import { GREY, SERIES } from './scene';
 import type { Scene, SceneNode } from './scene';
 import { formatWhen } from '~/utils/format';
@@ -20,6 +21,41 @@ const DOT: Record<number, string> = {
   6: 'bg-series-7',
   7: 'bg-series-8',
 };
+
+/** The same colour as a text colour, for a shape drawn as an outline. */
+const INK: Record<number, string> = {
+  [GREY]: 'fill-border-heavy',
+  0: 'fill-series-1',
+  1: 'fill-series-2',
+  2: 'fill-series-3',
+  3: 'fill-series-4',
+  4: 'fill-series-5',
+  5: 'fill-series-6',
+  6: 'fill-series-7',
+  7: 'fill-series-8',
+};
+
+/** What ties a row to its place on the map: an entity's shape, an island's dot, nothing for a memory. Both in the colour of the island. */
+function markOf(node: SceneNode): JSX.Element | null {
+  if (node.kind === 'memory') return null;
+  if (node.kind === 'entity') {
+    return (
+      <span className="mt-1 shrink-0">
+        <KindGlyph
+          kind={node.entityKind ?? 'other'}
+          size={16}
+          className={INK[node.colour % SERIES] ?? INK[GREY]}
+        />
+      </span>
+    );
+  }
+  return (
+    <span
+      aria-hidden="true"
+      className={cn('mt-1.5 size-3 shrink-0 rounded-full', DOT[node.colour % SERIES] ?? DOT[GREY])}
+    />
+  );
+}
 
 /**
  * What the map shows, as a list: every node of the level in the order of its weight, each a button that does what a click on the node does. It
@@ -62,15 +98,7 @@ export default function MapList({
                 selected ? 'bg-surface-active-alt' : '',
               )}
             >
-              {node.kind === 'memory' ? null : (
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    'mt-1.5 size-3 shrink-0 rounded-full',
-                    DOT[node.colour % SERIES] ?? DOT[GREY],
-                  )}
-                />
-              )}
+              {markOf(node)}
               <span className="min-w-0 flex-1">
                 {node.kind === 'memory' ? (
                   <span className="flex flex-col gap-1.5">

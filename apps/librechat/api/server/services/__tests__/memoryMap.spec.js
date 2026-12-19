@@ -54,6 +54,13 @@ const CATALOGUE = {
   ],
   merged: { [T_OLD]: T_SEAVIEW, x: T_SEAVIEW },
   unthemed: { memories: 100, entities: 2 },
+  /** How many entities two themes share; one of an unsafe id, one to an empty theme and one to itself are not links. */
+  links: [
+    { a: T_SEAVIEW, b: T_VORTEX, weight: 7 },
+    { a: T_SEAVIEW, b: 'th-dddddddddd', weight: 4 },
+    { a: T_VORTEX, b: T_VORTEX, weight: 9 },
+    { a: T_VORTEX, b: 'not-a-theme-id', weight: 3 },
+  ],
 };
 
 /** The themes of each entity spelling and each memory, as the gate's `/members` answers. */
@@ -64,6 +71,13 @@ const MEMBERS = {
     'Portale pazienti': T_SEAVIEW,
     'Élena Gallo': T_SEAVIEW,
     Vortex: T_VORTEX,
+  },
+  /** What the catalogue judged each of them to be; Portale pazienti was never judged and 'Élena Gallo' came back as something that is no kind. */
+  kinds: {
+    Seaview: 'organisation',
+    'Mario Rossi': 'person',
+    'Élena Gallo': 'spaceship',
+    Vortex: 'project',
   },
   memories: { 'm-1': T_SEAVIEW, 'm-2': T_SEAVIEW, 'm-3': T_SEAVIEW },
 };
@@ -288,18 +302,18 @@ describe('listThemes', () => {
     expect(out.totalThemes).toBe(2);
   });
 
-  it('is an empty list, not an error, when the gate holds no catalogue yet', async () => {
-    const empty = { bank: BANK, updatedAt: null, themes: [], merged: {}, unthemed: null };
-    const original = CATALOGUE.themes;
-    CATALOGUE.themes = [];
-    CATALOGUE.unthemed = null;
+  it('sends the links between the islands drawn, with how many entities each pair shares, and none to a theme that is not drawn', async () => {
+    const out = await listThemes(user);
+    expect(out.links).toEqual([{ a: T_SEAVIEW, b: T_VORTEX, weight: 7 }]);
+  });
+
+  it('sends no links when the catalogue holds none (a catalogue from before they were kept)', async () => {
+    const { links } = CATALOGUE;
+    delete CATALOGUE.links;
     try {
-      const out = await listThemes(user);
-      expect(out).toMatchObject({ themes: [], memories: 0, unthemed: null });
-      expect(empty.themes).toEqual([]);
+      expect((await listThemes(user)).links).toEqual([]);
     } finally {
-      CATALOGUE.themes = original;
-      CATALOGUE.unthemed = { memories: 100, entities: 2 };
+      CATALOGUE.links = links;
     }
   });
 });
@@ -320,6 +334,16 @@ describe('themeEntities', () => {
       ['e-mario', 'e-portale', 30],
       ['e-portale', 'e-elena', 4],
     ]);
+  });
+
+  it('gives each entity the kind the catalogue judged it, and other for one it has not judged or whose kind is not one of the five', async () => {
+    const out = await themeEntities(T_SEAVIEW, {}, user);
+    expect(Object.fromEntries(out.nodes.map((n) => [n.name, n.kind]))).toEqual({
+      Seaview: 'organisation',
+      'Mario Rossi': 'person',
+      'Portale pazienti': 'other',
+      'Élena Gallo': 'other',
+    });
   });
 
   it('keeps the entities named inside the window', async () => {
@@ -413,6 +437,17 @@ describe('entityMemories', () => {
     expect(out.total).toBe(4);
   });
 
+  it('says what the entity is, other when the gate cannot be read', async () => {
+    expect((await entityMemories('e-mario', {}, user)).kind).toBe('person');
+    clearMapCaches();
+    gateAnswer = 500;
+    try {
+      expect((await entityMemories('e-mario', {}, user)).kind).toBe('other');
+    } finally {
+      gateAnswer = undefined;
+    }
+  });
+
   it('points at the next page while there is one', async () => {
     const out = await entityMemories('e-mario', { limit: 2 }, user);
     expect(out.nextOffset).toBe(2);
@@ -459,6 +494,7 @@ describe('searchMap', () => {
     expect(byName.entities).toEqual([
       expect.objectContaining({
         id: 'e-elena',
+        kind: 'other',
         theme: { id: T_SEAVIEW, name: 'Seaview' },
       }),
     ]);
