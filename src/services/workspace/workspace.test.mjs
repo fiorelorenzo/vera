@@ -15,7 +15,13 @@ import { createTools } from "./tools.mjs";
 
 const KEY = "k".repeat(64);
 const tenant = { access: { owner: "owner@example.com", ownerUserId: "uOwner", member: { grants: [] } }, roles: [], inbox: { senders: [] } };
-const id = (uid, email, voice, aud = "workspace", key = KEY) => ({ [IDENTITY_HEADER]: signIdentity({ uid, email, aud, ...(voice ? { voice } : {}) }, key) });
+// An identity lives 60 s (`DEFAULT_TTL_SEC`), and the picture tests below are most of this file's 14 s on an idle machine and several times that on a loaded one. The value is signed when a call reads it,
+// as the head does for each request, not once when the file loads: a constant signed at load is refused as expired by every call after the first minute.
+const id = (uid, email, voice, aud = "workspace", key = KEY) => ({
+  get [IDENTITY_HEADER]() {
+    return signIdentity({ uid, email, aud, ...(voice ? { voice } : {}) }, key);
+  },
+});
 const ALICE_ELIA = id("uA", "a@example.com", "elia");
 const ALICE_LUCIA = id("uA", "a@example.com", "lucia");
 const ALICE = id("uA", "a@example.com", undefined, "workspace-files");
