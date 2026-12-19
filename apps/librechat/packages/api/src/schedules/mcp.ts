@@ -244,14 +244,14 @@ export function createScheduleMCPPreflight(deps: ScheduleMCPDeps): ScheduleMCPPr
       loadAppConfig,
       signal,
     );
-    const selectedTools = tools.filter(
+    const allSelectedTools = tools.filter(
       ({ name }) =>
         name.includes(Constants.mcp_delimiter) &&
         !name.startsWith(`${Constants.mcp_server}${Constants.mcp_delimiter}`),
     );
     if (execution?.enrolled) {
       const denied = candidates.find(({ name }) => !isScheduledMCPCandidate(name));
-      if (denied || selectedTools.length === 0) {
+      if (denied || allSelectedTools.length === 0) {
         throw new ScheduleMCPError(
           new ScheduledMCPPolicyError(
             denied ? 'tool_policy_denied' : 'binding_mismatch',
@@ -261,6 +261,10 @@ export function createScheduleMCPPreflight(deps: ScheduleMCPDeps): ScheduleMCPPr
         );
       }
     }
+    // Only the schedule voice's own connectors gate create, enable and fire. A child
+    // voice's connectors are not probed up front: a run that delegates to that child
+    // fails or asks inside the run, as an interactive turn does.
+    const selectedTools = allSelectedTools.filter(({ agentId: owner }) => owner === agentId);
     if (selectedTools.length === 0) return [];
 
     const effectiveConfig = await loadAppConfig();

@@ -352,9 +352,7 @@ it('checks graph agents once even when edges cycle', async () => {
         : graphNode(id, { tools: ['search_mcp_docs'], agent_ids: ['root'] }),
     ),
   );
-  await expect(check('root', principal)).resolves.toEqual([
-    { server: 'docs', status: 'ready', agentId: 'child' },
-  ]);
+  await expect(check('root', principal)).resolves.toEqual([]);
   expect(deps.getAgentGraphNodes).toHaveBeenCalledTimes(2);
 });
 
@@ -370,9 +368,7 @@ it('loads each graph frontier in one batch', async () => {
       }),
     ),
   );
-  await expect(check('root', principal)).resolves.toEqual([
-    { server: 'docs', status: 'ready', agentId: 'child-0' },
-  ]);
+  await expect(check('root', principal)).resolves.toEqual([]);
   expect(deps.getAgentGraphNodes).toHaveBeenNthCalledWith(1, ['root']);
   expect(deps.getAgentGraphNodes).toHaveBeenNthCalledWith(2, childIds, expect.any(Object));
   expect(deps.resolveAgentGraphAccess).toHaveBeenCalledWith(
@@ -407,9 +403,7 @@ it('does not count the root or legacy handoff nodes against the spawn graph budg
     ),
   );
 
-  await expect(check('root', principal)).resolves.toEqual([
-    { server: 'docs', status: 'ready', agentId: 'spawn-0' },
-  ]);
+  await expect(check('root', principal)).resolves.toEqual([]);
 });
 
 it('rejects direct trees beyond the runtime expanded-config limit', async () => {
@@ -559,9 +553,7 @@ it('skips only a subagent graph definition that exceeds the runtime member budge
     }),
   );
 
-  await expect(check('root', principal)).resolves.toEqual([
-    { server: 'docs', status: 'ready', agentId: 'accepted-0' },
-  ]);
+  await expect(check('root', principal)).resolves.toEqual([]);
   expect(deps.getAgentGraphNodes).toHaveBeenCalledTimes(2);
   expect(deps.getAgentGraphNodes).not.toHaveBeenCalledWith(
     expect.arrayContaining(['overflow']),
@@ -595,9 +587,7 @@ it('charges direct subagents before admitting graph definitions', async () => {
     ),
   );
 
-  await expect(check('root', principal)).resolves.toEqual([
-    { server: 'docs', status: 'ready', agentId: 'direct' },
-  ]);
+  await expect(check('root', principal)).resolves.toEqual([]);
   expect(deps.getAgentGraphNodes).toHaveBeenCalledWith(['direct'], expect.any(Object));
   expect(deps.getAgentGraphNodes).toHaveBeenCalledWith(['accepted'], expect.any(Object));
   expect(deps.getAgentGraphNodes).not.toHaveBeenCalledWith(
@@ -637,9 +627,7 @@ it('counts the complete nested direct tree before root graph admission', async (
     }),
   );
 
-  await expect(check('root', principal)).resolves.toEqual([
-    { server: 'docs', status: 'ready', agentId: 'direct-b' },
-  ]);
+  await expect(check('root', principal)).resolves.toEqual([]);
   expect(deps.getAgentGraphNodes).not.toHaveBeenCalledWith(
     expect.arrayContaining([graphIds[0]]),
     expect.anything(),
@@ -676,9 +664,7 @@ it('does not charge inaccessible direct targets to the graph budget', async () =
     }),
   );
 
-  await expect(check('root', principal)).resolves.toEqual([
-    { server: 'docs', status: 'ready', agentId: 'graph-0' },
-  ]);
+  await expect(check('root', principal)).resolves.toEqual([]);
   expect(deps.getAgentGraphNodes).toHaveBeenCalledWith(graphIds, expect.any(Object));
 });
 
@@ -752,9 +738,7 @@ it('does not retry a model-invalid handoff as a direct subagent descriptor', asy
     }),
   );
 
-  await expect(check('root', principal)).resolves.toEqual([
-    { server: 'docs', status: 'ready', agentId: 'graph-0' },
-  ]);
+  await expect(check('root', principal)).resolves.toEqual([]);
   expect(deps.getAgentGraphNodes).toHaveBeenCalledWith(graphIds, expect.any(Object));
 });
 
@@ -812,9 +796,7 @@ it('does not expand persisted handoffs from graph-only members', async () => {
     }),
   );
 
-  await expect(check('root', principal)).resolves.toEqual([
-    { server: 'docs', status: 'ready', agentId: 'member' },
-  ]);
+  await expect(check('root', principal)).resolves.toEqual([]);
   expect(deps.getAgentGraphNodes).not.toHaveBeenCalledWith(
     expect.arrayContaining(['downstream']),
     expect.anything(),
@@ -849,9 +831,7 @@ it('reuses one resolved access context across deep graph frontiers', async () =>
     }),
   );
 
-  await expect(check('root', principal)).resolves.toEqual([
-    { server: 'docs', status: 'ready', agentId: 'leaf' },
-  ]);
+  await expect(check('root', principal)).resolves.toEqual([]);
   expect(deps.getAgentGraphNodes).toHaveBeenCalledTimes(3);
   expect(deps.resolveAgentGraphAccess).toHaveBeenCalledTimes(1);
 });
@@ -935,9 +915,7 @@ it('does not expand persisted handoffs from legacy-chain-only agents', async () 
     }),
   );
 
-  await expect(check('root', principal)).resolves.toEqual([
-    { server: 'docs', status: 'ready', agentId: 'legacy' },
-  ]);
+  await expect(check('root', principal)).resolves.toEqual([]);
   expect(deps.getAgentGraphNodes).not.toHaveBeenCalledWith(
     expect.arrayContaining(['downstream']),
     expect.anything(),
@@ -967,9 +945,7 @@ it('includes enabled spawn-graph members when the capability is available', asyn
         : graphNode(id, { tools: ['search_mcp_docs'] }),
     ),
   );
-  await expect(check('root', principal)).resolves.toEqual([
-    { server: 'docs', status: 'ready', agentId: 'spawned' },
-  ]);
+  await expect(check('root', principal)).resolves.toEqual([]);
 });
 
 it('skips every member of an incomplete spawn graph', async () => {
@@ -1188,7 +1164,7 @@ it('rejects an explicitly selected tool removed from an otherwise healthy server
   });
 });
 
-it('attributes a missing shared-server tool to the agent that selected it', async () => {
+it('does not check a subagent voice connector that is missing or unavailable', async () => {
   const { check, deps } = setup();
   deps.getAppConfig = jest.fn(
     async () =>
@@ -1205,17 +1181,21 @@ it('attributes a missing shared-server tool to the agent that selected it', asyn
             tools: ['search_mcp_docs'],
             subagents: { enabled: true, agent_ids: ['child'] } as never,
           })
-        : graphNode(id, { tools: ['deleted_mcp_docs'] }),
+        : graphNode(id, { tools: ['read_mcp_private', 'deleted_mcp_docs'] }),
     ),
   );
-
-  await expect(check('root', principal)).rejects.toMatchObject({
-    code: 'mcp_configuration_missing',
-    outcomes: [{ server: 'docs', status: 'mcp_configuration_missing', agentId: 'child' }],
+  deps.getServerConfigs = async () => ({ docs: server, private: server });
+  const connect = deps.connect;
+  deps.connect = jest.fn(async (options) => {
+    if (options.serverName === 'private') throw new Error('needs sign-in');
+    return connect(options);
   });
+
+  await expect(check('root', principal)).resolves.toEqual([{ server: 'docs', status: 'ready' }]);
+  expect(deps.connect).not.toHaveBeenCalledWith(expect.objectContaining({ serverName: 'private' }));
 });
 
-it('preserves every owner with a missing tool on a shared server', async () => {
+it('still refuses an own connector that is missing even when a subagent shares the server', async () => {
   const { check, deps } = setup();
   deps.getAppConfig = jest.fn(
     async () =>
@@ -1229,21 +1209,16 @@ it('preserves every owner with a missing tool on a shared server', async () => {
     ids.map((id) =>
       id === 'root'
         ? graphNode(id, {
-            tools: ['search_mcp_docs'],
-            subagents: { enabled: true, agent_ids: ['researcher', 'writer'] } as never,
+            tools: ['deleted_mcp_docs'],
+            subagents: { enabled: true, agent_ids: ['child'] } as never,
           })
-        : graphNode(id, {
-            tools: [id === 'researcher' ? 'deleted_search_mcp_docs' : 'deleted_write_mcp_docs'],
-          }),
+        : graphNode(id, { tools: ['search_mcp_docs'] }),
     ),
   );
 
   await expect(check('root', principal)).rejects.toMatchObject({
     code: 'mcp_configuration_missing',
-    outcomes: [
-      { server: 'docs', status: 'mcp_configuration_missing', agentId: 'researcher' },
-      { server: 'docs', status: 'mcp_configuration_missing', agentId: 'writer' },
-    ],
+    outcomes: [{ server: 'docs', status: 'mcp_configuration_missing' }],
   });
 });
 
