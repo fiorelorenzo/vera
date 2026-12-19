@@ -321,3 +321,42 @@ test("workspace_view_image leaves a picture within the cap untouched and never e
   assert.equal(r.image.data, small.toString("base64"));
   assert.deepEqual({ width: r.json.width, height: r.json.height, size: r.json.size, shown: r.json.shown }, { width: 640, height: 480, size: small.length, shown: undefined });
 });
+
+// A move checks that the destination is free and then takes it: a file or folder that appears there in between (a move submitted twice, a voice's own write) is not replaced.
+test("a move never replaces what appeared at the destination after the check, for a file or a folder", async (t) => {
+  let appear = null;
+  const s = start(t, { beforeMove: async ({ to }) => appear?.(to) });
+  const files = join(s.person("uA"), "files");
+  await s.call(ALICE, "workspace_write", { path: "elia/a.txt", content: "mine" });
+  await s.call(ALICE, "workspace_write", { path: "elia/dir/inner.txt", content: "inner" });
+  mkdirSync(join(files, "lucia"), { recursive: true });
+
+  appear = (to) => writeFileSync(to, "theirs");
+  const file = await s.call(ALICE, "workspace_move", { from: "elia/a.txt", to: "lucia/a.txt" });
+  assert.equal(file.isError, true);
+  assert.match(file.text, /already at the destination/);
+  assert.equal(readFileSync(join(files, "lucia", "a.txt"), "utf8"), "theirs", "the file that appeared survives");
+  assert.equal(readFileSync(join(files, "elia", "a.txt"), "utf8"), "mine", "and the one being moved stays where it was");
+
+  appear = (to) => {
+    mkdirSync(to);
+    writeFileSync(join(to, "theirs.txt"), "theirs");
+  };
+  const folder = await s.call(ALICE, "workspace_move", { from: "elia/dir", to: "lucia/dir" });
+  assert.equal(folder.isError, true);
+  assert.equal(readFileSync(join(files, "lucia", "dir", "theirs.txt"), "utf8"), "theirs");
+  assert.equal(readFileSync(join(files, "elia", "dir", "inner.txt"), "utf8"), "inner");
+
+  // with nothing in the way both still move, the file keeping its bytes and no second name behind
+  appear = null;
+  assert.equal((await s.call(ALICE, "workspace_move", { from: "elia/a.txt", to: "lucia/b.txt" })).isError, false);
+  assert.equal(existsSync(join(files, "elia", "a.txt")), false);
+  assert.equal(readFileSync(join(files, "lucia", "b.txt"), "utf8"), "mine");
+  assert.equal((await s.call(ALICE, "workspace_read", { path: "lucia/b.txt" })).isError, false, "a moved file has one name, so it is still read");
+  assert.equal((await s.call(ALICE, "workspace_move", { from: "elia/dir", to: "lucia/moved" })).isError, false);
+  assert.equal(readFileSync(join(files, "lucia", "moved", "inner.txt"), "utf8"), "inner");
+  assert.equal(existsSync(join(files, "elia", "dir")), false);
+  // a folder cannot be moved into itself, and the empty folder the attempt made is not left behind
+  assert.equal((await s.call(ALICE, "workspace_move", { from: "lucia/moved", to: "lucia/moved/inside" })).isError, true);
+  assert.equal(existsSync(join(files, "lucia", "moved", "inside")), false);
+});
