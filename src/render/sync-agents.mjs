@@ -34,6 +34,7 @@ import { modelSpecCount, toolApprovalEnabled } from "./librechat-config-check.mj
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { autoEagerKeys } from "../tenant/auto-eager.mjs";
+import { withGateTools } from "../tenant/memory-gate-tools.mjs";
 import { buildToolOptions } from "./tool-options.mjs";
 import { collectSchemas, estimateSet, loadToolCosts, LIBRECHAT_OWN_TOOLS } from "../shared/tool-cost.mjs";
 import { voiceSharing } from "../tenant/voice-sharing.mjs";
@@ -204,7 +205,7 @@ async function resolveLife(headers, costs) {
     if (new Set(denyOwners.map((v) => JSON.stringify(v.deny[server.name]))).size > 1) {
       throw new Error(`${server.name}: its owning voices disagree on its denylist`);
     }
-    const keepList = keepOwners[0]?.keep[server.name];
+    const keepList = withGateTools(keepOwners[0]?.keep[server.name], server);
     const denyList = denyOwners[0]?.deny[server.name] ?? [];
     // A connector a person added for themselves is reached by that person alone, the sync account included, so its tools cannot be listed here and asking
     // would only wait out three attempts and stop the sync. Its voices mount the pin, as for a connector each person signs in to. The sync account's own

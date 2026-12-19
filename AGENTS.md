@@ -364,7 +364,7 @@ browser, and every request it makes to Hindsight is a `GET` (`docs/head/memory.m
 person's own archive, which it asks the memory gate for (`TENANT_MEMORY_CLEANUP_URL`, `MEMORY_GATE_KEY`): the gate runs the
 cleanup (`src/services/memory-gate/cleanup.mjs`) on the schedule of `memory.cleanup` and on that request, and it invalidates facts, never deletes
 them; its merge step asks the memory model which facts state the same thing and stores one new memory for them before invalidating them
-(`docs/servers/hindsight.md`, "Cleaning an archive"); its themes step keeps a catalogue of themes per archive beside the cleanup's state, never in Hindsight, which the gate serves read-only to the head at `/themes/<bank>`.
+(`docs/servers/hindsight.md`, "Cleaning an archive"); its themes step keeps a catalogue of themes per archive beside the cleanup's state, never in Hindsight, which the gate serves read-only to the head at `/themes/<bank>`. The gate also reads the cleanup's conflict records: it marks a recall result that is in an open conflict with its question and the conflict's id, and answers two tools it adds to every memory mount, `answer_memory_conflict` (the person's answer, which closes the conflict for every voice and machine) and `correct_memory` (memories that no longer hold are invalidated with an undo), which `veractl sync` mounts for a voice that keeps `recall` or `retain` and leaves deferred (`docs/servers/hindsight.md`, "In the chat").
 
 **The browser gate.** Two layers, because they catch different misses. `surfaces.md`
 (rendered into every voice's prompt) makes the model present a draft before something leaves in the owner's
