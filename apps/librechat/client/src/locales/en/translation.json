@@ -7508,5 +7508,7 @@
   "com_memory_cleanup_schedule_off": "The schedule is off. An administrator sets it under Features in Settings.",
   "com_memory_cleanup_every_daily": "every day",
   "com_memory_cleanup_every_weekly": "every week",
-  "com_memory_w_correction": "Corrected in chat"
+  "com_memory_w_correction": "Corrected in chat",
+  "com_nav_rail_schedules": "Scheduled",
+  "com_nav_rail_approvals": "Approvals"
 }

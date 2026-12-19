@@ -7555,5 +7555,7 @@
   "com_memory_cleanup_schedule_off": "La pianificazione è spenta. La imposta un amministratore in Funzioni, nelle Impostazioni.",
   "com_memory_cleanup_every_daily": "ogni giorno",
   "com_memory_cleanup_every_weekly": "ogni settimana",
-  "com_memory_w_correction": "Corretto in chat"
+  "com_memory_w_correction": "Corretto in chat",
+  "com_nav_rail_schedules": "Pianificate",
+  "com_nav_rail_approvals": "Approvazioni"
 }
