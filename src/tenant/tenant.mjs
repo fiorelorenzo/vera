@@ -1827,7 +1827,7 @@ const LocaleSchema = z.preprocess(
     .object({
       default: nonEmpty(),
       supported: z.array(nonEmpty()).min(1),
-      // The zone a new schedule starts in, when the people of this deployment share one. Absent: the person's own browser's.
+      // The zone a new schedule starts in and every voice is told the time in, when the people of this deployment share one. Absent: the person's own browser's.
       timezone: nonEmpty()
         .refine(
           (zone) => {

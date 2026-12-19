@@ -132,6 +132,7 @@ import { assertAgentAttachmentLimits, isModelBoundAttachmentFile } from './attac
 import { assertModelBoundContent } from '../middleware/modelBoundContent';
 import { resolveAttachedWorkspaceReadFileLines } from '~/code/workspace';
 import { isValidInstructionsPromptLink } from './instructions/linked';
+import { currentDateTimeInstruction } from './currentDateTime';
 import { PARTIAL_RESOLVED_CONVERSATION } from './conversationSymbols';
 import { registerMemoryTools, memoryToolUsageGuard } from './memory';
 import { isImplicitStatefulCodeRouteAvailable } from '~/code/config';
@@ -2661,6 +2662,12 @@ export async function initializeAgent(
       agent.instructions = resolvedInstructions;
     }
   }
+
+  /** Every voice, a subagent run included, is told the time in the owner's zone; computed per turn, never stored. */
+  appendAdditionalInstructions(
+    agent,
+    currentDateTimeInstruction(runtime.turnStartedAt, runtime.requestBody.timezone),
+  );
 
   const repositoryInstructionBlock = repositoryInstructionSource
     ? await repositoryInstructionSource.load({
