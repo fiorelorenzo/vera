@@ -53,13 +53,15 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
   const prefix = SANDBOX_PREFIX(tenantId);
   /** Runs going now: by person (a count), by person and voice (one at a time: two would snapshot each other's changes) and the containers to remove on shutdown. */
   const perPerson = new Map();
-  const voices = new Set();
+  // The voices with a run going (or held): key to the promise that settles when it is released and when it must be over by.
+  const voices = new Map();
   const live = new Set();
   let memoryInUse = 0;
 
   const release = (userId, key) => {
     perPerson.set(userId, (perPerson.get(userId) ?? 1) - 1);
     if (perPerson.get(userId) <= 0) perPerson.delete(userId);
+    voices.get(key)?.finish();
     voices.delete(key);
     memoryInUse -= caps.memory;
   };
@@ -268,16 +270,21 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
       if (!image) return fail("this installation has no sandbox image: its release names none and the tenant file sets none");
       const { userId, voice } = caller;
       const key = `${userId}/${voice}`;
-      if (voices.has(key)) return fail("a run of this voice is still going: wait for it to end");
+      const seconds = timeoutSeconds ?? jobs.timeoutSeconds;
+      // A run the voice starts while its own goes waits for it (the bound of a write); the check and the claim below have no await between them, so of several waiters one at a time starts.
+      while (voices.has(key)) {
+        const waited = await workspace.waitForEnd(voices.get(key));
+        if (waited !== null) return fail(`this voice's own run was still going: waited about ${waited} s for it to end, run again when it has ended`);
+      }
       if ((perPerson.get(userId) ?? 0) >= jobs.concurrentPerPerson) return fail(`${jobs.concurrentPerPerson} runs of yours are going already: wait for one to end`);
       if (memoryInUse + caps.memory > jobs.totalMemoryMb * 1024 ** 2) return fail("every run the machine has memory for is going: try again in a moment");
       perPerson.set(userId, (perPerson.get(userId) ?? 0) + 1);
-      voices.add(key);
+      let finish;
+      voices.set(key, { ended: new Promise((done) => (finish = done)), finish, endsBy: Date.now() + seconds * 1000 });
       memoryInUse += caps.memory;
       let held = false;
       let keys = null;
       try {
-        const seconds = timeoutSeconds ?? jobs.timeoutSeconds;
         const names = [...new Set(secrets ?? [])];
         if (names.length > 0) {
           const leased = await leaseKeys({ names, email: caller.email, seconds, job: `${JOB_PREFIX}${randomBytes(6).toString("hex")}` });

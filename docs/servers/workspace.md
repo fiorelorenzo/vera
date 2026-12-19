@@ -66,6 +66,8 @@ with the signed `voice` claim, like every voice tool: the Files page runs nothin
   after the run's own changes and the two never overwrite each other unseen. The wait is the run's remaining time plus 15 seconds to kill and settle it, never more than two minutes (what a tool call is worth
   holding); past that the call answers `409: this voice's own run is still in progress ... waited about N s for it to end`, and the voice writes again once the run is over. Reads, and the person on the Files page, are
   still refused at once.
+  A second `workspace_run` of a voice while its own run goes waits the same way, then runs: runs of one voice go strictly one after the other, however many are queued. Past the bound it answers
+  `this voice's own run was still going: waited about N s for it to end`. Other voices' runs are not held back by it.
   A snapshot the service could not settle is kept (its path is logged) instead of removed, and the voice is opened again.
 - **A container that will not go.** Removal is tried four times in the call. If the daemon still refuses, the call fails and the voice's lock, the person's slot and the memory stay held, so the
   voice's files and next run stay closed, until a later try (every 30 seconds) removes it; the run is settled then. Nothing is snapshotted over a container that may still be writing.
