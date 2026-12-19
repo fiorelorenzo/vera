@@ -54,10 +54,10 @@ function fakeDocker({ behave = async () => 0, hold = null, remove = null, labell
   return docker;
 }
 
-function setup(t, { docker = fakeDocker(), jobs = JOBS, image = IMAGE, quotaBytes, ...timing } = {}) {
+function setup(t, { docker = fakeDocker(), jobs = JOBS, image = IMAGE, quotaBytes, runWaitMs, ...timing } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "sandbox-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const workspace = createWorkspace({ dir, ...(quotaBytes ? { quotaBytes } : {}) });
+  const workspace = createWorkspace({ dir, ...(quotaBytes ? { quotaBytes } : {}), ...(runWaitMs ? { runWaitMs } : {}) });
   const sandbox = createSandbox({ workspace, docker, tenantId: "t", image, hostRoot: HOST, jobs, ...timing });
   const files = (user = "uA", voice = "chat") => join(dir, "people", `u-${user}`, "files", voice);
   return { dir, workspace, sandbox, docker, files, home: (user = "uA", voice = "chat") => join(dir, "people", `u-${user}`, "home", voice) };
@@ -284,7 +284,51 @@ test("a service that died mid-run leaves containers that the next start removes,
 
 const settle = (ms = 50) => new Promise((resolve) => setTimeout(resolve, ms));
 
-test("while a voice has a run, every tool that names its folder is refused with a 409, and the other voices and the end of the run are not affected", async (t) => {
+test("a voice's own write, edit, move, delete and restore wait for its own run to settle, and land after the run's own changes", async (t) => {
+  let end;
+  const s = setup(t, { docker: fakeDocker({ hold: () => new Promise((resolve) => (end = () => resolve(0))) }) });
+  for (const name of ["edit.txt", "move.txt", "delete.txt", "gone.txt"]) await s.workspace.write(CHAT, { path: name, content: name });
+  const trashed = (await s.workspace.delete(CHAT, { path: "gone.txt" })).trashId;
+  const pending = s.sandbox.run(CHAT, { runtime: "shell", code: "sleep" });
+  await settle();
+  // The run's container writes the file the voice is about to write: the write must come after it.
+  writeFileSync(join(s.files(), "item.json"), "from the run");
+  let landed = 0;
+  const calls = [
+    s.workspace.write(CHAT, { path: "item.json", content: "from the write" }),
+    s.workspace.edit(CHAT, { path: "edit.txt", find: "edit", replace: "edited" }),
+    s.workspace.move(CHAT, { from: "move.txt", to: "moved.txt" }),
+    s.workspace.delete(CHAT, { path: "delete.txt" }),
+    s.workspace.restore(CHAT, { id: trashed }),
+  ].map((p) => p.then((r) => (landed++, r)));
+  await settle();
+  assert.equal(landed, 0, "nothing is written while the run may still be writing");
+  assert.equal(readFileSync(join(s.files(), "item.json"), "utf8"), "from the run");
+  end();
+  assert.equal((await pending).ok, true);
+  assert.deepEqual((await Promise.all(calls)).map((r) => r.ok), [true, true, true, true, true]);
+  assert.equal(readFileSync(join(s.files(), "item.json"), "utf8"), "from the write", "the write's content is what the file holds, not the run's");
+  assert.equal(readFileSync(join(s.files(), "edit.txt"), "utf8"), "edited.txt");
+  assert.deepEqual([existsSync(join(s.files(), "move.txt")), existsSync(join(s.files(), "moved.txt")), existsSync(join(s.files(), "delete.txt")), existsSync(join(s.files(), "gone.txt"))], [false, true, false, true]);
+});
+
+test("a voice's own write that outlasts the wait is refused, saying it was its own run still going and about how long it waited", async (t) => {
+  let end;
+  const s = setup(t, { runWaitMs: 150, docker: fakeDocker({ hold: () => new Promise((resolve) => (end = () => resolve(0))) }) });
+  const pending = s.sandbox.run(CHAT, { runtime: "shell", code: "sleep" });
+  await settle();
+  const started = Date.now();
+  const refused = await s.workspace.write(CHAT, { path: "tmp/item.json", content: "x" });
+  assert.deepEqual([refused.ok, refused.status], [false, 409]);
+  assert.match(refused.error, /^409: this voice's own run is still in progress and its files are in use; waited about 1 s for it to end/);
+  assert.ok(Date.now() - started >= 140 && Date.now() - started < 2000, "it waited the bound, not the run");
+  assert.equal(existsSync(join(s.files(), "tmp")), false, "nothing was written");
+  end();
+  assert.equal((await pending).ok, true);
+  assert.equal((await s.workspace.write(CHAT, { path: "tmp/item.json", content: "x" })).ok, true, "open again once the run is settled");
+});
+
+test("while a voice has a run, every read of its folder, and every call of the person on the Files page, is refused with a 409, and the other voices and the end of the run are not affected", async (t) => {
   let end;
   const s = setup(t, { docker: fakeDocker({ hold: () => new Promise((resolve) => (end = () => resolve(0))) }) });
   await s.workspace.write(CHAT, { path: "a.txt", content: "a" });
@@ -293,9 +337,9 @@ test("while a voice has a run, every tool that names its folder is refused with 
   await settle();
   const person = { userId: "uA" };
   const refusals = await Promise.all([
-    s.workspace.list(CHAT, {}), s.workspace.read(CHAT, { path: "a.txt" }), s.workspace.write(CHAT, { path: "b.txt", content: "b" }), s.workspace.edit(CHAT, { path: "a.txt", find: "a", replace: "z" }),
-    s.workspace.move(CHAT, { from: "a.txt", to: "c.txt" }), s.workspace.delete(CHAT, { path: "a.txt" }), s.workspace.search(CHAT, { query: "a" }), s.workspace.stat(CHAT, { path: "a.txt" }),
-    s.workspace.trash(CHAT), s.workspace.restore(CHAT, { id: "x" }), s.workspace.list(person, { path: "chat" }), s.workspace.read(person, { path: "chat/a.txt" }), s.workspace.move(person, { from: "mail/m.txt", to: "chat/m.txt" }),
+    s.workspace.list(CHAT, {}), s.workspace.read(CHAT, { path: "a.txt" }), s.workspace.search(CHAT, { query: "a" }), s.workspace.stat(CHAT, { path: "a.txt" }), s.workspace.trash(CHAT),
+    s.workspace.list(person, { path: "chat" }), s.workspace.read(person, { path: "chat/a.txt" }), s.workspace.move(person, { from: "mail/m.txt", to: "chat/m.txt" }),
+    s.workspace.write(person, { path: "chat/b.txt", content: "b" }), s.workspace.delete(person, { path: "chat/a.txt" }),
   ]);
   for (const r of refusals) assert.deepEqual([r.ok, r.status, /^409: a run of this voice is in progress/.test(r.error)], [false, 409, true]);
   assert.equal((await s.workspace.read(MAIL, { path: "m.txt" })).content, "mail", "another voice of the person is not locked");

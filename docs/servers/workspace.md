@@ -61,6 +61,11 @@ with the signed `voice` claim, like every voice tool: the Files page runs nothin
   makes are never followed or kept. A snapshot the service did not live to settle is kept as long as the trash.
 - **The voice's files are closed while it runs.** Code in a container can swap a folder for a symlink at any moment, so every file tool that names a voice's folder (and the person's view of
   it on the Files page) answers `409: a run of this voice is in progress` until the run is settled; the person's search passes over it, and the voice's other tools and other voices are not affected.
+  A voice's own write (`workspace_write`, `workspace_edit`, `workspace_move`, `workspace_delete`, a restore from the trash, and a file saved by a browser mount) does not fail at once while its own run goes: a
+  model that sends `workspace_run` and `workspace_write` in one step gets the write after the run. It waits for the run to be settled (its output synced back, its earlier versions in the trash), so the write lands
+  after the run's own changes and the two never overwrite each other unseen. The wait is the run's remaining time plus 15 seconds to kill and settle it, never more than two minutes (what a tool call is worth
+  holding); past that the call answers `409: this voice's own run is still in progress ... waited about N s for it to end`, and the voice writes again once the run is over. Reads, and the person on the Files page, are
+  still refused at once.
   A snapshot the service could not settle is kept (its path is logged) instead of removed, and the voice is opened again.
 - **A container that will not go.** Removal is tried four times in the call. If the daemon still refuses, the call fails and the voice's lock, the person's slot and the memory stay held, so the
   voice's files and next run stay closed, until a later try (every 30 seconds) removes it; the run is settled then. Nothing is snapshotted over a container that may still be writing.

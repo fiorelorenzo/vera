@@ -284,7 +284,7 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
           if (leased.error) return fail(leased.error);
           keys = leased.keys;
         }
-        const begun = await workspace.beginRun(caller, { homeBytes: jobs.homeMb * 1024 ** 2 });
+        const begun = await workspace.beginRun(caller, { homeBytes: jobs.homeMb * 1024 ** 2, seconds });
         if (!begun.ok) return begun;
         const started = Date.now();
         const outcome = { exitCode: null, timedOut: false, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0), stdoutBytes: 0, stderrBytes: 0, error: null };
