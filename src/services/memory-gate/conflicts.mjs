@@ -25,7 +25,18 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
 import { normalizeFact } from "./cleanup.mjs";
-import { CONSOLIDATED_STRATEGY, candidatePairs, ensureConsolidatedStrategy, entitiesOf, lastSeen, toolInput, wordsOf } from "./consolidate.mjs";
+import { CONSOLIDATED_STRATEGY, candidatePairs, ensureConsolidatedStrategy, entitiesOf, toolInput, wordsOf } from "./consolidate.mjs";
+
+const timeOf = (value) => {
+  const ms = Date.parse(value ?? "");
+  return Number.isNaN(ms) ? null : ms;
+};
+/**
+ * The one date of a memory in this step: when it was recorded (`mentioned_at`, the one the memory page shows as retained), else when Hindsight created it,
+ * else the event date it carries (`date`). Never the later of them: an event date can lie months ahead of the memory that mentions it ("starts in March"),
+ * and the older side of a pair, the one settling invalidates, is the one recorded first. Used for the neighbour order, a/b, the prompt, the record and the settle rule.
+ */
+export const recordedAt = (fact) => timeOf(fact.mentioned_at) ?? timeOf(fact.created_at) ?? timeOf(fact.date);
 
 export const CONFLICT_CLASSES = Object.freeze(["stale_state", "superseded", "detail_mismatch", "real_conflict", "different_context", "intent_decision"]);
 /** The two classes the cleanup settles by itself when dates and text say so. */
@@ -86,7 +97,7 @@ export function planConflictPairs(facts, { judged = [], limit = Infinity, limits
   for (const fact of facts) {
     if ((fact.fact_type !== "world" && fact.fact_type !== "experience") || seen.has(fact.id)) continue;
     seen.add(fact.id);
-    rows.push({ id: fact.id, norm: normalizeFact(fact.text), entities: entitiesOf(fact), words: wordsOf(fact.text), seen: lastSeen(fact) ?? 0 });
+    rows.push({ id: fact.id, norm: normalizeFact(fact.text), entities: entitiesOf(fact), words: wordsOf(fact.text), seen: recordedAt(fact) ?? 0 });
   }
   const { rare, shared } = candidatePairs(rows, limits);
   /** newer id -> its candidate older neighbours */
@@ -129,7 +140,7 @@ export function planConflictPairsOffThread(facts, { judged = [], limit = Infinit
 
 export const CONFLICT_TOOL = Object.freeze({
   name: "record_conflict_verdicts",
-  description: "One verdict per pair of memories: the class of the contradiction, or `none` when both can hold as they are written.",
+  description: "One verdict per pair of memories: `no_conflict` (the default) or the class of the contradiction.",
   input_schema: {
     type: "object",
     properties: {
@@ -139,7 +150,7 @@ export const CONFLICT_TOOL = Object.freeze({
           type: "object",
           properties: {
             pair: { type: "string", description: "The label of the pair, such as P1." },
-            class: { type: "string", enum: ["none", ...CONFLICT_CLASSES] },
+            class: { type: "string", enum: ["no_conflict", ...CONFLICT_CLASSES], description: "no_conflict unless a reader acting on the wrong memory would act wrongly." },
             newerReplacesOlder: { type: "boolean", description: "True only when the newer memory plainly replaces what the older one says, so the older one is no longer true." },
             topic: { type: "string", enum: Object.keys(TOPIC_PRIORITY), description: "behaviour: a rule, a preference, a decision, what to ask or not to ask; money_dates: an amount, a price, a deadline, a date; other." },
             reason: { type: "string", description: "In one sentence, what cannot hold at once." },
@@ -154,19 +165,23 @@ export const CONFLICT_TOOL = Object.freeze({
 });
 
 const CONFLICT_SYSTEM = [
-  "You review pairs of memories kept by a personal assistant. In each pair A is the older memory and B the newer. Decide whether they can both hold, and if not, why.",
-  "Classes: stale_state (A recorded a state that was true then and B shows it changed, such as a channel disconnected and later reconnected, a stopped piece of work that restarted);",
+  "You review pairs of memories kept by a personal assistant. In each pair A is the memory recorded first and B the one recorded later. Decide whether a reader who acts on one of them would act wrongly because the other says something else.",
+  "The default is no_conflict. Choose it whenever both can be true at once and a reader acting on either would not act wrongly. That is the case when the two describe different dates, periods, items, people or subsets (a list of shifts for one month and another for a different month, two rows of different things),",
+  "when one records an intention, a plan or an idea and the other the event that prompted it or a related fact, when one is a decision or a rule and the other a measurement, an action or an example of it, when one restates or only adds detail to the other, or when they only share a topic.",
+  "Only when a reader could be misled pick one of these classes:",
+  "stale_state (A recorded a state that was true when it was recorded and B shows it changed, such as a channel disconnected and later reconnected, a stopped piece of work that restarted);",
   "superseded (B is a newer decision, setting, plan or fact that replaces A on the same point);",
-  "detail_mismatch (they state different values for one detail, such as a number, a name or a date, and the text does not say which is right);",
-  "real_conflict (they contradict each other on the same point and nothing says which one is right);",
-  "different_context (they look contradictory but hold at different times, for different people, places or subjects, or under different conditions);",
-  "intent_decision (one records an intention, a plan or an idea and the other what was decided, or the reverse, and they disagree).",
-  "Use `none` when both hold as written, or when they only share a topic. A memory that merely adds a detail to another does not contradict it. When in doubt between none and a class, write none.",
+  "detail_mismatch (the same attribute of the same thing has two different values, such as the end date of one trial, one price or one name, and the text does not say which is right);",
+  "real_conflict (the statements cannot both hold and nothing says which is right);",
+  "different_context (they look contradictory and a reader could plausibly apply one where the other holds, but each is true under its own time, person, place or condition);",
+  "intent_decision (they disagree about the same point, one as an intention, a plan or an idea and the other as what was decided).",
+  "Your reason must agree with your class: if it says that both hold together, that there is no real clash, or that they describe different things, the class is no_conflict. When in doubt, choose no_conflict.",
   "Set newerReplacesOlder to true only for stale_state or superseded, and only when B plainly replaces A: both are about the same thing and the dates and the text agree that A is out of date.",
   `Answer only by calling ${CONFLICT_TOOL.name}, with one verdict for every pair.`,
 ].join(" ");
 
-const line = (tag, fact) => `${tag} [${fact.id}] (${fact.fact_type}${fact.mentioned_at || fact.date ? `, ${String(fact.mentioned_at || fact.date).slice(0, 10)}` : ""}${(fact.tags ?? []).length > 0 ? `, tags: ${fact.tags.join(" ")}` : ""}) ${String(fact.text).replace(/\s+/g, " ").trim()}`;
+const dayOf = (fact) => (recordedAt(fact) === null ? "" : new Date(recordedAt(fact)).toISOString().slice(0, 10));
+const line = (tag, fact) => `${tag} [${fact.id}] (${fact.fact_type}${dayOf(fact) ? `, recorded ${dayOf(fact)}` : ""}${(fact.tags ?? []).length > 0 ? `, tags: ${fact.tags.join(" ")}` : ""}) ${String(fact.text).replace(/\s+/g, " ").trim()}`;
 
 /** The request for one batch of pairs: `[{ label, a, b }]` with the facts themselves, the older first. */
 export function conflictRequest(pairs) {
@@ -266,7 +281,7 @@ export function confirmMemory(store, bank, id, { by = null, now = Date.now } = {
   }, new Date(now()));
 }
 
-const snapshot = (fact, limits) => ({ id: fact.id, text: String(fact.text ?? "").slice(0, limits.maxTextChars), type: fact.fact_type, date: fact.mentioned_at || fact.date || null, tags: [...(fact.tags ?? [])] });
+const snapshot = (fact, limits) => ({ id: fact.id, text: String(fact.text ?? "").slice(0, limits.maxTextChars), type: fact.fact_type, date: recordedAt(fact) === null ? null : new Date(recordedAt(fact)).toISOString(), tags: [...(fact.tags ?? [])] });
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------
 // The run
@@ -313,7 +328,7 @@ export async function findConflicts({ call, callModel, facts, store, bank, seeds
   const cap = limits.callsPerRun * limits.pairsPerCall;
   const wanted = new Map();
   for (const seed of seeds) {
-    const ids = [...new Set(seed.ids)].filter((id) => byId.has(id)).sort((x, y) => (lastSeen(byId.get(x)) ?? 0) - (lastSeen(byId.get(y)) ?? 0) || x.localeCompare(y));
+    const ids = [...new Set(seed.ids)].filter((id) => byId.has(id)).sort((x, y) => (recordedAt(byId.get(x)) ?? 0) - (recordedAt(byId.get(y)) ?? 0) || x.localeCompare(y));
     for (let i = 1; i < ids.length; i += 1) {
       const key = pairKey(ids[i - 1], ids[i]);
       if (!judged.has(key) && !wanted.has(key)) wanted.set(key, { a: ids[i - 1], b: ids[i], source: "merge" });
@@ -324,7 +339,12 @@ export async function findConflicts({ call, callModel, facts, store, bank, seeds
     const key = pairKey(pair.a, pair.b);
     if (!wanted.has(key)) wanted.set(key, { a: pair.a, b: pair.b, source: "scan" });
   }
-  const queue = [...wanted.entries()].slice(0, cap);
+  // `a` is always the memory recorded first, whatever order the listing or a merge group gave: the settle rule invalidates `a`.
+  const queue = [...wanted.entries()].slice(0, cap).map(([key, p]) => {
+    const [x, y] = [byId.get(p.a), byId.get(p.b)];
+    const swap = (recordedAt(x) ?? 0) > (recordedAt(y) ?? 0) || ((recordedAt(x) ?? 0) === (recordedAt(y) ?? 0) && p.a > p.b);
+    return [key, swap ? { ...p, a: p.b, b: p.a } : p];
+  });
   counts.conflictPairsPending = Math.max(0, wanted.size + (scanned.total - scanned.pairs.length) - queue.length);
 
   for (let i = 0; i < queue.length; i += limits.pairsPerCall) {
@@ -343,8 +363,8 @@ export async function findConflicts({ call, callModel, facts, store, bank, seeds
     for (const pair of batch) {
       const verdict = verdicts.get(pair.label);
       if (!verdict) continue;
-      const seenA = lastSeen(pair.a);
-      const seenB = lastSeen(pair.b);
+      const seenA = recordedAt(pair.a);
+      const seenB = recordedAt(pair.b);
       const at = stamp().toISOString();
       records.push({
         id: pair.key,

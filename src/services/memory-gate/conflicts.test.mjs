@@ -29,7 +29,7 @@ function modelDouble(table) {
     const verdicts = [];
     for (const m of text.matchAll(/(P\d+)\nA \[([^\]]+)\][^\n]*\nB \[([^\]]+)\]/g)) {
       asked.push(`${m[2]}>${m[3]}`);
-      verdicts.push({ pair: m[1], ...(table[`${m[2]}>${m[3]}`] ?? { class: "none" }) });
+      verdicts.push({ pair: m[1], ...(table[`${m[2]}>${m[3]}`] ?? { class: "no_conflict" }) });
     }
     return { stopReason: "tool_use", content: [{ type: "tool_use", name: request.toolChoice, input: { verdicts } }] };
   };
@@ -279,5 +279,49 @@ test("a dry run lists what it would do and writes nothing: no record, no judged 
     assert.match(text, /would settle: 20 \(cap 20, the first run on this archive\); would stay open: 6/);
     assert.ok(text.split("\n").every((l) => l.length < 420));
     await assert.rejects(readOnly(call)("PATCH", "/memories/x"), /refused PATCH/);
+  });
+});
+
+test("the older side is the one recorded first, whatever the listing order and the event dates say: only that one is invalidated", async () => {
+  await withStore(async (store) => {
+    // Listed newest first, and the memory recorded first carries an event date months ahead of the one recorded later.
+    const facts = [
+      fact("late", "The tokq1 tokq2 tokq3 plan is active again", { entities: "plan subject", mentioned_at: ago(2), date: ago(-90) }),
+      fact("early", "The tokq1 tokq2 tokq3 plan is paused", { entities: "plan subject", mentioned_at: ago(10), date: ago(-30) }),
+    ];
+    assert.deepEqual(planConflictPairs(facts).pairs.map((p) => [p.a, p.b]), [["early", "late"]]);
+    const { callModel, asked } = modelDouble({ "early>late": { class: "stale_state", reason: "active again", newerReplacesOlder: true } });
+    const bank = fakeBank();
+    // A merge group names them in the listing's order: the pair is still oriented by when each was recorded.
+    await findConflicts(step({ call: bank.call, callModel, facts, store, seeds: [{ ids: ["late", "early"] }] }));
+    assert.deepEqual(asked, ["early>late"]);
+    assert.deepEqual(bank.patches().map((c) => c.path), ["/memories/early"]);
+    const [record] = listSettledConflicts(store, "sam");
+    assert.deepEqual([record.a.id, record.b.id, record.a.date < record.b.date], ["early", "late", true]);
+  });
+});
+
+test("pairs that can both be true are no_conflict, the default: judged once, never a record or a question", async () => {
+  await withStore(async (store) => {
+    const facts = [
+      fact("s1", "Shifts of site north for the first week of the autumn month: ward one ends at 06:00, ward two at 07:00 (shift list rows, site)", { entities: "shift list", mentioned_at: ago(9) }),
+      fact("s2", "Three rows of site south were hit in the spring month: ward nine, ward ten, ward eleven (shift list rows, site)", { entities: "shift list", mentioned_at: ago(8) }),
+      fact("i1", "The user intends to move the exchange assets to a wallet of their own or to another regulated exchange (exchange assets account)", { entities: "exchange assets", mentioned_at: ago(7) }),
+      fact("i2", "The exchange closes its business in the country and the account is closed on the last day of the year (exchange assets account)", { entities: "exchange assets", mentioned_at: ago(6) }),
+      fact("d1", "The dependency bot pull requests on the fork were closed (dependency bot fork)", { entities: "dependency bot", mentioned_at: ago(5) }),
+      fact("d2", "The alerts of the database driver in the fork were dismissed as tolerable risk (dependency bot fork)", { entities: "dependency bot", mentioned_at: ago(4) }),
+    ];
+    const first = modelDouble({});
+    let seenRequest;
+    const callModel = (request) => { seenRequest = request; return first.callModel(request); };
+    const done = await findConflicts(step({ call: fakeBank().call, callModel, facts, store }));
+    assert.ok(done.counts.conflictPairsJudged >= 3, "the pairs were asked");
+    assert.deepEqual(listOpenConflicts(store, "sam"), []);
+    assert.deepEqual(Object.keys(store.read("sam").records), []);
+    assert.equal(seenRequest.tools[0].input_schema.properties.verdicts.items.properties.class.enum[0], "no_conflict");
+    assert.match(seenRequest.system, /The default is no_conflict/);
+    const second = modelDouble({});
+    await findConflicts(step({ call: fakeBank().call, callModel: second.callModel, facts, store }));
+    assert.deepEqual(second.asked, [], "a pair judged no_conflict is not asked again");
   });
 });
