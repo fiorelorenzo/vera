@@ -5,6 +5,7 @@ import {
   Brain,
   CalendarClock,
   ClipboardCheck,
+  FolderOpen,
   MessagesSquare,
   Settings,
   Shapes,
@@ -50,6 +51,8 @@ export default function useUnifiedSidebarLinks() {
   const artifactsEnabled = startupConfig?.artifactsEnabled === true && sees('artifacts');
   /** Product patch: the memory browser page, only where the deployment mounts it. */
   const memoryBrowserEnabled = startupConfig?.memoryBrowserEnabled === true && sees('memory');
+  /** Product patch: the Files page, only where the tenant runs the workspace and this role lists the `files` section. */
+  const filesEnabled = startupConfig?.workspaceFilesEnabled === true && sees('files');
   const approvalsEnabled = sees('approvals');
   const openArtifacts = useOpenArtifactsCount(artifactsEnabled && !!user);
   /** Chat pianificate: a page of the rail, with a count of the results the person has not opened. */
@@ -115,6 +118,22 @@ export default function useUnifiedSidebarLinks() {
             onClick: () => {
               if (location.pathname !== '/artifacts') {
                 navigate('/artifacts');
+              }
+            },
+          },
+        ]
+      : [];
+
+    const filesLink: NavLink[] = filesEnabled
+      ? [
+          {
+            title: 'com_workspace_navigation',
+            label: '',
+            icon: FolderOpen,
+            id: 'workspace-files',
+            onClick: () => {
+              if (!location.pathname.startsWith('/files')) {
+                navigate('/files');
               }
             },
           },
@@ -218,9 +237,17 @@ export default function useUnifiedSidebarLinks() {
         : []),
     ];
 
-    return [conversationLink, ...sideNavLinks, ...artifactsLink, ...pageLinks, ...adminLinks];
+    return [
+      conversationLink,
+      ...sideNavLinks,
+      ...filesLink,
+      ...artifactsLink,
+      ...pageLinks,
+      ...adminLinks,
+    ];
   }, [
     artifactsEnabled,
+    filesEnabled,
     memoryBrowserEnabled,
     approvalsEnabled,
     schedules.enabled,

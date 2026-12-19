@@ -4163,6 +4163,8 @@ export type TStartupConfig = {
   memoryGroupEnabled?: boolean;
   /** Product patch: this deployment mounts the box's artifacts directory, so the head offers the artifacts page. */
   artifactsEnabled?: boolean;
+  /** Product patch: this deployment runs the workspace, so the head offers the Files page. */
+  workspaceFilesEnabled?: boolean;
   /** Product patch: the tenant turned quick prompts on. */
   quickPromptsEnabled?: boolean;
   /** Product patch: this deployment has the escalation service, so the head shows the person's open questions in cards. */

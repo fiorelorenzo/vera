@@ -126,6 +126,25 @@ describe('useUnifiedSidebarLinks page entries', () => {
     expect(ids()).toEqual(['conversations', 'tenant-settings']);
   });
 
+  it('offers Files only where the deployment runs the workspace and the role lists the section', () => {
+    mockStartupConfig = {};
+    expect(ids()).not.toContain('workspace-files');
+    mockStartupConfig = { sections: ['files'] };
+    expect(ids()).not.toContain('workspace-files');
+    mockStartupConfig = { workspaceFilesEnabled: true, sections: ['skills', 'approvals'] };
+    expect(ids()).not.toContain('workspace-files');
+    mockStartupConfig = { workspaceFilesEnabled: true, sections: ['files'] };
+    expect(ids()).toEqual(['conversations', 'workspace-files', 'tenant-settings']);
+    mockStartupConfig = { workspaceFilesEnabled: true, artifactsEnabled: true };
+    expect(ids()).toEqual([
+      'conversations',
+      'workspace-files',
+      'artifacts',
+      'approvals',
+      'tenant-settings',
+    ]);
+  });
+
   it('offers exactly the pages a role lists', () => {
     mockStartupConfig = {
       memoryBrowserEnabled: true,

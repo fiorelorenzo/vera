@@ -9,7 +9,7 @@
 // voice. A path that leaves the folder (`..`, an absolute path) or crosses a symlink is refused, and so is a write that
 // would take the person's files past the quota. Every answer is `{ ok: true, ... }` or `{ ok: false, error }`.
 import { lstatSync, mkdirSync, realpathSync } from "node:fs";
-import { link, lstat, mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { link, lstat, mkdir, open, readdir, readFile, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { constants as fsc } from "node:fs";
 import { dirname, join } from "node:path";
@@ -80,7 +80,7 @@ const hasTwoNames = (st) => st?.isFile() && st.nlink > 1;
 const LINKED = "that file is hard-linked to another name: it is refused like a symlink";
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 
-export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxTextBytes = DEFAULTS.maxTextBytes, maxBinaryBytes = DEFAULTS.maxBinaryBytes, maxImageBytes = DEFAULTS.maxImageBytes, maxSaveBytes = DEFAULTS.maxSaveBytes, trashDays = DEFAULTS.trashDays, runWaitMs = DEFAULTS.runWaitMs, runSettleMs = DEFAULTS.runSettleMs, now = Date.now }) {
+export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxTextBytes = DEFAULTS.maxTextBytes, maxBinaryBytes = DEFAULTS.maxBinaryBytes, maxImageBytes = DEFAULTS.maxImageBytes, maxSaveBytes = DEFAULTS.maxSaveBytes, trashDays = DEFAULTS.trashDays, runWaitMs = DEFAULTS.runWaitMs, runSettleMs = DEFAULTS.runSettleMs, now = Date.now, beforeMove = null }) {
   mkdirSync(dir, { recursive: true });
   const root = realpathSync(dir);
   // The voices (`<user id>/<voice>`) that have a sandbox run in progress: code in a container is writing their folder, and can swap a folder for a symlink between the service's check and its use of
@@ -407,11 +407,25 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
       if (!a.st) return fail("not found");
       if (b.st) return fail("something is already at the destination");
       if (!b.voice || b.segs.length === 0) return fail("the destination goes inside a voice's folder");
+      // Test seam: runs between the checks above and the move, where something else may take the destination (a second submit of the same move, a voice's write).
+      await beforeMove?.({ from: a.abs, to: b.abs });
       try {
         await ensureParent(b.abs);
-        await rename(a.abs, b.abs);
+        // The last step takes the name or fails, never replaces: `rename` would silently overwrite what appeared at the destination since the check, with nothing in the trash.
+        if (a.st.isDirectory()) {
+          await mkdir(b.abs);
+          try {
+            await rename(a.abs, b.abs);
+          } catch (error) {
+            await rmdir(b.abs).catch(() => {});
+            throw error;
+          }
+        } else {
+          await link(a.abs, b.abs);
+          await rm(a.abs);
+        }
       } catch (error) {
-        return fsFail(error);
+        return error?.code === "EEXIST" ? fail("something is already at the destination") : fsFail(error);
       }
       return { ok: true, from: shownPath(caller, a.voice, a.segs), to: shownPath(caller, b.voice, b.segs) };
     },

@@ -175,6 +175,9 @@ function ExpandedPanel({
     if (id === 'insights') {
       return isInsightsRoute;
     }
+    if (id === 'workspace-files') {
+      return location.pathname.startsWith('/files');
+    }
     if (id === 'artifacts') {
       return location.pathname.startsWith('/artifacts');
     }

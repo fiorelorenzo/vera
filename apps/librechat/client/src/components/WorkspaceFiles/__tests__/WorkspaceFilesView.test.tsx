@@ -1,0 +1,532 @@
+import React from 'react';
+import { RecoilRoot } from 'recoil';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import WorkspaceFilesView, { NOTICE_MS } from '../WorkspaceFilesView';
+import type { TrashItem, WorkspaceEntry } from '../types';
+import store from '~/store';
+
+/** The real strings of both locales, with named values filled in the way i18next does. */
+jest.mock('~/hooks', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const en = require('~/locales/en/translation.json') as Record<string, string>;
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const it = require('~/locales/it/translation.json') as Record<string, string>;
+  return {
+    useLocalize: () => (key: string, values?: Record<string, string | number>) => {
+      const table = (globalThis as { __lang?: string }).__lang === 'it' ? it : en;
+      const plural =
+        values?.count === undefined
+          ? undefined
+          : table[`${key}_${values.count === 1 ? 'one' : 'other'}`];
+      return (plural ?? table[key] ?? key).replace(
+        /\{\{(\w+)\}\}/g,
+        (_match: string, name: string) => String(values?.[name] ?? ''),
+      );
+    },
+  };
+});
+jest.mock('~/components/Chat/Menus/OpenSidebar', () => () => null);
+jest.mock('@librechat/client', () => ({
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  Button: require('react').forwardRef(
+    (
+      {
+        children,
+        loading,
+        ...props
+      }: React.ButtonHTMLAttributes<HTMLButtonElement> & { loading?: boolean },
+      ref: React.Ref<HTMLButtonElement>,
+    ) => (
+      <button ref={ref} aria-busy={loading || undefined} {...props}>
+        {children}
+      </button>
+    ),
+  ),
+  Input: (props: React.InputHTMLAttributes<HTMLInputElement>) => <input {...props} />,
+  useMediaQuery: (query: string) =>
+    (globalThis as { __docked?: boolean }).__docked === true && query.includes('1024'),
+}));
+jest.mock('~/components/TenantSettings/RowMenu', () => ({
+  RowMenu: ({
+    items,
+    testId,
+    subject,
+  }: {
+    items: Array<{ id: string; label: string; onSelect: () => void }>;
+    testId: string;
+    subject: string;
+  }) => (
+    <div data-testid={testId} data-subject={subject}>
+      {items.map((one) => (
+        <button
+          key={one.id}
+          type="button"
+          data-testid={`${testId}-${one.id}`}
+          onClick={one.onSelect}
+        >
+          {one.label}
+        </button>
+      ))}
+    </div>
+  ),
+}));
+jest.mock('~/components/TenantSettings/ui', () => ({
+  StepDialog: ({
+    title,
+    stepTitle,
+    children,
+    footer,
+  }: {
+    title: string;
+    stepTitle?: string;
+    children: React.ReactNode;
+    footer: React.ReactNode;
+  }) => (
+    <div role="dialog" aria-label={title}>
+      <p>{stepTitle}</p>
+      {children}
+      {footer}
+    </div>
+  ),
+}));
+
+/** The second argument a page gives a mutation: what to run when the head answered. */
+type Succeeds = { onSuccess: (result: unknown) => void };
+type Result = {
+  data?: unknown;
+  isLoading?: boolean;
+  isError?: boolean;
+  error?: unknown;
+  refetch?: jest.Mock;
+};
+let mockFolders: Record<string, Result> = {};
+let mockTrash: Result = {};
+let mockBytes: Result = {};
+const mockFolderCalls: Array<[string, boolean]> = [];
+const mockMove = jest.fn();
+const mockDelete = jest.fn();
+const mockRestore = jest.fn();
+const mockDownload = jest.fn();
+let mockMoveState: Record<string, unknown> = {};
+let mockRestoreState: Record<string, unknown> = {};
+jest.mock('../useWorkspaceFiles', () => ({
+  errorCode: (error: { response?: { data?: { code?: string } } } | null) =>
+    error?.response?.data?.code,
+  downloadFile: (...args: unknown[]) => mockDownload(...args),
+  useFolder: (path: string, enabled = true) => {
+    mockFolderCalls.push([path, enabled]);
+    return enabled
+      ? (mockFolders[path] ?? { data: undefined, isLoading: true })
+      : { data: undefined, isLoading: false };
+  },
+  useTrash: () => mockTrash,
+  useFileBytes: () => mockBytes,
+  useMoveEntry: () => ({
+    mutate: mockMove,
+    isLoading: false,
+    isError: false,
+    reset: jest.fn(),
+    ...mockMoveState,
+  }),
+  useDeleteEntry: () => ({ mutate: mockDelete, isLoading: false }),
+  useRestoreItem: () => ({
+    mutate: mockRestore,
+    isLoading: false,
+    isError: false,
+    error: null,
+    variables: undefined,
+    ...mockRestoreState,
+  }),
+}));
+
+const file = (
+  name: string,
+  size: number,
+  modifiedAt = '2026-12-18T09:30:00.000Z',
+): WorkspaceEntry => ({
+  name,
+  type: 'file',
+  size,
+  modifiedAt,
+});
+const folder = (
+  name: string,
+  modifiedAt: string | null = '2026-12-17T08:00:00.000Z',
+): WorkspaceEntry => ({
+  name,
+  type: 'folder',
+  size: 0,
+  modifiedAt,
+});
+const listing = (path: string, entries: WorkspaceEntry[]): Result => ({
+  data: { path, entries, truncated: false },
+  isLoading: false,
+  isError: false,
+  refetch: jest.fn(),
+});
+const bytesOf = (text: string): ArrayBuffer => {
+  const encoded = new TextEncoder().encode(text);
+  return encoded.buffer.slice(encoded.byteOffset, encoded.byteOffset + encoded.byteLength);
+};
+
+const TRASH: TrashItem[] = [
+  {
+    id: '2026-12-18T10-00-00-000Z-aa11bb',
+    voice: 'chat',
+    path: 'reports/old.txt',
+    deletedAt: '2026-12-18T10:00:00.000Z',
+  },
+  {
+    id: '2026-12-17T10-00-00-000Z-cc22dd',
+    voice: 'research',
+    path: 'draft.md',
+    deletedAt: '2026-12-17T10:00:00.000Z',
+  },
+];
+
+function Where() {
+  const location = useLocation();
+  return <p data-testid="where">{`${location.pathname}${location.search}`}</p>;
+}
+
+function renderView(entry = '/files', lang = 'en-US') {
+  (globalThis as { __lang?: string }).__lang = lang.startsWith('it') ? 'it' : 'en';
+  return render(
+    <RecoilRoot initializeState={({ set }) => set(store.lang, lang)}>
+      <MemoryRouter initialEntries={[entry]}>
+        <Routes>
+          <Route path="/files/*" element={<WorkspaceFilesView />} />
+        </Routes>
+        <Where />
+      </MemoryRouter>
+    </RecoilRoot>,
+  );
+}
+
+const rows = () => screen.getAllByTestId('files-row');
+const rowOf = (name: string) =>
+  rows().find((row) => within(row).queryByText(name) != null) as HTMLElement;
+const where = () => screen.getByTestId('where').textContent;
+
+describe('WorkspaceFilesView', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockFolderCalls.length = 0;
+    mockMoveState = {};
+    mockRestoreState = {};
+    mockDownload.mockResolvedValue(undefined);
+    (globalThis as { __docked?: boolean }).__docked = false;
+    mockFolders = {
+      '': listing('', [folder('chat'), folder('research'), folder('ideas', null)]),
+      chat: listing('chat', [
+        file('notes.txt', 11),
+        folder('reports'),
+        file('photo.png', 2048),
+        file('data.bin', 5),
+        file('Fattura 10.pdf', 300000),
+        file('Fattura 2.pdf', 300000),
+      ]),
+      'chat/reports': listing('chat/reports', []),
+      research: listing('research', []),
+    };
+    mockTrash = { data: { items: TRASH }, isLoading: false, isError: false, refetch: jest.fn() };
+    mockBytes = { data: bytesOf('hello from a voice'), isLoading: false, isError: false };
+    URL.createObjectURL = jest.fn(() => 'blob:preview');
+    URL.revokeObjectURL = jest.fn();
+  });
+
+  it('lists one folder per voice at the top, with no action that moves or deletes a voice’s own folder', () => {
+    renderView('/files');
+
+    expect(rows().map((row) => row.getAttribute('data-selected'))).toHaveLength(3);
+    expect(
+      screen.getAllByTestId('files-entry').map((button) => button.getAttribute('data-name')),
+    ).toEqual(['chat', 'ideas', 'research', 'chat', 'ideas', 'research']);
+    expect(screen.queryByTestId('files-menu')).toBeNull();
+    expect(screen.queryByTestId('files-download')).toBeNull();
+    expect(screen.getByTestId('files-crumbs').textContent).toBe('All folders');
+  });
+
+  it('opens a folder from the table and says where it is, with a path that goes back up', () => {
+    renderView('/files');
+
+    fireEvent.click(screen.getAllByTestId('files-entry')[0]);
+
+    expect(where()).toBe('/files/chat');
+    expect(screen.getByTestId('files-crumbs').textContent).toContain('chat');
+    fireEvent.click(within(screen.getByTestId('files-crumbs')).getByText('All folders'));
+    expect(where()).toBe('/files');
+  });
+
+  it('puts folders first, then files by name with numbers in order, whatever the service sent', () => {
+    renderView('/files/chat');
+
+    const names = rows().map((row) =>
+      within(row).getByTestId('files-entry').getAttribute('data-name'),
+    );
+    expect(names).toEqual([
+      'reports',
+      'data.bin',
+      'Fattura 2.pdf',
+      'Fattura 10.pdf',
+      'notes.txt',
+      'photo.png',
+    ]);
+  });
+
+  it('shows a text file in the preview and puts it in the address, so the back button closes it', () => {
+    renderView('/files/chat');
+
+    fireEvent.click(within(rowOf('notes.txt')).getByTestId('files-entry'));
+
+    expect(where()).toBe('/files/chat?open=notes.txt');
+    const panel = screen.getByTestId('files-preview');
+    expect(within(panel).getByText('hello from a voice')).toBeTruthy();
+    expect(within(panel).getByText('chat/notes.txt')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('files-preview-close'));
+    expect(where()).toBe('/files/chat');
+    expect(screen.queryByTestId('files-preview')).toBeNull();
+  });
+
+  it('opens a file named in the address, and draws a picture from the bytes the head served', () => {
+    renderView('/files/chat?open=photo.png');
+
+    const image = within(screen.getByTestId('files-preview')).getByTestId('files-preview-image');
+    expect(image.getAttribute('src')).toBe('blob:preview');
+    expect(image.getAttribute('alt')).toBe('photo.png');
+  });
+
+  it('draws a PDF in a frame, and gives a type with no preview a sentence and the download', () => {
+    renderView('/files/chat?open=Fattura%202.pdf');
+    expect(
+      within(screen.getByTestId('files-preview')).getByTestId('files-preview-pdf'),
+    ).toBeTruthy();
+
+    renderView('/files/chat?open=data.bin');
+    const panels = screen.getAllByTestId('files-preview');
+    expect(within(panels[1]).getByText(/no preview/)).toBeTruthy();
+    fireEvent.click(within(panels[1]).getByTestId('files-preview-download'));
+    expect(mockDownload).toHaveBeenCalledWith('chat/data.bin');
+  });
+
+  it('does not draw a file past what a preview is read from, and says why a read failed', () => {
+    mockFolders.chat = listing('chat', [file('big.txt', 5 * 1024 * 1024)]);
+    renderView('/files/chat?open=big.txt');
+    expect(
+      within(screen.getByTestId('files-preview')).getByText(/too large to preview/),
+    ).toBeTruthy();
+  });
+
+  it('says a folder closed to a running agent is busy for a moment, and offers nothing to retry blindly', () => {
+    mockFolders.chat = {
+      isError: true,
+      error: { response: { status: 409, data: { code: 'WORKSPACE_BUSY' } } },
+      refetch: jest.fn(),
+    };
+    renderView('/files/chat');
+    expect(screen.getByTestId('files-error').textContent).toContain(
+      'An agent is running in this folder',
+    );
+  });
+
+  it('says a folder that is gone is gone, and the way back to the top', () => {
+    mockFolders['chat/old'] = {
+      isError: true,
+      error: { response: { status: 404, data: { code: 'WORKSPACE_NOT_FOUND' } } },
+    };
+    renderView('/files/chat/old');
+    const alert = screen.getByTestId('files-error');
+    expect(alert.textContent).toContain('not there any more');
+    fireEvent.click(within(alert).getByText('All folders'));
+    expect(where()).toBe('/files');
+  });
+
+  it('says a deployment with no workspace has none to show', () => {
+    mockFolders[''] = {
+      isError: true,
+      error: { response: { status: 404, data: { code: 'WORKSPACE_NOT_CONFIGURED' } } },
+    };
+    mockFolders.chat = mockFolders[''];
+    renderView('/files/chat');
+    expect(screen.getByTestId('files-error').textContent).toContain('no workspace to show');
+    expect(within(screen.getByTestId('files-error')).queryByRole('button')).toBeNull();
+    /** One sentence and nothing else: no tree, no trash, no preview to look at an empty workspace with. */
+    expect(screen.queryByTestId('files-open-trash')).toBeNull();
+    expect(screen.queryByTestId('files-tree')).toBeNull();
+    expect(screen.queryByTestId('files-preview-placeholder')).toBeNull();
+  });
+
+  it('retries a failed list, and shows the loader while it waits', () => {
+    const refetch = jest.fn();
+    mockFolders.chat = { isError: true, error: new Error('down'), refetch };
+    renderView('/files/chat');
+    fireEvent.click(within(screen.getByTestId('files-error')).getByText('Try again'));
+    expect(refetch).toHaveBeenCalled();
+
+    mockFolders.research = { data: undefined, isLoading: true };
+    renderView('/files/research');
+    expect(screen.getAllByTestId('loading').length).toBeGreaterThan(0);
+  });
+
+  it('tells an empty folder from a voice with no folder yet', () => {
+    renderView('/files/chat/reports');
+    expect(screen.getByTestId('files-empty').textContent).toContain('This folder is empty');
+
+    mockFolders[''] = listing('', []);
+    renderView('/files');
+    expect(screen.getAllByTestId('files-empty')[1].textContent).toContain('No folders yet');
+  });
+
+  it('moves a file to another voice’s folder, keeping its subfolder, and nothing is sent until the person confirms', () => {
+    mockFolders['chat/reports'] = listing('chat/reports', [file('q3.txt', 40)]);
+    renderView('/files/chat/reports');
+
+    fireEvent.click(within(rowOf('q3.txt')).getByTestId('files-menu-move'));
+    const dialog = screen.getByRole('dialog', { name: 'Move to another folder' });
+    expect(within(dialog).getByText('Where should q3.txt go?')).toBeTruthy();
+    expect(mockMove).not.toHaveBeenCalled();
+    /** The first voice other than the one the file is in is where it starts, with the file's own subfolder. */
+    expect(within(dialog).getByTestId('files-move-target').textContent).toBe(
+      'research/reports/q3.txt',
+    );
+
+    fireEvent.click(within(dialog).getByLabelText('ideas'));
+    fireEvent.change(within(dialog).getByTestId('files-move-subfolder'), {
+      target: { value: 'archive/2026' },
+    });
+    expect(within(dialog).getByTestId('files-move-target').textContent).toBe(
+      'ideas/archive/2026/q3.txt',
+    );
+    fireEvent.click(within(dialog).getByTestId('files-move-confirm'));
+
+    expect(mockMove).toHaveBeenCalledWith(
+      { from: 'chat/reports/q3.txt', to: 'ideas/archive/2026/q3.txt' },
+      expect.any(Object),
+    );
+  });
+
+  it('refuses a subfolder that steps out, and a move to where the file already is', () => {
+    renderView('/files/chat');
+    fireEvent.click(within(rowOf('notes.txt')).getByTestId('files-menu-move'));
+    const dialog = screen.getByRole('dialog');
+    const confirm = within(dialog).getByTestId('files-move-confirm') as HTMLButtonElement;
+
+    fireEvent.change(within(dialog).getByTestId('files-move-subfolder'), {
+      target: { value: '../research' },
+    });
+    expect(within(dialog).getByRole('alert').textContent).toContain('not allowed');
+    expect(confirm.disabled).toBe(true);
+
+    fireEvent.click(within(dialog).getByLabelText('chat'));
+    fireEvent.change(within(dialog).getByTestId('files-move-subfolder'), { target: { value: '' } });
+    expect(within(dialog).getByText('It is already there.')).toBeTruthy();
+    expect(confirm.disabled).toBe(true);
+    expect(mockMove).not.toHaveBeenCalled();
+  });
+
+  it('words a move that was refused because the place is taken', () => {
+    mockMoveState = {
+      isError: true,
+      error: { response: { status: 400, data: { code: 'WORKSPACE_TAKEN' } } },
+    };
+    renderView('/files/chat');
+    fireEvent.click(within(rowOf('notes.txt')).getByTestId('files-menu-move'));
+    expect(screen.getByTestId('files-move-error').textContent).toContain('already in that folder');
+  });
+
+  it('deletes to the trash without asking, says so, and puts the file back on Undo', () => {
+    jest.useFakeTimers();
+    try {
+      mockDelete.mockImplementation((_input: unknown, options: Succeeds) =>
+        options.onSuccess({ path: 'chat/notes.txt', trashId: '2026-12-19T10-00-00-000Z-ab12cd' }),
+      );
+      renderView('/files/chat');
+
+      fireEvent.click(within(rowOf('notes.txt')).getByTestId('files-menu-delete'));
+
+      expect(mockDelete).toHaveBeenCalledWith({ path: 'chat/notes.txt' }, expect.any(Object));
+      const notice = screen.getByTestId('files-notice');
+      expect(notice.textContent).toContain('notes.txt moved to the trash');
+      fireEvent.click(screen.getByTestId('files-notice-undo'));
+      expect(mockRestore).toHaveBeenCalledWith(
+        { id: '2026-12-19T10-00-00-000Z-ab12cd', voice: 'chat' },
+        expect.any(Object),
+      );
+      act(() => {
+        jest.advanceTimersByTime(NOTICE_MS + 10);
+      });
+      expect(screen.queryByTestId('files-notice')).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('deletes the open file from its preview and closes the preview', () => {
+    renderView('/files/chat?open=notes.txt');
+
+    fireEvent.click(screen.getByTestId('files-preview-delete'));
+
+    expect(mockDelete).toHaveBeenCalledWith({ path: 'chat/notes.txt' }, expect.any(Object));
+    expect(where()).toBe('/files/chat');
+  });
+
+  it('downloads a file by its whole path from the row and from the menu', () => {
+    renderView('/files/chat/reports');
+    mockFolders['chat/reports'] = listing('chat/reports', [file('q3.txt', 40)]);
+    renderView('/files/chat/reports');
+
+    fireEvent.click(screen.getAllByTestId('files-download')[0]);
+    fireEvent.click(screen.getAllByTestId('files-menu-download')[0]);
+
+    expect(mockDownload.mock.calls).toEqual([['chat/reports/q3.txt'], ['chat/reports/q3.txt']]);
+  });
+
+  it('opens the trash, restores an item to its voice with the id it was given, and says where it went', () => {
+    mockRestore.mockImplementation((_input: unknown, options: Succeeds) =>
+      options.onSuccess({ path: 'chat/reports/old.txt' }),
+    );
+    renderView('/files/chat');
+
+    fireEvent.click(screen.getByTestId('files-open-trash'));
+
+    expect(where()).toBe('/files/chat?view=trash');
+    expect(screen.getAllByTestId('files-trash-row')).toHaveLength(2);
+    fireEvent.click(
+      within(screen.getAllByTestId('files-trash-row')[0]).getByTestId('files-restore'),
+    );
+    expect(mockRestore).toHaveBeenCalledWith(
+      { id: '2026-12-18T10-00-00-000Z-aa11bb', voice: 'chat' },
+      expect.any(Object),
+    );
+    expect(screen.getByTestId('files-notice').textContent).toContain(
+      'Restored to chat/reports/old.txt',
+    );
+    fireEvent.click(screen.getByTestId('files-back-to-files'));
+    expect(where()).toBe('/files/chat');
+    expect(mockFolderCalls.some(([, enabled]) => !enabled)).toBe(true);
+  });
+
+  it('says why a restore was refused when something is at the item’s place', () => {
+    mockRestoreState = {
+      isError: true,
+      error: { response: { status: 400, data: { code: 'WORKSPACE_TAKEN' } } },
+    };
+    renderView('/files?view=trash');
+    expect(screen.getByTestId('files-restore-error').textContent).toContain(
+      'already at its original place',
+    );
+  });
+
+  it('says an empty trash is empty, and what lands in it', () => {
+    mockTrash = { data: { items: [] }, isLoading: false, isError: false };
+    renderView('/files?view=trash');
+    expect(screen.getByTestId('files-trash-empty').textContent).toContain('The trash is empty');
+  });
+
+  it('is written in the person’s language', () => {
+    renderView('/files/chat', 'it-IT');
+    expect(screen.getByText(/Quello che i tuoi agenti conservano per te/)).toBeTruthy();
+    expect(screen.getByTestId('files-open-trash').textContent).toBe('Cestino');
+  });
+});

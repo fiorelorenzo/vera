@@ -49,6 +49,11 @@ const loadInsightsView = () =>
     Component: m.default,
   }));
 
+const loadWorkspaceFilesView = () =>
+  import('~/components/WorkspaceFiles').then((m) => ({
+    Component: m.default,
+  }));
+
 const loadApprovalLedgerView = () =>
   import('~/components/ApprovalLedger').then((m) => ({
     Component: m.default,
@@ -235,6 +240,10 @@ export const router = createBrowserRouter(
                 {
                   path: 'schedules',
                   lazy: loadSchedulesView,
+                },
+                {
+                  path: 'files/*',
+                  lazy: loadWorkspaceFilesView,
                 },
                 {
                   path: 'approvals',
