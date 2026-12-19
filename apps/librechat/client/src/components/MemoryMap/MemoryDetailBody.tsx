@@ -100,7 +100,7 @@ export default function MemoryDetailBody({
           <div className={ROW}>
             <dt className="text-text-secondary">{localize('com_memory_map_detail_theme')}</dt>
             <dd className="break-words">
-              {themeLabel(detail.theme.name, localize('com_memory_map_theme_other'))}
+              {themeLabel(detail.theme.name, localize('com_memory_map_other_theme'))}
             </dd>
           </div>
         ) : null}

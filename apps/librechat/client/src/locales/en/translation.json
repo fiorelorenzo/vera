@@ -4592,7 +4592,7 @@
   "com_memory_map_all": "All",
   "com_memory_map_where": "Where you are on the map",
   "com_memory_map_no_theme": "No theme",
-  "com_memory_map_theme_other": "Other",
+  "com_memory_map_other_theme": "Other",
   "com_memory_map_as_list": "Show as list",
   "com_memory_map_as_map": "Show on the map",
   "com_memory_map_memories_one": "{{n}} memory",

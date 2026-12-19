@@ -111,7 +111,7 @@ export default function MemoryMapView({
   const text: SceneText = useMemo(
     () => ({
       noTheme: localize('com_memory_map_no_theme'),
-      otherTheme: localize('com_memory_map_theme_other'),
+      otherTheme: localize('com_memory_map_other_theme'),
       themeDetail: (theme) =>
         `${counted(localize, 'com_memory_map_memories', theme.memories, lang)}, ${counted(localize, 'com_memory_map_entities', theme.entities, lang)}`,
       themeSub: (memories) => counted(localize, 'com_memory_map_memories', memories, lang),
@@ -259,7 +259,7 @@ export default function MemoryMapView({
       label:
         path.theme.name == null
           ? localize('com_memory_map_no_theme')
-          : themeLabel(path.theme.name, localize('com_memory_map_theme_other')),
+          : themeLabel(path.theme.name, localize('com_memory_map_other_theme')),
       to: { theme: path.theme, entity: null },
     });
   }

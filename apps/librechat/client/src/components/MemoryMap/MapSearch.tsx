@@ -124,7 +124,7 @@ export default function MapSearch({
         entity: (n, theme) =>
           [theme, counted(localize, 'com_memory_map_memories', n, lang)].filter(Boolean).join(', '),
         memory: (theme) => theme ?? localize('com_memory_map_no_theme'),
-        other: localize('com_memory_map_theme_other'),
+        other: localize('com_memory_map_other_theme'),
       }),
     [search.data, localize, lang],
   );

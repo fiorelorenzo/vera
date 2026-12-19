@@ -3524,7 +3524,7 @@
   "com_memory_map_all": "Tutto",
   "com_memory_map_where": "Dove sei sulla mappa",
   "com_memory_map_no_theme": "Senza tema",
-  "com_memory_map_theme_other": "Altro",
+  "com_memory_map_other_theme": "Altro",
   "com_memory_map_as_list": "Mostra come elenco",
   "com_memory_map_as_map": "Mostra sulla mappa",
   "com_memory_map_memories_one": "{{n}} ricordo",
