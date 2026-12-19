@@ -196,6 +196,8 @@ const {
   collectReachableAgents,
   isStatefulCodeEnvironmentToolName,
   stampMcpServerIdentities,
+  collectPersistedSubagentContent,
+  createSeededSubagentAggregator,
   getDynamicToolContexts,
   getSafeErrorMetadata,
   createInitializedAgentContextFingerprint,
@@ -880,10 +882,11 @@ class AgentClient extends BaseClient {
    * Harvest the `contentParts` from each per-subagent `createContentAggregator`
    * instance and attach them onto the matching parent `subagent` tool_call
    * as `subagent_content`. Runs once per message save (from
-   * `sendCompletion`'s `finally`) so the child's full reasoning / tool
-   * calls / final text survive a page refresh — the client-side Recoil
-   * atom is session-only. Aggregators keyed by a tool_call_id that never
-   * appeared in `contentParts` are discarded (no home to attach to).
+   * `sendCompletion`'s and `resumeCompletion`'s `finally`) so the child's
+   * full reasoning / tool calls / final text survive a page refresh — the
+   * client-side Recoil atom is session-only. Aggregators keyed by a
+   * tool_call_id that never appeared in `contentParts` are discarded (no
+   * home to attach to).
    */
   finalizeSubagentContent() {
     const buffer = this.subagentAggregatorsByToolCallId;
@@ -917,6 +920,21 @@ class AgentClient extends BaseClient {
       }
     }
     buffer.clear();
+  }
+
+  /**
+   * Start each `subagent` call's aggregator from the child steps the paused
+   * response row already holds. A run resumed after an approval is a new
+   * client whose aggregators begin empty, so without this the child's steps
+   * from before the pause and the approved call itself would be missing from
+   * `subagent_content`, and the save at the end of the resume would replace
+   * what the pause had stored with only what the child did afterwards.
+   * @param {Array} [pausedContent] - `content` of the response row as saved at the pause
+   */
+  restoreSubagentContent(pausedContent) {
+    for (const [toolCallId, saved] of collectPersistedSubagentContent(pausedContent)) {
+      this.subagentAggregatorsByToolCallId.set(toolCallId, createSeededSubagentAggregator(saved));
+    }
   }
 
   /** Stamps host-resolved MCP identities onto persisted calls so future replay
@@ -5589,6 +5607,7 @@ class AgentClient extends BaseClient {
    * @param {object} params
    * @param {Agents.ToolApprovalDecisionMap | { answer: string }} params.resumeValue
    * @param {Array} [params.seedContent] - content aggregated before the pause
+   * @param {Array} [params.pausedContent] - `content` of the response row as saved at the pause
    * @param {Array<import('@librechat/agents').RunStep>} [params.runSteps] - run steps emitted before the pause
    * @param {import('@librechat/api').ActivityPhaseSnapshot} [params.activityPhaseSnapshot]
    * @param {import('@librechat/data-schemas').ICompactionSemanticIndexProjection} [params.compactionSemanticIndex]
@@ -5600,6 +5619,7 @@ class AgentClient extends BaseClient {
     resumeValue,
     reviewedToolApprovals,
     seedContent = [],
+    pausedContent,
     runSteps = [],
     storedMessages = [],
     abortController = null,
@@ -5700,6 +5720,7 @@ class AgentClient extends BaseClient {
       if (Array.isArray(seedContent) && seedContent.length > 0) {
         this.contentParts.push(...seedContent);
       }
+      this.restoreSubagentContent(pausedContent);
 
       const tokenCounter = withRetainedAnswerTokenCounter(
         await createCachedTokenCounter(this.getEncoding()),

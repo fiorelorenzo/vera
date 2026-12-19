@@ -15,6 +15,7 @@ const request = require('supertest');
 const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 const { HumanMessage } = require('@langchain/core/messages');
+const { Constants } = require('librechat-data-provider');
 const { FakeChatModel, GraphEvents } = require('@librechat/agents');
 
 const mockLogger = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() };
@@ -30,12 +31,23 @@ jest.mock('@librechat/api', () => ({
   decrementPendingRequest: jest.fn(async () => {}),
 }));
 
+/** The rows `saveMessage` writes, read back by `getMessages` like the database would. */
+const mockSavedMessages = new Map();
 jest.mock('~/models', () => ({
   initializeMessageBudget: jest.fn(),
   initializeChannelStorageConfig: jest.fn(),
-  saveMessage: jest.fn(async (req, message) => message),
+  saveMessage: jest.fn(async (_req, message) => {
+    mockSavedMessages.set(
+      message.messageId,
+      structuredClone({ ...mockSavedMessages.get(message.messageId), ...message }),
+    );
+    return message;
+  }),
   getConvo: jest.fn(async () => null),
-  getMessages: jest.fn(async () => []),
+  getMessages: jest.fn(async (filter) => {
+    const row = mockSavedMessages.get(filter.messageId);
+    return row ? [structuredClone(row)] : [];
+  }),
 }));
 
 jest.mock('~/server/cleanup', () => ({
@@ -58,6 +70,8 @@ const {
   __resetCheckpointerForTests,
 } = require('@librechat/api');
 const ResumeAgentController = require('~/server/controllers/agents/resume');
+const { getDefaultHandlers } = require('~/server/controllers/agents/callbacks');
+const AgentClient = require('~/server/controllers/agents/client');
 
 const USER_ID = 'subagent-resume-e2e-user';
 const MONGO_CFG = { type: 'mongo', ttl: 3600 };
@@ -74,10 +88,23 @@ const FIRST_BATCH = [
 ];
 const SECOND_BATCH = [{ id: 'tc_gated_c', key: 'ticket-2' }];
 
+const READ_TOOL = 'read_item';
 /** key -> number of real executions: the side effect the user pays for. */
 let executions = new Map();
 /** Every message list the child model was invoked with, in order. */
 let childModelInputs = [];
+/** What the child says next, from the number of tool results it has seen. */
+let childScript = (toolResults) => {
+  if (toolResults === 0) {
+    return { text: '', toolCalls: toolCallsFor(FIRST_BATCH) };
+  }
+  if (toolResults === FIRST_BATCH.length) {
+    return { text: '', toolCalls: toolCallsFor(SECOND_BATCH) };
+  }
+  return { text: 'Done.', toolCalls: [] };
+};
+/** The ON_SUBAGENT_UPDATE handler of the segment being run: it folds the child's steps into that segment's aggregators. */
+let subagentUpdateHandler = null;
 
 /** Schema-only definition: execution goes through ON_TOOL_EXECUTE, like MCP tools in production. */
 const guardedToolDefinition = {
@@ -102,8 +129,15 @@ const toolExecuteHandler = {
   },
 };
 
+const readToolDefinition = {
+  name: READ_TOOL,
+  description: 'Reads an item.',
+  parameters: { type: 'object', properties: { key: { type: 'string' } }, required: ['key'] },
+};
+
 const toolCallsFor = (batch) =>
   batch.map(({ id, key }) => ({ name: GATED_TOOL, args: { key }, id, type: 'tool_call' }));
+const readCall = (id, key) => ({ name: READ_TOOL, args: { key }, id, type: 'tool_call' });
 
 /** Stateless scripted model: the reply is a function of the conversation it is handed. */
 class ScriptedModel extends FakeChatModel {
@@ -128,13 +162,7 @@ class ScriptedModel extends FakeChatModel {
       ];
     } else if (this.role === 'child') {
       childModelInputs.push(messages.map((m) => ({ type: m._getType(), content: m.content })));
-      if (toolResults === 0) {
-        text = '';
-        toolCalls = toolCallsFor(FIRST_BATCH);
-      } else if (toolResults === FIRST_BATCH.length) {
-        text = '';
-        toolCalls = toolCallsFor(SECOND_BATCH);
-      }
+      ({ text, toolCalls } = childScript(toolResults));
     }
     const inner = new FakeChatModel({ responses: [text], toolCalls });
     yield* inner._streamResponseChunks(messages, options, runManager);
@@ -145,7 +173,7 @@ const APP_CONFIG = {
   endpoints: {
     agents: {
       checkpointer: MONGO_CFG,
-      toolApproval: { enabled: true, allow: ['subagent'], ask: [GATED_TOOL] },
+      toolApproval: { enabled: true, allow: ['subagent', READ_TOOL], ask: [GATED_TOOL] },
     },
   },
 };
@@ -165,7 +193,7 @@ const childAgent = () => ({
   id: CHILD_AGENT_ID,
   name: 'Worker',
   instructions: 'You are the worker.',
-  toolDefinitions: [guardedToolDefinition],
+  toolDefinitions: [guardedToolDefinition, readToolDefinition],
 });
 
 const parentAgent = () => ({
@@ -200,7 +228,12 @@ async function buildRun(conversationId, runId) {
     requestBody: { conversationId },
     tokenCounter: (text) => String(text ?? '').length,
     indexTokenCountMap: {},
-    customHandlers: { [GraphEvents.ON_TOOL_EXECUTE]: toolExecuteHandler },
+    customHandlers: {
+      [GraphEvents.ON_TOOL_EXECUTE]: toolExecuteHandler,
+      [GraphEvents.ON_SUBAGENT_UPDATE]: {
+        handle: (event, data, metadata) => subagentUpdateHandler?.handle(event, data, metadata),
+      },
+    },
   });
   run.Graph.overrideModel = new ScriptedModel('parent');
   run.Graph.setSubagentModelOverride(new ScriptedModel('child'));
@@ -254,11 +287,65 @@ afterAll(async () => {
   await mongoServer.stop();
 });
 
+const defaultChildScript = childScript;
+
 beforeEach(() => {
   executions = new Map();
   childModelInputs = [];
+  childScript = defaultChildScript;
+  subagentUpdateHandler = null;
+  mockSavedMessages.clear();
   jest.clearAllMocks();
 });
+
+/** Mirrors AgentClient.handleRunInterrupt: persist the pending action and pause the job. */
+async function pauseJobOn(conversationId, responseMessageId, interrupt) {
+  const pendingAction = buildPendingAction(interrupt.payload, {
+    streamId: conversationId,
+    conversationId,
+    runId: responseMessageId,
+    responseMessageId,
+    ttlMs: 60_000,
+  });
+  expect(await GenerationJobManager.approvals.pause(conversationId, pendingAction)).toBe(true);
+  return pendingAction;
+}
+
+/** The real resume route, with `client` as the client the controller rebuilds. */
+function mountResumeRoute(client) {
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    req.user = { id: USER_ID };
+    req.config = { endpoints: { agents: { checkpointer: MONGO_CFG } }, interfaceConfig: {} };
+    next();
+  });
+  const initializeClient = jest.fn(async () => ({ client }));
+  app.post('/api/agents/chat/resume', (req, res, next) =>
+    ResumeAgentController(req, res, next, initializeClient, jest.fn()),
+  );
+  return app;
+}
+
+/** Approve every call of `action` over the real resume route and wait for the segment. */
+async function approveAll(app, client, conversationId, action, payload) {
+  const before = client.resumes;
+  const response = await request(app)
+    .post('/api/agents/chat/resume')
+    .send({
+      conversationId,
+      actionId: action.actionId,
+      agent_id: 'agent-e2e',
+      endpoint: 'agents',
+      decisions: payload.action_requests.map((r) => ({
+        tool_call_id: r.tool_call_id,
+        decision: 'approve',
+      })),
+    });
+  expect(response.status).toBe(200);
+  expect(response.body.status).toBe('resuming');
+  await waitFor(() => client.resumes > before);
+}
 
 describe('subagent tool approval resume (full wiring)', () => {
   jest.setTimeout(60000);
@@ -273,18 +360,7 @@ describe('subagent tool approval resume (full wiring)', () => {
     const configFor = () =>
       runConfig(conversationId, checkpointNamespace, responseMessageId, job.createdAt);
 
-    /** Mirrors AgentClient.handleRunInterrupt: persist the pending action and pause the job. */
-    const pauseOn = async (interrupt) => {
-      const pendingAction = buildPendingAction(interrupt.payload, {
-        streamId: conversationId,
-        conversationId,
-        runId: responseMessageId,
-        responseMessageId,
-        ttlMs: 60_000,
-      });
-      expect(await GenerationJobManager.approvals.pause(conversationId, pendingAction)).toBe(true);
-      return pendingAction;
-    };
+    const pauseOn = (interrupt) => pauseJobOn(conversationId, responseMessageId, interrupt);
 
     // The thin client rebuilds a REAL run for each resume, like AgentClient.resumeCompletion.
     const client = {
@@ -308,36 +384,8 @@ describe('subagent tool approval resume (full wiring)', () => {
       },
     };
 
-    const app = express();
-    app.use(express.json());
-    app.use((req, _res, next) => {
-      req.user = { id: USER_ID };
-      req.config = { endpoints: { agents: { checkpointer: MONGO_CFG } }, interfaceConfig: {} };
-      next();
-    });
-    const initializeClient = jest.fn(async () => ({ client }));
-    app.post('/api/agents/chat/resume', (req, res, next) =>
-      ResumeAgentController(req, res, next, initializeClient, jest.fn()),
-    );
-    /** Approve every call of `action` over the REAL resume route and wait for the segment. */
-    const approve = async (action, payload) => {
-      const before = client.resumes;
-      const response = await request(app)
-        .post('/api/agents/chat/resume')
-        .send({
-          conversationId,
-          actionId: action.actionId,
-          agent_id: 'agent-e2e',
-          endpoint: 'agents',
-          decisions: payload.action_requests.map((r) => ({
-            tool_call_id: r.tool_call_id,
-            decision: 'approve',
-          })),
-        });
-      expect(response.status).toBe(200);
-      expect(response.body.status).toBe('resuming');
-      await waitFor(() => client.resumes > before);
-    };
+    const app = mountResumeRoute(client);
+    const approve = (action, payload) => approveAll(app, client, conversationId, action, payload);
 
     // --- Turn 1: parent -> subagent -> the child gates its first batch -> interrupt. ---
     const run = await buildRun(conversationId, responseMessageId);
@@ -389,5 +437,145 @@ describe('subagent tool approval resume (full wiring)', () => {
         .collection('agent_checkpoint_writes')
         .countDocuments({ thread_id: { $regex: '^subagent:' } });
     await waitFor(async () => (await childRows()) === 0 && (await childWrites()) === 0);
+  });
+
+  test('the saved message keeps every step of the child: before the pause, the approved call, after the resume', async () => {
+    /** Two reads, a call that waits for the person, then two more reads once it has run. */
+    childScript = (toolResults) => {
+      switch (toolResults) {
+        case 0:
+          return { text: 'looking', toolCalls: [readCall('tc_read_1', 'r1')] };
+        case 1:
+          return { text: '', toolCalls: [readCall('tc_read_2', 'r2')] };
+        case 2:
+          return { text: '', toolCalls: toolCallsFor([FIRST_BATCH[0]]) };
+        case 3:
+          return { text: 'after approve', toolCalls: [readCall('tc_read_3', 'r3')] };
+        case 4:
+          return { text: '', toolCalls: [readCall('tc_read_4', 'r4')] };
+        default:
+          return { text: 'Done.', toolCalls: [] };
+      }
+    };
+    const conversationId = `e2e-subagent-transcript-${Date.now()}`;
+    const responseMessageId = 'resp-subagent-transcript';
+    const job = await GenerationJobManager.createJob(conversationId, USER_ID, conversationId, {
+      initialMetadata: { generationProtocolVersion: 2 },
+    });
+    const { checkpointNamespace } = job.metadata;
+    const configFor = () =>
+      runConfig(conversationId, checkpointNamespace, responseMessageId, job.createdAt);
+
+    /** A request's own aggregators, which its ON_SUBAGENT_UPDATE handler folds the child's steps into. */
+    const aggregateChildSteps = (buffer) => {
+      subagentUpdateHandler = getDefaultHandlers({
+        res: { write: jest.fn(), writableEnded: false },
+        aggregateContent: jest.fn(),
+        toolEndCallback: jest.fn(),
+        collectedUsage: [],
+        subagentAggregatorsByToolCallId: buffer,
+      })[GraphEvents.ON_SUBAGENT_UPDATE];
+    };
+    /** The parent's content once its `subagent` call is announced: the child's steps attach to it. */
+    const parentCall = {
+      type: 'tool_call',
+      tool_call: {
+        id: PARENT_CALL_ID,
+        name: Constants.SUBAGENT,
+        args: JSON.stringify({ description: TASK, subagent_type: CHILD_AGENT_ID }),
+      },
+    };
+    const childStepsOf = (row) =>
+      row.content
+        .find((part) => part.type === 'tool_call' && part.tool_call.id === PARENT_CALL_ID)
+        .tool_call.subagent_content.map((part) =>
+          part.type === 'text'
+            ? `text:${part.text}`
+            : `${part.tool_call.id}=${part.tool_call.output ?? ''}`,
+        );
+
+    // --- Turn 1: the child reads twice, then calls the gated tool and the turn pauses. ---
+    const first = {
+      contentParts: [parentCall],
+      subagentAggregatorsByToolCallId: new Map(),
+      finalizeSubagentContent: AgentClient.prototype.finalizeSubagentContent,
+    };
+    aggregateChildSteps(first.subagentAggregatorsByToolCallId);
+    /** The in-memory job store reads the live content of the client, as the head does. */
+    GenerationJobManager.setContentParts(conversationId, first.contentParts, job.createdAt);
+    const run = await buildRun(conversationId, responseMessageId);
+    await run.processStream(
+      { messages: [new HumanMessage('delegate to the worker')] },
+      configFor(),
+    );
+    const interrupt = run.getInterrupt();
+    expect(interrupt?.payload?.type).toBe('tool_approval');
+    expect(requestedIds(interrupt.payload)).toEqual([FIRST_BATCH[0].id]);
+
+    // What the head does at a pause: finish the child's steps onto the call and save the row.
+    first.finalizeSubagentContent();
+    await require('~/models').saveMessage(
+      { userId: USER_ID },
+      {
+        messageId: responseMessageId,
+        conversationId,
+        content: first.contentParts,
+        unfinished: true,
+        user: USER_ID,
+      },
+    );
+    await GenerationJobManager.updateMetadata(conversationId, {
+      endpoint: 'agents',
+      agent_id: 'agent-e2e',
+      responseMessageId,
+    });
+    const action = await pauseJobOn(conversationId, responseMessageId, interrupt);
+    expect(childStepsOf(mockSavedMessages.get(responseMessageId))).toEqual([
+      'text:looking',
+      'tc_read_1=created:r1',
+      'tc_read_2=created:r2',
+      `${FIRST_BATCH[0].id}=`,
+    ]);
+
+    // --- Turn 2: the person approves; the resumed client is a new one, with aggregators of its own. ---
+    const client = {
+      contentParts: [],
+      artifactPromises: [],
+      conversationId,
+      responseMessageId,
+      pendingApproval: null,
+      resumes: 0,
+      subagentAggregatorsByToolCallId: new Map(),
+      restoreSubagentContent: AgentClient.prototype.restoreSubagentContent,
+      finalizeSubagentContent: AgentClient.prototype.finalizeSubagentContent,
+      /** Like AgentClient.resumeCompletion: seed, rebuild a REAL run, continue it, finish the child's steps. */
+      async resumeCompletion({ resumeValue, abortController, seedContent, pausedContent }) {
+        this.contentParts.push(...seedContent);
+        aggregateChildSteps(this.subagentAggregatorsByToolCallId);
+        this.restoreSubagentContent(pausedContent);
+        const resumed = await buildRun(conversationId, responseMessageId);
+        await resumed.resume(resumeValue, {
+          ...configFor(),
+          signal: (abortController ?? new AbortController()).signal,
+        });
+        expect(resumed.getInterrupt?.()).toBeFalsy();
+        this.finalizeSubagentContent();
+        this.resumes += 1;
+        return resumed;
+      },
+    };
+    await approveAll(mountResumeRoute(client), client, conversationId, action, interrupt.payload);
+    await waitFor(() => mockSavedMessages.get(responseMessageId)?.unfinished === false);
+
+    expect(childStepsOf(mockSavedMessages.get(responseMessageId))).toEqual([
+      'text:looking',
+      'tc_read_1=created:r1',
+      'tc_read_2=created:r2',
+      `${FIRST_BATCH[0].id}=created:${FIRST_BATCH[0].key}`,
+      'text:after approve',
+      'tc_read_3=created:r3',
+      'tc_read_4=created:r4',
+      'text:Done.',
+    ]);
   });
 });

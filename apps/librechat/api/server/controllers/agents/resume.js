@@ -289,6 +289,29 @@ async function resolveAccumulatedAttachments({ client, conversationId, responseM
 }
 
 /**
+ * The content the response row was saved with at the pause. A resumed run is a new client, so
+ * what a subagent did before the pause lives only on that row (its `subagent_content`): the
+ * client starts the child's transcript from it, and the save when the turn ends writes the
+ * whole of it, not just what the child did after the approval. A failed read leaves the
+ * resume running without it, as for the attachments above.
+ */
+async function readPausedContent({ conversationId, responseMessageId }) {
+  if (!responseMessageId) {
+    return undefined;
+  }
+  try {
+    const [row] = await getMessages({ conversationId, messageId: responseMessageId }, 'content');
+    return row?.content;
+  } catch (err) {
+    logger.warn(
+      '[ResumeAgentController] Failed to read the paused response content',
+      getSafeErrorMetadata(err),
+    );
+    return undefined;
+  }
+}
+
+/**
  * A resumed turn persists its response with a bare `saveMessage`, which writes the row and
  * never tells the conversation about it. The title write used to rebuild that array in
  * passing; it no longer does, so each resumed save carries its own reference. Nothing else
@@ -2072,6 +2095,10 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
         GenerationJobManager.setContentParts(streamId, client.contentParts, job.createdAt);
       }
 
+      const pausedContent = await readPausedContent({
+        conversationId,
+        responseMessageId: job.metadata.responseMessageId,
+      });
       const resumeClient = () =>
         client.resumeCompletion({
           resumeValue: mapped.resumeValue,
@@ -2080,6 +2107,7 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
             decisions: req.body.decisions ?? [],
           },
           seedContent,
+          pausedContent,
           runSteps: resumeState?.runSteps ?? [],
           storedMessages,
           abortController: job.abortController,

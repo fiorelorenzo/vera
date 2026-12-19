@@ -10492,6 +10492,152 @@ describe('AgentClient - finalizeSubagentContent', () => {
     expect(client.contentParts[0].tool_call.subagent_content).toEqual(attached);
   });
 
+  describe('resumed after an approval', () => {
+    beforeEach(async () => {
+      mockCreateRun.mockReset();
+      mockGetAgentCheckpointer.mockReset();
+      await GenerationJobManager.destroy();
+      GenerationJobManager.configure({ ...createStreamServices(), cleanupOnComplete: false });
+      GenerationJobManager.initialize();
+    });
+
+    afterEach(async () => {
+      await GenerationJobManager.destroy();
+    });
+
+    it("keeps a resumed child's whole transcript: before the pause, the approved call, after the resume", async () => {
+      const streamId = 'conversation-subagent-transcript-resume';
+      const job = await GenerationJobManager.createJob(streamId, 'user-123', streamId);
+      const buffer = new Map();
+      const handler = getDefaultHandlers({
+        res: { write: jest.fn(), writableEnded: false },
+        aggregateContent: jest.fn(),
+        toolEndCallback: jest.fn(),
+        collectedUsage: [],
+        subagentAggregatorsByToolCallId: buffer,
+      })[GraphEvents.ON_SUBAGENT_UPDATE];
+      const client = new AgentClient({
+        req: {
+          user: { id: 'user-123' },
+          body: { endpoint: EModelEndpoint.agents, agent_id: 'agent-123', isTemporary: true },
+          config: { endpoints: { [EModelEndpoint.agents]: {} } },
+          _resumableStreamId: streamId,
+        },
+        res: {},
+        agent: {
+          id: 'agent-123',
+          endpoint: EModelEndpoint.openAI,
+          provider: EModelEndpoint.openAI,
+          model_parameters: { model: 'gpt-4' },
+        },
+        contentParts: [],
+        collectedUsage: [],
+        artifactPromises: [],
+        jobCreatedAt: job.createdAt,
+        subagentAggregatorsByToolCallId: buffer,
+      });
+      client.conversationId = streamId;
+      client.responseMessageId = 'response-subagent-transcript-resume';
+      client.recordCollectedUsage = jest.fn().mockResolvedValue();
+
+      /** The response row as the pause saved it: the child's steps up to the call that waited. */
+      const identity = { subagentKind: 'agent', subagentAgentId: 'child' };
+      const pausedContent = [
+        {
+          type: 'tool_call',
+          tool_call: {
+            id: 'call_sub',
+            name: Constants.SUBAGENT,
+            args: '{}',
+            subagentIdentity: identity,
+            subagent_content: [
+              { type: 'text', text: 'looking' },
+              {
+                type: 'tool_call',
+                tool_call: {
+                  id: 'read_1',
+                  name: 'read_item',
+                  args: '{}',
+                  output: 'one',
+                  progress: 1,
+                },
+              },
+              { type: 'tool_call', tool_call: { id: 'gated_1', name: 'guarded', args: '{}' } },
+            ],
+          },
+        },
+      ];
+      /** What the child does once approved: the waiting call's result, then more steps. */
+      const afterTheResume = [
+        event('run_step_completed', {
+          result: {
+            id: 'step_gated',
+            index: 0,
+            type: 'tool_call',
+            tool_call: { id: 'gated_1', name: 'guarded', args: '{}', output: 'made' },
+          },
+        }),
+        event('run_step', { id: 'step_text', index: 3, stepDetails: { type: 'message_creation' } }),
+        event('message_delta', {
+          id: 'step_text',
+          delta: { content: [{ type: 'text', text: 'after approve' }] },
+        }),
+        event('run_step', {
+          id: 'step_read_2',
+          index: 4,
+          stepDetails: {
+            type: 'tool_calls',
+            tool_calls: [{ id: 'read_2', name: 'read_item', args: '{}' }],
+          },
+        }),
+        event('run_step_completed', {
+          result: {
+            id: 'step_read_2',
+            index: 0,
+            type: 'tool_call',
+            tool_call: { id: 'read_2', name: 'read_item', args: '{}', output: 'two' },
+          },
+        }),
+      ];
+      mockCreateRun.mockImplementationOnce(async () => ({
+        Graph: null,
+        resume: jest.fn(async () => {
+          for (const e of afterTheResume) {
+            await handler.handle(GraphEvents.ON_SUBAGENT_UPDATE, e);
+          }
+        }),
+        processStream: jest.fn().mockResolvedValue(),
+        getCalibrationRatio: jest.fn(() => 0),
+        getInterrupt: jest.fn(() => undefined),
+      }));
+
+      await client.resumeCompletion({
+        resumeValue: { decisions: [] },
+        streamId,
+        checkpointNamespace: 'transcript-resume',
+        /** The job store holds the parent's content, which does not carry the child's steps. */
+        seedContent: [
+          {
+            type: 'tool_call',
+            tool_call: { id: 'call_sub', name: Constants.SUBAGENT, args: '{}' },
+          },
+        ],
+        pausedContent,
+      });
+
+      const call = client.contentParts[0].tool_call;
+      expect(
+        call.subagent_content.map((part) =>
+          part.type === 'text'
+            ? `text:${part.text}`
+            : `${part.tool_call.id}=${part.tool_call.output ?? ''}`,
+        ),
+      ).toEqual(['text:looking', 'read_1=one', 'gated_1=made', 'text:after approve', 'read_2=two']);
+      expect(call.subagentIdentity).toEqual(identity);
+      expect(buffer.size).toBe(0);
+    });
+  });
+
   it('stamps durable MCP server identity onto nested persisted tool calls', () => {
     const client = makeClient(new Map());
     client.options.agent.accessibleMcpServerNames = ['bar', 'foo_mcp_bar'];
@@ -10738,6 +10884,7 @@ describe('AgentClient - resumeCompletion content protection', () => {
     completeActivityPhase: jest.fn(),
     applyHideSequentialOutputsFilter: jest.fn(),
     rebaseActivityPhaseBounds: jest.fn(),
+    restoreSubagentContent: jest.fn(),
     finalizeSubagentContent: jest.fn(),
     stampMcpServerIdentities: jest.fn(),
     settleActivityLabels: jest.fn().mockResolvedValue(undefined),
