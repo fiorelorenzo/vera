@@ -119,7 +119,7 @@ domainAliases: []                 # only used to refuse a public gate address th
 locale:
   default: en-US                  # what a person with no choice of their own is shown
   supported: [en-US, it]          # the languages the interface and the tenant's texts are fit for
-  timezone: Europe/Rome           # optional IANA name: the zone a new schedule starts in
+  timezone: Europe/Rome           # optional IANA name: the zone a new schedule starts in, and the one every voice is told the time in
 legal: { privacy: legal/privacy.md, terms: legal/terms.md }
 welcome: "Hi. Ask me anything, or tell me what you'd like me to remember."
 footer: "Vera · a daily-driver agent platform"
