@@ -39,7 +39,15 @@ let mockLimits: {
   requireProject: false,
 };
 
-let mockStartupConfig: { defaultTimezone?: string } | undefined;
+let mockStartupConfig:
+  | {
+      defaultTimezone?: string;
+      voicePicker?: boolean;
+      modelSpecs?: {
+        list: Array<{ name: string; default?: boolean; preset?: { agent_id?: string } }>;
+      };
+    }
+  | undefined;
 
 /** A project the paged list has NOT loaded, resolved by its own by-id read. */
 let mockFetchedProject: { _id: string; name: string } | undefined;
@@ -132,6 +140,7 @@ describe('ScheduleFormPanel', () => {
     mockUseClockFormat.mockReturnValue(true);
     mockUseWeekStart.mockReturnValue(0);
     mockFetchedProject = undefined;
+    mockStartupConfig = undefined;
     createMutationOptions = undefined;
   });
 
@@ -763,6 +772,76 @@ describe('ScheduleFormPanel', () => {
 
       expect(mockMutate).toHaveBeenCalledTimes(1);
       expect(mockMutate.mock.calls[0][0]).not.toHaveProperty('chatProjectId');
+    });
+  });
+  describe('ready tasks', () => {
+    it('fills the name, the words, the frequency, the day and the time of the task picked', async () => {
+      const user = userEvent.setup();
+      renderDialog();
+
+      await user.click(screen.getByTestId('schedule-template-tasks'));
+
+      expect(screen.getByPlaceholderText('com_ui_schedule_name_placeholder')).toHaveValue(
+        'com_ui_schedule_tpl_tasks',
+      );
+      expect(screen.getByPlaceholderText('com_ui_schedule_prompt_placeholder')).toHaveValue(
+        'com_ui_schedule_tpl_tasks_prompt',
+      );
+      expect(screen.getByRole('radio', { name: 'com_ui_schedule_weekly' })).toBeChecked();
+      expect(screen.getByRole('button', { name: 'Monday' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      expect(screen.getByTestId('schedule-template-tasks')).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('creates the schedule as the task says, on the start voice when the voice picker is off', async () => {
+      mockStartupConfig = {
+        voicePicker: false,
+        modelSpecs: {
+          list: [
+            { name: 'other', preset: { agent_id: 'agent-1' } },
+            { name: 'start', default: true, preset: { agent_id: 'agent-2' } },
+          ],
+        },
+      };
+      const user = userEvent.setup();
+      renderDialog();
+      // A voice the person had open is replaced: with the picker off the task runs on the installation's own voice.
+      await user.click(screen.getByTestId('schedule-template-briefing'));
+      await user.click(screen.getByRole('button', { name: 'com_ui_create' }));
+
+      await waitFor(() => expect(mockMutate).toHaveBeenCalled());
+      expect(mockMutate.mock.calls[0][0]).toMatchObject({
+        name: 'com_ui_schedule_tpl_briefing',
+        prompt: 'com_ui_schedule_tpl_briefing_prompt',
+        agent_id: 'agent-2',
+        cadence: { frequency: 'weekdays', hour: 8, minute: 0 },
+      });
+    });
+
+    it('keeps a voice the person chose when the voice picker is on', async () => {
+      mockStartupConfig = {
+        voicePicker: true,
+        modelSpecs: { list: [{ name: 'start', default: true, preset: { agent_id: 'agent-2' } }] },
+      };
+      const user = userEvent.setup();
+      renderDialog();
+      const dialog = screen.getByRole('dialog');
+      await user.click(within(dialog).getByRole('combobox', { name: 'com_ui_schedule_voice' }));
+      await user.click(await within(dialog).findByRole('option', { name: /Research Agent/ }));
+
+      await user.click(screen.getByTestId('schedule-template-evening'));
+      await user.click(screen.getByRole('button', { name: 'com_ui_create' }));
+
+      await waitFor(() => expect(mockMutate).toHaveBeenCalled());
+      expect(mockMutate.mock.calls[0][0].agent_id).toBe('agent-1');
+    });
+
+    it('is offered on a new schedule only, never on one that is being edited', () => {
+      renderDialog(storedSchedule());
+
+      expect(screen.queryByTestId('schedule-templates')).not.toBeInTheDocument();
     });
   });
 });

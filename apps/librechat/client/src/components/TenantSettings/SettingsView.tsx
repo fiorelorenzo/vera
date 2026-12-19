@@ -16,6 +16,9 @@ import {
 import type { LucideIcon } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { Button, Textarea, useMediaQuery } from '@librechat/client';
+import { PAGE_SECTION_PARTS } from '~/components/Nav/Settings/types';
+import type { RegistryPageSection } from '~/components/Nav/Settings/types';
+import { useSettingsContext } from '~/components/Nav/Settings/context';
 import { useRecoilValue } from 'recoil';
 import {
   PAGE_FORM,
@@ -56,6 +59,8 @@ import Backup from './areas/Backup';
 import Updates from './areas/Updates';
 import type { AreaProps } from './areas/types';
 import { JobStatus } from './JobStatus';
+import SettingsSearch from './SettingsSearch';
+import { ADMIN_TERMS, PERSON_TERMS, registryTerms, search, tokens } from './searchIndex';
 import { PERSON_AREAS } from './person/areas';
 import type { PersonArea } from './person/areas';
 import { AreaLoading, Callout, ENTER, SAVE } from './ui';
@@ -175,11 +180,14 @@ function Rail({
   active,
   onPick,
   page,
+  matches,
 }: {
   groups: RailGroup[];
   active: string | null;
   onPick: (id: string) => void;
   page: boolean;
+  /** While a search is typed: the labels inside each section that hold its words, said under the section's name. */
+  matches: Record<string, string[]>;
 }) {
   const localize = useLocalize();
   return (
@@ -203,6 +211,8 @@ function Rail({
           <ul className={cn('flex flex-col', page ? 'divide-border-light divide-y' : 'gap-0.5')}>
             {items.map(({ id, icon: Icon, title, text: words }) => {
               const current = id === active;
+              const matched = matches[id]?.join(', ');
+              const underTitle = matched || (page ? localize(words) : '');
               return (
                 <li key={id}>
                   <button
@@ -217,8 +227,12 @@ function Rail({
                     <Icon aria-hidden="true" className="text-text-secondary h-5 w-5 shrink-0" />
                     <span className="min-w-0 flex-1">
                       <span className="block text-sm font-medium">{localize(title)}</span>
-                      {page ? (
-                        <span className="text-text-secondary block text-xs">{localize(words)}</span>
+                      {underTitle ? (
+                        <span
+                          className={cn('text-text-secondary block text-xs', matched && 'truncate')}
+                        >
+                          {underTitle}
+                        </span>
                       ) : null}
                     </span>
                     {page ? (
@@ -245,6 +259,8 @@ export default function SettingsView() {
   /** The request failed and nothing was ever cached: the config will not arrive by waiting, so nothing below may wait for it. */
   const startupFailed = startupConfig === undefined && startup.isError === true;
   const { sees } = useTenantSections();
+  const settingsContext = useSettingsContext();
+  const [query, setQuery] = useState('');
   const enabled = startupConfig?.settingsEnabled === true;
   const state = useSettingsState(enabled);
   /**
@@ -381,7 +397,7 @@ export default function SettingsView() {
   const conflict = errorStatus(save.error) === 409;
   /** The phone's first page is the rail itself; every other view has the section's own page. */
   const listPage = isPhone && !area && !awaiting;
-  const groups: RailGroup[] = [
+  const allGroups: RailGroup[] = [
     { id: 'person', heading: 'com_settings_group_person', items: own },
     ...(isAdmin
       ? [
@@ -394,6 +410,69 @@ export default function SettingsView() {
         ]
       : []),
   ];
+  /** The words inside a section: what the registry shows this person in it, or the headings the area is made of. */
+  const termsOf = (id: string): TranslationKeys[] => [
+    ...(id in PAGE_SECTION_PARTS
+      ? registryTerms(PAGE_SECTION_PARTS[id as RegistryPageSection], settingsContext)
+      : []),
+    ...(PERSON_TERMS[id] ?? ADMIN_TERMS[id] ?? []),
+  ];
+  /** The sections that answer a search, in the rail's order, and under each the labels that matched. */
+  const answer = (typed: string) => {
+    if (tokens(typed).length === 0) return { groups: allGroups, matches: {} };
+    const matches: Record<string, string[]> = {};
+    const found = allGroups
+      .map((group) => ({
+        ...group,
+        items: group.items.filter((item) => {
+          const hit = search(
+            typed,
+            localize(item.title),
+            localize(item.text),
+            termsOf(item.id).map((key) => localize(key)),
+          );
+          if (hit) matches[item.id] = hit.labels;
+          return hit !== null;
+        }),
+      }))
+      .filter((group) => group.items.length > 0);
+    return { groups: found, matches };
+  };
+  const searching = tokens(query).length > 0;
+  const { groups, matches } = answer(query);
+  const answers = groups.flatMap((group) => group.items);
+  /** A desktop shows the section that answers as the word is typed, unless the one on show already does; a phone stays on its list until one is chosen. */
+  const onQuery = (typed: string) => {
+    setQuery(typed);
+    if (isPhone || tokens(typed).length === 0) return;
+    const ids = answer(typed).groups.flatMap((group) => group.items.map((item) => item.id));
+    if (ids.length > 0 && !ids.includes(area?.id ?? '')) choose(ids[0]);
+  };
+  const searchField = (
+    <SettingsSearch
+      value={query}
+      onChange={onQuery}
+      onSubmit={() => answers[0] && choose(answers[0].id)}
+      count={searching ? answers.length : undefined}
+    />
+  );
+  const rail = (page: boolean) =>
+    searching && answers.length === 0 ? (
+      <div className="text-text-secondary px-1 text-sm">
+        <p>{localize('com_settings_search_none', { query: query.trim() })}</p>
+        <Button variant="outline" className="mt-3 min-h-11" onClick={() => setQuery('')}>
+          {localize('com_settings_search_clear')}
+        </Button>
+      </div>
+    ) : (
+      <Rail
+        groups={groups}
+        active={page ? null : (area?.id ?? null)}
+        onPick={choose}
+        page={page}
+        matches={matches}
+      />
+    );
 
   const footer =
     count > 0 ? (
@@ -488,7 +567,10 @@ export default function SettingsView() {
         </div>
       ) : null}
       {listPage ? (
-        <Rail groups={groups} active={null} onPick={choose} page />
+        <>
+          {searchField}
+          {rail(true)}
+        </>
       ) : (
         <div
           className={cn(
@@ -498,7 +580,8 @@ export default function SettingsView() {
         >
           {!isPhone ? (
             <div className="sticky top-24 hidden self-start md:block">
-              <Rail groups={groups} active={area?.id ?? null} onPick={choose} page={false} />
+              {searchField}
+              {rail(false)}
             </div>
           ) : null}
           <div className={cn('min-w-0', area?.wide ? 'w-full' : PAGE_FORM, LOADING_FILLS_ROOM)}>
