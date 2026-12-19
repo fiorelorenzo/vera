@@ -337,7 +337,7 @@ async function recordNativeCallOutcome({ userId, conversationId, toolCallId, too
  * @param {object} params
  * @param {string} params.viewerId
  * @param {string} [params.tenantId]
- * @returns {Promise<Array<{ conversationId: string, actionId: string, toolCallId: string, name: string, agentId?: string, since: Date }>>}
+ * @returns {Promise<Array<{ conversationId: string, actionId: string, toolCallId: string, name: string, agentId?: string, runAgentId?: string, since: Date }>>}
  */
 async function listWaitingCalls({ viewerId, tenantId }) {
   try {
@@ -364,6 +364,7 @@ async function listWaitingCalls({ viewerId, tenantId }) {
           toolCallId: request.tool_call_id,
           name: request.name,
           agentId: pauseAgentId(pendingAction.payload, job.metadata.agent_id),
+          runAgentId: job.metadata.agent_id,
           since: new Date(pendingAction.createdAt),
         });
       }
@@ -441,9 +442,10 @@ async function listApprovalLedger({ viewerId, tenantId, canReadAll, state, q, cu
   ];
   const agentIds = [
     ...new Set(
-      [...page.rows.map((row) => row.agentId), ...listedWaiting.map((call) => call.agentId)].filter(
-        Boolean,
-      ),
+      [
+        ...page.rows.map((row) => row.agentId),
+        ...listedWaiting.flatMap((call) => [call.agentId, call.runAgentId]),
+      ].filter(Boolean),
     ),
   ];
   const ownConversationIds = [
@@ -491,7 +493,11 @@ async function listApprovalLedger({ viewerId, tenantId, canReadAll, state, q, cu
         reason: null,
         waiting: true,
         who: { name: userName.get(viewer) ?? null, own: true },
-        voice: (call.agentId && voiceName.get(call.agentId)) || null,
+        /** A subagent that is no voice of its own leaves the row with the voice of the run it belongs to, never with none. */
+        voice:
+          (call.agentId && voiceName.get(call.agentId)) ||
+          (call.runAgentId && voiceName.get(call.runAgentId)) ||
+          null,
         conversation: { id: call.conversationId, exists: true },
       };
     });

@@ -645,6 +645,16 @@ describe('listApprovalLedger: the calls waiting for an answer', () => {
     expect(result.rows[0].voice).toBe('Harbour');
   });
 
+  it('falls back to the voice of the run when the subagent is no voice of its own', async () => {
+    const job = pausedJob();
+    job.metadata.pendingAction.payload.subagent = { agent_id: 'agent_unnamed', run_id: 'run_1' };
+    holdJobs({ c9: job });
+
+    const result = await listApprovalLedger({ viewerId: mine, canReadAll: false });
+
+    expect(result.rows[0].voice).toBe('Seaview');
+  });
+
   it('asks the store for the viewer’s tenant, and for nobody else’s runs', async () => {
     holdJobs({ c9: pausedJob({ userId: 'someone-else' }) });
 
