@@ -2,7 +2,15 @@ import { boundsOf, layoutForce, layoutRings, packCircles } from './layout';
 import type { Bounds } from './layout';
 import type { MemoryType } from '../MemoryBrowser/types';
 import { NO_THEME, themeLabel } from './types';
-import type { MapLevel, MapMemory, MapTheme, ThemeEntitiesAnswer, ThemesAnswer } from './types';
+import type {
+  EntityKind,
+  MapLevel,
+  MapLink,
+  MapMemory,
+  MapTheme,
+  ThemeEntitiesAnswer,
+  ThemesAnswer,
+} from './types';
 
 /**
  * How much a level opens with, and how much each "Mostra altri" adds (owner, 2026-12-02): a theme opens on its 60 most named people and things, a person on
@@ -34,6 +42,8 @@ export type SceneNode = {
   colour: number;
   /** The more it weighs, the sooner its label is kept. */
   weight: number;
+  /** What a person or thing is, drawn as its shape (an entity and the centre of a memory level). */
+  entityKind?: EntityKind;
   memoryType?: MemoryType | null;
   /** A memory's words whole (as the server cut them), for the list; the label is shorter. */
   full?: string;
@@ -59,7 +69,9 @@ export type SceneText = {
   otherTheme: string;
   themeDetail: (theme: { memories: number; entities: number }) => string;
   themeSub: (memories: number) => string;
-  entityDetail: (mentions: number) => string;
+  /** What a kind is called to the person. */
+  kindName: (kind: EntityKind) => string;
+  entityDetail: (mentions: number, kind: EntityKind) => string;
   memoryDetail: (when: string | null, type: MemoryType | null) => string;
 };
 
@@ -76,6 +88,53 @@ export function colourOfId(id: string): number {
 const ISLAND_ASPECT = 1.7;
 const ISLAND_MIN = 34;
 const ISLAND_SPAN = 170;
+/** The air between islands: wide enough that a link between two islands next to each other still shows as a bridge, not as a seam. */
+const ISLAND_GAP = 28;
+
+/**
+ * Each island and each entity keeps its strongest few links in the picture: every pair that was ever named together, or that shares one thing, would be a hairball, not a
+ * map. Between islands the map keeps at most `LINKS_MAX` in all, however many islands there are.
+ */
+export const LINKS_PER_NODE = 3;
+export const LINKS_MAX = 60;
+
+/**
+ * The links worth drawing: those that are among the strongest `perNode` of either of their ends, the strongest first, and at most `max` of them. `ends` maps
+ * an id to the index of its node. A link to an id that is not drawn, or to itself, is dropped.
+ */
+export function strongestLinks(
+  links: readonly MapLink[],
+  ends: ReadonlyMap<string, number>,
+  perNode: number,
+  max = Infinity,
+): SceneEdge[] {
+  const among: SceneEdge[] = [];
+  for (const link of links) {
+    const a = ends.get(link.a);
+    const b = ends.get(link.b);
+    if (a === undefined || b === undefined || a === b || !(link.weight > 0)) continue;
+    among.push({ a, b, weight: link.weight });
+  }
+  const incident = new Map<number, SceneEdge[]>();
+  for (const edge of among) {
+    for (const end of [edge.a, edge.b]) {
+      const own = incident.get(end);
+      if (own) own.push(edge);
+      else incident.set(end, [edge]);
+    }
+  }
+  const kept = new Set<SceneEdge>();
+  for (const own of incident.values()) {
+    own
+      .sort((x, y) => y.weight - x.weight)
+      .slice(0, perNode)
+      .forEach((edge) => kept.add(edge));
+  }
+  return among
+    .filter((edge) => kept.has(edge))
+    .sort((x, y) => y.weight - x.weight)
+    .slice(0, max);
+}
 
 /** The themes as islands sized by how much is remembered (the area follows the memories), the grey one for what no theme took last in the order. */
 export function themesScene(answer: ThemesAnswer, text: SceneText, place = true): Scene {
@@ -108,7 +167,7 @@ export function themesScene(answer: ThemesAnswer, text: SceneText, place = true)
   );
   /** A list needs the nodes and their order, not their places: the packing is left undone. */
   const circles = place
-    ? packCircles(radii, 10, ISLAND_ASPECT)
+    ? packCircles(radii, ISLAND_GAP, ISLAND_ASPECT)
     : radii.map((r) => ({ x: 0, y: 0, r }));
   const nodes: SceneNode[] = ordered.map((island, at) => ({
     key: `theme:${island.id}`,
@@ -123,15 +182,19 @@ export function themesScene(answer: ThemesAnswer, text: SceneText, place = true)
     colour: island.colour,
     weight: island.memories,
   }));
-  return { level: 'themes', nodes, edges: [], bounds: boundsOf(nodes, 20) };
+  const edges = strongestLinks(
+    answer.links,
+    new Map(nodes.map((node, index) => [node.id, index])),
+    LINKS_PER_NODE,
+    LINKS_MAX,
+  );
+  return { level: 'themes', nodes, edges, bounds: boundsOf(nodes, 20) };
 }
 
 const ENTITY_MIN = 11;
 const ENTITY_SPAN = 19;
 /** The cloud is stretched sideways, to fill a map that is wider than it is tall. */
 const ENTITY_ASPECT = 1.6;
-/** Each entity keeps its strongest few links in the picture: every pair that was ever named together would be a hairball, not a map. */
-const LINKS_PER_ENTITY = 3;
 
 /**
  * The entities of a theme: bigger the more they are named, linked where they are named together (each one's strongest links). The most named sits in
@@ -149,28 +212,11 @@ export function entitiesScene(
   const radii = shown.map(
     (node) => ENTITY_MIN + ENTITY_SPAN * (Math.log1p(node.mentions) / Math.log1p(most)),
   );
-  const at = new Map(shown.map((node, index) => [node.id, index]));
-  const among: SceneEdge[] = [];
-  for (const link of answer.edges) {
-    const a = at.get(link.a);
-    const b = at.get(link.b);
-    if (a !== undefined && b !== undefined) {
-      among.push({ a, b, weight: link.weight });
-    }
-  }
-  const strongest = new Set<SceneEdge>();
-  const incident: SceneEdge[][] = shown.map(() => []);
-  for (const edge of among) {
-    incident[edge.a].push(edge);
-    incident[edge.b].push(edge);
-  }
-  for (const own of incident) {
-    own
-      .sort((x, y) => y.weight - x.weight)
-      .slice(0, LINKS_PER_ENTITY)
-      .forEach((edge) => strongest.add(edge));
-  }
-  const edges = among.filter((edge) => strongest.has(edge));
+  const edges = strongestLinks(
+    answer.edges,
+    new Map(shown.map((node, index) => [node.id, index])),
+    LINKS_PER_NODE,
+  );
   const spots = place ? layoutForce(radii, edges) : radii.map(() => ({ x: 0, y: 0 }));
   const nodes: SceneNode[] = shown.map((node, index) => ({
     key: `entity:${node.id}`,
@@ -180,9 +226,10 @@ export function entitiesScene(
     y: spots[index].y,
     r: radii[index],
     label: node.name,
-    detail: text.entityDetail(node.mentions),
+    detail: text.entityDetail(node.mentions, node.kind),
     colour,
     weight: node.mentions,
+    entityKind: node.kind,
   }));
   return { level: 'entities', nodes, edges, bounds: boundsOf(nodes, 40) };
 }
@@ -204,7 +251,7 @@ export function snippet(value: string, max = WORDS_SHOWN): string {
 
 /** The memories around one entity on rings, the newest nearest; the entity is the centre. `items` come newest first and `limit` of them are drawn. */
 export function memoriesScene(
-  entity: { id: string; name: string },
+  entity: { id: string; name: string; kind: EntityKind },
   items: readonly MapMemory[],
   colour: number,
   text: SceneText,
@@ -226,9 +273,10 @@ export function memoriesScene(
     y: 0,
     r: CENTRE_R,
     label: entity.name,
-    detail: '',
+    detail: text.kindName(entity.kind),
     colour,
     weight: Number.MAX_SAFE_INTEGER,
+    entityKind: entity.kind,
   };
   const dots: SceneNode[] = shown.map((item, index) => {
     const when = item.at ? Date.parse(item.at) : NaN;

@@ -1,6 +1,7 @@
 import { touchesAny } from './layout';
 import type { Camera, LabelBox } from './layout';
 import { GREY, SERIES } from './scene';
+import { traceKind } from './shapes';
 import type { Scene, SceneNode } from './scene';
 
 /** The colours of the theme in force, read from the tokens the page is styled with (`style.css`): a triplet `r g b` each, so any alpha can be asked of it. */
@@ -10,6 +11,8 @@ export type Palette = {
   text: string;
   textSecondary: string;
   surface: string;
+  /** What the map is drawn on (the frame's own ground): an island is laid on it so that a link that passes under an island does not show through. */
+  ground: string;
   line: string;
   font: string;
 };
@@ -24,6 +27,7 @@ export function readPalette(el: Element): Palette {
     text: token('--text-primary', '33 33 33'),
     textSecondary: token('--text-secondary', '66 66 66'),
     surface: token('--surface-primary', '255 255 255'),
+    ground: token('--surface-secondary', '247 247 247'),
     line: token('--text-tertiary', '89 89 89'),
     font: style.fontFamily || 'Inter, system-ui, sans-serif',
   };
@@ -66,6 +70,25 @@ const MEMORY_LABELS = 12;
 
 type Candidate = { box: LabelBox; draw: () => void };
 
+/** How far outside the view a link may be and still be drawn: its line can cross the view with both ends out of it. */
+const LINK_MARGIN = 40;
+
+const RESTING_ALPHA: Record<Scene['level'], number> = {
+  memories: 0.16,
+  entities: 0.32,
+  themes: 0.5,
+};
+
+/**
+ * How thick a link is drawn: between memories one hairline; between entities it follows how often they are named together; between islands it follows how
+ * many people and things they share (on a log scale, so that a pair sharing sixty does not bury one sharing six), up to a width that is still a line.
+ */
+export function linkWidth(level: Scene['level'], weight: number): number {
+  if (level === 'memories') return 1;
+  if (level === 'themes') return Math.min(1.5 + Math.log2(1 + weight) * 0.8, 8);
+  return Math.min(1 + Math.log1p(weight) * 0.55, 5);
+}
+
 /** What a frame needs to know about the view: its size in CSS pixels and the camera. */
 export type View = { width: number; height: number; camera: Camera };
 
@@ -85,10 +108,10 @@ export function drawScene(
   const { nodes } = scene;
   ctx.clearRect(0, 0, width, height);
   ctx.globalAlpha = state.alpha;
-  const visible = (node: SceneNode, extra = 0) => {
+  const visible = (node: SceneNode) => {
     const sx = camera.x + node.x * camera.k;
     const sy = camera.y + node.y * camera.k;
-    const r = node.r * camera.k + extra;
+    const r = node.r * camera.k;
     return sx + r >= 0 && sx - r <= width && sy + r >= 0 && sy - r <= height;
   };
 
@@ -96,15 +119,37 @@ export function drawScene(
   for (const edge of scene.edges) {
     const a = nodes[edge.a];
     const b = nodes[edge.b];
-    if (!visible(a, 40) && !visible(b, 40)) continue;
+    let x1 = camera.x + a.x * camera.k;
+    let y1 = camera.y + a.y * camera.k;
+    let x2 = camera.x + b.x * camera.k;
+    let y2 = camera.y + b.y * camera.k;
+    if (
+      Math.max(x1, x2) < -LINK_MARGIN ||
+      Math.min(x1, x2) > width + LINK_MARGIN ||
+      Math.max(y1, y2) < -LINK_MARGIN ||
+      Math.min(y1, y2) > height + LINK_MARGIN
+    ) {
+      continue;
+    }
+    if (scene.level === 'themes') {
+      /** A link between islands runs from rim to rim: under the islands, and never drawn across a name. */
+      const run = Math.hypot(x2 - x1, y2 - y1);
+      const ra = a.r * camera.k;
+      const rb = b.r * camera.k;
+      if (run <= ra + rb) continue;
+      const ux = (x2 - x1) / run;
+      const uy = (y2 - y1) / run;
+      x1 += ux * ra;
+      y1 += uy * ra;
+      x2 -= ux * rb;
+      y2 -= uy * rb;
+    }
     const touched = a.key === state.hover || b.key === state.hover;
-    const quietLink = scene.level === 'memories';
-    const resting = quietLink ? 0.16 : 0.32;
-    ctx.strokeStyle = paint(palette.line, touched ? 0.7 : resting);
-    ctx.lineWidth = quietLink ? 1 : Math.min(1 + Math.log1p(edge.weight) * 0.55, 5);
+    ctx.strokeStyle = paint(palette.line, touched ? 0.7 : RESTING_ALPHA[scene.level]);
+    ctx.lineWidth = linkWidth(scene.level, edge.weight);
     ctx.beginPath();
-    ctx.moveTo(camera.x + a.x * camera.k, camera.y + a.y * camera.k);
-    ctx.lineTo(camera.x + b.x * camera.k, camera.y + b.y * camera.k);
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
     ctx.stroke();
   }
 
@@ -118,11 +163,14 @@ export function drawScene(
     const colour = colourOf(palette, node);
     const hot = node.key === state.hover;
     if (node.kind === 'theme') {
-      ctx.fillStyle = paint(colour, hot ? 0.2 : 0.11);
       ctx.strokeStyle = paint(colour, 1);
       ctx.lineWidth = hot ? 3 : 1.5;
       ctx.beginPath();
       ctx.arc(sx, sy, r, 0, Math.PI * 2);
+      /** The ground first, then the island's tint: a link that runs under an island is hidden by it, and shows again where it comes out. */
+      ctx.fillStyle = paint(palette.ground, 1);
+      ctx.fill();
+      ctx.fillStyle = paint(colour, hot ? 0.2 : 0.11);
       ctx.fill();
       ctx.stroke();
     } else if (node.kind === 'memory') {
@@ -151,7 +199,7 @@ export function drawScene(
       ctx.strokeStyle = paint(colour, 1);
       ctx.lineWidth = centre ? 2.5 : 1.5 + (hot ? 1.5 : 0);
       ctx.beginPath();
-      ctx.arc(sx, sy, r, 0, Math.PI * 2);
+      traceKind(ctx, node.entityKind ?? 'other', sx, sy, r);
       ctx.fill();
       ctx.stroke();
     }

@@ -220,7 +220,7 @@ export async function listAll(call, path, { query, key, page }) {
   }
 }
 
-const emptyCounts = () => ({ duplicates: 0, incomplete: 0, stale: 0, merged: 0, mergedInto: 0, narration: 0, themes: 0, themesCreated: 0, themesMerged: 0, themesRenamed: 0, themeEntities: 0, themeMemories: 0, memoriesUnthemed: 0, themesPending: 0, themeModelCalls: 0, conflictsFound: 0, conflictsSettled: 0, conflictPairsJudged: 0, conflictModelCalls: 0, conflictPairsPending: 0, conflictVerdictsMisaligned: 0, conflictConfirmCalls: 0, libraryCandidates: 0, libraryPairsJudged: 0, libraryModelCalls: 0, libraryProposals: 0, libraryQuestions: 0, libraryPending: 0, libraryNoVerdict: 0, modelsRefreshed: 0, modelsRemoved: 0, operationsRemoved: 0, consolidationRecovered: 0 });
+const emptyCounts = () => ({ duplicates: 0, incomplete: 0, stale: 0, merged: 0, mergedInto: 0, narration: 0, themes: 0, themesCreated: 0, themesMerged: 0, themesRenamed: 0, themeEntities: 0, themeMemories: 0, memoriesUnthemed: 0, themesPending: 0, themeModelCalls: 0, kindsAssigned: 0, kindsPending: 0, kindModelCalls: 0, conflictsFound: 0, conflictsSettled: 0, conflictPairsJudged: 0, conflictModelCalls: 0, conflictPairsPending: 0, conflictVerdictsMisaligned: 0, conflictConfirmCalls: 0, libraryCandidates: 0, libraryPairsJudged: 0, libraryModelCalls: 0, libraryProposals: 0, libraryQuestions: 0, libraryPending: 0, libraryNoVerdict: 0, modelsRefreshed: 0, modelsRemoved: 0, operationsRemoved: 0, consolidationRecovered: 0 });
 
 /**
  * One pass over `bank`. Each step runs even when an earlier one failed; a failed step is a line in `errors` and makes the outcome `partial`

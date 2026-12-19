@@ -53,6 +53,10 @@ const MIN_SEARCH_CHARS = 2;
 /** `th-` and ten hex digits, made once by the cleanup; `none` is the one island of the memories no theme took. */
 const THEME_ID = /^th-[0-9a-f]{10}$/;
 const NO_THEME = 'none';
+/** What the catalogue says an entity is, one shape each on the map; what it has not judged yet is `other`. */
+const ENTITY_KINDS = ['person', 'organisation', 'place', 'project', 'other'];
+/** The most links between themes a level sends: each theme keeps its strongest few, as the entities do. */
+const MAX_THEME_LINKS = 240;
 
 class MemoryMapNotFoundError extends Error {
   constructor(what) {
@@ -206,9 +210,16 @@ const membersOf = (user, target) =>
     const members = await gateGet('/members', user);
     return {
       entities: members?.entities && typeof members.entities === 'object' ? members.entities : {},
+      kinds: members?.kinds && typeof members.kinds === 'object' ? members.kinds : {},
       memories: members?.memories && typeof members.memories === 'object' ? members.memories : {},
     };
   });
+
+/** What the catalogue says an entity (by its name as Hindsight spells it) is: one of the five kinds, `other` when it has not judged it. */
+const kindOf = (members, name) => {
+  const kind = members.kinds[name];
+  return ENTITY_KINDS.includes(kind) ? kind : 'other';
+};
 
 function themeOf(theme) {
   if (!THEME_ID.test(theme?.id ?? '')) {
@@ -236,7 +247,7 @@ function themeOf(theme) {
   };
 }
 
-/** The catalogue as the map reads it: the themes with a memory, the redirects of merged ids and the leftover count. */
+/** The catalogue as the map reads it: the themes with a memory, the links between them (how many entities two share), the redirects of merged ids and the leftover count. */
 function readCatalogue(raw) {
   const themes = (Array.isArray(raw?.themes) ? raw.themes : [])
     .map(themeOf)
@@ -249,9 +260,16 @@ function readCatalogue(raw) {
       merged[from] = to;
     }
   }
+  const known = new Set(themes.map((one) => one.id));
+  const links = (Array.isArray(raw?.links) ? raw.links : [])
+    .map((link) => ({ a: link?.a, b: link?.b, weight: count(link?.weight) }))
+    .filter(
+      (link) => link.a !== link.b && known.has(link.a) && known.has(link.b) && link.weight > 0,
+    );
   return {
     updatedAt: when(raw?.updatedAt),
     themes,
+    links,
     merged,
     unthemed: raw?.unthemed
       ? { memories: count(raw.unthemed.memories), entities: count(raw.unthemed.entities) }
@@ -299,9 +317,15 @@ async function listThemes(user) {
   )
     .slice(0, HUBS_SHOWN)
     .map((hub) => hub.name);
+  const shown = [...catalogue.themes].sort((a, b) => b.memories - a.memories).slice(0, MAX_NODES);
+  const drawn = new Set(shown.map((one) => one.id));
   return {
     updatedAt: catalogue.updatedAt,
-    themes: [...catalogue.themes].sort((a, b) => b.memories - a.memories).slice(0, MAX_NODES),
+    themes: shown,
+    links: catalogue.links
+      .filter((link) => drawn.has(link.a) && drawn.has(link.b))
+      .sort((x, y) => y.weight - x.weight)
+      .slice(0, MAX_THEME_LINKS),
     totalThemes: catalogue.themes.length,
     unthemed: catalogue.unthemed,
     memories: totalMemories(catalogue),
@@ -349,7 +373,9 @@ async function themeEntities(id, { from, to } = {}, user) {
     return themeId === NO_THEME ? !known.has(assigned) : assigned === themeId;
   });
   const wanted = inTheme.filter((row) => !hubs.has(row.id) && overlaps(row, from, to));
-  const nodes = wanted.slice(0, MAX_NODES);
+  const nodes = wanted
+    .slice(0, MAX_NODES)
+    .map((row) => ({ ...row, kind: kindOf(members, row.name) }));
   const shown = new Set(nodes.map((node) => node.id));
   const edges = [];
   for (const [a, b, weight] of graph) {
@@ -387,24 +413,39 @@ function windowOf({ from, to }) {
     : {};
 }
 
+/** What the catalogue says one entity is. The picture of its memories does not wait on that nor fail with it: the answer is `other` when the entity or the gate cannot be read. */
+async function kindOfEntity(entityId, user, target) {
+  try {
+    const [index, members] = await Promise.all([entityIndex(target), membersOf(user, target)]);
+    const row = index.byId.get(entityId);
+    return row ? kindOf(members, row.name) : 'other';
+  } catch {
+    return 'other';
+  }
+}
+
 /** Level three: the memories that name one entity, newest first as Hindsight lists them, a page of at most `MAX_MEMORIES`. */
 async function entityMemories(entityId, { from, to, offset = 0, limit = MAX_MEMORIES } = {}, user) {
   const target = memoryTarget(user, 'mine');
   if (target == null) {
     throw new MemoryUnavailableError('no memory is configured');
   }
-  const page = await memoryGet(
-    target,
-    '/memories/list',
-    { entity_id: entityId, limit, offset, ...windowOf({ from, to }) },
-    AbortSignal.timeout(DEADLINE_MS),
-  );
+  const [page, kind] = await Promise.all([
+    memoryGet(
+      target,
+      '/memories/list',
+      { entity_id: entityId, limit, offset, ...windowOf({ from, to }) },
+      AbortSignal.timeout(DEADLINE_MS),
+    ),
+    kindOfEntity(entityId, user, target),
+  ]);
   if (!Array.isArray(page?.items)) {
     throw new MemoryUnavailableError('memory answered with an unexpected shape');
   }
   const items = page.items.map((item) => pointOf(item)).filter(Boolean);
   const total = Number.isInteger(page.total) ? page.total : items.length;
   return {
+    kind,
     total,
     items,
     nextOffset: offset + page.items.length < total ? offset + page.items.length : null,
@@ -563,6 +604,7 @@ async function searchMap(q, user) {
       id: row.id,
       name: row.name,
       mentions: row.mentions,
+      kind: kindOf(members, row.name),
       theme: themeName(members.entities[row.name]),
     }));
   const hubs = new Set(hubsOf(index.rows, biggestIsland(catalogue)).map((hub) => hub.id));

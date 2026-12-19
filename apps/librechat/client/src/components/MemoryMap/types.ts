@@ -5,6 +5,10 @@ import type { MemoryItem, MemoryType } from '../MemoryBrowser/types';
 /** The island of the memories no theme took. */
 export const NO_THEME = 'none';
 
+/** What the memory gate's catalogue says a person or thing is: one shape each on the map. `other` is also what it has not judged yet. */
+export const ENTITY_KINDS = ['person', 'organisation', 'place', 'project', 'other'] as const;
+export type EntityKind = (typeof ENTITY_KINDS)[number];
+
 export type MapTheme = {
   id: string;
   name: string;
@@ -21,6 +25,8 @@ export type ThemesAnswer = {
   updatedAt: string | null;
   /** The biggest themes, at most as many as the map draws. */
   themes: MapTheme[];
+  /** Two themes that share people or things (`a` and `b` are theme ids), with how many they share. */
+  links: MapLink[];
   /** How many themes there are in all. */
   totalThemes: number;
   /** Every theme's memories, plus the ones no theme took. */
@@ -33,11 +39,13 @@ export type ThemesAnswer = {
 export type MapEntity = {
   id: string;
   name: string;
+  kind: EntityKind;
   mentions: number;
   firstSeen: string | null;
   lastSeen: string | null;
 };
 
+/** Two ends (entity ids inside a theme, theme ids between themes) and how strongly they are tied. */
 export type MapLink = { a: string; b: string; weight: number };
 
 export type ThemeEntitiesAnswer = {
@@ -52,6 +60,7 @@ export type ThemeEntitiesAnswer = {
 export type MapMemory = { id: string; text: string; type: MemoryType | null; at: string | null };
 
 export type EntityMemoriesAnswer = {
+  kind: EntityKind;
   total: number;
   items: MapMemory[];
   nextOffset: number | null;
@@ -69,6 +78,7 @@ export type SearchAnswer = {
     id: string;
     name: string;
     mentions: number;
+    kind: EntityKind;
     theme: { id: string; name: string } | null;
   }[];
   memories: (MapMemory & {

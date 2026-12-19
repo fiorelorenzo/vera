@@ -10,10 +10,12 @@ import { formatNumber, formatWhen } from '~/utils/format';
 import { cn } from '~/utils';
 import store from '~/store';
 import { TYPE_LABEL_KEY } from '../MemoryBrowser/MemoryCards';
+import KindGlyph from './KindGlyph';
 import { WINDOW_KEY } from '../MemoryBrowser/types';
 import type { MemoryItem, MemoryType, MemoryWindow } from '../MemoryBrowser/types';
 import MapCanvas from './MapCanvas';
 import MapList from './MapList';
+import { KIND_ORDER } from './shapes';
 import MemoryDetailBody from './MemoryDetailBody';
 import type { FlyTarget } from './MapSearch';
 import {
@@ -29,7 +31,7 @@ import {
 } from './scene';
 import type { Scene, SceneNode, SceneText } from './scene';
 import { NO_THEME, levelOf, themeLabel } from './types';
-import type { MapPath, MapTheme, MemoryDetail } from './types';
+import type { EntityKind, MapPath, MapTheme, MemoryDetail } from './types';
 import { useEntityMemories, useMapThemes, useThemeEntities } from './useMemoryMap';
 import { counted } from './words';
 
@@ -49,6 +51,15 @@ const statusOf = (error: unknown): number | undefined =>
 function activeSince(theme: MapTheme, from: string | undefined): boolean {
   return from === undefined || theme.lastSeen == null || theme.lastSeen.slice(0, 10) >= from;
 }
+
+/** What each kind of person or thing is called, in the legend, the tooltip and the list. */
+export const KIND_KEY = {
+  person: 'com_memory_map_kind_person',
+  organisation: 'com_memory_map_kind_organisation',
+  place: 'com_memory_map_kind_place',
+  project: 'com_memory_map_kind_project',
+  other: 'com_memory_map_other_kind',
+} as const satisfies Record<EntityKind, string>;
 
 const LEGEND_SHAPE = {
   world: <circle cx="7" cy="7" r="5" className="fill-text-primary" />,
@@ -115,7 +126,9 @@ export default function MemoryMapView({
       themeDetail: (theme) =>
         `${counted(localize, 'com_memory_map_memories', theme.memories, lang)}, ${counted(localize, 'com_memory_map_entities', theme.entities, lang)}`,
       themeSub: (memories) => counted(localize, 'com_memory_map_memories', memories, lang),
-      entityDetail: (mentions) => counted(localize, 'com_memory_map_memories', mentions, lang),
+      kindName: (kind) => localize(KIND_KEY[kind]),
+      entityDetail: (mentions, kind) =>
+        `${localize(KIND_KEY[kind])}, ${counted(localize, 'com_memory_map_memories', mentions, lang)}`,
       memoryDetail: (when, kind) =>
         [kind ? localize(TYPE_LABEL_KEY[kind]) : null, when ? formatWhen(when, lang) : null]
           .filter(Boolean)
@@ -147,7 +160,14 @@ export default function MemoryMapView({
       return entitiesScene(entities.data, colour, text, place, entityLimit);
     }
     if (level === 'memories' && path.entity && memories.data) {
-      return memoriesScene(path.entity, shownMemories, colour, text, place, memoryLimit);
+      return memoriesScene(
+        { ...path.entity, kind: memories.data.kind },
+        shownMemories,
+        colour,
+        text,
+        place,
+        memoryLimit,
+      );
     }
     return null;
   }, [
@@ -459,6 +479,25 @@ export default function MemoryMapView({
                       {LEGEND_SHAPE[kind]}
                     </svg>
                     {localize(TYPE_LABEL_KEY[kind])}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {level === 'themes' && !list && scene.edges.length > 0 ? (
+              <p data-testid="memory-map-themes-legend">
+                {localize('com_memory_map_themes_legend')}
+              </p>
+            ) : null}
+            {level === 'entities' ? (
+              <ul
+                className="flex flex-wrap gap-x-4 gap-y-1"
+                aria-label={localize('com_memory_map_kinds_label')}
+                data-testid="memory-map-kinds"
+              >
+                {KIND_ORDER.map((kind) => (
+                  <li key={kind} className="flex items-center gap-1.5">
+                    <KindGlyph kind={kind} className="fill-text-primary" />
+                    {localize(KIND_KEY[kind])}
                   </li>
                 ))}
               </ul>
