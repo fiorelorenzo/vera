@@ -249,6 +249,9 @@ export function extractDiscoveredToolsFromHistory(messages: BaseMessage[]): Set<
 /** MCP key-spelling aliases each run knows, including those its lazy subagents reported. */
 const runMCPToolAliases = new WeakMap<object, readonly MCPToolAlias[]>();
 
+/** TENANT-ONLY: reads what skills loaded for the run's top-level agents (`discoveryRestore.ts`), which the SDK's own discovered set does not hold. */
+const runSkillLoadedTools = new WeakMap<object, () => string[]>();
+
 /** The run's live alias list, so a pause can be judged against the aliases the run used. */
 export function getRunMCPToolAliases(run: object | null | undefined): readonly MCPToolAlias[] {
   return run == null ? [] : (runMCPToolAliases.get(run) ?? []);
@@ -261,21 +264,22 @@ export interface RunDiscoverySnapshot {
 
 /** Reads canonical run discovery state, with best-effort history parsing for older releases. */
 export function getRunDiscoveredTools(run: RunDiscoverySnapshot): string[] {
+  const skillLoaded = runSkillLoadedTools.get(run)?.() ?? [];
   if (typeof run.getDiscoveredTools === 'function') {
     const discoveredTools = run.getDiscoveredTools();
     if (Array.isArray(discoveredTools)) {
-      return Array.from(new Set(discoveredTools));
+      return Array.from(new Set([...discoveredTools, ...skillLoaded]));
     }
   }
 
   if (typeof run.getRunMessages !== 'function') {
-    return [];
+    return skillLoaded;
   }
   const messages = run.getRunMessages();
   if (!Array.isArray(messages) || messages.length === 0) {
-    return [];
+    return skillLoaded;
   }
-  return Array.from(extractDiscoveredToolsFromHistory(messages));
+  return Array.from(new Set([...extractDiscoveredToolsFromHistory(messages), ...skillLoaded]));
 }
 
 /**
@@ -3270,8 +3274,9 @@ export async function createRun({
   }
   const hostToolHandler = customHandlers?.[GraphEvents.ON_TOOL_EXECUTE];
   /** TENANT-ONLY: a deferred tool a `tool_search` found stays callable when an injected message follows its batch (`discoveryRestore.ts`). */
-  const toolHandler =
-    hostToolHandler != null ? createDiscoveryRestore(agentInputs).wrap(hostToolHandler) : undefined;
+  const discoveryRestore =
+    hostToolHandler != null ? createDiscoveryRestore(agentInputs) : undefined;
+  const toolHandler = hostToolHandler != null ? discoveryRestore?.wrap(hostToolHandler) : undefined;
   let runHandlers = customHandlers;
   if (toolHandler != null) {
     const interruptible = preemption != null && isSteerPreemptSupported();
@@ -3408,6 +3413,9 @@ export async function createRun({
     : await Run.create(runConfig);
   if (approvalWiring != null) bindRunToolApprovalSession(run, agentApprovalSession);
   runMCPToolAliases.set(run, mcpToolAliases);
+  if (discoveryRestore != null) {
+    runSkillLoadedTools.set(run, discoveryRestore.loadedByTopLevelSkills);
+  }
 
   applyCustomHandoffPromptKeyCompatibility(run, runConfig.graphConfig);
   applyTestRunHook(run, {

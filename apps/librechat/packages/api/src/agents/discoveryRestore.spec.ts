@@ -6,7 +6,7 @@ import type {
   AgentInputs,
   LCTool,
 } from '@librechat/agents';
-import { createDiscoveryRestore } from './discoveryRestore';
+import { createDiscoveryRestore, MAX_SKILL_LOADED_TOOLS } from './discoveryRestore';
 
 const CREATE = 'create_drive_file_mcp_drive';
 const LIST = 'list_drive_items_mcp_drive';
@@ -138,5 +138,167 @@ describe('a deferred tool called before its schema was shown', () => {
 
     expect(seen[0]).toBe(request);
     expect(toolRegistry.get(programmatic)?.defer_loading).toBe(true);
+  });
+});
+
+describe('a deferred tool a loaded skill names', () => {
+  const WRITE = 'write_mcp_workspace';
+  const RUN = 'run_mcp_workspace';
+
+  /** The host: a `skill` call answers with `body` as its injected message, or fails. */
+  const skillHost = (body: string, status: 'success' | 'error' = 'success'): EventHandler => ({
+    handle: (_event, data) => {
+      const batch = data as unknown as ToolExecuteBatchRequest;
+      batch.resolve(
+        batch.toolCalls.map(
+          (call): ToolExecuteResult =>
+            status === 'error'
+              ? { toolCallId: call.id, status, content: '', errorMessage: 'not found' }
+              : {
+                  toolCallId: call.id,
+                  status,
+                  content: 'Skill loaded.',
+                  injectedMessages: [
+                    { role: 'user', content: body, isMeta: true, source: 'skill' },
+                  ],
+                },
+        ),
+      );
+    },
+  });
+
+  const registryOf = (...names: string[]): LCToolRegistry =>
+    new Map([
+      ...names.map((name) => entry(name)),
+      ['click_mcp_browser', { name: 'click_mcp_browser' }],
+    ]);
+
+  const loadSkill = (handler: EventHandler, extra: Record<string, unknown> = {}) => {
+    const { request } = batch([{ id: 's1', name: 'skill' }], undefined);
+    handler.handle('on_tool_execute', { ...request, ...extra } as never);
+  };
+
+  it('loads the deferred tools the body names by their exact key, for a primary agent', () => {
+    const toolRegistry = registryOf(RUN, WRITE, CREATE);
+    const inputs = { agentId: 'agent_voice', toolRegistry } as unknown as AgentInputs;
+    const restore = createDiscoveryRestore([inputs]);
+    loadSkill(restore.wrap(skillHost(`Run every job with \`${RUN}\`, then save with ${WRITE}.`)));
+
+    expect(toolRegistry.get(RUN)?.defer_loading).toBe(false);
+    expect(toolRegistry.get(WRITE)?.defer_loading).toBe(false);
+    expect(toolRegistry.get(CREATE)?.defer_loading).toBe(true);
+    expect(restore.loadedByTopLevelSkills().sort()).toEqual([RUN, WRITE]);
+  });
+
+  it('ignores a name the agent does not hold, an eager tool, a key inside a longer word and a prefix of a key', () => {
+    const toolRegistry = registryOf(RUN);
+    const inputs = { agentId: 'agent_voice', toolRegistry } as unknown as AgentInputs;
+    const restore = createDiscoveryRestore([inputs]);
+    loadSkill(
+      restore.wrap(
+        skillHost(
+          [
+            'click_mcp_browser and invented_mcp_workspace and run_mcp',
+            `x${RUN} ${RUN}_v2 ${RUN}-old`,
+          ].join('\n'),
+        ),
+      ),
+    );
+
+    expect(toolRegistry.get(RUN)?.defer_loading).toBe(true);
+    expect(toolRegistry.get('click_mcp_browser')).toEqual({ name: 'click_mcp_browser' });
+    expect(restore.loadedByTopLevelSkills()).toEqual([]);
+  });
+
+  it('does not load a tool only code can call, or anything for a failed skill', () => {
+    const programmatic = 'fetch_rows_mcp_db';
+    const toolRegistry: LCToolRegistry = new Map([
+      entry(programmatic, { allowed_callers: ['code_execution'] }),
+      entry(RUN),
+    ]);
+    const inputs = { agentId: 'agent_voice', toolRegistry } as unknown as AgentInputs;
+    loadSkill(createDiscoveryRestore([inputs]).wrap(skillHost(`${programmatic} ${RUN}`)));
+    expect(toolRegistry.get(programmatic)?.defer_loading).toBe(true);
+    expect(toolRegistry.get(RUN)?.defer_loading).toBe(false);
+
+    const failing: LCToolRegistry = registryOf(RUN);
+    loadSkill(
+      createDiscoveryRestore([
+        { agentId: 'agent_voice', toolRegistry: failing } as unknown as AgentInputs,
+      ]).wrap(skillHost(RUN, 'error')),
+    );
+    expect(failing.get(RUN)?.defer_loading).toBe(true);
+  });
+
+  it('loads no more than the cap from one skill, in the order the body names them', () => {
+    const names = Array.from(
+      { length: MAX_SKILL_LOADED_TOOLS + 5 },
+      (_, i) => `tool_${i}_mcp_wide`,
+    );
+    const toolRegistry = registryOf(...names);
+    const inputs = { agentId: 'agent_voice', toolRegistry } as unknown as AgentInputs;
+    loadSkill(createDiscoveryRestore([inputs]).wrap(skillHost([...names].reverse().join(' '))));
+
+    const loaded = names.filter((name) => toolRegistry.get(name)?.defer_loading === false);
+    expect(loaded).toEqual(names.slice(5));
+    expect(loaded).toHaveLength(MAX_SKILL_LOADED_TOOLS);
+  });
+
+  describe('for a subagent', () => {
+    /** A parent whose lazily resolved child `agent_child` gets a fresh registry of deferred tools at each resolution. */
+    function lazyChild() {
+      const registries: LCToolRegistry[] = [];
+      const parent = {
+        agentId: 'agent_parent',
+        toolRegistry: new Map(),
+        subagentConfigs: [
+          {
+            resolveAgentInputs: async () => {
+              const toolRegistry = registryOf(RUN, WRITE);
+              registries.push(toolRegistry);
+              return { agentId: 'agent_child', toolRegistry } as unknown as AgentInputs;
+            },
+          },
+        ],
+      } as unknown as AgentInputs;
+      const restore = createDiscoveryRestore([parent]);
+      const resolve = (executionId: string) =>
+        (
+          parent.subagentConfigs![0] as unknown as {
+            resolveAgentInputs: (context: { executionId: string }) => Promise<AgentInputs>;
+          }
+        ).resolveAgentInputs({ executionId });
+      const inside = (executionId: string) => ({
+        agentId: 'agent_child',
+        executionContext: {
+          ancestry: [{ subagentRunId: executionId, subagentAgentId: 'agent_child' }],
+        },
+      });
+      return { registries, restore, resolve, inside };
+    }
+
+    it('loads them in the child own registry and leaves the parent alone', async () => {
+      const { registries, restore, resolve, inside } = lazyChild();
+      await resolve('exec_a');
+      loadSkill(restore.wrap(skillHost(`${RUN} ${WRITE}`)), inside('exec_a'));
+
+      expect(registries[0].get(RUN)?.defer_loading).toBe(false);
+      expect(registries[0].get(WRITE)?.defer_loading).toBe(false);
+      expect(restore.loadedByTopLevelSkills()).toEqual([]);
+    });
+
+    it('loads them again when the same execution is resolved after an approval pause, and no other', async () => {
+      const first = lazyChild();
+      await first.resolve('exec_pause');
+      loadSkill(first.restore.wrap(skillHost(RUN)), first.inside('exec_pause'));
+
+      /** The resume builds the run again: a new restore, a new child registry, the same execution id. */
+      const resumed = lazyChild();
+      await resumed.resolve('exec_pause');
+      await resumed.resolve('exec_other');
+      expect(resumed.registries[0].get(RUN)?.defer_loading).toBe(false);
+      expect(resumed.registries[0].get(WRITE)?.defer_loading).toBe(true);
+      expect(resumed.registries[1].get(RUN)?.defer_loading).toBe(true);
+    });
   });
 });

@@ -19,6 +19,14 @@
  * cannot do that". Such a call still runs (an approved call must), the tool is loaded for the agent's next step, and a failed call says
  * so. The SDK hands every batch the tools its own state holds as callable (`callerCapabilityProjection`): a deferred tool outside that
  * set was called blind.
+ *
+ * A skill names the tools it runs through (LOR-1413: `run_mcp_workspace`, `write_mcp_workspace`), and a voice that follows it calls them at its
+ * first step, before any `tool_search` showed their arguments. So when a batch's `skill` call loads a body, the deferred tools of that agent
+ * the body names by their exact key are loaded in the agent's registry the same way, before the batch resolves, for the primary agent and for a
+ * subagent. Only a key the agent holds as deferred counts, a whole key delimited by anything but a letter, digit, `_` or `-`; no more than
+ * `MAX_SKILL_LOADED_TOOLS` of them per skill, in the order the body names them. What a skill loaded in a subagent is remembered by the child's
+ * execution id (stable across an approval pause), and a child resolved again for the same execution gets them again; what a skill loaded for a
+ * top-level agent is read by `getRunDiscoveredTools`, which is what a pause stores and a resume replays.
  */
 import { logger } from '@librechat/data-schemas';
 import { Constants } from '@librechat/agents';
@@ -49,6 +57,78 @@ export interface DiscoveryRestore {
    * resolves later) gets the handler it passed, untouched.
    */
   wrap: (handler: EventHandler) => EventHandler;
+  /** The deferred tools a skill loaded for the run's top-level agents, to be stored with a pause. */
+  loadedByTopLevelSkills: () => string[];
+}
+
+/** The most deferred tools one skill load can load, so a skill that lists a whole server does not fill the model's tool list. */
+export const MAX_SKILL_LOADED_TOOLS = 12;
+
+/** How many subagent executions keep what a skill loaded for them, oldest dropped first. */
+const MAX_REMEMBERED_EXECUTIONS = 256;
+
+/**
+ * What a skill loaded for a subagent execution, by execution id. A subagent paused on an approval is resolved again for the same execution
+ * with a registry of deferred tools, and its history holds the skill body but nothing the host can read it from.
+ */
+const skillLoadedByExecution = new Map<string, Set<string>>();
+
+function rememberExecution(executionId: string, names: readonly string[]): void {
+  const known = skillLoadedByExecution.get(executionId) ?? new Set<string>();
+  skillLoadedByExecution.delete(executionId);
+  names.forEach((name) => known.add(name));
+  skillLoadedByExecution.set(executionId, known);
+  while (skillLoadedByExecution.size > MAX_REMEMBERED_EXECUTIONS) {
+    const oldest = skillLoadedByExecution.keys().next().value;
+    if (oldest == null) {
+      break;
+    }
+    skillLoadedByExecution.delete(oldest);
+  }
+}
+
+/** A tool key is made of these; a run of them in a skill's text is a candidate key, so a key inside a longer word never matches. */
+const TOOL_KEY_CANDIDATE = /[A-Za-z0-9_-]+/g;
+
+/** The text a skill's loaded messages carry. */
+function skillText(result: ToolExecuteResult): string {
+  return (result.injectedMessages ?? [])
+    .map((message) =>
+      typeof message.content === 'string'
+        ? message.content
+        : message.content
+            .map((part) => (part as { text?: unknown }).text)
+            .filter((text): text is string => typeof text === 'string')
+            .join('\n'),
+    )
+    .join('\n');
+}
+
+/** The deferred tools of the registry a text names by their exact key, in the order it names them, at most `MAX_SKILL_LOADED_TOOLS`. */
+function deferredToolsNamedIn(text: string, registry: LCToolRegistry): string[] {
+  const named = new Set<string>();
+  for (const [candidate] of text.matchAll(TOOL_KEY_CANDIDATE)) {
+    if (named.size >= MAX_SKILL_LOADED_TOOLS) {
+      break;
+    }
+    if (isDeferredDirectTool(registry.get(candidate))) {
+      named.add(candidate);
+    }
+  }
+  return [...named];
+}
+
+/** Loads the named deferred tools in the registry; returns the ones that were still deferred. */
+function loadInRegistry(registry: LCToolRegistry, names: readonly string[]): string[] {
+  const loaded: string[] = [];
+  for (const name of names) {
+    const entry = registry.get(name);
+    if (isDeferredDirectTool(entry)) {
+      registry.set(name, { ...entry, defer_loading: false });
+      loaded.push(name);
+    }
+  }
+  return loaded;
 }
 
 /** A tool the model reaches directly and the agent holds behind `tool_search`. */
@@ -116,6 +196,10 @@ export function createDiscoveryRestore(agentInputs: readonly AgentInputs[]): Dis
       const inputs = await resolve(context);
       if (inputs.toolRegistry != null) {
         registries.executions.set(context.executionId, inputs.toolRegistry);
+        const remembered = skillLoadedByExecution.get(context.executionId);
+        if (remembered != null) {
+          loadInRegistry(inputs.toolRegistry, [...remembered]);
+        }
       }
       instrument(inputs);
       return inputs;
@@ -153,7 +237,46 @@ export function createDiscoveryRestore(agentInputs: readonly AgentInputs[]): Dis
     );
   };
 
+  /** What skills loaded in the registries of the run's top-level agents, which a pause stores. */
+  const loadedByTopLevel = new Set<string>();
+
+  /** Loads what each successful `skill` call of the batch names, in the registry of the agent that called it. */
+  const loadSkillNamedTools = (
+    data: ToolExecuteBatchRequest,
+    results: ToolExecuteResult[],
+  ): void => {
+    const skillCallIds = new Set(
+      data.toolCalls.filter((call) => call.name === Constants.SKILL_TOOL).map((call) => call.id),
+    );
+    if (skillCallIds.size === 0) {
+      return;
+    }
+    const registry = registryFor(data);
+    if (registry == null) {
+      return;
+    }
+    const loaded = results
+      .filter((result) => skillCallIds.has(result.toolCallId) && result.status === 'success')
+      .flatMap((result) =>
+        loadInRegistry(registry, deferredToolsNamedIn(skillText(result), registry)),
+      );
+    if (loaded.length === 0) {
+      return;
+    }
+    const executionId =
+      data.executionContext?.ancestry[data.executionContext.ancestry.length - 1]?.subagentRunId;
+    if (executionId != null) {
+      rememberExecution(executionId, loaded);
+    } else if ([...registries.agents.values()].includes(registry)) {
+      loaded.forEach((name) => loadedByTopLevel.add(name));
+    }
+    logger.debug(
+      `[discoveryRestore] Loaded ${loaded.length} deferred tool(s) a skill names | Agent: ${data.agentId ?? 'unknown'} | Tools: ${loaded.join(', ')}`,
+    );
+  };
+
   const restore = (data: ToolExecuteBatchRequest, results: ToolExecuteResult[]): void => {
+    loadSkillNamedTools(data, results);
     const searchCallIds = new Set(
       data.toolCalls.filter((call) => call.name === Constants.TOOL_SEARCH).map((call) => call.id),
     );
@@ -248,14 +371,16 @@ export function createDiscoveryRestore(agentInputs: readonly AgentInputs[]): Dis
         : {
             handle: (event, data, metadata, graph) => {
               const batch = data as ToolExecuteBatchRequest;
-              const searches = batch.toolCalls?.some((call) => call.name === Constants.TOOL_SEARCH);
+              const mayRestore = batch.toolCalls?.some(
+                (call) => call.name === Constants.TOOL_SEARCH || call.name === Constants.SKILL_TOOL,
+              );
               let unloaded: ReadonlyMap<string, string> = new Map();
               try {
                 unloaded = loadUnloadedCalls(batch);
               } catch (error) {
                 logger.error('[discoveryRestore] Could not load called tools:', error);
               }
-              if (!searches && unloaded.size === 0) {
+              if (!mayRestore && unloaded.size === 0) {
                 return handler.handle(event, data, metadata, graph);
               }
               const request: ToolExecuteBatchRequest = {
@@ -272,5 +397,6 @@ export function createDiscoveryRestore(agentInputs: readonly AgentInputs[]): Dis
               return handler.handle(event, request as typeof data, metadata, graph);
             },
           },
+    loadedByTopLevelSkills: () => [...loadedByTopLevel],
   };
 }
