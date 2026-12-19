@@ -1,6 +1,8 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { expect } from '@playwright/test';
+import { ContentTypes } from 'librechat-data-provider';
+import type { TMessage } from 'librechat-data-provider';
 import type { Locator, Page, Request } from '@playwright/test';
 import type { AgentDetail } from './agents.helpers';
 import { selectAgentVoice, uniqueAgentName } from './agents.helpers';
@@ -182,6 +184,44 @@ export async function submitAndCapture(page: Page, submit: Locator) {
     body: request.postDataJSON() as ApprovalResumeBody,
     response,
   };
+}
+
+/**
+ * Waits until the server has saved the resumed turn: the row that held the paused call is rewritten
+ * as finished. The stream shows the model's closing text before that save (the head publishes the
+ * final event after it), so a reload as soon as the text is on screen can read the paused row, which
+ * is saved as unfinished, and draw the turn as cancelled.
+ */
+export async function expectResumedTurnSaved(
+  page: Page,
+  conversationId: string,
+  toolCallId: string,
+) {
+  const token = await getAccessToken(page);
+  await expect
+    .poll(
+      async () => {
+        const messages = await fetchJson<TMessage[]>(
+          page,
+          `/api/messages/${encodeURIComponent(conversationId)}`,
+          token,
+        );
+        const response = messages.find(
+          (message) =>
+            message.isCreatedByUser === false &&
+            message.content?.some(
+              (part) => part.type === ContentTypes.TOOL_CALL && part.tool_call?.id === toolCallId,
+            ),
+        );
+        return response?.unfinished;
+      },
+      {
+        timeout: 30000,
+        intervals: [100, 250, 500, 1000],
+        message: 'the resumed response should be saved as finished',
+      },
+    )
+    .toBe(false);
 }
 
 export async function expectCompletedApprovalToolOutput(
