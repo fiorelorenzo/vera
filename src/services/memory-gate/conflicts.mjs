@@ -51,6 +51,8 @@ export const CONFLICT_LIMITS = Object.freeze({
   settlePerRun: 100,
   /** The first run on an archive (no record file yet) settles this many at most, so what it did can be read before the rest follows. */
   firstRunSettleLimit: 20,
+  /** The overlap score (`planConflictPairs`) a pair needs before the cleanup may settle it by itself: stricter than a candidate's (0.6 with one shared entity), so two memories that only share a topic are never settled. */
+  settleMinScore: 0.9,
   maxTextChars: 2000,
   modelTimeoutMs: 120_000,
   /** The wording two memories sharing one rare entity must also share to be a candidate pair (a contradiction rewords little less than a repeat). */
@@ -151,12 +153,15 @@ export const CONFLICT_TOOL = Object.freeze({
           properties: {
             pair: { type: "string", description: "The label of the pair, such as P1." },
             class: { type: "string", enum: ["no_conflict", ...CONFLICT_CLASSES], description: "no_conflict unless a reader acting on the wrong memory would act wrongly." },
-            newerReplacesOlder: { type: "boolean", description: "True only when the newer memory plainly replaces what the older one says, so the older one is no longer true." },
+            sameSubject: { type: "boolean", description: "True only when both memories are about the same thing and the same attribute of it (one trial's end date, one setting, one plan), not merely the same topic." },
+            bothCanHold: { type: "boolean", description: "True when both can be true at once as written, so a reader acting on either would not act wrongly." },
+            newerReplaces: { type: "boolean", description: "True when the later memory states that the earlier one no longer holds, or reports a later state of the same attribute." },
+            clearFromText: { type: "boolean", description: "True when the text itself, not a guess, shows that the earlier memory is out of date." },
             topic: { type: "string", enum: Object.keys(TOPIC_PRIORITY), description: "behaviour: a rule, a preference, a decision, what to ask or not to ask; money_dates: an amount, a price, a deadline, a date; other." },
             reason: { type: "string", description: "In one sentence, what cannot hold at once." },
             rewrite: { type: "string", description: "Only for different_context: one memory that states both, each with the time or the subject it holds for." },
           },
-          required: ["pair", "class"],
+          required: ["pair", "class", "sameSubject", "bothCanHold", "newerReplaces", "clearFromText"],
         },
       },
     },
@@ -176,7 +181,8 @@ const CONFLICT_SYSTEM = [
   "different_context (they look contradictory and a reader could plausibly apply one where the other holds, but each is true under its own time, person, place or condition);",
   "intent_decision (they disagree about the same point, one as an intention, a plan or an idea and the other as what was decided).",
   "Your reason must agree with your class: if it says that both hold together, that there is no real clash, or that they describe different things, the class is no_conflict. When in doubt, choose no_conflict.",
-  "Set newerReplacesOlder to true only for stale_state or superseded, and only when B plainly replaces A: both are about the same thing and the dates and the text agree that A is out of date.",
+  "Also answer four facts for every pair, each true or false: sameSubject (the same thing and the same attribute of it, not merely the same topic or product); bothCanHold (both can be true at once as written);",
+  "newerReplaces (B states that A no longer holds, or reports a later state of the same attribute); clearFromText (the text itself, not a guess, shows that A is out of date). Answer false when unsure.",
   `Answer only by calling ${CONFLICT_TOOL.name}, with one verdict for every pair.`,
 ].join(" ");
 
@@ -190,7 +196,9 @@ export function conflictRequest(pairs) {
 }
 
 /**
- * The verdicts of a model's answer, by pair label: only those with a class of the six and a pair of the batch. `null` when the answer is no list
+ * The verdicts of a model's answer, by pair label: only those the code keeps as contradictions. A verdict the model made `no_conflict`, one about two
+ * different subjects (`sameSubject` not true), and one whose two memories can both hold (`bothCanHold` not false), unless the class is `different_context`,
+ * are no conflict whatever class the model wrote: it is the structured facts that decide, not the class or the reason. `null` when the answer is no list
  * of verdicts at all (prose, a cut answer): then nothing of the batch is judged.
  */
 export function checkVerdicts(pairs, input) {
@@ -200,11 +208,13 @@ export function checkVerdicts(pairs, input) {
   for (const v of input.verdicts) {
     const label = String(v?.pair ?? "");
     if (!labels.has(label) || out.has(label) || !CONFLICT_CLASSES.includes(v?.class)) continue;
+    const signals = { sameSubject: v.sameSubject === true, bothCanHold: v.bothCanHold !== false, newerReplaces: v.newerReplaces === true, clearFromText: v.clearFromText === true };
+    if (!signals.sameSubject || (signals.bothCanHold && v.class !== "different_context")) continue;
     out.set(label, {
       class: v.class,
-      newerReplacesOlder: v.newerReplacesOlder === true,
+      signals,
       priority: Math.min(TOPIC_PRIORITY[v.topic] ?? 2, v.class === "intent_decision" ? 0 : 2),
-      reason: typeof v.reason === "string" ? v.reason.trim().slice(0, 500) : "",
+      reason: typeof v.reason === "string" ? v.reason.trim().slice(0, 1000) : "",
       rewrite: v.class === "different_context" && typeof v.rewrite === "string" && v.rewrite.trim() ? v.rewrite.trim().slice(0, 2000) : null,
     });
   }
@@ -331,13 +341,13 @@ export async function findConflicts({ call, callModel, facts, store, bank, seeds
     const ids = [...new Set(seed.ids)].filter((id) => byId.has(id)).sort((x, y) => (recordedAt(byId.get(x)) ?? 0) - (recordedAt(byId.get(y)) ?? 0) || x.localeCompare(y));
     for (let i = 1; i < ids.length; i += 1) {
       const key = pairKey(ids[i - 1], ids[i]);
-      if (!judged.has(key) && !wanted.has(key)) wanted.set(key, { a: ids[i - 1], b: ids[i], source: "merge" });
+      if (!judged.has(key) && !wanted.has(key)) wanted.set(key, { a: ids[i - 1], b: ids[i], source: "merge", score: 1 });
     }
   }
   const scanned = await planConflictPairsOffThread(live, { judged, limit: cap, limits });
   for (const pair of scanned.pairs) {
     const key = pairKey(pair.a, pair.b);
-    if (!wanted.has(key)) wanted.set(key, { a: pair.a, b: pair.b, source: "scan" });
+    if (!wanted.has(key)) wanted.set(key, { a: pair.a, b: pair.b, source: "scan", score: pair.score });
   }
   // `a` is always the memory recorded first, whatever order the listing or a merge group gave: the settle rule invalidates `a`.
   const queue = [...wanted.entries()].slice(0, cap).map(([key, p]) => {
@@ -348,7 +358,7 @@ export async function findConflicts({ call, callModel, facts, store, bank, seeds
   counts.conflictPairsPending = Math.max(0, wanted.size + (scanned.total - scanned.pairs.length) - queue.length);
 
   for (let i = 0; i < queue.length; i += limits.pairsPerCall) {
-    const batch = queue.slice(i, i + limits.pairsPerCall).map(([key, p], n) => ({ key, label: `P${n + 1}`, source: p.source, a: byId.get(p.a), b: byId.get(p.b) }));
+    const batch = queue.slice(i, i + limits.pairsPerCall).map(([key, p], n) => ({ key, label: `P${n + 1}`, source: p.source, score: p.score, a: byId.get(p.a), b: byId.get(p.b) }));
     let answer;
     try {
       counts.conflictModelCalls += 1;
@@ -375,8 +385,11 @@ export async function findConflicts({ call, callModel, facts, store, bank, seeds
         priority: verdict.priority,
         state: "open",
         source: pair.source,
-        // The cleanup may settle it by itself: a stale or superseded memory that the model says the newer one replaces, with dates on both that put it later.
-        eligible: SETTLED_BY_CLEANUP.has(verdict.class) && verdict.newerReplacesOlder && seenA !== null && seenB !== null && seenB > seenA,
+        // The cleanup may settle it by itself only when every one of these holds: a stale or superseded class, the same subject, the newer replacing the older, clear from the text, not both holding, dates on both that put the older first, and an overlap score above the settle threshold.
+        score: Math.round(pair.score * 1000) / 1000,
+        signals: verdict.signals,
+        eligible: SETTLED_BY_CLEANUP.has(verdict.class) && verdict.signals.sameSubject && verdict.signals.newerReplaces && verdict.signals.clearFromText && !verdict.signals.bothCanHold
+          && seenA !== null && seenB !== null && seenB > seenA && pair.score >= limits.settleMinScore,
         ...(verdict.rewrite ? { proposedRewrite: verdict.rewrite } : {}),
         createdAt: at,
         updatedAt: at,

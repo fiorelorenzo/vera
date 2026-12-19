@@ -29,7 +29,8 @@ function modelDouble(table) {
     const verdicts = [];
     for (const m of text.matchAll(/(P\d+)\nA \[([^\]]+)\][^\n]*\nB \[([^\]]+)\]/g)) {
       asked.push(`${m[2]}>${m[3]}`);
-      verdicts.push({ pair: m[1], ...(table[`${m[2]}>${m[3]}`] ?? { class: "no_conflict" }) });
+      const given = table[`${m[2]}>${m[3]}`];
+      verdicts.push({ pair: m[1], ...(given ? { sameSubject: true, bothCanHold: false, newerReplaces: false, clearFromText: false, ...given } : { class: "no_conflict" }) });
     }
     return { stopReason: "tool_use", content: [{ type: "tool_use", name: request.toolChoice, input: { verdicts } }] };
   };
@@ -100,7 +101,7 @@ test("a backlog larger than the cap of model calls is covered over several runs,
 test("six pairs are classified into the six classes, and a second run (or a forgotten judgement) never makes a second record for a pair", async () => {
   await withStore(async (store) => {
     const facts = CONFLICT_CLASSES.flatMap((_, i) => pairOf(i));
-    const table = Object.fromEntries(CONFLICT_CLASSES.map((cls, i) => [`a${i}>b${i}`, { class: cls, reason: `why ${cls}`, newerReplacesOlder: false, topic: i === 3 ? "behaviour" : "other" }]));
+    const table = Object.fromEntries(CONFLICT_CLASSES.map((cls, i) => [`a${i}>b${i}`, { class: cls, reason: `why ${cls}`, newerReplaces: false, topic: i === 3 ? "behaviour" : "other" }]));
     const first = modelDouble(table);
     await findConflicts(step({ call: fakeBank().call, callModel: first.callModel, facts, store }));
     const classOf = Object.fromEntries(Object.values(store.read("sam").records).map((r) => [r.a.id, r.class]));
@@ -133,7 +134,7 @@ test("a merge group whose facts changed state is not merged: it yields no memory
 
   await withStore(async (store) => {
     // The pair shares nothing the scan would find under two tags: only the merge step's report brings it in.
-    const { callModel, asked } = modelDouble({ "a>b": { class: "stale_state", reason: "reconnected", newerReplacesOlder: true } });
+    const { callModel, asked } = modelDouble({ "a>b": { class: "stale_state", reason: "reconnected", newerReplaces: true, clearFromText: true } });
     await findConflicts(step({ call: bank.call, callModel, facts: group.map((f, i) => ({ ...f, entities: "", text: `${["alpha", "beta"][i]} one two three` })), store, seeds: merged.conflicts }));
     assert.deepEqual(asked, ["a>b"]);
     assert.equal(Object.values(store.read("sam").records)[0].source, "merge");
@@ -144,10 +145,10 @@ test("a stale pair is settled with the older memory invalidated and restorable; 
   await withStore(async (store) => {
     const facts = [...pairOf(1), ...pairOf(2), ...pairOf(3), ...pairOf(4, { olderDays: 3, newerDays: 3 })];
     const { callModel } = modelDouble({
-      "a1>b1": { class: "stale_state", reason: "the channel is back", newerReplacesOlder: true },
-      "a2>b2": { class: "detail_mismatch", reason: "two numbers", newerReplacesOlder: true },
-      "a3>b3": { class: "superseded", reason: "maybe", newerReplacesOlder: false },
-      "a4>b4": { class: "superseded", reason: "same instant", newerReplacesOlder: true },
+      "a1>b1": { class: "stale_state", reason: "the channel is back", newerReplaces: true, clearFromText: true },
+      "a2>b2": { class: "detail_mismatch", reason: "two numbers", newerReplaces: true, clearFromText: true },
+      "a3>b3": { class: "superseded", reason: "maybe", newerReplaces: false },
+      "a4>b4": { class: "superseded", reason: "same instant", newerReplaces: true, clearFromText: true },
     });
     const bank = fakeBank();
     const done = await findConflicts(step({ call: bank.call, callModel, facts, store }));
@@ -173,7 +174,7 @@ test("a confirmed memory stays valid and a newer memory contradicting it opens a
   await withStore(async (store) => {
     const facts = pairOf(1);
     confirmMemory(store, "sam", "a1", { by: "the person", now: () => NOW });
-    const { callModel } = modelDouble({ "a1>b1": { class: "superseded", reason: "a newer slot", newerReplacesOlder: true } });
+    const { callModel } = modelDouble({ "a1>b1": { class: "superseded", reason: "a newer slot", newerReplaces: true, clearFromText: true } });
     const bank = fakeBank();
     const done = await findConflicts(step({ call: bank.call, callModel, facts, store, isConfirmed: confirmedChecker(store, "sam") }));
     assert.deepEqual(bank.patches(), [], "the confirmed memory is not invalidated");
@@ -238,7 +239,7 @@ const stalePairs = (n) => Array.from({ length: n }, (_, i) => [
   fact(`o${i}`, `The tok${i}a tok${i}b tok${i}c channel is disconnected`, { entities: `subject${i}`, mentioned_at: ago(10) }),
   fact(`n${i}`, `The tok${i}a tok${i}b tok${i}c channel is connected again`, { entities: `subject${i}`, mentioned_at: ago(2) }),
 ]).flat();
-const allStale = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`o${i}>n${i}`, { class: "stale_state", reason: "reconnected", newerReplacesOlder: true }]));
+const allStale = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`o${i}>n${i}`, { class: "stale_state", reason: "reconnected", newerReplaces: true, clearFromText: true }]));
 
 test("the first run on an archive settles at most 20; the next run settles the rest", async () => {
   await withStore(async (store) => {
@@ -277,7 +278,7 @@ test("a dry run lists what it would do and writes nothing: no record, no judged 
     const text = formatReport(report);
     assert.match(text, /WOULD SETTLE: invalidate the older, o\d+/);
     assert.match(text, /would settle: 20 \(cap 20, the first run on this archive\); would stay open: 6/);
-    assert.ok(text.split("\n").every((l) => l.length < 420));
+    assert.match(text, /signals: sameSubject=true bothCanHold=false newerReplaces=true clearFromText=true, overlap score/);
     await assert.rejects(readOnly(call)("PATCH", "/memories/x"), /refused PATCH/);
   });
 });
@@ -290,7 +291,7 @@ test("the older side is the one recorded first, whatever the listing order and t
       fact("early", "The tokq1 tokq2 tokq3 plan is paused", { entities: "plan subject", mentioned_at: ago(10), date: ago(-30) }),
     ];
     assert.deepEqual(planConflictPairs(facts).pairs.map((p) => [p.a, p.b]), [["early", "late"]]);
-    const { callModel, asked } = modelDouble({ "early>late": { class: "stale_state", reason: "active again", newerReplacesOlder: true } });
+    const { callModel, asked } = modelDouble({ "early>late": { class: "stale_state", reason: "active again", newerReplaces: true, clearFromText: true } });
     const bank = fakeBank();
     // A merge group names them in the listing's order: the pair is still oriented by when each was recorded.
     await findConflicts(step({ call: bank.call, callModel, facts, store, seeds: [{ ids: ["late", "early"] }] }));
@@ -323,5 +324,52 @@ test("pairs that can both be true are no_conflict, the default: judged once, nev
     const second = modelDouble({});
     await findConflicts(step({ call: fakeBank().call, callModel: second.callModel, facts, store }));
     assert.deepEqual(second.asked, [], "a pair judged no_conflict is not asked again");
+  });
+});
+
+test("what the model writes as a class never settles by itself: the structured facts and the overlap decide", async () => {
+  await withStore(async (store) => {
+    // Two memories of one product that share a topic only: the first is about the size of a tool list, the second about a sentence in client calls.
+    const facts = [
+      fact("tl-a", "The tool descriptions of the gadget library grew the context of the chat voice a lot", { entities: "gadget library", mentioned_at: ago(9) }),
+      fact("tl-b", "The calls of the client voices to the gadget library lack the intent sentence", { entities: "gadget library", mentioned_at: ago(3) }),
+      // The same attribute of the same thing, but the pair only shares a topic's wording: open at most, never settled.
+      fact("sv-a", "Zorblat trial xq1 xq2 xq3 xq4 xq5 xq6 ends on the last day of the year", { entities: "zorblat", mentioned_at: ago(9) }),
+      fact("sv-b", "Zorblat trial now ends one month later after the extension zz1 zz2 zz3 zz4", { entities: "zorblat", mentioned_at: ago(3) }),
+      // A class that contradicts the model's own facts: they agree.
+      fact("ag-a", "The quasar report is sent on Monday morning", { entities: "quasar report", mentioned_at: ago(9) }),
+      fact("ag-b", "The quasar report is sent on Monday morning to the whole team", { entities: "quasar report", mentioned_at: ago(3) }),
+    ];
+    const settle = { class: "stale_state", newerReplaces: true, clearFromText: true, reason: "later state" };
+    const { callModel } = modelDouble({
+      "tl-a>tl-b": { ...settle, sameSubject: false, reason: "different subjects, but the two memories given here could be read as an update" },
+      "sv-a>sv-b": settle,
+      "ag-a>ag-b": { ...settle, bothCanHold: true, reason: "these agree" },
+    });
+    const bank = fakeBank();
+    const done = await findConflicts(step({ call: bank.call, callModel, facts, store }));
+    assert.deepEqual(bank.patches(), [], "nothing is invalidated");
+    assert.deepEqual(Object.values(store.read("sam").records).map((r) => r.a.id), ["sv-a"], "only the same-subject contradiction is kept, as a question");
+    const [record] = listOpenConflicts(store, "sam");
+    assert.equal(record.eligible, false, "its overlap is under the settle threshold");
+    assert.ok(record.score < CONFLICT_LIMITS.settleMinScore);
+    assert.deepEqual(record.signals, { sameSubject: true, bothCanHold: false, newerReplaces: true, clearFromText: true });
+    assert.equal(done.counts.conflictsSettled, 0);
+  });
+});
+
+test("a settle needs every condition: unclear text, a still-holding pair, or an equal date each leave a real contradiction open", async () => {
+  await withStore(async (store) => {
+    const facts = [...stalePairs(3)];
+    const base = { class: "superseded", newerReplaces: true, clearFromText: true, reason: "r" };
+    const { callModel } = modelDouble({
+      "o0>n0": { ...base, clearFromText: false },
+      "o1>n1": { ...base, newerReplaces: false },
+      "o2>n2": base,
+    });
+    const bank = fakeBank();
+    await findConflicts(step({ call: bank.call, callModel, facts, store }));
+    assert.deepEqual(bank.patches().map((c) => c.path), ["/memories/o2"]);
+    assert.equal(listOpenConflicts(store, "sam").length, 2);
   });
 });

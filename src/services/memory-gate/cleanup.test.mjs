@@ -292,7 +292,7 @@ test("a run over an archive with a confirmed memory leaves it valid (also as the
   confirmMemory(store, "sam", "dup-old", { now: () => NOW });
   const callModel = async (request) => ({
     stopReason: "tool_use",
-    content: [{ type: "tool_use", name: request.toolChoice, input: request.toolChoice === "record_conflict_verdicts" ? { verdicts: [{ pair: "P1", class: "superseded", newerReplacesOlder: true, reason: "a newer day" }] } : request.toolChoice === "record_merges" ? { merges: [] } : { verdicts: [] } }],
+    content: [{ type: "tool_use", name: request.toolChoice, input: request.toolChoice === "record_conflict_verdicts" ? { verdicts: [{ pair: "P1", class: "superseded", sameSubject: true, bothCanHold: false, newerReplaces: true, clearFromText: true, reason: "a newer day" }] } : request.toolChoice === "record_merges" ? { merges: [] } : { verdicts: [] } }],
   });
   try {
     const report = await cleanBank({ hindsightUrl: fake.url, hindsightKey: KEY, bank: "sam", trigger: "manual", staleExperienceDays: 180, callModel, conflicts: store, now: () => NOW });

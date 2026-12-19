@@ -62,7 +62,9 @@ export function formatReport(report) {
     lines.push(`[${p.class}] ${p.wouldSettle ? `WOULD SETTLE: invalidate the older, ${p.a.id}` : p.eligible ? "stays open (over this run's cap, or a memory is confirmed)" : "stays open"}  (${p.source}, priority ${p.priority})`);
     lines.push(`  older ${p.a.id} (${day(p.a.date)}${p.a.tags.length ? `, ${p.a.tags.join(" ")}` : ""}): ${clip(p.a.text)}`);
     lines.push(`  newer ${p.b.id} (${day(p.b.date)}${p.b.tags.length ? `, ${p.b.tags.join(" ")}` : ""}): ${clip(p.b.text)}`);
-    if (p.reason) lines.push(`  why: ${clip(p.reason, 200)}`);
+    const g = p.signals ?? {};
+    lines.push(`  signals: sameSubject=${g.sameSubject} bothCanHold=${g.bothCanHold} newerReplaces=${g.newerReplaces} clearFromText=${g.clearFromText}, overlap score ${p.score}`);
+    if (p.reason) lines.push(`  why: ${p.reason}`);
     lines.push("");
   }
   const s = report.summary;
