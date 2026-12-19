@@ -3,6 +3,7 @@ import { Trash2 } from 'lucide-react';
 import { RowMenu } from '~/components/TenantSettings/RowMenu';
 import { useLocalize } from '~/hooks';
 import type { TranslationKeys } from '~/hooks';
+import { tagText } from './TagChips';
 import { cleanMemoryText, shortId } from './text';
 import { groupByPeriod } from './periods';
 import type { Period } from './periods';
@@ -186,9 +187,10 @@ function MemoryCard({
           {item.tags.map((tag) => (
             <li
               key={tag}
+              title={cleanMemoryText(tag)}
               className="border-border-light text-text-secondary rounded-md border px-2 py-0.5 font-mono text-xs"
             >
-              {cleanMemoryText(tag)}
+              {tagText(tag, localize)}
             </li>
           ))}
         </ul>

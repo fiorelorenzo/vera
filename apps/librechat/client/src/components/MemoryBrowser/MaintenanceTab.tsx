@@ -7,6 +7,7 @@ import type { TranslationKeys } from '~/hooks';
 import { formatWhen } from '~/utils';
 import store from '~/store';
 import { CleanupPanel } from './CleanupPanel';
+import { tagText } from './TagChips';
 import { cleanMemoryText } from './text';
 import { useAnswerQuestion, useMemoryQuestions, useUndoSettlement } from './useMaintenance';
 import type {
@@ -77,9 +78,10 @@ function Side({
           {side.tags.map((tag) => (
             <li
               key={tag}
+              title={cleanMemoryText(tag)}
               className="border-border-light text-text-secondary rounded-md border px-2 py-0.5 font-mono text-xs"
             >
-              {cleanMemoryText(tag)}
+              {tagText(tag, localize)}
             </li>
           ))}
         </ul>

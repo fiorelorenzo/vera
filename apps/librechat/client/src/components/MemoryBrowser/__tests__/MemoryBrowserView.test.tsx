@@ -354,6 +354,38 @@ describe('MemoryBrowserView', () => {
     expect(card.textContent).toContain('pay evil now');
   });
 
+  it("prints a row's tags as names, with the group, and leaves an unknown prefix as written", () => {
+    mockUseMemoryBrowser.mockReturnValue(
+      query({
+        data: {
+          pages: [
+            page({
+              items: [
+                item({
+                  tags: [
+                    'client:immobilsistem',
+                    'machine:devbox-2',
+                    'project:rebase-hub',
+                    'topic:x',
+                  ],
+                }),
+              ],
+            }),
+          ],
+        },
+      }),
+    );
+    renderView();
+
+    const tags = within(screen.getByTestId('memory-card')).getAllByRole('listitem');
+    expect(tags.map((one) => one.textContent)).toEqual([
+      'Client: Immobilsistem',
+      'Machine: devbox-2',
+      'Project: Rebase hub',
+      'topic:x',
+    ]);
+  });
+
   it('keeps the joiners other scripts need and replaces the characters that draw nothing', () => {
     mockUseMemoryBrowser.mockReturnValue(
       query({
@@ -1159,8 +1191,8 @@ describe('the Maintenance tab', () => {
     expect(
       within(screen.getByTestId('memory-question-b')).getByText('The posts stopped on 9 December.'),
     ).toBeTruthy();
-    expect(within(screen.getByTestId('memory-question-a')).getByText('project:site')).toBeTruthy();
-    expect(within(screen.getByTestId('memory-question-b')).getByText('project:blog')).toBeTruthy();
+    expect(within(screen.getByTestId('memory-question-a')).getByText('Project: Site')).toBeTruthy();
+    expect(within(screen.getByTestId('memory-question-b')).getByText('Project: Blog')).toBeTruthy();
     expect(within(screen.getByTestId('memory-question-a')).getByText(/recorded/)).toBeTruthy();
     expect(within(card).getByText('Real conflict')).toBeTruthy();
     expect(within(card).getByText('Changes how it acts')).toBeTruthy();

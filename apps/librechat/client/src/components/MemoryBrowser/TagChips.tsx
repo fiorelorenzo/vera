@@ -43,6 +43,14 @@ const labelOf = (tag: string, group: Group) => {
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
+/** A tag as a row or card prints it: its group named, then the value read as a name; a tag outside the known groups stays as written. */
+export const tagText = (tag: string, localize: (key: TranslationKeys) => string) => {
+  const group = groupOf(tag);
+  return group === 'other'
+    ? labelOf(tag, group)
+    : `${localize(GROUP_LABEL_KEY[group])}: ${labelOf(tag, group)}`;
+};
+
 function Chip({
   tag,
   count,
