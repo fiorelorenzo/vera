@@ -1,6 +1,7 @@
 import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import SettingsView from '../SettingsView';
 import type { SettingsState } from '../types';
 
@@ -28,9 +29,23 @@ jest.mock('~/hooks', () => {
     },
   };
 });
+let mockPhone = false;
 jest.mock('@librechat/client', () => ({
   ...jest.requireActual('@librechat/client'),
-  useMediaQuery: () => false,
+  useMediaQuery: () => mockPhone,
+}));
+// What the stock settings registry holds for this person is the search's input, not under test: two labels stand for it.
+jest.mock('~/components/Nav/Settings/context', () => ({ useSettingsContext: () => ({}) }));
+jest.mock('~/components/Nav/Settings/registry', () => ({
+  registry: [
+    {
+      id: 'replyNotifications',
+      tab: 'general',
+      section: 'notifications',
+      labelKey: 'com_nav_reply_notifications',
+    },
+    { id: 'tts', tab: 'speech', section: 'tts', labelKey: 'com_nav_text_to_speech' },
+  ],
 }));
 jest.mock('recoil', () => ({ ...jest.requireActual('recoil'), useRecoilValue: () => 'en' }));
 jest.mock('~/store', () => ({ __esModule: true, default: { lang: 'lang' } }));
@@ -150,6 +165,7 @@ const open = (address: string) =>
   );
 
 beforeEach(() => {
+  mockPhone = false;
   mockStartupError = false;
   mockBackups = { isSuccess: false };
   mockUpdates = { isSuccess: false };
@@ -426,5 +442,76 @@ describe('the one Impostazioni page', () => {
   it('asks the person section for the address of the old Connections page', () => {
     open('/settings?area=my-connections&tab=machines');
     expect(screen.getByTestId('my-connections-section')).toBeTruthy();
+  });
+});
+
+describe('the search of Impostazioni', () => {
+  const type = async (text: string) => {
+    const user = userEvent.setup();
+    await user.type(screen.getByRole('searchbox', { name: 'Search settings' }), text);
+    return user;
+  };
+  const railNames = () =>
+    within(screen.getByRole('navigation', { name: 'Settings' }))
+      .queryAllByRole('button')
+      .map((b) => b.querySelector('span > span')?.textContent ?? '');
+
+  it('finds a section by a label inside it, whatever the case, and says which label matched', async () => {
+    open('/settings?area=models');
+    await type('NOTIF');
+    expect(railNames()).toEqual(['Account', 'This device', 'Features']);
+    const device = within(screen.getByRole('navigation', { name: 'Settings' })).getByRole(
+      'button',
+      { name: /This device/ },
+    );
+    expect(device).toHaveTextContent('Notifications');
+  });
+
+  it('takes every word of the search to be in the section', async () => {
+    open('/settings?area=models');
+    await type('speech text');
+    expect(railNames()).toEqual(['This device']);
+  });
+
+  it('shows the section that answers as the word is typed, and keeps the one on show when it answers too', async () => {
+    mockBackups = { isSuccess: true };
+    open('/settings?area=models');
+    await type('copies');
+    expect(railNames()).toEqual(['Backup']);
+    expect(screen.getByTestId('backup-area')).toBeInTheDocument();
+  });
+
+  it('keeps the section on show while it still answers', async () => {
+    open('/settings?area=people');
+    await type('role');
+    expect(railNames()).toContain('People and roles');
+    expect(screen.queryByTestId('registry-section')).toBeNull();
+  });
+
+  it('opens the first answering section on Enter, and clears on Escape', async () => {
+    open('/settings?area=models');
+    const user = await type('notif{Enter}');
+    expect(screen.getByTestId('registry-section').textContent).toBe('account');
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('searchbox')).toHaveValue('');
+    expect(railNames().length).toBeGreaterThan(2);
+  });
+
+  it('says nothing matches and offers to clear the search', async () => {
+    open('/settings?area=models');
+    const user = await type('zzzz');
+    expect(screen.getByText('No setting matches “zzzz”.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Clear search' }));
+    expect(railNames().length).toBeGreaterThan(2);
+  });
+
+  it('on a phone filters the list and stays on it until a section is chosen', async () => {
+    mockPhone = true;
+    open('/settings');
+    const user = await type('notif');
+    expect(screen.queryByTestId('registry-section')).toBeNull();
+    expect(railNames()).toEqual(['Account', 'This device', 'Features']);
+    await user.click(screen.getByRole('button', { name: /Features/ }));
+    expect(screen.queryByRole('searchbox')).toBeNull();
   });
 });

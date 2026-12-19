@@ -7437,5 +7437,10 @@
   "com_toast_inbox_untitled": "New message: {{0}}",
   "com_toast_preset_saved": "{{0}} saved.",
   "com_toast_memory_error": "Couldn't save the memory. Try again.",
-  "com_toast_file_saved": "{{0}} saved."
+  "com_toast_file_saved": "{{0}} saved.",
+  "com_settings_search": "Search settings",
+  "com_settings_search_none": "No setting matches “{{query}}”.",
+  "com_settings_search_clear": "Clear search",
+  "com_settings_search_count_one": "{{count}} section matches",
+  "com_settings_search_count_other": "{{count}} sections match"
 }

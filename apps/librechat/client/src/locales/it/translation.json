@@ -7484,5 +7484,10 @@
   "com_ui_undock_artifacts_blocked": "Il browser ha bloccato la nuova finestra. Consenti i pop-up per questo sito e riprova.",
   "com_ui_unread": "Non lette",
   "com_ui_updating_latest_version": "Aggiornamento all'ultima versione…",
-  "com_ui_url_settings_failed": "Non è stato possibile applicare le impostazioni della chat. Controllale prima di inviare."
+  "com_ui_url_settings_failed": "Non è stato possibile applicare le impostazioni della chat. Controllale prima di inviare.",
+  "com_settings_search": "Cerca nelle impostazioni",
+  "com_settings_search_none": "Nessuna impostazione corrisponde a «{{query}}».",
+  "com_settings_search_clear": "Cancella la ricerca",
+  "com_settings_search_count_one": "Corrisponde {{count}} sezione",
+  "com_settings_search_count_other": "Corrispondono {{count}} sezioni"
 }
