@@ -133,7 +133,7 @@ test("a workspace server's writeTools match the approval key of workspace_delete
   const advertised = createWorkspaceTools({ workspace: {} }).definitions.map((t) => t.name);
   const gated = advertised.filter((name) => ask.includes(agentToolKey("workspace", name)));
   assert.deepEqual(gated, ["workspace_delete"]);
-  assert.equal(advertised.length, 11);
+  assert.equal(advertised.length, 13);
 });
 
 // The renderer, not the tenant file, turns the browser mount's file tools on: a browser mount that a voice mounts together with the workspace.
@@ -227,6 +227,19 @@ test("inlineFiles render under the hosted openwa server only", () => {
   assert.equal(rendered.mcpServers.whatsapp.inlineFiles, true);
   for (const [name, entry] of Object.entries(rendered.mcpServers)) {
     if (name !== "whatsapp") assert.ok(!("inlineFiles" in entry), `${name} is not an openwa server`);
+  }
+});
+
+// The workspace server's two chat-file tools are carried out by the head (`mcpWorkspaceChat.js`), so only that server renders `workspaceChatFiles: true`.
+test("workspaceChatFiles render under the workspace server only", () => {
+  const tenant = fixtureTenant();
+  const watch = tenant.servers.find((s) => s.name === "watch");
+  tenant.features.workspace = true;
+  tenant.servers.push({ ...watch, name: "workspace", transport: { kind: "streamable-http", url: "http://127.0.0.1:8330/mcp" }, auth: { ...watch.auth, ref: "WORKSPACE_API_KEY" }, healthcheck: { tool: "workspace_list", args: {} } });
+  const rendered = parseYaml(renderLibrechat(tenant));
+  assert.equal(rendered.mcpServers.workspace.workspaceChatFiles, true);
+  for (const [name, entry] of Object.entries(rendered.mcpServers)) {
+    if (name !== "workspace") assert.ok(!("workspaceChatFiles" in entry), `${name} is not the workspace server`);
   }
 });
 

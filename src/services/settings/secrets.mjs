@@ -28,7 +28,8 @@ import { clientsDir as installClientsDir } from "../../tenant/install.mjs";
 import { secretAad, secretFilePath } from "../../secrets/secret-files.mjs";
 import { BrokerError } from "../../secrets/broker-client.mjs";
 import { summarize } from "../../secrets/secret-access.mjs";
-import { MACHINE_ID, MULTILINE_TYPES, SECRET_NAME, SECRET_TYPES, granted, machineSurface, typedSecrets, visible } from "../../secrets/secret-schema.mjs";
+import { MACHINE_ID, MULTILINE_TYPES, SECRET_NAME, SECRET_TYPES, asksFirst, granted, machineSurface, typedSecrets, visible } from "../../secrets/secret-schema.mjs";
+import { awsSecretProblem } from "../../secrets/aws-secret.mjs";
 import { normalizeEmail, roleOf } from "../../tenant/capabilities.mjs";
 import { ChangeError } from "./changes.mjs";
 import { CAPABILITY } from "./fields.mjs";
@@ -135,6 +136,7 @@ export function createSecrets({ current, can, audit, credentials, change, stateF
         type: secret.type,
         class: secret.class,
         path: secret.path,
+        readOnly: secret.readOnly,
         owner: secret.owner,
         roles: secret.roles,
         source: typeof secret.credential === "string" ? "credential" : "file",
@@ -298,7 +300,7 @@ export function createSecrets({ current, can, audit, credentials, change, stateF
     const keys = {};
     for (const name of new Set(rows.map((row) => row.secret))) {
       const entry = seen.entries.get(name);
-      if (entry !== undefined && visible(entry, seen.viewer)) keys[name] = { type: entry.type, class: entry.class, asks: entry.grants.some((grant) => grant.mode === "ask") };
+      if (entry !== undefined && visible(entry, seen.viewer)) keys[name] = { type: entry.type, class: entry.class, asks: asksFirst(entry) };
     }
     return { rows, keys, summary: summarize(rows), truncated: answer.truncated };
   }
@@ -334,18 +336,25 @@ export function createSecrets({ current, can, audit, credentials, change, stateF
     return { approval: answer.approval };
   }
 
+  /** An aws key is checked as it is set, so a typo is told to the person who typed it and not to the run that leases it later; the sentence names a field, never the value. */
+  function checkAws(bare, type) {
+    const why = type === "aws" ? awsSecretProblem(bare) : null;
+    if (why !== null) throw fail(`this is not an aws value: ${why}`, "invalid", 422);
+    return bare;
+  }
+
   function checkValue(value, type, secret) {
     if (secret && typeof secret.credential === "string") {
       const why = credentials.checkValue(value);
       if (why) throw fail(why, "invalid", 422);
-      return value.replace(/\r?\n$/, "");
+      return checkAws(value.replace(/\r?\n$/, ""), type);
     }
     if (typeof value !== "string" || value.trim().length === 0) throw fail("send the value", "invalid", 422);
     if (Buffer.byteLength(value, "utf8") > MAX_CREDENTIAL_BYTES) throw fail(`a value is at most ${MAX_CREDENTIAL_BYTES / 1024} KB`, "too_large", 413);
     if (/\0/.test(value)) throw fail("a value has an unreadable character", "invalid", 422);
     const bare = value.replace(/\r?\n$/, "");
     if (!MULTILINE_TYPES.has(type) && /[\r\n]/.test(bare)) throw fail(`a value is one line; the types ${[...MULTILINE_TYPES].join(", ")} may have several`, "invalid", 422);
-    return bare;
+    return checkAws(bare, type);
   }
 
   /**

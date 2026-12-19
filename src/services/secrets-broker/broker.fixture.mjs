@@ -17,6 +17,81 @@ export const SSH = `-----BEGIN FIXTURE KEY-----\n${VALUE}-ssh\n-----END FIXTURE 
 export const REGISTRY = `${VALUE}-registry`;
 /** Cloud credentials as JSON, with ids that are not shaped like a provider's own. */
 export const AWS = { AccessKeyId: `id-${VALUE}`, SecretAccessKey: `${VALUE}-aws-secret`, SessionToken: `${VALUE}-aws-session` };
+/** The long IAM key of an `aws` secret, and the role it assumes: ids that are not shaped like a provider's own, built at run time like every key here. */
+export const LONG_KEY = { accessKeyId: `AKIA${"Q".repeat(16)}`, secretAccessKey: `${"s".repeat(12)}${VALUE.replace(/[^A-Za-z0-9]/g, "")}${"x".repeat(12)}` };
+export const ROLE_ARN = "arn:aws:iam::123456789012:role/fixture-reader";
+/** The connection strings of the two `dsn` secrets of `addCloudSecrets`. */
+export const DSN_READ_ONLY = `postgres://reader:${VALUE}-ro@db.example.test:5432/app`;
+export const DSN_WRITABLE = `postgres://writer:${VALUE}-rw@db.example.test:5432/app`;
+
+/** What STS answers to AssumeRole or GetSessionToken: the credentials of the session, in the XML AWS writes. `n` tells one session from the next. */
+export const stsAnswer = (n = 1) => `<?xml version="1.0"?><AssumeRoleResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/"><AssumeRoleResult><Credentials><AccessKeyId>ASIAFIXTURE${n}</AccessKeyId><SecretAccessKey>fixture-session-secret-${n}</SecretAccessKey><SessionToken>fixture-session-token-${n}</SessionToken><Expiration>2026-12-04T10:15:00Z</Expiration></Credentials></AssumeRoleResult></AssumeRoleResponse>`;
+
+/**
+ * A fake of the one network call the broker makes (`fetch` to STS): it records each request as `{ url, headers, params }` and answers with `answer(call number)`, a `Response`'s worth of status and text
+ * (or a promise of it, which a test holds back to have a request in flight).
+ * @returns {{ fetch: typeof fetch, calls: { url: string, headers: Record<string, string>, params: URLSearchParams }[] }}
+ */
+export function fakeSts(answer = (n) => ({ status: 200, text: stsAnswer(n) })) {
+  const calls = [];
+  return {
+    calls,
+    fetch: async (url, init) => {
+      calls.push({ url, headers: init.headers, params: new URLSearchParams(init.body) });
+      const { status, text } = await answer(calls.length);
+      return new Response(text, { status });
+    },
+  };
+}
+
+/**
+ * Adds to a fixture, the way a change from Settings would, the secrets the cloud tests lease: `aws-role` (an IAM key that assumes a role, 30 minutes at most), `aws-user` (a key with no role),
+ * `db-readonly` (a DSN marked read-only) and `db-writable` (one that is not), each granted to the person's sandbox and to the machine `ci-1`, and `aws-ask` (a role key whose grant asks first).
+ */
+export function addCloudSecrets(f, { owner = OWNER } = {}) {
+  f.edit((text) => `${text}
+  aws-role:
+    file: secrets/aws-role.secret
+    type: aws
+    owner: ${owner}
+    grants:
+      - { person: ${owner}, surface: sandbox }
+      - { person: ${owner}, surface: machine:ci-1 }
+  aws-user:
+    file: secrets/aws-user.secret
+    type: aws
+    owner: ${owner}
+    grants:
+      - { person: ${owner}, surface: sandbox }
+  aws-ask:
+    file: secrets/aws-ask.secret
+    type: aws
+    owner: ${owner}
+    grants:
+      - { person: ${owner}, surface: sandbox, mode: ask }
+  db-readonly:
+    file: secrets/db-readonly.secret
+    type: dsn
+    readOnly: true
+    owner: ${owner}
+    grants:
+      - { person: ${owner}, surface: sandbox }
+      - { person: ${owner}, surface: machine:ci-1 }
+  db-writable:
+    file: secrets/db-writable.secret
+    type: dsn
+    owner: ${owner}
+    grants:
+      - { person: ${owner}, surface: sandbox }
+      - { person: ${owner}, surface: machine:ci-1 }
+`);
+  const key = (extra = {}) => JSON.stringify({ accessKeyId: LONG_KEY.accessKeyId, secretAccessKey: LONG_KEY.secretAccessKey, region: "eu-west-1", ...extra });
+  f.seal("aws-role", key({ roleArn: ROLE_ARN, durationSeconds: 1800, sessionPolicy: { Version: "2012-10-17", Statement: [{ Effect: "Allow", Action: "s3:ListBucket", Resource: "*" }] } }));
+  f.seal("aws-user", key());
+  f.seal("aws-ask", key({ roleArn: ROLE_ARN }));
+  f.seal("db-readonly", DSN_READ_ONLY);
+  f.seal("db-writable", DSN_WRITABLE);
+}
 
 export const secretsYaml = (OWNER = OWNER_EMAIL) => `
 secrets:
@@ -79,7 +154,7 @@ secrets:
 `;
 
 /** `{ broker, now, tick, tenantDir, reopen, seal, edit, cleanup }`: `tick(ms)` moves the clock; `reopen()` opens a second broker on the same state, as a restart does. */
-export function makeBroker({ owner = OWNER } = {}) {
+export function makeBroker({ owner = OWNER, fetch } = {}) {
   const t = makeTenantDir();
   const file = join(t.dir, "tenant.yaml");
   writeFileSync(file, `${readFileSync(file, "utf8").replace("owner: sam@example.com", `owner: ${owner}`)}${secretsYaml(owner)}`);
@@ -95,7 +170,7 @@ export function makeBroker({ owner = OWNER } = {}) {
   let clock = Date.parse("2026-12-04T10:00:00.000Z");
   const now = () => clock;
   const stateDir = join(t.scratch, "broker");
-  const open = () => openBroker({ tenantDir: t.dir, stateDir, env, now });
+  const open = () => openBroker({ tenantDir: t.dir, stateDir, env, now, fetch });
   return {
     ...t,
     env,

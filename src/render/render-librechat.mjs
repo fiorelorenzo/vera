@@ -295,6 +295,8 @@ function buildServerEntry(server, tenant) {
   // OpenWA returns a message's media only as base64 inside the result; the head turns it into files
   // (`BaseOptionsSchema.inlineFiles`, read by `api/server/services/mcpInlineFiles.js`). Only the hosted openwa kind carries it.
   if (server.hosted?.kind === "openwa") entry.inlineFiles = true;
+  // The workspace server's two chat-file tools are carried out by the head (`BaseOptionsSchema.workspaceChatFiles`, `api/server/services/mcpWorkspaceChat.js`).
+  if (server.name === "workspace") entry.workspaceChatFiles = true;
   entry.timeout = server.timeout;
   entry.chatMenu = server.chatMenu;
   // A browser's calls depend on each other (click, then type, then snapshot), so the head runs a step's calls to it in written order.

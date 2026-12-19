@@ -7416,6 +7416,8 @@
   "com_ui_tool_step_workspace_search": "Searches the workspace",
   "com_ui_tool_step_workspace_stat": "Checks a workspace file",
   "com_ui_tool_step_workspace_import": "Saves a file into the workspace",
+  "com_ui_tool_step_workspace_save_attachment": "Saves a file of the conversation into the workspace",
+  "com_ui_tool_step_workspace_send_to_chat": "Hands a workspace file to the chat",
   "com_toast_copied": "Copied.",
   "com_toast_saved": "Saved.",
   "com_toast_error": "Something went wrong. Try again.",

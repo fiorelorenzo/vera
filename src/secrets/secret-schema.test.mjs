@@ -1,7 +1,7 @@
 // The typed entry every secret is described by, and how a read is resolved against its grants.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { GrantSchema, SecretSchema, entryOf, entryProblems, granted, machineSurface, typedSecrets, visible } from "./secret-schema.mjs";
+import { GrantSchema, SecretSchema, asksFirst, entryOf, entryProblems, grantMode, granted, machineSurface, typedSecrets, visible } from "./secret-schema.mjs";
 
 const OWNER = "owner@example.com";
 const OTHER = "other@example.com";
@@ -102,4 +102,26 @@ test("a token may be injected into a run's requests for named hosts: the hosts, 
   assert.match(entryProblems("k", env, { credentialRefs: new Set(), roleNames: new Set() }).map((p) => p.message).join("\n"), /only a token/);
   const twice = SecretSchema.parse({ ...base, inject: { hosts: ["api.example.com", "api.example.com"], header: "Authorization" } });
   assert.match(entryProblems("k", twice, { credentialRefs: new Set(), roleNames: new Set() }).map((p) => p.message).join("\n"), /twice/);
+});
+
+test("a connection string says whether it is read-only, and a run is lent one that is not only against a yes, whatever the grant says", () => {
+  const base = { file: "secrets/db.secret", owner: OWNER, type: "dsn" };
+  const entry = (extra, grants) => entryOf("db", SecretSchema.parse({ ...base, ...extra, grants }));
+  const sandbox = { person: OWNER, roles: ["member"], surface: "sandbox" };
+  const machine = { person: OWNER, roles: ["member"], surface: machineSurface("ci-1") };
+  const grants = [{ surface: "sandbox" }, { surface: machineSurface("ci-1") }];
+  const writable = entry({}, grants);
+  const readOnly = entry({ readOnly: true }, grants);
+  assert.deepEqual([writable.readOnly, readOnly.readOnly], [false, true]);
+  assert.deepEqual([grantMode(writable, sandbox), grantMode(readOnly, sandbox)], ["ask", "auto"]);
+  assert.deepEqual([grantMode(writable, machine), grantMode(readOnly, machine)], ["auto", "auto"], "the rule is for a run: a paired machine reads as it did");
+  // An unread entry is still null, and a grant that already asks still asks.
+  assert.equal(grantMode(writable, { ...sandbox, person: OTHER }), null);
+  assert.equal(grantMode(entry({ readOnly: true }, [{ surface: "sandbox", mode: "ask" }]), sandbox), "ask");
+  assert.deepEqual([asksFirst(writable), asksFirst(readOnly), asksFirst(entry({}, [{ surface: machineSurface("ci-1") }])), asksFirst(entry({ readOnly: true }, [{ surface: "sandbox", mode: "ask" }]))], [true, false, false, true]);
+  // Only a connection string says it.
+  const ctx = { credentialRefs: new Set(), roleNames: new Set() };
+  assert.match(entryProblems("k", SecretSchema.parse({ file: "secrets/k.secret", owner: OWNER, type: "aws", readOnly: true }), ctx)[0].message, /only a dsn/);
+  assert.deepEqual(entryProblems("k", SecretSchema.parse({ ...base, readOnly: true }), ctx), []);
+  assert.equal(SecretSchema.safeParse({ ...base, type: "aws" }).success, true);
 });

@@ -1071,3 +1071,19 @@ describe('oauthToolCatalog', () => {
     expect(parsed).not.toHaveProperty('oauthPrompt');
   });
 });
+
+describe('MCP server workspaceChatFiles', () => {
+  const base = { type: 'streamable-http', url: 'http://127.0.0.1:8330/mcp' };
+
+  it('accepts the flag in the operator config', () => {
+    const parsed = MCPOptionsSchema.safeParse({ ...base, workspaceChatFiles: true });
+    expect(parsed.success && parsed.data.workspaceChatFiles).toBe(true);
+    expect(MCPOptionsSchema.safeParse({ ...base, workspaceChatFiles: 'yes' }).success).toBe(false);
+  });
+
+  it('is not a field a person can set from the MCP Builder', () => {
+    expect(MCP_USER_INPUT_FIELDS.has('workspaceChatFiles')).toBe(false);
+    const parsed = MCPServerUserInputSchema.safeParse({ ...base, workspaceChatFiles: true });
+    expect(parsed.success ? 'workspaceChatFiles' in parsed.data : false).toBe(false);
+  });
+});

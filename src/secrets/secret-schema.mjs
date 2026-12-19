@@ -4,7 +4,8 @@
 // index of every secret the installation holds (`secret-index.mjs`) records the same entry shape.
 //
 // Type. What the value is, which decides how it may be delivered and typed: `token` (one line), `env` (a whole .env file), `ssh-key` (a private key),
-// `dsn` (a connection string), `cloud` (cloud credentials: a JSON or ini text) and `file` (any other file). A fixed set of types is HELD, never declared:
+// `dsn` (a connection string), `cloud` (cloud credentials: a JSON or ini text), `aws` (an AWS access key that is only ever exchanged for short-lived STS credentials, `aws-secret.mjs`) and `file`
+// (any other file). A fixed set of types is HELD, never declared:
 // the entries the installation makes for itself and adopts into the index (`github-app`, `github-token`, `hosted-account`).
 //
 // Class. `personal`: the entry belongs to its `owner` and to nobody else. Not an administrator, whatever they hold: they are not shown its name, and cannot
@@ -15,6 +16,9 @@
 // `machine:<id>` for a paired machine, and later the sandbox or a container), `run` (one assignment's id), and `mode`, which is not a condition but what a matching grant
 // requires: `auto` (the default) lends the key at once, `ask` asks the person first. A key a paired machine reads has the grant
 // `{ surface: machine:<id> }`: on a personal entry the class already limits it to the owner, so the machine AND the person must match.
+//
+// Read-only. A `dsn` may say `readOnly: true`: the connection string is for a role that cannot write. A sandbox run is lent such a DSN at once, and a DSN that is not marked asks first for a run, whatever
+// its grant says (`grantMode`): a run's write access to a database is the person's yes, never a default.
 //
 // Injection. A `token` may say `inject: { hosts, header, prefix? }`: it is then delivered to a run only by the run's egress proxy (`src/shared/egress-proxy.mjs`), which adds
 // `header: <prefix><value>` to the requests the run makes to those hosts and to no others, so the run uses the key without ever holding it. A run itself cannot lease such a key (the broker refuses it);
@@ -33,13 +37,13 @@ export const MAX_JOB_SECRETS = 16;
 export const MAX_JOB_TTL = 1830;
 
 /** What a person or the tenant file may declare. */
-export const SECRET_TYPES = Object.freeze(["token", "env", "ssh-key", "dsn", "cloud", "file"]);
+export const SECRET_TYPES = Object.freeze(["token", "env", "ssh-key", "dsn", "cloud", "aws", "file"]);
 /** What the installation holds for itself and adopts into the index: never declared in the tenant file. */
 export const HELD_TYPES = Object.freeze(["github-app", "github-token", "hosted-account"]);
 export const ENTRY_TYPES = Object.freeze([...SECRET_TYPES, ...HELD_TYPES]);
 export const SECRET_CLASSES = Object.freeze(["personal", "shared"]);
 /** The types whose value has several lines. */
-export const MULTILINE_TYPES = Object.freeze(new Set(["env", "ssh-key", "cloud", "file"]));
+export const MULTILINE_TYPES = Object.freeze(new Set(["env", "ssh-key", "cloud", "aws", "file"]));
 
 const normalizeEmail = (email) => (typeof email === "string" ? email.trim().toLowerCase() : "");
 const lowerEmail = z.string().email().refine((email) => email === email.toLowerCase(), "must be lowercase");
@@ -98,6 +102,7 @@ export const SecretSchema = z
     roles: z.array(z.string().min(1)).optional(),
     grants: z.array(GrantSchema).optional(),
     inject: InjectSchema.optional(),
+    readOnly: z.boolean().optional(),
   })
   .strict();
 
@@ -115,7 +120,7 @@ function injectOf(inject) {
 
 /**
  * One entry of `secrets:` as the typed entry every reader works with.
- * @returns {{ name: string, type: string, class: "personal"|"shared", owner: string|null, roles: string[], grants: object[], path: string|null, note: string|null, credential: string|null, file: string|null, inject: { hosts: { host: string, port: number }[], header: string, prefix: string }|null }}
+ * @returns {{ name: string, type: string, class: "personal"|"shared", owner: string|null, roles: string[], grants: object[], path: string|null, note: string|null, credential: string|null, file: string|null, readOnly: boolean, inject: { hosts: { host: string, port: number }[], header: string, prefix: string }|null }}
  */
 export function entryOf(name, secret) {
   const owner = normalizeEmail(secret?.owner);
@@ -130,6 +135,7 @@ export function entryOf(name, secret) {
     note: secret?.note ?? null,
     credential: secret?.credential ?? null,
     file: secret?.file ?? null,
+    readOnly: secret?.readOnly === true,
     inject: injectOf(secret?.inject),
   };
 }
@@ -165,8 +171,16 @@ export const granted = (entry, context) => matching(entry, context).length > 0;
 export function grantMode(entry, context) {
   const found = matching(entry, context);
   if (found.length === 0) return null;
+  if (writableDsnForRun(entry, context?.surface)) return "ask";
   return found.some((grant) => grant.mode !== "ask") ? "auto" : "ask";
 }
+
+/** A connection string that is not marked `readOnly`, read from the sandbox: the one read that asks whatever the grant says. */
+const writableDsnForRun = (entry, surface) => entry.type === "dsn" && entry.readOnly !== true && surface === "sandbox";
+
+/** Whether some read of the entry asks first: a grant with `mode: ask`, or a writable DSN a grant lets the sandbox read. What a standing approval is possible for. */
+export const asksFirst = (entry) =>
+  entry.grants.some((grant) => grant.mode === "ask") || (entry.type === "dsn" && entry.readOnly !== true && entry.grants.some((grant) => grant.surface === undefined || grant.surface === "sandbox"));
 
 /** Whether `viewer` (`{ email, roles, admin }`) may see that the entry exists. A personal entry is its owner's alone, an administrator included. */
 export function visible(entry, { email = "", roles = [], admin = false } = {}) {
@@ -189,6 +203,7 @@ export function entryProblems(name, secret, { credentialRefs, roleNames }) {
   const type = typeOf(secret);
   if (secret.path !== undefined && type !== "env") problems.push({ path: at("path"), message: `secret "${name}" has a path but is not of type env: only an env value is written to a file` });
   if (secret.path !== undefined && !/^(~\/|\/)/.test(secret.path)) problems.push({ path: at("path"), message: `secret "${name}" path must be absolute or start with ~/` });
+  if (secret.readOnly !== undefined && type !== "dsn") problems.push({ path: at("readOnly"), message: `secret "${name}" is marked readOnly but its type is ${type}: only a dsn (a connection string) says whether it can write` });
   if (secret.inject !== undefined) {
     if (type !== "token") problems.push({ path: at("inject"), message: `secret "${name}" is injected but its type is ${type}: only a token (one line) is put in a header` });
     if (new Set(secret.inject.hosts).size !== secret.inject.hosts.length) problems.push({ path: at("inject", "hosts"), message: `secret "${name}" lists an injected host twice` });
