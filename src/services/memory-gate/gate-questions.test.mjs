@@ -268,3 +268,14 @@ test("the pause survives a restart of the gate: it is the person's choice, kept 
   assert.equal(again.isPaused("other"), false);
   assert.equal((await call("/pause/sam", { method: "PUT", body: { paused: "yes" } })).status, 400);
 });
+
+test("a paused archive also stops the gate's own tools: a voice cannot answer or correct while the person has memory off", async () => {
+  seed("sam", record("q1"));
+  await call("/pause/sam", { method: "PUT", body: { paused: true } });
+  seen.length = 0;
+  const answer = await call("/mcp/sam/", { method: "POST", body: rpc("answer_memory_conflict", { conflict_id: "q1", answer: "keep_a" }) });
+  const fix = await call("/mcp/sam/", { method: "POST", body: rpc("correct_memory", { memory_ids: ["q1-a"], text: "x" }) });
+  for (const res of [answer, fix]) assert.equal(JSON.parse(res.json.result.content[0].text).status, "paused");
+  assert.equal(seen.length, 0);
+  assert.equal(store.read("sam").records.q1.state, "open");
+});
