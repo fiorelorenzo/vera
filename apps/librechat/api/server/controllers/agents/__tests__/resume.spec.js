@@ -3593,6 +3593,56 @@ describe('ResumeAgentController (POST /agents/chat/resume)', () => {
       expect(client.resumeCompletion).toHaveBeenCalledWith(expect.objectContaining({ runSteps }));
     });
 
+    it('gives the resumed run the content its response row was saved with at the pause', async () => {
+      const pausedContent = [
+        {
+          type: 'tool_call',
+          tool_call: {
+            id: 'call_sub',
+            name: 'subagent',
+            subagent_content: [{ type: 'text', text: 'looked at the pages' }],
+          },
+        },
+      ];
+      mockGenerationJobManager.getJob.mockResolvedValue(makeToolApprovalJob());
+      mockGetMessages.mockImplementation(async (_filter, select) =>
+        select === 'content' ? [{ content: pausedContent }] : [],
+      );
+
+      await post(approveBody());
+      await settled;
+      await flush();
+
+      expect(mockGetMessages).toHaveBeenCalledWith(
+        { conversationId: CONVO_ID, messageId: RESPONSE_MSG_ID },
+        'content',
+      );
+      const client = await mockInitializeClient.mock.results[0].value.then((r) => r.client);
+      expect(client.resumeCompletion).toHaveBeenCalledWith(
+        expect.objectContaining({ pausedContent }),
+      );
+    });
+
+    it('still resumes when the paused response row cannot be read', async () => {
+      mockGenerationJobManager.getJob.mockResolvedValue(makeToolApprovalJob());
+      mockGetMessages.mockImplementation(async (_filter, select) => {
+        if (select === 'content') {
+          throw new Error('read failed');
+        }
+        return [];
+      });
+
+      await post(approveBody());
+      await settled;
+      await flush();
+
+      const client = await mockInitializeClient.mock.results[0].value.then((r) => r.client);
+      expect(client.resumeCompletion).toHaveBeenCalledTimes(1);
+      expect(client.resumeCompletion).toHaveBeenCalledWith(
+        expect.objectContaining({ pausedContent: undefined }),
+      );
+    });
+
     it('restores authored skills only from the claimed generation metadata', async () => {
       const authoredSkills = [
         { agentId: 'agent-1', name: 'new-skill', id: '507f1f77bcf86cd799439011', primed: true },
