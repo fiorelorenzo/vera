@@ -24,6 +24,7 @@ import {
   createAndSelectApprovalAgent,
   expectApprovalInvocationCount,
   expectCompletedApprovalToolOutput,
+  expectResumedTurnSaved,
 } from './approvals.helpers';
 import { NEW_CHAT_PATH, getAccessToken, messagesView, requestJson } from './helpers';
 import { cleanupAgent } from './agents.helpers';
@@ -463,6 +464,8 @@ test.describe('tool approvals', () => {
       await expectCompletedApprovalToolOutput(page, toolCallId, executedText);
       await expectApprovalInvocationCount(originalValue, 1);
       await expect(approvalCards(page)).toHaveCount(0);
+      // The text on screen came from the stream, ahead of the save: reload once the row is final.
+      await expectResumedTurnSaved(page, conversationPath.replace('/c/', ''), toolCallId);
 
       await page.reload({ waitUntil: 'domcontentloaded' });
       await expect.poll(() => new URL(page.url()).pathname).toBe(conversationPath);
