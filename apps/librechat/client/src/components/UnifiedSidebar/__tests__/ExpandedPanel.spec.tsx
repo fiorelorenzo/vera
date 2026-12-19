@@ -157,6 +157,34 @@ describe('ExpandedPanel', () => {
     localStorage.clear();
   });
 
+  describe('the caption under each icon', () => {
+    it('names every entry and the new chat button under its icon, with the short name', () => {
+      const schedules = {
+        title: 'com_ui_schedules' as const,
+        icon: NotebookPen,
+        id: 'schedules',
+        onClick: jest.fn(),
+      } as NavLink;
+      renderPanel({ links: [...createLinks(), schedules] });
+      expect(screen.getByTestId('nav-panel-schedules').textContent).toBe('com_nav_rail_schedules');
+      expect(screen.getByTestId(`nav-panel-${DEFAULT_PANEL}`).textContent).toBe('com_ui_chats');
+      expect(screen.getByTestId('new-chat-button').textContent).toBe('com_ui_new_chat');
+    });
+
+    it("keeps the entry's whole title as its accessible name, not the short caption", () => {
+      const schedules = {
+        title: 'com_ui_schedules' as const,
+        icon: NotebookPen,
+        id: 'schedules',
+        onClick: jest.fn(),
+      } as NavLink;
+      renderPanel({ links: [...createLinks(), schedules] });
+      expect(screen.getByTestId('nav-panel-schedules').getAttribute('aria-label')).toBe(
+        'com_ui_schedules',
+      );
+    });
+  });
+
   describe('an entry with a count (the open artifacts)', () => {
     const entry = (badge: number | undefined) =>
       ({

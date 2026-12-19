@@ -1,7 +1,7 @@
 import { memo, useCallback, Suspense } from 'react';
 import { SquarePen } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
-import { Sidebar, Button, TooltipAnchor } from '@librechat/client';
+import { Sidebar, Button, TooltipAnchor, pxToRem } from '@librechat/client';
 import type { NavLink } from '~/common';
 import { useShortcutAriaKey, useShortcutHint } from '~/hooks/useKeyboardShortcuts';
 import { useActivePanel, resolveActivePanel, DEFAULT_PANEL } from '~/Providers';
@@ -11,7 +11,9 @@ import useNewChat from '~/hooks/Conversations/useNewChat';
 import { lazyWithRecovery } from '~/lib/assets/lazy';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
+import { COLLAPSED_WIDTH } from './constants';
 import { groupLinks } from './groupLinks';
+import { railLabelKey } from './railLabels';
 import { isPageRoute } from './pageRoutes';
 import store from '~/store';
 import { StillPlaceholder } from '~/components/Loading';
@@ -48,10 +50,13 @@ const NewChatButton = memo(function NewChatButton({
           data-testid="new-chat-button"
           aria-label={localize('com_ui_new_chat')}
           aria-keyshortcuts={ariaKey}
-          className="hover:bg-surface-nav-hover flex h-9 w-9 items-center justify-center rounded-lg transition-colors"
+          className="hover:bg-surface-nav-hover flex h-12 w-full flex-col items-center justify-center rounded-lg transition-colors"
           onClick={handleNewChatClick}
         >
           <SquarePen className="text-text-primary h-5 w-5" />
+          <span className="text-text-primary text-2xs mt-0.5 max-w-full truncate leading-tight">
+            {localize('com_ui_new_chat')}
+          </span>
         </a>
       }
     />
@@ -109,39 +114,46 @@ const NavIconButton = memo(function NavIconButton({
     [link, isActive, setActive, expanded, onExpand, onCollapse, onNavigate, onLeaveInsights],
   );
 
-  return (
-    <TooltipAnchor
-      description={localize(link.title)}
-      side={tooltipSide}
-      render={
-        <Button
-          size="icon"
-          variant="nav"
-          aria-label={label}
-          aria-pressed={isActive}
-          disabled={link.disabled}
-          data-testid={`nav-panel-${link.id}`}
-          className="relative h-9 w-9 rounded-lg"
-          onClick={handleClick}
+  /** The name written out beside or under the icon already says what the tooltip would; it stays only where it adds the whole title. */
+  const fullTitle = localize(link.title);
+  const showTooltip = fullTitle !== localize(railLabelKey(link));
+
+  const button = (
+    <Button
+      size="icon"
+      variant="nav"
+      aria-label={label}
+      aria-pressed={isActive}
+      disabled={link.disabled}
+      data-testid={`nav-panel-${link.id}`}
+      className="relative h-12 w-full flex-col rounded-lg"
+      onClick={handleClick}
+    >
+      <link.icon className="h-5 w-5" aria-hidden="true" />
+      <span className="text-2xs mt-0.5 max-w-full truncate leading-tight">
+        {localize(railLabelKey(link))}
+      </span>
+      {link.badge != null && link.badge > 0 ? (
+        <span
+          data-testid={`nav-panel-${link.id}-count`}
+          aria-hidden="true"
+          className={cn(
+            'absolute inset-e-2 top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full border px-1 text-[10px] leading-none font-semibold',
+            link.badgeTone === 'info'
+              ? 'border-status-info bg-status-info text-text-on-status'
+              : 'border-border-medium bg-surface-primary text-text-primary',
+          )}
         >
-          <link.icon className="h-5 w-5" aria-hidden="true" />
-          {link.badge != null && link.badge > 0 ? (
-            <span
-              data-testid={`nav-panel-${link.id}-count`}
-              aria-hidden="true"
-              className={cn(
-                'absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full border px-1 text-[10px] leading-none font-semibold',
-                link.badgeTone === 'info'
-                  ? 'border-status-info bg-status-info text-text-on-status'
-                  : 'border-border-medium bg-surface-primary text-text-primary',
-              )}
-            >
-              {link.badge > 99 ? '99+' : link.badge}
-            </span>
-          ) : null}
-        </Button>
-      }
-    />
+          {link.badge > 99 ? '99+' : link.badge}
+        </span>
+      ) : null}
+    </Button>
+  );
+
+  return showTooltip ? (
+    <TooltipAnchor description={fullTitle} side={tooltipSide} render={button} />
+  ) : (
+    button
   );
 });
 
@@ -217,7 +229,10 @@ function ExpandedPanel({
   const toggleSidebarAriaKey = useShortcutAriaKey('toggleSidebar');
 
   return (
-    <div className="border-border-light bg-surface-sidebar flex h-full shrink-0 flex-col gap-2 border-e px-2 py-2">
+    <div
+      className="border-border-light bg-surface-sidebar flex h-full shrink-0 flex-col gap-2 border-e px-1 py-2"
+      style={{ width: pxToRem(COLLAPSED_WIDTH) }}
+    >
       <TooltipAnchor
         side={tooltipSide}
         description={toggleSidebarHint}
@@ -230,7 +245,7 @@ function ExpandedPanel({
             aria-label={localize(toggleLabel)}
             aria-expanded={expanded}
             aria-keyshortcuts={toggleSidebarAriaKey}
-            className="h-9 w-9"
+            className="h-9 w-9 self-center"
             onClick={() => toggleClick?.()}
           >
             <Sidebar aria-hidden="true" className="text-text-primary h-5 w-5 rtl:-scale-x-100" />
@@ -256,7 +271,7 @@ function ExpandedPanel({
         ) : null}
       </div>
 
-      <div className="mt-auto">
+      <div className="mt-auto flex justify-center">
         <Suspense
           fallback={
             <StillPlaceholder testId="account-placeholder" className="size-9 rounded-full" />

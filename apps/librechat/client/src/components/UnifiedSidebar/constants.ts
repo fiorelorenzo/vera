@@ -1,7 +1,12 @@
 import { motion } from '~/utils/motion';
 
-export const COLLAPSED_WIDTH = 52;
-export const EXPANDED_MIN = 362;
+/**
+ * The icon rail writes a short caption under each icon (see `ExpandedPanel`), so it is a little wider than the bare icon column
+ * was (52): the longest caption, Italian "Impostazioni" and "Approvazioni", has to fit at the caption size without clipping.
+ */
+export const COLLAPSED_WIDTH = 80;
+/** The panel's own minimum (310) plus the rail it sits beside, so the panel keeps its width whatever the rail's. */
+export const EXPANDED_MIN = 310 + COLLAPSED_WIDTH;
 
 /**
  * How much of the viewport the mobile drawer covers.
