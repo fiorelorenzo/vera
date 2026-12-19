@@ -686,9 +686,26 @@ describe('MemoryBrowserView', () => {
       renderView();
 
       expect(screen.getAllByTestId('memory-tag-chip').map((chip) => chip.textContent)).toEqual([
-        'client:seaview9',
-        'project:seaview4',
-        'acme3',
+        'Client: Seaview9',
+        'Project: Seaview4',
+        'Acme3',
+      ]);
+    });
+
+    it('reads a machine tag as the machine name and a slug as a name, never as prefix:value', () => {
+      mockUseMemoryTags.mockReturnValue({
+        data: {
+          tags: [
+            { tag: 'machine:devbox-2', count: 5 },
+            { tag: 'project:rebase-hub', count: 2 },
+          ],
+        },
+      });
+      renderView();
+
+      expect(screen.getAllByTestId('memory-tag-chip').map((chip) => chip.textContent)).toEqual([
+        'devbox-25',
+        'Rebase hub2',
       ]);
     });
 
@@ -700,9 +717,9 @@ describe('MemoryBrowserView', () => {
       expect(row.className).toContain('flex-wrap');
       expect(row.className).not.toContain('overflow-x');
       expect(screen.getAllByTestId('memory-tag-chip').map((chip) => chip.textContent)).toEqual([
-        'acme3',
-        'launch2',
-        'admin1',
+        'Acme3',
+        'Launch2',
+        'Admin1',
         'lesson4',
       ]);
       expect(screen.queryByTestId('memory-tags-more')).toBeNull();

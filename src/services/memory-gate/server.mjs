@@ -10,6 +10,8 @@
 // Its themes step (`themes.mjs`) keeps each archive's catalogue of themes under `themes/` of that directory, which the gate serves read-only to the head at `/themes/<bank>`.
 // The questions the cleanup keeps about memories that contradict each other are served at `/conflicts/<bank>` (`conflicts.mjs`), and a person's own memory switch at `/pause/<bank>` (`pause.mjs`, its files in
 // MEMORY_PAUSE_DIR, default `~/.local/state/vera/<tenant id>/memory-pause`): both to the head's key only.
+// Its conflicts step (`conflicts.mjs`) keeps each archive's conflict records under `conflicts/` of that directory; the gate reads them to mark a recall result that is in an open
+// conflict and answers `answer_memory_conflict` and `correct_memory` from them (`gate-tools.mjs`).
 // The voice a tool call of the head is made for (`voice-tags.mjs`) is the one `agents.json` records for the agent the head names, and the tags it adds are the tenant file's (`voices[].client`):
 // `agents.json` is VERA_AGENTS_FILE (the compose install mounts the sync's file there), else `~/.local/state/vera/<tenant id>/agents.json`.
 import { loadTenant } from "../../tenant/tenant.mjs";

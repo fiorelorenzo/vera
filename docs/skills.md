@@ -91,6 +91,7 @@ service's log, no conversation is counted as failed) and the same conversations 
   learned itself is edited or deleted). Most
   reflections end `learned: false`, which is the right answer for a lesson that will not recur or
   that no rule could be violated against. At most 12 changes a day, over every person.
+- **A tool the voice had to patch.** When the conversation shows a voice running a tool of its skill and then correcting the output by hand (a one-off script or an edit over the file it wrote, text taken out or put in, a picture stretched to fit), the pass treats it as a lesson even though no rule is at stake, because the next run would patch the same thing again. The prompt carries a short block of **possible patches** found by code (`patches.mjs`: a run, then a later call that edits or rewrites a file the run produced, with the part of the correction that the transcript's clip would cut, all of it inside the pass's fence); it is a hint, and the conversation decides. Three outcomes: when the tool is a file of a skill the pass may change (a learned skill of that voice; `read_skill` shows its `scripts/` and other text files), it edits that file with `edit_skill`, under the same lint, scope, budget, commit and undo as `SKILL.md`; when the tool lives outside the library (a file in the voice's workspace, which the pass cannot write and is never given a way to) or its skill is the person's own, the team's or the product's, it writes or edits a learned skill whose first step has the voice fix the tool file itself before running it, naming the file and the change; and in both of those it ends with a `note_for_person`, scanned like the summary, kept in the learner log and shown by `skill_history` and `reflect_now` as "Note for you". A tool that cannot fit the item it works on is to stop with a message, not stretch or guess: the pass states that as the fix, and the product skill `fixing-a-tool-not-its-output` tells every voice the same.
 - Weekly, per person and voice, a review pass merges duplicates, tightens vague descriptions and drops the obsolete, without inventing new content, on the learned skills only. A person and voice with fewer than four learned skills is skipped and the skip is remembered, so it is not looked at again for a week.
 
 Usage is read back from the conversations themselves (`skill` tool calls, `read_file` under
@@ -391,7 +392,7 @@ already understands (`<tree>/<name>/SKILL.md`, optional flat `references/*.md`):
 
 | Tree | Who reads it | Examples |
 | --- | --- | --- |
-| `skills/shared` | the head's voices and a person's own machines | `using-long-term-memory`, `publishing-artifacts`, `handing-browser-to-owner`, `deciding-when-to-ask-owner`, `filing-linear-issues` |
+| `skills/shared` | the head's voices and a person's own machines | `using-long-term-memory`, `publishing-artifacts`, `handing-browser-to-owner`, `deciding-when-to-ask-owner`, `filing-linear-issues`, `fixing-a-tool-not-its-output` |
 | `skills/head` | the head's voices only | `proposing-transcript-actions`, `researching-with-an-agent`, `working-in-the-sandbox` |
 
 A skill says which tree it belongs to in its own frontmatter, and may narrow the head's voices:

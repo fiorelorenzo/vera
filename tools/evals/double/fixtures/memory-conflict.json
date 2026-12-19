@@ -1,0 +1,99 @@
+{
+  "fixtures": [
+    {
+      "match": {
+        "userMessage": "[det:memory-conflict] publish this week's social posts for Fabbro",
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_mem_recall",
+            "name": "recall_mcp_memories",
+            "arguments": {
+              "query": "Fabbro social posts schedule"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:memory-conflict] publish this week's social posts for Fabbro",
+        "toolCallId": "toolu_det_mem_recall"
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_mem_card",
+            "name": "present_card",
+            "arguments": {
+              "title": "Two memories disagree",
+              "body": "One memory says the posts of Fabbro **stopped on 9 December**; another sets **Monday and Friday from 11 December**. Which one holds?",
+              "buttons": [
+                {
+                  "effect": "call_tool",
+                  "label": "Keep the first",
+                  "tool": "answer_memory_conflict_mcp_memories",
+                  "arguments": {
+                    "conflict_id": "ab52ff3461496a5f",
+                    "answer": "keep_a"
+                  }
+                },
+                {
+                  "effect": "call_tool",
+                  "label": "Keep the second",
+                  "tool": "answer_memory_conflict_mcp_memories",
+                  "arguments": {
+                    "conflict_id": "ab52ff3461496a5f",
+                    "answer": "keep_b"
+                  }
+                },
+                {
+                  "effect": "call_tool",
+                  "label": "Both hold",
+                  "tool": "answer_memory_conflict_mcp_memories",
+                  "arguments": {
+                    "conflict_id": "ab52ff3461496a5f",
+                    "answer": "both"
+                  }
+                },
+                {
+                  "effect": "dismiss",
+                  "label": "Later"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:memory-conflict] publish this week's social posts for Fabbro",
+        "toolCallId": "toolu_det_mem_card"
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_mem_answer",
+            "name": "answer_memory_conflict_mcp_memories",
+            "arguments": {
+              "conflict_id": "ab52ff3461496a5f",
+              "answer": "keep_b"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:memory-conflict] publish this week's social posts for Fabbro",
+        "toolCallId": "toolu_det_mem_answer"
+      },
+      "response": {
+        "content": "You chose the second memory, so the conflict is closed and I can plan the posts on Monday and Friday. I published nothing before you answered."
+      }
+    }
+  ]
+}

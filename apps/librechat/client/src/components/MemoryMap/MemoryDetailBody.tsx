@@ -9,6 +9,7 @@ import { ProvenanceLine, TypeChip } from '../MemoryBrowser/MemoryCards';
 import { cleanMemoryText } from '../MemoryBrowser/text';
 import type { MemoryItem } from '../MemoryBrowser/types';
 import { useMapMemory } from './useMemoryMap';
+import { themeLabel } from './types';
 import type { MemoryDetail } from './types';
 
 const ROW =
@@ -98,7 +99,9 @@ export default function MemoryDetailBody({
         {detail.theme ? (
           <div className={ROW}>
             <dt className="text-text-secondary">{localize('com_memory_map_detail_theme')}</dt>
-            <dd className="break-words">{detail.theme.name}</dd>
+            <dd className="break-words">
+              {themeLabel(detail.theme.name, localize('com_memory_map_other_theme'))}
+            </dd>
           </div>
         ) : null}
         <div className={ROW}>

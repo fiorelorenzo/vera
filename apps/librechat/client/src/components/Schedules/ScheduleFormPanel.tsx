@@ -53,6 +53,8 @@ import { useChatProjectPicker } from './useScheduleProjects';
 import { hidesFavorite } from '~/components/Nav/Favorites/voiceFavorites';
 import { VariableEditor } from '~/components/Variables';
 import ScheduleMCPRecovery from './ScheduleMCPRecovery';
+import { SCHEDULE_TEMPLATES } from './templates';
+import type { ScheduleTemplate } from './templates';
 import { PageSidePanel } from '~/components/PageShell';
 import { SettingRow } from '~/components/TenantSettings/ui';
 import { rotateWeekFrom } from '~/utils/clock';
@@ -217,6 +219,7 @@ export default function ScheduleFormPanel({
   const [mcpRecoveryOutcomes, setMCPRecoveryOutcomes] = useState<
     ReturnType<typeof scheduleMCPErrorOutcomes>
   >([]);
+  const [pickedTemplate, setPickedTemplate] = useState<string | null>(null);
 
   const {
     control,
@@ -267,6 +270,31 @@ export default function ScheduleFormPanel({
         .map((agent) => ({ label: agent.name || agent.id, value: agent.id })),
     [agents, startupConfig, schedule?.agent_id],
   );
+  /** The installation's assistant voice: the start voice of `/api/config`, the one a template always runs on when the voice picker is off. */
+  const startAgentId = startupConfig?.modelSpecs?.list.find((spec) => spec.default === true)?.preset
+    ?.agent_id;
+
+  /** A ready task fills the name, the words, the frequency and the time. Its voice is the start voice; with the picker on, a voice the person already
+   *  chose stays. A voice the list does not offer (not loaded, or not theirs to use) is left alone rather than set to a name the picker cannot show. */
+  const applyTemplate = (template: ScheduleTemplate) => {
+    const fill = { shouldDirty: true, shouldValidate: true } as const;
+    const voice =
+      startupConfig?.voicePicker === false ? startAgentId : selectedAgentId || startAgentId;
+    setValue('name', localize(template.name), fill);
+    setValue('prompt', localize(template.prompt), fill);
+    if (voice && agentItems.some((item) => item.value === voice)) {
+      setValue('agent_id', voice, fill);
+    }
+    const { cadence } = template;
+    if (!isCronCadence(cadence)) {
+      setValue('frequency', cadence.frequency, fill);
+      setValue('hour', cadence.hour, fill);
+      setValue('minute', cadence.minute, fill);
+      setValue('daysOfWeek', cadence.daysOfWeek ?? DEFAULT_WEEKLY_DAYS, fill);
+    }
+    setPickedTemplate(template.id);
+  };
+
   const agentNames = useMemo(
     () => Object.fromEntries((agents ?? []).map((agent) => [agent.id, agent.name || agent.id])),
     [agents],
@@ -644,6 +672,43 @@ export default function ScheduleFormPanel({
             navigate(`/c/new?agent_id=${encodeURIComponent(ownerId)}`);
           }}
         />
+        {schedule == null && prefill == null ? (
+          <section aria-labelledby="schedule-templates-label" data-testid="schedule-templates">
+            <p id="schedule-templates-label" className="text-text-primary mb-2 text-sm font-medium">
+              {localize('com_ui_schedule_tpl_heading')}
+            </p>
+            <ul className="grid gap-2 sm:grid-cols-2">
+              {SCHEDULE_TEMPLATES.map((template) => (
+                <li key={template.id}>
+                  <button
+                    type="button"
+                    aria-pressed={pickedTemplate === template.id}
+                    data-testid={`schedule-template-${template.id}`}
+                    onClick={() => applyTemplate(template)}
+                    className={cn(
+                      'border-border-light hover:bg-surface-hover duration-motion-fast flex min-h-11 w-full flex-col justify-center rounded-lg border px-3 py-1.5 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2',
+                      pickedTemplate === template.id &&
+                        'border-border-medium bg-surface-active-alt',
+                    )}
+                  >
+                    <span className="text-text-primary text-sm font-medium">
+                      {localize(template.name)}
+                    </span>
+                    <span className="text-text-secondary text-xs">
+                      {describeCadence(
+                        template.cadence,
+                        localize,
+                        locale,
+                        prefersMeridiem,
+                        weekStartsOn,
+                      )}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
         <div className="divide-border-light divide-y">
           <SettingRow label={localize('com_ui_name')} htmlFor="schedule-name">
             <Input

@@ -1,0 +1,22 @@
+{
+  "id": "memory-correct",
+  "voice": "remembering",
+  "text": "[det:memory-correct] the Fabbro posting slot is Tuesday only now, the earlier notes no longer hold",
+  "decisions": [],
+  "expect": {
+    "cards": [],
+    "mcpCalls": [
+      { "server": "memories", "tool": "recall", "arguments": { "query": "Fabbro social posts schedule" } },
+      {
+        "server": "memories",
+        "tool": "correct_memory",
+        "arguments": {
+          "memory_ids": ["3f2a1c40-7b1e-4d0a-9a51-0c11aa000001", "3f2a1c40-7b1e-4d0a-9a51-0c11aa000002"],
+          "text": "As of 19 December 2026, the client Fabbro gets social posts on Tuesday only",
+          "reason": "the posting slot changed to Tuesday only"
+        }
+      }
+    ],
+    "finalTextIncludes": "can be restored from the Maintenance tab"
+  }
+}

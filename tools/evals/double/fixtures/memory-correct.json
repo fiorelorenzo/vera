@@ -1,0 +1,52 @@
+{
+  "fixtures": [
+    {
+      "match": {
+        "userMessage": "[det:memory-correct] the Fabbro posting slot is Tuesday only now, the earlier notes no longer hold",
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_cor_recall",
+            "name": "recall_mcp_memories",
+            "arguments": {
+              "query": "Fabbro social posts schedule"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:memory-correct] the Fabbro posting slot is Tuesday only now, the earlier notes no longer hold",
+        "toolCallId": "toolu_det_cor_recall"
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_cor_fix",
+            "name": "correct_memory_mcp_memories",
+            "arguments": {
+              "memory_ids": [
+                "3f2a1c40-7b1e-4d0a-9a51-0c11aa000001",
+                "3f2a1c40-7b1e-4d0a-9a51-0c11aa000002"
+              ],
+              "text": "As of 19 December 2026, the client Fabbro gets social posts on Tuesday only",
+              "reason": "the posting slot changed to Tuesday only"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:memory-correct] the Fabbro posting slot is Tuesday only now, the earlier notes no longer hold",
+        "toolCallId": "toolu_det_cor_fix"
+      },
+      "response": {
+        "content": "Recorded: Fabbro gets posts on Tuesday only. The two earlier memories are invalidated and can be restored from the Maintenance tab."
+      }
+    }
+  ]
+}

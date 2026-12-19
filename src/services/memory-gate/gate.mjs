@@ -20,6 +20,10 @@
 // A recall (the MCP tool or REST) that does not say `prefer_observations` gets `true`: a raw fact an observation already covers
 // is dropped from the answer, so a model reads one memory where it read the fact and its observation; a caller that sets it keeps its value.
 //
+// With the cleanup's conflict records (`conflicts`, `conflicts.mjs`) the gate also marks, in code, every recall result (MCP or REST) whose memory is in an open conflict, with the
+// question and the conflict's id (`conflict-marks.mjs`), and adds two tools to every mount's `tools/list` that it answers itself, never forwarded: `answer_memory_conflict` and
+// `correct_memory` (`gate-tools.mjs`). A call of them goes alone, not in a batch.
+//
 // The first request the gate sees for a bank (since it started) that is a write, or for a bank Hindsight already has, waits for Memory Defense to
 // be on for it: the bank's config is read and, when the policy is not there, written, with the gate's own key. A person's bank is made
 // by Hindsight on their first write without it, and the gate is the one place every write passes on the devbox and on compose alike. A read of a
@@ -34,6 +38,8 @@ import { KEY_PATTERN, KeyError, createKey, listKeys, lookupKey, revokeKey } from
 import { bankClient } from "./cleanup.mjs";
 import { answerConflict, listOpenConflicts, listSettledConflicts, undoSettled } from "./conflicts.mjs";
 import { PAUSED_MESSAGE } from "./pause.mjs";
+import { hasOpenConflicts, markRecall, markToolResult } from "./conflict-marks.mjs";
+import { GATE_TOOLS, GATE_TOOL_NAMES, runGateTool } from "./gate-tools.mjs";
 
 const TAG = /^[a-z][a-z0-9-]*:[a-z0-9][a-z0-9._-]*$/;
 const MAX_BODY = 10 * 1024 * 1024;
@@ -137,26 +143,32 @@ function takeAgent(params) {
   return typeof agent === "string" && agent !== "" ? agent : undefined;
 }
 
+/** The tags a call of `name` carries: the caller's and, for the head, those of the voice it says is calling (`voices(agent)`); a write of an agent that is no voice is refused. */
+function tagsFor(caller, agent, name, voices, rpcId) {
+  if (caller.head !== true || agent === undefined || !voices) return caller.tags;
+  const own = voices(agent);
+  if (own === null) {
+    if (!READ_TOOL.test(String(name))) throw new Refusal(403, "memory gate: this agent is not a voice of the tenant, so what it writes could not be tagged with its client", rpcId);
+    return caller.tags;
+  }
+  return union(caller.tags, own);
+}
+
 /**
  * Refuses a destructive or foreign-bank tool call in an MCP body and tags the writes in it; returns the body to forward. The tags are the caller's and, for the
  * head, those of the voice it says is calling (`voices(agent)`: the tags, or null for an agent that is not a voice of a tenant that has client voices, whose writes
  * are refused since they could not be tagged).
+ *
+ * `recalls`, when given, is filled with the id of each recall in the body and whether the gate asked for the sources of its observations (`sources()` says whether the bank has an
+ * open conflict, which is when a recall needs them to be marked) and must take them out of the answer.
  */
-function guardMcp(json, bank, caller, voices) {
+function guardMcp(json, bank, caller, voices, recalls = null, sources = () => false) {
   for (const message of messagesOf(json)) {
     if (!message || typeof message !== "object" || message.method !== "tools/call") continue;
     const params = message.params;
     const name = params?.name;
     const agent = takeAgent(params);
-    let tags = caller.tags;
-    if (caller.head === true && agent !== undefined && voices) {
-      const own = voices(agent);
-      if (own === null) {
-        if (!READ_TOOL.test(String(name))) throw new Refusal(403, "memory gate: this agent is not a voice of the tenant, so what it writes could not be tagged with its client", message.id ?? null);
-      } else {
-        tags = union(tags, own);
-      }
-    }
+    const tags = tagsFor(caller, agent, name, voices, message.id ?? null);
     if (DENIED_TOOLS.has(name)) throw new Refusal(403, `memory gate: ${name} is not available through the gate`, message.id ?? null);
     const args = params?.arguments;
     if (args && typeof args === "object") {
@@ -165,7 +177,14 @@ function guardMcp(json, bank, caller, voices) {
       }
       if (TAGGED_TOOLS.has(name) && tags.length > 0) args.tags = union(Array.isArray(args.tags) ? args.tags : [], tags);
       else if (name === "update_memory" && tags.length > 0 && Array.isArray(args.tags)) args.tags = union(args.tags, tags);
-      else if (name === "recall" && !("prefer_observations" in args)) args.prefer_observations = true;
+      else if (name === "recall") {
+        if (!("prefer_observations" in args)) args.prefer_observations = true;
+        if (recalls && message.id !== undefined) {
+          const ask = !("include_source_facts" in args) && sources();
+          if (ask) args.include_source_facts = true;
+          recalls.set(message.id, ask);
+        }
+      }
     } else if (TAGGED_TOOLS.has(name) && tags.length > 0) {
       params.arguments = { tags };
     }
@@ -211,15 +230,36 @@ function flagErrorResult(message) {
   return false;
 }
 
-/** The JSON-RPC payload (one message or a batch) with every error-status tool result flagged; null when nothing changed. */
-function flagErrorResults(json) {
+/**
+ * One answer message made what the gate gives its caller: an error-status tool result flagged, the gate's own tools after Hindsight's on the last page of a tool list
+ * (`rewrite.tools`), a recall result marked with its open conflicts (`rewrite.recalls`: the ids of the recalls of the request, each with whether the gate asked for the sources
+ * of its observations and takes them out, and `rewrite.mark`, the conflict records of the bank). Returns whether it changed anything.
+ */
+function rewriteMessage(message, rewrite) {
+  let changed = flagErrorResult(message);
+  const result = message?.result;
+  if (!result || typeof result !== "object") return changed;
+  if (rewrite.tools && Array.isArray(result.tools) && result.nextCursor === undefined) {
+    const present = new Set(result.tools.map((tool) => tool?.name));
+    for (const tool of GATE_TOOLS) {
+      if (present.has(tool.name)) continue;
+      result.tools.push(structuredClone(tool));
+      changed = true;
+    }
+  }
+  if (rewrite.mark && message.id !== undefined && rewrite.recalls.has(message.id) && markToolResult(result, rewrite.mark.store, rewrite.mark.bank, { stripSources: rewrite.recalls.get(message.id) })) changed = true;
+  return changed;
+}
+
+/** The JSON-RPC payload (one message or a batch) rewritten by `rewriteMessage`; null when nothing changed. */
+function rewriteResults(json, rewrite) {
   let changed = false;
-  for (const message of messagesOf(json)) if (flagErrorResult(message)) changed = true;
+  for (const message of messagesOf(json)) if (rewriteMessage(message, rewrite)) changed = true;
   return changed ? json : null;
 }
 
-/** An SSE event with its `data:` payload rewritten when it carries an error-status tool result; the event text otherwise. */
-function rewriteSseEvent(event) {
+/** An SSE event with its `data:` payload rewritten when it carries a result the gate changes; the event text otherwise. */
+function rewriteSseEvent(event, rewrite) {
   const lines = event.split(/\r?\n/);
   const data = lines.filter((l) => l.startsWith("data:")).map((l) => l.slice(5).replace(/^ /, ""));
   if (data.length === 0) return event;
@@ -229,7 +269,7 @@ function rewriteSseEvent(event) {
   } catch {
     return event;
   }
-  const flagged = flagErrorResults(json);
+  const flagged = rewriteResults(json, rewrite);
   if (flagged === null) return event;
   return [...lines.filter((l) => !l.startsWith("data:")), `data: ${JSON.stringify(flagged)}`].join("\n");
 }
@@ -290,7 +330,7 @@ function reply(res, status, body) {
  * `themes`, when given, is the catalogue the cleanup keeps (`createThemeStore`): `/themes/<bank>` answers the themes with their names, aliases and counts and `/themes/<bank>/members` which
  * theme each entity spelling and memory belongs to, to the head's key on the loopback listener only, GET only. The gate never writes it, and it reaches nothing of Hindsight.
  *
- * `conflicts`, when given, is the conflict store the cleanup keeps (`createConflictStore`): `/conflicts/<bank>` answers an archive's open questions (a page, most behaviour-changing first) and what the
+ * `conflicts`, when given, is the conflict store the cleanup keeps (`createConflictStore`, `cleanup.conflicts`): the gate marks recall results that are in an open conflict and offers and answers `answer_memory_conflict` and `correct_memory` (`gate-tools.mjs`), and `/conflicts/<bank>` answers an archive's open questions (a page, most behaviour-changing first) and what the
  * cleanup settled this week, `POST /conflicts/<bank>/<id>/answer` takes the person's answer (`answerConflict`: the losing memory is invalidated, the confirmed one stored) and `POST /conflicts/<bank>/<id>/undo`
  * puts back what the cleanup invalidated, to the head's key only. Which person may ask for which archive is the head's to decide (the group archive's questions are for administrators); the gate holds the bank the head names.
  *
@@ -486,6 +526,30 @@ export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headK
     throw new Refusal(405, "memory gate: keys are listed with GET, made with POST and revoked with DELETE");
   }
 
+  /**
+   * A call of one of the gate's own tools (`gate-tools.mjs`), answered here with its JSON-RPC response and never forwarded; null when the body holds none. The tool acts on the bank in the
+   * URL, with Memory Defense on for it first when the bank exists (the correction stores a memory, and a tool never names a memory of a bank that does not), and the voice that
+   * calls it gives the correction its tags as for any write.
+   */
+  async function ownTool(json, target, caller) {
+    const calls = messagesOf(json).filter((m) => m && typeof m === "object" && m.method === "tools/call" && GATE_TOOL_NAMES.has(m.params?.name));
+    if (calls.length === 0) return null;
+    if (Array.isArray(json)) throw new Refusal(400, "memory gate: a call of the gate's own tools goes alone, not in a batch", calls[0].id ?? null);
+    const params = json.params;
+    const rpcId = json.id ?? null;
+    const agent = takeAgent(params);
+    const tags = tagsFor(caller, agent, params.name, voices, rpcId);
+    const args = params.arguments;
+    if (args && typeof args === "object") {
+      for (const key of ["bank_id", "bank"]) {
+        if (key in args && args[key] !== target.bank) throw new Refusal(403, "memory gate: a tool call may not name another bank", rpcId);
+      }
+    }
+    await defenseOn(target.bank, false);
+    const done = await runGateTool({ name: params.name, args, bank: target.bank, store: conflicts, call: bankClient({ hindsightUrl, hindsightKey, bank: target.bank }), tags, by: caller.head === true ? "chat" : "machine key", now });
+    return { jsonrpc: "2.0", id: rpcId, result: { content: [{ type: "text", text: done.text }], ...(done.isError ? { isError: true } : {}) } };
+  }
+
   async function handle(req, res) {
     const url = new URL(req.url, "http://gate.invalid");
     const cleanupPath = url.pathname.match(/^\/cleanup\/([^/]+)\/?$/);
@@ -508,6 +572,14 @@ export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headK
     let body = null;
     let inspectResult = false;
     let parsed = null;
+    /** What the answer is rewritten by (`rewriteMessage`), or null when the gate leaves it as Hindsight sent it. */
+    let rewrite = null;
+    /** A REST recall of a bank with conflict records: its answer is marked, and `strip` says the gate asked for the sources of observations. */
+    let restRecall = null;
+    const openConflicts = conflicts ? (() => {
+      let known;
+      return () => (known ??= hasOpenConflicts(conflicts, target.bank));
+    })() : () => false;
     if (method !== "GET" && method !== "HEAD" && method !== "DELETE") {
       body = await readBody(req);
       if (body.length > 0) {
@@ -522,16 +594,38 @@ export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headK
         if (method === "PATCH" && target.kind === "rest" && caller.bank !== undefined && /^\/memories\/[^/]+$/.test(target.rest) && json && typeof json === "object" && "state" in json) {
           throw new Refusal(403, "memory gate: only the head changes the state of a memory");
         }
-        json = target.kind === "mcp" ? (method === "POST" ? guardMcp(json, target.bank, caller, voices) : json) : guardRest(json, method, target.rest, caller.tags);
-        inspectResult = target.kind === "mcp" && method === "POST" && hasToolCall(json);
+        // A paused archive answers before anything is run, the gate's own tools included: nothing is read, saved or answered while the person has it off.
+        const pausedFirst = pauses?.isPaused(target.bank) ? pausedAnswer(target, method, json) : null;
+        if (pausedFirst !== null) return reply(res, pausedFirst.status, pausedFirst.body);
+        if (target.kind === "mcp" && method === "POST" && conflicts) {
+          const own = await ownTool(json, target, caller);
+          if (own !== null) return reply(res, 200, own);
+        }
+        const recalls = new Map();
+        json = target.kind === "mcp" ? (method === "POST" ? guardMcp(json, target.bank, caller, voices, conflicts ? recalls : null, openConflicts) : json) : guardRest(json, method, target.rest, caller.tags);
+        if (target.kind === "rest" && conflicts && method === "POST" && target.rest === "/memories/recall") {
+          restRecall = { strip: false };
+          if (json && typeof json === "object" && !Array.isArray(json) && openConflicts()) {
+            const include = json.include && typeof json.include === "object" ? json.include : {};
+            if (!("source_facts" in include)) {
+              json.include = { ...include, source_facts: {} };
+              restRecall.strip = true;
+            }
+          }
+        }
+        if (target.kind === "mcp" && method === "POST") {
+          const listsTools = conflicts && messagesOf(json).some((m) => m && typeof m === "object" && m.method === "tools/list");
+          if (listsTools || recalls.size > 0) rewrite = { tools: Boolean(listsTools), recalls, mark: conflicts && recalls.size > 0 ? { store: conflicts, bank: target.bank } : null };
+        }
+        inspectResult = target.kind === "mcp" && method === "POST" && (hasToolCall(json) || rewrite !== null);
         body = Buffer.from(JSON.stringify(json));
       }
     } else {
       req.resume();
     }
 
-    if (pauses?.isPaused(target.bank)) {
-      const paused = pausedAnswer(target, method, parsed);
+    if (body === null && pauses?.isPaused(target.bank)) {
+      const paused = pausedAnswer(target, method, null);
       if (paused !== null) return reply(res, paused.status, paused.body);
     }
 
@@ -541,7 +635,7 @@ export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headK
     for (const [name, value] of Object.entries(req.headers)) if (!NOT_FORWARDED.has(name)) headers[name] = value;
     headers.authorization = `Bearer ${hindsightKey}`;
     if (body !== null) headers["content-length"] = String(body.length);
-    if (inspectResult) headers["accept-encoding"] = "identity";
+    if (inspectResult || restRecall !== null) headers["accept-encoding"] = "identity";
     const basePath = upstream.pathname.replace(/\/+$/, "");
     const out = send({ protocol: upstream.protocol, hostname: upstream.hostname, port: upstream.port || undefined, method, path: `${basePath}${target.path}${url.search}`, headers });
     res.on("close", () => out.destroy());
@@ -549,10 +643,10 @@ export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headK
       const forwarded = {};
       for (const [name, value] of Object.entries(answer.headers)) if (!HOP_BY_HOP.has(name)) forwarded[name] = value;
       const type = String(answer.headers["content-type"] ?? "");
-      if (!inspectResult || answer.statusCode !== 200) {
+      if (!(inspectResult || restRecall !== null) || answer.statusCode !== 200) {
         res.writeHead(answer.statusCode ?? 502, forwarded);
         answer.pipe(res);
-      } else if (type.startsWith("text/event-stream")) {
+      } else if (restRecall === null && type.startsWith("text/event-stream")) {
         res.writeHead(answer.statusCode, forwarded);
         let pending = "";
         answer.setEncoding("utf8");
@@ -561,11 +655,11 @@ export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headK
           let end;
           while ((end = pending.search(/\r?\n\r?\n/)) !== -1) {
             const sep = pending.slice(end).match(/^\r?\n\r?\n/)[0];
-            res.write(rewriteSseEvent(pending.slice(0, end)) + sep);
+            res.write(rewriteSseEvent(pending.slice(0, end), rewrite ?? {}) + sep);
             pending = pending.slice(end + sep.length);
           }
         });
-        answer.on("end", () => res.end(pending === "" ? undefined : rewriteSseEvent(pending)));
+        answer.on("end", () => res.end(pending === "" ? undefined : rewriteSseEvent(pending, rewrite ?? {})));
         answer.on("error", () => res.destroy());
       } else if (type.startsWith("application/json")) {
         const parts = [];
@@ -574,7 +668,8 @@ export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headK
         answer.on("end", () => {
           let text = Buffer.concat(parts);
           try {
-            const flagged = flagErrorResults(JSON.parse(text.toString("utf8")));
+            const payload = JSON.parse(text.toString("utf8"));
+            const flagged = restRecall !== null ? (markRecall(payload, conflicts, target.bank, { stripSources: restRecall.strip }) ? payload : null) : rewriteResults(payload, rewrite ?? {});
             if (flagged !== null) text = Buffer.from(JSON.stringify(flagged));
           } catch { /* not JSON: forwarded as it came */ }
           forwarded["content-length"] = String(text.length);

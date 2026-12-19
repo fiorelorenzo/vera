@@ -9,6 +9,7 @@ import store from '~/store';
 import { cleanMemoryText } from '../MemoryBrowser/text';
 import { MIN_SEARCH_CHARS, useMapSearch } from './useMemoryMap';
 import { counted } from './words';
+import { themeLabel } from './types';
 import type { SearchAnswer } from './types';
 
 const DEBOUNCE_MS = 250;
@@ -42,6 +43,7 @@ function optionsOf(
     theme: (n: number) => string;
     entity: (n: number, theme: string | null) => string;
     memory: (theme: string | null) => string;
+    other: string;
   },
 ): Option[] {
   if (answer == null) return [];
@@ -50,7 +52,7 @@ function optionsOf(
       (theme): Option => ({
         id: `theme-${theme.id}`,
         group: 'themes',
-        title: theme.name,
+        title: themeLabel(theme.name, hint.other),
         hint: hint.theme(theme.memories),
         target: { kind: 'theme', theme },
       }),
@@ -60,7 +62,10 @@ function optionsOf(
         id: `entity-${entity.id}`,
         group: 'entities',
         title: entity.name,
-        hint: hint.entity(entity.mentions, entity.theme?.name ?? null),
+        hint: hint.entity(
+          entity.mentions,
+          entity.theme ? themeLabel(entity.theme.name, hint.other) : null,
+        ),
         target: {
           kind: 'entity',
           theme: entity.theme,
@@ -73,7 +78,7 @@ function optionsOf(
         id: `memory-${memory.id}`,
         group: 'memories',
         title: cleanMemoryText(memory.text),
-        hint: hint.memory(memory.theme?.name ?? null),
+        hint: hint.memory(memory.theme ? themeLabel(memory.theme.name, hint.other) : null),
         target: { kind: 'memory', memoryId: memory.id, theme: memory.theme, entity: memory.entity },
       }),
     ),
@@ -119,6 +124,7 @@ export default function MapSearch({
         entity: (n, theme) =>
           [theme, counted(localize, 'com_memory_map_memories', n, lang)].filter(Boolean).join(', '),
         memory: (theme) => theme ?? localize('com_memory_map_no_theme'),
+        other: localize('com_memory_map_other_theme'),
       }),
     [search.data, localize, lang],
   );
