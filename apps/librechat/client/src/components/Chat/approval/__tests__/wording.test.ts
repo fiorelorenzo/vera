@@ -1,7 +1,7 @@
 import it from '~/locales/it/translation.json';
 import en from '~/locales/en/translation.json';
 import { APPROVAL_DECLINED_FOR_MODEL, approvalDeclinedReason } from 'librechat-data-provider';
-import { approvalWording, declinedWording } from '../wording';
+import { approvalWording, declinedWording, fileApprovalWording } from '../wording';
 
 const localizeWith =
   (table: Record<string, string>) => (key: string, values?: Record<string, string | number>) =>
@@ -38,6 +38,34 @@ describe('approvalWording', () => {
 
   test('a call that is not an MCP tool is not reworded', () => {
     expect(approvalWording('bash_tool', servers, english)).toBeNull();
+  });
+});
+
+describe('fileApprovalWording', () => {
+  const italian = localizeWith(it as Record<string, string>) as never;
+  const english = localizeWith(en as Record<string, string>) as never;
+
+  test('a create_file says which file it writes, from the arguments as an object or as the stored JSON', () => {
+    const sentence = fileApprovalWording('create_file', { path: '/tmp/check.py' }, english);
+    expect(sentence).toContain('creates the file /tmp/check.py');
+    expect(sentence).toContain('has not happened yet');
+    expect(
+      fileApprovalWording('create_file', '{"path":"/tmp/check.py","content":"x"}', english),
+    ).toBe(sentence);
+  });
+
+  test('an edit_file says it changes the file, in Italian for an Italian UI', () => {
+    expect(fileApprovalWording('edit_file', { path: 'skills/a/SKILL.md' }, italian)).toContain(
+      'modifica il file skills/a/SKILL.md',
+    );
+  });
+
+  test('a long path is cut, and a call with no readable path or another tool is not reworded', () => {
+    const cut = fileApprovalWording('create_file', { path: `/tmp/${'a'.repeat(300)}` }, english);
+    expect(cut?.length).toBeLessThan(400);
+    expect(fileApprovalWording('create_file', '{not json', english)).toBeNull();
+    expect(fileApprovalWording('create_file', { content: 'x' }, english)).toBeNull();
+    expect(fileApprovalWording('bash_tool', { path: '/tmp/x' }, english)).toBeNull();
   });
 });
 

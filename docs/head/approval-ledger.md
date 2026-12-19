@@ -19,7 +19,8 @@ The decision on an approval card (approve, reject, edit, respond, with a reject 
   claimed (`approvals.resolve` won, the schedule fence is current), before the acknowledgement.
   One row per tool call of the card: user, conversation, pending action, tool call id, the tool
   as the agent holds it (`send_gmail_message_mcp_gws-personal`), the tool and server split on the
-  last `_mcp_`, agent, the response message id, the decision **as its code**, a reject's reason
+  last `_mcp_`, agent (the subagent when the pause is a subagent's call, which the SDK names in the payload's
+  `subagent.agent_id`; never the chat voice that delegated to it), the response message id, the decision **as its code**, a reject's reason
   cut to 500 characters, a `summary` and the time. The summary is drawn by code from the facts the card's band
   shows (`buildApprovalSummary`): recipient count and domains, an amount, a page host, a file name and size, and
   nothing else. **Never the arguments, the edited arguments, a message, a document, an address's local part or a
@@ -45,8 +46,11 @@ The decision on an approval card (approve, reject, edit, respond, with a reject 
   carry nothing. Nothing reads the line back and no gate depends on it, so a model or server that writes the same words
   gains nothing. Tests: the "note a person-approved call carries" block of `MCP.writeReceipts.spec.js`.
 - **A row exists for every tool call a card was drawn for**, MCP or not (`execute_code` too);
-  only an MCP call also gets an outcome (the receipts for a gated tool, write point 2b for any other the person
-  approved). A tool the policy allows has no card, so it has no row and no write.
+  an MCP call also gets an outcome (the receipts for a gated tool, write point 2b for any other the person
+  approved), and so does any other approved call: `createRun` reports each call of a finished batch
+  (`onToolCallSettled`) and `recordNativeCallOutcome` settles the row with `done`, or `failed` when the tool answered with an
+  error; the approved calls that are not MCP calls are kept in a second in-process map with the same bounds, so that
+  `takeApprovedCall` stays the MCP calls'. The row of a call waiting for an answer names the subagent too. A tool the policy allows has no card, so it has no row and no write.
 - **A ledger that cannot be written never blocks.** The decision write is bounded to 1 second (the
   bound the route already puts on the steering setup beside it) and the outcome write is not
   awaited at all; a

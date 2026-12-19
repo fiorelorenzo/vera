@@ -1083,6 +1083,8 @@
   "com_ui_approval_review_first": "Apri la revisione per vedere cosa verrà eseguito prima di decidere.",
   "com_ui_approval_write_title": "Modifica in {{0}}",
   "com_ui_approval_write_text": "Questa azione cambia qualcosa in {{0}} e non è ancora avvenuta. Approva per lasciarla passare, modifica prima i dettagli se sono quasi giusti, oppure rifiuta per fermarla.",
+  "com_ui_approval_create_file_text": "Questa azione crea il file {{0}} e non è ancora avvenuta. Approva per lasciarla passare, modifica prima i dettagli se sono quasi giusti, oppure rifiuta per fermarla.",
+  "com_ui_approval_edit_file_text": "Questa azione modifica il file {{0}} e non è ancora avvenuta. Approva per lasciarla passare, modifica prima i dettagli se sono quasi giusti, oppure rifiuta per fermarla.",
   "com_ui_approval_group_shared": "Quello che viene salvato qui è condiviso con tutti su questa installazione, non solo con te.",
   "com_ui_approval_declined": "Hai risposto no a questa azione nella chat. Non è stata eseguita.",
   "com_ui_approval_declined_note": "Hai risposto no a questa azione nella chat e hai aggiunto: \"{{0}}\". Non è stata eseguita.",

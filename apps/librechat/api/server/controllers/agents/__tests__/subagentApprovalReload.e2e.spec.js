@@ -49,11 +49,20 @@ jest.mock('~/models', () => ({
   })),
 }));
 
+const mockChildHasVoice = { current: true };
+
 /** The lookups the ledger page makes for names: the person, the voice and whether the conversation can be opened. */
 const mockFound = (rows) => ({ select: () => ({ lean: async () => rows }) });
 jest.mock('~/db/models', () => ({
   User: { find: () => mockFound([{ _id: 'subagent-reload-e2e-user', name: 'Ada' }]) },
-  Agent: { find: () => mockFound([{ id: 'agent-e2e', name: 'Seaview' }]) },
+  /** The run's voice, and the subagent's own: the log names the one that made the call. A child with no entry falls back to the run's. */
+  Agent: {
+    find: () =>
+      mockFound([
+        { id: 'agent-e2e', name: 'Seaview' },
+        ...(mockChildHasVoice.current ? [{ id: 'agent_worker', name: 'Harbour' }] : []),
+      ]),
+  },
   Conversation: { find: () => mockFound([]) },
 }));
 
@@ -401,11 +410,18 @@ describe('a subagent paused on an approval', () => {
         decision: null,
         state: 'pending',
         waiting: true,
-        voice: 'Seaview',
+        /** The voice that made the call, not the chat voice that delegated to it. */
+        voice: 'Harbour',
         conversation: { id: conversationId, exists: true },
       }),
     ]);
     expect(JSON.stringify(waitingLog.body)).not.toContain('/pages');
+
+    /** A subagent that is no voice of its own leaves the row with the run's voice, never with none. */
+    mockChildHasVoice.current = false;
+    const unnamedLog = await request(app).get('/api/approvals/ledger');
+    expect(unnamedLog.body.rows[0].voice).toBe('Seaview');
+    mockChildHasVoice.current = true;
 
     // --- One answer on that card resumes the child where it stopped; the call is no longer waiting. ---
     const answered = await request(app)

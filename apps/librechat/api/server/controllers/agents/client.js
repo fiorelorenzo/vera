@@ -266,6 +266,7 @@ const { withoutModelOverride } = require('~/server/services/tenantModel');
 const { getAccessibleMCPServers } = require('~/server/services/MCP');
 const BaseClient = require('~/app/clients/BaseClient');
 const { describeApprovalFiles } = require('~/server/services/mcpWorkspaceFiles');
+const { recordNativeCallOutcome } = require('~/server/services/approvalLedger');
 const { getMCPManager, getMCPServersRegistry } = require('~/config');
 const db = require('~/models');
 
@@ -277,6 +278,18 @@ const loadAgent = (params) =>
   });
 
 const MEMORY_INPUT_CHARS_PER_TOKEN = 8;
+
+/**
+ * Product patch: tells the approval ledger how a tool that is not an MCP call ended once the person approved it in a
+ * card (docs/head/approval-ledger.md). `createRun` reports each call of a finished batch to it.
+ *
+ * @param {string | undefined} userId
+ * @param {string | undefined} conversationId
+ */
+function approvedNativeCallOutcomeRecorder(userId, conversationId) {
+  return ({ toolCallId, toolName, failed }) =>
+    recordNativeCallOutcome({ userId, conversationId, toolCallId, toolName, failed });
+}
 
 function normalizeEventActorContextMeta(contextMeta) {
   if (contextMeta == null) {
@@ -5215,6 +5228,10 @@ class AgentClient extends BaseClient {
             },
             require('~/server/services/Schedules').recordMCPToolAuthFailure,
           ),
+          onToolCallSettled: approvedNativeCallOutcomeRecorder(
+            this.options.req?.user?.id,
+            this.conversationId,
+          ),
           agents,
           // Conversation-stable identity for the e2e run hook; a resumed run
           // carries no messages, so history cannot identify the conversation.
@@ -6033,6 +6050,10 @@ class AgentClient extends BaseClient {
             tenantId: this.options.req?.user?.tenantId,
           },
           require('~/server/services/Schedules').recordMCPToolAuthFailure,
+        ),
+        onToolCallSettled: approvedNativeCallOutcomeRecorder(
+          this.options.req?.user?.id,
+          this.conversationId,
         ),
         agents,
         conversationId: this.conversationId,

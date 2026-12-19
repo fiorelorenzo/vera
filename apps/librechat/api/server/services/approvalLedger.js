@@ -40,21 +40,25 @@ const APPROVED_CALL_TTL_MS = 60 * 60 * 1000;
 const MAX_APPROVED_CALLS = 500;
 /** @type {Map<string, number>} call key -> when the entry expires */
 const approvedCalls = new Map();
+/**
+ * The same for a tool that is not an MCP call (`create_file`, a code run): the run reports its end when its batch finishes
+ * (`recordNativeCallOutcome`), where an MCP call tells the ledger itself as it runs. Kept apart so that `takeApprovedCall` stays
+ * the MCP calls' and a native call's entry is spent only by its own outcome.
+ * @type {Map<string, number>}
+ */
+const approvedNativeCalls = new Map();
 
 const approvedCallKey = (userId, conversationId, toolCallId) =>
   JSON.stringify([String(userId), String(conversationId), String(toolCallId)]);
 
-function rememberApprovedCall({ userId, conversationId, toolCallId }) {
+function rememberApprovedCall({ userId, conversationId, toolCallId }, calls = approvedCalls) {
   const now = Date.now();
-  for (const [key, expires] of approvedCalls) {
-    if (expires <= now || approvedCalls.size >= MAX_APPROVED_CALLS) {
-      approvedCalls.delete(key);
+  for (const [key, expires] of calls) {
+    if (expires <= now || calls.size >= MAX_APPROVED_CALLS) {
+      calls.delete(key);
     }
   }
-  approvedCalls.set(
-    approvedCallKey(userId, conversationId, toolCallId),
-    now + APPROVED_CALL_TTL_MS,
-  );
+  calls.set(approvedCallKey(userId, conversationId, toolCallId), now + APPROVED_CALL_TTL_MS);
 }
 
 /**
@@ -104,13 +108,13 @@ function takeApprovedFiles({ userId, conversationId, toolCallId }) {
  * @param {string} params.toolCallId
  * @returns {boolean}
  */
-function takeApprovedCall({ userId, conversationId, toolCallId }) {
+function takeApprovedCall({ userId, conversationId, toolCallId }, calls = approvedCalls) {
   if (!userId || !conversationId || !toolCallId) {
     return false;
   }
   const key = approvedCallKey(userId, conversationId, toolCallId);
-  const expires = approvedCalls.get(key);
-  approvedCalls.delete(key);
+  const expires = calls.get(key);
+  calls.delete(key);
   return expires !== undefined && expires > Date.now();
 }
 
@@ -165,12 +169,26 @@ const splitToolName = (name) => {
 };
 
 /**
+ * The agent that raised a pause: the subagent when the SDK says the call is one of a subagent's (`payload.subagent.agent_id`, a
+ * pause bridged to the parent conversation), otherwise the run's own agent. The chat voice that delegated is not the one that made the
+ * call, so it is never recorded in its place.
+ *
+ * @param {object} payload
+ * @param {string} [runAgentId] the agent of the run the pause belongs to
+ * @returns {string | undefined}
+ */
+function pauseAgentId(payload, runAgentId) {
+  const subagentId = payload?.subagent?.agent_id;
+  return typeof subagentId === 'string' && subagentId !== '' ? subagentId : runAgentId || undefined;
+}
+
+/**
  * @param {object} params
  * @param {string} params.userId The person who decided
  * @param {string} params.conversationId
  * @param {object} params.pendingAction The action the card belonged to
  * @param {Array<{ tool_call_id: string, decision: string, reason?: string }>} params.decisions
- * @param {string} [params.agentId]
+ * @param {string} [params.agentId] The agent of the run; a pause a subagent raised is recorded under that subagent
  */
 async function recordApprovalDecisions({
   userId,
@@ -187,6 +205,7 @@ async function recordApprovalDecisions({
     (Array.isArray(decisions) ? decisions : []).map((d) => [d?.tool_call_id, d]),
   );
   const decidedAt = new Date();
+  const ownerId = pauseAgentId(payload, agentId);
   const rows = [];
   for (const request of payload.action_requests) {
     const resolution = byCall.get(request.tool_call_id);
@@ -196,15 +215,25 @@ async function recordApprovalDecisions({
     /** What the resume route does with an unrecognized decision: it rejects (`toSdkDecision`). */
     const decision = CODES.has(resolution.decision) ? resolution.decision : 'reject';
     const named = splitToolName(request.name);
-    if (named.server != null && (decision === 'approve' || decision === 'edit')) {
-      /** The call is about to run: whoever runs it tells the ledger how it ended (`takeApprovedCall`). */
-      rememberApprovedCall({ userId, conversationId, toolCallId: request.tool_call_id });
-      rememberApprovedFiles({
-        userId,
-        conversationId,
-        toolCallId: request.tool_call_id,
-        files: request.files,
-      });
+    if (decision === 'approve' || decision === 'edit') {
+      /**
+       * The call is about to run: whoever runs it tells the ledger how it ended. An MCP call does as it runs (`takeApprovedCall`),
+       * any other tool when its batch ends (`recordNativeCallOutcome`).
+       */
+      if (named.server == null) {
+        rememberApprovedCall(
+          { userId, conversationId, toolCallId: request.tool_call_id },
+          approvedNativeCalls,
+        );
+      } else {
+        rememberApprovedCall({ userId, conversationId, toolCallId: request.tool_call_id });
+        rememberApprovedFiles({
+          userId,
+          conversationId,
+          toolCallId: request.tool_call_id,
+          files: request.files,
+        });
+      }
     }
     /** Required here, like `GenerationJobManager` below: the write path loads with every MCP call. */
     const { buildApprovalSummary } = require('@librechat/api');
@@ -216,7 +245,7 @@ async function recordApprovalDecisions({
       toolCallId: request.tool_call_id,
       name: request.name,
       ...named,
-      ...(agentId && { agentId }),
+      ...(ownerId && { agentId: ownerId }),
       ...(pendingAction.responseMessageId && { messageId: pendingAction.responseMessageId }),
       decision,
       ...(summary && { summary }),
@@ -272,6 +301,34 @@ async function recordApprovalOutcome({ userId, conversationId, toolCallId, outco
 }
 
 /**
+ * How a tool that is not an MCP call ended, once the person approved it in a card: an MCP call tells the ledger itself, as it runs
+ * (`_call` and the write receipts), but a native tool (`create_file`, a code run) has no such hook, so the run reports each call of a
+ * finished batch here. A call nobody approved in a card is not in the ledger and is left alone.
+ *
+ * @param {object} params
+ * @param {string} params.userId
+ * @param {string} params.conversationId
+ * @param {string} params.toolCallId
+ * @param {string} params.toolName
+ * @param {boolean} params.failed the tool answered with an error
+ * @returns {Promise<boolean>} whether an outcome was recorded
+ */
+async function recordNativeCallOutcome({ userId, conversationId, toolCallId, toolName, failed }) {
+  if (typeof toolName !== 'string' || splitToolName(toolName).server != null) {
+    return false;
+  }
+  if (!takeApprovedCall({ userId, conversationId, toolCallId }, approvedNativeCalls)) {
+    return false;
+  }
+  return recordApprovalOutcome({
+    userId,
+    conversationId,
+    toolCallId,
+    outcome: failed ? 'failed' : 'done',
+  });
+}
+
+/**
  * The calls the viewer's own runs are paused on right now, nobody has answered yet: one entry per paused call of every live pending
  * tool approval, read from the job store, the one place that holds a pause until it is answered (the ledger itself only learns of a call
  * when it is decided). A run a person stopped, an answered pause and one past its expiry are not listed by the store as active, so nothing
@@ -280,7 +337,7 @@ async function recordApprovalOutcome({ userId, conversationId, toolCallId, outco
  * @param {object} params
  * @param {string} params.viewerId
  * @param {string} [params.tenantId]
- * @returns {Promise<Array<{ conversationId: string, actionId: string, toolCallId: string, name: string, agentId?: string, since: Date }>>}
+ * @returns {Promise<Array<{ conversationId: string, actionId: string, toolCallId: string, name: string, agentId?: string, runAgentId?: string, since: Date }>>}
  */
 async function listWaitingCalls({ viewerId, tenantId }) {
   try {
@@ -306,7 +363,8 @@ async function listWaitingCalls({ viewerId, tenantId }) {
           actionId: pendingAction.actionId,
           toolCallId: request.tool_call_id,
           name: request.name,
-          agentId: job.metadata.agent_id,
+          agentId: pauseAgentId(pendingAction.payload, job.metadata.agent_id),
+          runAgentId: job.metadata.agent_id,
           since: new Date(pendingAction.createdAt),
         });
       }
@@ -384,9 +442,10 @@ async function listApprovalLedger({ viewerId, tenantId, canReadAll, state, q, cu
   ];
   const agentIds = [
     ...new Set(
-      [...page.rows.map((row) => row.agentId), ...listedWaiting.map((call) => call.agentId)].filter(
-        Boolean,
-      ),
+      [
+        ...page.rows.map((row) => row.agentId),
+        ...listedWaiting.flatMap((call) => [call.agentId, call.runAgentId]),
+      ].filter(Boolean),
     ),
   ];
   const ownConversationIds = [
@@ -434,7 +493,11 @@ async function listApprovalLedger({ viewerId, tenantId, canReadAll, state, q, cu
         reason: null,
         waiting: true,
         who: { name: userName.get(viewer) ?? null, own: true },
-        voice: (call.agentId && voiceName.get(call.agentId)) || null,
+        /** A subagent that is no voice of its own leaves the row with the voice of the run it belongs to, never with none. */
+        voice:
+          (call.agentId && voiceName.get(call.agentId)) ||
+          (call.runAgentId && voiceName.get(call.runAgentId)) ||
+          null,
         conversation: { id: call.conversationId, exists: true },
       };
     });
@@ -471,6 +534,7 @@ async function listApprovalLedger({ viewerId, tenantId, canReadAll, state, q, cu
 module.exports = {
   recordApprovalDecisions,
   recordApprovalOutcome,
+  recordNativeCallOutcome,
   listApprovalLedger,
   takeApprovedCall,
   takeApprovedFiles,

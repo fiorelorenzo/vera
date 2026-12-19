@@ -71,6 +71,16 @@ The gap: a voice's mount list and `deny` list only decided which tools the model
   gives it. The hook abstains, so the call goes to the policy as before, for a name that does not look like an MCP tool
   (built-ins are never refused, so no list of them is kept), for a call from an agent the run has not seen (a lazy
   subagent still unresolved), and when an agent mounts a whole server by marker. Spec: `hitl/unknownTool.spec.ts`.
+- **No approval card for a scratch file.** `create_file` and `edit_file` are LibreChat's skill authoring tools: a path under
+  `skills/` writes a skill, and any other path goes to the code environment, which a Vera voice does not have (its files and
+  scripts are the workspace's, `docs/servers/workspace.md`). A voice used them to write a throwaway script instead of
+  `write_mcp_workspace`, and the owner was asked to approve a call nobody could explain. The same hook answers `deny` at
+  once for either tool when the path is not a skill file and the calling agent holds the workspace's `write_mcp_workspace`
+  or `edit_mcp_workspace`, or has no code environment at all (the call could only fail). The model reads that the tool only
+  writes skill files and, when the agent holds them, which workspace tool to use; the tools stay offered, so a skill is still
+  authored with them, and a skill path keeps the decision the policy gives it. The agent that makes the call is judged by its
+  own tools, so a client voice running as a subagent is refused even when the chat voice that delegated holds no workspace.
+  An agent with a code environment and no workspace keeps the policy's decision for a sandbox path, and the card of a `create_file` or `edit_file` that is asked says in one sentence which file it writes, in the person's language (`fileApprovalWording`, `client/src/components/Chat/approval/wording.ts`), not the English text the model was told. Specs: `hitl/unknownTool.spec.ts`, `wording.test.ts`.
 - **Failure behaviour**: if the re-check read fails, only that batch's MCP names are refused.
   Non-MCP and action tools are untouched.
 - **Not covered**: the Assistants `processRequiredActions` path. It is unreachable while only
