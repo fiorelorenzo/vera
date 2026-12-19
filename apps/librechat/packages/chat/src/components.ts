@@ -355,6 +355,7 @@ export {
   attachmentSalience,
   isTextAttachment,
   isImageAttachment,
+  isModelViewAttachment,
   renderAttachmentKey,
   isInternalSandboxArtifact,
 } from './components/parts/attachmentTypes';

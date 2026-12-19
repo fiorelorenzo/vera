@@ -143,6 +143,11 @@ export const byEntrySalience = <T extends { attachment: TAttachment }>(a: T, b: 
  * filepath needed to render via `<Image>`. Without width/height the image
  * cannot reserve layout space, so we fall back to the file card.
  */
+/** A picture an MCP tool returned for the model to look at (`modelView`, set by the head's tool-end callback):
+ *  drawn folded inside the card of the call it belongs to, never as an attachment of the answer. */
+export const isModelViewAttachment = (attachment: TAttachment): boolean =>
+  (attachment as { modelView?: boolean }).modelView === true;
+
 export const isImageAttachment = (attachment: TAttachment): boolean => {
   if (!attachment.filename) {
     return false;

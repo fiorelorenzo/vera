@@ -33,6 +33,7 @@ import {
   useExpandCollapse,
   ToolGroupHeader,
   ToolGroupBody,
+  isModelViewAttachment,
 } from '@librechat/chat/components';
 import type { TAttachment, TMessageContentParts } from 'librechat-data-provider';
 import type { ToolMeta } from '@librechat/chat';
@@ -122,6 +123,11 @@ export default function ToolCallGroup({
   const cancelLayoutReconcileRef = useRef<(() => void) | null>(null);
   const retainedForPendingApprovalRef = useRef(false);
 
+  /** A picture a tool showed the model is drawn only inside its own card, never hoisted under the group. */
+  const hoistedAttachments = useMemo(
+    () => (groupAttachments ?? []).filter((attachment) => !isModelViewAttachment(attachment)),
+    [groupAttachments],
+  );
   /** Re-keyed by tool-call id so each part's metadata sees only its own
    *  attachments: `groupAttachments` arrives flattened across the group. */
   const attachmentsByToolCallId = useMemo(
@@ -790,11 +796,11 @@ export default function ToolCallGroup({
           {!cardsHoistedAbove && browserAnchorIds != null && (
             <BrowserSessionCards anchorIds={browserAnchorIds} />
           )}
-          {groupAttachments && groupAttachments.length > 0 && (
+          {hoistedAttachments.length > 0 && (
             <>
-              <SearchVerticals attachments={groupAttachments} />
-              <AttachmentGroup attachments={groupAttachments} />
-              <MCPAppViews attachments={groupAttachments} />
+              <SearchVerticals attachments={hoistedAttachments} />
+              <AttachmentGroup attachments={hoistedAttachments} />
+              <MCPAppViews attachments={hoistedAttachments} />
             </>
           )}
         </div>

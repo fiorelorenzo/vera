@@ -27,6 +27,7 @@ import { hasToolParams } from '../../core/parts/params';
 import { useMessagePartsHost } from '../../react/host';
 import useRowHandoff from '../../react/parts/handoff';
 import useExpandCollapse from './useExpandCollapse';
+import { isModelViewAttachment } from './attachmentTypes';
 import { useToolPreparation } from './preparation';
 import { useFailedReveal } from './reveal';
 import { Reveal } from '../Reveal';
@@ -464,6 +465,8 @@ export default function ToolCall({
     return null;
   }
 
+  /** A hoisted card still keeps the pictures its tool showed the model: the hoist never draws them. */
+  const cardAttachments = hideAttachments ? attachments?.filter(isModelViewAttachment) : attachments;
   return (
     <Reveal ids={[toolCallId]}>
       {/* The live region gets a STABLE in-progress value: the streaming
@@ -564,10 +567,7 @@ export default function ToolCall({
           <ToolAuthWarning />
         </div>
       )}
-      {!hideAttachments &&
-        attachments != null &&
-        attachments.length > 0 &&
-        renderAttachments(attachments)}
+      {cardAttachments != null && cardAttachments.length > 0 && renderAttachments(cardAttachments)}
     </Reveal>
   );
 }

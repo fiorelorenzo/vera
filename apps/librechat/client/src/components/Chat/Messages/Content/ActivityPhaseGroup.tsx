@@ -34,6 +34,7 @@ import {
   EXPAND_TRANSITION,
   StreamingThoughtPeek,
   getMessageTimestamp,
+  isModelViewAttachment,
 } from '@librechat/chat/components';
 import type { TAttachment, TMessageContentParts } from 'librechat-data-provider';
 import type { RailHover } from '@librechat/chat/components';
@@ -695,12 +696,13 @@ export default function ActivityPhaseGroup({
    *  for this hoist — so without `SearchVerticals` here a phase containing a
    *  search would swallow its images, products and places instead of lifting
    *  them out of the fold. Mirrors `ToolCallGroup`'s own hoist. */
+  const hoisted = attachments?.filter((attachment) => !isModelViewAttachment(attachment));
   const media =
-    attachments != null && attachments.length > 0 ? (
+    hoisted != null && hoisted.length > 0 ? (
       <>
-        <SearchVerticals attachments={attachments} />
-        <AttachmentGroup attachments={attachments} />
-        <MCPAppViews attachments={attachments} />
+        <SearchVerticals attachments={hoisted} />
+        <AttachmentGroup attachments={hoisted} />
+        <MCPAppViews attachments={hoisted} />
       </>
     ) : null;
   if (!label && !isLive) {

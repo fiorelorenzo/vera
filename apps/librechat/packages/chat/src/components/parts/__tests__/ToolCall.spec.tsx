@@ -321,6 +321,18 @@ describe('ToolCall', () => {
       expect(screen.queryByTestId('attachment-group')).not.toBeInTheDocument();
     });
 
+    it('keeps a picture the tool showed the model in the card even when attachments are hoisted', () => {
+      const seen = { filename: 'plan.png', toolCallId: 'tool-view', modelView: true };
+      const other = { filename: 'report.pdf', toolCallId: 'tool-view' };
+
+      renderWithRecoil(
+        <ToolCall {...mockProps} attachments={[seen, other] as never} hideAttachments />,
+      );
+
+      const drawn = JSON.parse(screen.getByTestId('attachment-group').textContent ?? '[]');
+      expect(drawn.map((file: { filename: string }) => file.filename)).toEqual(['plan.png']);
+    });
+
     it('should render AttachmentGroup when hideAttachments is false explicitly', () => {
       const attachments = [
         {

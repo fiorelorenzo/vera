@@ -11,6 +11,7 @@ import {
   displayFilename,
   isImageAttachment,
   isInternalSandboxArtifact,
+  isModelViewAttachment,
   isTextAttachment,
   renderAttachmentKey,
 } from './attachmentTypes';
@@ -453,10 +454,6 @@ export default function Attachment({ attachment }: { attachment?: TAttachment })
   return <FileAttachment attachment={attachment} />;
 }
 
-/** A picture an MCP tool returned for the model to look at (`modelView`, set by the head's tool-end callback). */
-export const isModelViewImage = (attachment: TAttachment): boolean =>
-  (attachment as { modelView?: boolean }).modelView === true && isImageAttachment(attachment);
-
 /** The pictures a tool call showed the model, folded inside the call's card until the reader asks. */
 const ModelViewImages = memo(({ attachments }: { attachments: TAttachment[] }) => {
   const localize = useLocalize();
@@ -514,8 +511,8 @@ export function AttachmentGroup({ attachments: all }: { attachments?: TAttachmen
   if (!all || all.length === 0) {
     return null;
   }
-  const modelViewImages = all.filter(isModelViewImage);
-  const attachments = modelViewImages.length > 0 ? all.filter((a) => !isModelViewImage(a)) : all;
+  const modelViewImages = all.filter(isModelViewAttachment);
+  const attachments = modelViewImages.length > 0 ? all.filter((a) => !isModelViewAttachment(a)) : all;
 
   const fileAttachments: TAttachment[] = [];
   const imageAttachments: TAttachment[] = [];
