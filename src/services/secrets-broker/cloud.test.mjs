@@ -101,7 +101,7 @@ test("AWS refusing to make credentials is a recorded failure with no lease behin
   let down = true;
   const { f, sts } = fixture(t, (n) => (down ? { status: 403, text: "<ErrorResponse><Error><Code>AccessDenied</Code><Message>no</Message></Error></ErrorResponse>" } : { status: 200, text: stsAnswer(n) }));
   await assert.rejects(f.broker.issue(JOB(), { secret: "aws-role", reveal: true, ...ISSUE }), refused(502, "mint_failed"));
-  assert.deepEqual((await f.broker.list({ secret: "aws-role" })).leases, [], "a lease whose first use failed is not given");
+  assert.deepEqual((await f.broker.list({ secret: "aws-role" })).leases.map((lease) => lease.state), ["revoked"], "a lease whose first use failed is ended: nothing is left alive");
   const failed = f.auditText().trim().split("\n").map((line) => JSON.parse(line)).find((e) => e.outcome === "failed");
   assert.match(failed.detail.reason, /AccessDenied/);
   // A lease made without reveal whose use fails stays usable: the next use asks AWS again.
@@ -110,6 +110,63 @@ test("AWS refusing to make credentials is a recorded failure with no lease behin
   down = false;
   assert.equal(JSON.parse((await f.broker.use(JOB(), lease.id, ISSUE)).value).AccessKeyId, `ASIAFIXTURE${sts.calls.length}`);
   assert.ok(!heldKey(f));
+});
+
+/** An STS that holds each answer until `open()` is called, so a test has requests in flight. */
+function held() {
+  let open;
+  const gate = new Promise((resolve) => (open = resolve));
+  return { gate, open, answer: async (n) => (await gate, { status: 200, text: stsAnswer(n) }) };
+}
+
+test("one yes to one lease lends one lease even when several asks are in flight while STS answers, and the cap counts them", async (t) => {
+  const h = held();
+  const { f, sts } = fixture(t, h.answer);
+  await f.broker.approve({ person: OWNER, caller: JOB(), secret: "aws-ask", kind: "once" }, { label: "task panel" });
+  const asks = [1, 2, 3].map(() => f.broker.issue(JOB(), { secret: "aws-ask", reveal: true, ...ISSUE }));
+  const pending = Promise.allSettled(asks);
+  await new Promise((resolve) => setImmediate(resolve));
+  h.open();
+  const results = await pending;
+  assert.equal(results.filter((r) => r.status === "fulfilled").length, 1, "exactly one lease for the one yes");
+  for (const r of results.filter((x) => x.status === "rejected")) assert.ok(refused(409, "approval_required")(r.reason));
+  assert.equal(sts.calls.length, 1, "AWS was asked once");
+  // The cap is on leases made, not on leases whose credentials have arrived.
+  const h2 = held();
+  const second = fixture(t, h2.answer);
+  const burst = Promise.allSettled(Array.from({ length: 40 }, () => second.f.broker.issue(JOB(), { secret: "aws-user", reveal: true, ...ISSUE })));
+  await new Promise((resolve) => setImmediate(resolve));
+  h2.open();
+  const done = await burst;
+  assert.equal(done.filter((r) => r.status === "fulfilled").length, 32);
+  assert.equal(second.sts.calls.length, 32);
+});
+
+test("a lease given back, or a run ended, while STS is answering delivers no credentials and leaves nothing alive", async (t) => {
+  const h = held();
+  const { f, sts } = fixture(t, h.answer);
+  const token = (await f.broker.mintJob({ person: OWNER, job: "ws-0000000000b1", secrets: ["aws-user", "aws-role"] })).token;
+  const job = f.broker.jobCaller(token, OWNER);
+  // A use in flight when its holder gives the lease back.
+  const { lease } = await f.broker.issue(job, { secret: "aws-user", allowJob: true });
+  const use = f.broker.use(job, lease.id, ISSUE).catch((err) => err);
+  await new Promise((resolve) => setImmediate(resolve));
+  await f.broker.release(job, lease.id, ISSUE);
+  h.open();
+  assert.ok(refused(409, "lease_ended")(await use), "the credentials STS made are not delivered");
+  assert.equal((await f.broker.list({ secret: "aws-user" })).leases[0].uses, 0);
+  // A first use of an issue in flight when the run ends.
+  const h2 = held();
+  const other = fixture(t, h2.answer);
+  const token2 = (await other.f.broker.mintJob({ person: OWNER, job: "ws-0000000000b2", secrets: ["aws-role"] })).token;
+  const job2 = other.f.broker.jobCaller(token2, OWNER);
+  const issue = other.f.broker.issue(job2, { secret: "aws-role", reveal: true, allowJob: true }).catch((err) => err);
+  await new Promise((resolve) => setImmediate(resolve));
+  await other.f.broker.revokeJob("ws-0000000000b2", { label: "workspace run" });
+  h2.open();
+  assert.ok(refused(409, "lease_ended")(await issue));
+  assert.deepEqual((await other.f.broker.list({ state: "active" })).leases, []);
+  assert.deepEqual([sts.calls.length, other.sts.calls.length], [1, 1], "each exchange was made, and neither answer was delivered");
 });
 
 test("an aws key whose grant asks first is lent to a run against an approval and no other way", async (t) => {

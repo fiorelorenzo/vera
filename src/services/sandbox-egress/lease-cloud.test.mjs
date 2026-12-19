@@ -22,8 +22,8 @@ const JOB = (n) => `ws-${String(n).padStart(12, "0")}`;
 const NAMES = ["aws-role", "aws-user", "db-readonly", "db-writable"];
 
 /** The broker over HTTP with STS faked, the relay on a socket and a loopback port piped to it, as the container's entry makes it. */
-async function stack(t) {
-  const sts = fakeSts();
+async function stack(t, answer) {
+  const sts = fakeSts(answer);
   const f = makeBroker({ fetch: sts.fetch });
   addCloudSecrets(f);
   const server = createBrokerServer({ broker: f.broker, key: () => SERVICE_KEY, egressKey: () => EGRESS_KEY, jobsKey: () => JOBS_KEY });
@@ -131,6 +131,18 @@ test("an AWS client run through aws-config reads the credentials from a private 
   assert.equal(existsSync(file.trim()), false, "the profile is removed when the command ends");
 });
 
+test("when AWS refuses to make the credentials the run is told AWS's own code and nothing of the key, and no lease is left alive", async (t) => {
+  const s = await stack(t, () => ({ status: 403, text: "<ErrorResponse><Error><Code>AccessDenied</Code><Message>no</Message></Error></ErrorResponse>" }));
+  const token = await s.mint(JOB(6));
+  const out = await s.run(token, ["aws", "aws-role"]);
+  assert.equal(out.code, 1);
+  assert.equal(out.stdout, "");
+  assert.match(out.stderr, /AWS refused to make credentials \(AccessDenied\).*\(key "aws-role"\)/);
+  assert.doesNotMatch(out.stderr, /does not answer/);
+  assert.equal(out.stderr.includes(LONG_KEY.secretAccessKey), false);
+  assert.deepEqual((await s.service.list({ state: "active" })).leases, []);
+});
+
 test("when the run ends vera-lease aws gets nothing and AWS is not asked again", async (t) => {
   const s = await stack(t);
   const token = await s.mint(JOB(3));
@@ -158,6 +170,9 @@ test("vera-lease dsn runs one command with the connection string in a variable, 
   running.child.stdin.end();
   assert.equal((await running.done).code, 0);
   assert.deepEqual((await s.service.list({ secret: "db-readonly" })).leases.map((lease) => lease.state), ["released", "released", "released"]);
+  // The lease is asked for the longest a run may hold, so an ordinary command does not outlive it.
+  const [longest] = (await s.service.list({ secret: "db-readonly" })).leases.sort((a, b) => Date.parse(a.issuedAt) - Date.parse(b.issuedAt));
+  assert.equal(Date.parse(longest.expiresAt) - Date.parse(longest.issuedAt), 900_000);
   for (const [args, why] of [[["dsn", "--as", "PATH", "db-readonly", "--", "true"], /not one/], [["dsn", "aws-user", "--", "true"], /type aws, not dsn/], [["aws", "db-readonly"], /type dsn, not aws/]]) {
     const out = await s.run(token, args);
     assert.notEqual(out.code, 0);

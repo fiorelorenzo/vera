@@ -41,6 +41,8 @@ const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
 /** Variables a key may not set in a child: the ones that change what it loads, runs or where it looks. */
 const ENV_REFUSED = /^(PATH|HOME|SHELL|IFS|PROMPT_COMMAND|BASH_ENV|BASH_FUNC_.*|ENV|NODE_OPTIONS|NODE_PATH|LD_[A-Z0-9_]+|DYLD_[A-Z0-9_]+|PYTHON(?:PATH|STARTUP|HOME|SAFEPATH)|PERL5(?:OPT|LIB)|RUBY(?:OPT|LIB)|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|JDK_JAVA_OPTIONS|GIT_(?:SSH|SSH_COMMAND|CONFIG.*|EXEC_PATH|ASKPASS)|SSH_ASKPASS|VERA_[A-Z_]+)$/;
 const DEFAULT_TTL = 60;
+/** What `dsn` asks for when it is not told: the longest a sandbox job's lease may be, so the lease is held for the whole of an ordinary command. */
+const DSN_TTL = 900;
 /** How long a command waits for the person to answer a key that asks first: the gate lives as long. */
 const ASK_WAIT_MS = 10 * 60_000;
 const ASK_POLL_MS = Number(process.env.VERA_LEASE_ASK_POLL_MS) || 3000;
@@ -93,6 +95,8 @@ function refusal(answer, what, name) {
   if (status === 409 && json?.code === "approval_required") return fail(`"${name}" asks the person first, and this run has no way to ask`);
   if (status === 403 && json?.code === "egress_only") return fail(`"${name}" is not leased to a run: ${json.error ?? "its egress proxy adds it to the requests"}`);
   if (status === 429) return fail(`this run holds too many leases at once:${why}`);
+  // The broker answered but AWS did not make the credentials: its own code (an error code of AWS, never a key) is the sentence.
+  if (json?.code === "mint_failed") return fail(`${typeof json.error === "string" ? json.error : "AWS did not make credentials"} (key "${name}")`);
   if (status === 502 || status === 503) return fail("the secrets broker does not answer, so no key can be leased now");
   return fail(`could not ${what} (${status || "no answer"})${why}`);
 }
@@ -393,8 +397,9 @@ async function withDsn(args) {
   if (words.length !== 1 || after.length === 0) throw new Usage("dsn takes one key name, then -- and a command");
   const variable = flags.as ?? "DATABASE_URL";
   if (!ENV_KEY.test(variable) || ENV_REFUSED.test(variable)) throw new Usage(`--as names an environment variable that a key may set; ${variable} is not one`);
-  // The command runs while the lease is held, so the broker's record says for how long the database was in reach, and the lease is given back as soon as the command ends.
-  return await leased(words[0], ttl, ({ name, type, value }) => {
+  // The command runs while the lease is held, so the broker's record says for how long the database was in reach, and the lease is given back as soon as the command ends. It is asked for the most a run
+  // may hold (15 minutes; the broker bounds it) so that an ordinary command does not outlive it; one that does keeps the string it has, since a lease bounds the reading and not the use.
+  return await leased(words[0], flags.ttl === undefined ? DSN_TTL : ttl, ({ name, type, value }) => {
     if (type !== "dsn") throw fail(`"${name}" is a key of type ${type}, not dsn`);
     const dsn = value.replace(/\r?\n$/, "");
     if (dsn === "" || /[\r\n]/.test(dsn)) throw fail(`${name} is not a one-line connection string`);

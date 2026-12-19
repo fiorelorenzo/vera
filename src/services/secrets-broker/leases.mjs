@@ -337,8 +337,6 @@ export function createBroker({ current, read, audit, ledger, now = Date.now, min
       const ttl = cloud ? awsSeconds(cloud, ttlSec) : Math.min(ttlSec ?? limits.default, limits.max);
       const issuedAt = now();
       const id = `ls_${randomBytes(12).toString("hex")}`;
-      // An aws key is exchanged for credentials before the lease is recorded, so a refusal from AWS leaves no lease behind.
-      const made = cloud && reveal ? await minted(caller, "lease.issue", name, cloud, { id, seconds: ttl }, { ttl }) : null;
       const lease = {
         id,
         name,
@@ -359,6 +357,22 @@ export function createBroker({ current, read, audit, ledger, now = Date.now, min
       if (approval?.kind === "standing") ledger.patchApproval(approval.id, { uses: approval.uses + 1, lastUsedAt: now() });
       ledger.putLease(lease);
       if (!reveal) return { lease: view(lease) };
+      // The checks above and their effects (the approval used, the lease recorded) are all done before the first await, so concurrent issues each see the other's: one approval serves one lease, and the
+      // cap counts the leases still being made. An aws key is exchanged for credentials after that; a refusal from AWS ends the lease again, and a lease that ended meanwhile (the run's end, a revoke, a release)
+      // delivers nothing.
+      let made = null;
+      if (cloud) {
+        try {
+          made = await minted(caller, "lease.issue", name, cloud, { id, seconds: ttl }, { ttl });
+        } catch (err) {
+          if (!ledger.lease(id).endedAt) {
+            record({ actor: { email: caller.person }, action: "lease.revoke", target: name, outcome: "ok", detail: { ...lease.holder, lease: id, by: "mint failed", uses: 0 } });
+            end(ledger.lease(id), "revoked", "the credentials could not be made");
+          }
+          throw err;
+        }
+        alive(caller, "lease.use", ledger.lease(id));
+      }
       record({ actor: { email: caller.person }, action: "lease.use", target: name, outcome: "ok", detail: { ...lease.holder, lease: lease.id, ...(made ? { sts: { mode: made.mode, expiration: made.expiration } } : {}) } });
       ledger.patchLease(lease.id, { uses: 1, lastUsedAt: now() });
       return { lease: view(ledger.lease(lease.id)), name, type: entry.type, path: entry.path, value: made ? made.value : value };
@@ -380,8 +394,11 @@ export function createBroker({ current, read, audit, ledger, now = Date.now, min
       // An aws key's lease hands out what STS makes from it now, for as long as the lease was made for; the lease being alive and the grant holding were judged above, so an ended one mints nothing.
       const cloud = found.entry.type === "aws" ? awsKeyOf(caller, "lease.use", lease.name, stored, { lease: lease.id }) : null;
       const made = cloud ? await minted(caller, "lease.use", lease.name, cloud, { id: lease.id, seconds: Math.round((lease.expiresAt - lease.issuedAt) / 1000) }) : null;
+      // The lease may have been given back, revoked or run out while STS was answering: what was made is then not delivered, and the count of uses comes from the record as it is now.
+      const fresh = ledger.lease(lease.id);
+      alive(caller, "lease.use", fresh);
       record({ actor: { email: caller.person }, action: "lease.use", target: lease.name, outcome: "ok", detail: { ...lease.holder, lease: lease.id, ...(lease.scope ? { scope: lease.scope } : {}), ...(made ? { sts: { mode: made.mode, expiration: made.expiration } } : {}) } });
-      const after = ledger.patchLease(lease.id, { uses: lease.uses + 1, lastUsedAt: now() });
+      const after = ledger.patchLease(lease.id, { uses: fresh.uses + 1, lastUsedAt: now() });
       return { lease: view(after), name: lease.name, type: found.entry.type, path: found.entry.path, value: made ? made.value : stored };
     },
 

@@ -28,7 +28,8 @@ export const DSN_WRITABLE = `postgres://writer:${VALUE}-rw@db.example.test:5432/
 export const stsAnswer = (n = 1) => `<?xml version="1.0"?><AssumeRoleResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/"><AssumeRoleResult><Credentials><AccessKeyId>ASIAFIXTURE${n}</AccessKeyId><SecretAccessKey>fixture-session-secret-${n}</SecretAccessKey><SessionToken>fixture-session-token-${n}</SessionToken><Expiration>2026-12-04T10:15:00Z</Expiration></Credentials></AssumeRoleResult></AssumeRoleResponse>`;
 
 /**
- * A fake of the one network call the broker makes (`fetch` to STS): it records each request as `{ url, headers, params }` and answers with `answer(call number)`, a `Response`'s worth of status and text.
+ * A fake of the one network call the broker makes (`fetch` to STS): it records each request as `{ url, headers, params }` and answers with `answer(call number)`, a `Response`'s worth of status and text
+ * (or a promise of it, which a test holds back to have a request in flight).
  * @returns {{ fetch: typeof fetch, calls: { url: string, headers: Record<string, string>, params: URLSearchParams }[] }}
  */
 export function fakeSts(answer = (n) => ({ status: 200, text: stsAnswer(n) })) {
@@ -37,7 +38,7 @@ export function fakeSts(answer = (n) => ({ status: 200, text: stsAnswer(n) })) {
     calls,
     fetch: async (url, init) => {
       calls.push({ url, headers: init.headers, params: new URLSearchParams(init.body) });
-      const { status, text } = answer(calls.length);
+      const { status, text } = await answer(calls.length);
       return new Response(text, { status });
     },
   };

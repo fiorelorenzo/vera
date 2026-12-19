@@ -347,3 +347,25 @@ test("an aws key is checked when it is set: a typo is refused with the field nam
   await assert.rejects(api.put(KEEPER, "cloud-ok", { value: "just words" }), (err) => err.status === 422 && !err.message.includes("just words"));
   assert.ok(!everything(s).includes(secret));
 });
+
+test("what makes a key aws or dsn is not changed from the head: its type and its read-only mark are the operator's, who can change them with an import", async (t) => {
+  const { s, api } = await setup(t);
+  const id = `AKIA${"Q".repeat(16)}`;
+  const secret = `${"k".repeat(20)}${VALUE.replace(/[^A-Za-z0-9]/g, "")}`;
+  await api.put(ADMIN, "cloud-key", { value: JSON.stringify({ accessKeyId: id, secretAccessKey: secret }), type: "aws", machineId: "desktop-2" });
+  await api.put(ADMIN, "db-url", { value: "postgres://u:p@db.example.test/app", type: "dsn", machineId: "desktop-2" });
+  const refuse = (ops, path) => assert.rejects(s.settings.change(ADMIN, { ops }), (err) => err.status === 403 && err.problems.some((p) => p.path === path), JSON.stringify(ops));
+  // An aws key turned into a token would be handed out as the long key; a dsn turned into a token, or marked read-only, would stop asking a run first.
+  await refuse([{ op: "set", path: ["secrets", "cloud-key", "type"], value: "token" }], "secrets.cloud-key.type");
+  await refuse([{ op: "set", path: ["secrets", "db-url", "type"], value: "token" }], "secrets.db-url.type");
+  await refuse([{ op: "set", path: ["secrets", "db-url", "readOnly"], value: true }], "secrets.db-url.readOnly");
+  await refuse([{ op: "set", path: ["secrets", "nobody-yet", "type"], value: "aws" }], "secrets.nobody-yet.type");
+  // What is not about delivery is still an ordinary change.
+  await s.settings.change(ADMIN, { ops: [{ op: "set", path: ["secrets", "db-url", "note"], value: "reports" }] });
+  // The operator at a shell is bound by the schema only.
+  const text = readFileSync(join(s.dir, "tenant.yaml"), "utf8");
+  const edited = text.replace(/(  db-url:\n(?:    .*\n)*?    type: dsn\n)/, "$1    readOnly: true\n");
+  assert.notEqual(edited, text);
+  await s.settings.importText(ADMIN, edited);
+  assert.equal((await api.list(ADMIN)).secrets.find((row) => row.name === "db-url").readOnly, true);
+});

@@ -42,6 +42,11 @@ export function secretProblems(before, after, rules) {
     const at = `secrets.${name}`;
     if (was !== undefined) {
       if (was.file !== now.file || was.credential !== now.credential) problems.push({ path: at, message: `what the secret ${name} points at is not changed from the head: set its value instead, or make a new name` });
+      // The type and the read-only mark decide how a value is delivered: an aws key is exchanged for short-lived credentials and never handed out, and a writable dsn asks a run first. Turning
+      // one into another type, or flipping the mark, would hand the stored value out raw or drop the question, so these are the operator's edits (`veractl config import`), not the head's.
+      const [wasType, nowType] = [was.type ?? "token", now.type ?? "token"];
+      if (wasType !== nowType && [wasType, nowType].some((type) => type === "aws" || type === "dsn")) problems.push({ path: `${at}.type`, message: `the type of the secret ${name} is not changed from the head when it is aws or dsn: it is the operator's edit (veractl config import), or make a new name` });
+      if ((was.readOnly ?? false) !== (now.readOnly ?? false)) problems.push({ path: `${at}.readOnly`, message: `whether the secret ${name} is read-only is not changed from the head: it is the operator's edit (veractl config import)` });
       continue;
     }
     if (now.file !== undefined && now.file !== secretFileOf(name)) problems.push({ path: `${at}.file`, message: `a secret made from the head keeps its value in ${secretFileOf(name)}, not ${String(now.file).slice(0, 80)}` });
