@@ -16,11 +16,14 @@
 //   asking    a grant whose `mode` is `ask` lends the key only against an APPROVAL: the person's yes to this one lease (`once`, which the caller that was asked uses once, within
 //             minutes) or a STANDING one for one key and one scope (a host or a repository), which any lease of that person for that key and scope uses until it expires after 30 days or is
 //             withdrawn. Without one the issue is a 409 `approval_required`; asking the person is the caller's service's job (the chat's card), which then records the yes here.
+//   cloud     a key of type `aws` is never handed out: a use of its lease is the STS credentials the broker minted from it just then (`sts.mjs`), for the lease's length (15 minutes at least, which STS cannot go under),
+//             and a lease that ended, was revoked or ran out is refused before anything is minted, so the end of a run stops the minting. What was minted lives out its own clock.
 //   access    `access` says, from the audit chain, who held which key and when, for as long as the chain goes back: the Settings Access views read it. It never holds a value.
 //   audit     every issue, use, release, revoke and expiry is an entry of the broker's own keyed chain (`src/services/settings/audit.mjs`), a refusal too, and no answer is given if its entry
 //             cannot be written. An entry names the key, the caller, the lease and what happened, never the value.
 import { createHash, randomBytes } from "node:crypto";
-import { MACHINE_ID, MAX_JOB_SECRETS, MAX_JOB_TTL, RUN_ID, SECRET_NAME, granted, grantMode, machineSurface, typedSecrets, visible } from "../../secrets/secret-schema.mjs";
+import { MACHINE_ID, MAX_JOB_SECRETS, MAX_JOB_TTL, RUN_ID, SECRET_NAME, asksFirst, granted, grantMode, machineSurface, typedSecrets, visible } from "../../secrets/secret-schema.mjs";
+import { STS_MIN_SECONDS, parseAwsSecret } from "../../secrets/aws-secret.mjs";
 import { normalizeEmail, roleOf } from "../../tenant/capabilities.mjs";
 import { BrokerError } from "../../secrets/broker-client.mjs";
 import { withheldReason } from "../settings/secret-withheld.mjs";
@@ -92,9 +95,10 @@ function scopeOf(scope) {
  *   audit: ReturnType<typeof import("../settings/audit.mjs").openAudit>,
  *   ledger: ReturnType<typeof import("./ledger.mjs").openLedger>,
  *   now?: () => number,
- * }} deps `read` opens a key's sealed value (null when none is set, throws when it does not open); the broker is the only caller of it.
+ *   mint: ReturnType<typeof import("./sts.mjs").createStsMinter>,
+ * }} deps `read` opens a key's sealed value (null when none is set, throws when it does not open); the broker is the only caller of it. `mint` exchanges an `aws` key for STS credentials.
  */
-export function createBroker({ current, read, audit, ledger, now = Date.now }) {
+export function createBroker({ current, read, audit, ledger, now = Date.now, mint }) {
   const stateOf = (lease) => (lease.endedAt ? lease.endReason : now() >= lease.expiresAt ? "expired" : "active");
 
   function view(lease) {
@@ -196,6 +200,30 @@ export function createBroker({ current, read, audit, ledger, now = Date.now }) {
     return value;
   }
 
+  /** The parsed value of an `aws` key, or a recorded failure: a value that is not one is the operator's to set again. */
+  function awsKeyOf(caller, action, name, value, extra) {
+    try {
+      return parseAwsSecret(value);
+    } catch (err) {
+      record({ actor: { email: caller.person }, action, target: name, outcome: "failed", detail: { ...holderOf(caller), reason: `the stored value is not a usable aws key: ${err.message}`, ...extra } });
+      throw fail(500, "unreadable", "the stored value of this aws key is not usable; the operator sets it again");
+    }
+  }
+
+  /** How long the credentials of a lease on `key` live: what was asked, at most the key's own length, and never under what STS can issue. The lease is as long as they are. */
+  const awsSeconds = (key, asked) => Math.max(STS_MIN_SECONDS, Math.min(asked ?? key.durationSeconds, key.durationSeconds));
+
+  /** The credentials STS makes from `key` for the lease `id`, `seconds` long; a failure is a recorded one and the key never appears in it. */
+  async function minted(caller, action, name, key, { id, seconds }, extra = {}) {
+    try {
+      return await mint(key, { durationSeconds: seconds, sessionName: `vera-${id}` });
+    } catch (err) {
+      const reason = err instanceof BrokerError ? err.message : "the credentials could not be made";
+      record({ actor: { email: caller.person }, action, target: name, outcome: "failed", detail: { ...holderOf(caller), lease: id, reason, ...extra } });
+      throw err instanceof BrokerError ? err : fail(502, "mint_failed", reason);
+    }
+  }
+
   function end(lease, reason, note, extra = {}) {
     ledger.patchLease(lease.id, { endedAt: now(), endReason: reason, ...(note ? { endNote: note } : {}), ...extra });
   }
@@ -280,7 +308,6 @@ export function createBroker({ current, read, audit, ledger, now = Date.now }) {
       const scope = scopeOf(askedScope);
       const limits = TTL[caller.kind];
       if (ttlSec !== undefined && (!Number.isInteger(ttlSec) || ttlSec < 1)) throw fail(400, "invalid", "ttlSec is a whole number of seconds, at least 1");
-      const ttl = Math.min(ttlSec ?? limits.default, limits.max);
       const { tenant, config } = await load("lease.issue", { email: caller.person });
       const found = entryFor(tenant, config, caller, name);
       if (found.error) throw refuse(caller, "lease.issue", name, found);
@@ -306,9 +333,12 @@ export function createBroker({ current, read, audit, ledger, now = Date.now }) {
       }
       // Proved readable now, so a key that is not set or does not open is a refusal here and not a surprise at its first use.
       const value = valueOf(tenant, caller, "lease.issue", name, entry, {});
+      const cloud = entry.type === "aws" ? awsKeyOf(caller, "lease.issue", name, value, {}) : null;
+      const ttl = cloud ? awsSeconds(cloud, ttlSec) : Math.min(ttlSec ?? limits.default, limits.max);
       const issuedAt = now();
+      const id = `ls_${randomBytes(12).toString("hex")}`;
       const lease = {
-        id: `ls_${randomBytes(12).toString("hex")}`,
+        id,
         name,
         type: entry.type,
         path: entry.path,
@@ -327,9 +357,25 @@ export function createBroker({ current, read, audit, ledger, now = Date.now }) {
       if (approval?.kind === "standing") ledger.patchApproval(approval.id, { uses: approval.uses + 1, lastUsedAt: now() });
       ledger.putLease(lease);
       if (!reveal) return { lease: view(lease) };
-      record({ actor: { email: caller.person }, action: "lease.use", target: name, outcome: "ok", detail: { ...lease.holder, lease: lease.id } });
+      // The checks above and their effects (the approval used, the lease recorded) are all done before the first await, so concurrent issues each see the other's: one approval serves one lease, and the
+      // cap counts the leases still being made. An aws key is exchanged for credentials after that; a refusal from AWS ends the lease again, and a lease that ended meanwhile (the run's end, a revoke, a release)
+      // delivers nothing.
+      let made = null;
+      if (cloud) {
+        try {
+          made = await minted(caller, "lease.issue", name, cloud, { id, seconds: ttl }, { ttl });
+        } catch (err) {
+          if (!ledger.lease(id).endedAt) {
+            record({ actor: { email: caller.person }, action: "lease.revoke", target: name, outcome: "ok", detail: { ...lease.holder, lease: id, by: "mint failed", uses: 0 } });
+            end(ledger.lease(id), "revoked", "the credentials could not be made");
+          }
+          throw err;
+        }
+        alive(caller, "lease.use", ledger.lease(id));
+      }
+      record({ actor: { email: caller.person }, action: "lease.use", target: name, outcome: "ok", detail: { ...lease.holder, lease: lease.id, ...(made ? { sts: { mode: made.mode, expiration: made.expiration } } : {}) } });
       ledger.patchLease(lease.id, { uses: 1, lastUsedAt: now() });
-      return { lease: view(ledger.lease(lease.id)), name, type: entry.type, path: entry.path, value };
+      return { lease: view(ledger.lease(lease.id)), name, type: entry.type, path: entry.path, value: made ? made.value : value };
     },
 
     /** The value of a lease that is alive, for the caller that holds it. The grant is judged again, on the tenant file as it is now. */
@@ -344,10 +390,16 @@ export function createBroker({ current, read, audit, ledger, now = Date.now }) {
         record({ actor: { email: caller.person }, action: "lease.revoke", target: lease.name, outcome: "ok", detail: { ...lease.holder, lease: lease.id, by: "grant withdrawn" } });
         throw refuse(caller, "lease.use", lease.name, found, { lease: lease.id });
       }
-      const value = valueOf(tenant, caller, "lease.use", lease.name, found.entry, { lease: lease.id });
-      record({ actor: { email: caller.person }, action: "lease.use", target: lease.name, outcome: "ok", detail: { ...lease.holder, lease: lease.id, ...(lease.scope ? { scope: lease.scope } : {}) } });
-      const after = ledger.patchLease(lease.id, { uses: lease.uses + 1, lastUsedAt: now() });
-      return { lease: view(after), name: lease.name, type: found.entry.type, path: found.entry.path, value };
+      const stored = valueOf(tenant, caller, "lease.use", lease.name, found.entry, { lease: lease.id });
+      // An aws key's lease hands out what STS makes from it now, for as long as the lease was made for; the lease being alive and the grant holding were judged above, so an ended one mints nothing.
+      const cloud = found.entry.type === "aws" ? awsKeyOf(caller, "lease.use", lease.name, stored, { lease: lease.id }) : null;
+      const made = cloud ? await minted(caller, "lease.use", lease.name, cloud, { id: lease.id, seconds: Math.round((lease.expiresAt - lease.issuedAt) / 1000) }) : null;
+      // The lease may have been given back, revoked or run out while STS was answering: what was made is then not delivered, and the count of uses comes from the record as it is now.
+      const fresh = ledger.lease(lease.id);
+      alive(caller, "lease.use", fresh);
+      record({ actor: { email: caller.person }, action: "lease.use", target: lease.name, outcome: "ok", detail: { ...lease.holder, lease: lease.id, ...(lease.scope ? { scope: lease.scope } : {}), ...(made ? { sts: { mode: made.mode, expiration: made.expiration } } : {}) } });
+      const after = ledger.patchLease(lease.id, { uses: fresh.uses + 1, lastUsedAt: now() });
+      return { lease: view(after), name: lease.name, type: found.entry.type, path: found.entry.path, value: made ? made.value : stored };
     },
 
     /** The holder gives its lease back. A lease already over is fine: the caller wanted it ended. */
@@ -431,7 +483,7 @@ export function createBroker({ current, read, audit, ledger, now = Date.now }) {
       const why = withheldReason(tenant, config, entry);
       if (why !== null) throw fail(403, "forbidden", why);
       // There is nothing to approve on a key no grant asks about, and an approval that nothing will use is only a leftover.
-      const asks = kind === "once" ? grantMode(entry, contextOf(tenant, callerOf(rawCaller, { allowJob: true }))) === "ask" : entry.grants.some((grant) => grant.mode === "ask");
+      const asks = kind === "once" ? grantMode(entry, contextOf(tenant, callerOf(rawCaller, { allowJob: true }))) === "ask" : asksFirst(entry);
       if (!asks) throw fail(409, "not_asked", "this key does not ask first for this caller, so there is nothing to approve");
       sweep();
       const label = String(by.label ?? "service").slice(0, 64);

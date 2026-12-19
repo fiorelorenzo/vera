@@ -2678,7 +2678,7 @@ const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT", "SIGUSR2"];
 const KILL_AFTER_MS = 10000;
 
 /** The types a key can be made with (`src/secrets/secret-schema.mjs`); the head refuses any other. */
-const SECRET_TYPES = ["token", "env", "ssh-key", "dsn", "cloud", "file"];
+const SECRET_TYPES = ["token", "env", "ssh-key", "dsn", "cloud", "aws", "file"];
 const SECRET_TYPE_WIDTH = Math.max(...SECRET_TYPES.map((type) => type.length));
 
 const SECRET_USAGE = [
