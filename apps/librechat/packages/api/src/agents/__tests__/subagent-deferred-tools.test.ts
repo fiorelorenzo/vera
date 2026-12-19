@@ -13,7 +13,7 @@ import {
   createToolSearch,
 } from '@librechat/agents';
 import type { ToolExecuteBatchRequest, ToolExecuteResult } from '@librechat/agents';
-import { createRun } from '~/agents/run';
+import { createRun, getRunDiscoveredTools } from '~/agents/run';
 import { loadToolDefinitions } from '~/tools/definitions';
 import { formatMCPServerTools } from '~/mcp/tools';
 import { applyIntentLabels } from '~/agents/intent';
@@ -198,6 +198,8 @@ let registry: Map<string, unknown> | undefined;
 let childViews: Array<{ toolResults: string[] }> = [];
 /** Whether the host fails the `create_drive_file` call, the way the Drive server does for arguments it cannot take. */
 let failCreate = false;
+/** What the `skill` call loads into the agent's context. */
+let skillBody = 'SKILL BODY';
 
 /** The child as `initializeAgent` leaves it: the catalog's tools deferred, `intent` and `run_in_background` injected. */
 async function buildChild() {
@@ -272,7 +274,7 @@ const toolExecuteHandler = {
           toolCallId: call.id,
           status: 'success',
           content: 'Skill loaded.',
-          injectedMessages: [{ role: 'user', content: 'SKILL BODY', isMeta: true }],
+          injectedMessages: [{ role: 'user', content: skillBody, isMeta: true }],
         });
       } else if (failCreate && call.name === CREATE) {
         executed.push({ name: call.name, args: call.args });
@@ -304,6 +306,8 @@ class ScriptedModel extends FakeChatModel {
     private skillInBatch: boolean,
     /** The child calls the Drive tool by name at once, without a search to show it the schema. */
     private blind = false,
+    /** The agent loads a skill at its first step, then calls the Drive tool the skill names, with no search. */
+    private skillFirst = false,
   ) {
     super({ responses: [''] });
   }
@@ -326,6 +330,13 @@ class ScriptedModel extends FakeChatModel {
             `p${results}`,
           ),
         ];
+      }
+    } else if (this.skillFirst) {
+      if (results === 0) {
+        childRuns += 1;
+        toolCalls = [call('skill', { skillName: 'filing' }, `skill_${childRuns}`)];
+      } else if (results === 1) {
+        toolCalls = [call(CREATE, { file_name: 'a.pdf', content: 'x' }, `create_${childRuns}`)];
       }
     } else if (this.blind) {
       if (results === 0) {
@@ -396,7 +407,7 @@ describe('a subagent run twice in one conversation', () => {
     proto.getPreparedToolsForBinding = original;
   });
 
-  async function runTwice(skillInBatch: boolean, blind = false) {
+  async function runTwice(skillInBatch: boolean, blind = false, skillFirst = false) {
     bound = [];
     executed = [];
     childViews = [];
@@ -431,7 +442,9 @@ describe('a subagent run twice in one conversation', () => {
       customHandlers: { [GraphEvents.ON_TOOL_EXECUTE]: toolExecuteHandler },
     } as never);
     run.Graph!.overrideModel = new ScriptedModel('parent', skillInBatch);
-    run.Graph!.setSubagentModelOverride(new ScriptedModel('child', skillInBatch, blind));
+    run.Graph!.setSubagentModelOverride(
+      new ScriptedModel('child', skillInBatch, blind, skillFirst),
+    );
     await run.processStream({ messages: [new HumanMessage('file the invoices')] }, {
       runName: 'AgentRun',
       configurable: { thread_id: 'c1', user_id: 'user-1' },
@@ -525,6 +538,69 @@ describe('a subagent run twice in one conversation', () => {
     for (const run of [workerSteps().slice(0, 4), workerSteps().slice(4)]) {
       expect(run[0].names).toEqual(['tool_search']);
       expect(run[1].names).toEqual(expect.arrayContaining([LIST, CREATE]));
+    }
+  });
+
+  test('binds the tool a skill the child loaded names, before its first call, and again after a resolution for the same execution', async () => {
+    skillBody = `File with \`${CREATE}\`. It is not ${LIST}-v2 and not invented_mcp_${SERVER}.`;
+    failCreate = true;
+    try {
+      await runTwice(false, false, true);
+    } finally {
+      failCreate = false;
+      skillBody = 'SKILL BODY';
+    }
+    expect(executed.map((c) => c.name)).toEqual([CREATE, CREATE]);
+    for (const run of [workerSteps().slice(0, 3), workerSteps().slice(3)]) {
+      /** The step that loads the skill sees only `tool_search`; the one after it already holds the schema of the named tool, and no other. */
+      expect(run[0].names).toEqual(['tool_search']);
+      expect(run[1].names).toEqual(expect.arrayContaining([CREATE, 'tool_search']));
+      expect(run[1].names).not.toContain(LIST);
+    }
+    /** The first call carried the schema, so its failure is the server's own, not a note about a tool that was not loaded. */
+    const answered = childViews.filter((view) => view.toolResults.length === 2);
+    expect(answered).toHaveLength(2);
+    for (const view of answered) {
+      expect(view.toolResults[1]).toContain("'content_mime_type' is required");
+      expect(view.toolResults[1]).not.toContain('was not loaded');
+    }
+  });
+
+  test('binds the tool a skill names for a primary agent too, and stores it for a pause', async () => {
+    skillBody = `File with ${CREATE}.`;
+    bound = [];
+    executed = [];
+    childViews = [];
+    childRuns = 0;
+    try {
+      const agent = { ...(await buildChild()), id: 'agent_primary' };
+      const run = await createRun({
+        agents: [agent],
+        conversationId: 'c2',
+        runId: 'run-2',
+        messages: [],
+        signal: new AbortController().signal,
+        user: { id: 'user-1' },
+        requestBody: { conversationId: 'c2' },
+        tokenCounter: (text: string) => String(text ?? '').length,
+        indexTokenCountMap: {},
+        customHandlers: { [GraphEvents.ON_TOOL_EXECUTE]: toolExecuteHandler },
+      } as never);
+      run.Graph!.overrideModel = new ScriptedModel('child', false, false, true);
+      await run.processStream({ messages: [new HumanMessage('file the invoice')] }, {
+        runName: 'AgentRun',
+        configurable: { thread_id: 'c2', user_id: 'user-1' },
+        streamMode: 'values',
+        version: 'v2',
+      } as never);
+      const steps = bound.filter((step) => step.agentId === 'agent_primary');
+      expect(steps[0].names).toContain('tool_search');
+      expect(steps[0].names).not.toContain(CREATE);
+      expect(steps[1].names).toEqual(expect.arrayContaining([CREATE, 'tool_search']));
+      expect(executed.map((c) => c.name)).toEqual([CREATE]);
+      expect(getRunDiscoveredTools(run as never)).toContain(CREATE);
+    } finally {
+      skillBody = 'SKILL BODY';
     }
   });
 });
