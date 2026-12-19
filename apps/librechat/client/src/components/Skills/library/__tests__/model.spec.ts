@@ -107,6 +107,7 @@ describe('who made a change, and which text a target is', () => {
     expect(actorOf('run:u1/abc')).toEqual({ kind: 'run' });
     expect(actorOf('learner:u1/chat')).toEqual({ kind: 'learner', voice: 'chat' });
     expect(actorOf('team:ada@example.com')).toEqual({ kind: 'team' });
+    expect(actorOf('cleanup:65f0c1a2b3c4d5e6f7a8b9c0')).toEqual({ kind: 'cleanup' });
     expect(actorOf(null)).toEqual({ kind: 'unknown' });
     expect(actorOf('nobody')).toEqual({ kind: 'unknown' });
   });

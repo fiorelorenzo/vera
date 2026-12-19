@@ -10,6 +10,8 @@ import { createCleanupRunner } from "./cleanup-runner.mjs";
 import { startGate } from "./gate.mjs";
 import { createKey } from "./memory-keys.mjs";
 import { confirmMemory, createConflictStore, listOpenConflicts } from "./conflicts.mjs";
+import { personActor } from "../skills/store.mjs";
+import { PERSON, POSTS_MEMORY, withWorld } from "./library-world.fixture.mjs";
 
 const DAY = 86_400_000;
 const NOW = Date.parse("2026-11-17T12:00:00Z");
@@ -125,7 +127,7 @@ test("a pass invalidates up to the cap with a reason, never retries a retain, dr
   try {
     const report = await cleanBank({ hindsightUrl: fake.url, hindsightKey: KEY, bank: "sam", trigger: "manual", staleExperienceDays: 180, now: () => NOW, limits: { ...CLEANUP_LIMITS, invalidationsPerRun: 3 } });
     assert.equal(report.outcome, "done");
-    assert.deepEqual(report.counts, { duplicates: 3, incomplete: 0, stale: 0, merged: 0, mergedInto: 0, narration: 0, themes: 0, themesCreated: 0, themesMerged: 0, themesRenamed: 0, themeEntities: 0, themeMemories: 0, memoriesUnthemed: 0, themesPending: 0, themeModelCalls: 0, conflictsFound: 0, conflictsSettled: 0, conflictPairsJudged: 0, conflictModelCalls: 0, conflictPairsPending: 0, modelsRefreshed: 0, modelsRemoved: 0, operationsRemoved: 1, consolidationRecovered: 3 });
+    assert.deepEqual(report.counts, { duplicates: 3, incomplete: 0, stale: 0, merged: 0, mergedInto: 0, narration: 0, themes: 0, themesCreated: 0, themesMerged: 0, themesRenamed: 0, themeEntities: 0, themeMemories: 0, memoriesUnthemed: 0, themesPending: 0, themeModelCalls: 0, conflictsFound: 0, conflictsSettled: 0, conflictPairsJudged: 0, conflictModelCalls: 0, conflictPairsPending: 0, libraryCandidates: 0, libraryPairsJudged: 0, libraryModelCalls: 0, libraryProposals: 0, libraryQuestions: 0, libraryPending: 0, libraryNoVerdict: 0, modelsRefreshed: 0, modelsRemoved: 0, operationsRemoved: 1, consolidationRecovered: 3 });
     assert.equal(report.remaining, 1, "four copies to archive, three done, one left for the next run");
     const patches = fake.calls.filter((c) => c.method === "PATCH");
     assert.deepEqual(patches.map((c) => c.path), ["/v1/default/banks/sam/memories/dup-1", "/v1/default/banks/sam/memories/dup-2", "/v1/default/banks/sam/memories/dup-3"], "the newest copy stays");
@@ -303,5 +305,43 @@ test("a run over an archive with a confirmed memory leaves it valid (also as the
   } finally {
     await close(fake.server);
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a run with the skills service compares the memories with the person's rules and opens one proposal, and a second run opens no other", async () => {
+  const facts = [{ ...POSTS_MEMORY }];
+  const fake = await fakeHindsight({ facts });
+  const asked = [];
+  const callModel = async (request) => {
+    asked.push(request.toolChoice);
+    const text = request.messages[0].content;
+    const input = request.toolChoice === "record_library_verdicts"
+      ? { verdicts: [{ candidate: "C1", contradicts: true, sameSubject: true, bothCanHold: false, reason: "Monday against Tuesday.", replacement: "- Publish the social posts of the harbour client on Tuesday and Thursday at 18:30." }] }
+      : request.toolChoice === "record_merges" ? { merges: [] } : { verdicts: [] };
+    return { stopReason: "tool_use", content: [{ type: "tool_use", name: request.toolChoice, input }], text };
+  };
+  try {
+    await withWorld({ bank: "sam", skill: null, team: null }, async (env) => {
+      const run = () => cleanBank({ hindsightUrl: fake.url, hindsightKey: KEY, bank: "sam", trigger: "manual", staleExperienceDays: 180, callModel, conflicts: env.conflicts, library: env.library, now: () => NOW });
+      const report = await run();
+      assert.equal(report.outcome, "done", report.errors.join("; "));
+      assert.equal(report.counts.libraryProposals, 1);
+      assert.equal(report.counts.libraryModelCalls, 1);
+      assert.equal((await env.lib.proposals.list({ state: "open" })).length, 1);
+      assert.deepEqual(fake.calls.filter((c) => c.method === "PATCH" && /\/memories\//.test(c.path)), [], "nothing is invalidated without an answer");
+      const again = await run();
+      assert.equal(again.counts.libraryModelCalls, 0);
+      assert.equal((await env.lib.proposals.list()).length, 1);
+      // The person refuses the proposal on the rules page: the next run invalidates the memory with its reason.
+      const [proposal] = await env.lib.proposals.list({ state: "open" });
+      await env.lib.proposals.decide(proposal.id, "refuse", personActor(PERSON));
+      const last = await run();
+      assert.equal(last.outcome, "done", last.errors.join("; "));
+      const [patch] = fake.calls.filter((c) => c.method === "PATCH" && /\/memories\//.test(c.path));
+      assert.match(patch.path, /\/memories\/m-posts$/);
+      assert.equal(patch.body.state, "invalidated");
+    });
+  } finally {
+    await close(fake.server);
   }
 });

@@ -31,6 +31,8 @@ const tokensOf = (text) => Math.ceil(Buffer.byteLength(String(text ?? ""), "utf8
 const PROPOSAL_ID = /^[0-9a-f]{12}$/;
 
 const WRITERS = new Set(["person", "agent", "run", "learner"]);
+/** Who is let into the library's always-on text at all: its writers and the memory cleanup, which may open a proposal and has no other power over a library. */
+const PROPOSERS = new Set([...WRITERS, "cleanup"]);
 
 /** A description as one short line, for a refusal that names the skills it is about. */
 const oneLine = (text) => {
@@ -59,8 +61,8 @@ export function createLibraries(k, { knownVoices, ownerName, limits: override = 
     const pathOf = (name) => `${area}/${name}`;
 
     /** Refuses an actor that is not one of this person's writers. */
-    function own(actor) {
-      if (!actor || !WRITERS.has(actor.kind) || actor.key !== key) throw new SkillError("that is not this person's library");
+    function own(actor, writers = WRITERS) {
+      if (!actor || !writers.has(actor.kind) || actor.key !== key) throw new SkillError("that is not this person's library");
     }
     const isAgent = (actor) => actor.kind === "agent" || actor.kind === "run";
     const isLearner = (actor) => actor.kind === "learner";
@@ -360,6 +362,7 @@ export function createLibraries(k, { knownVoices, ownerName, limits: override = 
         const current = { ...existing, files: existing.files.map((f) => (f.path === file ? { ...f, text: before } : f)), mdBytes: mdBytesOf(existing) };
         const problems = lintLibraryChange(current, next, { knownVoices, limits, ownerName, contact: mayNameContacts(actor, next.origin) });
         if (problems.length) throw new SkillError("the edit was refused", problems);
+        if (meta.dryRun) return { action: "update", name, audience: next.audience, commit: null, dryRun: true };
         const snap = k.snapshot(name, area);
         let sha;
         try {
@@ -587,6 +590,13 @@ export function createLibraries(k, { knownVoices, ownerName, limits: override = 
       },
     };
 
+    /** Every piece of the person's always-on text that has any: the three rules files and each machine's notes, as `{ target, text }` (the `target` a proposal names). */
+    function alwaysOn() {
+      const out = RULE_FILES.map((f) => ({ target: `rules/${f}`, text: readText(rulesRel(key, f)) }));
+      for (const m of machineIds()) out.push({ target: `machines/${m}/notes.md`, text: readText(machineNotesRel(key, m)) });
+      return out.filter((entry) => entry.text.trim() !== "");
+    }
+
     /** `rules/<file>` or `machines/<id>/notes.md` to its path under the library, or a refusal. */
     function targetRel(target) {
       const t = String(target ?? "");
@@ -621,11 +631,19 @@ export function createLibraries(k, { knownVoices, ownerName, limits: override = 
           .filter((p) => p && (!state || p.state === state))
           .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
       },
-      /** Any of the person's writers may propose; the text is linted now and applied only on the person's yes. */
-      create({ target, before = "", after, why }, actor, meta = {}) {
+      /**
+       * Any of the person's writers may propose; the text is linted now and applied only on the person's yes. `evidence`, when given, is what the proposal rests on
+       * (the memory cleanup's: the memory and the rule it contradicts, each with its text and date), kept in the proposal for the person to read. `ref` makes the call
+       * idempotent: a proposal with the same `ref` that already exists, in any state, is answered instead of a second one being made.
+       */
+      create({ target, before = "", after, why, evidence, ref }, actor, meta = {}) {
         return k.locked(async () => {
-          own(actor);
+          own(actor, PROPOSERS);
           if (isLearner(actor)) throw new SkillError("scope not allowed", ["the learner writes skills only"]);
+          if (ref !== undefined) {
+            const same = (await proposals.list()).find((p) => p.ref === ref);
+            if (same) return { id: same.id, state: same.state };
+          }
           const note = /^machines\/([^/]+)\/notes\.md$/.exec(String(target ?? ""));
           if (isAgent(actor) && note && !(actor.kind === "agent" && note[1] === actor.machine)) {
             throw new SkillError("scope not allowed", ["a coding agent proposes changes only to its own notes (machines/<its machine id>/notes.md) and to the rules files, never to another machine's notes"]);
@@ -637,7 +655,7 @@ export function createLibraries(k, { knownVoices, ownerName, limits: override = 
           const next = applied(readText(rel), before, after);
           checkAlwaysOn(rel, next);
           const id = randomBytes(6).toString("hex");
-          const proposal = { id, target, before, after, why: String(why ?? "").slice(0, 600), by: k.actorLabel(actor), createdAt: new Date().toISOString(), state: "open" };
+          const proposal = { id, target, before, after, why: String(why ?? "").slice(0, 1200), by: k.actorLabel(actor), createdAt: new Date().toISOString(), state: "open", ...(evidence ? { evidence } : {}), ...(ref ? { ref } : {}) };
           await writeFiles({ [proposalRel(id)]: `${JSON.stringify(proposal, null, 2)}\n` }, `rules(${root}): propose ${id}`, { "Skill-Op": "propose", Actor: k.actorLabel(actor), Area: root, Machine: actor.kind === "agent" ? actor.machine : undefined, Target: target, Why: why ?? meta.why });
           return { id, state: "open" };
         });
@@ -665,7 +683,7 @@ export function createLibraries(k, { knownVoices, ownerName, limits: override = 
       },
     };
 
-    return { key, root, list, get, view, bundle, write, edit, remove, setAudience, history, revert, limits, rules, notes, proposals };
+    return { key, root, list, get, view, bundle, write, edit, remove, setAudience, history, revert, limits, rules, notes, alwaysOn, proposals };
   }
 
   return { of: libraryOf, limits };

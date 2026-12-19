@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BANK_PLACEHOLDER, bankFor, bankTemplate, groupBank, groupServer, personalServer, voiceTags, isClientVoiceOf } from "./memory-bank.mjs";
+import { BANK_PLACEHOLDER, bankFor, bankTemplate, groupBank, groupServer, personKeyOfBank, personalServer, voiceTags, isClientVoiceOf } from "./memory-bank.mjs";
 
 const personal = { name: "memory", memory: "personal", identity: "homebase", scope: "user" };
 const group = { name: "team-memory", memory: "group", identity: "team-homebase", scope: "install" };
@@ -39,4 +39,16 @@ test("a voice's tags are its client's and come from the tenant file only", () =>
   assert.equal(isClientVoiceOf({ id: "acme", client: "acme" }), true);
   assert.equal(isClientVoiceOf({ id: "chat" }), false);
   assert.equal(isClientVoiceOf({ id: "chat", client: "" }), false);
+});
+
+test("the person of a bank is the owner for the bare identity, the key after it for anyone else, and nobody for the group's or a stranger's", () => {
+  const named = { ...tenant(personal, group), access: { owner: "o@example.com", ownerUserId: "A".repeat(24) } };
+  assert.equal(personKeyOfBank(named, "homebase"), "a".repeat(24));
+  assert.equal(personKeyOfBank(named, "homebase-0123456789abcdef01234567"), "0123456789abcdef01234567");
+  assert.equal(personKeyOfBank(named, bankFor(tenant(personal), other)), "0123456789abcdef01234567");
+  assert.equal(personKeyOfBank(named, "team-homebase"), null);
+  assert.equal(personKeyOfBank(named, "elsewhere-0123"), null);
+  assert.equal(personKeyOfBank(named, "homebase-../x"), null);
+  assert.equal(personKeyOfBank(tenant(personal), "homebase"), null, "an owner the tenant does not name has no library to find");
+  assert.equal(personKeyOfBank(tenant(group), "homebase"), null);
 });

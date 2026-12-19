@@ -200,7 +200,8 @@ export const SERVICE_CREDENTIALS = {
   "gws-accounts": googleClientFiles,
   // With a memory model on a plan the gate's process also runs the relay Hindsight reaches the proxy through (`src/services/memory-gate/model-relay.mjs`): it reads which accounts are given to the memory role and calls the proxy.
   // The cleanup's merge step spends the same accounts; a memory model on an API key is not given to the gate, and the step is skipped with that reason.
-  "memory-gate": (t) => ["HINDSIGHT_API_KEY", { file: MEMORY_GATE_KEY_FILE }, ...(providerOfRef(t, t.models.routing.memoryAgent)?.kind === "subscription" ? [{ file: API_KEY_FILE }, { file: MANAGEMENT_KEY_FILE }] : [])],
+  // The skills service's bearer too, with the skills feature: the cleanup compares memories with a person's rules and skills and a person's answer edits one through that service (`library-client.mjs`).
+  "memory-gate": (t) => ["HINDSIGHT_API_KEY", ...(t.features.skills ? ["SKILLS_API_KEY"] : []), { file: MEMORY_GATE_KEY_FILE }, ...(providerOfRef(t, t.models.routing.memoryAgent)?.kind === "subscription" ? [{ file: API_KEY_FILE }, { file: MANAGEMENT_KEY_FILE }] : [])],
 };
 
 /**

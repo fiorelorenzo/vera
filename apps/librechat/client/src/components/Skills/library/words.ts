@@ -79,6 +79,8 @@ export function byWords(localize: Localize, actor: Actor, directory: Directory):
       return localize('com_skills_by_learner');
     case 'team':
       return localize('com_skills_by_team');
+    case 'cleanup':
+      return localize('com_skills_by_cleanup');
     default:
       return '';
   }

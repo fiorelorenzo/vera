@@ -57,6 +57,22 @@ export function bankFor(tenant, caller) {
   return `${server.identity}-${userKeyOf(caller?.userId)}`;
 }
 
+/**
+ * The key of the person whose personal bank `bank` is (the key of their library, `userKeyOf` of their head id): the owner's bank is the personal server's `identity` as it is and belongs
+ * to `access.ownerUserId`, anyone else's is `<identity>-<user key>`. Null for the group's bank, a bank of another shape, and the owner's when the tenant does not name them.
+ */
+export function personKeyOfBank(tenant, bank) {
+  const identity = personalServer(tenant)?.identity;
+  if (!identity || typeof bank !== "string") return null;
+  if (bank === identity) {
+    const owner = tenant.access?.ownerUserId;
+    return owner && USER_KEY.test(String(owner).toLowerCase()) ? String(owner).toLowerCase() : null;
+  }
+  if (!bank.startsWith(`${identity}-`)) return null;
+  const key = bank.slice(identity.length + 1);
+  return USER_KEY.test(key) ? key : null;
+}
+
 /** The personal bank with the placeholder where the head puts the user's: the owner's is the bare identity, which the head decides. */
 export function bankTemplate(tenant) {
   if (!personalServer(tenant)) throw new Error("memory bank: this tenant has no personal memory server");

@@ -9,6 +9,7 @@
 // The gate lists them after Hindsight's own tools (`tools/list` of a mount) and handles their `tools/call`. Both act on the bank in the URL, which no argument can change (the
 // single-bank rule: no tool takes a `bank_id`), and a group archive's mount asks for approval first like every tool its tenant file does not list in `readTools`.
 import { answerConflict } from "./conflicts.mjs";
+import { kindOf } from "./library-answers.mjs";
 import { CORRECTION_LIMITS, correctMemory } from "./corrections.mjs";
 
 const ANSWER_KINDS = Object.freeze(["keep_a", "keep_b", "both", "own", "later"]);
@@ -65,6 +66,9 @@ async function answer({ args, bank, store, call, by, now }) {
   if (typeof args.text === "string" && args.text.length > CORRECTION_LIMITS.maxTextChars) return fail(`answer_memory_conflict: the text is at most ${CORRECTION_LIMITS.maxTextChars} characters`);
   if (args.text !== undefined && kind !== "own") return fail("answer_memory_conflict: text goes only with the answer own");
   if (args.apply_rewrite !== undefined && (kind !== "both" || typeof args.apply_rewrite !== "boolean")) return fail("answer_memory_conflict: apply_rewrite is a boolean and goes only with the answer both");
+  // A question about a rule or a skill changes something of the person's beyond a memory: they answer it on the Memory page (the rule's proposal, the skill's edit), never through a voice.
+  const asked = store.read(bank).records[args.conflict_id];
+  if (asked && kindOf(asked) !== "memory") return fail("answer_memory_conflict: this question is about a rule or a skill and is answered on the Memory page, in the Maintenance tab");
   try {
     await answerConflict({ store, call, bank, id: args.conflict_id, answer: { kind, text: args.text, applyRewrite: args.apply_rewrite === true }, by, now });
   } catch (err) {

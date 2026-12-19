@@ -34,6 +34,8 @@ import { createCleanupRunner, TICK_MS } from "./cleanup-runner.mjs";
 import { createDigest } from "./digest.mjs";
 import { memoryModel } from "./memory-model.mjs";
 import { createPauseStore, defaultPauseDir } from "./pause.mjs";
+import { createLibraryClient } from "./library-client.mjs";
+import { personKeyOfBank } from "../../tenant/memory-bank.mjs";
 
 const argv = process.argv.slice(2);
 const portArg = argv.indexOf("--port");
@@ -50,6 +52,11 @@ const log = (entry) => process.stdout.write(`${JSON.stringify({ at: new Date().t
 // `hindsight-relay` service puts it on a port of Hindsight's bridge. The cleanup's merge step spends the same accounts.
 const plan = memoryPlan(tenant);
 const subscription = plan ? createServiceSubscription({ tenant, serviceId: "memory" }) : null;
+// With the skills feature on, the cleanup also compares memories with the person's rules and skills (`library-conflicts.mjs`) and a person's answer edits a skill or decides a rule's proposal through the skills
+// service (`library-client.mjs`): its bearer is the tenant's `SKILLS_API_KEY`, read at each call. The person of a bank is read from the tenant file as it is now.
+const library = tenant.features.skills && tenant.skills && tenant.credentials.SKILLS_API_KEY
+  ? createLibraryClient({ url: `http://127.0.0.1:${tenant.skills.port}`, token: () => credentialReader(loadTenant(tenantDir()))("SKILLS_API_KEY"), personKeyOf: (bank) => personKeyOfBank(loadTenant(tenantDir()), bank) })
+  : null;
 const cleanupDir = process.env.MEMORY_CLEANUP_DIR ?? join(homedir(), ".local", "state", "vera", tenant.id, "memory-cleanup");
 const cleanup = createCleanupRunner({
   hindsightUrl,
@@ -57,6 +64,7 @@ const cleanup = createCleanupRunner({
   dir: cleanupDir,
   loadTenant: () => loadTenant(tenantDir()),
   modelFor: (current) => memoryModel(current, { readCredential: credentialReader(current), subscription }),
+  library,
   log,
 });
 
@@ -78,6 +86,7 @@ const gate = await startGate({
   conflicts: cleanup.conflicts,
   pauses,
   cleanup,
+  library,
 });
 cleanup.startTimer();
 digest.startTimer(TICK_MS);

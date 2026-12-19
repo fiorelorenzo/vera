@@ -101,10 +101,16 @@ jest.mock('../useMemoryBrowser', () => ({
 const mockQuestions = jest.fn();
 const mockPause = jest.fn();
 const mockAnswer = jest.fn();
+const mockAnswerState: { error: unknown } = { error: null };
 const mockUndo = jest.fn();
 jest.mock('../useMaintenance', () => ({
   useMemoryQuestions: (...args: unknown[]) => mockQuestions(...args),
-  useAnswerQuestion: () => ({ mutate: mockAnswer, isLoading: false, isError: false }),
+  useAnswerQuestion: () => ({
+    mutate: mockAnswer,
+    isLoading: false,
+    isError: mockAnswerState.error != null,
+    error: mockAnswerState.error,
+  }),
   useUndoSettlement: () => ({ mutate: mockUndo, isLoading: false, isError: false }),
   useMemoryPause: () => mockPause(),
 }));
@@ -1094,6 +1100,7 @@ describe('the Maintenance tab', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockAnswerState.error = null;
     (globalThis as { __phone?: boolean }).__phone = false;
     (globalThis as { __group?: boolean }).__group = undefined;
     mockUseMemoryTags.mockReturnValue({ data: undefined });
@@ -1245,6 +1252,194 @@ describe('the Maintenance tab', () => {
     expect(mockAnswer).toHaveBeenCalledWith({
       id: 'a1b2c3d4e5f60718',
       answer: { kind: 'own', text: 'Posts pause in August only.' },
+    });
+  });
+
+  describe('a memory against a rule or a skill', () => {
+    const rule = () =>
+      question({
+        id: 'b1b2c3d4e5f60718',
+        kind: 'rule',
+        class: 'rule_conflict',
+        a: side('m', 'The posts moved to Tuesday and Thursday.', '2026-12-14T09:00:00.000Z', [
+          'project:site',
+        ]),
+        b: side(
+          'rules/rules.md',
+          '- Publish the posts on Monday and Friday.',
+          '2026-11-02T09:00:00.000Z',
+          [],
+        ),
+        rule: { target: 'rules/rules.md', after: '- Publish the posts on Tuesday and Thursday.' },
+      });
+    const skill = (scope: 'library' | 'team' = 'library') =>
+      question({
+        id: 'c1b2c3d4e5f60718',
+        kind: 'skill',
+        class: scope === 'team' ? 'team_skill_conflict' : 'skill_conflict',
+        a: side('m', 'The report goes out on Friday now.', '2026-12-12T09:00:00.000Z', []),
+        b: side(
+          'weekly-report',
+          'Send the report every Thursday morning.',
+          '2026-11-20T09:00:00.000Z',
+          [],
+        ),
+        skill: { scope, name: 'weekly-report', after: 'Send the report every Friday afternoon.' },
+      });
+
+    it('shows the memory and the rule with the date each was written, and what changing the rule would leave', () => {
+      gate({ open: [rule()] });
+      renderView('en-US', '/memory?view=maintenance');
+
+      expect(screen.getByTestId('memory-question-class').textContent).toBe('Contradicts a rule');
+      expect(within(screen.getByTestId('memory-question-a')).getByText('Memory')).toBeTruthy();
+      expect(within(screen.getByTestId('memory-question-a')).getByText(/recorded/)).toBeTruthy();
+      expect(
+        within(screen.getByTestId('memory-question-b')).getByText('Rule in rules/rules.md'),
+      ).toBeTruthy();
+      expect(
+        within(screen.getByTestId('memory-question-b')).getByText(/last changed/),
+      ).toBeTruthy();
+      expect(screen.getByTestId('memory-question-after').textContent).toContain(
+        '- Publish the posts on Tuesday and Thursday.',
+      );
+      expect(screen.queryByRole('button', { name: 'Keep the first' })).toBeNull();
+    });
+
+    it('answers a rule by changing it or by calling the memory wrong, and each answer says what it does', () => {
+      gate({ open: [rule()] });
+      renderView('en-US', '/memory?view=maintenance');
+
+      expect(screen.getByTestId('memory-question-effects').textContent).toMatch(
+        /approves the proposal/,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Change the rule' }));
+      fireEvent.click(screen.getByRole('button', { name: 'The memory is wrong' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Later' }));
+
+      expect(mockAnswer.mock.calls.map(([call]) => call)).toEqual([
+        { id: 'b1b2c3d4e5f60718', answer: { kind: 'update_rule' } },
+        { id: 'b1b2c3d4e5f60718', answer: { kind: 'memory_wrong' } },
+        { id: 'b1b2c3d4e5f60718', answer: { kind: 'later' } },
+      ]);
+    });
+
+    it('answers a skill by updating it, calling the memory wrong or saying both hold', () => {
+      gate({ open: [skill()] });
+      renderView('en-US', '/memory?view=maintenance');
+
+      expect(screen.getByTestId('memory-question-class').textContent).toBe('Contradicts a skill');
+      expect(
+        within(screen.getByTestId('memory-question-b')).getByText('Skill weekly-report'),
+      ).toBeTruthy();
+      expect(screen.getByTestId('memory-question-after').textContent).toContain(
+        'Send the report every Friday afternoon.',
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Update the skill' }));
+      fireEvent.click(screen.getByRole('button', { name: 'The memory is wrong' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Both hold' }));
+
+      expect(mockAnswer.mock.calls.map(([call]) => call)).toEqual([
+        { id: 'c1b2c3d4e5f60718', answer: { kind: 'update_skill' } },
+        { id: 'c1b2c3d4e5f60718', answer: { kind: 'memory_wrong' } },
+        { id: 'c1b2c3d4e5f60718', answer: { kind: 'both', applyRewrite: false } },
+      ]);
+    });
+
+    it('says when the rule or the skill is newer than the memory, offers no change, and puts "the memory is out of date" first', () => {
+      const newer = (q: ReturnType<typeof rule> | ReturnType<typeof skill>, extra: object) => ({
+        ...q,
+        sourceNewer: true,
+        ...extra,
+      });
+      gate({
+        open: [
+          newer(rule(), { rule: { target: 'rules/rules.md' } }),
+          newer(skill(), { skill: { scope: 'library', name: 'weekly-report' } }),
+        ],
+      });
+      renderView('en-US', '/memory?view=maintenance');
+
+      expect(screen.getAllByTestId('memory-question-newer')).toHaveLength(2);
+      expect(screen.getAllByTestId('memory-question-newer')[1].textContent).toMatch(
+        /The skill was changed after this memory was recorded/,
+      );
+      expect(screen.queryByTestId('memory-question-after')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Change the rule' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Update the skill' })).toBeNull();
+      const firstGroup = screen.getAllByRole('group', { name: 'Answer' })[0];
+      expect(within(firstGroup).getAllByRole('button')[0].textContent).toBe(
+        'The memory is out of date',
+      );
+      fireEvent.click(screen.getAllByRole('button', { name: 'The memory is out of date' })[0]);
+      fireEvent.click(screen.getAllByRole('button', { name: 'Both hold' })[0]);
+      expect(mockAnswer.mock.calls.map(([call]) => call)).toEqual([
+        { id: 'b1b2c3d4e5f60718', answer: { kind: 'memory_wrong' } },
+        { id: 'b1b2c3d4e5f60718', answer: { kind: 'both', applyRewrite: false } },
+      ]);
+    });
+
+    it('speaks the newer-text question in Italian with every string a key', () => {
+      gate({
+        open: [
+          { ...skill(), sourceNewer: true, skill: { scope: 'library', name: 'weekly-report' } },
+        ],
+      });
+      renderView('it-IT', '/memory?view=maintenance');
+      expect(screen.getByRole('button', { name: 'Il ricordo è superato' })).toBeTruthy();
+      expect(screen.getByTestId('memory-question-newer').textContent).toMatch(/più probabile/);
+      expect(screen.getByTestId('memory-maintenance').textContent).not.toMatch(/com_memory_/);
+    });
+
+    it('names a team skill as the team’s, and speaks Italian with every string a key', () => {
+      gate({ open: [skill('team')] });
+      renderView('it-IT', '/memory?view=maintenance');
+
+      expect(screen.getByTestId('memory-question-class').textContent).toBe(
+        'Contraddice una skill del team',
+      );
+      expect(
+        within(screen.getByTestId('memory-question-b')).getByText('Skill del team weekly-report'),
+      ).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Aggiorna la skill' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Il ricordo è sbagliato' })).toBeTruthy();
+      expect(screen.getByTestId('memory-maintenance').textContent).not.toMatch(/com_memory_/);
+    });
+
+    it('says why an answer failed: a role without the capability, a skill that refused the change', () => {
+      gate({ open: [skill()] });
+      mockAnswerState.error = { response: { status: 403 } };
+      renderView('en-US', '/memory?view=maintenance');
+      expect(screen.getByTestId('memory-question-error').textContent).toMatch(
+        /may not change rules or skills/,
+      );
+    });
+
+    it('lists a memory put away by an answer with the rule it was kept against, and an undo', () => {
+      gate({
+        open: [],
+        openCount: 0,
+        settled: [
+          {
+            ...settledItem(),
+            id: 'd1b2c3d4e5f60718',
+            source: 'rule',
+            class: 'rule_conflict',
+            b: side(
+              'rules/rules.md',
+              '- Publish the posts on Monday and Friday.',
+              '2026-11-02T09:00:00.000Z',
+              [],
+            ),
+          },
+        ],
+      });
+      renderView('en-US', '/memory?view=maintenance');
+
+      expect(
+        within(screen.getByTestId('memory-settled-kept')).getByText(/last changed/),
+      ).toBeTruthy();
+      expect(screen.getByTestId('memory-settled-undo')).toBeTruthy();
     });
   });
 

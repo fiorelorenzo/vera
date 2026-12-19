@@ -44,6 +44,8 @@ export const learnerActor = (key, voice) => Object.freeze({ kind: "learner", key
 export const personActor = (key) => Object.freeze({ kind: "person", key: String(key) });
 export const agentActor = (key, { machine, agent }) => Object.freeze({ kind: "agent", key: String(key), machine: String(machine), agent: String(agent) });
 export const runActor = (key, runId) => Object.freeze({ kind: "run", key: String(key), run: String(runId) });
+/** The memory cleanup, which compares a person's memories with their rules and skills (`../memory-gate/library-conflicts.mjs`): it may open a proposal to change the always-on text, and nothing else. */
+export const cleanupActor = (key) => Object.freeze({ kind: "cleanup", key: String(key) });
 export function actorLabel(actor) {
   switch (actor.kind) {
     case "learner":
@@ -56,6 +58,8 @@ export function actorLabel(actor) {
       return `agent:${actor.key}/${actor.machine}/${actor.agent}`;
     case "run":
       return `run:${actor.key}/${actor.run}`;
+    case "cleanup":
+      return `cleanup:${actor.key}`;
     default:
       return actor.kind;
   }
@@ -309,6 +313,7 @@ export function createStore(config) {
         throw new SkillError("the team catalog is full", [`the team already has ${names(TEAM).length} skills (limit ${limits.perVoice}): every voice gets all of them, so remove or merge one before adding another`]);
       }
 
+      if (meta.dryRun) return { action: existing ? "update" : "create", name: skill.name, commit: null, dryRun: true };
       const target = skillDir(skill.name, TEAM);
       const action = existing ? "update" : "create";
       const before = snapshot(skill.name, TEAM);

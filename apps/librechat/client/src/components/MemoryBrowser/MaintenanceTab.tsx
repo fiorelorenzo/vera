@@ -25,6 +25,9 @@ const CLASS_KEY: Record<QuestionClass, TranslationKeys> = {
   real_conflict: 'com_memory_q_class_real_conflict',
   different_context: 'com_memory_q_class_different_context',
   intent_decision: 'com_memory_q_class_intent_decision',
+  rule_conflict: 'com_memory_q_class_rule_conflict',
+  skill_conflict: 'com_memory_q_class_skill_conflict',
+  team_skill_conflict: 'com_memory_q_class_team_skill_conflict',
 };
 
 const PRIORITY_KEY: Record<0 | 1, TranslationKeys> = {
@@ -39,8 +42,18 @@ function errorStatus(error: unknown): number | undefined {
   return (error as { response?: { status?: number } } | null)?.response?.status;
 }
 
-/** One memory of a pair: which it is, when it was recorded, its text as retained and its tags. */
-function Side({ side, label, testId }: { side: QuestionSide; label: string; testId: string }) {
+/** One side of a question: which it is, when it was recorded (or, for a rule or a skill, last changed), its text as retained and its tags. */
+function Side({
+  side,
+  label,
+  testId,
+  dateKey = 'com_memory_q_recorded',
+}: {
+  side: QuestionSide;
+  label: string;
+  testId: string;
+  dateKey?: 'com_memory_q_recorded' | 'com_memory_q_changed';
+}) {
   const localize = useLocalize();
   const lang = useRecoilValue(store.lang);
   return (
@@ -49,7 +62,7 @@ function Side({ side, label, testId }: { side: QuestionSide; label: string; test
         <span className="text-text-primary font-semibold">{label}</span>
         {side.date != null ? (
           <time dateTime={side.date}>
-            {localize('com_memory_q_recorded', { when: formatWhen(side.date, lang) })}
+            {localize(dateKey, { when: formatWhen(side.date, lang) })}
           </time>
         ) : null}
       </p>
@@ -75,6 +88,168 @@ function Side({ side, label, testId }: { side: QuestionSide; label: string; test
   );
 }
 
+/** What an answer that failed says: the question was closed meanwhile, the role may not change a rule or a skill, the skills service refused the change, or nothing changed. */
+function errorKey(error: unknown): TranslationKeys {
+  const status = errorStatus(error);
+  if (status === 409) {
+    return 'com_memory_q_closed';
+  }
+  if (status === 403) {
+    return 'com_memory_q_forbidden';
+  }
+  if (status === 422) {
+    return 'com_memory_q_refused';
+  }
+  return 'com_memory_q_error';
+}
+
+/**
+ * A question about a memory against a rule or a skill: the memory, the passage it contradicts with the date it was last changed, what the answer would leave in its place,
+ * and the three answers with what each does. Changing a rule goes through its proposal and changing a skill through the skills service, so both keep their history and an undo.
+ */
+function LibraryQuestion({
+  question,
+  answering,
+  send,
+}: {
+  question: MemoryQuestion;
+  answering: boolean;
+  send: (given: QuestionAnswer) => void;
+}) {
+  const localize = useLocalize();
+  const isRule = question.kind === 'rule';
+  const team = question.skill?.scope === 'team';
+  const target = isRule ? question.rule?.target : question.skill?.name;
+  const sourceLabel = isRule
+    ? localize('com_memory_q_rule_in', { file: target ?? '' })
+    : localize(team ? 'com_memory_q_team_skill_in' : 'com_memory_q_skill_in', {
+        name: target ?? '',
+      });
+  const after = isRule ? question.rule?.after : question.skill?.after;
+  const newer = question.sourceNewer === true;
+  const wrongLabel = localize(newer ? 'com_memory_q_memory_outdated' : 'com_memory_q_memory_wrong');
+  const bothEffect: [string, TranslationKeys] = [
+    localize('com_memory_q_both'),
+    'com_memory_q_what_both_skill',
+  ];
+  const effects: Array<[string, TranslationKeys]> = [];
+  if (newer) {
+    effects.push([
+      wrongLabel,
+      isRule ? 'com_memory_q_what_outdated_rule' : 'com_memory_q_what_wrong_skill',
+    ]);
+  } else if (isRule) {
+    effects.push([localize('com_memory_q_update_rule'), 'com_memory_q_what_update_rule']);
+    effects.push([wrongLabel, 'com_memory_q_what_wrong_rule']);
+  } else {
+    effects.push([localize('com_memory_q_update_skill'), 'com_memory_q_what_update_skill']);
+    effects.push([wrongLabel, 'com_memory_q_what_wrong_skill']);
+  }
+  if (newer || !isRule) {
+    effects.push(bothEffect);
+  }
+  return (
+    <>
+      {newer ? (
+        <p
+          data-testid="memory-question-newer"
+          className="border-border-medium text-text-primary mt-3 rounded-lg border px-3 py-2 text-sm text-pretty"
+        >
+          {localize(isRule ? 'com_memory_q_newer_rule' : 'com_memory_q_newer_skill')}
+        </p>
+      ) : null}
+      <div className="mt-3 grid gap-3 md:grid-cols-2">
+        <Side
+          side={question.a}
+          label={localize('com_memory_q_memory')}
+          testId="memory-question-a"
+        />
+        <Side
+          side={question.b}
+          label={sourceLabel}
+          dateKey="com_memory_q_changed"
+          testId="memory-question-b"
+        />
+      </div>
+      {after ? (
+        <div
+          data-testid="memory-question-after"
+          className="border-border-light mt-3 rounded-lg border p-3"
+        >
+          <p className="text-text-secondary text-xs">
+            {localize(isRule ? 'com_memory_q_after_rule' : 'com_memory_q_after_skill')}
+          </p>
+          <p dir="auto" className="text-text-primary mt-1 text-sm break-words whitespace-pre-wrap">
+            {cleanMemoryText(after)}
+          </p>
+        </div>
+      ) : null}
+      <ul
+        className="text-text-secondary mt-3 flex flex-col gap-1 text-sm"
+        data-testid="memory-question-effects"
+      >
+        {effects.map(([name, key]) => (
+          <li key={key}>
+            <span className="text-text-primary font-medium">{name}</span>
+            {': '}
+            {localize(key)}
+          </li>
+        ))}
+      </ul>
+      <div
+        className="mt-3 flex flex-wrap gap-2"
+        role="group"
+        aria-label={localize('com_memory_q_answers')}
+      >
+        {newer ? null : (
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-11"
+            disabled={answering}
+            data-testid={isRule ? 'memory-question-update-rule' : 'memory-question-update-skill'}
+            onClick={() => send({ kind: isRule ? 'update_rule' : 'update_skill' })}
+          >
+            {localize(isRule ? 'com_memory_q_update_rule' : 'com_memory_q_update_skill')}
+          </Button>
+        )}
+        <Button
+          type="button"
+          variant="outline"
+          className="min-h-11"
+          disabled={answering}
+          data-testid="memory-question-memory-wrong"
+          onClick={() => send({ kind: 'memory_wrong' })}
+        >
+          {wrongLabel}
+        </Button>
+        {isRule && !newer ? null : (
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-11"
+            disabled={answering}
+            data-testid="memory-question-both"
+            onClick={() => send({ kind: 'both', applyRewrite: false })}
+          >
+            {localize('com_memory_q_both')}
+          </Button>
+        )}
+        <Button
+          type="button"
+          variant="ghost"
+          className="min-h-11"
+          disabled={answering}
+          data-testid="memory-question-later"
+          onClick={() => send({ kind: 'later' })}
+        >
+          {localize('com_memory_q_later')}
+        </Button>
+      </div>
+    </>
+  );
+}
+
 type Editing = 'rewrite' | 'own' | null;
 
 /** An open question with both memories and the answers, each saying what happens. "Both hold" shows the proposed rewrite and applies it only on a yes. */
@@ -84,10 +259,10 @@ function QuestionCard({ question, archive }: { question: MemoryQuestion; archive
   const [editing, setEditing] = useState<Editing>(null);
   const [own, setOwn] = useState('');
   const send = (given: QuestionAnswer) => answer.mutate({ id: question.id, answer: given });
-  const closed = errorStatus(answer.error) === 409;
   const ownText = own.trim();
   const choose = (editor: Exclude<Editing, null>) => setEditing(editing === editor ? null : editor);
   const priority = question.priority === 2 ? null : PRIORITY_KEY[question.priority];
+  const kind = question.kind ?? 'memory';
 
   return (
     <li
@@ -117,77 +292,87 @@ function QuestionCard({ question, archive }: { question: MemoryQuestion; archive
           {cleanMemoryText(question.reason)}
         </p>
       ) : null}
-      <div className="mt-3 grid gap-3 md:grid-cols-2">
-        <Side side={question.a} label={localize('com_memory_q_first')} testId="memory-question-a" />
-        <Side
-          side={question.b}
-          label={localize('com_memory_q_second')}
-          testId="memory-question-b"
-        />
-      </div>
+      {kind === 'memory' ? (
+        <div className="mt-3 grid gap-3 md:grid-cols-2">
+          <Side
+            side={question.a}
+            label={localize('com_memory_q_first')}
+            testId="memory-question-a"
+          />
+          <Side
+            side={question.b}
+            label={localize('com_memory_q_second')}
+            testId="memory-question-b"
+          />
+        </div>
+      ) : (
+        <LibraryQuestion question={question} answering={answer.isLoading} send={send} />
+      )}
 
-      <div
-        className="mt-3 flex flex-wrap gap-2"
-        role="group"
-        aria-label={localize('com_memory_q_answers')}
-      >
-        <Button
-          type="button"
-          variant="outline"
-          className="min-h-11"
-          disabled={answer.isLoading}
-          data-testid="memory-question-keep-a"
-          onClick={() => send({ kind: 'keep_a' })}
+      {kind === 'memory' ? (
+        <div
+          className="mt-3 flex flex-wrap gap-2"
+          role="group"
+          aria-label={localize('com_memory_q_answers')}
         >
-          {localize('com_memory_q_keep_first')}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          className="min-h-11"
-          disabled={answer.isLoading}
-          data-testid="memory-question-keep-b"
-          onClick={() => send({ kind: 'keep_b' })}
-        >
-          {localize('com_memory_q_keep_second')}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          className="min-h-11"
-          disabled={answer.isLoading}
-          aria-expanded={question.proposedRewrite ? editing === 'rewrite' : undefined}
-          data-testid="memory-question-both"
-          onClick={() =>
-            question.proposedRewrite
-              ? choose('rewrite')
-              : send({ kind: 'both', applyRewrite: false })
-          }
-        >
-          {localize('com_memory_q_both')}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          className="min-h-11"
-          disabled={answer.isLoading}
-          aria-expanded={editing === 'own'}
-          data-testid="memory-question-own"
-          onClick={() => choose('own')}
-        >
-          {localize('com_memory_q_own')}
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          className="min-h-11"
-          disabled={answer.isLoading}
-          data-testid="memory-question-later"
-          onClick={() => send({ kind: 'later' })}
-        >
-          {localize('com_memory_q_later')}
-        </Button>
-      </div>
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-11"
+            disabled={answer.isLoading}
+            data-testid="memory-question-keep-a"
+            onClick={() => send({ kind: 'keep_a' })}
+          >
+            {localize('com_memory_q_keep_first')}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-11"
+            disabled={answer.isLoading}
+            data-testid="memory-question-keep-b"
+            onClick={() => send({ kind: 'keep_b' })}
+          >
+            {localize('com_memory_q_keep_second')}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-11"
+            disabled={answer.isLoading}
+            aria-expanded={question.proposedRewrite ? editing === 'rewrite' : undefined}
+            data-testid="memory-question-both"
+            onClick={() =>
+              question.proposedRewrite
+                ? choose('rewrite')
+                : send({ kind: 'both', applyRewrite: false })
+            }
+          >
+            {localize('com_memory_q_both')}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-11"
+            disabled={answer.isLoading}
+            aria-expanded={editing === 'own'}
+            data-testid="memory-question-own"
+            onClick={() => choose('own')}
+          >
+            {localize('com_memory_q_own')}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            className="min-h-11"
+            disabled={answer.isLoading}
+            data-testid="memory-question-later"
+            onClick={() => send({ kind: 'later' })}
+          >
+            {localize('com_memory_q_later')}
+          </Button>
+        </div>
+      ) : null}
 
       {editing === 'rewrite' && question.proposedRewrite ? (
         <div
@@ -257,7 +442,7 @@ function QuestionCard({ question, archive }: { question: MemoryQuestion; archive
           data-testid="memory-question-error"
           className="text-status-error mt-3 text-sm"
         >
-          {localize(closed ? 'com_memory_q_closed' : 'com_memory_q_error')}
+          {localize(errorKey(answer.error))}
         </p>
       ) : null}
     </li>
@@ -288,7 +473,16 @@ function SettledRow({ item, archive }: { item: SettledQuestion; archive: MemoryA
       </p>
       <div className="mt-3 grid gap-3 md:grid-cols-2">
         <Side side={away} label={localize('com_memory_w_away')} testId="memory-settled-away" />
-        <Side side={kept} label={localize('com_memory_w_kept')} testId="memory-settled-kept" />
+        <Side
+          side={kept}
+          label={localize('com_memory_w_kept')}
+          testId="memory-settled-kept"
+          dateKey={
+            item.source === 'rule' || item.source === 'skill'
+              ? 'com_memory_q_changed'
+              : 'com_memory_q_recorded'
+          }
+        />
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <Button

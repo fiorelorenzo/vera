@@ -136,6 +136,53 @@ describe('memory questions gate client', () => {
     expect(seen).toBeUndefined();
   });
 
+  it('passes the answers about a rule or a skill through, for a person whose role may change them', async () => {
+    answer = { status: 200, body: { id: QUESTION, openCount: 0 } };
+    for (const kind of ['update_rule', 'update_skill', 'memory_wrong']) {
+      await answerQuestion({ user: owner, archive: 'mine', id: QUESTION, answer: { kind } });
+      expect(seen.body).toEqual({ answer: { kind }, by: owner.id });
+    }
+    await answerQuestion({
+      user: owner,
+      archive: 'group',
+      id: QUESTION,
+      answer: { kind: 'update_skill' },
+    });
+    expect(seen.url).toBe(`/conflicts/team-memory/${QUESTION}/answer`);
+  });
+
+  it('refuses changing a rule or a skill to a role that does not hold the capability, before the gate is asked, and lets the person put their own memory away', async () => {
+    for (const kind of ['update_rule', 'update_skill']) {
+      await expect(
+        answerQuestion({ user: member, archive: 'mine', id: QUESTION, answer: { kind } }),
+      ).rejects.toMatchObject({ status: 403, code: 'CAPABILITY_NOT_GRANTED' });
+    }
+    expect(seen).toBeUndefined();
+    answer = { status: 200, body: { id: QUESTION, openCount: 0 } };
+    await answerQuestion({
+      user: member,
+      archive: 'mine',
+      id: QUESTION,
+      answer: { kind: 'memory_wrong' },
+    });
+    expect(seen.body.answer).toEqual({ kind: 'memory_wrong' });
+  });
+
+  it('says the skill change was refused when the gate answers 422', async () => {
+    answer = {
+      status: 422,
+      body: { error: 'the skill could not be changed: the edit was refused' },
+    };
+    await expect(
+      answerQuestion({
+        user: owner,
+        archive: 'mine',
+        id: QUESTION,
+        answer: { kind: 'update_skill' },
+      }),
+    ).rejects.toMatchObject({ status: 422, code: 'SKILL_CHANGE_REFUSED' });
+  });
+
   it('undoes a settlement for the session user', async () => {
     await undoSettlement({ user: admin, archive: 'mine', id: QUESTION });
 

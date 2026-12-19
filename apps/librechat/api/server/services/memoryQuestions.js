@@ -1,5 +1,6 @@
 const { accessFromEnv, bankFor, userKeyOf } = require('~/server/services/tenantBank');
 const { bankName, mayRemoveFrom } = require('~/server/services/memoryBrowser');
+const { can } = require('~/server/services/tenantAccess');
 
 /**
  * Product patch: the questions the memory cleanup asks about memories that contradict each other, and the person's own switch for their memory
@@ -13,7 +14,17 @@ const REQUEST_TIMEOUT_MS = 8000;
 /** An answer may store a new memory, which Hindsight takes a while over. */
 const ANSWER_TIMEOUT_MS = 90_000;
 const ARCHIVES = ['mine', 'group'];
-const ANSWER_KINDS = ['keep_a', 'keep_b', 'both', 'own', 'later'];
+const ANSWER_KINDS = [
+  'keep_a',
+  'keep_b',
+  'both',
+  'own',
+  'later',
+  // A memory against a rule or a skill (docs/skills.md, "Memories that contradict a rule or a skill"): the proposal is approved, the skill is edited, the memory is put away.
+  'update_rule',
+  'update_skill',
+  'memory_wrong',
+];
 const QUESTION_ID = /^[a-f0-9]{16}$/;
 const MAX_OWN_TEXT = 4000;
 
@@ -37,7 +48,22 @@ const GATE_CODES = {
   400: 'INVALID_MEMORY_ANSWER',
   404: 'QUESTION_NOT_FOUND',
   409: 'QUESTION_CLOSED',
+  422: 'SKILL_CHANGE_REFUSED',
 };
+
+/**
+ * What a person's role must hold to carry out an answer that changes a rule or a skill: the library's own capability for a rule's proposal and a skill of their library (the gate edits
+ * them through the skills service, which has no session to check it against), an administrator's for a team skill. Putting a memory away needs none: it is the person's own.
+ */
+function mayChange(kind, archive, user) {
+  if (kind === 'update_rule') {
+    return can(user, 'skills.create');
+  }
+  if (kind === 'update_skill') {
+    return can(user, archive === 'group' ? 'settings.write' : 'skills.create');
+  }
+  return true;
+}
 
 /** The bank of `archive` for `user`, or throws the refusal: the group's is an administrator's, the way removing from it is. */
 function bankOf(archive, user) {
@@ -98,7 +124,7 @@ async function listQuestions({ user, archive, offset = 0, limit = 25 }) {
 
 /**
  * The person's answer. `answer` is checked here as well as by the gate: `keep_a`, `keep_b`, `both` (with `applyRewrite` true only on their yes),
- * `own` (with its text) or `later`. The losing memory is invalidated and the confirmed one stored by the gate.
+ * `own` (with its text) or `later`; for a question about a rule or a skill `update_rule`, `update_skill` and `memory_wrong`. The losing memory is invalidated and the confirmed one stored by the gate.
  */
 async function answerQuestion({ user, archive, id, answer }) {
   const bank = bankOf(archive, user);
@@ -112,6 +138,9 @@ async function answerQuestion({ user, archive, id, answer }) {
       answer.text.length > MAX_OWN_TEXT)
   ) {
     throw new MemoryQuestionsError(400, 'INVALID_MEMORY_ANSWER');
+  }
+  if (!mayChange(answer.kind, archive, user)) {
+    throw new MemoryQuestionsError(403, 'CAPABILITY_NOT_GRANTED');
   }
   const clean = {
     kind: answer.kind,

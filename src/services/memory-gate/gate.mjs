@@ -37,6 +37,7 @@ import { bankExists, ensureMemoryDefense } from "./defense.mjs";
 import { KEY_PATTERN, KeyError, createKey, listKeys, lookupKey, revokeKey } from "./memory-keys.mjs";
 import { bankClient } from "./cleanup.mjs";
 import { answerConflict, listOpenConflicts, listSettledConflicts, undoSettled } from "./conflicts.mjs";
+import { LIBRARY_ANSWER_KINDS, kindOf, reconcileRuleRecords } from "./library-answers.mjs";
 import { PAUSED_MESSAGE } from "./pause.mjs";
 import { hasOpenConflicts, markRecall, markToolResult } from "./conflict-marks.mjs";
 import { GATE_TOOLS, GATE_TOOL_NAMES, runGateTool } from "./gate-tools.mjs";
@@ -50,7 +51,7 @@ const HOP_BY_HOP = new Set(["connection", "keep-alive", "proxy-authenticate", "p
 const QUESTIONS_PAGE = 25;
 const QUESTIONS_MAX = 100;
 const SETTLED_WINDOW_MS = 7 * 86_400_000;
-const ANSWER_KINDS = new Set(["keep_a", "keep_b", "both", "own", "later"]);
+const ANSWER_KINDS = new Set(["keep_a", "keep_b", "both", "own", "later", ...Object.values(LIBRARY_ANSWER_KINDS).flat()]);
 const MAX_OWN_ANSWER = 4000;
 /** Who answered or paused, as the head names the signed-in person: the same shape as a user key in a bank name. */
 const PERSON = /^[a-z0-9-]{1,64}$/;
@@ -311,11 +312,29 @@ async function readBody(req) {
   return Buffer.concat(chunks);
 }
 
-/** A question as the head shows it: both memories, the class and the rewrite proposed for "both hold", nothing of how the step scored it. */
-const questionOf = (r) => ({ id: r.id, a: r.a, b: r.b, class: r.class, reason: r.reason, priority: r.priority, createdAt: r.createdAt, deferred: Boolean(r.deferredAt), undone: Boolean(r.undoneAt), ...(r.proposedRewrite ? { proposedRewrite: r.proposedRewrite } : {}) });
+/**
+ * A question as the head shows it: both memories, the class and the rewrite proposed for "both hold", nothing of how the step scored it. A question about a rule or a skill (`kind`)
+ * carries the memory as `a`, the passage as `b` and what the answer would change: the proposal that holds the rule's new text, or the skill with its excerpt before and after.
+ */
+const questionOf = (r) => ({
+  id: r.id,
+  kind: kindOf(r),
+  a: r.a,
+  b: r.b,
+  class: r.class,
+  reason: r.reason,
+  priority: r.priority,
+  createdAt: r.createdAt,
+  deferred: Boolean(r.deferredAt),
+  undone: Boolean(r.undoneAt),
+  ...(r.proposedRewrite ? { proposedRewrite: r.proposedRewrite } : {}),
+  ...(r.sourceNewer ? { sourceNewer: true } : {}),
+  ...(kindOf(r) === "rule" ? { rule: { target: r.rule.target, ...(r.rule.after ? { after: r.rule.after } : {}) } } : {}),
+  ...(kindOf(r) === "skill" ? { skill: { scope: r.skill.scope, name: r.skill.name, ...(r.skill.newText ? { after: r.skill.newText } : {}) } } : {}),
+});
 
 /** What was settled without the person: by the cleanup, or by a voice's correction (`source`). Both memories, which one was invalidated and why, so the person can put it back. */
-const settledOf = (r) => ({ id: r.id, a: r.a, b: r.b, class: r.class, reason: r.reason, source: r.source === "correction" ? "correction" : "cleanup", settled: { invalidated: r.settled.invalidated, side: r.settled.invalidated === r.a.id ? "a" : "b", at: r.settled.at } });
+const settledOf = (r) => ({ id: r.id, a: r.a, b: r.b, class: r.class, reason: r.reason, source: r.source === "correction" || r.source === "rule" || r.source === "skill" ? r.source : "cleanup", settled: { invalidated: r.settled.invalidated, side: r.settled.invalidated === r.a.id ? "a" : "b", at: r.settled.at } });
 
 function reply(res, status, body) {
   const text = JSON.stringify(body);
@@ -337,6 +356,9 @@ function reply(res, status, body) {
  * `pauses`, when given, is the people's own memory switch (`createPauseStore`): `/pause/<bank>` (GET reads, PUT `{ paused }` sets, the head's key only) and, while a bank is paused, every call that reaches it by the head or
  * by a memory key is answered with a "memory is paused" result and forwarded nowhere (an MCP tool call gets an ordinary result the voice can relay, a REST call a 423), so no path of that person reads or writes it.
  *
+ * `library`, when given, is the gate's client of the skills service (`library-client.mjs`): an answer to a question about a rule or a skill is carried out through it, and a rule proposal decided on the rules page closes its record
+ * when the questions are read.
+ *
  * `keysDir`, when given, holds the people's memory keys (`memory-keys.mjs`): a key is accepted on the loopback listener (the head's remote path
  * forwards to it), and `/keys/<bank>` (GET lists, POST `{ name }` makes one and answers its token once, DELETE `/keys/<bank>/<id>`
  * revokes one) answers the head's key only, with the bank the head fills from the signed-in person.
@@ -345,10 +367,10 @@ function reply(res, status, body) {
  * for a client's, none for any other) or null for an agent that is no voice of a tenant that has client voices, whose writes are then refused. The head names the agent in each call's `_meta`; a memory
  * key's calls carry their own tags and are never given a voice's. Without it, no voice's tags are added.
  *
- * @param {{ port?: number, hindsightUrl: string, hindsightKey: string, headKey: string, keysDir?: string, now?: () => number, voices?: (agentId: string) => string[] | null, conflicts?: ReturnType<typeof import("./conflicts.mjs").createConflictStore>, pauses?: ReturnType<typeof import("./pause.mjs").createPauseStore>, themes?: { catalogue: (bank: string) => object, members: (bank: string) => object }, cleanup?: { start: (bank: string, trigger: string) => "started"|"running"|"recent", status: (bank: string) => object } }} options
+ * @param {{ port?: number, hindsightUrl: string, hindsightKey: string, headKey: string, keysDir?: string, now?: () => number, voices?: (agentId: string) => string[] | null, conflicts?: ReturnType<typeof import("./conflicts.mjs").createConflictStore>, pauses?: ReturnType<typeof import("./pause.mjs").createPauseStore>, themes?: { catalogue: (bank: string) => object, members: (bank: string) => object }, cleanup?: { start: (bank: string, trigger: string) => "started"|"running"|"recent", status: (bank: string) => object }, library?: ReturnType<typeof import("./library-client.mjs").createLibraryClient>|null }} options
  * @returns {Promise<{ close: () => Promise<void>, port: number }>}
  */
-export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headKey, keysDir, now = Date.now, voices, themes, cleanup, conflicts, pauses }) {
+export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headKey, keysDir, now = Date.now, voices, themes, cleanup, conflicts, pauses, library = null }) {
   if (!hindsightUrl || !hindsightKey || !headKey) throw new Error("memory gate: hindsightUrl, hindsightKey and headKey are required");
   if (headKey.length < 32) throw new Error("memory gate: the head key must be at least 32 characters");
   const upstream = new URL(hindsightUrl);
@@ -417,6 +439,7 @@ export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headK
       };
       const offset = number("offset", 0);
       const limit = Math.min(Math.max(number("limit", QUESTIONS_PAGE), 1), QUESTIONS_MAX);
+      await reconcileRuleRecords({ store: conflicts, call: bankClient({ hindsightUrl, hindsightKey, bank }), bank, library, now });
       const open = listOpenConflicts(conflicts, bank);
       const since = new Date(now() - SETTLED_WINDOW_MS).toISOString();
       const settled = listSettledConflicts(conflicts, bank, { since });
@@ -447,14 +470,15 @@ export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headK
         await undoSettled({ store: conflicts, call, bank, id, by, now });
       } else {
         const given = body?.answer;
-        if (!given || typeof given !== "object" || !ANSWER_KINDS.has(given.kind)) throw new Refusal(400, "memory gate: an answer is keep_a, keep_b, both, own or later");
+        if (!given || typeof given !== "object" || !ANSWER_KINDS.has(given.kind)) throw new Refusal(400, "memory gate: an answer is keep_a, keep_b, both, own, later, update_rule, update_skill or memory_wrong");
         if (given.kind === "own" && (typeof given.text !== "string" || given.text.trim() === "" || given.text.length > MAX_OWN_ANSWER)) throw new Refusal(400, `memory gate: an answer of your own is text of 1 to ${MAX_OWN_ANSWER} characters`);
         const answer = { kind: given.kind, ...(given.kind === "own" ? { text: given.text } : {}), ...(given.kind === "both" ? { applyRewrite: given.applyRewrite === true } : {}) };
-        await answerConflict({ store: conflicts, call, bank, id, answer, by, now });
+        await answerConflict({ store: conflicts, call, bank, id, answer, library, by, now });
       }
     } catch (err) {
       if (err instanceof Refusal) throw err;
-      if ([400, 404, 409].includes(err?.status)) throw new Refusal(err.status, `memory gate: ${err.message}`);
+      if ([400, 404, 409, 422].includes(err?.status)) throw new Refusal(err.status, `memory gate: ${err.message}`);
+      if (err?.status === 502 && err.expose === true) throw new Refusal(502, `memory gate: ${err.message}`);
       throw new Refusal(502, "memory gate: Hindsight could not carry the answer out, nothing was closed");
     } finally {
       answering.delete(key);

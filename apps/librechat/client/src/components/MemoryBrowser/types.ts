@@ -112,6 +112,10 @@ export const QUESTION_CLASSES = [
   'real_conflict',
   'different_context',
   'intent_decision',
+  // A memory against a rule of the person's always-on text, a skill of their library, or a team skill (the group archive's questions only).
+  'rule_conflict',
+  'skill_conflict',
+  'team_skill_conflict',
 ] as const;
 export type QuestionClass = (typeof QUESTION_CLASSES)[number];
 
@@ -124,9 +128,14 @@ export type QuestionSide = {
   tags: string[];
 };
 
-/** An open question. `a` is the memory recorded first, `b` the one recorded after it. */
+/** What a question is about: two memories, or a memory and a rule or a skill (`rule` and `skill` carry the memory as `a` and the passage of the rule or skill as `b`). */
+export type QuestionKind = 'memory' | 'rule' | 'skill';
+
+/** An open question. `a` is the memory recorded first, `b` the one recorded after it; for a rule or a skill `a` is the memory and `b` the passage it contradicts. */
 export type MemoryQuestion = {
   id: string;
+  /** Absent from a gate that predates the kinds: a pair of memories. */
+  kind?: QuestionKind;
   a: QuestionSide;
   b: QuestionSide;
   class: QuestionClass;
@@ -141,6 +150,12 @@ export type MemoryQuestion = {
   undone: boolean;
   /** Offered for "both hold": stored, and both memories put away, only when the person says yes. */
   proposedRewrite?: string;
+  /** A rule's question: the file of the always-on text and what the proposal would leave in place of the passage (absent when the rule is the newer text). */
+  rule?: { target: string; after?: string };
+  /** A skill's question: `library` (the person's own) or `team` (the group archive's, an administrator's), and what the excerpt would read after the edit. */
+  skill?: { scope: 'library' | 'team'; name: string; after?: string };
+  /** The rule or skill was changed after the memory was recorded: it is likelier to be right, so no rewrite is proposed and the first answer is that the memory is out of date. */
+  sourceNewer?: boolean;
 };
 
 /** What the cleanup settled by itself: the memory it put away (`settled.side`) and the one that replaced it. */
@@ -150,8 +165,8 @@ export type SettledQuestion = {
   b: QuestionSide;
   class: QuestionClass;
   reason: string;
-  /** Who settled it: the cleanup by itself, or a voice that recorded a correction. Either way it can be undone. */
-  source: 'cleanup' | 'correction';
+  /** Who settled it: the cleanup by itself, a voice that recorded a correction, or the person's own answer to a question about a rule or a skill. Either way it can be undone. */
+  source: 'cleanup' | 'correction' | 'rule' | 'skill';
   settled: { invalidated: string; side: 'a' | 'b'; at: string };
 };
 
@@ -169,6 +184,7 @@ export type QuestionsPage = {
 /** What a person may answer. `both` carries `applyRewrite` only when they said yes to the proposed rewrite. */
 export type QuestionAnswer =
   | { kind: 'keep_a' | 'keep_b' | 'later' }
+  | { kind: 'update_rule' | 'update_skill' | 'memory_wrong' }
   | { kind: 'both'; applyRewrite: boolean }
   | { kind: 'own'; text: string };
 

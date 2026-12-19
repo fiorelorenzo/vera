@@ -173,6 +173,7 @@ export type Actor =
   | { kind: 'run' }
   | { kind: 'learner'; voice: string }
   | { kind: 'team' }
+  | { kind: 'cleanup' }
   | { kind: 'unknown' };
 
 /** A history entry's `Actor` trailer as who it names. */
@@ -192,6 +193,8 @@ export function actorOf(label: string | null | undefined): Actor {
       return { kind: 'learner', voice: parts[1] ?? '' };
     case 'team':
       return { kind: 'team' };
+    case 'cleanup':
+      return { kind: 'cleanup' };
     default:
       return { kind: 'unknown' };
   }
