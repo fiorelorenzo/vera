@@ -190,7 +190,15 @@ const base = {
   tools: [],
 };
 
-let bound: Array<{ agentId: string; names: string[]; instructions: string }> = [];
+let bound: Array<{
+  agentId: string;
+  names: string[];
+  /** The names of the bound tools whose schema carries an `intent` property. */
+  withIntent: string[];
+  instructions: string;
+}> = [];
+/** The tools of the Drive server whose `tool_options` ask for `describe_intent`; the other deferred tools do not. */
+let intentTools: string[] = [];
 let executed: Array<{ name: string; args: unknown }> = [];
 let childRuns = 0;
 let registry: Map<string, unknown> | undefined;
@@ -205,7 +213,14 @@ let skillBody = 'SKILL BODY';
 async function buildChild() {
   const catalog = formatMCPServerTools(SERVER, DRIVE_TOOLS as never, FILE_REFS);
   const tools = Object.keys(catalog);
-  const toolOptions = Object.fromEntries(tools.map((name) => [name, { defer_loading: true }]));
+  const toolOptions = Object.fromEntries(
+    tools.map((name) => [
+      name,
+      intentTools.includes(name)
+        ? { defer_loading: true, describe_intent: true }
+        : { defer_loading: true },
+    ]),
+  );
   const loaded = await loadToolDefinitions(
     {
       userId: 'user-1',
@@ -229,7 +244,7 @@ async function buildChild() {
   const intent = applyIntentLabels({
     toolDefinitions: background.toolDefinitions,
     toolRegistry,
-    toolOptions: { '*': { describe_intent: true } } as never,
+    toolOptions: toolOptions as never,
   });
   const deferral = applyDeferredToolLoading({
     toolDefinitions: intent.toolDefinitions,
@@ -382,10 +397,15 @@ describe('a subagent run twice in one conversation', () => {
   interface GraphInternals {
     agentContexts: Map<string, { instructions?: string }>;
   }
+  interface BoundTool {
+    name: string;
+    schema?: { properties?: Record<string, unknown>; shape?: Record<string, unknown> };
+    parameters?: { properties?: Record<string, unknown> };
+  }
   type PreparedTools = (
     this: GraphInternals,
     context: { agentId: string },
-  ) => Array<{ name: string }> | undefined;
+  ) => BoundTool[] | undefined;
   const proto = StandardGraph.prototype as unknown as { getPreparedToolsForBinding: PreparedTools };
   const original = proto.getPreparedToolsForBinding;
 
@@ -398,6 +418,13 @@ describe('a subagent run twice in one conversation', () => {
       bound.push({
         agentId: context.agentId,
         names: (tools ?? []).map((tool) => tool.name),
+        withIntent: (tools ?? [])
+          .filter((tool) => {
+            const props =
+              tool.parameters?.properties ?? tool.schema?.properties ?? tool.schema?.shape;
+            return props != null && 'intent' in props;
+          })
+          .map((tool) => tool.name),
         instructions: this.agentContexts.get(context.agentId)?.instructions ?? '',
       });
       return tools;
@@ -405,6 +432,10 @@ describe('a subagent run twice in one conversation', () => {
   });
   afterAll(() => {
     proto.getPreparedToolsForBinding = original;
+  });
+
+  beforeEach(() => {
+    intentTools = [LIST];
   });
 
   async function runTwice(skillInBatch: boolean, blind = false, skillFirst = false) {
@@ -470,7 +501,29 @@ describe('a subagent run twice in one conversation', () => {
       expect(run[0].names).toEqual(['tool_search']);
       for (const step of run.slice(1)) {
         expect(step.names).toEqual(expect.arrayContaining([LIST, CREATE, 'tool_search']));
+        /** The discovered tool whose options ask for `describe_intent` is bound with it; the one whose options do not, without. */
+        expect(step.withIntent).toContain(LIST);
+        expect(step.withIntent).not.toContain(CREATE);
       }
+    }
+  });
+
+  test('binds `intent` on a discovered tool that asks for it, and on no other', async () => {
+    await runTwice(false);
+    const discovered = workerSteps().filter((step) => step.names.includes(LIST));
+    expect(discovered.length).toBeGreaterThan(0);
+    for (const step of discovered) {
+      expect(step.withIntent).toEqual(expect.arrayContaining(['tool_search', LIST]));
+      expect(step.withIntent).not.toContain(CREATE);
+    }
+    /** An agent whose options ask for none gets none on its discovered tools; `tool_search` declares its own. */
+    intentTools = [];
+    await runTwice(false);
+    const plain = workerSteps().filter((step) => step.names.includes(LIST));
+    expect(plain.length).toBeGreaterThan(0);
+    for (const step of plain) {
+      expect(step.withIntent).not.toContain(LIST);
+      expect(step.withIntent).not.toContain(CREATE);
     }
   });
 
@@ -543,6 +596,7 @@ describe('a subagent run twice in one conversation', () => {
 
   test('binds the tool a skill the child loaded names, before its first call, and again after a resolution for the same execution', async () => {
     skillBody = `File with \`${CREATE}\`. It is not ${LIST}-v2 and not invented_mcp_${SERVER}.`;
+    intentTools = [CREATE];
     failCreate = true;
     try {
       await runTwice(false, false, true);
@@ -556,6 +610,8 @@ describe('a subagent run twice in one conversation', () => {
       expect(run[0].names).toEqual(['tool_search']);
       expect(run[1].names).toEqual(expect.arrayContaining([CREATE, 'tool_search']));
       expect(run[1].names).not.toContain(LIST);
+      /** A tool a skill loaded is bound with the `intent` its options ask for, like one a search found. */
+      expect(run[1].withIntent).toContain(CREATE);
     }
     /** The first call carried the schema, so its failure is the server's own, not a note about a tool that was not loaded. */
     const answered = childViews.filter((view) => view.toolResults.length === 2);
@@ -566,41 +622,58 @@ describe('a subagent run twice in one conversation', () => {
     }
   });
 
-  test('binds the tool a skill names for a primary agent too, and stores it for a pause', async () => {
-    skillBody = `File with ${CREATE}.`;
+  /** The agent as the primary one of a run, with the scripted model driving it. */
+  async function runPrimary(skillFirst: boolean) {
     bound = [];
     executed = [];
     childViews = [];
     childRuns = 0;
+    const agent = { ...(await buildChild()), id: 'agent_primary' };
+    const run = await createRun({
+      agents: [agent],
+      conversationId: 'c2',
+      runId: 'run-2',
+      messages: [],
+      signal: new AbortController().signal,
+      user: { id: 'user-1' },
+      requestBody: { conversationId: 'c2' },
+      tokenCounter: (text: string) => String(text ?? '').length,
+      indexTokenCountMap: {},
+      customHandlers: { [GraphEvents.ON_TOOL_EXECUTE]: toolExecuteHandler },
+    } as never);
+    run.Graph!.overrideModel = new ScriptedModel('child', false, false, skillFirst);
+    await run.processStream({ messages: [new HumanMessage('file the invoice')] }, {
+      runName: 'AgentRun',
+      configurable: { thread_id: 'c2', user_id: 'user-1' },
+      streamMode: 'values',
+      version: 'v2',
+    } as never);
+    return { run, steps: bound.filter((step) => step.agentId === 'agent_primary') };
+  }
+
+  test('binds the tool a skill names for a primary agent too, and stores it for a pause', async () => {
+    skillBody = `File with ${CREATE}.`;
+    intentTools = [CREATE];
     try {
-      const agent = { ...(await buildChild()), id: 'agent_primary' };
-      const run = await createRun({
-        agents: [agent],
-        conversationId: 'c2',
-        runId: 'run-2',
-        messages: [],
-        signal: new AbortController().signal,
-        user: { id: 'user-1' },
-        requestBody: { conversationId: 'c2' },
-        tokenCounter: (text: string) => String(text ?? '').length,
-        indexTokenCountMap: {},
-        customHandlers: { [GraphEvents.ON_TOOL_EXECUTE]: toolExecuteHandler },
-      } as never);
-      run.Graph!.overrideModel = new ScriptedModel('child', false, false, true);
-      await run.processStream({ messages: [new HumanMessage('file the invoice')] }, {
-        runName: 'AgentRun',
-        configurable: { thread_id: 'c2', user_id: 'user-1' },
-        streamMode: 'values',
-        version: 'v2',
-      } as never);
-      const steps = bound.filter((step) => step.agentId === 'agent_primary');
+      const { run, steps } = await runPrimary(true);
       expect(steps[0].names).toContain('tool_search');
       expect(steps[0].names).not.toContain(CREATE);
       expect(steps[1].names).toEqual(expect.arrayContaining([CREATE, 'tool_search']));
+      expect(steps[1].withIntent).toContain(CREATE);
       expect(executed.map((c) => c.name)).toEqual([CREATE]);
       expect(getRunDiscoveredTools(run as never)).toContain(CREATE);
     } finally {
       skillBody = 'SKILL BODY';
+    }
+  });
+
+  test('binds `intent` on a tool a primary agent discovered with a search, only when its options ask for it', async () => {
+    const { steps } = await runPrimary(false);
+    const discovered = steps.filter((step) => step.names.includes(LIST));
+    expect(discovered.length).toBeGreaterThan(0);
+    for (const step of discovered) {
+      expect(step.withIntent).toContain(LIST);
+      expect(step.withIntent).not.toContain(CREATE);
     }
   });
 });

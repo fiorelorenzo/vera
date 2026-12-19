@@ -221,36 +221,6 @@ function removeIntentParam(def: LCTool): LCTool {
 }
 
 /**
- * Removes the host-injected `intent` param from a tool-definition list. Used
- * to sanitize a self-spawn subagent's inherited inputs so the isolated child
- * path doesn't advertise a schema the parent injected. Only the named
- * (host-injected) tools are touched — SDK-native intent schemas are the
- * tool's own and stay.
- */
-export function stripIntentFromToolDefinitions(
-  toolDefinitions: LCTool[] | undefined,
-  intentToolNames: string[] | undefined,
-): LCTool[] {
-  const defs = toolDefinitions ?? [];
-  const intentSet = new Set(intentToolNames ?? []);
-  if (intentSet.size === 0) {
-    return defs;
-  }
-  let changed = false;
-  const next = defs.map((def) => {
-    if (!intentSet.has(def.name)) {
-      return def;
-    }
-    const stripped = removeIntentParam(def);
-    if (stripped !== def) {
-      changed = true;
-    }
-    return stripped;
-  });
-  return changed ? next : defs;
-}
-
-/**
  * Marker-guarded removal of intent LABELS from every definition —
  * host-injected AND SDK-native alike. Used for the schemas the PTC sandbox
  * bridge advertises: no card renders for an inner call, so any label there
@@ -270,30 +240,6 @@ export function stripIntentLabelsFromToolDefinitions(
     return stripped;
   });
   return changed ? next : defs;
-}
-
-/**
- * Registry counterpart of {@link stripIntentFromToolDefinitions}. Returns a
- * NEW registry (never mutates the shared parent one) with the injected param
- * removed, so a self-spawn child that uses tool_search/deferred loading
- * can't rediscover a host-injected schema it can't honor.
- */
-export function stripIntentFromToolRegistry(
-  toolRegistry: LCToolRegistry | undefined,
-  intentToolNames: string[] | undefined,
-): LCToolRegistry | undefined {
-  if (!toolRegistry) {
-    return toolRegistry;
-  }
-  const intentSet = new Set(intentToolNames ?? []);
-  if (intentSet.size === 0) {
-    return toolRegistry;
-  }
-  const next: LCToolRegistry = new Map();
-  for (const [name, def] of toolRegistry) {
-    next.set(name, intentSet.has(name) ? removeIntentParam(def) : def);
-  }
-  return next;
 }
 
 /**
