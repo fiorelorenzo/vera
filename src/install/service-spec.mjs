@@ -177,8 +177,8 @@ export const SERVICE_CREDENTIALS = {
   // person's identity as the head signed it, forwarded unchanged, so the service holds nothing that signs a person for that. (It holds the identity key's file only to name the account given to
   // the research service for `web_search` on a plan, `service-subscription.mjs`.)
   websearch: (t) => ["WEBSEARCH_API_KEY", ...researchRefs(t), ...planFiles(t, "research")],
-  // Not the Settings key, which would let it sign the owner's identity: the push to the skills repository uses the token of `skills.tokenRef` (its own copy).
-  skills: (t) => ["SKILLS_API_KEY", ...(t.skills?.tokenRef ? [t.skills.tokenRef] : []), "MONGO_PASSWORD", ...modelRefs(t), ...providerRefs(t, "skills"), ...planFiles(t, "skills")],
+  // Not the Settings key, which would let it sign the owner's identity: the skills service holds no credential of the signed-in person.
+  skills: (t) => ["SKILLS_API_KEY", "MONGO_PASSWORD", ...modelRefs(t), ...providerRefs(t, "skills"), ...planFiles(t, "skills")],
   watch: (t) => ["WATCH_API_KEY", ...inboxRefs(t)],
   pages: () => ["PAGES_API_KEY"],
   workspace: () => ["WORKSPACE_API_KEY"],

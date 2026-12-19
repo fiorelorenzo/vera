@@ -1060,28 +1060,16 @@ function exampleWith(mutate) {
 const skillsOn = (t) => {
   t.features.skills = true;
   t.credentials.SKILLS_API_KEY = "skills.token";
-  t.skills = { repo: "acme/vera-skills" };
+  t.skills = {};
 };
 
 test("features.skills with a skills block and the credential loads, with the service defaults filled in", () => {
   const dir = exampleWith(skillsOn);
   try {
     const tenant = loadTenant(dir);
-    assert.equal(tenant.skills.repo, "acme/vera-skills");
     assert.equal(tenant.skills.port, 8323);
     assert.equal(tenant.skills.branch, "main");
     assert.equal("groups" in tenant.skills, false);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("a skills block with no repo loads: the skills are kept locally", () => {
-  const dir = exampleWith((t) => { skillsOn(t); delete t.skills.repo; });
-  try {
-    const tenant = loadTenant(dir);
-    assert.equal(tenant.skills.repo, undefined);
-    assert.equal(tenant.skills.branch, "main");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -1092,8 +1080,6 @@ test("the skills feature, the skills block and the credential are each required 
     [(t) => { skillsOn(t); delete t.skills; }, /requires a `skills` block/],
     [(t) => { skillsOn(t); delete t.credentials.SKILLS_API_KEY; }, /SKILLS_API_KEY/],
     [(t) => { skillsOn(t); t.features.skills = false; }, /features\.skills is off/],
-    [(t) => { skillsOn(t); t.skills.repo = "not a repo"; }, /<owner>\/<name>/],
-    [(t) => { skillsOn(t); t.skills.tokenRef = "CONN_SKILLS_PUSH"; }, /skills\.tokenRef references undefined credential "CONN_SKILLS_PUSH"/],
     [(t) => { skillsOn(t); t.skills.learner = { minToolCalls: 3, typo: 1 }; }, /typo/],
   ];
   for (const [mutate, pattern] of cases) {
@@ -1103,15 +1089,6 @@ test("the skills feature, the skills block and the credential are each required 
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  }
-});
-
-test("skills.tokenRef names a credential of the tenant", () => {
-  const dir = exampleWith((t) => { skillsOn(t); t.credentials.CONN_SKILLS_PUSH = "skills-push.token"; t.skills.tokenRef = "CONN_SKILLS_PUSH"; });
-  try {
-    assert.equal(loadTenant(dir).skills.tokenRef, "CONN_SKILLS_PUSH");
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
   }
 });
 

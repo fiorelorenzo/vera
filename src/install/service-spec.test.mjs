@@ -196,15 +196,6 @@ test("the workspace service binds its backend port (the tenant server's port is 
   assert.equal(serviceSpec("workspace", { ...values, workspaceDir: "/run/vera/workspace" }, { repo: REPO, home: HOME }).env.WORKSPACE_DIR, "/run/vera/workspace");
 });
 
-test("the skills service is given the credential skills.tokenRef names, its copy of the push token, and no other service is", () => {
-  const tenant = fullTenant();
-  assert.ok(!credentialFilesOf("skills", tenant).includes("skills-push.token"), "no tokenRef, no copy");
-  tenant.credentials.CONN_SKILLS_PUSH = "skills-push.token";
-  tenant.skills.tokenRef = "CONN_SKILLS_PUSH";
-  assert.ok(credentialFilesOf("skills", tenant).includes("skills-push.token"));
-  for (const name of Object.keys(SERVICE_CREDENTIALS).filter((n) => n !== "skills")) assert.ok(!credentialFilesOf(name, tenant).includes("skills-push.token"), name);
-});
-
 test("a request-only service listens on its backend port and its clients' address is the activator's: no lazy service binds the port its clients use, and no two share a port", () => {
   const tenant = fullTenant();
   const values = serviceValues(tenant, WHERE);

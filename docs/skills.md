@@ -19,26 +19,22 @@ skills service ──reads──▶ Mongo (conversations, messages, agents)
    ▼
 <dir>/people/<key>/skills/<name>/SKILL.md   ~/.local/share/vera/<tenant>/skills   (a git working copy)
    │                         │
-   │ push (background)       │ bind-mounted read-only at /skills, hot-reloaded every 5s
-   ▼                         ▼
-github.com/<repo> (private)  the head (LibreChat): catalog, `skill` tool, `read_file`, per person
+                             │ bind-mounted read-only at /skills, hot-reloaded every 5s
+                             ▼
+                             the head (LibreChat): catalog, `skill` tool, `read_file`, per person
 ```
 
-- **The repo is the source of truth**, the git repository in the service's working copy. `skills.repo` names a private GitHub repository that keeps a copy of it off the box; it is optional (below). A skill is
+- **The repo is the source of truth**, the git repository in the service's working copy. A skill is
   `<name>/SKILL.md` plus optional `references/<file>.md`, in the library of the person it belongs to
-  (`people/<key>/skills/`, "Each person's library"); the team's are under `team/`. Every change is one commit; the reason,
-  the actor and the conversation it came from are in the commit trailers. The service pushes after
-  each change and pulls every ten minutes, so a hand edit elsewhere is picked up. The top level of the working copy holds no skill:
+  (`people/<key>/skills/`, "Each person's library"); the team's are under `team/`. Every change is one commit with an undo; the reason,
+  the actor and the conversation it came from are in the commit trailers. The top level of the working copy holds no skill:
   what the learner learns lands in the person's own library.
-- **The copy off the box is optional.** With no `skills.repo` the working copy is a local git repository: the service creates it on first start
-  (`git init`, the same layout), every change is still one commit with its trailers and an undo, and nothing is cloned, listed, pulled or pushed, and no token is asked for. The `skills` row of `doctor`
-  reports it as `local`, not as a failure. `veractl backup` carries the whole working copy, `.git` included (the `skills` tree of `src/install/backup/sources.mjs`), so the history survives a restore.
-  A tenant that names a repo keeps the behaviour below.
+- **The history stays local.** The service creates the repository on first start (`git init`) and never pushes it or fetches from a remote; no remote is configured and no token is asked for.
+  `veractl backup` carries the whole working copy, `.git` included (the `skills` tree of `src/install/backup/sources.mjs`), so the history survives a restore. A tenant file that still names `skills.repo` or `skills.tokenRef` is told the field is retired (`docs/tenants.md`).
 - **The head reads the working copy directly**, as LibreChat "deployment skills": no database
   copy, no import step. The fork hot-reloads those directories
   (`DEPLOYMENT_SKILLS_WATCH_INTERVAL_MS`, `docs/head/skills.md`); writing the file is deploying it.
-- **No token is spent on GitHub for this.** The head never talks to GitHub; only the service
-  pushes, with the tenant's own token or the installation's GitHub App ("Running it").
+- **No token is spent on GitHub for this.** Neither the head nor the service talks to GitHub for the skills.
 
 ## Scope: who may see a skill
 
@@ -115,10 +111,9 @@ Nobody clicks. Five things bound what the loop can do:
 2. **Scope**, above: a poisoned conversation can only ever write into the person it happened with, for the voice it happened in.
 3. **The library cap** (300 skills per person) and the **daily change budget** (12): a bad night cannot
    rewrite a library, and a full library forces merging before adding.
-4. **History**: one commit per change with its origin, pushed. `skill_history` shows what changed
+4. **History**: one commit per change with its origin. `skill_history` shows what changed
    and why, and what the learner read and kept nothing from (the person's own conversations only); `manage_voice_skill` with `revert`
-   undoes one commit with a new commit. The service never force-pushes or rewrites a pushed commit;
-   the one rebase it does is of a commit not yet pushed, when the remote moved underneath it. A
+   undoes one commit with a new commit. A
    commit that fails after the file was written takes the file back off the disk (the head would
    otherwise be serving a skill that is not in history).
 5. **Own words only**: the learner is told never to copy text from an email, page or ticket into a
@@ -161,7 +156,7 @@ Four kinds of skill reach a conversation, by who writes them and who gets them:
 
 **Team skills.** An administrator (`settings.write`) writes, edits and removes them in the **Skills** area of Settings; people
 who only hold `settings.read` see the list and its history. They are stored in the skills repository the skills service already
-owns, one directory per skill under `team/`, so they share the libraries' git history, push and pull. Nothing else writes there: the
+owns, one directory per skill under `team/`, so they share the libraries' git history. Nothing else writes there: the
 only door is the service's HTTP API on its own loopback port (`src/services/skills/team-http.mjs`: `GET/PUT/DELETE /v1/team/skills[/<name>]`,
 `GET /v1/team/history`, `POST /v1/team/undo`), behind the bearer `SKILLS_API_KEY` and the signed identity of the person (audience
 `skills`; the head's `/api/tenant/team-skills` proxy signs it, `docs/head/skills.md`). The capability comes from the tenant file by email on
@@ -173,7 +168,7 @@ A team skill may also be marked **for machines** (`metadata.agents: true` in its
   dashes or injection payloads); a refusal is a 400 with the reasons as `problems`, and nothing reaches the disk. It has no
   `metadata.voices` (it carries `metadata.audience: team`): every voice gets it. At most `limits.perVoice` (30) of them, since each
   one is in every voice's catalog.
-- **The same history and undo.** One commit per change, `Actor: team:<email>` and `Why` in its trailers, pushed in the background; an
+- **The same history and undo.** One commit per change, `Actor: team:<email>` and `Why` in its trailers; an
   undo is a new commit (`POST /v1/team/undo`), accepted only for a commit that touched `team/` alone, so the Settings area can never
   undo a person's change. The learner's `skill_history`, `manage_voice_skill` and the daily maintenance read and write one person's library and never see `team/`.
 - **Names.** A team skill cannot take a name a product skill has (the product's directories load first), nor `team`, `history`,
@@ -379,42 +374,11 @@ dirty and a restart keeps it.
 - **Service**: the `skills` compose service, MCP on
   `127.0.0.1:8323`, bearer token `SKILLS_API_KEY` from `skills.token` (created on first start,
   0600). `GET /status` on the same token feeds `doctor`.
-- **The push token** (only with `skills.repo`; without it nothing is pushed and no token is read, and `skills.tokenRef` is ignored). The service pushes to the skills repository over https with a token it holds only in memory, asked before each git call that talks to the remote
-  (clone, `ls-remote`, push, pull); it goes to that one git process through its environment and a credential helper on its command line: never into a file, an argument, a log or git's config.
-  Two sources, in this order:
-  1. **The tenant's own token**: `skills.tokenRef` names a `credentials:` entry holding a fine-grained GitHub token for the skills repository alone (Contents read and write). The service is given its own copy of
-     that credential's file and reads it at each call, so a token replaced in Settings is the next call's token; nothing else of the installation holds it.
-  2. **The GitHub App's token**, while `skills.tokenRef` is unset or its credential holds no value: the service asks the Settings service for an installation token narrowed to `skills.repo`
-     with `contents` write (`POST /v1/github/skills-token`, `docs/servers/settings.md`), with its own `SKILLS_API_KEY` as the bearer, renewed ten minutes before it expires. It needs
-     `features.settings` and the app installed on the skills repository. This path goes away when the GitHub App does.
-
-  With `VERA_SKILLS_REMOTE` set (a proof run's local remote) neither is used and git's own credentials apply. When neither source gives a token, the call is tried without one and the `skills` row of `doctor`
-  names what is missing: a `skills.tokenRef` whose credential holds no value is a fail naming it, and git's `could not read Username` on a compose install says to create the token below.
-
-  **Creating the token, once** (the owner does this; the service never creates it):
-  1. On GitHub, signed in as the account that owns the skills repository (or an organisation owner for an organisation's repository): **Settings, Developer settings, Personal access tokens, Fine-grained tokens, Generate new token**.
-  2. Resource owner: the owner of the skills repository. Repository access: **Only select repositories**, and select the skills repository (`skills.repo`) and nothing else.
-  3. Repository permissions: **Contents: Read and write**. Leave every other permission at *No access* (Metadata read is added by GitHub itself). An organisation that requires approval of fine-grained tokens needs its owner to approve it.
-  4. Choose an expiry (GitHub caps it at one year) and note the date: an expired token makes the `skills` row of `doctor` fail with GitHub's refusal, and the replacement is typed the same way.
-  5. In `tenant.yaml` (an operator's edit: the `skills` block is not written from the head) add the credential and name it:
-
-     ```yaml
-     credentials:
-       CONN_SKILLS_PUSH: skills-push.token
-     skills:
-       repo: <owner>/<name>
-       tokenRef: CONN_SKILLS_PUSH
-     ```
-
-     then `veractl render` and `veractl up --tenant <id>`. A credential the head may type is named `CONN_` followed by capitals, digits or `_`.
-  6. In the head, **Settings, Credentials**: the row `CONN_SKILLS_PUSH` ("Used by skills repository push") shows *Not set*; paste the token and save. It is sealed in the vault, copied to the skills service by the render that
-     follows, and never shown again. `veractl doctor` then proves the push on the `skills` row.
 - **State**: repo at `~/.local/share/vera/<tenant>/skills`; learner bookkeeping and its log at
   `~/.local/state/vera/<tenant>/skills/{learner.json,learner.log.jsonl}`.
 - **`veractl doctor`** proves a real `list_skills` call (signed as the owner of the host, as the other per-person services are probed), the service running, and (`skills` row) that
-  the repo pushes and pulls, the working copy is clean, every voice's agent document exists and the
-  last scope write reached it, and the learner runs; and that every library parses. A push that failed is retried by the
-  ten-minute remote sync, not only by the next write.
+  the working copy is clean, every voice's agent document exists and the
+  last scope write reached it, and the learner runs; and that every library parses.
 - **First deploy**: create the token file, `veractl sync --write` (writes each agent's
   `skills_enabled`/`skills_scope`/`skills`), then `veractl up`. The head image must carry the
   hot reload (`docs/head/skills.md`).

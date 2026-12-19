@@ -10,7 +10,6 @@ import { librarySkillsRel } from "../../tenant/library-layout.mjs";
 import { HEAD_TREES, PRODUCT_REPO_ROOT, MACHINE_TREES, headSkillScopes, productSkillVoices, readProductSkills } from "../../tenant/skill-trees.mjs";
 
 export const SCOPE_SYNC_SECONDS = 300;
-export const SYNC_SECONDS = 600;
 /** How often the service looks for external skill sources that are due (each is fetched once a day; a failed one after an hour). */
 export const SOURCES_TICK_SECONDS = 900;
 /** How often the service looks at `agents.json`: a sync that creates a voice's agent is scoped within this, not at the next pass. */
@@ -20,8 +19,6 @@ export const AGENTS_WATCH_MS = 1000;
  * @param {object} args
  * @param {{id: string, voices: Array<{id: string, label: string, servers?: string[]}>, skills: object}} args.tenant   a loaded tenant
  * @param {string} args.dir           the working copy of the skills repo
- * @param {string|null} args.remote
- * @param {() => Promise<string|null>} [args.auth]  the remote's token (the store gives it to each git call that talks to the remote)
  * @param {string} args.agentsFile    `<state>/agents.json`, voice id -> agent id
  * @param {string} args.learnerStatePath
  * @param {string} args.learnerLogPath
@@ -34,7 +31,7 @@ export const AGENTS_WATCH_MS = 1000;
  * @param {(event: object) => void} [args.log]
  * @param {string} [args.repoRoot]    the vera checkout whose `skills/` trees the head also loads (default: this one)
  */
-export function createService({ tenant, dir, remote, auth, agentsFile, learnerStatePath, learnerLogPath, sourcesStatePath = null, sourcesTmpDir, fetchSource, mongo, complete, authorize, log = () => {}, repoRoot = PRODUCT_REPO_ROOT }) {
+export function createService({ tenant, dir, agentsFile, learnerStatePath, learnerLogPath, sourcesStatePath = null, sourcesTmpDir, fetchSource, mongo, complete, authorize, log = () => {}, repoRoot = PRODUCT_REPO_ROOT }) {
   const cfg = tenant.skills;
   const voices = tenant.voices.map((v) => ({ id: v.id, label: textIn(tenant, v.label) }));
   const voiceIds = voices.map((v) => v.id);
@@ -70,8 +67,6 @@ export function createService({ tenant, dir, remote, auth, agentsFile, learnerSt
 
   store = createStore({
     dir,
-    remote,
-    ...(auth ? { auth } : {}),
     branch: cfg.branch,
     knownVoices: voiceIds,
     ownerName: tenant.owner?.name,
@@ -123,7 +118,6 @@ export function createService({ tenant, dir, remote, auth, agentsFile, learnerSt
     watchFile(agentsFile, { interval: AGENTS_WATCH_MS, persistent: false }, (now, before) => {
       if (now.mtimeMs !== before.mtimeMs) syncScopes();
     });
-    if (remote) timers.push(setInterval(() => store.sync().catch((err) => log({ level: "error", msg: "remote sync failed", error: String(err?.message ?? err) })), SYNC_SECONDS * 1000));
     // External skill sources: the first look is at start, so a service that restarts more often than daily still fetches them.
     const refreshSources = () => store.refreshSources().catch((err) => log({ level: "error", msg: "skill sources refresh failed", error: String(err?.message ?? err) }));
     refreshSources();

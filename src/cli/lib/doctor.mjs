@@ -335,14 +335,12 @@ export async function checkEscalationGates(tenant, fetchFn = fetch, port = Numbe
   return { name, status: "fail", reason: `${stuck.length} gate(s) could not be delivered to his phone, oldest since ${first.since}: ${first.error}` };
 }
 
-/** `skills` service being active proves neither that its repo reaches the
- * remote nor that every voice's agent carries a skill scope. `/status` answers both, to the same
- * bearer token the tool calls use. A push that failed, a working copy left dirty, a voice whose
+/** `skills` service being active does not prove that every voice's agent carries a skill scope. `/status` answers that, to the same
+ * bearer token the tool calls use. A working copy left dirty, a voice whose
  * agent id is unknown (its scope is never written, so it would see every skill) and a learner
  * that is not running on a tenant with a gateway are each a fail. `fetchFn` and `tokenFn` are
- * injectable, same shape as `checkEscalationGates`. The push credential is `skills.tokenRef`'s (a fine-grained GitHub token, typed in Settings); a tenant that names a credential holding no value fails here, naming the credential. `pushTokenFn(ref)` reads it (default: the
- * credentials directory, through the vault). */
-export async function checkSkills(tenant, { clientsDir = installClientsDir(), fetchFn = fetch, tokenFn, pushTokenFn } = {}) {
+ * injectable, same shape as `checkEscalationGates`. */
+export async function checkSkills(tenant, { clientsDir = installClientsDir(), fetchFn = fetch, tokenFn } = {}) {
   const name = "skills";
   if (!tenant.features.skills) return { name, status: "skipped", reason: "features.skills is off" };
   let token;
@@ -350,16 +348,6 @@ export async function checkSkills(tenant, { clientsDir = installClientsDir(), fe
     token = (tokenFn ?? (() => readFileSync(resolveCredentialPath(clientsDir, tenant, tenant.credentials.SKILLS_API_KEY), "utf8")))().trim();
   } catch (e) {
     return { name, status: "fail", reason: `no SKILLS_API_KEY file to authenticate with (${e.code ?? e.message})` };
-  }
-  const pushRef = tenant.skills.repo ? tenant.skills.tokenRef : null;
-  if (pushRef) {
-    let value = "";
-    try {
-      value = (pushTokenFn ?? ((ref) => readCredential(resolveCredentialPath(clientsDir, tenant, tenant.credentials[ref]), { aad: credentialAad(tenant.id, ref) })))(pushRef).trim();
-    } catch {
-      value = "";
-    }
-    if (value === "") return { name, status: "fail", reason: `no credential to push ${tenant.skills.repo ?? "the skills repository"} with: skills.tokenRef names ${pushRef}, which holds no value (create a fine-grained GitHub token for that repository with Contents read and write and type it in Settings, docs/skills.md)` };
   }
   let body;
   try {
@@ -369,10 +357,6 @@ export async function checkSkills(tenant, { clientsDir = installClientsDir(), fe
   } catch (e) {
     return { name, status: "fail", reason: `skills service unreachable: ${e.message}` };
   }
-  // Git asking for a username means the service had no credential: on a compose install it has none of its own, only the token of `skills.tokenRef`.
-  const noCredential = (error) => (/could not read Username/i.test(String(error)) ? ` (the service holds no GitHub credential: create a fine-grained GitHub token for ${tenant.skills.repo ?? "the skills repository"} with Contents read and write, type it in Settings as a credential and name it in skills.tokenRef (docs/skills.md), or give the box git credentials)` : "");
-  if (body.repo?.lastPushOk === false) return { name, status: "fail", reason: `the skills repo cannot push: ${body.repo.lastPushError}${noCredential(body.repo.lastPushError)}` };
-  if (body.repo?.lastPullError) return { name, status: "fail", reason: `the skills repo cannot pull: ${body.repo.lastPullError}${noCredential(body.repo.lastPullError)}` };
   if (body.repo?.dirty) return { name, status: "fail", reason: "the skills working copy has uncommitted changes" };
   const unscoped = tenant.voices.filter((v) => !(body.agents ?? []).includes(v.id)).map((v) => v.id);
   if (unscoped.length) return { name, status: "fail", reason: `no agent id known for voice(s) ${unscoped.join(", ")}, so their skill scope is never written (run \`veractl sync\`)` };
@@ -385,7 +369,7 @@ export async function checkSkills(tenant, { clientsDir = installClientsDir(), fe
   // Every person's library parses.
   const broken = body.libraries?.broken ?? [];
   if (broken.length) return { name, status: "fail", reason: `${broken.length} library skill(s) do not parse: ${broken.slice(0, 3).map((b) => `${b.key}/${b.name} (${b.error})`).join("; ")}${broken.length > 3 ? ` and ${broken.length - 3} more` : ""}` };
-  return tenant.skills.repo ? { name, status: "pass" } : { name, status: "pass", reason: "local: kept in a git repository on this box, not copied off it (docs/skills.md)" };
+  return { name, status: "pass" };
 }
 
 /** `docker compose ps <service> --format json` prints one JSON row per container, either as a

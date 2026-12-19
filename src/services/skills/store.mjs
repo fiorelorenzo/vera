@@ -6,8 +6,7 @@
 // (`people/<key>/...`). There is no learned top level any more: what the reflection loop learns and what a
 // person writes in chat land in that person's own library. The head loads both directories (hot-reloaded, see docs/skills.md),
 // so writing the files IS deploying the change. Git is the audit trail and the undo: one commit per change, the reason and
-// origin in trailers, pushed to the remote in the background. The service never force-pushes or rewrites a pushed commit; the
-// only rebase is of a commit not yet pushed when the remote moved underneath it.
+// origin in trailers. The history stays local: the service never pushes it or fetches from a remote.
 import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
@@ -64,11 +63,8 @@ export function actorLabel(actor) {
 
 /**
  * @param {object} config
- * @param {string} config.dir        the working copy; created and cloned on `init()` when absent
- * @param {string|null} [config.remote]  clone/push URL; null keeps the repo local (tests)
+ * @param {string} config.dir        the working copy; created on `init()` when absent
  * @param {string} [config.branch]
- * @param {() => Promise<string|null>} [config.auth]  a token for the remote, asked before each call that talks to it and given to that git child only (its environment, read by a
- *   credential helper on its command line); null or a throw runs the call without one, so a box with its own git credentials keeps working
  * @param {string[]} config.knownVoices
  * @param {string} [config.ownerName]  the tenant's `owner.name`, so the lint refuses an instruction to hide something from them
  * @param {Partial<typeof DEFAULT_LIMITS>} [config.limits]
@@ -88,9 +84,7 @@ export function actorLabel(actor) {
 export function createStore(config) {
   const {
     dir,
-    remote = null,
     branch = "main",
-    auth = null,
     knownVoices,
     ownerName,
     limits: limitOverride,
@@ -119,40 +113,6 @@ export function createStore(config) {
 
   const git = (args, opts = {}) =>
     exec("git", [...IDENTITY_ARGS, ...args], { cwd: dir, maxBuffer: 16 * 1024 * 1024, timeout: 60_000, ...opts }).then((r) => r.stdout);
-
-  // The helper reads the token from the child's environment: it is in no argument, no file and no git config. The empty `credential.helper=` first drops any helper the box configured.
-  const CREDENTIAL_ARGS = ["-c", "credential.helper=", "-c", 'credential.helper=!f() { echo username=x-access-token; echo "password=$SKILLS_GIT_TOKEN"; }; f'];
-
-  /**
-   * A git call that talks to the remote (clone, ls-remote, push, pull): run with the token `auth` gives, to this one child. Without one (no `auth`, null, or it threw) the call is made as it
-   * is; if it then fails, the reason `auth` gave comes first in the error, because that is what the operator has to fix.
-   */
-  async function remoteGit(args, { cwd = dir, timeout = 60_000 } = {}) {
-    let token = null;
-    let authError = null;
-    if (auth) {
-      try {
-        token = await auth();
-      } catch (err) {
-        authError = String(err?.message ?? err).split("\n")[0].slice(0, 200);
-      }
-    }
-    // Printable ASCII only: the token is written into the helper's output, where a newline would add a line of its own.
-    const withToken = typeof token === "string" && /^[\x21-\x7e]+$/.test(token);
-    const argv = [...(withToken ? CREDENTIAL_ARGS : []), ...IDENTITY_ARGS, ...args];
-    const env = withToken ? { ...process.env, SKILLS_GIT_TOKEN: token, GIT_TERMINAL_PROMPT: "0" } : { ...process.env, GIT_TERMINAL_PROMPT: "0" };
-    try {
-      return (await exec("git", argv, { cwd, env, maxBuffer: 16 * 1024 * 1024, timeout })).stdout;
-    } catch (err) {
-      if (authError) {
-        err.stderr = `${authError}\n${err.stderr ?? ""}`;
-        err.message = `${authError}\n${err.message}`;
-      }
-      throw err;
-    }
-  }
-
-  const state = { lastPushOk: null, lastPushAt: null, lastPushError: null, lastPullAt: null, lastPullError: null, pushTimer: null };
 
   /** The only way a name becomes a path. A name arrives from model output, so it is checked on
    * every entry point (not just write) and the result is asserted to sit inside the working copy:
@@ -239,7 +199,7 @@ export function createStore(config) {
   async function commit(paths, subject, trailers, { imported = false } = {}) {
     await git(["add", "-A", "--", ...paths]);
     const staged = await git(["diff", "--cached", "--name-only", "--", ...paths]);
-    if (!staged.trim()) return null; // identical content: no commit, no push
+    if (!staged.trim()) return null; // identical content: no commit
     const body = Object.entries({ ...trailers, Why: trailers.Why ? cleanNote(trailers.Why, 300, { imported }) : undefined })
       .filter(([, v]) => v !== undefined && v !== null && v !== "")
       .map(([k, v]) => `${k}: ${String(v).replace(/\s+/g, " ").slice(0, 400)}`)
@@ -281,7 +241,6 @@ export function createStore(config) {
   }
 
   async function changed(action, name) {
-    schedulePush();
     try {
       await onChange({ action, name });
     } catch (err) {
@@ -444,117 +403,10 @@ export function createStore(config) {
     });
   }
 
-  // --- remote -------------------------------------------------------------------------------
-
-  async function pushUnlocked() {
-    if (!remote) return { ok: true, skipped: true };
-    try {
-      await remoteGit(["push", "origin", `HEAD:${branch}`]);
-    } catch (first) {
-      // A hand edit or a second writer moved the remote: rebase the unpushed commits onto it once
-      // and retry.
-      try {
-        await remoteGit(["pull", "--rebase", "--autostash", "origin", branch]);
-        await remoteGit(["push", "origin", `HEAD:${branch}`]);
-      } catch (err) {
-        await git(["rebase", "--abort"]).catch(() => {});
-        state.lastPushOk = false;
-        state.lastPushError = String(err.stderr || err.message || first.message).split("\n")[0].slice(0, 200);
-        log({ level: "error", msg: "push failed", error: state.lastPushError });
-        return { ok: false, error: state.lastPushError };
-      }
-    }
-    state.lastPushOk = true;
-    state.lastPushAt = new Date().toISOString();
-    state.lastPushError = null;
-    return { ok: true };
-  }
-  const push = () => locked(pushUnlocked);
-
-  function schedulePush(delayMs = 4000) {
-    if (!remote || state.pushTimer) return;
-    state.pushTimer = setTimeout(() => {
-      state.pushTimer = null;
-      locked(pushUnlocked).catch(() => {});
-    }, delayMs);
-    state.pushTimer.unref?.();
-  }
-
-  /** Brings in remote commits (a hand edit elsewhere). Returns whether the tree moved. */
-  async function pullUnlocked() {
-    if (!remote) return { moved: false };
-    const before = await git(["rev-parse", "HEAD"]).then((s) => s.trim()).catch(() => null); // unborn on a brand-new repo
-    try {
-      await remoteGit(["pull", "--rebase", "--autostash", "origin", branch]);
-      state.lastPullAt = new Date().toISOString();
-      state.lastPullError = null;
-    } catch (err) {
-      await git(["rebase", "--abort"]).catch(() => {});
-      const message = String(err.stderr || err.message).split("\n")[0].slice(0, 200);
-      // Nothing to pull yet is the normal state of a repo whose first commit has not been pushed.
-      if (/couldn't find remote ref|no such ref|not a valid object name/i.test(String(err.stderr || err.message))) return { moved: false };
-      state.lastPullError = message;
-      log({ level: "error", msg: "pull failed", error: message });
-      return { moved: false, error: message };
-    }
-    const after = await git(["rev-parse", "HEAD"]).then((s) => s.trim()).catch(() => null);
-    const moved = before !== after;
-    if (moved) await changed("pull", null);
-    return { moved };
-  }
-  const pull = () => locked(pullUnlocked);
-
-  /** The periodic remote sync: pull what moved, then push what never made it (a push that failed
-   * while the remote or the credentials were down is otherwise retried only by the next write). */
-  function sync() {
-    return locked(async () => {
-      if (remote && !existsSync(join(dir, ".git"))) {
-        await initUnlocked();
-        if (!existsSync(join(dir, ".git"))) return { moved: false, error: state.lastPullError };
-        await changed("pull", null);
-      }
-      const pulled = await pullUnlocked();
-      if (remote) {
-        const st = await statusUnlocked();
-        if (state.lastPushOk === false || st.ahead > 0) await pushUnlocked();
-      }
-      return pulled;
-    });
-  }
-
-  /** Ensures the working copy exists: clones the remote when the directory is absent or empty.
-   * A remote with no branch yet (a brand-new repo) is initialised in place and gets its branch on
-   * the first push; a remote that cannot be reached at all leaves no working copy (an unrelated
-   * local history would only fail to rebase onto the real one later): `init` does not throw, `status()`
-   * carries the reason in `lastPullError`, and `sync()` tries the clone again. */
+  /** Ensures the working copy exists: a local git repository, created in place when absent. */
   async function init() {
-    return initUnlocked();
-  }
-
-  async function initUnlocked() {
     mkdirSync(dir, { recursive: true });
-    if (!existsSync(join(dir, ".git"))) {
-      if (remote && readdirSync(dir).length === 0) {
-        try {
-          const heads = (await remoteGit(["ls-remote", "--heads", remote, branch])).trim();
-          if (heads) {
-            await remoteGit(["clone", "--branch", branch, remote, dir], { cwd: process.cwd(), timeout: 120_000 });
-          } else {
-            await git(["init", "-b", branch]);
-            await git(["remote", "add", "origin", remote]);
-          }
-          state.lastPullError = null;
-        } catch (err) {
-          // The service starts without a working copy and says why in `status()`; the next sync tries the clone again.
-          state.lastPullError = String(err.stderr || err.message).split("\n")[0].slice(0, 200);
-          log({ level: "error", msg: "the working copy could not be cloned", error: state.lastPullError });
-          return statusUnlocked();
-        }
-      } else {
-        await git(["init", "-b", branch]);
-        if (remote) await git(["remote", "add", "origin", remote]);
-      }
-    }
+    if (!existsSync(join(dir, ".git"))) await git(["init", "-b", branch]);
     return statusUnlocked();
   }
 
@@ -564,19 +416,14 @@ export function createStore(config) {
   async function statusUnlocked() {
     let head = null;
     let dirty = false;
-    let ahead = null;
     try {
       if (!existsSync(join(dir, ".git"))) throw new Error("no working copy yet"); // never ask git inside a directory that is not the repository: it would answer for a parent's
       head = (await git(["rev-parse", "--short", "HEAD"])).trim();
       dirty = Boolean((await git(["--no-optional-locks", "status", "--porcelain"])).trim());
-      if (remote) {
-        // Before the first push there is no remote-tracking ref: everything committed is ahead.
-        ahead = Number((await git(["rev-list", "--count", `origin/${branch}..HEAD`]).catch(() => git(["rev-list", "--count", "HEAD"]))).trim());
-      }
     } catch {
       /* an empty repo has no HEAD yet */
     }
-    return { dir, remote, branch, head, dirty, ahead, teamCount: names(TEAM).length, ...state, pushTimer: undefined };
+    return { dir, branch, head, dirty, teamCount: names(TEAM).length };
   }
 
   const libraries = createLibraries(
@@ -596,5 +443,5 @@ export function createStore(config) {
     return readdirSync(root).filter((entry) => isPersonKey(entry) && statSync(join(root, entry)).isDirectory()).sort();
   }
 
-  return { dir, teamList, teamGet, teamAgentSkills, teamWrite, teamRemove, teamHistory, teamRevert, push, pull, sync, init, status: statusUnlocked, limits, names, readSkillFromDisk, library: libraries.of, libraryKeys, sources: sources.of, refreshSources: sources.refreshDue, git, locked, commit, snapshot, restore, skillDir, changed, reservedNames, actorLabel, teamNames: () => names(TEAM) };
+  return { dir, teamList, teamGet, teamAgentSkills, teamWrite, teamRemove, teamHistory, teamRevert, init, status: statusUnlocked, limits, names, readSkillFromDisk, library: libraries.of, libraryKeys, sources: sources.of, refreshSources: sources.refreshDue, git, locked, commit, snapshot, restore, skillDir, changed, reservedNames, actorLabel, teamNames: () => names(TEAM) };
 }

@@ -222,8 +222,7 @@ cuts the socket within two seconds (`docs/servers/browser.md`, "The screen is sh
 ### Vera learns from its own conversations
 
 `src/services/skills` is one service per tenant (`skills` service, gated by
-`features.skills`) that owns a git working copy of skills (the private repo the tenant's `skills.repo` names, pushed after every
-change): each person's **library** (`people/<key>/skills/<name>/SKILL.md`, plus their always-on rules) and the team's skills (`team/`).
+`features.skills`) that owns a git working copy of skills (a local git history, never pushed): each person's **library** (`people/<key>/skills/<name>/SKILL.md`, plus their always-on rules) and the team's skills (`team/`).
 The head reads those directories read-only as hot-reloaded deployment skills, each library for its person alone (a fork patch,
 `docs/head/skills.md`), so writing a file deploys it. After a conversation goes quiet and clears a mechanical bar, a reflection pass reads it
 and creates, edits or deletes skills of the voice that had it **in the library of the person whose conversation it was**, with **no approval by
