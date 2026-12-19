@@ -19,6 +19,20 @@ const HOST = "/srv/host/workspace";
 const CHAT = { userId: "uA", voice: "chat" };
 const MAIL = { userId: "uA", voice: "mail" };
 
+/**
+ * Waits for a condition (a function, or one that answers a promise), bounded, never a fixed sleep. A run's folder, its snapshot and its container come about through several awaits on the disk, so on a loaded
+ * machine "a run has started" is a state to wait for and not a time to wait out.
+ */
+const until = async (condition, what = "the condition") => {
+  const deadline = Date.now() + 20_000;
+  while (!(await condition())) {
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+};
+/** The run's container is going: the folder and the home exist, the snapshot is taken, and the daemon has been asked to wait for it. */
+const started = (docker) => until(() => docker.calls.some(([c]) => c === "wait"), "the container to be running");
+
 /** A daemon that records what it is asked and runs nothing: `behave` decides what a run does to the folder and how it ends. */
 function fakeDocker({ behave = async () => 0, hold = null, remove = null, labelled = null, kill = null } = {}) {
   const calls = [];
@@ -33,6 +47,7 @@ function fakeDocker({ behave = async () => 0, hold = null, remove = null, labell
       calls.push(["start", id]);
     },
     async wait(id) {
+      calls.push(["wait", id]);
       const code = await (hold ? hold(id, calls) : behave(id));
       return code;
     },
@@ -103,7 +118,7 @@ test("the container is removed after every call, however it went: done, failed t
   const slow = setup(t, { docker: stuck });
   const pending = slow.sandbox.run(CHAT, { runtime: "shell", code: "sleep 999", timeoutSeconds: 1 });
   // The time runs out: the container is killed, and only then does it report its exit.
-  await new Promise((resolve) => setTimeout(resolve, 1300));
+  await until(() => stuck.calls.some(([c]) => c === "kill"), "the kill at the time limit");
   assert.deepEqual(stuck.calls.filter(([c]) => c === "kill"), [["kill", "c1"]]);
   release();
   const out = await pending;
@@ -224,13 +239,13 @@ test("one run of a voice at a time, the person's cap, and the memory of all of t
   const s = setup(t, { docker, runWaitMs: 100, jobs: { ...JOBS, concurrentPerPerson: 2, totalMemoryMb: 6144 } });
   const go = (caller) => s.sandbox.run(caller, { runtime: "shell", code: "sleep" });
   const first = go({ userId: "uA", voice: "chat" });
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await until(() => releases.length === 1, "the first run");
   assert.match((await go({ userId: "uA", voice: "chat" })).error, /still going/, "the same voice twice");
   const second = go({ userId: "uA", voice: "mail" });
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await until(() => releases.length === 2, "the second run");
   assert.match((await go({ userId: "uA", voice: "docs" })).error, /2 runs of yours are going/, "a third of one person's");
   const third = go({ userId: "uB", voice: "chat" });
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await until(() => releases.length === 3, "the third run");
   assert.match((await go({ userId: "uC", voice: "chat" })).error, /memory/, "3 x 2 GiB is all the machine has");
   open = false;
   releases.forEach((release) => release());
@@ -275,22 +290,24 @@ test("a service that died mid-run leaves containers that the next start removes,
   await s.sandbox.sweep();
   assert.deepEqual(docker.calls.filter(([c]) => c === "remove"), [["remove", "left1"], ["remove", "left2"]]);
   const pending = s.sandbox.run(CHAT, { runtime: "shell", code: "sleep" });
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await started(docker);
   await s.sandbox.stopAll();
   assert.deepEqual(docker.calls.filter(([c]) => c === "remove").at(-1), ["remove", "c1"]);
   release();
   await pending;
 });
 
+/** For the one thing a condition cannot show: that nothing has happened yet. It can only pass too soon, never fail for being slow. */
 const settle = (ms = 50) => new Promise((resolve) => setTimeout(resolve, ms));
 
 test("a voice's own write, edit, move, delete and restore wait for its own run to settle, and land after the run's own changes", async (t) => {
   let end;
-  const s = setup(t, { docker: fakeDocker({ hold: () => new Promise((resolve) => (end = () => resolve(0))) }) });
+  const docker = fakeDocker({ hold: () => new Promise((resolve) => (end = () => resolve(0))) });
+  const s = setup(t, { docker });
   for (const name of ["edit.txt", "move.txt", "delete.txt", "gone.txt"]) await s.workspace.write(CHAT, { path: name, content: name });
   const trashed = (await s.workspace.delete(CHAT, { path: "gone.txt" })).trashId;
   const pending = s.sandbox.run(CHAT, { runtime: "shell", code: "sleep" });
-  await settle();
+  await started(docker);
   // The run's container writes the file the voice is about to write: the write must come after it.
   writeFileSync(join(s.files(), "item.json"), "from the run");
   let landed = 0;
@@ -336,28 +353,30 @@ test("a second run of a voice waits for its first and runs after it, never besid
 
 test("a second run that outlasts the wait is refused, saying the voice's own run was still going and about how long it waited", async (t) => {
   let end;
-  const s = setup(t, { runWaitMs: 150, docker: fakeDocker({ hold: () => new Promise((resolve) => (end = () => resolve(0))) }) });
+  const docker = fakeDocker({ hold: () => new Promise((resolve) => (end = () => resolve(0))) });
+  const s = setup(t, { runWaitMs: 150, docker });
   const first = s.sandbox.run(CHAT, { runtime: "shell", code: "sleep" });
-  await settle();
-  const started = Date.now();
+  await started(docker);
+  const began = Date.now();
   const refused = await s.sandbox.run(CHAT, { runtime: "shell", code: "x" });
   assert.equal(refused.ok, false);
   assert.match(refused.error, /^this voice's own run was still going: waited about 1 s/);
-  assert.ok(Date.now() - started >= 140 && Date.now() - started < 2000);
+  assert.ok(Date.now() - began >= 140 && Date.now() - began < 2000);
   end();
   assert.equal((await first).ok, true);
 });
 
 test("a voice's own write that outlasts the wait is refused, saying it was its own run still going and about how long it waited", async (t) => {
   let end;
-  const s = setup(t, { runWaitMs: 150, docker: fakeDocker({ hold: () => new Promise((resolve) => (end = () => resolve(0))) }) });
+  const docker = fakeDocker({ hold: () => new Promise((resolve) => (end = () => resolve(0))) });
+  const s = setup(t, { runWaitMs: 150, docker });
   const pending = s.sandbox.run(CHAT, { runtime: "shell", code: "sleep" });
-  await settle();
-  const started = Date.now();
+  await started(docker);
+  const began = Date.now();
   const refused = await s.workspace.write(CHAT, { path: "tmp/item.json", content: "x" });
   assert.deepEqual([refused.ok, refused.status], [false, 409]);
   assert.match(refused.error, /^409: this voice's own run is still in progress and its files are in use; waited about 1 s for it to end/);
-  assert.ok(Date.now() - started >= 140 && Date.now() - started < 2000, "it waited the bound, not the run");
+  assert.ok(Date.now() - began >= 140 && Date.now() - began < 2000, "it waited the bound, not the run");
   assert.equal(existsSync(join(s.files(), "tmp")), false, "nothing was written");
   end();
   assert.equal((await pending).ok, true);
@@ -366,11 +385,12 @@ test("a voice's own write that outlasts the wait is refused, saying it was its o
 
 test("while a voice has a run, every read of its folder, and every call of the person on the Files page, is refused with a 409, and the other voices and the end of the run are not affected", async (t) => {
   let end;
-  const s = setup(t, { docker: fakeDocker({ hold: () => new Promise((resolve) => (end = () => resolve(0))) }) });
+  const docker = fakeDocker({ hold: () => new Promise((resolve) => (end = () => resolve(0))) });
+  const s = setup(t, { docker });
   await s.workspace.write(CHAT, { path: "a.txt", content: "a" });
   await s.workspace.write(MAIL, { path: "m.txt", content: "mail" });
   const pending = s.sandbox.run(CHAT, { runtime: "shell", code: "sleep" });
-  await settle();
+  await started(docker);
   const person = { userId: "uA" };
   const refusals = await Promise.all([
     s.workspace.list(CHAT, {}), s.workspace.read(CHAT, { path: "a.txt" }), s.workspace.search(CHAT, { query: "a" }), s.workspace.stat(CHAT, { path: "a.txt" }), s.workspace.trash(CHAT),
@@ -416,7 +436,8 @@ test("a container that will not be removed keeps its voice locked, its slot and 
   assert.equal((await s.workspace.read(CHAT, { path: "gone.txt" })).status, 409);
   assert.equal(creates(), 1);
   removable = true;
-  await settle(150);
+  // The next try of the service removes the container and settles the run: the voice is open again once it has.
+  await until(async () => (await s.workspace.stat(CHAT, { path: "" })).status === undefined, "the late settling of the run");
   assert.equal(readdirSync(join(s.dir, "people", "u-uA", "snap")).length, 0, "settled, the snapshot is gone");
   const trash = (await s.workspace.trash(CHAT)).items;
   assert.deepEqual(trash.map((x) => x.path), ["gone.txt"], "what the run deleted is in the trash after all");
@@ -450,7 +471,7 @@ test("a sweep leaves the containers of runs going now alone and is tried again w
   const docker = fakeDocker({ hold: () => new Promise((resolve) => (end = () => resolve(0))), labelled: () => list });
   const s = setup(t, { docker });
   const pending = s.sandbox.run(CHAT, { runtime: "shell", code: "sleep" });
-  await settle();
+  await started(docker);
   await s.sandbox.sweep();
   assert.deepEqual(docker.calls.filter(([c]) => c === "remove"), [["remove", "left"]], "c1 is a run in progress");
   end();
@@ -473,7 +494,7 @@ test("a run that fills the disk is killed when the person's files pass their quo
     const docker = fakeDocker({ hold: () => new Promise((resolve) => resolvers.push(resolve)), kill: () => resolvers.forEach((resolve) => resolve(137)) });
     const s = setup(t, { docker, jobs, quotaBytes, watchMs: 20 });
     const pending = s.sandbox.run(CHAT, { runtime: "shell", code: "fill" });
-    await settle(60);
+    await started(docker);
     what(s);
     const out = await pending;
     assert.equal(out.ok, true, out.error);
@@ -493,10 +514,18 @@ test("a run within its limits is measured and left alone", async (t) => {
   const resolvers = [];
   const docker = fakeDocker({ hold: () => new Promise((resolve) => resolvers.push(resolve)) });
   const s = setup(t, { docker, watchMs: 10 });
+  // What the watch measured, as the service asked for it.
+  const measured = [];
+  const measure = s.workspace.measureRun;
+  s.workspace.measureRun = async (run) => {
+    const used = await measure(run);
+    measured.push(used);
+    return used;
+  };
   const pending = s.sandbox.run(CHAT, { runtime: "shell", code: "x" });
-  await settle(80);
+  await started(docker);
   writeFileSync(join(s.files(), "small"), "x");
-  await settle(40);
+  await until(() => measured.some((used) => used.filesBytes > 0), "a measurement that saw the file");
   resolvers.forEach((resolve) => resolve(0));
   const out = await pending;
   assert.deepEqual([out.exitCode, out.stoppedBecause, docker.calls.filter(([c]) => c === "kill").length], [0, undefined, 0]);
@@ -600,15 +629,6 @@ const created = (docker) => docker.calls.filter(([c]) => c === "create");
 /** The token a run was given, as the container sees it, from the body the service asked the daemon for. */
 const tokenOf = (docker, id = "c1") => created(docker)[Number(id.slice(1)) - 1][2].Env.find((entry) => entry.startsWith("VERA_LEASE_TOKEN="))?.slice("VERA_LEASE_TOKEN=".length);
 const status = (promise) => promise.then(() => null, (err) => err.status);
-/** Waits for a condition, bounded, never a fixed sleep. */
-const until = async (condition, what = "the condition") => {
-  for (let i = 0; i < 200; i++) {
-    if (condition()) return;
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  throw new Error(`timed out waiting for ${what}`);
-};
-const started = (docker) => until(() => docker.calls.some(([c]) => c === "start"), "the container to start");
 
 test("a run that names a granted key is given a token for that run alone, leases the key in the container, and the token and the lease are gone when the call ends", async (t) => {
   const broker = await withBroker(t);
