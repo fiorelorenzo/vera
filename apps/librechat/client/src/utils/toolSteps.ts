@@ -40,6 +40,8 @@ const STEPS: Record<string, TranslationKeys> = {
   workspace_search: 'com_ui_tool_step_workspace_search',
   workspace_stat: 'com_ui_tool_step_workspace_stat',
   workspace_import: 'com_ui_tool_step_workspace_import',
+  workspace_save_attachment: 'com_ui_tool_step_workspace_save_attachment',
+  workspace_send_to_chat: 'com_ui_tool_step_workspace_send_to_chat',
 };
 
 /** The workspace server's tools reach the head with the server's prefix stripped (`run_mcp_workspace`), a name too common to read alone. */

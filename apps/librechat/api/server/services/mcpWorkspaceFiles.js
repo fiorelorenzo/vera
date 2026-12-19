@@ -491,6 +491,8 @@ module.exports = {
   WORKSPACE_PATH_KEY,
   MAX_FILE_REF_BYTES,
   WorkspaceFileError,
+  askWorkspace,
+  voiceFor,
   attachWorkspaceFiles,
   describeWorkspaceFiles,
   fileRefsFor,

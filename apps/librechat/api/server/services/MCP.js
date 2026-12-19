@@ -85,6 +85,7 @@ const { openWriteReceipt, WriteReceiptRefusal } = require('./mcpWriteReceipts');
 const { fileLinkPlan, absorbFileLinks } = require('./mcpFileLinks');
 const { absorbInlineFiles } = require('./mcpInlineFiles');
 const { attachConversationFiles } = require('./mcpFileAttachments');
+const { runWorkspaceChatTool, workspaceChatTool } = require('./mcpWorkspaceChat');
 const {
   attachWorkspaceFiles,
   describeWorkspaceFiles,
@@ -1493,16 +1494,36 @@ function createToolInstance({
               }),
             }
           : args;
-      const callUpstream = (args) =>
-        receipt.replay != null
-          ? [receipt.replay, undefined]
-          : receipt.track(
-              withConversationFiles(args)
-                .then(withWorkspaceFiles)
-                .then((resolved) =>
-                  invokeTool(mcpManager, { ...resolved, resultObserver: receipt.observe }),
-                ),
-            );
+      /**
+       * Product patch: the workspace server's two tools that move a file between the conversation and the voice's folder are carried
+       * out here, since only the head reaches the file store (docs/head/tool-files.md, "Files between the chat and the workspace").
+       * The service never sees the call. A refusal is tracked as a call that did not run.
+       */
+      const chatTool = workspaceChatTool(capturedServerConfig, serverToolName);
+      const runChatTool = async (args) =>
+        runWorkspaceChatTool(chatTool, {
+          toolArguments: args.toolArguments,
+          user: effectiveUser,
+          conversationId: receiptConversationId,
+          requestFiles: (config?.configurable?.requestBody ?? capturedRequestBody)?.files,
+          getAppConfig: () => getAppConfigForUser(effectiveUser?.id, effectiveUser),
+          appConfig: await getAppConfigForUser(effectiveUser?.id, effectiveUser),
+          agentId: capturedAgentId,
+        });
+      const callThroughServer = (args) =>
+        receipt.track(
+          withConversationFiles(args)
+            .then(withWorkspaceFiles)
+            .then((resolved) =>
+              invokeTool(mcpManager, { ...resolved, resultObserver: receipt.observe }),
+            ),
+        );
+      const callUpstream = (args) => {
+        if (receipt.replay != null) {
+          return [receipt.replay, undefined];
+        }
+        return chatTool ? receipt.track(runChatTool(args)) : callThroughServer(args);
+      };
 
       /**
        * The upstream-token closure is built at the request boundary (where
