@@ -24,9 +24,15 @@ describe('toolStepLabel', () => {
   });
 
   it('names the workspace tools by a sentence, with or without the server prefix', () => {
-    expect(toolStepLabel('run', localize, 'it', 'workspace')).toBe('Esegue uno script nello spazio di lavoro');
-    expect(toolStepLabel('workspace_read', localize, 'it')).toBe('Legge un file dello spazio di lavoro');
-    expect(toolStepLabel('run', localizeEn, 'en', 'workspace')).toBe('Runs a script in the workspace');
+    expect(toolStepLabel('run', localize, 'it', 'workspace')).toBe(
+      'Esegue uno script nello spazio di lavoro',
+    );
+    expect(toolStepLabel('workspace_read', localize, 'it')).toBe(
+      'Legge un file dello spazio di lavoro',
+    );
+    expect(toolStepLabel('run', localizeEn, 'en', 'workspace')).toBe(
+      'Runs a script in the workspace',
+    );
   });
 
   it('does not take a `run` of another server for the workspace', () => {

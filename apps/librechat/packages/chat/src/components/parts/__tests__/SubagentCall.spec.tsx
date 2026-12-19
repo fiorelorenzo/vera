@@ -490,14 +490,25 @@ describe('SubagentCall', () => {
           stepDetails: {
             type: 'tool_calls',
             tool_calls: [
-              { id: 'inner-1', name: 'run_mcp_workspace', args: '{"code":"vera-lease env node tmp/posted.js"}' },
+              {
+                id: 'inner-1',
+                name: 'run_mcp_workspace',
+                args: '{"code":"vera-lease env node tmp/posted.js"}',
+              },
             ],
           },
         }),
       ],
     });
-    renderWithState({ toolCallId: 'call-sentence', initialProgress: 0.3, isSubmitting: true, progress });
-    await waitFor(() => expect(screen.getByText('Runs a script in the workspace')).toBeInTheDocument());
+    renderWithState({
+      toolCallId: 'call-sentence',
+      initialProgress: 0.3,
+      isSubmitting: true,
+      progress,
+    });
+    await waitFor(() =>
+      expect(screen.getByText('Runs a script in the workspace')).toBeInTheDocument(),
+    );
     expect(screen.queryByText(/vera-lease/)).not.toBeInTheDocument();
   });
 

@@ -828,7 +828,10 @@ describe('ToolCall step without an intent', () => {
     };
     render(
       <MessagePartsHostProvider
-        host={createMessagePartsHost({ useAutoExpandTools: () => false, useToolCallChrome: () => labelled })}
+        host={createMessagePartsHost({
+          useAutoExpandTools: () => false,
+          useToolCallChrome: () => labelled,
+        })}
       >
         <ToolCall
           initialProgress={1}

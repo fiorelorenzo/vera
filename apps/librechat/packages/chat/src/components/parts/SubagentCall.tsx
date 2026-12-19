@@ -604,7 +604,9 @@ function ToolIdentifier({
   toolStepSentence?: ToolCallChrome['toolStepSentence'];
 }): ReactNode {
   const parsed = parseToolName(rawName, mcpServerNames);
-  const sentence = parsed.mcpServer ? toolStepSentence?.(parsed.toolName, parsed.mcpServer) : undefined;
+  const sentence = parsed.mcpServer
+    ? toolStepSentence?.(parsed.toolName, parsed.mcpServer)
+    : undefined;
   if (sentence) {
     return <span className="truncate">{sentence}</span>;
   }
@@ -676,9 +678,12 @@ function TickerLineView({
   if (line.kind === 'using_tool') {
     const prefix = localize('com_ui_subagent_ticker_using');
     /** A step the table names in a sentence hides its raw arguments (a shell command, a script); the expanded card keeps them. */
-    const only = line.toolNames.length === 1 ? parseToolName(line.toolNames[0], mcpServerNames) : undefined;
+    const only =
+      line.toolNames.length === 1 ? parseToolName(line.toolNames[0], mcpServerNames) : undefined;
     const namedBySentence =
-      only?.mcpServer != null && only.mcpServer !== '' && toolStepSentence?.(only.toolName, only.mcpServer) != null;
+      only?.mcpServer != null &&
+      only.mcpServer !== '' &&
+      toolStepSentence?.(only.toolName, only.mcpServer) != null;
     return (
       <li className="flex w-full items-baseline gap-1 overflow-hidden whitespace-nowrap">
         <span className="shrink-0">{prefix}</span>
