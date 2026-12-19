@@ -14,7 +14,7 @@ import { PermissionTypes, Permissions } from 'librechat-data-provider';
 import { Button } from '@librechat/client';
 import type { TSchedule } from 'librechat-data-provider';
 import { Loading } from '~/components/Loading';
-import { PageShell, PageTabs, pageTabPanelId } from '~/components/PageShell';
+import { PageShell, PageTabs, pageTabPanelId, usePagePhone } from '~/components/PageShell';
 import type { PageTab } from '~/components/PageShell';
 import { Grid } from '~/components/TenantSettings/models/Grid';
 import { useSchedulesQuery } from '~/data-provider';
@@ -43,6 +43,7 @@ const isFailing = (schedule: TSchedule): boolean =>
 
 export default function SchedulesView() {
   const localize = useLocalize();
+  const phone = usePagePhone();
   const navigate = useNavigate();
   const location = useLocation();
   const [params, setParams] = useSearchParams();
@@ -207,12 +208,14 @@ export default function SchedulesView() {
         canCreate ? (
           <Button
             type="button"
-            className="min-h-11"
+            size={phone ? 'icon' : undefined}
+            className="min-h-11 min-w-11"
+            aria-label={localize('com_ui_schedule_new')}
             disabled={atLimit || isError || isLoading}
             onClick={create}
           >
             <Plus className="size-4" aria-hidden="true" />
-            {localize('com_ui_schedule_new')}
+            {phone ? null : localize('com_ui_schedule_new')}
           </Button>
         ) : undefined
       }
