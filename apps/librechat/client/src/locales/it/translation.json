@@ -7542,7 +7542,7 @@
   "com_memory_q_class_different_context": "Può valere in momenti diversi",
   "com_memory_q_class_intent_decision": "Intenzione registrata come decisione",
   "com_memory_w_title": "Cosa ha fatto la pulizia questa settimana",
-  "com_memory_w_intro": "Un ricordo viene messo da parte da solo solo quando date e parole mostrano chiaramente che uno più recente lo sostituisce, o quando una voce registra una correzione che hai dato. Non si cancella nulla e Annulla lo rimette.",
+  "com_memory_w_intro": "Un ricordo viene messo da parte in automatico solo quando date e parole mostrano chiaramente che uno più recente lo sostituisce, o quando una voce registra una correzione che hai dato. Non si cancella nulla e Annulla lo rimette.",
   "com_memory_w_count_one": "{{count}} modifica",
   "com_memory_w_count_other": "{{count}} modifiche",
   "com_memory_w_empty": "Questa settimana non è cambiato nulla da solo.",
