@@ -36,6 +36,10 @@ jest.mock('@librechat/client', () => ({
     <button {...props}>{children}</button>
   ),
   Input: (props: React.InputHTMLAttributes<HTMLInputElement>) => <input {...props} />,
+  Textarea: (props: React.TextareaHTMLAttributes<HTMLTextAreaElement>) => <textarea {...props} />,
+  Switch: ({ checked, onCheckedChange: _change, ...props }: any) => (
+    <button type="button" role="switch" aria-checked={checked} {...props} />
+  ),
   useMediaQuery: () => false,
   StatusBadge: ({ label, icon: _icon, tone: _tone, busy: _busy, ...props }: any) => (
     <span {...props}>{label}</span>
@@ -68,7 +72,14 @@ const mockRequest = request as unknown as Record<string, jest.Mock>;
 describe('browsing the memory page only reads', () => {
   it('makes GET requests to its routes, none of them carrying a bank, and no write of any kind', async () => {
     mockRequest.get.mockImplementation((url: string) => {
-      return Promise.resolve(String(url).includes('/tags?') ? { tags: [] } : PAGE);
+      const at = String(url);
+      if (at.includes('/questions?')) {
+        return Promise.resolve({ open: [], openCount: 0, settled: [], settledCount: 0 });
+      }
+      if (at.endsWith('/pause')) {
+        return Promise.resolve({ bank: 'luca', paused: false, at: null, by: null });
+      }
+      return Promise.resolve(at.includes('/tags?') ? { tags: [] } : PAGE);
     });
     render(
       <QueryClientProvider
@@ -98,7 +109,20 @@ describe('browsing the memory page only reads', () => {
         archive: 'mine',
       });
     }
-    for (const url of urls.filter((one) => !one.startsWith('/api/memory-browser/tags?'))) {
+    for (const url of urls) {
+      expect(url).not.toMatch(/bank/i);
+    }
+    expect(urls.some((one) => one.startsWith('/api/memory-browser/questions?archive=mine'))).toBe(
+      true,
+    );
+    expect(urls).toContain('/api/memory-browser/pause');
+    const listing = (one: string) =>
+      one.startsWith('/api/memory-browser/items?') ||
+      one.startsWith('/api/memory-browser/tags?') ||
+      one.startsWith('/api/memory-browser/questions?') ||
+      one === '/api/memory-browser/pause';
+    expect(urls.every(listing)).toBe(true);
+    for (const url of urls.filter((one) => one.startsWith('/api/memory-browser/items?'))) {
       expect(url.startsWith('/api/memory-browser/items?')).toBe(true);
       expect(url).not.toMatch(/bank/i);
       expect(Object.keys(Object.fromEntries(new URL(url, 'http://x').searchParams)).sort()).toEqual(

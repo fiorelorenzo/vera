@@ -1,7 +1,7 @@
 import React from 'react';
 import { RecoilRoot } from 'recoil';
 import { MemoryRouter } from 'react-router-dom';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import MemoryBrowserView from '../MemoryBrowserView';
 import type { MemoryItem, MemoryPage } from '../types';
 import store from '~/store';
@@ -46,6 +46,16 @@ jest.mock('@librechat/client', () => ({
     ),
   ),
   Input: (props: React.InputHTMLAttributes<HTMLInputElement>) => <input {...props} />,
+  Textarea: (props: React.TextareaHTMLAttributes<HTMLTextAreaElement>) => <textarea {...props} />,
+  Switch: ({ checked, onCheckedChange, ...props }: any) => (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onCheckedChange(!checked)}
+      {...props}
+    />
+  ),
   useMediaQuery: (query: string) =>
     (globalThis as { __phone?: boolean }).__phone === true && query.includes('max-width: 767px'),
   StatusBadge: ({ label, icon: _icon, tone: _tone, busy: _busy, ...props }: any) => (
@@ -86,6 +96,19 @@ jest.mock('../useMemoryBrowser', () => ({
     restore: { mutate: mockRestore, isLoading: false, isError: false },
   }),
 }));
+
+/** What the gate says about the questions and the pause: the tests below set these, the others get a person with nothing waiting and memory on. */
+const mockQuestions = jest.fn();
+const mockPause = jest.fn();
+const mockAnswer = jest.fn();
+const mockUndo = jest.fn();
+jest.mock('../useMaintenance', () => ({
+  useMemoryQuestions: (...args: unknown[]) => mockQuestions(...args),
+  useAnswerQuestion: () => ({ mutate: mockAnswer, isLoading: false, isError: false }),
+  useUndoSettlement: () => ({ mutate: mockUndo, isLoading: false, isError: false }),
+  useMemoryPause: () => mockPause(),
+}));
+jest.mock('../CleanupPanel', () => ({ CleanupPanel: () => <div data-testid="cleanup-stub" /> }));
 
 jest.mock('../../MemoryMap/MemoryMapView', () => ({
   __esModule: true,
@@ -191,8 +214,22 @@ function renderView(lang = 'en-US', entry = '/memory?view=list') {
   );
 }
 
+/** A deployment where the gate does not answer: no Maintenance tab, no memory switch. */
+const noGate = () => {
+  mockQuestions.mockReturnValue({
+    query: { isLoading: false, isError: true },
+    open: [],
+    openCount: null,
+    settled: [],
+    settledCount: 0,
+    unavailable: true,
+  });
+  mockPause.mockReturnValue({ query: {}, change: { mutate: jest.fn() }, notConfigured: true });
+};
+
 describe('MemoryBrowserView', () => {
   beforeEach(() => {
+    noGate();
     (globalThis as { __title?: string }).__title = undefined;
     (globalThis as { __group?: boolean }).__group = undefined;
     mockUseMemoryTags.mockReset();
@@ -928,6 +965,7 @@ describe('the Mappa and Elenco tabs', () => {
   const tabs = () => screen.getAllByRole('tab').map((tab) => tab.textContent);
 
   beforeEach(() => {
+    noGate();
     (globalThis as { __phone?: boolean }).__phone = false;
     (globalThis as { __group?: boolean }).__group = undefined;
     mockUseMemoryTags.mockReturnValue({ data: undefined });
@@ -991,5 +1029,255 @@ describe('the Mappa and Elenco tabs', () => {
     });
     expect(mockUseMemoryBrowser).toHaveBeenLastCalledWith(expect.objectContaining({ q: '' }));
     jest.useRealTimers();
+  });
+});
+
+describe('the Maintenance tab', () => {
+  const side = (id: string, text: string, date: string, tags: string[]) => ({
+    id,
+    text,
+    type: 'world' as const,
+    date,
+    tags,
+  });
+  const question = (over: Record<string, unknown> = {}) => ({
+    id: 'a1b2c3d4e5f60718',
+    a: side('a', 'The posts run on Monday and Friday.', '2026-12-01T09:00:00.000Z', [
+      'project:site',
+    ]),
+    b: side('b', 'The posts stopped on 9 December.', '2026-12-10T09:00:00.000Z', ['project:blog']),
+    class: 'real_conflict',
+    reason: 'One says they run, the other that they stopped.',
+    priority: 0,
+    createdAt: '2026-12-11T09:00:00.000Z',
+    deferred: false,
+    undone: false,
+    ...over,
+  });
+  const settledItem = () => ({
+    id: 'f0e1d2c3b4a59687',
+    a: side('s-a', 'The shop opens at nine.', '2026-11-01T09:00:00.000Z', ['project:shop']),
+    b: side('s-b', 'The shop opens at ten.', '2026-12-15T09:00:00.000Z', ['project:shop']),
+    class: 'superseded',
+    reason: 'The later memory replaces the earlier one.',
+    source: 'cleanup',
+    settled: { invalidated: 's-a', side: 'a', at: '2026-12-16T09:00:00.000Z' },
+  });
+  const gate = (over: Record<string, unknown> = {}) =>
+    mockQuestions.mockReturnValue({
+      query: { isLoading: false, isError: false, hasNextPage: false },
+      open: [question()],
+      openCount: 1,
+      settled: [settledItem()],
+      settledCount: 1,
+      unavailable: false,
+      ...over,
+    });
+  const tabs = () => screen.getAllByRole('tab').map((tab) => tab.textContent);
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (globalThis as { __phone?: boolean }).__phone = false;
+    (globalThis as { __group?: boolean }).__group = undefined;
+    mockUseMemoryTags.mockReturnValue({ data: undefined });
+    mockUseMemoryBrowser.mockReturnValue(query());
+    mockPause.mockReturnValue({
+      query: { data: { bank: 'luca', paused: false, at: null, by: null } },
+      change: { mutate: jest.fn(), isLoading: false, isError: false },
+      notConfigured: false,
+    });
+    gate();
+  });
+
+  it('is the third tab with the count of open questions on it, in both languages', () => {
+    gate({ openCount: 1234 });
+    renderView('en-US', '/memory');
+    expect(tabs()).toEqual(['Map', 'List3', 'Maintenance1,234']);
+    cleanup();
+
+    renderView('it-IT', '/memory');
+    expect(tabs()).toEqual(['Mappa', 'Elenco3', 'Manutenzione1.234']);
+  });
+
+  it('is not there where the gate does not answer, and the group archive keeps no tabs for a member', () => {
+    noGate();
+    renderView('en-US', '/memory');
+    expect(tabs()).toEqual(['Map', 'List3']);
+  });
+
+  it('gives an administrator the group archive questions as a second tab beside the list', () => {
+    (globalThis as { __group?: boolean }).__group = true;
+    renderView('en-US', '/memory');
+    fireEvent.click(screen.getByTestId('memory-archive-group'));
+
+    expect(mockQuestions).toHaveBeenLastCalledWith('group');
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      'Mine',
+      'Group',
+      'List3',
+      'Maintenance1',
+    ]);
+  });
+
+  it('shows both memories with their dates and tags, in the order the gate gave, and what the cleanup did with an undo', () => {
+    renderView('en-US', '/memory?view=maintenance');
+
+    expect(screen.getByRole('tab', { name: /Maintenance/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    const card = screen.getByTestId('memory-question');
+    expect(
+      within(screen.getByTestId('memory-question-a')).getByText(
+        'The posts run on Monday and Friday.',
+      ),
+    ).toBeTruthy();
+    expect(
+      within(screen.getByTestId('memory-question-b')).getByText('The posts stopped on 9 December.'),
+    ).toBeTruthy();
+    expect(within(screen.getByTestId('memory-question-a')).getByText('project:site')).toBeTruthy();
+    expect(within(screen.getByTestId('memory-question-b')).getByText('project:blog')).toBeTruthy();
+    expect(within(screen.getByTestId('memory-question-a')).getByText(/recorded/)).toBeTruthy();
+    expect(within(card).getByText('Real conflict')).toBeTruthy();
+    expect(within(card).getByText('Changes how it acts')).toBeTruthy();
+    expect(screen.getByTestId('memory-questions-count').textContent).toBe('1 open question');
+
+    const week = screen.getByTestId('memory-week');
+    expect(within(week).getByTestId('memory-settled-away').textContent).toContain(
+      'The shop opens at nine.',
+    );
+    expect(within(week).getByTestId('memory-settled-kept').textContent).toContain(
+      'The shop opens at ten.',
+    );
+    fireEvent.click(within(week).getByTestId('memory-settled-undo'));
+    expect(mockUndo).toHaveBeenCalledWith('f0e1d2c3b4a59687');
+  });
+
+  it('lists a correction a voice recorded beside the cleanup’s own changes, with the same undo', () => {
+    gate({ settled: [{ ...settledItem(), id: 'aa11bb22cc33dd44', source: 'correction' }] });
+    renderView('en-US', '/memory?view=maintenance');
+
+    const row = screen.getByTestId('memory-settled');
+    expect(within(row).getByText('Corrected in chat')).toBeTruthy();
+    expect(within(row).queryByText('May be replaced')).toBeNull();
+    fireEvent.click(within(row).getByTestId('memory-settled-undo'));
+    expect(mockUndo).toHaveBeenCalledWith('aa11bb22cc33dd44');
+  });
+
+  it('answers keep first, keep second and later with one click each', () => {
+    renderView('en-US', '/memory?view=maintenance');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Keep the first' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Keep the second' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Later' }));
+
+    expect(mockAnswer.mock.calls.map(([call]) => call)).toEqual([
+      { id: 'a1b2c3d4e5f60718', answer: { kind: 'keep_a' } },
+      { id: 'a1b2c3d4e5f60718', answer: { kind: 'keep_b' } },
+      { id: 'a1b2c3d4e5f60718', answer: { kind: 'later' } },
+    ]);
+  });
+
+  it('shows the proposed rewrite for "both hold" and applies it only on a yes', () => {
+    gate({
+      open: [question({ proposedRewrite: 'Posts ran Monday and Friday until 9 December.' })],
+    });
+    renderView('en-US', '/memory?view=maintenance');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Both hold' }));
+    expect(mockAnswer).not.toHaveBeenCalled();
+    expect(screen.getByTestId('memory-question-rewrite').textContent).toContain(
+      'Posts ran Monday and Friday until 9 December.',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'No, keep both as they are' }));
+    expect(mockAnswer).toHaveBeenLastCalledWith({
+      id: 'a1b2c3d4e5f60718',
+      answer: { kind: 'both', applyRewrite: false },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, use it and put both away' }));
+    expect(mockAnswer).toHaveBeenLastCalledWith({
+      id: 'a1b2c3d4e5f60718',
+      answer: { kind: 'both', applyRewrite: true },
+    });
+  });
+
+  it('answers "both hold" at once when no rewrite is proposed', () => {
+    renderView('en-US', '/memory?view=maintenance');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Both hold' }));
+
+    expect(screen.queryByTestId('memory-question-rewrite')).toBeNull();
+    expect(mockAnswer).toHaveBeenCalledWith({
+      id: 'a1b2c3d4e5f60718',
+      answer: { kind: 'both', applyRewrite: false },
+    });
+  });
+
+  it('takes an answer of their own only when it has text', () => {
+    renderView('en-US', '/memory?view=maintenance');
+    fireEvent.click(screen.getByRole('button', { name: 'Write my own' }));
+
+    const save = screen.getByTestId('memory-question-own-save');
+    expect(save).toBeDisabled();
+    fireEvent.change(screen.getByTestId('memory-question-own-text'), {
+      target: { value: '  Posts pause in August only.  ' },
+    });
+    fireEvent.click(save);
+
+    expect(mockAnswer).toHaveBeenCalledWith({
+      id: 'a1b2c3d4e5f60718',
+      answer: { kind: 'own', text: 'Posts pause in August only.' },
+    });
+  });
+
+  it('says so when nothing is open and nothing changed this week', () => {
+    gate({ open: [], openCount: 0, settled: [], settledCount: 0 });
+    renderView('en-US', '/memory?view=maintenance');
+
+    expect(screen.getByTestId('memory-questions-empty')).toBeTruthy();
+    expect(screen.getByTestId('memory-week-empty')).toBeTruthy();
+    expect(screen.queryByTestId('memory-question')).toBeNull();
+  });
+
+  it('puts the cleanup, with its schedule, in the tab of the person’s own archive only', () => {
+    renderView('en-US', '/memory?view=maintenance');
+    expect(screen.getByTestId('cleanup-stub')).toBeTruthy();
+  });
+
+  it('has a memory switch on every tab that says what it does, and turning it off sends true', () => {
+    const change = { mutate: jest.fn(), isLoading: false, isError: false };
+    mockPause.mockReturnValue({
+      query: { data: { bank: 'luca', paused: false, at: null, by: null } },
+      change,
+      notConfigured: false,
+    });
+    renderView('en-US', '/memory?view=list');
+
+    expect(screen.getByTestId('memory-pause-state').textContent).toMatch(/^On\./);
+    fireEvent.click(screen.getByRole('switch'));
+    expect(change.mutate).toHaveBeenCalledWith(true);
+  });
+
+  it('shows a paused memory as paused and turns it back on with one click', () => {
+    const change = { mutate: jest.fn(), isLoading: false, isError: false };
+    mockPause.mockReturnValue({
+      query: { data: { bank: 'luca', paused: true, at: '2026-12-19T10:00:00.000Z', by: null } },
+      change,
+      notConfigured: false,
+    });
+    renderView('it-IT', '/memory?view=maintenance');
+
+    expect(screen.getByTestId('memory-pause').getAttribute('data-paused')).toBe('true');
+    expect(screen.getByTestId('memory-pause-state').textContent).toMatch(/^In pausa\./);
+    expect(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(screen.getByRole('switch'));
+    expect(change.mutate).toHaveBeenCalledWith(false);
+  });
+
+  it('draws no switch where the gate is not there', () => {
+    noGate();
+    renderView('en-US', '/memory');
+    expect(screen.queryByTestId('memory-pause')).toBeNull();
   });
 });

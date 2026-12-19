@@ -56,7 +56,7 @@ export function CleanupPanel() {
     <section
       aria-label={localize('com_memory_cleanup_title')}
       data-testid="memory-cleanup"
-      className="mb-8 text-sm"
+      className="text-sm"
     >
       <h3 className="mb-2 text-base font-semibold">{localize('com_memory_cleanup_title')}</h3>
       <div className="border-border-light flex flex-col gap-2 rounded-lg border px-4 py-3">
@@ -135,6 +135,19 @@ export function CleanupPanel() {
             ) : null}
             <p data-testid="memory-cleanup-next" className="text-text-secondary text-xs">
               {localize('com_memory_cleanup_next', { when: next })}
+            </p>
+            <p data-testid="memory-cleanup-schedule" className="text-text-secondary text-xs">
+              {status.schedule.every === 'off'
+                ? localize('com_memory_cleanup_schedule_off')
+                : localize('com_memory_cleanup_schedule', {
+                    every: localize(
+                      status.schedule.every === 'daily'
+                        ? 'com_memory_cleanup_every_daily'
+                        : 'com_memory_cleanup_every_weekly',
+                    ),
+                    at: status.schedule.at,
+                    zone: status.schedule.timezone,
+                  })}
             </p>
           </>
         )}

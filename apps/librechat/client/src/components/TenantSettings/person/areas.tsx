@@ -1,6 +1,5 @@
 import { Brain, Database, Monitor, Plug, UserRound } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { CleanupPanel } from '~/components/MemoryBrowser/CleanupPanel';
 import ConnectionsSection from '~/components/Connections';
 import type { TranslationKeys } from '~/hooks';
 import RegistrySection from './RegistrySection';
@@ -28,11 +27,7 @@ export type PersonArea = {
 const Account = () => <RegistrySection section="account" />;
 const Device = () => <RegistrySection section="device" />;
 const Data = () => <RegistrySection section="data" />;
-const Memory = () => (
-  <RegistrySection section="memory">
-    <CleanupPanel />
-  </RegistrySection>
-);
+const Memory = () => <RegistrySection section="memory" />;
 
 /**
  * A person's own sections of Impostazioni (2026-12-01, One settings page for everyone and Which pages live in the rail): account and profile, this device's
