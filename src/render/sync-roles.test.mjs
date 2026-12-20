@@ -255,6 +255,23 @@ test("a member with no account is a warning; a member moving roles is only assig
   }
 });
 
+test("the owner is never taken out of a role by a roster that does not list them: under company sign-in they are on none", async () => {
+  const tenant = { ...tenantWith([{ name: "sales", capabilities: {}, system: [], members: [] }]), access: { owner: "Carla@acme.example.com", agents: "central", member: {} } };
+  const { server, base } = await stubLibreChat({
+    roles: { sales: { permissions: renderPermissions(tenant.roles[0], tenant) } },
+    grants: { sales: [] },
+    members: { sales: [C, D] },
+    users: new Map([[C, "carla@acme.example.com"], [D, "dina@acme.example.com"]]),
+  });
+  try {
+    const { steps, warnings } = await buildPlan(tenant, base, "token");
+    assert.deepEqual(steps.map((s) => `${s.action}:${s.email}`), ["remove-member:dina@acme.example.com"], "only the person no roster names");
+    assert.match(warnings[0], /leaving carla@acme\.example\.com in sales: the installation's owner is an administrator whatever a roster says/);
+  } finally {
+    server.close();
+  }
+});
+
 test("an undeclared member of a declared role is removed; the syncing account is never removed", async () => {
   const tenant = tenantWith([{ name: "sales", capabilities: {}, system: [], members: [] }]);
   const { server, base } = await stubLibreChat({

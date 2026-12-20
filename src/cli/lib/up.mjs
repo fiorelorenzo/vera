@@ -20,6 +20,11 @@ import { SERVICES_TIMEOUT_MS, listProjectServices, waitForServices } from "./com
 import { resolveTenant } from "./tenant-resolve.mjs";
 import { ensureSocketDirs } from "../../shared/sockets.mjs";
 import { parseEnvFile } from "../../install/install.mjs";
+import { realExec } from "../../install/cli.mjs";
+import { HEAD_CONTAINER, leftoverLocalAccounts, leftoverMessage } from "../../install/oidc-accounts.mjs";
+import { bindOwner } from "../../install/owner-binding.mjs";
+import { credentialRootFor } from "../../render/render-env.mjs";
+import { clientsDir as installClientsDir } from "../../tenant/install.mjs";
 import { DOOR_SERVICE } from "../../install/update/plan.mjs";
 import { SWITCH_CONTAINER } from "../../install/update/head-switch.mjs";
 import { planRoll, rollHead } from "./head-roll.mjs";
@@ -153,10 +158,49 @@ export async function runUp({ repoRoot, tenant: tenantId, compose: composeArg, d
 
   await restartHead({ repoRoot, tenantId, compose }, log);
 
+  await bindOwnerIfNeeded({ tenant, tenantDir }, log);
+  await refuseLeftoverAccounts({ tenant });
+
   // The Settings service runs the doctor itself, as a step of its own, after it has installed the units a feature switch added:
   // a doctor run before that reports the new unit as inactive and fails a change that is fine.
   if (!doctor) return { exitCode: 0 };
   return runDoctor({ repoRoot, tenant: tenantId, compose }, log);
+}
+
+/**
+ * Company sign-in: the owner's account exists only once they have signed in through the provider, and is bound (made an administrator of the head, recorded in the tenant
+ * file) then. Before that there is nothing to bind and nothing wrong: the sign-in is what is waited for. A failure is a warning, never a failed `up`: the installation works
+ * without the binding, and `veractl auth bind-owner` tries again.
+ *
+ * @param {{ tenant: import("../../tenant/tenant.mjs").Tenant, tenantDir: string }} args
+ */
+export async function bindOwnerIfNeeded({ tenant, tenantDir }, log = console.log, { bind = bindOwner, clients = installClientsDir(), exec = realExec } = {}) {
+  if (tenant.auth.kind !== "oidc" || tenant.access.ownerUserId) return;
+  try {
+    const bound = await bind({ tenant, tenantFile: join(tenantDir, "tenant.yaml"), credentialDir: credentialRootFor(tenant, clients), base: HEALTH_URL.replace(/\/health$/, ""), container: HEAD_CONTAINER, docker: (args, input) => exec("docker", args, { input }), log });
+    if (!bound.bound) log(`the owner is not bound yet: ${bound.reason}`);
+    else if (bound.changedFile) log(`${join(tenantDir, "tenant.yaml")} changed (access.ownerUserId): commit it in your tenants repository`);
+  } catch (err) {
+    log(`warning: the owner could not be bound (${err.message}); \`veractl auth bind-owner --tenant ${tenant.id}\` tries again`);
+  }
+}
+
+/**
+ * Company sign-in leaves the head's password route open to every account that has a password (`ALLOW_EMAIL_LOGIN_OVERRIDE`, for the sync account). An installation that changed
+ * kind and did not run `veractl auth link-accounts` still has its people's: the same people who sign in through the provider, with a password the provider knows nothing about.
+ * `up` stops, naming them, so the change cannot be left half done.
+ *
+ * @param {{ tenant: import("../../tenant/tenant.mjs").Tenant }} args
+ */
+export async function refuseLeftoverAccounts({ tenant }, { leftover = leftoverLocalAccounts, clients = installClientsDir() } = {}) {
+  if (tenant.auth.kind !== "oidc") return;
+  let emails;
+  try {
+    emails = await leftover({ tenant, credentialDir: credentialRootFor(tenant, clients), base: HEALTH_URL.replace(/\/health$/, "") });
+  } catch (err) {
+    throw new CliError(`could not check the head for password accounts left behind: ${err.message}`, { exitCode: 1 });
+  }
+  if (emails.length > 0) throw new CliError(leftoverMessage(emails, tenant.id), { exitCode: 1 });
 }
 
 function readOrNull(path) {

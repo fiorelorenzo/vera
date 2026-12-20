@@ -9,7 +9,7 @@
 // value). The result is validated by `TenantSchema` in the tests, so a schema change that this
 // file no longer satisfies fails there rather than at somebody's first install.
 import { stringify } from "yaml";
-import { ARTIFACTS_CREDENTIAL, ARTIFACTS_WRITE_TOOLS, FEATURE_KEYS, WORKSPACE_CREDENTIAL } from "../tenant/tenant.mjs";
+import { ARTIFACTS_CREDENTIAL, ARTIFACTS_WRITE_TOOLS, FEATURE_KEYS, OIDC_CREDENTIAL_REFS, OIDC_PROVIDERS, OIDC_SESSION_SECRET_REF, WORKSPACE_CREDENTIAL } from "../tenant/tenant.mjs";
 import { MEMORY_GATE_PORT } from "../services/memory-gate/gate-key.mjs";
 
 export const INGRESS_KINDS = ["acme", "internal", "tunnel", "none"];
@@ -35,6 +35,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
  * @property {"minimal"|"standard"|"full"} [features]
  * @property {false} [memory] - `false`: the preset with memory off (no Hindsight, no memory gate); omitted, the preset decides.
  * @property {string[]} [browserEgress] - hosts the chat voice's browser may reach (only with `full`); empty means none until the admin lists some.
+ * @property {{ kind: "oidc", provider: "google"|"entra"|"generic", issuer?: string, tenantId?: string, allowedDomains: string[], label?: string }} [auth] - company sign-in; omitted, `email-only` (the first admin gets a password).
  * @property {string} [chatModel] - the model id of the chat voice (default claude-opus-5).
  * @property {string} [titlesModel] - the cheaper model id titles and the memory agent use (default claude-sonnet-5).
  * @property {string} [adminUserId] - the head user the services post as; the placeholder until the admin exists.
@@ -59,6 +60,28 @@ export function checkAnswers(a) {
   }
   if (a.features !== undefined && !FEATURE_PRESETS.includes(a.features)) problems.push(`the feature preset "${a.features}" is not one of ${FEATURE_PRESETS.join(", ")}`);
   for (const host of a.browserEgress ?? []) if (!HOSTNAME.test(host.replace(/^\*\./, ""))) problems.push(`the browser host "${host}" is not a hostname or *.suffix`);
+  if (a.auth !== undefined) problems.push(...checkAuthAnswers(a.auth, a.adminEmail));
+  return problems;
+}
+
+/** Every problem with the sign-in answers: the provider's own fields, and that the first admin (the owner) could sign in with them. */
+export function checkAuthAnswers(auth, adminEmail) {
+  const problems = [];
+  if (auth.kind !== "oidc") return [`the sign-in kind "${auth.kind}" is not oidc (leave it out for email and password)`];
+  if (!OIDC_PROVIDERS.includes(auth.provider)) problems.push(`the sign-in provider "${auth.provider ?? ""}" is not one of ${OIDC_PROVIDERS.join(", ")}`);
+  if (auth.provider === "generic") {
+    if (!auth.issuer) problems.push("provider generic needs the provider's issuer address (--oidc-issuer https://idp.example.com)");
+    else if (!/^https:\/\/[^\s?#]+$/.test(auth.issuer)) problems.push(`the issuer "${auth.issuer}" must be an https address without a query or a fragment`);
+  } else if (auth.issuer) problems.push(`provider ${auth.provider} has a fixed issuer: --oidc-issuer belongs to provider generic`);
+  if (auth.provider === "entra" && !auth.tenantId) problems.push("provider entra needs the directory (tenant) id (--oidc-tenant-id)");
+  else if (auth.provider === "entra" && !/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(auth.tenantId)) problems.push(`the directory "${auth.tenantId}" is not a directory (tenant) id: use the GUID shown in the app's overview, since a domain makes Entra's discovery document name another issuer`);
+  if (auth.provider !== "entra" && auth.tenantId) problems.push("--oidc-tenant-id belongs to provider entra");
+  const domains = auth.allowedDomains ?? [];
+  if (domains.length === 0) problems.push("company sign-in needs at least one allowed email domain (--allowed-domain example.com): without one, anyone with an account at the provider could sign in");
+  for (const domain of domains) if (!HOSTNAME.test(domain)) problems.push(`the allowed domain "${domain}" is not an email domain (for example example.com)`);
+  if (typeof adminEmail === "string" && EMAIL.test(adminEmail) && domains.length > 0 && !domains.includes(adminEmail.trim().toLowerCase().split("@")[1])) {
+    problems.push(`the first admin ${adminEmail} is the owner and signs in through the provider, so their domain must be one of the allowed domains (${domains.join(", ")})`);
+  }
   return problems;
 }
 
@@ -100,6 +123,10 @@ const CREDENTIAL_FILES = {
   ANTHROPIC_ENDPOINT_URL: { file: "anthropic-endpoint.secret", recipe: "given" },
   BROWSER_TOKEN_CHAT: { file: "browser-chat.token", recipe: "derived-browser-token" },
   TUNNEL_TOKEN: { file: "tunnel-token.secret", recipe: "given" },
+  // Company sign-in: the OAuth client made at the provider (given, or left for Settings), and the key the head signs its sign-in session with (made here, like JWT_SECRET).
+  OIDC_CLIENT_ID: { file: "oidc-client-id.secret", recipe: "given" },
+  OIDC_CLIENT_SECRET: { file: "oidc-client-secret.secret", recipe: "given" },
+  [OIDC_SESSION_SECRET_REF]: { file: "openid-session-secret.secret", recipe: "hex32" },
 };
 
 /** The master secret of the browser containers: a file under the credential root that is NOT a `credentials:` entry (docs/servers/browser-container.md). */
@@ -191,7 +218,7 @@ export function buildTenant(answers) {
     legal: { privacy: "legal/privacy.md", terms: "legal/terms.md" },
     welcome: "Hi. Ask me anything, or tell me what you would like me to remember.",
     footer: `${persona} · a daily-driver agent platform`,
-    auth: { kind: "email-only" },
+    auth: answers.auth === undefined ? { kind: "email-only" } : authBlock(answers.auth),
     models: {
       providers: [{ id: PROVIDER_ID, kind: "anthropic", ...(baseUrl ? { baseURL: baseUrl } : {}), label: "Claude", models: [...new Set([chatModel, titlesModel])].map((id) => ({ id, label: id })) }],
       routing: { chat: `${PROVIDER_ID}/${chatModel}`, memoryAgent: `${PROVIDER_ID}/${titlesModel}` },
@@ -234,8 +261,21 @@ export function buildTenant(answers) {
     tenant.containerBrowser = { secretFile: BROWSER_MASTER_FILE, voices: { chat: { port: PORTS.browser, egress: [...(answers.browserEgress ?? [])] } } };
   }
   need("ANTHROPIC_API_KEY");
+  if (answers.auth !== undefined) for (const ref of [...OIDC_CREDENTIAL_REFS, OIDC_SESSION_SECRET_REF]) need(ref);
   tenant.credentials = Object.fromEntries(Object.entries(credentials).sort(([a], [b]) => a.localeCompare(b)));
   return tenant;
+}
+
+/** The `auth` block of a tenant that signs in through a provider: only what the answers name, in the schema's order. */
+function authBlock(auth) {
+  return {
+    kind: "oidc",
+    provider: auth.provider,
+    ...(auth.issuer ? { issuer: auth.issuer } : {}),
+    ...(auth.tenantId ? { tenantId: auth.tenantId } : {}),
+    allowedDomains: [...new Set(auth.allowedDomains.map((domain) => domain.trim().toLowerCase()))],
+    ...(auth.label ? { label: auth.label } : {}),
+  };
 }
 
 // The tools of Hindsight a voice keeps, by mount: the reads, and the three that change memory (`retain`, `update_memory`, `invalidate_memory`). The rest of its

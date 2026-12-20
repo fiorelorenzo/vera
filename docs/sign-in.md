@@ -1,0 +1,86 @@
+# Company sign-in
+
+An installation signs its people in in one of two ways, chosen by `auth.kind` ([tenants.md](tenants.md), "`auth`"): `email-only`, where an administrator gives each person a link and they choose a password ([multi-user.md](multi-user.md)), or `oidc`, where people sign in through their company's identity provider and have no password in Vera. This page is `oidc`: what it does, how to set each provider up, how to install with it, how to change an installation to it and what it leaves out.
+
+An installation has one provider (the head runs one OpenID Connect provider at a time). `provider` is `google`, `entra` (Microsoft Entra ID) or `generic` (any provider that speaks OpenID Connect and has an https address: Okta, Keycloak, Authentik).
+
+```yaml
+auth:
+  kind: oidc
+  provider: google                    # google | entra | generic
+  allowedDomains: [example.com]       # the email domains that may sign in, at least one
+  # issuer: https://idp.example.com/realms/acme    generic only
+  # tenantId: 00000000-0000-0000-0000-000000000000  entra only: the directory (tenant) id, a GUID
+  # label: Accedi con Google          the button's text; unset, "Sign in with Google" in the head's default language
+  # emailClaim: email                 unset, the head reads email, then preferred_username, then upn; set, a login without that claim is refused
+credentials:
+  OIDC_CLIENT_ID: oidc-client-id.secret
+  OIDC_CLIENT_SECRET: oidc-client-secret.secret
+  OPENID_SESSION_SECRET: openid-session-secret.secret
+```
+
+## What it renders
+
+The head configures OpenID only when a client id, a client secret, an issuer, a scope and a session secret are all set, and shows its button under the same condition. `veractl render` writes them from the tenant: `OPENID_ISSUER` (Google's, `https://login.microsoftonline.com/<tenantId>/v2.0`, or the generic provider's address), `OPENID_SCOPE=openid profile email`, `OPENID_CALLBACK_URL=/oauth/openid/callback`, `OPENID_BUTTON_LABEL` (and `OPENID_EMAIL_CLAIM` when `emailClaim` is set) into `librechat.env`, and the client id and secret as `OPENID_CLIENT_ID` and `OPENID_CLIENT_SECRET` into `secrets.env`, with `OPENID_SESSION_SECRET`, a random key the installer makes (and `render` makes when its file is missing, so an installation changed by editing its tenant file gets one). `registration.allowedDomains` in `librechat.yaml` is `allowedDomains`. The email form is hidden (`ALLOW_EMAIL_LOGIN=false`) and social sign-in and registration are on, so a person's first sign-in makes their account.
+
+The button reads "Sign in with Google" (or Microsoft, or "Sign in with your company account" for a generic provider) in the head's default language (`locale.default`; English, Italian, German, French, Spanish, Portuguese and Dutch have a text, any other language falls back to English), unless `label` says otherwise. The head shows one label, so `label` is a plain string, not one per language.
+
+## Three kinds of account
+
+- **A person** signs in through the provider and has no password. Their account is made at their first sign-in, in the role the tenant file gives their address (`access.owner`, `roles[].members`, else `access.member`). An address outside `allowedDomains` is refused unless an administrator invited it and a role lists it.
+- **The sync account** is how the installation's own work signs in: the agent sync, the role sync, the cost audit and every apply from Settings go over the head's HTTP API and need a session, which only a password gives. It is a local ADMIN account, `vera-sync@<tenant domain>`, with a random password kept in `librechat-login` in the tenant's credentials directory (read by the syncs, never in a roster, never printed). Company sign-in renders `ALLOW_EMAIL_LOGIN_OVERRIDE=true`, which lets the head's password route answer for an account that has a password: this one. A person's account has none, so the route is closed to them. The password is rotated by deleting `librechat-login` and running `veractl auth sync-account`, which ends the old password's sessions, passkeys and access tokens the way a password reset does. `veractl up` and `veractl doctor` (the `openid-accounts` row) fail, naming them, while any other password account is left in the head, because the password route is open to every account that has a password.
+- **The owner** is a person: they sign in through the provider like everyone else. Until they do there is no account to bind, and after it `veractl auth bind-owner` (which `veractl up` runs for a tenant whose `access.ownerUserId` is not set; it binds only an account the provider has claimed, one that was made by the owner's sign-in through the provider, and refuses when the tenant already names another id) makes them an administrator of the head, whose own role records follow `user.role`, and records their id as `access.ownerUserId` and in the inbox sender that delivers to them, so what was recorded before they had an id is theirs. Commit the changed `tenant.yaml` in your tenants repository.
+
+## Setting a provider up
+
+In each, the OAuth client is a **web application** (a confidential client with a secret) that uses the authorization code flow, and its one redirect address is `https://<domain>/oauth/openid/callback` (`veractl doctor` prints it in its `openid` row). The head trusts the email the provider says: a person who can set their own email at the provider can sign in as anyone, so the provider must not let people edit it.
+
+### Google (Workspace)
+
+1. In the Google Cloud console, in a project of the company's own, open APIs and services, OAuth consent screen. Choose the **Internal** user type: only accounts of the company's Workspace can sign in, and the app needs no verification by Google.
+2. Credentials, create an OAuth client ID of type **Web application**. Under authorised redirect URIs add the redirect address above.
+3. Put the client id and the client secret in the two credential files and `auth: { kind: oidc, provider: google, allowedDomains: [<the Workspace domain>] }` in the tenant. Google needs no `issuer`.
+
+A personal Google account whose address is on the allowed domain is not a Workspace account: the Internal consent screen is what keeps those out, `allowedDomains` only compares the address.
+
+### Microsoft Entra ID
+
+1. In the Entra admin centre, App registrations, New registration. Supported account types: this organisational directory only. Redirect URI: platform **Web**, the redirect address above.
+2. Certificates and secrets, New client secret. Copy the **value** (not the secret id) into the secret file. A secret expires (at most 24 months): make the next one before it does, because the head cannot tell, only a sign-in fails.
+3. Token configuration, add the optional claim `email` to the ID token. Without it the head falls back to `preferred_username` and `upn`, which is the sign-in name and may not be the mailbox address a roster lists; if the claim holds the right address under another name, set `emailClaim` (a login without that claim is then refused).
+4. In the tenant: `provider: entra`, `tenantId` the directory (tenant) id from the app's overview (the GUID: a domain is refused, because Entra's discovery document names the GUID as its issuer and the head refuses a provider that names another), `allowedDomains` the email domains.
+
+### Another provider (Okta, Keycloak, Authentik, ...)
+
+1. Make a confidential OpenID Connect client for the authorization code flow, with the redirect address above and the scopes `openid`, `profile` and `email`.
+2. `provider: generic` and `issuer` the address the provider's discovery document is under (`<issuer>/.well-known/openid-configuration`): Keycloak `https://host/realms/<realm>`, Okta `https://<org>.okta.com` or `.../oauth2/default`, Authentik `https://host/application/o/<slug>/`. The head refuses a provider whose document names another issuer than the one it was asked, so copy it exactly; `veractl doctor` compares them. The issuer must be https.
+3. The provider must verify the emails it asserts and not let people change them. The head refuses a login whose token or userinfo says `email_verified` is false (`OPENID_STRICT_EMAIL`), but a provider that sends no such claim is trusted on its word. Where people can edit their `email`, pin a claim they cannot with `emailClaim`: the head then refuses a login that lacks it instead of reading `email`, `preferred_username` or `upn`.
+
+## Installing with it
+
+```
+./install.sh --domain vera.example.com --admin-email owner@example.com \
+  --auth oidc --oidc-provider google --allowed-domain example.com \
+  --oidc-client-id-file ./client-id --oidc-client-secret-file ./client-secret
+```
+
+The options are in [install.md](install.md). The installer makes the credentials (the session secret included) and renders; makes the sync account (the first account of an empty head); then runs `veractl up`, which syncs with it. It makes no password admin: it prints where to sign in and what to run after the owner has. The OAuth client is needed to sign in, not to install: if the two files are not given they are left to Settings (a placeholder is stored, the head starts, the button fails at the provider until they are set).
+
+## Changing an installation to it
+
+1. Edit the tenant: the `auth` block above and the three credentials (put the OAuth client's id and secret in the files they name; the session secret is made at the next render). An installation that had `auth.kind: google-sso` renames `GOOGLE_OIDC_CLIENT_ID` and `GOOGLE_OIDC_CLIENT_SECRET` to `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` (the files stay) and writes `allowedDomains` as a list; the loader says so when it meets the old names.
+2. `veractl auth sync-account --tenant <id>`: makes the account the syncs will use and records its login. The head is still on password sign-in, so the owner's session is unaffected.
+3. `veractl auth link-accounts --tenant <id>` (with `--dry-run` it lists): the password accounts become the provider's, with their data, so a person's first sign-in through the provider finds theirs by its email (as a password account it would be refused, because the provider's sign-in refuses an address held by another kind). It refuses unless the sync account signs in first, so the installation cannot be left without one. A person who had a password has none afterwards, and their sessions, passkeys and access tokens end. The voices belong to whoever the last sync signed in as (the head lets only a voice's author edit it, an administrator included): the sync account takes them over in the same step, so `veractl up` can write them. A converted account stays unclaimed, with its role and data, until its person signs in through the provider, so a person who has left should be deleted in the head before the conversion rather than converted. The check runs after the head restarts, on `veractl up`, `veractl apply --class render` (so a Settings change that renders) and `veractl restore`, so a half-converted installation fails those commands until `link-accounts` is run. When guests with passwords exist they will need an exemption from it. Only a voice an account being converted wrote is handed over (a dry run lists them), never another agent whose id was named.
+4. `veractl up --tenant <id>`: renders company sign-in and rolls the head.
+5. The owner signs in through the button; `veractl auth bind-owner --tenant <id>` (or the next `veractl up`) binds them.
+
+Going back to `email-only` is not automated: accounts that signed in through the provider have no password, and an administrator's reset link is refused for them.
+
+## What it does not do
+
+- **One provider, one kind per installation.** No two providers side by side, no SAML or LDAP, no passkeys for the provider's accounts.
+- **Roles stay in the tenant file.** The provider decides who may sign in (the domain); it does not decide a person's role, and a provider's groups are not read.
+- **The OAuth client can be replaced from Settings, never deleted, and a wrong one locks everyone out.** An administrator with `credentials.write` may type a new client id or secret (not the session secret, and the client secret is never leased to a machine); Settings refuses to remove either, and tells you in its result when a value is empty or still the installer's marker, but only a sign-in proves a client is the provider's. A sign-in that stopped working after such a change is put back by the operator's edit of the credential file under `<clients dir>/<tenant>/` (the sync account and the owner's file edit do not depend on the provider), then `veractl up`.
+- **The whole domain may join.** Every address on `allowedDomains` gets an account at its first sign-in as `access.member` (every voice and connector, no Settings, unless `access.member` says otherwise). Taking a person out of every role demotes them; it does not end their sessions or ban them.
+- **An address change at the provider** is not followed: the head takes the new address at the next sign-in, and the tenant file still lists the old one.
+- **The client secret's expiry** and whether the client id and secret belong to the provider are proved only by a sign-in.

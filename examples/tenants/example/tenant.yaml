@@ -111,7 +111,7 @@ footer: "Vera · a daily-driver agent platform"
 
 # Exactly one of:
 #   { kind: email-only }
-#   { kind: google-sso, allowedDomain: <the one domain allowed to sign in> }
+#   { kind: oidc, provider: google | entra | generic, allowedDomains: [<the email domains allowed to sign in>] }   (docs/tenants.md, "Company sign-in")
 auth:
   kind: email-only
 

@@ -20,8 +20,9 @@ import { parseArgs } from "./lib/args.mjs";
 import { resolveTenant, tenantDirFor } from "./lib/tenant-resolve.mjs";
 import { runRender, defaultOutDir, composeEnvContent, defaultDataDir, defaultPushStateDir } from "./lib/render.mjs";
 import { probeHealthcheck } from "./lib/mcp-probe.mjs";
-import { checkServer, planFeatureChecks, checkOpenIdConfig, checkMeilisearch, runDoctor, checkNoStaticAwsKey, checkBedrockCredential, checkGws, checkEscalationGates, checkSkills, checkSubscriptionProxy } from "./lib/doctor.mjs";
+import { checkServer, planFeatureChecks, checkLocalAccounts, checkMeilisearch, runDoctor, checkNoStaticAwsKey, checkBedrockCredential, checkGws, checkEscalationGates, checkSkills, checkSubscriptionProxy } from "./lib/doctor.mjs";
 import { loadTenant } from "../tenant/tenant.mjs";
+import { checkOpenIdConfig } from "./lib/doctor-openid.mjs";
 import { runUp } from "./lib/up.mjs";
 // The real watch tools and MCP transport, in process: a fake would pass whatever the healthcheck
 // in the fixture says, the real server is what proves `watch_list` exists and answers.
@@ -33,6 +34,9 @@ import { createPages } from "../services/pages/pages.mjs";
 import { createPageStore } from "../services/pages/store.mjs";
 import { createTools as createPagesTools } from "../services/pages/tools.mjs";
 import { useBedrock } from "../tenant/tenant-models.fixture.mjs";
+
+// A session token the head would answer a login with: only its expiry is read, so it is built here and not written out.
+const FAKE_JWT = `header.${Buffer.from(JSON.stringify({ exp: 9999999999 })).toString("base64url")}.sig`;
 
 // Rendering creates the identity key under the config home: a scratch one, never the real one.
 process.env.VERA_CONFIG_HOME ??= (await import("node:fs")).mkdtempSync((await import("node:path")).join((await import("node:os")).tmpdir(), "cli-config-home-"));
@@ -617,39 +621,117 @@ test("checkSkills: passes only when the repo is clean, every voice has an agent 
   assert.match((await run(healthyStatus, { tokenFn: () => { throw Object.assign(new Error("x"), { code: "ENOENT" }); } })).reason, /no SKILLS_API_KEY file/);
 });
 
-test("checkOpenIdConfig: skipped, not applicable for any auth.kind but google-sso", async () => {
+const oidcTenant = (auth = {}) => ({ id: "acme", domain: "vera.acme.example.com", auth: { kind: "oidc", provider: "google", allowedDomains: ["acme.example.com"], ...auth }, credentials: { OIDC_CLIENT_ID: "id.secret", OIDC_CLIENT_SECRET: "secret.secret", OPENID_SESSION_SECRET: "session.secret" } });
+// The three credential files, 0600 plain values, in a clients directory of their own.
+function oidcClientsDir(files = { "id.secret": "client-id", "secret.secret": "client-secret", "session.secret": "session-secret" }) {
+  const dir = mkdtempSync(join(tmpdir(), "doctor-oidc-"));
+  mkdirSync(join(dir, "acme"));
+  for (const [name, value] of Object.entries(files)) writeFileSync(join(dir, "acme", name), `${value}\n`, { mode: 0o600 });
+  return dir;
+}
+const discovery = (doc) => async () => ({ ok: true, status: 200, json: async () => doc });
+
+test("checkOpenIdConfig: skipped, not applicable for any auth.kind but oidc", async () => {
   const tenant = { auth: { kind: "email-only" } };
   const result = await checkOpenIdConfig(tenant, () => {
-    throw new Error("must not fetch when auth.kind is not google-sso");
+    throw new Error("must not fetch when auth.kind is not oidc");
   });
-  assert.deepEqual(result, { name: "openid", status: "skipped", reason: "auth.kind is not google-sso" });
+  assert.deepEqual(result, { name: "openid", status: "skipped", reason: "auth.kind is not oidc" });
 });
 
-test("checkOpenIdConfig: pass reports the issuer's own authorization_endpoint", async () => {
-  const tenant = { auth: { kind: "google-sso", allowedDomain: "acme.example.com" } };
-  const fetchFn = async (url) => {
-    assert.equal(url, "https://accounts.google.com/.well-known/openid-configuration");
-    return { ok: true, status: 200, json: async () => ({ authorization_endpoint: "https://accounts.google.com/o/oauth2/v2/auth" }) };
-  };
-  const result = await checkOpenIdConfig(tenant, fetchFn);
-  assert.deepEqual(result, { name: "openid", status: "pass", reason: "https://accounts.google.com/o/oauth2/v2/auth" });
+test("checkOpenIdConfig: pass reports the provider's authorization_endpoint and the redirect address the OAuth client must list", async () => {
+  const clientsDir = oidcClientsDir();
+  try {
+    const fetchFn = async (url) => {
+      assert.equal(url, "https://accounts.google.com/.well-known/openid-configuration");
+      return { ok: true, status: 200, json: async () => ({ issuer: "https://accounts.google.com", authorization_endpoint: "https://accounts.google.com/o/oauth2/v2/auth" }) };
+    };
+    const result = await checkOpenIdConfig(oidcTenant(), fetchFn, { clientsDir });
+    assert.deepEqual(result, { name: "openid", status: "pass", reason: "https://accounts.google.com/o/oauth2/v2/auth; the OAuth client must list the redirect address https://vera.acme.example.com/oauth/openid/callback" });
+  } finally {
+    rmSync(clientsDir, { recursive: true, force: true });
+  }
+});
+
+test("checkOpenIdConfig: asks the issuer of the provider the tenant names, and fails when the provider's document names another", async () => {
+  const clientsDir = oidcClientsDir();
+  try {
+    const tenant = oidcTenant({ provider: "generic", issuer: "https://idp.example.com/realms/acme/" });
+    const asked = [];
+    const result = await checkOpenIdConfig(tenant, async (url) => { asked.push(url); return { ok: true, status: 200, json: async () => ({ issuer: "https://idp.example.com/realms/other", authorization_endpoint: "https://idp.example.com/auth" }) }; }, { clientsDir });
+    assert.deepEqual(asked, ["https://idp.example.com/realms/acme/.well-known/openid-configuration"]);
+    assert.equal(result.status, "fail");
+    assert.match(result.reason, /names the issuer https:\/\/idp\.example\.com\/realms\/other, not https:\/\/idp\.example\.com\/realms\/acme/);
+    const same = await checkOpenIdConfig(tenant, discovery({ issuer: "https://idp.example.com/realms/acme", authorization_endpoint: "https://idp.example.com/auth" }), { clientsDir });
+    assert.equal(same.status, "pass", "a trailing slash is not a different issuer");
+  } finally {
+    rmSync(clientsDir, { recursive: true, force: true });
+  }
+});
+
+test("checkOpenIdConfig: a credential that is missing or empty fails before any fetch, naming it, since the head then shows no button", async () => {
+  const clientsDir = oidcClientsDir({ "id.secret": "client-id", "secret.secret": "  " });
+  try {
+    const result = await checkOpenIdConfig(oidcTenant(), () => { throw new Error("must not fetch"); }, { clientsDir });
+    assert.equal(result.status, "fail");
+    assert.match(result.reason, /OIDC_CLIENT_SECRET is empty/);
+    assert.match(result.reason, /OPENID_SESSION_SECRET has no readable file \(ENOENT\)/);
+    assert.doesNotMatch(result.reason, /OIDC_CLIENT_ID/);
+  } finally {
+    rmSync(clientsDir, { recursive: true, force: true });
+  }
+});
+
+test("checkOpenIdConfig: an OAuth client the installer left for Settings is a state to report, not a failed doctor", async () => {
+  const clientsDir = oidcClientsDir({ "id.secret": "unset-add-it-in-settings", "secret.secret": "unset-add-it-in-settings", "session.secret": "session-secret" });
+  try {
+    const result = await checkOpenIdConfig(oidcTenant(), () => { throw new Error("must not fetch"); }, { clientsDir });
+    assert.deepEqual(result, { name: "openid", status: "skipped", reason: "OIDC_CLIENT_ID and OIDC_CLIENT_SECRET not set yet: add them in Settings, where the OAuth client's redirect address is https://vera.acme.example.com/oauth/openid/callback" });
+  } finally {
+    rmSync(clientsDir, { recursive: true, force: true });
+  }
 });
 
 test("checkOpenIdConfig: offline (fetch throws) skips with one line rather than failing", async () => {
-  const tenant = { auth: { kind: "google-sso", allowedDomain: "acme.example.com" } };
-  const fetchFn = async () => {
-    throw new Error("getaddrinfo ENOTFOUND accounts.google.com");
-  };
-  const result = await checkOpenIdConfig(tenant, fetchFn);
-  assert.equal(result.status, "skipped");
-  assert.match(result.reason, /openid-configuration unreachable/);
+  const clientsDir = oidcClientsDir();
+  try {
+    const result = await checkOpenIdConfig(oidcTenant(), async () => { throw new Error("getaddrinfo ENOTFOUND accounts.google.com"); }, { clientsDir });
+    assert.equal(result.status, "skipped");
+    assert.match(result.reason, /openid-configuration unreachable/);
+  } finally {
+    rmSync(clientsDir, { recursive: true, force: true });
+  }
 });
 
 test("checkOpenIdConfig: a non-200 discovery response skips, naming the status", async () => {
-  const tenant = { auth: { kind: "google-sso", allowedDomain: "acme.example.com" } };
-  const fetchFn = async () => ({ ok: false, status: 503 });
-  const result = await checkOpenIdConfig(tenant, fetchFn);
-  assert.deepEqual(result, { name: "openid", status: "skipped", reason: "discovery document answered 503" });
+  const clientsDir = oidcClientsDir();
+  try {
+    const result = await checkOpenIdConfig(oidcTenant(), async () => ({ ok: false, status: 503 }), { clientsDir });
+    assert.deepEqual(result, { name: "openid", status: "skipped", reason: "discovery document answered 503" });
+  } finally {
+    rmSync(clientsDir, { recursive: true, force: true });
+  }
+});
+
+test("checkLocalAccounts: a password account left in the head fails the doctor, naming it; the sync account alone passes; an email installation is skipped", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "doctor-accounts-"));
+  try {
+    mkdirSync(join(dir, "acme"));
+    writeFileSync(join(dir, "acme", "librechat-login"), "email: vera-sync@vera.acme.example.com\npass: p-sync\n");
+    const head = (users) => async (url) => (url.endsWith("/api/auth/login") ? { ok: true, status: 200, json: async () => ({ token: FAKE_JWT }) } : { ok: true, status: 200, json: async () => ({ users, total: users.length }) });
+    const sync = { email: "vera-sync@vera.acme.example.com", provider: "local" };
+    const left = await checkLocalAccounts(oidcTenant(), { clientsDir: dir, fetchImpl: head([sync, { email: "ada@acme.example.com", provider: "local" }]) });
+    assert.equal(left.status, "fail");
+    assert.match(left.reason, /1 password account can still sign in to the head, past the provider: ada@acme\.example\.com/);
+    assert.deepEqual(await checkLocalAccounts(oidcTenant(), { clientsDir: dir, fetchImpl: head([sync]) }), { name: "openid-accounts", status: "pass", reason: "no password account but the sync account" });
+    assert.equal((await checkLocalAccounts({ auth: { kind: "email-only" } })).status, "skipped");
+    const down = await checkLocalAccounts(oidcTenant(), { clientsDir: dir, fetchImpl: async () => { throw new Error("fetch failed"); } });
+    assert.equal(down.status, "skipped");
+    const refused = await checkLocalAccounts(oidcTenant(), { clientsDir: dir, fetchImpl: async () => ({ ok: false, status: 403 }) });
+    assert.deepEqual([refused.status, refused.reason], ["fail", "login failed: 403"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 // --- doctor: --offline -------------------------------------------------------------

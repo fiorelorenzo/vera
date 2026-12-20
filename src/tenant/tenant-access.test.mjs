@@ -90,9 +90,10 @@ test("the browser panel, dispatch and escalation are allowed under any sign-in",
     t.containerBrowser = { secretFile: "browser-master", voices: { chat: { port: 19700 } } };
   };
   const sso = (t) => {
-    t.auth = { kind: "google-sso", allowedDomain: "acme.example.com" };
-    t.credentials.GOOGLE_OIDC_CLIENT_ID = "google-oidc-client-id.secret";
-    t.credentials.GOOGLE_OIDC_CLIENT_SECRET = "google-oidc-client-secret.secret";
+    t.auth = { kind: "oidc", provider: "google", allowedDomains: ["example.com"] };
+    t.credentials.OIDC_CLIENT_ID = "oidc-client-id.secret";
+    t.credentials.OIDC_CLIENT_SECRET = "oidc-client-secret.secret";
+    t.credentials.OPENID_SESSION_SECRET = "openid-session-secret.secret";
   };
   const sharedLogin = load((t) => { panel(t); sso(t); });
   assert.equal(sharedLogin.error, undefined);

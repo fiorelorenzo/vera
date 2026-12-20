@@ -3,12 +3,14 @@
 //
 // An entry is one of
 //   { path: ["skillTrees", "workers"] }                      the key itself, wherever the path reaches it;
-//   { path: ["roles", "*", "grants"], value: "dispatch.use" } one string inside the array the path reaches.
+//   { path: ["roles", "*", "grants"], value: "dispatch.use" } one string inside the array the path reaches;
+//   { path: ["auth", "kind"], equals: "google-sso" }         one value of a key (the key itself stays valid).
+// An entry may carry `message`, the whole refusal for it, when "delete it" is not the way out (a field that was renamed says to what).
 // `*` stands for every element of an array (or every value of an object) at that step. A path that is not there is skipped.
 //
 // A field belongs here in the change that removes its schema entry AND every reader of it.
 
-/** @typedef {{ path: string[], value?: string, server?: string }} RetiredField */
+/** @typedef {{ path: string[], value?: string, equals?: string, message?: string, server?: string }} RetiredField */
 
 // The tools the `dispatch` server once listed (LOR-1451). LibreChat strips the server's own name from the front of a tool's name before it builds the key
 // (`dispatch_repo_task` is `repo_task_mcp_dispatch`), so a voice may name either form. `server` limits an entry to the server of that name, because another
@@ -46,6 +48,17 @@ export const RETIRED_FIELDS = Object.freeze([
   { path: ["access", "member", "approval"] },
   { path: ["roles", "*", "grants"], value: "dispatch.use" },
   { path: ["roles", "*", "grants"], value: "repositories.add" },
+  // Company sign-in is one kind with a provider (LOR-1461): `google-sso` and its single domain and credential names became `oidc`'s.
+  {
+    path: ["auth", "kind"],
+    equals: "google-sso",
+    message:
+      'auth.kind "google-sso" was removed: use auth: { kind: oidc, provider: google, allowedDomains: [<your domain>] } (docs/tenants.md, "Company sign-in"); ' +
+      "the single allowedDomain became the list allowedDomains, and the credentials GOOGLE_OIDC_CLIENT_ID and GOOGLE_OIDC_CLIENT_SECRET are now named OIDC_CLIENT_ID and OIDC_CLIENT_SECRET (keep the files, change the names)",
+  },
+  { path: ["auth", "allowedDomain"], message: 'auth.allowedDomain was removed: use auth.allowedDomains, a list (auth: { kind: oidc, provider: google, allowedDomains: ["example.com"] })' },
+  { path: ["credentials", "GOOGLE_OIDC_CLIENT_ID"], message: 'credentials.GOOGLE_OIDC_CLIENT_ID was removed: name it OIDC_CLIENT_ID (the file stays the same)' },
+  { path: ["credentials", "GOOGLE_OIDC_CLIENT_SECRET"], message: 'credentials.GOOGLE_OIDC_CLIENT_SECRET was removed: name it OIDC_CLIENT_SECRET (the file stays the same)' },
   { path: ["access", "member", "grants"], value: "dispatch.use" },
   { path: ["access", "member", "grants"], value: "repositories.add" },
   ...assignmentToolEntries(),
@@ -78,7 +91,7 @@ function* walk(node, rest, at) {
  *
  * @param {unknown} doc - the parsed YAML.
  * @param {readonly RetiredField[]} [table]
- * @returns {Array<{ path: Array<string|number>, text: string }>}
+ * @returns {Array<{ path: Array<string|number>, text: string, message?: string }>}
  */
 export function findRetired(doc, table = RETIRED_FIELDS) {
   const found = [];
@@ -86,15 +99,18 @@ export function findRetired(doc, table = RETIRED_FIELDS) {
     for (const hit of walk(doc, entry.path, [])) {
       if (hit.parent === null) continue;
       if (entry.server !== undefined && doc.servers[hit.at[1]]?.name !== entry.server) continue;
-      if (entry.value === undefined) {
-        if (!Array.isArray(hit.parent)) found.push({ path: hit.at, text: retiredPathText(hit.at) });
+      const message = entry.message;
+      if (entry.equals !== undefined) {
+        if (hit.node === entry.equals) found.push({ path: hit.at, text: `${retiredPathText(hit.at)} (${entry.equals})`, message });
+      } else if (entry.value === undefined) {
+        if (!Array.isArray(hit.parent)) found.push({ path: hit.at, text: retiredPathText(hit.at), message });
       } else if (Array.isArray(hit.node) && hit.node.includes(entry.value)) {
-        found.push({ path: hit.at, text: `${retiredPathText(hit.at)} (${entry.value})` });
+        found.push({ path: hit.at, text: `${retiredPathText(hit.at)} (${entry.value})`, message });
       }
     }
   }
   return found;
 }
 
-/** The refusal for one retired field. */
-export const retiredMessage = (text) => `"${text}" was removed and is no longer read; delete it from the file`;
+/** The refusal for one retired field: the entry's own `message` when it has one, else "delete it". */
+export const retiredMessage = (text, message) => message ?? `"${text}" was removed and is no longer read; delete it from the file`;

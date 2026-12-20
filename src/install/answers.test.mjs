@@ -69,3 +69,27 @@ test("--no-memory is a switch that turns memory off whatever the preset says", (
   assert.equal(parsed.answers.memory, false);
   assert.equal(answersFromOptions(parseInstallArgs(["--domain", "a.example.test", "--admin-email", "a@example.test"], {}), {}, readFile).answers.memory, undefined);
 });
+
+test("--auth oidc: the provider, its domains and its client become the sign-in answers; the client comes only from a file or the environment", () => {
+  const argv = ["--domain", "a.example.test", "--admin-email", "ada@example.test", "--auth", "oidc", "--oidc-provider", "entra", "--oidc-tenant-id", "11111111-2222-3333-4444-555555555555", "--allowed-domain", "example.test", "--allowed-domain", "example.org", "--oidc-client-id-file", "/ci", "--oidc-label", "Entra"];
+  const parsed = answersFromOptions(parseInstallArgs(argv, {}), { OIDC_CLIENT_SECRET: "from-env" }, (p) => ({ "/ci": "the-client-id\n" })[p]);
+  assert.deepEqual(parsed.answers.auth, { kind: "oidc", provider: "entra", tenantId: "11111111-2222-3333-4444-555555555555", allowedDomains: ["example.test", "example.org"], label: "Entra" });
+  assert.deepEqual(parsed.secrets, { oidcClientId: "the-client-id", oidcClientSecret: "from-env" });
+  assert.doesNotThrow(() => requireComplete(parsed));
+  assert.throws(() => parseInstallArgs(["--oidc-client-secret", "x"], {}), /unknown option/, "there is no flag that takes the secret itself");
+});
+
+test("company sign-in is refused, each problem named, when the provider is incomplete or the owner could not sign in", () => {
+  const check = (extra) => () => requireComplete(answersFromOptions(parseInstallArgs(["--domain", "a.example.test", "--admin-email", "ada@example.test", ...extra], {}), {}, readFile));
+  assert.throws(check(["--auth", "oidc"]), /provider "" is not one of google, entra, generic[\s\S]*at least one allowed email domain/);
+  assert.throws(check(["--oidc-provider", "generic", "--allowed-domain", "example.test"]), /provider generic needs the provider's issuer/);
+  assert.throws(check(["--oidc-provider", "generic", "--oidc-issuer", "http://idp.example.test", "--allowed-domain", "example.test"]), /must be an https address/);
+  assert.throws(check(["--oidc-provider", "entra", "--allowed-domain", "example.test"]), /entra needs the directory/);
+  assert.throws(check(["--oidc-provider", "entra", "--oidc-tenant-id", "contoso.onmicrosoft.com", "--allowed-domain", "example.test"]), /is not a directory \(tenant\) id: use the GUID/);
+  assert.throws(check(["--oidc-provider", "google", "--oidc-issuer", "https://x.example.test", "--allowed-domain", "example.test"]), /fixed issuer/);
+  assert.throws(check(["--oidc-provider", "google", "--allowed-domain", "other.example.org"]), /the first admin ada@example\.test is the owner and signs in through the provider, so their domain must be one of the allowed domains \(other\.example\.org\)/);
+  assert.throws(check(["--allowed-domain", "example.test"]), /need --auth oidc/);
+  assert.throws(check(["--auth", "saml"]), /--auth saml: it is email or oidc/);
+  assert.throws(check(["--auth", "email", "--oidc-provider", "google"]), /contradict/);
+  assert.doesNotThrow(check(["--oidc-provider", "google", "--allowed-domain", "example.test"]));
+});

@@ -34,7 +34,7 @@ Tenant-only files; upstream's own pages (skills, prompts, the agents marketplace
 
 ## Invite and reset links: a person is added, and a password reset, with a link
 
-No schema of `data-schemas` is added (nothing shared is rebuilt): a link is a record of the existing `Token` collection (types `tenant_invite` and `tenant_reset`, `expiresAt` TTL, the token's SHA-256 in `token`, the role name and the maker in `metadata`), and under `google-sso` the addresses an administrator invited are kept in one small native model, `TenantInvited` (`email`, `expiresAt`, `invitedBy`).
+No schema of `data-schemas` is added (nothing shared is rebuilt): a link is a record of the existing `Token` collection (types `tenant_invite` and `tenant_reset`, `expiresAt` TTL, the token's SHA-256 in `token`, the role name and the maker in `metadata`), and under company sign-in (`oidc`) the addresses an administrator invited are kept in one small native model, `TenantInvited` (`email`, `expiresAt`, `invitedBy`).
 
 | File | What |
 | --- | --- |

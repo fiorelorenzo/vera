@@ -5,6 +5,7 @@
 // environment variable, or from a prompt that does not echo. The rest are plain flags.
 //
 // Pure except `askMissing`, which takes the prompt functions as an argument.
+import { OIDC_PROVIDERS } from "../tenant/tenant.mjs";
 import { FEATURE_PRESETS, INGRESS_KINDS, checkAnswers } from "./scaffold.mjs";
 
 const FLAGS = {
@@ -27,6 +28,14 @@ const FLAGS = {
   "--chat-model": "chatModel",
   "--titles-model": "titlesModel",
   "--registry": "registry",
+  "--auth": "auth",
+  "--oidc-provider": "oidcProvider",
+  "--oidc-issuer": "oidcIssuer",
+  "--oidc-tenant-id": "oidcTenantId",
+  "--oidc-client-id-file": "oidcClientIdFile",
+  "--oidc-client-secret-file": "oidcClientSecretFile",
+  "--oidc-label": "oidcLabel",
+  "--allowed-domain": "allowedDomain",
 };
 const SWITCHES = { "--yes": "yes", "-y": "yes", "--dry-run": "dryRun", "--skip-up": "skipUp", "--no-memory": "noMemory", "--help": "help", "-h": "help" };
 
@@ -48,6 +57,15 @@ export const INSTALL_USAGE = `usage: veractl install [options]
   --admin-email <address>    the first admin's sign-in
   --admin-name <name>        the first admin's display name
   --admin-password-file <f>  file holding the admin's password; or VERA_ADMIN_PASSWORD; else generated and printed once
+                             (with --auth oidc there is no admin password: the first admin signs in through the provider)
+  --auth <kind>              email (the default: people get a password) | oidc (company sign-in through ${OIDC_PROVIDERS.join(" | ")})
+  --oidc-provider <p>        ${OIDC_PROVIDERS.join(" | ")}   (with --auth oidc)
+  --oidc-issuer <url>        the provider's https address (generic)
+  --oidc-tenant-id <id>      the Microsoft Entra directory (tenant) id, a GUID (entra)
+  --oidc-client-id-file <f>  file holding the OAuth client's id; or OIDC_CLIENT_ID; else left to Settings
+  --oidc-client-secret-file <f>   file holding the OAuth client's secret; or OIDC_CLIENT_SECRET; else left to Settings
+  --allowed-domain <domain>  an email domain whose accounts may sign in (repeatable, at least one); the admin's domain must be one
+  --oidc-label <text>        the sign-in button's text (default: "Sign in with <provider>" in the head's language)
   --chat-model <id>          the chat voice's model id (default claude-opus-5); --titles-model for titles (default claude-sonnet-5)
   --id <id>                  tenant id (default vera)
   --persona <name>           Vera's name (default Vera)
@@ -76,6 +94,7 @@ export function parseInstallArgs(argv, env = process.env) {
     const value = argv[++i];
     if (value === undefined || value.startsWith("--")) throw new UsageError(`${arg} needs a value`);
     if (key === "browserHost") browserHosts.push(value);
+    else if (key === "allowedDomain") (opts.allowedDomains ??= []).push(value);
     else opts[key] = value;
   }
   return { opts, browserHosts };
@@ -99,6 +118,16 @@ export function answersFromOptions({ opts, browserHosts }, env, readFile) {
   }
   const password = opts.adminPasswordFile ? read(opts.adminPasswordFile) : env.VERA_ADMIN_PASSWORD;
   if (password) secrets.adminPassword = password;
+  // Company sign-in: its client is the OAuth client made at the provider; either is left for Settings when it is not given here.
+  if (opts.auth !== undefined && !["email", "oidc"].includes(opts.auth)) throw new UsageError(`--auth ${opts.auth}: it is email or oidc`);
+  if (opts.auth === "email" && opts.oidcProvider !== undefined) throw new UsageError("--auth email and --oidc-provider contradict each other");
+  const oidc = opts.auth === "oidc" || opts.oidcProvider !== undefined;
+  if (oidc) {
+    const clientId = opts.oidcClientIdFile ? read(opts.oidcClientIdFile) : env.OIDC_CLIENT_ID;
+    const clientSecret = opts.oidcClientSecretFile ? read(opts.oidcClientSecretFile) : env.OIDC_CLIENT_SECRET;
+    if (clientId) secrets.oidcClientId = clientId;
+    if (clientSecret) secrets.oidcClientSecret = clientSecret;
+  }
 
   const answers = {
     ...(opts.id ? { id: opts.id } : {}),
@@ -112,7 +141,22 @@ export function answersFromOptions({ opts, browserHosts }, env, readFile) {
     ...(opts.features ? { features: opts.features } : {}),
     ...(opts.noMemory ? { memory: false } : {}),
     browserEgress: browserHosts,
+    ...(oidc
+      ? {
+          auth: {
+            kind: "oidc",
+            provider: opts.oidcProvider,
+            ...(opts.oidcIssuer ? { issuer: opts.oidcIssuer } : {}),
+            ...(opts.oidcTenantId ? { tenantId: opts.oidcTenantId } : {}),
+            allowedDomains: opts.allowedDomains ?? [],
+            ...(opts.oidcLabel ? { label: opts.oidcLabel } : {}),
+          },
+        }
+      : {}),
   };
+  if (!oidc && (opts.allowedDomains || opts.oidcIssuer || opts.oidcTenantId || opts.oidcLabel || opts.oidcClientIdFile || opts.oidcClientSecretFile)) {
+    throw new UsageError("the --oidc-* and --allowed-domain options need --auth oidc");
+  }
   const missing = [];
   if (!answers.domain) missing.push("domain");
   if (!opts.adminEmail) missing.push("adminEmail");
@@ -145,7 +189,7 @@ export async function askMissing(parsed, ask) {
 
 /** Fails with every problem at once when the answers cannot be used; returns them otherwise. */
 export function requireComplete(parsed) {
-  const problems = [...parsed.missing.map((m) => `no value for ${m}`), ...checkAnswers({ ...parsed.answers, domain: parsed.answers.domain ?? "" })];
+  const problems = [...parsed.missing.map((m) => `no value for ${m}`), ...checkAnswers({ ...parsed.answers, domain: parsed.answers.domain ?? "", adminEmail: parsed.admin.email })];
   const unique = [...new Set(problems)];
   if (parsed.admin.email !== undefined && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(parsed.admin.email)) unique.push(`the admin email "${parsed.admin.email}" is not an email address`);
   if (unique.length) throw new UsageError(`install: ${unique.join("; ")}`);

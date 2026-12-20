@@ -19,7 +19,8 @@ import { fileURLToPath } from "node:url";
 import { normalizeClientLocale } from "./client-locales.mjs";
 import { textIn, tenantTextsOf } from "./tenant-text.mjs";
 import { faceConfigOf } from "../tenant/face-config.mjs";
-import { SETTINGS_CREDENTIAL } from "../tenant/tenant.mjs";
+import { OIDC_SESSION_SECRET_REF, SETTINGS_CREDENTIAL, oidcIssuer } from "../tenant/tenant.mjs";
+import { oidcButtonLabel } from "./oidc-label.mjs";
 import { isBrowserMount } from "../../guard/gated-tools.mjs";
 import { ensureBrowserGateKey, BROWSER_GATE_KEY_ENV } from "../secrets/browser-gate-key.mjs";
 import { ensureIdentityKey, IDENTITY_KEY_ENV } from "../secrets/identity-key.mjs";
@@ -44,7 +45,7 @@ const PLACEHOLDERS = /\{\{(\w+)\}\}/g;
 // Marks a block the template only wants under one condition: a `features` flag being on
 // (e.g. `budgetGuard`) or one of the synthetic flags `blockFlags` below computes from
 // `tenant.models.providers`/`tenant.auth.kind` (e.g. `endpointBedrock`,
-// `authGoogleSso`). A block whose flag is off is dropped, markers and all, before generic
+// `authOidc`). A block whose flag is off is dropped, markers and all, before generic
 // `{{token}}` substitution ever runs, so an unmatched marker never reaches a caller as a
 // literal `{{#if ...}}` line.
 const CONDITIONAL_BLOCK = /^# \{\{#if (\w+)\}\}\n([\s\S]*?)^# \{\{\/if\}\}\n?/gm;
@@ -122,8 +123,7 @@ export function groupMemoryBank(tenant, env = process.env) {
 
 /**
  * The boolean flags `{{#if flag}}` blocks in the template test, merging `tenant.features`
- * with one flag per provider kind the tenant declares and one for `auth.kind === "google-sso"`
- *. Every provider-specific env block (BEDROCK_AWS_*, ANTHROPIC_USE_VERTEX/ANTHROPIC_VERTEX_REGION, OPENAI_MODELS, OPENID_*) lives behind exactly
+ * with one flag per provider kind the tenant declares and one for `auth.kind === "oidc"`. Every provider-specific env block (BEDROCK_AWS_*, ANTHROPIC_USE_VERTEX/ANTHROPIC_VERTEX_REGION, OPENAI_MODELS, OPENID_*) lives behind exactly
  * one of these, so a tenant that declares one provider never carries another provider's dead lines.
  */
 function blockFlags(tenant) {
@@ -141,7 +141,8 @@ function blockFlags(tenant) {
     endpointVertex: providerOfKind(tenant, "vertex") !== undefined,
     endpointOpenai: providerOfKind(tenant, "openai") !== undefined,
     endpointGoogle: providerOfKind(tenant, "google") !== undefined,
-    authGoogleSso: tenant.auth.kind === "google-sso",
+    authOidc: tenant.auth.kind === "oidc",
+    oidcEmailClaim: tenant.auth.kind === "oidc" && Boolean(tenant.auth.emailClaim),
     // The account menu's Help/FAQ entry. A tenant-level value, not a `features`
     // boolean, but the same `{{#if}}` machinery: unset, the block (and its `HELP_AND_FAQ_URL`
     // line) is dropped and the fork's own `https://librechat.ai` default stands, which is
@@ -261,8 +262,12 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     allowSocialLogin: String(!emailOnly),
     // SSO auto-provisions a new user on first sign-in (nobody signs up by hand for a
     // tenant with no email/password login at all); ALLOW_REGISTRATION stays false regardless,
-    // since that gate is the direct email/password signup form, which google-sso never shows.
-    allowSocialRegistration: String(tenant.auth.kind === "google-sso"),
+    // since that gate is the direct email/password signup form, which company sign-in never shows.
+    allowSocialRegistration: String(!emailOnly),
+    // Only read inside the `authOidc` block.
+    openidIssuer: tenant.auth.kind === "oidc" ? oidcIssuer(tenant.auth) : "",
+    openidButtonLabel: tenant.auth.kind === "oidc" ? oidcButtonLabel(tenant) : "",
+    openidEmailClaim: tenant.auth.kind === "oidc" ? (tenant.auth.emailClaim ?? "") : "",
     anthropicModels: modelIdsOf(anthropicIdentityProvider(tenant)),
     anthropicBaseUrl: (anthropicIdentityProvider(tenant)?.baseURL ?? "").replace(/\/+$/, ""),
     bedrockAwsModels: modelIdsOf(providerOfKind(tenant, "bedrock")),
@@ -389,7 +394,7 @@ export function resolveCredentialPath(clientsDir, tenant, value) {
  * (`HINDSIGHT_API_KEY`, `ANTHROPIC_API_KEY`, `GOOGLE_SERVICE_KEY_FILE`, ...), since `env_file`
  * entries are isolated sources compose never cross-interpolates (confirmed against
  * docker/compose#9980: a later `env_file` can only override an earlier one's value for the
- * SAME key, never expand `${OTHER_REF}`). `google-sso`'s two refs (* `GOOGLE_SSO_CREDENTIAL_REFS` in tenant.mjs) are named for what they hold in `tenant.yaml`
+ * SAME key, never expand `${OTHER_REF}`). `oidc`'s two refs (`OIDC_CREDENTIAL_REFS` in tenant.mjs) are named for what they hold in `tenant.yaml`
  * rather than LibreChat's own terser OIDC var names, so this is the one place that bridges the
  * two: every other ref passes through unchanged.
  *
@@ -404,8 +409,8 @@ export function resolveCredentialPath(clientsDir, tenant, value) {
  * across `product` 2026-09-22).
  */
 export const CREDENTIAL_ENV_ALIASES = {
-  GOOGLE_OIDC_CLIENT_ID: "OPENID_CLIENT_ID",
-  GOOGLE_OIDC_CLIENT_SECRET: "OPENID_CLIENT_SECRET",
+  OIDC_CLIENT_ID: "OPENID_CLIENT_ID",
+  OIDC_CLIENT_SECRET: "OPENID_CLIENT_SECRET",
   GOOGLE_MCP_CLIENT_ID: "GOOGLE_OAUTH_CLIENT_ID",
   GOOGLE_MCP_CLIENT_SECRET: "GOOGLE_OAUTH_CLIENT_SECRET",
   // The head's bearer to the Settings service, under the name its route reads.
@@ -431,6 +436,21 @@ export function ensureSettingsKey(tenant, clientsDir = installClientsDir()) {
   if (!tenant.features.settings) return false;
   const path = settingsKeyPath(tenant, clientsDir);
   if (path === null || existsSync(path)) return false;
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  writeFileSync(path, `${randomBytes(32).toString("hex")}\n`, { mode: 0o600, flag: "wx" });
+  chmodSync(path, 0o600);
+  return true;
+}
+
+/**
+ * With `auth.kind: oidc`: creates the session secret the head signs its company sign-in session with (random, 0600) when the file the tenant names for it is not
+ * there yet. Without that variable the head does not configure OpenID at all (`socialLogins.js`), so an installation moved to company sign-in by editing its tenant file
+ * has to get one at its next render, like the Settings key. Returns whether it did.
+ */
+export function ensureOidcSessionSecret(tenant, clientsDir = installClientsDir()) {
+  if (tenant.auth.kind !== "oidc" || tenant.credentials[OIDC_SESSION_SECRET_REF] === undefined) return false;
+  const path = resolveCredentialPath(clientsDir, tenant, tenant.credentials[OIDC_SESSION_SECRET_REF]);
+  if (existsSync(path)) return false;
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   writeFileSync(path, `${randomBytes(32).toString("hex")}\n`, { mode: 0o600, flag: "wx" });
   chmodSync(path, 0o600);

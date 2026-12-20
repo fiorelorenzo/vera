@@ -7,7 +7,7 @@ import { chmodSync, mkdirSync, writeFileSync, existsSync, readFileSync } from "n
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { renderLibrechat } from "../../render/render-librechat.mjs";
-import { renderEnv, renderSecrets, ensureSettingsKey, renderSubscriptionProxy } from "../../render/render-env.mjs";
+import { renderEnv, renderSecrets, ensureSettingsKey, ensureOidcSessionSecret, renderSubscriptionProxy } from "../../render/render-env.mjs";
 import { renderAvatars } from "../../render/brand/render-avatars.mjs";
 import { resolveTenant } from "./tenant-resolve.mjs";
 import { skillsDirFor, skillsHomeFor } from "../../tenant/skills-dir.mjs";
@@ -24,7 +24,7 @@ import { renderHosted } from "../../install/render-hosted.mjs";
  * `VERA_AGENTS_STATE`, else `<out dir>/agents.json`), so the rendered `modelSpecs` keep the agents the head
  * already has when the sync after this render fails. `{}` when there is none or it does not parse: a first render.
  */
-function rememberedAgentIds(outDir, env = process.env) {
+export function rememberedAgentIds(outDir, env = process.env) {
   const path = env.VERA_AGENTS_STATE ?? join(outDir, "agents.json");
   try {
     const map = JSON.parse(readFileSync(path, "utf8"));
@@ -172,6 +172,7 @@ export async function runRender({ repoRoot, tenant: tenantId, target = "all", ou
     // so it writes no credential: `secrets.env` is the one file that would hold a value in the clear.
     if (!preflight) {
       ensureSettingsKey(tenant, clientsDir);
+      ensureOidcSessionSecret(tenant, clientsDir);
       const { path: secretsPath } = renderSecrets(tenant, { clientsDir, outDir });
       wrote.push(secretsPath);
     }

@@ -18,7 +18,8 @@ import { existsSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { LIBRECHAT_OWN_TOOLS, loadToolCosts } from "../../shared/tool-cost.mjs";
-import { parseTenantText } from "../../tenant/tenant.mjs";
+import { OIDC_CREDENTIAL_REFS, parseTenantText } from "../../tenant/tenant.mjs";
+import { checkOpenIdConfig } from "../../cli/lib/doctor-openid.mjs";
 import { CAPABILITY, CLASS_ORDER, annotateSchema } from "./fields.mjs";
 import { ChangeError, IMAGE_FILE, TEXT_FILE, isInstallServer, prepareChange } from "./changes.mjs";
 import { isForeignVoiceFile, isMine, isPersonal, ownerOf, refsOfPersonal, touchesOwned, withoutPersonal } from "./personal.mjs";
@@ -99,9 +100,9 @@ const maxClass = (a, b) => (CLASS_ORDER.indexOf(a) >= CLASS_ORDER.indexOf(b) ? a
  *   browserProfilesFor?: (tenant: object) => object | Promise<object>, connectorTransport?: Function, modelTransport?: Function, proxyFetch?: typeof fetch,
  * }} options `browserProfilesFor` is how a tenant's browser profiles are reached (`browserProfilesFor(tenant)` of `harness-container/for-tenant.mjs`
  *   in the service, `wire.mjs`); without it there is none and the browser flow answers "not enabled". `connectorCatalog` is the catalog of supported connectors, `connector-catalog/index.mjs`'s `catalog` unless a test stands in its own: `{ match(server) }` is what `connector-adds.mjs` needs to tell a supported addition from a custom one, and the wizards' doors also use `entries()`, `get(id)` and `logo(id)`. `connectorTransport` and `modelTransport`
- *   stand in for `https.request` in a test (the connector test, the discovery probe and the logo lookup; the model providers' test call and list); `proxyFetch` stands in for `fetch` toward the subscription proxy's model list.
+ *   stand in for `https.request` in a test (the connector test, the discovery probe and the logo lookup; the model providers' test call and list); `proxyFetch` stands in for `fetch` toward the subscription proxy's model list, `openidFetch` for the one toward a sign-in provider's discovery document (the check after a change to the OAuth client).
  */
-export function createSettings({ tenantId, tenantDir, store, audit, jobs, executor, scratchDir, can, env = process.env, resolveHost, browserProfilesFor = () => ({ list: async () => notEnabled("Browser profiles are not available here.") }), connectorCatalog = shippedCatalog, connectorTransport, modelTransport, proxyFetch, broker = createBrokerClient({ env }) }) {
+export function createSettings({ tenantId, tenantDir, store, audit, jobs, executor, scratchDir, can, env = process.env, resolveHost, browserProfilesFor = () => ({ list: async () => notEnabled("Browser profiles are not available here.") }), connectorCatalog = shippedCatalog, connectorTransport, modelTransport, proxyFetch, openidFetch = (url) => fetch(url, { signal: AbortSignal.timeout(5000) }), broker = createBrokerClient({ env }) }) {
   const lock = new Mutex();
   const credentials = createCredentials({ env });
   const testLog = openTestLog({ file: join(scratchDir, "model-tests.json") });
@@ -346,8 +347,8 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
         if (bad) throw new ChangeError(bad, { code: "invalid", status: 422, problems: [{ path: `credentials.${c.ref}`, message: bad }] });
         continue;
       }
-      const why = c.action === "set" ? credentials.check(verdict.tenant, c.ref) ?? credentials.checkValue(c.value) : c.action === "remove" ? (Object.hasOwn(verdict.tenant.credentials, c.ref) ? `${c.ref} is still listed in the configuration; remove it there too` : credentials.check(tenantNow, c.ref)) : "unknown credential action";
-      if (why && !(trusted && c.action === "remove")) throw new ChangeError(why, { code: "invalid", status: 422, problems: [{ path: `credentials.${c.ref}`, message: why }] });
+      const why = c.action === "set" ? credentials.check(verdict.tenant, c.ref) ?? credentials.checkValue(c.value) : c.action === "remove" ? credentials.removal(tenantNow, c.ref) ?? (Object.hasOwn(verdict.tenant.credentials, c.ref) ? `${c.ref} is still listed in the configuration; remove it there too` : credentials.check(tenantNow, c.ref)) : "unknown credential action";
+      if (why && !(trusted && c.action === "remove" && credentials.removal(tenantNow, c.ref) === null)) throw new ChangeError(why, { code: "invalid", status: 422, problems: [{ path: `credentials.${c.ref}`, message: why }] });
     }
     if (!trusted) {
       // A credential the change adds is created by it: its value is typed in the same change (or the render that applies it would
@@ -430,7 +431,11 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
       outcome: "ok",
       detail: { fields: verdict.summary.map((s) => s.path), restart, job: queued.id, credentials: creds.map((c) => ({ ref: c.ref, action: c.action })) },
     });
-    return { unchanged: false, revision: commit ?? (await store.head()), commit, summary: verdict.summary, restart, services: verdict.services, job: queued };
+    // A new client id or secret cannot be proved from here (only a sign-in proves it), but a value that is empty or still the installer's marker is: say so now, in the result, since the
+    // person otherwise learns it from a login page that has stopped working. The way back from a wrong value is another write, or the operator's edit of the credential file.
+    const clientChanged = verdict.tenant.auth?.kind === "oidc" && creds.some((c) => c.action === "set" && OIDC_CREDENTIAL_REFS.includes(c.ref));
+    const openid = clientChanged ? await checkOpenIdConfig(verdict.tenant, openidFetch, { clientsDir: installClientsDir(env), env }) : undefined;
+    return { unchanged: false, revision: commit ?? (await store.head()), commit, summary: verdict.summary, restart, services: verdict.services, job: queued, ...(openid ? { openid } : {}) };
   }
 
   function refuse(caller, action, err) {

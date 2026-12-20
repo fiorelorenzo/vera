@@ -18,7 +18,7 @@
 # (the domain, how the head is reached, the model, the first admin); everything it asks it also takes as an
 # option, and a secret only ever from the environment or a file, never from an argument:
 #
-#   ANTHROPIC_API_KEY  TUNNEL_TOKEN  VERA_ADMIN_PASSWORD   (names; values are not echoed here;
+#   ANTHROPIC_API_KEY  TUNNEL_TOKEN  VERA_ADMIN_PASSWORD  OIDC_CLIENT_ID  OIDC_CLIENT_SECRET   (names; values are not echoed here;
 #   none is required)
 #
 # Options of this script (the rest, up to the end, go to the installer: `veractl install --help`):
@@ -181,7 +181,7 @@ while [ "$count" -gt 0 ]; do
   arg="$1"
   shift
   case "$prev" in
-    --anthropic-api-key-file|--tunnel-token-file|--admin-password-file|--passphrase-file|--key-file)
+    --anthropic-api-key-file|--tunnel-token-file|--admin-password-file|--oidc-client-id-file|--oidc-client-secret-file|--passphrase-file|--key-file)
       [ -f "$arg" ] || die "$prev: $arg is not a file"
       n=$((n + 1))
       MOUNTS="$MOUNTS -v $(cd "$(dirname "$arg")" && pwd)/$(basename "$arg"):/run/install-secrets/$n:ro"
@@ -225,7 +225,7 @@ if [ -t 0 ] && [ -t 1 ]; then TTY="-it"; elif [ -t 0 ]; then TTY="-i"; fi
 
 # The names of the secrets are passed through by name: the value never appears on a command line.
 PASS=""
-for name in ANTHROPIC_API_KEY TUNNEL_TOKEN VERA_ADMIN_PASSWORD VERA_BACKUP_PASSPHRASE VERA_REGISTRY_USER VERA_REGISTRY_TOKEN; do
+for name in ANTHROPIC_API_KEY TUNNEL_TOKEN VERA_ADMIN_PASSWORD OIDC_CLIENT_ID OIDC_CLIENT_SECRET VERA_BACKUP_PASSPHRASE VERA_REGISTRY_USER VERA_REGISTRY_TOKEN; do
   eval "set_p=\${$name+x}"
   [ -z "$set_p" ] || PASS="$PASS -e $name"
 done

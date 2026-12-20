@@ -72,7 +72,7 @@ import { fileURLToPath } from "node:url";
 import { loadTenant, PERMISSION_CAPABILITIES, SYSTEM_CAPABILITIES } from "../tenant/tenant.mjs";
 import { librechatLoginFile, tenantDir } from "../tenant/tenant-dir.mjs";
 import { headSession, headSessionFile } from "../tenant/head-session.mjs";
-import { agentMode } from "../tenant/capabilities.mjs";
+import { agentMode, ownerEmail } from "../tenant/capabilities.mjs";
 import { sectionPermissions } from "../tenant/sections.mjs";
 
 const BASE = process.env.LIBRECHAT_URL ?? "http://127.0.0.1:3080";
@@ -153,7 +153,7 @@ export function planMember(tenant, existing) {
 
 const UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36";
 
-async function api(base, token, path, method = "GET", body) {
+export async function api(base, token, path, method = "GET", body) {
   const res = await fetch(`${base}${path}`, {
     method,
     headers: {
@@ -258,6 +258,12 @@ export async function buildPlan(tenant, base, token, selfEmail = null) {
       // moment the Bearer token's user stops being an admin, every remaining admin call
       // 403s (`requireAdminAccess` on every admin router) and the plan lands half-applied.
       // The operator's own roster line is deleted by hand, not by this.
+      // The owner is an administrator whatever a roster says (`capabilities.mjs`): under company sign-in they are made one in the head by `veractl auth bind-owner`
+      // and are on no roster of their own, so a sync that took them out of ADMIN would leave the installation with no administrator in the head.
+      if (m.email === ownerEmail(tenant)) {
+        warnings.push(`leaving ${m.email} in ${target}: the installation's owner is an administrator whatever a roster says`);
+        continue;
+      }
       if (selfEmail !== null && m.email === selfEmail.toLowerCase()) {
         warnings.push(`leaving ${m.email} in ${target}: the syncing account itself; demoting it mid-run would break this sync's remaining calls`);
         continue;

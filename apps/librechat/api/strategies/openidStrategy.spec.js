@@ -250,6 +250,7 @@ describe('setupOpenId', () => {
     delete process.env.OPENID_USERNAME_CLAIM;
     delete process.env.OPENID_NAME_CLAIM;
     delete process.env.OPENID_EMAIL_CLAIM;
+    delete process.env.OPENID_STRICT_EMAIL;
     delete process.env.OPENID_AUDIENCE;
     delete process.env.OPENID_AVATAR_AUTHORIZED_ORIGINS;
     delete process.env.PROXY;
@@ -2617,6 +2618,60 @@ describe('setupOpenId', () => {
       expect(logger.warn).toHaveBeenCalledWith(
         expect.stringContaining('OPENID_EMAIL_CLAIM="nonexistent_claim" not present in userinfo'),
       );
+    });
+  });
+
+  describe('OPENID_STRICT_EMAIL (an installation with company sign-in)', () => {
+    beforeEach(() => {
+      process.env.OPENID_STRICT_EMAIL = 'true';
+    });
+
+    it('refuses a login the provider says has an unverified email, however the claim is spelled', async () => {
+      for (const email_verified of [false, 'false']) {
+        const { user, details } = await validate({
+          ...tokenset,
+          claims: () => ({ ...tokenset.claims(), email_verified }),
+        });
+        expect(user).toBe(false);
+        expect(details).toEqual({ message: 'Email not verified by the provider' });
+      }
+    });
+
+    it('accepts a verified email, and one the provider says nothing about', async () => {
+      const verified = await validate({
+        ...tokenset,
+        claims: () => ({ ...tokenset.claims(), email_verified: true }),
+      });
+      expect(verified.user.email).toBe('test@example.com');
+      const silent = await validate(tokenset);
+      expect(silent.user.email).toBe('test@example.com');
+    });
+
+    it('refuses a login that lacks the pinned claim, instead of reading email, preferred_username or upn', async () => {
+      process.env.OPENID_EMAIL_CLAIM = 'mail';
+
+      const { user, details } = await validate(tokenset);
+
+      expect(user).toBe(false);
+      expect(details).toEqual({ message: 'Email claim "mail" is missing' });
+    });
+
+    it('takes the pinned claim when the token has it', async () => {
+      process.env.OPENID_EMAIL_CLAIM = 'mail';
+      const claims = { ...tokenset.claims(), mail: 'pinned@example.com' };
+
+      const { user } = await validate({ ...tokenset, claims: () => claims });
+
+      expect(user.email).toBe('pinned@example.com');
+    });
+
+    it('changes nothing for a deployment that did not ask for it', async () => {
+      delete process.env.OPENID_STRICT_EMAIL;
+      const { user } = await validate({
+        ...tokenset,
+        claims: () => ({ ...tokenset.claims(), email_verified: false }),
+      });
+      expect(user.email).toBe('test@example.com');
     });
   });
 

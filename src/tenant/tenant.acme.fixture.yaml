@@ -1,10 +1,10 @@
 # A test fixture, not a live config: an invented client-shape tenant exercising a
-# bedrock, google-sso, several-connector tenant with no agents and no browser. It lets
+# bedrock, company sign-in (oidc), several-connector tenant with no agents and no browser. It lets
 # `tenant-acme.test.mjs` run without any private tenant directory being present.
 #
 # Every credential ref below names a file that is never read in this package's own tests
 # (`renderSecrets`/`checkServer` are exercised elsewhere, against `tenant.homebase.fixture.yaml`);
-# the two ref names themselves are real (`GOOGLE_SSO_CREDENTIAL_REFS` in tenant.mjs enforces
+# the ref names themselves are real (`OIDC_CREDENTIAL_REFS` and `OIDC_SESSION_SECRET_REF` in tenant.mjs enforce
 # them at load), the filenames they point at are not.
 id: acme
 
@@ -56,8 +56,9 @@ footer: "Ivy · uso interno"
 helpUrl: "/"
 
 auth:
-  kind: google-sso
-  allowedDomain: acme.example.com
+  kind: oidc
+  provider: google
+  allowedDomains: [acme.example.com]
 
 access:
   owner: admin@acme.example.com
@@ -352,8 +353,9 @@ quickPrompts:
     - Prepara l'agenda della prossima riunione
 
 credentials:
-  GOOGLE_OIDC_CLIENT_ID: google-oidc-client-id.secret
-  GOOGLE_OIDC_CLIENT_SECRET: google-oidc-client-secret.secret
+  OIDC_CLIENT_ID: oidc-client-id.secret
+  OIDC_CLIENT_SECRET: oidc-client-secret.secret
+  OPENID_SESSION_SECRET: openid-session-secret.secret
   # The two per-user OAuth clients (name and secret of the vendor-registered
   # apps; the per-user tokens themselves live in Mongo, never on disk here) and Brevo's
   # one shared account key. Real ref names in the live tenant file; these filenames are not.
