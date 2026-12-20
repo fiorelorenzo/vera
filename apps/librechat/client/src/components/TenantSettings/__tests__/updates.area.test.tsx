@@ -142,12 +142,14 @@ describe('an update that runs', () => {
     expect(screen.queryByRole('button', { name: 'Go back to 1.3.0' })).toBeNull();
   });
 
-  it('says how many coding agents it waits for', async () => {
+  it('says how many agent runs it waits for', async () => {
     mockRequest.get.mockResolvedValue(
       answer({ update: running({ phase: 'agents', outcome: 'waiting', agentsRunning: 2 }) }),
     );
     open();
-    expect(await screen.findByText(/Coding agents still working: 2/)).toBeTruthy();
+    expect(
+      await screen.findByText(/Agent runs of the previous release still working: 2/),
+    ).toBeTruthy();
   });
 
   it('says an unknown step as plain working, never the raw id', async () => {

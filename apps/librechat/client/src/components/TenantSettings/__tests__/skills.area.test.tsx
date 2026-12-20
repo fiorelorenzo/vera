@@ -336,9 +336,9 @@ describe('the skill editor', () => {
     );
   });
 
-  it('offers "Also for coding agents", off for a new skill, and sends what was chosen', () => {
+  it('offers "Also for agents on machines", off for a new skill, and sends what was chosen', () => {
     openWriter();
-    const box = screen.getByRole('checkbox', { name: 'Also for coding agents' });
+    const box = screen.getByRole('checkbox', { name: 'Also for agents on machines' });
     expect(box).not.toBeChecked();
     fireEvent.click(box);
     expect(box).toBeChecked();
@@ -350,7 +350,7 @@ describe('the skill editor', () => {
     mockSkillAgents = true;
     render(<Skills {...props} />);
     fireEvent.click(screen.getByRole('button', { name: 'Edit weekly-report' }));
-    const box = screen.getByRole('checkbox', { name: 'Also for coding agents' });
+    const box = screen.getByRole('checkbox', { name: 'Also for agents on machines' });
     expect(box).toBeChecked();
     fireEvent.click(box);
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));

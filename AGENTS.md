@@ -348,10 +348,10 @@ applies on the next request. A repeated sign-in to an account someone else holds
 which also reads each account's windows for that area's account rows and the budget guard.
 
 **The memory rule.** Two archives (`docs/decisions.md`): one bank per person, which every
-agent of that person reads and writes (the chat voice, every client voice, every coding agent), and one group bank per
+agent of that person reads and writes (the chat voice, every client voice, every agent on a person's machine), and one group bank per
 installation, `team-memory` (`memory: group`). Every mount is single-bank: no tool takes a `bank_id`, and the multi-bank
 `/mcp/` endpoint is never mounted. Every agent reaches Hindsight only through the memory gate (`src/services/memory-gate/gate.mjs`), which
-holds the real key; the head presents `MEMORY_GATE_KEY` and the bank the head filled for the verified user, a person's own coding agents on any machine reach it through a connected machine's key (`vm_`), which the head checks and then relays as itself with the person's bank and a `machine:<id>` tag (`docs/head/machines.md`, "Machines: pairing and the relay"), so the gate knows one caller, the head, and holds no key store; and the gate adds the caller's tags to every write in code, never by a
+holds the real key; the head presents `MEMORY_GATE_KEY` and the bank the head filled for the verified user, the agents on a person's own machines reach it through a connected machine's key (`vm_`), which the head checks and then relays as itself with the person's bank and a `machine:<id>` tag (`docs/head/machines.md`, "Machines: pairing and the relay"), so the gate knows one caller, the head, and holds no key store; and the gate adds the caller's tags to every write in code, never by a
 prompt. A write to the group archive goes through the approval card only (the group server's write tools are in `approval.ask`;
 saying yes in the chat approves nothing), and only a voice's group mount reaches the group archive. That every agent of a person reads all of that person's
 archive, a client voice included, is an accepted, documented risk of the design (`docs/servers/hindsight.md`): do not put per-client walls

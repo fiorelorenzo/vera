@@ -163,7 +163,7 @@ only door is the service's HTTP API on its own loopback port (`src/services/skil
 `skills`; the head's `/api/tenant/team-skills` proxy signs it, `docs/head/skills.md`). The capability comes from the tenant file by email on
 every call, never from the body, and a call that names nobody is refused: every change has an author.
 
-A team skill may also be marked **for machines** (`metadata.agents: true` in its `SKILL.md`; `agents` in the body of `PUT /v1/team/skills/:name`, a boolean, off by default and kept when a write leaves it out; the Settings dialog's "Also for coding agents"). The machines' bundle then carries it (origin `team`), counted as `team` in each machine's status.
+A team skill may also be marked **for machines** (`metadata.agents: true` in its `SKILL.md`; `agents` in the body of `PUT /v1/team/skills/:name`, a boolean, off by default and kept when a write leaves it out; the Settings dialog's checkbox for the agents on machines). The machines' bundle then carries it (origin `team`), counted as `team` in each machine's status.
 
 - **The same gate.** A team skill passes the learned skills' lint (a `Use when` trigger, bounded size, no credentials, addresses, em
   dashes or injection payloads); a refusal is a 400 with the reasons as `problems`, and nothing reaches the disk. It has no
@@ -219,7 +219,7 @@ pages of that API.
 
 The head's own **Skills page** lists everything that reaches the person: each row has an origin tag (Yours, Your agents', Learned
 from a chat, External, Team, Product) and where the skill arrives in words, and a search, an origin filter and a destination filter (Everywhere,
-Voices, Coding agents, one per machine) narrow it. The always-on rules and the agents' proposals are the pinned first entry, with a badge counting
+Voices, Machine agents, one per machine) narrow it. The always-on rules and the agents' proposals are the pinned first entry, with a badge counting
 the open proposals. A skill's detail says who wrote it and who changed it last, has an "Arriva a" box that writes the audience route, and "Storia" with an
 undo for each change of the person's library (`docs/head/skills.md`, "The Skills page: everything that reaches the person"). A person never sees another person's skill. A **personal skill cannot take the name of a built-in or team skill**: the product's and the team's directories load
 first, so it would sit next to the other and be read as either; the head refuses it at create, import and rename, with the team's own

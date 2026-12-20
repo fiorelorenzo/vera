@@ -4,18 +4,18 @@ The product decisions behind Vera, grouped by surface. Each one states what is d
 
 ## The head and the product
 
-**Vera does no coding (decided 2026-12-14).** Repository changes go to the owner's own tools (omp, Claude Code), outside Vera. Why: dedicated tools do coding better than an assistant can; coding brought complexity (a dispatch service, a worker image, a guard, a supervisor, run history) that Vera does not need; and Vera's scope is a personal assistant for complex non-coding tasks. What stays: the sandbox (files and scripts, not repository changes), research, handoffs and the owner's machines. Operational jobs that today run through a repo (posts, blog, listings, invoices) become sandbox skills with leased keys. Rows below that describe coding agents are being rewritten to match; until they are, this row wins. The ten decisions of the removal audit, as resolved:
+**Vera does no coding (decided 2026-12-14).** Repository changes go to the owner's own tools (omp, Claude Code), outside Vera. Why: dedicated tools do coding better than an assistant can; coding brought complexity (a dispatch service, a worker image, a guard, a supervisor, run history) that Vera does not need; and Vera's scope is a personal assistant for complex non-coding tasks. What stays: the sandbox (files and scripts, not repository changes), research, handoffs and the owner's machines. Operational jobs that today run through a repo (posts, blog, listings, invoices) become sandbox skills with leased keys. The ten decisions of the removal audit, as resolved:
 
 - D1: coding changes move to the owner's own tools and operational repo jobs move to sandbox skills, with nothing removed from the live tenant until the sandbox passes the invoice proof (the invoice job runs there end to end).
 - D2: multi-round web research becomes a research run on the model gateway and the page reader, with no omp.
 - D3: the connect client, machine relay, machine secret leases and browser door stay as the owner's personal toolkit, reworded as "your machines".
 - D4: the GitHub App goes (the skills history was later left unpushed altogether, 2026-12-19).
 - D5: the sandbox, the workspace and the sandbox image stay, and drop the repo-task scope: they run files and scripts, not repository changes.
-- D6: `dispatch_create_issue` and `dispatch_tracker_counts` are deleted; the Linear MCP servers cover them.
-- D7: the `dispatch` server name and the `*_mcp_dispatch` tool keys got a one-release alias and the retired fields a dropping normaliser. Both shims are gone (2026-12-19): handoff tool keys are the escalation server's only, and a tenant file naming a formerly retired key fails to load with a message saying to delete it.
-- D8: the history of runs on disk and clones stays until the final removal, and is deleted only after an export prompt.
-- D9: the worker image removal ships in its own release with a rollback note.
-- D10: the ten `skills/worker` skills move to the owner's own skills library before the tree is deleted.
+- D6: superseded by taking coding out (2026-12): the `dispatch` issue tools are deleted and the Linear MCP servers cover them.
+- D7: superseded by taking coding out (2026-12): the `dispatch` server name, its tool-key alias and the retired-field normaliser are gone. Handoff tool keys are the escalation server's only, and a tenant file naming a formerly retired key fails to load with a message saying to delete it.
+- D8: what earlier releases left on disk (run records, transcripts, clones) is never deleted by an update; it goes only through `coding-data remove`, after an export prompt.
+- D9: superseded by taking coding out (2026-12): the worker image is no longer built, pulled or attested.
+- D10: superseded by taking coding out (2026-12): the `skills/worker` skills moved to the owner's own library and the tree is deleted.
 
 **LibreChat is the head, and no other chat stack replaces it.** Vera takes patterns and tools from other assistant stacks and depends on none of their hosted parts. Two were evaluated and not adopted: the CopilotKit family needs a proprietary, licensed runtime for any chat, has no PWA, push or Italian locale, and cannot hold a client's history without a data-processing review; OpenHuman is GPL-3.0, has no regional hosting statement and drives its core with a single bearer token. The question is reopened only when a stack documents a mode that runs without its hosted runtime, an Anthropic provider adapter and a standalone runner. Ideas taken from them (a decision ledger, a memory browser, a token ladder) were rebuilt on LibreChat.
 

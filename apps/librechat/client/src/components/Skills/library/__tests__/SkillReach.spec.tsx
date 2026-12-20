@@ -295,7 +295,7 @@ describe('a skill’s line, "Arriva a" and "Storia"', () => {
       }),
     );
     const reach = await reachBox();
-    expect(reach).toHaveTextContent('Voices and coding agents');
+    expect(reach).toHaveTextContent('Voices and machine agents');
     expect(within(reach).queryByRole('checkbox')).not.toBeInTheDocument();
     expect(
       screen.getByText(/^Product · built into the product, for everyone$/),
