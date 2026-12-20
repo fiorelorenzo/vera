@@ -70,6 +70,12 @@ test("browserControl maps the CDP port to a profile and reads that profile's own
   const noPort = await browserControl({ payload: {}, profiles });
   assert.equal(noPort.allowed, true);
   assert.equal(noPort.verified, false);
+  // A record that exists but cannot be read (corrupt here) may be an open handoff: no objection, but not looked at, so no frame.
+  writeFileSync(join(dir, "main.json"), "{ not json");
+  const corrupt = await browserControl({ payload: { cdpPort: 9391, mutating: false }, profiles });
+  assert.equal(corrupt.allowed, true);
+  assert.equal(corrupt.verified, false, "an unreadable record is not 'no handoff'");
+  rmSync(join(dir, "main.json"));
   const disabled = await browserControl({ payload: { cdpPort: 9391 }, profiles: { list: async () => ({ enabled: false }) }, now: Date.now() + 10 * 60_000 });
   assert.equal(disabled.verified, false, "a harness with no browser profiles did not look");
 });

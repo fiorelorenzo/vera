@@ -14,7 +14,7 @@
 // exposed the screen (`exposed` false: setup failed first) demands no re-read.
 import { escalationText } from "../../render/chat-strings.mjs";
 import { isOpen } from "./handoff-state.mjs";
-import { handoffRecordFor } from "./handoff.mjs";
+import { readHandoffRecord } from "./handoff.mjs";
 
 /** Pure: the verdict for one non-read call on a profile, worded by `text` (`escalationText`). `lastSnapshotAt` is epoch ms or null.
  * `mutating` is whether the tool is one of the gated page-changing tools: every non-read call
@@ -57,7 +57,7 @@ export async function profileForCdpPort(profiles, cdpPort, now = Date.now()) {
 }
 
 /** The route body: `{ cdpPort, lastSnapshotAt }` in, a verdict out, worded by `text` (`escalationText`). An unknown profile or a
- * harness without browser profiles allows the call (this check only ever adds a refusal) and says it did not look:
+ * harness without browser profiles, or a handoff record that cannot be read, allows the call (this check only ever adds a refusal) and says it did not look:
  * `verified: false`. Nothing reads that for a mutating call; the browser shim's frame check treats it as "no
  * frame", because a picture of a page is not a call that can be allowed in the dark. */
 export async function browserControl({ payload, profiles, now = Date.now(), text = escalationText("en") }) {
@@ -66,5 +66,8 @@ export async function browserControl({ payload, profiles, now = Date.now(), text
   const last = Number(payload?.lastSnapshotAt);
   const profile = await profileForCdpPort(profiles, cdpPort, now);
   if (!profile) return { allowed: true, verified: false };
-  return controlVerdict({ record: handoffRecordFor(profile), lastSnapshotAt: Number.isFinite(last) ? last : null, mutating: payload?.mutating !== false, text });
+  const { record, readable } = readHandoffRecord(profile);
+  // A record that exists and cannot be read may be an open handoff: the call is not objected to (this check only adds refusals), but the answer says it did not look.
+  if (!readable) return { allowed: true, verified: false };
+  return controlVerdict({ record, lastSnapshotAt: Number.isFinite(last) ? last : null, mutating: payload?.mutating !== false, text });
 }
