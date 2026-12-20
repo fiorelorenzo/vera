@@ -43,6 +43,12 @@ describe('ending a person’s access', () => {
     server = await MongoMemoryServer.create();
     await mongoose.connect(server.getUri());
     models = createModels(mongoose);
+
+    if (!models.User.schema.path('accessEndedAt')) {
+      throw new Error(
+        'The User schema of @librechat/data-schemas has no accessEndedAt: its dist was built before LOR-1465. Run `npm run build` in packages/data-schemas.',
+      );
+    }
     methods = createMethods(mongoose, { getCache: () => ({ get: async () => undefined }) });
   });
 
