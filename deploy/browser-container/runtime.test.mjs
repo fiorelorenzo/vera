@@ -1,0 +1,142 @@
+// The swap between a headless profile and a handoff's screen, with a real Chrome, a real Xtigervnc and a real openbox. `google-chrome` (or CHROME_BIN) runs with
+// `--headless=new` where the image runs `chrome-headless-shell` (the same engine and profile format; the shell binary is not on a dev machine). Off, with its reason, when one of the three is missing.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { createServer as createNetServer } from "node:net";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { hasBinary } from "../test-sandbox/prerequisites.mjs";
+import { createCdp } from "./cdp.mjs";
+import { createRuntime, tabsOf } from "./runtime.mjs";
+
+const chromeBin = process.env.CHROME_BIN || "google-chrome";
+// Set to a chrome-headless-shell binary (the image's /opt/chrome-headless-shell/chrome-headless-shell) to run the idle form as the image does.
+const shell = process.env.VERA_TEST_HEADLESS_SHELL;
+const missing = [chromeBin.includes("/") || hasBinary(chromeBin) ? null : chromeBin, hasBinary("Xtigervnc") ? null : "Xtigervnc", hasBinary("openbox") ? null : "openbox"].filter(Boolean);
+const skip = missing.length ? `needs ${missing.join(", ")} on PATH` : false;
+
+const freePort = () => new Promise((resolve) => {
+  const s = createNetServer();
+  s.listen(0, "127.0.0.1", () => {
+    const { port } = s.address();
+    s.close(() => resolve(port));
+  });
+});
+
+test("tabsOf keeps the person's pages in order and drops what Chrome made itself", () => {
+  const list = [
+    { type: "page", url: "https://a.example/" },
+    { type: "service_worker", url: "https://a.example/sw.js" },
+    { type: "page", url: "devtools://devtools/bundled/inspector.html" },
+    { type: "page", url: "https://b.example/x" },
+    { type: "page", url: "" },
+  ];
+  assert.deepEqual(tabsOf(list), ["https://a.example/", "https://b.example/x"]);
+});
+
+test("tabsOf puts the tab that moved last in front, and keeps the list's order for ties", () => {
+  const list = [{ id: "1", type: "page", url: "https://a/" }, { id: "2", type: "page", url: "https://b/" }, { id: "3", type: "page", url: "https://c/" }];
+  assert.deepEqual(tabsOf(list, new Map([["3", 5], ["2", 9]])), ["https://b/", "https://c/", "https://a/"]);
+  assert.deepEqual(tabsOf(list, new Map([["1", 4], ["2", 4], ["3", 4]])), ["https://a/", "https://b/", "https://c/"]);
+});
+
+test("an idle profile has no display, a handoff opens the same page with the cookies, and the profile is headless again after it", { skip, timeout: 90_000 }, async () => {
+  const web = createServer((req, res) => {
+    if (req.url === "/login") res.setHeader("set-cookie", "sid=signed-in; Max-Age=3600; Path=/");
+    res.setHeader("content-type", "text/html").end(`<title>${req.url}</title>${req.url}`);
+  });
+  await new Promise((r) => web.listen(0, "127.0.0.1", r));
+  const base = `http://127.0.0.1:${web.address().port}`;
+  const dir = mkdtempSync(join(tmpdir(), "runtime-test-"));
+  const cdpPort = await freePort();
+  const displayNo = 60 + (process.pid % 30);
+  const lines = [];
+  let fatal = null;
+  const runtime = createRuntime({
+    profileDir: dir,
+    cdpPort,
+    display: `:${displayNo}`,
+    vncPort: await freePort(),
+    geometry: "800x600",
+    headlessCommand: shell || chromeBin,
+    headlessFlags: shell ? [] : ["--headless=new"],
+    headedCommand: chromeBin,
+    wmConfig: new URL("./openbox-rc.xml", import.meta.url).pathname,
+    onFatal: (code) => (fatal = code),
+    log: (l) => lines.push(l),
+  });
+  const cdp = createCdp(`http://127.0.0.1:${cdpPort}`);
+  const socket = `/tmp/.X11-unix/X${displayNo}`;
+  const pages = async () => tabsOf(await cdp.get("/json/list"));
+  const userAgent = async () => (await cdp.get("/json/version"))["User-Agent"];
+  const cookies = async () => (await cdp.call("Storage.getCookies")).result.cookies.map((c) => `${c.name}=${c.value}`);
+  /** Page.navigate on the tab at `from`. */
+  const navigate = async (from, to) => {
+    const target = (await cdp.get("/json/list")).find((t) => t.url === from);
+    const ws = new WebSocket(target.webSocketDebuggerUrl);
+    await new Promise((r) => (ws.onopen = r));
+    ws.send(JSON.stringify({ id: 1, method: "Page.navigate", params: { url: to } }));
+    await new Promise((r) => (ws.onmessage = (e) => JSON.parse(e.data).id === 1 && r()));
+    ws.close();
+  };
+  /** The page that has the window focus (headed Chrome: the one a person sees). */
+  const focused = async () => {
+    for (const t of (await cdp.get("/json/list")).filter((x) => x.type === "page" && x.url.startsWith("http"))) {
+      const ws = new WebSocket(t.webSocketDebuggerUrl);
+      await new Promise((r) => (ws.onopen = r));
+      ws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: "document.hasFocus()", returnByValue: true } }));
+      const value = await new Promise((r) => (ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id === 1) r(m.result.result.value); }));
+      ws.close();
+      if (value) return t.url;
+    }
+    return null;
+  };
+  const settled = async (want) => {
+    for (let i = 0; i < 100; i++) {
+      const now = await pages();
+      if (want.every((u) => now.includes(u))) return now;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    throw new Error(`tabs never became ${want}`);
+  };
+  try {
+    await runtime.start("about:blank");
+    assert.equal(runtime.mode(), "headless");
+    assert.match(await userAgent(), /HeadlessChrome/);
+    assert.equal(existsSync(socket), false, "an idle profile runs no X server");
+
+    await cdp.call("Target.createTarget", { url: `${base}/login` });
+    await cdp.call("Target.createTarget", { url: `${base}/other` });
+    await settled([`${base}/login`, `${base}/other`]);
+    for (let i = 0; i < 100 && !(await cookies()).includes("sid=signed-in"); i++) await new Promise((r) => setTimeout(r, 50));
+    assert.ok((await cookies()).includes("sid=signed-in"));
+    // The agent's last move is on the first tab, not the newest one.
+    await navigate(`${base}/login`, `${base}/login?again`);
+    const before = await settled([`${base}/login?again`, `${base}/other`]);
+
+    await runtime.toScreen({});
+    assert.equal(runtime.mode(), "headed");
+    assert.equal(existsSync(socket), true, "the handoff has a display");
+    assert.doesNotMatch(await userAgent(), /HeadlessChrome/);
+    const during = await settled(before.filter((u) => u.startsWith(base)));
+    assert.equal(await focused(), `${base}/login?again`, "the page the agent was on is the one in front");
+    assert.equal(during.filter((u) => u.startsWith(base)).length, 2, "the other tab came back too");
+    assert.ok((await cookies()).includes("sid=signed-in"), "the person is still signed in");
+    assert.ok(lines.some((l) => /runtime: screen took \d+ ms/.test(l)), "the time the screen took is logged");
+
+    await runtime.toHeadless();
+    assert.equal(runtime.mode(), "headless");
+    assert.match(await userAgent(), /HeadlessChrome/);
+    assert.equal(existsSync(socket), false, "the display is gone after the handoff");
+    assert.ok((await cookies()).includes("sid=signed-in"), "still signed in after the handoff");
+    assert.deepEqual((await settled(before.filter((u) => u.startsWith(base)))).filter((u) => u.startsWith(base)).sort(), before.filter((u) => u.startsWith(base)).sort());
+    assert.equal(fatal, null, lines.join("\n"));
+    if (process.env.VERA_TEST_VERBOSE) process.stderr.write(`${lines.filter((l) => l.includes("runtime:")).join("\n")}\n`);
+  } finally {
+    await runtime.stop();
+    web.close();
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});

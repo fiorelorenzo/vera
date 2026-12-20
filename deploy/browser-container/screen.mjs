@@ -1,6 +1,7 @@
 // The screen of a container browser, for the person who takes it over.
 //
-// The container runs its Chrome on an X display served by Xtigervnc (entrypoint.mjs). The VNC server takes no password and
+// While a handoff is open the container runs its Chrome on an X display served by Xtigervnc (runtime.mjs starts both when it opens and removes them
+// when it closes; until then the profile is a headless shell with no display at all). The VNC server takes no password and
 // listens on the container's own loopback; this file is the only way out of it, and it is shut until a handoff opens it:
 //
 //   escalation service -> 127.0.0.1:<published front port> -> egress sidecar's pipe -> front.mjs -> `GET /websockify`
@@ -122,6 +123,8 @@ export function createDecoder() {
  * @param {(display: string, args: string[]) => Promise<string>} [opts.xrandr]
  * @param {(host: string, port: number) => import("node:net").Socket} [opts.dial]
  * @param {number} [opts.maxOpenMs]
+ * @param {{ toScreen: (o: { url?: string }) => Promise<{ navigated?: boolean }>, toHeadless: () => Promise<void>, mode: () => string, switching: () => boolean }} [opts.runtime] - the browser's two forms
+ *   (runtime.mjs): opening a handoff gives the profile a display, closing it takes it away. Without one the display is always there.
  * @param {boolean} [opts.refuseLoopback] - a test seam: a test's peer is on loopback
  * @param {(line: string) => void} [opts.log]
  */
@@ -131,10 +134,12 @@ export function createScreen({
   xrandr = (d, args) => new Promise((resolve, reject) => execFile("xrandr", args, { env: { PATH: process.env.PATH, DISPLAY: d }, timeout: 5000 }, (err, stdout, stderr) => (err ? reject(Object.assign(err, { stderr })) : resolve(stdout)))),
   dial = (host, port) => connect({ host, port }),
   maxOpenMs = MAX_OPEN_MS,
+  runtime = null,
   refuseLoopback = true,
   log = () => {},
 } = {}) {
   let open = false;
+  let opening = false; // a screen is being started: a person is about to be in the profile, so it counts as open for the idle sweep
   let timer = null;
   const pairs = new Set(); // { client, upstream }
 
@@ -159,6 +164,7 @@ export function createScreen({
     timer = setTimeout(() => {
       log("screen: the handoff was never closed; shut by its deadline");
       close();
+      runtime?.toHeadless().catch((err) => log(`screen: ${err.message}`));
     }, maxOpenMs);
     timer.unref();
   }
@@ -229,14 +235,32 @@ export function createScreen({
   async function control(payload) {
     const action = payload?.action;
     if (action === "open") {
+      let navigated;
+      if (runtime) {
+        opening = true;
+        try {
+          ({ navigated } = await runtime.toScreen({ url: payload.url }));
+        } catch (err) {
+          return { status: 502, body: { error: `the browser could not be given a screen: ${err.message}` } };
+        } finally {
+          opening = false;
+        }
+      }
       openScreen();
-      return { status: 200, body: { ok: true, open: true } };
+      return { status: 200, body: { ok: true, open: true, ...(navigated === undefined ? {} : { navigated }) } };
     }
     if (action === "close") {
-      close();
+      close(); // the sockets are cut at once; the browser goes back to headless after
+      if (runtime) {
+        try {
+          await runtime.toHeadless();
+        } catch (err) {
+          return { status: 502, body: { error: `the browser could not go back to headless: ${err.message}` } };
+        }
+      }
       return { status: 200, body: { ok: true, open: false } };
     }
-    if (action === "status") return { status: 200, body: { ok: true, open, clients: pairs.size } };
+    if (action === "status") return { status: 200, body: { ok: true, open: open || opening, clients: pairs.size, ...(runtime ? { mode: runtime.mode() } : {}) } };
     if (action === "xrandr") {
       if (!xrandrAllowed(payload.args)) return { status: 403, body: { error: "this door carries the window fit's six xrandr calls only" } };
       try {
@@ -248,5 +272,5 @@ export function createScreen({
     return { status: 400, body: { error: "unknown action" } };
   }
 
-  return { upgrade, control, close, isOpen: () => open, clients: () => pairs.size };
+  return { upgrade, control, close, isOpen: () => open, clients: () => pairs.size, switching: () => runtime?.switching() ?? false };
 }
