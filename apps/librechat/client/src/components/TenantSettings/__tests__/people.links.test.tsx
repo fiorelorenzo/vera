@@ -48,6 +48,7 @@ const state = (over: Partial<InviteState> = {}): InviteState => ({
   accounts: [],
   lifetimeHours: { invite: 168, reset: 24 },
   passwords: true,
+  joinPolicy: null,
   ...over,
 });
 
@@ -63,7 +64,7 @@ beforeEach(() => {
 });
 
 describe('what a person row offers', () => {
-  it('is an invite for someone with no account, a reset for someone with one, and nothing under Google or before the head answered', () => {
+  it('is an invite for someone with no account, a reset for someone with one, and under company sign-in only the wait for a first sign-in', () => {
     expect(rowAction('sam@example.com', undefined)).toBeNull();
     expect(rowAction('sam@example.com', state())).toEqual({ kind: 'invite', pending: null });
     expect(rowAction('Sam@Example.com', state({ accounts: ['sam@example.com'] }))).toMatchObject({
@@ -72,8 +73,9 @@ describe('what a person row offers', () => {
     expect(
       rowAction('sam@example.com', state({ accounts: ['sam@example.com'], passwords: false })),
     ).toBeNull();
-    expect(rowAction('sam@example.com', state({ passwords: false }))).toMatchObject({
-      kind: 'invite',
+    expect(rowAction('sam@example.com', state({ passwords: false }))).toEqual({
+      kind: 'waiting',
+      pending: null,
     });
   });
 
@@ -148,6 +150,43 @@ describe('a person row in a role', () => {
       screen.getByRole('button', { name: 'Make a password reset link for old@example.com' }),
     );
     expect(onLink).toHaveBeenLastCalledWith('old@example.com', 'reset', 'Support');
+  });
+});
+
+describe('a person row under company sign-in', () => {
+  const config = {
+    roles: [{ name: 'Support', members: ['new@example.com', 'old@example.com'] }],
+    voices: [],
+    servers: [],
+  };
+
+  it('says the listed person with no account is waiting for their first sign-in, with no link to make, and says nothing of the one who has signed in', () => {
+    render(
+      wrap(
+        <RoleCard
+          index={0}
+          config={config}
+          staged={EMPTY_STAGED}
+          canManage
+          options={{ voices: [], connectors: [] }}
+          personal={false}
+          onChange={jest.fn()}
+          onAddPerson={jest.fn()}
+          onLink={jest.fn()}
+          onEndAccess={jest.fn()}
+          language="en"
+          invites={state({
+            passwords: false,
+            joinPolicy: 'roster',
+            accounts: ['old@example.com'],
+          })}
+        />,
+      ),
+    );
+    expect(screen.getAllByText('Waiting for first sign-in')).toHaveLength(1);
+    expect(screen.queryByText('No account yet')).toBeNull();
+    expect(screen.queryByRole('button', { name: /invite link/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /reset link/i })).toBeNull();
   });
 });
 
@@ -307,5 +346,49 @@ describe('adding a person ends on their link, made only once the change is appli
     fireEvent.click(screen.getByRole('button', { name: 'Add and make a link' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
     expect(await screen.findByDisplayValue(LINK, {}, { timeout: 6000 })).toBeTruthy();
+  });
+});
+
+describe('adding a person under company sign-in', () => {
+  const config = { roles: [{ name: 'Support', members: [] }], voices: [], servers: [] };
+
+  it('saves them and ends on the wait for their first sign-in, never making a link', async () => {
+    mockGet.mockImplementation(async (url: string) =>
+      url.endsWith('/jobs/job-9')
+        ? { id: 'job-9', status: 'done', restart: 'sync', message: '' }
+        : {},
+    );
+    mockPost.mockImplementation(async (url: string) =>
+      url.endsWith('/changes')
+        ? { unchanged: false, revision: 'r2', job: { id: 'job-9', status: 'done', message: '' } }
+        : {},
+    );
+    render(
+      wrap(
+        <AddPersonDialog
+          open
+          onClose={jest.fn()}
+          config={config}
+          revision="r1"
+          initialRole={0}
+          onJob={jest.fn()}
+          onAddRole={jest.fn()}
+          invites={state({ passwords: false, joinPolicy: 'roster' })}
+          language="en"
+        />,
+      ),
+    );
+
+    fireEvent.change(screen.getByLabelText('Email address'), {
+      target: { value: 'New@Example.com' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.queryByText(/one-time link/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Add person' }));
+
+    expect(await screen.findByText(/Waiting for first sign-in/)).toBeTruthy();
+    expect(screen.getByText(/Their first sign-in/)).toBeTruthy();
+    expect(mockPost.mock.calls.filter(([url]) => String(url).endsWith('/invites'))).toHaveLength(0);
   });
 });

@@ -44,18 +44,52 @@ const {
 const { getAppConfig } = require('~/server/services/Config');
 const getLogStores = require('~/cache/getLogStores');
 const { isInvitedAddress } = require('~/server/services/tenantInvites');
+const {
+  joinsByRoster,
+  isListedAddress,
+  administratorEmail,
+} = require('~/server/services/tenantAccess');
 const { isEndedAddress } = require('~/server/services/endedAddresses');
 const { ACCESS_ENDED_MESSAGE, isAccessEnded } = require('~/server/services/accessEnded');
 
 /**
- * `isEmailDomainAllowed`, or an address an administrator invited (TENANT-ONLY: under `oidc` (company sign-in) an invite lets that
- * Google account in whatever the allowed domain is, while the address stays in a role). False with no read where there is no tenant layer.
+ * TENANT-ONLY. Whether this address may sign in (`auth.joinPolicy`, `docs/sign-in.md`). An address an administrator invited always may (under `oidc`
+ * (company sign-in) an invite lets that account in whatever the allowed domain is, while the address stays in a role). Otherwise it must be on an
+ * allowed domain and, under the `roster` policy, listed in a role (or be the owner): an unlisted address of the domain is refused with
+ * `JOIN_NOT_LISTED`, which names the administrator. False with no read where there is no tenant layer, which is `domain`.
+ * @returns {Promise<'ok' | 'domain' | 'not_listed'>}
  */
-async function emailAllowed(email, allowedDomains) {
-  return isEmailDomainAllowed(email, allowedDomains) || (await isInvitedAddress(email));
+async function joinDecision(email, allowedDomains) {
+  if (await isInvitedAddress(email)) {
+    return 'ok';
+  }
+  if (!isEmailDomainAllowed(email, allowedDomains)) {
+    return 'domain';
+  }
+  return joinsByRoster() && !isListedAddress(email) ? 'not_listed' : 'ok';
+}
+
+/** Throws what the login callback turns into a refusal: the domain's, or the roster's (which carries who to ask). */
+async function assertMayJoin(email, allowedDomains) {
+  const decision = await joinDecision(email, allowedDomains);
+  if (decision === 'ok') {
+    return;
+  }
+  if (decision === 'not_listed') {
+    logger.error(
+      `[OpenID Strategy] Authentication blocked - the address is not on the installation's roster [Identifier: ${email}]`,
+    );
+    throw Object.assign(new Error(JOIN_NOT_LISTED), { contact: administratorEmail() });
+  }
+  logger.error(
+    `[OpenID Strategy] Authentication blocked - email domain not allowed [Identifier: ${email}]`,
+  );
+  throw new Error('Email domain not allowed');
 }
 
 const UNTRUSTED_EMAIL = 'OPENID_EMAIL_UNTRUSTED';
+/** The refusal of an address the roster does not list (`auth.joinPolicy: roster`); the callback passes it on with the administrator's address. */
+const JOIN_NOT_LISTED = 'JOIN_NOT_LISTED';
 
 /**
  * TENANT-ONLY (`OPENID_STRICT_EMAIL`, which an installation with company sign-in renders): the email is what an account is found, linked and
@@ -716,12 +750,7 @@ async function processOpenIDAuth(tokenset, existingUsersOnly = false) {
   const openidIssuer = getOpenIdIssuer(claims, openidConfig);
 
   const baseConfig = await resolvePreAuthAppConfig(getAppConfig);
-  if (!(await emailAllowed(email, baseConfig?.registration?.allowedDomains))) {
-    logger.error(
-      `[OpenID Strategy] Authentication blocked - email domain not allowed [Identifier: ${email}]`,
-    );
-    throw new Error('Email domain not allowed');
-  }
+  await assertMayJoin(email, baseConfig?.registration?.allowedDomains);
 
   const lookup = {
     findUser,
@@ -746,12 +775,7 @@ async function processOpenIDAuth(tokenset, existingUsersOnly = false) {
 
   let appConfig = user ? await resolveAppConfigForUser(getAppConfig, user) : baseConfig;
 
-  if (!(await emailAllowed(email, appConfig?.registration?.allowedDomains))) {
-    logger.error(
-      `[OpenID Strategy] Authentication blocked - email domain not allowed [Identifier: ${email}]`,
-    );
-    throw new Error('Email domain not allowed');
-  }
+  await assertMayJoin(email, appConfig?.registration?.allowedDomains);
 
   const fullName = getFullName(userinfo);
 
@@ -946,6 +970,9 @@ function createOpenIDCallback(existingUsersOnly) {
       const user = await processOpenIDAuth(tokenset, existingUsersOnly);
       done(null, user);
     } catch (err) {
+      if (err.message === JOIN_NOT_LISTED) {
+        return done(null, false, { message: err.message, contact: err.contact });
+      }
       if (err.message === 'Email domain not allowed' || err.code === UNTRUSTED_EMAIL) {
         return done(null, false, { message: err.message });
       }

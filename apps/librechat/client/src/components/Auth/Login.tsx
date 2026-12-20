@@ -22,6 +22,10 @@ const oauthErrorKeys: Record<string, TranslationKeys> = {
   [ErrorTypes.AUTH_BANNED]: 'com_auth_error_login_ban',
 };
 
+/** `code` of the redirect after the roster refused an address (`JOIN_NOT_LISTED` in `packages/api/src/oauth/callback.ts`). */
+const JOIN_NOT_LISTED = 'JOIN_NOT_LISTED';
+const EMAIL_SHAPE = /^[^\s@<>"]{1,64}@[^\s@<>"]{1,255}$/;
+
 function Login() {
   const localize = useLocalize();
   const { showToast } = useToastContext();
@@ -52,12 +56,22 @@ function Login() {
         ? oauthErrorKeys[oauthError]
         : undefined;
     if (oauthErrorKey != null) {
+      /** The roster refused the address (`auth.joinPolicy: roster`): say whom to ask. The address comes from the URL, so only an email shape is shown. */
+      const contact = searchParams.get('contact') ?? '';
+      let message = localize(oauthErrorKey);
+      if (searchParams.get('code') === JOIN_NOT_LISTED) {
+        message = EMAIL_SHAPE.test(contact)
+          ? localize('com_auth_error_not_listed_contact', { 0: contact })
+          : localize('com_auth_error_not_listed');
+      }
       showToast({
-        message: localize(oauthErrorKey),
+        message,
         status: 'error',
       });
       const newParams = new URLSearchParams(searchParams);
       newParams.delete('error');
+      newParams.delete('code');
+      newParams.delete('contact');
       setSearchParams(newParams, { replace: true });
     }
   }, [searchParams, setSearchParams, showToast, localize, location.state]);

@@ -35,7 +35,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
  * @property {"minimal"|"standard"|"full"} [features]
  * @property {false} [memory] - `false`: the preset with memory off (no Hindsight, no memory gate); omitted, the preset decides.
  * @property {string[]} [browserEgress] - hosts the chat voice's browser may reach (only with `full`); empty means none until the admin lists some.
- * @property {{ kind: "oidc", provider: "google"|"entra"|"generic", issuer?: string, tenantId?: string, allowedDomains: string[], label?: string }} [auth] - company sign-in; omitted, `email-only` (the first admin gets a password).
+ * @property {{ kind: "oidc", provider: "google"|"entra"|"generic", issuer?: string, tenantId?: string, allowedDomains: string[], joinPolicy?: "domain"|"roster", label?: string }} [auth] - company sign-in; omitted, `email-only` (the first admin gets a password).
  * @property {string} [chatModel] - the model id of the chat voice (default claude-opus-5).
  * @property {string} [titlesModel] - the cheaper model id titles and the memory agent use (default claude-sonnet-5).
  * @property {string} [adminUserId] - the head user the services post as; the placeholder until the admin exists.
@@ -76,6 +76,7 @@ export function checkAuthAnswers(auth, adminEmail) {
   if (auth.provider === "entra" && !auth.tenantId) problems.push("provider entra needs the directory (tenant) id (--oidc-tenant-id)");
   else if (auth.provider === "entra" && !/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(auth.tenantId)) problems.push(`the directory "${auth.tenantId}" is not a directory (tenant) id: use the GUID shown in the app's overview, since a domain makes Entra's discovery document name another issuer`);
   if (auth.provider !== "entra" && auth.tenantId) problems.push("--oidc-tenant-id belongs to provider entra");
+  if (auth.joinPolicy !== undefined && auth.joinPolicy !== "domain" && auth.joinPolicy !== "roster") problems.push(`--join-policy must be roster or domain, not "${auth.joinPolicy}"`);
   const domains = auth.allowedDomains ?? [];
   if (domains.length === 0) problems.push("company sign-in needs at least one allowed email domain (--allowed-domain example.com): without one, anyone with an account at the provider could sign in");
   for (const domain of domains) if (!HOSTNAME.test(domain)) problems.push(`the allowed domain "${domain}" is not an email domain (for example example.com)`);
@@ -274,6 +275,7 @@ function authBlock(auth) {
     ...(auth.issuer ? { issuer: auth.issuer } : {}),
     ...(auth.tenantId ? { tenantId: auth.tenantId } : {}),
     allowedDomains: [...new Set(auth.allowedDomains.map((domain) => domain.trim().toLowerCase()))],
+    joinPolicy: auth.joinPolicy ?? "roster",
     ...(auth.label ? { label: auth.label } : {}),
   };
 }

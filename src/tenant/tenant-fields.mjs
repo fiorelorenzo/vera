@@ -141,6 +141,7 @@ export const FIELDS = {
   "auth.issuer": f("Issuer", "Issuer", "A generic provider's address (https), the one its discovery document is under.", "L'indirizzo (https) di un provider generico, quello sotto cui si trova il suo documento di discovery."),
   "auth.tenantId": f("Directory", "Directory", "The Microsoft Entra directory (tenant) id, a GUID.", "L'id o il dominio della directory (tenant) Microsoft Entra."),
   "auth.allowedDomains": f("Allowed domains", "Domini ammessi", "The email domains whose accounts may sign in.", "I domini email i cui account possono accedere."),
+  "auth.joinPolicy": f("Who may join", "Chi può entrare", "roster: only people a role lists (or invited) may sign in. domain: everyone on an allowed domain may, as a member.", "roster: possono accedere solo le persone elencate in un ruolo (o invitate). domain: può accedere chiunque abbia un dominio ammesso, come membro."),
   "auth.label": f("Button text", "Testo del pulsante", "The text of the sign-in button, in the head's default language. Unset, it names the provider.", "Il testo del pulsante di accesso, nella lingua predefinita della testa. Se non è impostato nomina il provider."),
   "auth.emailClaim": f("Email claim", "Claim dell'email", "The claim the account's email is read from, when the provider's usual ones are not the right ones; a login without it is refused.", "Il claim da cui si legge l'email dell'account, quando quelli abituali del provider non vanno bene; un accesso senza quel claim è rifiutato."),
 

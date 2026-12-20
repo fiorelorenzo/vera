@@ -46,6 +46,8 @@ export function accessForHead(tenant) {
   const memory = personalServer(tenant);
   return {
     owner: normalizeEmail(tenant.access.owner),
+    // Company sign-in only: who may join (`auth.joinPolicy`); the head's sign-in refuses an unlisted address under `roster`.
+    ...(tenant.auth?.kind === "oidc" ? { joinPolicy: tenant.auth.joinPolicy } : {}),
     ownerUserId: ownerUserIdOf(tenant),
     // Where agents are made, and the sections each role sees. A list left out is every section: JSON drops
     // an `undefined`, and the head reads an absent `sections` as "all", the rule `capabilities.mjs` applies.

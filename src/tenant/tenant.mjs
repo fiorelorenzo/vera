@@ -233,6 +233,9 @@ const OidcAuthSchema = z
     allowedDomains: z.array(z.string().trim().toLowerCase().regex(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/, "an email domain is lower-case letters, digits, dots and hyphens (example.com)")).min(1),
     // The text of the sign-in button, in the tenant's default language. Unset: "Sign in with Google" (and the like) in that language.
     label: z.string().trim().min(1).max(60).regex(/^[^\r\n"#$\\`]+$/, "must not hold a line break, a double quote, #, $, a backslash or a backtick (the value goes into an env file)").optional(),
+    // Who may join: `roster` (the default) lets an address sign in only when a role lists it (or it is the owner, or an administrator invited it);
+    // `domain` lets every address of `allowedDomains` in, as a member. `docs/sign-in.md`, "Who may join".
+    joinPolicy: z.enum(["domain", "roster"]).default("roster"),
     // The claim the account's email is read from. Unset: the head's own order (`email`, then `preferred_username`, then `upn`).
     emailClaim: z.string().regex(/^[A-Za-z0-9_.:-]+$/, "must be a claim name").optional(),
   })

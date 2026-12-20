@@ -459,6 +459,21 @@ function bankOf(user) {
 const ownerEmail = () => normalizeEmail(tenantAccess()?.owner);
 
 /**
+ * Whether company sign-in lets only listed or invited people join (`auth.joinPolicy: roster`, rendered as `joinPolicy` in `TENANT_ACCESS`).
+ * Anything else, including a value an older render did not carry, is `domain`: every address of the allowed domain may sign in.
+ */
+const joinsByRoster = () => tenantActive() && tenantAccess()?.joinPolicy === 'roster';
+
+/** Whether an address may sign in under the roster policy by being listed: the owner, or a member of a declared role. */
+function isListedAddress(email) {
+  const wanted = normalizeEmail(email);
+  return wanted !== '' && (wanted === ownerEmail() || rosterRoleOf(wanted) !== null);
+}
+
+/** The address a person who was turned away is told to ask: the owner's, or '' when the installation names none. */
+const administratorEmail = () => ownerEmail();
+
+/**
  * The declared role (`roles[].members`) that lists `email`, the first one by the same order `roleAccess` reads, as
  * `{ name, admin }`, or null: the owner, and a person only the built-in member role covers, are in none. The role an invite
  * gives is this one, read from the file when the link is made and again when it is used, never taken from a request.
@@ -537,4 +552,7 @@ module.exports = {
   bankOf,
   rosterRoleOf,
   mayManagePerson,
+  joinsByRoster,
+  isListedAddress,
+  administratorEmail,
 };

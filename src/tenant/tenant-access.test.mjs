@@ -270,3 +270,15 @@ test("a voice may name its owner, mounts only that person's servers and the inst
   assert.match(load((t) => { owned(t); t.voices.find((v) => v.id === "chat").subagents = { childVoices: ["support"], allowSelf: false }; }).error, /child voice "support", which belongs to sam@example.com/);
   assert.match(load((t) => { t.voices[0].owner = "not an email"; }).error, /a voice owner must be an email address/);
 });
+
+test("the head is told who may join under company sign-in, and only there", () => {
+  const sso = (joinPolicy) => (t) => {
+    t.auth = { kind: "oidc", provider: "google", allowedDomains: ["example.com"], ...(joinPolicy ? { joinPolicy } : {}) };
+    t.credentials.OIDC_CLIENT_ID = "oidc-client-id.secret";
+    t.credentials.OIDC_CLIENT_SECRET = "oidc-client-secret.secret";
+    t.credentials.OPENID_SESSION_SECRET = "openid-session-secret.secret";
+  };
+  assert.equal(accessForHead(load(sso()).tenant).joinPolicy, "roster");
+  assert.equal(accessForHead(load(sso("domain")).tenant).joinPolicy, "domain");
+  assert.equal("joinPolicy" in accessForHead(load(() => {}).tenant), false);
+});

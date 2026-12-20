@@ -33,6 +33,7 @@ const {
   can,
   rosterRoleOf,
   mayManagePerson,
+  joinsByRoster,
 } = require('./tenantAccess');
 
 /** `Token.type` of an invite and of a reset. */
@@ -320,7 +321,7 @@ function createInvites(deps) {
   /**
    * What the People page needs: the links still pending that `actor` may manage, and which listed people have an account.
    * Only for someone who holds `users.manage`: the addresses of the people listed are not for every signed-in person.
-   * @returns {Promise<{ ok: true, pending: Array<{ email: string, kind: string, role: string | null, expiresAt: Date }>, accounts: string[], lifetimeHours: Record<string, number>, passwords: boolean } | { ok: false, status: number, code: string }>}
+   * @returns {Promise<{ ok: true, pending: Array<{ email: string, kind: string, role: string | null, expiresAt: Date }>, accounts: string[], lifetimeHours: Record<string, number>, passwords: boolean, joinPolicy: 'domain' | 'roster' | null } | { ok: false, status: number, code: string }>}
    */
   async function list(actor) {
     if (!tenantActive() || !can(actor, 'users.manage')) {
@@ -354,7 +355,16 @@ function createInvites(deps) {
       accounts: accounts.map((account) => account.email),
       lifetimeHours: Object.fromEntries(KINDS.map((kind) => [kind, LIFETIME_SECONDS[kind] / 3600])),
       passwords: passwordsOn(),
+      joinPolicy: joinPolicyShown(),
     };
+  }
+
+  /** What People shows of who may join: nothing where people have passwords. */
+  function joinPolicyShown() {
+    if (passwordsOn()) {
+      return null;
+    }
+    return joinsByRoster() ? 'roster' : 'domain';
   }
 
   /** Stops a pending link (and, under `oidc` (company sign-in), the address's authorisation while it has no account). */
