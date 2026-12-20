@@ -39,7 +39,6 @@ export const ADMIN_TERMS: Record<string, TranslationKeys[]> = {
     'com_connections_tab_browsers',
     'com_connections_tab_machines',
     'com_connections_tab_access',
-    'com_tenant_settings_area_repositories',
     'com_tenant_settings_linked_title',
     'com_machines_hooks_title',
   ],
