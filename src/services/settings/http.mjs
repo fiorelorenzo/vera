@@ -48,6 +48,7 @@
 //   POST   /v1/connectors/test           { url, key? }, { catalog, key? } or { server } does the address (a catalog entry's, or a saved connector's with its saved key) answer like an MCP server; a saved connector's outcome is kept as its last check
 //   GET    /v1/connectors/catalog        { entries } the catalog of supported connectors, each with the names of the connectors that are exactly it (`added`); needs connectors.add_supported
 //   GET    /v1/connectors/catalog/:id/logo  the product's own logo of a catalog entry (an image, served inert), or 404
+//   POST   /v1/people/end-access         { email } the file's half of ending a person's access (the head's route `POST /api/tenant/people/end-access` asks it once the person is locked out): the address leaves every role and the inbox senders, as one change of kind `access` made as the caller (`users.manage`; never the owner, oneself, or someone who holds more); `{ unchanged: true }` when the file no longer lists them
 //   POST   /v1/connectors/discover       { url, key?, header?, scheme? } what is at the address: { ok, host, checks, auth, server, tools, proposal, logo }; needs connectors.add_custom
 //   POST   /v1/connectors/proposal       { tools: [{ name, readOnly }] } what each tool would do by default: { proposal: { [name]: "free" | "asks" } }; needs connectors.add_custom
 //   POST   /v1/connectors/:name/classify { readTools, expectedRevision } sets which tools of a custom connector just added run freely, once; a change like any other
@@ -309,6 +310,7 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
           return res.end(logo.bytes);
         }
       }
+      if (req.method === "POST" && seg[0] === "people" && seg[1] === "end-access" && seg.length === 2) return send(200, await settings.endAccess(caller, await readJson(req)));
       if (req.method === "POST" && seg[0] === "connectors" && seg[1] === "discover" && seg.length === 2) return send(200, await settings.discoverConnector(caller, await readJson(req)));
       if (req.method === "POST" && seg[0] === "connectors" && seg[1] === "proposal" && seg.length === 2) return send(200, await settings.proposeTools(caller, await readJson(req)));
       if (req.method === "POST" && seg[0] === "connectors" && seg.length === 3 && seg[2] === "classify" && SERVER_NAME.test(seg[1])) return send(200, await settings.classifyConnector(caller, seg[1], await readJson(req)));

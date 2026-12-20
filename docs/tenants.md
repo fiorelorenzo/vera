@@ -170,6 +170,7 @@ It requires the credentials `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` (the OAuth
 access:
   owner: owner@example.com        # required: an administrator, and the person older records belong to
   ownerUserId: 64f0c0ffee0000000000abcd   # the owner's id in the head; the installer writes it once the first admin exists
+  sessionDays: 90                 # days a person stays signed in (the refresh token's lifetime), 1 to 365; unset is 90
   agents: central                 # central | personal
   member: { grants: [], voices: ["*"], connectors: ["*"] }   # what everyone in no declared role may do
 roles:

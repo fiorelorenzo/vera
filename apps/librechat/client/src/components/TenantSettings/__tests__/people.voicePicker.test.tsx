@@ -44,6 +44,7 @@ const card = (
       onChange={onChange}
       onAddPerson={jest.fn()}
       onLink={jest.fn()}
+      onEndAccess={jest.fn()}
       language="en"
     />,
   );

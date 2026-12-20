@@ -21,6 +21,7 @@ const { randomUUID, createHash, timingSafeEqual } = require('node:crypto');
 const { logger } = require('@librechat/data-schemas');
 const { GenerationJobManager, createAgentTriggerEnvelope } = require('@librechat/api');
 const { requireJwtAuth } = require('~/server/middleware');
+const { watch: watchConnection } = require('~/server/services/liveConnections');
 const { createInboxOrder, TIMING: TURN_TIMING } = require('~/server/services/tenantInboxTurn');
 const db = require('~/models');
 const { parseResume, resumeConversation } = require('~/server/services/tenantResume');
@@ -460,6 +461,8 @@ router.get('/inbox/stream', requireJwtAuth, (req, res) => {
     }
   };
   bus.on('message', onMessage);
+  /** Ending the person's access closes the stream (`services/liveConnections.js`). */
+  const unwatch = watchConnection(userId, () => res.end());
 
   /** A conversation is about to answer by itself: the tab listens for the run. Not replayed on reconnect. */
   const onResume = (event) => {
@@ -480,6 +483,7 @@ router.get('/inbox/stream', requireJwtAuth, (req, res) => {
 
   /** Both the person leaving and the head ending the stream for an update (`tenantStreams`) end up here. */
   const cleanup = () => {
+    unwatch();
     clearInterval(beat);
     bus.off('message', onMessage);
     bus.off('resume', onResume);
@@ -765,5 +769,34 @@ router.delete('/push/subscribe', requireJwtAuth, express.json({ limit: '8kb' }),
   }
 });
 
+/**
+ * Ending a person's access (`services/tenantEndAccess.js`): their push subscriptions and the presence of their devices go, so nothing is pushed to a
+ * phone that now belongs to nobody. Both files are the host sender's input.
+ * @returns {number} how many subscriptions were removed
+ */
+function forgetUserPushState(userId) {
+  const key = String(userId);
+  const all = readSubscriptions();
+  const kept = all.filter((s) => String(s.userId) !== key);
+  if (kept.length !== all.length) {
+    writeSubscriptions(kept);
+  }
+  let touched = false;
+  for (const [id, entry] of presence) {
+    if (String(entry.userId) === key) {
+      presence.delete(id);
+      touched = true;
+    }
+  }
+  if (touched) {
+    fs.mkdirSync(PUSH_DIR, { recursive: true });
+    const tmp = `${PRESENCE_FILE}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, `${JSON.stringify(Object.fromEntries(presence))}\n`, { mode: 0o600 });
+    fs.renameSync(tmp, PRESENCE_FILE);
+  }
+  return all.length - kept.length;
+}
+
 module.exports = router;
 module.exports.postNote = postNote;
+module.exports.forgetUserPushState = forgetUserPushState;

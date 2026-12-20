@@ -44,6 +44,8 @@ const {
 const { getAppConfig } = require('~/server/services/Config');
 const getLogStores = require('~/cache/getLogStores');
 const { isInvitedAddress } = require('~/server/services/tenantInvites');
+const { isEndedAddress } = require('~/server/services/endedAddresses');
+const { ACCESS_ENDED_MESSAGE, isAccessEnded } = require('~/server/services/accessEnded');
 
 /**
  * `isEmailDomainAllowed`, or an address an administrator invited (TENANT-ONLY: under `oidc` (company sign-in) an invite lets that
@@ -737,6 +739,11 @@ async function processOpenIDAuth(tokenset, existingUsersOnly = false) {
     throw new Error(ErrorTypes.AUTH_FAILED);
   }
 
+  if (isAccessEnded(user) || (!user && (await isEndedAddress(email)))) {
+    logger.error(`[OpenID Strategy] Authentication blocked - access ended [Identifier: ${email}]`);
+    throw new Error(ACCESS_ENDED_MESSAGE);
+  }
+
   let appConfig = user ? await resolveAppConfigForUser(getAppConfig, user) : baseConfig;
 
   if (!(await emailAllowed(email, appConfig?.registration?.allowedDomains))) {
@@ -942,7 +949,7 @@ function createOpenIDCallback(existingUsersOnly) {
       if (err.message === 'Email domain not allowed' || err.code === UNTRUSTED_EMAIL) {
         return done(null, false, { message: err.message });
       }
-      if (err.message === ErrorTypes.AUTH_FAILED) {
+      if (err.message === ErrorTypes.AUTH_FAILED || err.message === ACCESS_ENDED_MESSAGE) {
         return done(null, false, { message: err.message });
       }
       if (err.message && err.message.includes('role to log in')) {

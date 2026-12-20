@@ -11,6 +11,7 @@ const STRINGS = {
     hand_subject: "Changes made outside Settings",
     hand_author: "Edited by hand",
     imported: "Imported from a file",
+    access_ended: "Access ended: {email}",
   },
   it: {
     change_one: "Modifica {name}",
@@ -19,6 +20,7 @@ const STRINGS = {
     hand_subject: "Modifiche fatte fuori da Impostazioni",
     hand_author: "Modificato a mano",
     imported: "Importato da un file",
+    access_ended: "Accesso terminato: {email}",
   },
 };
 

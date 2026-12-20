@@ -60,6 +60,7 @@ const {
 } = require('~/models');
 const { registerSchema } = require('~/strategies/validators');
 const { getAppConfig } = require('~/server/services/Config');
+const { ACCESS_ENDED_MESSAGE, isAccessEnded } = require('./accessEnded');
 const { sendEmail } = require('~/server/utils');
 
 const domains = {
@@ -677,6 +678,11 @@ const setCloudFrontAuthCookies = (req, res, user, options = {}) => {
  */
 const setAuthTokens = async (userId, res, _session = null, req = null) => {
   try {
+    /** TENANT-ONLY: the one function that mints a token and a refresh session never does for a person whose access an administrator ended. */
+    const person = await getUserById(userId);
+    if (isAccessEnded(person)) {
+      throw new Error(ACCESS_ENDED_MESSAGE);
+    }
     let session = _session;
     let refreshToken;
     let refreshTokenExpires;
@@ -692,7 +698,7 @@ const setAuthTokens = async (userId, res, _session = null, req = null) => {
       refreshTokenExpires = session.expiration.getTime();
     }
 
-    const user = await getUserById(userId);
+    const user = person;
     const sessionExpiry = math(process.env.SESSION_EXPIRY, DEFAULT_SESSION_EXPIRY);
     const token = await generateToken(user, sessionExpiry);
 

@@ -8,6 +8,7 @@ const {
   compareSecret,
 } = require('@librechat/api');
 const { findUser, updateUser } = require('~/models');
+const { ACCESS_ENDED_MESSAGE, isAccessEnded } = require('~/server/services/accessEnded');
 const { loginSchema } = require('./validators');
 
 async function validateLoginRequest(req) {
@@ -29,6 +30,12 @@ async function passportLogin(req, email, password, done) {
       logError('Passport Local Strategy - User Not Found', { email });
       logger.error(`[Login] [Login failed] [Username: ${email}] [Request-IP: ${req.ip}]`);
       return done(null, false, { message: 'Email does not exist.' });
+    }
+
+    if (isAccessEnded(user)) {
+      logError('Passport Local Strategy - Access ended', { email });
+      logger.error(`[Login] [Login failed] [Username: ${email}] [Request-IP: ${req.ip}]`);
+      return done(null, false, { message: ACCESS_ENDED_MESSAGE });
     }
 
     if (!user.password) {

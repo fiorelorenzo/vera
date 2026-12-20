@@ -490,7 +490,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
           const own = new Set([...refsOfPersonal(cur.config, caller.email), ...refsOfPersonal(verdict.tenant, caller.email)]);
           if (creds.some((c) => !own.has(c.ref))) throw new ChangeError("a key is set or removed for your own connectors, and for no other", { code: "forbidden", status: 403 });
         }
-        const result = await commitChange({ caller, cur, verdict, creds, note: request.note, kind: trusted ? "import" : "change", action, extraTrailers: personal || touchesOwned(cur.tenant, verdict.tenant) ? { Personal: "1" } : {}, trusted: trusted || internal !== null, internal: internal !== null });
+        const result = await commitChange({ caller, cur, verdict, creds, note: request.note, kind: trusted ? "import" : internal?.kind ?? "change", subject: internal?.subject, action, extraTrailers: personal || touchesOwned(cur.tenant, verdict.tenant) ? { Personal: "1" } : {}, trusted: trusted || internal !== null, internal: internal !== null });
         if (!trusted && !internal && !result.unchanged) notePending(caller, cur.tenant, verdict.tenant);
         return result;
       } catch (err) {
@@ -537,6 +537,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
         if (!entry || (personal && !(entry.personal && theirs))) throw new ChangeError("there is no such change in this tenant's history", { code: "not_found", status: 404 });
         if (!trusted && !personal && entry.personal && !theirs) throw new ChangeError("that change made another person's own connector: only its owner undoes it", { code: "forbidden", status: 403 });
         if (entry.undone) throw new ChangeError("that change was already undone", { code: "conflict", status: 409 });
+        if (entry.kind === "access") throw new ChangeError("ending a person's access is not undone here: add the person again from People and roles", { code: "conflict", status: 409 });
         const plan = await store.planUndo(entry.id);
         if (plan.conflicts.length > 0) throw new ChangeError(`later changes touch the same settings as this one (${plan.conflicts.join(", ")}); undo the later ones first`, { code: "conflict", status: 409 });
         const afterText = plan.files.has("tenant.yaml") ? plan.files.get("tenant.yaml").toString("utf8") : cur.text;
@@ -817,6 +818,60 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
     return result;
   }
 
+  /**
+   * The file's half of ending a person's access (`docs/multi-user.md`, "Ending a person's access"), asked by the head once it has locked the person out
+   * (`api/server/routes/tenantPeople.js`): the address leaves every role's members and the inbox senders that deliver to it, in one change made as the
+   * caller, with a subject that says what it is, so History names who did it and when. Needs `users.manage`; never the owner, never the caller
+   * themselves, and nobody who holds more than the caller does (`mayManagePerson` in the head, the same rule). A person the file no longer lists is
+   * `{ unchanged: true }`, so asking again after a failure is harmless. Their voices, connectors and browser profiles are not touched: those
+   * records stay for the owner to reassign. An inbox sender that delivers to them goes too; the last one stays, without their address and delivering to the owner (refused when no `access.ownerUserId` is recorded).
+   * @param {{email: string, name?: string, userId?: string}} caller
+   * @param {{ email?: unknown }} body
+   */
+  async function endAccess(caller, body = {}) {
+    const action = "access.end";
+    const cur = await current();
+    need(caller, cur.tenant, CAPABILITY.users, action);
+    const email = normalizeEmail(body.email);
+    if (!/^[^\s@]{1,64}@[^\s@]{1,255}$/.test(email)) throw new ChangeError("send the address as `email`", { code: "invalid", status: 400 });
+    const refuseWith = (message) => {
+      audit.record({ actor: caller, action, target: email.slice(0, 80), outcome: "denied", detail: {} });
+      return new ChangeError(message, { code: "forbidden", status: 403 });
+    };
+    const plan = (now) => {
+      // Judged against the file as it is under the lock, not as it was a moment ago.
+      if (email === (normalizeEmail(now.tenant.access?.owner) || null)) throw refuseWith("the owner's access cannot be ended");
+      if (email === normalizeEmail(caller.email)) throw refuseWith("you cannot end your own access");
+      const mine = accessOf(now.tenant, caller.email);
+      if (mine.kind !== "admin") {
+        const theirs = accessOf(now.tenant, email);
+        if (theirs.kind === "admin" || [...theirs.grants].some((capability) => !mine.grants.has(capability))) throw refuseWith("this person holds more than you do: only someone who holds as much ends their access");
+      }
+      const ops = [];
+      (now.tenant.roles ?? []).forEach((role, index) => {
+        const kept = (role.members ?? []).filter((member) => normalizeEmail(member) !== email);
+        if (kept.length !== (role.members ?? []).length) ops.push({ op: "set", path: ["roles", index, "members"], value: kept });
+      });
+      const senders = now.tenant.inbox?.senders ?? [];
+      const keptSenders = senders.filter((sender) => normalizeEmail(sender.email) !== email);
+      if (keptSenders.length !== senders.length) {
+        // The features that post an inbox message need at least one sender (`routineNotify`, `watch`): the last one stays as a route that no longer names the person.
+        if (keptSenders.length > 0) ops.push({ op: "set", path: ["inbox", "senders"], value: keptSenders });
+        else {
+          // The last sender stays, but no longer names the person or delivers into their account: it delivers to the owner.
+          const ownerId = now.tenant.access?.ownerUserId;
+          if (!ownerId) throw new ChangeError("this person's inbox sender is the only one and no owner id is recorded to hand it to: add another inbox sender to the tenant file first", { code: "last_sender", status: 409 });
+          senders.forEach((sender, index) => {
+            ops.push({ op: "unset", path: ["inbox", "senders", index, "email"] });
+            ops.push({ op: "set", path: ["inbox", "senders", index, "userId"], value: ownerId });
+          });
+        }
+      }
+      return ops;
+    };
+    return change(caller, {}, { internal: { action, plan, kind: "access", subject: say(languageOf(cur.tenant), "access_ended", { email }).slice(0, 100) } });
+  }
+
   /** An SVG file of the tenant directory as `{ type, bytes }`, or null when it is not there, is not a plain drawing, is over 128 KB or resolves outside the directory. */
   async function tenantLogo(rel) {
     try {
@@ -1009,5 +1064,5 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
     });
   }
 
-  return { state, schema, textFile, imageFile, tools, history, diff, audit: auditLog, jobs: jobList, job, change, undo, importText, retry, browsers, connections, machineConnectors, secrets, connectorLogo, connectorCatalogView, connectorCatalogLogo, discoverConnector, proposeTools, classifyConnector, recordConnectorCheck, keepCheck: (name, body) => connectorChecks.record(name, body), testConnector, testModel, refreshModels, listPlanModels, catalogAction, scheduleModelRefresh, stopModelRefresh: () => catalog.stop(), scheduleBrowserAccounts: (options) => browsers.start(options), stopBrowserAccounts: () => browsers.stop() };
+  return { state, schema, textFile, imageFile, tools, history, diff, audit: auditLog, jobs: jobList, job, change, undo, importText, retry, browsers, connections, machineConnectors, secrets, connectorLogo, connectorCatalogView, connectorCatalogLogo, discoverConnector, proposeTools, classifyConnector, endAccess, recordConnectorCheck, keepCheck: (name, body) => connectorChecks.record(name, body), testConnector, testModel, refreshModels, listPlanModels, catalogAction, scheduleModelRefresh, stopModelRefresh: () => catalog.stop(), scheduleBrowserAccounts: (options) => browsers.start(options), stopBrowserAccounts: () => browsers.stop() };
 }

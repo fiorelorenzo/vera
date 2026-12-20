@@ -55,6 +55,10 @@ export interface IUser extends Document {
   }>;
   /** Instant of the last credential change; bearer tokens issued before it are rejected */
   credentialsChangedAt?: Date | null;
+  /** TENANT-ONLY. When an administrator ended the person's access; every sign-in and bearer is refused while it is set. */
+  accessEndedAt?: Date | null;
+  /** TENANT-ONLY. The id of the administrator who ended the access. */
+  accessEndedBy?: string | null;
   /** SHA-256 hash of the one-time nonce that authorizes the backup-code acknowledgement step. */
   twoFactorAcknowledgementNonceHash?: string | null;
   /** SHA-256 hash of the one-time nonce that authorizes required-enrollment finalization. */

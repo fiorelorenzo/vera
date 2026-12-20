@@ -10,6 +10,7 @@ In the head the tenant layer is active exactly when the rendered tenant configur
 access:
   owner: owner@example.com           # required: an administrator, and whom older records belong to
   ownerUserId: 64f0c0ffee0000000000abcd   # the owner's id in the head
+  sessionDays: 90                    # days a person stays signed in before signing in again (1 to 365); unset is 90
   agents: central                    # central | personal (below)
   member:                            # the built-in role of everyone in no declared role
     grants: []
@@ -165,6 +166,28 @@ Registration and password reset are off in the head (`ALLOW_REGISTRATION=false`,
 **`oidc` (company sign-in).** There is no password: a reset is refused, and an invite's page names the provider's account and goes to the provider. The invite lets that address in when the installation's allowed domains would not, while it is listed in a role. The account is made by the first sign-in through the provider and takes its head role at the next `veractl apply --class sync --roles`; what the person may do is decided by the file from the first request. The owner is the exception: `veractl auth bind-owner` makes them an administrator of the head once they have signed in ([sign-in.md](sign-in.md)).
 
 The calls are under `/api/tenant/invites` (404 without the tenant layer): `POST /` `{ email, kind: "invite" | "reset" }` makes a link, `GET /` lists, `DELETE /?email=&kind=` stops one, and, with no session and a limit of 30 calls in 10 minutes, `POST /inspect` and `POST /redeem`.
+
+## Ending a person's access
+
+Taking an address out of every role is not the end of a person's access: they fall to the built-in member role and keep their session until their refresh token runs out (`access.sessionDays`, 90 days unless set). **Remove access** in People and roles (the row of a person in a role; `users.manage`, never the owner, never oneself, and only for someone who holds nothing the caller does not hold) ends it the same day, completely. It has its own confirmation, and it is an action, not a staged change.
+
+What it does, in this order (`POST /api/tenant/people/end-access`, `api/server/services/tenantEndAccess.js`):
+
+1. The head marks the account (`accessEndedAt`, and the administrator's id in `accessEndedBy`) and re-dates its credential cutoff in one write. Every place that lets a person in asks the mark: the bearer strategies (so the open tab is refused at its next request, whatever its token says, and a token minted after the end is refused too), the password sign-in, the company sign-in and the one function that mints tokens. An invite link does not get round it: it is the way back, below.
+2. It retires what the account's credentials made with the sequence a password reset uses (`retireCredentials.js`, shared with `config/oidc-accounts.js`): passkeys, refresh sessions, the cutoff, the cached document.
+3. Every machine key of the person is revoked (a key reaches memory, skills, connectors and secrets as the person with no session), and a key whose person is marked answers nothing.
+4. Their pending invite or reset link and, under company sign-in, their authorisation as an invited address are dropped. The pairings they had open are burnt with their machines.
+4b. What they had running stops: the connections they hold open (the inbox stream, an agent stream, the screen bridge) are closed, their running generations are aborted, their push subscriptions and device presence are deleted, their scheduled chats are paused (`enabled: false`; they stay paused when the person is added again, and the person turns them back on) and their agent API keys deleted; the agent API and the remote-agent door treat a marked account as no active principal, so a run in flight is not admitted again. An address that is listed but has no account yet is marked by address (`TenantAccessEnded`), so its first company sign-in is refused until an invite lifts it. A person who holds no role any more but still has an account can be ended too: the guard is "has an account or is listed".
+   Every step after the mark runs even if one fails; the answer then names the failed steps (`code: incomplete`, `ended: true`) and Finish removing repeats all of them.
+5. The Settings service takes the address out of every role and out of the inbox senders that deliver to it, as one change made as the administrator (kind `access`, subject "Access ended: <address>", the actor as the commit's author), applied like any roster change; the head's role sync demotes the account. A sender that is the last one stays, without the address and delivering to the owner (`access.ownerUserId`; the change is refused, in words, when none is recorded), because the features that post an inbox message need one. The owner, self and holds-more checks run under the Settings service's lock, against the file as it is then.
+
+**Not covered:** watches (the watch service) and the public links of artifacts the person published are host-service records the head cannot reach from here; they stay until the owner removes them (Settings, or the artifact's own close). The person's records stay for the owner to reassign: conversations, voices and browser profiles they own, their memory archive. The owner sees them listed as without an owner in People and roles (LOR-1122). Nothing is deleted.
+
+If step 5 fails (the Settings service is down, the file moved) the person is already locked out; the dialog says so and offers Finish removing, and every step is idempotent, so a second run keeps the first time and the first administrator.
+
+**Adding the person again** is the ordinary Add person: the address goes back into a role and the invite link is made. The same account comes back, with its id and so its records: under a password the link sets a new password and clears the mark when it is used; under company sign-in making the invite clears it. A Reset password link is never offered for an ended account. The History entry of the removal has no Undo: undoing only the file would leave the head's half in place.
+
+`access.sessionDays` is the lifetime of the head's refresh token (`REFRESH_TOKEN_EXPIRY`, rendered in milliseconds), a whole number of days from 1 to 365, 90 when unset. `sessionDays` is absolute per session (a refresh does not extend it) and applies only to sessions created after the head restarts on the new value; sessions already open keep their expiry. A person's access token still lasts a day, and removing access does not wait for either. It is under Advanced in People and roles and is a render change (the head is recreated).
 
 ## Adding people to an installation made before the access block
 

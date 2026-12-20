@@ -26,6 +26,7 @@ const {
 } = require('@librechat/api');
 const { updateUser, findUser, isAgentTriggerPrincipalActive } = require('~/models');
 const getLogStores = require('~/cache/getLogStores');
+const { ACCESS_ENDED_MESSAGE, isAccessEnded } = require('~/server/services/accessEnded');
 
 function decodeJwtExpiry(token) {
   try {
@@ -207,6 +208,10 @@ const openIdJwtLogin = (openIdConfig) => {
           return;
         }
 
+        if (user && isAccessEnded(user)) {
+          done(null, false, { message: ACCESS_ENDED_MESSAGE, code: 'ACCESS_ENDED' });
+          return;
+        }
         if (user) {
           return await continueAfterBearerRetirement(
             user,

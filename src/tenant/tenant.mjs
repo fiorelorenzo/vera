@@ -1501,6 +1501,9 @@ const MemberAccessSchema = z
   })
   .strict();
 
+/** How many days a person stays signed in when `access.sessionDays` is not set (the head's refresh token lifetime). */
+export const DEFAULT_SESSION_DAYS = 90;
+
 const AccessSchema = z
   .object({
     // The installation's owner: an administrator who cannot be demoted by a roster, and the user every record made
@@ -1511,6 +1514,10 @@ const AccessSchema = z
     // goes to the devices subscribed under this id. Unset, it is the one user id the tenant's inbox senders name when
     // there is exactly one (`scope.mjs`, `ownerUserIdOf`).
     ownerUserId: nonEmpty().optional(),
+    // How many days a person stays signed in before signing in again: the lifetime of the refresh token the head hands out at sign-in
+    // (`REFRESH_TOKEN_EXPIRY`). Unset, `DEFAULT_SESSION_DAYS`. A shorter lifetime narrows what a lost phone or a leaver's forgotten session can
+    // do; ending a person's access (People and roles) revokes their sessions at once whatever this is.
+    sessionDays: z.number().int().min(1).max(365).optional(),
     // Where agents are made. `central` (the default): the voices, edited in Settings only; nobody builds an agent in
     // the head, an administrator included. `personal`: the roles whose sections hold `agents` also build their own, beside the
     // voices; a synced voice is never editable there.

@@ -93,4 +93,77 @@ router.get('/memory-counts', async (req, res) => {
   }
 });
 
+const SETTINGS_AUDIENCE = 'settings';
+const SETTINGS_TIMEOUT_MS = 60_000;
+
+/** Read per request, as `tenantSettings.js` does: the deployment's env, and a test flips it. */
+function settingsUpstream() {
+  const base = (process.env.TENANT_SETTINGS_URL ?? '').trim().replace(/\/+$/, '');
+  const key = (process.env.TENANT_SETTINGS_API_KEY ?? '').trim();
+  return base === '' || key === '' ? null : { base, key };
+}
+
+/**
+ * POST /end-access   `users.manage`, never the owner, never oneself   { email }
+ *
+ * Ends a person's access completely (`docs/multi-user.md`, "Ending a person's access"): the head's half first (`tenantEndAccess.js`: the
+ * account is marked, every session, passkey and machine key retired, their links dropped), so the person is refused from the next request
+ * on; then the Settings service takes the address out of the rosters and the inbox senders as a change of its own, which is what History
+ * shows (who, when, what). Answers `{ ended: true, email, settings: { unchanged, job } }`. When the second half fails the person is
+ * already locked out: the answer is that status with `ended: true`, and asking again finishes the file (every step is idempotent).
+ */
+router.post('/end-access', express.json({ limit: '2kb' }), async (req, res) => {
+  const email = typeof req.body?.email === 'string' ? req.body.email : '';
+  const upstream = settingsUpstream();
+  if (upstream == null) {
+    return res.status(404).json({ code: 'not_found' });
+  }
+  try {
+    const { defaultEndAccess } = require('~/server/services/tenantEndAccess');
+    const done = await defaultEndAccess().end({ actor: req.user, email });
+    if (!done.ok) {
+      return res.status(done.status).json({ code: done.code });
+    }
+    const { identityHeaders } = require('~/server/services/tenantIdentity');
+    let response;
+    try {
+      response = await fetch(`${upstream.base}/v1/people/end-access`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${upstream.key}`,
+          ...identityHeaders(req.user, { aud: SETTINGS_AUDIENCE }),
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ email: done.email }),
+        signal: AbortSignal.timeout(SETTINGS_TIMEOUT_MS),
+      });
+    } catch (error) {
+      logger.error(
+        `[tenant-people] end-access: the Settings service did not answer: ${error.message}`,
+      );
+      return res.status(502).json({ code: 'settings_unreachable', ended: true, email: done.email });
+    }
+    const settings = await response.json().catch(() => null);
+    if (!response.ok) {
+      return res
+        .status(response.status)
+        .json({ code: settings?.code ?? 'settings_failed', ended: true, email: done.email });
+    }
+    if (done.failures?.length > 0) {
+      // Locked out, but a step after the mark failed: the page offers Finish removing, which repeats every step.
+      return res.status(500).json({
+        code: 'incomplete',
+        ended: true,
+        email: done.email,
+        failures: done.failures,
+        settings,
+      });
+    }
+    return res.json({ ended: true, email: done.email, machines: done.machines, settings });
+  } catch (error) {
+    logger.error(`[tenant-people] end-access: ${error.message}`);
+    return res.status(500).json({ code: 'failed' });
+  }
+});
+
 module.exports = router;

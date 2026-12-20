@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url";
 import { normalizeClientLocale } from "./client-locales.mjs";
 import { textIn, tenantTextsOf } from "./tenant-text.mjs";
 import { faceConfigOf } from "../tenant/face-config.mjs";
-import { OIDC_SESSION_SECRET_REF, SETTINGS_CREDENTIAL, oidcIssuer } from "../tenant/tenant.mjs";
+import { DEFAULT_SESSION_DAYS, OIDC_SESSION_SECRET_REF, SETTINGS_CREDENTIAL, oidcIssuer } from "../tenant/tenant.mjs";
 import { oidcButtonLabel } from "./oidc-label.mjs";
 import { isBrowserMount } from "../../guard/gated-tools.mjs";
 import { ensureBrowserGateKey, BROWSER_GATE_KEY_ENV } from "../secrets/browser-gate-key.mjs";
@@ -258,6 +258,8 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     // Only read inside the `timezone` block below, which renders only when the tenant names one.
     timezone: tenant.locale.timezone ?? "",
     domain: `https://${tenant.domain}`,
+    // The head reads `REFRESH_TOKEN_EXPIRY` in milliseconds.
+    refreshTokenExpiry: String((tenant.access.sessionDays ?? DEFAULT_SESSION_DAYS) * 24 * 60 * 60 * 1000),
     allowEmailLogin: String(emailOnly),
     allowSocialLogin: String(!emailOnly),
     // SSO auto-provisions a new user on first sign-in (nobody signs up by hand for a
