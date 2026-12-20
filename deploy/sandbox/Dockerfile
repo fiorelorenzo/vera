@@ -4,7 +4,7 @@
 #   docker build -t vera-sandbox -f deploy/sandbox/Dockerfile .                      # the base image
 #   docker build --target chrome -t vera-sandbox-chrome -f deploy/sandbox/Dockerfile .   # the same with headless Chrome, which an administrator turns on (`sandbox.chrome`)
 #
-# Contents: Python 3 with uv and pandas, numpy, requests and openpyxl; Node 26 with npm and pnpm; a compiler toolchain, git, curl, jq, sqlite3, pandoc, ffmpeg,
+# Contents: Python 3 with uv and pandas, numpy, requests, openpyxl, matplotlib (headless, Agg), xlsxwriter, xlrd, python-docx, pillow, pypdf and pdfplumber, so a chart or a document needs no install; Node 26 with npm and pnpm; a compiler toolchain, git, curl, jq, sqlite3, pandoc, ffmpeg,
 # poppler-utils and fonts. The pip, uv and npm caches follow HOME (`sandbox-entry`), which a run mounts from the person's own home. A run has no network interface: where the installation runs the
 # sandbox egress service the entry pipes 127.0.0.1:3128 to the person's own socket (`egress-forward.mjs`) and sets the proxy variables, so pip, npm, curl and git reach public sites through it. A run that
 # was given keys (`secrets` of the run tool) also has `vera-lease`, which leases them through a second socket of the same directory (127.0.0.1:3129).
@@ -36,7 +36,8 @@ ENV PATH=/opt/venv/bin:$PATH \
     VIRTUAL_ENV=/opt/venv \
     UV_PYTHON=/opt/venv/bin/python \
     UV_LINK_MODE=copy \
-    PYTHONDONTWRITEBYTECODE=1
+    PYTHONDONTWRITEBYTECODE=1 \
+    MPLBACKEND=Agg
 
 COPY deploy/sandbox/sandbox-entry /usr/local/bin/sandbox-entry
 COPY deploy/sandbox/egress-forward.mjs /usr/local/lib/vera/egress-forward.mjs
