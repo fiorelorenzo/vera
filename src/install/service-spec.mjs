@@ -5,6 +5,7 @@ import { posix } from "node:path";
 import { SERVICE_FEATURE, mergeValues } from "../tenant/service-values.mjs";
 import { API_KEY_FILE, MANAGEMENT_KEY_FILE } from "../providers/subscription-proxy.mjs";
 import { credentialOf, providerOfRef, serviceModelRef } from "../providers/model-providers.mjs";
+import { bedrockCredentialRef } from "../secrets/bedrock-credentials.mjs";
 import { MEMORY_GATE_KEY_FILE } from "../services/memory-gate/gate-key.mjs";
 import { GWS_IMAGE, HOSTED_PROFILES, OPENWA_IMAGE, OPENWA_PORT, TELEGRAM_IMAGE, TELEGRAM_PORT, hostedOf } from "../tenant/hosted-servers.mjs";
 import { SCHEDULES } from "./schedule.mjs";
@@ -229,12 +230,15 @@ export function credentialEntriesOf(name, tenant) {
 /** The credential files (relative to the tenant's credential directory) a service is given: refs that resolve to a plain file name, and fixed names. */
 export function credentialFilesOf(name, tenant) {
   const wanted = SERVICE_CREDENTIALS[name]?.(tenant) ?? [];
+  // A bedrock provider's credential is the long AWS key, which only the secrets broker opens: whatever name it has and whatever helper above would hand that name to a service, no service is given it.
   const files = new Set();
   for (const entry of wanted) {
     if (typeof entry === "object") { files.add(entry.file); continue; }
     const ref = tenant.credentials[entry];
     if (typeof ref === "string") files.add(ref);
   }
+  const longKey = tenant.credentials?.[bedrockCredentialRef(tenant)];
+  if (typeof longKey === "string") files.delete(longKey);
   return [...files].sort();
 }
 

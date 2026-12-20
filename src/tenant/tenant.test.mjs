@@ -484,9 +484,13 @@ test("a bedrock provider may name a credential, and with none it keeps the insta
 
 test("a bedrock credential needs the Settings service (the broker), a name the head's AWS clients do not read, and a provider of its own", () => {
   assert.throws(() => loadExample((t) => withBedrockCredential(t, "BEDROCK_AWS", { settings: false })), /names a credential, which the secrets broker exchanges.*features\.settings/);
-  for (const name of ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_PROFILE", "BEDROCK_AWS_ACCESS_KEY_ID", "BEDROCK_AWS_BEARER_TOKEN"]) {
-    assert.throws(() => loadExample((t) => withBedrockCredential(t, name)), /a name the head's AWS clients read as a key of their own/, name);
+  // Not a name the head's AWS clients, the installation or a service reads for something else: a service that is handed `ANTHROPIC_API_KEY` or a bearer would be handed the long AWS key.
+  for (const name of ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_PROFILE", "BEDROCK_AWS_ACCESS_KEY_ID", "BEDROCK_AWS_BEARER_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_ENDPOINT_URL", "DISPATCH_API_KEY", "SETTINGS_API_KEY", "bedrock_aws"]) {
+    assert.throws(() => loadExample((t) => withBedrockCredential(t, name)), /a bedrock credential is the long AWS key, so it is named BEDROCK_ or CONN_/, name);
   }
+  assert.equal(loadExample((t) => withBedrockCredential(t, "CONN_AWS_PROD")).models.providers[0].credential, "CONN_AWS_PROD");
+  // Nor one a server, a sender or a worker already uses.
+  assert.throws(() => loadExample((t) => { withBedrockCredential(t, "BEDROCK_AWS"); t.servers[0].auth = { kind: "header", header: "Authorization", scheme: "Bearer", ref: "BEDROCK_AWS" }; }), /shares the credential "BEDROCK_AWS" with a server, a sender or a worker/);
   assert.throws(
     () => loadExample((t) => { const claude = t.models.providers[0]; withBedrockCredential(t, "ANTHROPIC_API_KEY"); t.models.providers.push(claude); }),
     /shares the credential "ANTHROPIC_API_KEY" with another provider/,
