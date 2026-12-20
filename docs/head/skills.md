@@ -113,7 +113,7 @@ The head's Skills page lists everything that reaches the signed-in person (the p
   handlers, `libraryPage.list`) is joined by name, for the skills whose `sourceMetadata.person` is set, with `GET /skills` of the library (one
   query shared by every row, the detail and the rules). A search (the page's, to the server), an origin filter (All, Yours, Your agents',
   Learned, Team, Product, External: `originOf` in `library/model.ts`, from the library's `origin` for the person's skills and from
-  `classifySkill` for the others) and a destination filter (Everywhere, Voices, Machines' agents and one chip per connected machine, from
+  `classifySkill` for the others) and a destination filter (Everywhere, Voices, Machine agents and one chip per connected machine, from
   `GET /api/machines`, a disconnected machine left out: `reaches`); both are chips (`library/Chips.tsx`, native radios under one name, wrapped: one tab stop and the arrow keys) and work over the loaded rows, so the list keeps loading pages while one is on. A row shows the origin as a neutral tag and where the skill arrives in words
   (`library/words.ts`: "Voice Vera", "Machine agents · only on laptop", "Voices and machine agents"); a product skill's reach is its tree's
   (`readersOf`), the team's is every voice. Order: yours, your agents', learned, external, the team's, the product's. Nothing is said by

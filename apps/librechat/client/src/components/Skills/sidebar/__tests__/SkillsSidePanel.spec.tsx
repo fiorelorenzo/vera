@@ -146,14 +146,14 @@ describe('the Skills page’s list', () => {
     const row = (name: string) => screen.getByLabelText(name);
     expect(row('paying-f24-from-fiscozen')).toHaveTextContent('Yours');
     expect(row('speeding-up-slow-ci')).toHaveTextContent("Your agents'");
-    expect(row('speeding-up-slow-ci')).toHaveTextContent('Coding agents · only on devbox');
+    expect(row('speeding-up-slow-ci')).toHaveTextContent('Machine agents · only on devbox');
     expect(row('drafting-gmail-replies')).toHaveTextContent('Learned from a chat');
     expect(row('wrangler')).toHaveTextContent('External · cloudflare');
-    expect(row('wrangler')).toHaveTextContent('Coding agents');
+    expect(row('wrangler')).toHaveTextContent('Machine agents');
     expect(row('our-release-notes')).toHaveTextContent('Team');
     expect(row('filing-linear-issues')).toHaveTextContent('Product');
-    expect(row('filing-linear-issues')).toHaveTextContent('Voices and coding agents');
-    expect(row('opening-a-pull-request')).toHaveTextContent('Coding agents');
+    expect(row('filing-linear-issues')).toHaveTextContent('Voices and machine agents');
+    expect(row('opening-a-pull-request')).toHaveTextContent('Machine agents');
   });
 
   it('filters by origin, each of the seven', async () => {
@@ -195,7 +195,7 @@ describe('the Skills page’s list', () => {
     expect(chips(screen.getByRole('radiogroup', { name: 'Where the skills arrive' }))).toEqual([
       'Everywhere',
       'Voices',
-      'Coding agents',
+      'Machine agents',
       'devbox',
       'portatile',
     ]);
@@ -209,7 +209,7 @@ describe('the Skills page’s list', () => {
       'proposing-transcript-actions',
     ]);
 
-    fireEvent.click(destination('Coding agents'));
+    fireEvent.click(destination('Machine agents'));
     expect(names()).toEqual([
       'speeding-up-slow-ci',
       'wrangler',
@@ -232,7 +232,7 @@ describe('the Skills page’s list', () => {
     renderPanel();
     await waitFor(() => expect(names()).toHaveLength(8));
     fireEvent.click(origin('Team'));
-    fireEvent.click(destination('Coding agents'));
+    fireEvent.click(destination('Machine agents'));
     expect(screen.getByText('No skill matches these filters.')).toBeInTheDocument();
   });
 
@@ -360,7 +360,7 @@ describe('the Skills page’s list', () => {
     ]);
     expect(
       chips(screen.getByRole('radiogroup', { name: 'Dove arrivano le skill' })).slice(0, 3),
-    ).toEqual(['Ovunque', 'Voci', 'Agenti di codice']);
+    ).toEqual(['Ovunque', 'Voci', 'Agenti delle macchine']);
   });
 
   it('keeps no heading and keeps paging whatever the filter', () => {

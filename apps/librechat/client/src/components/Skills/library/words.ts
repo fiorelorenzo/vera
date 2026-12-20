@@ -18,7 +18,7 @@ export const originTag = (localize: Localize, origin: Origin): string =>
   localize(ORIGIN_TAG[origin.key], { source: origin.source ?? '' });
 
 /**
- * Where a skill arrives, in words: "Voice Vera", "Coding agents · only on devbox", "Voices and coding agents". `voices` all of the tenant's
+ * Where a skill arrives, in words: "Voice Vera", "Machine agents · only on devbox", "Voices and machine agents". `voices` all of the tenant's
  * (or the `'all'` of a product skill) is "Voices" and a named few are named.
  */
 export function reachWords(localize: Localize, reach: Reach, directory: Directory): string {

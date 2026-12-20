@@ -219,7 +219,7 @@ pages of that API.
 
 The head's own **Skills page** lists everything that reaches the person: each row has an origin tag (Yours, Your agents', Learned
 from a chat, External, Team, Product) and where the skill arrives in words, and a search, an origin filter and a destination filter (Everywhere,
-Voices, Machines' agents, one per machine) narrow it. The always-on rules and the agents' proposals are the pinned first entry, with a badge counting
+Voices, Machine agents, one per machine) narrow it. The always-on rules and the agents' proposals are the pinned first entry, with a badge counting
 the open proposals. A skill's detail says who wrote it and who changed it last, has an "Arriva a" box that writes the audience route, and "Storia" with an
 undo for each change of the person's library (`docs/head/skills.md`, "The Skills page: everything that reaches the person"). A person never sees another person's skill. A **personal skill cannot take the name of a built-in or team skill**: the product's and the team's directories load
 first, so it would sit next to the other and be read as either; the head refuses it at create, import and rename, with the team's own
