@@ -43,6 +43,7 @@ import { SECRET_NAME, SecretSchema, entryProblems } from "../secrets/secret-sche
 import { ACCOUNT_ID, CREDENTIAL_FILE_NAME, GWS_USER_SERVER_PORT, OPENWA_PORT, TELEGRAM_PORT, hostedOf, portOf } from "./hosted-servers.mjs";
 import { unpinnedStdioPackage } from "../shared/stdio-pin.mjs";
 import { BEDROCK_CREDENTIAL_NAME, FORBIDDEN_HEAD_AWS } from "../secrets/bedrock-credentials.mjs";
+import { ATTESTABLE_KINDS, RESIDENCY_VALUES, residencyIssues } from "../providers/residency.mjs";
 import { KIND_SPEC, NATIVE_SEARCH_KINDS, PROVIDER_ID_PATTERN, PROVIDER_KINDS, RESERVED_ENDPOINT_NAMES, SUBSCRIPTION_SERVICES, credentialOf, endpointOf, libreChatProviderName, rendersBuiltInAnthropic, providerOfRef, splitModelRef } from "../providers/model-providers.mjs";
 import { ALL_MODELS, normalizeWho, roleNameOf, whoKind } from "../providers/model-grants.mjs";
 
@@ -336,7 +337,7 @@ const ProviderSchema = z
     service: z.enum(SUBSCRIPTION_SERVICES).optional(),
     baseURL: z.string().url().optional(),
     // bedrock picks the AWS region (and, via an `eu.`/`us.`/`global.` cross-region inference profile prefix on each model id,
-    // the residency of the profile itself); vertex picks the Google Cloud location.
+    // the residency of the profile itself, which `models.residency: eu` then enforces); vertex picks the Google Cloud location.
     region: nonEmpty().optional(),
     // Bedrock only: the Converse API guardrail applied on every call.
     guardrail: BedrockGuardrailSchema.optional(),
@@ -344,6 +345,9 @@ const ProviderSchema = z
     // Explorer; `buildBedrockExtras` maps every model id of this provider to this one ARN.
     inferenceProfileArn: nonEmpty().optional(),
     models: z.array(ProviderModelSchema).min(1),
+    // `openai-compatible` only: the operator's written statement of where this endpoint runs and on what terms. Under `models.residency: eu`
+    // it is what lets such an endpoint load, since the file cannot show where it is (`residency.mjs`); the doctor lists it.
+    residencyAttestation: nonEmpty().optional(),
     // Who may use this key and with which models: `[{ who, models }]` (`model-grants.mjs`). `who` is an email, `role:<name>` or
     // `role:member`; `models` are ids this provider lists, or `*` (the default). Not for a `subscription` provider, whose people are given
     // on each of its accounts (the Accounts API). An administrator may use every model of every key; the role model lists
@@ -362,6 +366,7 @@ const ProviderSchema = z
     if (spec.baseURL === "refused" && provider.baseURL) bad(["baseURL"], `${label} does not take a baseURL`);
     if (spec.region === "required" && !provider.region) bad(["region"], `${label} requires a region`);
     if (spec.region === "refused" && provider.region) bad(["region"], `${label} does not take a region`);
+    if (provider.residencyAttestation !== undefined && !ATTESTABLE_KINDS.includes(provider.kind)) bad(["residencyAttestation"], `${label} does not take a residencyAttestation (only ${ATTESTABLE_KINDS.join(", ")}: the other kinds' residency is read from their region and model ids)`);
     if (spec.credential === null && !spec.needsCredential && !spec.optionalCredential && provider.credential) bad(["credential"], `${label} takes no credential`);
     if (provider.grants !== undefined && provider.kind === "subscription") bad(["grants"], `${label} takes no grants: a plan's people are given on each of its accounts, in Settings`);
     const granted = new Set();
@@ -418,6 +423,8 @@ const ModelServicesSchema = z
 
 const ModelsSchema = z
   .object({
+    // `eu`: every provider must keep the prompts in the EU (`residency.mjs`), and the load refuses the ones that cannot, services included.
+    residency: z.enum(RESIDENCY_VALUES).optional(),
     providers: z.array(ProviderSchema).min(1),
     routing: ModelRoutingSchema,
     defaults: ModelDefaultsSchema,
@@ -428,6 +435,11 @@ const ModelsSchema = z
   .superRefine((models, ctx) => {
     const bad = (path, message) => ctx.addIssue({ code: "custom", path, message });
     const ids = new Set();
+    // A residency tenant refuses a provider that can leave the EU. Every service model (research, memory, skills, translation, titles, ...)
+    // is a model of some provider, so refusing the provider refuses the service on it; web research has no EU provider, so it stays unavailable.
+    if (models.residency === "eu") {
+      for (const [index, provider] of models.providers.entries()) for (const issue of residencyIssues(provider)) bad(["providers", index, ...issue.path], issue.message);
+    }
     for (const [index, provider] of models.providers.entries()) {
       if (ids.has(provider.id)) bad(["providers", index, "id"], `two providers share the id "${provider.id}"`);
       ids.add(provider.id);
