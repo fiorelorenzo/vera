@@ -49,17 +49,36 @@ export type HistoryEntry = {
 /** The history's largest page: a skill's history shorter than this is the whole of it. */
 export const HISTORY_MAX = 100;
 
-export type Proposal = {
+type ProposalBase = {
   id: string;
-  /** `rules/<file>` or `machines/<id>/notes.md`. */
-  target: string;
-  before: string;
-  after: string;
   why: string;
   by: string;
   createdAt: string;
   state: 'open' | 'approved' | 'refused';
 };
+
+/** A change to the always-on text: a yes applies it. */
+export type TextProposal = ProposalBase & {
+  kind?: undefined;
+  /** `rules/<file>` or `machines/<id>/notes.md`. */
+  target: string;
+  before: string;
+  after: string;
+};
+
+/**
+ * What the learner asks the person to change in a tool it cannot change itself (a file of a voice's workspace, or of a skill someone else owns):
+ * the voice, the file, what a run had to patch by hand and the change to make. The file is not in the library, so a yes only records it.
+ */
+export type ToolProposal = ProposalBase & {
+  kind: 'tool';
+  voice: string;
+  file: string;
+  patch: string;
+  change: string;
+};
+
+export type Proposal = TextProposal | ToolProposal;
 
 export const RULE_FILES = ['profile', 'rules', 'writing'] as const;
 export type RuleFile = (typeof RULE_FILES)[number];

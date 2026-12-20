@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { answer, entry, makeWorld } from 'test/skillsLibrary';
 import type { World } from 'test/skillsLibrary';
+import type { TextProposal } from '../model';
 import RulesView from '../RulesView';
 
 jest.mock('~/hooks', () => {
@@ -160,13 +161,45 @@ describe('the always-on rules in the Skills page', () => {
 
   it('names a proposal for a machine’s notes by the machine', async () => {
     world.proposals[0] = {
-      ...world.proposals[0],
+      ...(world.proposals[0] as TextProposal),
       target: 'machines/devbox/notes.md',
       by: 'run:u1/abc',
     };
     show();
     const card = await screen.findByRole('article', { name: 'Proposal for Notes of devbox' });
     expect(card).toHaveTextContent('Proposed by an assignment');
+  });
+
+  it('shows a tool fix by its file, the patch the run made and the change to make, and its yes only records it', async () => {
+    world.proposals = [
+      {
+        id: '0123456789ab',
+        kind: 'tool',
+        voice: 'chat',
+        file: 'tools/make-caption.js',
+        patch: 'rewrote tmp/caption.txt: text.replace("#rental", "#garage")',
+        change:
+          'Pick the hashtags from the kind of listing, and stop with a message for a kind it has none for.',
+        why: 'the voice replaced the tags by hand',
+        by: 'learner:u1/chat',
+        createdAt: new Date(Date.now() - 3_600_000).toISOString(),
+        state: 'open',
+      },
+    ];
+    show();
+    const card = await screen.findByRole('article', {
+      name: 'Proposal to fix tools/make-caption.js',
+    });
+    expect(card).toHaveTextContent('Proposed from a chat, 1 hour ago');
+    expect(card).toHaveTextContent('tools/make-caption.js');
+    expect(card).toHaveTextContent('text.replace("#rental", "#garage")');
+    expect(card).toHaveTextContent('Pick the hashtags from the kind of listing');
+    expect(within(card).queryByRole('button', { name: 'Apply' })).not.toBeInTheDocument();
+    fireEvent.click(within(card).getByRole('button', { name: 'I changed it' }));
+    await waitFor(() => expect(writes('POST')).toHaveLength(1));
+    expect(writes('POST')[0].url).toBe('/api/tenant/library/proposals/0123456789ab');
+    expect(writes('POST')[0].body).toMatchObject({ decision: 'approve' });
+    expect(await screen.findByText(/No proposal is waiting/)).toBeInTheDocument();
   });
 
   it('opens on the rules when no proposal waits, and says so on the proposals tab', async () => {

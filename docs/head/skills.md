@@ -137,7 +137,7 @@ The head's Skills page lists everything that reaches the signed-in person (the p
   then tabs: Proposals (with the count), Who you are (`profile.md`), Rules (`rules.md`), How to write (`writing.md`) and one per connected
   machine (its notes). It opens on the proposals when some wait and on the rules otherwise, and keeps the tab once it has landed; the tab is
   `?tab=` in the address. A proposal card (`ProposalCard.tsx`) says who proposed it and when, which text, the reason in the agent's words and a line diff of
-  before and after (`lineDiff`, a longest common subsequence by line), with "Applica" and "Rifiuta"; the service applies a yes in the same commit
+  before and after (`lineDiff`, a longest common subsequence by line), with "Applica" and "Rifiuta"; a tool fix the learner opened (`kind: 'tool'`, `ToolFixCard`) shows instead the file, the patch a run made by hand and the change to make, with "L'ho cambiato" and "Scarta", which only record the answer; the service applies a yes in the same commit
   only if the text it replaces is still in the file exactly once, and the card shows its refusal when it is not. Each file tab (`TextEditor.tsx`) is an
   editor with Save (a rules file's `PUT /rules/<file>`, a machine's `PUT /machines/<id>/notes`) and its history (`GET /history?file=<target>&limit=10`: the commits that touched
   that file, an approved proposal's among them, which the service finds by path and names with a `Target` trailer). A role without `skills.create` reads and decides nothing.

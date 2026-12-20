@@ -10,12 +10,13 @@
 //     voice alone (never the coding agents), it never widens one, and it changes or deletes only a skill it learned itself
 //     (`origin: learned`): what the person wrote is theirs. A daily change budget bounds the damage of a bad night.
 //   - WHAT IT LEAVES BEHIND: a commit per change with the conversation id and its own reason,
-//     and a line in the learner log for every reflection, including "nothing worth keeping", and a note for the person when the fix of what
+//     and a line in the learner log for every reflection, including "nothing worth keeping", and a proposal for the person when the fix of what
 //     it found is not its to make.
 //   - A TOOL THAT HAD TO BE PATCHED: a voice that ran a tool of its skill and then corrected the output by hand is a lesson that will recur (the next
 //     run patches the same thing again). The prompt carries what code found of it (`patches.mjs`); a file of a skill it may edit is fixed in that
 //     skill, under the same lint, budget, commit and undo as any edit; a tool it cannot reach (the voice's workspace, a skill the person wrote)
-//     becomes an instruction of a learned skill that has the voice fix the tool first, and a note to the person.
+//     becomes a proposal for the person that names the voice, the file, what the run patched and the change to make (`propose_tool_fix`), never
+//     a standing instruction of a skill, which the next run would carry out as a patch of its own.
 //
 // Most reflections end with `learned: false`, which is correct: a lesson that will not recur,
 // or that no rule could be violated against, is not a skill.
@@ -54,9 +55,10 @@ A skill is worth writing only when ALL of these hold:
 - The lesson will recur: a procedure that worked, a trap that cost time, a preference the user stated, how a tool really behaves. Not a one-off fact of this conversation, not one specific ticket, person or date.
 - A rule in it could be violated. "Read X before doing Y" is a rule. "Be careful with Y" is not. If you cannot state the rule in one sentence, write nothing.
 - It comes from evidence in THIS conversation: a correction the user gave, something that failed and was fixed, a multi-step procedure that worked. Not from your general knowledge.
+- A request is not a rule. A person asking for something, or asking who should choose, decide or do it (the voice or the person), is not evidence of a behaviour skill: write one only when the person states the rule itself (always, never, from now on) or corrects a behaviour that Vera showed.
 Saying that nothing was worth keeping is the right answer most of the time. Call finish with learned=false and one line of why.
 
-A tool that had to be patched is the exception to "a rule that could be violated": see the last section, and write it even when no rule is at stake.
+A tool that had to be patched is the exception to "a rule that could be violated": see the last section, and act on it even when no rule is at stake.
 
 Edit beats create. Read the list of existing skills first. If one covers the trigger, read it and edit it. Two skills on the same trigger compete and one of them never loads. If a skill you were shown is wrong, out of date, or contradicted by this conversation, fix or delete it.
 
@@ -72,12 +74,12 @@ How to write one:
 - Do not narrate the conversation. Do not record what Vera already does by default.
 
 When a voice patched what its own tool produced:
-The voice ran a tool of its skill (a script of a skill, or a tool file in the voice's workspace) and then corrected the output by hand: a one-off script or an edit over the file it wrote, text removed or added, something stretched, cropped or trimmed to fit. The next run will patch the same thing again, so this is worth keeping whatever the size of the patch, and the cause is the tool or its skill, not the output. An example: a caption tool that writes one fixed hashtag set for every kind of listing, and a run that rewrites the tags each time. A tool that was handed an item it cannot fit (a picture too small for its slot, a kind of item its template does not cover) must say so and stop, not stretch or guess: when the evidence is a tool that went on producing something wrong, state that refusal as the fix.
+The voice ran a tool of its skill (a script of a skill, or a tool file in the voice's workspace such as tools/<file>) and then corrected the output by hand: a one-off script or an edit over the file it wrote, text removed or added, something stretched, cropped or trimmed to fit, or the voice saying it fixed the output. The next run will patch the same thing again, so this is worth acting on whatever the size of the patch, and the cause is the tool or its skill, not the output. An example: a caption tool that writes one fixed hashtag set for every kind of listing, and a run that rewrites the tags each time. A tool that was handed an item it cannot fit (a picture too small for its slot, a kind of item its template does not cover) must say so and stop, not stretch or guess: when the evidence is a tool that went on producing something wrong, state that refusal as the fix.
 The lines under "Possible patches" in the conversation message are found by code from tool names and paths. They can be wrong, and they can miss one; the transcript decides.
 - The tool is a file of a skill you were shown that you may change (a learned skill of this voice; read_skill lists its files, scripts included): edit that file with edit_skill (file: scripts/<name>, or the path read_skill shows) so a rerun needs no patch. Smallest change, existing structure kept.
-- The tool is a file of the voice's own workspace, which you cannot reach, or the skill that owns the tool is the person's own, the team's or the product's, which you cannot change: write or edit a learned skill of this voice that tells the voice, as its first step, to fix the tool file itself before running it. Name the file and give the exact change in one or two sentences (what is wrong and what it must do instead). Phrase it so it is harmless once the file is already fixed (look at the file first). Never paste the one-off patch code into the skill. Do not write a second skill when one you may change already covers the trigger: edit it.
-- When the fix is not yours to make (any case but the first), also pass note_for_person to finish: one or two plain sentences saying which tool got what wrong, so the person can change it at its source. Never put addresses, names of third parties or credentials in it.
-- A patch that was a one-time choice for this item (the person asked for exactly that) is not a defect: write nothing.
+- Any other tool (a file of the voice's own workspace, which you cannot reach, or a file of a skill the person wrote, the team or the product owns): call propose_tool_fix. file is the tool's path as the conversation names it (tools/make-caption.js, or skills/<name>/scripts/<file>), patch quotes the part of the transcript that shows what the run had to change by hand (short, in your own selection of the lines, not the whole one-off script), and change says in one or two sentences what is wrong in the file and what it must do instead. The person reads it and the change is made at the source.
+- Never turn the patch into a skill: no instruction such as "drop the tags that do not fit", "check the output and fix it" or "fix the tool first" in a learned skill, because it makes every later run repeat the patch by hand. Do not write a second skill for a tool a skill you may change already covers: edit its file.
+- A patch that was a one-time choice for this item (the person asked for exactly that) is not a defect: write and propose nothing.
 
 A write can be refused with a list of problems. Read them, fix the input, and try again. When you are done, call finish.`;
 
@@ -124,19 +126,35 @@ const TOOLS = [
     input_schema: { type: "object", properties: { name: { type: "string" }, why: { type: "string" } }, required: ["name", "why"] },
   },
   {
+    name: "propose_tool_fix",
+    description: "Propose to the person the fix of a tool that a voice had to patch by hand and that you cannot change (a file of the voice's workspace, or of a skill the person, the team or the product owns). The person sees it among the proposals of their skills page. It changes nothing by itself. For a tool file of a skill you may change, use edit_skill instead.",
+    input_schema: {
+      type: "object",
+      properties: {
+        file: { type: "string", description: "The tool's path as the conversation names it, for example tools/make-caption.js, or skills/<name>/scripts/<file>" },
+        patch: { type: "string", description: "What the run had to change by hand, quoted from the conversation: the few lines that show it, at most 1500 characters" },
+        change: { type: "string", description: "What is wrong in the file and what it must do instead, one or two sentences; a tool that cannot fit its item must say so and stop" },
+        why: { type: "string", description: "One sentence: what in this conversation shows the tool needs it" },
+      },
+      required: ["file", "patch", "change", "why"],
+    },
+  },
+  {
     name: "finish",
-    description: "End this pass. learned=true only if you changed a skill.",
+    description: "End this pass. learned=true only if you changed a skill; a proposal for the person does not count.",
     input_schema: {
       type: "object",
       properties: {
         learned: { type: "boolean" },
         summary: { type: "string", description: "One line" },
-        note_for_person: { type: "string", description: "Only when a voice patched the output of a tool you could not fix yourself: one or two sentences for the person naming the tool and what it got wrong. The person reads it in the history of their skills." },
       },
       required: ["learned", "summary"],
     },
   },
 ];
+
+/** The review pass reorganises a catalog: it has no conversation to quote, so it has no proposal to make. */
+const REVIEW_TOOLS = TOOLS.filter((t) => t.name !== "propose_tool_fix");
 
 /**
  * @param {object} deps
@@ -230,10 +248,11 @@ export function createLearner({ store, mongo, complete, voices, agentIds, config
   // --- the model loop -------------------------------------------------------------------------
 
   /** Runs one tool-using pass and returns what it did. `actor` fixes what the model may touch. */
-  async function runPass({ system, prompt, lib, actor, meta, maxTurns = cfg.maxTurns }) {
+  async function runPass({ system, prompt, lib, actor, meta, maxTurns = cfg.maxTurns, tools = TOOLS }) {
     const messages = [{ role: "user", content: prompt }];
     const actions = [];
-    let outcome = { learned: false, summary: "the pass ended without a decision", note: "" };
+    const proposals = [];
+    let outcome = { learned: false, summary: "the pass ended without a decision" };
     let inputTokens = 0;
     let outputTokens = 0;
 
@@ -252,8 +271,23 @@ export function createLearner({ store, mongo, complete, voices, agentIds, config
       }
     };
 
+    /** A proposal to the person costs a change of the day's budget, like any change the pass makes, and is made once for one conversation and file. */
+    const propose = async (input) => {
+      if (state.mutationsToday >= cfg.maxMutationsPerDay) return `REFUSED: the daily change budget (${cfg.maxMutationsPerDay}) is spent; stop and call finish.`;
+      try {
+        const result = await lib.proposals.createToolFix({ file: input.file, patch: input.patch, change: input.change, why: input.why, ref: `tool-fix:${meta.conversationId}:${String(input.file ?? "").trim()}` }, actor);
+        if (!result.created) return `OK: the person already has a proposal for ${result.file} from this conversation (${result.state})`;
+        state.mutationsToday += 1;
+        proposals.push({ id: result.id, file: result.file });
+        return `OK: proposal ${result.id} for ${result.file} is open for the person`;
+      } catch (err) {
+        if (err instanceof SkillError) return `REFUSED: ${err.message}\n- ${err.problems.join("\n- ")}`;
+        throw err;
+      }
+    };
+
     for (let turn = 0; turn < maxTurns; turn += 1) {
-      const response = await complete({ system, messages, tools: TOOLS, maxTokens: 6000 });
+      const response = await complete({ system, messages, tools, maxTokens: 6000 });
       inputTokens += response.usage.inputTokens;
       outputTokens += response.usage.outputTokens;
       const uses = response.content.filter((b) => b.type === "tool_use");
@@ -280,8 +314,10 @@ export function createLearner({ store, mongo, complete, voices, agentIds, config
             text = await mutate("edit", () => lib.edit({ name: input.name, file: input.file || undefined, oldText: input.old_text, newText: input.new_text }, actor, { ...meta, why: input.why }));
           } else if (use.name === "delete_skill") {
             text = await mutate("delete", () => lib.remove(String(input.name ?? ""), actor, { ...meta, why: input.why }));
+          } else if (use.name === "propose_tool_fix" && tools.some((t) => t.name === use.name)) {
+            text = await propose(input);
           } else if (use.name === "finish") {
-            outcome = { learned: Boolean(input.learned) && actions.length > 0, summary: cleanNote(input.summary), note: cleanNote(input.note_for_person) };
+            outcome = { learned: Boolean(input.learned) && actions.length > 0, summary: cleanNote(input.summary) };
             finished = true;
             text = "ok";
           } else {
@@ -297,7 +333,7 @@ export function createLearner({ store, mongo, complete, voices, agentIds, config
       if (finished) break;
     }
     if (!outcome.learned && actions.length) outcome = { ...outcome, learned: true };
-    return { ...outcome, actions, inputTokens, outputTokens };
+    return { ...outcome, actions, proposals, inputTokens, outputTokens };
   }
 
   async function usageIndex(voice, lib, key) {
@@ -327,7 +363,7 @@ export function createLearner({ store, mongo, complete, voices, agentIds, config
     state.reflectionsToday += 1;
     saveState();
     const result = await runPass(await reflectInput({ conversationId, voice, key, messages }));
-    const entry = { at: now().toISOString(), kind: "reflection", conversationId, key, voice, stats, learned: result.learned, summary: result.summary, ...(result.note ? { note: result.note } : {}), actions: result.actions, inputTokens: result.inputTokens, outputTokens: result.outputTokens, ms: Date.now() - started };
+    const entry = { at: now().toISOString(), kind: "reflection", conversationId, key, voice, stats, learned: result.learned, summary: result.summary, ...(result.proposals.length ? { proposals: result.proposals } : {}), actions: result.actions, inputTokens: result.inputTokens, outputTokens: result.outputTokens, ms: Date.now() - started };
     record(entry);
     state.reflected[conversationId] = { at: entry.at, messages: stats.messages, updatedAt };
     saveState();
@@ -441,7 +477,7 @@ export function createLearner({ store, mongo, complete, voices, agentIds, config
       "Review this catalog. Read a skill before you merge, rewrite or delete it.",
     ].join("\n");
     const started = Date.now();
-    const result = await runPass({ system: REVIEW_SYSTEM, prompt, lib, actor, meta: { why: "periodic review" }, maxTurns: 16 });
+    const result = await runPass({ system: REVIEW_SYSTEM, prompt, lib, actor, meta: { why: "periodic review" }, maxTurns: 16, tools: REVIEW_TOOLS });
     const entry = { at: now().toISOString(), kind: "review", key, voice, learned: result.learned, summary: result.summary, actions: result.actions, inputTokens: result.inputTokens, outputTokens: result.outputTokens, ms: Date.now() - started };
     record(entry);
     state.lastReview[marker] = entry.at;
