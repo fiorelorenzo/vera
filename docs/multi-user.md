@@ -10,7 +10,7 @@ In the head the tenant layer is active exactly when the rendered tenant configur
 access:
   owner: owner@example.com           # required: an administrator, and whom older records belong to
   ownerUserId: 64f0c0ffee0000000000abcd   # the owner's id in the head
-  sessionDays: 30                    # days a person stays signed in before signing in again (1 to 365); unset is 30
+  sessionDays: 90                    # days a person stays signed in before signing in again (1 to 365); unset is 90
   agents: central                    # central | personal (below)
   member:                            # the built-in role of everyone in no declared role
     grants: []
@@ -169,7 +169,7 @@ The calls are under `/api/tenant/invites` (404 without the tenant layer): `POST 
 
 ## Ending a person's access
 
-Taking an address out of every role is not the end of a person's access: they fall to the built-in member role and keep their session until their refresh token runs out (`access.sessionDays`, 30 days unless set). **Remove access** in People and roles (the row of a person in a role; `users.manage`, never the owner, never oneself, and only for someone who holds nothing the caller does not hold) ends it the same day, completely. It has its own confirmation, and it is an action, not a staged change.
+Taking an address out of every role is not the end of a person's access: they fall to the built-in member role and keep their session until their refresh token runs out (`access.sessionDays`, 90 days unless set). **Remove access** in People and roles (the row of a person in a role; `users.manage`, never the owner, never oneself, and only for someone who holds nothing the caller does not hold) ends it the same day, completely. It has its own confirmation, and it is an action, not a staged change.
 
 What it does, in this order (`POST /api/tenant/people/end-access`, `api/server/services/tenantEndAccess.js`):
 
@@ -185,7 +185,7 @@ If step 5 fails (the Settings service is down, the file moved) the person is alr
 
 **Adding the person again** is the ordinary Add person: the address goes back into a role and the invite link is made. The same account comes back, with its id and so its records: under a password the link sets a new password and clears the mark when it is used; under company sign-in making the invite clears it. A Reset password link is never offered for an ended account. The History entry of the removal has no Undo: undoing only the file would leave the head's half in place.
 
-`access.sessionDays` is the lifetime of the head's refresh token (`REFRESH_TOKEN_EXPIRY`, rendered in milliseconds), a whole number of days from 1 to 365, 30 when unset. A person's access token still lasts a day, and removing access does not wait for either. It is under Advanced in People and roles and is a render change (the head is recreated).
+`access.sessionDays` is the lifetime of the head's refresh token (`REFRESH_TOKEN_EXPIRY`, rendered in milliseconds), a whole number of days from 1 to 365, 90 when unset. A person's access token still lasts a day, and removing access does not wait for either. It is under Advanced in People and roles and is a render change (the head is recreated).
 
 ## Adding people to an installation made before the access block
 

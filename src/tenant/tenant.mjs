@@ -1502,7 +1502,7 @@ const MemberAccessSchema = z
   .strict();
 
 /** How many days a person stays signed in when `access.sessionDays` is not set (the head's refresh token lifetime). */
-export const DEFAULT_SESSION_DAYS = 30;
+export const DEFAULT_SESSION_DAYS = 90;
 
 const AccessSchema = z
   .object({

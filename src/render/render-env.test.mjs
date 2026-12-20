@@ -859,10 +859,10 @@ test("TENANT_GROUP_MEMORY_URL is written only when a group memory server exists"
   assert.match(text, /^TENANT_MEMORY_URL=/m);
 });
 
-// How long a person stays signed in is the head's refresh token lifetime (LOR-1465): an installation setting, 30 days when unset, in milliseconds.
-test("access.sessionDays sets the refresh token lifetime; unset it is 30 days", () => {
+// How long a person stays signed in is the head's refresh token lifetime (LOR-1465): an installation setting, 90 days when unset, in milliseconds.
+test("access.sessionDays sets the refresh token lifetime; unset it is 90 days", () => {
   const tenant = fixtureTenant();
-  assert.equal(envLine(renderEnv(tenant), "REFRESH_TOKEN_EXPIRY"), String(30 * 24 * 60 * 60 * 1000));
+  assert.equal(envLine(renderEnv(tenant), "REFRESH_TOKEN_EXPIRY"), String(90 * 24 * 60 * 60 * 1000));
   const week = { ...tenant, access: { ...tenant.access, sessionDays: 7 } };
   assert.equal(envLine(renderEnv(week), "REFRESH_TOKEN_EXPIRY"), String(7 * 24 * 60 * 60 * 1000));
 });
