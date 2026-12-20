@@ -396,3 +396,34 @@ test("a hold told again before it lapses keeps a profile up past the broker's ca
   await broker.sweep();
   assert.equal(harness.calls.stop, 1, "a question nobody tells the broker about any more pins nothing");
 });
+
+test("an approval waiting longer than the idle limit leaves the browser and its page up, and the approved call lands on the same page", async () => {
+  const closed = [];
+  const { harness, clock, broker } = await upProfile({ idleMs: 15 * 60_000, listPagesFn: async () => [{ id: "P1" }], closePageFn: async (_port, id) => closed.push(id) });
+  const tell = () => broker.hold({ profile: "scratch", key: "toolu_1", kind: "approval", ttlMs: 25 * 60_000 });
+  tell();
+  for (let i = 0; i < 20; i++) {
+    clock.advance(60_000);
+    await broker.sweep();
+  }
+  assert.equal(harness.calls.stop, 0, "stopped under an approval open for 20 minutes");
+  assert.deepEqual(closed, [], "the page the approval is about was closed");
+  broker.release({ profile: "scratch", key: "toolu_1" });
+  const again = await broker.ensure(await broker.resolveTarget({ profile: "scratch" }));
+  assert.equal(again.ok, true);
+  assert.equal(harness.calls.up, 1, "the approved call started a second browser instead of using the one it was asked in");
+});
+
+test("when the escalation service stops telling, the pin lapses at its own expiry, and never earlier than it said", async () => {
+  const { harness, clock, broker } = await upProfile({ idleMs: 15 * 60_000 });
+  broker.hold({ profile: "scratch", key: "toolu_1", kind: "approval", ttlMs: 20 * 60_000 });
+  clock.advance(19 * 60_000);
+  await broker.sweep();
+  assert.equal(harness.calls.stop, 0, "stopped while the service was silent but the question had time left");
+  clock.advance(2 * 60_000);
+  await broker.sweep();
+  assert.equal(harness.calls.stop, 0, "the idle window restarts when the pin lapses");
+  clock.advance(16 * 60_000);
+  await broker.sweep();
+  assert.equal(harness.calls.stop, 1);
+});
