@@ -1,6 +1,6 @@
 import { useId } from 'react';
 import { CircleCheck, TriangleAlert } from 'lucide-react';
-import { Switch } from '@librechat/client';
+import { Switch, useToastContext } from '@librechat/client';
 import { useLocalize } from '~/hooks';
 import { Segmented } from '../Choices';
 import { SERVICE_NAME } from '../models/kindUi';
@@ -24,8 +24,12 @@ function SwitchRow({
   preference: SwitchPreference;
 }) {
   const t = useLocalize();
+  const { showToast } = useToastContext();
   const labelId = useId();
   const set = useSetSwitchPreference();
+  const saved = {
+    onSuccess: () => showToast({ message: t('com_settings_saved'), status: 'success' }),
+  };
   const plan = t(SERVICE_NAME[service]);
   const staying = stayingOn(held, preference.account);
   return (
@@ -45,7 +49,7 @@ function SwitchRow({
           aria-labelledby={labelId}
           checked={preference.autoSwitch}
           disabled={set.isLoading}
-          onCheckedChange={(next) => set.mutate({ service, autoSwitch: next })}
+          onCheckedChange={(next) => set.mutate({ service, autoSwitch: next }, saved)}
         />
       </div>
       {preference.autoSwitch ? null : (
@@ -62,7 +66,7 @@ function SwitchRow({
               label: accountName(account),
               disabled: account.state !== 'ok',
             }))}
-            onChange={(account) => set.mutate({ service, account })}
+            onChange={(account) => set.mutate({ service, account }, saved)}
           />
           {staying === null ? (
             <p className="text-status-warning flex items-start gap-1.5 text-xs font-medium">

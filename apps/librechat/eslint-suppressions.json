@@ -1272,12 +1272,17 @@
       "count": 2
     }
   },
-  "client/src/components/TenantSettings/SettingsView.tsx": {
+  "client/src/components/TenantSettings/SaveBar.tsx": {
     "shadcn/no-restyle": {
       "count": 2
     },
     "shadcn/require-static-classes": {
-      "count": 2
+      "count": 1
+    }
+  },
+  "client/src/components/TenantSettings/SettingsView.tsx": {
+    "shadcn/require-static-classes": {
+      "count": 1
     }
   },
   "client/src/components/TenantSettings/TextRow.tsx": {

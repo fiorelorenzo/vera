@@ -11,14 +11,15 @@ import {
   CONTROL,
   Callout,
   FormRow,
-  SAVE,
   SELECT,
   TechnicalDetails,
   card,
 } from '../ui';
 import { problemText } from '../useTenantSettings';
-import { useBackups, useRunBackup, useSaveBackupSettings, useShowBackupKey } from '../useBackups';
+import { useBackups, useRunBackup, useShowBackupKey } from '../useBackups';
 import type { BackupSchedule, BackupsAnswer } from '../useBackups';
+import { backupDirText, stageBackup } from '../ops';
+import type { Staged, StagedBackup } from '../ops';
 import type { AreaProps } from './types';
 import { formatSize, formatWeekday, formatWhen } from '~/utils';
 
@@ -65,50 +66,42 @@ function KeyBox({ value }: { value: string }) {
   );
 }
 
-function Destination({ data }: { data: BackupsAnswer }) {
+/** What the two blocks below share: the service's answer, what the bar holds for them, and the way to stage a change into it. */
+type Staging = {
+  data: BackupsAnswer;
+  staged: Staged;
+  stage: (next: StagedBackup) => void;
+};
+
+/** Where the copies go. A change waits in the bar with the rest, and nothing restarts when it is saved. */
+function Destination({ data, staged, stage }: Staging) {
   const localize = useLocalize();
-  const save = useSaveBackupSettings();
-  const [dir, setDir] = useState(data.dir === data.defaultDir ? '' : data.dir);
+  const dir = staged.backup?.dir !== undefined ? (staged.backup.dir ?? '') : backupDirText(data);
   return (
     <Block
       title={localize('com_tenant_settings_backup_dir_title')}
       help={localize('com_tenant_settings_backup_dir_help')}
     >
-      <FormRow
-        label={localize('com_tenant_settings_backup_dir_label')}
-        htmlFor="backup-dir"
-        problem={save.error ? problemText(save.error) : null}
-      >
+      <FormRow label={localize('com_tenant_settings_backup_dir_label')} htmlFor="backup-dir">
         <Input
           id="backup-dir"
           className={CONTROL}
           value={dir}
           placeholder={data.defaultDir}
           autoComplete="off"
-          onChange={(e) => setDir(e.target.value)}
+          onChange={(e) => stage({ dir: e.target.value })}
         />
       </FormRow>
-      <div className="mt-3">
-        <Button
-          type="button"
-          className={SAVE}
-          loading={save.isLoading}
-          onClick={() => save.mutate({ dir: dir.trim() || null })}
-        >
-          {localize('com_tenant_settings_save')}
-        </Button>
-      </div>
     </Block>
   );
 }
 
-function Schedule({ data, lang }: { data: BackupsAnswer; lang: string }) {
+/** When copies are made and how many are kept; staged in the bar like the folder. */
+function Schedule({ data, staged, stage, lang }: Staging & { lang: string }) {
   const localize = useLocalize();
-  const save = useSaveBackupSettings();
-  const [every, setEvery] = useState(data.schedule.every);
-  const [at, setAt] = useState(data.schedule.at);
-  const [weekday, setWeekday] = useState(data.schedule.weekday);
-  const [keep, setKeep] = useState(String(data.schedule.keep));
+  const schedule = staged.backup?.schedule ?? data.schedule;
+  const { every, at, weekday, keep } = schedule;
+  const change = (next: Partial<BackupSchedule>) => stage({ schedule: { ...schedule, ...next } });
   return (
     <Block
       title={localize('com_tenant_settings_backup_schedule_title')}
@@ -120,7 +113,7 @@ function Schedule({ data, lang }: { data: BackupsAnswer; lang: string }) {
             id="backup-every"
             className={SELECT}
             value={every}
-            onChange={(e) => setEvery(e.target.value as BackupSchedule['every'])}
+            onChange={(e) => change({ every: e.target.value as BackupSchedule['every'] })}
           >
             {EVERY.map((value) => (
               <option key={value} value={value}>
@@ -135,7 +128,7 @@ function Schedule({ data, lang }: { data: BackupsAnswer; lang: string }) {
               id="backup-weekday"
               className={SELECT}
               value={weekday}
-              onChange={(e) => setWeekday(Number(e.target.value))}
+              onChange={(e) => change({ weekday: Number(e.target.value) })}
             >
               {[0, 1, 2, 3, 4, 5, 6].map((day) => (
                 <option key={day} value={day}>
@@ -152,7 +145,7 @@ function Schedule({ data, lang }: { data: BackupsAnswer; lang: string }) {
               type="time"
               className={CONTROL}
               value={at}
-              onChange={(e) => setAt(e.target.value)}
+              onChange={(e) => change({ at: e.target.value })}
             />
           </FormRow>
         ) : null}
@@ -167,32 +160,17 @@ function Schedule({ data, lang }: { data: BackupsAnswer; lang: string }) {
             min={1}
             max={60}
             className={CONTROL}
-            value={keep}
-            onChange={(e) => setKeep(e.target.value)}
+            value={Number.isFinite(keep) ? String(keep) : ''}
+            onChange={(e) => change({ keep: e.target.value === '' ? NaN : Number(e.target.value) })}
           />
         </FormRow>
-      </div>
-      {save.error ? (
-        <p role="alert" className="text-status-error mt-2 text-sm">
-          {problemText(save.error)}
-        </p>
-      ) : null}
-      <div className="mt-3">
-        <Button
-          type="button"
-          className={SAVE}
-          loading={save.isLoading}
-          onClick={() => save.mutate({ schedule: { every, at, weekday, keep: Number(keep) } })}
-        >
-          {localize('com_tenant_settings_save')}
-        </Button>
       </div>
     </Block>
   );
 }
 
 /** The owner's copies of the whole installation: where they go, when they are made, the key that opens them and the copies kept. */
-export default function Backup({ lang }: AreaProps) {
+export default function Backup({ lang, staged, onFile }: AreaProps) {
   const localize = useLocalize();
   const backups = useBackups(true);
   const run = useRunBackup();
@@ -210,6 +188,7 @@ export default function Backup({ lang }: AreaProps) {
     );
   }
   const data = backups.data;
+  const stageInto = (next: StagedBackup) => onFile((held) => stageBackup(held, data, next));
   const intro = (
     <AreaIntro
       title={localize('com_tenant_settings_area_backup')}
@@ -323,8 +302,8 @@ export default function Backup({ lang }: AreaProps) {
         )}
       </Block>
 
-      <Destination data={data} />
-      <Schedule data={data} lang={lang} />
+      <Destination data={data} staged={staged} stage={stageInto} />
+      <Schedule data={data} staged={staged} stage={stageInto} lang={lang} />
 
       <Block
         title={localize('com_tenant_settings_backup_copies_title')}

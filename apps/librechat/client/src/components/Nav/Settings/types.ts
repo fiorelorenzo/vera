@@ -214,13 +214,14 @@ export const PAGE_SECTION_PARTS: Record<RegistryPageSection, RegistryPart[]> = {
   account: [
     { tab: SettingsTabValues.ACCOUNT },
     { tab: SettingsTabValues.DATA, sections: ['apiKeys'] },
+    /** The person's Langfuse connection is kept on the server for their account, so it sits with the account and not with this browser's own preferences. */
+    { tab: SettingsTabValues.LANGFUSE },
   ],
-  /** This device's own preferences: each tab of the stock dialog (general, chat, voice, Langfuse, about) is a tab of the section. */
+  /** This device's own preferences, kept in this browser: each tab of the stock dialog (general, chat, voice, about) is a tab of the section. */
   device: [
     { tab: SettingsTabValues.GENERAL },
     { tab: SettingsTabValues.CHAT },
     { tab: SettingsTabValues.SPEECH },
-    { tab: SettingsTabValues.LANGFUSE },
     { tab: SettingsTabValues.ABOUT },
   ],
   memory: [{ tab: SettingsTabValues.DATA, sections: ['memory'] }],

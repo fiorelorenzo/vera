@@ -216,12 +216,19 @@ export function nodeAt(schema: SchemaNode | undefined, path: Path): SchemaNode |
     node =
       typeof key === 'number'
         ? arms.map((a) => a.items).find(Boolean)
-        : arms.map((a) => a.properties?.[key]).find(Boolean);
+        : arms
+            .map(
+              (a) =>
+                a.properties?.[key] ??
+                // A map keyed by a name the person chose (the palette's hues) describes every entry by one node.
+                (typeof a.additionalProperties === 'object' ? a.additionalProperties : undefined),
+            )
+            .find(Boolean);
   }
   return node;
 }
 
-const listItemName = (
+export const listItemName = (
   config: Record<string, any>,
   list: string,
   index: number,

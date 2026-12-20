@@ -264,11 +264,13 @@ describe('the Manage panel of a service', () => {
     const panel = screen.getByRole('group', { name: 'Accounts that pay for Web research' });
     expect(within(panel).getByRole('checkbox', { name: /Ada work/ })).toBeChecked();
     expect(within(panel).getByRole('checkbox', { name: /Bo/ })).not.toBeChecked();
-    expect(within(row('research')).getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(
+      within(row('research')).getByRole('button', { name: 'Save the accounts' }),
+    ).toBeDisabled();
     fireEvent.click(within(panel).getByRole('checkbox', { name: /Bo/ }));
     fireEvent.click(within(panel).getByRole('checkbox', { name: /Ada work/ }));
     await act(async () => {
-      fireEvent.click(within(row('research')).getByRole('button', { name: 'Save' }));
+      fireEvent.click(within(row('research')).getByRole('button', { name: 'Save the accounts' }));
     });
     expect(mockGive).toHaveBeenCalledTimes(2);
     expect(mockGive).toHaveBeenCalledWith({
@@ -309,7 +311,7 @@ describe('the Manage panel of a service', () => {
     open();
     fireEvent.click(screen.getByRole('checkbox', { name: /Ada work/ }));
     await act(async () => {
-      fireEvent.click(within(row('research')).getByRole('button', { name: 'Save' }));
+      fireEvent.click(within(row('research')).getByRole('button', { name: 'Save the accounts' }));
     });
     expect(screen.getByText('That account is not yours to give.')).toBeTruthy();
     expect(screen.getByRole('group', { name: 'Accounts that pay for Web research' })).toBeTruthy();

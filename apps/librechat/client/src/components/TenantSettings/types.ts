@@ -18,6 +18,8 @@ export type SchemaNode = {
   enum?: string[];
   properties?: Record<string, SchemaNode>;
   items?: SchemaNode;
+  /** The one node that describes every entry of a map keyed by a name the person chooses. */
+  additionalProperties?: SchemaNode | boolean;
   /** The value the service uses when none is set. */
   default?: unknown;
   anyOf?: SchemaNode[];

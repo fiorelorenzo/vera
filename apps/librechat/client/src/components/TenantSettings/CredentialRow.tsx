@@ -39,7 +39,7 @@ function TypeValue({
         onChange={(e) => setValue(e.target.value)}
       />
       <Button type="submit" disabled={value.trim() === ''} className={SAVE}>
-        {localize('com_tenant_settings_save')}
+        {localize(row.set ? 'com_tenant_settings_cred_replace' : 'com_tenant_settings_cred_add')}
       </Button>
       <Button
         type="button"

@@ -1,0 +1,491 @@
+{
+  "classes": [
+    "live",
+    "sync",
+    "service",
+    "render",
+    "rebuild"
+  ],
+  "paths": [
+    {
+      "path": [
+        "features",
+        "browser"
+      ],
+      "restart": "render"
+    },
+    {
+      "path": [
+        "features",
+        "watch"
+      ],
+      "restart": "render"
+    },
+    {
+      "path": [
+        "memory",
+        "cleanup",
+        "schedule"
+      ],
+      "restart": "live"
+    },
+    {
+      "path": [
+        "persona",
+        "name"
+      ],
+      "restart": "rebuild"
+    },
+    {
+      "path": [
+        "persona",
+        "personality"
+      ],
+      "restart": "sync"
+    },
+    {
+      "path": [
+        "brand",
+        "palette",
+        "primary"
+      ],
+      "restart": "rebuild"
+    },
+    {
+      "path": [
+        "brand",
+        "palette",
+        "primary",
+        "fg"
+      ],
+      "restart": "rebuild"
+    },
+    {
+      "path": [
+        "brand",
+        "palette",
+        "primary",
+        "dark",
+        "bg"
+      ],
+      "restart": "rebuild"
+    },
+    {
+      "path": [
+        "welcome"
+      ],
+      "restart": "render"
+    },
+    {
+      "path": [
+        "footer"
+      ],
+      "restart": "render"
+    },
+    {
+      "path": [
+        "helpUrl"
+      ],
+      "restart": "render"
+    },
+    {
+      "path": [
+        "locale",
+        "timezone"
+      ],
+      "restart": "render"
+    },
+    {
+      "path": [
+        "voices",
+        0,
+        "label"
+      ],
+      "restart": "sync"
+    },
+    {
+      "path": [
+        "voices",
+        0,
+        "model"
+      ],
+      "restart": "sync"
+    },
+    {
+      "path": [
+        "voices",
+        0,
+        "avatar"
+      ],
+      "restart": "sync"
+    },
+    {
+      "path": [
+        "voices",
+        0,
+        "owner"
+      ],
+      "restart": "render"
+    },
+    {
+      "path": [
+        "voices",
+        0,
+        "client"
+      ],
+      "restart": "live"
+    },
+    {
+      "path": [
+        "voices",
+        0,
+        "servers"
+      ],
+      "restart": "sync"
+    },
+    {
+      "path": [
+        "voices",
+        0,
+        "describeIntent"
+      ],
+      "restart": "render"
+    },
+    {
+      "path": [
+        "roles",
+        0,
+        "grants"
+      ],
+      "restart": "render"
+    },
+    {
+      "path": [
+        "roles",
+        0,
+        "members"
+      ],
+      "restart": "render"
+    },
+    {
+      "path": [
+        "roles",
+        0,
+        "voices"
+      ],
+      "restart": "render"
+    },
+    {
+      "path": [
+        "roles",
+        0,
+        "models"
+      ],
+      "restart": "render"
+    },
+    {
+      "path": [
+        "access",
+        "member",
+        "voicePicker"
+      ],
+      "restart": "render"
+    },
+    {
+      "path": [
+        "access",
+        "member",
+        "models"
+      ],
+      "restart": "render"
+    },
+    {
+      "path": [
+        "models",
+        "providers"
+      ],
+      "restart": "render"
+    },
+    {
+      "path": [
+        "models",
+        "routing",
+        "chat"
+      ],
+      "restart": "render"
+    },
+    {
+      "path": [
+        "servers",
+        0,
+        "owner"
+      ],
+      "restart": "render"
+    },
+    {
+      "path": [
+        "servers",
+        0,
+        "transport"
+      ],
+      "restart": "render"
+    }
+  ],
+  "schema": {
+    "properties": {
+      "features": {
+        "x-vera": {
+          "restart": "render"
+        },
+        "properties": {
+          "browser": {
+            "x-vera": {
+              "restart": "render"
+            }
+          },
+          "watch": {
+            "x-vera": {
+              "restart": "render"
+            }
+          }
+        }
+      },
+      "memory": {
+        "x-vera": {
+          "restart": "render"
+        },
+        "properties": {
+          "cleanup": {
+            "x-vera": {
+              "restart": "live"
+            },
+            "properties": {
+              "schedule": {
+                "x-vera": {
+                  "restart": "live"
+                }
+              }
+            }
+          }
+        }
+      },
+      "persona": {
+        "x-vera": {
+          "restart": "rebuild"
+        },
+        "properties": {
+          "name": {
+            "x-vera": {
+              "restart": "rebuild"
+            }
+          },
+          "personality": {
+            "x-vera": {
+              "restart": "sync"
+            }
+          }
+        }
+      },
+      "brand": {
+        "x-vera": {
+          "restart": "rebuild"
+        },
+        "properties": {
+          "palette": {
+            "x-vera": {
+              "restart": "rebuild"
+            },
+            "additionalProperties": {
+              "properties": {
+                "fg": {
+                  "x-vera": {
+                    "restart": "rebuild"
+                  }
+                },
+                "dark": {
+                  "x-vera": {
+                    "restart": "rebuild"
+                  },
+                  "properties": {
+                    "bg": {
+                      "x-vera": {
+                        "restart": "rebuild"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "welcome": {
+        "x-vera": {
+          "restart": "render"
+        }
+      },
+      "footer": {
+        "x-vera": {
+          "restart": "render"
+        }
+      },
+      "helpUrl": {
+        "x-vera": {
+          "restart": "render"
+        }
+      },
+      "locale": {
+        "x-vera": {
+          "restart": "rebuild"
+        },
+        "properties": {
+          "timezone": {
+            "x-vera": {
+              "restart": "render"
+            }
+          }
+        }
+      },
+      "voices": {
+        "x-vera": {
+          "restart": "sync"
+        },
+        "items": {
+          "properties": {
+            "label": {
+              "x-vera": {
+                "restart": "sync"
+              }
+            },
+            "model": {
+              "x-vera": {
+                "restart": "sync"
+              }
+            },
+            "avatar": {
+              "x-vera": {
+                "restart": "sync"
+              }
+            },
+            "owner": {
+              "x-vera": {
+                "restart": "render"
+              }
+            },
+            "client": {
+              "x-vera": {
+                "restart": "live"
+              }
+            },
+            "servers": {
+              "x-vera": {
+                "restart": "sync"
+              }
+            },
+            "describeIntent": {
+              "x-vera": {
+                "restart": "render"
+              }
+            }
+          }
+        }
+      },
+      "roles": {
+        "x-vera": {
+          "restart": "sync"
+        },
+        "items": {
+          "properties": {
+            "grants": {
+              "x-vera": {
+                "restart": "render"
+              }
+            },
+            "members": {
+              "x-vera": {
+                "restart": "render"
+              }
+            },
+            "voices": {
+              "x-vera": {
+                "restart": "render"
+              }
+            },
+            "models": {
+              "x-vera": {
+                "restart": "render"
+              }
+            }
+          }
+        }
+      },
+      "access": {
+        "x-vera": {
+          "restart": "render"
+        },
+        "properties": {
+          "member": {
+            "x-vera": {
+              "restart": "render"
+            },
+            "properties": {
+              "voicePicker": {
+                "x-vera": {
+                  "restart": "render"
+                }
+              },
+              "models": {
+                "x-vera": {
+                  "restart": "render"
+                }
+              }
+            }
+          }
+        }
+      },
+      "models": {
+        "x-vera": {
+          "restart": "render"
+        },
+        "properties": {
+          "providers": {
+            "x-vera": {
+              "restart": "render"
+            }
+          },
+          "routing": {
+            "x-vera": {
+              "restart": "render"
+            },
+            "properties": {
+              "chat": {
+                "x-vera": {
+                  "restart": "render"
+                }
+              }
+            }
+          }
+        }
+      },
+      "servers": {
+        "x-vera": {
+          "restart": "render"
+        },
+        "items": {
+          "properties": {
+            "owner": {
+              "x-vera": {
+                "restart": "render"
+              }
+            },
+            "transport": {
+              "x-vera": {
+                "restart": "render"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
