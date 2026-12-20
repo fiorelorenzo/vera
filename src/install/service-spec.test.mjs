@@ -119,6 +119,23 @@ test("a service is given only the credential files it uses: its own key, the inb
   assert.deepEqual(credentialFilesOf("nope", tenant), []);
 });
 
+test("a Bedrock model with its own `aws` credential gives that file to the services that sign with it (skills, research, the memory gate), and no file with the instance role", () => {
+  const tenant = fullTenant();
+  tenant.models.providers = [{ id: "bedrock", kind: "bedrock", label: "Bedrock", region: "eu-west-1", credential: "BEDROCK_AWS", models: [{ id: "eu.anthropic.claude-haiku-4-5-20251001-v1:0", label: "Haiku" }] }];
+  tenant.credentials.BEDROCK_AWS = "bedrock-aws.secret";
+  const ref = "bedrock/eu.anthropic.claude-haiku-4-5-20251001-v1:0";
+  tenant.models.routing = { ...tenant.models.routing, memoryAgent: ref };
+  tenant.models.services = { ...tenant.models.services, skills: { model: ref }, research: { model: ref } };
+  for (const name of ["skills", "websearch", "memory-gate"]) assert.ok(credentialFilesOf(name, tenant).includes("bedrock-aws.secret"), name);
+  for (const name of ["escalation", "pages", "watch", "routine-notify", "budget-guard"]) assert.ok(!credentialFilesOf(name, tenant).includes("bedrock-aws.secret"), `${name} signs no Bedrock call`);
+  delete tenant.models.providers[0].credential;
+  for (const name of ["skills", "websearch", "memory-gate"]) assert.ok(!credentialFilesOf(name, tenant).includes("bedrock-aws.secret"), `${name}: the instance role is no file`);
+  // An API-key provider's key stays out of the gate, as before.
+  tenant.models.providers = [{ id: "anthropic", kind: "anthropic", label: "A", models: [{ id: "claude-haiku-4-5", label: "H" }] }];
+  tenant.models.routing = { ...tenant.models.routing, memoryAgent: "anthropic/claude-haiku-4-5" };
+  assert.ok(!credentialFilesOf("memory-gate", tenant).includes(tenant.credentials.ANTHROPIC_API_KEY));
+});
+
 test("a service whose model is on a plan is given the proxy's client and management keys, and only that service (an API-key service gets its provider's key instead)", () => {
   const tenant = fullTenant();
   tenant.features.subscriptionProxy = true;

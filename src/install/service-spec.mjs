@@ -150,6 +150,11 @@ const providerRefs = (t, id) => {
   const provider = providerOfRef(t, serviceModelRef(t, id));
   return provider && credentialOf(provider) ? [credentialOf(provider)] : [];
 };
+/** The memory model's Bedrock credential, for the gate that signs the cleanup's calls with it; none for an instance role or another kind (a provider's API key is not given to the gate). */
+const bedrockMemoryRefs = (t) => {
+  const provider = providerOfRef(t, t.models.routing.memoryAgent);
+  return provider?.kind === "bedrock" && credentialOf(provider) ? [credentialOf(provider)] : [];
+};
 /** The credential of the research model's provider, where the tenant has a research model: `web_search` and `web_research` are the only calls the service makes to a provider. */
 const researchRefs = (t) => providerRefs(t, "research");
 /** The proxy's client and management keys, for a service whose model is on a plan: it reads which accounts are given to it and calls the proxy with the client key (`core/service-subscription.mjs`). */
@@ -201,7 +206,7 @@ export const SERVICE_CREDENTIALS = {
   // With a memory model on a plan the gate's process also runs the relay Hindsight reaches the proxy through (`src/services/memory-gate/model-relay.mjs`): it reads which accounts are given to the memory role and calls the proxy.
   // The cleanup's merge step spends the same accounts; a memory model on an API key is not given to the gate, and the step is skipped with that reason.
   // The skills service's bearer too, with the skills feature: the cleanup compares memories with a person's rules and skills and a person's answer edits one through that service (`library-client.mjs`).
-  "memory-gate": (t) => ["HINDSIGHT_API_KEY", ...(t.features.skills ? ["SKILLS_API_KEY"] : []), { file: MEMORY_GATE_KEY_FILE }, ...(providerOfRef(t, t.models.routing.memoryAgent)?.kind === "subscription" ? [{ file: API_KEY_FILE }, { file: MANAGEMENT_KEY_FILE }] : [])],
+  "memory-gate": (t) => ["HINDSIGHT_API_KEY", ...(t.features.skills ? ["SKILLS_API_KEY"] : []), { file: MEMORY_GATE_KEY_FILE }, ...(providerOfRef(t, t.models.routing.memoryAgent)?.kind === "subscription" ? [{ file: API_KEY_FILE }, { file: MANAGEMENT_KEY_FILE }] : []), ...bedrockMemoryRefs(t)],
 };
 
 /**

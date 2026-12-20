@@ -8,13 +8,15 @@
 //   google             POST https://generativelanguage.googleapis.com/v1beta/      x-goog-api-key
 //                           models/<model>:generateContent
 //   openai-compatible  POST <baseURL>/chat/completions (Chat Completions)          Authorization: Bearer
+//   bedrock            POST https://bedrock-runtime.<region>.amazonaws.com/        Signature Version 4 (`signV4`) with credentials from the
+//                           model/<model id>/converse (Converse API)                provider's `aws` credential (STS) or the instance role
 //   subscription       POST <proxy>/v1/messages (claude) or /v1/chat/completions   x-api-key / Authorization: Bearer, the proxy's client key,
 //                           (codex; /v1/responses for a web search), the model     model `<account prefix>/<model id>` (see below)
 //                           named `<account prefix>/<model id>`
 //
-// Any other kind is refused with a `ProviderUnreachableError`: Bedrock needs request signing, Vertex a service-account token. A `subscription`
+// Any other kind is refused with a `ProviderUnreachableError`: Vertex needs a service-account token. A `subscription`
 // provider is reached through the local subscription proxy with the accounts GIVEN TO THE CALLING SERVICE (`service-subscription.mjs`).
-// No SDK: a fetch is enough, and an SDK per vendor would be three dependencies for four JSON bodies.
+// No SDK: a fetch is enough, and an SDK per vendor would be three dependencies for four JSON bodies (Bedrock's signature is `signV4`, the one the secrets broker already uses for STS).
 //
 // One call, one shape. The request is Anthropic Messages-shaped (what `ModelGateway.complete` and the skills learner already
 // speak): `system`, `messages` whose content is a string or blocks (`text`, `tool_use`, `tool_result`), `tools` with an
@@ -22,13 +24,17 @@
 // blocks, `stopReason` is `end_turn`, `tool_use` or `max_tokens`. Each adapter converts to and from its vendor's body, so a caller
 // never branches on the kind.
 //
-// `webSearch` (`{ maxUses }`) turns on the provider's NATIVE search tool: Anthropic's `web_search` server tool, the Responses API's
+// `webSearch` (`{ maxUses }`) turns on the provider's NATIVE search tool (Bedrock has none): Anthropic's `web_search` server tool, the Responses API's
 // `web_search`, Google's `googleSearch` grounding. The provider runs the searches; `sources` lists the pages it cites (`{ url,
 // title }`, http(s) only, deduplicated) and `searches` how many it ran. A native search tool cannot be combined with function tools
 // (Gemini refuses it, and the other two make the loop ambiguous), so a call with both is refused here, not sent.
 //
 // The credential is read at each call, never at load and never cached, so a rotated key is the next call's key and a tenant whose
 // key is not provisioned yet still loads. The key is never put in an error message.
+
+import { AWS_REGION } from "../secrets/aws-secret.mjs";
+import { encode, signV4 } from "../services/secrets-broker/sts.mjs";
+import { AwsCredentialsError, awsCredentialSource } from "./aws-credentials.mjs";
 
 const DEFAULT_TIMEOUT_MS = 120_000;
 const DEFAULT_MAX_TOKENS = 8_000;
@@ -42,7 +48,7 @@ export const GOOGLE_API_URL = "https://generativelanguage.googleapis.com";
 /** The provider's kind cannot be called by a service (it has no key-over-HTTP path). */
 export class ProviderUnreachableError extends Error {
   constructor(provider) {
-    super(`provider "${provider.id}" (${provider.kind}) cannot be called by a service: it is reached through the head (Bedrock, Vertex), or it is a plan and this call has no subscription proxy`);
+    super(`provider "${provider.id}" (${provider.kind}) cannot be called by a service: it is reached through the head (Vertex), or it is a plan and this call has no subscription proxy`);
     this.name = "ProviderUnreachableError";
   }
 }
@@ -298,6 +304,73 @@ const google = {
   },
 };
 
+// ---- bedrock (Converse) ------------------------------------------------------------------------------------------------
+
+// The Converse API is one body for every model Bedrock serves (Claude, Nova, Llama, Mistral), with tools as `toolConfig`, so it is the one mapping here (InvokeModel would be a body per model family). The request is signed
+// with Signature Version 4 over the exact text sent (`rawBody`), so the signature is made where the body is. A model id has `:` and, for an inference profile ARN, `/` in it: the wire path holds it percent-encoded once and the
+// canonical path of the signature twice, as AWS signs every service but S3.
+
+const IMAGE_FORMATS = { "image/png": "png", "image/jpeg": "jpeg", "image/gif": "gif", "image/webp": "webp" };
+
+function converseBlocks(content) {
+  const blocks = asBlocks(content).flatMap((block) => {
+    if (block.type === "text") return block.text ? [{ text: block.text }] : [];
+    if (block.type === "tool_use") return [{ toolUse: { toolUseId: block.id, name: block.name, input: block.input ?? {} } }];
+    if (block.type === "tool_result") return [{ toolResult: { toolUseId: block.tool_use_id, content: [{ text: resultText(block.content) || "(no output)" }], status: block.is_error ? "error" : "success" } }];
+    if (block.type === "image" && block.source?.type === "base64" && IMAGE_FORMATS[block.source.media_type]) return [{ image: { format: IMAGE_FORMATS[block.source.media_type], source: { bytes: block.source.data } } }];
+    throw new Error(`a "${block.type}" block cannot be sent to Bedrock`);
+  });
+  return blocks.length ? blocks : [{ text: "(empty)" }];
+}
+
+const bedrock = {
+  request({ provider, key, model, system, messages, tools, toolChoice, maxTokens }) {
+    const region = provider.region;
+    if (!AWS_REGION.test(region ?? "")) throw new Error(`"${region}" is not an AWS region such as eu-west-1`);
+    // The head sends an application inference profile in the model's place (so the tenant's spend has its own line in Cost Explorer); a service does the same.
+    const modelId = provider.inferenceProfileArn ?? model;
+    const host = `bedrock-runtime.${region}.amazonaws.com${region.startsWith("cn-") ? ".cn" : ""}`;
+    const rawBody = JSON.stringify({
+      messages: messages.map((message) => ({ role: message.role, content: converseBlocks(message.content) })),
+      ...(system ? { system: [{ text: system }] } : {}),
+      inferenceConfig: { maxTokens },
+      ...(tools?.length
+        ? {
+            toolConfig: {
+              tools: tools.map((tool) => ({ toolSpec: { name: tool.name, ...(tool.description ? { description: tool.description } : {}), inputSchema: { json: tool.input_schema ?? { type: "object", properties: {} } } } })),
+              ...(toolChoice ? { toolChoice: { tool: { name: toolChoice } } } : {}),
+            },
+          }
+        : {}),
+      ...(provider.guardrail ? { guardrailConfig: { guardrailIdentifier: provider.guardrail.id, guardrailVersion: provider.guardrail.version, trace: provider.guardrail.trace ? "enabled" : "disabled" } } : {}),
+    });
+    const { headers } = signV4({
+      method: "POST",
+      host,
+      path: `/model/${encode(encode(modelId))}/converse`,
+      headers: { "content-type": "application/json" },
+      body: rawBody,
+      region,
+      service: "bedrock",
+      accessKeyId: key.accessKeyId,
+      secretAccessKey: key.secretAccessKey,
+      sessionToken: key.sessionToken,
+      date: new Date(),
+    });
+    return { url: `https://${host}/model/${encode(modelId)}/converse`, headers, rawBody };
+  },
+  parse(data) {
+    const content = [];
+    for (const block of data?.output?.message?.content ?? []) {
+      if (typeof block?.text === "string" && block.text) content.push({ type: "text", text: block.text });
+      else if (block?.toolUse) content.push({ type: "tool_use", id: block.toolUse.toolUseId, name: block.toolUse.name, input: block.toolUse.input ?? {} });
+    }
+    const reason = data?.stopReason;
+    const stopReason = content.some((b) => b.type === "tool_use") ? "tool_use" : reason === "max_tokens" ? "max_tokens" : reason === "stop_sequence" ? "end_turn" : reason ?? "end_turn";
+    return { content, stopReason, usage: { inputTokens: data?.usage?.inputTokens ?? 0, outputTokens: data?.usage?.outputTokens ?? 0 }, sources: [], searches: 0, resume: null };
+  },
+};
+
 // ---- subscription (a plan, through the local proxy) -----------------------------------------------------------------------
 
 // A plan is reached through the subscription proxy on loopback with its client key, and the model on the wire is `<prefix>/<model id>`,
@@ -315,7 +388,7 @@ const subscription = {
   },
 };
 
-const ADAPTERS = { anthropic, openai, google, "openai-compatible": openaiCompatible, subscription };
+const ADAPTERS = { anthropic, openai, google, "openai-compatible": openaiCompatible, bedrock, subscription };
 
 /** Whether `provider`'s kind is one this client speaks. */
 export const isClientKind = (kind) => Object.hasOwn(ADAPTERS, kind);
@@ -328,14 +401,16 @@ const NEXT_ACCOUNT_STATUSES = [401, 403, 429];
  * @param {{ id: string, kind: string, service?: string, baseURL?: string, credential: string | null }} deps.provider - a registry provider with `credential` already resolved to the NAME of its entry in `credentials` (`credentialOf`).
  * @param {(name: string) => string} deps.readCredential - the value of credential `name`, trimmed; throws a readable error naming the file when it cannot be read.
  * @param {typeof fetch} [deps.fetchImpl] - read off the global at call time when absent, so a test can replace `globalThis.fetch`.
+ * @param {{ now?: () => number, cache?: Map<string, Promise<object>>, imdsUrl?: string }} [deps.aws] - a `bedrock` provider's credentials are read from `provider.credential` (an `aws` secret) or, with none, the instance role: a test gives its own clock, cache and metadata address.
  * @param {{ url: string, apiKey: () => string, prefixes: (plan: string) => Promise<string[]> }} [deps.subscription] - a `subscription` provider's way in (`createServiceSubscription`): the proxy's address and client key and the prefixes of the accounts given to the calling service. Absent, a subscription provider is unreachable.
  */
-export function createProviderClient({ provider, readCredential, fetchImpl, subscription: plan }) {
+export function createProviderClient({ provider, readCredential, fetchImpl, subscription: plan, aws: awsOptions }) {
   const adapterOf = (webSearch) => {
     const adapter = ADAPTERS[provider.kind];
     return typeof adapter?.select === "function" ? adapter.select(provider, webSearch) : adapter;
   };
   const doFetch = (...args) => (fetchImpl ?? globalThis.fetch)(...args);
+  const awsSource = provider.kind === "bedrock" ? awsCredentialSource({ credential: provider.credential ?? null, readCredential, fetchImpl, ...(awsOptions ?? {}) }) : null;
 
   /** One request thread against one target: `key` is what is sent, `secrets` are scrubbed from an error detail, `proxyUrl` is a plan's address. */
   async function attempt({ model, system, messages, tools, toolChoice, maxTokens, timeoutMs, webSearch }, { key, secrets, proxyUrl }) {
@@ -345,12 +420,18 @@ export function createProviderClient({ provider, readCredential, fetchImpl, subs
     const total = { content: [], stopReason: null, usage: { inputTokens: 0, outputTokens: 0 }, sources: [], searches: 0 };
     let thread = messages;
     for (let turn = 0; ; turn += 1) {
-      const { url, headers, body } = adapter.request({ provider, key, model, system, messages: thread, tools, toolChoice, maxTokens: maxTokens ?? DEFAULT_MAX_TOKENS, webSearch, proxyUrl });
+      let built;
+      try {
+        built = adapter.request({ provider, key, model, system, messages: thread, tools, toolChoice, maxTokens: maxTokens ?? DEFAULT_MAX_TOKENS, webSearch, proxyUrl });
+      } catch (err) {
+        throw new ProviderCallError(provider, err?.message ?? String(err));
+      }
+      const { url, headers, body, rawBody } = built;
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), Math.max(1, deadline - Date.now()));
       let response;
       try {
-        response = await doFetch(url, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body), signal: controller.signal });
+        response = await doFetch(url, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: rawBody ?? JSON.stringify(body), signal: controller.signal });
       } catch (err) {
         throw new ProviderCallError(provider, err?.name === "AbortError" ? "timed out" : `call failed (${err?.message ?? err})`);
       } finally {
@@ -407,7 +488,19 @@ export function createProviderClient({ provider, readCredential, fetchImpl, subs
     if (!model || !Array.isArray(messages) || messages.length === 0) throw new Error("provider client: model and a non-empty messages array are required");
     if (webSearch && tools?.length) throw new Error("provider client: a native web search tool cannot be combined with function tools");
     if (toolChoice && !(tools ?? []).some((tool) => tool.name === toolChoice)) throw new Error(`provider client: toolChoice "${toolChoice}" names no tool of this call`);
-    if (provider.kind === "openai-compatible" && webSearch) throw new Error(`provider "${provider.id}" (openai-compatible) has no native web search tool`);
+    if ((provider.kind === "openai-compatible" || provider.kind === "bedrock") && webSearch) throw new Error(`provider "${provider.id}" (${provider.kind}) has no native web search tool`);
+
+    // Bedrock signs with credentials, not a key: the provider's `aws` credential exchanged with STS, or the instance role (`aws-credentials.mjs`).
+    if (provider.kind === "bedrock") {
+      let credentials;
+      try {
+        credentials = await awsSource();
+      } catch (err) {
+        if (err instanceof AwsCredentialsError) throw new ProviderCallError(provider, err.message);
+        throw err;
+      }
+      return attempt(request, { key: credentials, secrets: [credentials.secretAccessKey, credentials.sessionToken] });
+    }
 
     if (provider.kind !== "subscription") {
       const key = readCredential(provider.credential);

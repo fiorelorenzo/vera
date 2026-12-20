@@ -13,10 +13,13 @@ export const ANTHROPIC = { id: "anthropic", kind: "anthropic", label: "Anthropic
 export const OPENAI = { id: "openai", kind: "openai", label: "OpenAI", models: [{ id: "gpt-5-mini", label: "GPT-5 mini" }, { id: "gpt-5", label: "GPT-5" }] };
 export const GOOGLE = { id: "google", kind: "google", label: "Google", models: [{ id: "gemini-2.5-flash", label: "Flash" }, { id: "gemini-2.5-pro", label: "Pro" }] };
 export const COMPAT = { id: "local", kind: "openai-compatible", label: "Local", credential: "LOCAL_LLM_KEY", baseURL: "https://llm.example.test/v1", models: [{ id: "qwen-3", label: "Qwen 3" }] };
+// On the host's instance role (no credential); an EU inference profile, the region a real AWS region (the schema's own fixture uses `eu`, which a signed call refuses).
+export const BEDROCK = { id: "bedrock", kind: "bedrock", label: "Bedrock", region: "eu-west-1", models: [{ id: "eu.anthropic.claude-haiku-4-5-20251001-v1:0", label: "Haiku" }, { id: "eu.anthropic.claude-sonnet-4-5-20250929-v1:0", label: "Sonnet" }] };
+export const VERTEX = { id: "vertex", kind: "vertex", label: "Vertex", region: "eu", models: [{ id: "claude-haiku-4-5", label: "Haiku" }] };
 export const CLAUDE_PLAN = { id: "claude-plan", kind: "subscription", service: "claude", label: "Claude plan", models: [{ id: "claude-sonnet-4-6", label: "Sonnet 4.6" }, { id: "claude-haiku-4-5", label: "Haiku 4.5" }] };
 export const CHATGPT_PLAN = { id: "chatgpt-plan", kind: "subscription", service: "codex", label: "ChatGPT plan", models: [{ id: "gpt-5-codex", label: "GPT-5 Codex" }] };
 
-const CREDENTIALS = { ANTHROPIC_API_KEY: "anthropic.key", OPENAI_API_KEY: "openai.key", GOOGLE_KEY: "google.key", LOCAL_LLM_KEY: "local.key" };
+const CREDENTIALS = { ANTHROPIC_API_KEY: "anthropic.key", OPENAI_API_KEY: "openai.key", GOOGLE_KEY: "google.key", LOCAL_LLM_KEY: "local.key", GOOGLE_SERVICE_KEY_FILE: "vertex.json" };
 
 /**
  * @param {object} options
