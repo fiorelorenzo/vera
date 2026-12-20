@@ -17,7 +17,7 @@ const TIMEOUT_MS = 15_000;
 const hmac = (key, data) => createHmac("sha256", key).update(data).digest();
 const sha256Hex = (data) => createHash("sha256").update(data).digest("hex");
 /** RFC 3986 percent-encoding, as SigV4 wants it: everything but letters, digits and `-._~`. */
-const encode = (text) => encodeURIComponent(text).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+export const encode = (text) => encodeURIComponent(text).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 
 /**
  * A request signed with Signature Version 4. `headers` are the ones to send besides `host` and `x-amz-date`, which are added and signed too.

@@ -17,7 +17,8 @@ export const MAX_SESSION_POLICY = 2048;
 const ACCESS_KEY_ID = /^[A-Za-z0-9]{16,128}$/;
 const SECRET_ACCESS_KEY = /^[A-Za-z0-9/+=]{16,128}$/;
 const ROLE_ARN = /^arn:aws[a-z-]*:iam::[0-9]{12}:role\/[A-Za-z0-9+=,.@_/-]{1,512}$/;
-const REGION = /^[a-z]{2}(?:-[a-z0-9]+){1,3}-[0-9]$/;
+/** An AWS region such as `eu-west-1` (not `eu`, which is Vertex's multi-region). */
+export const AWS_REGION = /^[a-z]{2}(?:-[a-z0-9]+){1,3}-[0-9]$/;
 /** The names a field goes by, compared in lower case with everything but letters removed: `aws_access_key_id`, `AccessKeyId` and `accessKeyId` are one. */
 const FIELDS = {
   accessKeyId: ["accesskeyid", "awsaccesskeyid"],
@@ -76,7 +77,7 @@ export function parseAwsSecret(text) {
   const roleArn = pick("roleArn");
   if (roleArn !== null && !ROLE_ARN.test(roleArn)) throw new Error("roleArn is the ARN of an IAM role: arn:aws:iam::<12 digits>:role/<name>");
   const region = pick("region") ?? DEFAULT_REGION;
-  if (!REGION.test(region)) throw new Error("region is an AWS region such as eu-west-1");
+  if (!AWS_REGION.test(region)) throw new Error("region is an AWS region such as eu-west-1");
   const duration = pick("durationSeconds");
   const durationSeconds = duration === null ? STS_MIN_SECONDS : Number(duration);
   if (!Number.isInteger(durationSeconds) || durationSeconds < STS_MIN_SECONDS || durationSeconds > STS_MAX_SECONDS) throw new Error(`durationSeconds is a whole number of seconds from ${STS_MIN_SECONDS} to ${STS_MAX_SECONDS}`);

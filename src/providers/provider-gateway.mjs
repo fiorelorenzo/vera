@@ -8,14 +8,17 @@
 //
 //   provider kind                                       how the call is made
 //   anthropic, openai, google, openai-compatible        the provider client, with the provider's key
+//   bedrock                                             the provider client, signing with the secrets broker's short-lived credentials (the provider names an `aws` credential, which only the broker opens) or the instance role
 //   subscription                                        the provider client through the subscription proxy, with the accounts given to the
 //                                                       service (`service:<id>` among an account's holders, `service-subscription.mjs`)
-//   any other kind (bedrock, vertex)                    refused with the reason: a service has no way to call it
+//   any other kind (vertex)                             refused with the reason: a service has no way to call it
 //
 // `translate` never throws and answers the original text on any failure (a service with no model, a
 // plan with no account given to it, a provider that answers an error), a missing language or an empty text, and says why once per reason on
 // stderr; `complete` throws, a `ServiceUnavailableError` (`code: "service_unavailable"` or a more specific one) when the service cannot be
 // called at all, so a caller can tell "skip" from "retry".
+import { homedir } from "node:os";
+import { bedrockCredentialsDir } from "../secrets/bedrock-credentials.mjs";
 import { credentialReader } from "../secrets/credential-reader.mjs";
 import { isAlreadyIn, primaryLocale, translationSystemPrompt, usableTranslation, TRANSLATE_TIMEOUT_MS } from "../render/translation.mjs";
 import { SERVICE_IDS, credentialOf, providerOfRef, serviceModelRef, splitModelRef } from "./model-providers.mjs";
@@ -43,14 +46,14 @@ export function resolveModel(tenant, model) {
 }
 
 /** The provider client for a registry provider, its credential read through `readCredential` at each call; `subscription` is a plan's way in (`createServiceSubscription`). */
-export function providerClientFor(provider, { readCredential, fetchImpl, subscription }) {
-  return createProviderClient({ provider: { ...provider, credential: credentialOf(provider) }, readCredential, fetchImpl, subscription });
+export function providerClientFor(provider, { readCredential, fetchImpl, subscription, aws }) {
+  return createProviderClient({ provider: { ...provider, credential: credentialOf(provider) }, readCredential, fetchImpl, subscription, aws });
 }
 
 /**
  * `{ client, modelId }` for the model service `serviceId` is set to, or throws a `ServiceUnavailableError` saying what to change.
  */
-function targetOf(tenant, serviceId, { readCredential, fetchImpl, subscriptionFor }) {
+function targetOf(tenant, serviceId, { readCredential, fetchImpl, subscriptionFor, aws }) {
   if (!SERVICE_IDS.includes(serviceId)) throw new ServiceUnavailableError(`"${serviceId}" is not an internal service (${SERVICE_IDS.join(", ")})`, "unknown_service");
   const ref = serviceModelRef(tenant, serviceId);
   if (!ref) throw new ServiceUnavailableError(`the "${serviceId}" service has no model: set models.services.${serviceId}.model (Settings, Models and accounts)`, "no_model");
@@ -60,7 +63,7 @@ function targetOf(tenant, serviceId, { readCredential, fetchImpl, subscriptionFo
   if (!isClientKind(provider.kind)) {
     throw new ServiceUnavailableError(`the "${serviceId}" service's model "${ref}" is on provider "${provider.id}" (${provider.kind}), which a service cannot call: choose a model on a plan or an API key`, "unreachable_kind");
   }
-  return { client: providerClientFor(provider, { readCredential, fetchImpl, subscription: provider.kind === "subscription" ? subscriptionFor(serviceId) : undefined }), modelId };
+  return { client: providerClientFor(provider, { readCredential, fetchImpl, aws: { dir: bedrockCredentialsDir(process.env.HOME ?? homedir(), tenant.id), ...aws }, subscription: provider.kind === "subscription" ? subscriptionFor(serviceId) : undefined }), modelId };
 }
 
 /**
@@ -68,12 +71,13 @@ function targetOf(tenant, serviceId, { readCredential, fetchImpl, subscriptionFo
  * @param {object} deps
  * @param {(name: string) => string} deps.readCredential - the value of the tenant's credential `name`.
  * @param {typeof fetch} [deps.fetchImpl]
+ * @param {{ dir?: string, now?: () => number, cache?: Map<string, object>, imdsUrl?: string }} [deps.aws] - a bedrock provider's credentials (`createProviderClient`): the default reads the broker's directory under the services' home (`HOME`) and the process's own cache.
  * @param {(serviceId: string) => { url: string, apiKey: () => string, prefixes: (plan: string) => Promise<string[]> }} [deps.subscriptionFor] - a plan's way in for the named service; the default reads the proxy's keys and the identity key from the box.
  * @param {string} [deps.label]
  * @returns {{ translate: (args?: { text?: string, targetLocale?: string }) => Promise<{ text: string }>, complete: (args?: object) => Promise<object> }}
  */
-export function createModelGateway(tenant, { readCredential, fetchImpl, subscriptionFor = (serviceId) => createServiceSubscription({ tenant, serviceId, fetch: fetchImpl }), label = "model-gateway" }) {
-  const deps = { readCredential, fetchImpl, subscriptionFor };
+export function createModelGateway(tenant, { readCredential, fetchImpl, aws, subscriptionFor = (serviceId) => createServiceSubscription({ tenant, serviceId, fetch: fetchImpl }), label = "model-gateway" }) {
+  const deps = { readCredential, fetchImpl, subscriptionFor, aws };
   const warned = new Set();
   const warnOnce = (message) => {
     if (warned.has(message)) return;

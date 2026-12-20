@@ -1,7 +1,8 @@
 // The memory model as the cleanup calls it. It is the model the tenant chose for memory in Settings (`models.routing.memoryAgent`),
 // the one Hindsight extracts with, reached the way a service reaches its model (`provider-gateway.mjs`): a provider's API with the provider's
-// key, or a plan through the subscription proxy with the accounts given to the memory role (`service:memory`). A model on a provider kind this
-// client has no adapter for (bedrock, vertex) is not reachable from here, so the consolidation step is skipped with that reason.
+// key, or a plan through the subscription proxy with the accounts given to the memory role (`service:memory`). A model on a provider kind this client has no adapter for
+// (vertex) is not reachable from here, so the consolidation step is skipped with that reason, and a Bedrock model is skipped too: memory runs Hindsight, which cannot
+// sign a Bedrock request until it runs on Bedrock (LOR-1478), so a Bedrock memory model is not a configuration that starts.
 import { credentialOf } from "../../providers/model-providers.mjs";
 import { isClientKind } from "../../providers/provider-client.mjs";
 import { providerClientFor, resolveModel } from "../../providers/provider-gateway.mjs";
@@ -23,6 +24,7 @@ export function memoryModel(tenant, { readCredential, subscription = null, fetch
   const { provider, modelId } = target;
   if (!isClientKind(provider.kind)) return { reason: `the memory model "${ref}" is on a ${provider.kind} provider, which the cleanup cannot call` };
   if (provider.kind === "subscription" && !subscription) return { reason: `the memory model "${ref}" is on a plan and no account of the memory role is reachable from here` };
+  if (provider.kind === "bedrock") return { reason: `the memory model "${ref}" is on a bedrock provider, which memory cannot use until Hindsight runs on Bedrock (LOR-1478)` };
   if (provider.kind !== "subscription") {
     // The compose install gives the gate only a plan's keys (the relay's); a provider's API key reaches it only where the gate reads the whole credential root (a devbox).
     try {

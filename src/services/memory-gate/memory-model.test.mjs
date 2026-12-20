@@ -20,7 +20,8 @@ test("the cleanup calls the memory model chosen in Settings with its provider's 
 
 test("a memory model the cleanup cannot call is a reason, never a guess: no model, a provider kind with no adapter, a plan with no account reachable, a key the gate is not given", () => {
   assert.match(memoryModel({ id: "t", models: { providers: [], routing: {} } }, { readCredential: () => null }).reason, /no memory model is set/);
-  assert.match(memoryModel(tenant({ kind: "bedrock" }), { readCredential: () => null }).reason, /bedrock provider, which the cleanup cannot call/);
+  assert.match(memoryModel(tenant({ kind: "vertex" }), { readCredential: () => null }).reason, /vertex provider, which the cleanup cannot call/);
+  assert.match(memoryModel(tenant({ kind: "bedrock", region: "eu-west-1" }), { readCredential: () => null }).reason, /bedrock provider, which memory cannot use until Hindsight runs on Bedrock \(LOR-1478\)/);
   assert.match(memoryModel(tenant({ kind: "subscription", service: "claude" }), { readCredential: () => null }).reason, /on a plan and no account of the memory role/);
   const missing = () => {
     throw new Error("no such file");

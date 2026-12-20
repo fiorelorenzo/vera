@@ -5,8 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createModelGateway, modelGatewayFor, resolveModel, TRANSLATE_MAX_OUTPUT_TOKENS } from "./provider-gateway.mjs";
 import { translationModelRef } from "./model-providers.mjs";
-import { ANTHROPIC, CHATGPT_PLAN, CLAUDE_PLAN, COMPAT, GOOGLE, OPENAI, serviceTenant } from "../tenant/tenant-service-models.fixture.mjs";
+import { ANTHROPIC, BEDROCK, CHATGPT_PLAN, CLAUDE_PLAN, COMPAT, GOOGLE, OPENAI, VERTEX, serviceTenant } from "../tenant/tenant-service-models.fixture.mjs";
 import { ServiceUnavailableError } from "./service-subscription.mjs";
+import { stubAws } from "./aws.fixture.mjs";
 
 // The vault key of the integration test is created under a scratch config home, never the real one.
 process.env.VERA_CONFIG_HOME = mkdtempSync(join(tmpdir(), "provider-gateway-config-home-"));
@@ -143,8 +144,8 @@ test("a service with no model keeps the original text (said once) and its comple
   assert.equal(none.calls.length, 0);
 });
 
-test("a provider a service cannot call (bedrock) is refused with the reason: no silent fallback", async () => {
-  const tenant = serviceTenant({ providers: [{ id: "bedrock", kind: "bedrock", label: "Bedrock", region: "eu", models: [{ id: "eu.anthropic.claude-haiku-4-5", label: "Haiku" }] }], model: "bedrock/eu.anthropic.claude-haiku-4-5", skills: "bedrock/eu.anthropic.claude-haiku-4-5" });
+test("a provider a service cannot call (vertex) is refused with the reason: no silent fallback", async () => {
+  const tenant = serviceTenant({ providers: [VERTEX], model: "vertex/claude-haiku-4-5", skills: "vertex/claude-haiku-4-5" });
   const none = fakeFetch({ body: {} });
   const gateway = createModelGateway(tenant, { readCredential, fetchImpl: none });
   const quiet = console.error;
@@ -154,8 +155,29 @@ test("a provider a service cannot call (bedrock) is refused with the reason: no 
   } finally {
     console.error = quiet;
   }
-  await assert.rejects(() => gateway.complete({ service: "skills", messages: [{ role: "user", content: "x" }] }), (err) => err.code === "unreachable_kind" && /bedrock/.test(err.message));
+  await assert.rejects(() => gateway.complete({ service: "skills", messages: [{ role: "user", content: "x" }] }), (err) => err.code === "unreachable_kind" && /vertex/.test(err.message));
   assert.equal(none.calls.length, 0);
+});
+
+test("a Bedrock-only tenant: the skills learner's completion and a translation go to Bedrock's Converse API, signed with the instance role, and to nobody else", async () => {
+  const haiku = "eu.anthropic.claude-haiku-4-5-20251001-v1:0";
+  const role = { name: "vera-host", accessKeyId: "ASIAROLEROLEROLE01", secretAccessKey: "role-secret-access-key-for-the-test", sessionToken: "role-session-token-for-the-test" };
+  const aws = stubAws({
+    role,
+    converse: ({ body }) =>
+      body.toolConfig?.toolChoice
+        ? { output: { message: { role: "assistant", content: [{ toolUse: { toolUseId: "tooluse_1", name: "deliver_translation", input: { text: "Ciao mondo" } } }] } }, stopReason: "tool_use", usage: { inputTokens: 7, outputTokens: 3 } }
+        : { output: { message: { role: "assistant", content: [{ text: "reflection done" }] } }, stopReason: "end_turn", usage: { inputTokens: 5, outputTokens: 2 } },
+  });
+  const tenant = serviceTenant({ providers: [BEDROCK], model: `bedrock/${haiku}`, skills: `bedrock/${haiku}` });
+  const gateway = createModelGateway(tenant, { readCredential: () => assert.fail("an instance role reads no credential"), fetchImpl: aws.fetch, aws: { cache: new Map() } });
+  assert.deepEqual(await gateway.translate({ text: "Hello world", targetLocale: "it-IT" }), { text: "Ciao mondo" });
+  const done = await gateway.complete({ service: "skills", system: "reflect", messages: [{ role: "user", content: "what did we learn" }] });
+  assert.deepEqual(done.content, [{ type: "text", text: "reflection done" }]);
+  assert.deepEqual(aws.calls.bedrock.map((call) => call.modelId), [haiku, haiku]);
+  assert.equal(aws.calls.bedrock[0].body.toolConfig.toolChoice.tool.name, "deliver_translation");
+  assert.match(aws.calls.bedrock[0].body.system[0].text, /Translate the user's message into Italian\./);
+  assert.equal(aws.calls.imds.length, 3, "the role is read once for both calls");
 });
 
 // ---- a plan, through the proxy, with the accounts given to the calling service ------------------------------------------
