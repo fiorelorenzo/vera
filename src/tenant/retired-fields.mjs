@@ -8,7 +8,27 @@
 //
 // A field belongs here in the change that removes its schema entry AND every reader of it.
 
-/** @typedef {{ path: string[], value?: string }} RetiredField */
+/** @typedef {{ path: string[], value?: string, server?: string }} RetiredField */
+
+// The tools the `dispatch` server once listed (LOR-1451). LibreChat strips the server's own name from the front of a tool's name before it builds the key
+// (`dispatch_repo_task` is `repo_task_mcp_dispatch`), so a voice may name either form. `server` limits an entry to the server of that name, because another
+// server may list a tool that shares one of these names.
+function assignmentToolEntries() {
+  const tools = ["dispatch_issue", "dispatch_repo_task", "dispatch_research", "list_repos", "list_runs", "run_output", "dispatch_answer_run", "dispatch_send_to_run"];
+  const keys = tools.flatMap((tool) => [`${tool}_mcp_dispatch`, `${tool.replace(/^dispatch_/, "")}_mcp_dispatch`]);
+  const entries = [];
+  for (const field of ["ask", "deny"]) for (const tool of tools) entries.push({ path: ["servers", "*", "approval", field], value: tool, server: "dispatch" });
+  for (const field of ["readTools", "writeTools"]) for (const tool of tools) entries.push({ path: ["servers", "*", field], value: tool, server: "dispatch" });
+  for (const key of new Set(keys)) {
+    entries.push({ path: ["voices", "*", "eager"], value: key });
+    entries.push({ path: ["voices", "*", "keep", "dispatch"], value: key });
+  }
+  for (const tool of tools) {
+    entries.push({ path: ["voices", "*", "keep", "dispatch"], value: tool });
+    entries.push({ path: ["voices", "*", "deny", "dispatch"], value: tool });
+  }
+  return entries;
+}
 
 /** @type {readonly RetiredField[]} */
 export const RETIRED_FIELDS = Object.freeze([
@@ -28,6 +48,7 @@ export const RETIRED_FIELDS = Object.freeze([
   { path: ["roles", "*", "grants"], value: "repositories.add" },
   { path: ["access", "member", "grants"], value: "dispatch.use" },
   { path: ["access", "member", "grants"], value: "repositories.add" },
+  ...assignmentToolEntries(),
 ]);
 
 const isContainer = (value) => value !== null && typeof value === "object";
@@ -64,6 +85,7 @@ export function findRetired(doc, table = RETIRED_FIELDS) {
   for (const entry of table) {
     for (const hit of walk(doc, entry.path, [])) {
       if (hit.parent === null) continue;
+      if (entry.server !== undefined && doc.servers[hit.at[1]]?.name !== entry.server) continue;
       if (entry.value === undefined) {
         if (!Array.isArray(hit.parent)) found.push({ path: hit.at, text: retiredPathText(hit.at) });
       } else if (Array.isArray(hit.node) && hit.node.includes(entry.value)) {
