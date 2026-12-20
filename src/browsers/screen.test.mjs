@@ -244,3 +244,24 @@ test("a handoff nobody closes sends the profile back to headless at its deadline
   assert.deepEqual(runtime.calls.at(-1), ["headless"]);
   assert.equal(screen.isOpen(), false);
 });
+
+test("a close that overtakes a slow open leaves no screen open: the open is refused when its swap ends", async () => {
+  const runtime = fakeRuntime();
+  let release;
+  const gate = new Promise((r) => (release = r));
+  const toScreen = runtime.toScreen;
+  runtime.toScreen = async (o) => {
+    await gate;
+    return toScreen(o);
+  };
+  const { screen, port } = await setup({ runtime });
+  const slowOpen = screen.control({ action: "open" });
+  assert.equal((await screen.control({ action: "status" })).body.open, true, "a screen being started counts as open until it is closed");
+  const closing = screen.control({ action: "close" }); // the caller's door timed out and the handoff was ended
+  release();
+  const [opened] = await Promise.all([slowOpen, closing]);
+  assert.equal(opened.status, 409);
+  assert.equal(screen.isOpen(), false);
+  assert.equal((await screen.control({ action: "status" })).body.open, false);
+  await assert.rejects(connectWs(port), /refused/, "no socket reaches the display");
+});

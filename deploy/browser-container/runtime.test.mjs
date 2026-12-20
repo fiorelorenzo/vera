@@ -44,7 +44,8 @@ test("tabsOf puts the tab that moved last in front, and keeps the list's order f
 
 test("an idle profile has no display, a handoff opens the same page with the cookies, and the profile is headless again after it", { skip, timeout: 90_000 }, async () => {
   const web = createServer((req, res) => {
-    if (req.url === "/login") res.setHeader("set-cookie", "sid=signed-in; Max-Age=3600; Path=/");
+    // One cookie that is in the profile directory and one that only lives in the browser's memory (no Max-Age, no Expires): the second is what a swap loses unless it is carried over.
+    if (req.url === "/login") res.setHeader("set-cookie", ["sid=signed-in; Max-Age=3600; Path=/", "sess=in-memory; Path=/"]);
     res.setHeader("content-type", "text/html").end(`<title>${req.url}</title>${req.url}`);
   });
   await new Promise((r) => web.listen(0, "127.0.0.1", r));
@@ -110,11 +111,22 @@ test("an idle profile has no display, a handoff opens the same page with the coo
     await cdp.call("Target.createTarget", { url: `${base}/login` });
     await cdp.call("Target.createTarget", { url: `${base}/other` });
     await settled([`${base}/login`, `${base}/other`]);
-    for (let i = 0; i < 100 && !(await cookies()).includes("sid=signed-in"); i++) await new Promise((r) => setTimeout(r, 50));
+    for (let i = 0; i < 100 && !(await cookies()).includes("sess=in-memory"); i++) await new Promise((r) => setTimeout(r, 50));
     assert.ok((await cookies()).includes("sid=signed-in"));
+    assert.ok((await cookies()).includes("sess=in-memory"));
     // The agent's last move is on the first tab, not the newest one.
     await navigate(`${base}/login`, `${base}/login?again`);
     const before = await settled([`${base}/login?again`, `${base}/other`]);
+    // What the MCP child does at every swap: attach to the tabs and let go. It is not the agent moving a tab.
+    for (const t of (await cdp.get("/json/list")).filter((x) => x.url === `${base}/other`)) {
+      const ws = new WebSocket(t.webSocketDebuggerUrl);
+      await new Promise((r) => (ws.onopen = r));
+      ws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: "1" } }));
+      await new Promise((r) => (ws.onmessage = r));
+      ws.close();
+    }
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(runtime.orderTabs(await cdp.get("/json/list"))[0].url, `${base}/login?again`, "the live reader is told the tab the agent moved last, not the newest or the last attached");
 
     await runtime.toScreen({});
     assert.equal(runtime.mode(), "headed");
@@ -124,6 +136,8 @@ test("an idle profile has no display, a handoff opens the same page with the coo
     assert.equal(await focused(), `${base}/login?again`, "the page the agent was on is the one in front");
     assert.equal(during.filter((u) => u.startsWith(base)).length, 2, "the other tab came back too");
     assert.ok((await cookies()).includes("sid=signed-in"), "the person is still signed in");
+    assert.ok((await cookies()).includes("sess=in-memory"), "and so is the session that only lived in the browser's memory");
+    assert.equal(runtime.orderTabs([{ id: "a" }, { id: "b" }]).length, 2);
     assert.ok(lines.some((l) => /runtime: screen took \d+ ms/.test(l)), "the time the screen took is logged");
 
     await runtime.toHeadless();
@@ -131,9 +145,54 @@ test("an idle profile has no display, a handoff opens the same page with the coo
     assert.match(await userAgent(), /HeadlessChrome/);
     assert.equal(existsSync(socket), false, "the display is gone after the handoff");
     assert.ok((await cookies()).includes("sid=signed-in"), "still signed in after the handoff");
+    assert.ok((await cookies()).includes("sess=in-memory"), "the session cookie came back too");
     assert.deepEqual((await settled(before.filter((u) => u.startsWith(base)))).filter((u) => u.startsWith(base)).sort(), before.filter((u) => u.startsWith(base)).sort());
     assert.equal(fatal, null, lines.join("\n"));
     if (process.env.VERA_TEST_VERBOSE) process.stderr.write(`${lines.filter((l) => l.includes("runtime:")).join("\n")}\n`);
+  } finally {
+    await runtime.stop();
+    web.close();
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
+test("a swap that fails goes back to headless on the same tabs, signed in, and says why", { skip, timeout: 60_000 }, async () => {
+  const web = createServer((req, res) => {
+    if (req.url === "/login") res.setHeader("set-cookie", "sess=in-memory; Path=/");
+    res.setHeader("content-type", "text/html").end(req.url);
+  });
+  await new Promise((r) => web.listen(0, "127.0.0.1", r));
+  const base = `http://127.0.0.1:${web.address().port}`;
+  const dir = mkdtempSync(join(tmpdir(), "runtime-test-"));
+  const cdpPort = await freePort();
+  let fatal = null;
+  const runtime = createRuntime({
+    profileDir: dir,
+    cdpPort,
+    display: `:${90 + (process.pid % 9)}`,
+    vncPort: await freePort(),
+    geometry: "800x600",
+    headlessCommand: shell || chromeBin,
+    headlessFlags: shell ? [] : ["--headless=new"],
+    headedCommand: chromeBin,
+    xvncCommand: "false", // a display that dies at once
+    wmConfig: new URL("./openbox-rc.xml", import.meta.url).pathname,
+    onFatal: (code) => (fatal = code),
+  });
+  const cdp = createCdp(`http://127.0.0.1:${cdpPort}`);
+  const urls = async () => tabsOf(await cdp.get("/json/list")).filter((u) => u.startsWith(base)).sort();
+  try {
+    await runtime.start("about:blank");
+    await cdp.call("Target.createTarget", { url: `${base}/login` });
+    await cdp.call("Target.createTarget", { url: `${base}/two` });
+    for (let i = 0; i < 100 && !(await cdp.call("Storage.getCookies")).result.cookies.some((c) => c.name === "sess"); i++) await new Promise((r) => setTimeout(r, 50));
+    await assert.rejects(runtime.toScreen({}), /display/);
+    assert.equal(runtime.mode(), "headless");
+    assert.equal(runtime.switching(), false);
+    for (let i = 0; i < 100 && (await urls()).length < 2; i++) await new Promise((r) => setTimeout(r, 50));
+    assert.deepEqual(await urls(), [`${base}/login`, `${base}/two`], "the tabs came back");
+    assert.ok((await cdp.call("Storage.getCookies")).result.cookies.some((c) => c.name === "sess"), "and the session");
+    assert.equal(fatal, null);
   } finally {
     await runtime.stop();
     web.close();

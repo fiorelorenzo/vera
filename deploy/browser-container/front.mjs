@@ -326,7 +326,8 @@ export function createFront({ token, cdpUrl, mcp, screen = null }) {
         // The open pages' addresses and titles are the person's: the profile's bearer. The answer still carries no websocket address.
         if (!bearerMatches(req.headers.authorization, token)) return reply(401, { error: "unauthorized" });
         try {
-          return reply(200, scrub(await cdpGet(url.pathname)));
+          const answer = await cdpGet(url.pathname);
+          return reply(200, scrub(url.pathname === "/json/list" && screen?.orderTabs ? screen.orderTabs(answer) : answer));
         } catch {
           return reply(503, { error: "browser not answering" });
         }

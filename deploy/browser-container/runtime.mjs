@@ -24,7 +24,7 @@ const HTTP_PAGE = /^https?:\/\/\S+$/;
 
 /**
  * The page addresses of a `/json/list`, the front tab first. Pages Chrome itself made (devtools, extensions) are not the person's.
- * `activity` maps a target id to when it was last created or changed address or title: a headless shell has no notion of an active tab (`Page.bringToFront` changes nothing
+ * `activity` maps a target id to when it was last created or changed address: a headless shell has no notion of an active tab (`Page.bringToFront` changes nothing
  * it reports, and `/json/list` is newest-created first whatever was used since, measured on Chrome 158), so the tab the agent is working on is the one that moved last.
  * Ties keep the list's order.
  */
@@ -66,6 +66,7 @@ export function createRuntime({ profileDir, cdpPort, display, vncPort, geometry,
   let chain = Promise.resolve();
   let reopening = Promise.resolve();
   const activity = new Map(); // target id -> when it last moved (tabsOf)
+  const seen = new Map(); // target id -> its address as last seen
   let watcher = null;
   let quiet = false; // the watcher ignores what `reopen` itself does
 
@@ -124,9 +125,10 @@ export function createRuntime({ profileDir, cdpPort, display, vncPort, geometry,
     await watch();
   }
 
-  /** One browser-level socket that notes when each page is created or changes address or title. It ends with the browser. */
+  /** One browser-level socket that notes when each page is created or changes address (and nothing else). It ends with the browser. */
   async function watch() {
     activity.clear();
+    seen.clear();
     try {
       const { webSocketDebuggerUrl } = await cdp.get("/json/version");
       const ws = new WebSocket(webSocketDebuggerUrl);
@@ -139,7 +141,13 @@ export function createRuntime({ profileDir, cdpPort, display, vncPort, geometry,
           return;
         }
         const info = msg.params?.targetInfo;
-        if (!quiet && (msg.method === "Target.targetCreated" || msg.method === "Target.targetInfoChanged") && info?.type === "page") activity.set(info.targetId, Date.now());
+        if (info?.type !== "page" || (msg.method !== "Target.targetCreated" && msg.method !== "Target.targetInfoChanged")) return;
+        // Chrome also sends targetInfoChanged when a client attaches to or detaches from a tab (the MCP child does at every swap and every reconnect), when a page's title settles
+        // after its load and when a background tab retitles itself: only a new address is the agent's doing (a page's own title follows its address), so that is all that moves a tab.
+        const known = seen.has(info.targetId);
+        if (seen.get(info.targetId) === info.url) return;
+        seen.set(info.targetId, info.url);
+        if (!quiet && (msg.method === "Target.targetCreated" || known)) activity.set(info.targetId, Date.now());
       };
       ws.onerror = () => {};
       await new Promise((resolve, reject) => {
@@ -159,9 +167,10 @@ export function createRuntime({ profileDir, cdpPort, display, vncPort, geometry,
     watcher = null;
     if (!proc || proc.exitCode !== null || proc.signalCode !== null) return;
     const gone = new Promise((r) => proc.once("exit", r));
-    await cdp.call("Browser.close").catch(() => {}); // it answers or drops the socket as it goes; the exit below is what matters
+    // Armed before the call: it can wait as long as the CDP timeout (20 s) on a browser that does not answer, and the broker's door gives up after 10.
     const term = setTimeout(() => proc.kill("SIGTERM"), 4000);
     const kill = setTimeout(() => proc.kill("SIGKILL"), 7000);
+    cdp.call("Browser.close").catch(() => {}); // it answers or drops the socket as it goes; the exit below is what matters
     await gone;
     clearTimeout(term);
     clearTimeout(kill);
@@ -204,6 +213,39 @@ export function createRuntime({ profileDir, cdpPort, display, vncPort, geometry,
       p.kill("SIGTERM");
       setTimeout(() => p.kill("SIGKILL"), 2000).unref();
     })));
+  }
+
+  /**
+   * The session cookies (no expiry) of the browser: Chrome keeps them in memory and drops them with the process, so a swap would sign out every site that keeps its login in one.
+   * Persistent cookies are in the profile directory and need nothing.
+   */
+  async function sessionCookies() {
+    try {
+      const { result, error } = await cdp.call("Storage.getCookies");
+      if (error) throw new Error(error.message);
+      return result.cookies.filter((c) => c.session).map(({ size, session, ...c }) => {
+        delete c.expires; // -1 in what Chrome reports; a cookie with no expiry is what a session cookie is
+        return c;
+      });
+    } catch (err) {
+      log(`runtime: could not read the session cookies: ${err.message}`);
+      return [];
+    }
+  }
+
+  /**
+   * Starts the browser on `front`. With session cookies to put back they go in before the page is asked for, so it opens signed in: the browser starts on a blank page, takes them,
+   * and the front tab is opened after (the blank one closed).
+   */
+  async function startBrowser(headed, front, cookies) {
+    if (!cookies.length) return startChrome(headed, front);
+    await startChrome(headed, "about:blank");
+    const { error } = await cdp.call("Storage.setCookies", { cookies });
+    if (error) log(`runtime: could not put the session cookies back: ${error.message}`);
+    if (front === "about:blank") return;
+    const blank = (await cdp.get("/json/list")).find((t) => t.type === "page" && t.url === "about:blank");
+    await cdp.call("Target.createTarget", { url: front });
+    if (blank) await cdp.call("Target.closeTarget", { targetId: blank.id }).catch(() => {});
   }
 
   async function tabs() {
@@ -257,9 +299,10 @@ export function createRuntime({ profileDir, cdpPort, display, vncPort, geometry,
     await reopening;
     switching = true;
     const t0 = Date.now();
+    const captured = { tabs: [], cookies: [] }; // what the browser held when the swap began, for the way back if it fails
     beforeSwap();
     try {
-      const detail = await work(t0);
+      const detail = await work(t0, captured);
       log(`runtime: ${name} took ${Date.now() - t0} ms (${detail})`);
     } catch (err) {
       log(`runtime: ${name} failed after ${Date.now() - t0} ms: ${err.message}; going back to headless`);
@@ -267,8 +310,9 @@ export function createRuntime({ profileDir, cdpPort, display, vncPort, geometry,
         await closeChrome().catch(() => {});
         chrome?.kill("SIGKILL");
         await stopDisplay();
-        await startChrome(false, "about:blank");
+        await startBrowser(false, captured.tabs[0] ?? "about:blank", captured.cookies);
         mode = "headless";
+        reopen(captured.tabs.slice(1), captured.tabs[0] ?? "about:blank");
       } catch (again) {
         log(`runtime: could not recover: ${again.message}`);
         stopping = true;
@@ -283,6 +327,15 @@ export function createRuntime({ profileDir, cdpPort, display, vncPort, geometry,
   return {
     mode: () => mode,
     switching: () => switching,
+
+    /**
+     * A `/json/list` with the front tab first, for the live reader. A headless shell shows every tab as visible and focused, so the reader (the visible tab that has focus, else the first
+     * visible one) would take the first of the list, which is the newest-created; here it is the tab that moved last. A headed Chrome has real focus and the list is left as it is.
+     */
+    orderTabs: (list) => {
+      if (mode !== "headless" || !Array.isArray(list)) return list;
+      return list.map((t, i) => ({ t, i })).sort((a, b) => (activity.get(b.t.id) ?? 0) - (activity.get(a.t.id) ?? 0) || a.i - b.i).map(({ t }) => t);
+    },
 
     /** The first start: headless, on `front` (a profile's browser opens on a blank page). */
     start: (front = "about:blank") => serial(async () => {
@@ -302,8 +355,9 @@ export function createRuntime({ profileDir, cdpPort, display, vncPort, geometry,
         return { navigated: await cdp.call("Target.createTarget", { url: wanted }).then((r) => !r.error, () => false) };
       }
       let navigated;
-      await swap("screen", async (t0) => {
-        const open = await tabs();
+      await swap("screen", async (t0, captured) => {
+        const [open, cookies] = await Promise.all([tabs(), sessionCookies()]);
+        Object.assign(captured, { tabs: open, cookies });
         const front = wanted ?? open[0] ?? "about:blank";
         const rest = open.filter((u) => u !== front);
         // The display comes up while the shell is still closing: both take about a second, and the screen waits for the slower one, not for their sum.
@@ -311,7 +365,7 @@ export function createRuntime({ profileDir, cdpPort, display, vncPort, geometry,
         const closed = closeChrome().then(() => Date.now() - t0);
         const [displayMs, closedMs] = await Promise.all([displayUp, closed]);
         const t1 = Date.now();
-        await startChrome(true, front);
+        await startBrowser(true, front, cookies);
         mode = "headed";
         if (wanted) navigated = true;
         reopen(rest, front);
@@ -323,13 +377,14 @@ export function createRuntime({ profileDir, cdpPort, display, vncPort, geometry,
     /** Takes the screen away: the headless shell again, on the page the person was on. */
     toHeadless: () => serial(async () => {
       if (mode !== "headed") return;
-      await swap("headless", async (t0) => {
-        const open = await tabs();
+      await swap("headless", async (t0, captured) => {
+        const [open, cookies] = await Promise.all([tabs(), sessionCookies()]);
+        Object.assign(captured, { tabs: open, cookies });
         await closeChrome();
         const closedMs = Date.now() - t0;
         const stopped = stopDisplay();
         const front = open[0] ?? "about:blank";
-        await startChrome(false, front);
+        await startBrowser(false, front, cookies);
         mode = "headless";
         reopen(open.slice(1), front);
         await stopped;

@@ -266,16 +266,16 @@ in the Dockerfile) on the profile's `--user-data-dir`, with its debugging port o
 
 - `POST /screen {"action":"open"}` lists the open tabs, starts Xtigervnc (1280x800, no password, the container's own loopback) and openbox **while the shell is still closing** (`Browser.close`, which flushes the cookies;
   SIGTERM does not), then starts a headed Chrome on the same profile directory with the front tab as its page, and answers; the other tabs are opened behind it afterwards. The front tab is the page of
-  the request's `url` when it has one, otherwise the tab that moved last (created, or changed address or title: a headless shell has no active tab to read, and `/json/list` is newest-created first whatever was used since).
+  the request's `url` when it has one, otherwise the tab that moved last (created or changed address; attaching to a tab, a page's title settling and a background retitle do not count). A headless shell has no active tab to read, and `/json/list` is newest-created first whatever was used since.
   The MCP child is stopped when the browser is swapped, and the next call starts one that connects to the new browser.
 - `close` (and the deadline) cuts the sockets at once, then reverses it: tabs listed, headed Chrome closed with `Browser.close`, openbox and Xtigervnc stopped while the headless shell starts on the front tab.
-- What a swap loses is what a profile directory does not hold: each tab's history and scroll position. Cookies, storage and logins are the profile's and stay. A swap that fails is recovered to headless
-  (the call answers 502); if that fails too, the container exits like it does when Chrome dies. `/health` stays 200 during a swap.
+- What a swap loses is what a profile directory does not hold: each tab's history and scroll position, a half-filled form, and a page that cannot be opened twice (a one-time URL is asked for again). Persistent cookies, storage and logins are the profile's and stay; session cookies (no expiry), which Chrome keeps only in memory, are read before the browser closes and put back before the front tab is opened, so a login kept in one survives. A swap that fails is recovered to headless
+  (the call answers 502); it comes back on the tabs and session cookies it had, and if that fails too, the container exits like it does when Chrome dies. A close that arrives while an open is still starting the screen wins: the open answers 409 and no screen opens. `/health` stays 200 during a swap.
 - Every swap logs one line, `runtime: screen took <n> ms (...)`, with the display's and the shell's close times, the time to the live front tab and the number of tabs that follow, so the wait a person has is measured
   (`docker logs`). Locally with the real shell and openbox it is 0.6 to 0.7 s; the first three measures on the live installation are in the PR of LOR-1457.
 - `status` says `mode` (`headless` or `headed`) beside `open` and `clients`, and counts a screen being started as open.
-- The live page frame and the browser panel read the browser over CDP (`Page.captureScreenshot`), which a headless shell answers like a headed Chrome, so they work in both forms (a tab is shot only
-  when it is in front, as before; a swap shows as a short "not answering" to the reader, which reconnects).
+- The live page frame and the browser panel read the browser over CDP (`Page.captureScreenshot`), which a headless shell answers like a headed Chrome. A headless shell shows every tab as visible and focused, so the live reader
+  (`frontOf`: the visible tab that has focus, else the first) would pick the newest-created tab; the front's `/json/list` therefore lists the runtime's front tab first while the profile is headless (a headed Chrome has real focus and its list is left alone). A swap shows to the reader as a short "not answering", after which it reconnects.
 - `xrandr` needs the display: it answers 502 while the profile is headless, and the full-screen fit runs after the screen is open.
 
 What leaves the container is the front's one published port, as before. Two things on it concern the screen, and the screen is shut until a handoff opens it

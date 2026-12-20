@@ -139,6 +139,7 @@ export function createScreen({
   log = () => {},
 } = {}) {
   let open = false;
+  let closes = 0; // counts closes: an open that was overtaken by one must not open the screen when its swap ends
   let opening = false; // a screen is being started: a person is about to be in the profile, so it counts as open for the idle sweep
   let timer = null;
   const pairs = new Set(); // { client, upstream }
@@ -152,6 +153,7 @@ export function createScreen({
   }
 
   function close() {
+    closes++;
     open = false;
     clearTimeout(timer);
     timer = null;
@@ -236,6 +238,7 @@ export function createScreen({
     const action = payload?.action;
     if (action === "open") {
       let navigated;
+      const generation = closes;
       if (runtime) {
         opening = true;
         try {
@@ -246,6 +249,8 @@ export function createScreen({
           opening = false;
         }
       }
+      // A close that came while the swap was running (the caller's door timed out and the handoff was ended) has queued the way back to headless behind this swap: no screen opens.
+      if (generation !== closes) return { status: 409, body: { error: "the handoff was closed while its screen was starting" } };
       openScreen();
       return { status: 200, body: { ok: true, open: true, ...(navigated === undefined ? {} : { navigated }) } };
     }
@@ -272,5 +277,5 @@ export function createScreen({
     return { status: 400, body: { error: "unknown action" } };
   }
 
-  return { upgrade, control, close, isOpen: () => open, clients: () => pairs.size, switching: () => runtime?.switching() ?? false };
+  return { upgrade, control, close, isOpen: () => open, clients: () => pairs.size, switching: () => runtime?.switching() ?? false, orderTabs: (list) => runtime?.orderTabs?.(list) ?? list };
 }
