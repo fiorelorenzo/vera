@@ -100,6 +100,8 @@ Both routes need the shared key described under "Accepted residual risk" below.
 The answer is **a yes for that call only**: a retry with a different argument, another page open, or another rule matching is
 asked again, and `BROWSER_APPROVAL_MS` bounds how long an unused yes stays valid. `BROWSER_ASK_MS` (6 hours) is how long an ask is remembered for `chat-decision` and for the idempotent replay.
 
+**An open question keeps the browser up.** The broker's idle sweep stops a profile nobody has called for `containerBrowser.idleMinutes`, and a question can wait for hours, so the escalation service tells the broker (`POST /hold`, then `POST /release`, with the browser gate's key) that the profile has a question open. It does so when the question is put and again when it is answered or replaced, and the broker keeps the fact and its expiry in memory, nothing about the call. The sweep leaves a held profile running; the answer starts a fresh idle window, so the approved call finds the tabs it was asked about. A hold lapses by itself: at the ask's own expiry, and never more than `BROWSER_BROKER_MAX_HOLD_MS` (30 minutes) after the broker was last told, so a forgotten question cannot keep a browser up. The escalation service says every open hold again once a minute with the time it has left, which is what keeps a question open for hours pinned, and a broker that restarted under one learns it again within the minute. A broker the service cannot reach is logged and the question still works: only the pin is lost, never the call.
+
 #### Several users
 
 The two head routes need the signed identity (`x-vera-identity`, audience `escalation`,
@@ -394,6 +396,8 @@ forwarded):
 - `fill_secret({ requestId })` waits (`BROWSER_SECRET_WAIT_MS`, 45 s; the model calls it again if
   the person has not answered) and, once they have submitted, types the value into the pinned field in one
   in-page call and returns only its length.
+
+  A password asked for pins the profile at the broker like a question (`kind: secret`): from the request until it is answered or expires (`SECRET_REQUEST_TTL_MS`), and from the submission until the value is claimed or lapses (`SECRET_VALUE_TTL_MS`). Only the fact and its time left are told, never the value.
 
 **The threat model is the model.** It drives a browser on the same host as the escalation
 service, can run script in any page it opens (and so in any page of the same origin, through an

@@ -563,7 +563,21 @@ export function createBrowserGateRoute({
     }));
   }
 
-  return { decide, preflight, chatDecision, snapshot, outcome, challenge, held };
+  /**
+   * The questions still open that pinned a profile at the broker, with the time each has left. The broker keeps a hold in memory only, so the service says them again on a
+   * timer and a restart of the broker does not leave a question under a browser that may be stopped.
+   * @returns {{ profile: string, key: string, kind: "approval", ttlMs: number }[]}
+   */
+  function openHolds() {
+    const out = [];
+    for (const [key, e] of asks) {
+      if (!e.holdProfile || e.answer !== undefined || e.askedAt + askMs <= now()) continue;
+      out.push({ profile: e.holdProfile, key, kind: "approval", ttlMs: e.askedAt + askMs - now() });
+    }
+    return out;
+  }
+
+  return { decide, preflight, chatDecision, snapshot, outcome, challenge, held, openHolds };
 }
 
 // The pages a profile has open, read from its own debugging port the way the shim reads them

@@ -403,5 +403,20 @@ export function createSecretStore({
     return [...entries.values()].filter((e) => e.gateId).map((e) => describe(e.id));
   }
 
-  return { create, bindGate, byGate, list, submit, cancel, status, wait, claim, report, sweep, onChange, describe, MAX_VALUE_CHARS, MIN_VALUE_CHARS };
+  /**
+   * What the broker was told pins a profile and has not been released: a request waiting for the person (until it expires) and a submitted value waiting to be claimed
+   * (until it lapses). The broker keeps holds in memory only, so the service says them again on a timer. No value, nothing but the fact and its time left.
+   * @returns {{ profile: string, key: string, kind: "secret", ttlMs: number }[]}
+   */
+  function openHolds() {
+    const t = now();
+    const out = [];
+    for (const e of entries.values()) {
+      const until = e.status === SECRET_STATUS.PENDING ? e.expiresAt : e.status === SECRET_STATUS.SUBMITTED ? e.valueExpiresAt : 0;
+      if (until > t) out.push({ profile: e.profile, key: e.id, kind: "secret", ttlMs: until - t });
+    }
+    return out;
+  }
+
+  return { create, bindGate, openHolds, byGate, list, submit, cancel, status, wait, claim, report, sweep, onChange, describe, MAX_VALUE_CHARS, MIN_VALUE_CHARS };
 }

@@ -758,3 +758,16 @@ test("an open question pins its profile at the broker and the answer releases it
   await new Promise((r) => setImmediate(r));
   assert.deepEqual(calls[1], ["release", { profile: "acme", key: "toolu_1" }]);
 });
+
+test("an open question can be told to the broker again with the time it has left, and an answered one cannot", async (t) => {
+  let t0 = 1_700_000_000_000;
+  const holds = { hold: async () => {}, release: async () => {} };
+  const route = createRoute({ classify, matchedRules, audit: tempLog(t), listPages: async () => PAGES, from: () => "Aria", holds, now: () => t0, askMs: 60 * 60_000, challengeDeps: { profileForPort: async () => "acme" } });
+  assert.deepEqual(route.openHolds(), []);
+  assert.equal((await route.preflight(pre())).decision, "ask");
+  await new Promise((r) => setImmediate(r));
+  t0 += 10 * 60_000;
+  assert.deepEqual(route.openHolds(), [{ profile: "acme", key: "toolu_1", kind: "approval", ttlMs: 50 * 60_000 }]);
+  assert.deepEqual(route.chatDecision(answer("reject")), { ok: true });
+  assert.deepEqual(route.openHolds(), [], "an answered question pins nothing");
+});

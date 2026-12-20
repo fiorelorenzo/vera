@@ -836,6 +836,11 @@ const secretRoutes = createSecretRoute({
 });
 const secretSweeper = setInterval(() => secretStore.sweep(), 15_000);
 secretSweeper.unref();
+// The broker keeps what pins a profile in memory only: say every open question and password again, with the time each has left, so a broker that restarted under one does not stop its browser.
+const pinRepeater = setInterval(() => {
+  for (const h of [...browserGate.openHolds(), ...secretStore.openHolds()]) brokerPins.hold(h);
+}, 60_000);
+pinRepeater.unref();
 
 function shutdown() {
   screenRoute.close();
