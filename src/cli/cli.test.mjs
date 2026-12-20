@@ -12,6 +12,7 @@ import {
   existsSync,
   cpSync,
 } from "node:fs";
+import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,7 +20,7 @@ import { parseArgs } from "./lib/args.mjs";
 import { resolveTenant, tenantDirFor } from "./lib/tenant-resolve.mjs";
 import { runRender, defaultOutDir, composeEnvContent, defaultDataDir, defaultPushStateDir } from "./lib/render.mjs";
 import { probeHealthcheck } from "./lib/mcp-probe.mjs";
-import { checkServer, planFeatureChecks, checkOpenIdConfig, checkMeilisearch, runDoctor, checkNoStaticAwsKey, checkGws, checkEscalationGates, checkSkills, checkSubscriptionProxy } from "./lib/doctor.mjs";
+import { checkServer, planFeatureChecks, checkOpenIdConfig, checkMeilisearch, runDoctor, checkNoStaticAwsKey, checkBedrockCredential, checkGws, checkEscalationGates, checkSkills, checkSubscriptionProxy } from "./lib/doctor.mjs";
 import { loadTenant } from "../tenant/tenant.mjs";
 import { runUp } from "./lib/up.mjs";
 // The real watch tools and MCP transport, in process: a fake would pass whatever the healthcheck
@@ -726,6 +727,90 @@ test("checkNoStaticAwsKey: fail when tenant.credentials names AWS_ACCESS_KEY_ID"
   assert.match(result.reason, /AWS_ACCESS_KEY_ID/);
 });
 
+// --- doctor: the bedrock provider's own credential (LOR-1476) ---------------------------------------------------
+
+/** A bedrock tenant whose provider names an `aws` credential, with its value (invented here) under a scratch clients directory and, when `ends` is given, the broker's credentials file under a scratch services' home. */
+function bedrockCredentialSetup({ value, ends } = {}) {
+  const tenant = bedrockFixtureTenant();
+  tenant.models.providers[0].credential = "BEDROCK_AWS";
+  tenant.credentials.BEDROCK_AWS = "bedrock-aws.secret";
+  const clientsDir = mkdtempSync(join(tmpdir(), "doctor-bedrock-clients-"));
+  mkdirSync(join(clientsDir, tenant.id), { recursive: true });
+  const id = `AKIA${randomBytes(8).toString("hex").toUpperCase()}`;
+  const secret = randomBytes(30).toString("base64");
+  writeFileSync(join(clientsDir, tenant.id, "bedrock-aws.secret"), value ?? `accessKeyId=${id}\nsecretAccessKey=${secret}\nregion=eu-west-1\n`);
+  const svcHome = mkdtempSync(join(tmpdir(), "doctor-bedrock-home-"));
+  if (ends !== undefined) {
+    const dir = join(svcHome, ".local", "state", "vera", tenant.id, "broker", "bedrock");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "credentials.json"), JSON.stringify({ Version: 1, AccessKeyId: "ASIAX", SecretAccessKey: "x", SessionToken: "y", Expiration: new Date(ends).toISOString() }));
+  }
+  return { tenant, clientsDir, svcHome, id, secret, done: () => { rmSync(clientsDir, { recursive: true, force: true }); rmSync(svcHome, { recursive: true, force: true }); } };
+}
+
+test("checkBedrockCredential: skipped with no credential on the provider (the instance role), with a reason that says which", () => {
+  assert.equal(checkBedrockCredential(bedrockFixtureTenant(), { clientsDir: "/nonexistent" }).status, "skipped");
+  assert.match(checkBedrockCredential(bedrockFixtureTenant(), { clientsDir: "/nonexistent" }).reason, /instance role/);
+  assert.match(checkBedrockCredential(loadFixtureTenant(), { clientsDir: "/nonexistent" }).reason, /no bedrock provider/);
+});
+
+test("checkBedrockCredential: passes while the broker's file for the head has time left, and fails when it is missing, ended or has no Expiration", () => {
+  const now = Date.parse("2026-12-20T10:00:00Z");
+  const ok = bedrockCredentialSetup({ ends: now + 12 * 60_000 });
+  const ended = bedrockCredentialSetup({ ends: now - 3 * 60_000 });
+  const none = bedrockCredentialSetup();
+  try {
+    const pass = checkBedrockCredential(ok.tenant, { clientsDir: ok.clientsDir, svcHome: ok.svcHome, now: () => now });
+    assert.equal(pass.status, "pass");
+    assert.match(pass.reason, /end in 12 min/);
+    assert.ok(!pass.reason.includes(ok.secret) && !pass.reason.includes(ok.id), "neither half of the key is in the row");
+    assert.match(checkBedrockCredential(ended.tenant, { clientsDir: ended.clientsDir, svcHome: ended.svcHome, now: () => now }).reason, /ended 3 min ago/);
+    mkdirSync(join(none.svcHome, "x"));
+    const missing = checkBedrockCredential(none.tenant, { clientsDir: none.clientsDir, svcHome: none.svcHome, now: () => now });
+    assert.equal(missing.status, "fail");
+    assert.match(missing.reason, /secrets broker/);
+    const dir = join(ok.svcHome, ".local", "state", "vera", ok.tenant.id, "broker", "bedrock");
+    writeFileSync(join(dir, "credentials.json"), "{}");
+    assert.match(checkBedrockCredential(ok.tenant, { clientsDir: ok.clientsDir, svcHome: ok.svcHome, now: () => now }).reason, /Expiration/);
+  } finally {
+    ok.done();
+    ended.done();
+    none.done();
+  }
+});
+
+test("checkBedrockCredential: a value that is not an aws secret fails naming the field, never the value; offline it only checks the value", () => {
+  const bad = bedrockCredentialSetup({ value: `accessKeyId=AKIA${randomBytes(8).toString("hex").toUpperCase()}\nsecretAccessKey=short\n` });
+  const fine = bedrockCredentialSetup();
+  try {
+    const failed = checkBedrockCredential(bad.tenant, { clientsDir: bad.clientsDir, svcHome: bad.svcHome });
+    assert.equal(failed.status, "fail");
+    assert.match(failed.reason, /secretAccessKey is the IAM secret access key/);
+    assert.ok(!failed.reason.includes("short"));
+    const offline = checkBedrockCredential(fine.tenant, { clientsDir: fine.clientsDir, svcHome: fine.svcHome, offline: true });
+    assert.equal(offline.status, "skipped");
+    assert.match(offline.reason, /GetSessionToken/);
+    assert.equal(checkBedrockCredential(fine.tenant, { clientsDir: fine.clientsDir, svcHome: join(fine.svcHome, "absent") }).status, "skipped", "a services' home that cannot be read from here is not a failure");
+  } finally {
+    bad.done();
+    fine.done();
+  }
+});
+
+test("checkNoStaticAwsKey: with a credential of its own, the profile is allowed and any key line or name is not", () => {
+  const tenant = bedrockFixtureTenant();
+  tenant.models.providers[0].credential = "BEDROCK_AWS";
+  tenant.credentials.BEDROCK_AWS = "bedrock-aws.secret";
+  assert.deepEqual(checkNoStaticAwsKey(tenant), { name: "aws-static-key", status: "pass" });
+  for (const name of ["AWS_SESSION_TOKEN", "BEDROCK_AWS_SECRET_ACCESS_KEY", "AWS_PROFILE"]) {
+    const named = bedrockFixtureTenant();
+    named.credentials[name] = "x.secret";
+    const result = checkNoStaticAwsKey(named);
+    assert.equal(result.status, "fail", name);
+    assert.match(result.reason, new RegExp(name));
+  }
+});
+
 // --- doctor: the gws authorization server's own real check -------------------------
 
 test("checkGws: pass when the compose healthcheck reports healthy, naming what the pass does not prove", () => {
@@ -891,6 +976,15 @@ test("composeEnvContent: VERA_ARTIFACTS is the box's artifacts directory with th
   const args = { outDir: "/out", repoRoot: "/repo", image: "img:1", data: "/data", pushState: "/push", artifacts: "/srv/artifacts" };
   assert.match(composeEnvContent({ id: "acme", domain: "a.b", features: { artifacts: false } }, args), /^VERA_ARTIFACTS=\/out\/artifacts-none$/m);
   assert.match(composeEnvContent({ id: "acme", domain: "a.b", features: { artifacts: true } }, args), /^VERA_ARTIFACTS=\/srv\/artifacts$/m);
+});
+
+// compose bind-mounts whatever `VERA_BEDROCK` names, read-only, at /run/vera/bedrock: the broker's own directory (under the services' home) when the bedrock provider names a credential, an empty state-dir folder otherwise.
+test("composeEnvContent: VERA_BEDROCK is the broker's directory of the head's credentials with a bedrock credential, an empty state-dir folder without", () => {
+  const args = { outDir: "/out", repoRoot: "/repo", image: "img:1", data: "/data", pushState: "/push", stack: { lines: [], profiles: [], svcHome: "/srv/vera/home" } };
+  const bedrock = (credential) => ({ id: "acme", domain: "a.b", features: {}, models: { providers: [{ kind: "bedrock", ...(credential ? { credential } : {}) }] } });
+  assert.match(composeEnvContent(bedrock("BEDROCK_AWS"), args), /^VERA_BEDROCK=\/srv\/vera\/home\/\.local\/state\/vera\/acme\/broker\/bedrock$/m);
+  assert.match(composeEnvContent(bedrock(null), args), /^VERA_BEDROCK=\/out\/bedrock-none$/m);
+  assert.match(composeEnvContent({ id: "acme", domain: "a.b", features: {} }, args), /^VERA_BEDROCK=\/out\/bedrock-none$/m);
 });
 
 test("render compose creates the artifacts mount source for a tenant with the feature on, and leaves the box's directory alone without", async () => {

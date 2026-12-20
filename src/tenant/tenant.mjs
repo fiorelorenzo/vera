@@ -42,6 +42,7 @@ import { CAPABILITIES, SECTIONS, AGENT_MODES, ALL as SCOPE_ALL } from "./capabil
 import { SECRET_NAME, SecretSchema, entryProblems } from "../secrets/secret-schema.mjs";
 import { ACCOUNT_ID, CREDENTIAL_FILE_NAME, GWS_USER_SERVER_PORT, OPENWA_PORT, TELEGRAM_PORT, hostedOf, portOf } from "./hosted-servers.mjs";
 import { unpinnedStdioPackage } from "../shared/stdio-pin.mjs";
+import { FORBIDDEN_HEAD_AWS } from "../secrets/bedrock-credentials.mjs";
 import { KIND_SPEC, NATIVE_SEARCH_KINDS, PROVIDER_ID_PATTERN, PROVIDER_KINDS, RESERVED_ENDPOINT_NAMES, SUBSCRIPTION_SERVICES, credentialOf, endpointOf, libreChatProviderName, rendersBuiltInAnthropic, providerOfRef, splitModelRef } from "../providers/model-providers.mjs";
 import { ALL_MODELS, normalizeWho, roleNameOf, whoKind } from "../providers/model-grants.mjs";
 
@@ -341,7 +342,7 @@ const ProviderSchema = z
     if (spec.baseURL === "refused" && provider.baseURL) bad(["baseURL"], `${label} does not take a baseURL`);
     if (spec.region === "required" && !provider.region) bad(["region"], `${label} requires a region`);
     if (spec.region === "refused" && provider.region) bad(["region"], `${label} does not take a region`);
-    if (spec.credential === null && !spec.needsCredential && provider.credential) bad(["credential"], `${label} takes no credential`);
+    if (spec.credential === null && !spec.needsCredential && !spec.optionalCredential && provider.credential) bad(["credential"], `${label} takes no credential`);
     if (provider.grants !== undefined && provider.kind === "subscription") bad(["grants"], `${label} takes no grants: a plan's people are given on each of its accounts, in Settings`);
     const granted = new Set();
     for (const [index, grant] of (provider.grants ?? []).entries()) {
@@ -1991,6 +1992,15 @@ export const TenantSchema = z
           message: `provider "${provider.id}" (${provider.kind}) uses credential "${name}", which is not in credentials`,
         });
       }
+    }
+    // A bedrock provider's credential is an `aws` secret the secrets broker (which runs with the Settings service) exchanges for the short-lived credentials the head is given; the long key is never rendered into the head's
+    // environment (`src/secrets/bedrock-credentials.mjs`). So it has a broker to be exchanged by, and the key is its own: no other provider, and no name the head's AWS clients read as a key.
+    for (const [index, provider] of tenant.models.providers.entries()) {
+      if (provider.kind !== "bedrock" || provider.credential === undefined) continue;
+      const at = ["models", "providers", index, "credential"];
+      if (!tenant.features.settings) ctx.addIssue({ code: "custom", path: at, message: `provider "${provider.id}" (bedrock) names a credential, which the secrets broker exchanges for short-lived AWS credentials; the broker runs with features.settings, so turn it on, or leave the credential out and use the host's instance role` });
+      if (FORBIDDEN_HEAD_AWS.includes(provider.credential)) ctx.addIssue({ code: "custom", path: at, message: `provider "${provider.id}" (bedrock) names the credential "${provider.credential}", a name the head's AWS clients read as a key of their own; give it another name` });
+      if (tenant.models.providers.some((other) => other !== provider && credentialOf(other) === provider.credential)) ctx.addIssue({ code: "custom", path: at, message: `provider "${provider.id}" (bedrock) shares the credential "${provider.credential}" with another provider; an AWS key is for Bedrock alone` });
     }
     const checkModelRef = (ref, path, label) => {
       const parts = splitModelRef(ref);

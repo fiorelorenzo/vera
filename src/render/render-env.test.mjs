@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, readFileSync, rmSync, mkdirSync, statSync } from "node:fs";
+import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -154,6 +155,57 @@ test("endpoint bedrock: BEDROCK_AWS_MODELS/BEDROCK_AWS_DEFAULT_REGION from the p
   assert.doesNotMatch(text, /^ANTHROPIC_API_KEY=/m);
   assert.doesNotMatch(text, /^ANTHROPIC_MODELS=/m);
   assert.doesNotMatch(text, /\{\{(?!VERA_USER_BANK)/);
+});
+
+// A bedrock provider that names an `aws` credential (LOR-1476): the head reads Bedrock's credentials from a profile whose `credential_process` prints the broker's short-lived file. The long
+// key is in no line of librechat.env and none of secrets.env, whatever the credential is called.
+const inventedAwsKey = () => ({ accessKeyId: `AKIA${randomBytes(8).toString("hex").toUpperCase()}`, secretAccessKey: randomBytes(30).toString("base64") });
+const bedrockOwnKeyTenant = () => {
+  const tenant = bedrockTenant({ credential: "BEDROCK_AWS" });
+  tenant.credentials.BEDROCK_AWS = "bedrock-aws.secret";
+  return tenant;
+};
+
+test("endpoint bedrock with its own credential: the head gets a profile and a config file, never a key", () => {
+  const text = renderEnv(bedrockOwnKeyTenant());
+  assert.match(text, /^BEDROCK_AWS_PROFILE=vera-bedrock$/m);
+  assert.match(text, /^AWS_CONFIG_FILE=\/run\/vera\/bedrock\/config$/m);
+  assert.match(text, /^BEDROCK_AWS_MODELS=eu\.anthropic/m);
+  assert.doesNotMatch(text, /^(BEDROCK_)?AWS_(ACCESS_KEY_ID|SECRET_ACCESS_KEY|SESSION_TOKEN)=|^AWS_PROFILE=|BEARER/m);
+  assert.doesNotMatch(text, /\{\{(?!VERA_USER_BANK)/);
+  // Without a credential of its own the instance role is the credential and none of it is rendered.
+  const role = renderEnv(bedrockTenant());
+  assert.doesNotMatch(role, /BEDROCK_AWS_PROFILE|AWS_CONFIG_FILE/);
+});
+
+test("renderSecrets leaves the bedrock provider's aws credential out of secrets.env, whatever its name and however many lines it has", () => {
+  const key = inventedAwsKey();
+  const clientsDir = scratchClientsDir({
+    "homebase/bedrock-aws.secret": `accessKeyId=${key.accessKeyId}\nsecretAccessKey=${key.secretAccessKey}\nregion=eu-west-1\n`,
+    "homebase/hindsight.token": "hs-secret-value\n",
+    "homebase/dispatch.token": "dispatch-secret-value",
+    "homebase/watch.token": "watch-secret-value",
+    "homebase/linear-homebase.pat": "lin-fl",
+    "homebase/linear-studio.pat": "lin-rb",
+    "homebase/linear-acme.pat": "lin-sc",
+    "homebase/slack-acme-app.json": "slack-app-secret",
+    "homebase/staffhub-acme.token": "thpt_scratch",
+    "homebase/librechat-inbox.token": "inbox-secret-token",
+    "homebase/anthropic-api-key.secret": "gw-secret-token",
+    "homebase/browser-personal.token": "browser-token-p",
+    "homebase/browser-studio.token": "browser-token-s",
+  });
+  const outDir = mkdtempSync(join(tmpdir(), "render-env-out-"));
+  try {
+    const { path, refs } = renderSecrets(bedrockOwnKeyTenant(), { clientsDir, outDir });
+    assert.ok(!refs.some((ref) => /BEDROCK|AWS/.test(ref)), "no ref of the credential is written");
+    const written = readFileSync(path, "utf8");
+    assert.ok(!written.includes(key.accessKeyId) && !written.includes(key.secretAccessKey), "the long key is not in secrets.env");
+    assert.doesNotMatch(written, /AWS_|region=/);
+  } finally {
+    rmSync(clientsDir, { recursive: true, force: true });
+    rmSync(outDir, { recursive: true, force: true });
+  }
 });
 
 // guardrail/inferenceProfileArn are `endpoints.bedrock` (librechat.yaml) fields, not

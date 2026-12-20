@@ -11,6 +11,7 @@
 //   SANDBOX_EGRESS_KEY_FILE                    the narrow key of the sandbox egress service (default `<VERA_STATE_DIR>/sandbox-egress.key`); without one the service has no way in
 //   SANDBOX_JOBS_KEY_FILE                      the key of the workspace service, which mints and ends a sandbox job's token and nothing else (default `<VERA_STATE_DIR>/sandbox-jobs.key`)
 //   BROKER_HOST, BROKER_PORT                   where to listen (default 127.0.0.1 and 8336); a host that is not loopback also needs BROKER_ALLOW_NON_LOOPBACK=1
+// Besides leases it keeps the head's Bedrock credentials fresh when the tenant gives its bedrock provider an `aws` credential: `<VERA_STATE_DIR>/broker/bedrock` (`bedrock-credentials.mjs`).
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
@@ -25,6 +26,7 @@ import { createBrokerServer } from "./http.mjs";
 import { openLedger } from "./ledger.mjs";
 import { createReader } from "./reader.mjs";
 import { createStsMinter } from "./sts.mjs";
+import { createBedrockRefresher } from "./bedrock-credentials.mjs";
 
 /** The tenant file as it is now, parsed again only when it changed: `{ tenant, config }`, `tenant` null while it does not load. */
 export function tenantReader(file) {
@@ -85,9 +87,16 @@ async function main() {
     }
   }, 15_000);
   sweeping.unref();
+  // The head's Bedrock credentials, when the tenant's bedrock provider names an `aws` credential: made now and again before they end (`bedrock-credentials.mjs`), written to a directory the head mounts read-only.
+  const bedrock = createBedrockRefresher({ current: tenantReader(join(tenantDir, "tenant.yaml")), read: createReader(), mint: createStsMinter(), dir: join(stateRoot, "broker", "bedrock"), log });
+  const refreshBedrock = () => bedrock.tick().catch((error) => log({ level: "warn", msg: "the head's Bedrock credentials could not be refreshed", error: String(error.message).slice(0, 200) }));
+  refreshBedrock();
+  const refreshing = setInterval(refreshBedrock, 60_000);
+  refreshing.unref();
   for (const signal of ["SIGINT", "SIGTERM"]) {
     process.on(signal, () => {
       clearInterval(sweeping);
+      clearInterval(refreshing);
       server.close();
       setTimeout(() => process.exit(0), 200).unref();
     });
