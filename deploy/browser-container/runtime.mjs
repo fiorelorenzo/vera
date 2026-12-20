@@ -241,14 +241,20 @@ export function createRuntime({ profileDir, cdpPort, display, vncPort, geometry,
    * and the front tab is opened after (the blank one closed).
    */
   async function startBrowser(headed, front, cookies) {
-    if (!cookies.length) return startChrome(headed, front);
+    const t0 = Date.now();
+    if (!cookies.length) {
+      await startChrome(headed, front);
+      return { answeredMs: Date.now() - t0 };
+    }
     await startChrome(headed, "about:blank");
+    const answeredMs = Date.now() - t0;
     const { error } = await cdp.call("Storage.setCookies", { cookies });
     if (error) log(`runtime: could not put the session cookies back: ${error.message}`);
-    if (front === "about:blank") return;
+    if (front === "about:blank") return { answeredMs };
     const blank = (await cdp.get("/json/list")).find((t) => t.type === "page" && t.url === "about:blank");
     await cdp.call("Target.createTarget", { url: front });
     if (blank) await cdp.call("Target.closeTarget", { targetId: blank.id }).catch(() => {});
+    return { answeredMs };
   }
 
   async function tabs() {
@@ -368,11 +374,11 @@ export function createRuntime({ profileDir, cdpPort, display, vncPort, geometry,
         const closed = closeChrome().then(() => Date.now() - t0);
         const [displayMs, closedMs] = await Promise.all([displayUp, closed]);
         const t1 = Date.now();
-        await startBrowser(true, front, cookies);
+        const { answeredMs } = await startBrowser(true, front, cookies);
         mode = "headed";
         if (wanted) navigated = true;
         reopen(rest, front);
-        return `display ${displayMs} ms and shell closed ${closedMs} ms in parallel, front tab live ${Date.now() - t1} ms later, ${rest.length} other tab(s) follow`;
+        return `display ${displayMs} ms and shell closed ${closedMs} ms in parallel, front tab live ${Date.now() - t1} ms later (browser answered after ${answeredMs} ms), ${rest.length} other tab(s) follow`;
       });
       return navigated === undefined ? {} : { navigated };
     }),
