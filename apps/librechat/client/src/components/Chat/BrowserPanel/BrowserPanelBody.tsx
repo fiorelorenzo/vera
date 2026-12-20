@@ -55,6 +55,7 @@ import type { LiveHistory, LiveProfile, LiveState, LiveTab, LiveWithheld } from 
 import BlankTabIcon from './BlankTabIcon';
 import PanelActivity from './PanelActivity';
 import ScreenView from './ScreenView';
+import { preloadScreenClient } from './useScreenSession';
 
 const WITHHELD_KEY: Record<LiveWithheld, TranslationKeys> = {
   password: 'com_ui_browser_live_withheld_password',
@@ -457,6 +458,12 @@ function ControlFooter({
   const noteId = useId();
   const blocked: TranslationKeys | null =
     profile.handoffProfile == null ? 'com_ui_browser_live_control_unavailable' : null;
+  // The button is offered, so the screen's client is fetched now and is not part of the wait after the press.
+  useEffect(() => {
+    if (blocked == null) {
+      preloadScreenClient();
+    }
+  }, [blocked]);
   /** Handed back just now: the stream may still say the handoff is open for a moment, and a second take-control waits for it to clear. */
   const settling = ended && profile.handoff;
   let note: string | null = null;
@@ -525,6 +532,8 @@ export default function BrowserPanelBody({
   const [typing, setTyping] = useState(false);
   /** The profile whose browser was off when control was taken: the screen says it is starting it, not just asking. */
   const [startedOff, setStartedOff] = useState<string | null>(null);
+  /** The last picture of the chosen tab, as it was when control was asked for: drawn under the screen's starting state, never refreshed (the stream withholds the pictures once the handoff opens). */
+  const [poster, setPoster] = useState<string | null>(null);
   /** A profile whose screen the person just closed: the stream may still say it is held for a moment. */
   const [released, setReleased] = useState<string | null>(null);
   /** The profile whose control was just handed back: the footer says so until the person does something else. */
@@ -582,6 +591,7 @@ export default function BrowserPanelBody({
 
   const shownName = profile?.name;
   useEffect(() => setHandedBack(null), [shownName]);
+  useEffect(() => setPoster(null), [shownName]);
 
   // The person's own handoff is shown as their screen, also after a reload; and once it is over the flag is forgotten.
   const mine = profile != null && profile.running && profile.handoffBy === 'person';
@@ -743,11 +753,14 @@ export default function BrowserPanelBody({
             profile={profile.handoffProfile}
             label={name}
             startsBrowser={startedOff === profile.name}
+            held={profile.handoff}
+            poster={poster ?? undefined}
             initialFullscreen={tookControl && controlling === profile.name}
             onKeyboard={setTyping}
             onRelease={() => {
               setControlling(null);
               setTookControl(false);
+              setPoster(null);
               setReleased(profile.name);
               setHandedBack(profile.name);
             }}
@@ -930,6 +943,7 @@ export default function BrowserPanelBody({
         onTake={() => {
           setReleased(null);
           setHandedBack(null);
+          setPoster(showPicture ? (picture ?? null) : null);
           setStartedOff(profile.running ? null : profile.name);
           setTookControl(true);
           setControlling(profile.name);

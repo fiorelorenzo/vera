@@ -28,6 +28,7 @@ export async function headRequestHandoff(args, { enabled, requestHandoff, reason
   const profile = String(args?.profile ?? "");
   if (!PROFILE.test(profile)) return { isError: true, text: "profile is required: the name the panel was given" };
   const conversationId = CONVERSATION.test(String(args?.conversationId ?? "")) ? String(args.conversationId) : null;
+  const startedAt = Date.now();
   try {
     await ensureUp(profile);
   } catch (e) {
@@ -35,8 +36,11 @@ export async function headRequestHandoff(args, { enabled, requestHandoff, reason
     return { isError: false, text: JSON.stringify({ granted: false, reason: `the browser could not be started: ${String(e.message).slice(0, 200)}` }) };
   }
   const page = typeof args?.page === "string" && /^https?:\/\/\S+$/.test(args.page) ? args.page : null;
+  const startedHandoffAt = Date.now();
   const result = await requestHandoff({ profile, reason: reason(), requestedBy: "person", conversationId, ...(page ? { page } : {}), ...(userId ? { userId } : {}) });
   if (!result.granted) return { isError: false, text: JSON.stringify({ granted: false, reason: result.reason }) };
+  // What the person waits for on this side of the head, and where it went: the browser's start (none when it is running), then the handoff itself.
+  log(`take control of ${profile} granted in ${Date.now() - startedAt} ms (browser ${startedHandoffAt - startedAt}, handoff ${Date.now() - startedHandoffAt})`);
   // Not awaited: the outcome runs for the length of the handoff window.
   Promise.resolve(result.outcome).catch((e) => log(`handoff ${result.id} outcome failed: ${e.message}`));
   return { isError: false, text: JSON.stringify({ granted: true, deadline: result.deadline }) };

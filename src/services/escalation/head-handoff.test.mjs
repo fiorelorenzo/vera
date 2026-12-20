@@ -43,7 +43,21 @@ test("an outcome that fails later is logged, not thrown", async () => {
   const lines = [];
   await headRequestHandoff({ profile: "personal" }, { enabled: () => true, reason, requestHandoff: async () => ({ ...granted, outcome: Promise.reject(new Error("late")) }), log: (l) => lines.push(l) });
   await new Promise((r) => setTimeout(r, 10));
-  assert.deepEqual(lines, ["handoff h1 outcome failed: late"]);
+  assert.deepEqual(lines.filter((l) => l.includes("outcome")), ["handoff h1 outcome failed: late"]);
+});
+
+test("a grant is logged with how long the person waited on this side and where it went: the browser's start, then the handoff", async () => {
+  const lines = [];
+  const slow = (ms) => new Promise((r) => setTimeout(r, ms));
+  await headRequestHandoff({ profile: "personal" }, { enabled: () => true, reason, ensureUp: () => slow(30), requestHandoff: async () => (await slow(30), granted), log: (l) => lines.push(l) });
+  const [line] = lines.filter((l) => l.startsWith("take control of personal granted in "));
+  assert.ok(line, lines.join("\n"));
+  const [, total, browser, handoff] = line.match(/granted in (\d+) ms \(browser (\d+), handoff (\d+)\)/).map(Number);
+  assert.ok(browser >= 25 && handoff >= 25, line);
+  assert.ok(Math.abs(total - browser - handoff) <= 5, `the total is the two stages: ${line}`);
+  const refused = [];
+  await headRequestHandoff({ profile: "personal" }, { enabled: () => true, reason, requestHandoff: async () => ({ granted: false, reason: "busy" }), log: (l) => refused.push(l) });
+  assert.deepEqual(refused, [], "only a grant is timed: a refusal says why in words");
 });
 
 test("a profile that is off is started before the screen is handed over, and the start comes first", async () => {

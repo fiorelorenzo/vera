@@ -140,7 +140,9 @@ ignores every other path) that requires an `Origin` equal to the request's `Host
 with `x-browser-gate-key` and the person's freshly signed identity (`TenantEscalationClient.openScreenSocket`; `BROWSER_GATE_URL` origin) and
 bridges binary frames both ways, closing `4001` when the handoff ended and `4002` when the service refused. `POST /api/tenant/screen/:profile/done`
 is "Done". The retired `POST /api/tenant/browser/handoff/end` and the `link` of `POST /api/tenant/browser/handoff` are gone (it answers
-`{ granted, deadline }`). The client is `BrowserPanel/ScreenView.tsx` over `@novnc/novnc` (MPL-2.0, a file-level copyleft that its AGPL/MIT
+`{ granted, deadline }`, and `{ granted, deadline, ticket }` for a body with `withTicket: true`: the ticket the ticket route would issue, so a start is one request; it logs how long the grant took).
+`POST /api/tenant/screen/:profile/timing` (session auth and a signable identity like the other routes, 204) takes the page's account of a take-control, as integers in milliseconds from the press (`started`, `grantedMs`, `socketMs`,
+`connectedMs`, `frameMs`), and writes the one line `[tenant/screen] <profile> live in <frameMs> ms (...) for user <id>`: the number the card's target is read from. The client is `BrowserPanel/ScreenView.tsx` over `@novnc/novnc` (MPL-2.0, a file-level copyleft that its AGPL/MIT
 neighbours may be combined with: the licence allows AGPL-3.0 as a Secondary License). The proxy and the tunnel must pass WebSocket upgrades on
 `/api/tenant/screen/*/ws` and keep `Host`. Proved by `__tests__/tenantScreen.spec.js` (real `ws` against a fake escalation service).
 

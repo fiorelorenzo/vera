@@ -1165,7 +1165,7 @@ opens a TCP connection to that profile's debugging port. What does, per harness:
   reach another's published port at all. `deploy/install/browser-isolation-proof.sh` is the Docker-in-Docker proof of exactly that.
 
 **Take control.** The head's `POST /api/tenant/browser/handoff` calls the escalation service's `POST /head/handoff/request` (the head's key, the signed identity for audience `escalation`, `browser.use`;
-`src/services/escalation/head-handoff.mjs`; refused when the flag is off; it answers `{ granted, deadline }`, never an address), which calls `requestHandoff` with the profile name
+`src/services/escalation/head-handoff.mjs`; refused when the flag is off; it answers `{ granted, deadline }`, never an address, and with `withTicket: true` the screen's single-use ticket), which calls `requestHandoff` with the profile name
 the live service reported for that profile (`handoffProfile`, from the harness's `browserProfiles.list()`; absent, the button is off). **A profile that is
 off can be taken**: the head surface starts it first through the adapter's `up` (`ensureUp`, idempotent), and the panel shows "Starting <profile>…" while it
 comes up; a start that fails is the answer, in words, and no handoff is opened. The handoff's gate is created **silent** (`silent: true`, `requestedBy:
@@ -1182,11 +1182,29 @@ one on another profile, still refuses, and the refusal names who holds the slot 
 
 **The screen, inside the panel.** With the handoff held, the panel shows the profile's live screen itself (`ScreenView`,
 noVNC): the person clicks and types on it, on a phone too (tap is a click, a long press a right click, two fingers scroll, a keyboard
-button types, a paste button sends the clipboard). It reaches the screen over the head's own session, never a link: the page asks the
-head for a 20-second single-use ticket and opens a same-origin WebSocket that the head bridges to the escalation service's loopback
+button types, a paste button sends the clipboard). It reaches the screen over the head's own session, never a link: the page gets a
+20-second single-use ticket from the head (in the answer to the start, or from the ticket route when the stream says the handoff is
+already held) and opens a same-origin WebSocket that the head bridges to the escalation service's loopback
 `/head/screen/<profile>` (`docs/servers/handoff.md`, "The screen is shown inside the head"). A handoff Vera asked for opens
 the same way: its push carries `/c/<conversation>?browser=<profile>&control=1`; the panel opens on
 that profile in control mode. Closing the panel leaves the handoff to its deadline (20 minutes); **Done** ends it.
+
+**The screen starts as the page, and how long it took is logged.** From the press until the first frame of the screen is drawn the panel
+keeps the last picture of the chosen tab (taken when control was asked for, dimmed) with a pill that names the step; a tab whose picture is
+withheld has the brand mark on the plain box instead. The wait is short because the noVNC chunk is fetched when the button is offered and
+loads while the swap runs, a handoff the stream says is not held is started at once and its answer carries the ticket (one request), and the
+socket opens the moment that answer arrives. Each step is logged, so a slow handoff says where it was slow (`docker logs <head>`, the
+escalation service's `handoff.log` and the browser container's own log):
+
+- the browser container: `runtime: screen took N ms (display a ms and shell closed b ms in parallel, front tab live c ms later, ...)`, the swap
+  (`docs/servers/browser-container.md`);
+- the escalation service, `handoff.log`: `handoff <id> (<profile>) granted in N ms (slot a, screen b, gate c)`, where the slot is the `flock`
+  child of `handoff-lock.mjs` (taken without holding the service's event loop) and `screen` is the swap; and on its own log
+  `take control of <profile> granted in N ms (browser a, handoff b)`, `browser` being the start of a profile that was off;
+- the head: `[tenant/browser] handoff of <profile> granted to user <id> in N ms`, and, reported by the page once the first frame is drawn,
+  `[tenant/screen] <profile> live in N ms (handoff started; granted a, socket b, connected c, frame d)`. `live in N ms` is the time from the
+  press to the drawn screen; the target is a median under 3 s and a slowest under 6 s over ten handoffs
+  (`docker logs vera-librechat 2>&1 | grep 'live in'`).
 
 **"Ho finito".** "Done" in the screen calls the head's `POST /api/tenant/screen/<profile>/done`, which asks the escalation service's
 `/head/screen/done`: a handoff recorded `requestedBy: "person"` is closed at once with the very `endHandoff` the chat's `end_handoff` uses

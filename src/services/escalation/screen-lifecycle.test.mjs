@@ -4,7 +4,7 @@
 // screen closed, the record resumed). Nothing touches a real profile: HOME and the gate store are throwaway.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
@@ -171,4 +171,25 @@ test("a handoff that reaches its deadline is reaped, and its screen is cut", asy
   assert.equal(record().status, "expired");
   assert.equal(record().screen, null);
   await granted.outcome.catch(() => {});
+});
+
+test("taking the slot leaves this service's event loop free, and the grant is logged with where its time went", async () => {
+  // The slot is taken in a child under `flock` (a lock every process that can ask shares). Waiting for it must not stop the loop that serves the screen sockets and the live stream:
+  // a loop held for the child's start would let none of these timers run.
+  let ticks = 0;
+  const timer = setInterval(() => ticks++, 5);
+  let granted;
+  try {
+    granted = await handoff.requestHandoff({ profile: "personal", reason: "take control from the panel", requestedBy: "person", userId: OWNER.userId });
+  } finally {
+    clearInterval(timer);
+  }
+  assert.equal(granted.granted, true, granted.reason);
+  try {
+    assert.ok(ticks >= 3, `the loop ran ${ticks} timer ticks while the slot was taken`);
+    const log = readFileSync(join(home, ".local/state/agent-handoff/handoff.log"), "utf8");
+    assert.match(log, new RegExp(`handoff ${granted.id} \\(personal\\) granted in \\d+ ms \\(slot \\d+, screen \\d+, gate \\d+\\)`));
+  } finally {
+    await handoff.endHandoff({ profile: "personal", requester: "person" });
+  }
 });

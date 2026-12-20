@@ -72,12 +72,16 @@ jest.mock('@librechat/client', () => ({
 }));
 
 const mockScreen = jest.fn();
+const mockPreload = jest.fn();
+jest.mock('../useScreenSession', () => ({ preloadScreenClient: () => mockPreload() }));
 jest.mock('../ScreenView', () => ({
   __esModule: true,
   default: ({
     profile,
     label,
     startsBrowser,
+    held,
+    poster,
     initialFullscreen,
     onKeyboard,
     onRelease,
@@ -85,6 +89,8 @@ jest.mock('../ScreenView', () => ({
     profile: string;
     label: string;
     startsBrowser?: boolean;
+    held?: boolean;
+    poster?: string;
     initialFullscreen?: boolean;
     onKeyboard?: (open: boolean) => void;
     onRelease: () => void;
@@ -96,6 +102,8 @@ jest.mock('../ScreenView', () => ({
         data-profile={profile}
         data-label={label}
         data-starts={startsBrowser === true ? 'true' : 'false'}
+        data-held={held === true ? 'true' : 'false'}
+        data-poster={poster ?? ''}
         data-fullscreen={initialFullscreen === true ? 'true' : 'false'}
       >
         <button type="button" onClick={onRelease}>
@@ -810,6 +818,93 @@ describe('the panel: what a person can do', () => {
     // The profiles stay: leaving is one tap away, and nothing else is offered next to the screen.
     expect(screen.getByRole('tablist', { name: 'Profili del browser' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Prendi il controllo' })).toBeNull();
+  });
+
+  it('gives the screen the last picture of the chosen tab as it was when control was asked for, and keeps it when the picture goes', () => {
+    mockPictures.set(T1, 'blob:one');
+    const view = renderPanel(body());
+    const again = () =>
+      view.rerender(
+        <RecoilRoot>
+          <JotaiProvider store={createStore()}>
+            <AuthContext.Provider value={{ token: 'tok' } as never}>
+              <ApprovalProvider pendingAction={null}>{body()}</ApprovalProvider>
+            </AuthContext.Provider>
+          </JotaiProvider>
+        </RecoilRoot>,
+      );
+    fireEvent.click(screen.getByRole('button', { name: 'Prendi il controllo' }));
+    expect(screen.getByTestId('screen-view').getAttribute('data-poster')).toBe('blob:one');
+    // The stream withholds the pictures once the handoff opens: the poster is not what the panel holds now.
+    mockPictures.clear();
+    again();
+    expect(screen.getByTestId('screen-view').getAttribute('data-poster')).toBe('blob:one');
+    // Handed back: the next take-control starts from the picture of that moment, not this one.
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.queryByTestId('screen-view')).toBeNull();
+    mockPictures.set(T1, 'blob:two');
+    again();
+    fireEvent.click(screen.getByRole('button', { name: 'Prendi il controllo' }));
+    expect(screen.getByTestId('screen-view').getAttribute('data-poster')).toBe('blob:two');
+  });
+
+  it('gives the screen no picture of a page the panel does not show, and asks it to start the handoff unless one is held', () => {
+    mockPictures.set(T1, 'blob:one');
+    renderPanel(
+      body({
+        state: parseLiveState({
+          at: 1,
+          profiles: [
+            {
+              name: 'browser',
+              label: { it: 'Personale' },
+              running: true,
+              handoff: false,
+              handoffProfile: 'personal',
+              tabs: [
+                tab(T1, {
+                  title: 'Bank',
+                  front: true,
+                  withheld: 'password',
+                  picture: { at: 1_000 },
+                }),
+              ],
+            },
+          ],
+        }) as LiveState,
+      }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Prendi il controllo' }));
+    expect(screen.getByTestId('screen-view').getAttribute('data-poster')).toBe('');
+    expect(screen.getByTestId('screen-view').getAttribute('data-held')).toBe('false');
+    cleanup();
+    renderPanel(body({ state: heldState('person') }));
+    expect(screen.getByTestId('screen-view').getAttribute('data-held')).toBe('true');
+  });
+
+  it('fetches the screen client when the button is offered, and not when control cannot be taken', () => {
+    mockPreload.mockClear();
+    renderPanel(body());
+    expect(mockPreload).toHaveBeenCalled();
+    cleanup();
+    mockPreload.mockClear();
+    renderPanel(
+      body({
+        state: parseLiveState({
+          at: 1,
+          profiles: [
+            {
+              name: 'browser',
+              label: { it: 'Personale' },
+              running: true,
+              handoffProfile: null,
+              tabs: [],
+            },
+          ],
+        }) as LiveState,
+      }),
+    );
+    expect(mockPreload).not.toHaveBeenCalled();
   });
 
   it("taking control opens the screen in full screen, from the button and from a link's intent; a handoff already the person's own does not", () => {

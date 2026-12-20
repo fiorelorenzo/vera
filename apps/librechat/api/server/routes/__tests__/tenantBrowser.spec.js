@@ -26,6 +26,7 @@ jest.mock('@librechat/data-schemas', () => ({
 }));
 
 const router = require('../tenantBrowser');
+const tickets = require('~/server/services/tenantScreenTickets');
 
 const app = express();
 app.use(express.json());
@@ -368,6 +369,45 @@ describe('tenant browser: the live browser panel routes', () => {
       expect(mockRequestHandoff).toHaveBeenCalledWith(expect.objectContaining({ id: 'user-1' }), {
         profile: 'personal',
         conversationId: 'c-1',
+      });
+    });
+
+    describe('with a ticket asked for (`withTicket`)', () => {
+      beforeEach(() => tickets.clear());
+
+      it('answers a grant with the ticket the ticket route would issue: this person, this profile, once', async () => {
+        mockRequestHandoff.mockResolvedValue({ granted: true, deadline: '2026-10-19T12:00:00Z' });
+        const res = await post({ profile: 'personal', withTicket: true });
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual({
+          granted: true,
+          deadline: '2026-10-19T12:00:00Z',
+          ticket: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
+        });
+        // Another profile's socket cannot spend it, and spending it once burns it.
+        expect(tickets.consume(res.body.ticket, 'work')).toBeNull();
+        const again = await post({ profile: 'personal', withTicket: true });
+        expect(tickets.consume(again.body.ticket, 'personal')).toEqual(
+          expect.objectContaining({ id: 'user-1' }),
+        );
+        expect(tickets.consume(again.body.ticket, 'personal')).toBeNull();
+      });
+
+      it('mints nothing for a refusal, and nothing unless asked', async () => {
+        mockRequestHandoff.mockResolvedValue({ granted: false, reason: 'someone holds it' });
+        expect((await post({ profile: 'personal', withTicket: true })).body).toEqual({
+          granted: false,
+          reason: 'someone holds it',
+        });
+        mockRequestHandoff.mockResolvedValue({ granted: true, deadline: '2026-10-19T12:00:00Z' });
+        expect((await post({ profile: 'personal' })).body).toEqual({
+          granted: true,
+          deadline: '2026-10-19T12:00:00Z',
+        });
+        expect(
+          (await post({ profile: 'personal', withTicket: 'yes' })).body.ticket,
+        ).toBeUndefined();
+        expect(tickets.size()).toBe(0);
       });
     });
 

@@ -9,17 +9,38 @@
  * pinch is a remote Ctrl+wheel (it zooms the page on the remote screen, never this view), so it cannot fight the
  * fit-to-panel scale; zooming THIS view is the Zoom toggle (scale off, one finger pans). A desktop uses the mouse and the
  * keyboard natively. Keys typed in the screen never reach the panel: an Escape there is the remote's.
+ *
+ * While the screen starts it is not a black box: the last picture of the page the person was looking at (`poster`) stays,
+ * dimmed, with a small pill saying what is happening (the brand's mark and the step's sentence), and gives way to the live
+ * screen when its first frame is drawn. Without a picture the wait is the mark and its sentence on the plain box, as everywhere.
  */
 import { useContext, useEffect, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { ClipboardPaste, Keyboard, Maximize2, Minimize2, ZoomIn } from 'lucide-react';
 import { useLocalize } from '~/hooks';
-import { Loading } from '~/components/Loading';
+import { InlineMark, Loading } from '~/components/Loading';
 import { AuthContext } from '~/hooks/AuthContext';
 import { ChatContext } from '~/Providers/ChatContext';
 import { cn } from '~/utils';
 import { applyZoom, MAX_RETRIES, useScreenSession } from './useScreenSession';
 import { useRemoteFit } from './useRemoteFit';
+
+/** How long the poster stays under the live screen while it fades out: the product's `enter` duration. */
+const POSTER_FADE_MS = 200;
+
+/** True while `active` and for `ms` after it stops: what a fade-out needs to stay mounted for. */
+function useLingering(active: boolean, ms: number): boolean {
+  const [lingering, setLingering] = useState(active);
+  useEffect(() => {
+    if (active) {
+      setLingering(true);
+      return undefined;
+    }
+    const timer = window.setTimeout(() => setLingering(false), ms);
+    return () => window.clearTimeout(timer);
+  }, [active, ms]);
+  return active || lingering;
+}
 
 const FOCUS_RING =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary focus-visible:ring-offset-2';
@@ -72,6 +93,8 @@ export default function ScreenView({
   profile,
   label,
   startsBrowser = false,
+  held = false,
+  poster,
   onKeyboard,
   onRelease,
   page,
@@ -83,6 +106,10 @@ export default function ScreenView({
   label: string;
   /** The profile's browser is off and taking control starts it: the status says so while it comes up. */
   startsBrowser?: boolean;
+  /** The panel's stream says a handoff is already held on this profile: the session asks for its ticket first, and otherwise starts the handoff at once. */
+  held?: boolean;
+  /** The last picture of the page (an object URL the panel took when control was asked for), drawn under the starting state until the screen's first frame. */
+  poster?: string;
   /** Told whenever the on-screen keyboard opens or closes: the panel gives its room to the screen while it is up. */
   onKeyboard?: (open: boolean) => void;
   onRelease: () => void;
@@ -106,6 +133,7 @@ export default function ScreenView({
     token,
     conversationId: conversationId ?? undefined,
     page,
+    held,
     zoom,
     coarse,
   });
@@ -278,7 +306,13 @@ export default function ScreenView({
   }
   const note =
     doneError != null ? localize('com_ui_screen_done_error', { reason: doneError }) : null;
-  const waiting = state.phase === 'starting' || state.phase === 'connecting';
+  // Connected is not yet seen: the screen is waiting until its first frame is drawn, and says so in the words of the step it is in.
+  const waiting =
+    state.phase === 'starting' || state.phase === 'connecting' || (live && !state.framed);
+  const waitingLabel = live ? localize('com_ui_screen_connecting') : status;
+  // Only for the first connection: after a drop the picture is as old as the take-control, and the connect that follows a retry starts from attempt 0 again.
+  const showPoster = poster != null && waiting && state.attempt === 0 && !session.recovered;
+  const posterMounted = useLingering(showPoster, POSTER_FADE_MS);
 
   return (
     <section
@@ -310,9 +344,37 @@ export default function ScreenView({
         className="border-border-light bg-surface-secondary focus-within:ring-ring-primary relative min-h-0 flex-1 overflow-hidden border-b focus-within:ring-2 focus-within:ring-inset"
       >
         <div ref={targetRef} className="absolute inset-0 touch-none" data-testid="screen-target" />
-        {waiting && (
+        {posterMounted && poster != null && (
+          <img
+            src={poster}
+            alt=""
+            aria-hidden="true"
+            draggable={false}
+            data-testid="screen-poster"
+            data-visible={showPoster ? 'true' : 'false'}
+            className={cn(
+              'pointer-events-none absolute inset-0 block size-full object-contain object-center',
+              'motion-safe:duration-motion-enter motion-safe:transition-opacity',
+              showPoster ? 'opacity-70' : 'opacity-0',
+            )}
+          />
+        )}
+        {waiting && showPoster && (
+          <div
+            role="status"
+            aria-busy="true"
+            data-testid="screen-loading"
+            className="pointer-events-none absolute inset-x-3 bottom-3 flex justify-center"
+          >
+            <p className="border-border-light bg-surface-primary text-text-primary m-0 flex max-w-full items-center gap-2 rounded-full border px-3 py-1.5 text-xs [overflow-wrap:anywhere]">
+              <InlineMark />
+              <span className="min-w-0">{waitingLabel}</span>
+            </p>
+          </div>
+        )}
+        {waiting && !showPoster && (
           <Loading
-            label={status}
+            label={waitingLabel}
             testId="screen-loading"
             className="bg-surface-secondary absolute inset-0 min-h-0 p-3"
           />
@@ -367,7 +429,7 @@ export default function ScreenView({
 
       <footer className="shrink-0 px-3 py-2.5" data-testid="screen-footer">
         {/* One sentence, one live region: waiting has the loader's line, ended and error the overlay's. */}
-        {!keyboardOpen && live && (
+        {!keyboardOpen && live && state.framed && (
           <p
             role="status"
             aria-live="polite"

@@ -15,7 +15,9 @@
  *   POST /api/tenant/browser/handoff               the person's "take control": the same screen handoff the model's
  *                                                  `request_handoff` starts, through the escalation service's `/head/handoff`. The
  *                                                  screen itself is `routes/tenantScreen.js` (a ticket, then a WebSocket,
- *                                                  then "I am done").
+ *                                                  then "I am done"); a body with `withTicket: true` gets the screen's ticket in
+ *                                                  the answer to a grant, the one the ticket route would have issued, so the
+ *                                                  page does not ask a second time.
  *
  * Every call to the live service and to the escalation service carries the signed identity of the signed-in person:
  * the live service streams each viewer only the profiles they can reach, so nothing here is shared between users
@@ -29,6 +31,7 @@ const express = require('express');
 const { logger } = require('@librechat/data-schemas');
 const { requireJwtAuth } = require('~/server/middleware');
 const { requestHandoff } = require('~/server/services/TenantEscalationClient');
+const tickets = require('~/server/services/tenantScreenTickets');
 const { identityHeaders } = require('~/server/services/tenantIdentity');
 const { requireIdentity } = require('~/server/services/tenantIdentityGuard');
 const { sendLogo } = require('~/server/services/tenantLogo');
@@ -211,7 +214,8 @@ router.get('/palette', requireJwtAuth, requireIdentity('browser-live'), async (r
 });
 
 router.post('/handoff', requireJwtAuth, requireIdentity('escalation'), async (req, res) => {
-  const { profile, conversationId, page } = req.body ?? {};
+  const { profile, conversationId, page, withTicket } = req.body ?? {};
+  const startedAt = Date.now();
   if (typeof profile !== 'string' || !HANDOFF_PROFILE.test(profile)) {
     return res.status(400).json({ granted: false, reason: 'malformed profile' });
   }
@@ -238,8 +242,17 @@ router.post('/handoff', requireJwtAuth, requireIdentity('escalation'), async (re
       .json({ granted: false, reason: 'the escalation service is unreachable' });
   }
   if (outcome?.granted === true) {
-    logger.info(`[tenant/browser] handoff of ${profile} granted to user ${req.user?.id}`);
-    return res.json({ granted: true, deadline: outcome.deadline ?? null });
+    logger.info(
+      `[tenant/browser] handoff of ${profile} granted to user ${req.user?.id} in ${Date.now() - startedAt} ms`,
+    );
+    // The host decided this handoff is the person's own, and it re-asks that before it serves a screen to the ticket's socket
+    // (`screen-route.mjs`): the ticket is only what lets the page open it, as the ticket route's would be.
+    const { ticket } = withTicket === true ? tickets.issue(req.user, profile) : {};
+    return res.json({
+      granted: true,
+      deadline: outcome.deadline ?? null,
+      ...(ticket != null ? { ticket } : {}),
+    });
   }
   return res.json({
     granted: false,
