@@ -279,7 +279,16 @@ async function sendWorkspaceFileToChat({
     'application/octet-stream';
   let file;
   try {
-    file = await storeFile({ buffer, name, mimeType, user, appConfig, conversationId, deps });
+    file = await storeFile({
+      buffer,
+      name,
+      mimeType,
+      user,
+      appConfig,
+      conversationId,
+      deps,
+      picture: true,
+    });
   } catch (error) {
     logger.warn(
       `[workspace-chat] "${args.path}" could not be stored for the chat: ${error?.message}`,
@@ -289,7 +298,7 @@ async function sendWorkspaceFileToChat({
     );
   }
   return [
-    `["${name}" (${mimeType}, ${formatBytes(buffer.length)}) from your workspace was handed to the person: it shows under your answer with a download. It is a file of the conversation with file_id "${file.file_id}".]`,
+    `["${name}" (${mimeType}, ${formatBytes(buffer.length)}) from your workspace was handed to the person: it shows under your answer (a picture as the picture itself, any other file with a download). It is a file of the conversation with file_id "${file.file_id}".]`,
     { [FILE_LINKS_ARTIFACT]: [file] },
   ];
 }

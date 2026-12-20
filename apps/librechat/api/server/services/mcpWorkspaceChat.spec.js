@@ -120,7 +120,7 @@ const attachmentDeps = (records, { bytes = CSV, messages = [] } = {}) => ({
 });
 
 const fileLinkDeps = () => {
-  const kept = { saved: [], records: [] };
+  const kept = { saved: [], records: [], strategies: [] };
   return {
     kept,
     deps: {
@@ -128,11 +128,14 @@ const fileLinkDeps = () => {
       sanitizeFilename: (name) => name.replace(/[^\w.-]/g, '_'),
       getStorageMetadata: () => ({}),
       getRetentionExpiry: async () => ({}),
-      getFileStrategy: () => 'local',
+      getFileStrategy: (_config, { isImage }) => {
+        kept.strategies.push({ isImage });
+        return 'local';
+      },
       getStrategyFunctions: () => ({
-        saveBuffer: async ({ userId, fileName, buffer }) => {
+        saveBuffer: async ({ userId, fileName, buffer, basePath = 'images' }) => {
           kept.saved.push({ userId, fileName, buffer });
-          return `/uploads/${userId}/${fileName}`;
+          return `/${basePath}/${userId}/${fileName}`;
         },
         deleteFile: async () => {},
       }),
@@ -339,12 +342,49 @@ describe('sendWorkspaceFileToChat: a workspace file as an attachment of the answ
     });
   });
 
-  it('prefers the type of the bytes over the one the name suggests', async () => {
-    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.alloc(50, 1)]);
-    workspace.state.files.set('chart.csv', { type: 'text/csv', body: png });
+  it('stores a chart as a picture of the person and the conversation, with its size, at the size it was made', async () => {
+    const sharp = require('sharp');
+    const chart = await sharp({
+      create: { width: 2000, height: 600, channels: 3, background: '#ffffff' },
+    })
+      .png()
+      .toBuffer();
+    workspace.state.files.set('chart.png', { type: 'application/octet-stream', body: chart });
     const { deps, kept } = fileLinkDeps();
     deps.determineFileType = async () => ({ mime: 'image/png' });
-    await send({ path: 'chart.csv' }, deps);
+    const [note, artifact] = await send({ path: 'chart.png' }, deps);
+
+    expect(kept.strategies).toEqual([{ isImage: true }]);
+    expect(kept.saved[0].buffer.equals(chart)).toBe(true);
+    expect(kept.records[0]).toMatchObject({
+      user: 'user-1',
+      tenantId: 'tenant-a',
+      conversationId: 'conv-a',
+      type: 'image/png',
+      width: 2000,
+      height: 600,
+      bytes: chart.length,
+      context: 'message_attachment',
+    });
+    expect(kept.records[0].filepath).toBe(`/images/user-1/${kept.saved[0].fileName}`);
+    expect(artifact[FILE_LINKS_ARTIFACT][0].file_id).toBe(kept.records[0].file_id);
+    expect(note).toContain(`file_id "${kept.records[0].file_id}"`);
+  });
+
+  it('keeps a picture whose size cannot be read, and any other file, as a download', async () => {
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.alloc(50, 1)]);
+    workspace.state.files.set('broken.png', { type: 'image/png', body: png });
+    const { deps, kept } = fileLinkDeps();
+    deps.determineFileType = async () => ({ mime: 'image/png' });
+    await send({ path: 'broken.png' }, deps);
+    workspace.state.files.set('out/report.csv', { type: 'text/csv', body: CSV });
+    await send({ path: 'out/report.csv' }, deps);
+
+    expect(kept.strategies).toEqual([{ isImage: false }, { isImage: false }]);
+    for (const record of kept.records) {
+      expect(record.width).toBeUndefined();
+      expect(record.filepath).toMatch(/^\/uploads\/user-1\//);
+    }
     expect(kept.records[0].type).toBe('image/png');
   });
 

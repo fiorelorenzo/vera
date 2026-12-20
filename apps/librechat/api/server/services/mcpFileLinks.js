@@ -680,9 +680,36 @@ function decodeURIComponentSafe(value) {
   }
 }
 
-/** Stores the bytes and the file record, owned by the requesting user. */
-async function storeFile({ buffer, name, mimeType, user, appConfig, conversationId, deps }) {
-  const source = deps.getFileStrategy(appConfig, { isImage: false });
+/** The width and height sharp reads from a picture's own header, or null when it cannot read one. An animated picture reports one frame's height. */
+async function readImageSize(buffer) {
+  try {
+    const { width, height, pageHeight } = await require('sharp')(buffer).metadata();
+    const high = pageHeight ?? height;
+    return width && high ? { width, height: high } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Stores the bytes and the file record, owned by the requesting user.
+ *
+ * With `picture` set, a png, jpeg, gif or webp goes the way the built-in image tools' pictures go: the image strategy, and the record
+ * carries its width and height, which is what makes the chat draw it rather than offer a download. The bytes are kept as they are (no
+ * downscale: a chart's labels must stay readable). A picture whose size cannot be read stays a plain file.
+ */
+async function storeFile({
+  buffer,
+  name,
+  mimeType,
+  user,
+  appConfig,
+  conversationId,
+  deps,
+  picture = false,
+}) {
+  const size = picture && MODEL_IMAGE_TYPES.has(mimeType) ? await readImageSize(buffer) : null;
+  const source = deps.getFileStrategy(appConfig, { isImage: size != null });
   const { saveBuffer, deleteFile } = deps.getStrategyFunctions(source);
   if (!saveBuffer) {
     throw new FileLinkError('storage', `no way to store files in ${source}`);
@@ -696,7 +723,7 @@ async function storeFile({ buffer, name, mimeType, user, appConfig, conversation
       userId: user.id,
       buffer,
       fileName,
-      basePath: 'uploads',
+      ...(size ? {} : { basePath: 'uploads' }),
       tenantId: user.tenantId,
     });
     const record = await deps.createFile(
@@ -711,6 +738,7 @@ async function storeFile({ buffer, name, mimeType, user, appConfig, conversation
         source,
         type: mimeType,
         bytes: buffer.length,
+        ...(size ?? {}),
         context: deps.FileContext.message_attachment,
         ...(await deps.getRetentionExpiry(req)),
       },
