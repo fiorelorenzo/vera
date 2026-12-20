@@ -423,3 +423,44 @@ test("the overlap score is a number for every candidate and what the candidates 
   assert.ok(candidates.length === 2 && candidates.every((c) => Number.isFinite(c.score) && c.score > 0));
   assert.ok(candidates[0].score >= candidates[1].score);
 });
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------
+// The proof a question about a rule or a skill needs (LOR-1428)
+
+test("a memory the verdict calls a contradiction becomes a proposal or a question only with a proof: a memory that restates the rule, or a note that only shares its topic, is judged and never asked again", async () => {
+  await withWorld({}, async (env) => {
+    const restates = fact("m-same", "The social posts of the harbour client go out on Monday and Friday at 18:30.", { mentioned_at: ago(4) });
+    const topic = fact("m-topic", "The harbour client reads the weekly harbour report every Thursday morning before ten.", { mentioned_at: ago(3) });
+    // The model's verdicts say contradiction for all three; the proof refuses two (no quote of different values).
+    const table = {
+      "m-posts": REPLACEMENT["m-posts"],
+      "m-same": { reason: "the same cadence", replacement: "- Publish the social posts of the harbour client on Monday and Friday at 18:30 sharp.", proof: null },
+      "m-topic": { ...REPLACEMENT["m-report"], proof: { attribute: "report day", quoteA: "reads the weekly harbour report every Thursday", quoteB: "" } },
+    };
+    const first = modelDouble(table);
+    const done = await find(env, [POSTS_MEMORY, restates, topic], { model: first });
+    assert.deepEqual(first.proofs.sort(), ["m-posts", "m-same", "m-topic"]);
+    assert.deepEqual([done.counts.libraryProofCalls, done.counts.libraryUnproven, done.counts.libraryProposals], [3, 2, 1]);
+    assert.deepEqual((await env.lib.proposals.list({ state: "open" })).map((p) => p.evidence.memory.id), ["m-posts"]);
+    const [record, ...rest] = listOpenConflicts(env.conflicts, BANK);
+    assert.equal(rest.length, 0);
+    assert.deepEqual([record.a.id, record.proof.ok], ["m-posts", true]);
+    assert.match(record.proof.quoteA, /Tuesday and Thursday at 18:30/);
+    assert.match(record.proof.quoteB, /Monday and Friday at 18:30/);
+    const second = modelDouble(table);
+    await find(env, [POSTS_MEMORY, restates, topic], { model: second });
+    assert.deepEqual([second.asked, second.proofs], [[], []], "judged, so no verdict and no proof is asked again until the passage changes");
+  });
+});
+
+test("a proof call that failed opens nothing and leaves the candidate unjudged, so the next run asks again", async () => {
+  await withWorld({}, async (env) => {
+    const inner = modelDouble();
+    const broken = { callModel: async (request) => { if (request.toolChoice === "confirm_contradiction") throw new Error("model answered 503"); return inner.callModel(request); } };
+    const done = await find(env, [POSTS_MEMORY], { model: broken });
+    assert.match(done.failures[0], /503/);
+    assert.deepEqual([listOpenConflicts(env.conflicts, BANK).length, (await env.lib.proposals.list()).length, env.conflicts.judged(BANK).size], [0, 0, 0]);
+    const next = await find(env, [POSTS_MEMORY]);
+    assert.equal(next.counts.libraryProposals, 1);
+  });
+});

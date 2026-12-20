@@ -22,9 +22,15 @@
 //   - confirmed: an answer, or a memory the person confirms, is marked confirmed in the same file. The cleanup never invalidates or merges a
 //     confirmed memory, and a newer memory contradicting it opens a conflict and never wins by recency.
 //
-// The record of a pair, `records[<pair key>]`: `{ id, a, b, class, reason, priority, state, source, eligible, proposedRewrite?, createdAt, updatedAt,
-// settled?, answer?, undoneAt?, deferredAt? }`, where `a` is the older memory and `b` the newer, each `{ id, text, type, date, tags }`; `state` is
-// `open`, `settled` (by the cleanup, or because a side is gone) or `answered` (by the person); `attribute`, `replacingQuote` and `quoteFound` are what the model
+// A pair is a record only with a PROOF (`proveContradiction`, any source, a library pair too): the verdict says same subject and not both holding, and a single-pair
+// check then returns two verbatim quotes, one from each side, that state different values of one attribute (each found in its own text and in neither both, at least three
+// words, sharing a term, each with its short value found in its own quote, the two values differing once normalised). A pair without it is judged and recorded nowhere. A record made before the proof existed (it has no `proof`) is checked again by `conflict-recheck.mjs`,
+// a few a run, oldest first: one that fails is closed as `dismissed`, never as an answer, listed with the cleanup's changes with an undo that reopens it.
+//
+// The record of a pair, `records[<pair key>]`: `{ id, a, b, class, reason, priority, state, source, eligible, proof?, proposedRewrite?, createdAt, updatedAt,
+// settled?, answer?, dismissed?, undoneAt?, reopenedAt?, deferredAt? }`, where `a` is the older memory and `b` the newer, each `{ id, text, type, date, tags }`; `state` is
+// `open`, `settled` (by the cleanup, or because a side is gone), `answered` (by the person) or `dismissed` (the re-check found no contradiction: `dismissed` is `{ reason, at, proof }`);
+// `proof` is `{ attribute, valueA, valueB, quoteA, quoteB, foundA, foundB, sharedTerms, ok, at }`; `attribute`, `replacingQuote` and `quoteFound` are what the model
 // said the two memories state a value of, the span of the newer one it says shows the change and whether the code found that span there, and `confirm`, the
 // confirm pass (`{ oldQuote, newQuote, oldFound, newFound, sharedTerms, sharedEntities, ok }`, absent when the pair was not eligible for it); `priority` is 0 for what changes how voices act
 // (rules, preferences, decisions, what to ask and what not), 1 for money and dates and 2 for the rest.
@@ -252,8 +258,87 @@ export function checkConfirmation(older, newer, input, { rare = new Set(), limit
   return { oldQuote, newQuote, oldFound, newFound, sharedTerms, sharedEntities, ok: oldFound && newFound && sharedTerms.length > 0 };
 }
 
+export const CONTRADICTION_TOOL = Object.freeze({
+  name: "confirm_contradiction",
+  description: "For one pair of texts: the span of A and the span of B that state different values of the same attribute, each copied word for word.",
+  input_schema: {
+    type: "object",
+    properties: {
+      attribute: { type: "string", description: "The ONE measure both texts state a value of, in a few words (\"licence price\", \"sprint end date\", \"ticket status\"). Empty when they state values of different measures." },
+      valueA: { type: "string", description: "The short value A gives for the attribute (a date, a number, a name, yes or no, a state word), as it is written in quoteA. Empty when A gives none." },
+      valueB: { type: "string", description: "The short value B gives for the same attribute, as it is written in quoteB. Empty when B gives none." },
+      quoteA: { type: "string", description: "A span of A, copied word for word, at least three words, that states valueA. Empty when A states no value of an attribute B also states a value of." },
+      quoteB: { type: "string", description: "A span of B, copied word for word, at least three words, that states valueB, a DIFFERENT value of the same attribute. Empty when B does not." },
+    },
+    required: ["attribute", "valueA", "valueB", "quoteA", "quoteB"],
+  },
+});
+
+const CONTRADICTION_SYSTEM = [
+  "A cleanup is about to ask a person whether two texts contradict each other. Check it first. You see one pair: A and B are two memories, or a memory and a passage of a rule or a skill.",
+  "They contradict only when both state a value of the SAME attribute of the SAME thing and the two values differ, so a reader acting on A and a reader acting on B would act differently and both cannot be true at once.",
+  "Name the attribute: ONE measure that both texts state a value of (a price, an end date, a status, a count of minutes). Two different measures are not a contradiction (a duration per queue and a duration per test run, a goal and a total, a plan and an outcome): then leave everything empty.",
+  "Give valueA and valueB: the short value each text gives for the attribute (a date, a number, a name, yes or no, a state word), written as in its quote, never a sentence or the verb around it. If the two values are the same value worded differently (\"bound to\" and \"pinned to\" the same account, the same dates written two ways, \"expires after inactivity\" and \"logs out after 30 minutes of inactivity\"), they are the same: leave everything empty.",
+  "Give quoteA: a span of A, copied word for word (at least three words), that states valueA, and quoteB: a span of B, copied word for word (at least three words), that states valueB.",
+  "Only copy: never paraphrase, translate or join two places. A span that occurs in both texts is not a quote of either.",
+  "Leave both quotes empty when the two texts say the same thing, when they state values of different attributes or about different things (a list of repositories and a note on where boards live, a cadence and a signature format), when one only mentions, applies or decides about what the other states, or when both can be true at once. An empty quote means no question is asked.",
+  `Answer only by calling ${CONTRADICTION_TOOL.name}.`,
+].join(" ");
+
+/** The request of the contradiction check: one pair, each side already written as a line (`line` for a memory). */
+export function contradictionRequest(lineA, lineB) {
+  return { system: CONTRADICTION_SYSTEM, messages: [{ role: "user", content: `${lineA}\n${lineB}` }], tools: [CONTRADICTION_TOOL], toolChoice: CONTRADICTION_TOOL.name, maxTokens: 1000 };
+}
+
+const MONTHS = new Map(Object.entries({
+  jan: 1, january: 1, gen: 1, gennaio: 1, feb: 2, february: 2, febbraio: 2, mar: 3, march: 3, marzo: 3, apr: 4, april: 4, aprile: 4, may: 5, mag: 5, maggio: 5,
+  jun: 6, june: 6, giu: 6, giugno: 6, jul: 7, july: 7, lug: 7, luglio: 7, aug: 8, august: 8, ago: 8, agosto: 8, sep: 9, sept: 9, september: 9, set: 9, settembre: 9,
+  oct: 10, october: 10, ott: 10, ottobre: 10, nov: 11, november: 11, novembre: 11, dec: 12, december: 12, dic: 12, dicembre: 12,
+}));
+
+/** A text as it is compared: case, accents, whitespace and punctuation aside, a decimal comma a point. */
+const normalised = (text) => String(text ?? "").normalize("NFKD").replace(/\p{M}+/gu, "").toLowerCase().replace(/(\d),(\d)/g, "$1.$2").replace(/[^\p{L}\p{N}.]+/gu, " ").replace(/\.+(?=\s|$)/g, "").replace(/(^|\s)\.+/g, "$1").replace(/\s+/g, " ").trim();
+
+/**
+ * What a value is compared by: its normalised text, and for a value with digits (a number, a date) only its numbers, month names read as numbers, so "24 Nov to 11 Dec" and "24/11 - 11/12"
+ * are one value. Empty when the value says nothing.
+ */
+export function valueKey(value) {
+  const text = normalised(value);
+  if (!/\d/.test(text)) return text;
+  return text.split(" ").map((word) => (MONTHS.has(word) ? String(MONTHS.get(word)) : word)).filter((word) => /\d/.test(word)).join(" ");
+}
+
+/**
+ * What the contradiction check said, checked by the same code as the settle rule's confirm pass (`checkConfirmation`): each quote is in its own text and not in the other,
+ * has enough words, and the two quotes share at least one term, so they are about one thing. Then the values: the attribute names one measure, each value (`valueA`, `valueB`)
+ * is in its own quote, and the two differ once normalised (`valueKey`), so the same value worded two ways, or two measures, never pass. `ok` is the proof: only a pair with it is a question for the person.
+ */
+export function checkContradiction(textA, textB, input) {
+  const checked = checkConfirmation({ text: textA }, { text: textB }, { oldQuote: input?.quoteA, newQuote: input?.quoteB });
+  const clean = (value, max) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "");
+  const attribute = clean(input?.attribute, 200);
+  const valueA = clean(input?.valueA, 120);
+  const valueB = clean(input?.valueB, 120);
+  const inQuote = (value, quote) => valueKey(value) !== "" && normalised(quote).includes(normalised(value));
+  const valuesOk = attribute !== "" && inQuote(valueA, checked.oldQuote) && inQuote(valueB, checked.newQuote) && valueKey(valueA) !== valueKey(valueB);
+  return { attribute, valueA, valueB, quoteA: checked.oldQuote, quoteB: checked.newQuote, foundA: checked.oldFound, foundB: checked.newFound, sharedTerms: checked.sharedTerms, ok: checked.ok && valuesOk };
+}
+
+/**
+ * The single-pair check every open question must pass (a memory pair or a memory and a passage): one model call, its quotes checked in code. Throws when the model did not answer
+ * (a call that failed, a cut answer, no tool call), so a caller never takes a failed call for "not a contradiction".
+ */
+export async function proveContradiction({ callModel, lineA, lineB, textA, textB, timeoutMs }) {
+  const answer = await callModel({ ...contradictionRequest(lineA, lineB), timeoutMs });
+  const input = toolInput(answer, CONTRADICTION_TOOL.name);
+  if (!input) throw new Error("the contradiction check got no answer from the model");
+  return checkContradiction(textA, textB, input);
+}
+
 const dayOf = (fact) => (recordedAt(fact) === null ? "" : new Date(recordedAt(fact)).toISOString().slice(0, 10));
-const line = (tag, fact) => `${tag} [${fact.id}] (${fact.fact_type}${dayOf(fact) ? `, recorded ${dayOf(fact)}` : ""}${(fact.tags ?? []).length > 0 ? `, tags: ${fact.tags.join(" ")}` : ""}) ${String(fact.text).replace(/\s+/g, " ").trim()}`;
+/** One memory as a line of a prompt: the side, its id, its kind, the day it was recorded, its tags and its text. */
+export const line = (tag, fact) => `${tag} [${fact.id}] (${fact.fact_type}${dayOf(fact) ? `, recorded ${dayOf(fact)}` : ""}${(fact.tags ?? []).length > 0 ? `, tags: ${fact.tags.join(" ")}` : ""}) ${String(fact.text).replace(/\s+/g, " ").trim()}`;
 
 /** The request for one batch of pairs: `[{ label, a, b }]` with the facts themselves, the older first. */
 export function conflictRequest(pairs) {
@@ -277,8 +362,8 @@ export function quoteFoundIn(quote, newerText, olderText = "", limits = CONFLICT
 
 /**
  * The verdicts of a model's answer, by pair label: only those the code keeps as contradictions. A verdict the model made `no_conflict`, one about two
- * different subjects (`sameSubject` not true), and one whose two memories can both hold (`bothCanHold` not false), unless the class is `different_context`,
- * are no conflict whatever class the model wrote: it is the structured facts that decide, not the class or the reason. Each kept verdict also carries the
+ * different subjects (`sameSubject` not true), and one whose two memories can both hold (`bothCanHold` not false) are no conflict whatever class the model
+ * wrote (`different_context` included: a pair that is true under its own context can both hold): it is the structured facts that decide, not the class or the reason. Each kept verdict also carries the
  * model's `attribute` and `replacingQuote` and `quoteFound`, the code's own check that the quote is in the newer memory (`pairs` carry `a` and `b`). `null` when the answer is no list
  * of verdicts at all (prose, a cut answer): then nothing of the batch is judged. A verdict is also dropped when the ids it echoes (`olderId`, `newerId`)
  * are not those of the pair its label names: the answer is then out of order, and a pair is never judged on another pair's facts. The labels of those
@@ -300,7 +385,7 @@ export function checkVerdicts(pairs, input) {
       continue;
     }
     const signals = { sameSubject: v.sameSubject === true, bothCanHold: v.bothCanHold !== false, newerReplaces: v.newerReplaces === true, clearFromText: v.clearFromText === true };
-    if (!signals.sameSubject || (signals.bothCanHold && v.class !== "different_context")) continue;
+    if (!signals.sameSubject || signals.bothCanHold) continue;
     out.set(label, {
       class: v.class,
       attribute: typeof v.attribute === "string" ? v.attribute.replace(/\s+/g, " ").trim().slice(0, 200) : "",
@@ -406,8 +491,10 @@ const snapshot = (fact, limits) => ({ id: fact.id, text: String(fact.text ?? "")
 export async function findConflicts({ call, callModel, facts, store, bank, seeds = [], isConfirmed = () => false, dryRun = false, now = Date.now, limits = CONFLICT_LIMITS, log = () => {} }) {
   const live = [...new Map(facts.filter((f) => f.fact_type === "world" || f.fact_type === "experience").map((f) => [f.id, f])).values()];
   const byId = new Map(live.map((f) => [f.id, f]));
-  const counts = { conflictsFound: 0, conflictsSettled: 0, conflictPairsJudged: 0, conflictModelCalls: 0, conflictPairsPending: 0, conflictVerdictsMisaligned: 0, conflictConfirmCalls: 0 };
+  const counts = { conflictsFound: 0, conflictsSettled: 0, conflictPairsJudged: 0, conflictModelCalls: 0, conflictPairsPending: 0, conflictVerdictsMisaligned: 0, conflictConfirmCalls: 0, conflictProofCalls: 0, conflictsUnproven: 0 };
   const proposals = [];
+  /** Pairs the verdict called a contradiction and the proof refused: judged, never a question. A dry run lists them. */
+  const unproven = [];
   const failures = [];
   const gone = new Set();
   const stamp = () => new Date(now());
@@ -499,6 +586,28 @@ export async function findConflicts({ call, callModel, facts, store, bank, seeds
         updatedAt: at,
       });
     }
+    // The proof, for every pair that passed the verdict whatever its class or source: one model call for that pair alone, two verbatim quotes the code finds, one in each memory and in
+    // neither both, that state different values of one attribute. A pair without it is judged and never asked to the person. A call that failed leaves the pair unjudged: it is asked again next run.
+    const proven = [];
+    const unanswered = new Set();
+    for (const record of records) {
+      const pair = batch.find((p) => p.key === record.id);
+      try {
+        counts.conflictProofCalls += 1;
+        record.proof = { ...(await proveContradiction({ callModel, lineA: line("A", pair.a), lineB: line("B", pair.b), textA: pair.a.text, textB: pair.b.text, timeoutMs: limits.modelTimeoutMs })), at: record.createdAt };
+      } catch (err) {
+        failures.push(`model: ${err.message}`);
+        unanswered.add(pair.label);
+        continue;
+      }
+      if (record.proof.ok) proven.push(record);
+      else {
+        counts.conflictsUnproven += 1;
+        unproven.push(record);
+      }
+    }
+    records.length = 0;
+    records.push(...proven);
     // The confirm pass: what still looks settleable is asked once more, that pair alone, for the quotes of both memories.
     for (const record of records) {
       if (!record.eligible) continue;
@@ -514,7 +623,7 @@ export async function findConflicts({ call, callModel, facts, store, bank, seeds
       record.eligible = record.confirm?.ok === true;
     }
     // The model saw every pair of an answered batch: one it gave no class (a `none`, or no verdict at all) is not asked again, except a pair whose only verdict was misaligned: its answer is lost, so it is asked again.
-    const answered = batch.filter((p) => verdicts.has(p.label) || !misaligned.has(p.label));
+    const answered = batch.filter((p) => (verdicts.has(p.label) || !misaligned.has(p.label)) && !unanswered.has(p.label));
     counts.conflictPairsJudged += answered.length;
     if (dryRun) {
       proposals.push(...records);
@@ -538,7 +647,7 @@ export async function findConflicts({ call, callModel, facts, store, bank, seeds
       if (p.wouldSettle) settling += 1;
       p.wouldInvalidate = p.wouldSettle ? p.a.id : null;
     }
-    return { counts, proposals, failures, invalidated: new Set(), firstRun, settleCap };
+    return { counts, proposals, unproven, failures, invalidated: new Set(), firstRun, settleCap };
   }
 
   // Settle what the cleanup may settle: oldest records first, never a confirmed older side, at most `settlePerRun` a run.
@@ -595,6 +704,16 @@ export function listSettledConflicts(store, bank, { since = null } = {}) {
 }
 
 /**
+ * What the re-check closed as not a contradiction (`conflict-recheck.mjs`) since `since` (an ISO time), newest first, for the same "this week" list with an undo per item. Never
+ * part of `listSettledConflicts`, so no count of changes (the digest's, the tab's) includes them: a closed non-question tells nobody anything.
+ */
+export function listDismissedConflicts(store, bank, { since = null } = {}) {
+  return Object.values(store.read(bank).records)
+    .filter((r) => r.state === "dismissed" && (since === null || r.dismissed.at >= since))
+    .sort((p, q) => q.dismissed.at.localeCompare(p.dismissed.at));
+}
+
+/**
  * Which of `memoryIds` belong to an open conflict: a map from the id to the ids of the open records that name it (absent when none does). The
  * memory gate marks a recall result with it, so a voice asks the person before it relies on that memory.
  *
@@ -622,6 +741,7 @@ export function isInOpenConflict(store, bank, memoryIds) {
 export async function undoSettled({ store, call, bank, id, by = null, now = Date.now }) {
   const record = store.read(bank).records[id];
   if (!record) throw httpError(404, "no such conflict");
+  if (record.state === "dismissed") return reopenDismissed({ store, bank, record, by, now });
   if (record.state !== "settled" || !record.settled?.invalidated) throw httpError(409, "this conflict was not settled by the cleanup");
   await call("PATCH", `/memories/${encodeURIComponent(record.settled.invalidated)}`, { body: { state: "valid", reason: `restored${by ? ` by ${by}` : ""}: the person undid a cleanup settlement` } });
   const at = new Date(now()).toISOString();
@@ -643,6 +763,24 @@ export async function undoSettled({ store, call, bank, id, by = null, now = Date
     r.undoneAt = at;
     r.previouslySettled = r.settled;
     r.settled = undefined;
+    r.updatedAt = at;
+  }, new Date(now()));
+}
+
+/**
+ * Reopens a record the re-check closed as not a contradiction: it is an open question again, and the re-check never looks at it again, since the person asked for it. A rule's proposal was
+ * refused when the record was closed, so the reopened question has none (the rule is not changed by it, and the proposal is not read again, which would put the memory away).
+ */
+function reopenDismissed({ store, bank, record, by, now }) {
+  const at = new Date(now()).toISOString();
+  store.update(bank, (data) => {
+    const r = data.records[record.id];
+    r.state = "open";
+    r.reopenedAt = at;
+    if (by) r.reopenedBy = by;
+    r.previouslyDismissed = r.dismissed;
+    r.dismissed = undefined;
+    if (kindOf(r) === "rule") r.rule = { ...r.rule, proposal: null, after: null };
     r.updatedAt = at;
   }, new Date(now()));
 }

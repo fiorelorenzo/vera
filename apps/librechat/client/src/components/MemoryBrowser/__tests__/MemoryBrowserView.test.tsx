@@ -1220,6 +1220,62 @@ describe('the Maintenance tab', () => {
     expect(mockUndo).toHaveBeenCalledWith('aa11bb22cc33dd44');
   });
 
+  it('lists a question the cleanup closed as not a contradiction with both memories as they were asked, counts it apart, and Undo reopens it', () => {
+    gate({
+      settled: [
+        {
+          ...settledItem(),
+          id: 'dd11ee22ff334455',
+          source: 'recheck',
+          settled: { invalidated: null, side: null, at: '2026-12-17T09:00:00.000Z' },
+        },
+        settledItem(),
+      ],
+      settledCount: 1,
+      dismissedCount: 1,
+    });
+    renderView('en-US', '/memory?view=maintenance');
+
+    const week = screen.getByTestId('memory-week');
+    expect(week.textContent).toContain('1 change · Not contradictions: 1');
+    const row = within(week).getByTestId('memory-dismissed');
+    expect(within(row).getByText('Not a contradiction')).toBeTruthy();
+    expect(within(row).getByTestId('memory-dismissed-a').textContent).toContain(
+      'The shop opens at nine.',
+    );
+    expect(within(row).getByTestId('memory-dismissed-b').textContent).toContain(
+      'The shop opens at ten.',
+    );
+    expect(within(row).queryByText('Put away')).toBeNull();
+    expect(within(week).getAllByTestId('memory-settled')).toHaveLength(1);
+    fireEvent.click(within(row).getByTestId('memory-dismissed-undo'));
+    expect(mockUndo).toHaveBeenCalledWith('dd11ee22ff334455');
+  });
+
+  it('names what a closed question about a rule was compared with', () => {
+    gate({
+      settled: [
+        {
+          ...settledItem(),
+          id: 'dd11ee22ff334456',
+          source: 'recheck',
+          kind: 'rule',
+          rule: { target: 'rules.md' },
+          settled: { invalidated: null, side: null, at: '2026-12-17T09:00:00.000Z' },
+        },
+      ],
+      settledCount: 0,
+      dismissedCount: 1,
+    });
+    renderView('en-US', '/memory?view=maintenance');
+
+    const row = screen.getByTestId('memory-dismissed');
+    expect(within(row).getByText('Memory')).toBeTruthy();
+    expect(within(row).getByText('Rule in rules.md')).toBeTruthy();
+    expect(screen.getByTestId('memory-week').textContent).toContain('Not contradictions: 1');
+    expect(screen.getByTestId('memory-week').textContent).not.toMatch(/\d+ changes?/);
+  });
+
   it('answers keep first, keep second and later with one click each', () => {
     renderView('en-US', '/memory?view=maintenance');
 

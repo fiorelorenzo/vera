@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CONFLICT_CLASSES, CONFLICT_LIMITS, answerConflict, confirmMemory, confirmedChecker, checkConfirmation, conflictRequest, createConflictStore, checkVerdicts, findConflicts, isInOpenConflict, listOpenConflicts, listSettledConflicts, pairKey, planConflictPairs, quoteFoundIn, undoSettled } from "./conflicts.mjs";
+import { CONFLICT_CLASSES, CONFLICT_LIMITS, answerConflict, confirmMemory, confirmedChecker, checkConfirmation, checkContradiction, valueKey, conflictRequest, createConflictStore, checkVerdicts, findConflicts, isInOpenConflict, listOpenConflicts, listSettledConflicts, pairKey, planConflictPairs, quoteFoundIn, undoSettled } from "./conflicts.mjs";
 import { dryRunConflicts, formatReport, readOnly } from "./conflicts-dry-run.mjs";
 import { MERGE_TOOL, NARRATION_TOOL, consolidateFacts } from "./consolidate.mjs";
 
@@ -21,10 +21,14 @@ const pairOf = (n, { olderDays = 10, newerDays = 2, olderOver = {}, newerOver = 
   fact(`b${n}`, `The ${NOUNS[n]} moved to ${TAILS[n]}`, { entities: `subject${n}`, tags: ["project:beta"], mentioned_at: ago(newerDays), ...newerOver }),
 ];
 
+/** The values the double gives: the last word of each text, which the pairs of these tests end on differently. */
+const lastWords = (a, b) => ({ valueA: a.trim().split(" ").pop(), valueB: b.trim().split(" ").pop() });
+
 /** The memory model double: reads the pairs of a request and answers by `table["<older id>><newer id>"]` (a verdict object), `none` for the others. */
 function modelDouble(table) {
   const asked = [];
   const confirms = [];
+  const proofs = [];
   const callModel = async (request) => {
     const text = request.messages[0].content;
     if (request.toolChoice === "confirm_replacement") {
@@ -33,6 +37,15 @@ function modelDouble(table) {
       confirms.push(`${a}>${b}`);
       const bodyOf = (tag) => new RegExp(`^${tag} \\[[^\\]]+\\] \\([^)]*\\) (.*)$`, "m").exec(text)[1];
       const input = table[`${a}>${b}`]?.confirm ?? { oldQuote: bodyOf("A"), newQuote: bodyOf("B") };
+      return { stopReason: "tool_use", content: [{ type: "tool_use", name: request.toolChoice, input }] };
+    }
+    if (request.toolChoice === "confirm_contradiction") {
+      // The proof: one pair. Unless the table's `proof` says otherwise (an object of quotes, or `null` for none), the double quotes the whole text of each memory.
+      const [, a, b] = /(?:^|\n)A \[([^\]]+)\][^\n]*\nB \[([^\]]+)\]/.exec(text);
+      proofs.push(`${a}>${b}`);
+      const bodyOf = (tag) => new RegExp(`^${tag} \\[[^\\]]+\\] \\([^)]*\\) (.*)$`, "m").exec(text)[1];
+      const given = table[`${a}>${b}`]?.proof;
+      const input = given === null ? { attribute: "", quoteA: "", quoteB: "" } : given ?? { attribute: "the subject's state", quoteA: bodyOf("A"), quoteB: bodyOf("B"), ...lastWords(bodyOf("A"), bodyOf("B")) };
       return { stopReason: "tool_use", content: [{ type: "tool_use", name: request.toolChoice, input }] };
     }
     const verdicts = [];
@@ -45,7 +58,7 @@ function modelDouble(table) {
     }
     return { stopReason: "tool_use", content: [{ type: "tool_use", name: request.toolChoice, input: { verdicts } }] };
   };
-  return { callModel, asked, confirms };
+  return { callModel, asked, confirms, proofs };
 }
 
 function fakeBank({ failPatch = false } = {}) {
@@ -145,7 +158,7 @@ test("a merge group whose facts changed state is not merged: it yields no memory
 
   await withStore(async (store) => {
     // The pair shares nothing the scan would find under two tags: only the merge step's report brings it in.
-    const { callModel, asked } = modelDouble({ "a>b": { class: "stale_state", reason: "reconnected", newerReplaces: true, clearFromText: true } });
+    const { callModel, asked } = modelDouble({ "a>b": { class: "stale_state", reason: "reconnected", newerReplaces: true, clearFromText: true, proof: { attribute: "relay state", valueA: "alpha", valueB: "beta", quoteA: "alpha one two three", quoteB: "beta one two three" } } });
     await findConflicts(step({ call: bank.call, callModel, facts: group.map((f, i) => ({ ...f, entities: "", text: `${["alpha", "beta"][i]} one two three` })), store, seeds: merged.conflicts }));
     assert.deepEqual(asked, ["a>b"]);
     assert.equal(Object.values(store.read("sam").records)[0].source, "merge");
@@ -470,7 +483,7 @@ test("a pair of the merge step has no free score: the same text overlap and floo
   await withStore(async (store) => {
     const facts = [
       fact("m-old", "Zeta worker alpha one two three runs nightly", { entities: "", mentioned_at: ago(8) }),
-      fact("m-new", "Totally different words about quarterly planning now moved to May", { entities: "", mentioned_at: ago(2) }),
+      fact("m-new", "Totally different words about the nightly planning now moved to May", { entities: "", mentioned_at: ago(2) }),
     ];
     const { callModel } = modelDouble({ "m-old>m-new": { class: "superseded", reason: "r", newerReplaces: true, clearFromText: true, replacingQuote: "now moved to May" } });
     const bank = fakeBank();
@@ -660,4 +673,117 @@ test("the dry run prints the confirm pass: both quotes, whether each was found, 
     assert.match(text, /0 verdicts dropped for ids that were not their pair's, 2 confirm calls/);
     assert.equal(report.summary.wouldSettle, 1);
   });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------
+// The proof a question needs (LOR-1428)
+
+test("a pair is a question only with a proof, whatever its class or source: noise is judged and never recorded, a real contradiction is recorded with its two quotes", async () => {
+  await withStore(async (store) => {
+    // Pairs 1 and 2 are a contradiction and a mere shared topic found by the scan; the merge step's group is a third of the topic kind.
+    const facts = [...pairOf(1), ...pairOf(2), fact("m-old", "The lantern build blocks the shared queue for about forty minutes", { entities: "lantern", mentioned_at: ago(8) }), fact("m-new", "The tide fix went out before the lantern build finished", { entities: "lantern", mentioned_at: ago(2) })];
+    const table = {
+      "a1>b1": { class: "detail_mismatch", reason: "two slots" },
+      "a2>b2": { class: "real_conflict", reason: "the verdict was wrong", proof: null },
+      "m-old>m-new": { class: "stale_state", reason: "the verdict was wrong", proof: null },
+    };
+    const first = modelDouble(table);
+    const done = await findConflicts(step({ call: fakeBank().call, callModel: first.callModel, facts, store, seeds: [{ ids: ["m-old", "m-new"] }] }));
+    assert.deepEqual(first.proofs.sort(), ["a1>b1", "a2>b2", "m-old>m-new"], "one single-pair check for each pair the verdict called a contradiction");
+    assert.deepEqual([done.counts.conflictsFound, done.counts.conflictsUnproven, done.counts.conflictProofCalls], [1, 2, 3]);
+    const [record] = listOpenConflicts(store, "sam");
+    assert.deepEqual([record.a.id, record.proof.ok, record.proof.attribute], ["a1", true, "the subject's state"]);
+    assert.match(record.proof.quoteA, /runs on Monday/);
+    assert.match(record.proof.quoteB, /moved to Tuesday dusk/);
+    assert.equal(Object.keys(store.read("sam").records).length, 1);
+    // Judged all the same: a later run neither asks the verdict nor the proof again.
+    const second = modelDouble(table);
+    await findConflicts(step({ call: fakeBank().call, callModel: second.callModel, facts, store, seeds: [{ ids: ["m-old", "m-new"] }] }));
+    assert.deepEqual([second.asked, second.proofs], [[], []]);
+  });
+});
+
+test("the dry run lists the pairs the proof refused beside the questions, with the quotes it got", async () => {
+  await withStore(async (store) => {
+    const facts = [...pairOf(1), ...pairOf(2)];
+    const call = async (method, path, options) => (method === "GET" && path === "/memories/list" ? { items: options.query.type === "world" ? facts : [] } : {});
+    const table = { "a1>b1": { class: "real_conflict", reason: "two slots" }, "a2>b2": { class: "real_conflict", reason: "only a shared topic", proof: { attribute: "slot", quoteA: "a made up span", quoteB: "" } } };
+    const report = await dryRunConflicts({ call, callModel: modelDouble(table).callModel, store, bank: "sam", calls: 2, now: () => NOW });
+    assert.deepEqual([report.proposals.length, report.unproven.length, report.summary.unproven], [1, 1, 1]);
+    const text = formatReport(report);
+    assert.match(text, /NOT A QUESTION: the verdict called it a contradiction and the proof refused it/);
+    assert.match(text, /proof: FAILED, attribute: slot/);
+    assert.match(text, /quote of A: "a made up span" \(NOT a valid span of A\)/);
+    assert.match(text, /1 of them refused by the proof/);
+    assert.deepEqual(Object.keys(store.read("sam").records), [], "nothing is written");
+  });
+});
+
+test("a proof call that failed records nothing and leaves the pair unjudged, so the next run asks again", async () => {
+  await withStore(async (store) => {
+    const facts = pairOf(1);
+    const table = { "a1>b1": { class: "real_conflict", reason: "two slots" } };
+    const inner = modelDouble(table).callModel;
+    const broken = async (request) => {
+      if (request.toolChoice === "confirm_contradiction") throw new Error("model answered 503");
+      return inner(request);
+    };
+    const done = await findConflicts(step({ call: fakeBank().call, callModel: broken, facts, store }));
+    assert.deepEqual([done.counts.conflictsFound, done.counts.conflictsUnproven], [0, 0]);
+    assert.match(done.failures[0], /503/);
+    assert.equal(store.judged("sam").size, 0);
+    const again = modelDouble(table);
+    const next = await findConflicts(step({ call: fakeBank().call, callModel: again.callModel, facts, store }));
+    assert.equal(next.counts.conflictsFound, 1);
+  });
+});
+
+test("a proof is two verbatim quotes of different sides that share a term: a span both memories hold, a paraphrase, two words, a swapped side or no shared term is none", () => {
+  const a = "The harbour licence costs 120 euros a year and renews in March";
+  const b = "The harbour licence now costs 150 euros a year and renews in March";
+  const good = { attribute: "licence price", valueA: "120 euros", valueB: "150 euros", quoteA: "licence costs 120 euros a year", quoteB: "licence now costs 150 euros a year" };
+  assert.equal(checkContradiction(a, b, good).ok, true);
+  const no = (over) => checkContradiction(a, b, { ...good, ...over }).ok;
+  assert.equal(no({ quoteA: "renews in March", quoteB: "renews in March", valueA: "March", valueB: "April" }), false, "the same span in both texts says nothing");
+  assert.equal(no({ quoteB: "the licence price rose to 150 euros" }), false, "a paraphrase is not in the text");
+  assert.equal(no({ quoteA: "costs 120", valueA: "120" }), false, "fewer than three words");
+  assert.equal(no({ quoteA: good.quoteB, quoteB: good.quoteA, valueA: "150 euros", valueB: "120 euros" }), false, "each quote is of its own side");
+  assert.equal(checkContradiction("Alpha beta gamma delta", "Zulu yankee xray whisky", { attribute: "x", valueA: "gamma", valueB: "xray", quoteA: "alpha beta gamma", quoteB: "zulu yankee xray" }).ok, false, "no term in common: not about one thing");
+  assert.equal(checkContradiction(a, b, undefined).ok, false);
+});
+
+// The four shapes the first live re-check let through (invented words): a value must be in its quote and differ from the other once normalised, and the attribute must name one measure.
+const proof = (textA, textB, input) => checkContradiction(textA, textB, input);
+
+test("the same value worded two ways is no contradiction: a binding and a pin, the same dates in two forms, an expiry and its length", () => {
+  assert.equal(proof("The orchard feed is bound to ada@example.test since the move", "The orchard feed was pinned to ADA@example.test after the move", { attribute: "account of the orchard feed", valueA: "ada@example.test", valueB: "Ada@Example.test", quoteA: "feed is bound to ada@example.test since", quoteB: "feed was pinned to ADA@example.test after" }).ok, false);
+  assert.equal(proof("Sprint 2026-21 runs 24 Nov to 11 Dec", "Sprint 2026-21 (24/11 - 11/12) closed with 508 points", { attribute: "sprint dates", valueA: "24 Nov to 11 Dec", valueB: "24/11 - 11/12", quoteA: "Sprint 2026-21 runs 24 Nov to 11 Dec", quoteB: "Sprint 2026-21 (24/11 - 11/12) closed" }).ok, false);
+  assert.equal(proof("The kiosk session expires for inactivity", "The kiosk logs out after 30 minutes of inactivity", { attribute: "", valueA: "expires", valueB: "logs out", quoteA: "kiosk session expires for inactivity", quoteB: "kiosk logs out after 30 minutes of inactivity" }).ok, false, "no single measure named");
+});
+
+test("two different measures are no contradiction, and a value that is not in its quote or is missing fails", () => {
+  const a = "Each lantern build blocks the shared queue for about forty minutes";
+  const b = "A unit-test run of the lantern build takes about thirty-five minutes";
+  assert.equal(proof(a, b, { attribute: "", valueA: "forty minutes", valueB: "thirty-five minutes", quoteA: "lantern build blocks the shared queue for about forty minutes", quoteB: "unit-test run of the lantern build takes about thirty-five minutes" }).ok, false, "the model says no one measure");
+  const real = { attribute: "build time", valueA: "forty minutes", valueB: "thirty-five minutes", quoteA: "lantern build blocks the shared queue for about forty minutes", quoteB: "unit-test run of the lantern build takes about thirty-five minutes" };
+  assert.equal(proof(a, b, real).ok, true);
+  assert.equal(proof(a, b, { ...real, valueB: "twenty minutes" }).ok, false, "a value that is not in its quote");
+  assert.equal(proof(a, b, { ...real, valueA: "" }).ok, false);
+  assert.equal(proof(a, b, { ...real, valueB: undefined }).ok, false);
+});
+
+test("real contradictions keep their proof: a price in decimal commas, a ticket closed and waiting, a number linked and no longer linked", () => {
+  assert.equal(proof("The harbour pass costs 8,10 euros a month", "The harbour pass now costs 9,88 euros a month", { attribute: "pass price", valueA: "8,10 euros", valueB: "9,88 euros", quoteA: "harbour pass costs 8,10 euros a month", quoteB: "harbour pass now costs 9,88 euros a month" }).ok, true);
+  assert.equal(proof("Ticket orchard-12 is closed since Monday", "Ticket orchard-12 is waiting for the supplier", { attribute: "ticket status", valueA: "closed", valueB: "waiting", quoteA: "Ticket orchard-12 is closed", quoteB: "Ticket orchard-12 is waiting for" }).ok, true);
+  assert.equal(proof("The number +39 000 000 0001 is linked to the kiosk line", "The number +39 000 000 0001 is no longer linked to the kiosk line", { attribute: "number linked to the kiosk line", valueA: "linked", valueB: "no longer linked", quoteA: "0001 is linked to the kiosk line", quoteB: "0001 is no longer linked to the kiosk line" }).ok, true);
+  assert.equal(valueKey("8,10"), valueKey("8.10"), "a decimal comma is a point");
+  assert.notEqual(valueKey("8,10 euros"), valueKey("9,88 euros"));
+  assert.equal(valueKey("Février"), valueKey("fevrier"), "accents aside");
+});
+
+test("a verdict that says both can hold is no contradiction, a different context included", () => {
+  const pair = { label: "P1", a: fact("x", "one"), b: fact("y", "two") };
+  const verdict = (over) => ({ verdicts: [{ pair: "P1", olderId: "x", newerId: "y", class: "different_context", sameSubject: true, bothCanHold: true, newerReplaces: false, clearFromText: false, attribute: "slot", replacingQuote: "", ...over }] });
+  assert.equal(checkVerdicts([pair], verdict({})).verdicts.size, 0);
+  assert.equal(checkVerdicts([pair], verdict({ bothCanHold: false })).verdicts.size, 1);
 });

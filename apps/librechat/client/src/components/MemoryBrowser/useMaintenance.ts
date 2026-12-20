@@ -49,6 +49,7 @@ export function useMemoryQuestions(archive: MemoryArchive) {
     openCount: first?.openCount ?? null,
     settled: first?.settled ?? [],
     settledCount: first?.settledCount ?? 0,
+    dismissedCount: first?.dismissedCount ?? 0,
     unavailable: query.isError && (status === 403 || status === 404),
   };
 }

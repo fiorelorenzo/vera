@@ -14,8 +14,9 @@
 //   - with the memory model (`consolidate.mjs`): facts that state the same thing are merged into one new memory and the sources are
 //     invalidated, and facts that only narrate what an assistant did in a past session are invalidated.
 //   - with the memory model too (`conflicts.mjs`): memories that cannot both hold are looked for across every tag, classified and kept as conflict records beside
-//     this state (never in Hindsight). Only a stale or a clearly superseded memory is invalidated by the run, with its reason and an undo; every other pair stays a
-//     question for the person. A memory the person confirmed is never invalidated or merged by any step.
+//     this state (never in Hindsight). A pair is a question only with a proof (two verbatim quotes stating different values of one attribute), and a few older questions
+//     made without one are checked again each run, those that are no contradiction being closed as dismissed (`conflict-recheck.mjs`). Only a stale or a clearly superseded memory
+//     is invalidated by the run, with its reason and an undo; every other pair stays a question for the person. A memory the person confirmed is never invalidated or merged by any step.
 //   - with the memory model too (`themes.mjs`): the archive's catalogue of themes, with a canonical name and aliases for each, is brought up to date. Entities and
 //     memories are assigned to themes (mechanically where a theme already takes them), the model names the new subjects and says which themes are one subject, and the
 //     catalogue is written to the cleanup's own directory, from where the memory gate serves it to the head. Nothing is written to Hindsight.
@@ -31,6 +32,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { consolidateFacts } from "./consolidate.mjs";
 import { confirmedChecker, findConflicts } from "./conflicts.mjs";
+import { recheckOpenRecords } from "./conflict-recheck.mjs";
 import { findLibraryConflicts } from "./library-conflicts.mjs";
 import { reconcileRuleRecords } from "./library-answers.mjs";
 import { mapThemesOffThread } from "./themes.mjs";
@@ -220,7 +222,7 @@ export async function listAll(call, path, { query, key, page }) {
   }
 }
 
-const emptyCounts = () => ({ duplicates: 0, incomplete: 0, stale: 0, merged: 0, mergedInto: 0, narration: 0, themes: 0, themesCreated: 0, themesMerged: 0, themesRenamed: 0, themeEntities: 0, themeMemories: 0, memoriesUnthemed: 0, themesPending: 0, themeModelCalls: 0, kindsAssigned: 0, kindsPending: 0, kindModelCalls: 0, conflictsFound: 0, conflictsSettled: 0, conflictPairsJudged: 0, conflictModelCalls: 0, conflictPairsPending: 0, conflictVerdictsMisaligned: 0, conflictConfirmCalls: 0, libraryCandidates: 0, libraryPairsJudged: 0, libraryModelCalls: 0, libraryProposals: 0, libraryQuestions: 0, libraryPending: 0, libraryNoVerdict: 0, modelsRefreshed: 0, modelsRemoved: 0, operationsRemoved: 0, consolidationRecovered: 0 });
+const emptyCounts = () => ({ duplicates: 0, incomplete: 0, stale: 0, merged: 0, mergedInto: 0, narration: 0, themes: 0, themesCreated: 0, themesMerged: 0, themesRenamed: 0, themeEntities: 0, themeMemories: 0, memoriesUnthemed: 0, themesPending: 0, themeModelCalls: 0, kindsAssigned: 0, kindsPending: 0, kindModelCalls: 0, conflictsFound: 0, conflictsSettled: 0, conflictPairsJudged: 0, conflictModelCalls: 0, conflictPairsPending: 0, conflictVerdictsMisaligned: 0, conflictConfirmCalls: 0, conflictProofCalls: 0, conflictsUnproven: 0, conflictsRechecked: 0, conflictsProven: 0, conflictsDismissed: 0, conflictsRecheckPending: 0, libraryCandidates: 0, libraryPairsJudged: 0, libraryModelCalls: 0, libraryProposals: 0, libraryQuestions: 0, libraryPending: 0, libraryNoVerdict: 0, libraryProofCalls: 0, libraryUnproven: 0, modelsRefreshed: 0, modelsRemoved: 0, operationsRemoved: 0, consolidationRecovered: 0 });
 
 /**
  * One pass over `bank`. Each step runs even when an earlier one failed; a failed step is a line in `errors` and makes the outcome `partial`
@@ -347,6 +349,15 @@ export async function cleanBank({ hindsightUrl, hindsightKey, bank, trigger, sta
       const done = await findConflicts({ call, callModel, facts: listed.filter((f) => !gone.has(f.id)), store: conflicts, bank, seeds: mergeConflicts, isConfirmed, now, log });
       Object.assign(counts, done.counts);
       for (const id of done.invalidated) invalidated.add(id);
+      if (done.failures.length > 0) throw new Error(`${done.failures.length} call(s) failed, the first: ${done.failures[0]}`);
+    });
+  }
+
+  // The open questions made before a question needed a proof, checked again a few a run, oldest first: one that is no contradiction is closed as dismissed (`conflict-recheck.mjs`).
+  if (callModel && conflicts) {
+    await step("recheck", async () => {
+      const done = await recheckOpenRecords({ store: conflicts, bank, callModel, library, now, log });
+      Object.assign(counts, done.counts);
       if (done.failures.length > 0) throw new Error(`${done.failures.length} call(s) failed, the first: ${done.failures[0]}`);
     });
   }

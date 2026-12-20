@@ -154,6 +154,29 @@ test("what the cleanup settled this week is listed with the memory it invalidate
   assert.equal((await call("/conflicts/sam/s-new/undo", { method: "POST", body: {} })).status, 409, "an item that is open again cannot be undone twice");
 });
 
+test("a question the re-check closed as not a contradiction is listed with the week's changes but counted apart, and Undo reopens it without touching a memory", async () => {
+  seed("sam",
+    record("d-new", { state: "dismissed", dismissed: { reason: "not a contradiction on re-check", at: ago(1) } }),
+    record("d-old", { state: "dismissed", dismissed: { reason: "not a contradiction on re-check", at: ago(30) } }),
+    record("s-new", { state: "settled", eligible: true, settled: { invalidated: "s-new-a", reason: "cleanup: superseded", at: ago(2) } }),
+    record("q-open"),
+  );
+  const list = await call("/conflicts/sam");
+  assert.deepEqual(list.json.open.map((q) => q.id), ["q-open"], "a dismissed record is no open question");
+  assert.equal(list.json.openCount, 1);
+  assert.deepEqual(list.json.settled.map((s) => [s.id, s.source]), [["d-new", "recheck"], ["s-new", "cleanup"]], "newest first, a month ago is not this week");
+  assert.deepEqual([list.json.settledCount, list.json.dismissedCount], [1, 1], "the count of changes leaves out what was no contradiction");
+  const row = list.json.settled[0];
+  assert.deepEqual([row.reason, row.settled.invalidated, row.settled.side], ["not a contradiction on re-check", null, null]);
+
+  const undo = await call("/conflicts/sam/d-new/undo", { method: "POST", body: { by: "person-1" } });
+  assert.equal(undo.status, 200);
+  assert.deepEqual(patches(), [], "no memory was invalidated, so none is restored");
+  const after = await call("/conflicts/sam");
+  assert.deepEqual(after.json.open.map((q) => q.id).sort(), ["d-new", "q-open"]);
+  assert.deepEqual([after.json.settled.map((s) => s.id), after.json.dismissedCount], [["s-new"], 0]);
+});
+
 test("keeping one memory invalidates the other and confirms the one kept; the question is closed", async () => {
   seed("sam", record("q1"));
   const res = await call("/conflicts/sam/q1/answer", { method: "POST", body: { answer: { kind: "keep_b" }, by: "person-1" } });

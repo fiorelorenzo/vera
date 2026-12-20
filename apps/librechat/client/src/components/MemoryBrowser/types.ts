@@ -165,9 +165,17 @@ export type SettledQuestion = {
   b: QuestionSide;
   class: QuestionClass;
   reason: string;
-  /** Who settled it: the cleanup by itself, a voice that recorded a correction, or the person's own answer to a question about a rule or a skill. Either way it can be undone. */
-  source: 'cleanup' | 'correction' | 'rule' | 'skill';
-  settled: { invalidated: string; side: 'a' | 'b'; at: string };
+  /**
+   * Who settled it: the cleanup by itself, a voice that recorded a correction, the person's own answer to a question about a rule or a skill, or the cleanup's second look (`recheck`), which
+   * found no contradiction in a question made earlier and closed it with no memory put away. Either way it can be undone.
+   */
+  source: 'cleanup' | 'correction' | 'rule' | 'skill' | 'recheck';
+  /** A `recheck` item says what its question was about, so the sides are named for it: two memories, or a memory and a rule or a skill. */
+  kind?: QuestionKind;
+  rule?: { target: string };
+  skill?: { scope: 'library' | 'team'; name: string };
+  /** `invalidated` and `side` are null for a `recheck` item: no memory was put away. */
+  settled: { invalidated: string | null; side: 'a' | 'b' | null; at: string };
 };
 
 export type QuestionsPage = {
@@ -177,7 +185,9 @@ export type QuestionsPage = {
   nextOffset: number | null;
   /** The last seven days, newest first, at most 100. */
   settled: SettledQuestion[];
+  /** The changes the cleanup made by itself; the questions its second look closed are counted apart in `dismissedCount`, though listed in `settled`. */
   settledCount: number;
+  dismissedCount: number;
   since: string;
 };
 

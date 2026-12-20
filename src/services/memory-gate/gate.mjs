@@ -36,7 +36,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { bankExists, ensureMemoryDefense } from "./defense.mjs";
 import { KEY_PATTERN, KeyError, createKey, listKeys, lookupKey, revokeKey } from "./memory-keys.mjs";
 import { bankClient } from "./cleanup.mjs";
-import { answerConflict, listOpenConflicts, listSettledConflicts, undoSettled } from "./conflicts.mjs";
+import { answerConflict, listDismissedConflicts, listOpenConflicts, listSettledConflicts, undoSettled } from "./conflicts.mjs";
 import { LIBRARY_ANSWER_KINDS, kindOf, reconcileRuleRecords } from "./library-answers.mjs";
 import { PAUSED_MESSAGE } from "./pause.mjs";
 import { hasOpenConflicts, markRecall, markToolResult } from "./conflict-marks.mjs";
@@ -336,6 +336,23 @@ const questionOf = (r) => ({
 /** What was settled without the person: by the cleanup, or by a voice's correction (`source`). Both memories, which one was invalidated and why, so the person can put it back. */
 const settledOf = (r) => ({ id: r.id, a: r.a, b: r.b, class: r.class, reason: r.reason, source: r.source === "correction" || r.source === "rule" || r.source === "skill" ? r.source : "cleanup", settled: { invalidated: r.settled.invalidated, side: r.settled.invalidated === r.a.id ? "a" : "b", at: r.settled.at } });
 
+/**
+ * What the re-check closed as not a contradiction (`conflict-recheck.mjs`), in the same list: nothing was invalidated (`settled.invalidated` and `side` are null), `source` is `recheck`, and a
+ * question about a rule or a skill names it as the open one does, so the person sees what the memory was compared with. Undo reopens it.
+ */
+const dismissedOf = (r) => ({
+  id: r.id,
+  a: r.a,
+  b: r.b,
+  class: r.class,
+  reason: r.dismissed.reason,
+  source: "recheck",
+  kind: kindOf(r),
+  ...(kindOf(r) === "rule" ? { rule: { target: r.rule.target } } : {}),
+  ...(kindOf(r) === "skill" ? { skill: { scope: r.skill.scope, name: r.skill.name } } : {}),
+  settled: { invalidated: null, side: null, at: r.dismissed.at },
+});
+
 function reply(res, status, body) {
   const text = JSON.stringify(body);
   res.writeHead(status, { "content-type": "application/json", "content-length": Buffer.byteLength(text) });
@@ -443,13 +460,17 @@ export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headK
       const open = listOpenConflicts(conflicts, bank);
       const since = new Date(now() - SETTLED_WINDOW_MS).toISOString();
       const settled = listSettledConflicts(conflicts, bank, { since });
+      const dismissed = listDismissedConflicts(conflicts, bank, { since });
+      // The list shows both, newest first; the counts keep them apart: a question closed as not a contradiction is no change a person needs to hear of (the digest leaves it out as well).
+      const week = [...settled.map((r) => ({ at: r.settled.at, item: settledOf(r) })), ...dismissed.map((r) => ({ at: r.dismissed.at, item: dismissedOf(r) }))].sort((p, q) => q.at.localeCompare(p.at));
       return reply(res, 200, {
         bank,
         open: open.slice(offset, offset + limit).map(questionOf),
         openCount: open.length,
         nextOffset: offset + limit < open.length ? offset + limit : null,
-        settled: settled.slice(0, QUESTIONS_MAX).map(settledOf),
+        settled: week.slice(0, QUESTIONS_MAX).map((w) => w.item),
         settledCount: settled.length,
+        dismissedCount: dismissed.length,
         since,
       });
     }

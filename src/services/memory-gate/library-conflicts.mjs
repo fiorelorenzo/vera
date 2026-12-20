@@ -11,13 +11,14 @@
 // passages that share its rare words (`planLibraryCandidates`, an inverted index: no model call, no pair of unrelated texts). Only the best candidates go to the memory model, at most
 // `callsPerRun` calls of `candidatesPerCall` a run, newest overlap first; a pair judged, contradicting or not, is not judged again until the passage's text changes. The model sorts each
 // candidate and, when it contradicts, rewrites the passage to say what the memory says; the code keeps a verdict only when the structured facts agree and the passage is an exact,
-// single excerpt of its file, so the edit the answer makes is mechanical.
+// single excerpt of its file, so the edit the answer makes is mechanical. A kept verdict then needs a proof (`proveCandidate`, LOR-1428): one more call about that pair alone that
+// returns a span of the memory and a span of the passage, word for word, stating different values of one attribute. Without it the pair is judged and nothing is proposed or asked.
 //
 // The record is a conflict record of kind `rule` or `skill` (`library-answers.mjs` has its shape and its answers). Nothing is invalidated without an answer: a rejected proposal or a
 // "the memory is wrong" is what invalidates the memory, with an undo.
 import { createHash } from "node:crypto";
 import { toolInput, wordsOf } from "./consolidate.mjs";
-import { pairKey, recordedAt } from "./conflicts.mjs";
+import { pairKey, proveContradiction, recordedAt } from "./conflicts.mjs";
 
 export const LIBRARY_LIMITS = Object.freeze({
   callsPerRun: 10,
@@ -198,6 +199,23 @@ export function sourceIsNewer(fact, source) {
   return memory !== null && !Number.isNaN(changed) && changed > memory;
 }
 
+/**
+ * The two lines of the contradiction check (`proveContradiction`) for a memory and the passage it is paired with: `memory` is `{ id, day, text }`, `source` is `{ label, day, text }` (`label`
+ * is the name of the rule or skill as a person reads it: "rule rules/profile.md", "skill name").
+ */
+export const libraryProofLines = (memory, source) => ({
+  lineA: `A [${memory.id}] (memory${memory.day ? `, recorded ${memory.day}` : ""}) ${flat(memory.text, LIBRARY_LIMITS.maxTextChars)}`,
+  lineB: `B (passage of ${source.label}${source.day ? `, last changed ${source.day}` : ""}) ${flat(source.text, LIBRARY_LIMITS.maxTextChars)}`,
+  textA: memory.text,
+  textB: source.text,
+});
+
+/** The proof of one candidate: the memory with the passage of its rule or skill. Throws when the model did not answer. */
+export function proveCandidate(callModel, c, limits = LIBRARY_LIMITS) {
+  const { lineA, lineB, textA, textB } = libraryProofLines({ id: c.fact.id, day: recordedDay(c.fact), text: c.fact.text }, { label: sourceLabel(c.source), day: dayOf(c.source.updatedAt), text: c.source.passage });
+  return proveContradiction({ callModel, lineA, lineB, textA, textB, timeoutMs: limits.modelTimeoutMs });
+}
+
 /** The request for one batch: `[{ label, fact, source }]`. */
 export function libraryRequest(batch) {
   const body = batch
@@ -267,7 +285,7 @@ const whyOf = (fact, source, reason) => {
  *   `candidates` then lists every candidate with its memory, its passage, what the model said and what a real run would do (`proposal`, `question`, `waits` or `nothing`).
  */
 export async function findLibraryConflicts({ callModel, facts, store, bank, group = false, library, dryRun = false, now = Date.now, limits = LIBRARY_LIMITS, log = () => {} }) {
-  const counts = { libraryCandidates: 0, libraryPairsJudged: 0, libraryModelCalls: 0, libraryProposals: 0, libraryQuestions: 0, libraryPending: 0, libraryNoVerdict: 0 };
+  const counts = { libraryCandidates: 0, libraryPairsJudged: 0, libraryModelCalls: 0, libraryProposals: 0, libraryQuestions: 0, libraryPending: 0, libraryNoVerdict: 0, libraryProofCalls: 0, libraryUnproven: 0 };
   const failures = [];
   const candidates = [];
   if (!library || (!group && !library.hasLibrary(bank))) return { counts, failures, candidates, passages: 0 };
@@ -302,6 +320,26 @@ export async function findLibraryConflicts({ callModel, facts, store, bank, grou
     }
     const verdicts = checkLibraryVerdicts(batch, toolInput(answer, LIBRARY_TOOL.name)) ?? (dryRun ? { kept: new Map(), answered: new Set(), raw: new Map() } : null);
     if (!verdicts) continue;
+    // The proof, for every contradiction the verdict kept: a single-pair check that returns two verbatim quotes, one from the memory and one from the passage, stating different values of one
+    // attribute. Without it the pair is judged and nothing is proposed or asked. A call that failed leaves the pair unjudged: it is asked again next run.
+    const proofs = new Map();
+    const proofFailed = new Set();
+    for (const c of batch) {
+      if (!verdicts.kept.has(c.label)) continue;
+      try {
+        counts.libraryProofCalls += 1;
+        proofs.set(c.label, await proveCandidate(callModel, c, limits));
+      } catch (err) {
+        failures.push(`model: ${err.message}`);
+        proofFailed.add(c.label);
+        verdicts.kept.delete(c.label);
+        continue;
+      }
+      if (!proofs.get(c.label).ok) {
+        counts.libraryUnproven += 1;
+        verdicts.kept.delete(c.label);
+      }
+    }
     const settled = [];
     if (dryRun) {
       for (const c of batch) {
@@ -316,6 +354,8 @@ export async function findLibraryConflicts({ callModel, facts, store, bank, grou
           outcome: !said ? "nothing" : !kept ? "nothing" : waits ? "waits" : c.source.kind === "rule" && !kept.sourceNewer ? "proposal" : "question",
           sourceNewer: sourceIsNewer(c.fact, c.source),
           replacement: kept?.replacement ?? null,
+          proof: proofs.get(c.label) ?? null,
+          proofFailed: proofFailed.has(c.label),
         });
         if (!said) counts.libraryNoVerdict += 1;
         else counts.libraryPairsJudged += 1;
@@ -325,7 +365,7 @@ export async function findLibraryConflicts({ callModel, facts, store, bank, grou
     }
     for (const c of batch) {
       // A candidate the model gave no verdict for is not judged: it is asked again next run, and counted so a model that skips half a batch shows.
-      if (!verdicts.answered.has(c.label)) {
+      if (!verdicts.answered.has(c.label) || proofFailed.has(c.label)) {
         counts.libraryNoVerdict += 1;
         continue;
       }
@@ -347,6 +387,7 @@ export async function findLibraryConflicts({ callModel, facts, store, bank, grou
         state: "open",
         source: c.source.kind,
         eligible: false,
+        proof: { ...proofs.get(c.label), at },
         createdAt: at,
         updatedAt: at,
       };
