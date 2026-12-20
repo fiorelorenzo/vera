@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Button } from '@librechat/client';
 import { JobStatus } from '../JobStatus';
-import { Callout, DANGER, SAVE, StepDialog } from '../ui';
+import { Callout, StepDialog } from '../ui';
 import { endAccessFailure, endAccessProblemKey, useEndAccess } from './endAccess';
 import { useLocalize } from '~/hooks';
 
@@ -45,7 +45,7 @@ export function EndAccessDialog({ open, onClose, email, roleName, onJob }: Props
       steps={1}
       footer={
         done ? (
-          <Button type="button" className={SAVE} onClick={onClose}>
+          <Button type="button" variant="approve" className="min-h-11" onClick={onClose}>
             {t('com_ui_done')}
           </Button>
         ) : (
@@ -55,8 +55,8 @@ export function EndAccessDialog({ open, onClose, email, roleName, onJob }: Props
             </Button>
             <Button
               type="button"
-              variant="outline"
-              className={DANGER}
+              variant="destructive"
+              className="min-h-11"
               loading={end.isLoading}
               onClick={() => end.mutate({ email })}
             >

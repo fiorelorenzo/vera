@@ -256,8 +256,8 @@ export function RoleCard({
                     {asking === email || known === ownerOf(p.config) ? null : (
                       <Button
                         type="button"
-                        variant="outline"
-                        className={DANGER}
+                        variant="reject"
+                        className="min-h-11"
                         disabled={!p.canManage}
                         aria-label={t('com_tenant_settings_people_end_label', { email })}
                         onClick={() => onEndAccess(email, name)}
