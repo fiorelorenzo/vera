@@ -25,12 +25,16 @@ const TEXT: Record<RegistryPageSection, TranslationKeys> = {
   data: 'com_settings_person_data_text',
 };
 
-/** The words a section says about how it saves: this device's preferences are kept in the browser at once, the others are sent to the head at once. */
+/**
+ * The words a section says about how it saves, one rule for the page: what is only the person's own saves at once and a short note confirms it. This
+ * device's preferences are kept in the browser and show at once; the others are sent to the head; a change that restarts the assistant or reaches
+ * other people is not here but in the administrator's areas, staged in the bar.
+ */
 const SAVES: Record<RegistryPageSection, TranslationKeys> = {
   account: 'com_settings_saves_server',
   device: 'com_settings_saves_device',
   memory: 'com_settings_saves_server',
-  data: 'com_settings_saves_asks',
+  data: 'com_settings_saves_data',
 };
 
 /**

@@ -28,8 +28,12 @@ jest.mock('~/data-provider', () => ({
   useGetUserQuery: () => ({
     data: { personalization: { statefulCodeEnvironment: 'agent-user' } },
   }),
-  useUpdateUserPreferencesMutation: () => ({
-    mutate: mockMutate,
+  // The mutation answers at once, as the server does, so what the person is told after a change can be seen.
+  useUpdateUserPreferencesMutation: (options?: { onSuccess?: () => void }) => ({
+    mutate: (...args: unknown[]) => {
+      mockMutate(...args);
+      options?.onSuccess?.();
+    },
     isLoading: false,
   }),
 }));
@@ -37,6 +41,7 @@ jest.mock('~/data-provider', () => ({
 describe('StatefulWorkspaceDefault', () => {
   beforeEach(() => {
     mockMutate.mockClear();
+    mockShowToast.mockClear();
     mockAllowedEnvironments = undefined;
   });
 
@@ -65,6 +70,10 @@ describe('StatefulWorkspaceDefault', () => {
     );
 
     expect(mockMutate).toHaveBeenCalledWith({ statefulCodeEnvironment: 'conversation' });
+    expect(mockShowToast).toHaveBeenCalledWith({
+      message: 'com_settings_saved',
+      status: 'success',
+    });
   });
 
   it('lists the saved disallowed scope as disabled', async () => {

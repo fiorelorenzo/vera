@@ -1,3 +1,4 @@
+import type { BackupSchedule, BackupsAnswer } from './useBackups';
 import type { ChangeRequest, Localized, Path } from './types';
 
 /** One staged edit: a value at a path, or a prompt/legal file's text. Nothing is sent until the person saves. */
@@ -9,7 +10,12 @@ export type Staged = {
   originals: Record<string, string>;
   /** A brand image the person chose: validated here, validated again (by its first bytes) by the service. */
   images: Record<string, StagedImage>;
+  /** The owner's Backup settings the page holds until the bar saves them: they are not in the tenant file, so they go in a call of their own. */
+  backup?: StagedBackup;
 };
+
+/** What the Backup area stages: the folder (`null` goes back to the default one) and the whole schedule. A key is present only while it differs from what the service holds. */
+export type StagedBackup = { dir?: string | null; schedule?: BackupSchedule };
 
 export const EMPTY_STAGED: Staged = { edits: {}, files: {}, originals: {}, images: {} };
 
@@ -70,7 +76,30 @@ export const unstageImage = (staged: Staged, path: string): Staged => {
 export const stagedCount = (staged: Staged): number =>
   Object.keys(staged.edits).length +
   Object.keys(staged.files).length +
-  Object.keys(staged.images).length;
+  Object.keys(staged.images).length +
+  Object.keys(staged.backup ?? {}).length;
+
+/** The folder the service holds as the person types it: empty when it is the default one. */
+export const backupDirText = (data: Pick<BackupsAnswer, 'dir' | 'defaultDir'>): string =>
+  data.dir === data.defaultDir ? '' : data.dir;
+
+/** Stages the Backup area's folder and schedule; staging what the service already holds takes the edit away again. */
+export function stageBackup(
+  staged: Staged,
+  data: Pick<BackupsAnswer, 'dir' | 'defaultDir' | 'schedule'>,
+  next: StagedBackup,
+): Staged {
+  const merged: StagedBackup = { ...staged.backup, ...next };
+  if (merged.dir !== undefined && (merged.dir ?? '') === backupDirText(data)) delete merged.dir;
+  if (
+    merged.schedule !== undefined &&
+    JSON.stringify(merged.schedule) === JSON.stringify(data.schedule)
+  ) {
+    delete merged.schedule;
+  }
+  const { backup: _gone, ...rest } = staged;
+  return Object.keys(merged).length > 0 ? { ...rest, backup: merged } : rest;
+}
 
 /** The request the service takes: `set` operations and files, with the revision the page loaded. */
 export function buildRequest(staged: Staged, revision: string, note?: string): ChangeRequest {

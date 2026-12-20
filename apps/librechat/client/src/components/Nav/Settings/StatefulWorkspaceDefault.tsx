@@ -35,6 +35,7 @@ export default function StatefulWorkspaceDefault() {
   }, [savedEnvironment]);
 
   const mutation = useUpdateUserPreferencesMutation({
+    onSuccess: () => showToast({ message: localize('com_settings_saved'), status: 'success' }),
     onError: () => {
       setEnvironment(savedEnvironment);
       showToast({ message: localize('com_ui_error_updating_preferences'), status: 'error' });

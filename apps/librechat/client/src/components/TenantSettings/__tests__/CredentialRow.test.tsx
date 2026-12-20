@@ -54,7 +54,9 @@ describe('CredentialRow', () => {
     const input = screen.getByLabelText('Value of Sales CRM: key') as HTMLInputElement;
     expect(input.type).toBe('password');
     fireEvent.change(input, { target: { value: 'typed-secret-123' } });
-    fireEvent.click(screen.getByText('Save'));
+    // The button that sends it says what it does: it replaces the key, it does not "save".
+    expect(screen.queryByText('Save')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Replace' }));
     expect(mockSet).toHaveBeenCalledWith({ ref: 'CRM_API_KEY', value: 'typed-secret-123' });
     expect(screen.queryByLabelText('Value of Sales CRM: key')).toBeNull();
     expect(document.body.innerHTML).not.toContain('typed-secret-123');

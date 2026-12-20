@@ -221,7 +221,7 @@ export function nodeAt(schema: SchemaNode | undefined, path: Path): SchemaNode |
   return node;
 }
 
-const listItemName = (
+export const listItemName = (
   config: Record<string, any>,
   list: string,
   index: number,

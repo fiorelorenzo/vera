@@ -74,6 +74,13 @@ describe('the stock settings become the sections of one page', () => {
 });
 
 describe('the sections say how they save', () => {
+  it('keeps the Langfuse connection, which is saved on the server, out of the browser-only section', () => {
+    const takes = (section: keyof typeof PAGE_SECTION_PARTS) =>
+      PAGE_SECTION_PARTS[section].some((part) => part.tab === SettingsTabValues.LANGFUSE);
+    expect(takes('account')).toBe(true);
+    expect(takes('device')).toBe(false);
+  });
+
   it('marks this device\'s preferences "on this device", saved in the browser at once', () => {
     render(<RegistrySection section="device" />);
     expect(screen.getByTestId('device-label').textContent).toBe('on this device');
@@ -101,11 +108,20 @@ describe('the sections say how they save', () => {
     mockAbout = false;
   });
 
-  it('says the account and memory save with a confirmation, and data asks first; no device label there', () => {
+  it('says the account, memory and data sections save at once and a note confirms it; no device label there', () => {
     for (const [section, words] of [
-      ['account', 'Each change is saved as soon as you make it, with a confirmation.'],
-      ['memory', 'Each change is saved as soon as you make it, with a confirmation.'],
-      ['data', 'Nothing here runs until you confirm it.'],
+      [
+        'account',
+        'Each change is saved to your account as soon as you make it, and a short note confirms it.',
+      ],
+      [
+        'memory',
+        'Each change is saved to your account as soon as you make it, and a short note confirms it.',
+      ],
+      [
+        'data',
+        'Each setting here is saved as soon as you change it, and a short note confirms it. Anything that deletes asks you to confirm first.',
+      ],
     ] as const) {
       const { unmount } = render(<RegistrySection section={section} />);
       expect(screen.getByTestId('person-saves').textContent).toBe(words);

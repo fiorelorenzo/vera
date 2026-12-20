@@ -215,7 +215,7 @@ describe("a plan account's access grid", () => {
     fireEvent.click(box('bo@example.com: Plan Haiku'));
     // Taking one model off a row that has every model leaves the other models.
     fireEvent.click(box('ann@example.com: Plan Opus'));
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save who uses it' }));
     expect(mockAccess).toHaveBeenCalledTimes(1);
     expect(mockAccess).toHaveBeenCalledWith({
       id: 'claude-tech.json',
@@ -231,7 +231,7 @@ describe("a plan account's access grid", () => {
   it('drops a row when its last model is unticked, adds a person or a role with every model, and sends nothing until Save', () => {
     setup();
     open();
-    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Save who uses it' })).toBeDisabled();
     fireEvent.click(box('bo@example.com: Plan Opus'));
     expect(screen.queryByTestId('grant-bo@example.com')).toBeNull();
     fireEvent.change(screen.getByLabelText('Person, role or service'), {
@@ -245,7 +245,7 @@ describe("a plan account's access grid", () => {
       within(screen.getByTestId('account-claude-tech.json')).getByRole('button', { name: 'Add' }),
     );
     expect(mockAccess).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save who uses it' }));
     expect(mockAccess).toHaveBeenCalledWith({
       id: 'claude-tech.json',
       name: 'Claude di Seaview',
@@ -272,7 +272,7 @@ describe("a plan account's access grid", () => {
     open();
     expect(screen.getByText(/Only someone who manages people/)).toBeTruthy();
     expect(box('ann@example.com: Plan Opus')).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Save who uses it' })).toBeDisabled();
   });
 });
 

@@ -3,6 +3,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import Backup from '../areas/Backup';
 import type { AreaProps } from '../areas/types';
+import { EMPTY_STAGED } from '../ops';
+import type { Staged } from '../ops';
 import type { BackupsAnswer } from '../useBackups';
 
 const mockRequest = { get: jest.fn(), put: jest.fn(), post: jest.fn() };
@@ -42,15 +44,26 @@ const answer = (over: Partial<BackupsAnswer> = {}): BackupsAnswer => ({
   ...over,
 });
 
-const props = { lang: 'en' } as AreaProps;
+/** The shell's part: what the bar holds is its state, handed to the area, which stages into it. */
+function Shell() {
+  const [staged, setStaged] = React.useState<Staged>(EMPTY_STAGED);
+  return (
+    <>
+      <Backup {...({ lang: 'en', staged, onFile: setStaged } as unknown as AreaProps)} />
+      <output data-testid="held">{JSON.stringify(staged.backup ?? null)}</output>
+    </>
+  );
+}
 
 /** A page open on the Backup area: a fresh cache each time, as after a reload. */
 const open = () =>
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <Backup {...props} />
+      <Shell />
     </QueryClientProvider>,
   );
+
+const held = () => JSON.parse(screen.getByTestId('held').textContent ?? 'null');
 
 beforeEach(() => {
   for (const fn of Object.values(mockRequest)) {
@@ -105,22 +118,22 @@ describe('the phase of a running backup', () => {
   });
 });
 
-describe('saving where copies go', () => {
-  it('shows the service’s own message when it refuses the folder', async () => {
-    mockRequest.put.mockRejectedValue({
-      response: {
-        status: 400,
-        data: { ok: false, code: 'invalid', message: 'That folder is not on this machine.' },
-      },
-    });
+describe('the folder and the schedule', () => {
+  it('have no Save of their own: a change is held for the one bar and sent to nobody', async () => {
     open();
     const field = await screen.findByLabelText('Folder');
-    fireEvent.change(field, { target: { value: 'nowhere' } });
-    fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
-    expect(await screen.findByText('That folder is not on this machine.')).toBeTruthy();
-    expect(mockRequest.put).toHaveBeenCalledWith('/api/tenant/settings/backups/settings', {
-      dir: 'nowhere',
-    });
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+    fireEvent.change(field, { target: { value: '/mnt/copies' } });
+    expect(held()).toEqual({ dir: '/mnt/copies' });
+    expect(mockRequest.put).not.toHaveBeenCalled();
+  });
+
+  it('hold the whole schedule when one part of it changes, and nothing once it is put back', async () => {
+    open();
+    fireEvent.change(await screen.findByLabelText('Make a copy'), { target: { value: 'day' } });
+    expect(held()).toEqual({ schedule: { every: 'day', at: '03:00', weekday: 0, keep: 7 } });
+    fireEvent.change(screen.getByLabelText('Make a copy'), { target: { value: 'off' } });
+    expect(held()).toBeNull();
   });
 });
 
