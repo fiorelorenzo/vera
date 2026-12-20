@@ -299,9 +299,7 @@ describe('the always-on rules in the Skills page', () => {
     show('/skills/rules?tab=machine%3Adevbox');
     const editor = await screen.findByRole('textbox', { name: 'Notes of devbox' });
     expect(editor).toHaveValue('Only 4 GB of memory here.\n');
-    expect(
-      screen.getByText(/What the agents on devbox read in every session/),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/What the agents on devbox read in every session/)).toBeInTheDocument();
     expect(world.calls.map((call) => call.url)).toContain(
       '/api/tenant/library/history?file=machines%2Fdevbox%2Fnotes.md&limit=10',
     );

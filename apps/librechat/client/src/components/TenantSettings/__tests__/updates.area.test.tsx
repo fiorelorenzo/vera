@@ -147,7 +147,9 @@ describe('an update that runs', () => {
       answer({ update: running({ phase: 'agents', outcome: 'waiting', agentsRunning: 2 }) }),
     );
     open();
-    expect(await screen.findByText(/Agent runs of the previous release still working: 2/)).toBeTruthy();
+    expect(
+      await screen.findByText(/Agent runs of the previous release still working: 2/),
+    ).toBeTruthy();
   });
 
   it('says an unknown step as plain working, never the raw id', async () => {
