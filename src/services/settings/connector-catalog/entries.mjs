@@ -622,7 +622,7 @@ const entries = [
     sources: ["https://github.com/chigwell/telegram-mcp", "https://my.telegram.org/apps"],
   },
   {
-    // The one entry that is a database. The head's image carries the database server (`@bytebase/dbhub` 1.4.0, pinned in `deploy/overlay/mcp`) and a launcher that writes its configuration at the start from the connection a
+    // The one entry that is a database. The head's image carries the database server (`@bytebase/dbhub` 2.3.0, pinned in `deploy/overlay/mcp`) and a launcher that writes its configuration at the start from the connection a
     // person typed; the connection (host, port, database, user, password, SSL mode and, optionally, an SSH tunnel with its private key) is one credential of the person's connector, never an argument or a line of the tenant file.
     // `search_objects` (the list of schemas, tables, columns and indexes) only reads. `execute_sql` runs whatever SQL it is given, so it asks first, unless the connector is made read-only: dbhub then refuses anything
     // but select, with, explain and show, and runs the statement in a read-only transaction.
@@ -659,7 +659,7 @@ const entries = [
     readTools: ["search_objects"],
     voices: "chat",
     check: { tool: "search_objects", arguments: { object_type: "schema" }, noun: { en: "schemas", it: "schemi" } },
-    sources: ["https://github.com/bytebase/dbhub", "https://www.npmjs.com/package/@bytebase/dbhub/v/1.4.0"],
+    sources: ["https://github.com/bytebase/dbhub", "https://www.npmjs.com/package/@bytebase/dbhub/v/2.3.0"],
   },
 ];
 
