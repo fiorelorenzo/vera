@@ -69,8 +69,10 @@ export function createBrowserProfiles({
   /** The made profiles as the labels on the daemon's volumes say. A volume only counts when it is exactly what `create` writes: this tenant's, named for the profile its label says, with a port that is a port, and never under a name a voice of the tenant file already has. */
   async function readVolumes() {
     const byName = new Map();
-    for (const volume of await docker.listVolumes({ [OWNER_LABEL]: "true", [TENANT_LABEL]: tenantId, [CREATED_LABEL]: "true" })) {
-      const labels = await docker.volumeLabels(volume);
+    const volumes = await docker.listVolumes({ [OWNER_LABEL]: "true", [TENANT_LABEL]: tenantId, [CREATED_LABEL]: "true" });
+    // One `docker volume inspect` per volume, side by side: each is a process of the CLI (about 150 ms on a loaded machine), and a person taking control waits for the sum.
+    const labelled = await Promise.all(volumes.map(async (volume) => [volume, await docker.volumeLabels(volume)]));
+    for (const [volume, labels] of labelled) {
       const profile = labels?.[PROFILE_LABEL];
       const port = Number(labels?.[PORT_LABEL]);
       if (!isIdent(profile) || config.voices[profile] || volume !== namesFor({ prefix: config.prefix, tenantId, profile }).profileVolume) continue;
@@ -191,14 +193,11 @@ export function createBrowserProfiles({
 
   /** @type {import("./profiles.mjs").BrowserProfiles["list"]} */
   async function list() {
-    const known = [
-      ...profileNames.map((name) => ({ name, port: config.voices[name].port, purpose: "" })),
-      ...[...(await madeProfiles())].map(([name, p]) => ({ name, port: p.port, purpose: p.purpose })),
-    ];
-    const profiles = await Promise.all(
-      known.map(async ({ name, port, purpose }) => ({ name, up: await isUp(port), cdpUrl: cdpUrlOf(port), ...(purpose ? { purpose } : {}) })),
-    );
-    return { profiles };
+    const probe = async ({ name, port, purpose }) => ({ name, up: await isUp(port), cdpUrl: cdpUrlOf(port), ...(purpose ? { purpose } : {}) });
+    // The tenant file's profiles are probed while the made ones are being read, not after.
+    const voices = Promise.all(profileNames.map((name) => probe({ name, port: config.voices[name].port, purpose: "" })));
+    const madeOnes = Promise.all([...(await madeProfiles())].map(([name, p]) => probe({ name, port: p.port, purpose: p.purpose })));
+    return { profiles: [...(await voices), ...(await madeOnes)] };
   }
 
   /** @type {import("./profiles.mjs").BrowserProfiles["up"]} */
@@ -355,10 +354,14 @@ export function createBrowserProfiles({
    * it, so a process that merely reaches the published port cannot take the screen while a handoff has it open. Null for a profile does not exist.
    */
   async function screenHeaders(name) {
-    try {
-      await instanceOf(name);
-    } catch {
-      return null;
+    // The caller (the screen route) has an open handoff on this very profile, so it is known: a made profile this process has listed before is enough, however long ago. Asking again
+    // (`instanceOf` reads the daemon through the broker once the 3 s cache is old) is a round trip the socket would wait for.
+    if (!config.voices[name] && !madeCache?.byName.has(name)) {
+      try {
+        await instanceOf(name);
+      } catch {
+        return null;
+      }
     }
     return { authorization: bearerOf(name) };
   }

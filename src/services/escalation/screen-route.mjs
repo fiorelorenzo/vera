@@ -143,6 +143,9 @@ export function createScreenRoute({ tenant, keyRefusal, authorize, openHandoffOn
     if ((live.get(record.id)?.size ?? 0) >= MAX_SOCKETS) return reject(429, "Too Many Requests");
 
     const upstream = dial(record.screen.port, "127.0.0.1");
+    // Small messages that each wait for an answer (RFB's handshake): no Nagle on either side of the bridge (`deploy/browser-container/screen.mjs`).
+    socket.setNoDelay?.(true);
+    upstream.setNoDelay?.(true);
     track(record.id, { client: socket, upstream });
     upstream.on("error", () => upstream.destroy());
     // An http server's sockets allow half-open connections: the client going away is an `end` first, and nothing closes by itself.

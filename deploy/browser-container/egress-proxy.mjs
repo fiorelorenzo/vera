@@ -235,6 +235,9 @@ export function createEgressProxy({ rules = [], mode = "allowlist", resolve = as
 export function createForwarder({ host, port, log = () => {} }) {
   return createNetServer((client) => {
     const upstream = connect({ host, port });
+    // The screen's stream passes through here: small messages that each wait for an answer must not wait for an acknowledgement (see screen.mjs).
+    client.setNoDelay(true);
+    upstream.setNoDelay(true);
     client.on("error", () => upstream.destroy());
     upstream.on("error", (err) => {
       log(`forward ${host}:${port} failed: ${err.code ?? err.message}`);

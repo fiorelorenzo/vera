@@ -1206,6 +1206,8 @@ escalation service's `handoff.log` and the browser container's own log):
   press to the drawn screen; the target is a median under 3 s and a slowest under 6 s over ten handoffs
   (`docker logs vera-librechat 2>&1 | grep 'live in'`).
 
+What keeps the steps before the swap short: the profile list a take-control starts with reads the made profiles' volumes side by side (one `docker volume inspect` process each, through the broker), so its time is that of the slowest and not the sum, and probes the tenant file's profiles meanwhile; the screen's headers for a made profile the process has listed do not read the daemon again; and every raw hop of the screen's stream (the container's door, the egress sidecar's pipe, the escalation service's bridge) sets `TCP_NODELAY`, since the stream is small messages that each wait for an answer.
+
 **"Ho finito".** "Done" in the screen calls the head's `POST /api/tenant/screen/<profile>/done`, which asks the escalation service's
 `/head/screen/done`: a handoff recorded `requestedBy: "person"` is closed at once with the very `endHandoff` the chat's `end_handoff` uses
 (`requester: "person"`); one Vera asked for is answered "I'm done" on its own gate (which resumes whoever waits), and
