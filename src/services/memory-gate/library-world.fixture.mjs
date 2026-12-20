@@ -73,7 +73,7 @@ export function modelDouble(table = REPLACEMENT, { skip = [] } = {}) {
       const passage = /\nB \([^)]*\) (.*)$/s.exec(text)[1];
       proofs.push(id);
       const given = table[id]?.proof;
-      const input = given === null ? { attribute: "", quoteA: "", quoteB: "" } : given ?? { attribute: "the shared point", quoteA: memory, quoteB: passage };
+      const input = given === null ? { attribute: "", quoteA: "", quoteB: "" } : given ?? { attribute: "the shared point", quoteA: memory, quoteB: passage, valueA: memory.trim().split(" ").slice(-2).join(" "), valueB: passage.trim().split(" ").slice(-2).join(" ") };
       return { stopReason: "tool_use", content: [{ type: "tool_use", name: request.toolChoice, input }] };
     }
     const verdicts = [];

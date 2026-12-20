@@ -144,6 +144,7 @@ function proofLines(proof) {
   const quote = (text, found, side) => (text ? `"${clip(text, 200)}" (${found ? `found in ${side}` : `NOT a valid span of ${side}`})` : "none given");
   return [
     `  proof: ${proof.ok ? "passed" : "FAILED"}${proof.attribute ? `, attribute: ${proof.attribute}` : ""}`,
+    `    value of A: ${proof.valueA ? `"${clip(proof.valueA, 80)}"` : "none given"}; value of B: ${proof.valueB ? `"${clip(proof.valueB, 80)}"` : "none given"}`,
     `    quote of A: ${quote(proof.quoteA, proof.foundA, "A")}`,
     `    quote of B: ${quote(proof.quoteB, proof.foundB, "B")}`,
     `    shared terms: ${proof.sharedTerms.join(", ") || "none"}`,

@@ -24,13 +24,13 @@
 //
 // A pair is a record only with a PROOF (`proveContradiction`, any source, a library pair too): the verdict says same subject and not both holding, and a single-pair
 // check then returns two verbatim quotes, one from each side, that state different values of one attribute (each found in its own text and in neither both, at least three
-// words, sharing a term). A pair without it is judged and recorded nowhere. A record made before the proof existed (it has no `proof`) is checked again by `conflict-recheck.mjs`,
+// words, sharing a term, each with its short value found in its own quote, the two values differing once normalised). A pair without it is judged and recorded nowhere. A record made before the proof existed (it has no `proof`) is checked again by `conflict-recheck.mjs`,
 // a few a run, oldest first: one that fails is closed as `dismissed`, never as an answer, listed with the cleanup's changes with an undo that reopens it.
 //
 // The record of a pair, `records[<pair key>]`: `{ id, a, b, class, reason, priority, state, source, eligible, proof?, proposedRewrite?, createdAt, updatedAt,
 // settled?, answer?, dismissed?, undoneAt?, reopenedAt?, deferredAt? }`, where `a` is the older memory and `b` the newer, each `{ id, text, type, date, tags }`; `state` is
 // `open`, `settled` (by the cleanup, or because a side is gone), `answered` (by the person) or `dismissed` (the re-check found no contradiction: `dismissed` is `{ reason, at, proof }`);
-// `proof` is `{ attribute, quoteA, quoteB, foundA, foundB, sharedTerms, ok, at }`; `attribute`, `replacingQuote` and `quoteFound` are what the model
+// `proof` is `{ attribute, valueA, valueB, quoteA, quoteB, foundA, foundB, sharedTerms, ok, at }`; `attribute`, `replacingQuote` and `quoteFound` are what the model
 // said the two memories state a value of, the span of the newer one it says shows the change and whether the code found that span there, and `confirm`, the
 // confirm pass (`{ oldQuote, newQuote, oldFound, newFound, sharedTerms, sharedEntities, ok }`, absent when the pair was not eligible for it); `priority` is 0 for what changes how voices act
 // (rules, preferences, decisions, what to ask and what not), 1 for money and dates and 2 for the rest.
@@ -264,18 +264,22 @@ export const CONTRADICTION_TOOL = Object.freeze({
   input_schema: {
     type: "object",
     properties: {
-      attribute: { type: "string", description: "What both texts state a value of, in a few words. Empty when they do not state a value of one attribute." },
-      quoteA: { type: "string", description: "A span of A, copied word for word, at least three words, that states one value of the attribute. Empty when A states no value of an attribute B also states a value of." },
-      quoteB: { type: "string", description: "A span of B, copied word for word, at least three words, that states a DIFFERENT value of the same attribute. Empty when B does not." },
+      attribute: { type: "string", description: "The ONE measure both texts state a value of, in a few words (\"licence price\", \"sprint end date\", \"ticket status\"). Empty when they state values of different measures." },
+      valueA: { type: "string", description: "The short value A gives for the attribute (a date, a number, a name, yes or no, a state word), as it is written in quoteA. Empty when A gives none." },
+      valueB: { type: "string", description: "The short value B gives for the same attribute, as it is written in quoteB. Empty when B gives none." },
+      quoteA: { type: "string", description: "A span of A, copied word for word, at least three words, that states valueA. Empty when A states no value of an attribute B also states a value of." },
+      quoteB: { type: "string", description: "A span of B, copied word for word, at least three words, that states valueB, a DIFFERENT value of the same attribute. Empty when B does not." },
     },
-    required: ["attribute", "quoteA", "quoteB"],
+    required: ["attribute", "valueA", "valueB", "quoteA", "quoteB"],
   },
 });
 
 const CONTRADICTION_SYSTEM = [
   "A cleanup is about to ask a person whether two texts contradict each other. Check it first. You see one pair: A and B are two memories, or a memory and a passage of a rule or a skill.",
   "They contradict only when both state a value of the SAME attribute of the SAME thing and the two values differ, so a reader acting on A and a reader acting on B would act differently and both cannot be true at once.",
-  "Give quoteA: a span of A, copied word for word (at least three words), that states one value of the attribute, and quoteB: a span of B, copied word for word (at least three words), that states a different value of the same attribute. Name the attribute in a few words.",
+  "Name the attribute: ONE measure that both texts state a value of (a price, an end date, a status, a count of minutes). Two different measures are not a contradiction (a duration per queue and a duration per test run, a goal and a total, a plan and an outcome): then leave everything empty.",
+  "Give valueA and valueB: the short value each text gives for the attribute (a date, a number, a name, yes or no, a state word), written as in its quote, never a sentence or the verb around it. If the two values are the same value worded differently (\"bound to\" and \"pinned to\" the same account, the same dates written two ways, \"expires after inactivity\" and \"logs out after 30 minutes of inactivity\"), they are the same: leave everything empty.",
+  "Give quoteA: a span of A, copied word for word (at least three words), that states valueA, and quoteB: a span of B, copied word for word (at least three words), that states valueB.",
   "Only copy: never paraphrase, translate or join two places. A span that occurs in both texts is not a quote of either.",
   "Leave both quotes empty when the two texts say the same thing, when they state values of different attributes or about different things (a list of repositories and a note on where boards live, a cadence and a signature format), when one only mentions, applies or decides about what the other states, or when both can be true at once. An empty quote means no question is asked.",
   `Answer only by calling ${CONTRADICTION_TOOL.name}.`,
@@ -286,14 +290,39 @@ export function contradictionRequest(lineA, lineB) {
   return { system: CONTRADICTION_SYSTEM, messages: [{ role: "user", content: `${lineA}\n${lineB}` }], tools: [CONTRADICTION_TOOL], toolChoice: CONTRADICTION_TOOL.name, maxTokens: 1000 };
 }
 
+const MONTHS = new Map(Object.entries({
+  jan: 1, january: 1, gen: 1, gennaio: 1, feb: 2, february: 2, febbraio: 2, mar: 3, march: 3, marzo: 3, apr: 4, april: 4, aprile: 4, may: 5, mag: 5, maggio: 5,
+  jun: 6, june: 6, giu: 6, giugno: 6, jul: 7, july: 7, lug: 7, luglio: 7, aug: 8, august: 8, ago: 8, agosto: 8, sep: 9, sept: 9, september: 9, set: 9, settembre: 9,
+  oct: 10, october: 10, ott: 10, ottobre: 10, nov: 11, november: 11, novembre: 11, dec: 12, december: 12, dic: 12, dicembre: 12,
+}));
+
+/** A text as it is compared: case, accents, whitespace and punctuation aside, a decimal comma a point. */
+const normalised = (text) => String(text ?? "").normalize("NFKD").replace(/\p{M}+/gu, "").toLowerCase().replace(/(\d),(\d)/g, "$1.$2").replace(/[^\p{L}\p{N}.]+/gu, " ").replace(/\.+(?=\s|$)/g, "").replace(/(^|\s)\.+/g, "$1").replace(/\s+/g, " ").trim();
+
+/**
+ * What a value is compared by: its normalised text, and for a value with digits (a number, a date) only its numbers, month names read as numbers, so "24 Nov to 11 Dec" and "24/11 - 11/12"
+ * are one value. Empty when the value says nothing.
+ */
+export function valueKey(value) {
+  const text = normalised(value);
+  if (!/\d/.test(text)) return text;
+  return text.split(" ").map((word) => (MONTHS.has(word) ? String(MONTHS.get(word)) : word)).filter((word) => /\d/.test(word)).join(" ");
+}
+
 /**
  * What the contradiction check said, checked by the same code as the settle rule's confirm pass (`checkConfirmation`): each quote is in its own text and not in the other,
- * has enough words, and the two quotes share at least one term, so they are about one thing. `ok` is the proof: only a pair with it is a question for the person.
+ * has enough words, and the two quotes share at least one term, so they are about one thing. Then the values: the attribute names one measure, each value (`valueA`, `valueB`)
+ * is in its own quote, and the two differ once normalised (`valueKey`), so the same value worded two ways, or two measures, never pass. `ok` is the proof: only a pair with it is a question for the person.
  */
 export function checkContradiction(textA, textB, input) {
   const checked = checkConfirmation({ text: textA }, { text: textB }, { oldQuote: input?.quoteA, newQuote: input?.quoteB });
-  const attribute = typeof input?.attribute === "string" ? input.attribute.replace(/\s+/g, " ").trim().slice(0, 200) : "";
-  return { attribute, quoteA: checked.oldQuote, quoteB: checked.newQuote, foundA: checked.oldFound, foundB: checked.newFound, sharedTerms: checked.sharedTerms, ok: checked.ok };
+  const clean = (value, max) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "");
+  const attribute = clean(input?.attribute, 200);
+  const valueA = clean(input?.valueA, 120);
+  const valueB = clean(input?.valueB, 120);
+  const inQuote = (value, quote) => valueKey(value) !== "" && normalised(quote).includes(normalised(value));
+  const valuesOk = attribute !== "" && inQuote(valueA, checked.oldQuote) && inQuote(valueB, checked.newQuote) && valueKey(valueA) !== valueKey(valueB);
+  return { attribute, valueA, valueB, quoteA: checked.oldQuote, quoteB: checked.newQuote, foundA: checked.oldFound, foundB: checked.newFound, sharedTerms: checked.sharedTerms, ok: checked.ok && valuesOk };
 }
 
 /**

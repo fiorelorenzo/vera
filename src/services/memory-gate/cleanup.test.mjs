@@ -295,7 +295,7 @@ test("a run over an archive with a confirmed memory leaves it valid (also as the
   confirmMemory(store, "sam", "dup-old", { now: () => NOW });
   const callModel = async (request) => ({
     stopReason: "tool_use",
-    content: [{ type: "tool_use", name: request.toolChoice, input: request.toolChoice === "record_conflict_verdicts" ? { verdicts: [{ pair: "P1", olderId: "c-old", newerId: "c-new", class: "superseded", sameSubject: true, bothCanHold: false, newerReplaces: true, clearFromText: true, reason: "a newer day" }] } : request.toolChoice === "confirm_contradiction" ? { attribute: "posting day", quoteA: "channel posts every week on Monday", quoteB: "channel posts every week on Friday now" } : request.toolChoice === "record_merges" ? { merges: [] } : { verdicts: [] } }],
+    content: [{ type: "tool_use", name: request.toolChoice, input: request.toolChoice === "record_conflict_verdicts" ? { verdicts: [{ pair: "P1", olderId: "c-old", newerId: "c-new", class: "superseded", sameSubject: true, bothCanHold: false, newerReplaces: true, clearFromText: true, reason: "a newer day" }] } : request.toolChoice === "confirm_contradiction" ? { attribute: "posting day", valueA: "Monday", valueB: "Friday", quoteA: "channel posts every week on Monday", quoteB: "channel posts every week on Friday now" } : request.toolChoice === "record_merges" ? { merges: [] } : { verdicts: [] } }],
   });
   try {
     const report = await cleanBank({ hindsightUrl: fake.url, hindsightKey: KEY, bank: "sam", trigger: "manual", staleExperienceDays: 180, callModel, conflicts: store, now: () => NOW });
@@ -318,7 +318,7 @@ test("a run with the skills service compares the memories with the person's rule
     const text = request.messages[0].content;
     const input = request.toolChoice === "record_library_verdicts"
       ? { verdicts: [{ candidate: "C1", contradicts: true, sameSubject: true, bothCanHold: false, reason: "Monday against Tuesday.", replacement: "- Publish the social posts of the harbour client on Tuesday and Thursday at 18:30." }] }
-      : request.toolChoice === "confirm_contradiction" ? { attribute: "posting days", quoteA: "to Tuesday and Thursday at 18:30", quoteB: "on Monday and Friday at 18:30" }
+      : request.toolChoice === "confirm_contradiction" ? { attribute: "posting days", valueA: "Tuesday and Thursday", valueB: "Monday and Friday", quoteA: "to Tuesday and Thursday at 18:30", quoteB: "on Monday and Friday at 18:30" }
       : request.toolChoice === "record_merges" ? { merges: [] } : { verdicts: [] };
     return { stopReason: "tool_use", content: [{ type: "tool_use", name: request.toolChoice, input }], text };
   };

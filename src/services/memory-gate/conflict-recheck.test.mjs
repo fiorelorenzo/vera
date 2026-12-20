@@ -49,7 +49,7 @@ function modelDouble(table = {}) {
     const bodyOf = (tag) => new RegExp(`^${tag} (?:\\[[^\\]]+\\] )?\\([^)]*\\) (.*)$`, "m").exec(text)[1];
     const given = table[id];
     if (given instanceof Error) throw given;
-    const input = given === null ? { attribute: "", quoteA: "", quoteB: "" } : given ?? { attribute: "the subject", quoteA: bodyOf("A"), quoteB: bodyOf("B") };
+    const input = given === null ? { attribute: "", quoteA: "", quoteB: "" } : given ?? { attribute: "the subject", quoteA: bodyOf("A"), quoteB: bodyOf("B"), valueA: bodyOf("A").split(" ").pop(), valueB: bodyOf("B").split(" ").pop() };
     return { stopReason: "tool_use", content: [{ type: "tool_use", name: request.toolChoice, input }] };
   };
   return { callModel, asked };
@@ -76,7 +76,7 @@ test("noise made before the proof existed is closed as dismissed, a real contrad
       record("queue", ...NOISE.queue, { source: "scan" }),
       record("real", ...REAL, { attribute: "licence price", class: "superseded" }),
     );
-    const model = modelDouble({ ...noQuotes, "real-a": { attribute: "licence price", quoteA: "licence costs 120 euros a year", quoteB: "licence now costs 150 euros a year" } });
+    const model = modelDouble({ ...noQuotes, "real-a": { attribute: "licence price", valueA: "120 euros", valueB: "150 euros", quoteA: "licence costs 120 euros a year", quoteB: "licence now costs 150 euros a year" } });
     const done = await recheck(store, model);
     assert.deepEqual([done.counts.conflictsRechecked, done.counts.conflictsDismissed, done.counts.conflictsProven], [3, 2, 1]);
     assert.deepEqual(["lists", "queue", "real"].map((id) => stateOf(store, id)), ["dismissed", "dismissed", "open"]);
@@ -96,7 +96,7 @@ test("noise made before the proof existed is closed as dismissed, a real contrad
 test("two texts that say the same thing never pass, even when the model quotes the same words from both", async () => {
   await withStore(async (store) => {
     seed(store, record("cadence", ...NOISE.cadence, { source: "skill", class: "detail_mismatch" }));
-    const model = modelDouble({ "cadence-a": { attribute: "posting days", quoteA: "on Monday and Friday at 18:30", quoteB: "on Monday and Friday at 18:30" } });
+    const model = modelDouble({ "cadence-a": { attribute: "posting days", valueA: "Monday and Friday", valueB: "Monday and Friday", quoteA: "on Monday and Friday at 18:30", quoteB: "on Monday and Friday at 18:30" } });
     await recheck(store, model);
     assert.equal(stateOf(store, "cadence"), "dismissed", "a span in both texts is a quote of neither");
   });
@@ -217,7 +217,7 @@ test("the dry run asks the same single-pair check on the same records, prints th
       record("deferred", ...NOISE.queue, { deferredAt: ago(1) }),
     );
     const before = JSON.stringify(store.read("sam").records);
-    const model = modelDouble({ "lists-a": { attribute: "crates", quoteA: "the repositories barn-delta", quoteB: "no longer planned on a board" }, "real-a": { attribute: "licence price", quoteA: "licence costs 120 euros a year", quoteB: "licence now costs 150 euros a year" } });
+    const model = modelDouble({ "lists-a": { attribute: "crates", valueA: "barn-delta", valueB: "no longer planned", quoteA: "the repositories barn-delta", quoteB: "no longer planned on a board" }, "real-a": { attribute: "licence price", valueA: "120 euros", valueB: "150 euros", quoteA: "licence costs 120 euros a year", quoteB: "licence now costs 150 euros a year" } });
     const report = await dryRunRecheck({ callModel: model.callModel, store, bank: "sam", now: () => NOW });
     assert.deepEqual(model.asked, ["lists-a", "real-a"]);
     assert.deepEqual(report.results.map((r) => [r.id, r.outcome]), [["lists", "dismiss"], ["real", "stays"]]);
@@ -228,6 +228,7 @@ test("the dry run asks the same single-pair check on the same records, prints th
     assert.match(text, /WOULD BE CLOSED as not a contradiction on re-check/);
     assert.match(text, /quote of A: "the repositories barn-delta" \(NOT a valid span of A\)/);
     assert.match(text, /quote of B: "licence now costs 150 euros a year" \(found in B\)/);
+    assert.match(text, /value of A: "barn-delta"; value of B: "no longer planned"/);
     assert.match(text, /2 open questions checked again, 1 would stay, 1 would be closed as not a contradiction/);
   });
 });

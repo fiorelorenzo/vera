@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CONFLICT_CLASSES, CONFLICT_LIMITS, answerConflict, confirmMemory, confirmedChecker, checkConfirmation, checkContradiction, conflictRequest, createConflictStore, checkVerdicts, findConflicts, isInOpenConflict, listOpenConflicts, listSettledConflicts, pairKey, planConflictPairs, quoteFoundIn, undoSettled } from "./conflicts.mjs";
+import { CONFLICT_CLASSES, CONFLICT_LIMITS, answerConflict, confirmMemory, confirmedChecker, checkConfirmation, checkContradiction, valueKey, conflictRequest, createConflictStore, checkVerdicts, findConflicts, isInOpenConflict, listOpenConflicts, listSettledConflicts, pairKey, planConflictPairs, quoteFoundIn, undoSettled } from "./conflicts.mjs";
 import { dryRunConflicts, formatReport, readOnly } from "./conflicts-dry-run.mjs";
 import { MERGE_TOOL, NARRATION_TOOL, consolidateFacts } from "./consolidate.mjs";
 
@@ -20,6 +20,9 @@ const pairOf = (n, { olderDays = 10, newerDays = 2, olderOver = {}, newerOver = 
   fact(`a${n}`, `The ${NOUNS[n]} runs on Monday`, { entities: `subject${n}`, tags: ["project:alpha"], mentioned_at: ago(olderDays), ...olderOver }),
   fact(`b${n}`, `The ${NOUNS[n]} moved to ${TAILS[n]}`, { entities: `subject${n}`, tags: ["project:beta"], mentioned_at: ago(newerDays), ...newerOver }),
 ];
+
+/** The values the double gives: the last word of each text, which the pairs of these tests end on differently. */
+const lastWords = (a, b) => ({ valueA: a.trim().split(" ").pop(), valueB: b.trim().split(" ").pop() });
 
 /** The memory model double: reads the pairs of a request and answers by `table["<older id>><newer id>"]` (a verdict object), `none` for the others. */
 function modelDouble(table) {
@@ -42,7 +45,7 @@ function modelDouble(table) {
       proofs.push(`${a}>${b}`);
       const bodyOf = (tag) => new RegExp(`^${tag} \\[[^\\]]+\\] \\([^)]*\\) (.*)$`, "m").exec(text)[1];
       const given = table[`${a}>${b}`]?.proof;
-      const input = given === null ? { attribute: "", quoteA: "", quoteB: "" } : given ?? { attribute: "the subject's state", quoteA: bodyOf("A"), quoteB: bodyOf("B") };
+      const input = given === null ? { attribute: "", quoteA: "", quoteB: "" } : given ?? { attribute: "the subject's state", quoteA: bodyOf("A"), quoteB: bodyOf("B"), ...lastWords(bodyOf("A"), bodyOf("B")) };
       return { stopReason: "tool_use", content: [{ type: "tool_use", name: request.toolChoice, input }] };
     }
     const verdicts = [];
@@ -155,7 +158,7 @@ test("a merge group whose facts changed state is not merged: it yields no memory
 
   await withStore(async (store) => {
     // The pair shares nothing the scan would find under two tags: only the merge step's report brings it in.
-    const { callModel, asked } = modelDouble({ "a>b": { class: "stale_state", reason: "reconnected", newerReplaces: true, clearFromText: true } });
+    const { callModel, asked } = modelDouble({ "a>b": { class: "stale_state", reason: "reconnected", newerReplaces: true, clearFromText: true, proof: { attribute: "relay state", valueA: "alpha", valueB: "beta", quoteA: "alpha one two three", quoteB: "beta one two three" } } });
     await findConflicts(step({ call: bank.call, callModel, facts: group.map((f, i) => ({ ...f, entities: "", text: `${["alpha", "beta"][i]} one two three` })), store, seeds: merged.conflicts }));
     assert.deepEqual(asked, ["a>b"]);
     assert.equal(Object.values(store.read("sam").records)[0].source, "merge");
@@ -738,15 +741,44 @@ test("a proof call that failed records nothing and leaves the pair unjudged, so 
 test("a proof is two verbatim quotes of different sides that share a term: a span both memories hold, a paraphrase, two words, a swapped side or no shared term is none", () => {
   const a = "The harbour licence costs 120 euros a year and renews in March";
   const b = "The harbour licence now costs 150 euros a year and renews in March";
-  assert.equal(checkContradiction(a, b, { attribute: "licence price", quoteA: "licence costs 120 euros a year", quoteB: "licence now costs 150 euros a year" }).ok, true);
-  const no = (input) => checkContradiction(a, b, input).ok;
-  assert.equal(no({ quoteA: "renews in March", quoteB: "renews in March" }), false, "the same span in both texts says nothing");
-  assert.equal(no({ quoteA: "licence costs 120 euros a year", quoteB: "the licence price rose to 150 euros" }), false, "a paraphrase is not in the text");
-  assert.equal(no({ quoteA: "costs 120", quoteB: "now costs 150 euros a year" }), false, "fewer than three words");
-  assert.equal(no({ quoteA: "licence now costs 150 euros a year", quoteB: "licence costs 120 euros a year" }), false, "each quote is of its own side");
-  assert.equal(no({ quoteA: "costs 120 euros a year", quoteB: "now costs 150 euros a year" }), true);
-  assert.equal(checkContradiction("Alpha beta gamma delta", "Zulu yankee xray whisky", { quoteA: "alpha beta gamma", quoteB: "zulu yankee xray" }).ok, false, "no term in common: not about one thing");
+  const good = { attribute: "licence price", valueA: "120 euros", valueB: "150 euros", quoteA: "licence costs 120 euros a year", quoteB: "licence now costs 150 euros a year" };
+  assert.equal(checkContradiction(a, b, good).ok, true);
+  const no = (over) => checkContradiction(a, b, { ...good, ...over }).ok;
+  assert.equal(no({ quoteA: "renews in March", quoteB: "renews in March", valueA: "March", valueB: "April" }), false, "the same span in both texts says nothing");
+  assert.equal(no({ quoteB: "the licence price rose to 150 euros" }), false, "a paraphrase is not in the text");
+  assert.equal(no({ quoteA: "costs 120", valueA: "120" }), false, "fewer than three words");
+  assert.equal(no({ quoteA: good.quoteB, quoteB: good.quoteA, valueA: "150 euros", valueB: "120 euros" }), false, "each quote is of its own side");
+  assert.equal(checkContradiction("Alpha beta gamma delta", "Zulu yankee xray whisky", { attribute: "x", valueA: "gamma", valueB: "xray", quoteA: "alpha beta gamma", quoteB: "zulu yankee xray" }).ok, false, "no term in common: not about one thing");
   assert.equal(checkContradiction(a, b, undefined).ok, false);
+});
+
+// The four shapes the first live re-check let through (invented words): a value must be in its quote and differ from the other once normalised, and the attribute must name one measure.
+const proof = (textA, textB, input) => checkContradiction(textA, textB, input);
+
+test("the same value worded two ways is no contradiction: a binding and a pin, the same dates in two forms, an expiry and its length", () => {
+  assert.equal(proof("The orchard feed is bound to ada@example.test since the move", "The orchard feed was pinned to ADA@example.test after the move", { attribute: "account of the orchard feed", valueA: "ada@example.test", valueB: "Ada@Example.test", quoteA: "feed is bound to ada@example.test since", quoteB: "feed was pinned to ADA@example.test after" }).ok, false);
+  assert.equal(proof("Sprint 2026-21 runs 24 Nov to 11 Dec", "Sprint 2026-21 (24/11 - 11/12) closed with 508 points", { attribute: "sprint dates", valueA: "24 Nov to 11 Dec", valueB: "24/11 - 11/12", quoteA: "Sprint 2026-21 runs 24 Nov to 11 Dec", quoteB: "Sprint 2026-21 (24/11 - 11/12) closed" }).ok, false);
+  assert.equal(proof("The kiosk session expires for inactivity", "The kiosk logs out after 30 minutes of inactivity", { attribute: "", valueA: "expires", valueB: "logs out", quoteA: "kiosk session expires for inactivity", quoteB: "kiosk logs out after 30 minutes of inactivity" }).ok, false, "no single measure named");
+});
+
+test("two different measures are no contradiction, and a value that is not in its quote or is missing fails", () => {
+  const a = "Each lantern build blocks the shared queue for about forty minutes";
+  const b = "A unit-test run of the lantern build takes about thirty-five minutes";
+  assert.equal(proof(a, b, { attribute: "", valueA: "forty minutes", valueB: "thirty-five minutes", quoteA: "lantern build blocks the shared queue for about forty minutes", quoteB: "unit-test run of the lantern build takes about thirty-five minutes" }).ok, false, "the model says no one measure");
+  const real = { attribute: "build time", valueA: "forty minutes", valueB: "thirty-five minutes", quoteA: "lantern build blocks the shared queue for about forty minutes", quoteB: "unit-test run of the lantern build takes about thirty-five minutes" };
+  assert.equal(proof(a, b, real).ok, true);
+  assert.equal(proof(a, b, { ...real, valueB: "twenty minutes" }).ok, false, "a value that is not in its quote");
+  assert.equal(proof(a, b, { ...real, valueA: "" }).ok, false);
+  assert.equal(proof(a, b, { ...real, valueB: undefined }).ok, false);
+});
+
+test("real contradictions keep their proof: a price in decimal commas, a ticket closed and waiting, a number linked and no longer linked", () => {
+  assert.equal(proof("The harbour pass costs 8,10 euros a month", "The harbour pass now costs 9,88 euros a month", { attribute: "pass price", valueA: "8,10 euros", valueB: "9,88 euros", quoteA: "harbour pass costs 8,10 euros a month", quoteB: "harbour pass now costs 9,88 euros a month" }).ok, true);
+  assert.equal(proof("Ticket orchard-12 is closed since Monday", "Ticket orchard-12 is waiting for the supplier", { attribute: "ticket status", valueA: "closed", valueB: "waiting", quoteA: "Ticket orchard-12 is closed", quoteB: "Ticket orchard-12 is waiting for" }).ok, true);
+  assert.equal(proof("The number +39 000 000 0001 is linked to the kiosk line", "The number +39 000 000 0001 is no longer linked to the kiosk line", { attribute: "number linked to the kiosk line", valueA: "linked", valueB: "no longer linked", quoteA: "0001 is linked to the kiosk line", quoteB: "0001 is no longer linked to the kiosk line" }).ok, true);
+  assert.equal(valueKey("8,10"), valueKey("8.10"), "a decimal comma is a point");
+  assert.notEqual(valueKey("8,10 euros"), valueKey("9,88 euros"));
+  assert.equal(valueKey("Février"), valueKey("fevrier"), "accents aside");
 });
 
 test("a verdict that says both can hold is no contradiction, a different context included", () => {
