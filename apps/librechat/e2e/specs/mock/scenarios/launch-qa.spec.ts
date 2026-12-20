@@ -64,11 +64,15 @@ async function replyFromAgent(page: Page, agentId: string, label: string) {
 const sectionHeading = (page: Page, name: string) =>
   page.getByRole('button', { name, exact: true }).first();
 
+/** The left edge of the first `selector` element whose text is `text`, outside the icon rail: the rail's captions
+ *  ("Chats" under the chat list's icon) are buttons with spans too, and are not the panel's headings. */
 const textLeft = (page: Page, selector: string, text: string) =>
   page.evaluate(
     ([sel, wanted]) => {
       const element = [...document.querySelectorAll(sel)].find(
-        (candidate) => candidate.textContent?.trim() === wanted,
+        (candidate) =>
+          candidate.textContent?.trim() === wanted &&
+          !candidate.closest('[data-testid^="nav-panel-"]'),
       );
       if (!element) {
         return null;
