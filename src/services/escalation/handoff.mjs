@@ -39,11 +39,10 @@
 // not only the next time somebody happens to ask for a new one. `internalAcquire`'s own check
 // is kept anyway as a backstop for the case the escalation service itself is down.
 
-import { execFileSync } from "node:child_process";
-import { homedir } from "node:os";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { join, dirname } from "node:path";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, appendFileSync } from "node:fs";
-import { randomUUID } from "node:crypto";
+import { mkdirSync, readFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { served } from "./served.mjs";
 import { loadTenant } from "../../tenant/tenant.mjs";
@@ -53,20 +52,18 @@ import { chatStrings, escalationText } from "../../render/chat-strings.mjs";
 import { pushTitle } from "../notify/librechat-say.mjs";
 import { ownsRecord, recipientOf } from "../../tenant/scope.mjs";
 import { escalationHealthy } from "./browser-gate.mjs";
-import { HANDOFF_STATUS, isOpen, canTransition, ownerIdentity, ownerReplaced, ownerVisible, openHandoffs } from "./handoff-state.mjs";
+import { HANDOFF_STATUS, isOpen, canTransition, ownerReplaced, ownerVisible, openHandoffs } from "./handoff-state.mjs";
 import { redactLink } from "./handoff-link.mjs";
+import { LOCK, STATE_DIR, log, pidAlive, profileFile, readCurrent, writeCurrentAtomic } from "./handoff-lock.mjs";
 import { appPath } from "../../shared/push-path.mjs";
 
 const THIS_FILE = fileURLToPath(import.meta.url);
-const HOME = homedir();
+const LOCK_FILE = join(dirname(THIS_FILE), "handoff-lock.mjs");
+const execFileAsync = promisify(execFile);
 
 // The gate store and the browser profiles `server.mjs` resolves too (`served.mjs`): a tenant with no browser answers a typed `NotEnabled` from every profile call, checked below wherever they are called.
 const { gateBroker, browserProfiles } = served();
 
-const STATE_DIR = join(HOME, ".local/state/agent-handoff");
-const LOCK = join(STATE_DIR, "handoff.lock");
-const CURRENT_FILE = join(STATE_DIR, "current.json");
-const LOG_FILE = join(STATE_DIR, "handoff.log");
 // The tenant-push route's own client.
 const LIBRECHAT_SAY = join(dirname(THIS_FILE), "..", "notify", "librechat-say.mjs");
 
@@ -151,44 +148,6 @@ export function tenantArtifactsDir() {
 const DEFAULT_TIMEOUT_MS = Number(process.env.HANDOFF_TIMEOUT_MS ?? 20 * 60 * 1000);
 const POLL_INTERVAL_MS = 3000;
 
-function log(...args) {
-  mkdirSync(STATE_DIR, { recursive: true });
-  // Whatever is logged, a gated link in it is logged without its token (an error text from the
-  // gate broker echoes the task spec, which holds the full link).
-  appendFileSync(LOG_FILE, `${new Date().toISOString()} ${redactLink(args.join(" "))}\n`);
-}
-
-function readCurrent() {
-  if (!existsSync(CURRENT_FILE)) return null;
-  try {
-    return JSON.parse(readFileSync(CURRENT_FILE, "utf8"));
-  } catch {
-    return null;
-  }
-}
-
-// Write-then-rename: a concurrent reader (a status check, the escalation service's reaper)
-// must never observe a half-written record.
-function writeAtomic(file, record) {
-  mkdirSync(dirname(file), { recursive: true });
-  const tmp = `${file}.tmp-${process.pid}-${Date.now()}`;
-  writeFileSync(tmp, `${JSON.stringify(record, null, 2)}\n`);
-  renameSync(tmp, file);
-}
-
-// The slot holds one record, so the previous profile's last handoff is overwritten by
-// the next profile's. The browser shim still has to know, per profile, that a handoff ended
-// after its last snapshot, so every write is mirrored under the profile's name.
-const BY_PROFILE_DIR = join(STATE_DIR, "by-profile");
-// The screen's own address is one loopback port the handoff's record keeps (`screen`, cleared the moment the handoff
-// reaches a terminal state); nothing outside this box is ever handed a link to it (`screen-route.mjs`).
-const profileFile = (profile) => join(BY_PROFILE_DIR, `${encodeURIComponent(profile)}.json`);
-
-function writeCurrentAtomic(record) {
-  writeAtomic(CURRENT_FILE, record);
-  writeAtomic(profileFile(record.profile), record);
-}
-
 /** The latest handoff record on a profile, whatever state it is in; null when it never had one. */
 export function handoffRecordFor(profile) {
   return readHandoffRecord(profile).record;
@@ -226,75 +185,6 @@ export function updateCurrent(id, patch) {
   writeCurrentAtomic({ ...cur, ...safe, ...(patch.status !== undefined ? { screen: null } : {}) });
 }
 
-// `process.kill(pid, 0)` alone is not enough: it succeeds against a zombie (already exited,
-// waiting for its parent to `wait()` it) exactly as it does against a running process, because
-// the kernel keeps the PID slot until the parent reaps it. Measured 2026-09-15: a handoff's
-// process was `kill -9`'d and `kill -0` still reported it alive a full second later, which
-// would have refused every reclaim until something else happened to reap the parent's zombie
-// table. `/proc/<pid>/stat`'s state field is `Z` for exactly that case and nothing else, so
-// reading it is the only check that actually answers "is anything still doing this handoff's
-// work", which is the question that matters here, not "does this PID number still exist".
-function pidAlive(pid) {
-  if (!pid) return false;
-  try {
-    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-    // The comm field (2nd, in parens) can itself contain spaces or parens, so the state field
-    // is found relative to the LAST `)`, not by splitting on spaces from the start.
-    const afterComm = stat.slice(stat.lastIndexOf(")") + 1).trim();
-    const state = afterComm[0];
-    return state !== "Z";
-  } catch {
-    // No /proc entry at all: gone outright, reaped or never existed.
-    return false;
-  }
-}
-
-// The critical section: read the current record, decide whether it still holds the box, write
-// the new one before the lock is released. Runs inside `flock -x`, so two callers on the box can never both see
-// "nothing open" at once.
-function internalAcquire({ profile, reason, requestedBy, timeoutMs, pid, userId }) {
-  const existing = readCurrent();
-  if (isOpen(existing)) {
-    const expired = Date.now() > Date.parse(existing.deadline);
-    const ownerGone = ownerVisible(existing) && (!pidAlive(existing.pid) || ownerReplaced(existing));
-    if (!expired && !ownerGone) {
-      // A person taking the screen of a handoff that was opened for them (by their agent, a voice, a dispatch run or a connected
-      // machine's agent, or their own tap on another device) is attached to that handoff: it is theirs, so a second record and a second gate
-      // would only be refused by the first.
-      if (requestedBy === "person" && openedFor(existing, profile, userId)) return { ok: true, attached: existing };
-      // The slot is one for the whole installation: another person's handoff is not described to this one.
-      if ((userId || existing.userId) && (existing.userId ?? null) !== (userId ?? null)) return { ok: false, reason: tenantText().s.slotBusy };
-      return {
-        ok: false,
-        reason: tenantText().s.alreadyOpen(existing.profile, existing.requestedBy, existing.deadline, existing.reason),
-      };
-    }
-    const why = expired ? `its deadline (${existing.deadline}) passed` : `its owner process ${existing.pid} is gone`;
-    writeCurrentAtomic({ ...existing, screen: null, status: expired ? HANDOFF_STATUS.EXPIRED : HANDOFF_STATUS.INTERRUPTED, resolvedAt: new Date().toISOString(), note: `reclaimed on next request: ${why}` });
-    log(`reclaiming stale handoff lock for ${existing.profile}: ${why}`);
-  }
-  const now = new Date();
-  const record = {
-    id: randomUUID(),
-    profile,
-    reason,
-    requestedBy,
-    ...(userId ? { userId } : {}),
-    pid: pid ?? null,
-    status: HANDOFF_STATUS.OPEN,
-    exposed: false,
-    gateId: null,
-    runId: null,
-    requestedAt: now.toISOString(),
-    deadline: new Date(now.getTime() + timeoutMs).toISOString(),
-    resolvedAt: null,
-    note: null,
-    owner: ownerIdentity(pid),
-  };
-  writeCurrentAtomic(record);
-  return { ok: true, record };
-}
-
 /** Whether `record` is an open handoff on `profile` that was opened for the person `userId` (a record with no stamp is the owner's) and whose screen is up: the one that person's own take-control attaches to. */
 function openedFor(record, profile, userId) {
   let served = null;
@@ -306,21 +196,35 @@ function openedFor(record, profile, userId) {
   return record.profile === profile && Number.isInteger(record.screen?.port) && recipientOf(served, record.userId) === recipientOf(served, userId);
 }
 
-function runLocked(payload) {
+/**
+ * Takes the slot under `flock` (`handoff-lock.mjs`). Asynchronous: the child takes a moment to start, and this service answers its sockets (a screen
+ * that is already open, the live stream) meanwhile.
+ * @returns {Promise<{ ok: true, record: object } | { ok: false, held: object }>}
+ */
+async function runLocked(payload) {
   mkdirSync(STATE_DIR, { recursive: true });
   let out;
   try {
-    out = execFileSync(
-      "flock",
-      ["-x", "-w", "10", LOCK, process.execPath, THIS_FILE, "--internal-acquire", JSON.stringify(payload)],
-      { encoding: "utf8", timeout: 15_000 },
-    );
+    ({ stdout: out } = await execFileAsync("flock", ["-x", "-w", "10", LOCK, process.execPath, LOCK_FILE, JSON.stringify(payload)], { encoding: "utf8", timeout: 15_000 }));
   } catch (e) {
     const stderr = String(e.stderr || "").trim();
     throw new Error(stderr || `handoff lock failed: ${String(e.message || e).slice(0, 200)}`);
   }
   const lastLine = out.trim().split("\n").filter(Boolean).pop();
   return JSON.parse(lastLine || "{}");
+}
+
+/**
+ * What an asker is told when the slot is held by an open handoff: nothing is written either way. A person taking the screen of a handoff that was opened for them (by their agent, a voice, a
+ * dispatch run or a connected machine's agent, or their own tap on another device) is attached to that handoff: it is theirs, so a second record and a second gate would only be refused by
+ * the first.
+ * @returns {{ ok: true, attached: object } | { ok: false, reason: string }}
+ */
+function heldAnswer(held, { profile, requestedBy, userId }) {
+  if (requestedBy === "person" && openedFor(held, profile, userId)) return { ok: true, attached: held };
+  // The slot is one for the whole installation: another person's handoff is not described to this one.
+  if ((userId || held.userId) && (held.userId ?? null) !== (userId ?? null)) return { ok: false, reason: tenantText().s.slotBusy };
+  return { ok: false, reason: tenantText().s.alreadyOpen(held.profile, held.requestedBy, held.deadline, held.reason) };
 }
 
 // Best-effort: a chat that is down must not turn a closed handoff into a thrown error, the
@@ -512,7 +416,10 @@ export async function requestHandoff({
     };
   }
 
-  const acquired = runLocked({ profile: profileName, reason: reasonText, requestedBy, timeoutMs, pid, ...(userId ? { userId } : {}) });
+  // What the person waits for is timed stage by stage and logged with the grant, so a slow handoff says where it was slow.
+  const startedAt = Date.now();
+  const taken = await runLocked({ profile: profileName, reason: reasonText, requestedBy, timeoutMs, pid, ...(userId ? { userId } : {}) });
+  const acquired = taken.ok ? taken : heldAnswer(taken.held, { profile: profileName, requestedBy, userId });
   if (!acquired.ok) return { granted: false, reason: acquired.reason };
   if (acquired.attached) {
     // No new record, browser handoff or gate: the person is shown the screen the open one holds, and answering it (`screen-route.mjs`, "done") resolves its own gate, which is what resumes whoever waits.
@@ -521,6 +428,7 @@ export async function requestHandoff({
     return { granted: true, attached: true, id: held.id, profile: held.profile, gateId: held.gateId, deadline: held.deadline };
   }
   const { record } = acquired;
+  const lockedAt = Date.now();
 
   let screenPort;
   try {
@@ -546,6 +454,7 @@ export async function requestHandoff({
     return { granted: false, reason: tenantText().s.handoffFailed(e.message) };
   }
 
+  const screenedAt = Date.now();
   let gateId, runId;
   const text = tenantText();
   try {
@@ -576,6 +485,7 @@ export async function requestHandoff({
   // `conversationId` is the chat the push opens on (`handoffPathFor`), never an address of the screen.
   updateCurrent(record.id, { gateId, runId, conversationId: conversationId ?? null });
   log(`handoff ${record.id} (${profileName}) open for ${requestedBy}: ${reasonText}`);
+  log(`handoff ${record.id} (${profileName}) granted in ${Date.now() - startedAt} ms (slot ${lockedAt - startedAt}, screen ${screenedAt - lockedAt}, gate ${Date.now() - screenedAt})`);
 
   const outcome = pollAndClose({ id: record.id, profile: profileName, gateId, deadline: record.deadline, conversationId, requestedBy, userId });
   return { granted: true, id: record.id, profile: profileName, gateId, deadline: record.deadline, outcome };
@@ -706,20 +616,11 @@ export function listOpenHandoffs() {
   return openHandoffs(readCurrent()).map(({ id, profile, reason, requestedBy, requestedAt, deadline, status }) => ({ id, profile, reason, requestedBy, requestedAt, deadline, status }));
 }
 
-// --- CLI: the internal lock mode `runLocked` shells out to, plus a small surface for proving
-// each piece independently, the same role `browser-gate.mjs`'s own `main()` plays -------------
+// --- CLI: a small surface for proving each piece independently, the same role `browser-gate.mjs`'s own `main()` plays ---
 
 if (process.argv[1] === THIS_FILE) {
   const mode = process.argv[2];
-  if (mode === "--internal-acquire") {
-    try {
-      const result = internalAcquire(JSON.parse(process.argv[3]));
-      process.stdout.write(`${JSON.stringify(result)}\n`);
-    } catch (e) {
-      process.stderr.write(`${String(e.message || e)}\n`);
-      process.exit(1);
-    }
-  } else if (mode === "request") {
+  if (mode === "request") {
     const profile = process.argv[3];
     const rest = process.argv.slice(4);
     const flagStart = rest.findIndex((a) => a.startsWith("--"));

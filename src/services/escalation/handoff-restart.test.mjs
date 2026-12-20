@@ -14,7 +14,7 @@ const home = mkdtempSync(join(tmpdir(), "handoff-restart-"));
 process.env.HOME = home;
 const stateDir = join(home, ".local/state/agent-handoff");
 const currentFile = join(stateDir, "current.json");
-const HANDOFF = join(dirname(fileURLToPath(import.meta.url)), "handoff.mjs");
+const LOCK_CHILD = join(dirname(fileURLToPath(import.meta.url)), "handoff-lock.mjs");
 const { reapHandoff, listOpenHandoffs, currentHandoff, handoffRecordFor, updateCurrent } = await import("./handoff.mjs");
 
 // A PID that belonged to a process that has exited: what a restarted service leaves behind.
@@ -58,7 +58,7 @@ function fakeScreen(failTeardown = false) {
 function acquire(profile) {
   const r = spawnSync(
     process.execPath,
-    [HANDOFF, "--internal-acquire", JSON.stringify({ profile, reason: "again", requestedBy: "vera", timeoutMs: 60_000, pid: process.pid })],
+    [LOCK_CHILD, JSON.stringify({ profile, reason: "again", requestedBy: "vera", timeoutMs: 60_000, pid: process.pid })],
     { encoding: "utf8", env: { ...process.env, HOME: home } },
   );
   return JSON.parse(r.stdout.trim().split("\n").pop());
