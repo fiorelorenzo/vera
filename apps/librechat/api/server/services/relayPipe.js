@@ -3,9 +3,9 @@ const https = require('node:https');
 const { logger } = require('@librechat/data-schemas');
 
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/memory.md ("Memory keys and the remote memory path", "Machines: pairing and the relay").
+ * TENANT-ONLY. Never goes upstream: see docs/head/machines.md ("Machines: pairing and the relay").
  *
- * What the two relays that take a key and no session share (`routes/memoryRemote.js`, `routes/machinesRemote.js`): the request goes to
+ * What the relay that takes a key and no session uses (`routes/machinesRemote.js`): the request goes to
  * one upstream as bytes, and the answer comes back as it arrives, an event stream included. The caller builds the upstream headers
  * itself, so nothing of the incoming request travels unless it put it there.
  */
@@ -138,4 +138,4 @@ function pipeToUpstream({
   return undefined;
 }
 
-module.exports = { HOP_BY_HOP, pipeToUpstream };
+module.exports = { pipeToUpstream };

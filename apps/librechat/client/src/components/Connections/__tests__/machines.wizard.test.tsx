@@ -47,7 +47,6 @@ const EXISTING: Machine = {
   agents: [],
   receives: ALL,
   keyPrefix: 'vm_00000000',
-  memoryOnly: false,
   revokedAt: null,
   skills: null,
   revision: null,
@@ -55,14 +54,6 @@ const EXISTING: Machine = {
   hookStates: [],
   hooksChangedAt: null,
 };
-const KEY_ONLY: Machine = {
-  ...EXISTING,
-  id: 'memory-0123abcd',
-  name: 'old laptop',
-  receives: { memory: true, skills: false, rules: false },
-  memoryOnly: true,
-};
-
 let listed: Machine[];
 let waiting: PairRequest[];
 let ticketsMade = 0;
@@ -98,16 +89,11 @@ const created = (over: Partial<Machine> = {}): Machine => ({
 
 const onClose = jest.fn();
 
-const open = (props: { replacesId?: string | null; offered?: Flag[] } = {}) => {
+const open = (props: { offered?: Flag[] } = {}) => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <MachineWizardHost
-        replacesId={props.replacesId ?? null}
-        offered={props.offered ?? EVERYTHING}
-        lang="en"
-        onClose={onClose}
-      />
+      <MachineWizardHost offered={props.offered ?? EVERYTHING} lang="en" onClose={onClose} />
     </QueryClientProvider>,
   );
 };
@@ -138,7 +124,6 @@ beforeEach(() => {
     if (url === '/api/machines') {
       const answer: MachinesAnswer = {
         machines: listed,
-        memoryKeysAvailable: true,
         remotePath: '/api/machines/remote',
         rules: { openProposals: 0, currentRevision: null },
       };
@@ -500,20 +485,6 @@ describe('step 4: the result per agent', () => {
     await tick(4000);
     expect(screen.getByText('Waiting for workstation to report what it found')).toBeInTheDocument();
     expect(screen.queryByRole('table')).toBeNull();
-  });
-});
-
-describe('completing a memory key', () => {
-  it("starts with the key's name and sends the key it replaces with the ticket", async () => {
-    listed = [EXISTING, KEY_ONLY];
-    open({ replacesId: 'memory-0123abcd' });
-    expect(await screen.findByLabelText('Name')).toHaveValue('old laptop');
-    await toCommand('old laptop');
-    expect(mockPost).toHaveBeenCalledWith('/api/machines/tickets', {
-      name: 'old laptop',
-      receives: ALL,
-      replaces: 'memory-0123abcd',
-    });
   });
 });
 

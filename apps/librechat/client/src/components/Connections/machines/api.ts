@@ -26,7 +26,7 @@ export const FIRST_REPORT_MS = 60_000;
 /** How often the open tab re-reads the list, so a row's state follows the machine. */
 export const LIST_REFRESH_MS = 30_000;
 
-/** The person's machines and their memory keys as memory-only machines. `refetchMs` keeps the list fresh while the person watches it. */
+/** The person's machines. `refetchMs` keeps the list fresh while the person watches it. */
 export function useMachines(enabled: boolean, refetchMs: number | false = false) {
   return useQuery<MachinesAnswer>(MACHINES_KEY, () => request.get(url()), {
     enabled,
@@ -49,7 +49,7 @@ export function usePairRequests(waiting: boolean) {
   });
 }
 
-export type TicketRequest = { name: string; receives: Receives; replaces?: string };
+export type TicketRequest = { name: string; receives: Receives };
 
 /** A new ticket forgets the requests read so far: the last ticket's request, under the same name, must not be taken for the new one's. */
 export function useMakeTicket() {
@@ -125,7 +125,7 @@ export function useSetHookSettings() {
 
 /**
  * Disconnects an active machine, which refuses its key at once and leaves the row as "Disconnected" until the machine reports its files
- * cleaned; on a machine already disconnected it removes the row. A memory-only machine is revoked at the memory gate and goes at once.
+ * cleaned; on a machine already disconnected it removes the row.
  */
 export function useRemoveMachine() {
   const client = useQueryClient();

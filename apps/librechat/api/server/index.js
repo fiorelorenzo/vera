@@ -409,13 +409,8 @@ const startServer = async () => {
   app.use(metricsMiddleware);
   app.use(noIndex);
   /**
-   * TENANT-ONLY: the remote memory path for a person's coding agents. A key is the credential, so it takes no session, and it is
-   * mounted before the body parsers and the compression: it pipes raw bodies and answers that are event streams (docs/fork.md).
-   */
-  app.use('/api/memory/remote', require('./routes/memoryRemote'));
-  /**
    * TENANT-ONLY: what a person's machine calls with no session: pairing with a ticket, and the relay to the memory gate and
-   * the skills service with a machine key. Before the body parsers for the same reason as the memory path (docs/fork.md).
+   * the skills service with a machine key. Before the body parsers and the compression: it pipes raw bodies and answers that are event streams (docs/fork.md).
    */
   app.use('/api/machines/remote', require('./routes/machinesRemote'));
   /**

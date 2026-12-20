@@ -31,7 +31,7 @@ export type HookState = (typeof HOOK_STATES)[number];
 export type HookReport = { agent: string; hook: HookId; state: HookState };
 
 export type Machine = {
-  /** A slug of the name when it was made, or `memory-<key id>` for a memory key; never changes on a rename. */
+  /** A slug of the name when it was made; never changes on a rename. */
   id: string;
   name: string;
   os: string | null;
@@ -43,8 +43,6 @@ export type Machine = {
   agents: MachineAgent[];
   receives: Receives;
   keyPrefix: string;
-  /** A memory key of the memory page, shown as the machine it is until its person completes the connection. */
-  memoryOnly: boolean;
   /** Set once the person disconnected it from the page: its key is refused, and the row stays until it reports its files cleaned or the person removes it. */
   revokedAt: string | null;
   /** How many skills of each origin its client reported receiving; null before it reported. */
@@ -70,8 +68,6 @@ export type HookSettings = {
 
 export type MachinesAnswer = {
   machines: Machine[];
-  /** False when the memory gate did not answer: the list may be missing some memory-only machines. */
-  memoryKeysAvailable: boolean;
   remotePath: string;
   /** The library's rules: the proposals waiting for the person, and its current revision; each is null when the skills service did not answer. */
   rules: { openProposals: number | null; currentRevision: string | null };
@@ -96,7 +92,6 @@ export type Ticket = {
   name: string;
   receives: Receives;
   expiresAt: string;
-  replaces?: string;
 };
 
 /** A machine that asked to be connected with a ticket and waits for the person's yes. */
@@ -112,10 +107,9 @@ export type PairRequest = {
   agents: MachineAgent[];
   createdAt: string;
   expiresAt: string;
-  replaces?: string;
 };
 
-export type MachineState = 'synced' | 'stale' | 'new' | 'attention' | 'revoked' | 'memory-only';
+export type MachineState = 'synced' | 'stale' | 'new' | 'attention' | 'revoked';
 
 export const DAY_MS = 86_400_000;
 
@@ -130,13 +124,12 @@ export function agentGaps(machine: Pick<Machine, 'agents' | 'receives'>): Machin
 }
 
 /**
- * The state of a machine's row: a memory key not yet completed; one disconnected from this page whose files are not reported cleaned yet
+ * The state of a machine's row: one disconnected from this page whose files are not reported cleaned yet
  * (`revoked`, which wins over everything else); a connected machine that has not reported yet (`new`, or `stale` once it has been a
  * day); one that synced within the day (`synced`, or `attention` when an agent it found is missing something it should receive); and
  * one silent for a day (`stale`).
  */
 export function machineState(machine: Machine, now: number = Date.now()): MachineState {
-  if (machine.memoryOnly) return 'memory-only';
   if (machine.revokedAt) return 'revoked';
   const synced = machine.lastSyncAt ? Date.parse(machine.lastSyncAt) : Number.NaN;
   if (Number.isNaN(synced)) {

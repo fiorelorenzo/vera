@@ -237,7 +237,7 @@ describe('a skill’s line, "Arriva a" and "Storia"', () => {
     expect(posts()).toHaveLength(1);
     expect(within(reach).getByRole('checkbox', { name: 'devbox' })).not.toBeChecked();
     expect(within(reach).getByRole('checkbox', { name: 'portatile' })).not.toBeChecked();
-    // A memory-only key is not a machine to choose.
+    // A disconnected machine is not one to choose.
     expect(within(reach).queryByRole('checkbox', { name: 'mac' })).not.toBeInTheDocument();
 
     fireEvent.click(within(reach).getByRole('checkbox', { name: 'portatile' }));

@@ -5,7 +5,6 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startGate } from "./gate.mjs";
-import { createKey } from "./memory-keys.mjs";
 import { createConflictStore } from "./conflicts.mjs";
 import { createPauseStore } from "./pause.mjs";
 
@@ -69,7 +68,6 @@ beforeEach(async () => {
     hindsightUrl: `http://127.0.0.1:${fake.address().port}`,
     hindsightKey: HINDSIGHT_KEY,
     headKey: HEAD_KEY,
-    keysDir: join(dir, "keys"),
     now: () => NOW,
     conflicts: store,
     pauses,
@@ -234,13 +232,11 @@ test("a malformed answer is refused before anything is touched", async () => {
   assert.equal(store.read("sam").records.q1.state, "open");
 });
 
-test("only the head's key reads or answers questions: a memory key is 403 and no key is 401", async () => {
+test("only the head's key reads or answers questions: no key is 401", async () => {
   seed("sam", record("q1"));
-  const token = createKey({ dir: join(dir, "keys"), bank: "sam", name: "t", now: NOW }).token;
-  assert.equal((await call("/conflicts/sam", { token })).status, 403);
-  assert.equal((await call("/conflicts/sam/q1/answer", { token, method: "POST", body: { answer: { kind: "keep_a" } } })).status, 403);
   assert.equal((await call("/conflicts/sam", { token: null })).status, 401);
-  assert.equal((await call("/pause/sam", { token, method: "PUT", body: { paused: true } })).status, 403);
+  assert.equal((await call("/conflicts/sam/q1/answer", { token: "m".repeat(40), method: "POST", body: { answer: { kind: "keep_a" } } })).status, 401);
+  assert.equal((await call("/pause/sam", { token: null, method: "PUT", body: { paused: true } })).status, 401);
   assert.equal(store.read("sam").records.q1.state, "open");
 });
 
@@ -262,10 +258,7 @@ test("a paused archive answers a voice's recall and retain with a result it can 
   assert.deepEqual(retain.json.map((m) => [m.id, JSON.parse(m.result.content[0].text).status]), [[1, "paused"], [2, "paused"]]);
   assert.equal(seen.length, 0, "nothing reached Hindsight, not even the bank's defence check");
 
-  const token = createKey({ dir: join(dir, "keys"), bank: "sam", name: "t", now: NOW }).token;
-  const viaKey = await call("/mcp/sam/", { token, method: "POST", body: rpc("retain", { content: "z" }) });
-  assert.equal(JSON.parse(viaKey.json.result.content[0].text).status, "paused", "a person's coding agent is paused too");
-  const rest = await call("/v1/default/banks/sam/memories/recall", { token, method: "POST", body: { query: "q" } });
+  const rest = await call("/v1/default/banks/sam/memories/recall", { method: "POST", body: { query: "q" } });
   assert.equal(rest.status, 423);
   assert.equal(rest.json.status, "paused");
   assert.equal(seen.length, 0);

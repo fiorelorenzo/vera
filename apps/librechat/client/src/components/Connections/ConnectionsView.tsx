@@ -141,12 +141,12 @@ function ConnectionsBody({ state, lang, onJob }: BodyProps) {
       },
       { replace: true },
     );
-  /** The machines wizard, in the page's place; `id` is `new`, or the memory-only machine whose connection it completes. */
-  const openMachineWizard = (id: string) =>
+  /** The machines wizard, in the page's place. */
+  const openMachineWizard = () =>
     setParams((current) => {
       const kept = new URLSearchParams(current);
       kept.set('tab', 'machines');
-      kept.set('connect', id);
+      kept.set('connect', 'new');
       return kept;
     });
   const closeMachineWizard = () =>
@@ -277,12 +277,7 @@ function ConnectionsBody({ state, lang, onJob }: BodyProps) {
     return (
       <div>
         {intro(undefined, true)}
-        <MachineWizardHost
-          replacesId={connect === 'new' ? null : connect}
-          offered={offeredFlags}
-          lang={lang}
-          onClose={closeMachineWizard}
-        />
+        <MachineWizardHost offered={offeredFlags} lang={lang} onClose={closeMachineWizard} />
       </div>
     );
   }
@@ -434,7 +429,7 @@ function ConnectionsBody({ state, lang, onJob }: BodyProps) {
             isError={machines.isError}
             lang={lang}
             canConnect={offeredFlags.length > 0}
-            onConnect={(replaces) => openMachineWizard(replaces?.id ?? 'new')}
+            onConnect={openMachineWizard}
             googleAccounts={own
               .filter(({ server }) => isHostedAccount(server))
               .map(({ server }) => ({

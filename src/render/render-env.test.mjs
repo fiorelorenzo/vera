@@ -726,12 +726,12 @@ test("the rendered env of a per-user memory tenant carries TENANT_MEMORY_URL wit
 });
 
 // The page reads Hindsight itself (not the gate the memory servers point at), personal and group. Its one write, the cleanup, is the gate's.
-// The memory keys are the gate's too, at its origin.
-test("the memory page reads on Hindsight's origin, cleans up and manages memory keys through the gate, and the group's bank is fixed", () => {
+// The gate's origin is what the page asks for the rest.
+test("the memory page reads on Hindsight's origin, cleans up and asks the gate for the rest, and the group's bank is fixed", () => {
   const tenant = fixtureTenant();
   const text = renderEnv(tenant);
   assert.match(text, /^TENANT_GROUP_MEMORY_URL=http:\/\/172\.30\.6\.10:8888\/v1\/default\/banks\/team-homebase$/m);
-  assert.deepEqual(text.match(/^[A-Z_]+=.*:8333.*$/gm), ["TENANT_MEMORY_CLEANUP_URL=http://127.0.0.1:8333/cleanup/{{VERA_USER_BANK}}", "TENANT_MEMORY_GATE_URL=http://127.0.0.1:8333"], "the cleanup and the keys are what the page asks the gate");
+  assert.deepEqual(text.match(/^[A-Z_]+=.*:8333.*$/gm), ["TENANT_MEMORY_CLEANUP_URL=http://127.0.0.1:8333/cleanup/{{VERA_USER_BANK}}", "TENANT_MEMORY_GATE_URL=http://127.0.0.1:8333"], "the cleanup and the gate's origin are what the page asks the gate");
   assert.deepEqual(groupMemoryBank(tenant), { url: "http://172.30.6.10:8888/v1/default/banks/team-homebase", ref: "HINDSIGHT_API_KEY" });
 });
 

@@ -432,7 +432,7 @@ describe('the memory view is read only', () => {
     mockIsConfigured.mockReturnValue(true);
   });
 
-  it('registers no route but GET, the two POSTs of a removal, POST /cleanup, the questions, the pause and the memory keys (memoryKeys.spec.js)', () => {
+  it('registers no route but GET, the two POSTs of a removal, POST /cleanup, the questions, the pause and nothing else', () => {
     const verbs = router.stack.flatMap((layer) =>
       Object.keys(layer.route?.methods ?? {}).map((verb) => `${verb} ${layer.route.path}`),
     );
@@ -454,9 +454,6 @@ describe('the memory view is read only', () => {
       'post /questions/:id/undo',
       'get /pause',
       'put /pause',
-      'get /keys',
-      'post /keys',
-      'delete /keys/:id',
     ]);
   });
 
@@ -475,6 +472,16 @@ describe('the memory view is read only', () => {
       expect(mockListMemoryItems).not.toHaveBeenCalled();
     },
   );
+
+  it.each([
+    ['get', '/api/memory-browser/keys'],
+    ['post', '/api/memory-browser/keys'],
+    ['delete', '/api/memory-browser/keys/0123456789ab'],
+  ])('%s %s is gone: memory keys were retired for the machine relay', async (verb, path) => {
+    const res = await request(app)[verb](path).send({ name: 'laptop' });
+
+    expect(res.status).toBe(404);
+  });
 });
 
 describe('POST /api/memory-browser/items/:id/remove and /restore', () => {

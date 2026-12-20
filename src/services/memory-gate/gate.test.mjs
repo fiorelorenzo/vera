@@ -1,18 +1,13 @@
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, request } from "node:http";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { startGate } from "./gate.mjs";
-import { MAX_KEYS_PER_BANK, createKey } from "./memory-keys.mjs";
 
 const HINDSIGHT_KEY = "real-hindsight-key-never-seen-by-callers";
 const HEAD_KEY = "h".repeat(40);
 
 let fake;
 let gate;
-let keysDir;
 let seen;
 let configs; // each bank's config as the fake Hindsight keeps it; the gate's own reads and writes of it
 let configCalls;
@@ -83,19 +78,14 @@ beforeEach(async () => {
   configCalls = [];
   configPatchStatus = 200;
   clock = 1_000_000;
-  keysDir = mkdtempSync(join(tmpdir(), "memory-gate-"));
   fake = await startFake();
-  gate = await startGate({ port: 0, hindsightUrl: `http://127.0.0.1:${fake.address().port}`, hindsightKey: HINDSIGHT_KEY, headKey: HEAD_KEY, keysDir, now: () => clock });
+  gate = await startGate({ port: 0, hindsightUrl: `http://127.0.0.1:${fake.address().port}`, hindsightKey: HINDSIGHT_KEY, headKey: HEAD_KEY, now: () => clock });
 });
 
 afterEach(async () => {
   await gate.close();
   await new Promise((resolve) => { fake.close(resolve); fake.closeAllConnections(); });
-  rmSync(keysDir, { recursive: true, force: true });
 });
-
-/** A memory key of `bank`, as the head makes one for a person: the token a person's own agent presents. */
-const keyOf = (bank) => createKey({ dir: keysDir, bank, name: "test", now: clock }).token;
 
 function call(path, { method = "POST", token = HEAD_KEY, body, headers = {}, contentType = "application/json", rawBody } = {}) {
   return new Promise((resolve, reject) => {
@@ -147,93 +137,6 @@ test("an invalid X-Memory-Tags value is 400 and nothing is forwarded", async () 
   assert.equal(seen.length, 0);
 });
 
-test("a memory key reaches only its own bank, adds no tags, and an X-Memory-Tags header is ignored", async () => {
-  const token = keyOf("sam");
-  const other = await call("/mcp/someone-else/", { token, body: rpc("recall", { query: "q" }) });
-  assert.equal(other.status, 403);
-  const rest = await call("/v1/default/banks/someone-else/memories/recall", { token, body: { query: "q" } });
-  assert.equal(rest.status, 403);
-  assert.equal(seen.length, 0, "nothing was forwarded");
-  const own = await call("/mcp/sam/", { token, headers: { "x-memory-tags": "client:forged" }, body: rpc("retain", { content: "a" }) });
-  assert.equal(own.status, 200);
-  assert.ok(!JSON.stringify(seen[0].body).includes("client:forged"));
-});
-
-test("memory keys: the head makes, lists and revokes a person's keys; a key reaches that bank only, adds no tags, never the cleanup or the keys", async () => {
-  const keysDir = mkdtempSync(join(tmpdir(), "memory-keys-"));
-  const statuses = [];
-  const cleanup = { start: () => { statuses.push("started"); return "started"; }, status: () => ({ running: false }) };
-  const withKeys = await startGate({ port: 0, hindsightUrl: `http://127.0.0.1:${fake.address().port}`, hindsightKey: HINDSIGHT_KEY, headKey: HEAD_KEY, keysDir, now: () => clock, cleanup });
-  const at = (path, opts = {}) => new Promise((resolve, reject) => {
-    const payload = opts.body === undefined ? null : JSON.stringify(opts.body);
-    const req = request({ ...(opts.socketPath ? { socketPath: opts.socketPath } : { host: "127.0.0.1", port: withKeys.port }), path, method: opts.method ?? "POST", headers: { authorization: `Bearer ${opts.token ?? HEAD_KEY}`, ...(payload ? { "content-type": "application/json" } : {}), ...(opts.headers ?? {}) } }, (res) => {
-      const chunks = [];
-      res.on("data", (c) => chunks.push(c));
-      res.on("end", () => {
-        const text = Buffer.concat(chunks).toString("utf8");
-        let json = null;
-        try { json = JSON.parse(text); } catch { /* empty */ }
-        resolve({ status: res.statusCode, json });
-      });
-    });
-    req.on("error", reject);
-    req.end(payload ?? undefined);
-  });
-  try {
-    const made = await at("/keys/sam", { body: { name: "  laptop  " } });
-    assert.equal(made.status, 201);
-    const { token, key } = made.json;
-    assert.match(token, /^mk_[0-9a-f]{64}$/);
-    assert.equal(key.name, "laptop");
-    assert.equal(key.prefix, token.slice(0, 11));
-    assert.ok(!readdirSync(keysDir).some((f) => readFileSync(join(keysDir, f), "utf8").includes(token)), "the key itself is written nowhere");
-    assert.equal((await at("/keys/sam", { body: { name: "" } })).status, 400);
-    assert.deepEqual((await at("/keys/sam", { method: "GET" })).json.keys.map((k) => k.id), [key.id]);
-    assert.deepEqual((await at("/keys/someone-else", { method: "GET" })).json.keys, [], "another person's list does not show it");
-
-    assert.equal((await at("/mcp/sam/", { token, headers: { "x-memory-tags": "client:forged" }, body: rpc("retain", { content: "from omp", tags: ["project:site"] }) })).status, 200);
-    assert.deepEqual(seen.at(-1).body.params.arguments.tags, ["project:site"], "its own tags stay, a header adds none");
-    assert.equal(seen.at(-1).headers.authorization, `Bearer ${HINDSIGHT_KEY}`);
-    assert.equal((await at("/v1/default/banks/sam/memories/recall", { token, body: { query: "q" } })).status, 200);
-    assert.ok((await at("/keys/sam", { method: "GET" })).json.keys[0].lastUsedAt, "a use is recorded");
-    const forwarded = seen.length;
-    assert.equal((await at("/mcp/someone-else/", { token, body: rpc("recall", { query: "q" }) })).status, 403);
-    assert.equal((await at("/v1/default/banks/sam", { token, method: "DELETE" })).status, 403);
-    const before = seen.length;
-    assert.equal((await at("/v1/default/banks/sam/memories/m1", { token, method: "PATCH", body: { state: "invalidated", reason: "x" } })).status, 403, "a memory key does not invalidate a memory");
-    assert.equal((await at("/v1/default/banks/someone-else/memories/m1", { token, method: "PATCH", body: { state: "invalidated" } })).status, 403, "nor in another person's bank");
-    assert.equal(seen.length, before, "neither reached Hindsight");
-    assert.equal((await at("/cleanup/sam", { token })).status, 403);
-    assert.deepEqual(statuses, [], "no cleanup was started");
-    assert.equal((await at("/keys/sam", { token, body: { name: "next" } })).status, 403, "a key cannot mint another");
-    assert.equal((await at("/keys/sam", { token, method: "GET" })).status, 403);
-
-    assert.equal((await at(`/keys/someone-else/${key.id}`, { method: "DELETE" })).status, 404, "another person cannot revoke it");
-    assert.equal((await at(`/keys/sam/${key.id}`, { method: "DELETE" })).status, 204);
-    assert.equal((await at("/mcp/sam/", { token, body: rpc("recall", { query: "q" }) })).status, 401, "a revoked key is refused at once");
-    assert.equal((await at(`/mcp/sam/`, { token: `mk_${"a".repeat(64)}`, body: rpc("recall", { query: "q" }) })).status, 401);
-    assert.equal(seen.length, forwarded, "nothing refused was forwarded");
-    assert.deepEqual((await at("/keys/sam", { method: "GET" })).json.keys, []);
-    assert.equal((await at("/v1/default/banks/sam/memories/m1", { method: "PATCH", body: { state: "invalidated", reason: "removed from the memory page" } })).status, 200, "the head's key does");
-    assert.deepEqual(seen.at(-1).body, { state: "invalidated", reason: "removed from the memory page" });
-  } finally {
-    await withKeys.close();
-    rmSync(keysDir, { recursive: true, force: true });
-  }
-});
-
-test("memory keys: at most 20 per archive, and a key file holds no key", () => {
-  const dir = mkdtempSync(join(tmpdir(), "memory-keys-"));
-  try {
-    for (let i = 0; i < MAX_KEYS_PER_BANK; i += 1) createKey({ dir, bank: "sam", name: `k${i}` });
-    assert.throws(() => createKey({ dir, bank: "sam", name: "one more" }), (err) => err.status === 409);
-    assert.equal(createKey({ dir, bank: "other", name: "theirs" }).key.name, "theirs", "the limit is per archive");
-    for (const f of readdirSync(dir)) assert.equal(statSync(join(dir, f)).mode & 0o777, 0o600);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
 test("a tool call that names another bank is refused, whoever calls", async () => {
   const res = await call("/mcp/sam/", { body: rpc("recall", { query: "q", bank_id: "other" }) });
   assert.equal(res.status, 403);
@@ -261,9 +164,8 @@ test("delete_bank, clear_memories and update_bank are refused (MCP, alone or in 
 });
 
 test("an encoded, doubled or empty path segment cannot slip past the REST deny rules or the tagging", async () => {
-  const token = keyOf("sam");
   const headers = { "x-memory-tags": "project:repo" };
-  for (const who of [HEAD_KEY, token]) {
+  for (const who of [HEAD_KEY]) {
     assert.equal((await call("/v1/default/banks/sam/%6Demories", { token: who, method: "DELETE" })).status, 403, "%6Demories");
     assert.equal((await call("/v1/default/banks/sam/%6d%65mories", { token: who, method: "DELETE" })).status, 403, "two escapes");
     assert.equal((await call("/v1/default/banks/sam//memories", { token: who, method: "DELETE" })).status, 403, "//memories");
@@ -291,15 +193,6 @@ test("an encoded, doubled or empty path segment cannot slip past the REST deny r
   assert.deepEqual(seen[2].body.tags, ["x", "project:repo"]);
   await call("/mcp/s%61m/", { body: rpc("recall", {}) });
   assert.equal(seen[3].url, "/mcp/sam/");
-});
-
-test("a memory key cannot invalidate or restore a memory, only edit its tags", async () => {
-  const token = keyOf("sam");
-  const before = seen.length;
-  assert.equal((await call("/v1/default/banks/sam/memories/m1", { token, method: "PATCH", body: { state: "invalidated", reason: "x" } })).status, 403);
-  assert.equal((await call("/v1/default/banks/other/memories/m1", { token, method: "PATCH", body: { state: "invalidated" } })).status, 403);
-  assert.equal(seen.length, before);
-  assert.equal((await call("/v1/default/banks/sam/memories/m1", { token, method: "PATCH", body: { tags: ["x"] } })).status, 200);
 });
 
 test("a write body is parsed as JSON and tagged whatever its content-type says; unparsable is 400", async () => {
@@ -350,15 +243,12 @@ test("REST retain (POST .../memories) gets the caller's tags on every item", asy
   assert.equal(seen[0].headers.authorization, `Bearer ${HINDSIGHT_KEY}`);
 });
 
-test("a token that is no memory key, a revoked one, no key at all and a wrong key are 401", async () => {
-  const { key, token } = createKey({ dir: keysDir, bank: "sam", name: "gone", now: clock });
-  assert.equal((await call("/mcp/sam/", { token, body: rpc("recall", {}) })).status, 200);
-  seen.length = 0;
-  assert.equal((await call(`/keys/sam/${key.id}`, { method: "DELETE" })).status, 204);
-  assert.equal((await call("/mcp/sam/", { token, body: rpc("recall", {}) })).status, 401);
+test("an `mk_` key of the retired store, no key at all and a wrong key are 401", async () => {
+  assert.equal((await call("/mcp/sam/", { token: `mk_${"a".repeat(64)}`, body: rpc("recall", {}) })).status, 401, "the retired mk_ key is nobody's");
   assert.equal((await call("/mcp/sam/", { token: null, body: rpc("recall", {}) })).status, 401);
   assert.equal((await call("/mcp/sam/", { token: "x".repeat(40), body: rpc("recall", {}) })).status, 401);
   assert.equal((await call("/mcp/sam/", { token: "0".repeat(64), body: rpc("recall", {}) })).status, 401, "a run token of the old shape is nobody's");
+  assert.equal((await call("/keys/sam", { method: "GET" })).status, 404, "the key store's route is gone");
   assert.equal(seen.length, 0);
 });
 
@@ -400,7 +290,7 @@ for (const shape of ["json", "sse"]) {
 test("Hindsight not answering is 502, not a hang", async () => {
   await new Promise((resolve) => { fake.close(resolve); fake.closeAllConnections(); });
   fake = await startFake();
-  const dead = await startGate({ port: 0, hindsightUrl: "http://127.0.0.1:1", hindsightKey: HINDSIGHT_KEY, headKey: HEAD_KEY, keysDir });
+  const dead = await startGate({ port: 0, hindsightUrl: "http://127.0.0.1:1", hindsightKey: HINDSIGHT_KEY, headKey: HEAD_KEY });
   const res = await new Promise((resolve) => request({ host: "127.0.0.1", port: dead.port, path: "/mcp/sam/", method: "GET", headers: { authorization: `Bearer ${HEAD_KEY}` } }, (r) => { r.resume(); resolve(r.statusCode); }).end());
   await dead.close();
   assert.equal(res, 502);
@@ -461,7 +351,7 @@ const rpcAs = (agent, name, args, id = 1) => ({ jsonrpc: "2.0", id, method: "too
 /** `body` through a gate that knows two voices: the chat voice (no client) and a voice that works for `acme`; any other agent is no voice of a tenant that has a client voice. */
 async function throughVoiceGate(run) {
   const voices = (agent) => ({ agent_chat: [], agent_acme: ["client:acme"] })[agent] ?? null;
-  const own = await startGate({ port: 0, hindsightUrl: `http://127.0.0.1:${fake.address().port}`, hindsightKey: HINDSIGHT_KEY, headKey: HEAD_KEY, keysDir, now: () => clock, voices });
+  const own = await startGate({ port: 0, hindsightUrl: `http://127.0.0.1:${fake.address().port}`, hindsightKey: HINDSIGHT_KEY, headKey: HEAD_KEY, now: () => clock, voices });
   const saved = gate;
   gate = own;
   try {
@@ -516,15 +406,6 @@ test("a write by an agent that is no voice of a tenant with a client voice is re
     const read = await call("/mcp/sam/", { body: rpcAs("agent_unknown", "recall", { query: "q" }) });
     assert.equal(read.status, 200);
     assert.equal(seen.length, 1);
-    assert.ok(!JSON.stringify(seen[0].body).includes(AGENT_META));
-  });
-});
-
-test("a memory key's calls keep their own tags (none): the agent a call names is dropped, never a voice's", async () => {
-  await throughVoiceGate(async () => {
-    const token = keyOf("sam");
-    await call("/mcp/sam/", { token, body: rpcAs("agent_acme", "retain", { content: "a" }) });
-    assert.equal(seen[0].body.params.arguments.tags, undefined, "a memory key's call is not given the client's tag it names");
     assert.ok(!JSON.stringify(seen[0].body).includes(AGENT_META));
   });
 });

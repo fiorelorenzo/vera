@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
-import { ChevronDown, Info, Pencil, PowerOff, Trash2 } from 'lucide-react';
+import { ChevronDown, Pencil, PowerOff, Trash2 } from 'lucide-react';
 import { Button, Input, StatusBadge } from '@librechat/client';
 import { LOOK as SHARED } from '~/components/Status/vocabulary';
 import type { Look } from '~/components/Status/vocabulary';
@@ -38,7 +38,6 @@ const LOOK: Record<MachineState, Look> = {
   new: SHARED.waiting,
   attention: SHARED.failed,
   revoked: { tone: 'warning', icon: PowerOff },
-  'memory-only': { tone: 'neutral', icon: Info },
 };
 
 const STATE_WORD = {
@@ -47,7 +46,6 @@ const STATE_WORD = {
   new: 'com_machines_state_new',
   attention: 'com_machines_state_attention',
   revoked: 'com_machines_state_revoked',
-  'memory-only': 'com_machines_state_memory_only',
 } as const satisfies Record<MachineState, string>;
 
 const FLAG_WORD = {
@@ -104,11 +102,6 @@ export function ReceivesText({ machine }: { machine: Pick<Machine, 'receives'> }
 /** What is configured on each agent the machine found: a row per agent, a column per thing the machine can receive. */
 export function AgentTable({ machine }: { machine: Machine }) {
   const localize = useLocalize();
-  if (machine.memoryOnly) {
-    return (
-      <p className="text-text-secondary text-sm">{localize('com_machines_memory_only_note')}</p>
-    );
-  }
   if (machine.agents.length === 0) {
     return <p className="text-text-secondary text-sm">{localize('com_machines_no_agents')}</p>;
   }
@@ -286,7 +279,7 @@ function Details({
   const when = (iso: string | null) =>
     iso ? formatAgo(iso, lang) : localize('com_machines_never');
   const gaps = agentGaps(machine);
-  const active = !machine.memoryOnly && machineState(machine) !== 'revoked';
+  const active = machineState(machine) !== 'revoked';
 
   return (
     <div data-testid={`machine-details-${machine.id}`} className={cn('flex flex-col gap-4', ENTER)}>
@@ -305,9 +298,7 @@ function Details({
             <Fact label={localize('com_machines_receives')}>
               <ReceivesText machine={machine} />
             </Fact>
-            {machine.memoryOnly ? null : (
-              <Fact label={localize('com_machines_last_sync')}>{when(machine.lastSyncAt)}</Fact>
-            )}
+            <Fact label={localize('com_machines_last_sync')}>{when(machine.lastSyncAt)}</Fact>
             <Fact label={localize('com_machines_last_seen')}>{when(machine.lastSeenAt)}</Fact>
             <Fact label={localize('com_machines_connected')}>
               {formatDay(machine.createdAt, lang)}
@@ -495,8 +486,7 @@ function RemoveDialog({
 
 /**
  * One machine: its name with the system and the day it was connected, its state in colour, icon and words with when, the agents it found as
- * chips, what it receives, and Details, which opens what is configured per agent. A memory key that was never completed says so and offers
- * the connection (`onComplete`).
+ * chips, what it receives, and Details, which opens what is configured per agent.
  */
 export function MachineRow({
   machine,
@@ -505,7 +495,6 @@ export function MachineRow({
   rules,
   open,
   onToggle,
-  onComplete,
   owner,
 }: {
   machine: Machine;
@@ -515,7 +504,6 @@ export function MachineRow({
   rules: MachinesAnswer['rules'];
   open: boolean;
   onToggle: () => void;
-  onComplete?: () => void;
   /**
    * An administrator's list of everyone's machines: whose it is, as a mark and a name (`null` for a person the head no longer has). The row
    * then has an owner and its client's version and no Details: what a machine holds and wrote is its person's to read, and the actions are theirs.
@@ -529,8 +517,7 @@ export function MachineRow({
   const look = LOOK[state];
   const day = formatDay(machine.createdAt, lang);
   let meta = localize('com_machines_meta_connected', { date: day });
-  if (machine.memoryOnly) meta = localize('com_machines_meta_key', { date: day });
-  else if (machine.os) meta = localize('com_machines_meta_os', { os: machine.os, date: day });
+  if (machine.os) meta = localize('com_machines_meta_os', { os: machine.os, date: day });
   const note = (() => {
     switch (state) {
       case 'synced':
@@ -625,9 +612,7 @@ export function MachineRow({
           <AgentChips agents={machine.agents} />
         ) : (
           <span className="text-text-secondary text-xs">
-            {localize(
-              machine.memoryOnly ? 'com_machines_agents_unknown' : 'com_machines_agents_none',
-            )}
+            {localize('com_machines_agents_none')}
           </span>
         )}
       </Cell>
@@ -635,16 +620,6 @@ export function MachineRow({
         <ReceivesText machine={machine} />
       </Cell>
       <Cell actions layout="row">
-        {onComplete ? (
-          <Button
-            type="button"
-            className="min-h-11"
-            data-testid={`machine-complete-${machine.id}`}
-            onClick={onComplete}
-          >
-            {localize('com_machines_complete')}
-          </Button>
-        ) : null}
         <Button
           type="button"
           variant="outline"
@@ -670,7 +645,7 @@ export function MachineRow({
           subject={machine.name}
           testId={`machine-menu-${machine.id}`}
           items={[
-            ...(machine.memoryOnly || state === 'revoked'
+            ...(state === 'revoked'
               ? []
               : [
                   {

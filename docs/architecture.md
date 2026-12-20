@@ -93,7 +93,7 @@ A tenant with `features.browser` off has no browser profiles and every call answ
 | `src/browsers/index.mjs` with `docker.mjs`, `token.mjs`, `for-tenant.mjs` | the `docker` CLI (one browser container per voice from `deploy/browser-container/Dockerfile`, an internal network and an egress sidecar), and the container's own front over loopback HTTP; a browser's bearer is an HMAC of the master secret | `docker` |
 | `src/services/escalation` | the gate store; the browser profiles object for handoffs (list, up, handoff, handoff end) | neutral |
 | `src/services/browser-broker/profile-broker.mjs` | a profiles object given by its constructor | neutral |
-| `src/services/memory-gate` | Hindsight's HTTP and MCP endpoints and the people's memory keys | neutral |
+| `src/services/memory-gate` | Hindsight's HTTP and MCP endpoints | neutral |
 | `src/services/budget-guard`, `src/providers` | the subscription proxy's readings and the spend ledger | neutral |
 | `src/render/sync-agents.mjs` | `tenant.yaml` and the head's HTTP API | neutral |
 | `src/cli` | `docker compose`, the proxy's and tunnel's own HTTP endpoints | neutral |

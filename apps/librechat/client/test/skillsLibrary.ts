@@ -35,7 +35,6 @@ export const machine = (over: Partial<Machine> = {}): Machine => ({
   agents: [],
   receives: ALL,
   keyPrefix: 'vm_1a2b3c4d',
-  memoryOnly: false,
   revokedAt: null,
   skills: null,
   revision: null,
@@ -109,9 +108,8 @@ export function makeWorld(over: Partial<World> = {}): World {
       machines: [
         machine(),
         machine({ id: 'portatile', name: 'portatile', keyPrefix: 'vm_9f8e7d6c' }),
-        machine({ id: 'memory-0123abcd', name: 'mac', memoryOnly: true }),
+        machine({ id: 'old-box', name: 'mac', revokedAt: iso(MIN) }),
       ],
-      memoryKeysAvailable: true,
       remotePath: '/api/machines/remote',
       rules: { openProposals: 1, currentRevision: 'rev' },
     },

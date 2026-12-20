@@ -84,7 +84,7 @@ src/
     notify/         the push sender and the chat poster the other services share (`web-push.mjs`, `push-routing.mjs`, `librechat-say.mjs`); not a service of its own
     browser-broker/ the profile broker in front of Chrome (docs/servers/browser.md)
     browser-live/   the live reader behind the head's browser panel (`features.browserPanel`, off by default)
-    memory-gate/    the memory gate (`gate.mjs`, memory keys, the model relay Hindsight reaches its model through) and Hindsight's compose and banks
+    memory-gate/    the memory gate (`gate.mjs`, the model relay Hindsight reaches its model through) and Hindsight's compose and banks
                     (`hindsight-compose.mjs`, `banks.mjs`, docs/servers/hindsight.md)
     secrets-broker/ the one reader of a machine key's value, which it hands out only as a lease bound to a paired machine or a sandbox job, bounded in time and revocable
                     (`features.settings`; docs/servers/secrets-broker.md); a job uses one through `vera-lease` (`deploy/lease`, in the sandbox image)
@@ -351,16 +351,14 @@ which also reads each account's windows for that area's account rows and the bud
 agent of that person reads and writes (the chat voice, every client voice, every coding agent), and one group bank per
 installation, `team-memory` (`memory: group`). Every mount is single-bank: no tool takes a `bank_id`, and the multi-bank
 `/mcp/` endpoint is never mounted. Every agent reaches Hindsight only through the memory gate (`src/services/memory-gate/gate.mjs`), which
-holds the real key; the head presents `MEMORY_GATE_KEY` and the bank the head filled for the verified user, a person's own coding agents on any machine present a memory key they made on
-the memory page (`src/services/memory-gate/memory-keys.mjs`, reached through the head's `/api/memory/remote`, which relays nothing else; a connected machine's key (`vm_`) is checked by the head, which relays as itself with the person's bank and a `machine:<id>` tag, `docs/head/machines.md`, "Machines: pairing and the relay"), and the gate adds the caller's tags to every write in code, never by a
+holds the real key; the head presents `MEMORY_GATE_KEY` and the bank the head filled for the verified user, a person's own coding agents on any machine reach it through a connected machine's key (`vm_`), which the head checks and then relays as itself with the person's bank and a `machine:<id>` tag (`docs/head/machines.md`, "Machines: pairing and the relay"), so the gate knows one caller, the head, and holds no key store; and the gate adds the caller's tags to every write in code, never by a
 prompt. A write to the group archive goes through the approval card only (the group server's write tools are in `approval.ask`;
 saying yes in the chat approves nothing), and only a voice's group mount reaches the group archive. That every agent of a person reads all of that person's
 archive, a client voice included, is an accepted, documented risk of the design (`docs/servers/hindsight.md`): do not put per-client walls
 back. The head's memory page (`/memory`) reads both archives with `TENANT_MEMORY_URL`,
 `TENANT_GROUP_MEMORY_URL` and `TENANT_MEMORY_API_KEY`, which `render-env` writes from `tenant.yaml`, never by an argument from the
 browser, and every request it makes to Hindsight is a `GET` (`docs/head/memory.md`, "The memory page"), except removing a memory: an invalidation,
-`PATCH /memories/<id>` with `state: invalidated` (`valid` restores it), never a delete, which the gate takes from the head's key only (a run token or a memory key is
-403). Its other write is the cleanup of the
+`PATCH /memories/<id>` with `state: invalidated` (`valid` restores it), never a delete, which the gate takes from the head's key, the only one it has. Its other write is the cleanup of the
 person's own archive, which it asks the memory gate for (`TENANT_MEMORY_CLEANUP_URL`, `MEMORY_GATE_KEY`): the gate runs the
 cleanup (`src/services/memory-gate/cleanup.mjs`) on the schedule of `memory.cleanup` and on that request, and it invalidates facts, never deletes
 them; its merge step asks the memory model which facts state the same thing and stores one new memory for them before invalidating them

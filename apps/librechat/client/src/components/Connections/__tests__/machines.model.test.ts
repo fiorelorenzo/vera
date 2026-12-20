@@ -26,7 +26,6 @@ const machine = (over: Partial<Machine> = {}): Machine => ({
   agents: [{ name: 'omp', configured: ALL }],
   receives: ALL,
   keyPrefix: 'vm_1a2b3c4d',
-  memoryOnly: false,
   revokedAt: null,
   skills: null,
   revision: null,
@@ -84,16 +83,11 @@ describe('machineState', () => {
     expect(receivedFlags(ALL)).toEqual(['memory', 'skills', 'rules', 'connectors']);
   });
 
-  it('is memory only for a memory key, whatever else it says', () => {
-    expect(machineState(machine({ memoryOnly: true, lastSyncAt: null }), NOW)).toBe('memory-only');
-  });
-
-  it('is revoked once the key was refused, over every other state but memory only', () => {
+  it('is revoked once the key was refused, over every other state', () => {
     const revokedAt = iso(60_000);
     expect(machineState(machine({ revokedAt }), NOW)).toBe('revoked');
     expect(machineState(machine({ revokedAt, lastSyncAt: null }), NOW)).toBe('revoked');
     expect(machineState(machine({ revokedAt, lastSyncAt: iso(3 * DAY_MS) }), NOW)).toBe('revoked');
-    expect(machineState(machine({ revokedAt, memoryOnly: true }), NOW)).toBe('memory-only');
   });
 });
 

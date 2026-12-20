@@ -17,7 +17,7 @@ export type Directory = {
 
 /**
  * The names the Skills page speaks in: the voices (the Connections state's, else the ids the library lists) and the person's machines
- * (a memory-only key is not one yet, a disconnected one is gone). Read once for every row, the audience box and the rules view.
+ * (a disconnected one is gone). Read once for every row, the audience box and the rules view.
  */
 export function useDirectory(): Directory {
   const { i18n } = useTranslation();
@@ -39,7 +39,7 @@ export function useDirectory(): Directory {
     const voices =
       labels.length > 0 ? labels : (library.data?.voices ?? []).map((id) => ({ id, label: id }));
     const machineList = (machines.data?.machines ?? [])
-      .filter((machine) => !machine.memoryOnly && machine.revokedAt == null)
+      .filter((machine) => machine.revokedAt == null)
       .map((machine) => ({ id: machine.id, name: machine.name }));
     return {
       ready,
