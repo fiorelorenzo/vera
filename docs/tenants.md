@@ -151,7 +151,7 @@ auth: { kind: email-only }                                    # accounts are mad
 auth: { kind: oidc, provider: google, allowedDomains: [example.com] }   # company sign-in
 ```
 
-`email-only` is a head whose people each get a password from an administrator's link. `oidc` is company sign-in through one OpenID Connect provider ([sign-in.md](sign-in.md) has the setup of each): the head hides the email form, a person signs in through the provider's button and is created at their first sign-in, and only an address on `allowedDomains` may (an address an administrator invited is let in while it is listed in a role, [multi-user.md](multi-user.md)). The fields:
+`email-only` is a head whose people each get a password from an administrator's link. `oidc` is company sign-in through one OpenID Connect provider ([sign-in.md](sign-in.md) has the setup of each): the head hides the email form, a person signs in through the provider's button and is created at their first sign-in, and only an address on `allowedDomains` that a role lists may under the default `joinPolicy: roster` (every address of the domain under `domain`; an address an administrator invited is let in while it is listed in a role, [multi-user.md](multi-user.md)). The fields:
 
 | Field | Meaning |
 | --- | --- |
@@ -159,6 +159,7 @@ auth: { kind: oidc, provider: google, allowedDomains: [example.com] }   # compan
 | `issuer` | `generic` only: the provider's https address, the one its discovery document is under |
 | `tenantId` | `entra` only: the directory (tenant) id, a GUID (not a domain: Entra's discovery document names the GUID as its issuer) |
 | `allowedDomains` | at least one email domain; the owner's domain must be one |
+| `joinPolicy` | `roster` (the default) or `domain`: under `roster` only an address a role lists (or the owner, or an invited one) may sign in; under `domain` every address of `allowedDomains` may, as `access.member` ([sign-in.md](sign-in.md), "Who may join") |
 | `label` | the button's text, in the head's default language; unset, "Sign in with Google" (the provider's name) in that language |
 | `emailClaim` | the claim the account's email is read from, and the only one: a login whose token lacks it is refused. Unset, the head's own order (`email`, `preferred_username`, `upn`) |
 

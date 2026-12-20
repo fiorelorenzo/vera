@@ -2018,6 +2018,83 @@ describe('setupOpenId', () => {
       expect(details).toEqual({ message: 'Access ended' });
     });
 
+    describe('company sign-in join policy (auth.joinPolicy)', () => {
+      const ACCESS = (joinPolicy, members = []) =>
+        JSON.stringify({
+          owner: 'owner@example.com',
+          joinPolicy,
+          member: { grants: [], voices: ['*'], connectors: ['*'] },
+          roles: [{ name: 'Support', members, grants: [], voices: ['*'] }],
+        });
+      const withAccess = (value) => {
+        process.env.TENANT_ACCESS = value;
+      };
+      afterEach(() => {
+        delete process.env.TENANT_ACCESS;
+      });
+      beforeEach(() => {
+        jwtDecode.mockReturnValue({
+          roles: ['requiredRole', 'BASIC-USER'],
+          permissions: ['not-admin'],
+        });
+      });
+
+      it('under roster refuses an unlisted address of the domain, creating nothing', async () => {
+        withAccess(ACCESS('roster', ['someone.else@example.com']));
+
+        const { user, details } = await validate(tokenset);
+
+        expect(user).toBe(false);
+        expect(details).toEqual({ message: 'JOIN_NOT_LISTED' });
+        expect(createUserIfAbsent).not.toHaveBeenCalled();
+      });
+
+      it('under roster lets a listed address in', async () => {
+        withAccess(ACCESS('roster', ['Test@Example.com']));
+
+        const { user } = await validate(tokenset);
+
+        expect(user.email).toBe('test@example.com');
+        expect(createUserIfAbsent).toHaveBeenCalled();
+      });
+
+      it('under roster lets the owner in without a role', async () => {
+        withAccess(ACCESS('roster').replace('owner@example.com', 'test@example.com'));
+
+        const { user } = await validate(tokenset);
+
+        expect(user.email).toBe('test@example.com');
+      });
+
+      it('under domain lets an unlisted address of the domain in, as before', async () => {
+        withAccess(ACCESS('domain'));
+
+        const { user } = await validate(tokenset);
+
+        expect(user.email).toBe('test@example.com');
+      });
+
+      it('refuses everyone but an invited address when TENANT_ACCESS cannot be read', async () => {
+        withAccess('{not json');
+
+        const { user, details } = await validate(tokenset);
+
+        expect(user).toBe(false);
+        expect(details).toEqual({ message: 'JOIN_NOT_LISTED' });
+        expect(createUserIfAbsent).not.toHaveBeenCalled();
+      });
+
+      it('under roster still refuses an address outside the domain, with the domain refusal', async () => {
+        withAccess(ACCESS('roster', ['test@example.com']));
+        isEmailDomainAllowed.mockReturnValue(false);
+
+        const { user, details } = await validate(tokenset);
+
+        expect(user).toBe(false);
+        expect(details).toEqual({ message: 'Email domain not allowed' });
+      });
+    });
+
     it('re-enforces login policy after role sync changes the role of a user without a tenant', async () => {
       const existingUser = {
         _id: 'existingDeploymentUserId',

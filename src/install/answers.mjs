@@ -36,6 +36,7 @@ const FLAGS = {
   "--oidc-client-secret-file": "oidcClientSecretFile",
   "--oidc-label": "oidcLabel",
   "--allowed-domain": "allowedDomain",
+  "--join-policy": "joinPolicy",
 };
 const SWITCHES = { "--yes": "yes", "-y": "yes", "--dry-run": "dryRun", "--skip-up": "skipUp", "--no-memory": "noMemory", "--help": "help", "-h": "help" };
 
@@ -65,6 +66,7 @@ export const INSTALL_USAGE = `usage: veractl install [options]
   --oidc-client-id-file <f>  file holding the OAuth client's id; or OIDC_CLIENT_ID; else left to Settings
   --oidc-client-secret-file <f>   file holding the OAuth client's secret; or OIDC_CLIENT_SECRET; else left to Settings
   --allowed-domain <domain>  an email domain whose accounts may sign in (repeatable, at least one); the admin's domain must be one
+  --join-policy <p>          roster | domain: who may join (default roster: only people a role lists; domain: everyone of the allowed domains)
   --oidc-label <text>        the sign-in button's text (default: "Sign in with <provider>" in the head's language)
   --chat-model <id>          the chat voice's model id (default claude-opus-5); --titles-model for titles (default claude-sonnet-5)
   --id <id>                  tenant id (default vera)
@@ -149,12 +151,13 @@ export function answersFromOptions({ opts, browserHosts }, env, readFile) {
             ...(opts.oidcIssuer ? { issuer: opts.oidcIssuer } : {}),
             ...(opts.oidcTenantId ? { tenantId: opts.oidcTenantId } : {}),
             allowedDomains: opts.allowedDomains ?? [],
+            ...(opts.joinPolicy ? { joinPolicy: opts.joinPolicy } : {}),
             ...(opts.oidcLabel ? { label: opts.oidcLabel } : {}),
           },
         }
       : {}),
   };
-  if (!oidc && (opts.allowedDomains || opts.oidcIssuer || opts.oidcTenantId || opts.oidcLabel || opts.oidcClientIdFile || opts.oidcClientSecretFile)) {
+  if (!oidc && (opts.allowedDomains || opts.joinPolicy || opts.oidcIssuer || opts.oidcTenantId || opts.oidcLabel || opts.oidcClientIdFile || opts.oidcClientSecretFile)) {
     throw new UsageError("the --oidc-* and --allowed-domain options need --auth oidc");
   }
   const missing = [];

@@ -630,6 +630,12 @@ test("auth.kind oidc loads for each provider, with the fields of that provider",
   assert.equal(loadOidc(oidcExample({ provider: "generic", issuer: "https://idp.example.com/realms/acme" })).auth.issuer, "https://idp.example.com/realms/acme");
 });
 
+test("auth.joinPolicy defaults to roster, accepts domain, and refuses anything else", () => {
+  assert.equal(loadOidc(oidcExample()).auth.joinPolicy, "roster");
+  assert.equal(loadOidc(oidcExample({ joinPolicy: "domain" })).auth.joinPolicy, "domain");
+  assert.throws(() => loadOidc(oidcExample({ joinPolicy: "open" })), /joinPolicy/);
+});
+
 test("auth.kind oidc refuses what the provider cannot take, naming the field", () => {
   assert.throws(() => loadOidc(oidcExample({ provider: "generic" })), /auth\.issuer: provider "generic" needs issuer/);
   assert.throws(() => loadOidc(oidcExample({ provider: "generic", issuer: "http://idp.example.com" })), /auth\.issuer: "http:\/\/idp\.example\.com" must be an https address/);

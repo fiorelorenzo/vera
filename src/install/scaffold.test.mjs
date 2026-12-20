@@ -212,7 +212,7 @@ const oidc = { kind: "oidc", provider: "google", allowedDomains: ["vera.example.
 
 test("an install with company sign-in builds a tenant the schema loads: the provider block, the three credentials with their recipes, and no owner id until they sign in", () => {
   const tenant = load({ ...base, auth: oidc });
-  assert.deepEqual(tenant.auth, { kind: "oidc", provider: "google", allowedDomains: ["vera.example.test"] });
+  assert.deepEqual(tenant.auth, { kind: "oidc", provider: "google", allowedDomains: ["vera.example.test"], joinPolicy: "roster" });
   assert.equal(tenant.access.owner, "admin@vera.example.test");
   assert.equal(tenant.access.ownerUserId, undefined, "bound when the owner has signed in (veractl auth bind-owner)");
   const recipes = Object.fromEntries(credentialPlan(tenant).map((c) => [c.ref, c.recipe]));
@@ -230,6 +230,8 @@ test("the provider's own fields reach the tenant: an Entra directory, a generic 
 
 test("the sign-in answers are checked with the others, each problem naming the answer", () => {
   assert.deepEqual(checkAnswers({ ...base, auth: oidc }), []);
+  assert.match(checkAnswers({ ...base, auth: { ...oidc, joinPolicy: "everyone" } }).join(";"), /--join-policy must be roster or domain/);
+  assert.deepEqual(checkAnswers({ ...base, auth: { ...oidc, joinPolicy: "domain" } }), []);
   assert.match(checkAnswers({ ...base, auth: { ...oidc, allowedDomains: [] } }).join(";"), /at least one allowed email domain/);
   assert.match(checkAnswers({ ...base, auth: { ...oidc, allowedDomains: ["nodot"] } }).join(";"), /"nodot" is not an email domain/);
   assert.match(checkAnswers({ ...base, auth: { ...oidc, allowedDomains: ["other.example.test"] } }).join(";"), /domain must be one of the allowed domains/);

@@ -24,6 +24,8 @@ export type InviteState = {
   lifetimeHours: Record<LinkKind, number>;
   /** People sign in with a password here (`email-only`); with Google there is no password to reset. */
   passwords: boolean;
+  /** Company sign-in only: who may join (`auth.joinPolicy`); null where people have passwords. */
+  joinPolicy: 'domain' | 'roster' | null;
 };
 
 export type MadeLink = {
@@ -74,17 +76,21 @@ export function linkProblemKey(error: unknown): TranslationKeys {
   return `com_tenant_settings_people_link_error_${known ?? 'failed'}` as TranslationKeys;
 }
 
-/** What a person's row offers: the first link of an account that does not exist yet, or a reset for one that does (with a password). */
+/**
+ * What a person's row offers: the first link of an account that does not exist yet, or a reset for one that does (with a password).
+ * With company sign-in there is no link and no password: a listed person with no account is `waiting` for their first sign-in, which
+ * is what makes the account, and one who has signed in has nothing to offer.
+ */
 export function rowAction(
   email: string,
   state: InviteState | undefined,
-): { kind: LinkKind; pending: PendingLink | null } | null {
+): { kind: LinkKind; pending: PendingLink | null } | { kind: 'waiting'; pending: null } | null {
   if (!state) {
     return null;
   }
   const hasAccount = state.accounts.includes(email.toLowerCase());
-  if (hasAccount && !state.passwords) {
-    return null;
+  if (!state.passwords) {
+    return hasAccount ? null : { kind: 'waiting', pending: null };
   }
   const kind: LinkKind = hasAccount ? 'reset' : 'invite';
   const pending =

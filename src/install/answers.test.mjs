@@ -71,9 +71,9 @@ test("--no-memory is a switch that turns memory off whatever the preset says", (
 });
 
 test("--auth oidc: the provider, its domains and its client become the sign-in answers; the client comes only from a file or the environment", () => {
-  const argv = ["--domain", "a.example.test", "--admin-email", "ada@example.test", "--auth", "oidc", "--oidc-provider", "entra", "--oidc-tenant-id", "11111111-2222-3333-4444-555555555555", "--allowed-domain", "example.test", "--allowed-domain", "example.org", "--oidc-client-id-file", "/ci", "--oidc-label", "Entra"];
+  const argv = ["--domain", "a.example.test", "--admin-email", "ada@example.test", "--auth", "oidc", "--oidc-provider", "entra", "--oidc-tenant-id", "11111111-2222-3333-4444-555555555555", "--allowed-domain", "example.test", "--allowed-domain", "example.org", "--oidc-client-id-file", "/ci", "--join-policy", "domain", "--oidc-label", "Entra"];
   const parsed = answersFromOptions(parseInstallArgs(argv, {}), { OIDC_CLIENT_SECRET: "from-env" }, (p) => ({ "/ci": "the-client-id\n" })[p]);
-  assert.deepEqual(parsed.answers.auth, { kind: "oidc", provider: "entra", tenantId: "11111111-2222-3333-4444-555555555555", allowedDomains: ["example.test", "example.org"], label: "Entra" });
+  assert.deepEqual(parsed.answers.auth, { kind: "oidc", provider: "entra", tenantId: "11111111-2222-3333-4444-555555555555", allowedDomains: ["example.test", "example.org"], joinPolicy: "domain", label: "Entra" });
   assert.deepEqual(parsed.secrets, { oidcClientId: "the-client-id", oidcClientSecret: "from-env" });
   assert.doesNotThrow(() => requireComplete(parsed));
   assert.throws(() => parseInstallArgs(["--oidc-client-secret", "x"], {}), /unknown option/, "there is no flag that takes the secret itself");
