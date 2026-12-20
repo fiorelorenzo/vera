@@ -23,8 +23,9 @@ export function EndAccessDialog({ open, onClose, email, roleName, onJob }: Props
   const t = useLocalize();
   const end = useEndAccess();
   const told = useRef<string | null>(null);
-  const job = end.data?.settings?.job;
   const failure = end.error ? endAccessFailure(end.error) : null;
+  // The roster change may have been applied even when a clean-up step failed: the area follows its job either way.
+  const job = end.data?.settings?.job ?? failure?.job;
 
   // The area follows the render the roster change starts, once, however many times the answer is read.
   useEffect(() => {

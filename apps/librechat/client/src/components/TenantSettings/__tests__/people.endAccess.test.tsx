@@ -135,6 +135,30 @@ describe('ending a person’s access', () => {
     expect(screen.queryByRole('button', { name: 'Remove access now' })).toBeNull();
   });
 
+  it('tells the area about the roster job even when a clean-up step failed, and says so', async () => {
+    mockPost.mockRejectedValue({
+      response: {
+        status: 500,
+        data: { code: 'incomplete', ended: true, settings: { job: { id: 'job-9' } } },
+      },
+    });
+    const onJob = jest.fn();
+    open(jest.fn(), onJob);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove access now' }));
+    expect(await screen.findByText(/clean-up step failed/)).toBeTruthy();
+    await waitFor(() => expect(onJob).toHaveBeenCalledWith('job-9'));
+  });
+
+  it('tells the administrator to add another inbox sender when the last one cannot be handed over', async () => {
+    mockPost.mockRejectedValue({
+      response: { status: 409, data: { code: 'last_sender', ended: true } },
+    });
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove access now' }));
+    expect(await screen.findByText(/Add another inbox sender or record the owner id/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Finish removing' })).toBeTruthy();
+  });
+
   it('words a refusal and keeps the question open', async () => {
     mockPost.mockRejectedValue({ response: { status: 403, data: { code: 'beyond' } } });
     open();
@@ -175,5 +199,11 @@ describe('what the head answered', () => {
       'com_tenant_settings_people_end_error_failed',
     );
     expect(endAccessProblemKey('owner', true)).toBe('com_tenant_settings_people_end_error_half');
+    expect(endAccessProblemKey('last_sender', true)).toBe(
+      'com_tenant_settings_people_end_error_last_sender',
+    );
+    expect(
+      endAccessFailure({ response: { data: { ended: true, settings: { job: { id: 'j' } } } } }).job,
+    ).toEqual({ id: 'j' });
   });
 });

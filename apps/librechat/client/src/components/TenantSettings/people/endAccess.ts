@@ -19,10 +19,19 @@ export type EndAccessResult = {
 const URL_OF = () => `${apiBaseUrl()}/api/tenant/people/end-access`;
 
 /** What a failed answer said: the refusal's `code`, and whether the person is already locked out although the file was not changed. */
-export function endAccessFailure(error: unknown): { code: string | undefined; ended: boolean } {
-  const data = (error as { response?: { data?: { code?: string; ended?: boolean } } } | null)
-    ?.response?.data;
-  return { code: data?.code, ended: data?.ended === true };
+export function endAccessFailure(error: unknown): {
+  code: string | undefined;
+  ended: boolean;
+  job: Job | undefined;
+} {
+  const data = (
+    error as {
+      response?: {
+        data?: { code?: string; ended?: boolean; settings?: { job?: Job } };
+      };
+    } | null
+  )?.response?.data;
+  return { code: data?.code, ended: data?.ended === true, job: data?.settings?.job };
 }
 
 export function useEndAccess() {
@@ -43,6 +52,9 @@ const CODES = ['forbidden', 'owner', 'beyond', 'self', 'not_listed'] as const;
 
 /** The key of the sentence for what the head refused with, or the general one. */
 export function endAccessProblemKey(code: string | undefined, ended: boolean): TranslationKeys {
+  if (ended && code === 'last_sender') {
+    return 'com_tenant_settings_people_end_error_last_sender' as TranslationKeys;
+  }
   if (ended) {
     return (
       code === 'incomplete'

@@ -244,6 +244,7 @@ describe('/api/tenant/people', () => {
         userId: 'u1',
         machines: 0,
         failures: ['push'],
+        settings: { unchanged: false, job: { id: 'job-1' } },
       });
       const res = await post().expect(500);
       expect(res.body).toEqual({
@@ -251,6 +252,7 @@ describe('/api/tenant/people', () => {
         ended: true,
         email: 'sue@example.com',
         failures: ['push'],
+        settings: { unchanged: false, job: { id: 'job-1' } },
       });
     });
 

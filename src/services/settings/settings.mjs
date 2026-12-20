@@ -860,7 +860,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
         else {
           // The last sender stays, but no longer names the person or delivers into their account: it delivers to the owner.
           const ownerId = now.tenant.access?.ownerUserId;
-          if (!ownerId) throw new ChangeError("this person's inbox sender is the only one and no owner id is recorded to hand it to: add another inbox sender to the tenant file first", { code: "conflict", status: 409 });
+          if (!ownerId) throw new ChangeError("this person's inbox sender is the only one and no owner id is recorded to hand it to: add another inbox sender to the tenant file first", { code: "last_sender", status: 409 });
           senders.forEach((sender, index) => {
             ops.push({ op: "unset", path: ["inbox", "senders", index, "email"] });
             ops.push({ op: "set", path: ["inbox", "senders", index, "userId"], value: ownerId });

@@ -122,6 +122,6 @@ test("when the person's sender is the last one, it stays without their address a
 test("when the person's sender is the last one and the owner has no recorded id, it is refused in words and nothing is written", async (t) => {
   const { s } = await setup(t, (text) => withPeople(text).replace(FIRST_SENDER, ""));
   const before = await s.store.head();
-  await rejects(s.settings.endAccess(MANAGER, { email: SUE.email }), { status: 409, match: /add another inbox sender/ });
+  await assert.rejects(s.settings.endAccess(MANAGER, { email: SUE.email }), (err) => err.code === "last_sender" && err.status === 409 && /add another inbox sender/.test(err.message));
   assert.equal(await s.store.head(), before);
 });

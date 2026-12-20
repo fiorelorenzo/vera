@@ -151,9 +151,13 @@ router.post('/end-access', express.json({ limit: '2kb' }), async (req, res) => {
     }
     if (done.failures?.length > 0) {
       // Locked out, but a step after the mark failed: the page offers Finish removing, which repeats every step.
-      return res
-        .status(500)
-        .json({ code: 'incomplete', ended: true, email: done.email, failures: done.failures });
+      return res.status(500).json({
+        code: 'incomplete',
+        ended: true,
+        email: done.email,
+        failures: done.failures,
+        settings,
+      });
     }
     return res.json({ ended: true, email: done.email, machines: done.machines, settings });
   } catch (error) {
