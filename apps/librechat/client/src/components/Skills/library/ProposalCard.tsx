@@ -89,8 +89,10 @@ function ToolFixCard({
         {proposal.patch}
       </pre>
       <h4 className="text-text-secondary mt-3 text-xs">{localize('com_skills_tool_fix_change')}</h4>
-      <p className="text-text-primary mt-1 text-sm break-words">{proposal.change}</p>
-      <p className="text-text-secondary mt-3 text-xs">{localize('com_skills_tool_fix_note')}</p>
+      <p className="text-text-primary mt-1 max-w-prose text-sm break-words">{proposal.change}</p>
+      <p className="text-text-secondary mt-3 max-w-prose text-xs">
+        {localize('com_skills_tool_fix_note')}
+      </p>
       {error ? (
         <div className="mt-3">
           <Callout tone="error">
