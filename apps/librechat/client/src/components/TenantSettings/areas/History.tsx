@@ -46,7 +46,7 @@ const ROW = cn(
 const LEDGER = 'overflow-hidden rounded-lg border border-border-light';
 
 /** Whether a change was made outside Settings (a hand edit, or a commit of the files that is not a Settings change): it is labelled as such. */
-const SETTINGS_KINDS = ['change', 'undo', 'import'];
+const SETTINGS_KINDS = ['change', 'undo', 'import', 'access'];
 const madeByHand = (entry: HistoryEntry) => !SETTINGS_KINDS.includes(entry.kind);
 
 /** Undoing a change is asked in a dialog that names it; nothing is undone from the menu itself. */
@@ -138,7 +138,7 @@ function HistoryRow({
   const who = byHand
     ? localize('com_tenant_settings_history_by_hand')
     : entry.author.name || entry.author.email;
-  const undoable = canUndo && !entry.undone && entry.kind !== 'snapshot';
+  const undoable = canUndo && !entry.undone && entry.kind !== 'snapshot' && entry.kind !== 'access';
   return (
     <div role="row" className={ROW}>
       <div role="cell" className="col-start-1 row-start-1 min-w-0 md:col-start-2">

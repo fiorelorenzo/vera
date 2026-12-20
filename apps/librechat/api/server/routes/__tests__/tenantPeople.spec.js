@@ -36,6 +36,11 @@ jest.mock('@librechat/data-schemas', () => ({
   logger: { warn: jest.fn(), error: jest.fn(), info: jest.fn(), debug: jest.fn() },
 }));
 
+const mockEnd = jest.fn();
+jest.mock('~/server/services/tenantEndAccess', () => ({
+  defaultEndAccess: () => ({ end: (...args) => mockEnd(...args) }),
+}));
+
 const router = require('../tenantPeople');
 
 const app = express();
@@ -179,6 +184,77 @@ describe('/api/tenant/people', () => {
       expect(values.filter((v) => v === 7)).toHaveLength(2);
       expect(values.filter((v) => v === null)).toHaveLength(1);
       expect(JSON.stringify(res.body)).not.toContain('secret');
+    });
+  });
+  describe('POST /end-access', () => {
+    const SETTINGS = {
+      TENANT_SETTINGS_URL: 'http://127.0.0.1:9000',
+      TENANT_SETTINGS_API_KEY: 'k'.repeat(40),
+    };
+    const post = (body = { email: 'sue@example.com' }) =>
+      request(app).post('/api/tenant/people/end-access').send(body);
+
+    beforeEach(() => {
+      Object.assign(process.env, SETTINGS);
+      mockEnd.mockReset();
+      mockEnd.mockResolvedValue({ ok: true, email: 'sue@example.com', userId: 'u1', machines: 1 });
+      global.fetch = jest.fn(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ unchanged: false, job: { id: 'job-1' } }),
+      }));
+    });
+
+    it('needs a session and the Settings service', async () => {
+      mockUser = null;
+      await post().expect(401);
+      mockUser = OWNER;
+      delete process.env.TENANT_SETTINGS_URL;
+      await post().expect(404);
+      expect(mockEnd).not.toHaveBeenCalled();
+    });
+
+    it('locks the person out first, then asks the Settings service to change the file as the caller', async () => {
+      const res = await post({ email: 'Sue@Example.com' }).expect(200);
+
+      expect(mockEnd).toHaveBeenCalledWith({ actor: OWNER, email: 'Sue@Example.com' });
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+      const [url, init] = global.fetch.mock.calls[0];
+      expect(url).toBe('http://127.0.0.1:9000/v1/people/end-access');
+      expect(init.headers.authorization).toBe(`Bearer ${SETTINGS.TENANT_SETTINGS_API_KEY}`);
+      expect(JSON.parse(init.body)).toEqual({ email: 'sue@example.com' });
+      expect(res.body).toMatchObject({
+        ended: true,
+        email: 'sue@example.com',
+        settings: { job: { id: 'job-1' } },
+      });
+    });
+
+    it('answers a refusal as it is, and never reaches the Settings service', async () => {
+      mockEnd.mockResolvedValue({ ok: false, status: 403, code: 'owner' });
+      const res = await post({ email: OWNER.email }).expect(403);
+      expect(res.body).toEqual({ code: 'owner' });
+      expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    it('says the person is already locked out when the file could not be changed, so the page can finish it', async () => {
+      global.fetch = jest.fn(async () => ({
+        ok: false,
+        status: 409,
+        json: async () => ({ code: 'conflict' }),
+      }));
+      const refused = await post().expect(409);
+      expect(refused.body).toEqual({ code: 'conflict', ended: true, email: 'sue@example.com' });
+
+      global.fetch = jest.fn(async () => {
+        throw new Error('connect ECONNREFUSED');
+      });
+      const down = await post().expect(502);
+      expect(down.body).toEqual({
+        code: 'settings_unreachable',
+        ended: true,
+        email: 'sue@example.com',
+      });
     });
   });
 });

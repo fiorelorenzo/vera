@@ -74,13 +74,19 @@ const passwordsOn = () => isEnabled(process.env.ALLOW_EMAIL_LOGIN);
  *   createUser: (data: object) => Promise<{ _id: unknown }>,
  *   roleExists: (name: string) => Promise<boolean>,
  *   deleteAllUserSessions: (query: { userId: unknown }) => Promise<unknown>,
+ *   updateUser?: (userId: unknown, update: object) => Promise<unknown>,
  *   now?: () => number,
- * }} deps
+ * }} deps `updateUser` writes an account through the head's own method, which also drops the cached document; a spec lets it fall back to a plain update.
  */
 function createInvites(deps) {
   const { Token, User, createUser, roleExists, deleteAllUserSessions } = deps;
   const now = deps.now ?? Date.now;
   const Invited = () => deps.Invited ?? invitedModel();
+  const updateAccount =
+    deps.updateUser ?? ((userId, update) => User.updateOne({ _id: userId }, { $set: update }));
+
+  /** Adding a person again lifts the end of their access (`tenantEndAccess.js`); the account, its records and its id are the ones they had. */
+  const LIFT = Object.freeze({ accessEndedAt: null, accessEndedBy: null });
 
   /** The pending record for a token, or null: unknown, used and expired are one answer. */
   const claimable = (token) =>
@@ -122,20 +128,21 @@ function createInvites(deps) {
     if (!allowed.ok) {
       return failure(403, allowed.reason);
     }
-    const account = await User.findOne({ email }, '_id provider').lean();
+    const account = await User.findOne({ email }, '_id provider accessEndedAt').lean();
+    const ended = account?.accessEndedAt != null;
     const role = rosterRoleOf(email);
     if (kind === 'invite') {
       if (!role) {
         return failure(409, 'no_role');
       }
-      if (account) {
+      if (account && !ended) {
         return failure(409, 'has_account');
       }
     } else {
       if (!passwordsOn()) {
         return failure(400, 'passwords_off');
       }
-      if (!account) {
+      if (!account || ended) {
         return failure(404, 'no_account');
       }
       if ((account.provider ?? 'local') !== 'local') {
@@ -161,6 +168,10 @@ function createInvites(deps) {
         { email, expiresAt, invitedBy: String(actor?.id ?? actor?._id ?? '') },
         { upsert: true, new: true },
       );
+      // Company sign-in has no password to set at the link: the invite is the moment the person is added again.
+      if (ended) {
+        await updateAccount(account._id, LIFT);
+      }
     }
     logger.info(
       `[tenant/invites] ${kind} link made for ${email} by ${String(actor?.id ?? actor?._id ?? '')}`,
@@ -176,8 +187,9 @@ function createInvites(deps) {
       return failure(404, 'invalid_link');
     }
     const kind = kindOf(record);
-    const account = await User.findOne({ email: record.email }, '_id').lean();
-    if ((kind === 'invite' && account) || (kind === 'reset' && !account)) {
+    const account = await User.findOne({ email: record.email }, '_id accessEndedAt').lean();
+    const live = account && account.accessEndedAt == null;
+    if ((kind === 'invite' && live) || (kind === 'reset' && !live)) {
       return failure(404, 'invalid_link');
     }
     const role = kind === 'invite' ? rosterRoleOf(record.email) : null;
@@ -245,8 +257,12 @@ function createInvites(deps) {
     try {
       const hash = bcrypt.hashSync(password, bcrypt.genSaltSync(10));
       if (kind === 'reset') {
-        const account = await User.findOne({ email }, '_id provider').lean();
-        if (!account || (account.provider ?? 'local') !== 'local') {
+        const account = await User.findOne({ email }, '_id provider accessEndedAt').lean();
+        if (
+          !account ||
+          account.accessEndedAt != null ||
+          (account.provider ?? 'local') !== 'local'
+        ) {
           return failure(404, 'invalid_link');
         }
         await User.updateOne({ _id: account._id }, { $set: { password: hash } });
@@ -255,8 +271,24 @@ function createInvites(deps) {
         return { ok: true, kind, userId: account._id, email };
       }
       const role = rosterRoleOf(email);
-      if (!role || (await User.exists({ email }))) {
+      const earlier = await User.findOne({ email }, '_id accessEndedAt').lean();
+      if (!role || (earlier && earlier.accessEndedAt == null)) {
         return failure(404, 'invalid_link');
+      }
+      if (earlier) {
+        // The person is added again: the same account (and so their records) with the password they just chose, the role the file gives now, and
+        // every credential of the time before retired by the new cutoff.
+        const stamp = new Date(now());
+        await updateAccount(earlier._id, {
+          ...LIFT,
+          password: hash,
+          role: await headRoleOf(role),
+          emailVerified: true,
+          credentialsChangedAt: stamp,
+        });
+        await deleteAllUserSessions({ userId: earlier._id });
+        logger.info(`[tenant/invites] invite used for ${email} (access restored)`);
+        return { ok: true, kind, userId: earlier._id, email };
       }
       const given =
         typeof name === 'string' ? name.trim().replace(/\s+/g, ' ').slice(0, NAME_MAX) : '';
@@ -309,7 +341,9 @@ function createInvites(deps) {
       .map(normalizeEmail)
       .filter((email) => email !== '');
     const accounts =
-      listed.length > 0 ? await User.find({ email: { $in: listed } }, 'email').lean() : [];
+      listed.length > 0
+        ? await User.find({ email: { $in: listed }, accessEndedAt: null }, 'email').lean()
+        : [];
     return {
       ok: true,
       pending,
@@ -353,7 +387,14 @@ function createInvites(deps) {
     return record.expiresAt.getTime() > now() || Boolean(await User.exists({ email: address }));
   }
 
-  return { mint, inspect, redeem, list, revoke, isInvitedAddress };
+  /** Drops what lets an address in by an invitation: its pending links and, under company sign-in, its authorisation. Run when access is ended. */
+  async function forget(rawEmail) {
+    const email = normalizeEmail(rawEmail);
+    await Token.deleteMany({ email, type: { $in: Object.values(TYPES) } });
+    await Invited().deleteOne({ email });
+  }
+
+  return { mint, inspect, redeem, list, revoke, forget, isInvitedAddress };
 }
 
 let shared;
@@ -367,6 +408,8 @@ function defaultInvites() {
       User: mongoose.models.User,
       roleExists: async (name) => (await models.getRoleByName(name, '_id')) != null,
       deleteAllUserSessions: (query) => models.deleteAllUserSessions(query),
+      updateUser: (userId, update) =>
+        models.updateUser(userId, update, {}, { preserveExpiresAt: true }),
       createUser: async (data) => {
         const appConfig = await getAppConfig({});
         return models.createUser(data, appConfig?.balance, true, true);

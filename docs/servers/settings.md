@@ -383,6 +383,7 @@ every `/v1` call.
 | `GET /v1/tools` | per server, its tools and each one's cost in the eager budget (from the tenant's `tool-costs.json`), plus LibreChat's own two; read only |
 | `GET /v1/schema` | the tenant JSON Schema (`tenantJsonSchema()`) with `x-vera.{label,help,group,restart,services,editable,capability}` on every property |
 | `POST /v1/changes` | `{ ops, files, credentials, expectedRevision, note }`: ops are `{op: set\|unset\|append, path, value}`; a stale `expectedRevision` is a 409 |
+| `POST /v1/people/end-access` | `{ email }`, `users.manage`: the file's half of ending a person's access, asked by the head's `POST /api/tenant/people/end-access` once it has locked the person out (not in the head's proxy list). One change of kind `access`, made as the caller, subject "Access ended: <address>": the address leaves every `roles[].members` and the inbox senders that deliver to it (the last sender stays without the address). Refused for the owner, the caller and anyone who holds more than the caller; `{ unchanged: true }` when nothing lists the person any more. Audit action `access.end`. History shows it without an Undo (`docs/multi-user.md`, "Ending a person's access") |
 | `PUT /v1/credentials/:ref` | `{ value }` |
 | `DELETE /v1/credentials/:ref` | removes the value and the entry |
 | `POST /v1/undo` | `{ commit, expectedRevision }` |

@@ -858,3 +858,25 @@ test("TENANT_GROUP_MEMORY_URL is written only when a group memory server exists"
   assert.doesNotMatch(text, /TENANT_GROUP_MEMORY_URL/);
   assert.match(text, /^TENANT_MEMORY_URL=/m);
 });
+
+// How long a person stays signed in is the head's refresh token lifetime (LOR-1465): an installation setting, 30 days when unset, in milliseconds.
+test("access.sessionDays sets the refresh token lifetime; unset it is 30 days", () => {
+  const tenant = fixtureTenant();
+  assert.equal(envLine(renderEnv(tenant), "REFRESH_TOKEN_EXPIRY"), String(30 * 24 * 60 * 60 * 1000));
+  const week = { ...tenant, access: { ...tenant.access, sessionDays: 7 } };
+  assert.equal(envLine(renderEnv(week), "REFRESH_TOKEN_EXPIRY"), String(7 * 24 * 60 * 60 * 1000));
+});
+
+test("access.sessionDays is a whole number of days from 1 to 365", () => {
+  const dir = mkdtempSync(join(tmpdir(), "render-env-session-"));
+  try {
+    const text = readFileSync(join(HERE, "..", "tenant", "tenant.homebase.fixture.yaml"), "utf8");
+    for (const [days, ok] of [[1, true], [365, true], [0, false], [366, false], [1.5, false]]) {
+      writeFileSync(join(dir, "tenant.yaml"), text.replace("access:\n  owner: sam@example.com\n", `access:\n  owner: sam@example.com\n  sessionDays: ${days}\n`));
+      if (ok) assert.equal(loadTenant(dir).access.sessionDays, days);
+      else assert.throws(() => loadTenant(dir), /sessionDays/);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

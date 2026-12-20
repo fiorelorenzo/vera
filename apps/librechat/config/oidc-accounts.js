@@ -20,15 +20,12 @@
  */
 const path = require('path');
 const mongoose = require('mongoose');
-const {
-  hashSecret,
-  createPasswordResetUpdate,
-  restampRetirementCutoff,
-} = require('@librechat/api');
+const { hashSecret, createPasswordResetUpdate } = require('@librechat/api');
 const { createModels, createMethods } = require('@librechat/data-schemas');
 const { User, Session, Passkey, Agent } = createModels(mongoose);
 require('module-alias')({ base: path.resolve(__dirname, '..', 'api') });
 const getLogStores = require('~/cache/getLogStores');
+const { retireCredentials } = require('../api/server/services/retireCredentials');
 const connect = require('./connect');
 
 const RESULT_PREFIX = 'VERA_RESULT ';
@@ -38,36 +35,6 @@ const normalize = (email) =>
   String(email ?? '')
     .trim()
     .toLowerCase();
-
-/**
- * Retires what an account's earlier credentials made, in the order `reset-password.js` does: passkeys and refresh sessions first (they could mint tokens after the
- * stamp), then the cutoff re-dated, then the cached document evicted. The credential is already changed, so every step runs and the first failure is raised.
- *
- * @param {{ Session: any, Passkey: any, methods: any }} deps
- * @param {string} userId
- * @param {Date} stampedAt the `credentialsChangedAt` the credential write carried
- */
-async function retireCredentials({ Session, Passkey, methods }, userId, stampedAt) {
-  let failure;
-  for (const step of [
-    () => Passkey.deleteMany({ user: userId }),
-    () => Session.deleteMany({ user: userId }),
-    () =>
-      restampRetirementCutoff('credentialsChangedAt', userId, stampedAt, (cutoff, expectedState) =>
-        methods.updateUser(userId, cutoff, expectedState, { preserveExpiresAt: true }),
-      ),
-    () => methods.awaitAuthUserDocEviction(userId),
-  ]) {
-    try {
-      await step();
-    } catch (err) {
-      failure ??= err;
-    }
-  }
-  if (failure) {
-    throw failure;
-  }
-}
 
 /**
  * @param {{ User: any, Session: any, Passkey: any, methods: any }} deps

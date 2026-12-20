@@ -250,8 +250,11 @@ async function listAllMachines() {
 
 /** The person's session as `{ id, email }`, from the database, for the gate's bank (the owner's is the bare identity). */
 async function userRecord(userId) {
-  const found = await User.findById(userId).select('email').lean();
-  return found ? { id: String(found._id), email: found.email } : null;
+  const found = await User.findById(userId).select('email accessEndedAt').lean();
+  /** A person whose access was ended has no machine either: the key stops answering with the sessions. */
+  return found && found.accessEndedAt == null
+    ? { id: String(found._id), email: found.email }
+    : null;
 }
 
 // ----- the person's machines ---------------------------------------------------------------------------------------------------------
@@ -689,6 +692,19 @@ async function authenticateKey(key, { allowRevoked = false } = {}) {
 }
 
 /**
+ * Ends every live key of a person (their machines stay listed, as revoked, for the cleanup report). Run when an administrator ends the person's
+ * access (`tenantEndAccess.js`): a machine's key reaches the memory, skills, browsers, connectors and secrets as the person, with no session.
+ * @returns {Promise<number>} how many machines were revoked
+ */
+async function revokeAllMachines(userId) {
+  const { modifiedCount } = await Machine.updateMany(
+    { user: String(userId), revokedAt: null },
+    { $set: { revokedAt: new Date() } },
+  );
+  return modifiedCount ?? 0;
+}
+
+/**
  * Whether the machine still has a live key: its record exists and is not revoked. A stream that stays open is asked again, since removing
  * or disconnecting the machine must end it.
  */
@@ -846,6 +862,7 @@ module.exports = {
   decideRequest,
   pollPairing,
   authenticateKey,
+  revokeAllMachines,
   machineExists,
   recordStatus,
   findMachine,

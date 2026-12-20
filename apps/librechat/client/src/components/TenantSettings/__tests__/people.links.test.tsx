@@ -130,6 +130,7 @@ describe('a person row in a role', () => {
         onChange={jest.fn()}
         onAddPerson={jest.fn()}
         onLink={onLink}
+        onEndAccess={jest.fn()}
         language="en"
         invites={state({ accounts: ['old@example.com'] })}
       />,

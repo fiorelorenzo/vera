@@ -5,6 +5,7 @@ import type { Staged } from '../ops';
 import type { Path } from '../types';
 import { card, DANGER } from '../ui';
 import { rowAction } from './invites';
+import { ownerOf } from './ops';
 import type { InviteState, LinkKind } from './invites';
 import { GrantsPicker, SectionsPicker, StoredReach, VoicePickerToggle } from './Pickers';
 import type { PickOption } from '../ui';
@@ -93,6 +94,7 @@ export function RoleCard({
   onAddPerson,
   invites,
   onLink,
+  onEndAccess,
   language,
   ...p
 }: CardProps & {
@@ -101,6 +103,8 @@ export function RoleCard({
   /** What the head says about links; a row offers one once it is known. */
   invites?: InviteState;
   onLink: (email: string, kind: LinkKind, role: string) => void;
+  /** Asks to end a person's access completely: the area opens its own confirmation. */
+  onEndAccess: (email: string, role: string) => void;
   language: string;
 }) {
   const t = useLocalize();
@@ -247,6 +251,18 @@ export function RoleCard({
                         onClick={() => setAsking(email)}
                       >
                         {t('com_tenant_settings_people_member_remove')}
+                      </Button>
+                    )}
+                    {asking === email || known === ownerOf(p.config) ? null : (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className={DANGER}
+                        disabled={!p.canManage}
+                        aria-label={t('com_tenant_settings_people_end_label', { email })}
+                        onClick={() => onEndAccess(email, name)}
+                      >
+                        {t('com_tenant_settings_people_end_button')}
                       </Button>
                     )}
                   </span>

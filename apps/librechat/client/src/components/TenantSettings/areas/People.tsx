@@ -9,6 +9,7 @@ import { AddPersonDialog } from '../people/AddPersonDialog';
 import { AddRoleDialog } from '../people/AddRoleDialog';
 import { useInvites } from '../people/invites';
 import type { LinkKind } from '../people/invites';
+import { EndAccessDialog } from '../people/EndAccessDialog';
 import { LinkDialog } from '../people/LinkDialog';
 import { browsersWithoutOwner, ownerOf } from '../people/ops';
 import { agentsModeOf } from '../voices/AgentsChoice';
@@ -26,6 +27,9 @@ const CLOSED: Dialog = { n: 0, open: false, role: null };
 /** A link being made for a person already listed: who, which kind, and the role they are in. */
 type LinkTarget = { n: number; open: boolean; email: string; kind: LinkKind; role: string };
 const NO_LINK: LinkTarget = { n: 0, open: false, email: '', kind: 'invite', role: '' };
+/** Ending a person's access: who, and the role they are in. */
+type EndTarget = { n: number; open: boolean; email: string; role: string };
+const NO_END: EndTarget = { n: 0, open: false, email: '', role: '' };
 
 /**
  * Users and roles: the owner, each role with its people and what it may do and reach, what everyone else may do, and
@@ -41,6 +45,7 @@ export default function People(p: AreaProps) {
   const [person, setPerson] = useState<Dialog>(CLOSED);
   const [role, setRole] = useState<Dialog>(CLOSED);
   const [link, setLink] = useState<LinkTarget>(NO_LINK);
+  const [ending, setEnding] = useState<EndTarget>(NO_END);
   const { i18n } = useTranslation();
   const invites = useInvites(canManage).data;
   const profiles = usePeopleProfiles(true);
@@ -145,6 +150,9 @@ export default function People(p: AreaProps) {
                 onLink={(email, kind, roleName) =>
                   setLink((d) => ({ n: d.n + 1, open: true, email, kind, role: roleName }))
                 }
+                onEndAccess={(email, roleName) =>
+                  setEnding((d) => ({ n: d.n + 1, open: true, email, role: roleName }))
+                }
                 {...cardProps}
               />
             ))}
@@ -198,6 +206,15 @@ export default function People(p: AreaProps) {
             lang={p.lang}
             onChange={p.onChange}
           />
+          <Field
+            id="people-session-days"
+            node={nodeAt(p.schema, ['access', 'sessionDays'])}
+            path={['access', 'sessionDays']}
+            config={config}
+            staged={p.staged}
+            lang={p.lang}
+            onChange={p.onChange}
+          />
         </fieldset>
       </Disclosure>
 
@@ -222,6 +239,14 @@ export default function People(p: AreaProps) {
         roleName={link.role}
         state={invites}
         language={i18n.language}
+      />
+      <EndAccessDialog
+        key={`end-${ending.n}`}
+        open={ending.open}
+        onClose={() => setEnding((d) => ({ ...d, open: false }))}
+        email={ending.email}
+        roleName={ending.role}
+        onJob={p.onJob}
       />
       <AddRoleDialog
         key={`role-${role.n}`}

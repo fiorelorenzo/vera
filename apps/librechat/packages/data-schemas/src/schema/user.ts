@@ -136,6 +136,19 @@ const userSchema: Schema<IUser> = new Schema<IUser>(
     credentialsChangedAt: {
       type: Date,
     },
+    /**
+     * TENANT-ONLY. Set when an administrator ended the person's access (`docs/multi-user.md`, "Ending a person's
+     * access"): every sign-in kind and every bearer is refused while it is set, and adding the person again clears it.
+     */
+    accessEndedAt: {
+      type: Date,
+      default: null,
+    },
+    /** TENANT-ONLY. The id of the administrator who ended the access. */
+    accessEndedBy: {
+      type: String,
+      default: null,
+    },
     twoFactorAcknowledgementNonceHash: {
       type: String,
       select: false,

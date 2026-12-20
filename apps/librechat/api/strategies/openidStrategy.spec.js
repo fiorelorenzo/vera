@@ -1971,6 +1971,35 @@ describe('setupOpenId', () => {
       expect(details).toEqual({ message: 'Email domain not allowed' });
     });
 
+    it('refuses the company sign-in of a person whose access an administrator ended, before anything else about them is read', async () => {
+      const existingUser = {
+        _id: 'endedUserId',
+        provider: 'openid',
+        email: tokenset.claims().email,
+        openidId: tokenset.claims().sub,
+        username: 'endeduser',
+        name: 'Ended User',
+        role: 'USER',
+        accessEndedAt: new Date(),
+      };
+      findUser.mockImplementation(async (query) => {
+        if (query.openidId === tokenset.claims().sub || query.email === tokenset.claims().email) {
+          return existingUser;
+        }
+        return null;
+      });
+      jwtDecode.mockReturnValue({
+        roles: ['requiredRole', 'BASIC-USER'],
+        permissions: ['not-admin'],
+      });
+
+      const { user, details } = await validate(tokenset);
+
+      expect(user).toBe(false);
+      expect(details).toEqual({ message: 'Access ended' });
+      expect(resolveAppConfigForUser).not.toHaveBeenCalled();
+    });
+
     it('re-enforces login policy after role sync changes the role of a user without a tenant', async () => {
       const existingUser = {
         _id: 'existingDeploymentUserId',

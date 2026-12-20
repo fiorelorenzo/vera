@@ -10,6 +10,7 @@ const {
 } = require('@librechat/api');
 const { getUserById, updateUser } = require('~/models');
 const getLogStores = require('~/cache/getLogStores');
+const { ACCESS_ENDED_MESSAGE, isAccessEnded } = require('~/server/services/accessEnded');
 
 const AGENT_TRIGGER_ADMISSION_PATHS = ['/api/agents/chat/agents', '/api/agents/chat/steer/deliver'];
 
@@ -51,6 +52,10 @@ const jwtLogin = () =>
             message: 'Account deletion is in progress',
             code: 'ACCOUNT_DELETION_IN_PROGRESS',
           });
+          return;
+        }
+        if (user && isAccessEnded(user)) {
+          done(null, false, { message: ACCESS_ENDED_MESSAGE, code: 'ACCESS_ENDED' });
           return;
         }
         if (user) {
