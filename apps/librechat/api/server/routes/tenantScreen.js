@@ -10,7 +10,7 @@
  *                                             `{ ticket, wsPath, expiresInMs }`, not open -> 404 `{ code: 'no-handoff' }`.
  *   GET  /api/tenant/screen/:profile/ws       WebSocket (`?ticket=`, subprotocol `binary`), see `attachUpgrade`.
  *   POST /api/tenant/screen/:profile/done     session auth. The person's "I am done": `{ closed, reason? }`.
- *   POST /api/tenant/screen/:profile/timing   session auth. The page's own account of how long a take-control took, step by step,
+ *   POST /api/tenant/screen/:profile/timing   session auth and a signable identity, like the others. The page's own account of how long a take-control took, step by step,
  *                                             written to the log as one line (`live in N ms`) and nothing else: it is how the time
  *                                             a person waits for the screen is measured. 204.
  *
@@ -107,7 +107,7 @@ const TIMING_STEPS = ['grantedMs', 'socketMs', 'connectedMs', 'frameMs'];
 /** A take-control that lasted longer than this is not one this reports (the page's own deadlines are far shorter). */
 const MAX_TIMING_MS = 10 * 60 * 1000;
 
-router.post('/:profile/timing', requireJwtAuth, (req, res) => {
+router.post('/:profile/timing', requireJwtAuth, requireIdentity('escalation'), (req, res) => {
   const body = req.body ?? {};
   const valid =
     typeof body.started === 'boolean' &&
@@ -119,7 +119,7 @@ router.post('/:profile/timing', requireJwtAuth, (req, res) => {
   }
   const steps = TIMING_STEPS.map((step) => `${step.slice(0, -2)} ${body[step]}`).join(', ');
   logger.info(
-    `[tenant/screen] ${req.params.profile} live in ${body.frameMs} ms (${body.started ? 'handoff started' : 'handoff already open'}; ${steps})`,
+    `[tenant/screen] ${req.params.profile} live in ${body.frameMs} ms (${body.started ? 'handoff started' : 'handoff already open'}; ${steps}) for user ${req.user?.id}`,
   );
   return res.status(204).end();
 });

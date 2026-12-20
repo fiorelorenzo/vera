@@ -437,7 +437,7 @@ describe('tenant screen: the in-head take-over of a profile', () => {
       const res = await report(timing);
       expect(res.status).toBe(204);
       expect(logger.info).toHaveBeenCalledWith(
-        '[tenant/screen] personal live in 2310 ms (handoff started; granted 1800, socket 1850, connected 1900, frame 2310)',
+        '[tenant/screen] personal live in 2310 ms (handoff started; granted 1800, socket 1850, connected 1900, frame 2310) for user user-ada',
       );
       expect(upstream.seen.requests).toHaveLength(0);
     });
@@ -458,6 +458,12 @@ describe('tenant screen: the in-head take-over of a profile', () => {
     ])('refuses the report %j and logs nothing', async (body) => {
       const res = await report(body);
       expect(res.status).toBe(400);
+      expect(logger.info).not.toHaveBeenCalled();
+    });
+
+    it('is answered only for a session that can be signed, so no unidentified report is logged', async () => {
+      delete process.env.VERA_IDENTITY_KEY;
+      expect((await report(timing)).status).toBe(401);
       expect(logger.info).not.toHaveBeenCalled();
     });
 

@@ -312,8 +312,12 @@ describe('ScreenView', () => {
     await pass(1000);
     await waitFor(() => expect(MockRFB.instances).toHaveLength(2));
     act(() => MockRFB.instances[1].connect());
-    await firstFrame();
+    // Connected again, first frame not drawn: the loader of the plain box, never the picture of the first take-control.
     expect(screen.getByTestId('screen-view')).toHaveAttribute('data-phase', 'live');
+    expect(screen.queryByTestId('screen-poster')).toBeNull();
+    expect(screen.getByTestId('screen-loading').className).toContain('bg-surface-secondary');
+    await firstFrame();
+    expect(screen.queryByTestId('screen-poster')).toBeNull();
     expect(countOf(TIMING)).toBe(1);
   });
 

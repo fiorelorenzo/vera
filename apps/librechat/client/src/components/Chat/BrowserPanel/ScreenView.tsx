@@ -310,7 +310,8 @@ export default function ScreenView({
   const waiting =
     state.phase === 'starting' || state.phase === 'connecting' || (live && !state.framed);
   const waitingLabel = live ? localize('com_ui_screen_connecting') : status;
-  const showPoster = poster != null && waiting && state.attempt === 0;
+  // Only for the first connection: after a drop the picture is as old as the take-control, and the connect that follows a retry starts from attempt 0 again.
+  const showPoster = poster != null && waiting && state.attempt === 0 && !session.recovered;
   const posterMounted = useLingering(showPoster, POSTER_FADE_MS);
 
   return (

@@ -253,6 +253,8 @@ export function useScreenSession(inputs: ScreenSessionInputs) {
     reason: null,
     attempt: 0,
   });
+  /** The session dropped and is (or was) recovering: what it showed while it first waited is not what it would show again. */
+  const [recovered, setRecovered] = useState(false);
   const [doneBusy, setDoneBusy] = useState(false);
   const [doneError, setDoneError] = useState<string | null>(null);
   const targetRef = useRef<HTMLDivElement>(null);
@@ -307,6 +309,7 @@ export function useScreenSession(inputs: ScreenSessionInputs) {
           return;
         }
         const next = retry + 1;
+        setRecovered(true);
         setState({
           phase: 'connecting',
           framed: false,
@@ -483,6 +486,7 @@ export function useScreenSession(inputs: ScreenSessionInputs) {
     genRef.current += 1;
     teardown();
     setDoneError(null);
+    setRecovered(false);
     void connect(genRef.current, true, 0);
   }, [connect, teardown]);
 
@@ -490,6 +494,7 @@ export function useScreenSession(inputs: ScreenSessionInputs) {
   useEffect(() => {
     releasedRef.current = false;
     genRef.current += 1;
+    setRecovered(false);
     void connect(genRef.current, true, 0);
     return () => {
       // The panel closing (or another profile): the socket and timers go, the handoff is left to its deadline.
@@ -538,5 +543,5 @@ export function useScreenSession(inputs: ScreenSessionInputs) {
     [doneBusy, teardown],
   );
 
-  return { state, targetRef, rfbRef, restart, done, doneBusy, doneError };
+  return { state, recovered, targetRef, rfbRef, restart, done, doneBusy, doneError };
 }
