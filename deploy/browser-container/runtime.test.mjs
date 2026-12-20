@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { createServer as createNetServer } from "node:net";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { hasBinary } from "../test-sandbox/prerequisites.mjs";
@@ -235,7 +235,11 @@ test("handoff after handoff keeps the same tabs: a headed session is never resto
     const want = await settled(3);
     assert.equal(want.length, 3);
     for (let cycle = 1; cycle <= 3; cycle++) {
+      // What a closed headed Chrome leaves behind, and restores from at its next start: planted here so that the headed start has to clear it (it did not double the tabs in every environment measured, but it did in a reviewer's).
+      mkdirSync(join(dir, "Default", "Sessions"), { recursive: true });
+      writeFileSync(join(dir, "Default", "Sessions", "planted"), "x");
       await runtime.toScreen({});
+      assert.equal(existsSync(join(dir, "Default", "Sessions", "planted")), false, `a session left by the last headed Chrome is not there for this one, cycle ${cycle}`);
       await settled(3);
       await new Promise((r) => setTimeout(r, 1500)); // a restored session would be on screen by now
       assert.deepEqual(await mine(), want, `headed, cycle ${cycle}`);
