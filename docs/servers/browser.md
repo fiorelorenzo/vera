@@ -1212,7 +1212,7 @@ Escape, a key the remote page may want). While it is on and the stream is live, 
 `/head/screen/fit` (`screen-fit.mjs`, reached only through `screen-route.mjs`: the caller's own open handoff, the head key, the signed identity; no
 route the model can call). The service gives the profile's Xtigervnc a custom RandR mode of that size (`xrandr --newmode/--addmode/--output`,
 never `--fb`, which leaves the output disconnected) and maximises the Chrome window over its debugging port (`Browser.setWindowBounds`), so the
-remote page is drawn at the viewport's size. **What it changed is recorded first**, in `~/.local/state/agent-escalation/screen-fit/<profile>.json`
+remote page is drawn at the viewport's size. On a container profile the display exists only during the handoff (`docs/servers/browser-container.md`, "The screen a person takes over"): the fit runs after the screen is open, and a display that went with the handoff's end is a display that is gone, so the record is dropped. **What it changed is recorded first**, in `~/.local/state/agent-escalation/screen-fit/<profile>.json`
 (handoff id, display, original mode and window bounds, the modes made), and put back by `POST .../unfit` on leaving full screen, by "I'm done" on
 the person's own handoff, and by the screen route's sweep when the handoff is no longer open or no screen socket has been attached for 8 seconds
 (a reconnect asks again once live). The service also runs `restoreStale` at start, so a restart in the middle never leaves a profile at the

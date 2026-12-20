@@ -469,3 +469,23 @@ test("a child with a call in flight is not stopped by the idle timer", async () 
     m.close();
   }
 });
+
+test("/json/list puts the tab the runtime calls front first, and a screen with no opinion leaves the order as Chrome gave it", async () => {
+  const chrome = await startFakeChrome({ pages: [{ url: "https://a.example/", title: "a" }, { url: "https://b.example/", title: "b" }] });
+  const read = async (screen) => {
+    const front = createFront({ token: TOKEN, cdpUrl: chrome.url, mcp, screen });
+    await new Promise((r) => front.listen(0, "127.0.0.1", r));
+    try {
+      const res = await fetch(`http://127.0.0.1:${front.address().port}/json/list`, { headers: { authorization: `Bearer ${TOKEN}` } });
+      return (await res.json()).map((t) => t.url);
+    } finally {
+      front.close();
+    }
+  };
+  try {
+    assert.deepEqual(await read(null), ["https://a.example/", "https://b.example/"]);
+    assert.deepEqual(await read({ orderTabs: (list) => [...list].reverse() }), ["https://b.example/", "https://a.example/"]);
+  } finally {
+    await chrome.close();
+  }
+});

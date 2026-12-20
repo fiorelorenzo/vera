@@ -45,6 +45,7 @@ import { createServer } from "node:http";
 import { connect } from "node:net";
 import { spawn } from "node:child_process";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+import { createCdp } from "./cdp.mjs";
 
 // The child's lines end at "\n" only, as the MCP SDK frames them. `node:readline` also ends one at U+2028, U+2029 and a bare "\r",
 // which JSON allows inside a string, so a page title or text that held one reached this as two halves that neither parsed, and the
@@ -299,41 +300,9 @@ const callerBase = (req) => ({ host: req.headers.host ?? "localhost", secure: St
 export function createFront({ token, cdpUrl, mcp, screen = null }) {
   if (typeof token !== "string" || token.length < 32) throw new Error("front: the bearer token must be at least 32 characters");
 
-  async function cdpGet(path) {
-    const res = await fetch(`${cdpUrl}${path}`, { signal: AbortSignal.timeout(3000) });
-    if (!res.ok) throw new Error(`CDP ${path} answered ${res.status}`);
-    return res.json();
-  }
-
-  /** One command to the browser over its own websocket: `{ result }` or `{ error }` for what Chrome said; throws when it could not be asked. */
-  async function cdpCall(method, params) {
-    const { webSocketDebuggerUrl } = await cdpGet("/json/version");
-    const ws = new WebSocket(webSocketDebuggerUrl);
-    try {
-      await new Promise((resolve, reject) => {
-        ws.onopen = resolve;
-        ws.onerror = () => reject(new Error("could not open the browser's debugging socket"));
-      });
-      return await new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error(`${method} timed out`)), CDP_CALL_MS);
-        ws.onclose = () => reject(new Error("the browser closed the socket"));
-        ws.onmessage = (event) => {
-          let msg;
-          try {
-            msg = JSON.parse(String(event.data));
-          } catch {
-            return;
-          }
-          if (msg.id !== 1) return;
-          clearTimeout(timer);
-          resolve(msg.error ? { error: { message: String(msg.error.message ?? "refused") } } : { result: msg.result ?? {} });
-        };
-        ws.send(JSON.stringify({ id: 1, method, params }));
-      });
-    } finally {
-      ws.close();
-    }
-  }
+  const cdp = createCdp(cdpUrl, { callMs: CDP_CALL_MS });
+  const cdpGet = cdp.get;
+  const cdpCall = cdp.call;
 
   const server = createServer(async (req, res) => {
     const reply = (code, body, headers = {}) => {
@@ -344,6 +313,8 @@ export function createFront({ token, cdpUrl, mcp, screen = null }) {
     const url = new URL(req.url, "http://front.invalid");
     try {
       if (req.method === "GET" && url.pathname === "/health") {
+        // A browser being swapped for the form a handoff needs (runtime.mjs) is not a browser that died: the container must not be taken for dead while it does it.
+        if (screen?.switching?.()) return reply(200, { ok: true });
         try {
           await cdpGet("/json/version");
           return reply(200, { ok: true });
@@ -355,7 +326,8 @@ export function createFront({ token, cdpUrl, mcp, screen = null }) {
         // The open pages' addresses and titles are the person's: the profile's bearer. The answer still carries no websocket address.
         if (!bearerMatches(req.headers.authorization, token)) return reply(401, { error: "unauthorized" });
         try {
-          return reply(200, scrub(await cdpGet(url.pathname)));
+          const answer = await cdpGet(url.pathname);
+          return reply(200, scrub(url.pathname === "/json/list" && screen?.orderTabs ? screen.orderTabs(answer) : answer));
         } catch {
           return reply(503, { error: "browser not answering" });
         }
@@ -414,7 +386,8 @@ export function createFront({ token, cdpUrl, mcp, screen = null }) {
         if (payload === null || typeof payload !== "object") return reply(400, { error: "body is an object" });
         const out = await screen.control(payload);
         // The page a handoff is for: a new tab in front, so the person lands on it. An http(s) page only; a scheme such as file: or chrome: is never opened.
-        if (out.status === 200 && payload.action === "open" && typeof payload.url === "string" && /^https?:\/\/\S+$/.test(payload.url)) {
+        // (With a runtime the swap opened it already, as the front tab, and said so in `navigated`.)
+        if (out.status === 200 && payload.action === "open" && out.body.navigated === undefined && typeof payload.url === "string" && /^https?:\/\/\S+$/.test(payload.url)) {
           out.body.navigated = await cdpCall("Target.createTarget", { url: payload.url }).then((r) => !r.error, () => false);
         }
         return reply(out.status, out.body);
