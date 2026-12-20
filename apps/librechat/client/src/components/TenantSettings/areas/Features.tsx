@@ -31,10 +31,7 @@ export const FEATURE_GROUPS: Array<{
   },
   {
     id: 'browsing',
-    features: [
-      { id: 'browser' },
-      { id: 'browserPanel', needs: ['browser', 'escalation'] },
-    ],
+    features: [{ id: 'browser' }, { id: 'browserPanel', needs: ['browser', 'escalation'] }],
   },
   {
     id: 'memory',
