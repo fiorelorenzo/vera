@@ -237,6 +237,18 @@ A `subscription` provider needs `features.subscriptionProxy` and spends the Clau
 
 A voice whose model is on `anthropic`, `openai` or a plan searches the web with its model's own tool and needs no server. A role that lists `connectors` must list `websearch` for its people to have either.
 
+**EU residency.** `models.residency: eu` declares that prompts must stay in the EU, and the loader refuses the file, with a sentence naming the provider, when any provider could send them out:
+
+| Provider | Refused when |
+| --- | --- |
+| `bedrock` | a model id is not an `eu.` inference profile (a `global.`, `us.` or bare id), the `region` is not an EU AWS region (`eu-west-1`, `eu-central-1`, ...; `eu` alone is not one), or an `inferenceProfileArn` is outside an EU region |
+| `vertex` | the `region` is not `eu` or a `europe-*` location |
+| `anthropic`, `openai`, `google` | always: the vendor API offers no EU pinning here |
+| `subscription` | always: a plan runs wherever the vendor runs it |
+| `openai-compatible` | it has no `residencyAttestation` |
+
+Every service model (`research`, `skills`, `translation`, `titles`, `quickPrompts`, `cards`) and the memory model (`routing.memoryAgent`) is a model of some provider, so a service on a refused provider refuses the file. Web research stays unavailable on such a tenant: only `anthropic`, `openai`, `google` and a plan can search, and all are refused, so leave `services.research` out. `providers[].residencyAttestation` (only on `openai-compatible`) is the operator's written statement of where the endpoint runs and on what terms, for example the contract and the EU region; Vera cannot see that from the file, so it takes the statement, and `veractl doctor` prints a `residency` row listing every provider that rests on one. A Bedrock account should also deny `global.` profiles with an SCP: the file check cannot see the account's policy. Settings shows the field as "Data residency" ("Residenza dei dati").
+
 ### `servers`
 
 A server is a tool endpoint the head can mount. A voice reaches a server only by naming it in its own `servers` list.
