@@ -352,7 +352,7 @@ describe('adding a person ends on their link, made only once the change is appli
 describe('adding a person under company sign-in', () => {
   const config = { roles: [{ name: 'Support', members: [] }], voices: [], servers: [] };
 
-  it('saves them and ends on the wait for their first sign-in, never making a link', async () => {
+  it('saves them, makes the invite that lifts an ended person once applied, shows no link and ends on the wait for their first sign-in', async () => {
     mockGet.mockImplementation(async (url: string) =>
       url.endsWith('/jobs/job-9')
         ? { id: 'job-9', status: 'done', restart: 'sync', message: '' }
@@ -389,6 +389,11 @@ describe('adding a person under company sign-in', () => {
 
     expect(await screen.findByText(/Waiting for first sign-in/)).toBeTruthy();
     expect(screen.getByText(/Their first sign-in/)).toBeTruthy();
-    expect(mockPost.mock.calls.filter(([url]) => String(url).endsWith('/invites'))).toHaveLength(0);
+    await waitFor(() =>
+      expect(mockPost.mock.calls.filter(([url]) => String(url).endsWith('/invites'))).toEqual([
+        ['/api/tenant/invites', { email: 'new@example.com', kind: 'invite' }],
+      ]),
+    );
+    expect(screen.queryByRole('textbox')).toBeNull();
   });
 });

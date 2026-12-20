@@ -460,18 +460,15 @@ const ownerEmail = () => normalizeEmail(tenantAccess()?.owner);
 
 /**
  * Whether company sign-in lets only listed or invited people join (`auth.joinPolicy: roster`, rendered as `joinPolicy` in `TENANT_ACCESS`).
- * Anything else, including a value an older render did not carry, is `domain`: every address of the allowed domain may sign in.
+ * Anything but `domain` is `roster`, a value that cannot be read included: the tenant layer fails closed, so a `TENANT_ACCESS` nobody can parse lists nobody.
  */
-const joinsByRoster = () => tenantActive() && tenantAccess()?.joinPolicy === 'roster';
+const joinsByRoster = () => tenantActive() && tenantAccess()?.joinPolicy !== 'domain';
 
 /** Whether an address may sign in under the roster policy by being listed: the owner, or a member of a declared role. */
 function isListedAddress(email) {
   const wanted = normalizeEmail(email);
   return wanted !== '' && (wanted === ownerEmail() || rosterRoleOf(wanted) !== null);
 }
-
-/** The address a person who was turned away is told to ask: the owner's, or '' when the installation names none. */
-const administratorEmail = () => ownerEmail();
 
 /**
  * The declared role (`roles[].members`) that lists `email`, the first one by the same order `roleAccess` reads, as
@@ -554,5 +551,4 @@ module.exports = {
   mayManagePerson,
   joinsByRoster,
   isListedAddress,
-  administratorEmail,
 };

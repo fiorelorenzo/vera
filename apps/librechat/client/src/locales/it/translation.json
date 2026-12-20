@@ -189,7 +189,6 @@
   "com_auth_error_login_server": "Si è verificato un errore interno del server. Attendi qualche istante e riprova.",
   "com_auth_error_login_unverified": "Il tuo account non è stato verificato. Controlla la tua email per il link di verifica.",
   "com_auth_error_not_listed": "Questo indirizzo non è nell'elenco di questa installazione. Chiedi all'amministratore di aggiungerti.",
-  "com_auth_error_not_listed_contact": "Questo indirizzo non è nell'elenco di questa installazione. Chiedi a {{0}} di aggiungerti.",
   "com_auth_error_oauth_failed": "Autenticazione non riuscita. Controlla il metodo di accesso e riprova.",
   "com_auth_facebook_login": "Continua con Facebook",
   "com_auth_full_name": "Nome completo",

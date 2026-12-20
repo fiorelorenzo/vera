@@ -83,11 +83,10 @@ describe('OpenID OAuth callback helpers', () => {
     );
   });
 
-  it('tells the login page whom to ask when the roster does not list the address, and nothing else from the refusal', () => {
+  it('tells the login page the roster does not list the address, and nothing else from the refusal', () => {
     const { middleware } = createAuthenticator((callback) =>
       callback(null, false, {
         message: JOIN_NOT_LISTED,
-        contact: 'ada@example.com',
         secret: 'not-for-a-url',
       }),
     );
@@ -96,13 +95,13 @@ describe('OpenID OAuth callback helpers', () => {
     middleware(createRequest(), res, createNext());
 
     expect(res.redirect).toHaveBeenCalledWith(
-      'http://client.test/login?redirect=false&error=auth_failed&code=JOIN_NOT_LISTED&contact=ada%40example.com',
+      'http://client.test/login?redirect=false&error=auth_failed&code=JOIN_NOT_LISTED',
     );
   });
 
   it('keeps every other refusal as plain as before', () => {
     const { middleware } = createAuthenticator((callback) =>
-      callback(null, false, { message: 'Email domain not allowed', contact: 'ada@example.com' }),
+      callback(null, false, { message: 'Email domain not allowed', secret: 'not-for-a-url' }),
     );
     const res = createResponse();
 

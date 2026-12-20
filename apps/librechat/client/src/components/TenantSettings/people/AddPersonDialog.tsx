@@ -84,14 +84,15 @@ export function AddPersonDialog({
 
   const close = onClose;
 
-  // The link is made once, when the change has been applied (or at once when there was nothing to apply).
+  // The link is made once, when the change has been applied (or at once when there was nothing to apply). Under company sign-in it is not shown,
+  // but making it is what lifts the end of a person's access when they are added again (`tenantInvites.js`, `mint`).
   useEffect(() => {
-    if (step !== LINK_STEP || asked.current || company) return;
+    if (step !== LINK_STEP || asked.current) return;
     if (jobId === null || job.data?.status === 'done') {
       asked.current = true;
       make.mutate({ email, kind: 'invite' });
     }
-  }, [step, jobId, job.data?.status, email, make, company]);
+  }, [step, jobId, job.data?.status, email, make]);
 
   const canNext = ((): boolean => {
     if (step === 0) {

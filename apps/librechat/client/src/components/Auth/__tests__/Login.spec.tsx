@@ -240,24 +240,8 @@ describe('OAuth rejection redirects', () => {
     expect(window.location.search).not.toContain('redirect=');
   });
 
-  test('names the administrator to ask when the roster refused the address, and clears the query', async () => {
-    enterAt('?redirect=false&error=auth_failed&code=JOIN_NOT_LISTED&contact=ada%40example.com');
-
-    setup();
-
-    await waitFor(() =>
-      expect(mockShowToast).toHaveBeenCalledWith({
-        message:
-          'This address is not on the list for this installation. Ask ada@example.com to add you.',
-        status: 'error',
-      }),
-    );
-    await waitFor(() => expect(window.location.search).not.toContain('contact='));
-    expect(window.location.search).not.toContain('code=');
-  });
-
-  test('shows nothing a link made up: a contact that is not an address falls back to the plain sentence', async () => {
-    enterAt('?error=auth_failed&code=JOIN_NOT_LISTED&contact=Call%20+1%20555%20now');
+  test('tells a person the roster turned away to ask the administrator, shows nothing from the URL, and clears the query', async () => {
+    enterAt('?redirect=false&error=auth_failed&code=JOIN_NOT_LISTED&contact=Call%20+1%20555%20now');
 
     setup();
 
@@ -268,6 +252,7 @@ describe('OAuth rejection redirects', () => {
         status: 'error',
       }),
     );
+    await waitFor(() => expect(window.location.search).not.toContain('code='));
   });
 
   test.each(['toString', 'constructor', 'unmapped_code'])(

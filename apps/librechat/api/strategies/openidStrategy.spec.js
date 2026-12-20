@@ -2039,13 +2039,13 @@ describe('setupOpenId', () => {
         });
       });
 
-      it('under roster refuses an unlisted address of the domain and names the administrator, creating nothing', async () => {
+      it('under roster refuses an unlisted address of the domain, creating nothing', async () => {
         withAccess(ACCESS('roster', ['someone.else@example.com']));
 
         const { user, details } = await validate(tokenset);
 
         expect(user).toBe(false);
-        expect(details).toEqual({ message: 'JOIN_NOT_LISTED', contact: 'owner@example.com' });
+        expect(details).toEqual({ message: 'JOIN_NOT_LISTED' });
         expect(createUserIfAbsent).not.toHaveBeenCalled();
       });
 
@@ -2072,6 +2072,16 @@ describe('setupOpenId', () => {
         const { user } = await validate(tokenset);
 
         expect(user.email).toBe('test@example.com');
+      });
+
+      it('refuses everyone but an invited address when TENANT_ACCESS cannot be read', async () => {
+        withAccess('{not json');
+
+        const { user, details } = await validate(tokenset);
+
+        expect(user).toBe(false);
+        expect(details).toEqual({ message: 'JOIN_NOT_LISTED' });
+        expect(createUserIfAbsent).not.toHaveBeenCalled();
       });
 
       it('under roster still refuses an address outside the domain, with the domain refusal', async () => {

@@ -64,20 +64,10 @@ export type OpenIDCallbackAuthenticatorOptions = AuthFailureRedirectOptions & {
 /** TENANT-ONLY: the code of a refusal because the installation's roster does not list the address (`auth.joinPolicy: roster`). */
 export const JOIN_NOT_LISTED = 'JOIN_NOT_LISTED';
 
-/**
- * What the login page needs to tell a person the roster turned away whom to ask: the code, and the administrator's address when the strategy
- * named one. Nothing else from `info` goes into a URL.
- */
+/** What the login page needs to tell a person the roster turned away: the code. Nothing else from `info` goes into a URL. */
 function joinRefusalQuery(info: unknown): string {
-  const refusal = info as { message?: unknown; contact?: unknown } | null | undefined;
-  if (refusal?.message !== JOIN_NOT_LISTED) {
-    return '';
-  }
-  const contact =
-    typeof refusal.contact === 'string' && refusal.contact !== ''
-      ? `&contact=${encodeURIComponent(refusal.contact)}`
-      : '';
-  return `&code=${JOIN_NOT_LISTED}${contact}`;
+  const refusal = info as { message?: unknown } | null | undefined;
+  return refusal?.message === JOIN_NOT_LISTED ? `&code=${JOIN_NOT_LISTED}` : '';
 }
 
 export function redirectToAuthFailure(

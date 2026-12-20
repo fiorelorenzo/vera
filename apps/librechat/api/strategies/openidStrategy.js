@@ -44,11 +44,7 @@ const {
 const { getAppConfig } = require('~/server/services/Config');
 const getLogStores = require('~/cache/getLogStores');
 const { isInvitedAddress } = require('~/server/services/tenantInvites');
-const {
-  joinsByRoster,
-  isListedAddress,
-  administratorEmail,
-} = require('~/server/services/tenantAccess');
+const { joinsByRoster, isListedAddress } = require('~/server/services/tenantAccess');
 const { isEndedAddress } = require('~/server/services/endedAddresses');
 const { ACCESS_ENDED_MESSAGE, isAccessEnded } = require('~/server/services/accessEnded');
 
@@ -56,7 +52,7 @@ const { ACCESS_ENDED_MESSAGE, isAccessEnded } = require('~/server/services/acces
  * TENANT-ONLY. Whether this address may sign in (`auth.joinPolicy`, `docs/sign-in.md`). An address an administrator invited always may (under `oidc`
  * (company sign-in) an invite lets that account in whatever the allowed domain is, while the address stays in a role). Otherwise it must be on an
  * allowed domain and, under the `roster` policy, listed in a role (or be the owner): an unlisted address of the domain is refused with
- * `JOIN_NOT_LISTED`, which names the administrator. False with no read where there is no tenant layer, which is `domain`.
+ * `JOIN_NOT_LISTED`, which the login page words for the person. False with no read where there is no tenant layer, which is `domain`.
  * @returns {Promise<'ok' | 'domain' | 'not_listed'>}
  */
 async function joinDecision(email, allowedDomains) {
@@ -79,7 +75,7 @@ async function assertMayJoin(email, allowedDomains) {
     logger.error(
       `[OpenID Strategy] Authentication blocked - the address is not on the installation's roster [Identifier: ${email}]`,
     );
-    throw Object.assign(new Error(JOIN_NOT_LISTED), { contact: administratorEmail() });
+    throw new Error(JOIN_NOT_LISTED);
   }
   logger.error(
     `[OpenID Strategy] Authentication blocked - email domain not allowed [Identifier: ${email}]`,
@@ -88,7 +84,7 @@ async function assertMayJoin(email, allowedDomains) {
 }
 
 const UNTRUSTED_EMAIL = 'OPENID_EMAIL_UNTRUSTED';
-/** The refusal of an address the roster does not list (`auth.joinPolicy: roster`); the callback passes it on with the administrator's address. */
+/** The refusal of an address the roster does not list (`auth.joinPolicy: roster`); the callback passes it on to the login page. */
 const JOIN_NOT_LISTED = 'JOIN_NOT_LISTED';
 
 /**
@@ -971,7 +967,7 @@ function createOpenIDCallback(existingUsersOnly) {
       done(null, user);
     } catch (err) {
       if (err.message === JOIN_NOT_LISTED) {
-        return done(null, false, { message: err.message, contact: err.contact });
+        return done(null, false, { message: err.message });
       }
       if (err.message === 'Email domain not allowed' || err.code === UNTRUSTED_EMAIL) {
         return done(null, false, { message: err.message });
