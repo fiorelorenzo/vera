@@ -145,10 +145,10 @@ const MODEL_REFS = ["ANTHROPIC_API_KEY", "ANTHROPIC_ENDPOINT_URL"];
 const inboxRefs = (t) => (t.inbox?.senders ?? []).map((s) => s.tokenRef);
 const agentRefs = (t) => Object.values(t.containerHarness?.workerEnv ?? {});
 const modelRefs = (t) => MODEL_REFS.filter((ref) => ref in t.credentials);
-/** The credential of the model provider service `id` calls with a key (an API-key provider; a plan has none, `planFiles`). */
+/** The credential of the model provider service `id` calls with a key (an API-key provider; a plan has none, `planFiles`; a bedrock provider's is an AWS key only the secrets broker reads, never a service's copy). */
 const providerRefs = (t, id) => {
   const provider = providerOfRef(t, serviceModelRef(t, id));
-  return provider && credentialOf(provider) ? [credentialOf(provider)] : [];
+  return provider && provider.kind !== "bedrock" && credentialOf(provider) ? [credentialOf(provider)] : [];
 };
 /** The credential of the research model's provider, where the tenant has a research model: `web_search` and `web_research` are the only calls the service makes to a provider. */
 const researchRefs = (t) => providerRefs(t, "research");
