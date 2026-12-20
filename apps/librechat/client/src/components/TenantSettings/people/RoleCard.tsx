@@ -145,6 +145,7 @@ export function RoleCard({
           <ul className="divide-border-light mt-1 divide-y">
             {members.map((email) => {
               const action = rowAction(email, invites);
+              const link = action && action.kind !== 'waiting' ? action : null;
               const known = email.toLowerCase();
               const count = p.memory?.counts[known];
               return (
@@ -169,6 +170,11 @@ export function RoleCard({
                           {t('com_tenant_settings_people_memory_count', { count })}
                         </span>
                       ) : null}
+                      {action?.kind === 'waiting' ? (
+                        <span className="text-text-secondary block text-xs">
+                          {t('com_tenant_settings_people_member_waiting')}
+                        </span>
+                      ) : null}
                       {action?.kind === 'invite' ? (
                         <span className="text-text-secondary block text-xs">
                           {t('com_tenant_settings_people_member_no_account')}
@@ -189,22 +195,22 @@ export function RoleCard({
                     </span>
                   </span>
                   <span className="flex flex-wrap items-center gap-2">
-                    {action && asking !== email ? (
+                    {link && asking !== email ? (
                       <Button
                         type="button"
                         variant="outline"
                         className="min-h-11"
                         disabled={!p.canManage}
                         aria-label={t(
-                          action.kind === 'invite'
+                          link.kind === 'invite'
                             ? 'com_tenant_settings_people_invite_label'
                             : 'com_tenant_settings_people_reset_label',
                           { email },
                         )}
-                        onClick={() => onLink(email, action.kind, name)}
+                        onClick={() => onLink(email, link.kind, name)}
                       >
                         {t(
-                          action.kind === 'invite'
+                          link.kind === 'invite'
                             ? 'com_tenant_settings_people_invite_button'
                             : 'com_tenant_settings_people_reset_button',
                         )}

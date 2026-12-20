@@ -240,6 +240,21 @@ describe('OAuth rejection redirects', () => {
     expect(window.location.search).not.toContain('redirect=');
   });
 
+  test('tells a person the roster turned away to ask the administrator, shows nothing from the URL, and clears the query', async () => {
+    enterAt('?redirect=false&error=auth_failed&code=JOIN_NOT_LISTED&contact=Call%20+1%20555%20now');
+
+    setup();
+
+    await waitFor(() =>
+      expect(mockShowToast).toHaveBeenCalledWith({
+        message:
+          'This address is not on the list for this installation. Ask the administrator to add you.',
+        status: 'error',
+      }),
+    );
+    await waitFor(() => expect(window.location.search).not.toContain('code='));
+  });
+
   test.each(['toString', 'constructor', 'unmapped_code'])(
     'ignores the unmapped error code %s',
     async (code) => {

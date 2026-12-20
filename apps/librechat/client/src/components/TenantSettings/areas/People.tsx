@@ -162,7 +162,11 @@ export default function People(p: AreaProps) {
 
       <Block
         title={t('com_tenant_settings_people_member_title')}
-        help={t('com_tenant_settings_people_member_help')}
+        help={t(
+          invites?.joinPolicy === 'roster'
+            ? 'com_tenant_settings_people_member_help_roster'
+            : 'com_tenant_settings_people_member_help',
+        )}
       >
         <MemberCard {...cardProps} />
       </Block>

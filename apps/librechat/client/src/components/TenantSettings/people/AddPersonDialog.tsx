@@ -33,6 +33,8 @@ const STEP_TITLES = [
   'com_tenant_settings_people_person_step_summary',
   'com_tenant_settings_people_person_step_link',
 ] as const;
+/** With company sign-in the last step is not a link but the wait for the first sign-in. */
+const COMPANY_LAST_TITLE = 'com_tenant_settings_people_person_step_signin';
 const STEPS = STEP_TITLES.length;
 /** The step that saves; the one after it waits for the change to apply and shows the link. */
 const SAVE_STEP = 2;
@@ -52,6 +54,7 @@ function emailWords(t: Translate, problem: EmailProblem | null, email: string) {
  * Add a person to a role in four steps: their email, their role, what will change, then their link. Saving puts them in the
  * role; once the change is applied (the head restarts its agents meanwhile) Vera makes the one-time link they set their own
  * password from, and shows it once. Closing before that leaves them in the role: their row offers the link later.
+ * With company sign-in there is no link: the last step says they sign in with their company account and that their row waits for it.
  */
 export function AddPersonDialog({
   open,
@@ -77,11 +80,12 @@ export function AddPersonDialog({
   const problem = emailProblem(raw, config);
   const email = normalizeEmail(raw);
   const role = picked === null ? undefined : roles[picked];
-  const google = invites?.passwords === false;
+  const company = invites?.passwords === false;
 
   const close = onClose;
 
-  // The link is made once, when the change has been applied (or at once when there was nothing to apply).
+  // The link is made once, when the change has been applied (or at once when there was nothing to apply). Under company sign-in it is not shown,
+  // but making it is what lifts the end of a person's access when they are added again (`tenantInvites.js`, `mint`).
   useEffect(() => {
     if (step !== LINK_STEP || asked.current) return;
     if (jobId === null || job.data?.status === 'done') {
@@ -126,7 +130,7 @@ export function AddPersonDialog({
       open={open}
       onOpenChange={(next) => (next ? undefined : close())}
       title={t('com_tenant_settings_people_person_title')}
-      stepTitle={t(STEP_TITLES[step])}
+      stepTitle={t(company && step === LINK_STEP ? COMPANY_LAST_TITLE : STEP_TITLES[step])}
       step={step}
       steps={STEPS}
       footer={
@@ -140,7 +144,11 @@ export function AddPersonDialog({
             last={step === SAVE_STEP}
             canNext={canNext}
             busy={save.isLoading}
-            saveLabel={t('com_tenant_settings_people_person_save_link')}
+            saveLabel={t(
+              company
+                ? 'com_tenant_settings_people_person_save_company'
+                : 'com_tenant_settings_people_person_save_link',
+            )}
             onBack={() => setStep(step - 1)}
             onNext={() => setStep(step + 1)}
             onSave={send}
@@ -234,8 +242,8 @@ export function AddPersonDialog({
           </p>
           <p className="text-sm">
             {t(
-              google
-                ? 'com_tenant_settings_people_person_link_after_google'
+              company
+                ? 'com_tenant_settings_people_person_after_company'
                 : 'com_tenant_settings_people_person_link_after',
             )}
           </p>
@@ -247,7 +255,23 @@ export function AddPersonDialog({
           ) : null}
         </>
       ) : null}
-      {step === LINK_STEP ? (
+      {step === LINK_STEP && company ? (
+        <>
+          {jobId ? (
+            <JobStatus
+              id={jobId}
+              onRetry={(retried) => {
+                setJobId(retried.id);
+                onJob(retried.id);
+              }}
+            />
+          ) : null}
+          <p className="text-sm" role="status">
+            {t('com_tenant_settings_people_person_signin_waiting', { email })}
+          </p>
+        </>
+      ) : null}
+      {step === LINK_STEP && !company ? (
         <>
           {make.data ? (
             <LinkPanel made={make.data} language={language} />

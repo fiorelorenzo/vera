@@ -22,6 +22,9 @@ const oauthErrorKeys: Record<string, TranslationKeys> = {
   [ErrorTypes.AUTH_BANNED]: 'com_auth_error_login_ban',
 };
 
+/** `code` of the redirect after the roster refused an address (`JOIN_NOT_LISTED` in `packages/api/src/oauth/callback.ts`). */
+const JOIN_NOT_LISTED = 'JOIN_NOT_LISTED';
+
 function Login() {
   const localize = useLocalize();
   const { showToast } = useToastContext();
@@ -52,12 +55,18 @@ function Login() {
         ? oauthErrorKeys[oauthError]
         : undefined;
     if (oauthErrorKey != null) {
+      /** The roster refused the address (`auth.joinPolicy: roster`): say whom to ask, in general words (nothing of the URL is shown). */
+      const message =
+        searchParams.get('code') === JOIN_NOT_LISTED
+          ? localize('com_auth_error_not_listed')
+          : localize(oauthErrorKey);
       showToast({
-        message: localize(oauthErrorKey),
+        message,
         status: 'error',
       });
       const newParams = new URLSearchParams(searchParams);
       newParams.delete('error');
+      newParams.delete('code');
       setSearchParams(newParams, { replace: true });
     }
   }, [searchParams, setSearchParams, showToast, localize, location.state]);
