@@ -152,7 +152,7 @@ test("endpoint anthropic: the key ref lives in secrets.env, not a placeholder li
 test("endpoint bedrock: BEDROCK_AWS_MODELS/BEDROCK_AWS_DEFAULT_REGION from the provider's models/region, no static AWS key anywhere", () => {
   const text = renderEnv(bedrockTenant());
   assert.match(text, /^BEDROCK_AWS_MODELS=eu\.anthropic\.claude-sonnet-5,eu\.anthropic\.claude-haiku-4-5,eu\.anthropic\.claude-opus-5$/m);
-  assert.match(text, /^BEDROCK_AWS_DEFAULT_REGION=eu$/m);
+  assert.match(text, /^BEDROCK_AWS_DEFAULT_REGION=eu-west-1$/m);
   assert.doesNotMatch(text, /AWS_ACCESS_KEY_ID/);
   assert.doesNotMatch(text, /^ANTHROPIC_API_KEY=/m);
   assert.doesNotMatch(text, /^ANTHROPIC_MODELS=/m);
@@ -221,7 +221,7 @@ test("endpoint bedrock: a guardrail and an application inference profile change 
   });
   const text = renderEnv(tenant);
   assert.match(text, /^BEDROCK_AWS_MODELS=eu\.anthropic\.claude-sonnet-5,eu\.anthropic\.claude-haiku-4-5,eu\.anthropic\.claude-opus-5$/m);
-  assert.match(text, /^BEDROCK_AWS_DEFAULT_REGION=eu$/m);
+  assert.match(text, /^BEDROCK_AWS_DEFAULT_REGION=eu-west-1$/m);
   assert.doesNotMatch(text, /guardrail/i);
   assert.doesNotMatch(text, /inference-profile/i);
   assert.doesNotMatch(text, /\{\{(?!VERA_USER_BANK)/);

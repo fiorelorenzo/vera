@@ -29,15 +29,17 @@ const CREDENTIALS = { ANTHROPIC_API_KEY: "anthropic.key", OPENAI_API_KEY: "opena
  * @param {string} [options.research] - `models.services.research.model` (default none).
  * @param {object} [options.researchLimits] - `models.services.research.limits` (default none).
  * @param {string} [options.skills] - `models.services.skills.model` (default none).
+ * @param {string} [options.residency] - `models.residency` (default none).
  * @param {object} [options.extra] - top-level blocks of the tenant file merged as written (a test of what the schema refuses).
  */
-export function serviceTenant({ providers, model, translation, research, researchLimits, skills, extra }) {
+export function serviceTenant({ providers, model, translation, research, researchLimits, skills, residency, extra }) {
   const doc = parseYaml(readFileSync(join(HERE, "tenant.homebase.fixture.yaml"), "utf8"));
   Object.assign(doc.credentials, CREDENTIALS);
   // A `subscription` provider is served by the subscription proxy, which the tenant loader requires the flag for.
   if (providers.some((provider) => provider.kind === "subscription")) doc.features = { ...doc.features, subscriptionProxy: true };
   doc.models = {
     ...doc.models,
+    ...(residency ? { residency } : {}),
     providers,
     routing: { chat: model, memoryAgent: model },
     titles: { ...doc.models.titles },
