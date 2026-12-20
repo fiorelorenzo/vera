@@ -43,7 +43,7 @@ import { createBrowserGateRoute, readBoundedJson } from "./browser-gate-route.mj
 // already polls gates on. `pollGates` below needs no change for it: a handoff's gate is
 // delivered and resolved through the exact same generic path.
 import { createArtifactsWatch } from "./artifacts-watch.mjs";
-import { reapHandoff, requestHandoff, listOpenHandoffs, isHandoffOpen, openHandoffOn, openHandoffOfGate, handoffPathFor, endHandoff, tenantLocale, tenantText, tenantPushTitle, tenantFeature, tenantGateTtl, tenantArtifactsDir, servedTenant } from "./handoff.mjs";
+import { reapHandoff, requestHandoff, listOpenHandoffs, openHandoffHolds, isHandoffOpen, openHandoffOn, openHandoffOfGate, handoffPathFor, endHandoff, tenantLocale, tenantText, tenantPushTitle, tenantFeature, tenantGateTtl, tenantArtifactsDir, servedTenant } from "./handoff.mjs";
 import { decideGate } from "./approval-decisions.mjs";
 import { browserControl, profileForCdpPort } from "./handoff-control.mjs";
 import { createScreenRoute } from "./screen-route.mjs";
@@ -837,9 +837,10 @@ const secretRoutes = createSecretRoute({
 const secretSweeper = setInterval(() => secretStore.sweep(), 15_000);
 secretSweeper.unref();
 // The broker keeps what pins a profile in memory only: say every open question and password again, with the time each has left, so a broker that restarted under one does not stop its browser.
+const PIN_EVERY_MS = 60_000;
 const pinRepeater = setInterval(() => {
-  for (const h of [...browserGate.openHolds(), ...secretStore.openHolds()]) brokerPins.hold(h);
-}, 60_000);
+  for (const h of [...browserGate.openHolds(), ...secretStore.openHolds(), ...openHandoffHolds(PIN_EVERY_MS)]) brokerPins.hold(h);
+}, PIN_EVERY_MS);
 pinRepeater.unref();
 
 function shutdown() {
