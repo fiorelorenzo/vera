@@ -114,6 +114,9 @@ export function createRuntime({ profileDir, cdpPort, display, vncPort, geometry,
 
   async function startChrome(headed, front) {
     clearLocks();
+    // A headed Chrome closed with Browser.close leaves its session in `Default/Sessions` and restores it on the next headed start, on top of the tabs this runtime reopens (the
+    // tabs doubled at every handoff); its exit is a normal one, so no crash flag stops it. The tabs are carried by the runtime, not by Chrome's session, so the session goes.
+    if (headed) rmSync(`${profileDir}/Default/Sessions`, { recursive: true, force: true });
     const proc = spawn(headed ? headedCommand : headlessCommand, chromeArgs(headed, front), { stdio: ["ignore", "inherit", "inherit"], env: headed ? { ...process.env, DISPLAY: display } : process.env });
     chrome = proc;
     proc.on("exit", (code, signal) => {

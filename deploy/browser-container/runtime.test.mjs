@@ -199,3 +199,55 @@ test("a swap that fails goes back to headless on the same tabs, signed in, and s
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
+
+test("handoff after handoff keeps the same tabs: a headed session is never restored on top of the reopened ones", { skip, timeout: 120_000 }, async () => {
+  const web = createServer((req, res) => res.setHeader("content-type", "text/html").end(`<title>${req.url}</title>${req.url}`));
+  await new Promise((r) => web.listen(0, "127.0.0.1", r));
+  const base = `http://127.0.0.1:${web.address().port}`;
+  const dir = mkdtempSync(join(tmpdir(), "runtime-test-"));
+  const cdpPort = await freePort();
+  let fatal = null;
+  const runtime = createRuntime({
+    profileDir: dir,
+    cdpPort,
+    display: `:${70 + (process.pid % 9)}`,
+    vncPort: await freePort(),
+    geometry: "800x600",
+    headlessCommand: shell || chromeBin,
+    headlessFlags: shell ? [] : ["--headless=new"],
+    headedCommand: chromeBin,
+    wmConfig: new URL("./openbox-rc.xml", import.meta.url).pathname,
+    onFatal: (code) => (fatal = code),
+  });
+  const cdp = createCdp(`http://127.0.0.1:${cdpPort}`);
+  const mine = async () => (await cdp.get("/json/list")).filter((t) => t.type === "page" && t.url.startsWith(base)).map((t) => t.url).sort();
+  const settled = async (n) => {
+    for (let i = 0; i < 100; i++) {
+      const now = await mine();
+      if (now.length >= n) return now;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return mine();
+  };
+  try {
+    await runtime.start("about:blank");
+    for (const path of ["/one", "/two", "/three"]) await cdp.call("Target.createTarget", { url: `${base}${path}` });
+    const want = await settled(3);
+    assert.equal(want.length, 3);
+    for (let cycle = 1; cycle <= 3; cycle++) {
+      await runtime.toScreen({});
+      await settled(3);
+      await new Promise((r) => setTimeout(r, 1500)); // a restored session would be on screen by now
+      assert.deepEqual(await mine(), want, `headed, cycle ${cycle}`);
+      await runtime.toHeadless();
+      await settled(3);
+      await new Promise((r) => setTimeout(r, 500));
+      assert.deepEqual(await mine(), want, `headless, cycle ${cycle}`);
+    }
+    assert.equal(fatal, null);
+  } finally {
+    await runtime.stop();
+    web.close();
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
