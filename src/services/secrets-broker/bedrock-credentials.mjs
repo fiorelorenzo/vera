@@ -3,6 +3,7 @@
 // time of a call; the head sees credentials that end by their own clock. Without a credential on the provider it does nothing (the instance role is the credential), and a credential that was taken away
 // takes the file away too.
 import { createHash } from "node:crypto";
+import { mkdirSync } from "node:fs";
 import { parseAwsSecret } from "../../secrets/aws-secret.mjs";
 import { bedrockCredentialRef, removeBedrockCredentials, writeBedrockConfig, writeBedrockCredentials } from "../../secrets/bedrock-credentials.mjs";
 
@@ -15,6 +16,8 @@ export const SESSION_NAME = "vera-head-bedrock";
  *   `current` is the tenant as it is now, `read` opens a credential's value (`reader.mjs`), `dir` is where the head's profile and credentials go.
  */
 export function createBedrockRefresher({ current, read, mint, dir, now = Date.now, log = () => {} }) {
+  // The directory is the broker's to make, whatever the render could do: the head mounts it as a bind source, and one that compose had to make would be root's and unwritable here.
+  mkdirSync(dir, { recursive: true });
   // What the file in `dir` was made from and when it ends, in memory only: a restart mints once more, which also drops credentials of a key that was replaced meanwhile.
   let made = null;
   let failing = false;

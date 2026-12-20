@@ -1,20 +1,23 @@
-// The AWS credentials a service signs a Bedrock call with. Two sources, no SDK:
+// The AWS credentials a service signs a Bedrock call with. Two sources, no SDK, and never the long key:
 //
-//   the provider names a credential   an `aws` secret (`src/secrets/aws-secret.mjs`) read through the caller's `readCredential` and exchanged with STS for short-lived credentials by the
-//                                     same minter the broker uses (`src/services/secrets-broker/sts.mjs`, a Signature Version 4 request); the long key stays in memory for the call
+//   the provider names a credential   the short-lived credentials the secrets broker keeps for the head (`src/services/secrets-broker/bedrock-credentials.mjs`), read from its file in the broker's
+//                                     state under the services' home (`dir`). Only the broker opens the `aws` secret; a service that cannot find the file, or finds it ended, says so
 //   it names none                     the host's EC2 instance role, read from the instance metadata service with IMDSv2 (a token first, then the role's credentials)
 //
-// Both are kept until a minute before they end (a module-level cache, so a client made for one call shares what the last one got), and read at the call that needs them, never at load, so a
-// rotated key or role is the next call's. A failure says what could not be reached and never holds a key.
-import { parseAwsSecret } from "../secrets/aws-secret.mjs";
-import { createStsMinter } from "../services/secrets-broker/sts.mjs";
+// Both are read at the call that needs them, never at load, so a rotated key or role is the next call's. A role is kept until a minute before it ends, and a metadata service that did not answer is
+// not asked again for 30 seconds (a host that is not on EC2 would otherwise spend the metadata timeouts on every call). Everything here is bound by the caller's own deadline. A failure says what could
+// not be reached and never holds a key.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { BEDROCK_CREDENTIALS_FILE } from "../secrets/bedrock-credentials.mjs";
 
 export const IMDS_URL = "http://169.254.169.254";
 const IMDS_TIMEOUT_MS = 2_000;
 const IMDS_TOKEN_TTL_SECONDS = "21600";
-/** The credentials are made again when less than this is left, so a call that starts with them does not end after them. */
+/** The credentials are used only while more than this is left, so a call that starts with them does not end after them. */
 const MARGIN_MS = 60_000;
-export const SESSION_NAME = "vera-service";
+/** How long a metadata service that failed is left alone. */
+export const IMDS_RETRY_MS = 30_000;
 
 /** What could not be obtained, in words for the log of the service that asked. */
 export class AwsCredentialsError extends Error {
@@ -29,18 +32,31 @@ const shared = new Map();
 /**
  * @param {object} options
  * @param {string | null} options.credential - the NAME of the provider's `aws` credential, or null for the instance role.
- * @param {(name: string) => string} [options.readCredential] - the value of a credential of the tenant (needed with a `credential`).
+ * @param {string} [options.dir] - the broker's directory of the head's credentials (needed with a `credential`).
  * @param {typeof fetch} [options.fetchImpl]
  * @param {() => number} [options.now]
- * @param {Map<string, Promise<object>>} [options.cache] - a test gives its own.
+ * @param {Map<string, object>} [options.cache] - what the metadata service answered (or failed to), by address; a test gives its own.
  * @param {string} [options.imdsUrl]
- * @returns {() => Promise<{ accessKeyId: string, secretAccessKey: string, sessionToken: string, expiresAt: number }>}
+ * @returns {(options?: { signal?: AbortSignal }) => Promise<{ accessKeyId: string, secretAccessKey: string, sessionToken: string, expiresAt: number }>} `signal` ends the attempt when the caller's own deadline does.
  */
-export function awsCredentialSource({ credential, readCredential, fetchImpl, now = Date.now, cache = shared, imdsUrl = IMDS_URL }) {
+export function awsCredentialSource({ credential, dir, fetchImpl, now = Date.now, cache = shared, imdsUrl = IMDS_URL }) {
   const send = (...args) => (fetchImpl ?? globalThis.fetch)(...args);
 
-  async function imds() {
-    const asks = (path, init = {}) => send(`${imdsUrl}${path}`, { ...init, redirect: "error", signal: AbortSignal.timeout(IMDS_TIMEOUT_MS) });
+  function fromBroker() {
+    let got;
+    try {
+      got = JSON.parse(readFileSync(join(dir, BEDROCK_CREDENTIALS_FILE), "utf8"));
+    } catch (err) {
+      throw new AwsCredentialsError(`the provider's credential "${credential}" is exchanged by the secrets broker, which has not made short-lived credentials where this service reads them (${err?.code ?? "unreadable"}): is the broker running?`);
+    }
+    const expiresAt = Date.parse(got?.Expiration);
+    if (!got?.AccessKeyId || !got?.SecretAccessKey || !got?.SessionToken || !Number.isFinite(expiresAt)) throw new AwsCredentialsError("the broker's short-lived credentials are not in the shape of a credential_process answer");
+    if (expiresAt - now() <= MARGIN_MS) throw new AwsCredentialsError("the broker's short-lived credentials have ended and have not been made again; its log says why");
+    return { accessKeyId: got.AccessKeyId, secretAccessKey: got.SecretAccessKey, sessionToken: got.SessionToken, expiresAt };
+  }
+
+  async function imds(signal) {
+    const asks = (path, init = {}) => send(`${imdsUrl}${path}`, { ...init, redirect: "error", signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(IMDS_TIMEOUT_MS)]) : AbortSignal.timeout(IMDS_TIMEOUT_MS) });
     try {
       const token = await asks("/latest/api/token", { method: "PUT", headers: { "x-aws-ec2-metadata-token-ttl-seconds": IMDS_TOKEN_TTL_SECONDS } });
       if (!token.ok) throw new Error(`the metadata service answered ${token.status} to the token request`);
@@ -55,49 +71,29 @@ export function awsCredentialSource({ credential, readCredential, fetchImpl, now
       if (!data?.AccessKeyId || !data?.SecretAccessKey || !data?.Token) throw new Error("the metadata service answered no credentials");
       return { accessKeyId: data.AccessKeyId, secretAccessKey: data.SecretAccessKey, sessionToken: data.Token, expiresAt: Date.parse(data.Expiration) };
     } catch (err) {
-      throw new AwsCredentialsError(`the provider names no credential and the instance role could not be read (${err?.name === "TimeoutError" ? "the metadata service did not answer" : err?.message ?? err}); on a host with no instance role, give the bedrock provider a credential`);
+      throw new AwsCredentialsError(`the provider names no credential and the instance role could not be read (${err?.name === "TimeoutError" || err?.name === "AbortError" ? "the metadata service did not answer in time" : err?.message ?? err}); on a host with no instance role, give the bedrock provider a credential`);
     }
   }
 
-  async function sts() {
-    let secret;
-    try {
-      secret = parseAwsSecret(readCredential(credential));
-    } catch (err) {
-      throw new AwsCredentialsError(`credential "${credential}" cannot be used: ${err?.message ?? err}`);
-    }
-    const stamp = `sts:${secret.accessKeyId}:${secret.roleArn}:${secret.durationSeconds}:${secret.sessionPolicy}`;
-    return { stamp, secret };
-  }
-
-  return async function get() {
-    let key = `imds:${imdsUrl}`;
-    let make = imds;
-    if (credential !== null && credential !== undefined) {
-      const { stamp, secret } = await sts();
-      key = stamp;
-      make = async () => {
-        let minted;
-        try {
-          minted = await createStsMinter({ fetch: send, now })(secret, { durationSeconds: secret.durationSeconds, sessionName: SESSION_NAME });
-        } catch (err) {
-          throw new AwsCredentialsError(`AWS did not make credentials from "${credential}": ${err?.message ?? err}`);
-        }
-        const got = JSON.parse(minted.value);
-        return { accessKeyId: got.AccessKeyId, secretAccessKey: got.SecretAccessKey, sessionToken: got.SessionToken, expiresAt: Date.parse(minted.expiration) };
-      };
-    }
+  return async function get({ signal } = {}) {
+    if (credential !== null && credential !== undefined) return fromBroker();
+    const key = `imds:${imdsUrl}`;
     const held = cache.get(key);
-    if (held) {
-      const value = await held.catch(() => null);
+    if (held?.failure && held.until > now()) throw held.failure;
+    if (held?.promise) {
+      const value = await held.promise.catch(() => null);
       if (value && value.expiresAt - now() > MARGIN_MS) return value;
     }
-    const next = make();
-    cache.set(key, next);
+    const promise = imds(signal);
+    cache.set(key, { promise });
     try {
-      return await next;
+      return await promise;
     } catch (err) {
-      if (cache.get(key) === next) cache.delete(key);
+      // A caller that gave up is not the metadata service failing: only its own failure is remembered.
+      if (cache.get(key)?.promise === promise) {
+        if (signal?.aborted) cache.delete(key);
+        else cache.set(key, { failure: err, until: now() + IMDS_RETRY_MS });
+      }
       throw err;
     }
   };

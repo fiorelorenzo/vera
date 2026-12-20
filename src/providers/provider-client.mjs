@@ -9,7 +9,7 @@
 //                           models/<model>:generateContent
 //   openai-compatible  POST <baseURL>/chat/completions (Chat Completions)          Authorization: Bearer
 //   bedrock            POST https://bedrock-runtime.<region>.amazonaws.com/        Signature Version 4 (`signV4`) with credentials from the
-//                           model/<model id>/converse (Converse API)                provider's `aws` credential (STS) or the instance role
+//                           model/<model id>/converse (Converse API)                the broker's short-lived credentials or the instance role
 //   subscription       POST <proxy>/v1/messages (claude) or /v1/chat/completions   x-api-key / Authorization: Bearer, the proxy's client key,
 //                           (codex; /v1/responses for a web search), the model     model `<account prefix>/<model id>` (see below)
 //                           named `<account prefix>/<model id>`
@@ -401,7 +401,7 @@ const NEXT_ACCOUNT_STATUSES = [401, 403, 429];
  * @param {{ id: string, kind: string, service?: string, baseURL?: string, credential: string | null }} deps.provider - a registry provider with `credential` already resolved to the NAME of its entry in `credentials` (`credentialOf`).
  * @param {(name: string) => string} deps.readCredential - the value of credential `name`, trimmed; throws a readable error naming the file when it cannot be read.
  * @param {typeof fetch} [deps.fetchImpl] - read off the global at call time when absent, so a test can replace `globalThis.fetch`.
- * @param {{ now?: () => number, cache?: Map<string, Promise<object>>, imdsUrl?: string }} [deps.aws] - a `bedrock` provider's credentials are read from `provider.credential` (an `aws` secret) or, with none, the instance role: a test gives its own clock, cache and metadata address.
+ * @param {{ dir?: string, now?: () => number, cache?: Map<string, object>, imdsUrl?: string }} [deps.aws] - a `bedrock` provider's credentials: with a `provider.credential`, the short-lived ones the secrets broker keeps in `dir`; with none, the instance role. A test gives its own directory, clock, cache and metadata address.
  * @param {{ url: string, apiKey: () => string, prefixes: (plan: string) => Promise<string[]> }} [deps.subscription] - a `subscription` provider's way in (`createServiceSubscription`): the proxy's address and client key and the prefixes of the accounts given to the calling service. Absent, a subscription provider is unreachable.
  */
 export function createProviderClient({ provider, readCredential, fetchImpl, subscription: plan, aws: awsOptions }) {
@@ -410,7 +410,7 @@ export function createProviderClient({ provider, readCredential, fetchImpl, subs
     return typeof adapter?.select === "function" ? adapter.select(provider, webSearch) : adapter;
   };
   const doFetch = (...args) => (fetchImpl ?? globalThis.fetch)(...args);
-  const awsSource = provider.kind === "bedrock" ? awsCredentialSource({ credential: provider.credential ?? null, readCredential, fetchImpl, ...(awsOptions ?? {}) }) : null;
+  const awsSource = provider.kind === "bedrock" ? awsCredentialSource({ credential: provider.credential ?? null, fetchImpl, ...(awsOptions ?? {}) }) : null;
 
   /** One request thread against one target: `key` is what is sent, `secrets` are scrubbed from an error detail, `proxyUrl` is a plan's address. */
   async function attempt({ model, system, messages, tools, toolChoice, maxTokens, timeoutMs, webSearch }, { key, secrets, proxyUrl }) {
@@ -492,14 +492,17 @@ export function createProviderClient({ provider, readCredential, fetchImpl, subs
 
     // Bedrock signs with credentials, not a key: the provider's `aws` credential exchanged with STS, or the instance role (`aws-credentials.mjs`).
     if (provider.kind === "bedrock") {
+      // Getting them is part of the call: it ends with the call's own timeout, and what is left of it is what the request gets.
+      const started = Date.now();
+      const total = request.timeoutMs ?? DEFAULT_TIMEOUT_MS;
       let credentials;
       try {
-        credentials = await awsSource();
+        credentials = await awsSource({ signal: AbortSignal.timeout(total) });
       } catch (err) {
         if (err instanceof AwsCredentialsError) throw new ProviderCallError(provider, err.message);
         throw err;
       }
-      return attempt(request, { key: credentials, secrets: [credentials.secretAccessKey, credentials.sessionToken] });
+      return attempt({ ...request, timeoutMs: Math.max(1, total - (Date.now() - started)) }, { key: credentials, secrets: [credentials.secretAccessKey, credentials.sessionToken] });
     }
 
     if (provider.kind !== "subscription") {

@@ -53,7 +53,7 @@ memory:                         # optional
   cleanup: { schedule: weekly, at: "04:30", staleExperienceDays: 180 }
 ```
 
-`veractl scaffold` writes the two servers. The memory model is `models.routing.memoryAgent` on one of the tenant's providers: paid with that provider's key, or, on a `subscription` provider, with an account given to the memory role (`docs/servers/subscription-proxy.md`, "The memory role holds an account"). `bedrock` and `vertex` are refused for the extraction (Hindsight cannot sign their requests); the memory gate's cleanup (merging duplicates, checking conflicts) does call a `bedrock` memory model, signed with the provider's credential or the instance role, and refuses `vertex`. The `memory.cleanup` block can be edited by an administrator in Settings (Features, under memory).
+`veractl scaffold` writes the two servers. The memory model is `models.routing.memoryAgent` on one of the tenant's providers: paid with that provider's key, or, on a `subscription` provider, with an account given to the memory role (`docs/servers/subscription-proxy.md`, "The memory role holds an account"). `bedrock` and `vertex` are refused (Hindsight cannot sign their requests, and the cleanup shares its model); memory on Bedrock needs LOR-1478. The `memory.cleanup` block can be edited by an administrator in Settings (Features, under memory).
 
 ## Banks and archives
 

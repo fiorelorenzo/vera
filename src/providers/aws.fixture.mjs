@@ -1,21 +1,17 @@
-// A stand-in for the three AWS endpoints the host-side Bedrock client reaches, as one `fetch`: the instance metadata service (IMDSv2), STS and bedrock-runtime. Nothing leaves the process and every key is invented by the
+// A stand-in for the two AWS endpoints the host-side Bedrock client reaches, as one `fetch`: the instance metadata service (IMDSv2) and bedrock-runtime. Nothing leaves the process and every key is invented by the
 // test. Each endpoint does what AWS does to a request before it answers: bedrock-runtime recomputes the Signature Version 4 signature from what it received (the canonical path is the received path percent-encoded once more,
 // as AWS does for every service but S3) and the secret key it knows for the access key id, checks the signed headers and the date, and refuses the call with a 403 when anything differs.
-import { stubSts } from "../services/secrets-broker/sts.fixture.mjs";
 import { encode, signV4 } from "../services/secrets-broker/sts.mjs";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 /**
  * @param {object} [options]
- * @param {Map<string, string>} [options.keys] - IAM access key id -> secret, for STS to exchange and for bedrock-runtime to accept directly.
- * @param {{ name: string, accessKeyId: string, secretAccessKey: string, sessionToken: string, expiresInMs?: number } | null} [options.role] - the instance role the metadata service holds; none answers 404.
+ * @param {{ name: string, accessKeyId: string, secretAccessKey: string, sessionToken: string, expiresInMs?: number } | null} [options.role] - the instance role the metadata service holds, whose credentials bedrock-runtime also accepts (they are the same a broker file would carry); none answers 404.
  * @param {(request: { modelId: string, body: any }) => object | Response} [options.converse] - the model's answer; by default a text reply.
- * @param {number} [options.stsLifetime]
  */
-export function stubAws({ keys = new Map(), role = null, converse = () => ({ output: { message: { role: "assistant", content: [{ text: "ok" }] } }, stopReason: "end_turn", usage: { inputTokens: 3, outputTokens: 1 } }), stsLifetime = 900 } = {}) {
-  const sts = stubSts(keys, { lifetime: stsLifetime });
-  const calls = { sts: sts.calls, bedrock: [], imds: [] };
+export function stubAws({ role = null, converse = () => ({ output: { message: { role: "assistant", content: [{ text: "ok" }] } }, stopReason: "end_turn", usage: { inputTokens: 3, outputTokens: 1 } }) } = {}) {
+  const calls = { bedrock: [], imds: [] };
 
   function imds(url, init) {
     const headers = Object.fromEntries(Object.entries(init.headers ?? {}).map(([name, value]) => [name.toLowerCase(), value]));
@@ -36,9 +32,8 @@ export function stubAws({ keys = new Map(), role = null, converse = () => ({ out
     const auth = /^AWS4-HMAC-SHA256 Credential=([A-Za-z0-9]+)\/(\d{8})\/([a-z0-9-]+)\/([a-z]+)\/aws4_request, SignedHeaders=([a-z0-9;-]+), Signature=([0-9a-f]{64})$/.exec(headers.authorization ?? "");
     if (!auth) return refuse("MissingAuthenticationToken");
     const [, accessKeyId, , region, service, signedHeaders] = auth;
-    const issued = sts.issued.get(accessKeyId);
-    const secretAccessKey = keys.get(accessKeyId) ?? issued?.secretAccessKey ?? (role?.accessKeyId === accessKeyId ? role.secretAccessKey : undefined);
-    const sessionToken = issued?.sessionToken ?? (role?.accessKeyId === accessKeyId ? role.sessionToken : undefined);
+    const secretAccessKey = role?.accessKeyId === accessKeyId ? role.secretAccessKey : undefined;
+    const sessionToken = role?.accessKeyId === accessKeyId ? role.sessionToken : undefined;
     if (secretAccessKey === undefined) return refuse("UnrecognizedClientException");
     if ((sessionToken ?? "") !== (headers["x-amz-security-token"] ?? "")) return refuse("InvalidSignatureException");
     const expectedSigned = ["content-type", "host", "x-amz-date", ...(sessionToken ? ["x-amz-security-token"] : [])].sort().join(";");
@@ -58,7 +53,6 @@ export function stubAws({ keys = new Map(), role = null, converse = () => ({ out
 
   const fetch = async (url, init = {}) => {
     const parsed = new URL(url);
-    if (parsed.host.startsWith("sts.")) return sts.fetch(url, init);
     if (parsed.host === "169.254.169.254") return imds(parsed, init);
     if (parsed.host.startsWith("bedrock-runtime.")) return bedrock(parsed, init);
     throw new Error(`the AWS stand-in has no host ${parsed.host}`);

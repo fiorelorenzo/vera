@@ -1,12 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { ProviderCallError, createProviderClient } from "./provider-client.mjs";
 import { stubAws } from "./aws.fixture.mjs";
 
 // Every key is invented at run time; nothing leaves the process (the AWS stand-in is the `fetch`).
-const iamKey = () => ({ accessKeyId: `AKIA${randomBytes(8).toString("hex").toUpperCase()}`, secretAccessKey: randomBytes(30).toString("base64") });
-const awsValue = (key, extra = "") => `accessKeyId=${key.accessKeyId}\nsecretAccessKey=${key.secretAccessKey}\nregion=eu-west-1\n${extra}`;
 const roleOf = () => ({ name: "vera-host", accessKeyId: `ASIA${randomBytes(8).toString("hex").toUpperCase()}`, secretAccessKey: randomBytes(30).toString("base64"), sessionToken: randomBytes(40).toString("base64") });
 
 const MODEL = "eu.anthropic.claude-sonnet-4-5-20250929-v1:0";
@@ -72,25 +73,77 @@ test("tools and tool results map to Converse and back: a forced tool, a tool rou
   assert.equal(second.stopReason, "end_turn");
 });
 
-test("an `aws` credential is exchanged with STS once, the session signs the call with its token, and a new one is made only when the first is nearly over", async () => {
-  const key = iamKey();
-  const aws = stubAws({ keys: new Map([[key.accessKeyId, key.secretAccessKey]]) });
+/** The file the secrets broker keeps for the head (`credential_process` JSON), in a directory of its own, with the credentials of `role` ending `lifetimeMs` from `now`. */
+function brokerFile(role, { now = Date.now(), lifetimeMs = 15 * 60_000 } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "bedrock-broker-"));
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "credentials.json"), JSON.stringify({ Version: 1, AccessKeyId: role.accessKeyId, SecretAccessKey: role.secretAccessKey, SessionToken: role.sessionToken, Expiration: new Date(now + lifetimeMs).toISOString() }));
+  return { dir, done: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+test("a provider with an `aws` credential signs with the broker's short-lived credentials, read at each call; the long key is never opened, and the instance role is not asked", async () => {
+  const role = roleOf();
+  const aws = stubAws({ role });
+  const file = brokerFile(role);
+  try {
+    const client = bedrock(aws, { provider: { ...PROVIDER, credential: "BEDROCK_AWS" }, aws: { dir: file.dir } });
+    await client.call({ model: MODEL, messages: ASK });
+    await client.call({ model: MODEL, messages: ASK });
+    assert.equal(aws.calls.bedrock.length, 2);
+    assert.equal(aws.calls.imds.length, 0);
+    assert.equal(aws.calls.bedrock[0].headers["x-amz-security-token"], role.sessionToken);
+    // The broker made new credentials: the next call signs with them.
+    const next = { ...roleOf(), name: role.name };
+    const aws2 = stubAws({ role: next });
+    writeFileSync(join(file.dir, "credentials.json"), JSON.stringify({ Version: 1, AccessKeyId: next.accessKeyId, SecretAccessKey: next.secretAccessKey, SessionToken: next.sessionToken, Expiration: new Date(Date.now() + 900_000).toISOString() }));
+    await bedrock(aws2, { provider: { ...PROVIDER, credential: "BEDROCK_AWS" }, aws: { dir: file.dir } }).call({ model: MODEL, messages: ASK });
+    assert.match(aws2.calls.bedrock[0].headers.authorization, new RegExp(`Credential=${next.accessKeyId}/`));
+  } finally {
+    file.done();
+  }
+});
+
+test("the broker's file missing, ended or not a credential is said, with no call made", async () => {
+  const role = roleOf();
+  const aws = stubAws({ role });
+  const provider = { ...PROVIDER, credential: "BEDROCK_AWS" };
+  const none = mkdtempSync(join(tmpdir(), "bedrock-broker-empty-"));
+  const ended = brokerFile(role, { lifetimeMs: 30_000 });
+  const broken = brokerFile(role);
+  try {
+    await assert.rejects(bedrock(aws, { provider, aws: { dir: none } }).call({ model: MODEL, messages: ASK }), (err) => err instanceof ProviderCallError && /secrets broker.*ENOENT.*is the broker running/.test(err.message));
+    await assert.rejects(bedrock(aws, { provider, aws: { dir: ended.dir } }).call({ model: MODEL, messages: ASK }), /have ended and have not been made again/);
+    writeFileSync(join(broken.dir, "credentials.json"), "{}");
+    await assert.rejects(bedrock(aws, { provider, aws: { dir: broken.dir } }).call({ model: MODEL, messages: ASK }), /not in the shape of a credential_process answer/);
+    assert.equal(aws.calls.bedrock.length, 0);
+  } finally {
+    rmSync(none, { recursive: true, force: true });
+    ended.done();
+    broken.done();
+  }
+});
+
+test("a metadata service that did not answer is not asked again for 30 seconds, and the host is told what to do", async () => {
+  let asked = 0;
   let clock = Date.parse("2026-12-20T10:00:00Z");
-  const reads = [];
-  const client = bedrock(aws, { provider: { ...PROVIDER, credential: "BEDROCK_AWS" }, read: (name) => (reads.push(name), awsValue(key)), now: () => clock });
-  await client.call({ model: MODEL, messages: ASK });
-  await client.call({ model: MODEL, messages: ASK });
-  assert.deepEqual(reads, ["BEDROCK_AWS", "BEDROCK_AWS"], "the credential is read at each call, never cached");
-  assert.equal(aws.calls.sts.length, 1);
-  assert.equal(aws.calls.imds.length, 0, "an instance role is not asked for when the provider has a credential");
-  assert.match(aws.calls.sts[0].headers.authorization, new RegExp(`Credential=${key.accessKeyId}/`));
-  assert.equal(aws.calls.bedrock.length, 2);
-  assert.match(aws.calls.bedrock[0].headers.authorization, /Credential=ASIASTUB1\//);
-  assert.equal(aws.calls.bedrock[0].headers["x-amz-security-token"], "stub-token-1");
-  clock += 15 * 60_000 - 30_000; // 30 s left of the 15 minutes: under the minute's margin
-  await client.call({ model: MODEL, messages: ASK });
-  assert.equal(aws.calls.sts.length, 2);
-  assert.match(aws.calls.bedrock[2].headers.authorization, /Credential=ASIASTUB2\//);
+  const offHost = async () => {
+    asked += 1;
+    throw Object.assign(new Error("fetch failed"), { name: "TimeoutError" });
+  };
+  const client = createProviderClient({ provider: PROVIDER, readCredential: () => assert.fail("none"), fetchImpl: offHost, aws: { cache: new Map(), now: () => clock } });
+  for (let i = 0; i < 3; i += 1) await assert.rejects(client.call({ model: MODEL, messages: ASK }), /instance role could not be read.*give the bedrock provider a credential/);
+  assert.equal(asked, 1, "one probe for three calls");
+  clock += 31_000;
+  await assert.rejects(client.call({ model: MODEL, messages: ASK }), /did not answer in time/);
+  assert.equal(asked, 2);
+});
+
+test("getting credentials is part of the call's timeout: a metadata service that never answers ends the call at its timeout", async () => {
+  const hang = (url, init) => new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" }))));
+  const client = createProviderClient({ provider: PROVIDER, readCredential: () => assert.fail("none"), fetchImpl: hang, aws: { cache: new Map() } });
+  const started = Date.now();
+  await assert.rejects(client.call({ model: MODEL, messages: ASK, timeoutMs: 50 }), /did not answer in time/);
+  assert.ok(Date.now() - started < 1_000, "ended by the call's timeout, not the metadata service's two seconds");
 });
 
 test("a model id with a colon, and an application inference profile ARN in its place, are signed the way AWS verifies them; a guardrail rides along", async () => {
@@ -132,7 +185,7 @@ test("an answer of an error status is a ProviderCallError with AWS's message and
   await assert.rejects(client.call({ model: MODEL, messages: ASK, timeoutMs: 30 }), /timed out/);
 });
 
-test("what cannot be signed is said, never sent: a region that is not one, a web search, no instance role, a credential that is not an aws value, a refused exchange", async () => {
+test("what cannot be signed is said, never sent: a region that is not one, a web search, no instance role", async () => {
   const aws = stubAws({ role: roleOf() });
   await assert.rejects(bedrock(aws, { provider: { ...PROVIDER, region: "eu" } }).call({ model: MODEL, messages: ASK }), /"eu" is not an AWS region such as eu-west-1/);
   await assert.rejects(bedrock(aws).call({ model: MODEL, messages: ASK, webSearch: { maxUses: 1 } }), /\(bedrock\) has no native web search tool/);
@@ -140,14 +193,6 @@ test("what cannot be signed is said, never sent: a region that is not one, a web
 
   const bare = stubAws();
   await assert.rejects(bedrock(bare).call({ model: MODEL, messages: ASK }), (err) => err instanceof ProviderCallError && /this instance has no role.*give the bedrock provider a credential/.test(err.message));
-  const offHost = createProviderClient({ provider: PROVIDER, readCredential: () => assert.fail("none"), fetchImpl: async () => { throw Object.assign(new Error("fetch failed"), { name: "TimeoutError" }); }, aws: { cache: new Map() } });
-  await assert.rejects(offHost.call({ model: MODEL, messages: ASK }), /the metadata service did not answer/);
-
-  const key = iamKey();
-  const wrongValue = bedrock(bare, { provider: { ...PROVIDER, credential: "BEDROCK_AWS" }, read: () => `accessKeyId=${key.accessKeyId}\nsecretAccessKey=short` });
-  await assert.rejects(wrongValue.call({ model: MODEL, messages: ASK }), (err) => /secretAccessKey is the IAM secret access key/.test(err.message) && !err.message.includes(key.accessKeyId));
-  const refused = bedrock(stubAws(), { provider: { ...PROVIDER, credential: "BEDROCK_AWS" }, read: () => awsValue(key) });
-  await assert.rejects(refused.call({ model: MODEL, messages: ASK }), (err) => /AWS did not make credentials/.test(err.message) && /InvalidClientTokenId/.test(err.message) && !err.message.includes(key.secretAccessKey));
 });
 
 test("a request the endpoint's own check would refuse is refused by the stand-in too: a tampered body", async () => {

@@ -8,7 +8,7 @@
 //
 //   provider kind                                       how the call is made
 //   anthropic, openai, google, openai-compatible        the provider client, with the provider's key
-//   bedrock                                             the provider client, signing with the provider's `aws` credential or the instance role
+//   bedrock                                             the provider client, signing with the secrets broker's short-lived credentials (the provider names an `aws` credential, which only the broker opens) or the instance role
 //   subscription                                        the provider client through the subscription proxy, with the accounts given to the
 //                                                       service (`service:<id>` among an account's holders, `service-subscription.mjs`)
 //   any other kind (vertex)                             refused with the reason: a service has no way to call it
@@ -17,6 +17,8 @@
 // plan with no account given to it, a provider that answers an error), a missing language or an empty text, and says why once per reason on
 // stderr; `complete` throws, a `ServiceUnavailableError` (`code: "service_unavailable"` or a more specific one) when the service cannot be
 // called at all, so a caller can tell "skip" from "retry".
+import { homedir } from "node:os";
+import { bedrockCredentialsDir } from "../secrets/bedrock-credentials.mjs";
 import { credentialReader } from "../secrets/credential-reader.mjs";
 import { isAlreadyIn, primaryLocale, translationSystemPrompt, usableTranslation, TRANSLATE_TIMEOUT_MS } from "../render/translation.mjs";
 import { SERVICE_IDS, credentialOf, providerOfRef, serviceModelRef, splitModelRef } from "./model-providers.mjs";
@@ -61,7 +63,7 @@ function targetOf(tenant, serviceId, { readCredential, fetchImpl, subscriptionFo
   if (!isClientKind(provider.kind)) {
     throw new ServiceUnavailableError(`the "${serviceId}" service's model "${ref}" is on provider "${provider.id}" (${provider.kind}), which a service cannot call: choose a model on a plan or an API key`, "unreachable_kind");
   }
-  return { client: providerClientFor(provider, { readCredential, fetchImpl, aws, subscription: provider.kind === "subscription" ? subscriptionFor(serviceId) : undefined }), modelId };
+  return { client: providerClientFor(provider, { readCredential, fetchImpl, aws: { dir: bedrockCredentialsDir(process.env.HOME ?? homedir(), tenant.id), ...aws }, subscription: provider.kind === "subscription" ? subscriptionFor(serviceId) : undefined }), modelId };
 }
 
 /**
@@ -69,7 +71,7 @@ function targetOf(tenant, serviceId, { readCredential, fetchImpl, subscriptionFo
  * @param {object} deps
  * @param {(name: string) => string} deps.readCredential - the value of the tenant's credential `name`.
  * @param {typeof fetch} [deps.fetchImpl]
- * @param {{ now?: () => number, cache?: Map<string, Promise<object>>, imdsUrl?: string }} [deps.aws] - a bedrock provider's credential cache and clock (`createProviderClient`); the default is the process's.
+ * @param {{ dir?: string, now?: () => number, cache?: Map<string, object>, imdsUrl?: string }} [deps.aws] - a bedrock provider's credentials (`createProviderClient`): the default reads the broker's directory under the services' home (`HOME`) and the process's own cache.
  * @param {(serviceId: string) => { url: string, apiKey: () => string, prefixes: (plan: string) => Promise<string[]> }} [deps.subscriptionFor] - a plan's way in for the named service; the default reads the proxy's keys and the identity key from the box.
  * @param {string} [deps.label]
  * @returns {{ translate: (args?: { text?: string, targetLocale?: string }) => Promise<{ text: string }>, complete: (args?: object) => Promise<object> }}

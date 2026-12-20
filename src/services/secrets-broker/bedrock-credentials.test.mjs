@@ -158,3 +158,15 @@ test("a tenant file that does not load leaves what the head has until its own cl
     t.cleanup();
   }
 });
+
+test("the directory the head mounts is made when the refresher starts, before any pass, so a credential added after the install has one the broker can write", () => {
+  const root = mkdtempSync(join(tmpdir(), "bedrock-refresh-root-"));
+  try {
+    const dir = join(root, "state", "broker", "bedrock");
+    createBedrockRefresher({ current: async () => ({ tenant: null }), read: () => null, mint: async () => assert.fail("nothing to mint"), dir });
+    assert.ok(statSync(dir).isDirectory());
+    createBedrockRefresher({ current: async () => ({ tenant: null }), read: () => null, mint: async () => assert.fail("nothing to mint"), dir });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
