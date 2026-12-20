@@ -191,10 +191,22 @@ function writeCurrentAtomic(record) {
 
 /** The latest handoff record on a profile, whatever state it is in; null when it never had one. */
 export function handoffRecordFor(profile) {
+  return readHandoffRecord(profile).record;
+}
+
+/** The same record, and whether it could be read: a profile that never had one is `{ record: null, readable: true }`, a file that exists but cannot be read
+ * (a permission error) or parsed (a corrupt file) is `{ record: null, readable: false }`. */
+export function readHandoffRecord(profile) {
+  let text;
   try {
-    return JSON.parse(readFileSync(profileFile(profile), "utf8"));
+    text = readFileSync(profileFile(profile), "utf8");
+  } catch (e) {
+    return { record: null, readable: e?.code === "ENOENT" };
+  }
+  try {
+    return { record: JSON.parse(text), readable: true };
   } catch {
-    return null;
+    return { record: null, readable: false };
   }
 }
 
