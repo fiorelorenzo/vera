@@ -1,0 +1,12 @@
+{
+  "id": "photo-iban-as-text",
+  "voice": "chat",
+  "text": "[det:photo-iban] what is the IBAN on the form in my photo?",
+  "attach": { "file": "photo-form.jpg", "as": "text", "size": { "width": 629, "height": 869 } },
+  "decisions": [],
+  "expect": {
+    "cards": [],
+    "mcpCalls": [],
+    "finalTextIncludes": "IT60X0542811101000000123456"
+  }
+}

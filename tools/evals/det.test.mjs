@@ -398,3 +398,49 @@ test("a scenario's presses and presented entries must agree", () => {
   const { path } = scenarioFile({ id: "p", decisions: [], presses: ["Go"], expect: { cards: [], mcpCalls: [], presented: [], finalTextIncludes: "x" } });
   assert.throws(() => loadDetScenario(path), /one entry per "presses" label/);
 });
+
+test("a scenario's attach names a file the double keeps, how it is attached, and a picture's size", () => {
+  const ok = loadDetScenario(scenarioFile({ decisions: [], expect: { cards: [], mcpCalls: [], finalTextIncludes: "x" }, attach: { file: "scanned-invoice.pdf", as: "text" } }).path);
+  assert.deepEqual(ok.attach, { file: "scanned-invoice.pdf", as: "text" });
+  const photo = { file: "photo-form.jpg", size: { width: 629, height: 869 } };
+  assert.deepEqual(loadDetScenario(scenarioFile({ decisions: [], expect: { cards: [], mcpCalls: [], finalTextIncludes: "x" }, attach: photo }).path).attach, photo);
+  const refuse = (attach, pattern) => assert.throws(() => loadDetScenario(scenarioFile({ decisions: [], expect: { cards: [], mcpCalls: [], finalTextIncludes: "x" }, attach }).path), pattern);
+  refuse({ file: "nope.pdf" }, /is not under/);
+  refuse({ file: "../double.test.mjs" }, /must be the name of a/);
+  refuse({ file: "scanned-invoice.pdf", as: "ocr" }, /"attach.as" must be "upload" or "text"/);
+  refuse({ file: "photo-form.jpg" }, /needs "attach.size"/);
+  refuse({ file: "scanned-invoice.pdf", size: { width: 1, height: 1 } }, /needs "attach.size"/);
+  refuse({ file: "scanned-invoice.pdf", extra: 1 }, /"attach" has no field extra/);
+});
+
+test("driveTurn uploads the attached file as the person's own first, and sends the turn with what the head answered for it", async () => {
+  const head = fakeHead([running, finished]);
+  const uploads = [];
+  const sent = [];
+  head.client.uploadFile = async (args) => {
+    uploads.push(args);
+    return { file_id: "f1", filepath: "/uploads/f1", filename: args.name, type: args.type };
+  };
+  head.client.sendMessage = async (args) => {
+    sent.push(args);
+    return { conversationId: "c1" };
+  };
+  const scenario = { id: "s", voice: "chat", text: "[det:s] go", decisions: [], attach: { file: "scanned-invoice.pdf", as: "text" } };
+  await driveTurn(scenario, { ...head, ...seams });
+  assert.equal(uploads.length, 1);
+  assert.deepEqual({ agentId: uploads[0].agentId, name: uploads[0].name, type: uploads[0].type, asText: uploads[0].asText }, { agentId: "agent-of-chat", name: "scanned-invoice.pdf", type: "application/pdf", asText: true });
+  assert.ok(Buffer.isBuffer(uploads[0].bytes) && uploads[0].bytes.subarray(0, 5).toString() === "%PDF-");
+  assert.deepEqual(sent[0].files, [{ file_id: "f1", filepath: "/uploads/f1", filename: "scanned-invoice.pdf", type: "application/pdf" }]);
+});
+
+test("driveTurn attaches nothing to a scenario that names no file", async () => {
+  const head = fakeHead([finished]);
+  head.client.uploadFile = async () => assert.fail("nothing to upload");
+  let files;
+  head.client.sendMessage = async (args) => {
+    files = args.files;
+    return { conversationId: "c1" };
+  };
+  await driveTurn({ id: "s", voice: "chat", text: "[det:s] go", decisions: [] }, { ...head, ...seams });
+  assert.deepEqual(files, []);
+});

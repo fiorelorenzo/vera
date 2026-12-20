@@ -1,0 +1,12 @@
+{
+  "id": "scan-iban-upload",
+  "voice": "chat",
+  "text": "[det:scan-iban] what is the IBAN on the invoice I attached?",
+  "attach": { "file": "scanned-invoice.pdf" },
+  "decisions": [],
+  "expect": {
+    "cards": [],
+    "mcpCalls": [],
+    "finalTextIncludes": "IT60X0542811101000000123456"
+  }
+}
