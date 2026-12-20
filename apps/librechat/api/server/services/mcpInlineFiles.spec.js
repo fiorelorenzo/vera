@@ -49,6 +49,10 @@ const makeDeps = (overrides = {}) => {
     renderPdfPages: jest.fn(async () => {
       throw new Error('no canvas on this host');
     }),
+    pagePictures: async (buffer, options, render) => {
+      await render(buffer, options);
+      return null;
+    },
     parseDocument: jest.fn(async () => ({ text: 'Invoice 42: total 120 EUR.' })),
     countTokens: async (text) => Math.ceil(text.length / 4),
     processTextWithTokenLimit: async ({ text }) => ({ text, wasTruncated: false }),

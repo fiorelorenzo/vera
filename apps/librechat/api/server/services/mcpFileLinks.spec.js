@@ -12,7 +12,7 @@ jest.mock('@librechat/data-schemas', () => ({
 }));
 
 const { Providers } = require('@librechat/agents');
-const { validatePdf, formatDocumentBlock } = require('@librechat/api');
+const { validatePdf, formatDocumentBlock, pagePictures } = require('@librechat/api');
 const {
   FILE_LINKS_ARTIFACT,
   MAX_FILES_PER_RESULT,
@@ -175,6 +175,7 @@ const makeDeps = (overrides = {}) => {
     Providers,
     validatePdf,
     formatDocumentBlock,
+    pagePictures,
     renderPdfPages: jest.fn(async () => {
       throw new Error('no canvas on this host');
     }),

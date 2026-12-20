@@ -12,6 +12,7 @@ export * from './orphan';
 export * from './extract';
 export * from './documents/crud';
 export * from './documents/pdfPages';
+export * from './documents/scan';
 export * from './encode';
 export * from './filter';
 export * from './format';

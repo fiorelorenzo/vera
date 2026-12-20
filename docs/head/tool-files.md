@@ -162,6 +162,28 @@ The pieces are `api/server/services/mcpFileAttachments.js`, one wrapper around t
 - **A merge of upstream must keep** `withConversationFiles` inside `callUpstream`, the `ConversationFileError` name in `provesNotRun`,
   and the files note in `addFileContextToMessage`.
 
+## A scan or a photo a person attaches
+
+The gap: a scan a tool fetched reaches the model (above), but the person's own attachment took another path. The attach menu offers the plain upload, which sends a PDF or a picture on to the model, and "Upload as Text", which extracts text. Extraction reads a text layer only (`parseDocument`, pdf.js) and an installation has no OCR service (`ocr:` is not rendered), so "Upload as Text" refused a scanned PDF with "No text found in document" and a photo with "RAG text extraction unavailable ... native fallback is disabled". On Bedrock the plain upload of a scan was no better: Converse reads the text layer of a PDF document and nothing else unless citations are on, so a scan reached the model as a blank document.
+
+What each attachment is now, on the two provider families (specs: `uploadedScans.spec.js`):
+
+| Attached as | Claude plan (custom endpoint speaking Anthropic Messages) | Bedrock |
+| --- | --- | --- |
+| Plain upload, scanned PDF | a PDF `document` part (Anthropic reads each page as a picture and as text) | a line saying it is a scan, then its pages as pictures |
+| Plain upload, photo | a picture | a picture |
+| Plain upload, PDF with text | a PDF `document` part | a Converse document (its text layer) |
+| "Upload as Text", scanned PDF or photo | as the plain upload | as the plain upload |
+| "Upload as Text", PDF with text | its text, in the message | its text, in the message |
+
+- **The upload hook.** `routeScanUpload` (`api/server/services/Files/scanUploads.js`) is the one call `processAgentFileUpload` makes, right after it decides the destination. For a message attachment sent to text extraction, in an installation with no `ocr:` block, that is a picture or a PDF with no text layer (`hasTextLayer`, `packages/api/src/files/documents/scan.ts`: pdf.js, stopping at the first page that has text), it answers `'provider'` and the upload is stored as the plain upload is (`llmDeliveryPath: 'provider'`, no text, the person's choice still recorded in `metadata.destinationChosen`). A PDF it cannot open, one over 32 MB (the most a provider takes, and the most it reads into memory to look), a PDF with text on some pages (a hybrid counts as text), any other document and every other destination are left to their own readers. With an `ocr:` block the configured OCR keeps reading scans.
+- **A file kept on an agent** holds extracted text only, so a scan or a photo there cannot be kept: the upload says `"<name>" has no text that can be read from it. Attach it to a message instead, and the model will look at it.` (`noTextSentence`, also what replaced the "requires an OCR service" sentence of the extraction path). The agent builder is central in a product installation (`access.agents: central`), so this is not a surface a person meets.
+- **Bedrock.** `encodeAndFormatDocuments` asks `attachedScanPictures` (`scan.ts`) about every PDF before building the Converse document, and a scan becomes pictures of its first 10 pages (at most 2.4 million base64 characters together; a line says how many of how many pages follow, so the model can ask for the rest) built by the same `pagePictures` a scan a tool fetched uses (`mcpFileLinks.js`'s `showScannedPdf`). It is told by hash of the bytes and held for the next turns (every turn resends the earlier attachments), up to 24 million characters. A PDF pdf.js cannot open, or whose pages cannot be drawn, goes as a document as before and the failure is logged. Citations are not turned on instead: the agents SDK's Bedrock stream reader throws on a citation delta ("Unsupported content block type(s)"), so the turn would fail.
+- **Not changed.** Anthropic's own limits on a PDF document (32 MB, 100 pages) still refuse the turn in `validatePdf`; a scan too large for them has no fallback to pictures here, unlike a tool's (240 KB, then 5 pages). A text PDF on Bedrock is not drawn: it is a Converse document, as before.
+- **What only a live run shows.** That Bedrock Converse's PDF document is blank for a scan (read from AWS's and Anthropic's documentation of its two PDF modes, not measured here), and that a model reads the pictures well enough on a phone photo of a form.
+- **Eval.** `scan-iban-upload`, `scan-iban-as-text` and `photo-iban-as-text` attach `tools/evals/double/files/scanned-invoice.pdf` and `photo-form.jpg` and ask for the IBAN (`docs/evals-model-double.md`, "Files in a scenario").
+- **A merge of upstream must keep** the `routeScanUpload` call and `let llmDeliveryPath` in `processAgentFileUpload`, the `noTextSentence` in its extraction error, and the `attachedScanPictures` branch of `encodeAndFormatDocuments`.
+
 ## Files between the chat and the workspace
 
 The gap: an upload sits in LibreChat's store under `/uploads/<userId>/` and a file a tool returns becomes a file of the conversation, but the voice's workspace folder had neither path, and a file the voice made there could reach the person only by being named in the reply. The service's side (the tools, `POST /v1/put`) is `docs/servers/workspace.md`, "Files between the chat and the workspace".

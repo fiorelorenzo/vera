@@ -16,6 +16,11 @@ jest.mock('~/files/validation', () => ({
   validateBedrockDocument: jest.fn(),
 }));
 
+/** A scan is told from a PDF with text by pdf.js, which is covered in `documents/scan.spec.ts`. */
+jest.mock('~/files/documents/scan', () => ({
+  attachedScanPictures: jest.fn().mockResolvedValue(null),
+}));
+
 /** Mock the utils module */
 jest.mock('./utils', () => ({
   getFileStream: jest.fn(),
@@ -26,11 +31,15 @@ jest.mock('./utils', () => ({
 
 import { validatePdf, validateBedrockDocument } from '~/files/validation';
 import { getFileStream, getConfiguredFileSizeLimit, AttachmentObjectNotFoundError } from './utils';
+import { attachedScanPictures } from '~/files/documents/scan';
 import { Types } from 'mongoose';
 
 const mockedValidatePdf = validatePdf as jest.MockedFunction<typeof validatePdf>;
 const mockedValidateBedrockDocument = validateBedrockDocument as jest.MockedFunction<
   typeof validateBedrockDocument
+>;
+const mockedAttachedScanPictures = attachedScanPictures as jest.MockedFunction<
+  typeof attachedScanPictures
 >;
 const mockedGetFileStream = getFileStream as jest.MockedFunction<typeof getFileStream>;
 const mockedGetConfiguredFileSizeLimit = getConfiguredFileSizeLimit as jest.MockedFunction<
@@ -572,6 +581,76 @@ describe('encodeAndFormatDocuments - fileConfig integration', () => {
           },
         },
       });
+    });
+
+    it('hands Bedrock the pages of a scanned PDF as pictures, and not the PDF, whose text layer is all Converse reads', async () => {
+      const req = createMockRequest() as ServerRequest;
+      const file = createMockFile(3);
+      mockedGetFileStream.mockResolvedValue({
+        file,
+        content: Buffer.from('scan').toString('base64'),
+        metadata: file,
+      });
+      mockedValidateBedrockDocument.mockResolvedValue({ isValid: true });
+      const pictures = [
+        {
+          type: 'text' as const,
+          text: 'The attached PDF "test.pdf" has no text layer (it is a scan).',
+        },
+        { type: 'image_url' as const, image_url: { url: 'data:image/jpeg;base64,AAAA' } },
+      ];
+      mockedAttachedScanPictures.mockResolvedValueOnce(pictures);
+
+      const result = await encodeAndFormatDocuments(
+        req,
+        [file],
+        { provider: Providers.BEDROCK },
+        mockStrategyFunctions,
+      );
+
+      expect(result.documents).toEqual(pictures);
+      expect(result.files).toHaveLength(1);
+      expect(mockedAttachedScanPictures).toHaveBeenCalledWith(expect.any(Buffer), file.filename);
+    });
+
+    it('does not look at a Bedrock document that is not a PDF', async () => {
+      const req = createMockRequest() as ServerRequest;
+      const file = createMockDocFile(1, 'text/csv', 'data.csv');
+      mockedGetFileStream.mockResolvedValue({
+        file,
+        content: Buffer.from('a,b').toString('base64'),
+        metadata: file,
+      });
+      mockedValidateBedrockDocument.mockResolvedValue({ isValid: true });
+
+      await encodeAndFormatDocuments(
+        req,
+        [file],
+        { provider: Providers.BEDROCK },
+        mockStrategyFunctions,
+      );
+
+      expect(mockedAttachedScanPictures).not.toHaveBeenCalled();
+    });
+
+    it('does not look at a PDF for a provider that reads it whole', async () => {
+      const req = createMockRequest() as ServerRequest;
+      const file = createMockFile(3);
+      mockedGetFileStream.mockResolvedValue({
+        file,
+        content: Buffer.from('%PDF-1.4 x').toString('base64'),
+        metadata: file,
+      });
+      mockedValidatePdf.mockResolvedValue({ isValid: true });
+
+      await encodeAndFormatDocuments(
+        req,
+        [file],
+        { provider: Providers.ANTHROPIC },
+        mockStrategyFunctions,
+      );
+
+      expect(mockedAttachedScanPictures).not.toHaveBeenCalled();
     });
 
     it('should format Bedrock CSV document', async () => {

@@ -72,6 +72,7 @@ const { getFileStrategy } = require('~/server/utils/getFileStrategy');
 const { checkCapability } = require('~/server/services/Config');
 const { LB_QueueAsyncCall } = require('~/server/utils/queue');
 const { getRetentionExpiry, getAgentFileRetentionExpiry } = require('./retention');
+const { routeScanUpload, noTextSentence } = require('./scanUploads');
 const { getStrategyFunctions } = require('./strategies');
 const { determineFileType } = require('~/server/utils');
 const { STTService } = require('./Audio/STTService');
@@ -835,7 +836,7 @@ const processAgentFileUpload = async ({ req, res, metadata, sseStream }) => {
     }
   }
 
-  const llmDeliveryPath = resolveUploadLLMDeliveryPath({
+  let llmDeliveryPath = resolveUploadLLMDeliveryPath({
     toolResource: tool_resource,
     mimeType: file.mimetype,
     endpointConfig,
@@ -904,6 +905,18 @@ const processAgentFileUpload = async ({ req, res, metadata, sseStream }) => {
     throw new Error(
       `Files of type ${file.mimetype} cannot be read by ${TOOL_RESOURCE_LABELS[effectiveToolResource] ?? effectiveToolResource}.`,
     );
+  }
+
+  /* Product patch (docs/head/tool-files.md, "A scan or a photo a person attaches"): a scan or a photo sent to text extraction is read by the model instead. */
+  const scanRoute = await routeScanUpload({
+    file,
+    appConfig,
+    messageAttachment,
+    toolResource: effectiveToolResource,
+  });
+  if (scanRoute === 'provider') {
+    effectiveToolResource = undefined;
+    llmDeliveryPath = 'provider';
   }
 
   if (!messageAttachment && !agent_id) {
@@ -1133,9 +1146,7 @@ const processAgentFileUpload = async ({ req, res, metadata, sseStream }) => {
         const { text } = ocrResult;
         return await createTextFile({ text });
       }
-      throw new Error(
-        `Unable to extract text from "${file.originalname}". The document may be image-based and requires an OCR service to process.`,
-      );
+      throw new Error(noTextSentence(file.originalname));
     }
 
     const shouldUseSTT = fileConfig.checkType(

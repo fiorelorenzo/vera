@@ -384,6 +384,7 @@ function defaultDeps() {
     validatePdf,
     formatDocumentBlock,
     renderPdfPages,
+    pagePictures,
   } = require('@librechat/api');
   const db = require('~/models');
   const { getFileStrategy } = require('~/server/utils/getFileStrategy');
@@ -407,6 +408,7 @@ function defaultDeps() {
     validatePdf,
     formatDocumentBlock,
     renderPdfPages,
+    pagePictures,
     createFile: db.createFile,
     getFileStrategy,
     getStrategyFunctions,
@@ -467,19 +469,9 @@ async function showScannedPdf({ buffer, name, provider, deps }) {
     }
   }
   try {
-    const { pages, totalPages } = await deps.renderPdfPages(buffer, { maxPages: MAX_PDF_PAGES });
-    if (pages.length > 0) {
-      const which =
-        pages.length === totalPages
-          ? `its ${pages.length === 1 ? 'page' : 'pages'}`
-          : `its first ${pages.length} of ${totalPages} pages`;
-      return {
-        parts: pages.map(({ mimeType, data }) => ({
-          type: 'image_url',
-          image_url: { url: `data:${mimeType};base64,${data}` },
-        })),
-        sentence: ` ${which[0].toUpperCase()}${which.slice(1)} follow${pages.length === 1 ? 's' : ''} this result as ${pages.length === 1 ? 'a picture' : 'pictures'}: read ${pages.length === 1 ? 'it' : 'them'} there.`,
-      };
+    const sight = await deps.pagePictures(buffer, { maxPages: MAX_PDF_PAGES }, deps.renderPdfPages);
+    if (sight) {
+      return { parts: sight.parts, sentence: sight.sentence };
     }
   } catch (error) {
     logger.warn(`[mcpFileLinks] Could not draw the pages of ${name}: ${error?.message}`);

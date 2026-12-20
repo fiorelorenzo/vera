@@ -24,6 +24,7 @@ import {
 } from '~/protection/adapters/nested';
 import { getFileStream, getConfiguredFileSizeLimit, skipMissingAttachment } from './utils';
 import { validatePdf, validateBedrockDocument } from '~/files/validation';
+import { attachedScanPictures } from '~/files/documents/scan';
 import { someReachableAgent } from '~/agents/traversal';
 import { runGuardedEncode } from './memoryGuard';
 
@@ -390,6 +391,18 @@ export async function encodeAndFormatDocuments(
 
       if (!validation.isValid) {
         throw new Error(`Document validation failed: ${validation.error}`);
+      }
+
+      /* Product patch (docs/head/tool-files.md, "A scan or a photo a person attaches"): Converse reads a PDF's text layer only, so a scan
+       * would reach the model blank. It gets the pages as pictures, the way a scan a tool fetched does. */
+      const scanned =
+        mimeType === 'application/pdf'
+          ? await attachedScanPictures(fileBuffer, file.filename)
+          : null;
+      if (scanned) {
+        result.documents.push(...scanned);
+        result.files.push(metadata);
+        continue;
       }
 
       const sanitizedName = (file.filename || 'document')
