@@ -1,4 +1,12 @@
-import { EMPTY_STAGED, stage, stageBackup, stageFile, stageImage } from '../ops';
+import {
+  EMPTY_STAGED,
+  barCount,
+  stage,
+  stageBackup,
+  stageFile,
+  stageImage,
+  stagedCount,
+} from '../ops';
 import { reachOf } from '../reach';
 import type { SchemaNode } from '../types';
 
@@ -6,14 +14,23 @@ const node = (restart: string): SchemaNode => ({ 'x-vera': { restart } }) as Sch
 const schema: SchemaNode = {
   properties: {
     features: { properties: { watch: node('render'), cleanup: node('live') } },
-    voices: { items: { properties: { label: node('sync'), model: node('render') } } },
+    voices: {
+      items: {
+        properties: { label: node('sync'), model: node('render'), avatar: node('sync') },
+      },
+    },
     roles: { items: { properties: { members: node('render'), grants: node('sync') } } },
-    brand: node('rebuild'),
+    brand: {
+      properties: {
+        // A map keyed by a hue the person names: one node describes every entry.
+        palette: { additionalProperties: { properties: { fg: node('rebuild') } } } as SchemaNode,
+      },
+    },
   },
 };
 const config = {
   features: { watch: false },
-  voices: [{ id: 'main', label: 'Vera' }],
+  voices: [{ id: 'main', label: 'Vera', prompt: 'prompts/voice/main.md' }],
   roles: [{ name: 'Admins' }, { name: 'Sitters' }],
 };
 const reach = (staged: ReturnType<typeof stage>) => reachOf(staged, config, schema, 'en');
@@ -32,12 +49,40 @@ describe('what saving what is staged will do', () => {
     expect(reach(stage(EMPTY_STAGED, config, ['somethingNew'], 1)).restart).toBe('render');
   });
 
-  it('counts a legal page, and a brand image, as part of the app itself, and a prompt as an agent sync', () => {
-    expect(reach(stageFile(EMPTY_STAGED, '', 'legal/privacy.md', 'x')).restart).toBe('rebuild');
-    expect(reach(stageFile(EMPTY_STAGED, '', 'prompts/main.md', 'x')).restart).toBe('sync');
+  it('counts a legal page as part of the app itself, and a prompt as an agent sync', () => {
+    expect(reach(stageFile(EMPTY_STAGED, '', 'legal/privacy.md', 'x'))).toMatchObject({
+      restart: 'rebuild',
+      everyone: true,
+    });
+    expect(reach(stageFile(EMPTY_STAGED, '', 'prompts/voice/main.md', 'x')).restart).toBe('sync');
+  });
+
+  it('gives a prompt to the voice that names it, even when the prompt is the only change', () => {
+    expect(reach(stageFile(EMPTY_STAGED, '', 'prompts/voice/main.md', 'x'))).toMatchObject({
+      everyone: false,
+      voices: ['Vera'],
+    });
+    // A file no voice names is the installation's.
+    expect(reach(stageFile(EMPTY_STAGED, '', 'prompts/other.md', 'x')).everyone).toBe(true);
+  });
+
+  it('classes a palette change as a rebuild, as the service does: a map entry is described by the map’s one node', () => {
     expect(
-      reach(stageImage(EMPTY_STAGED, 'brand/logo.png', { base64: 'a', dataUrl: 'b' })).restart,
-    ).toBe('rebuild');
+      reach(stage(EMPTY_STAGED, config, ['brand', 'palette', 'primary', 'fg'], '#fff')),
+    ).toMatchObject({
+      restart: 'rebuild',
+      everyone: true,
+    });
+  });
+
+  it('leaves a voice’s picture to the edit that points at it: an agent sync for that voice, not a rebuild for everyone', () => {
+    let staged = stageImage(EMPTY_STAGED, 'brand/avatars/main.png', { base64: 'a', dataUrl: 'b' });
+    expect(reach(staged).restart).toBe('live');
+    staged = stage(staged, config, ['voices', 0, 'avatar'], {
+      kind: 'logo',
+      logo: 'brand/avatars/main.png',
+    });
+    expect(reach(staged)).toMatchObject({ restart: 'sync', everyone: false, voices: ['Vera'] });
   });
 
   it('reaches only the roles named when every change is to a role, and everyone once one is not', () => {
@@ -82,5 +127,19 @@ describe('staging the Backup settings', () => {
 
   it('reads the default folder as an empty one', () => {
     expect(stageBackup(EMPTY_STAGED, data, { dir: '' }).backup).toBeUndefined();
+  });
+});
+
+describe('what is counted', () => {
+  const data = {
+    dir: '/b',
+    defaultDir: '/b',
+    schedule: { every: 'off' as const, at: '03:00', weekday: 0, keep: 7 },
+  };
+
+  it('counts the Backup settings in the bar but not toward refusing a dialog, which only the tenant file’s positional edits make unsafe', () => {
+    const staged = stageBackup(EMPTY_STAGED, data, { dir: '/mnt' });
+    expect(barCount(staged)).toBe(1);
+    expect(stagedCount(staged)).toBe(0);
   });
 });

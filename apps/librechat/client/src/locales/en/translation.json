@@ -4969,6 +4969,7 @@
   "com_tenant_settings_leave_text_other": "{{count}} changes in the bar are not saved. If you leave now they are lost.",
   "com_tenant_settings_leave_stay": "Stay and review",
   "com_tenant_settings_leave_discard": "Leave and discard",
+  "com_tenant_settings_leave_saving": "You can leave when saving has finished.",
   "com_settings_saved": "Saved",
   "com_tenant_settings_services_accounts_save": "Save the accounts",
   "com_tenant_settings_note": "Why (optional)",

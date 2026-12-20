@@ -8,7 +8,7 @@ import { cn } from '~/utils';
 import { ChangeSummary } from './ChangeSummary';
 import { reachOf } from './reach';
 import type { RestartClass } from './reach';
-import { stagedCount } from './ops';
+import { barCount } from './ops';
 import type { Staged } from './ops';
 import type { BackupsAnswer } from './useBackups';
 import type { SchemaNode } from './types';
@@ -63,7 +63,7 @@ export function SaveBar({
   onDiscard: () => void;
 }) {
   const localize = useLocalize();
-  const count = stagedCount(staged);
+  const count = barCount(staged);
   const reach = reachOf(staged, config, schema, lang);
   const restarts = reach.restart !== 'live';
   const who = (() => {

@@ -76,8 +76,14 @@ export const unstageImage = (staged: Staged, path: string): Staged => {
 export const stagedCount = (staged: Staged): number =>
   Object.keys(staged.edits).length +
   Object.keys(staged.files).length +
-  Object.keys(staged.images).length +
-  Object.keys(staged.backup ?? {}).length;
+  Object.keys(staged.images).length;
+
+/**
+ * What the bar counts: the tenant file's changes and the owner's Backup settings. The gates that refuse a dialog while something waits use `stagedCount`
+ * alone, because only the tenant file's edits address list items by position.
+ */
+export const barCount = (staged: Staged): number =>
+  stagedCount(staged) + Object.keys(staged.backup ?? {}).length;
 
 /** The folder the service holds as the person types it: empty when it is the default one. */
 export const backupDirText = (data: Pick<BackupsAnswer, 'dir' | 'defaultDir'>): string =>

@@ -1,6 +1,6 @@
 import { listItemName, nodeAt } from './labels';
 import type { Staged } from './ops';
-import type { SchemaNode } from './types';
+import type { Path, SchemaNode } from './types';
 
 /** The restart classes of `src/tenant/tenant-fields.mjs`, lightest first; the broadest class of a change decides what saving does. */
 export const RESTART_ORDER = ['live', 'sync', 'service', 'render', 'rebuild'] as const;
@@ -9,7 +9,7 @@ export type RestartClass = (typeof RESTART_ORDER)[number];
 /** What the service does with a path no schema node describes: the safe middle, as `classify` in `src/services/settings/fields.mjs`. */
 const UNKNOWN: RestartClass = 'render';
 
-/** The class of a text file: a prompt is read by the agent sync, a legal page is baked into the image. */
+/** The class of a text file: a prompt is read by the agent sync, a legal page is baked into the app. */
 const fileClass = (path: string): RestartClass => (path.startsWith('legal/') ? 'rebuild' : 'sync');
 
 const classOf = (value: unknown): RestartClass =>
@@ -17,6 +17,19 @@ const classOf = (value: unknown): RestartClass =>
 
 const broader = (a: RestartClass, b: RestartClass): RestartClass =>
   RESTART_ORDER.indexOf(a) >= RESTART_ORDER.indexOf(b) ? a : b;
+
+/**
+ * The class of one staged path: its schema node's own, else (a map entry or an item the schema describes by its parts) the nearest ancestor's, as the
+ * service inherits it; a path the schema does not describe at all is the service's safe middle.
+ */
+function pathClass(schema: SchemaNode | undefined, path: Path): RestartClass {
+  if (nodeAt(schema, path) === undefined) return UNKNOWN;
+  for (let k = path.length; k > 0; k -= 1) {
+    const own = nodeAt(schema, path.slice(0, k))?.['x-vera']?.restart;
+    if (own !== undefined) return classOf(own);
+  }
+  return UNKNOWN;
+}
 
 export type Reach = {
   /** The broadest class over everything staged; `live` when nothing needs a restart. */
@@ -30,9 +43,10 @@ export type Reach = {
 };
 
 /**
- * What saving what is staged will do, from the schema's own `restart` class of each field (the service applies the same ones, so the bar says
- * what will happen and decides nothing): how far the restart goes and who is affected. A change to a role reaches the people who hold it, a
- * change to a voice the people who talk to it; anything else, and the owner's Backup settings, reaches the whole installation.
+ * What saving what is staged will do. How far the restart goes is the schema's own `restart` class of each field (the service applies the same
+ * ones, so the bar says what will happen and decides nothing). Who is affected is read from where the change is made: a change to a role
+ * reaches the people who hold it, a change to a voice (or its prompt file) the people who talk to it; anything else, and the owner's Backup
+ * settings, reaches the whole installation.
  */
 export function reachOf(
   staged: Staged,
@@ -45,7 +59,7 @@ export function reachOf(
   const roles = new Set<string>();
   const voices = new Set<string>();
   for (const { path } of Object.values(staged.edits)) {
-    restart = broader(restart, classOf(nodeAt(schema, path)?.['x-vera']?.restart));
+    restart = broader(restart, pathClass(schema, path));
     const [list, index] = path;
     if ((list === 'roles' || list === 'voices') && typeof index === 'number') {
       (list === 'roles' ? roles : voices).add(listItemName(config ?? {}, list, index, lang));
@@ -55,13 +69,14 @@ export function reachOf(
   }
   for (const path of Object.keys(staged.files)) {
     restart = broader(restart, fileClass(path));
-    // A prompt belongs to a voice whose own edit says who it reaches; a legal page is the installation's.
-    if (path.startsWith('legal/')) everyone = true;
+    // A prompt is one voice's, found by the voice that names it; a legal page, or a file no voice names, is the installation's.
+    const owners = ((config?.voices ?? []) as Array<Record<string, any>>)
+      .map((voice, index) => (voice.prompt === path ? index : -1))
+      .filter((index) => index >= 0);
+    if (path.startsWith('legal/') || owners.length === 0) everyone = true;
+    for (const index of owners) voices.add(listItemName(config ?? {}, 'voices', index, lang));
   }
-  if (Object.keys(staged.images).length > 0) {
-    restart = broader(restart, 'rebuild');
-    everyone = true;
-  }
+  // A staged image rides with the edit that points at it (a voice's `avatar`), and that edit's class and audience are the ones counted above.
   return {
     restart,
     everyone: everyone || (roles.size === 0 && voices.size === 0),

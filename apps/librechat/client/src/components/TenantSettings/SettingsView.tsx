@@ -36,6 +36,7 @@ import {
   currentValue,
   paletteProblems,
   stage,
+  barCount,
   stagedCount,
 } from './ops';
 import { LeaveGuard } from './LeaveGuard';
@@ -319,7 +320,7 @@ export default function SettingsView() {
   const ownArea = area && own.some((a) => a.id === area.id) ? (area as PersonArea) : undefined;
   const adminArea = ownArea ? undefined : knownAdmin;
   const choose = (id: string) => setParams({ area: id }, { replace: !isPhone });
-  const count = stagedCount(staged);
+  const count = barCount(staged);
   const canWrite = state.data?.capabilities.includes('settings.write') === true;
   const lowContrast = state.data ? paletteProblems(state.data.config, staged) : [];
 
@@ -553,7 +554,7 @@ export default function SettingsView() {
       }
       footer={footer}
     >
-      <LeaveGuard count={count} />
+      <LeaveGuard count={count} saving={save.isLoading || saveBackup.isLoading} />
       {jobId ? (
         <div className="mb-4">
           <JobStatus id={jobId} />

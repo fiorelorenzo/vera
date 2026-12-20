@@ -85,13 +85,14 @@ jest.mock('../person/RegistrySection', () => ({
 let mockState: { data?: SettingsState; isError: boolean; isSuccess: boolean; error?: unknown };
 let mockSchema: Record<string, unknown> = {};
 const mockSaveMutate = jest.fn();
+let mockSaving = false;
 jest.mock('../useTenantSettings', () => ({
   useSettingsState: () => ({ ...mockState, refetch: jest.fn() }),
   useSettingsSchema: () => ({ data: mockSchema, isError: false, refetch: jest.fn() }),
   useSettingsTools: () => ({ data: { servers: {}, own: {} } }),
   useSaveChange: () => ({
     mutate: mockSaveMutate,
-    isLoading: false,
+    isLoading: mockSaving,
     error: null,
     reset: jest.fn(),
   }),
@@ -210,6 +211,7 @@ const open = (address: string) => render(at(address));
 
 beforeEach(() => {
   mockSaveMutate.mockReset();
+  mockSaving = false;
   mockBackupMutate.mockReset();
   mockSchema = {};
   mockPhone = false;
@@ -660,6 +662,21 @@ describe('leaving Impostazioni with something in the bar', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Stay and review' }));
     expect(router.state.location.pathname).toBe('/settings');
     expect(screen.getByText('1 change to save')).toBeInTheDocument();
+  });
+
+  it('offers only to stay while a save is still running, since leaving would drop what is left to send', async () => {
+    const router = start();
+    await userEvent.click(screen.getByRole('button', { name: 'stage feature' }));
+    mockSaving = true;
+    await act(async () => {
+      void router.navigate('/c/new');
+    });
+    expect(screen.getByTestId('leave-guard')).toHaveTextContent(
+      'You can leave when saving has finished.',
+    );
+    expect(screen.queryByRole('button', { name: 'Leave and discard' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Stay and review' }));
+    expect(router.state.location.pathname).toBe('/settings');
   });
 
   it('lets the person go, and drops the change, when told to leave', async () => {

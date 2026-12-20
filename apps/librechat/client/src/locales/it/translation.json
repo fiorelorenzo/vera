@@ -3901,6 +3901,7 @@
   "com_tenant_settings_leave_text_other": "{{count}} modifiche nella barra non sono salvate. Se esci adesso vanno perse.",
   "com_tenant_settings_leave_stay": "Resta e rivedi",
   "com_tenant_settings_leave_discard": "Esci e scarta",
+  "com_tenant_settings_leave_saving": "Puoi uscire quando il salvataggio è finito.",
   "com_settings_saved": "Salvato",
   "com_tenant_settings_services_accounts_save": "Salva gli account",
   "com_tenant_settings_note": "Perché (facoltativo)",
