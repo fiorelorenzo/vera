@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { cleanBank } from "./cleanup.mjs";
 import { startGate } from "./gate.mjs";
 import { createKey } from "./memory-keys.mjs";
-import { KIND_TOOL, PLACE_TOOL, THEME_LIMITS, THEME_MERGE_TOOL, createThemeStore, entityKey, mapThemes, mapThemesOffThread, renameTheme } from "./themes.mjs";
+import { KIND_TOOL, KINDS_VERSION, PLACE_TOOL, THEME_LIMITS, THEME_MERGE_TOOL, createThemeStore, entityKey, mapThemes, mapThemesOffThread, renameTheme } from "./themes.mjs";
 
 const NOW = Date.parse("2026-12-01T12:00:00Z");
 const DAY = 86_400_000;
@@ -55,7 +55,7 @@ function memoryModelDouble({ failWith = null } = {}) {
       return answer({ placements });
     }
     if (request.toolChoice === KIND_TOOL.name) {
-      const kinds = [...text.matchAll(/^(E\d+): (.+) \(\d+\); memory:/gm)].map((m) => ({ entity: m[1], kind: KIND_OF[entityKey(m[2])] ?? "other" }));
+      const kinds = [...text.matchAll(/^(E\d+): (.+) \(\d+\); memories:/gm)].map((m) => ({ entity: m[1], kind: KIND_OF[entityKey(m[2])] ?? "other" }));
       return answer({ kinds });
     }
     if (request.toolChoice === THEME_MERGE_TOOL.name) {
@@ -267,24 +267,230 @@ test("every entity gets a kind from the model, most named first, and a run that 
   });
 });
 
-test("at most kindsPerRun entities are judged a run, the rest are counted for the next; a kind the model invents is other, an entity it skips stays unjudged", async () => {
+test("once the archive is labelled, a run labels at most kindsPerRun new entities, the rest is counted for the next; a kind the model invents is other, an entity it skips stays unjudged", async () => {
   await withStore(async (store) => {
     const base = memoryModelDouble();
+    const list = archive();
+    const settled = await mapThemes({ bank: "sam", memories: list, callModel: base.callModel, store, now: () => NOW });
+    assert.equal(settled.counts.kindsPending, 0);
+    assert.equal(store.read("sam").kindsVersion, KINDS_VERSION);
+    const labelled = Object.keys(store.read("sam").kinds).length;
+
+    let kindCalls = 0;
     const callModel = async (request) => {
       if (request.toolChoice !== KIND_TOOL.name) return base.callModel(request);
-      const first = base.callModel(request);
-      const answer = await first;
+      kindCalls += 1;
+      const answer = await base.callModel(request);
       const kinds = answer.content[0].input.kinds;
       kinds[0].kind = "spaceship";
       return { ...answer, content: [{ ...answer.content[0], input: { kinds: kinds.slice(0, -1) } }] };
     };
-    const run = await mapThemes({ bank: "sam", memories: archive(), callModel, store, now: () => NOW, limits: { ...THEME_LIMITS, kindsPerRun: 4, kindBatch: 4 } });
+    const more = [...list, ...memories("extra", Array.from({ length: 8 }, (_, i) => [`Extra ${i + 1}`]))];
+    const run = await mapThemes({ bank: "sam", memories: more, callModel, store, now: () => NOW, limits: { ...THEME_LIMITS, kindsPerRun: 4, kindBatch: 4 } });
+    assert.equal(run.counts.kindsBackfill, false);
+    assert.equal(kindCalls, 1);
     assert.equal(run.counts.kindModelCalls, 1);
     assert.equal(run.counts.kindsAssigned, 3, "one entry of four was left out");
-    assert.ok(run.counts.kindsPending >= 1 + 1, "the skipped one and the ones beyond the cap wait");
-    const kinds = Object.values(store.members("sam").kinds);
-    assert.equal(kinds.length, 3 + (kinds.length - 3));
-    assert.ok(kinds.includes("other"), "an invented kind is other");
+    assert.equal(run.counts.kindsPending, 4 + 1, "the skipped one and the four beyond the cap wait");
+    const kinds = store.read("sam").kinds;
+    assert.equal(Object.keys(kinds).length, labelled + 3);
+    assert.ok(Object.values(kinds).includes("other"), "an invented kind is other");
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------
+// Entity kinds: what the model is shown, how many names a question carries, and the one-off backfill
+
+/** What each invented entity of the fixture is, as the owner would say it. */
+const TRUTH = {
+  ivan: "person", marta: "person", pietro: "person",
+  "harbor lane studio": "organisation", "northwind foods": "organisation", plannr: "organisation", mailbird: "organisation",
+  postgres: "other", lodash: "other",
+  turin: "place", lisbon: "place",
+  "tidepool app": "project", "kiln cli": "project",
+};
+const at = (days) => ago(days);
+/** One memory per entry: `[days ago, text, entities]`. */
+let kindCounter = 0;
+const notes = (rows) => rows.map(([days, text, entities]) => ({ id: `k-${(kindCounter += 1)}`, fact_type: "world", text, entities, mentioned_at: at(days) }));
+const LONG = `${"The invoice for the autumn retainer was sent and then corrected twice because the account number on the website form was wrong. ".repeat(3)}END`;
+const fixture = () => notes([
+  [30, "Ivan oldest memory: met at the meetup", ["Ivan"]],
+  [10, "Ivan middle memory: asked for a quote", ["Ivan"]],
+  [2, "Ivan newest memory: wants the demo on Friday", ["Ivan", "Turin"]],
+  [5, "Marta runs the front desk and answers on Slack", ["Marta"]],
+  [4, "Pietro wrote about the roadmap", ["Pietro"]],
+  [9, "The Harbor Lane Studio website needs a new contact form", ["Harbor Lane Studio"]],
+  [3, LONG, ["Harbor Lane Studio"]],
+  [6, "Invoice 12 for Northwind Foods was paid", ["Northwind Foods"]],
+  [7, "The account on Plannr is shared with the team; sign in with the work address", ["Plannr"]],
+  [8, "Mailbird sends the newsletters", ["Mailbird"]],
+  [11, "The database is Postgres 16 on the small server", ["Postgres"]],
+  [12, "Lodash is only used in the export script", ["Lodash"]],
+  [13, "The offsite is in Lisbon in May", ["Lisbon"]],
+  [14, "tidepool-app has a failing nightly build", ["Tidepool app"]],
+  [15, "kiln-cli gets its release notes from the changelog", ["Kiln CLI"]],
+]);
+/** A crowd of invented names, each named in one memory, `n` of them; `Name 0001` is named in two memories so it comes first. */
+const crowd = (n, prefix = "Entity") => {
+  const rows = Array.from({ length: n }, (_, i) => [1, `${prefix} ${String(i + 1).padStart(4, "0")} showed up in a note`, [`${prefix} ${String(i + 1).padStart(4, "0")}`]]);
+  rows.push([1, `${prefix} 0001 showed up again`, [`${prefix} 0001`]]);
+  return notes(rows);
+};
+
+/** The memory model, kind questions only: answers from `TRUTH` (a crowd name is a project), records each request, how many were in flight at once and can fail one by its number. */
+function kindModel({ failCall = null, delayMs = 0 } = {}) {
+  const requests = [];
+  let inFlight = 0;
+  let peak = 0;
+  const callModel = async (request) => {
+    if (request.toolChoice !== KIND_TOOL.name) return { stopReason: "tool_use", content: [{ type: "tool_use", name: request.toolChoice, input: { placements: [], merges: [] } }] };
+    requests.push(request);
+    const number = requests.length;
+    inFlight += 1;
+    peak = Math.max(peak, inFlight);
+    try {
+      if (number === failCall) throw new Error("overloaded");
+      if (delayMs) await new Promise((resolve) => setTimeout(resolve, delayMs));
+      const kinds = [...request.messages[0].content.matchAll(/^(E\d+): (.+) \(\d+\); memories:/gm)].map((m) => ({ entity: m[1], kind: TRUTH[entityKey(m[2])] ?? "project" }));
+      return { stopReason: "tool_use", content: [{ type: "tool_use", name: KIND_TOOL.name, input: { kinds } }] };
+    } finally {
+      inFlight -= 1;
+    }
+  };
+  return { callModel, requests, peak: () => peak };
+}
+const kindLines = (request) => request.messages[0].content.split("\n").slice(1);
+const asked = (requests) => requests.flatMap(kindLines).map((line) => line.replace(/^E\d+: /, "").replace(/ \(\d+\);.*$/, ""));
+
+test("each entity is shown with its two newest memories, clipped, and a question asks for as many tokens as it has entities", async () => {
+  await withStore(async (store) => {
+    const model = kindModel();
+    const run = await mapThemes({ bank: "sam", memories: fixture(), callModel: model.callModel, store, now: () => NOW });
+    assert.deepEqual(run.failures, []);
+    assert.equal(model.requests.length, 1);
+    const lines = kindLines(model.requests[0]);
+    const line = (name) => lines.find((l) => l.includes(`: ${name} (`));
+    const ivan = line("Ivan");
+    assert.ok(ivan.includes("Ivan newest memory") && ivan.includes("Ivan middle memory"), "the newest memory and the one before it");
+    assert.ok(!ivan.includes("oldest"), "never a third");
+    assert.ok(ivan.indexOf("newest") < ivan.indexOf("middle"), "newest first");
+    assert.equal(line("Marta").match(/"/g).length, 2, "an entity with one memory shows one");
+    const clipped = line("Harbor Lane Studio");
+    assert.ok(clipped.includes("The Harbor Lane Studio website") && clipped.includes("The invoice for the autumn retainer"), "both its memories are shown");
+    assert.ok(!clipped.includes("END"), "a long memory is clipped");
+    const quoted = [...clipped.matchAll(/"([^"]*)"/g)].map((m) => m[1]);
+    assert.ok(quoted.every((q) => q.length <= 140), "each memory is at most 140 characters");
+    assert.equal(model.requests[0].maxTokens, lines.length * 25 + 400);
+    const kinds = store.members("sam").kinds;
+    for (const [key, kind] of Object.entries(TRUTH)) {
+      const raw = Object.keys(kinds).find((k) => entityKey(k) === key);
+      assert.equal(kinds[raw], kind, key);
+    }
+  });
+});
+
+test("a question carries 150 names and asks for tokens in proportion, so a full batch never truncates", async () => {
+  await withStore(async (store) => {
+    const model = kindModel();
+    const run = await mapThemes({ bank: "sam", memories: crowd(400), callModel: model.callModel, store, now: () => NOW });
+    assert.deepEqual(run.failures, []);
+    assert.equal(THEME_LIMITS.kindBatch, 150);
+    assert.deepEqual(model.requests.map((r) => kindLines(r).length).sort((a, b) => b - a), [150, 150, 100]);
+    assert.equal(run.counts.kindModelCalls, 3);
+    const sizes = new Map(model.requests.map((r) => [kindLines(r).length, r.maxTokens]));
+    assert.ok(sizes.get(150) > sizes.get(100), "maxTokens grows with the batch");
+    for (const r of model.requests) assert.ok(r.maxTokens >= kindLines(r).length * 25 + 400);
+    assert.equal(run.counts.kindsAssigned, 400);
+  });
+});
+
+test("the backfill labels every entity across several questions, most named first, three at a time, and the catalogue is then marked backfilled", async () => {
+  await withStore(async (store) => {
+    const model = kindModel({ delayMs: 15 });
+    const run = await mapThemes({ bank: "sam", memories: crowd(700), callModel: model.callModel, store, now: () => NOW });
+    assert.deepEqual(run.failures, []);
+    assert.equal(run.counts.kindsBackfill, true);
+    assert.equal(run.counts.kindModelCalls, 5);
+    assert.equal(run.counts.kindsAssigned, 700);
+    assert.equal(run.counts.kindsPending, 0);
+    assert.equal(model.peak(), 3, "never more than three in flight, and three are used");
+    assert.equal(asked(model.requests.slice(0, 1))[0], "Entity 0001", "the most named entity leads the first question");
+    const cat = store.read("sam");
+    assert.equal(cat.kindsVersion, KINDS_VERSION);
+    assert.equal(Object.keys(cat.kinds).length, 700);
+    assert.equal(cat.lastRun.kindsBackfill, true);
+  });
+});
+
+test("a failed question stops the backfill of that run without failing the rest, keeps what was labelled, and the next run labels only what is left", async () => {
+  await withStore(async (store) => {
+    const list = crowd(700);
+    const first = kindModel({ failCall: 2, delayMs: 5 });
+    const failed = await mapThemes({ bank: "sam", memories: list, callModel: first.callModel, store, now: () => NOW });
+    assert.equal(failed.failures.length, 1);
+    assert.match(failed.failures[0], /overloaded/);
+    assert.equal(failed.counts.kindModelCalls, 3, "the two other questions in flight were made, no new one after the failure");
+    assert.equal(failed.counts.kindsAssigned, 300);
+    assert.equal(failed.counts.kindsPending, 400, "the failed batch and the two never asked wait");
+    assert.equal(failed.counts.themes, store.catalogue("sam").themes.length, "the themes step still ran to its end");
+    let cat = store.read("sam");
+    assert.equal(Object.keys(cat.kinds).length, 300, "saved after each answer");
+    assert.ok((cat.kindsVersion ?? 0) < KINDS_VERSION, "not backfilled yet");
+
+    const second = kindModel();
+    const resumed = await mapThemes({ bank: "sam", memories: list, callModel: second.callModel, store, now: () => NOW });
+    assert.deepEqual(resumed.failures, []);
+    assert.equal(resumed.counts.kindsBackfill, true);
+    assert.equal(resumed.counts.kindsAssigned, 400);
+    assert.equal(resumed.counts.kindModelCalls, 3);
+    const done = new Set(Object.keys(cat.kinds));
+    assert.ok(asked(second.requests).every((name) => !done.has(entityKey(name))), "an entity already labelled is not asked again");
+    cat = store.read("sam");
+    assert.equal(Object.keys(cat.kinds).length, 700);
+    assert.equal(cat.kindsVersion, KINDS_VERSION);
+  });
+});
+
+test("when the labelling version changes, the old labels are redone once and stay on the map until then; afterwards only new entities are asked", async () => {
+  await withStore(async (store) => {
+    const list = fixture();
+    const old = kindModel();
+    await mapThemes({ bank: "sam", memories: list, callModel: old.callModel, store, now: () => NOW });
+    // What the catalogue held before this version: a label the old prompt got wrong, and no version.
+    const cat = store.read("sam");
+    cat.kinds = { ivan: "other", postgres: "organisation" };
+    delete cat.kindsVersion;
+    store.write("sam", cat);
+
+    const broken = kindModel({ failCall: 1 });
+    const failed = await mapThemes({ bank: "sam", memories: list, callModel: broken.callModel, store, now: () => NOW });
+    assert.equal(failed.counts.kindsBackfill, true);
+    assert.equal(store.members("sam").kinds.Ivan, "other", "the old label is still drawn while the entity waits to be judged again");
+
+    const model = kindModel();
+    const redone = await mapThemes({ bank: "sam", memories: list, callModel: model.callModel, store, now: () => NOW });
+    assert.equal(redone.counts.kindsBackfill, true);
+    assert.equal(redone.counts.kindsAssigned, Object.keys(TRUTH).length, "every eligible entity is judged again, including the ones the old prompt had labelled");
+    assert.equal(store.members("sam").kinds.Ivan, "person");
+    assert.equal(store.members("sam").kinds.Postgres, "other");
+    assert.equal(store.read("sam").kindsVersion, KINDS_VERSION);
+
+    // From now on: new entities only, a few a run.
+    const extra = kindModel();
+    const grown = [...list, ...notes([[1, "Greta joined the call", ["Greta"]], [1, "Orbit Labs sent a proposal", ["Orbit Labs"]], [1, "Bremen is the next stop", ["Bremen"]]])];
+    const next = await mapThemes({ bank: "sam", memories: grown, callModel: extra.callModel, store, now: () => NOW, limits: { ...THEME_LIMITS, kindsPerRun: 2 } });
+    assert.equal(next.counts.kindsBackfill, false);
+    assert.equal(next.counts.kindModelCalls, 1);
+    assert.equal(next.counts.kindsAssigned, 2);
+    assert.equal(next.counts.kindsPending, 1);
+    assert.equal(asked(extra.requests).length, 2, "only entities that were never labelled");
+    const after = await mapThemes({ bank: "sam", memories: grown, callModel: kindModel().callModel, store, now: () => NOW });
+    assert.equal(after.counts.kindsAssigned, 1);
+    const quiet = kindModel();
+    const last = await mapThemes({ bank: "sam", memories: grown, callModel: quiet.callModel, store, now: () => NOW });
+    assert.equal(quiet.requests.length, 0);
+    assert.equal(last.counts.kindsBackfill, false);
   });
 });
 
