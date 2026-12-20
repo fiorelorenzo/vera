@@ -6,10 +6,10 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { needsBinary } from "../../deploy/test-sandbox/prerequisites.mjs";
 
 const skill = readFileSync(new URL("../../skills/head/answering-from-a-long-pdf/SKILL.md", import.meta.url), "utf8");
 const script = skill.match(/```python\n([\s\S]*?)```/)[1];
-const have = (cmd) => spawnSync(cmd, ["-v"]).error?.code !== "ENOENT";
 
 // A minimal PDF: one Helvetica line per page.
 function pdf(lines) {
@@ -27,7 +27,7 @@ function pdf(lines) {
   return out + `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF\n`;
 }
 
-test("the skill's ranking script puts page 212 of 300 first for a question only it answers", { skip: !(have("pdftotext") && have("python3")) && "poppler or python3 missing" }, () => {
+test("the skill's ranking script puts page 212 of 300 first for a question only it answers", { skip: needsBinary("pdftotext") || needsBinary("python3") }, () => {
   const dir = mkdtempSync(join(tmpdir(), "long-pdf-"));
   try {
     const lines = Array.from({ length: 300 }, (_, i) => `Section ${i + 1} general operating notes and the usual schedule of the facility`);
