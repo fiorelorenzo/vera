@@ -262,12 +262,24 @@ export const TENANT_INPUTS = {
   "sandbox-egress": ["domain", "domainAliases"],
   // Its targets: which request-only services the tenant runs (`features`) and the address of each (the `servers` entries, the `artifacts` block).
   activator: ["features", "servers", "artifacts"],
-  // Which model the memory relay serves (a plan's accounts or a Bedrock model, `model-relay.mjs`) is read once, when the gate starts: a memory model moved onto Bedrock starts the relay with the next `up`.
-  "memory-gate": ["models"],
+  // The memory relay's model (a plan's accounts or a Bedrock model, `model-relay.mjs`) is read once, when the gate starts: `INPUT_DIGESTS` below holds the part of `models` it reads.
+};
+
+/**
+ * Inputs a service reads that are less than a whole block of the tenant file, as a function of the tenant: the digest takes its result. The memory gate's relay reads the memory model and the
+ * provider that model sits on (`models.routing.memoryAgent` and that provider's entry), so a memory model moved onto Bedrock starts the relay with the next `up`, and a price, another provider
+ * or any other change of `models` (a price, a model list) leaves the gate running.
+ */
+export const INPUT_DIGESTS = {
+  "memory-gate": (tenant) => {
+    const ref = tenant.models?.routing?.memoryAgent ?? null;
+    const { id, kind, service, region, credential, inferenceProfileArn, guardrail } = providerOfRef(tenant, ref) ?? {};
+    return { memoryAgent: ref, provider: { id, kind, service, region, credential, inferenceProfileArn, guardrail } };
+  },
 };
 
 /** Every compose service that carries the inputs label: the product's services and the guards. */
-export const INPUT_SERVICES = [...new Set([...Object.keys(SERVICES), ...Object.keys(TENANT_INPUTS)])];
+export const INPUT_SERVICES = [...new Set([...Object.keys(SERVICES), ...Object.keys(TENANT_INPUTS), ...Object.keys(INPUT_DIGESTS)])];
 
 /** The variable `compose.env` carries a service's inputs digest in, and compose.yml's label reads. */
 export const inputsVarOf = (name) => `VERA_INPUTS_${name.toUpperCase().replaceAll("-", "_")}`;

@@ -90,7 +90,11 @@ export async function checkMemoryRoundTrip(tenant, { execFn = dockerExec } = {})
   }
   if (r.code === 0 && answer?.status === 200 && answer.type === "message") return [{ name, status: "pass", reason: "Bedrock answered a call made as Hindsight makes it, signed by the memory gate" }];
   const why = answer ? `the relay answered ${answer.status}${answer.message ? `: ${answer.message}` : ""}` : (r.stderr || `exit ${r.code}`).trim().split("\n").pop().slice(0, 200);
-  return [{ name, status: "fail", reason: `a call made as Hindsight makes it did not come back as a message from Bedrock (${why}): the memory gate's credentials for Bedrock (the secrets broker's file, or the instance role) and the memory model's id and region are what to check, and a retain fails the same way` }];
+  // An outage of Bedrock's (a limit, a 5xx, a silent endpoint) says nothing of this installation, and a failed row rolls an update back or stops an install: it is a warning. What the installation
+  // owns stays a failure: a refused call (400, 401, 403, 404), and the relay's own 5xx for credentials it cannot have or a region that is not one.
+  const ours = /secrets broker|short-lived credentials|instance role|is not an AWS region/.test(answer?.message ?? "");
+  const outage = answer ? answer.status === 429 || (answer.status >= 500 && !ours) : /timed out|TimeoutError/i.test(r.stderr);
+  return [{ name, status: outage ? "warn" : "fail", reason: `a call made as Hindsight makes it did not come back as a message from Bedrock (${why}): ${outage ? "Bedrock did not serve it just now (a limit, an outage or a slow answer), so nothing here is shown to be wrong; run doctor again" : "the memory gate's credentials for Bedrock (the secrets broker's file, or the instance role) and the memory model's id and region are what to check, and a retain fails the same way"}` }];
 }
 
 /**

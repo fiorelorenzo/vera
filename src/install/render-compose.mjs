@@ -18,7 +18,7 @@ import { configHome, subscriptionProxyPort } from "../tenant/install.mjs";
 import { MEMORY_SOCKETS_ENV, SANDBOX_SOCKETS_ENV, ensureSocketDirs, socketDirsOf } from "../shared/sockets.mjs";
 import { renderCaddyfile } from "./caddy.mjs";
 import { renderTunnelConfig, tunnelCredentialContents } from "./tunnel.mjs";
-import { HOSTED_CONTAINERS, INPUT_SERVICES, SERVICES, TENANT_INPUTS, credentialEntriesOf, enabledServices, inputsVarOf, serviceValues } from "./service-spec.mjs";
+import { HOSTED_CONTAINERS, INPUT_SERVICES, INPUT_DIGESTS, SERVICES, TENANT_INPUTS, credentialEntriesOf, enabledServices, inputsVarOf, serviceValues } from "./service-spec.mjs";
 import { DEFAULT_MONGO_URI, MONGO_USER } from "../shared/mongo-uri.mjs";
 import { HINDSIGHT_ENV_FILE, HINDSIGHT_LOOPBACK, HINDSIGHT_RELAY_SERVICE, hindsightEnv, loopbackPortsOf, memoryRelayed, runsHindsight } from "../services/memory-gate/hindsight-compose.mjs";
 import { hostedAccounts, hostedOf, telegramAccounts } from "../tenant/hosted-servers.mjs";
@@ -76,6 +76,7 @@ export function serviceInputsDigest(name, tenant, { clientsDir }) {
     hash.update(`${JSON.stringify(target)}\0${content}\0`);
   }
   for (const key of TENANT_INPUTS[name] ?? []) hash.update(`${key}\0${JSON.stringify(tenant[key] ?? null)}\0`);
+  if (INPUT_DIGESTS[name]) hash.update(`\0${JSON.stringify(INPUT_DIGESTS[name](tenant))}\0`);
   return hash.digest("hex").slice(0, 16);
 }
 

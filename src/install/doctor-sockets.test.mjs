@@ -75,6 +75,17 @@ test("a round trip Bedrock or the gate refuses is a failure that carries the rel
   assert.equal(calls.length, 1, "a relay that cannot be reached is not asked a second time");
 });
 
+test("an outage of Bedrock's is a warning that fails no install or update, what the installation owns and a refused call stay failures", async () => {
+  const answered = (status, message) => ({ execFn: async () => ({ code: 0, stdout: JSON.stringify({ status, type: "error", message }), stderr: "" }) });
+  const status = async (opts) => (await checkMemoryRoundTrip(onBedrock(), opts))[0].status;
+  for (const code of [429, 500, 502, 503, 504]) assert.equal(await status(answered(code, "Bedrock answered")), "warn", String(code));
+  for (const code of [400, 401, 403, 404]) assert.equal(await status(answered(code, "Bedrock answered")), "fail", String(code));
+  assert.equal(await status({ execFn: async () => ({ code: 1, stdout: "", stderr: "Traceback\nTimeoutError: timed out" }) }), "warn", "the call outlasted its wait");
+  assert.equal(await status({ execFn: async () => ({ code: 1, stdout: "", stderr: "Traceback\nKeyError: 'HINDSIGHT_API_LLM_KEY'" }) }), "fail", "an error of the probe itself");
+  assert.equal(await status(answered(503, "memory model relay: the provider's credential \"X\" is exchanged by the secrets broker, which has not made short-lived credentials")), "fail", "no credentials is this installation's");
+  assert.equal(await status(answered(500, "memory model relay: \"eu\" is not an AWS region such as eu-west-1")), "fail");
+});
+
 test("a memory model that is not on Bedrock has no round trip row", async () => {
   assert.deepEqual(await checkMemoryRoundTrip(onPlan(), { execFn: async () => assert.fail("nothing is run") }), []);
   assert.deepEqual(await checkMemoryRoundTrip(composeTenant({ features: "standard" }), { execFn: async () => assert.fail("nothing is run") }), []);

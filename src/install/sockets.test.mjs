@@ -8,8 +8,8 @@ import { join } from "node:path";
 import { parse } from "yaml";
 import { HINDSIGHT_RELAY, ensureSocketDirs, socketDirsOf } from "../shared/sockets.mjs";
 import { HINDSIGHT_RELAY_SERVICE, extractionTarget } from "../services/memory-gate/hindsight-compose.mjs";
-import { composeProfileLines, profilesFor } from "./render-compose.mjs";
-import { INPUT_SERVICES, TENANT_INPUTS, serviceValues } from "./service-spec.mjs";
+import { composeProfileLines, profilesFor, serviceInputsDigest } from "./render-compose.mjs";
+import { serviceValues } from "./service-spec.mjs";
 import { expectedServices } from "./doctor-compose.mjs";
 import { WHERE, composeTenant } from "./fixture.mjs";
 
@@ -66,9 +66,23 @@ test("the relay's service is on only for a memory model on a plan or on Bedrock,
   assert.ok(!lines(bedrock).services.includes("hindsight-relay"));
 });
 
-test("a memory model on Bedrock is Hindsight's on the relay's address too, and the gate is restarted by a change of the models block", () => {
+test("a memory model on Bedrock is Hindsight's on the relay's address too", () => {
   assert.equal(extractionTarget(onBedrock()).baseUrl, "http://172.30.6.12:8334");
-  assert.ok(INPUT_SERVICES.includes("memory-gate") && TENANT_INPUTS["memory-gate"].includes("models"), "the relay's model is read when the gate starts");
+});
+
+test("the gate's inputs digest follows the memory model and its provider and nothing else of `models`: a price, a model list or another provider leaves the gate running", () => {
+  const digest = (t) => serviceInputsDigest("memory-gate", t, WHERE);
+  const base = digest(onBedrock());
+  const edited = (change) => { const t = onBedrock(); change(t); return digest(t); };
+  assert.equal(edited((t) => { t.models.providers.find((p) => p.id === "bedrock").models[0].price = { input: 9, output: 9 }; }), base, "a price");
+  assert.equal(edited((t) => { t.models.providers.find((p) => p.id === "bedrock").models.push({ id: "other", label: "other" }); }), base, "a model of the same provider");
+  assert.equal(edited((t) => { t.models.providers.find((p) => p.kind === "anthropic").label = "renamed"; }), base, "another provider");
+  assert.notEqual(edited((t) => { t.models.providers.find((p) => p.id === "bedrock").region = "eu-central-1"; }), base, "the region the relay signs for");
+  assert.notEqual(edited((t) => { t.models.providers.find((p) => p.id === "bedrock").guardrail = { id: "g", version: "1" }; }), base, "a guardrail");
+  assert.notEqual(digest(onPlan()), base, "the memory model moved to another provider");
+  const toAnthropic = onBedrock();
+  toAnthropic.models.routing.memoryAgent = toAnthropic.models.routing.chat;
+  assert.notEqual(digest(toAnthropic), base, "the memory model moved off Bedrock");
 });
 
 test("Hindsight reaches a plan at the relay service's address on its own bridge, a neighbour: the gateway, which is the host, is never named", () => {
