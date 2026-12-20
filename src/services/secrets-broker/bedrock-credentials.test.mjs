@@ -5,7 +5,8 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createBedrockRefresher, SESSION_NAME } from "./bedrock-credentials.mjs";
-import { createStsMinter, signV4 } from "./sts.mjs";
+import { createStsMinter } from "./sts.mjs";
+import { stubSts } from "./sts.fixture.mjs";
 import { BEDROCK_MOUNT, BEDROCK_PROFILE, bedrockConfigText } from "../../secrets/bedrock-credentials.mjs";
 
 // Every key here is invented at run time: nothing in this file is, or looks like, a real AWS credential, and no call leaves the process.
@@ -14,30 +15,6 @@ const invented = () => ({ accessKeyId: `AKIA${randomBytes(8).toString("hex").toU
 /** A tenant file holding a bedrock provider that names the credential `BEDROCK_AWS` (or none). */
 const tenantWith = (credential) => ({ tenant: { id: "t", models: { providers: [{ id: "bedrock", kind: "bedrock", region: "eu-west-1", ...(credential ? { credential } : {}) }] } } });
 const secretText = (key, extra = "") => `accessKeyId=${key.accessKeyId}\nsecretAccessKey=${key.secretAccessKey}\nregion=eu-west-1\n${extra}`;
-
-/**
- * A stand-in for STS that does what AWS does to a request: it recomputes the Signature Version 4 signature from what it received and the secret key it knows for that access key id, and refuses the call
- * when the two differ. It answers with the XML of `GetSessionToken`/`AssumeRole`, whose credentials are the numbered ones below, ending `lifetime` seconds after the request's own `x-amz-date`.
- */
-function stubSts(keys, { lifetime = 900 } = {}) {
-  const calls = [];
-  const fetch = async (url, init) => {
-    const host = new URL(url).host;
-    const headers = Object.fromEntries(Object.entries(init.headers).map(([name, value]) => [name.toLowerCase(), value]));
-    const credential = /Credential=([A-Z0-9]+)\/(\d{8})\/([a-z0-9-]+)\/([a-z]+)\/aws4_request, SignedHeaders=([a-z0-9;-]+), Signature=([0-9a-f]{64})$/.exec(headers.authorization ?? "");
-    const call = { url: String(url), host, method: init.method, body: init.body, signed: credential?.[5], headers };
-    calls.push(call);
-    const secretAccessKey = credential && keys.get(credential[1]);
-    if (!credential || !secretAccessKey) return new Response("<ErrorResponse><Error><Code>InvalidClientTokenId</Code></Error></ErrorResponse>", { status: 403 });
-    const date = new Date(headers["x-amz-date"].replace(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/, "$1-$2-$3T$4:$5:$6Z"));
-    const again = signV4({ method: init.method, host, headers: { "content-type": headers["content-type"] }, body: init.body, region: credential[3], service: credential[4], accessKeyId: credential[1], secretAccessKey, date });
-    if (again.headers.authorization !== headers.authorization) return new Response("<ErrorResponse><Error><Code>SignatureDoesNotMatch</Code></Error></ErrorResponse>", { status: 403 });
-    const serial = calls.length;
-    const expiration = new Date(date.getTime() + lifetime * 1000).toISOString();
-    return new Response(`<GetSessionTokenResponse><GetSessionTokenResult><Credentials><AccessKeyId>ASIASTUB${serial}</AccessKeyId><SecretAccessKey>stub-secret-${serial}</SecretAccessKey><SessionToken>stub-token-${serial}</SessionToken><Expiration>${expiration}</Expiration></Credentials></GetSessionTokenResult></GetSessionTokenResponse>`, { status: 200 });
-  };
-  return { fetch, calls };
-}
 
 function setup({ lifetime = 900, secret = invented() } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "bedrock-refresh-"));
