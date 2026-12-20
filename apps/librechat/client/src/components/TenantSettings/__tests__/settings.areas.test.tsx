@@ -109,6 +109,10 @@ jest.mock('../people/invites', () => ({
   useInvites: () => ({ data: undefined }),
   useMakeLink: () => ({ mutate: jest.fn(), isLoading: false, error: null, data: undefined }),
 }));
+jest.mock('../people/endAccess', () => ({
+  ...jest.requireActual('../people/endAccess'),
+  useEndAccess: () => ({ mutate: jest.fn(), isLoading: false, error: null, data: undefined }),
+}));
 jest.mock('../accounts/useAccounts', () => ({
   ...jest.requireActual('../accounts/useAccounts'),
   useAccounts: () => ({
