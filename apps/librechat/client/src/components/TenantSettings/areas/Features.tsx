@@ -22,9 +22,8 @@ export const FEATURE_GROUPS: Array<{
   {
     id: 'agents',
     features: [
-      { id: 'dispatch' },
       { id: 'escalation' },
-      { id: 'answerFromHead', needs: ['dispatch', 'escalation'] },
+      { id: 'answerFromHead', needs: ['escalation'] },
       { id: 'budgetGuard' },
       { id: 'subscriptionProxy' },
       { id: 'usageReport', needs: ['inboxPush'] },
@@ -34,7 +33,7 @@ export const FEATURE_GROUPS: Array<{
     id: 'browsing',
     features: [
       { id: 'browser' },
-      { id: 'browserPanel', needs: ['browser', 'escalation', 'dispatch'] },
+      { id: 'browserPanel', needs: ['browser', 'escalation'] },
     ],
   },
   {

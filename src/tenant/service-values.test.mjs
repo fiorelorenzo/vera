@@ -11,7 +11,7 @@ function tenantWithFeatures(overrides = {}) {
   return {
     id: "homebase",
     models: { providers: [{ id: "claude", kind: providerKind, label: "Claude", models: [{ id: "m", label: "M" }] }] },
-    features: { dispatch: true, escalation: true, browser: true, memory: true, inboxPush: true, budgetGuard: true, meilisearch: false, ...featureOverrides },
+    features: { escalation: true, browser: true, memory: true, inboxPush: true, budgetGuard: true, meilisearch: false, ...featureOverrides },
   };
 }
 
@@ -26,14 +26,14 @@ function withClientsDir(dir, fn) {
   }
 }
 
-test("a service is the tenant's own flag's: dispatch and browser off take their services with them, the others stay", () => {
-  const out = enabled(mergeValues({}, tenantWithFeatures({ dispatch: false, browser: false })).features);
-  assert.ok(!out.includes("dispatch") && !out.includes("browser-broker"));
+test("a service is the tenant's own flag's: browser off takes its service with them, the others stay", () => {
+  const out = enabled(mergeValues({}, tenantWithFeatures({ browser: false })).features);
+  assert.ok(!out.includes("browser-broker"));
   assert.ok(out.includes("escalation") && out.includes("budget-guard"));
 });
 
 test("with every gated feature off only the services with no tenant flag are left (the web search, which always runs)", () => {
-  const features = mergeValues({}, tenantWithFeatures({ dispatch: false, escalation: false, browser: false, budgetGuard: false, memory: false })).features;
+  const features = mergeValues({}, tenantWithFeatures({ escalation: false, browser: false, budgetGuard: false, memory: false })).features;
   const left = enabled(features);
   assert.deepEqual(left, ["websearch", "activator"]);
 });

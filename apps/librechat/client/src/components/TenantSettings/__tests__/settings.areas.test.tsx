@@ -284,9 +284,9 @@ describe('a startup config that never arrives', () => {
 });
 
 describe('the coding agent area', () => {
-  it('is never listed, even where the installation still delegates work', () => {
+  it('is never listed', () => {
     mockState = {
-      data: { ...admin, config: { ...config, features: { dispatch: true } } },
+      data: { ...admin, config },
       isError: false,
       isSuccess: true,
     };
