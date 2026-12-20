@@ -382,3 +382,17 @@ test("a hold on one profile does not pin another", async () => {
   await broker.sweep();
   assert.equal(harness.calls.stop, 1);
 });
+
+test("a hold told again before it lapses keeps a profile up past the broker's cap, and stops being kept once nobody tells it", async () => {
+  const { harness, clock, broker } = await upProfile({ maxHoldMs: 60_000 });
+  const tell = () => broker.hold({ profile: "scratch", key: "toolu_1", kind: "approval", ttlMs: 6 * 60 * 60_000 });
+  for (let i = 0; i < 5; i++) {
+    tell();
+    clock.advance(50_000);
+    await broker.sweep();
+  }
+  assert.equal(harness.calls.stop, 0, "a question open for minutes was stopped under");
+  clock.advance(61_000);
+  await broker.sweep();
+  assert.equal(harness.calls.stop, 1, "a question nobody tells the broker about any more pins nothing");
+});

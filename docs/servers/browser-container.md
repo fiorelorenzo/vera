@@ -35,7 +35,7 @@ The guard shim, the broker and the escalation gate are the ones already document
 Whether a mutating call's confirmation can reach the person's phone is the escalation service's
 own substrate, per box, not this harness's (see `writeTools` in `docs/tenants.md` for a tenant
 that needs a gate of its own).
-The broker's idle sweep stops an instance after its idle period (`containerBrowser.idleMinutes`, 15 by default) like any other profile, and its
+The broker's idle sweep stops an instance after its idle period (`containerBrowser.idleMinutes`, 15 by default) like any other profile, unless a call waits for the owner's yes in the chat or a password is asked for or held on it (`docs/servers/browser.md`, "Confirming a browser action in the chat"), and its
 `up` is a `docker run`/`docker start` (a second or two).
 Inside a running instance, the front stops its `chrome-devtools-mcp` child (about 137 MiB) after 10 idle minutes (`BROWSER_MCP_IDLE_MS`, 0 keeps it) and starts it again on the next call. The new child has no snapshot, so a call that names a uid is refused with a request to run `take_snapshot` first.
 
