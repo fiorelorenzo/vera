@@ -20,7 +20,7 @@ import { renderCaddyfile } from "./caddy.mjs";
 import { renderTunnelConfig, tunnelCredentialContents } from "./tunnel.mjs";
 import { HOSTED_CONTAINERS, INPUT_SERVICES, SERVICES, TENANT_INPUTS, credentialEntriesOf, enabledServices, inputsVarOf, serviceValues } from "./service-spec.mjs";
 import { DEFAULT_MONGO_URI, MONGO_USER } from "../shared/mongo-uri.mjs";
-import { HINDSIGHT_ENV_FILE, HINDSIGHT_LOOPBACK, HINDSIGHT_RELAY_SERVICE, hindsightEnv, loopbackPortsOf, memoryPlan, runsHindsight } from "../services/memory-gate/hindsight-compose.mjs";
+import { HINDSIGHT_ENV_FILE, HINDSIGHT_LOOPBACK, HINDSIGHT_RELAY_SERVICE, hindsightEnv, loopbackPortsOf, memoryRelayed, runsHindsight } from "../services/memory-gate/hindsight-compose.mjs";
 import { hostedAccounts, hostedOf, telegramAccounts } from "../tenant/hosted-servers.mjs";
 import { HEAD_PORT, NEXT_PORT, writeSwitch } from "./update/head-switch.mjs";
 import { currentRecord } from "./update/state.mjs";
@@ -120,8 +120,8 @@ export function profilesFor(tenant, values) {
   const profiles = enabledServices(values);
   // The memory gate's own Hindsight is a service of the project with no `run-service.mjs` (a third party's image), started with the gate.
   if (values.features.memory && runsHindsight(tenant)) profiles.push("hindsight");
-  // A memory model on a plan is reached through the gate's relay socket, which this service puts on a port of Hindsight's bridge.
-  if (values.features.memory && memoryPlan(tenant)) profiles.push(HINDSIGHT_RELAY_SERVICE.profile);
+  // A memory model on a plan or on Bedrock is reached through the gate's relay socket, which this service puts on a port of Hindsight's bridge.
+  if (values.features.memory && memoryRelayed(tenant)) profiles.push(HINDSIGHT_RELAY_SERVICE.profile);
   // The opt-in publication of that Hindsight on the host's loopback.
   if (loopbackPortsOf(tenant) && profiles.includes("hindsight")) profiles.push(HINDSIGHT_LOOPBACK.profile);
   const kind = tenant.deploy.ingress?.kind ?? "acme";

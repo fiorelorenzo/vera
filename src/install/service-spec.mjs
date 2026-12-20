@@ -262,6 +262,8 @@ export const TENANT_INPUTS = {
   "sandbox-egress": ["domain", "domainAliases"],
   // Its targets: which request-only services the tenant runs (`features`) and the address of each (the `servers` entries, the `artifacts` block).
   activator: ["features", "servers", "artifacts"],
+  // Which model the memory relay serves (a plan's accounts or a Bedrock model, `model-relay.mjs`) is read once, when the gate starts: a memory model moved onto Bedrock starts the relay with the next `up`.
+  "memory-gate": ["models"],
 };
 
 /** Every compose service that carries the inputs label: the product's services and the guards. */

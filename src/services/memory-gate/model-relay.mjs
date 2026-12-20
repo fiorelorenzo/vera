@@ -10,6 +10,14 @@
 // client key nor a prefix, so an account given to or taken from the role takes effect on the next request with no restart, and Hindsight cannot name another account. It
 // serves one path set (the plan's own: Messages for Claude, Chat Completions and Responses for ChatGPT), only with Hindsight's own key, and nothing of the proxy's
 // management API.
+//
+// The same socket serves a memory model on Bedrock (LOR-1478): Hindsight speaks Anthropic Messages as for a Claude plan, and the relay hands each call to `createBedrockMessages`
+// (`src/providers/bedrock-invoke.mjs`), which signs an InvokeModel request with the short-lived credentials the secrets broker keeps for the provider (or the host's instance role) and
+// answers in Anthropic's shape:
+//
+//   Hindsight --(its own key)--> relay --(SigV4, the broker's short-lived credentials, the memory model's id)--> bedrock-runtime
+//
+// Hindsight holds no AWS variable and cannot name another model: the relay's model is the memory role's.
 import { createServer, request as httpRequest } from "node:http";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { ServiceUnavailableError } from "../../providers/service-subscription.mjs";
@@ -19,6 +27,7 @@ import { listenOnSocket } from "./socket-listener.mjs";
 export const RELAY_PATHS = {
   claude: ["/v1/messages"],
   codex: ["/v1/chat/completions", "/v1/responses"],
+  bedrock: ["/v1/messages"],
 };
 
 /** What an account answering with one of these is passed over for the next one (a window used up, a signed-out account). */
@@ -73,17 +82,24 @@ function tryProxy({ proxyUrl, plan, apiKey, path, headers, json, prefix }) {
   });
 }
 
+/** Hindsight's call as the relay answers it from Bedrock: the status and body of Bedrock's answer (an error in Anthropic's shape), the way the proxy's are passed on. */
+function sendBedrockAnswer(res, { status, json, retryAfter }) {
+  res.writeHead(status, { "content-type": "application/json", ...(retryAfter ? { "retry-after": retryAfter } : {}) });
+  res.end(JSON.stringify(json));
+}
+
 /**
  * The relay's request handler, over what it needs from the install, so a test needs no tenant on disk.
  *
  * @param {object} deps
- * @param {"claude" | "codex"} deps.plan - the plan of the memory model's provider.
+ * @param {"claude" | "codex" | "bedrock"} deps.plan - the plan of the memory model's provider, or `bedrock` when the memory model is on a `bedrock` provider.
  * @param {string} deps.key - the key Hindsight presents (its own, the `HINDSIGHT_API_KEY` credential).
- * @param {() => string} deps.apiKey - the proxy's client key.
- * @param {() => Promise<string[]>} deps.prefixes - the prefixes of the accounts given to the memory role, in the order to try them; throws `ServiceUnavailableError` when none is.
- * @param {string} deps.proxyUrl
+ * @param {() => string} [deps.apiKey] - the proxy's client key (a plan).
+ * @param {() => Promise<string[]>} [deps.prefixes] - the prefixes of the accounts given to the memory role, in the order to try them; throws `ServiceUnavailableError` when none is (a plan).
+ * @param {string} [deps.proxyUrl] - the subscription proxy (a plan).
+ * @param {(request: { body: object, headers: object }) => Promise<{ status: number, json: object, retryAfter?: string }>} [deps.bedrock] - Bedrock's answer to one Messages call (`createBedrockMessages`).
  */
-export function createRelayHandler({ plan, key, apiKey, prefixes, proxyUrl }) {
+export function createRelayHandler({ plan, key, apiKey, prefixes, proxyUrl, bedrock }) {
   return async function handle(req, res) {
     const path = new URL(req.url, "http://relay.invalid").pathname;
     if (req.method !== "POST" || !RELAY_PATHS[plan].includes(path)) return sendError(res, 404, "memory model relay: nothing at this path", "not_found_error");
@@ -95,6 +111,11 @@ export function createRelayHandler({ plan, key, apiKey, prefixes, proxyUrl }) {
       return sendError(res, err.status ?? 400, err.status === 413 ? err.message : "memory model relay: the body is not JSON", "invalid_request_error");
     }
     if (!json || typeof json !== "object" || typeof json.model !== "string" || json.model === "") return sendError(res, 400, "memory model relay: the request names no model", "invalid_request_error");
+    if (plan === "bedrock") {
+      // Hindsight's Anthropic provider asks for a whole message (`messages.create` with no `stream`, Hindsight 1.2.1); a stream would need Bedrock's event stream decoded and is refused rather than answered with a whole body.
+      if (json.stream === true) return sendError(res, 400, "memory model relay: the memory model on Bedrock is asked for whole messages, not a stream", "invalid_request_error");
+      return sendBedrockAnswer(res, await bedrock({ body: json, headers: req.headers }));
+    }
     let list;
     let client;
     try {

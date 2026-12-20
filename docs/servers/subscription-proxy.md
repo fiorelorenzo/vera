@@ -138,7 +138,7 @@ and the accounts that name it are the only ones that pay for a retain's extracti
 - **Which files.** The memory gate's container is given copies of both key files (`SERVICE_CREDENTIALS`, only when the memory model is on a plan) and the identity key, like a service on a plan.
 - **No account given** is a 503 whose message is the service sentence (`no Claude account is given to the "memory" service: give it one in Settings, Models and accounts, or choose a model on an API key`),
   never a fallback to another account or provider; a retain says why it failed and the next one tries again.
-- **Not here.** `bedrock` and `vertex` stay refused by the render (`docs/install.md`, "Memory: Hindsight inside the installation").
+- **Not here.** A memory model on Bedrock uses the same relay with no proxy and no account (`docs/servers/hindsight.md`, "Bedrock as the extraction model"); `vertex` stays refused by the render (`docs/install.md`, "Memory: Hindsight inside the installation").
 
 ## Moving an installation onto the pool
 

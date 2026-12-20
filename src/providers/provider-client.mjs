@@ -32,8 +32,7 @@
 // The credential is read at each call, never at load and never cached, so a rotated key is the next call's key and a tenant whose
 // key is not provisioned yet still loads. The key is never put in an error message.
 
-import { AWS_REGION } from "../secrets/aws-secret.mjs";
-import { encode, signV4 } from "../services/secrets-broker/sts.mjs";
+import { bedrockEndpoint, signedBedrockRequest } from "./bedrock-invoke.mjs";
 import { AwsCredentialsError, awsCredentialSource } from "./aws-credentials.mjs";
 
 const DEFAULT_TIMEOUT_MS = 120_000;
@@ -325,11 +324,9 @@ function converseBlocks(content) {
 
 const bedrock = {
   request({ provider, key, model, system, messages, tools, toolChoice, maxTokens }) {
-    const region = provider.region;
-    if (!AWS_REGION.test(region ?? "")) throw new Error(`"${region}" is not an AWS region such as eu-west-1`);
+    const endpoint = bedrockEndpoint(provider);
     // The head sends an application inference profile in the model's place (so the tenant's spend has its own line in Cost Explorer); a service does the same.
     const modelId = provider.inferenceProfileArn ?? model;
-    const host = `bedrock-runtime.${region}.amazonaws.com${region.startsWith("cn-") ? ".cn" : ""}`;
     const rawBody = JSON.stringify({
       messages: messages.map((message) => ({ role: message.role, content: converseBlocks(message.content) })),
       ...(system ? { system: [{ text: system }] } : {}),
@@ -344,20 +341,7 @@ const bedrock = {
         : {}),
       ...(provider.guardrail ? { guardrailConfig: { guardrailIdentifier: provider.guardrail.id, guardrailVersion: provider.guardrail.version, trace: provider.guardrail.trace ? "enabled" : "disabled" } } : {}),
     });
-    const { headers } = signV4({
-      method: "POST",
-      host,
-      path: `/model/${encode(encode(modelId))}/converse`,
-      headers: { "content-type": "application/json" },
-      body: rawBody,
-      region,
-      service: "bedrock",
-      accessKeyId: key.accessKeyId,
-      secretAccessKey: key.secretAccessKey,
-      sessionToken: key.sessionToken,
-      date: new Date(),
-    });
-    return { url: `https://${host}/model/${encode(modelId)}/converse`, headers, rawBody };
+    return signedBedrockRequest(endpoint, { modelId, operation: "converse", rawBody, key });
   },
   parse(data) {
     const content = [];

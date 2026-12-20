@@ -1,7 +1,7 @@
 // The doctor asks the path a host firewall used to cut from inside a container, and names it when it fails.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { HINDSIGHT_CONTAINER, checkSocketPaths } from "./doctor-sockets.mjs";
+import { HINDSIGHT_CONTAINER, checkMemoryRoundTrip, checkSocketPaths } from "./doctor-sockets.mjs";
 import { judgeComposeServices } from "./doctor-compose.mjs";
 import { WHERE, composeTenant } from "./fixture.mjs";
 
@@ -13,6 +13,12 @@ const onPlan = () => composeTenant({ features: "standard" }, (t) => {
   Object.keys(old).forEach((key) => delete old[key]);
   Object.assign(old, { id, kind: "subscription", service: "claude", label: "Claude plan", models: [...models, { id: "claude-haiku-5-5", label: "Haiku" }] });
   t.models.routing.memoryAgent = `${id}/claude-haiku-5-5`;
+});
+const BEDROCK_MODEL = "eu.anthropic.claude-haiku-4-5-20251001-v1:0";
+const onBedrock = () => composeTenant({ features: "standard" }, (t) => {
+  // Beside the Anthropic provider the research service needs: the memory model alone is on Bedrock.
+  t.models.providers.push({ id: "bedrock", kind: "bedrock", region: "eu-west-1", label: "Bedrock", models: [{ id: BEDROCK_MODEL, label: "Haiku" }] });
+  t.models.routing.memoryAgent = `bedrock/${BEDROCK_MODEL}`;
 });
 const asks = (calls, answer) => async (container, command) => { calls.push([container, command]); return answer(container, command); };
 
@@ -39,6 +45,39 @@ test("a key's memory model has no relay to reach, and no row is made for an agen
   const rows = await checkSocketPaths(composeTenant({ features: "standard" }), { execFn: asks(calls, () => ({ code: 0, stdout: "", stderr: "" })) });
   assert.deepEqual(rows, []);
   assert.deepEqual(calls, [], "nothing is run in a container");
+});
+
+const roundTrip = (answer) => async (container, command) => (command[2].includes("HINDSIGHT_API_LLM_API_KEY") ? answer(command) : { code: 0, stdout: "401", stderr: "" });
+
+test("with the memory model on Bedrock the doctor asks the path, then makes the memory round trip as Hindsight would: its own key and model from its own environment, nothing secret on the command line", async () => {
+  const calls = [];
+  const rows = await checkSocketPaths(onBedrock(), { execFn: asks(calls, roundTrip(() => ({ code: 0, stdout: JSON.stringify({ status: 200, type: "message", message: "" }), stderr: "" }))) });
+  assert.deepEqual(rows.map((r) => [r.name, r.status]), [["path Hindsight -> its model relay", "pass"], ["memory round trip Hindsight -> relay -> Bedrock", "pass"]]);
+  assert.deepEqual(calls.map(([container]) => container), [HINDSIGHT_CONTAINER, HINDSIGHT_CONTAINER]);
+  const [command] = [calls[1][1]];
+  assert.equal(command[0], "python3");
+  assert.match(command[2], /os\.environ\['HINDSIGHT_API_LLM_MODEL'\]/);
+  assert.match(command[2], /os\.environ\['HINDSIGHT_API_LLM_API_KEY'\]/);
+  assert.equal(command[3], "http://172.30.6.12:8334/v1/messages");
+  assert.equal(command.length, 4, "the key is read inside the container, never passed in");
+});
+
+test("a round trip Bedrock or the gate refuses is a failure that carries the relay's own sentence, and the path being down is said once, not twice", async () => {
+  const refused = await checkMemoryRoundTrip(onBedrock(), { execFn: async () => ({ code: 0, stdout: JSON.stringify({ status: 503, type: "error", message: "memory model relay: the provider's credential \"BEDROCK_AWS\" is exchanged by the secrets broker, which has not made short-lived credentials where this service reads them (ENOENT): is the broker running?" }), stderr: "" }) });
+  assert.equal(refused[0].status, "fail");
+  assert.match(refused[0].reason, /did not come back as a message from Bedrock \(the relay answered 503: memory model relay:.*is the broker running\?\)/);
+  const silent = await checkMemoryRoundTrip(onBedrock(), { execFn: async () => ({ code: 1, stdout: "", stderr: "Traceback\nTimeoutError: timed out" }) });
+  assert.match(silent[0].reason, /TimeoutError: timed out/);
+  assert.match((await checkMemoryRoundTrip(onBedrock(), { execFn: async () => ({ code: 1, stdout: "", stderr: "Error response from daemon: No such container: vera-hindsight" }) }))[0].reason, /vera-hindsight is not running/);
+  const calls = [];
+  const down = await checkSocketPaths(onBedrock(), { execFn: asks(calls, () => ({ code: 1, stdout: "", stderr: "urllib.error.URLError: <urlopen error timed out>" })) });
+  assert.deepEqual(down.map((r) => r.status), ["fail"]);
+  assert.equal(calls.length, 1, "a relay that cannot be reached is not asked a second time");
+});
+
+test("a memory model that is not on Bedrock has no round trip row", async () => {
+  assert.deepEqual(await checkMemoryRoundTrip(onPlan(), { execFn: async () => assert.fail("nothing is run") }), []);
+  assert.deepEqual(await checkMemoryRoundTrip(composeTenant({ features: "standard" }), { execFn: async () => assert.fail("nothing is run") }), []);
 });
 
 test("the installation's own check reads an unhealthy relay and says what it means, and expects no agent container", () => {
