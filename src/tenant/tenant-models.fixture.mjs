@@ -26,9 +26,9 @@ export function useVertex(tenant, region = "eu") {
   return tenant;
 }
 
-/** Acme's closed EU model list behind Bedrock in `eu`, with `extras` (`guardrail`, `inferenceProfileArn`) on the provider. */
+/** Acme's closed EU model list behind Bedrock in `eu-west-1`, with `extras` (`guardrail`, `inferenceProfileArn`) on the provider. */
 export function useBedrock(tenant, extras = {}) {
-  tenant.models.providers = [{ id: "bedrock", kind: "bedrock", label: "AWS Bedrock", region: "eu", models: BEDROCK_MODEL_IDS.map((id) => ({ id, label: id })), ...extras }];
+  tenant.models.providers = [{ id: "bedrock", kind: "bedrock", label: "AWS Bedrock", region: "eu-west-1", models: BEDROCK_MODEL_IDS.map((id) => ({ id, label: id })), ...extras }];
   pointModelsAt(tenant, `bedrock/${BEDROCK_MODEL_IDS[0]}`, `bedrock/${BEDROCK_MODEL_IDS[1]}`);
   return tenant;
 }

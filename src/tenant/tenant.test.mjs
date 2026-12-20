@@ -428,7 +428,7 @@ function loadExample(mutate) {
   }
 }
 
-const BEDROCK_PROVIDER = { id: "bedrock", kind: "bedrock", label: "Bedrock", region: "eu", models: [{ id: "eu.anthropic.claude-sonnet-5", label: "Sonnet" }] };
+const BEDROCK_PROVIDER = { id: "bedrock", kind: "bedrock", label: "Bedrock", region: "eu-west-1", models: [{ id: "eu.anthropic.claude-sonnet-5", label: "Sonnet" }] };
 /** Points every model reference of the example at `ref`. */
 const pointAt = (tenant, ref) => {
   tenant.models.routing = { chat: ref, memoryAgent: ref };
@@ -504,7 +504,7 @@ test("a provider whose credential is not in credentials fails, naming both", () 
 
 test("two providers with one id fail to load", () => {
   assert.throws(() => loadExample((t) => {
-    t.models.providers.push({ id: "claude", kind: "bedrock", label: "Bedrock", region: "eu", models: [{ id: "eu.anthropic.claude-sonnet-5", label: "Sonnet" }] });
+    t.models.providers.push({ id: "claude", kind: "bedrock", label: "Bedrock", region: "eu-west-1", models: [{ id: "eu.anthropic.claude-sonnet-5", label: "Sonnet" }] });
   }), /two providers share the id "claude"/);
 });
 

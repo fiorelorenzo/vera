@@ -52,6 +52,7 @@ import { credentialAad, readCredential } from "../../secrets/vault.mjs";
 import { FEATURE_KEYS } from "../../tenant/tenant.mjs";
 import { checkOpenIdConfig } from "./doctor-openid.mjs";
 import { providerOfKind } from "../../providers/model-providers.mjs";
+import { attestedProviders } from "../../providers/residency.mjs";
 import { BEDROCK_CREDENTIALS_FILE, FORBIDDEN_HEAD_AWS, bedrockCredentialRef, bedrockCredentialsDir } from "../../secrets/bedrock-credentials.mjs";
 import { parseAwsSecret } from "../../secrets/aws-secret.mjs";
 import { resolveTenant } from "./tenant-resolve.mjs";
@@ -484,6 +485,18 @@ export function checkNoStaticAwsKey(tenant) {
 }
 
 /**
+ * What an EU installation rests on the operator's word for: each provider with a `residencyAttestation`, listed with the statement, so a reader of the doctor sees what Vera could not check.
+ * Skipped for a tenant that declares no residency. The loader has already refused every provider that can leave the EU, so this row never fails: it is the list.
+ */
+export function checkResidency(tenant) {
+  const name = "residency";
+  if (tenant.models.residency !== "eu") return { name, status: "skipped", reason: "models.residency is not set" };
+  const attested = attestedProviders(tenant);
+  if (attested.length === 0) return { name, status: "pass", reason: "eu: every provider is checked from its region and model ids; nothing rests on an attestation" };
+  return { name, status: "pass", reason: `eu: attested by the operator, not checked: ${attested.map((a) => `${a.id} (${a.kind}) "${a.attestation}"`).join("; ")}`, attested };
+}
+
+/**
  * The bedrock provider's own credential, when it names one: the value is an `aws` secret (`aws-secret.mjs`, the field that is wrong is named, never its value), and the broker's credentials file the head's profile prints is there
  * and not ended (`src/services/secrets-broker/bedrock-credentials.mjs` makes it again before it ends). Skipped when the provider has no credential (the instance role is the credential). The file's directory is the services'
  * home's: a doctor that cannot read it from here says so instead of failing.
@@ -573,6 +586,7 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
   const skip = (name) => ({ name, status: "skipped", reason: "offline" });
   const awsStaticKey = checkNoStaticAwsKey(tenant);
   const bedrockCredential = checkBedrockCredential(tenant, { clientsDir, offline });
+  const residency = checkResidency(tenant);
 
   const features = planFeatureChecks(tenant);
   const servers = offline
@@ -610,8 +624,8 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
   const workspaceRunTimeout = checkWorkspaceRunTimeout(tenant);
   // The paths a host firewall cuts, each asked from inside a container, the way an agent and Hindsight reach it.
   const paths = offline ? [{ name: "paths", status: "skipped", reason: "offline" }] : await checkSocketPaths(tenant);
-  const anyFail = [...features, ...servers, tunnel, ...services, gates, handoffs, ...access, ...skills, ...search, ...gws, ...subscriptionProxy, ...installServers, ...paths, openid, openidAccounts, awsStaticKey, bedrockCredential, sandboxImage].some((c) => c.status === "fail");
-  const report = { features, servers, tunnel: { name: tenant.domain, ...tunnel }, services, gates, handoffs, access, skills, search, gws, subscriptionProxy, installServers, paths, openid, openidAccounts, awsStaticKey, bedrockCredential, sandboxImage, workspaceRunTimeout };
+  const anyFail = [...features, ...servers, tunnel, ...services, gates, handoffs, ...access, ...skills, ...search, ...gws, ...subscriptionProxy, ...installServers, ...paths, openid, openidAccounts, awsStaticKey, bedrockCredential, residency, sandboxImage].some((c) => c.status === "fail");
+  const report = { features, servers, tunnel: { name: tenant.domain, ...tunnel }, services, gates, handoffs, access, skills, search, gws, subscriptionProxy, installServers, paths, openid, openidAccounts, awsStaticKey, bedrockCredential, residency, sandboxImage, workspaceRunTimeout };
   if (json) {
     log(JSON.stringify(report, null, 2));
   } else {
@@ -634,6 +648,7 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
     log(`workspace-run-timeout: ${workspaceRunTimeout.status}${workspaceRunTimeout.reason ? ` (${workspaceRunTimeout.reason})` : ""}`);
     log(`aws-static-key: ${awsStaticKey.status}${awsStaticKey.reason ? ` (${awsStaticKey.reason})` : ""}`);
     log(`bedrock-credential: ${bedrockCredential.status}${bedrockCredential.reason ? ` (${bedrockCredential.reason})` : ""}`);
+    log(`residency: ${residency.status}${residency.reason ? ` (${residency.reason})` : ""}`);
   }
 
   return { report, exitCode: anyFail ? 1 : 0 };
