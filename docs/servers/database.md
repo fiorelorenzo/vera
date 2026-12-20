@@ -52,19 +52,19 @@ from the head (a person may change what asks first on one that is there, never h
 
 ## The launcher
 
-`@bytebase/dbhub` 1.4.0 runs over stdio, so it runs inside the head container, from the head's own image: the overlay build (`deploy/overlay/Dockerfile`) installs it under `/app/mcp` from the lockfile in
+`@bytebase/dbhub` 2.3.0 runs over stdio, so it runs inside the head container, from the head's own image: the overlay build (`deploy/overlay/Dockerfile`) installs it under `/app/mcp` from the lockfile in
 `deploy/overlay/mcp/` (`npm ci --ignore-scripts`, nothing resolved at a container start) and copies the launcher beside it (`postgres-launch.mjs` and the `postgres-connection.mjs` it imports; `deploy/overlay/stage.mjs` stages both
 for a build whose context is not the checkout). A new dbhub version is a change to that `package.json` and its lockfile, and a new overlay build. A connector added before the image that carries the launcher is running fails its check
 with "the database server is not available"; the update that brings this feature brings the image.
 
-dbhub 1.4.0 takes a row cap and the read-only switch only from a `[[tools]]` entry of a TOML file, and that file carries the password. So the launcher, started with the credential in `POSTGRES_CONNECTION`, checks it (a field that is
+dbhub 2.3.0 takes a row cap and the read-only switch only from a `[[tools]]` entry of a TOML file, and that file carries the password. So the launcher, started with the credential in `POSTGRES_CONNECTION`, checks it (a field that is
 wrong stops it with a sentence that names the field and never a value; a value holding `${` is refused because dbhub would read it as a variable of its own), writes the TOML and, for a tunnel, the key into a fresh `0700` directory under `/tmp`
 (files `0600`), runs dbhub on it with the connection **removed** from dbhub's environment, forwards the stop signals and removes the directory when dbhub ends. The source is named `default` (the one name that keeps the tools
 `execute_sql` and `search_objects`), both tools are declared (declaring only `execute_sql` drops the other) and `max_rows = 200` caps a result.
 
 ## Read-only, or not
 
-`readonly = true` on the `execute_sql` tool is the only form dbhub 1.4.0 accepts (`--readonly` and `READONLY` exit with "no longer supported"). It refuses anything but `select`, `with`, `explain` and `show`,
+`readonly = true` on the `execute_sql` tool is the only form dbhub 2.3.0 accepts (`--readonly` and `READONLY` exit with "no longer supported"). It refuses anything but `select`, `with`, `values`, `table`, `explain` and `show`,
 and runs the statement in a read-only transaction (an `insert` and a data-modifying CTE are refused). The catalog makes it a decision per connector, written where both the launcher and the approval
 list can see it (the `--read-only` argument and `readTools`), never in a credential: a person who may only replace a connection cannot turn a read-only connector into one that writes unasked.
 

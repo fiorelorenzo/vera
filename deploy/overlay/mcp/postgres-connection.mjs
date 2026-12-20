@@ -7,7 +7,7 @@
 //
 //   { host, port, database, user, password, sslmode, ssh?: { host, port, user, key } }
 //
-// `@bytebase/dbhub` 1.4.0 takes a row cap and a read-only switch only from a `[[tools]]` entry of a TOML file, and that file carries the password, so the launcher writes it at the start into a
+// `@bytebase/dbhub` 2.3.0 takes a row cap and a read-only switch only from a `[[tools]]` entry of a TOML file, and that file carries the password, so the launcher writes it at the start into a
 // directory that only the process can read, runs dbhub on it, and removes it when dbhub ends. Nothing secret is ever an argument of a command or a line of the tenant file.
 
 /** The environment variable the launcher reads the connection from. */

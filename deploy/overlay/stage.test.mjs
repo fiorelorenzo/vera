@@ -34,8 +34,8 @@ test("the MCP packages the image installs are pinned by a lockfile that holds th
   const context = scratch(t);
   stageMcpPackages(context);
   const lock = JSON.parse(readFileSync(join(context, "mcp", "package-lock.json"), "utf8"));
-  assert.equal(JSON.parse(readFileSync(join(context, "mcp", "package.json"), "utf8")).dependencies["@bytebase/dbhub"], "1.4.0", "an exact version, not a range");
-  assert.equal(lock.packages["node_modules/@bytebase/dbhub"].version, "1.4.0");
+  assert.equal(JSON.parse(readFileSync(join(context, "mcp", "package.json"), "utf8")).dependencies["@bytebase/dbhub"], "2.3.0", "an exact version, not a range");
+  assert.equal(lock.packages["node_modules/@bytebase/dbhub"].version, "2.3.0");
   assert.match(lock.packages["node_modules/@bytebase/dbhub"].integrity, /^sha512-/);
 });
 
