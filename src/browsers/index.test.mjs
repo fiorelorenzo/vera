@@ -689,6 +689,40 @@ test("a daemon that cannot be asked leaves the tenant's voices listed, and the m
   assert.deepEqual((await createBrowserProfiles(madeOpts(docker)).list()).profiles.map((p) => p.name), ["alpha"], "before any answer there are the voices only");
 });
 
+test("the made profiles' volumes are read side by side, not one after the other: each read is a docker process a person waits for", async () => {
+  const docker = fakeDocker();
+  const profiles = createBrowserProfiles(madeOpts(docker));
+  for (const name of ["shop", "mail", "docs"]) await profiles.create({ name });
+  let inFlight = 0;
+  let peak = 0;
+  const labels = docker.volumeLabels;
+  docker.volumeLabels = async (name) => {
+    inFlight++;
+    peak = Math.max(peak, inFlight);
+    await new Promise((r) => setTimeout(r, 20));
+    inFlight--;
+    return labels(name);
+  };
+  const listed = await createBrowserProfiles(madeOpts(docker)).list();
+  assert.deepEqual(listed.profiles.map((p) => p.name).sort(), ["alpha", "docs", "mail", "shop"]);
+  assert.equal(peak, 3, "all three volumes were asked at once");
+});
+
+test("a screen's headers for a made profile the process has listed do not ask the daemon again, however old the list is; an unknown profile still has none", async () => {
+  const docker = fakeDocker();
+  let at = 0;
+  const profiles = createBrowserProfiles(madeOpts(docker, { deps: { now: () => at } }));
+  await profiles.create({ name: "shop" });
+  await profiles.list();
+  let asked = 0;
+  const listVolumes = docker.listVolumes;
+  docker.listVolumes = async (l) => (asked++, listVolumes(l));
+  at = 60_000;
+  assert.match((await profiles.screenHeaders("shop")).authorization, /^Bearer /);
+  assert.equal(asked, 0, "no read of the daemon");
+  assert.equal(await profiles.screenHeaders("nobody"), null);
+});
+
 test("importCookies refuses cookies a browser could not be given, before anything starts and without naming a value", async () => {
   const docker = fakeDocker();
   const door = madeOpts(docker);

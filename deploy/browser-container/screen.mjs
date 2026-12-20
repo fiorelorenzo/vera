@@ -185,6 +185,10 @@ export function createScreen({
     const offered = String(req.headers["sec-websocket-protocol"] ?? "").split(",").map((p) => p.trim()).filter(Boolean);
     const chosen = offered.includes("binary") ? "binary" : offered[0];
     const upstream = dial("127.0.0.1", vncPort);
+    // RFB is small messages that each wait for an answer (a dozen bytes of version, the security types, the server's init, then pointer events): Nagle's algorithm holds a small
+    // segment back until the last one is acknowledged, and the peer's delayed acknowledgement makes that tens of milliseconds a hop.
+    socket.setNoDelay?.(true);
+    upstream.setNoDelay?.(true);
     const pair = { client: socket, upstream };
     pairs.add(pair);
     const drop = () => {
