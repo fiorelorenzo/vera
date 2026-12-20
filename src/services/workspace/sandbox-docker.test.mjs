@@ -95,6 +95,24 @@ describe("a run in a real container, through the real guard", { skip: SKIP }, ()
     assert.equal((await r.workspace.usage(CHAT)).usedBytes, 8);
   });
 
+  test("the document libraries are in the image: a chart is saved as a PNG and a workbook carries a native chart, with no network", async () => {
+    const code = [
+      "import docx, matplotlib, pdfplumber, pypdf, xlrd, xlsxwriter, PIL, os",
+      "assert matplotlib.get_backend().lower() == 'agg', matplotlib.get_backend()",
+      "import matplotlib.pyplot as plt",
+      "plt.plot([1, 2, 3], [3, 1, 2]); plt.savefig('chart.png', dpi=100)",
+      "wb = xlsxwriter.Workbook('book.xlsx'); ws = wb.add_worksheet(); ws.write_column('A1', [3, 1, 2])",
+      "chart = wb.add_chart({'type': 'column'}); chart.add_series({'values': '=Sheet1!$A$1:$A$3'}); ws.insert_chart('C1', chart); wb.close()",
+      "print(PIL.Image.open('chart.png').format, os.environ['MPLCONFIGDIR'])",
+    ].join("\n");
+    const out = await run(CHAT, "python", code);
+    assert.equal(out.exitCode, 0, out.stderr);
+    assert.match(out.stdout, /^PNG \/home\/sandbox\/\.cache\/matplotlib/);
+    assert.equal(readFileSync(join(r.files(CHAT), "chart.png")).subarray(1, 4).toString(), "PNG");
+    const zip = await run(CHAT, "shell", "unzip -l book.xlsx | grep -c 'xl/charts/chart1.xml'");
+    assert.equal(zip.stdout.trim(), "1");
+  });
+
   test("an exit code and the end of a long output come back bounded", async () => {
     const failed = await run(CHAT, "shell", "echo problem >&2; exit 3");
     assert.deepEqual([failed.exitCode, failed.stderr.trim()], [3, "problem"]);
