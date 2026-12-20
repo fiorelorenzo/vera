@@ -41,9 +41,16 @@ function callsOf(messages) {
   return calls;
 }
 
-/** The files a run produced as far as its answer says (the paths in it), minus the ones it was handed: a script's own path or its input is not its product. */
+/** An output file a run's own arguments name: `--out tmp/caption.txt`, `-o out.txt`, `> out.txt`. A tool that prints nothing about where it wrote still has a product. */
+const OUTPUT_ARG = /(?:\s--?o(?:ut(?:put)?)?(?:-file)?[ =]|>>?\s*)\\?["']?([\w@+.-]+(?:\/[\w@+.-]+)*\.[A-Za-z][A-Za-z0-9]{0,7})\b/g;
+
+/** The files a run produced as far as its answer says (the paths in it), minus the ones it was handed: a script's own path or its input is not its product; and the files its arguments name as its output. */
 function producedBy(call) {
   const found = new Set();
+  for (const match of call.args.matchAll(OUTPUT_ARG)) {
+    if (match[1].length >= 5) found.add(match[1]);
+    if (found.size >= MAX_FILES) return [...found];
+  }
   for (const token of call.output.slice(0, OUTPUT_SCAN_CHARS).match(PATH_TOKEN) ?? []) {
     if (token.length < 5 || call.args.includes(token)) continue;
     found.add(token);

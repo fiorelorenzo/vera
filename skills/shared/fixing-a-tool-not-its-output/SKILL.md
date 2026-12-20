@@ -25,4 +25,4 @@ A tool handed something it cannot handle well (a picture too small for its slot,
 
 ## Why
 
-The skills loop reads conversations and looks for exactly this: a tool run followed by a hand correction of its output. It can fix a skill's own files, and otherwise leaves the person a note. A fix made at the source, and a clear refusal, are what it can learn from; a silent patch teaches it nothing.
+The skills loop reads conversations and looks for exactly this: a tool run followed by a hand correction of its output. It can fix a skill's own files, and otherwise leaves the person a proposal that names the file and the change. A fix made at the source, and a clear refusal, are what it can learn from; a silent patch teaches it nothing.

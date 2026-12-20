@@ -16,7 +16,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { RULE_FILES, isMachineId, isPersonKey, libraryRel, librarySkillsRel, machineNotesRel, proposalsRel, rulesRel } from "../../tenant/library-layout.mjs";
-import { LIBRARY_LIMITS, VENDORED_LIMITS, lintAlwaysOnChange, lintLibraryChange } from "./lint.mjs";
+import { LIBRARY_LIMITS, VENDORED_LIMITS, lintAlwaysOn, lintAlwaysOnChange, lintLibraryChange } from "./lint.mjs";
 import { findSimilar } from "./similar-skills.mjs";
 import { decodeFiles, fileKind, isTextPath, readFolderFile, readSkillFolder } from "./library-files.mjs";
 import { REFERENCES_DIR, SKILL_FILE, readSkillMd, renderLibrarySkillMd } from "./skill-format.mjs";
@@ -29,6 +29,12 @@ const mdBytesOf = (skill) => Buffer.byteLength(renderLibrarySkillMd(skill), "utf
 /** Always-on text is paid for by every session that loads it: this is the estimate the corpus's own gate used. */
 const tokensOf = (text) => Math.ceil(Buffer.byteLength(String(text ?? ""), "utf8") / 4);
 const PROPOSAL_ID = /^[0-9a-f]{12}$/;
+/** A tool file a proposal names, relative to wherever it lives (a voice's workspace, a skill's folder): path words, no leading slash, no `..`. */
+const TOOL_FILE = /^\w[\w.@+-]*(?:\/\w[\w.@+-]*){0,6}$/;
+/** What a tool-fix proposal carries, with the most each field may hold; the learner copies the patch from a conversation, so it is scanned and bounded like any text it writes. */
+const TOOL_FIX_FIELDS = Object.freeze({ patch: 1500, change: 600, why: 300 });
+/** How many tool-fix proposals one person may have waiting: a pass that keeps finding them is not a pass the person can read. */
+const MAX_OPEN_TOOL_FIXES = 20;
 
 const WRITERS = new Set(["person", "agent", "run", "learner"]);
 /** Who is let into the library's always-on text at all: its writers and the memory cleanup, which may open a proposal and has no other power over a library. */
@@ -670,7 +676,46 @@ export function createLibraries(k, { knownVoices, ownerName, limits: override = 
           return { id, state: "open" };
         });
       },
-      /** The person's yes applies the change and records the decision in the same commit; their no records only the decision. */
+      /**
+       * The learner's proposal to the person to change a tool it cannot change itself: a file of the voice's workspace, or of a skill the person, the team or the product owns.
+       * It names the voice, the file, what a run had to patch by hand (`patch`, quoted from the conversation) and the change to make in the file. Nothing is applied by a yes:
+       * the file is not in the library, so the person (or their voice, asked) makes the change and the decision only records that it was seen. `ref` makes the call idempotent,
+       * as in `create`: a proposal with that `ref` is answered in any state.
+       */
+      createToolFix({ file, patch, change, why, ref }, actor) {
+        return k.locked(async () => {
+          own(actor);
+          if (!isLearner(actor)) throw new SkillError("scope not allowed", ["only the learner proposes the fix of a tool"]);
+          const path = String(file ?? "").trim();
+          const problems = [];
+          if (path.length > 200 || !TOOL_FILE.test(path) || path.split("/").includes("..")) problems.push("file must be the tool's path as the conversation names it (for example tools/<file>), without a leading slash or ..");
+          const text = {};
+          for (const [label, max] of Object.entries(TOOL_FIX_FIELDS)) {
+            // A quoted patch keeps its lines; the change and the reason are one line each (the reason also goes into a commit trailer).
+            const raw = String(({ patch, change, why })[label] ?? "");
+            const value = label === "patch" ? raw.trim() : raw.replace(/\s+/g, " ").trim();
+            text[label] = value;
+            if (!value) problems.push(`${label} is required`);
+            else if (value.length > max) problems.push(`${label} is ${value.length} characters; at most ${max}`);
+            // The patch is quoted from a run, so it keeps whatever dashes the run's code had; the scans stay.
+            else problems.push(...lintAlwaysOn(label, value, { ownerName, style: label !== "patch" }));
+          }
+          if (problems.length) throw new SkillError("the tool fix was refused", problems);
+          const all = await proposals.list();
+          if (ref !== undefined) {
+            const same = all.find((p) => p.ref === ref);
+            if (same) return { id: same.id, state: same.state, file: same.file, created: false };
+          }
+          if (all.filter((p) => p.kind === "tool" && p.state === "open").length >= MAX_OPEN_TOOL_FIXES) {
+            throw new SkillError("too many tool fixes wait for the person", [`${MAX_OPEN_TOOL_FIXES} are open; do not propose another`]);
+          }
+          const id = randomBytes(6).toString("hex");
+          const proposal = { id, kind: "tool", voice: actor.voice, file: path, patch: text.patch, change: text.change, why: text.why, by: k.actorLabel(actor), createdAt: new Date().toISOString(), state: "open", ...(ref ? { ref } : {}) };
+          await writeFiles({ [proposalRel(id)]: `${JSON.stringify(proposal, null, 2)}\n` }, `rules(${root}): propose ${id}`, { "Skill-Op": "propose", Actor: k.actorLabel(actor), Area: root, Why: text.why });
+          return { id, state: "open", file: path, created: true };
+        });
+      },
+      /** The person's yes applies the change and records the decision in the same commit; their no records only the decision. A tool fix has nothing to apply: its yes records that the person took it up. */
       decide(id, decision, actor, meta = {}) {
         return k.locked(async () => {
           own(actor);
@@ -681,7 +726,7 @@ export function createLibraries(k, { knownVoices, ownerName, limits: override = 
           if (proposal.state !== "open") throw new SkillError("that proposal is already decided", [`it was ${proposal.state}`]);
           const decided = { ...proposal, state: decision === "approve" ? "approved" : "refused", decidedAt: new Date().toISOString(), decidedBy: k.actorLabel(actor) };
           const files = { [proposalRel(id)]: `${JSON.stringify(decided, null, 2)}\n` };
-          if (decision === "approve") {
+          if (decision === "approve" && proposal.kind !== "tool") {
             const rel = targetRel(proposal.target);
             const next = applied(readText(rel), proposal.before, proposal.after);
             checkAlwaysOn(rel, next);

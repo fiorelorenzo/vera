@@ -259,7 +259,7 @@ export function createTools({ store, mongo, learner, voices, agentIds, authorize
       if (activity.length) {
         out.push("What the learner decided recently:");
         for (const a of activity) {
-          out.push(a.kind === "reflection" ? `  ${a.at.slice(0, 16).replace("T", " ")} ${a.voice} conversation ${String(a.conversationId).slice(0, 8)}: ${a.learned ? `changed ${a.actions.map((x) => `${x.op} ${x.name}`).join(", ")}` : "kept nothing"}. ${a.summary}${a.note ? ` Note for you: ${a.note}` : ""}` : a.kind === "review" ? `  ${a.at.slice(0, 16).replace("T", " ")} ${a.voice} review: ${a.summary}` : `  ${a.at.slice(0, 16).replace("T", " ")} pruned ${a.pruned.join(", ")}`);
+          out.push(a.kind === "reflection" ? `  ${a.at.slice(0, 16).replace("T", " ")} ${a.voice} conversation ${String(a.conversationId).slice(0, 8)}: ${a.learned ? `changed ${a.actions.map((x) => `${x.op} ${x.name}`).join(", ")}` : "kept nothing"}. ${a.summary}${a.proposals?.length ? ` Proposed to you: ${a.proposals.map((x) => x.file).join(", ")}.` : ""}` : a.kind === "review" ? `  ${a.at.slice(0, 16).replace("T", " ")} ${a.voice} review: ${a.summary}` : `  ${a.at.slice(0, 16).replace("T", " ")} pruned ${a.pruned.join(", ")}`);
         }
       }
       return text(out.join("\n"));
@@ -271,7 +271,7 @@ export function createTools({ store, mongo, learner, voices, agentIds, authorize
       if (!conversationId) return fail("No conversation id: pass conversation_id, or call this from inside the conversation to reflect on.");
       const result = await learner.reflect({ conversationId, force: true, forKey: key });
       if (result.skipped) return text(`Skipped: ${result.skipped}.`);
-      return text(`${result.learned ? `Reflected and changed: ${result.actions.map((x) => `${x.op} ${x.name}`).join(", ")}. ${result.summary}` : `Reflected and kept nothing. ${result.summary}`}${result.note ? ` Note for you: ${result.note}` : ""}`);
+      return text(`${result.learned ? `Reflected and changed: ${result.actions.map((x) => `${x.op} ${x.name}`).join(", ")}. ${result.summary}` : `Reflected and kept nothing. ${result.summary}`}${result.proposals?.length ? ` Proposed to you (Skills, Rules, Proposals): ${result.proposals.map((x) => x.file).join(", ")}.` : ""}`);
     },
   };
 

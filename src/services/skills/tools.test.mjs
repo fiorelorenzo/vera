@@ -217,12 +217,12 @@ test("list_skills shows the person's own skills, then the product's and the team
 test("skill_history reads the learner's activity for this person only, and reflect_now asks for this person's conversation only", async () => {
   const asked = [];
   const learner = {
-    recentActivity: (limit, { key }) => (key === A ? [{ kind: "reflection", at: "2026-09-29T10:00:00Z", voice: "chat", conversationId: CONV_A, learned: false, actions: [], summary: "kept nothing of mine", note: "the caption tool writes one tag set for every listing" }] : []),
+    recentActivity: (limit, { key }) => (key === A ? [{ kind: "reflection", at: "2026-09-29T10:00:00Z", voice: "chat", conversationId: CONV_A, learned: false, actions: [], summary: "kept nothing of mine", proposals: [{ id: "0123456789ab", file: "tools/make-caption.js" }] }] : []),
     reflect: async (args) => (asked.push(args), { skipped: "too little happened" }),
   };
   const r = await rig({ learner });
   try {
-    assert.match((await r.tools.call("skill_history", {}, ctx(A))).text, /kept nothing of mine Note for you: the caption tool writes one tag set for every listing/);
+    assert.match((await r.tools.call("skill_history", {}, ctx(A))).text, /kept nothing of mine Proposed to you: tools\/make-caption\.js\./);
     assert.ok(!(await r.tools.call("skill_history", {}, ctx(B))).text.includes("kept nothing of mine"));
     assert.match((await r.tools.call("reflect_now", {}, ctx(A, CONV_A))).text, /Skipped: too little happened/);
     assert.deepEqual(asked, [{ conversationId: CONV_A, force: true, forKey: A }]);
