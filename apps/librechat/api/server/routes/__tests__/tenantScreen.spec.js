@@ -418,6 +418,59 @@ describe('tenant screen: the in-head take-over of a profile', () => {
     });
   });
 
+  describe('POST /:profile/timing', () => {
+    const { logger } = require('@librechat/data-schemas');
+    const report = (body, profile = 'personal') =>
+      request(`http://${base}`)
+        .post(`/api/tenant/screen/${profile}/timing`)
+        .set('x-test-user', JSON.stringify(ada))
+        .send(body);
+    const timing = {
+      started: true,
+      grantedMs: 1800,
+      socketMs: 1850,
+      connectedMs: 1900,
+      frameMs: 2310,
+    };
+
+    it('writes one line that says how long the screen took and where, and answers 204', async () => {
+      const res = await report(timing);
+      expect(res.status).toBe(204);
+      expect(logger.info).toHaveBeenCalledWith(
+        '[tenant/screen] personal live in 2310 ms (handoff started; granted 1800, socket 1850, connected 1900, frame 2310)',
+      );
+      expect(upstream.seen.requests).toHaveLength(0);
+    });
+
+    it('says when the handoff was already open', async () => {
+      await report({ ...timing, started: false });
+      expect(logger.info).toHaveBeenCalledWith(expect.stringContaining('handoff already open'));
+    });
+
+    it.each([
+      [{}],
+      [{ ...timing, started: 'yes' }],
+      [{ ...timing, frameMs: -1 }],
+      [{ ...timing, frameMs: 1.5 }],
+      [{ ...timing, frameMs: '2310' }],
+      [{ ...timing, frameMs: 11 * 60 * 1000 }],
+      [{ started: true, grantedMs: 1, socketMs: 2, connectedMs: 3 }],
+    ])('refuses the report %j and logs nothing', async (body) => {
+      const res = await report(body);
+      expect(res.status).toBe(400);
+      expect(logger.info).not.toHaveBeenCalled();
+    });
+
+    it('needs a signed-in user, and the switch on', async () => {
+      mockSignedIn = false;
+      expect((await report(timing)).status).toBe(401);
+      mockSignedIn = true;
+      process.env.TENANT_BROWSER_PANEL = 'false';
+      expect((await report(timing)).status).toBe(404);
+      expect(logger.info).not.toHaveBeenCalled();
+    });
+  });
+
   describe('POST /:profile/done', () => {
     const done = (profile = 'personal', user = ada) =>
       request(`http://${base}`)

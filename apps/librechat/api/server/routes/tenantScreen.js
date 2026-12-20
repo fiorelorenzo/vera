@@ -10,6 +10,9 @@
  *                                             `{ ticket, wsPath, expiresInMs }`, not open -> 404 `{ code: 'no-handoff' }`.
  *   GET  /api/tenant/screen/:profile/ws       WebSocket (`?ticket=`, subprotocol `binary`), see `attachUpgrade`.
  *   POST /api/tenant/screen/:profile/done     session auth. The person's "I am done": `{ closed, reason? }`.
+ *   POST /api/tenant/screen/:profile/timing   session auth. The page's own account of how long a take-control took, step by step,
+ *                                             written to the log as one line (`live in N ms`) and nothing else: it is how the time
+ *                                             a person waits for the screen is measured. 204.
  *
  * Auth of the socket is the ticket alone (`tenantScreenTickets.js`: 32 random bytes, 20 s, single use, bound to the
  * user and the profile), plus an Origin that names this very host, since a browser always sends one on a WebSocket
@@ -97,6 +100,28 @@ router.post('/:profile/ticket', requireJwtAuth, requireIdentity('escalation'), a
     code: typeof body?.code === 'string' ? body.code : 'refused',
     reason: reason(body?.reason, 'the screen service refused'),
   });
+});
+
+/** What the page reports, in order: each is the time from the press, so they only grow. */
+const TIMING_STEPS = ['grantedMs', 'socketMs', 'connectedMs', 'frameMs'];
+/** A take-control that lasted longer than this is not one this reports (the page's own deadlines are far shorter). */
+const MAX_TIMING_MS = 10 * 60 * 1000;
+
+router.post('/:profile/timing', requireJwtAuth, (req, res) => {
+  const body = req.body ?? {};
+  const valid =
+    typeof body.started === 'boolean' &&
+    TIMING_STEPS.every(
+      (step) => Number.isInteger(body[step]) && body[step] >= 0 && body[step] <= MAX_TIMING_MS,
+    );
+  if (!valid) {
+    return res.status(400).json({ code: 'invalid', reason: 'malformed timing' });
+  }
+  const steps = TIMING_STEPS.map((step) => `${step.slice(0, -2)} ${body[step]}`).join(', ');
+  logger.info(
+    `[tenant/screen] ${req.params.profile} live in ${body.frameMs} ms (${body.started ? 'handoff started' : 'handoff already open'}; ${steps})`,
+  );
+  return res.status(204).end();
 });
 
 router.post('/:profile/done', requireJwtAuth, requireIdentity('escalation'), async (req, res) => {
