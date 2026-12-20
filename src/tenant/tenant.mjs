@@ -40,7 +40,6 @@ import { serviceGate } from "./service-servers.mjs";
 import { HANDOFF_TOOLS_FLAG, WORKSPACE_TOOLS_FLAG, offersHandoff, profileOfMount, writesWorkspaceFlag } from "../services/browser-broker/profile-mount.mjs";
 import { CAPABILITIES, SECTIONS, AGENT_MODES, ALL as SCOPE_ALL } from "./capabilities.mjs";
 import { SECRET_NAME, SecretSchema, entryProblems } from "../secrets/secret-schema.mjs";
-import { dropRetiredAssignmentTools } from "./assignment-tools.mjs";
 import { ACCOUNT_ID, CREDENTIAL_FILE_NAME, GWS_USER_SERVER_PORT, OPENWA_PORT, TELEGRAM_PORT, hostedOf, portOf } from "./hosted-servers.mjs";
 import { unpinnedStdioPackage } from "../shared/stdio-pin.mjs";
 import { KIND_SPEC, NATIVE_SEARCH_KINDS, PROVIDER_ID_PATTERN, PROVIDER_KINDS, RESERVED_ENDPOINT_NAMES, SUBSCRIPTION_SERVICES, credentialOf, endpointOf, libreChatProviderName, rendersBuiltInAnthropic, providerOfRef, splitModelRef } from "../providers/model-providers.mjs";
@@ -2369,10 +2368,10 @@ export function loadTenant(dir) {
  * A file naming a formerly retired field (`retired-fields.mjs`) is refused, one message per field, all listed.
  *
  * @param {string} [label] - what to call it in an error (a path).
- * @param {{ retired?: readonly import("./retired-fields.mjs").RetiredField[], log?: (line: string) => void }} [options]
+ * @param {{ retired?: readonly import("./retired-fields.mjs").RetiredField[] }} [options]
  * @returns {Tenant}
  */
-export function parseTenantText(raw, label = "tenant.yaml", { retired = RETIRED_FIELDS, log = (line) => console.error(line) } = {}) {
+export function parseTenantText(raw, label = "tenant.yaml", { retired = RETIRED_FIELDS } = {}) {
   const filePath = label;
 
   if (CREDENTIAL_VALUE_PATTERN.test(raw)) {
@@ -2400,8 +2399,5 @@ export function parseTenantText(raw, label = "tenant.yaml", { retired = RETIRED_
     throw Object.assign(new Error(messages.join("\n")), { issues: issues.map((issue) => ({ path: issue.path, message: issue.message })) });
   }
 
-  const tenant = result.data;
-  // The assignment tools the dispatch server no longer lists: a name in the file is dropped with a line, so an old file still loads.
-  for (const text of dropRetiredAssignmentTools(tenant)) log(`tenant.yaml: ${label} "${text}" is retired and ignored; remove it`);
-  return tenant;
+  return result.data;
 }
