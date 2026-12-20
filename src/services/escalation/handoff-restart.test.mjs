@@ -160,3 +160,16 @@ test("only an open record transitions; a terminal one never moves", () => {
   assert.equal(canTransition(HANDOFF_STATUS.OPEN, HANDOFF_STATUS.OPEN), false);
   assert.equal(canTransition(HANDOFF_STATUS.EXPIRED, HANDOFF_STATUS.RESUMED), false);
 });
+
+test("an open handoff is told to the broker as a pin on its profile that lapses by itself, and a closed one is not told", async () => {
+  const { openHandoffHolds } = await import("./handoff.mjs");
+  plant({ status: "open", pid: process.pid });
+  const [h] = openHandoffHolds(60_000);
+  assert.equal(h.profile, "outpost");
+  assert.equal(h.kind, "approval");
+  assert.equal(h.ttlMs, 120_000, "two repeat periods, so a closed handoff lets go without a release");
+  plant({ status: "open", pid: process.pid, deadline: new Date(Date.now() + 30_000).toISOString() });
+  assert.ok(openHandoffHolds(60_000)[0].ttlMs <= 30_000, "never past the deadline");
+  plant({ status: "expired", pid: process.pid });
+  assert.deepEqual(openHandoffHolds(60_000), []);
+});

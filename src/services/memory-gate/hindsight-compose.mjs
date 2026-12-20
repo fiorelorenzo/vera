@@ -7,10 +7,11 @@
 //
 // The extraction model is not a second setting: it is the tenant's memory model (`models.routing.memoryAgent`), a model of one of the tenant's own
 // providers, and Hindsight is given that provider's credential the way any service is, read through the vault on the administrator's side at render
-// time (`hindsightEnv`) and written to a 0600 file only the container's `env_file` reads. A plan is the exception: Hindsight holds no account and no key of the proxy's,
-// it calls the relay of `model-relay.mjs`, which spends the accounts given to the memory role, at the address of the `hindsight-relay` service on its bridge (a forwarder to
-// the relay's Unix socket: no packet leaves the bridge for the host's own address, which a host firewall would drop).
+// time (`hindsightEnv`) and written to a 0600 file only the container's `env_file` reads. A plan and a Bedrock model are the exceptions: Hindsight holds no account, no key of the proxy's and
+// no AWS variable, it calls the relay of `model-relay.mjs`, which spends the accounts given to the memory role or signs the call for Bedrock with the broker's short-lived credentials, at the
+// address of the `hindsight-relay` service on its bridge (a forwarder to the relay's Unix socket: no packet leaves the bridge for the host's own address, which a host firewall would drop).
 import { splitModelRef, providerOfRef, credentialOf } from "../../providers/model-providers.mjs";
+import { isAnthropicBedrockModel } from "../../providers/bedrock-invoke.mjs";
 import { HINDSIGHT_RELAY } from "../../shared/sockets.mjs";
 
 /** The image, by tag and digest. A tag only says what was meant; the digest is what runs (the same string as `services.hindsight.image` in compose.yml, which a test keeps equal). */
@@ -123,12 +124,23 @@ export const OBSERVATIONS_MISSION = [
 /** Whether this tenant's Hindsight is the install's own service: memory on. */
 export const runsHindsight = (tenant) => tenant.features?.memory === true;
 
-/** The plan (`claude` or `codex`) the memory model is spent on when it sits on a `subscription` provider of an install that runs Hindsight itself, else `null`: the one case the relay runs. */
+/** The plan (`claude` or `codex`) the memory model is spent on when it sits on a `subscription` provider of an install that runs Hindsight itself, else `null`. */
 export function memoryPlan(tenant) {
   if (!runsHindsight(tenant)) return null;
   const provider = providerOfRef(tenant, tenant.models.routing.memoryAgent);
   return provider?.kind === "subscription" ? provider.service : null;
 }
+
+/** The `bedrock` provider and the model id the memory model is on, when it sits on one of an install that runs Hindsight itself, else `null`: the relay's second case. */
+export function memoryBedrock(tenant) {
+  if (!runsHindsight(tenant)) return null;
+  const ref = tenant.models.routing.memoryAgent;
+  const provider = providerOfRef(tenant, ref);
+  return provider?.kind === "bedrock" ? { provider, modelId: splitModelRef(ref).modelId } : null;
+}
+
+/** Whether Hindsight reaches its model through the relay (a plan or Bedrock), so the `hindsight-relay` service runs and the gate serves the socket. */
+export const memoryRelayed = (tenant) => memoryPlan(tenant) !== null || memoryBedrock(tenant) !== null;
 
 /**
  * The address the memory gate forwards to, and the head's memory page reads: `MEMORY_GATE_HINDSIGHT_URL` when the install sets it, else the
@@ -141,18 +153,19 @@ export function hindsightUrlFor(env = process.env) {
 /**
  * How Hindsight reaches the tenant's memory model: the provider it speaks (Hindsight's own name for it), the model id, and where the key goes.
  * The kinds a container with a bridge of its own can call with a key: an API key's provider (`anthropic` at its `baseURL` when it has one), an OpenAI-compatible endpoint. A plan (`subscription`) is the install's own proxy, reached through the relay behind the `hindsight-relay` service on this bridge with Hindsight's own key as the
- * bearer (`model-relay.mjs`: the relay holds the proxy's key and spends the accounts given to the memory role). `bedrock` and `vertex` sign their requests with cloud
- * credentials Hindsight's env does not carry: each is refused with the sentence that says what to change.
+ * bearer (`model-relay.mjs`: the relay holds the proxy's key and spends the accounts given to the memory role). A Bedrock model is reached through the same relay: Hindsight speaks Anthropic Messages to it with its own key as
+ * for a Claude plan, and the relay signs the call for Bedrock (`bedrock-invoke.mjs`), so the container's env carries no AWS variable; only an Anthropic model, which is what InvokeModel takes a Messages body for.
+ * `vertex` signs its requests with cloud credentials Hindsight's env does not carry: it is refused with the sentence that says what to change.
  *
  * @param {import("../../tenant/tenant.mjs").Tenant} tenant
- * @returns {{ provider: "anthropic"|"openai"|"gemini", model: string, credential: string, baseUrl?: string, plan?: "claude"|"codex" }}
+ * @returns {{ provider: "anthropic"|"openai"|"gemini", model: string, credential: string, baseUrl?: string, plan?: "claude"|"codex", bedrock?: true }}
  */
 export function extractionTarget(tenant) {
   const ref = tenant.models.routing.memoryAgent;
   const parts = splitModelRef(ref);
   const provider = providerOfRef(tenant, ref);
   if (!parts || !provider) throw new Error(`memory: models.routing.memoryAgent "${ref}" names no model of a provider this tenant declares, and Hindsight needs one to extract memories with`);
-  const fail = (why) => new Error(`memory: Hindsight extracts memories with the memory model (models.routing.memoryAgent: "${ref}"), which is on the ${provider.kind} provider "${provider.id}": ${why}. Choose a memory model on an anthropic, openai, google, openai-compatible, or plan (subscription) provider`);
+  const fail = (why) => new Error(`memory: Hindsight extracts memories with the memory model (models.routing.memoryAgent: "${ref}"), which is on the ${provider.kind} provider "${provider.id}": ${why}. Choose a memory model on an anthropic, openai, google, openai-compatible, bedrock, or plan (subscription) provider`);
   switch (provider.kind) {
     case "anthropic": return { provider: "anthropic", model: parts.modelId, credential: credentialOf(provider), ...(provider.baseURL ? { baseUrl: provider.baseURL } : {}) };
     case "openai": return { provider: "openai", model: parts.modelId, credential: credentialOf(provider) };
@@ -164,6 +177,11 @@ export function extractionTarget(tenant) {
       // Hindsight's own key is the bearer the relay checks; the account that pays is the one given to the memory role (Settings), never named here.
       if (provider.service === "claude") return { provider: "anthropic", model: parts.modelId, credential: "HINDSIGHT_API_KEY", baseUrl: relay, plan: "claude" };
       return { provider: "openai", model: parts.modelId, credential: "HINDSIGHT_API_KEY", baseUrl: `${relay}/v1`, plan: "codex" };
+    }
+    case "bedrock": {
+      if (!isAnthropicBedrockModel(parts.modelId)) throw fail("Hindsight speaks Anthropic Messages, which Bedrock takes only for its Anthropic models (an id such as eu.anthropic.claude-haiku-4-5-20251001-v1:0)");
+      // Hindsight's own key is the bearer the relay checks; the model it is asked for is the memory role's, and the credentials the call is signed with are the broker's, never named here.
+      return { provider: "anthropic", model: parts.modelId, credential: "HINDSIGHT_API_KEY", baseUrl: `http://${HINDSIGHT_RELAY_SERVICE.address}:${HINDSIGHT_RELAY_SERVICE.port}`, bedrock: true };
     }
     default: throw fail(`Hindsight cannot sign a ${provider.kind} request`);
   }

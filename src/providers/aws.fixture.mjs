@@ -8,9 +8,14 @@ const json = (body, status = 200) => new Response(JSON.stringify(body), { status
 /**
  * @param {object} [options]
  * @param {{ name: string, accessKeyId: string, secretAccessKey: string, sessionToken: string, expiresInMs?: number } | null} [options.role] - the instance role the metadata service holds, whose credentials bedrock-runtime also accepts (they are the same a broker file would carry); none answers 404.
- * @param {(request: { modelId: string, body: any }) => object | Response} [options.converse] - the model's answer; by default a text reply.
+ * @param {(request: { modelId: string, body: any }) => object | Response} [options.converse] - the model's answer to a Converse call; by default a text reply.
+ * @param {(request: { modelId: string, body: any, headers: Record<string, string> }) => object | Response} [options.invoke] - the model's answer to an InvokeModel call (an Anthropic model's own body, which is a Messages answer); by default a text reply.
  */
-export function stubAws({ role = null, converse = () => ({ output: { message: { role: "assistant", content: [{ text: "ok" }] } }, stopReason: "end_turn", usage: { inputTokens: 3, outputTokens: 1 } }) } = {}) {
+export function stubAws({
+  role = null,
+  converse = () => ({ output: { message: { role: "assistant", content: [{ text: "ok" }] } }, stopReason: "end_turn", usage: { inputTokens: 3, outputTokens: 1 } }),
+  invoke = ({ modelId }) => ({ id: "msg_stub", type: "message", role: "assistant", model: modelId, content: [{ type: "text", text: "ok" }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 3, output_tokens: 1 } }),
+} = {}) {
   const calls = { bedrock: [], imds: [] };
 
   function imds(url, init) {
@@ -36,18 +41,23 @@ export function stubAws({ role = null, converse = () => ({ output: { message: { 
     const sessionToken = role?.accessKeyId === accessKeyId ? role.sessionToken : undefined;
     if (secretAccessKey === undefined) return refuse("UnrecognizedClientException");
     if ((sessionToken ?? "") !== (headers["x-amz-security-token"] ?? "")) return refuse("InvalidSignatureException");
-    const expectedSigned = ["content-type", "host", "x-amz-date", ...(sessionToken ? ["x-amz-security-token"] : [])].sort().join(";");
+    // What a call signs: the content type, the host, the date and the session token, and a guardrail's headers when the provider has one (InvokeModel carries it as `x-amzn-bedrock-*` headers).
+    const guardrail = Object.fromEntries(Object.entries(headers).filter(([name]) => name.startsWith("x-amzn-bedrock-")));
+    const expectedSigned = ["content-type", "host", "x-amz-date", ...Object.keys(guardrail), ...(sessionToken ? ["x-amz-security-token"] : [])].sort().join(";");
     if (signedHeaders !== expectedSigned || service !== "bedrock" || region !== url.host.split(".")[1]) return refuse("InvalidSignatureException");
     const date = headers["x-amz-date"];
     const at = Date.parse(date.replace(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/, "$1-$2-$3T$4:$5:$6Z"));
     if (!Number.isFinite(at) || Math.abs(Date.now() - at) > 5 * 60_000) return refuse("RequestExpired");
     const canonicalPath = url.pathname.split("/").map(encode).join("/");
-    const again = signV4({ method: init.method, host: url.host, path: canonicalPath, headers: { "content-type": headers["content-type"] }, body: init.body, region, service, accessKeyId, secretAccessKey, sessionToken, date: new Date(at) });
+    const again = signV4({ method: init.method, host: url.host, path: canonicalPath, headers: { "content-type": headers["content-type"], ...guardrail }, body: init.body, region, service, accessKeyId, secretAccessKey, sessionToken, date: new Date(at) });
     if (again.headers.authorization !== headers.authorization) return refuse("InvalidSignatureException");
-    const modelId = decodeURIComponent(/^\/model\/([^/]+)\/converse$/.exec(url.pathname)?.[1] ?? "");
+    const path = /^\/model\/([^/]+)\/(converse|invoke)$/.exec(url.pathname);
+    if (!path) return json({ message: "UnknownOperationException" }, 404);
+    const modelId = decodeURIComponent(path[1]);
+    const operation = path[2];
     const body = JSON.parse(init.body);
-    calls.bedrock.push({ url: String(url), modelId, body, headers });
-    const answer = converse({ modelId, body });
+    calls.bedrock.push({ url: String(url), operation, modelId, body, headers });
+    const answer = operation === "converse" ? converse({ modelId, body }) : invoke({ modelId, body, headers });
     return answer instanceof Response ? answer : json(answer);
   }
 

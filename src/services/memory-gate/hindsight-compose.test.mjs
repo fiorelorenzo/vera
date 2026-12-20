@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { COMPOSE_HINDSIGHT_URL, EMBEDDINGS, EMBEDDING_KEYS, HF_HOME, HINDSIGHT_IMAGE, HINDSIGHT_NETWORK, HINDSIGHT_RELAY_SERVICE, OBSERVATIONS_MISSION, embeddingOf, extractionTarget, hindsightEnv, hindsightUrlFor, memoryPlan, runsHindsight } from "./hindsight-compose.mjs";
+import { COMPOSE_HINDSIGHT_URL, EMBEDDINGS, EMBEDDING_KEYS, HF_HOME, HINDSIGHT_IMAGE, HINDSIGHT_NETWORK, HINDSIGHT_RELAY_SERVICE, OBSERVATIONS_MISSION, embeddingOf, extractionTarget, hindsightEnv, hindsightUrlFor, memoryBedrock, memoryPlan, memoryRelayed, runsHindsight } from "./hindsight-compose.mjs";
 
 const provider = (over) => ({ id: "p", kind: "anthropic", label: "P", models: [{ id: "m1", label: "m1" }], ...over });
 const tenant = (providerOver = {}, over = {}) => ({
@@ -36,7 +36,8 @@ test("the memory model's provider decides how Hindsight reaches it, with the key
 });
 
 test("a memory model Hindsight cannot call is refused with the sentence that says what to change, never started on a guess", () => {
-  assert.throws(() => extractionTarget(tenant({ kind: "bedrock", region: "eu-west-1" })), /bedrock provider "p".*cannot sign a bedrock request/s);
+  assert.throws(() => extractionTarget(tenant({ kind: "bedrock", region: "eu-west-1" })), /bedrock provider "p".*Anthropic Messages, which Bedrock takes only for its Anthropic models/s);
+  assert.throws(() => extractionTarget(BEDROCK("amazon.nova-lite-v1:0")), /Anthropic Messages, which Bedrock takes only for its Anthropic models/);
   assert.throws(() => extractionTarget(tenant({ kind: "vertex", project: "p1", location: "europe-west1" })), /vertex provider "p".*cannot sign a vertex request/s);
   assert.throws(() => extractionTarget(tenant({ kind: "subscription", service: "claude" })), /subscription provider "p".*features\.subscriptionProxy\) is off/s);
   const gone = tenant();
@@ -122,4 +123,42 @@ test("the relay runs only where the install runs Hindsight and its memory model 
   assert.equal(memoryPlan(PLAN("claude", { features: { memory: false } })), null, "no Hindsight of the install's own, no relay");
   assert.equal(memoryPlan(tenant()), null);
   assert.equal(memoryPlan(tenant({ kind: "bedrock", region: "eu-west-1" })), null);
+});
+
+const BEDROCK_MODEL = "eu.anthropic.claude-haiku-4-5-20251001-v1:0";
+const BEDROCK = (id = BEDROCK_MODEL, over = {}) => {
+  const t = tenant({ kind: "bedrock", region: "eu-west-1", models: [{ id, label: id }] }, over);
+  t.models.routing.memoryAgent = `p/${id}`;
+  return t;
+};
+
+test("a Bedrock memory model is Hindsight's Anthropic provider at the relay, with Hindsight's own key: the container's env carries no AWS variable and no key but its own", () => {
+  const relay = `http://${HINDSIGHT_RELAY_SERVICE.address}:${HINDSIGHT_RELAY_SERVICE.port}`;
+  assert.deepEqual(extractionTarget(BEDROCK()), { provider: "anthropic", model: BEDROCK_MODEL, credential: "HINDSIGHT_API_KEY", baseUrl: relay, bedrock: true });
+  assert.equal(extractionTarget(BEDROCK("anthropic.claude-3-5-haiku-20241022-v1:0")).bedrock, true, "a bare Anthropic id is one too");
+  // Every credential the tenant could hand over is asked for by name: Hindsight's own is the only one read, so no AWS key (a `BEDROCK_AWS` secret included) can reach the file.
+  const asked = [];
+  const t = BEDROCK(BEDROCK_MODEL, { credentials: { HINDSIGHT_API_KEY: "hindsight.token", BEDROCK_AWS: "aws.secret" } });
+  t.models.providers[0].credential = "BEDROCK_AWS";
+  const text = hindsightEnv(t, { read: (ref) => { asked.push(ref); return ref === "HINDSIGHT_API_KEY" ? "hs-key-0123" : assert.fail(`${ref} was read`); } });
+  assert.deepEqual([...new Set(asked)], ["HINDSIGHT_API_KEY"]);
+  const env = linesOf(text);
+  assert.equal(env.HINDSIGHT_API_LLM_PROVIDER, "anthropic");
+  assert.equal(env.HINDSIGHT_API_LLM_MODEL, BEDROCK_MODEL);
+  assert.equal(env.HINDSIGHT_API_LLM_BASE_URL, relay);
+  assert.equal(env.HINDSIGHT_API_LLM_API_KEY, "hs-key-0123");
+  assert.equal(env.HINDSIGHT_API_TENANT_API_KEY, "hs-key-0123");
+  const withoutComments = text.split("\n").filter((line) => line && !line.startsWith("#"));
+  assert.deepEqual(withoutComments.filter((line) => /AWS|BEDROCK|SESSION_TOKEN|ACCESS_KEY|SECRET/i.test(line.slice(0, line.indexOf("=")))), [], "no variable of AWS's, a long key's or a session's name");
+  assert.ok(!text.includes("aws.secret") && !/ASIA|AKIA/.test(text));
+  assert.ok(!Object.hasOwn(env, "AWS_REGION") && !Object.hasOwn(env, "AWS_REGION_NAME") && !Object.hasOwn(env, "AWS_BEARER_TOKEN_BEDROCK"));
+});
+
+test("the relay runs for a plan and for Bedrock, and only where the install runs Hindsight", () => {
+  const bedrock = BEDROCK();
+  assert.deepEqual(memoryBedrock(bedrock), { provider: bedrock.models.providers[0], modelId: BEDROCK_MODEL });
+  assert.equal(memoryBedrock(BEDROCK(BEDROCK_MODEL, { features: { memory: false } })), null);
+  assert.equal(memoryBedrock(tenant()), null);
+  assert.equal(memoryBedrock(PLAN("claude")), null);
+  assert.deepEqual([memoryRelayed(bedrock), memoryRelayed(PLAN("codex")), memoryRelayed(tenant()), memoryRelayed(BEDROCK(BEDROCK_MODEL, { features: { memory: false } }))], [true, true, false, false]);
 });

@@ -25,9 +25,12 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { HINDSIGHT_RELAY, MEMORY_SOCKETS_ENV } from "../../shared/sockets.mjs";
 import { MEMORY_GATE_PORT, readMemoryGateKey } from "./gate-key.mjs";
-import { hindsightUrlFor, memoryPlan } from "./hindsight-compose.mjs";
+import { hindsightUrlFor, memoryBedrock, memoryPlan } from "./hindsight-compose.mjs";
 import { startModelRelay } from "./model-relay.mjs";
 import { createServiceSubscription } from "../../providers/service-subscription.mjs";
+import { createBedrockMessages } from "../../providers/bedrock-invoke.mjs";
+import { credentialOf } from "../../providers/model-providers.mjs";
+import { bedrockCredentialsDir } from "../../secrets/bedrock-credentials.mjs";
 import { createCleanupRunner, TICK_MS } from "./cleanup-runner.mjs";
 import { createDigest } from "./digest.mjs";
 import { memoryModel } from "./memory-model.mjs";
@@ -50,6 +53,12 @@ const log = (entry) => process.stdout.write(`${JSON.stringify({ at: new Date().t
 // `hindsight-relay` service puts it on a port of Hindsight's bridge. The cleanup's merge step spends the same accounts.
 const plan = memoryPlan(tenant);
 const subscription = plan ? createServiceSubscription({ tenant, serviceId: "memory" }) : null;
+// With the memory model on Bedrock the same relay signs each call of Hindsight for Bedrock with the short-lived credentials the secrets broker keeps for the provider (or the host's instance role):
+// Hindsight's container holds no AWS variable (`bedrock-invoke.mjs`).
+const onBedrock = memoryBedrock(tenant);
+const bedrock = onBedrock
+  ? createBedrockMessages({ provider: { ...onBedrock.provider, credential: credentialOf(onBedrock.provider) }, modelId: onBedrock.modelId, aws: { dir: bedrockCredentialsDir(process.env.HOME ?? homedir(), tenant.id) } })
+  : null;
 // With the skills feature on, the cleanup also compares memories with the person's rules and skills (`library-conflicts.mjs`) and a person's answer edits a skill or decides a rule's proposal through the skills
 // service (`library-client.mjs`): its bearer is the tenant's `SKILLS_API_KEY`, read at each call. The person of a bank is read from the tenant file as it is now.
 const library = tenant.features.skills && tenant.skills && tenant.credentials.SKILLS_API_KEY
@@ -87,10 +96,13 @@ const gate = await startGate({
 });
 cleanup.startTimer();
 digest.startTimer(TICK_MS);
-if (subscription && !process.env[MEMORY_SOCKETS_ENV]) throw new Error(`memory gate: the memory model is on a plan and ${MEMORY_SOCKETS_ENV} names no directory for its relay's socket`);
+if ((subscription || bedrock) && !process.env[MEMORY_SOCKETS_ENV]) throw new Error(`memory gate: the memory model is on a plan or on Bedrock and ${MEMORY_SOCKETS_ENV} names no directory for its relay's socket`);
+const relaySocket = process.env[MEMORY_SOCKETS_ENV] ? join(process.env[MEMORY_SOCKETS_ENV], HINDSIGHT_RELAY.socket) : null;
 const relay = subscription
-  ? await startModelRelay({ path: join(process.env[MEMORY_SOCKETS_ENV], HINDSIGHT_RELAY.socket), plan, key: hindsightKey, proxyUrl: subscription.url, apiKey: () => subscription.apiKey(), prefixes: () => subscription.prefixes(plan) })
-  : null;
+  ? await startModelRelay({ path: relaySocket, plan, key: hindsightKey, proxyUrl: subscription.url, apiKey: () => subscription.apiKey(), prefixes: () => subscription.prefixes(plan) })
+  : bedrock
+    ? await startModelRelay({ path: relaySocket, plan: "bedrock", key: hindsightKey, bedrock })
+    : null;
 process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), level: "info", msg: "memory gate listening", host: "127.0.0.1", port: gate.port })}\n`);
 
 for (const signal of ["SIGINT", "SIGTERM"]) {

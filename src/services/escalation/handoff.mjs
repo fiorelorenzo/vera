@@ -616,6 +616,15 @@ export function listOpenHandoffs() {
   return openHandoffs(readCurrent()).map(({ id, profile, reason, requestedBy, requestedAt, deadline, status }) => ({ id, profile, reason, requestedBy, requestedAt, deadline, status }));
 }
 
+/**
+ * The open handoffs as pins for the browser broker: the profile a person was asked to take, held until the next time the service says it. The ttl is short on purpose, so a handoff
+ * that is closed lets go within the window without a release; `everyMs` is how often the caller says them again.
+ * @returns {{ profile: string, key: string, kind: "approval", ttlMs: number }[]}
+ */
+export function openHandoffHolds(everyMs) {
+  return openHandoffs(readCurrent()).map((h) => ({ profile: h.profile, key: `handoff-${h.id}`, kind: "approval", ttlMs: Math.max(0, Math.min(2 * everyMs, Date.parse(h.deadline) - Date.now())) }));
+}
+
 // --- CLI: a small surface for proving each piece independently, the same role `browser-gate.mjs`'s own `main()` plays ---
 
 if (process.argv[1] === THIS_FILE) {
