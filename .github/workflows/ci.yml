@@ -124,6 +124,11 @@ jobs:
         if: env.HEAVY == 'true'
         run: docker build -t vera-sandbox:ci -f deploy/sandbox/Dockerfile .
 
+      # The long-PDF skill's test runs `pdftotext` on the host; the runner image may not carry poppler.
+      - name: Install poppler
+        if: env.HEAVY == 'true'
+        run: command -v pdftotext >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils)
+
       - name: Host suite
         if: env.HEAVY == 'true'
         env:
