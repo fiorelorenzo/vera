@@ -89,7 +89,7 @@ const offlineTransport = () => {
 };
 
 /** Everything wired together. `resolveHost` answers every name with a public address unless a test passes another. */
-export async function makeSettings({ executor = fakeExecutor(), rebuild = "queue", resolveHost = async () => [{ address: "93.184.216.34" }], env = {}, sharedRepo = false, browserProfilesFor, connectorTransport = offlineTransport, modelTransport = offlineTransport, proxyFetch = offlineFetch, can: canOf = can, connectorCatalog, tenantText, brokerFor = (engine) => engine } = {}) {
+export async function makeSettings({ executor = fakeExecutor(), rebuild = "queue", resolveHost = async () => [{ address: "93.184.216.34" }], env = {}, sharedRepo = false, browserProfilesFor, connectorTransport = offlineTransport, modelTransport = offlineTransport, proxyFetch = offlineFetch, openidFetch = offlineFetch, can: canOf = can, connectorCatalog, tenantText, brokerFor = (engine) => engine } = {}) {
   const t = makeTenantDir();
   if (sharedRepo) {
     // The live layout: the tenants root is the repository, with other tenants beside this one.
@@ -113,6 +113,6 @@ export async function makeSettings({ executor = fakeExecutor(), rebuild = "queue
   const engine = openBroker({ tenantDir: t.dir, stateDir: join(state, "broker"), env: childEnv });
   // `brokerFor` puts something between Settings and the engine (the real HTTP surface and client, for a test of the door).
   const broker = await brokerFor(engine);
-  const settings = createSettings({ tenantId: "homebase", tenantDir: t.dir, store, audit, jobs, executor, scratchDir: state, can: canOf, env: childEnv, broker, resolveHost, ...(connectorCatalog ? { connectorCatalog } : {}), ...(browserProfilesFor ? { browserProfilesFor } : {}), ...(connectorTransport ? { connectorTransport } : {}), ...(modelTransport ? { modelTransport } : {}), ...(proxyFetch ? { proxyFetch } : {}) });
+  const settings = createSettings({ tenantId: "homebase", tenantDir: t.dir, store, audit, jobs, executor, scratchDir: state, can: canOf, env: childEnv, broker, resolveHost, ...(connectorCatalog ? { connectorCatalog } : {}), ...(browserProfilesFor ? { browserProfilesFor } : {}), ...(connectorTransport ? { connectorTransport } : {}), ...(modelTransport ? { modelTransport } : {}), ...(proxyFetch ? { proxyFetch } : {}), openidFetch });
   return { ...t, store, audit, jobs, executor, settings, broker: engine, env: childEnv, state };
 }

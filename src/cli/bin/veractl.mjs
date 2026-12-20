@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The `veractl` binary: render, sync, doctor, up (and install, backup, restore, vault, coding-data, version, update and rollback, which parse their own arguments). This file only parses argv and
+// The `veractl` binary: render, sync, doctor, up (and install, auth, backup, restore, vault, coding-data, version, update and rollback, which parse their own arguments). This file only parses argv and
 // dispatches; every actual decision (what a tenant looks like, how to render one, what "healthy"
 // means) lives in src/tenant's own modules or in this package's lib/, never duplicated here.
 import { dirname, join } from "node:path";
@@ -39,6 +39,11 @@ async function main(argv) {
   if (argv[0] === "vault") {
     const { runVaultCommand } = await import("../lib/vault.mjs");
     return runVaultCommand(argv.slice(1));
+  }
+  // `auth` (the accounts and the owner's binding of an installation with company sign-in) parses its own arguments too.
+  if (argv[0] === "auth") {
+    const { runAuthCommand } = await import("../lib/auth.mjs");
+    return runAuthCommand(argv.slice(1));
   }
   // `coding-data` (what the coding work of earlier releases left on disk, and its removal after an export) parses its own arguments too.
   if (argv[0] === "coding-data") {

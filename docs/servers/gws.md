@@ -59,7 +59,7 @@ credentials:
 
 ## What a proxy must carry
 
-The authorization server's endpoint paths are fixed upstream routes: `/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource/mcp`, `/authorize`, `/token`, `/register`, `/consent`, `/oauth2callback`, `/attachments/`. The rendered Caddy site (`src/install/caddy.mjs`, `GWS_PATHS`) proxies each to `127.0.0.1:8780` unrewritten. One collision: `location /register` shadows LibreChat's signup page. That is acceptable where this profile runs, because a tenant running its own authorization server is a `google-sso` tenant whose signup form is never shown (`ALLOW_REGISTRATION=false`). On `tunnel` the equivalent is ordered path ingress in the tunnel's routing table (`<state>/tunnel/config.yml`, `hostname + path` rules for the same paths).
+The authorization server's endpoint paths are fixed upstream routes: `/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource/mcp`, `/authorize`, `/token`, `/register`, `/consent`, `/oauth2callback`, `/attachments/`. The rendered Caddy site (`src/install/caddy.mjs`, `GWS_PATHS`) proxies each to `127.0.0.1:8780` unrewritten. One collision: `location /register` shadows LibreChat's signup page. That is acceptable where this profile runs, because a tenant running its own authorization server is a company sign-in (`oidc`) tenant whose signup form is never shown (`ALLOW_REGISTRATION=false`). On `tunnel` the equivalent is ordered path ingress in the tunnel's routing table (`<state>/tunnel/config.yml`, `hostname + path` rules for the same paths).
 
 ## The isolation runbook
 

@@ -13,7 +13,7 @@
  *     address, when the link is made and again when it is used, and an invite is made only for an address a declared role lists,
  *     by someone who may give that role (`mayManagePerson`: `users.manage`, and nothing beyond what they hold themselves).
  *   - `email-only`: the link sets a password (an invite creates the account with the role's head role, and signs the person in; a
- *     reset changes the password and signs every session of that person out). `google-sso`: passwords are off, a reset is refused,
+ *     reset changes the password and signs every session of that person out). `oidc` (company sign-in): passwords are off, a reset is refused,
  *     and an invite records the address as authorised, which lets that Google account in even where the install's allowed domain
  *     would not (`isInvitedAddress`, read by the OpenID strategy), for as long as the address stays in a declared role.
  *
@@ -49,7 +49,7 @@ const hashOf = (token) => crypto.createHash('sha256').update(token).digest('hex'
 const mintToken = () => crypto.randomBytes(32).toString('base64url');
 const failure = (status, code) => ({ ok: false, status, code });
 
-/** The addresses an administrator invited under `google-sso`, kept after the link is gone (see `isInvitedAddress`). */
+/** The addresses an administrator invited under `oidc` (company sign-in), kept after the link is gone (see `isInvitedAddress`). */
 function invitedModel() {
   if (mongoose.models.TenantInvited) {
     return mongoose.models.TenantInvited;
@@ -319,7 +319,7 @@ function createInvites(deps) {
     };
   }
 
-  /** Stops a pending link (and, under `google-sso`, the address's authorisation while it has no account). */
+  /** Stops a pending link (and, under `oidc` (company sign-in), the address's authorisation while it has no account). */
   async function revoke({ actor, email: rawEmail, kind }) {
     const email = normalizeEmail(rawEmail);
     if (!KINDS.includes(kind) || !EMAIL.test(email)) {
@@ -337,7 +337,7 @@ function createInvites(deps) {
   }
 
   /**
-   * Whether an administrator invited `email` and it still counts (`google-sso`): the address is in a declared role, and either
+   * Whether an administrator invited `email` and it still counts (`oidc` (company sign-in)): the address is in a declared role, and either
    * the link has not run out or the person has signed in since (the account exists), so one who never came is not left authorised
    * for ever, and one who did is not locked out when the link's days are over. Taking the person out of every role ends it.
    */

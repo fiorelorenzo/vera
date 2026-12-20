@@ -40,6 +40,11 @@ The installer asks for what the command line left out. Everything it asks it als
 | `--browser-host` | a host the chat voice's browser may reach (repeatable; `full`) | none |
 | `--admin-email`, `--admin-name` | the first admin | asked |
 | `--admin-password-file` | file with the admin's password | `$VERA_ADMIN_PASSWORD`, else generated and printed once |
+| `--auth` | `email` (people get a link from an administrator) or `oidc` (company sign-in, [sign-in.md](sign-in.md)) | `email` |
+| `--oidc-provider`, `--oidc-issuer`, `--oidc-tenant-id` | with `--auth oidc`: `google`, `entra` or `generic`; a generic provider's https address; the Microsoft Entra directory id | none |
+| `--allowed-domain` | with `--auth oidc`: an email domain whose accounts may sign in (repeatable, at least one; the first admin's domain must be one) | none |
+| `--oidc-client-id-file`, `--oidc-client-secret-file` | with `--auth oidc`: the OAuth client made at the provider | `$OIDC_CLIENT_ID`, `$OIDC_CLIENT_SECRET`, else left to Settings |
+| `--oidc-label` | with `--auth oidc`: the sign-in button's text | "Sign in with Google" and the like, in the head's language |
 | `--chat-model`, `--titles-model` | the model ids the head offers (what the endpoint behind it serves) | `claude-opus-5`, `claude-sonnet-5` |
 | `--id`, `--persona`, `--locale` | tenant id, Vera's name, the head's language | `vera`, `Vera`, `en-US` |
 | `--head-image` | the head's base image | `$VERA_HEAD_IMAGE` |
@@ -49,7 +54,7 @@ The installer asks for what the command line left out. Everything it asks it als
 
 The options of `install.sh` itself go first: `--root`, `--registry`, `--version`, `--release`, `--source`, `--head-image`. The first option it does not know starts the installer's arguments.
 
-**A secret is never an argument.** The model key, the tunnel token and the admin's password come from a file, from the environment (passed to the installer by name, so the value is on no command line) or from a prompt that does not echo. No flag takes one.
+**A secret is never an argument.** The model key, the tunnel token, the admin's password and the OAuth client's id and secret come from a file, from the environment (passed to the installer by name, so the value is on no command line) or from a prompt that does not echo. No flag takes one.
 
 The presets are a starting point for the Settings area:
 
@@ -70,7 +75,7 @@ Skills (the learning loop pushes to a git repository of your own) are left to Se
 5. Builds the head's image: the tenant's brand stamped on the base image (`deploy/overlay/build.mjs`, [overlay.md](overlay.md)).
 6. Builds, or pulls, the browser image when the tenant has a browser.
 7. Renders and starts the head and its database alone.
-8. Creates the first admin with the head's own `create-user` script (the password on stdin) and proves it signs in as an `ADMIN` through the HTTP API a browser uses. The admin's id becomes the user the services post to.
+8. Creates the first admin with the head's own `create-user` script (the password on stdin) and proves it signs in as an `ADMIN` through the HTTP API a browser uses. The admin's id becomes the user the services post to. With `--auth oidc` there is no password admin: the installer makes the syncs' own account instead and the owner signs in through the provider, then `veractl auth bind-owner` binds them ([sign-in.md](sign-in.md)).
 9. With memory: starts Hindsight and the memory gate, waits for Hindsight's first start (minutes: it migrates its database and downloads its embedding model, 118 MB from huggingface.co, once, into its volume) and makes the installation's two archives.
 10. Runs `veractl up`: render again, `docker compose up -d` for every service the features enable, agent sync, restart the head, `doctor`. It fails if `doctor` does. The door (`head-switch`) is brought up by itself, as a render from Settings does too: made when missing, never recreated unless its own configuration changed. Compose also recreates a container whose recorded image digest differs from the one the Compose that runs now computes, and the Settings service runs the services image's Compose, not the host's that made the door; that recreate would stop 3080 and the Settings guard refuses it.
 

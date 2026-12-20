@@ -8,7 +8,8 @@
 //   5  the head's image: the tenant's brand stamped on the base image (`deploy/overlay/build.mjs`)
 //   6  the browser image, when the tenant has a browser
 //   7  `render`, then the head and its database only
-//   8  the first admin, proven by signing in; their id goes into the tenant's inbox, the login into the credentials
+//   8  the first admin, proven by signing in; their id goes into the tenant's inbox, the login into the credentials. With company sign-in there is no
+//      password admin: the syncs' own account is made instead (`oidc-accounts.mjs`), and the owner is bound when they first sign in (`veractl auth bind-owner`)
 //   9  with memory: Hindsight and the memory gate first, then the banks of the installation's own Hindsight (the owner's archive and the group's, Memory Defense on)
 //  10  `up`: render again, every service, sync, restart the head, `doctor`
 //
@@ -20,6 +21,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, write
 import { dirname, join } from "node:path";
 import { parse as parseYaml, parseDocument } from "yaml";
 import { ensureAdmin, generatePassword } from "./admin.mjs";
+import { ensureSyncAccount } from "./oidc-accounts.mjs";
 import { BROWSER_MASTER_FILE, PLACEHOLDER_USER_ID, buildTenant, credentialPlan, tenantFiles } from "./scaffold.mjs";
 import { ensureCredentials, generate, vapidKeyPair, writeSecretFile } from "./secrets.mjs";
 import { ensureBanks, installBanks } from "../services/memory-gate/banks.mjs";
@@ -189,7 +191,7 @@ export async function runInstall({ parsed, opts, io }) {
   const creds = ensureCredentials({
     dir: L.credentialDir,
     plan: credentialPlan(tenant),
-    given: { ANTHROPIC_API_KEY: secrets.anthropicKey, ANTHROPIC_ENDPOINT_URL: tenant.models.providers[0].baseURL, TUNNEL_TOKEN: secrets.tunnelToken },
+    given: { ANTHROPIC_API_KEY: secrets.anthropicKey, ANTHROPIC_ENDPOINT_URL: tenant.models.providers[0].baseURL, TUNNEL_TOKEN: secrets.tunnelToken, OIDC_CLIENT_ID: secrets.oidcClientId, OIDC_CLIENT_SECRET: secrets.oidcClientSecret },
     browser: { id, masterFile: BROWSER_MASTER_FILE },
     vapid: vapidPair.publicKey,
   });
@@ -268,24 +270,32 @@ export async function runInstall({ parsed, opts, io }) {
   await waitFor(io, async () => (await io.fetch(`${base}/health`)).ok, `the head at ${base}/health`, 120_000);
 
   // 8. the first admin -----------------------------------------------------------------------------
-  const passwordGiven = secrets.adminPassword;
-  const loginFile = join(L.credentialDir, "librechat-login");
-  let password = passwordGiven;
-  if (!password && existsSync(loginFile)) password = readFileSync(loginFile, "utf8").match(/^pass:\s*(.+)$/m)?.[1]?.trim();
-  if (!password) { password = generatePassword(); result.adminPassword = password; }
-  const recorded = parseYaml(readFileSync(tenantFile, "utf8"))?.access ?? {};
-  const knownUserId = recorded.owner?.trim().toLowerCase() === adminEmail.trim().toLowerCase() && recorded.ownerUserId ? String(recorded.ownerUserId) : undefined;
-  const admin = await ensureAdmin({ base, container: "vera-librechat", email: adminEmail, name: parsed.admin.name ?? adminEmail.split("@")[0], password, docker: dockerOf(io), fetchImpl: io.fetch, knownUserId });
-  if (admin.unverified) log(`the admin ${adminEmail} already exists: left as it is (the password given is not theirs, so the stored login is kept)`);
-  else {
-    log(admin.created ? `created the first admin ${adminEmail}` : `the admin ${adminEmail} already exists and signs in`);
-    writeSecretFile(loginFile, `email: ${adminEmail}\npass: ${password}`);
-  }
-  const text = readFileSync(tenantFile, "utf8");
-  const withAdmin = setAdmin(text, { email: adminEmail, userId: admin.userId });
-  if (withAdmin) {
-    writeFileSync(tenantFile, withAdmin);
-    await gitCommit(io, L.tenantsRoot, `install: the first admin is the owner and the inbox delivers to them`);
+  if (tenant.auth.kind === "oidc") {
+    // The owner has no password: they sign in through the provider, and `access.ownerUserId` (and the inbox's user) are recorded when they have, by `veractl auth bind-owner`,
+    // which every `veractl up` also runs. What the head has to have now is the account its syncs sign in with, made before anyone: on an empty database it is the first account.
+    const sync = await ensureSyncAccount({ tenant, credentialDir: L.credentialDir, container: "vera-librechat", docker: dockerOf(io) });
+    log(sync.created ? `created the sync account ${sync.email}` : `the sync account ${sync.email} exists: its password is the stored one`);
+    result.signIn = { kind: "oidc", owner: adminEmail };
+  } else {
+    const passwordGiven = secrets.adminPassword;
+    const loginFile = join(L.credentialDir, "librechat-login");
+    let password = passwordGiven;
+    if (!password && existsSync(loginFile)) password = readFileSync(loginFile, "utf8").match(/^pass:\s*(.+)$/m)?.[1]?.trim();
+    if (!password) { password = generatePassword(); result.adminPassword = password; }
+    const recorded = parseYaml(readFileSync(tenantFile, "utf8"))?.access ?? {};
+    const knownUserId = recorded.owner?.trim().toLowerCase() === adminEmail.trim().toLowerCase() && recorded.ownerUserId ? String(recorded.ownerUserId) : undefined;
+    const admin = await ensureAdmin({ base, container: "vera-librechat", email: adminEmail, name: parsed.admin.name ?? adminEmail.split("@")[0], password, docker: dockerOf(io), fetchImpl: io.fetch, knownUserId });
+    if (admin.unverified) log(`the admin ${adminEmail} already exists: left as it is (the password given is not theirs, so the stored login is kept)`);
+    else {
+      log(admin.created ? `created the first admin ${adminEmail}` : `the admin ${adminEmail} already exists and signs in`);
+      writeSecretFile(loginFile, `email: ${adminEmail}\npass: ${password}`);
+    }
+    const text = readFileSync(tenantFile, "utf8");
+    const withAdmin = setAdmin(text, { email: adminEmail, userId: admin.userId });
+    if (withAdmin) {
+      writeFileSync(tenantFile, withAdmin);
+      await gitCommit(io, L.tenantsRoot, `install: the first admin is the owner and the inbox delivers to them`);
+    }
   }
 
   // 9. memory, before the stack ------------------------------------------------------------------------

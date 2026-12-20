@@ -2,9 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { parse as parseYaml } from "yaml";
+import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { openAudit } from "./audit.mjs";
 import { ADMIN, EDITOR, READER, NOBODY, USERMGR, fakeExecutor, makeSettings } from "./test-support.mjs";
 import { SVG, jpeg, png, webp } from "./image-fixtures.mjs";
@@ -106,7 +107,7 @@ test("what the head may not write is refused whatever the capability, and nothin
   const s = await makeSettings();
   t.after(s.cleanup);
   const head = await s.store.head();
-  for (const [path, value] of [[["domain"], "evil.example.com"], [["auth", "kind"], "google-sso"], [["deploy", "profile"], "ec2-nginx"], [["harness"], "none"], [["features", "settings"], false], [["settings", "port"], 9999]]) {
+  for (const [path, value] of [[["domain"], "evil.example.com"], [["auth", "kind"], "oidc"], [["deploy", "profile"], "ec2-nginx"], [["harness"], "none"], [["features", "settings"], false], [["settings", "port"], 9999]]) {
     await rejects(s.settings.change(ADMIN, { ops: [{ op: "set", path, value }] }), { status: 403, match: /set by the operator/ });
   }
   assert.equal(await s.store.head(), head);
@@ -830,4 +831,37 @@ test("the state names the installation's own services and browser mounts, so a r
   const state = await s.settings.state(READER);
   assert.deepEqual(state.ownServices, ["memory", "team-memory", "dispatch", "watch", "browser", "browser-studio"]);
   assert.ok(state.config.servers.some((server) => server.name === "linear-homebase"), "a real connector is not among them");
+});
+
+// The fixture tenant on company sign-in: its owner's domain is the allowed one, and the three credentials are named (no file is there yet).
+const oidcTenantText = (text) => {
+  const doc = parseYaml(text);
+  doc.auth = { kind: "oidc", provider: "google", allowedDomains: ["example.com"] };
+  Object.assign(doc.credentials, { OIDC_CLIENT_ID: "oidc-client-id.secret", OIDC_CLIENT_SECRET: "oidc-client-secret.secret", OPENID_SESSION_SECRET: "openid-session-secret.secret" });
+  return stringifyYaml(doc);
+};
+
+test("the OAuth client of company sign-in is written from Settings, the session secret is not, and the result says when the sign-in is not set up", async (t) => {
+  const s = await makeSettings({ tenantText: oidcTenantText });
+  t.after(s.cleanup);
+  const first = await s.settings.change(ADMIN, { credentials: [{ ref: "OIDC_CLIENT_ID", action: "set", value: "client-id.apps.example.test" }] });
+  assert.equal(first.openid.status, "fail", "the secret and the session secret are still missing");
+  assert.match(first.openid.reason, /OIDC_CLIENT_SECRET has no readable file/);
+  assert.match(first.openid.reason, /OPENID_SESSION_SECRET has no readable file/);
+  assert.doesNotMatch(first.openid.reason, /OIDC_CLIENT_ID/);
+  // The operator's side (the installer, a render) made the session secret; the secret is typed here.
+  mkdirSync(join(s.clients, "homebase"), { recursive: true });
+  writeFileSync(join(s.clients, "homebase", "openid-session-secret.secret"), "a-session-secret\n");
+  const second = await s.settings.change(ADMIN, { credentials: [{ ref: "OIDC_CLIENT_SECRET", action: "set", value: "client-secret-value" }] });
+  assert.notEqual(second.openid.status, "fail", second.openid.reason);
+  await rejects(s.settings.change(ADMIN, { credentials: [{ ref: "OPENID_SESSION_SECRET", action: "set", value: "another-session-secret" }] }), { status: 422, match: /is not the key of a connector, so it is the operator's/ });
+  assert.equal((await s.settings.change(ADMIN, { ops: [{ op: "set", path: ["voices", 0, "label"], value: "Aria Three" }] })).openid, undefined, "a change that touches no client says nothing of it");
+});
+
+test("the OAuth client of company sign-in is replaced, never deleted from Settings: nobody could sign in without it", async (t) => {
+  const s = await makeSettings({ tenantText: oidcTenantText });
+  t.after(s.cleanup);
+  await s.settings.change(ADMIN, { credentials: [{ ref: "OIDC_CLIENT_SECRET", action: "set", value: "client-secret-value" }] });
+  await rejects(s.settings.change(ADMIN, { credentials: [{ ref: "OIDC_CLIENT_SECRET", action: "remove" }] }), { status: 422, match: /replace its value, it is not deleted from here/ });
+  await rejects(s.settings.change(ADMIN, { ops: [{ op: "unset", path: ["credentials", "OIDC_CLIENT_SECRET"] }], credentials: [{ ref: "OIDC_CLIENT_SECRET", action: "remove" }] }), { status: 422, match: /OIDC_CLIENT_SECRET/ });
 });

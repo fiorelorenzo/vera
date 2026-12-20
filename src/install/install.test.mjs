@@ -52,6 +52,14 @@ function machine({ imageBuilt = false } = {}) {
     if (cmd === "docker" && args[0] === "image" && args[1] === "inspect") return { code: args[2].includes("browser") ? 1 : 0, stdout: "", stderr: "" };
     if (cmd === "docker" && args[0] === "build") return { code: 0, stdout: "", stderr: "" };
     if (cmd === "docker" && args[0] === "compose" && args.includes("up")) { headUp = true; return { code: 0, stdout: "", stderr: "" }; }
+    if (cmd === "docker" && args[0] === "exec" && args[6] === "oidc-accounts") {
+      // The fork's script: the sync account is the one account of an empty head, an ADMIN, made with the password on stdin.
+      if (args[8] !== "sync-account") return { code: 1, stdout: "", stderr: `unexpected ${args[8]}` };
+      const email = args[9];
+      const created = !accounts[email];
+      accounts[email] = { password: opts.input.trim(), id: "65f0000000000000000000ee", role: "ADMIN" };
+      return { code: 0, stdout: `Warming up the engines...\nVERA_RESULT ${JSON.stringify({ command: "sync-account", created, id: accounts[email].id })}\n`, stderr: "" };
+    }
     if (cmd === "docker" && args[0] === "exec") {
       accounts[args[8]] = { password: opts.input.trim(), id: Object.keys(accounts).length === 0 ? "65f0000000000000000000cc" : "65f0000000000000000000dd", role: Object.keys(accounts).length === 0 ? "ADMIN" : "USER" };
       return { code: 0, stdout: "User created successfully!", stderr: "" };
@@ -291,4 +299,77 @@ test("the browser voices are asked for after the services are up and before anyt
   events.length = 0;
   await startVoiceBrowsers({ io, tenant: {}, composeArgs: [], log: io.log });
   assert.deepEqual(events, [], "no container browser: nothing is started");
+});
+
+test("an install with company sign-in makes the syncs' account, never a password admin, and leaves the owner to bind at their first sign-in", async () => {
+  const base = mkdtempSync(join(tmpdir(), "install-"));
+  const imageRepo = join(base, "image");
+  fakeImageRepo(imageRepo);
+  const m = machine();
+  const run = (secrets = { oidcClientId: "client-id-1", oidcClientSecret: "client-secret-1" }, machineOf = m) =>
+    runInstall({
+      parsed: {
+        answers: { domain: "vera.example.test", features: "minimal", ingress: { kind: "none" }, auth: { kind: "oidc", provider: "google", allowedDomains: ["example.test"] } },
+        secrets: { anthropicKey: "sk-test", ...secrets },
+        admin: { email: "ada@example.test", name: "Ada" },
+        headImage: "head-base:1",
+      },
+      opts: { root: join(base, "r"), imageRepo, env: {}, runRender: async () => {}, runUp: async () => ({ exitCode: 0 }) },
+      io: { log: () => {}, exec: machineOf.exec, fetch: machineOf.fetch, sleep: async () => {} },
+    });
+  try {
+    const result = await run();
+    const L = result.layout;
+    const tenant = loadTenant(L.tenantDir);
+    assert.equal(tenant.auth.kind, "oidc");
+    assert.equal(tenant.access.owner, "ada@example.test");
+    assert.equal(tenant.access.ownerUserId, undefined, "nobody has signed in: no id to record");
+    assert.equal(tenant.inbox, undefined, "the minimal preset has no inbox; the placeholder is for the presets that do");
+
+    // The credentials: the client the person gave, a session secret made here, all private.
+    assert.equal(readFileSync(join(L.credentialDir, "oidc-client-id.secret"), "utf8").trim(), "client-id-1");
+    assert.equal(readFileSync(join(L.credentialDir, "oidc-client-secret.secret"), "utf8").trim(), "client-secret-1");
+    assert.match(readFileSync(join(L.credentialDir, "openid-session-secret.secret"), "utf8"), /^[0-9a-f]{64}\n$/);
+    assert.equal(statSync(join(L.credentialDir, "openid-session-secret.secret")).mode & 0o777, 0o600);
+    assert.deepEqual(result.unset, []);
+
+    // The head is given the account its syncs sign in with, once it answers; the owner's password account is never made.
+    const exec = m.calls.filter((c) => c.startsWith("docker exec"));
+    assert.equal(exec.length, 1);
+    assert.match(exec[0], /^docker exec -i vera-librechat npm run --silent oidc-accounts -- sync-account vera-sync@vera\.example\.test Vera sync vera-sync$/);
+    assert.ok(!m.calls.some((c) => c.includes("create-user")));
+    assert.ok(m.calls.findIndex((c) => c.startsWith("docker exec")) > m.calls.findIndex((c) => c.includes("up -d api mongodb")));
+    const login = readFileSync(join(L.credentialDir, "librechat-login"), "utf8");
+    assert.match(login, /^email: vera-sync@vera\.example\.test\npass: .{20}\n$/);
+    const password = login.match(/pass: (.*)/)[1];
+    assert.equal(m.accounts["vera-sync@vera.example.test"].password, password, "the password on the account is the one in the login file, handed over on stdin");
+    assert.ok(!m.calls.some((c) => c.includes(password)), "never an argument");
+    assert.equal(result.adminPassword, undefined, "no password to print for the owner");
+    assert.deepEqual(result.signIn, { kind: "oidc", owner: "ada@example.test" });
+
+    // A second run keeps the account's password: the login file and the account still agree.
+    const again = machine();
+    await run({}, again);
+    assert.equal(readFileSync(join(L.credentialDir, "librechat-login"), "utf8"), login);
+    assert.equal(again.accounts["vera-sync@vera.example.test"].password, password);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test("an install with company sign-in and no OAuth client yet starts, and names the two credentials left to Settings", async () => {
+  const base = mkdtempSync(join(tmpdir(), "install-"));
+  const imageRepo = join(base, "image");
+  fakeImageRepo(imageRepo);
+  const m = machine();
+  try {
+    const result = await runInstall({
+      parsed: { answers: { domain: "vera.example.test", features: "minimal", ingress: { kind: "none" }, auth: { kind: "oidc", provider: "google", allowedDomains: ["example.test"] } }, secrets: { anthropicKey: "sk" }, admin: { email: "ada@example.test" }, headImage: "head-base:1" },
+      opts: { root: join(base, "r"), imageRepo, env: {}, runRender: async () => {}, runUp: async () => ({ exitCode: 0 }) },
+      io: { log: () => {}, exec: m.exec, fetch: m.fetch, sleep: async () => {} },
+    });
+    assert.deepEqual(result.unset.sort(), ["OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET"]);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
 });

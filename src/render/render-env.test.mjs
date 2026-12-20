@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadTenant } from "../tenant/tenant.mjs";
-import { renderEnv, renderSecrets, memoryBank, groupMemoryBank, hindsightOrigin, DEFAULT_TEMPLATE_PATH } from "./render-env.mjs";
+import { renderEnv, renderSecrets, ensureOidcSessionSecret, memoryBank, groupMemoryBank, hindsightOrigin, DEFAULT_TEMPLATE_PATH } from "./render-env.mjs";
 import { useAnthropic, useBedrock, useVertex } from "../tenant/tenant-models.fixture.mjs";
 
 // The identity key is created under the config home: a scratch one, never the real one.
@@ -126,16 +126,18 @@ test("renderEnv writes no assignment line for an MCP credential: those live in t
   }
 });
 
-// anthropic/bedrock/vertex providers and auth.kind google-sso.
+// anthropic/bedrock/vertex providers and auth.kind oidc.
 const anthropicTenant = () => useAnthropic(fixtureTenant());
 const bedrockTenant = (extras) => useBedrock(fixtureTenant(), extras);
 const vertexTenant = () => useVertex(fixtureTenant());
 
-function googleSsoTenant() {
+// The fixture's locale is it-IT, so the default button text is Italian.
+function oidcTenant(auth = {}) {
   const tenant = fixtureTenant();
-  tenant.auth = { kind: "google-sso", allowedDomain: "acme.example.com" };
+  tenant.auth = { kind: "oidc", provider: "google", allowedDomains: ["acme.example.com"], ...auth };
   return tenant;
 }
+const envLine = (text, name) => text.match(new RegExp(`^${name}=(.*)$`, "m"))?.[1];
 
 test("endpoint anthropic: the key ref lives in secrets.env, not a placeholder line here, and nothing bedrock/vertex-shaped is written", () => {
   const text = renderEnv(anthropicTenant());
@@ -246,46 +248,99 @@ test("endpoint anthropic with a baseURL: ANTHROPIC_REVERSE_PROXY carries it, and
   assert.doesNotMatch(text, /\{\{(?!VERA_USER_BANK)/);
 });
 
-test("auth.kind google-sso: OPENID_* plus ALLOW_SOCIAL_REGISTRATION=true, never ALLOW_EMAIL_LOGIN=true", () => {
-  const text = renderEnv(googleSsoTenant());
-  assert.match(text, /^OPENID_ISSUER=https:\/\/accounts\.google\.com$/m);
-  assert.match(text, /^OPENID_SCOPE=openid profile email$/m);
-  assert.match(text, /^OPENID_CALLBACK_URL=\/oauth\/openid\/callback$/m);
-  assert.match(text, /^ALLOW_SOCIAL_REGISTRATION=true$/m);
-  assert.match(text, /^ALLOW_EMAIL_LOGIN=false$/m);
-  assert.doesNotMatch(text, /^ALLOW_EMAIL_LOGIN=true$/m);
+test("auth.kind oidc: the issuer, scope, callback and button, social registration on, the email form hidden but its password door left to the accounts that have a password", () => {
+  const text = renderEnv(oidcTenant());
+  assert.equal(envLine(text, "OPENID_ISSUER"), "https://accounts.google.com");
+  assert.equal(envLine(text, "OPENID_SCOPE"), "openid profile email");
+  assert.equal(envLine(text, "OPENID_CALLBACK_URL"), "/oauth/openid/callback");
+  assert.equal(envLine(text, "OPENID_BUTTON_LABEL"), "Accedi con Google");
+  assert.equal(envLine(text, "ALLOW_SOCIAL_LOGIN"), "true");
+  assert.equal(envLine(text, "ALLOW_SOCIAL_REGISTRATION"), "true");
+  assert.equal(envLine(text, "ALLOW_EMAIL_LOGIN"), "false", "the form stays hidden");
+  assert.equal(envLine(text, "ALLOW_EMAIL_LOGIN_OVERRIDE"), "true", "the sync account signs in with a password through the route the form uses");
+  assert.equal(envLine(text, "OPENID_EMAIL_CLAIM"), undefined, "unset, the head's own order of claims stands");
+  assert.equal(envLine(text, "OPENID_STRICT_EMAIL"), "true", "the head refuses an email the provider says is unverified");
   assert.doesNotMatch(text, /\{\{(?!VERA_USER_BANK)/);
 });
 
-test("auth.kind email-only never renders the OPENID_* block", () => {
-  const text = renderEnv(fixtureTenant());
-  assert.doesNotMatch(text, /^OPENID_/m);
+test("auth.kind oidc: the issuer of each provider, an email claim only when the tenant names one", () => {
+  assert.equal(envLine(renderEnv(oidcTenant({ provider: "entra", tenantId: "11111111-2222-3333-4444-555555555555" })), "OPENID_ISSUER"), "https://login.microsoftonline.com/11111111-2222-3333-4444-555555555555/v2.0");
+  const generic = renderEnv(oidcTenant({ provider: "generic", issuer: "https://idp.example.com/realms/acme", emailClaim: "mail" }));
+  assert.equal(envLine(generic, "OPENID_ISSUER"), "https://idp.example.com/realms/acme");
+  assert.equal(envLine(generic, "OPENID_EMAIL_CLAIM"), "mail");
 });
 
-test("renderSecrets aliases GOOGLE_OIDC_CLIENT_ID/SECRET to LibreChat's own OPENID_CLIENT_ID/SECRET env var names", () => {
+test("auth.kind oidc: the button is in the language of the tenant, names the provider, and a label of the tenant's own wins", () => {
+  const label = (auth, locale) => {
+    const tenant = oidcTenant(auth);
+    if (locale) tenant.locale = { ...tenant.locale, default: locale, supported: [locale] };
+    return envLine(renderEnv(tenant), "OPENID_BUTTON_LABEL");
+  };
+  assert.equal(label({}, "en-US"), "Sign in with Google");
+  assert.equal(label({ provider: "entra", tenantId: "11111111-2222-3333-4444-555555555555" }, "en-US"), "Sign in with Microsoft");
+  assert.equal(label({ provider: "generic", issuer: "https://idp.example.com" }, "it-IT"), "Accedi con l'account aziendale");
+  assert.equal(label({}, "de-DE"), "Mit Google anmelden");
+  assert.equal(label({}, "ja-JP"), "Sign in with Google", "a language with no text falls back to English");
+  assert.equal(label({ label: "Entra con il tuo account" }, "en-US"), "Entra con il tuo account");
+});
+
+test("auth.kind email-only never renders the OPENID_* block, nor opens the password door of a hidden form", () => {
+  const text = renderEnv(fixtureTenant());
+  assert.doesNotMatch(text, /^OPENID_/m);
+  assert.equal(envLine(text, "ALLOW_EMAIL_LOGIN"), "true");
+  assert.equal(envLine(text, "ALLOW_EMAIL_LOGIN_OVERRIDE"), undefined);
+  assert.equal(envLine(text, "OPENID_STRICT_EMAIL"), undefined);
+});
+
+test("the head gets every variable it needs to configure OpenID: the client, the issuer, the scope and the session secret", () => {
+  // The head sets OpenID up only when all five are present (`api/server/socialLogins.js`) and shows its button under the same condition: a render without one is a login page with no button.
   const clientsDir = scratchClientsDir({
-    "homebase/google-oidc-client-id.secret": "acme-client-id.apps.googleusercontent.com",
-    "homebase/google-oidc-client-secret.secret": "acme-client-secret",
+    "homebase/oidc-client-id.secret": "acme-client-id.apps.googleusercontent.com",
+    "homebase/oidc-client-secret.secret": "acme-client-secret",
   });
   const outDir = mkdtempSync(join(tmpdir(), "render-env-out-"));
-  const tenant = googleSsoTenant();
-  tenant.credentials = { GOOGLE_OIDC_CLIENT_ID: "google-oidc-client-id.secret", GOOGLE_OIDC_CLIENT_SECRET: "google-oidc-client-secret.secret" };
-  // Unrelated to this test's own scenario (the OIDC alias rename); the fixture's
-  // inbox.senders would otherwise reference a tokenRef this narrowed credentials map no
-  // longer has.
+  const tenant = oidcTenant();
+  tenant.credentials = { OIDC_CLIENT_ID: "oidc-client-id.secret", OIDC_CLIENT_SECRET: "oidc-client-secret.secret", OPENID_SESSION_SECRET: "openid-session-secret.secret" };
+  // Unrelated to this test's own scenario; the fixture's inbox.senders would otherwise reference a tokenRef this narrowed credentials map no longer has.
   tenant.inbox = undefined;
   try {
+    assert.equal(ensureOidcSessionSecret(tenant, clientsDir), true, "the render makes the session secret when its file is missing");
     const result = renderSecrets(tenant, { clientsDir, outDir });
-    assert.deepEqual(result.refs.sort(), ["OPENID_CLIENT_ID", "OPENID_CLIENT_SECRET"]);
+    assert.deepEqual(result.refs.sort(), ["OPENID_CLIENT_ID", "OPENID_CLIENT_SECRET", "OPENID_SESSION_SECRET"]);
     const written = readFileSync(result.path, "utf8");
-    assert.match(written, /^OPENID_CLIENT_ID=acme-client-id\.apps\.googleusercontent\.com$/m);
-    assert.match(written, /^OPENID_CLIENT_SECRET=acme-client-secret$/m);
-    assert.doesNotMatch(written, /^GOOGLE_OIDC_CLIENT_ID=/m);
+    const env = renderEnv(tenant);
+    for (const name of ["OPENID_CLIENT_ID", "OPENID_CLIENT_SECRET", "OPENID_SESSION_SECRET"]) assert.ok(envLine(written, name), `${name} is in secrets.env`);
+    for (const name of ["OPENID_ISSUER", "OPENID_SCOPE"]) assert.ok(envLine(env, name), `${name} is in librechat.env`);
+    assert.equal(envLine(written, "OPENID_CLIENT_ID"), "acme-client-id.apps.googleusercontent.com");
+    assert.equal(envLine(written, "OPENID_CLIENT_SECRET"), "acme-client-secret");
+    assert.match(envLine(written, "OPENID_SESSION_SECRET"), /^[0-9a-f]{64}$/);
+    assert.doesNotMatch(written, /^OIDC_CLIENT_(ID|SECRET)=/m);
+    assert.doesNotMatch(env, /^OPENID_(CLIENT_ID|CLIENT_SECRET|SESSION_SECRET)=/m, "no secret is in librechat.env");
   } finally {
     rmSync(clientsDir, { recursive: true, force: true });
     rmSync(outDir, { recursive: true, force: true });
   }
 });
+
+test("the session secret is made once, 0600, and never for a tenant that does not sign in through a provider", () => {
+  const clientsDir = scratchClientsDir({});
+  try {
+    const tenant = oidcTenant();
+    tenant.credentials = { OPENID_SESSION_SECRET: "openid-session-secret.secret" };
+    const file = join(clientsDir, tenant.id, "openid-session-secret.secret");
+    assert.equal(ensureOidcSessionSecret(tenant, clientsDir), true);
+    const first = readFileSync(file, "utf8");
+    assert.equal(statSync(file).mode & 0o777, 0o600);
+    assert.equal(ensureOidcSessionSecret(tenant, clientsDir), false);
+    assert.equal(readFileSync(file, "utf8"), first, "a render never rotates it: every signed-in session would end");
+    const emailOnly = fixtureTenant();
+    emailOnly.credentials = { OPENID_SESSION_SECRET: "never-made.secret" };
+    assert.equal(ensureOidcSessionSecret(emailOnly, clientsDir), false);
+  } finally {
+    rmSync(clientsDir, { recursive: true, force: true });
+  }
+});
+
 
 test("renderEnv rejects an unknown template placeholder", () => {
   const template = mkdtempSync(join(tmpdir(), "render-env-tmpl-"));
@@ -765,10 +820,9 @@ test("TENANT_ACCESS is rendered for every tenant, carrying no secret, and TENANT
 });
 
 // With `servers[].scope: user` the memory page's bank is the signed-in user's: the URL carries the placeholder
-// the head fills, and a shared google-sso login may show it (each user sees their own bank).
-test("a per-user memory server renders the page URL with the bank placeholder, google-sso included", () => {
-  const tenant = fixtureTenant();
-  tenant.auth = { ...tenant.auth, kind: "google-sso" };
+// the head fills, and a shared company sign-in may show it (each user sees their own bank).
+test("a per-user memory server renders the page URL with the bank placeholder, company sign-in included", () => {
+  const tenant = oidcTenant();
   assert.equal(memoryBank(tenant).url, "http://172.30.6.10:8888/v1/default/banks/{{VERA_USER_BANK}}");
 });
 

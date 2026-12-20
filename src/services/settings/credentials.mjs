@@ -12,7 +12,8 @@ import { resolve, sep } from "node:path";
 import { MAX_CREDENTIAL_BYTES, credentialAad, isEnvelope, readCredential, writeVaultCredential } from "../../secrets/vault.mjs";
 import { resolveCredentialPath } from "../../render/render-env.mjs";
 import { clientsDir as installClientsDir } from "../../tenant/install.mjs";
-import { NEW_REF, editableRefs, managedRefs } from "./changes.mjs";
+import { OIDC_CREDENTIAL_REFS } from "../../tenant/tenant.mjs";
+import { NEW_REF, managedRefs, writableRefs } from "./changes.mjs";
 
 /** Where, in the tenant's configuration, a credential is used: `servers[i]` becomes the server's name, the rest a path. */
 export function usedBy(config, ref) {
@@ -98,7 +99,7 @@ export function createCredentials({ env = process.env } = {}) {
   /** Each credential's state; never a value. `config` is the raw parsed configuration, for what uses each. */
   function list(tenant, config = tenant) {
     const managed = managedRefs(tenant);
-    const editable = editableRefs(tenant);
+    const editable = writableRefs(tenant);
     return Object.keys(tenant.credentials)
       .sort()
       .map((ref) => {
@@ -134,7 +135,7 @@ export function createCredentials({ env = process.env } = {}) {
   }
 
   /** Why the head may not write `ref`, or null. Reasons are for the person; they say nothing of a value. */
-  function why(tenant, ref, { managed = managedRefs(tenant), editable = editableRefs(tenant) } = {}) {
+  function why(tenant, ref, { managed = managedRefs(tenant), editable = writableRefs(tenant) } = {}) {
     if (!Object.hasOwn(tenant.credentials, ref)) return "there is no credential with that name; add it to the configuration first";
     if (managed.has(ref)) return `${ref} belongs to the installation and is not changed from the head`;
     const file = fileOf(tenant, ref);
@@ -146,6 +147,9 @@ export function createCredentials({ env = process.env } = {}) {
   }
 
   const check = (tenant, ref) => why(tenant, ref);
+
+  /** Why a value is not deleted from the head, or null. The OAuth client of company sign-in is replaced, never deleted: with it gone nobody can sign in, and the way back is the operator's file edit. */
+  const removal = (tenant, ref) => (tenant?.auth?.kind === "oidc" && OIDC_CREDENTIAL_REFS.includes(ref) ? `${ref} is the OAuth client of the sign-in: replace its value, it is not deleted from here (without it nobody can sign in)` : null);
 
   /** Validates a value without keeping it: a reason it is refused, or null. */
   function checkValue(value) {
@@ -176,6 +180,7 @@ export function createCredentials({ env = process.env } = {}) {
     fileOf,
     freeForNew,
     check,
+    removal,
     checkValue,
     /** Encrypts `value` into the credential's file. Returns when it was written. */
     set(tenant, ref, value, { installation = false } = {}) {
@@ -186,7 +191,7 @@ export function createCredentials({ env = process.env } = {}) {
     },
     /** Deletes the credential's file. */
     remove(tenant, ref, { installation = false } = {}) {
-      const why = installation ? null : check(tenant, ref);
+      const why = installation ? null : (removal(tenant, ref) ?? check(tenant, ref));
       if (why) throw new Error(why);
       rmSync(fileOf(tenant, ref), { force: true });
     },

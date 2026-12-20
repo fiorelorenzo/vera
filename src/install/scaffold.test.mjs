@@ -207,3 +207,31 @@ test("--no-memory keeps the preset's other services and leaves out Hindsight, th
   assert.ok(!off.servers.some((s) => s.name === "memory" || s.name === "team-memory"));
   assert.ok(on.servers.some((s) => s.name === "memory"));
 });
+
+const oidc = { kind: "oidc", provider: "google", allowedDomains: ["vera.example.test"] };
+
+test("an install with company sign-in builds a tenant the schema loads: the provider block, the three credentials with their recipes, and no owner id until they sign in", () => {
+  const tenant = load({ ...base, auth: oidc });
+  assert.deepEqual(tenant.auth, { kind: "oidc", provider: "google", allowedDomains: ["vera.example.test"] });
+  assert.equal(tenant.access.owner, "admin@vera.example.test");
+  assert.equal(tenant.access.ownerUserId, undefined, "bound when the owner has signed in (veractl auth bind-owner)");
+  const recipes = Object.fromEntries(credentialPlan(tenant).map((c) => [c.ref, c.recipe]));
+  assert.equal(recipes.OIDC_CLIENT_ID, "given");
+  assert.equal(recipes.OIDC_CLIENT_SECRET, "given");
+  assert.equal(recipes.OPENID_SESSION_SECRET, "hex32", "made like JWT_SECRET: the head configures no OpenID without it");
+  assert.equal(load(base).auth.kind, "email-only");
+  assert.equal(load(base).credentials.OPENID_SESSION_SECRET, undefined, "an email installation carries none");
+});
+
+test("the provider's own fields reach the tenant: an Entra directory, a generic issuer, a label", () => {
+  assert.equal(load({ ...base, auth: { ...oidc, provider: "entra", tenantId: "11111111-2222-3333-4444-555555555555" } }).auth.tenantId, "11111111-2222-3333-4444-555555555555");
+  assert.equal(load({ ...base, auth: { ...oidc, provider: "generic", issuer: "https://idp.example.test/realms/acme", label: "Sign in with Acme" } }).auth.label, "Sign in with Acme");
+});
+
+test("the sign-in answers are checked with the others, each problem naming the answer", () => {
+  assert.deepEqual(checkAnswers({ ...base, auth: oidc }), []);
+  assert.match(checkAnswers({ ...base, auth: { ...oidc, allowedDomains: [] } }).join(";"), /at least one allowed email domain/);
+  assert.match(checkAnswers({ ...base, auth: { ...oidc, allowedDomains: ["nodot"] } }).join(";"), /"nodot" is not an email domain/);
+  assert.match(checkAnswers({ ...base, auth: { ...oidc, allowedDomains: ["other.example.test"] } }).join(";"), /domain must be one of the allowed domains/);
+  assert.throws(() => buildTenant({ ...base, auth: { ...oidc, provider: "generic" } }), /needs the provider's issuer/);
+});

@@ -72,6 +72,7 @@ docs/                this documentation
 - [docs/tenants.md](docs/tenants.md): the reference for `tenant.yaml`, the file that describes one deployment. [examples/tenants/example/](examples/tenants/example/) is a complete invented one to copy.
 - [docs/cli.md](docs/cli.md): `veractl`, the command line that installs, renders, syncs, checks, backs up and updates a deployment.
 - [docs/multi-user.md](docs/multi-user.md): people, roles, what each may do, and who owns what.
+- [docs/sign-in.md](docs/sign-in.md): company sign-in through Google, Microsoft Entra ID or another OpenID Connect provider: setup, install, changing an installation to it.
 - [docs/usage.md](docs/usage.md) and [docs/scheduling.md](docs/scheduling.md): the spend ledger and the limit windows, and scheduled chats.
 - [docs/skills.md](docs/skills.md): the skills Vera uses and the loop that learns new ones.
 - [docs/write-approval-gate.md](docs/write-approval-gate.md), [docs/servers/browser.md](docs/servers/browser.md), [docs/servers/hindsight.md](docs/servers/hindsight.md) and [docs/servers/settings.md](docs/servers/settings.md): the approval gate, the browser guard, the memory gate and the Settings service.

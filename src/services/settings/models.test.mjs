@@ -7,7 +7,9 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { ADMIN, EDITOR, USERMGR, makeSettings } from "./test-support.mjs";
-import { editableRefs } from "./changes.mjs";
+import { NEW_REF, editableRefs, managedRefs, writableRefs } from "./changes.mjs";
+import { credentialWithheld } from "./secret-rules.mjs";
+import { withheldReason } from "./secret-withheld.mjs";
 import { modelProblems } from "./models.mjs";
 
 // Invented per run, so no value that looks like a key is committed (gitleaks).
@@ -218,6 +220,23 @@ test("the keys the head may write are the connectors' and the providers'", () =>
     inbox: { senders: [] },
   };
   assert.deepEqual([...editableRefs(tenant)].sort(), ["ANTHROPIC_API_KEY", "CONN_L", "CONN_OAI_KEY", "CRM_KEY"]);
+});
+
+test("the OAuth client of company sign-in may be written from the head, but is never a key a machine may be leased", () => {
+  const tenant = {
+    auth: { kind: "oidc" },
+    credentials: { OIDC_CLIENT_ID: "id.secret", OIDC_CLIENT_SECRET: "secret.secret", OPENID_SESSION_SECRET: "session.secret" },
+    servers: [],
+    models: { providers: [] },
+    inbox: { senders: [] },
+  };
+  assert.deepEqual([...writableRefs(tenant)].sort(), ["OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET"], "written from the head; the session secret is the operator's");
+  assert.deepEqual([...writableRefs({ ...tenant, auth: { kind: "email-only" } })], [], "an email installation has no client to write");
+  assert.deepEqual([...editableRefs(tenant)], [], "what a machine key or a sandbox may be leased is not widened by it");
+  // The rule a secrets.write holder is held to when a typed secret names a credential: the client secret is withheld, whatever may write it.
+  const rules = { credentials: tenant.credentials, managed: managedRefs(tenant), editable: editableRefs(tenant), personal: new Set(), newRef: NEW_REF };
+  for (const ref of ["OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OPENID_SESSION_SECRET"]) assert.match(credentialWithheld(ref, rules), /is not the key of a connector or a model provider, so it is the operator's/, ref);
+  assert.match(withheldReason(tenant, tenant, { credential: "OIDC_CLIENT_SECRET" }), /so it is the operator's and is not given to a machine/);
 });
 
 // ---- what a role may pick -----------------------------------------------------------------------------------------------------------------

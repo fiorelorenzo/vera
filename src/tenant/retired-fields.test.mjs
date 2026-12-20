@@ -40,3 +40,24 @@ test("the fixture and the example tenant load", () => {
   parseTenantText(stringifyYaml(homebase()), "tenant.yaml");
   parseTenantText(readFileSync(join(HERE, "../../examples/tenants/example/tenant.yaml"), "utf8"), "tenant.yaml");
 });
+
+test("a tenant still naming google-sso fails to load, saying to write oidc with a provider and a list of domains, and to rename the credentials", () => {
+  const t = homebase();
+  t.auth = { kind: "google-sso", allowedDomain: "acme.example.com" };
+  t.credentials.GOOGLE_OIDC_CLIENT_ID = "google-oidc-client-id.secret";
+  t.credentials.GOOGLE_OIDC_CLIENT_SECRET = "google-oidc-client-secret.secret";
+  assert.throws(() => parseTenantText(stringifyYaml(t), "tenant.yaml"), (err) => {
+    assert.match(err.message, /auth\.kind "google-sso" was removed: use auth: \{ kind: oidc, provider: google, allowedDomains: \[<your domain>\] \}/);
+    assert.match(err.message, /allowedDomain became the list allowedDomains/);
+    assert.match(err.message, /credentials\.GOOGLE_OIDC_CLIENT_ID was removed: name it OIDC_CLIENT_ID/);
+    assert.match(err.message, /credentials\.GOOGLE_OIDC_CLIENT_SECRET was removed: name it OIDC_CLIENT_SECRET/);
+    assert.match(err.message, /auth\.allowedDomain was removed: use auth\.allowedDomains/);
+    assert.equal(err.issues.length, 4);
+    return true;
+  });
+});
+
+test("an entry matches a value of a key and leaves every other value of it alone, and its own message replaces the generic one", () => {
+  const found = findRetired({ a: { kind: "old" }, b: { kind: "new" } }, [{ path: ["a", "kind"], equals: "old", message: "say this" }, { path: ["b", "kind"], equals: "old" }]);
+  assert.deepEqual(found, [{ path: ["a", "kind"], text: "a.kind (old)", message: "say this" }]);
+});

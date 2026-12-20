@@ -117,7 +117,7 @@ test("a tenant with no access block holds nothing, and emails normalise", () => 
 });
 
 test("browser.use is role-based whatever the sign-in: only the owner and a role that grants them hold them", () => {
-  for (const kind of ["email-only", "google-sso"]) {
+  for (const kind of ["email-only", "oidc"]) {
     const tenant = { ...team(), auth: { kind } };
     assert.equal(can(tenant, "owner@example.com", "browser.use"), true, kind);
     assert.equal(can(tenant, "colleague@example.com", "browser.use"), false, kind);

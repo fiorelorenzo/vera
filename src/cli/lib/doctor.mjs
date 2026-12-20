@@ -50,6 +50,7 @@ import { dirname, join } from "node:path";
 import { renderEnv, CREDENTIAL_ENV_ALIASES, resolveCredentialPath } from "../../render/render-env.mjs";
 import { credentialAad, readCredential } from "../../secrets/vault.mjs";
 import { FEATURE_KEYS } from "../../tenant/tenant.mjs";
+import { checkOpenIdConfig } from "./doctor-openid.mjs";
 import { providerOfKind } from "../../providers/model-providers.mjs";
 import { BEDROCK_CREDENTIALS_FILE, FORBIDDEN_HEAD_AWS, bedrockCredentialRef, bedrockCredentialsDir } from "../../secrets/bedrock-credentials.mjs";
 import { parseAwsSecret } from "../../secrets/aws-secret.mjs";
@@ -64,6 +65,7 @@ import { checkComposeServices, checkIngress, expectedServices } from "../../inst
 import { readActivatorStatus } from "../../install/lazy-services.mjs";
 import { checkSocketPaths } from "../../install/doctor-sockets.mjs";
 import { currentRecord } from "../../install/update/state.mjs";
+import { leftoverLocalAccounts, leftoverMessage } from "../../install/oidc-accounts.mjs";
 import { defaultStateDir } from "../../secrets/browser-gate-key.mjs";
 import { installEnvFile } from "../../tenant/install.mjs";
 import { checkInstallReach } from "../../tenant/install-reach.mjs";
@@ -292,25 +294,19 @@ function defaultPortProbe(address, port, timeoutMs = 1500) {
   });
 }
 
-const OPENID_ISSUER = "https://accounts.google.com";
-
 /**
- * google-sso only: fetches the issuer's own OIDC discovery document and reports its
- * `authorization_endpoint`. Not applicable to any other `auth.kind`, same "skipped, not
- * applicable" convention `checkServer` uses for a non-header-auth server. A network failure
- * skips rather than fails: the issuer is third-party infrastructure this deployment does not
- * control, unlike `checkTunnel`'s own domain.
+ * `auth.kind: oidc` only: no password account but the sync account may be left in the head. The form is hidden, but `ALLOW_EMAIL_LOGIN_OVERRIDE` leaves the password route open to
+ * every account that has a password, so a person's account that `veractl auth link-accounts` did not convert signs in past the provider (and past its offboarding). Asked of the head
+ * over its admin API as the sync account; a head that does not answer is skipped (the head's own row reports it), a sync account that cannot sign in is a failure.
  */
-export async function checkOpenIdConfig(tenant, fetchFn = fetch) {
-  if (tenant.auth.kind !== "google-sso") return { name: "openid", status: "skipped", reason: "auth.kind is not google-sso" };
+export async function checkLocalAccounts(tenant, { clientsDir = installClientsDir(), base = "http://127.0.0.1:3080", fetchImpl = fetch } = {}) {
+  if (tenant.auth.kind !== "oidc") return { name: "openid-accounts", status: "skipped", reason: "auth.kind is not oidc" };
   try {
-    const res = await fetchFn(`${OPENID_ISSUER}/.well-known/openid-configuration`);
-    if (!res.ok) return { name: "openid", status: "skipped", reason: `discovery document answered ${res.status}` };
-    const config = await res.json();
-    if (!config.authorization_endpoint) return { name: "openid", status: "skipped", reason: "discovery document has no authorization_endpoint" };
-    return { name: "openid", status: "pass", reason: config.authorization_endpoint };
+    const left = await leftoverLocalAccounts({ tenant, credentialDir: join(clientsDir, tenant.id), base, fetchImpl });
+    return left.length > 0 ? { name: "openid-accounts", status: "fail", reason: leftoverMessage(left, tenant.id) } : { name: "openid-accounts", status: "pass", reason: "no password account but the sync account" };
   } catch (err) {
-    return { name: "openid", status: "skipped", reason: `openid-configuration unreachable: ${err.message}` };
+    const answered = /^(login failed|no sync account login|listing the head)/.test(err.message);
+    return answered ? { name: "openid-accounts", status: "fail", reason: err.message } : { name: "openid-accounts", status: "skipped", reason: `the head did not answer (${err.message})` };
   }
 }
 
@@ -600,6 +596,7 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
   // its repo pushes or whether every voice's agent carries a skill scope.
   const skills = tenant.features.skills ? [offline ? skip("skills") : await checkSkills(tenant, { clientsDir })] : [];
   const openid = offline ? skip("openid") : await checkOpenIdConfig(tenant);
+  const openidAccounts = offline ? skip("openid-accounts") : await checkLocalAccounts(tenant);
 
   const search = tenant.features.meilisearch ? [offline ? skip("meilisearch") : checkMeilisearch(compose, undefined, tenant.id)] : [];
   // gated by the server list, not a feature flag (see `checkGws`). Its own key, not
@@ -613,8 +610,8 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
   const workspaceRunTimeout = checkWorkspaceRunTimeout(tenant);
   // The paths a host firewall cuts, each asked from inside a container, the way an agent and Hindsight reach it.
   const paths = offline ? [{ name: "paths", status: "skipped", reason: "offline" }] : await checkSocketPaths(tenant);
-  const anyFail = [...features, ...servers, tunnel, ...services, gates, handoffs, ...access, ...skills, ...search, ...gws, ...subscriptionProxy, ...installServers, ...paths, openid, awsStaticKey, bedrockCredential, sandboxImage].some((c) => c.status === "fail");
-  const report = { features, servers, tunnel: { name: tenant.domain, ...tunnel }, services, gates, handoffs, access, skills, search, gws, subscriptionProxy, installServers, paths, openid, awsStaticKey, bedrockCredential, sandboxImage, workspaceRunTimeout };
+  const anyFail = [...features, ...servers, tunnel, ...services, gates, handoffs, ...access, ...skills, ...search, ...gws, ...subscriptionProxy, ...installServers, ...paths, openid, openidAccounts, awsStaticKey, bedrockCredential, sandboxImage].some((c) => c.status === "fail");
+  const report = { features, servers, tunnel: { name: tenant.domain, ...tunnel }, services, gates, handoffs, access, skills, search, gws, subscriptionProxy, installServers, paths, openid, openidAccounts, awsStaticKey, bedrockCredential, sandboxImage, workspaceRunTimeout };
   if (json) {
     log(JSON.stringify(report, null, 2));
   } else {
@@ -632,6 +629,7 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
     for (const s of installServers) log(`install-server ${s.name}: ${s.status}${s.reason ? ` (${s.reason})` : ""}`);
     for (const p of paths) log(`${p.name}: ${p.status}${p.reason ? ` (${p.reason})` : ""}`);
     log(`openid: ${openid.status}${openid.reason ? ` (${openid.reason})` : ""}`);
+    log(`openid-accounts: ${openidAccounts.status}${openidAccounts.reason ? ` (${openidAccounts.reason})` : ""}`);
     log(`sandbox-image: ${sandboxImage.status}${sandboxImage.reason ? ` (${sandboxImage.reason})` : ""}`);
     log(`workspace-run-timeout: ${workspaceRunTimeout.status}${workspaceRunTimeout.reason ? ` (${workspaceRunTimeout.reason})` : ""}`);
     log(`aws-static-key: ${awsStaticKey.status}${awsStaticKey.reason ? ` (${awsStaticKey.reason})` : ""}`);

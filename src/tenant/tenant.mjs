@@ -210,21 +210,41 @@ const LegalSchema = z
   })
   .strict();
 
-// `render-env.mjs` needs these two exact names too (aliased to LibreChat's own
-// `OPENID_CLIENT_ID`/`OPENID_CLIENT_SECRET` when it writes `secrets.env`, since `google-sso`
-// wants a descriptive ref name in `tenant.yaml` rather than LibreChat's own terser one).
-// Exported so the two call sites can never drift apart.
-export const GOOGLE_SSO_CREDENTIAL_REFS = ["GOOGLE_OIDC_CLIENT_ID", "GOOGLE_OIDC_CLIENT_SECRET"];
+// Company sign-in: one OpenID Connect provider per installation (the head runs one, `socialLogins.js`). `google` and `entra` have a fixed issuer
+// (Google's, or the tenant's own from `tenantId`); `generic` is any provider whose issuer is an https address (Okta, Keycloak, Authentik).
+// The names of the two client credentials are the same for every provider. `render-env.mjs` writes them to `secrets.env` as LibreChat's own
+// `OPENID_CLIENT_ID`/`OPENID_CLIENT_SECRET`, and `OPENID_SESSION_SECRET` (the key the head signs its sign-in session with: without it the head does not
+// configure OpenID at all) is a credential of its own the installer makes and render makes when it is missing. Exported so the call sites cannot drift apart.
+export const OIDC_PROVIDERS = ["google", "entra", "generic"];
+export const OIDC_CREDENTIAL_REFS = ["OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET"];
+export const OIDC_SESSION_SECRET_REF = "OPENID_SESSION_SECRET";
+export const GOOGLE_ISSUER = "https://accounts.google.com";
 
-const AuthSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("email-only") }).strict(),
-  z
-    .object({
-      kind: z.literal("google-sso"),
-      allowedDomain: nonEmpty(),
-    })
-    .strict(),
-]);
+const OidcAuthSchema = z
+  .object({
+    kind: z.literal("oidc"),
+    provider: z.enum(OIDC_PROVIDERS),
+    // `generic` only: the issuer the provider's discovery document is under (`<issuer>/.well-known/openid-configuration`).
+    issuer: nonEmpty().optional(),
+    // `entra` only: the directory (tenant) id, a GUID (Entra's discovery document names the GUID as the issuer, never a domain), which makes the issuer `https://login.microsoftonline.com/<tenantId>/v2.0`.
+    tenantId: nonEmpty().optional(),
+    // The email domains whose accounts may sign in (`registration.allowedDomains`). At least one: an open provider would let anyone with an account at it in.
+    allowedDomains: z.array(z.string().trim().toLowerCase().regex(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/, "an email domain is lower-case letters, digits, dots and hyphens (example.com)")).min(1),
+    // The text of the sign-in button, in the tenant's default language. Unset: "Sign in with Google" (and the like) in that language.
+    label: z.string().trim().min(1).max(60).regex(/^[^\r\n"#$\\`]+$/, "must not hold a line break, a double quote, #, $, a backslash or a backtick (the value goes into an env file)").optional(),
+    // The claim the account's email is read from. Unset: the head's own order (`email`, then `preferred_username`, then `upn`).
+    emailClaim: z.string().regex(/^[A-Za-z0-9_.:-]+$/, "must be a claim name").optional(),
+  })
+  .strict();
+
+const AuthSchema = z.discriminatedUnion("kind", [z.object({ kind: z.literal("email-only") }).strict(), OidcAuthSchema]);
+
+/** The issuer a head asks for the provider's discovery document: Google's, the directory's, or the one given. */
+export function oidcIssuer(auth) {
+  if (auth.provider === "google") return GOOGLE_ISSUER;
+  if (auth.provider === "entra") return `https://login.microsoftonline.com/${auth.tenantId}/v2.0`;
+  return auth.issuer;
+}
 
 const ModelRoutingSchema = z
   .object({
@@ -2054,18 +2074,42 @@ export const TenantSchema = z
       });
     }
 
-    // The two provider refs are enforced by the schema itself, so a fixture missing
-    // either fails to load naming both, instead of a runtime OIDC 500 the first time someone
-    // tries to sign in.
-    if (tenant.auth.kind === "google-sso") {
-      const missing = GOOGLE_SSO_CREDENTIAL_REFS.filter((ref) => !credentialRefs.has(ref));
+    // What `auth.kind: oidc` needs, enforced at load so an incomplete block fails here naming what is missing, instead of a head that shows no button or an
+    // OIDC 500 the first time someone tries to sign in.
+    if (tenant.auth.kind === "oidc") {
+      const auth = tenant.auth;
+      const issue = (path, message) => ctx.addIssue({ code: "custom", path: ["auth", ...path], message });
+      if (auth.provider === "generic") {
+        if (auth.issuer === undefined) issue(["issuer"], 'provider "generic" needs issuer, the address of the provider (https://idp.example.com/realms/acme)');
+        else {
+          let url = null;
+          try {
+            url = new URL(auth.issuer);
+          } catch {
+            // reported below
+          }
+          if (url === null || url.protocol !== "https:" || url.search !== "" || url.hash !== "") issue(["issuer"], `"${auth.issuer}" must be an https address without a query or a fragment`);
+        }
+      } else if (auth.issuer !== undefined) {
+        issue(["issuer"], `provider "${auth.provider}" has a fixed issuer: delete issuer (only provider "generic" takes one)`);
+      }
+      if (auth.provider === "entra") {
+        if (auth.tenantId === undefined) issue(["tenantId"], 'provider "entra" needs tenantId, the directory (tenant) id of the Microsoft Entra tenant (a GUID)');
+        else if (!/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(auth.tenantId)) issue(["tenantId"], `"${auth.tenantId}" is not a directory (tenant) id: use the GUID shown in the app's overview (a domain makes Entra's discovery document name another issuer than the one asked)`);
+      } else if (auth.tenantId !== undefined) {
+        issue(["tenantId"], 'tenantId belongs to provider "entra"');
+      }
+      const missing = [...OIDC_CREDENTIAL_REFS, OIDC_SESSION_SECRET_REF].filter((ref) => !credentialRefs.has(ref));
       if (missing.length > 0) {
         ctx.addIssue({
           code: "custom",
           path: ["credentials"],
-          message: `auth.kind "google-sso" requires credentials ${GOOGLE_SSO_CREDENTIAL_REFS.map((ref) => `"${ref}"`).join(" and ")} (missing ${missing.map((ref) => `"${ref}"`).join(", ")})`,
+          message: `auth.kind "oidc" requires credentials ${[...OIDC_CREDENTIAL_REFS, OIDC_SESSION_SECRET_REF].map((ref) => `"${ref}"`).join(", ")} (missing ${missing.map((ref) => `"${ref}"`).join(", ")}): the client id and secret of the OAuth client made at the provider, and the key the head signs its sign-in session with (\`veractl install\` makes it; \`veractl render\` makes it when the file is missing)`,
         });
       }
+      // The owner signs in like everyone else: an address outside the allowed domains is refused at the door (an invite lets in a person of a role, never the owner).
+      const ownerDomain = tenant.access.owner.split("@")[1];
+      if (!auth.allowedDomains.includes(ownerDomain)) issue(["allowedDomains"], `must include the owner's domain "${ownerDomain}" (access.owner ${tenant.access.owner} could not sign in)`);
     }
 
     // The browser panel reads each profile's own debugging port, so it means nothing without a browser mount, and a picture is kept
@@ -2403,7 +2447,7 @@ export function parseTenantText(raw, label = "tenant.yaml", { retired = RETIRED_
 
   const gone = findRetired(parsed, retired);
   if (gone.length > 0) {
-    const issues = gone.map((d) => ({ path: d.path, message: retiredMessage(d.text) }));
+    const issues = gone.map((d) => ({ path: d.path, message: retiredMessage(d.text, d.message) }));
     throw Object.assign(new Error(issues.map((issue) => `tenant.yaml: ${filePath} ${issue.message}`).join("\n")), { issues });
   }
 

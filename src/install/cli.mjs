@@ -86,7 +86,11 @@ export async function runInstallCommand(argv, { runUp, runRender, env = process.
 function summarize(result, parsed, log) {
   log("");
   log("Done.");
-  if (result.url) log(`  Open ${result.url} and sign in as ${parsed.admin.email}.`);
+  if (result.url && result.signIn) {
+    log(`  Open ${result.url}, choose the sign-in button and sign in through the provider as ${result.signIn.owner} (the owner).`);
+    log(`  Then run \`veractl auth bind-owner --tenant ${result.tenantId}\`: it makes the owner an administrator of the head and records them in the tenant (\`veractl up\` does the same each time).`);
+    log(`  The OAuth client at the provider must list this redirect address: ${result.url}/oauth/openid/callback`);
+  } else if (result.url) log(`  Open ${result.url} and sign in as ${parsed.admin.email}.`);
   if (result.adminPassword) {
     log(`  The admin's password was generated: ${result.adminPassword}`);
     log(`  It is also in ${join(result.layout.credentialDir, "librechat-login")} (readable by the install user only). Change it from the head's account menu.`);

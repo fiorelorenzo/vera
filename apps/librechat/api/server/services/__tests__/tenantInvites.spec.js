@@ -421,7 +421,7 @@ describe('invite and reset links', () => {
     });
   });
 
-  describe('google-sso', () => {
+  describe('oidc', () => {
     beforeEach(() => {
       process.env.ALLOW_EMAIL_LOGIN = 'false';
     });

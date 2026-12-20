@@ -596,30 +596,57 @@ test("a price per million tokens loads on a model; a negative one does not", () 
   assert.throws(() => loadExample((t) => { t.models.providers[0].models[0].price = { input: -1, output: 15 }; }));
 });
 
-test("auth.kind google-sso without the two credential refs fails, naming both", () => {
+// An oidc tenant of the example (its owner is owner@example.com): the credentials the head signs in with, and a block to change.
+const oidcExample = (auth = {}, { credentials = true } = {}) => {
   const tenant = parseYaml(readFileSync(join(HERE, "tenant.example.yaml"), "utf8"));
-  tenant.auth = { kind: "google-sso", allowedDomain: "acme.example.com" };
+  tenant.auth = { kind: "oidc", provider: "google", allowedDomains: ["example.com"], ...auth };
+  if (credentials) {
+    tenant.credentials.OIDC_CLIENT_ID = "oidc-client-id.secret";
+    tenant.credentials.OIDC_CLIENT_SECRET = "oidc-client-secret.secret";
+    tenant.credentials.OPENID_SESSION_SECRET = "openid-session-secret.secret";
+  }
+  return tenant;
+};
+const loadOidc = (tenant) => {
   const dir = tenantDirWith(stringifyYaml(tenant));
   try {
-    assert.throws(() => loadTenant(dir), /requires credentials "GOOGLE_OIDC_CLIENT_ID" and "GOOGLE_OIDC_CLIENT_SECRET" \(missing "GOOGLE_OIDC_CLIENT_ID", "GOOGLE_OIDC_CLIENT_SECRET"\)/);
+    return loadTenant(dir);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+};
+
+test("auth.kind oidc without its credential refs fails, naming each", () => {
+  assert.throws(() => loadOidc(oidcExample({}, { credentials: false })), /requires credentials "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OPENID_SESSION_SECRET" \(missing "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OPENID_SESSION_SECRET"\)/);
+  const noSession = oidcExample();
+  delete noSession.credentials.OPENID_SESSION_SECRET;
+  assert.throws(() => loadOidc(noSession), /\(missing "OPENID_SESSION_SECRET"\)/);
 });
 
-test("auth.kind google-sso with both credential refs present loads", () => {
-  const tenant = parseYaml(readFileSync(join(HERE, "tenant.example.yaml"), "utf8"));
-  tenant.auth = { kind: "google-sso", allowedDomain: "acme.example.com" };
-  tenant.credentials.GOOGLE_OIDC_CLIENT_ID = "google-oidc-client-id.secret";
-  tenant.credentials.GOOGLE_OIDC_CLIENT_SECRET = "google-oidc-client-secret.secret";
-  const dir = tenantDirWith(stringifyYaml(tenant));
-  try {
-    const loaded = loadTenant(dir);
-    assert.equal(loaded.auth.kind, "google-sso");
-    assert.equal(loaded.auth.allowedDomain, "acme.example.com");
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+test("auth.kind oidc loads for each provider, with the fields of that provider", () => {
+  assert.equal(loadOidc(oidcExample()).auth.provider, "google");
+  assert.deepEqual(loadOidc(oidcExample({ allowedDomains: ["Example.COM", "example.org"], label: "Entra con Google", emailClaim: "mail" })).auth.allowedDomains, ["example.com", "example.org"]);
+  assert.equal(loadOidc(oidcExample({ provider: "entra", tenantId: "11111111-2222-3333-4444-555555555555" })).auth.tenantId, "11111111-2222-3333-4444-555555555555");
+  assert.equal(loadOidc(oidcExample({ provider: "generic", issuer: "https://idp.example.com/realms/acme" })).auth.issuer, "https://idp.example.com/realms/acme");
+});
+
+test("auth.kind oidc refuses what the provider cannot take, naming the field", () => {
+  assert.throws(() => loadOidc(oidcExample({ provider: "generic" })), /auth\.issuer: provider "generic" needs issuer/);
+  assert.throws(() => loadOidc(oidcExample({ provider: "generic", issuer: "http://idp.example.com" })), /auth\.issuer: "http:\/\/idp\.example\.com" must be an https address/);
+  assert.throws(() => loadOidc(oidcExample({ issuer: "https://idp.example.com" })), /auth\.issuer: provider "google" has a fixed issuer/);
+  assert.throws(() => loadOidc(oidcExample({ provider: "entra" })), /auth\.tenantId: provider "entra" needs tenantId/);
+  assert.throws(() => loadOidc(oidcExample({ provider: "entra", tenantId: "not a tenant" })), /auth\.tenantId: "not a tenant" is not a directory \(tenant\) id: use the GUID/);
+  assert.throws(() => loadOidc(oidcExample({ provider: "entra", tenantId: "contoso.onmicrosoft.com" })), /a domain makes Entra's discovery document name another issuer than the one asked/);
+  assert.throws(() => loadOidc(oidcExample({ tenantId: "contoso.onmicrosoft.com" })), /auth\.tenantId: tenantId belongs to provider "entra"/);
+  assert.throws(() => loadOidc(oidcExample({ provider: "okta" })), /auth\.provider/);
+  assert.throws(() => loadOidc(oidcExample({ allowedDomains: [] })), /auth\.allowedDomains/);
+  assert.throws(() => loadOidc(oidcExample({ allowedDomains: ["example"] })), /an email domain is lower-case letters, digits, dots and hyphens/);
+  assert.throws(() => loadOidc(oidcExample({ label: "Sign in\nnow" })), /auth\.label: must not hold a line break/);
+  assert.throws(() => loadOidc(oidcExample({ label: "Pay $5" })), /auth\.label/);
+});
+
+test("auth.kind oidc refuses an owner who could not sign in: their domain must be an allowed one", () => {
+  assert.throws(() => loadOidc(oidcExample({ allowedDomains: ["acme.example.com"] })), /auth\.allowedDomains: must include the owner's domain "example\.com" \(access\.owner owner@example\.com could not sign in\)/);
 });
 
 test("a non-positive models.defaults.maxOutputTokens fails, naming the field", () => {
@@ -1512,9 +1539,9 @@ test("features.browserPanel runs with no delegation: the live reader is planned 
 test("features.browserPanel loads under any sign-in: it is not tied to one owner", () => {
   const tenant = parseYaml(readFileSync(join(HERE, "tenant.example.yaml"), "utf8"));
   panelOn(tenant);
-  tenant.auth = { kind: "google-sso", allowedDomain: "acme.example.com" };
-  tenant.credentials.GOOGLE_OIDC_CLIENT_ID = "google-oidc-client-id.secret";
-  tenant.credentials.GOOGLE_OIDC_CLIENT_SECRET = "google-oidc-client-secret.secret";
+  const oidc = oidcExample();
+  tenant.auth = oidc.auth;
+  Object.assign(tenant.credentials, oidc.credentials);
   const dir = tenantDirWith(stringifyYaml(tenant));
   try {
     assert.equal(loadTenant(dir).features.browserPanel, true);

@@ -136,8 +136,13 @@ export const FIELDS = {
 
   // ---- sign-in --------------------------------------------------------------------------------
   auth: f("Sign-in", "Accesso", "How people sign in.", "Come accedono le persone.", { group: "auth", restart: "render" }),
-  "auth.kind": f("Sign-in method", "Metodo di accesso", "Email only (a single-owner head), or Google single sign-on restricted to one domain.", "Solo email (una testa con un solo titolare), oppure accesso unico con Google limitato a un dominio."),
-  "auth.allowedDomain": f("Allowed domain", "Dominio ammesso", "With Google sign-in, the email domain whose accounts may register.", "Con l'accesso Google, il dominio email i cui account possono registrarsi."),
+  "auth.kind": f("Sign-in method", "Metodo di accesso", "Email only (people get a link from an administrator), or company sign-in through an OpenID Connect provider.", "Solo email (le persone ricevono un link da un amministratore), oppure accesso aziendale tramite un provider OpenID Connect."),
+  "auth.provider": f("Provider", "Provider", "Google, Microsoft Entra ID, or any other OpenID Connect provider (generic).", "Google, Microsoft Entra ID o un altro provider OpenID Connect (generico)."),
+  "auth.issuer": f("Issuer", "Issuer", "A generic provider's address (https), the one its discovery document is under.", "L'indirizzo (https) di un provider generico, quello sotto cui si trova il suo documento di discovery."),
+  "auth.tenantId": f("Directory", "Directory", "The Microsoft Entra directory (tenant) id, a GUID.", "L'id o il dominio della directory (tenant) Microsoft Entra."),
+  "auth.allowedDomains": f("Allowed domains", "Domini ammessi", "The email domains whose accounts may sign in.", "I domini email i cui account possono accedere."),
+  "auth.label": f("Button text", "Testo del pulsante", "The text of the sign-in button, in the head's default language. Unset, it names the provider.", "Il testo del pulsante di accesso, nella lingua predefinita della testa. Se non è impostato nomina il provider."),
+  "auth.emailClaim": f("Email claim", "Claim dell'email", "The claim the account's email is read from, when the provider's usual ones are not the right ones; a login without it is refused.", "Il claim da cui si legge l'email dell'account, quando quelli abituali del provider non vanno bene; un accesso senza quel claim è rifiutato."),
 
   // ---- people and limits ----------------------------------------------------------------------
   retention: f("Conversation retention", "Conservazione delle conversazioni", "How long a conversation survives. Unset, the head's own default applies.", "Per quanto tempo sopravvive una conversazione. Se non è impostato vale il valore predefinito della testa.", { group: "memory", restart: "render" }),

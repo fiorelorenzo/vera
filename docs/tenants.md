@@ -148,10 +148,21 @@ Legal text may use `{{retentionDays}}`, filled from `retention.conversationsDays
 
 ```yaml
 auth: { kind: email-only }                                    # accounts are made by an administrator's link
-auth: { kind: google-sso, allowedDomain: example.com }        # Google sign-in, one email domain
+auth: { kind: oidc, provider: google, allowedDomains: [example.com] }   # company sign-in
 ```
 
-`google-sso` turns off email login and open registration, turns on social registration so the first sign-in provisions the account, and restricts it to `allowedDomain`. It requires the credentials `GOOGLE_OIDC_CLIENT_ID` and `GOOGLE_OIDC_CLIENT_SECRET`; a tenant missing either fails to load naming both. Register the client in Google Cloud Console with exactly one redirect URI, `https://<domain>/oauth/openid/callback`. `veractl doctor` fetches the issuer's discovery document and reports its authorization endpoint (skipped offline). An address an administrator invited is let in while it is listed in a role, even outside the allowed domain ([multi-user.md](multi-user.md)). `features.browserPanel` needs `email-only`.
+`email-only` is a head whose people each get a password from an administrator's link. `oidc` is company sign-in through one OpenID Connect provider ([sign-in.md](sign-in.md) has the setup of each): the head hides the email form, a person signs in through the provider's button and is created at their first sign-in, and only an address on `allowedDomains` may (an address an administrator invited is let in while it is listed in a role, [multi-user.md](multi-user.md)). The fields:
+
+| Field | Meaning |
+| --- | --- |
+| `provider` | `google`, `entra` (Microsoft Entra ID) or `generic` (any OpenID Connect provider: Okta, Keycloak, Authentik) |
+| `issuer` | `generic` only: the provider's https address, the one its discovery document is under |
+| `tenantId` | `entra` only: the directory (tenant) id, a GUID (not a domain: Entra's discovery document names the GUID as its issuer) |
+| `allowedDomains` | at least one email domain; the owner's domain must be one |
+| `label` | the button's text, in the head's default language; unset, "Sign in with Google" (the provider's name) in that language |
+| `emailClaim` | the claim the account's email is read from, and the only one: a login whose token lacks it is refused. Unset, the head's own order (`email`, `preferred_username`, `upn`) |
+
+It requires the credentials `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` (the OAuth client made at the provider, with exactly one redirect URI, `https://<domain>/oauth/openid/callback`) and `OPENID_SESSION_SECRET` (the key the head signs its sign-in session with; the installer makes it and `veractl render` makes it when its file is missing); a tenant missing one fails to load naming it. The old `auth.kind: google-sso` and its `allowedDomain`, `GOOGLE_OIDC_CLIENT_ID` and `GOOGLE_OIDC_CLIENT_SECRET` are gone and a file naming one fails to load saying what to write instead. `veractl doctor` checks the three credentials are set, fetches the provider's discovery document, requires its issuer to be the configured one and reports the redirect address the client must list (the fetch is skipped offline). Its `openid-accounts` row fails, naming them, while a password account other than the sync account is left in the head (`veractl up` stops on it too): the password route is open to every account that has a password. Company sign-in also renders `ALLOW_EMAIL_LOGIN_OVERRIDE`, so the installation's own sync account, which has a password, can sign in while the form is hidden.
 
 ### `access` and `roles`
 
@@ -346,7 +357,7 @@ One switch per optional part. A flag turns on a Compose service, a server mount,
 | `pages` | `pages`: saved drafts and documents with version-checked writes | the credential `PAGES_API_KEY`, the `pages` server |
 | `workspace` | `workspace`: a file area per person, a folder per voice | the credential `WORKSPACE_API_KEY`, the `workspace` server |
 | `artifacts` | `artifacts`: the Artifacts page and its service | the credential `ARTIFACTS_API_KEY`, the `artifacts` server |
-| `browserPanel` | `browser-live`: the head's panel of every browser profile, its tabs and live picture | `browser`, `escalation`, and `auth.kind: email-only` |
+| `browserPanel` | `browser-live`: the head's panel of every browser profile, its tabs and live picture | `browser`, `escalation` |
 | `settings` | `settings`: the Settings area's host side | the credential `SETTINGS_API_KEY`; someone holding `settings.*` |
 | `subscriptionProxy` | `subscription-proxy`: each person's Claude or ChatGPT plan | required by any `subscription` provider |
 | `selfMonitor` | `self-monitor`: tells the owner when a part stops working | `access.ownerUserId`, to tell anyone |

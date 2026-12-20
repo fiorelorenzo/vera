@@ -709,15 +709,15 @@ function buildBalance(tenant) {
 }
 
 /**
- * The top-level `registration:` block. `allowedDomains` is what actually gates a `google-sso`
- * sign-in to one email domain (`api/strategies/openidStrategy.js`'s `validate`, and
+ * The top-level `registration:` block. `allowedDomains` is what actually gates an `oidc`
+ * sign-in to the tenant's email domains (`api/strategies/openidStrategy.js`'s `validate`, and
  * `api/middleware/checkDomainAllowed.js`, both read `appConfig.registration.allowedDomains`,
  * never an `ALLOWED_DOMAINS` env var, which does not exist anywhere in the fork). `email-only`
  * never lets a stranger register at all (`ALLOW_REGISTRATION=false`, librechat.env.tmpl), so
  * an empty list there is not a gap.
  */
 function buildRegistration(tenant) {
-  return { allowedDomains: tenant.auth.kind === "google-sso" ? [tenant.auth.allowedDomain] : [] };
+  return { allowedDomains: tenant.auth.kind === "oidc" ? [...tenant.auth.allowedDomains] : [] };
 }
 
 /**

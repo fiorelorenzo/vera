@@ -23,6 +23,7 @@ veractl self-monitor --tenant <id> [--compose <path>] [--json]
 veractl vault status --tenant <id> [--json]
 veractl vault rekey --tenant <id> [--drop-old] [--json]
 veractl vault drop-old-keys --tenant <id>
+veractl auth sync-account|link-accounts|bind-owner --tenant <id> [--dry-run]   (company sign-in: sign-in.md)
 veractl install [options]      (veractl install --help)
 veractl backup|restore ...     (veractl backup --help)
 veractl version|update|rollback ...   (veractl update --help)
@@ -140,6 +141,8 @@ For a tenant with `features.browser` on ([servers/browser-container.md](servers/
 One pass of the installation's own check: the same checks as `doctor` on the compose profile (containers running and healthy, the way in, the connectors that declare a healthcheck). The `self-monitor` service runs it every minute with `features.selfMonitor` on and pushes the owner when a check fails twice in a row and when it recovers ([install.md](install.md#the-installation-tells-you-when-a-part-stops-working)).
 
 ## `vault`
+
+`veractl auth` is the accounts side of company sign-in (`auth.kind: oidc`): `sync-account` makes the local account the installation's syncs sign in with, `link-accounts` (with `--dry-run` to list) turns the password accounts of an installation that changes kind into the provider's, and `bind-owner` makes the owner, once they have signed in, an administrator of the head and records their id in the tenant file; `veractl up` runs it for a tenant whose `access.ownerUserId` is not set. See [sign-in.md](sign-in.md).
 
 `veractl vault status` lists every secret the installation holds (the index described in [servers/settings.md](servers/settings.md)) with its type, its class and how it is sealed: the key its envelope names, `plain` for a bare value, `container` for what a hosted container keeps. It changes nothing.
 

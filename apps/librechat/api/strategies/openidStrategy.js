@@ -46,11 +46,41 @@ const getLogStores = require('~/cache/getLogStores');
 const { isInvitedAddress } = require('~/server/services/tenantInvites');
 
 /**
- * `isEmailDomainAllowed`, or an address an administrator invited (TENANT-ONLY: under `google-sso` an invite lets that
+ * `isEmailDomainAllowed`, or an address an administrator invited (TENANT-ONLY: under `oidc` (company sign-in) an invite lets that
  * Google account in whatever the allowed domain is, while the address stays in a role). False with no read where there is no tenant layer.
  */
 async function emailAllowed(email, allowedDomains) {
   return isEmailDomainAllowed(email, allowedDomains) || (await isInvitedAddress(email));
+}
+
+const UNTRUSTED_EMAIL = 'OPENID_EMAIL_UNTRUSTED';
+
+/**
+ * TENANT-ONLY (`OPENID_STRICT_EMAIL`, which an installation with company sign-in renders): the email is what an account is found, linked and
+ * given its role by, so the provider must vouch for it. Refuses a login whose token or userinfo says `email_verified` is false (an absent claim
+ * is accepted: not every provider sends it), and, when `OPENID_EMAIL_CLAIM` pins a claim, one that lacks that claim instead of reading
+ * `email`, `preferred_username` or `upn` in its place (the pin is there because those may be editable by the person).
+ * @param {Record<string, unknown>} userinfo
+ */
+function assertTrustedEmail(userinfo) {
+  if (!isEnabled(process.env.OPENID_STRICT_EMAIL)) {
+    return;
+  }
+  if (userinfo.email_verified === false || userinfo.email_verified === 'false') {
+    logger.error(
+      '[OpenID Strategy] Authentication blocked - the provider says the email is not verified',
+    );
+    throw Object.assign(new Error('Email not verified by the provider'), {
+      code: UNTRUSTED_EMAIL,
+    });
+  }
+  const pinned = process.env.OPENID_EMAIL_CLAIM?.trim();
+  if (pinned && !(typeof userinfo[pinned] === 'string' && userinfo[pinned])) {
+    logger.error(
+      `[OpenID Strategy] Authentication blocked - the claim "${pinned}" is not in the token`,
+    );
+    throw Object.assign(new Error(`Email claim "${pinned}" is missing`), { code: UNTRUSTED_EMAIL });
+  }
 }
 
 /**
@@ -679,6 +709,7 @@ async function processOpenIDAuth(tokenset, existingUsersOnly = false) {
     Object.assign(userinfo, providerUserinfo);
   }
 
+  assertTrustedEmail(userinfo);
   const email = getOpenIdEmail(userinfo);
   const openidIssuer = getOpenIdIssuer(claims, openidConfig);
 
@@ -908,7 +939,7 @@ function createOpenIDCallback(existingUsersOnly) {
       const user = await processOpenIDAuth(tokenset, existingUsersOnly);
       done(null, user);
     } catch (err) {
-      if (err.message === 'Email domain not allowed') {
+      if (err.message === 'Email domain not allowed' || err.code === UNTRUSTED_EMAIL) {
         return done(null, false, { message: err.message });
       }
       if (err.message === ErrorTypes.AUTH_FAILED) {

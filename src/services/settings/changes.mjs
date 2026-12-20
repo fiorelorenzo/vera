@@ -9,7 +9,7 @@
 import { lookup } from "node:dns/promises";
 import { BlockedTargetError, parseTarget, resolvePublic } from "../websearch/url-guard.mjs";
 import { parse as parseYaml } from "yaml";
-import { parseTenantText } from "../../tenant/tenant.mjs";
+import { OIDC_CREDENTIAL_REFS, parseTenantText } from "../../tenant/tenant.mjs";
 import { KIND_SPEC, credentialOf } from "../../providers/model-providers.mjs";
 import { contrastRatio } from "../../render/brand/contrast.mjs";
 import { svgProblem } from "../../render/brand/svg-safety.mjs";
@@ -68,7 +68,7 @@ export function managedRefs(tenant) {
 }
 
 /**
- * The credentials the head may set, replace or remove: those a connector of the head's own (plain HTTPS, not the installation's)
+ * The credentials a machine key may name and the head may set, replace or remove: those a connector of the head's own (plain HTTPS, not the installation's)
  * signs in with, and the keys of the model providers, and no other. A sign-in's, a head variable's or an orphan's value is the
  * operator's.
  */
@@ -80,6 +80,18 @@ export function editableRefs(tenant) {
     const ref = KIND_SPEC[provider.kind] ? credentialOf(provider) : null;
     if (ref && !managed.has(ref)) refs.add(ref);
   }
+  return refs;
+}
+
+/**
+ * What the head may WRITE: `editableRefs`, and the OAuth client of company sign-in. An installation made before the person had the client keeps a marker for it and is
+ * finished here (`veractl install`'s "left to Settings"), and a client secret that expired is replaced here. Deliberately not `editableRefs`: that set also decides which
+ * credentials a machine key or a sandbox may be leased (`secret-rules.mjs`), and the client secret is never given to a machine. The session secret is in neither: replacing
+ * it signs every person out, so it stays the operator's.
+ */
+export function writableRefs(tenant) {
+  const refs = editableRefs(tenant);
+  if (tenant?.auth?.kind === "oidc") for (const ref of OIDC_CREDENTIAL_REFS) if (!managedRefs(tenant).has(ref) && Object.hasOwn(tenant.credentials ?? {}, ref)) refs.add(ref);
   return refs;
 }
 

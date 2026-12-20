@@ -482,14 +482,14 @@ test("titleModel comes from models.services.titles", () => {
   assert.equal(rendered.endpoints.anthropic.titleModel, modelIdOf(tenant.models.services.titles.model));
 });
 
-test("registration.allowedDomains carries auth.allowedDomain only for google-sso", () => {
+test("registration.allowedDomains carries auth.allowedDomains only for oidc", () => {
   const emailOnly = parseYaml(renderLibrechat(fixtureTenant()));
   assert.deepEqual(emailOnly.registration.allowedDomains, []);
 
   const tenant = fixtureTenant();
-  tenant.auth = { kind: "google-sso", allowedDomain: "acme.example.com" };
+  tenant.auth = { kind: "oidc", provider: "google", allowedDomains: ["acme.example.com", "acme.example.org"] };
   const sso = parseYaml(renderLibrechat(tenant));
-  assert.deepEqual(sso.registration.allowedDomains, ["acme.example.com"]);
+  assert.deepEqual(sso.registration.allowedDomains, ["acme.example.com", "acme.example.org"]);
 });
 
 test("interface carries the tenant's welcome and legal URLs; no customFooter (the fork strips it)", () => {

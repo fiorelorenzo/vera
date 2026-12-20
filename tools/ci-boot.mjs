@@ -105,7 +105,7 @@ import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
 import { createServer } from "node:net";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
-import { loadTenant } from "../src/tenant/tenant.mjs";
+import { OIDC_SESSION_SECRET_REF, loadTenant } from "../src/tenant/tenant.mjs";
 import { renderLibrechat } from "../src/render/render-librechat.mjs";
 import { renderEnv, DEFAULT_TEMPLATE_PATH, CREDENTIAL_ENV_ALIASES, resolveCredentialPath } from "../src/render/render-env.mjs";
 import { renderLegal, legalPage } from "../src/render/render-legal.mjs";
@@ -372,15 +372,11 @@ export function patchEnv(text, { origin, mongoUri, meiliUrl }) {
   // project (`patchLibrechatYaml` does the same for the two legal URLs).
   text = text.replace(/^(DOMAIN_CLIENT|DOMAIN_SERVER)=.*$/gm, (_m, key) => `${key}=${origin}`);
   text = text.replace(/^ALLOW_EMAIL_LOGIN=.*$/m, "ALLOW_EMAIL_LOGIN=true");
-  // A google-sso tenant's honest render says false (a google-sso tenant has no password form), and
-  // `/login` is a named surface: with the flag false the fork's login page renders the SSO
-  // button and no local form, and the OpenID strategy needs real Google credentials this
-  // fixture cannot have (`renderSecrets` reads credential files from a clients directory CI
-  // has none of; `api/server/socialLogins.js:106-117` at `product` also requires
-  // OPENID_SESSION_SECRET, which a stand-in pair cannot honestly satisfy). So the boot
-  // runs the auth path that needs nothing but a Mongo row. What the job asserts about
-  // `/api/config` is `appTitle` and `buildInfo`, neither of which this touches; the
-  // tenant's own auth posture stays `render-env.test.mjs`'s job.
+  // An oidc tenant's honest render says false (it has no password form), and `/login` is a named surface: with the flag false the fork's login page renders the
+  // SSO button and no local form, and the OpenID strategy needs a real provider this fixture cannot have. So the boot runs the auth path that needs nothing but a Mongo
+  // row, and `writeStandInSecrets` leaves `OPENID_SESSION_SECRET` out, which keeps the head from configuring OpenID (`api/server/socialLogins.js`) and so from asking
+  // the provider's discovery document at boot. What the job asserts about `/api/config` is `appTitle` and `buildInfo`, neither of which this touches; the tenant's own
+  // auth posture stays `render-env.test.mjs`'s job, and a real sign-in through a provider is a proof of its own (docs/sign-in.md).
   text = text.replace(/^SEARCH=.*$/m, "SEARCH=true");
   // The two fixtures' `features.meilisearch` differ (one may say false) and this project
   // does start the container, so api is told to use it: a live Meilisearch behind
@@ -500,12 +496,13 @@ export function prepareBindMounts(dataDir) {
  * default and generates anything absent, so a wrong value here is a startup failure, not a
  * weakness). Fixture refs go through `CREDENTIAL_ENV_ALIASES` because that is the file
  * `librechat.yaml`'s `${REF}` interpolations resolve against: `renderSecrets` writes an aliased
- * ref under its LibreChat-side name, not the tenant's (`GOOGLE_OIDC_CLIENT_ID` becomes
+ * ref under its LibreChat-side name, not the tenant's (`OIDC_CLIENT_ID` becomes
  * `OPENID_CLIENT_ID`), and an unaliased line here would ship an unused value. Never logged,
  * never on an argv, mode 0600 like the rendered file it stands in for. */
 export function writeStandInSecrets(stateDir, tenant) {
   const lines = [];
   for (const ref of Object.keys(tenant.credentials ?? {})) {
+    if (ref === OIDC_SESSION_SECRET_REF) continue;
     lines.push(`${CREDENTIAL_ENV_ALIASES[ref] ?? ref}=${randomUUID().replaceAll("-", "")}`);
   }
   lines.push(

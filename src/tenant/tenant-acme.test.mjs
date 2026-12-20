@@ -80,7 +80,7 @@ function fixtureTenantDir() {
 
 // --- env (F1) ---------------------------------------------------------------------------
 
-test("renderEnv: bedrock + google-sso render together, no static AWS key, ALLOW_EMAIL_LOGIN stays false", () => {
+test("renderEnv: bedrock + company sign-in render together, no static AWS key, ALLOW_EMAIL_LOGIN stays false", () => {
   const dir = fixtureTenantDirForSchemaOnly();
   try {
     const tenant = loadTenant(dir);
