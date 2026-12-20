@@ -132,7 +132,6 @@ const setup = (state: ConnectionsState | Error, search = '') => {
     if (url === '/api/machines') {
       return Promise.resolve({
         machines: [],
-        memoryKeysAvailable: true,
         remotePath: '/api/machines/remote',
       });
     }

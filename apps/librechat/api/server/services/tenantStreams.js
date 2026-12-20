@@ -10,7 +10,7 @@
  *
  * What is deliberately not here:
  * - the chat answer stream (`routes/agents/index.js`): an answer being written is the work the update's drain waits for;
- * - the relays of `routes/machinesRemote.js` and `routes/memoryRemote.js`: each is one request of a person's machine passed on
+ * - the relay of `routes/machinesRemote.js`: each call is one request of a person's machine passed on
  *   (a browser's screen socket included), not a subscription of a tab, and the one live read it makes of the browser service
  *   (`personsProfiles`) takes the first event and ends by itself;
  * - the WebSocket of the browser's screen (`routes/tenantScreen.js`): short, started by a person on purpose, and work.

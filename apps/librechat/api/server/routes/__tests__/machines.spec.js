@@ -285,7 +285,6 @@ describe('tickets', () => {
     [{ name: 'ok', receives: { memory: 'yes', skills: true, rules: true } }],
     [{ name: 'ok', receives: { memory: false, skills: false, rules: false } }],
     [{ name: 'ok', receives: [] }],
-    [{ name: 'ok', replaces: 'devbox' }],
   ])('refuses %j', async (body) => {
     expect((await makeTicket(ADA, body)).status).toBe(400);
     expect(await MachinePairing.countDocuments({})).toBe(0);
@@ -471,7 +470,6 @@ describe('pairing', () => {
       name: 'Work laptop',
       os: 'linux',
       hostname: 'laptop.local',
-      memoryOnly: false,
       keyPrefix: key.slice(0, 11),
       receives: { memory: true, skills: false, rules: true },
     });
@@ -544,40 +542,6 @@ describe('pairing', () => {
     expect((await poll('nope')).status).toBe(400);
     expect((await poll(undefined)).status).toBe(400);
   });
-
-  it('completes a memory-only machine: the new key replaces the memory key at the gate', async () => {
-    const calls = [];
-    global.fetch = jest.fn(async (url, init) => {
-      calls.push([init.method, String(url)]);
-      return init.method === 'DELETE'
-        ? { status: 204, json: async () => null }
-        : {
-            status: 200,
-            json: async () => ({
-              keys: [
-                {
-                  id: 'abcdef012345',
-                  name: 'old',
-                  prefix: 'mk_1a2b3c4',
-                  createdAt: 'then',
-                  lastUsedAt: 'now',
-                },
-              ],
-            }),
-          };
-    });
-    expect(
-      (await makeTicket(ADA, { name: 'Work laptop', replaces: 'memory-ffffffffffff' })).status,
-    ).toBe(404);
-    const made = await makeTicket(ADA, { name: 'Work laptop', replaces: 'memory-abcdef012345' });
-    expect(made.status).toBe(201);
-    const asked = (await askToPair(made.body.ticket)).body;
-    const id = (await request(app).get('/api/machines/requests').set(asUser(ADA))).body.requests[0]
-      .id;
-    await request(app).post(`/api/machines/requests/${id}/approve`).set(asUser(ADA));
-    expect((await poll(asked.pollToken)).body.key).toMatch(/^vm_/);
-    expect(calls.at(-1)).toEqual(['DELETE', `${urlOf(gate)}/keys/acme/abcdef012345`]);
-  });
 });
 
 describe("the person's machines", () => {
@@ -602,13 +566,9 @@ describe("the person's machines", () => {
         .status,
     ).toBe(400);
     expect(
-      (
-        await request(app)
-          .patch('/api/machines/memory-abcdef012345')
-          .set(asUser(ADA))
-          .send({ name: 'x' })
-      ).body.code,
-    ).toBe('MEMORY_ONLY_MACHINE');
+      (await request(app).patch('/api/machines/nowhere').set(asUser(ADA)).send({ name: 'x' })).body
+        .code,
+    ).toBe('MACHINE_NOT_FOUND');
     expect((await request(app).post('/api/machines/remote/status').set(auth).send({})).status).toBe(
       200,
     );
@@ -642,60 +602,7 @@ describe("the person's machines", () => {
     );
   });
 
-  it('lists the memory keys of the memory page as memory-only machines, and removes one at the gate', async () => {
-    await connect(ADA);
-    const calls = [];
-    global.fetch = jest.fn(async (url, init) => {
-      calls.push([init.method, String(url), init.headers.Authorization]);
-      return init.method === 'DELETE'
-        ? { status: 204, json: async () => null }
-        : {
-            status: 200,
-            json: async () => ({
-              keys: [
-                {
-                  id: 'abcdef012345',
-                  name: 'old laptop',
-                  prefix: 'mk_1a2b3c4',
-                  createdAt: '2026-11-01T00:00:00Z',
-                  lastUsedAt: '2026-11-19T00:00:00Z',
-                },
-              ],
-            }),
-          };
-    });
-    const list = (await request(app).get('/api/machines').set(asUser(ADA))).body;
-    expect(list.memoryKeysAvailable).toBe(true);
-    expect(list.machines.map((m) => m.id)).toEqual(['work-laptop', 'memory-abcdef012345']);
-    expect(list.machines[1]).toMatchObject({
-      name: 'old laptop',
-      memoryOnly: true,
-      lastSeenAt: '2026-11-19T00:00:00Z',
-      receives: { memory: true, skills: false, rules: false },
-      keyPrefix: 'mk_1a2b3c4',
-    });
-    expect(calls[0]).toEqual([
-      'GET',
-      `${urlOf(gate)}/keys/acme`,
-      `Bearer ${process.env.MEMORY_GATE_KEY}`,
-    ]);
-    expect(
-      (await request(app).delete('/api/machines/memory-abcdef012345').set(asUser(ADA))).status,
-    ).toBe(204);
-    expect(calls.at(-1).slice(0, 2)).toEqual(['DELETE', `${urlOf(gate)}/keys/acme/abcdef012345`]);
-  });
-
-  it('still lists the machines when the gate does not answer, and says the list may be short', async () => {
-    await connect(ADA);
-    global.fetch = jest.fn(async () => {
-      throw new Error('down');
-    });
-    const list = (await request(app).get('/api/machines').set(asUser(ADA))).body;
-    expect(list.memoryKeysAvailable).toBe(false);
-    expect(list.machines.map((m) => m.id)).toEqual(['work-laptop']);
-  });
-
-  it('makes ids that a memory-only id can never be, and that the skills service accepts', () => {
+  it('makes ids that the skills service accepts', () => {
     const core = path.resolve(__dirname, '../../../../../../src/tenant/library-layout.mjs');
     const names = [
       'Work laptop',
@@ -715,7 +622,6 @@ describe("the person's machines", () => {
     expect(slugOf('Work laptop', 2)).toBe('work-laptop-2');
     expect(slugOf('  ---  ')).toBe('machine');
     expect(slugOf('x'.repeat(80), 12)).toHaveLength(40);
-    expect(slugOf('memory abcdef012345')).not.toMatch(/^memory-[a-f0-9]{8,32}$/);
   });
 });
 
@@ -1818,17 +1724,5 @@ describe('the library history of a machine without rules', () => {
         .status,
     ).toBe(404);
     expect(seen).toHaveLength(0);
-  });
-});
-
-describe('a ticket that replaces a memory-only machine', () => {
-  it('is 502 when the gate does not answer, not a 404 for a machine that may exist', async () => {
-    global.fetch = jest.fn(async () => {
-      throw new Error('down');
-    });
-    const res = await makeTicket(ADA, { name: 'x', replaces: 'memory-abcdef012345' });
-    expect(res.status).toBe(502);
-    expect(res.body).toEqual({ code: 'MEMORY_UNAVAILABLE' });
-    expect(await MachinePairing.countDocuments({})).toBe(0);
   });
 });

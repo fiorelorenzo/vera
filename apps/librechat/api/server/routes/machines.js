@@ -11,7 +11,7 @@ const machines = require('~/server/services/machines');
  * parameter: another person's machine, ticket or request is "not found". The routes the machines themselves call (pairing, the relay)
  * are `routes/machinesRemote.js`.
  *
- *   GET    /                          the person's machines, with their memory keys as memory-only machines
+ *   GET    /                          the person's machines
  *   PATCH  /:id                       { name } rename (the id stays)
  *   GET    /hook-settings             what the product's hooks are configured with, for all of the person's machines: { gmail: { typedClosingServers }, updatedAt }
  *   PUT    /hook-settings             { gmail: { typedClosingServers: [name] } } the same, stored (400 INVALID_HOOK_SETTINGS for a name that is not a connector name, or more than 20)
@@ -19,7 +19,7 @@ const machines = require('~/server/services/machines');
  *   DELETE /:id                       disconnect (revoke the key at once, keep the row), or remove a row already revoked
  *   DELETE /tickets/:id               burn an unspent ticket
  *   GET    /:id/activity              what the machine wrote to the person's library
- *   POST   /tickets                   { name, receives?, replaces? } a pairing ticket (single use, 10 minutes, 3 open at most)
+ *   POST   /tickets                   { name, receives? } a pairing ticket (single use, 10 minutes, 3 open at most)
  *   GET    /requests                  the pairing requests waiting for the person, with their code
  *   POST   /requests/:id/approve      the machine that shows this code may have a key
  *   POST   /requests/:id/refuse       it may not (the ticket is burned)
@@ -33,11 +33,6 @@ router.use((_req, res, next) => {
   res.set('Cache-Control', 'no-store');
   next();
 });
-
-const unavailable = (res, error) => {
-  logger.error(`[machines] ${error.message}`);
-  return res.status(502).json({ code: 'MEMORY_UNAVAILABLE' });
-};
 
 router.get('/hook-settings', async (req, res) => {
   try {
@@ -64,11 +59,11 @@ router.put('/hook-settings', async (req, res) => {
 
 router.get('/', async (req, res) => {
   try {
-    const [{ machines: list, memoryKeysAvailable }, rules] = await Promise.all([
+    const [list, rules] = await Promise.all([
       machines.listMachines(req.user),
       machines.rulesState(req.user),
     ]);
-    res.json({ machines: list, memoryKeysAvailable, rules, remotePath: '/api/machines/remote' });
+    res.json({ machines: list, rules, remotePath: '/api/machines/remote' });
   } catch (error) {
     logger.error(`[machines] could not list the machines: ${error.message}`);
     res.status(500).json({ code: 'MACHINES_UNAVAILABLE' });
@@ -78,18 +73,11 @@ router.get('/', async (req, res) => {
 router.post('/tickets', async (req, res) => {
   const name = machines.cleanName(req.body?.name);
   const asked = machines.parseFlags(req.body?.receives, true);
-  const replaces = req.body?.replaces;
   if (name === null) {
     return res.status(400).json({ code: 'INVALID_MACHINE_NAME' });
   }
   if (!asked || !Object.values(asked).some(Boolean)) {
     return res.status(400).json({ code: 'INVALID_RECEIVES' });
-  }
-  if (
-    replaces !== undefined &&
-    (typeof replaces !== 'string' || !machines.MEMORY_ONLY_ID.test(replaces))
-  ) {
-    return res.status(400).json({ code: 'INVALID_REPLACES' });
   }
   /** What a machine may be given is bounded by the sections the person sees: asking for more is refused, and not asking gives what they can. */
   const limited = machines.limitReceives(req.user, asked, req.body?.receives === undefined);
@@ -98,16 +86,7 @@ router.post('/tickets', async (req, res) => {
   }
   const { receives } = limited;
   try {
-    if (replaces !== undefined) {
-      const { machines: list, memoryKeysAvailable } = await machines.listMachines(req.user);
-      if (!memoryKeysAvailable) {
-        return res.status(502).json({ code: 'MEMORY_UNAVAILABLE' });
-      }
-      if (!list.some((machine) => machine.memoryOnly && machine.id === replaces)) {
-        return res.status(404).json({ code: 'MACHINE_NOT_FOUND' });
-      }
-    }
-    const made = await machines.createTicket(req.user, { name, receives, replaces });
+    const made = await machines.createTicket(req.user, { name, receives });
     if (made.refused) {
       return res.status(409).json({ code: made.refused, max: machines.MAX_OPEN_TICKETS });
     }
@@ -156,8 +135,6 @@ router.delete('/tickets/:id', async (req, res) => {
   }
 });
 
-const knownId = (id) => machines.isMachineId(id) || machines.MEMORY_ONLY_ID.test(id);
-
 router.get('/:id/activity', async (req, res) => {
   if (!machines.isMachineId(req.params.id)) {
     return res.status(404).json({ code: 'MACHINE_NOT_FOUND' });
@@ -179,10 +156,7 @@ router.patch('/:id', async (req, res) => {
   if (name === null) {
     return res.status(400).json({ code: 'INVALID_MACHINE_NAME' });
   }
-  if (machines.MEMORY_ONLY_ID.test(req.params.id)) {
-    return res.status(400).json({ code: 'MEMORY_ONLY_MACHINE' });
-  }
-  if (!knownId(req.params.id)) {
+  if (!machines.isMachineId(req.params.id)) {
     return res.status(404).json({ code: 'MACHINE_NOT_FOUND' });
   }
   try {
@@ -212,7 +186,7 @@ router.patch('/:id/hooks', async (req, res) => {
 });
 
 router.delete('/:id', async (req, res) => {
-  if (!knownId(req.params.id)) {
+  if (!machines.isMachineId(req.params.id)) {
     return res.status(404).json({ code: 'MACHINE_NOT_FOUND' });
   }
   try {
@@ -220,7 +194,8 @@ router.delete('/:id', async (req, res) => {
       ? res.status(204).end()
       : res.status(404).json({ code: 'MACHINE_NOT_FOUND' });
   } catch (error) {
-    return unavailable(res, error);
+    logger.error(`[machines] could not remove a machine: ${error.message}`);
+    return res.status(500).json({ code: 'MACHINES_UNAVAILABLE' });
   }
 });
 

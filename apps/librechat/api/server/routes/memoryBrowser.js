@@ -28,7 +28,6 @@ const {
   readPause,
   setPause,
 } = require('~/server/services/memoryQuestions');
-const { REMOTE_PATH, isKeysConfigured, keysRequest } = require('~/server/services/memoryKeys');
 const {
   MIN_SEARCH_CHARS,
   MAX_MEMORIES,
@@ -50,7 +49,7 @@ const { requireSection } = require('~/server/services/tenantAccess');
  * Product patch: the read-only memory view's data (docs/head/memory.md, "The memory page").
  *
  * Nothing but `GET` is registered here, with `POST /cleanup` (it starts a cleanup run), `POST /items/:id/remove` and `POST /items/:id/restore` (the memory
- * gate's invalidation of one memory, `memoryRemoval.js`) and the keys' verbs, so any other verb falls through to the app's 404. The bank
+ * gate's invalidation of one memory, `memoryRemoval.js`) and the pause's, so any other verb falls through to the app's 404. The bank
  * is not a parameter: the query is an allowlist, and a `bank` or `bank_id` is refused like any
  * other name it does not know. The bank and the key come from the environment the deployment
  * renders (`TENANT_MEMORY_URL`, `TENANT_MEMORY_API_KEY`).
@@ -473,43 +472,5 @@ router.put(
     ({ paused }, user) => setPause(user, paused),
   ),
 );
-
-/**
- * The person's memory keys: their coding agents reach their own archive with one, through `/api/memory/remote`. The gate holds
- * and checks the keys; these routes act for the signed-in person's bank only, which is never a parameter. The gate's 400 (bad name),
- * 404 (unknown key) and 409 (at the limit) are passed through, anything else it does is a 502.
- */
-const KEY_ID = /^[a-f0-9]{8,32}$/;
-
-function keys(method) {
-  return async (req, res) => {
-    res.set('Cache-Control', 'no-store');
-    if (!isKeysConfigured()) {
-      return res.status(404).json({ code: 'MEMORY_KEYS_NOT_CONFIGURED' });
-    }
-    if (method === 'DELETE' && !KEY_ID.test(req.params.id ?? '')) {
-      return res.status(400).json({ code: 'INVALID_MEMORY_KEY_ID' });
-    }
-    try {
-      const options =
-        method === 'POST' ? { body: { name: req.body?.name } } : { id: req.params.id };
-      const { status, bank, body } = await keysRequest(method, req.user, options);
-      if (status === 204) {
-        return res.status(204).end();
-      }
-      if (status >= 400) {
-        return res.status(status).json(body);
-      }
-      return res.status(status).json({ ...body, bank, remotePath: REMOTE_PATH });
-    } catch (error) {
-      logger.error(`[memory-browser] memory keys ${method} failed: ${error.message}`);
-      res.status(502).json({ code: 'MEMORY_UNAVAILABLE' });
-    }
-  };
-}
-
-router.get('/keys', requireJwtAuth, requireSection('memory'), keys('GET'));
-router.post('/keys', requireJwtAuth, requireSection('memory'), keys('POST'));
-router.delete('/keys/:id', requireJwtAuth, requireSection('memory'), keys('DELETE'));
 
 module.exports = router;

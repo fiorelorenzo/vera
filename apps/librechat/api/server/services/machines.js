@@ -4,7 +4,6 @@ const https = require('node:https');
 const { logger } = require('@librechat/data-schemas');
 const { HookSettings, Machine, MachinePairing, User } = require('~/db/models');
 const { accessFromEnv, bankFor } = require('~/server/services/tenantBank');
-const { isKeysConfigured, keysRequest } = require('~/server/services/memoryKeys');
 const { identityHeaders } = require('~/server/services/tenantIdentity');
 const { canSee } = require('~/server/services/tenantAccess');
 const { ownersOf } = require('~/server/services/tenantAvatars');
@@ -44,14 +43,8 @@ const MACHINE_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
  * mounted first, so a machine called `remote` could never be reached by its person and its key never revoked.
  */
 const RESERVED_IDS = new Set(['remote']);
-/** Whether `id` can be the id of a machine of a person (never a reserved one, never the shape of a memory-only id). */
-const isMachineId = (id) =>
-  typeof id === 'string' &&
-  MACHINE_ID.test(id) &&
-  !RESERVED_IDS.has(id) &&
-  !MEMORY_ONLY_ID.test(id);
-/** A machine id the memory page's keys get in the list: they are `memory-<gate key id>`, which a slug never is. */
-const MEMORY_ONLY_ID = /^memory-[a-f0-9]{8,32}$/;
+/** Whether `id` can be the id of a machine of a person (never a reserved one). */
+const isMachineId = (id) => typeof id === 'string' && MACHINE_ID.test(id) && !RESERVED_IDS.has(id);
 const KEY_SHAPE = /^vm_[a-f0-9]{64}$/;
 /** Whether `text` has a control character: a name or a hostname is shown on a page and a terminal, so it must not carry one. */
 const hasControl = (text) =>
@@ -144,7 +137,7 @@ function parseAgents(value) {
   return agents;
 }
 
-/** The machine id a name makes: lowercase letters, digits and hyphens, at most 40 characters, never a reserved id or the shape of a memory-only id. */
+/** The machine id a name makes: lowercase letters, digits and hyphens, at most 40 characters, never a reserved id. */
 function slugOf(name, suffix = 0) {
   const tail = suffix > 0 ? `-${suffix}` : '';
   const base =
@@ -157,7 +150,7 @@ function slugOf(name, suffix = 0) {
       .slice(0, 40 - tail.length)
       .replace(/-+$/, '') || 'machine';
   const slug = `${base}${tail}`;
-  return RESERVED_IDS.has(slug) || MEMORY_ONLY_ID.test(slug) ? `${slug}-m` : slug;
+  return RESERVED_IDS.has(slug) ? `${slug}-m` : slug;
 }
 
 function newCode() {
@@ -238,14 +231,13 @@ const machineView = (machine) => ({
   agents: machine.agents ?? [],
   receives: receivesView(machine.receives),
   keyPrefix: machine.keyPrefix,
-  memoryOnly: false,
   hooks: hooksView(machine),
   hookStates: machine.hookStates ?? [],
   hooksChangedAt: machine.hooksChangedAt ?? null,
 });
 
 /**
- * Every machine of every person, newest first, revoked ones included and no memory-only keys (they are not rows of `Machine`), each
+ * Every machine of every person, newest first, revoked ones included, each
  * with its owner (`owner: { email, name, avatar }`, avatar filtered by `avatarOf`). For the administrators' People view only
  * (`routes/tenantMachines.js`, `users.manage`); read-only. A row whose person no longer exists has `owner: null`.
  */
@@ -256,25 +248,6 @@ async function listAllMachines() {
   return rows.map((row) => ({ ...machineView(row), owner: owners.get(String(row.user)) ?? null }));
 }
 
-/** A memory key of the memory page, as the machine it is until its person completes the connection (`memory-<key id>`). */
-const memoryOnlyView = (key) => ({
-  id: `memory-${key.id}`,
-  name: key.name,
-  os: null,
-  hostname: null,
-  createdAt: key.createdAt,
-  lastSeenAt: key.lastUsedAt ?? null,
-  lastSyncAt: null,
-  revokedAt: null,
-  skills: null,
-  revision: null,
-  clientVersion: null,
-  agents: [],
-  receives: { memory: true, skills: false, rules: false, connectors: false },
-  keyPrefix: key.prefix,
-  memoryOnly: true,
-});
-
 /** The person's session as `{ id, email }`, from the database, for the gate's bank (the owner's is the bare identity). */
 async function userRecord(userId) {
   const found = await User.findById(userId).select('email').lean();
@@ -283,26 +256,12 @@ async function userRecord(userId) {
 
 // ----- the person's machines ---------------------------------------------------------------------------------------------------------
 
-/**
- * The person's machines, newest first, then their memory keys as memory-only machines. `memoryKeysAvailable` is false when the gate
- * did not answer, so the page can say the list may be missing some.
- */
+/** The person's machines, newest first. */
 async function listMachines(user) {
   const machines = await Machine.find({ user: idOf(user) })
     .sort({ createdAt: -1 })
     .lean();
-  let memoryOnly = [];
-  let memoryKeysAvailable = true;
-  if (isKeysConfigured()) {
-    try {
-      const { status, body } = await keysRequest('GET', user);
-      memoryOnly = status === 200 && Array.isArray(body?.keys) ? body.keys.map(memoryOnlyView) : [];
-    } catch (error) {
-      logger.error(`[machines] could not list the memory keys: ${error.message}`);
-      memoryKeysAvailable = false;
-    }
-  }
-  return { machines: [...machines.map(machineView), ...memoryOnly], memoryKeysAvailable };
+  return machines.map(machineView);
 }
 
 /** The renamed machine's view, or null when the person has no such machine. A rename never changes the id. */
@@ -391,19 +350,11 @@ async function setMachineHooks(user, id, switches) {
 }
 
 /**
- * Disconnects a machine. A memory-only one is a key at the gate, which is revoked there and gone. A machine with a live key is marked
+ * Disconnects a machine. A machine with a live key is marked
  * revoked (the relay looks the hash up on every call and refuses it from that moment) and the row stays, so the page can say its files
  * are not cleaned up; deleting a row that is already revoked removes it. True when something changed.
- * @throws when the gate is asked for a memory key and does not answer
  */
 async function removeMachine(user, id) {
-  if (MEMORY_ONLY_ID.test(id)) {
-    if (!isKeysConfigured()) {
-      return false;
-    }
-    const { status } = await keysRequest('DELETE', user, { id: id.slice('memory-'.length) });
-    return status === 204;
-  }
   const revoked = await Machine.findOneAndUpdate(
     { user: idOf(user), id, revokedAt: null },
     { $set: { revokedAt: new Date() } },
@@ -497,11 +448,11 @@ async function revokeTicket(user, requestId) {
 // ----- pairing -------------------------------------------------------------------------------------------------------------------------
 
 /**
- * Makes a ticket for `user`: `{ name, receives }`, plus the memory-only machine it completes. Answers `{ ticket, ... }` (the one time
+ * Makes a ticket for `user`: `{ name, receives }`. Answers `{ ticket, ... }` (the one time
  * the secret is seen), or `{ refused: 'TOO_MANY_TICKETS' }`. The count is taken after the insert and the new ticket is dropped when it
  * went over, so two racing calls cannot both slip under the limit by more than they are refused for.
  */
-async function createTicket(user, { name, receives, replaces }) {
+async function createTicket(user, { name, receives }) {
   const now = Date.now();
   const ticket = `vt_${randomHex(32)}`;
   const row = await MachinePairing.create({
@@ -510,7 +461,6 @@ async function createTicket(user, { name, receives, replaces }) {
     ticketHash: sha256(ticket),
     name,
     receives,
-    ...(replaces ? { replaces } : {}),
     state: 'open',
     ticketExpiresAt: new Date(now + TICKET_TTL_MS),
     deleteAt: new Date(now + PAIRING_KEEP_MS),
@@ -525,7 +475,6 @@ async function createTicket(user, { name, receives, replaces }) {
     name,
     receives,
     expiresAt: row.ticketExpiresAt,
-    ...(replaces ? { replaces } : {}),
   };
 }
 
@@ -598,7 +547,6 @@ const requestView = (row) => ({
   agents: row.agents ?? [],
   createdAt: row.requestedAt,
   expiresAt: row.requestExpiresAt,
-  ...(row.replaces ? { replaces: row.replaces } : {}),
 });
 
 /** The person's pairing requests that wait for an answer, oldest first. */
@@ -704,7 +652,6 @@ async function pollPairing(pollToken) {
   try {
     const machine = await insertMachine(claimed, key);
     await MachinePairing.updateOne({ _id: claimed._id }, { $set: { machineId: machine.id } });
-    await revokeReplaced(claimed);
     return {
       status: 'approved',
       key,
@@ -715,23 +662,6 @@ async function pollPairing(pollToken) {
     logger.error(`[machines] could not make the machine of an approved pairing: ${error.message}`);
     await MachinePairing.updateOne({ _id: claimed._id }, { $set: { state: 'burned' } });
     throw error;
-  }
-}
-
-/** The memory-only machine a completed connection replaces loses its key at the gate. Best effort: the new key already works. */
-async function revokeReplaced(pairing) {
-  if (!pairing.replaces || !isKeysConfigured()) {
-    return;
-  }
-  try {
-    const user = await userRecord(pairing.user);
-    if (user) {
-      await keysRequest('DELETE', user, { id: pairing.replaces.slice('memory-'.length) });
-    }
-  } catch (error) {
-    logger.error(
-      `[machines] could not revoke the memory key a connection replaced: ${error.message}`,
-    );
   }
 }
 
@@ -889,7 +819,6 @@ module.exports = {
   REQUEST_TTL_MS,
   CODE_ALPHABET,
   isMachineId,
-  MEMORY_ONLY_ID,
   AGENT_NAME,
   sha256,
   cleanName,

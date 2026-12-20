@@ -1,5 +1,5 @@
 // A person's memory switch: while an archive is paused, the gate answers every call that reaches it with a clear "memory is paused" result (`gate.mjs`)
-// and forwards nothing, for the head's voices and for the person's memory keys alike, because the gate is the one place every path passes. The person turns it on
+// and forwards nothing, for every caller, because the gate is the one place every path passes. The person turns it on
 // and off from the head's memory page (`/api/memory-browser/pause`, the head's key only, the bank the head fills from the signed-in person), with no restart and
 // no admin page. It is the person's own: the installation's `features.memory` switch is the administrator's and stays as it is.
 //
@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-/** `~/.local/state/vera/<tenant id>/memory-pause`, beside the keys and the cleanup's state. */
+/** `~/.local/state/vera/<tenant id>/memory-pause`, beside the cleanup's state. */
 export const defaultPauseDir = (tenantId, home = homedir()) => join(home, ".local", "state", "vera", tenantId, "memory-pause");
 
 /** What a paused call answers, in the words the voice relays to the person. */

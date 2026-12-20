@@ -98,8 +98,7 @@ export function memoryCleanupUrl(tenant, env = process.env) {
 }
 
 /**
- * The memory gate's origin, for the head's memory keys: the memory page manages the signed-in person's keys at `<origin>/keys/<bank>` with
- * `MEMORY_GATE_KEY`, and `/api/memory/remote` forwards a memory key's requests to `<origin>`. `null` exactly when `memoryBank` is.
+ * The memory gate's origin, for what the head asks of it with `MEMORY_GATE_KEY`: the memory page's themes, questions and pause, and the machine relay's memory calls. `null` exactly when `memoryBank` is.
  */
 export function memoryGateUrl(tenant, env = process.env) {
   if (!memoryBank(tenant, env)) return null;

@@ -3,7 +3,6 @@
 // Reads, per start and never from argv: the real Hindsight key (the tenant's `HINDSIGHT_API_KEY` credential, through the vault
 // reader) and the head's key (`memory-gate.key` under the tenant's credential root). Hindsight's address is MEMORY_GATE_HINDSIGHT_URL, else
 // the install's own Hindsight service on the compose profile, else http://127.0.0.1:8888 (`hindsight-compose.mjs`).
-// The people's memory keys (`memory-keys.mjs`) live in MEMORY_KEYS_DIR (default `~/.local/state/vera/<tenant id>/memory-keys`, beside the cleanup's state).
 // The same process runs the memory cleanup (`cleanup-runner.mjs`): on the schedule of the tenant's `memory.cleanup`, and by hand through the gate's `/cleanup/<bank>`.
 // Its state lives in MEMORY_CLEANUP_DIR (default `~/.local/state/vera/<tenant id>/memory-cleanup`). Its merge step calls the memory model (`memory-model.mjs`): the provider's
 // key through the vault reader, or, on a plan, the same accounts of the memory role the relay spends.
@@ -26,7 +25,6 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { HINDSIGHT_RELAY, MEMORY_SOCKETS_ENV } from "../../shared/sockets.mjs";
 import { MEMORY_GATE_PORT, readMemoryGateKey } from "./gate-key.mjs";
-import { defaultKeysDir } from "./memory-keys.mjs";
 import { hindsightUrlFor, memoryPlan } from "./hindsight-compose.mjs";
 import { startModelRelay } from "./model-relay.mjs";
 import { createServiceSubscription } from "../../providers/service-subscription.mjs";
@@ -76,7 +74,6 @@ const gate = await startGate({
   hindsightUrl,
   hindsightKey,
   headKey,
-  keysDir: process.env.MEMORY_KEYS_DIR ?? defaultKeysDir(tenant.id),
   voices: createVoiceTags({
     tenantFile: join(tenantDir(), "tenant.yaml"),
     agentsFile: process.env.VERA_AGENTS_FILE ?? join(homedir(), ".local", "state", "vera", tenant.id, "agents.json"),

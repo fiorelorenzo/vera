@@ -93,7 +93,6 @@ export const machinePairingSchema: Schema<IMachinePairingDocument> =
       ticketHash: { type: String, required: true, immutable: true },
       name: { type: String, required: true, immutable: true, maxlength: 60 },
       receives: { type: new Schema(receivesDefinition, { _id: false }), required: true },
-      replaces: { type: String, maxlength: 64 },
       state: { type: String, enum: pairingStates, required: true },
       ticketExpiresAt: { type: Date, required: true },
       hostname: { type: String, maxlength: 253 },

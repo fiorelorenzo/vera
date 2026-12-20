@@ -85,8 +85,6 @@ export interface IMachinePairing {
   ticketHash: string;
   name: string;
   receives: IMachineReceives;
-  /** A memory-only machine (`memory-<gate key id>`) this connection completes: its memory key is revoked once the new key is handed over. */
-  replaces?: string;
   state: MachinePairingState;
   ticketExpiresAt: Date;
   hostname?: string;

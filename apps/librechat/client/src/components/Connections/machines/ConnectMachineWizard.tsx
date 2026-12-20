@@ -89,8 +89,6 @@ type Props = {
   known: ReadonlySet<string>;
   /** What the person's role can see, so what they can give a machine: a box their role cannot see is not offered. */
   offered: readonly Flag[];
-  /** A memory-only machine whose connection this completes (its key is replaced when the new machine collects its own). */
-  replaces?: Machine | null;
   /** The head's relay path, for the manual blocks. */
   relay: string;
   lang: string;
@@ -103,14 +101,7 @@ type Props = {
  * request, with its code to compare to the terminal's, and the person's yes or no. Four: what the machine's first report says it set up
  * for each agent. The ticket lives in this component, not in the address: a reload starts over with a new one.
  */
-export function ConnectMachineWizard({
-  known,
-  offered,
-  replaces = null,
-  relay,
-  lang,
-  onClose,
-}: Props) {
+export function ConnectMachineWizard({ known, offered, relay, lang, onClose }: Props) {
   const localize = useLocalize();
   const nameId = useId();
   const introId = useId();
@@ -122,7 +113,7 @@ export function ConnectMachineWizard({
   const focusCommand = useRef(false);
 
   const [step, setStep] = useState<number>(STEP.name);
-  const [name, setName] = useState(replaces?.name ?? '');
+  const [name, setName] = useState('');
   const [picked, setPicked] = useState<string[]>([...offered]);
   const [ticket, setTicket] = useState<Ticket | null>(null);
   const [outcome, setOutcome] = useState<'refused' | 'gone' | null>(null);
@@ -143,7 +134,7 @@ export function ConnectMachineWizard({
 
   const makeTicket = (focus = false) => {
     make.mutate(
-      { name: name.trim(), receives, ...(replaces ? { replaces: replaces.id } : {}) },
+      { name: name.trim(), receives },
       {
         onSuccess: (made) => {
           seen.current = false;
@@ -246,7 +237,7 @@ export function ConnectMachineWizard({
   const machines = useMachines(step === STEP.result, timedOut || settled ? false : POLL_MS);
   const found: Machine | undefined = ticket
     ? (machines.data?.machines ?? []).find(
-        (machine) => !machine.memoryOnly && !known.has(machine.id) && machine.name === ticket.name,
+        (machine) => !known.has(machine.id) && machine.name === ticket.name,
       )
     : undefined;
   const reported = found?.lastSyncAt != null;
@@ -524,12 +515,10 @@ export function ConnectMachineWizard({
  * not among them, so a list that later grows must not move the line.
  */
 export function MachineWizardHost({
-  replacesId,
   offered,
   lang,
   onClose,
 }: {
-  replacesId: string | null;
   offered: readonly Flag[];
   lang: string;
   onClose: () => void;
@@ -551,9 +540,6 @@ export function MachineWizardHost({
     <ConnectMachineWizard
       known={known}
       offered={offered}
-      replaces={
-        data.machines.find((machine) => machine.memoryOnly && machine.id === replacesId) ?? null
-      }
       relay={data.remotePath}
       lang={lang}
       onClose={onClose}

@@ -30,7 +30,6 @@ const machine = (over: Partial<OwnedMachine> = {}): OwnedMachine => ({
   agents: [],
   receives: { memory: true, skills: true, rules: false, connectors: true },
   keyPrefix: 'abcd',
-  memoryOnly: false,
   revokedAt: null,
   skills: null,
   revision: null,

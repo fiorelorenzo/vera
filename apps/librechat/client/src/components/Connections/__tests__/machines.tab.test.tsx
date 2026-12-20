@@ -92,7 +92,6 @@ const machine = (over: Partial<Machine> = {}): Machine => ({
   agents: [{ name: 'omp', version: '19.0.1', configured: ALL }],
   receives: ALL,
   keyPrefix: 'vm_1a2b3c4d',
-  memoryOnly: false,
   revokedAt: null,
   skills: { authored: 3, agent: 1, learned: 0, vendored: 2, product: 4, team: 2 },
   revision: 'rev-9',
@@ -123,18 +122,6 @@ const FRESH = machine({
   lastSeenAt: null,
   agents: [],
 });
-const KEY_ONLY = machine({
-  id: 'memory-0123abcd',
-  name: 'old laptop',
-  os: null,
-  hostname: null,
-  lastSyncAt: null,
-  agents: [],
-  receives: { memory: true, skills: false, rules: false },
-  keyPrefix: 'mk_1a2b3c',
-  memoryOnly: true,
-});
-
 const REVOKED = machine({
   id: 'old-box',
   name: 'old box',
@@ -222,8 +209,7 @@ beforeEach(() => {
   mockStartup = { settingsEnabled: true };
   (globalThis as { __lang?: string }).__lang = 'en';
   machines = {
-    machines: [SYNCED, STALE, BROKEN, FRESH, KEY_ONLY],
-    memoryKeysAvailable: true,
+    machines: [SYNCED, STALE, BROKEN, FRESH],
     remotePath: '/api/machines/remote',
     rules: { openProposals: 2, currentRevision: 'rev-9' },
   };
@@ -244,7 +230,7 @@ describe('the tabs and the address', () => {
     expect(tabs.slice(0, 3).map((tab) => tab.textContent)).toEqual([
       'Connectors1',
       'Browsers1',
-      'Machines5',
+      'Machines4',
     ]);
     expect(tabs[3].textContent).toMatch(/^My access/);
     expect(screen.getByTestId('connections-tab-connectors')).toHaveAttribute(
@@ -256,7 +242,7 @@ describe('the tabs and the address', () => {
     expect(screen.queryByTestId('browsers-grid')).toBeNull();
     expect(screen.queryByTestId('machines-grid')).toBeNull();
     await waitFor(() =>
-      expect(screen.getByTestId('connections-count-machines')).toHaveTextContent('5'),
+      expect(screen.getByTestId('connections-count-machines')).toHaveTextContent('4'),
     );
   });
 
@@ -319,7 +305,7 @@ describe('the tabs and the address', () => {
     expect(tabs.slice(0, 3).map((tab) => tab.textContent)).toEqual([
       'Connettori1',
       'Browser1',
-      'Macchine5',
+      'Macchine4',
     ]);
     expect(tabs[3].textContent).toMatch(/^I miei accessi/);
   });
@@ -354,31 +340,12 @@ describe('the machines table', () => {
     expect(row('fresh')).toHaveTextContent('None found yet');
   });
 
-  it('shows a memory key as a memory-only machine that offers to complete its connection', async () => {
-    setup('?tab=machines');
-    await screen.findByTestId('machines-grid');
-    const key = row('memory-0123abcd');
-    expect(key).toHaveAttribute('data-state', 'memory-only');
-    expect(key).toHaveTextContent('Memory only');
-    expect(key).toHaveTextContent('Key used 1 minute ago');
-    expect(key).toHaveTextContent('Not known');
-    expect(key).toHaveTextContent('Memory');
-    expect(key).not.toHaveTextContent('Skills');
-    expect(
-      within(key).getByRole('button', { name: 'Complete the connection' }),
-    ).toBeInTheDocument();
-    expect(screen.queryByTestId('machine-complete-devbox')).toBeNull();
-    expect(screen.getByText(/The Memory page no longer makes keys/)).toBeInTheDocument();
-  });
-
   it('says the states in Italian', async () => {
     (globalThis as { __lang?: string }).__lang = 'it';
     setup('?tab=machines');
     await screen.findByTestId('machines-grid');
     expect(row('devbox')).toHaveTextContent('Allineata');
     expect(row('laptop')).toHaveTextContent('Ferma');
-    expect(row('memory-0123abcd')).toHaveTextContent('Solo memoria');
-    expect(row('memory-0123abcd')).toHaveTextContent('Completa il collegamento');
     expect(screen.getByRole('button', { name: 'Collega una macchina' })).toBeInTheDocument();
   });
 
@@ -663,23 +630,13 @@ describe('the machines table', () => {
     await waitFor(() => expect(mockDelete).toHaveBeenCalledWith('/api/machines/laptop'));
   });
 
-  it('can cancel a disconnect, and a memory key is disconnected by its own id with no rename', async () => {
+  it('can cancel a disconnect, and nothing is sent', async () => {
     mockDelete.mockResolvedValue(undefined);
     setup('?tab=machines');
     await screen.findByTestId('machines-grid');
-    fireEvent.click(screen.getByTestId('machine-toggle-memory-0123abcd'));
-    expect(screen.getByTestId('machine-details-memory-0123abcd')).toHaveTextContent(
-      'This is a memory key',
-    );
-    fireEvent.keyDown(screen.getByTestId('machine-menu-memory-0123abcd'), { key: 'Enter' });
-    expect(screen.queryByTestId('machine-menu-memory-0123abcd-rename')).toBeNull();
-    fireEvent.click(screen.getByTestId('machine-menu-memory-0123abcd-disconnect'));
+    choose('laptop', 'disconnect');
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(mockDelete).not.toHaveBeenCalled();
-
-    choose('memory-0123abcd', 'disconnect');
-    fireEvent.click(screen.getByTestId('machine-disconnect-confirm-memory-0123abcd'));
-    await waitFor(() => expect(mockDelete).toHaveBeenCalledWith('/api/machines/memory-0123abcd'));
   });
 });
 
@@ -687,7 +644,6 @@ describe('with no machine, and when the list cannot be read', () => {
   it('guides with one sentence and the button', async () => {
     machines = {
       machines: [],
-      memoryKeysAvailable: true,
       rules: { openProposals: 0, currentRevision: null },
       remotePath: '/api/machines/remote',
     };
@@ -705,15 +661,7 @@ describe('with no machine, and when the list cannot be read', () => {
     expect(location).toBe('/connections?tab=machines&connect=new');
   });
 
-  it('completes a memory key through the same wizard, naming the key it replaces', async () => {
-    setup('?tab=machines');
-    await screen.findByTestId('machines-grid');
-    fireEvent.click(screen.getByTestId('machine-complete-memory-0123abcd'));
-    expect(location).toBe('/connections?tab=machines&connect=memory-0123abcd');
-    expect(await screen.findByLabelText('Name')).toHaveValue('old laptop');
-  });
-
-  it('says so when the machines cannot be read, and when the memory keys could not be', async () => {
+  it('says so when the machines cannot be read', async () => {
     mockGet.mockImplementation((url: string) => {
       if (url === '/api/machines' || url === '/api/tenant/settings/repos') {
         return Promise.reject(new Error('down'));
@@ -731,14 +679,6 @@ describe('with no machine, and when the list cannot be read', () => {
     );
     expect(
       await screen.findByText('Your machines are not available right now.'),
-    ).toBeInTheDocument();
-  });
-
-  it('warns that the list may miss memory keys when the memory service did not answer', async () => {
-    machines = { ...machines, memoryKeysAvailable: false };
-    setup('?tab=machines');
-    expect(
-      await screen.findByText(/may be missing machines that only have a memory key/),
     ).toBeInTheDocument();
   });
 
@@ -966,7 +906,7 @@ describe("the hooks' settings", () => {
   });
 
   it('is not shown while there is no connected machine', async () => {
-    machines = { ...machines, machines: [KEY_ONLY] };
+    machines = { ...machines, machines: [REVOKED] };
     setup('?tab=machines', withAccounts('google-ada'));
     await screen.findByTestId('machines-grid');
     expect(screen.queryByTestId('hook-settings')).toBeNull();

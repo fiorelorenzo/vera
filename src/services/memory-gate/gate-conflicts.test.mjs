@@ -7,7 +7,6 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startGate } from "./gate.mjs";
-import { createKey } from "./memory-keys.mjs";
 import { createConflictStore, isInOpenConflict, listOpenConflicts, listSettledConflicts, pairKey, undoSettled } from "./conflicts.mjs";
 
 const HINDSIGHT_KEY = "real-hindsight-key-never-seen-by-callers";
@@ -118,7 +117,7 @@ function startFake() {
 }
 
 async function startWith(options = {}) {
-  gate = await startGate({ port: 0, hindsightUrl: `http://127.0.0.1:${fake.address().port}`, hindsightKey: HINDSIGHT_KEY, headKey: HEAD_KEY, keysDir: dir, conflicts: store, now: () => Date.parse("2026-12-19T12:00:00Z"), ...options });
+  gate = await startGate({ port: 0, hindsightUrl: `http://127.0.0.1:${fake.address().port}`, hindsightKey: HINDSIGHT_KEY, headKey: HEAD_KEY, conflicts: store, now: () => Date.parse("2026-12-19T12:00:00Z"), ...options });
 }
 
 beforeEach(async () => {
@@ -252,10 +251,9 @@ test("the two tools are listed after Hindsight's on the last page of a tool list
   assert.deepEqual(await names(), ["recall", "retain"]);
 });
 
-test("answering a conflict through the tool invalidates the loser, confirms the winner, and the next recall of any voice or machine no longer marks it", async () => {
+test("answering a conflict through the tool invalidates the loser, confirms the winner, and the next recall of any voice no longer marks it", async () => {
   for (const u of [early, late]) bank.set(u.id, { ...u });
   const id = openConflict(early, late);
-  const keyToken = createKey({ dir, bank: BANK, name: "laptop", now: Date.now() }).token;
   const done = tool(await mcp(rpc("answer_memory_conflict", { conflict_id: id, answer: "keep_b" })));
   assert.deepEqual(done, { isError: false, data: { status: "ok", conflict_id: id, answer: "keep_b", closed: true, invalidated: "m-early" } });
   assert.deepEqual(forwarded(), [], "the gate answered, Hindsight never saw the call");
@@ -265,20 +263,9 @@ test("answering a conflict through the tool invalidates the loser, confirms the 
   assert.deepEqual(store.read(BANK).records[id].answer, { kind: "keep_b", at: "2026-12-19T12:00:00.000Z", by: "chat", invalidated: "m-early" });
   assert.ok(store.read(BANK).confirmed["m-late"]);
   assert.deepEqual(listOpenConflicts(store, BANK), []);
-  const again = await mcp(rpc("recall", { query: "posts" }), { token: keyToken });
-  assert.equal(JSON.parse(again.json.result.content[0].text).open_conflicts, undefined, "a machine's recall sees the conflict closed");
+  const again = await mcp(rpc("recall", { query: "posts" }), {});
+  assert.equal(JSON.parse(again.json.result.content[0].text).open_conflicts, undefined, "a later recall sees the conflict closed");
   assert.equal(tool(await mcp(rpc("answer_memory_conflict", { conflict_id: id, answer: "keep_a" }))).isError, true, "a closed conflict is not answered twice");
-});
-
-test("a coding agent's memory key may answer the conflicts of its own archive and no other", async () => {
-  for (const u of [early, late]) bank.set(u.id, { ...u });
-  const id = openConflict(early, late);
-  const token = createKey({ dir, bank: BANK, name: "laptop", now: Date.now() }).token;
-  const done = tool(await mcp(rpc("answer_memory_conflict", { conflict_id: id, answer: "keep_a" }), { token }));
-  assert.equal(done.isError, false);
-  assert.equal(store.read(BANK).records[id].answer.by, "machine key");
-  const foreign = await call("/mcp/someone-else/", { token, body: rpc("answer_memory_conflict", { conflict_id: id, answer: "later" }) });
-  assert.equal(foreign.status, 403);
 });
 
 test("a malformed answer is an error the voice reads and changes nothing: later keeps the question open and marked", async () => {

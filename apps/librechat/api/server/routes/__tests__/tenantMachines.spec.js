@@ -120,7 +120,6 @@ describe('/api/tenant/machines', () => {
       id: 'laptop',
       os: 'linux',
       hostname: 'laptop.local',
-      memoryOnly: false,
       revokedAt: null,
       owner: { email: 'ada@example.com', name: 'Ada', avatar: 'https://cdn.example.com/ada.png' },
     });
