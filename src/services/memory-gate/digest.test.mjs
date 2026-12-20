@@ -74,6 +74,15 @@ test("what was set aside automatically in the last week is counted, older settle
   assert.deepEqual(sent.map((s) => [s.userId, s.payload.text]), [["u-bo", "1 open question, 2 memories set aside automatically this week."]]);
 });
 
+test("a question the re-check closed as not a contradiction is no open question and no change: a person with nothing else is told nothing", async () => {
+  const dismissed = (id) => ({ ...open(id), state: "dismissed", dismissed: { reason: "not a contradiction on re-check", at: new Date(SLOT_PASSED - DAY).toISOString() } });
+  seed("home-u-bo", dismissed("d1"), dismissed("d2"));
+  const digest = digestOf();
+  clock = SLOT_PASSED;
+  await digest.tick();
+  assert.deepEqual(sent, []);
+});
+
 test("an administrator hears about the group archive in the same push, a member never does", async () => {
   seed("team", open("g1"), open("g2"));
   seed("home", open("h1"));

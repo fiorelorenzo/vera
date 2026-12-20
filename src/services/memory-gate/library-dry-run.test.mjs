@@ -53,6 +53,20 @@ test("it shows what a real run would do for a rule and a skill, with both full t
   });
 });
 
+test("a contradiction the proof refuses is shown with the quotes it got and what refused it, and counts as nothing", async () => {
+  await withWorld({ team: null }, async (env) => {
+    const table = { "m-posts": { reason: "the verdict was wrong", replacement: "- Publish the social posts of the harbour client on Tuesday and Thursday at 18:30.", proof: { attribute: "posting days", quoteA: "a span that is not there", quoteB: "on Monday and Friday at 18:30" } } };
+    const report = await dryRunLibrary({ call: hindsightOf([POSTS_MEMORY]).call, callModel: modelDouble(table).callModel, store: readOnlyStore(env.conflicts), library: guarded(env), bank: BANK, now: () => NOW });
+    assert.equal(report.candidates[0].outcome, "nothing");
+    assert.equal(report.candidates[0].proof.ok, false);
+    assert.deepEqual([report.summary.proofCalls, report.summary.refusedByProof, report.summary.wouldProposeRules], [1, 1, 0]);
+    const text = formatLibraryReport(report);
+    assert.match(text, /proof: FAILED, attribute: posting days/);
+    assert.match(text, /quote of A: "a span that is not there" \(NOT a valid span of A\)/);
+    assert.match(text, /refused by the proof/);
+  });
+});
+
 test("a candidate the model finds no contradiction in is shown with its verdict and 'nothing'", async () => {
   await withWorld({ team: null }, async (env) => {
     const report = await dryRunLibrary({ call: hindsightOf([POSTS_MEMORY]).call, callModel: modelDouble({}).callModel, store: readOnlyStore(env.conflicts), library: guarded(env), bank: BANK, now: () => NOW });

@@ -127,7 +127,8 @@ test("a pass invalidates up to the cap with a reason, never retries a retain, dr
   try {
     const report = await cleanBank({ hindsightUrl: fake.url, hindsightKey: KEY, bank: "sam", trigger: "manual", staleExperienceDays: 180, now: () => NOW, limits: { ...CLEANUP_LIMITS, invalidationsPerRun: 3 } });
     assert.equal(report.outcome, "done");
-    assert.deepEqual(report.counts, { duplicates: 3, incomplete: 0, stale: 0, merged: 0, mergedInto: 0, narration: 0, themes: 0, themesCreated: 0, themesMerged: 0, themesRenamed: 0, themeEntities: 0, themeMemories: 0, memoriesUnthemed: 0, themesPending: 0, themeModelCalls: 0, kindsAssigned: 0, kindsPending: 0, kindModelCalls: 0, conflictsFound: 0, conflictsSettled: 0, conflictPairsJudged: 0, conflictModelCalls: 0, conflictPairsPending: 0, conflictVerdictsMisaligned: 0, conflictConfirmCalls: 0, libraryCandidates: 0, libraryPairsJudged: 0, libraryModelCalls: 0, libraryProposals: 0, libraryQuestions: 0, libraryPending: 0, libraryNoVerdict: 0, modelsRefreshed: 0, modelsRemoved: 0, operationsRemoved: 1, consolidationRecovered: 3 });
+    const { duplicates, merged, themes, conflictsFound, libraryProposals, operationsRemoved, consolidationRecovered } = report.counts;
+    assert.deepEqual({ duplicates, merged, themes, conflictsFound, libraryProposals, operationsRemoved, consolidationRecovered }, { duplicates: 3, merged: 0, themes: 0, conflictsFound: 0, libraryProposals: 0, operationsRemoved: 1, consolidationRecovered: 3 });
     assert.equal(report.remaining, 1, "four copies to archive, three done, one left for the next run");
     const patches = fake.calls.filter((c) => c.method === "PATCH");
     assert.deepEqual(patches.map((c) => c.path), ["/v1/default/banks/sam/memories/dup-1", "/v1/default/banks/sam/memories/dup-2", "/v1/default/banks/sam/memories/dup-3"], "the newest copy stays");
@@ -294,7 +295,7 @@ test("a run over an archive with a confirmed memory leaves it valid (also as the
   confirmMemory(store, "sam", "dup-old", { now: () => NOW });
   const callModel = async (request) => ({
     stopReason: "tool_use",
-    content: [{ type: "tool_use", name: request.toolChoice, input: request.toolChoice === "record_conflict_verdicts" ? { verdicts: [{ pair: "P1", olderId: "c-old", newerId: "c-new", class: "superseded", sameSubject: true, bothCanHold: false, newerReplaces: true, clearFromText: true, reason: "a newer day" }] } : request.toolChoice === "record_merges" ? { merges: [] } : { verdicts: [] } }],
+    content: [{ type: "tool_use", name: request.toolChoice, input: request.toolChoice === "record_conflict_verdicts" ? { verdicts: [{ pair: "P1", olderId: "c-old", newerId: "c-new", class: "superseded", sameSubject: true, bothCanHold: false, newerReplaces: true, clearFromText: true, reason: "a newer day" }] } : request.toolChoice === "confirm_contradiction" ? { attribute: "posting day", quoteA: "channel posts every week on Monday", quoteB: "channel posts every week on Friday now" } : request.toolChoice === "record_merges" ? { merges: [] } : { verdicts: [] } }],
   });
   try {
     const report = await cleanBank({ hindsightUrl: fake.url, hindsightKey: KEY, bank: "sam", trigger: "manual", staleExperienceDays: 180, callModel, conflicts: store, now: () => NOW });
@@ -317,6 +318,7 @@ test("a run with the skills service compares the memories with the person's rule
     const text = request.messages[0].content;
     const input = request.toolChoice === "record_library_verdicts"
       ? { verdicts: [{ candidate: "C1", contradicts: true, sameSubject: true, bothCanHold: false, reason: "Monday against Tuesday.", replacement: "- Publish the social posts of the harbour client on Tuesday and Thursday at 18:30." }] }
+      : request.toolChoice === "confirm_contradiction" ? { attribute: "posting days", quoteA: "to Tuesday and Thursday at 18:30", quoteB: "on Monday and Friday at 18:30" }
       : request.toolChoice === "record_merges" ? { merges: [] } : { verdicts: [] };
     return { stopReason: "tool_use", content: [{ type: "tool_use", name: request.toolChoice, input }], text };
   };

@@ -57,13 +57,25 @@ export const REPLACEMENT = {
   "m-team": { reason: "The skill plans the first shift on Tuesday of the next week, the memory says Thursday of the same week.", replacement: "Their first shift is always planned on the Thursday of the week they join." },
 };
 
-/** The memory model double: a candidate whose memory is in `table` contradicts, the others do not. */
+/**
+ * The memory model double: a candidate whose memory is in `table` contradicts, the others do not. The proof of a contradiction (`confirm_contradiction`) quotes the whole text of the memory
+ * and of the passage unless the table's `proof` for that memory says otherwise (an object of quotes, or `null` for none).
+ */
 export function modelDouble(table = REPLACEMENT, { skip = [] } = {}) {
   const asked = [];
+  const proofs = [];
   const requests = [];
   const callModel = async (request) => {
     const text = request.messages[0].content;
     requests.push(text);
+    if (request.toolChoice === "confirm_contradiction") {
+      const [, id, memory] = /^A \[([^\]]+)\] \([^)]*\) (.*)\nB \([^)]*\) (.*)$/s.exec(text).slice(0, 3);
+      const passage = /\nB \([^)]*\) (.*)$/s.exec(text)[1];
+      proofs.push(id);
+      const given = table[id]?.proof;
+      const input = given === null ? { attribute: "", quoteA: "", quoteB: "" } : given ?? { attribute: "the shared point", quoteA: memory, quoteB: passage };
+      return { stopReason: "tool_use", content: [{ type: "tool_use", name: request.toolChoice, input }] };
+    }
     const verdicts = [];
     for (const m of text.matchAll(/(C\d+)\nMEMORY \[([^\]]+)\]/g)) {
       asked.push(m[2]);
@@ -73,7 +85,7 @@ export function modelDouble(table = REPLACEMENT, { skip = [] } = {}) {
     }
     return { stopReason: "tool_use", content: [{ type: "tool_use", name: request.toolChoice, input: { verdicts } }] };
   };
-  return { callModel, asked, requests };
+  return { callModel, asked, proofs, requests };
 }
 
 export function fakeHindsight() {

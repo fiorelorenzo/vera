@@ -120,13 +120,7 @@ function LibraryQuestion({
 }) {
   const localize = useLocalize();
   const isRule = question.kind === 'rule';
-  const team = question.skill?.scope === 'team';
-  const target = isRule ? question.rule?.target : question.skill?.name;
-  const sourceLabel = isRule
-    ? localize('com_memory_q_rule_in', { file: target ?? '' })
-    : localize(team ? 'com_memory_q_team_skill_in' : 'com_memory_q_skill_in', {
-        name: target ?? '',
-      });
+  const sourceLabel = librarySourceLabel(question, localize);
   const after = isRule ? question.rule?.after : question.skill?.after;
   const newer = question.sourceNewer === true;
   const wrongLabel = localize(newer ? 'com_memory_q_memory_outdated' : 'com_memory_q_memory_wrong');
@@ -451,6 +445,79 @@ function QuestionCard({ question, archive }: { question: MemoryQuestion; archive
   );
 }
 
+/** What a question about a rule or a skill compares the memory with, as a person reads it: "Rule in <file>", "Skill <name>" or "Team skill <name>". */
+function librarySourceLabel(
+  question: Pick<MemoryQuestion | SettledQuestion, 'kind' | 'rule' | 'skill'>,
+  localize: ReturnType<typeof useLocalize>,
+): string {
+  if (question.kind === 'rule') {
+    return localize('com_memory_q_rule_in', { file: question.rule?.target ?? '' });
+  }
+  return localize(
+    question.skill?.scope === 'team' ? 'com_memory_q_team_skill_in' : 'com_memory_q_skill_in',
+    { name: question.skill?.name ?? '' },
+  );
+}
+
+/**
+ * A question the cleanup's second look closed because the two texts are no contradiction: both sides are shown as they were asked (no memory was put away, so there is no "put away" and no
+ * "kept"), and Undo reopens the question.
+ */
+function DismissedRow({ item, archive }: { item: SettledQuestion; archive: MemoryArchive }) {
+  const localize = useLocalize();
+  const lang = useRecoilValue(store.lang);
+  const undo = useUndoSettlement(archive);
+  const library = item.kind === 'rule' || item.kind === 'skill';
+  return (
+    <li
+      data-testid="memory-dismissed"
+      className="border-border-medium bg-surface-primary rounded-xl border p-4"
+    >
+      <p className="text-text-secondary flex flex-wrap items-baseline gap-x-2 text-xs">
+        <span className={OUTLINE}>{localize('com_memory_w_dismissed')}</span>
+        <time dateTime={item.settled.at}>
+          {localize('com_memory_w_dismissed_when', { when: formatWhen(item.settled.at, lang) })}
+        </time>
+      </p>
+      <div className="mt-3 grid gap-3 md:grid-cols-2">
+        <Side
+          side={item.a}
+          label={localize(library ? 'com_memory_q_memory' : 'com_memory_q_first')}
+          testId="memory-dismissed-a"
+        />
+        <Side
+          side={item.b}
+          label={library ? librarySourceLabel(item, localize) : localize('com_memory_q_second')}
+          testId="memory-dismissed-b"
+          dateKey={library ? 'com_memory_q_changed' : 'com_memory_q_recorded'}
+        />
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-3">
+        <Button
+          type="button"
+          variant="outline"
+          className="min-h-11"
+          loading={undo.isLoading}
+          disabled={undo.isLoading}
+          data-testid="memory-dismissed-undo"
+          onClick={() => undo.mutate(item.id)}
+        >
+          {localize('com_memory_w_undo')}
+        </Button>
+        {undo.isError ? (
+          <p
+            role="alert"
+            data-testid="memory-dismissed-error"
+            className="text-status-error text-sm"
+          >
+            {localize('com_memory_w_error')}
+          </p>
+        ) : null}
+      </div>
+    </li>
+  );
+}
+
 /** What the cleanup put away by itself, with the memory that replaced it and an undo. */
 function SettledRow({ item, archive }: { item: SettledQuestion; archive: MemoryArchive }) {
   const localize = useLocalize();
@@ -458,6 +525,9 @@ function SettledRow({ item, archive }: { item: SettledQuestion; archive: MemoryA
   const undo = useUndoSettlement(archive);
   const away = item.settled.side === 'a' ? item.a : item.b;
   const kept = item.settled.side === 'a' ? item.b : item.a;
+  if (item.source === 'recheck') {
+    return <DismissedRow item={item} archive={archive} />;
+  }
   return (
     <li
       data-testid="memory-settled"
@@ -521,7 +591,7 @@ export function MaintenanceTab({
   questions: ReturnType<typeof useMemoryQuestions>;
 }) {
   const localize = useLocalize();
-  const { query, open, openCount, settled, settledCount } = questions;
+  const { query, open, openCount, settled, settledCount, dismissedCount } = questions;
   return (
     <div data-testid="memory-maintenance" className="flex flex-col gap-8">
       <section aria-label={localize('com_memory_q_title')} data-testid="memory-questions">
@@ -584,14 +654,20 @@ export function MaintenanceTab({
       <section aria-label={localize('com_memory_w_title')} data-testid="memory-week">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
           <h3 className="text-base font-semibold">{localize('com_memory_w_title')}</h3>
-          {settledCount > 0 ? (
+          {settledCount > 0 || dismissedCount > 0 ? (
             <span className="text-text-secondary text-sm tabular-nums">
-              {localize(
-                settledCount === 1 ? 'com_memory_w_count_one' : 'com_memory_w_count_other',
-                {
-                  count: settledCount,
-                },
-              )}
+              {settledCount > 0
+                ? localize(
+                    settledCount === 1 ? 'com_memory_w_count_one' : 'com_memory_w_count_other',
+                    {
+                      count: settledCount,
+                    },
+                  )
+                : null}
+              {settledCount > 0 && dismissedCount > 0 ? ' · ' : null}
+              {dismissedCount > 0
+                ? localize('com_memory_w_dismissed_count', { count: dismissedCount })
+                : null}
             </span>
           ) : null}
         </div>
