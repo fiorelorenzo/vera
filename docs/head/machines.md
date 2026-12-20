@@ -104,7 +104,7 @@ the client of the version the installation runs, from no checkout.
   new head (the tree is not rewritten when its content did not change), and nothing changed is a 304. The machine comes from `x-vera-machine` and what it receives from
   `x-vera-receives`, both set by the relay after the key was checked, so a request cannot ask for another machine's or person's view. The relay forwards
   the caller's `if-none-match` for this path only. A vendored library skill (`origin: vendored:<source>`) is in it like any
-  `agents: true` skill, and so is a team skill marked "Also for coding agents" (`metadata.agents: true` in its file, `agents` in the team routes' PUT body, off by default; origin `team`, counted
+  `agents: true` skill, and so is a team skill marked for machines (`metadata.agents: true` in its file, `agents` in the team routes' PUT body, off by default; origin `team`, counted
   as `team` in the status). A name is in a bundle once, in the head's own order: the product's skill, then the team's, then the person's; the one dropped is listed in the bundle's `skipped`
   (`{ name, origin, reason }`) and the client says so.
 - **The MCP server** (`POST /api/machines/remote/skills/mcp`, `/v1/library/mcp`, `src/services/skills/library-mcp.mjs`): `skills` (it was `vera-skills`) with `list_skills`,

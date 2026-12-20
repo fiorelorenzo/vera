@@ -113,9 +113,9 @@ The head's Skills page lists everything that reaches the signed-in person (the p
   handlers, `libraryPage.list`) is joined by name, for the skills whose `sourceMetadata.person` is set, with `GET /skills` of the library (one
   query shared by every row, the detail and the rules). A search (the page's, to the server), an origin filter (All, Yours, Your agents',
   Learned, Team, Product, External: `originOf` in `library/model.ts`, from the library's `origin` for the person's skills and from
-  `classifySkill` for the others) and a destination filter (Everywhere, Voices, Coding agents and one chip per connected machine, from
+  `classifySkill` for the others) and a destination filter (Everywhere, Voices, Machines' agents and one chip per connected machine, from
   `GET /api/machines`, a disconnected machine left out: `reaches`); both are chips (`library/Chips.tsx`, native radios under one name, wrapped: one tab stop and the arrow keys) and work over the loaded rows, so the list keeps loading pages while one is on. A row shows the origin as a neutral tag and where the skill arrives in words
-  (`library/words.ts`: "Voice Vera", "Coding agents · only on laptop", "Voices and coding agents"); a product skill's reach is its tree's
+  (`library/words.ts`: "Voice Vera", "Machine agents · only on laptop", "Voices and machine agents"); a product skill's reach is its tree's
   (`readersOf`), the team's is every voice. Order: yours, your agents', learned, external, the team's, the product's. Nothing is said by
   name until the voices' names (the Connections state's) and the machines are read (`Directory.ready`), so no id shows where a name will.
   Without the library (`GET /skills` is 404) the list is what it was, with the origin read from the loader's marks and no pinned entry.
@@ -127,7 +127,7 @@ The head's Skills page lists everything that reaches the signed-in person (the p
   `learner:<key>/<voice>`, `team:`). A history shorter than 100 is the whole of it, so its oldest `create` is the writer; a longer one
   only says who changed it last. An external skill says its source and when it was refreshed; a product or team skill says so. "Arriva a"
   (`library/AudienceBox.tsx`) is the audience itself for a skill of the person's library, written through the audience route one
-  change at a time and shown at once (taken back when the service refuses, with its words): a checkbox per voice the person may use, a checkbox for the coding agents, and, with them on,
+  change at a time and shown at once (taken back when the service refuses, with its words): a checkbox per voice the person may use, a checkbox for the agents on the person's machines, and, with them on,
   every machine or only some (radio, then a checkbox per machine; taking the last machine away is every machine again; none is written until one is ticked).
   The audience of an external skill is editable too, its text is not (`SkillDetail` hides Edit and Delete for it). A product or team skill, or a role
   without `skills.create`, shows the same facts as words. "Storia" (`library/HistoryList.tsx`) lists the skill's commits (what, who, why,
