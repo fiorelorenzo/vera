@@ -10,6 +10,7 @@ export default function MemoryToggle() {
   const [referenceSavedMemories, setReferenceSavedMemories] = useState(true);
 
   const mutation = useUpdateMemoryPreferencesMutation({
+    onSuccess: () => showToast({ message: localize('com_settings_saved'), status: 'success' }),
     onError: () => {
       showToast({ message: localize('com_ui_error_updating_preferences'), status: 'error' });
       setReferenceSavedMemories((prev) => !prev);

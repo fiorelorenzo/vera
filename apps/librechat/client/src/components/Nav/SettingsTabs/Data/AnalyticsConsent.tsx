@@ -1,6 +1,6 @@
 import { useId } from 'react';
 import { useAtom } from 'jotai';
-import { Switch } from '@librechat/client';
+import { Switch, useToastContext } from '@librechat/client';
 import { analyticsConsentAtom } from '~/store/analytics';
 import { useLocalize } from '~/hooks';
 
@@ -10,6 +10,7 @@ import { useLocalize } from '~/hooks';
  *  description tells the reader a reload completes. */
 export default function AnalyticsConsentToggle() {
   const localize = useLocalize();
+  const { showToast } = useToastContext();
   const id = useId();
   const [consent, setConsent] = useAtom(analyticsConsentAtom);
   const labelId = `${id}-label`;
@@ -25,7 +26,10 @@ export default function AnalyticsConsentToggle() {
       </div>
       <Switch
         checked={consent === 'granted'}
-        onCheckedChange={(checked: boolean) => setConsent(checked ? 'granted' : 'denied')}
+        onCheckedChange={(checked: boolean) => {
+          setConsent(checked ? 'granted' : 'denied');
+          showToast({ message: localize('com_settings_saved'), status: 'success' });
+        }}
         className="ms-4"
         aria-labelledby={labelId}
         aria-describedby={descriptionId}

@@ -15,18 +15,12 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
-import { Button, Textarea, useMediaQuery } from '@librechat/client';
+import { Button, useMediaQuery } from '@librechat/client';
 import { PAGE_SECTION_PARTS } from '~/components/Nav/Settings/types';
 import type { RegistryPageSection } from '~/components/Nav/Settings/types';
 import { useSettingsContext } from '~/components/Nav/Settings/context';
 import { useRecoilValue } from 'recoil';
-import {
-  PAGE_FORM,
-  PAGE_FRAME,
-  PAGE_LEADING,
-  PAGE_PHONE_QUERY,
-  PageShell,
-} from '~/components/PageShell';
+import { PAGE_FORM, PAGE_LEADING, PAGE_PHONE_QUERY, PageShell } from '~/components/PageShell';
 import { useGetStartupConfig } from '~/data-provider';
 import useTenantSections from '~/hooks/Nav/useTenantSections';
 import type { TranslationKeys } from '~/hooks';
@@ -42,9 +36,11 @@ import {
   currentValue,
   paletteProblems,
   stage,
+  barCount,
   stagedCount,
 } from './ops';
-import { ChangeSummary } from './ChangeSummary';
+import { LeaveGuard } from './LeaveGuard';
+import { SaveBar } from './SaveBar';
 import { areaFor } from './models/pool';
 import type { Staged } from './ops';
 import Connections from './areas/Connections';
@@ -63,7 +59,7 @@ import SettingsSearch from './SettingsSearch';
 import { ADMIN_TERMS, PERSON_TERMS, registryTerms, search, tokens } from './searchIndex';
 import { PERSON_AREAS } from './person/areas';
 import type { PersonArea } from './person/areas';
-import { AreaLoading, Callout, ENTER, SAVE } from './ui';
+import { AreaLoading, Callout, ENTER } from './ui';
 import {
   errorStatus,
   problemText,
@@ -72,7 +68,7 @@ import {
   useSettingsState,
   useSettingsTools,
 } from './useTenantSettings';
-import { useBackups } from './useBackups';
+import { useBackups, useSaveBackupSettings } from './useBackups';
 import { useUpdates } from './useUpdates';
 
 type Area = {
@@ -280,6 +276,7 @@ export default function SettingsView() {
   const schema = useSettingsSchema(state.isSuccess);
   const tools = useSettingsTools(state.isSuccess);
   const save = useSaveChange();
+  const saveBackup = useSaveBackupSettings();
   const [staged, setStaged] = useState<Staged>(EMPTY_STAGED);
   const [reviewing, setReviewing] = useState(false);
   const [note, setNote] = useState('');
@@ -323,7 +320,7 @@ export default function SettingsView() {
   const ownArea = area && own.some((a) => a.id === area.id) ? (area as PersonArea) : undefined;
   const adminArea = ownArea ? undefined : knownAdmin;
   const choose = (id: string) => setParams({ area: id }, { replace: !isPhone });
-  const count = stagedCount(staged);
+  const count = barCount(staged);
   const canWrite = state.data?.capabilities.includes('settings.write') === true;
   const lowContrast = state.data ? paletteProblems(state.data.config, staged) : [];
 
@@ -385,15 +382,39 @@ export default function SettingsView() {
     );
   };
 
-  const send = () =>
-    save.mutate(buildRequest(staged, state.data!.revision, note), {
-      onSuccess: (result) => {
-        setStaged(EMPTY_STAGED);
-        setReviewing(false);
-        setNote('');
-        if (result.job) setJobId(result.job.id);
+  /**
+   * One Save for everything in the bar: the owner's Backup settings go first, in their own call (they are not in the tenant file), then the
+   * change to the tenant file. Whatever was sent leaves the bar; what failed stays in it with its reason.
+   */
+  const send = () => {
+    const done = () => {
+      setStaged(EMPTY_STAGED);
+      setReviewing(false);
+      setNote('');
+    };
+    const sendChange = () => {
+      const { backup: _held, ...tenant } = staged;
+      if (stagedCount(tenant) === 0) return done();
+      save.mutate(buildRequest(tenant, state.data!.revision, note), {
+        onSuccess: (result) => {
+          done();
+          if (result.job) setJobId(result.job.id);
+        },
+      });
+    };
+    if (!staged.backup) return sendChange();
+    const { dir, schedule } = staged.backup;
+    const held = {
+      ...(dir !== undefined ? { dir: dir?.trim() || null } : {}),
+      ...(schedule !== undefined ? { schedule } : {}),
+    };
+    saveBackup.mutate(held, {
+      onSuccess: () => {
+        setStaged(({ backup: _sent, ...rest }) => rest);
+        sendChange();
       },
     });
+  };
   const conflict = errorStatus(save.error) === 409;
   /** The phone's first page is the rail itself; every other view has the section's own page. */
   const listPage = isPhone && !area && !awaiting;
@@ -474,72 +495,44 @@ export default function SettingsView() {
       />
     );
 
+  const failure = save.error ?? saveBackup.error;
   const footer =
     count > 0 ? (
-      <div className="border-border-light bg-presentation motion-safe:animate-in motion-safe:slide-in-from-bottom-2 z-20 border-t py-3 motion-safe:duration-200">
-        <div className={cn(PAGE_FRAME, 'flex flex-col gap-2')}>
-          <p aria-live="polite" className="text-sm font-medium">
-            {localize(
-              count === 1 ? 'com_tenant_settings_staged_one' : 'com_tenant_settings_staged_other',
-              { count },
-            )}
-          </p>
-          {reviewing ? (
-            <>
-              <ChangeSummary
-                staged={staged}
-                config={state.data?.config}
-                schema={schema.data}
-                lang={lang}
-              />
-              <Textarea
-                rows={2}
-                aria-label={localize('com_tenant_settings_note')}
-                placeholder={localize('com_tenant_settings_note')}
-                className="bg-surface-secondary rounded-lg"
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-              />
-            </>
-          ) : null}
-          {lowContrast.length > 0 ? (
-            <p role="alert" className="text-status-error text-sm">
-              {localize('com_tenant_settings_palette_blocked')}
-            </p>
-          ) : null}
-          {save.error ? (
-            <p role="alert" className="text-status-error text-sm">
-              {conflict ? localize('com_tenant_settings_conflict') : problemText(save.error)}
-            </p>
-          ) : null}
-          <div className="flex gap-2">
-            {!reviewing ? (
-              <Button variant="outline" className="min-h-11" onClick={() => setReviewing(true)}>
-                {localize('com_tenant_settings_review')}
-              </Button>
+      <SaveBar
+        staged={staged}
+        config={state.data?.config}
+        schema={schema.data}
+        lang={lang}
+        backup={backups.data}
+        canWrite={canWrite}
+        blocked={lowContrast.length > 0}
+        saving={save.isLoading || saveBackup.isLoading}
+        error={
+          <>
+            {lowContrast.length > 0 ? (
+              <p role="alert" className="text-status-error text-sm">
+                {localize('com_tenant_settings_palette_blocked')}
+              </p>
             ) : null}
-            <Button
-              loading={save.isLoading}
-              disabled={!canWrite || lowContrast.length > 0}
-              className={SAVE}
-              onClick={send}
-            >
-              {localize('com_tenant_settings_save')}
-            </Button>
-            <Button
-              variant="outline"
-              className="min-h-11"
-              onClick={() => {
-                setStaged(EMPTY_STAGED);
-                setReviewing(false);
-                save.reset();
-              }}
-            >
-              {localize('com_tenant_settings_discard')}
-            </Button>
-          </div>
-        </div>
-      </div>
+            {failure ? (
+              <p role="alert" className="text-status-error text-sm">
+                {conflict ? localize('com_tenant_settings_conflict') : problemText(failure)}
+              </p>
+            ) : null}
+          </>
+        }
+        reviewing={reviewing}
+        onReview={() => setReviewing(true)}
+        note={note}
+        onNote={setNote}
+        onSave={send}
+        onDiscard={() => {
+          setStaged(EMPTY_STAGED);
+          setReviewing(false);
+          save.reset();
+          saveBackup.reset();
+        }}
+      />
     ) : null;
 
   return (
@@ -561,6 +554,7 @@ export default function SettingsView() {
       }
       footer={footer}
     >
+      <LeaveGuard count={count} saving={save.isLoading || saveBackup.isLoading} />
       {jobId ? (
         <div className="mb-4">
           <JobStatus id={jobId} />

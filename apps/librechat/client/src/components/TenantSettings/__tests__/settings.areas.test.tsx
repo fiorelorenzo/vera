@@ -1,6 +1,7 @@
+/* eslint-disable i18next/no-literal-string -- the stub areas and pages of this spec are not product text */
 import React from 'react';
-import { MemoryRouter } from 'react-router-dom';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { RouterProvider, createMemoryRouter } from 'react-router-dom';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import SettingsView from '../SettingsView';
 import type { SettingsState } from '../types';
@@ -82,11 +83,19 @@ jest.mock('../person/RegistrySection', () => ({
 }));
 
 let mockState: { data?: SettingsState; isError: boolean; isSuccess: boolean; error?: unknown };
+let mockSchema: Record<string, unknown> = {};
+const mockSaveMutate = jest.fn();
+let mockSaving = false;
 jest.mock('../useTenantSettings', () => ({
   useSettingsState: () => ({ ...mockState, refetch: jest.fn() }),
-  useSettingsSchema: () => ({ data: {}, isError: false, refetch: jest.fn() }),
+  useSettingsSchema: () => ({ data: mockSchema, isError: false, refetch: jest.fn() }),
   useSettingsTools: () => ({ data: { servers: {}, own: {} } }),
-  useSaveChange: () => ({ mutate: jest.fn(), isLoading: false, error: null, reset: jest.fn() }),
+  useSaveChange: () => ({
+    mutate: mockSaveMutate,
+    isLoading: mockSaving,
+    error: null,
+    reset: jest.fn(),
+  }),
   useTestModel: () => ({ mutate: jest.fn(), isLoading: false, reset: jest.fn() }),
   useRefreshModels: () => ({ mutate: jest.fn(), isLoading: false, error: null }),
   useCatalogAction: () => ({ mutate: jest.fn(), isLoading: false, error: null }),
@@ -115,7 +124,16 @@ jest.mock('../usage/useUsage', () => ({
 }));
 jest.mock('../models/AddDialog', () => ({ AddDialog: () => null }));
 let mockBackups: { isSuccess: boolean; isError?: boolean } = { isSuccess: false };
-jest.mock('../useBackups', () => ({ useBackups: () => mockBackups }));
+const mockBackupMutate = jest.fn();
+jest.mock('../useBackups', () => ({
+  useBackups: () => mockBackups,
+  useSaveBackupSettings: () => ({
+    mutate: mockBackupMutate,
+    isLoading: false,
+    error: null,
+    reset: jest.fn(),
+  }),
+}));
 let mockUpdates: { isSuccess: boolean; isError?: boolean; data?: unknown } = { isSuccess: false };
 jest.mock('../useUpdates', () => ({ useUpdates: () => mockUpdates }));
 // The areas that wait on their own query have their own specs; here only which one is on show is under test.
@@ -123,9 +141,32 @@ jest.mock('../areas/Updates', () => ({
   __esModule: true,
   default: () => <p data-testid="updates-area" />,
 }));
+// Each of these two areas stages one change through the shell's own props: what the bar does with it is under test, not how an area draws.
 jest.mock('../areas/Backup', () => ({
   __esModule: true,
-  default: () => <p data-testid="backup-area" />,
+  default: ({ onFile }: { onFile: (u: (s: unknown) => unknown) => void }) => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { stageBackup } = require('../ops');
+    const held = { dir: '/srv/backups', defaultDir: '/srv/backups', schedule: {} };
+    return (
+      <button
+        data-testid="backup-area"
+        onClick={() => onFile((s) => stageBackup(s, held, { dir: '/mnt/copies' }))}
+      >
+        stage backup
+      </button>
+    );
+  },
+}));
+jest.mock('../areas/Features', () => ({
+  ...jest.requireActual('../areas/Features'),
+  __esModule: true,
+  default: ({ onChange }: { onChange: (path: Array<string | number>, value: unknown) => void }) => (
+    <>
+      <button onClick={() => onChange(['features', 'watch'], true)}>stage feature</button>
+      <button onClick={() => onChange(['roles', 0, 'members'], ['a@b.c'])}>stage role</button>
+    </>
+  ),
 }));
 jest.mock('../useHealth', () => ({ useHealth: () => ({ data: undefined }) }));
 
@@ -157,14 +198,22 @@ const admin: SettingsState = {
   capabilities: ['settings.read', 'settings.write', 'credentials.write', 'users.manage'],
 };
 
-const open = (address: string) =>
-  render(
-    <MemoryRouter initialEntries={[address]}>
-      <SettingsView />
-    </MemoryRouter>,
-  );
+/** A data router: leaving Impostazioni with something in the bar is guarded by the router's own blocker. */
+const at = (address: string) => (
+  <RouterProvider
+    router={createMemoryRouter([{ path: '*', element: <SettingsView /> }], {
+      initialEntries: [address],
+    })}
+  />
+);
+
+const open = (address: string) => render(at(address));
 
 beforeEach(() => {
+  mockSaveMutate.mockReset();
+  mockSaving = false;
+  mockBackupMutate.mockReset();
+  mockSchema = {};
   mockPhone = false;
   mockStartupError = false;
   mockBackups = { isSuccess: false };
@@ -238,11 +287,7 @@ describe('an address that names an area offered only after its own query', () =>
       expect(screen.queryByTestId('registry-section')).toBeNull();
       expect(screen.queryByTestId(testId)).toBeNull();
       answer();
-      view.rerender(
-        <MemoryRouter initialEntries={[`/settings?area=${asked}`]}>
-          <SettingsView />
-        </MemoryRouter>,
-      );
+      view.rerender(at(`/settings?area=${asked}`));
       expect(screen.getByTestId(testId)).toBeInTheDocument();
       expect(screen.queryByTestId('loading')).toBeNull();
       expect(screen.queryByTestId('registry-section')).toBeNull();
@@ -525,5 +570,152 @@ describe("the person's Memory section of Settings", () => {
 
     expect(view.props.section).toBe('memory');
     expect(view.props.children).toBeUndefined();
+  });
+});
+
+describe('the bar every area stages into', () => {
+  const schemaOf = (restart: string): Record<string, unknown> => ({
+    properties: {
+      features: { properties: { watch: { 'x-vera': { restart } } } },
+      roles: { items: { properties: { members: { 'x-vera': { restart: 'render' } } } } },
+    },
+  });
+
+  it('says that saving restarts the assistant, and for whom, before anything is saved', async () => {
+    mockSchema = schemaOf('render');
+    open('/settings?area=features');
+    await userEvent.click(screen.getByRole('button', { name: 'stage feature' }));
+    expect(screen.getByText('1 change to save')).toBeInTheDocument();
+    expect(screen.getByTestId('save-bar-restart')).toHaveTextContent(
+      'Saving restarts the assistant for about a minute.',
+    );
+    expect(screen.getByTestId('save-bar-who')).toHaveTextContent(
+      'Reaches everyone who uses this installation.',
+    );
+    expect(screen.getByRole('button', { name: 'Save and restart' })).toBeInTheDocument();
+    expect(mockSaveMutate).not.toHaveBeenCalled();
+  });
+
+  it('says nothing restarts, and keeps a plain Save, when every change applies on the next use', async () => {
+    mockSchema = schemaOf('live');
+    open('/settings?area=features');
+    await userEvent.click(screen.getByRole('button', { name: 'stage feature' }));
+    expect(screen.getByTestId('save-bar-restart')).toHaveTextContent(
+      'Takes effect the next time it is used. Nothing restarts.',
+    );
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save and restart' })).toBeNull();
+  });
+
+  it('names the role when the only change is to a role', async () => {
+    mockSchema = schemaOf('live');
+    open('/settings?area=features');
+    await userEvent.click(screen.getByRole('button', { name: 'stage role' }));
+    expect(screen.getByTestId('save-bar-who')).toHaveTextContent(
+      'Reaches the people with the role Admins.',
+    );
+  });
+
+  it('sends the Backup settings in their own call first and the tenant change after it', async () => {
+    mockBackups = { isSuccess: true };
+    mockBackupMutate.mockImplementation((_body: unknown, options: { onSuccess: () => void }) =>
+      options.onSuccess(),
+    );
+    open('/settings?area=backup');
+    await userEvent.click(screen.getByTestId('backup-area'));
+    // A Backup change alone restarts nothing and reaches the whole installation.
+    expect(screen.getByTestId('save-bar-restart')).toHaveTextContent('Nothing restarts');
+    expect(screen.getByTestId('save-bar-who')).toHaveTextContent('Reaches everyone');
+    await userEvent.click(screen.getByRole('button', { name: 'Features' }));
+    await userEvent.click(screen.getByRole('button', { name: 'stage feature' }));
+    expect(screen.getByText('2 changes to save')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /^Save/ }));
+    expect(mockBackupMutate).toHaveBeenCalledWith({ dir: '/mnt/copies' }, expect.anything());
+    expect(mockSaveMutate).toHaveBeenCalledTimes(1);
+    expect(mockSaveMutate.mock.calls[0][0].ops).toEqual([
+      { op: 'set', path: ['features', 'watch'], value: true },
+    ]);
+  });
+});
+
+describe('leaving Impostazioni with something in the bar', () => {
+  const start = () => {
+    const router = createMemoryRouter(
+      [
+        { path: '/settings', element: <SettingsView /> },
+        { path: '/c/new', element: <p>a chat</p> },
+      ],
+      { initialEntries: ['/settings?area=features'] },
+    );
+    render(<RouterProvider router={router} />);
+    return router;
+  };
+
+  it('asks before another page opens, and stays with the change when told to stay', async () => {
+    const router = start();
+    await userEvent.click(screen.getByRole('button', { name: 'stage feature' }));
+    await act(async () => {
+      void router.navigate('/c/new');
+    });
+    expect(screen.getByText('Leave without saving?')).toBeInTheDocument();
+    expect(screen.getByTestId('leave-guard')).toHaveTextContent('1 change in the bar is not saved');
+    await userEvent.click(screen.getByRole('button', { name: 'Stay and review' }));
+    expect(router.state.location.pathname).toBe('/settings');
+    expect(screen.getByText('1 change to save')).toBeInTheDocument();
+  });
+
+  it('offers only to stay while a save is still running, since leaving would drop what is left to send', async () => {
+    const router = start();
+    await userEvent.click(screen.getByRole('button', { name: 'stage feature' }));
+    mockSaving = true;
+    await act(async () => {
+      void router.navigate('/c/new');
+    });
+    expect(screen.getByTestId('leave-guard')).toHaveTextContent(
+      'You can leave when saving has finished.',
+    );
+    expect(screen.queryByRole('button', { name: 'Leave and discard' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Stay and review' }));
+    expect(router.state.location.pathname).toBe('/settings');
+  });
+
+  it('lets the person go, and drops the change, when told to leave', async () => {
+    const router = start();
+    await userEvent.click(screen.getByRole('button', { name: 'stage feature' }));
+    await act(async () => {
+      void router.navigate('/c/new');
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Leave and discard' }));
+    expect(router.state.location.pathname).toBe('/c/new');
+    expect(screen.getByText('a chat')).toBeInTheDocument();
+  });
+
+  it('does not ask when moving to another area, and not when nothing is staged', async () => {
+    const router = start();
+    await act(async () => {
+      void router.navigate('/c/new');
+    });
+    expect(router.state.location.pathname).toBe('/c/new');
+    await act(async () => {
+      void router.navigate('/settings?area=features');
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'stage feature' }));
+    await act(async () => {
+      void router.navigate('/settings?area=models');
+    });
+    expect(screen.queryByText('Leave without saving?')).toBeNull();
+    expect(screen.getByText('1 change to save')).toBeInTheDocument();
+  });
+
+  it('asks the browser before a reload or a closed tab while something is staged', async () => {
+    start();
+    const before = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(before()).toBe(false);
+    await userEvent.click(screen.getByRole('button', { name: 'stage feature' }));
+    expect(before()).toBe(true);
   });
 });

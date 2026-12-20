@@ -3,6 +3,12 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom/extend-expect';
 import AnalyticsConsentToggle from '../AnalyticsConsent';
 
+const mockShowToast = jest.fn();
+jest.mock('@librechat/client', () => ({
+  ...jest.requireActual('@librechat/client'),
+  useToastContext: () => ({ showToast: mockShowToast }),
+}));
+
 jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string) => key,
 }));
@@ -15,7 +21,10 @@ const renderToggle = () =>
   );
 
 describe('AnalyticsConsentToggle', () => {
-  beforeEach(() => localStorage.clear());
+  beforeEach(() => {
+    localStorage.clear();
+    mockShowToast.mockClear();
+  });
 
   it('reads as off until the viewer has granted consent', () => {
     renderToggle();
@@ -31,6 +40,11 @@ describe('AnalyticsConsentToggle', () => {
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-checked', 'true');
     expect(localStorage.getItem('analyticsConsent')).toBe(JSON.stringify('granted'));
+    // It saves at once and says so: nothing on the page waits for a confirmation.
+    expect(mockShowToast).toHaveBeenCalledWith({
+      message: 'com_settings_saved',
+      status: 'success',
+    });
 
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-checked', 'false');

@@ -449,7 +449,7 @@ describe('accounts and keys', () => {
       target: { value: 'luca@example.com' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Add the chosen person, role or service' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save who uses it' }));
     expect(mockGive).toHaveBeenCalledWith({
       id: 'claude-ada.json',
       name: '',
@@ -473,7 +473,7 @@ describe('accounts and keys', () => {
     setup({ state: state({ capabilities: ['settings.read', 'settings.write'] }) });
     fireEvent.click(screen.getByRole('button', { name: 'Manage Ada work' }));
     expect(screen.getByText(/Only someone who manages people/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Save who uses it' })).toBeDisabled();
   });
 
   it('says a plan the installation offers has no account yet, and offers to connect one', () => {
@@ -660,7 +660,7 @@ describe('the internal services', () => {
     const panel = screen.getByRole('group', { name: 'Accounts that pay for Web research' });
     fireEvent.click(within(panel).getByRole('checkbox', { name: /Ada work/ }));
     await act(async () => {
-      fireEvent.click(within(row('research')).getByRole('button', { name: 'Save' }));
+      fireEvent.click(within(row('research')).getByRole('button', { name: 'Save the accounts' }));
     });
     expect(mockGive).toHaveBeenCalledWith({
       id: 'claude-ada.json',
@@ -683,7 +683,7 @@ describe('the internal services', () => {
     fireEvent.click(within(row('research')).getByRole('button', { name: 'Manage Web research' }));
     fireEvent.click(screen.getByRole('checkbox', { name: /Ada work/ }));
     await act(async () => {
-      fireEvent.click(within(row('research')).getByRole('button', { name: 'Save' }));
+      fireEvent.click(within(row('research')).getByRole('button', { name: 'Save the accounts' }));
     });
     expect(mockGive).toHaveBeenCalledWith({
       id: 'claude-ada.json',
@@ -703,7 +703,7 @@ describe('the internal services', () => {
     expect(within(pick).queryByRole('option', { name: /Conversation titles/ })).toBeNull();
     fireEvent.change(pick, { target: { value: 'service:translation' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add the chosen person, role or service' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save who uses it' }));
     expect(mockGive).toHaveBeenCalledWith({
       id: 'claude-ada.json',
       name: '',

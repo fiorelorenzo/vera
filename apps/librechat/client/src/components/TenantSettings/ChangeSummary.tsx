@@ -2,8 +2,11 @@ import { useLocalize } from '~/hooks';
 import { describePath } from './labels';
 import { lineDiff, pathText, showValue, valueAt } from './ops';
 import type { Staged } from './ops';
+import { backupDirText } from './ops';
 import { refLabel } from './models/ops';
+import type { BackupSchedule, BackupsAnswer } from './useBackups';
 import type { SchemaNode } from './types';
+import { formatWeekday } from '~/utils';
 
 const TONE = {
   add: 'bg-status-success-subtle text-status-success',
@@ -25,13 +28,44 @@ export function ChangeSummary({
   config,
   schema,
   lang,
+  backup,
 }: {
   staged: Staged;
   config: Record<string, any> | undefined;
   schema?: SchemaNode;
   lang: string;
+  /** What the service holds for Backup, the before of a staged folder or schedule. */
+  backup?: BackupsAnswer;
 }) {
   const localize = useLocalize();
+  const sayDir = (dir: string | null | undefined) =>
+    dir ? dir : localize('com_tenant_settings_bar_backup_default_dir');
+  const saySchedule = ({ every, at, weekday, keep }: BackupSchedule) => {
+    if (every === 'off') return localize('com_tenant_settings_bar_backup_every_off', { keep });
+    if (every === 'day') return localize('com_tenant_settings_bar_backup_every_day', { at, keep });
+    return localize('com_tenant_settings_bar_backup_every_week', {
+      weekday: formatWeekday(weekday, lang),
+      at,
+      keep,
+    });
+  };
+  const backupRows: Array<{ key: string; label: string; before: string; after: string }> = [];
+  if (backup && staged.backup?.dir !== undefined) {
+    backupRows.push({
+      key: 'dir',
+      label: localize('com_tenant_settings_bar_backup_dir'),
+      before: sayDir(backupDirText(backup)),
+      after: sayDir(staged.backup.dir),
+    });
+  }
+  if (backup && staged.backup?.schedule !== undefined) {
+    backupRows.push({
+      key: 'schedule',
+      label: localize('com_tenant_settings_bar_backup_schedule'),
+      before: saySchedule(backup.schedule),
+      after: saySchedule(staged.backup.schedule),
+    });
+  }
   /** A value in words: a switch is On or Off, a list its items, nothing is "nothing". */
   const say = (value: unknown): string => {
     if (typeof value === 'boolean') {
@@ -73,6 +107,19 @@ export function ChangeSummary({
             <div className={`rounded px-1 break-words ${TONE.add}`}>
               {MARK.add}
               {say(value)}
+            </div>
+          </li>
+        ))}
+        {backupRows.map((row) => (
+          <li key={`backup-${row.key}`}>
+            <span className="font-medium">{row.label}</span>
+            <div className={`mt-0.5 rounded px-1 break-words ${TONE.del}`}>
+              {MARK.del}
+              {row.before}
+            </div>
+            <div className={`rounded px-1 break-words ${TONE.add}`}>
+              {MARK.add}
+              {row.after}
             </div>
           </li>
         ))}

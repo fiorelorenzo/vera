@@ -127,7 +127,7 @@ function ServiceAccounts({
           disabled={!canGive || changed.length === 0}
           onClick={save}
         >
-          {t('com_ui_accounts_give_save')}
+          {t('com_tenant_settings_services_accounts_save')}
         </Button>
         <Button type="button" variant="outline" className="min-h-11" onClick={onDone}>
           {t('com_tenant_settings_models_done')}
