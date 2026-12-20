@@ -20,6 +20,9 @@ export const BEDROCK_CONFIG_PATH = `${BEDROCK_MOUNT}/${BEDROCK_CONFIG_FILE}`;
 /** The variables an installation must never put in the head's environment for Bedrock: the long key's own names, and the ones a stray profile would redirect the S3 and other clients with. */
 export const FORBIDDEN_HEAD_AWS = Object.freeze(["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_PROFILE", "BEDROCK_AWS_ACCESS_KEY_ID", "BEDROCK_AWS_SECRET_ACCESS_KEY", "BEDROCK_AWS_SESSION_TOKEN", "BEDROCK_AWS_BEARER_TOKEN"]);
 
+/** What a bedrock provider's credential is called: Settings' own prefix for a provider's key, or `BEDROCK_`. No name the installation or a service reads (`ANTHROPIC_API_KEY`, `DISPATCH_API_KEY`, ...) fits it. */
+export const BEDROCK_CREDENTIAL_NAME = /^(?:BEDROCK|CONN)_[A-Z0-9_]+$/;
+
 /** The credential name of the tenant's bedrock provider, or `null` when it has none (the instance role is the credential) or there is no bedrock provider. */
 export function bedrockCredentialRef(tenant) {
   return tenant.models?.providers?.find((provider) => provider.kind === "bedrock")?.credential ?? null;

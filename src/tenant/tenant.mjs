@@ -42,7 +42,7 @@ import { CAPABILITIES, SECTIONS, AGENT_MODES, ALL as SCOPE_ALL } from "./capabil
 import { SECRET_NAME, SecretSchema, entryProblems } from "../secrets/secret-schema.mjs";
 import { ACCOUNT_ID, CREDENTIAL_FILE_NAME, GWS_USER_SERVER_PORT, OPENWA_PORT, TELEGRAM_PORT, hostedOf, portOf } from "./hosted-servers.mjs";
 import { unpinnedStdioPackage } from "../shared/stdio-pin.mjs";
-import { FORBIDDEN_HEAD_AWS } from "../secrets/bedrock-credentials.mjs";
+import { BEDROCK_CREDENTIAL_NAME, FORBIDDEN_HEAD_AWS } from "../secrets/bedrock-credentials.mjs";
 import { KIND_SPEC, NATIVE_SEARCH_KINDS, PROVIDER_ID_PATTERN, PROVIDER_KINDS, RESERVED_ENDPOINT_NAMES, SUBSCRIPTION_SERVICES, credentialOf, endpointOf, libreChatProviderName, rendersBuiltInAnthropic, providerOfRef, splitModelRef } from "../providers/model-providers.mjs";
 import { ALL_MODELS, normalizeWho, roleNameOf, whoKind } from "../providers/model-grants.mjs";
 
@@ -1999,7 +1999,13 @@ export const TenantSchema = z
       if (provider.kind !== "bedrock" || provider.credential === undefined) continue;
       const at = ["models", "providers", index, "credential"];
       if (!tenant.features.settings) ctx.addIssue({ code: "custom", path: at, message: `provider "${provider.id}" (bedrock) names a credential, which the secrets broker exchanges for short-lived AWS credentials; the broker runs with features.settings, so turn it on, or leave the credential out and use the host's instance role` });
-      if (FORBIDDEN_HEAD_AWS.includes(provider.credential)) ctx.addIssue({ code: "custom", path: at, message: `provider "${provider.id}" (bedrock) names the credential "${provider.credential}", a name the head's AWS clients read as a key of their own; give it another name` });
+      if (!BEDROCK_CREDENTIAL_NAME.test(provider.credential) || FORBIDDEN_HEAD_AWS.includes(provider.credential)) ctx.addIssue({ code: "custom", path: at, message: `provider "${provider.id}" (bedrock) names the credential "${provider.credential}"; a bedrock credential is the long AWS key, so it is named BEDROCK_ or CONN_ followed by capitals, digits or _ (never a name the installation, a service or the head's AWS clients read for something else)` });
+      const elsewhere = new Set([
+        ...tenant.servers.flatMap((server) => [server.auth?.ref, server.auth?.clientIdRef, server.auth?.clientSecretRef, ...Object.values(server.transport?.env ?? {})]),
+        ...(tenant.inbox?.senders ?? []).map((sender) => sender.tokenRef),
+        ...Object.values(tenant.containerHarness?.workerEnv ?? {}),
+      ]);
+      if (elsewhere.has(provider.credential)) ctx.addIssue({ code: "custom", path: at, message: `provider "${provider.id}" (bedrock) shares the credential "${provider.credential}" with a server, a sender or a worker; an AWS key is for Bedrock alone` });
       if (tenant.models.providers.some((other) => other !== provider && credentialOf(other) === provider.credential)) ctx.addIssue({ code: "custom", path: at, message: `provider "${provider.id}" (bedrock) shares the credential "${provider.credential}" with another provider; an AWS key is for Bedrock alone` });
     }
     const checkModelRef = (ref, path, label) => {
