@@ -1,4 +1,5 @@
 import { listItemName, nodeAt } from './labels';
+import { currentValue } from './ops';
 import type { Staged } from './ops';
 import type { Path, SchemaNode } from './types';
 
@@ -76,7 +77,21 @@ export function reachOf(
     if (path.startsWith('legal/') || owners.length === 0) everyone = true;
     for (const index of owners) voices.add(listItemName(config ?? {}, 'voices', index, lang));
   }
-  // A staged image rides with the edit that points at it (a voice's `avatar`), and that edit's class and audience are the ones counted above.
+  // A staged image is a voice's picture: it is the agent sync of the voice whose avatar points at it, whether or not that edit changed (a picture
+  // replaced under the same name leaves `avatar` as it was). A picture no voice names is the installation's.
+  for (const path of Object.keys(staged.images)) {
+    restart = broader(restart, 'sync');
+    const owners = ((config?.voices ?? []) as unknown[])
+      .map((_, index) =>
+        (currentValue(config, staged, ['voices', index, 'avatar']) as { logo?: string } | undefined)
+          ?.logo === path
+          ? index
+          : -1,
+      )
+      .filter((index) => index >= 0);
+    if (owners.length === 0) everyone = true;
+    for (const index of owners) voices.add(listItemName(config ?? {}, 'voices', index, lang));
+  }
   return {
     restart,
     everyone: everyone || (roles.size === 0 && voices.size === 0),

@@ -75,9 +75,25 @@ describe('what saving what is staged will do', () => {
     });
   });
 
-  it('leaves a voice’s picture to the edit that points at it: an agent sync for that voice, not a rebuild for everyone', () => {
+  it('gives a voice’s picture to that voice, as an agent sync, even when its avatar edit did not change', () => {
+    const withLogo = {
+      ...config,
+      voices: [{ ...config.voices[0], avatar: { kind: 'logo', logo: 'brand/avatars/main.png' } }],
+    };
+    const staged = stageImage(EMPTY_STAGED, 'brand/avatars/main.png', {
+      base64: 'a',
+      dataUrl: 'b',
+    });
+    expect(reachOf(staged, withLogo, schema, 'en')).toMatchObject({
+      restart: 'sync',
+      everyone: false,
+      voices: ['Vera'],
+    });
+  });
+
+  it('gives a new picture to the voice whose staged avatar edit points at it, and one no voice names to the installation', () => {
     let staged = stageImage(EMPTY_STAGED, 'brand/avatars/main.png', { base64: 'a', dataUrl: 'b' });
-    expect(reach(staged).restart).toBe('live');
+    expect(reach(staged)).toMatchObject({ restart: 'sync', everyone: true });
     staged = stage(staged, config, ['voices', 0, 'avatar'], {
       kind: 'logo',
       logo: 'brand/avatars/main.png',
