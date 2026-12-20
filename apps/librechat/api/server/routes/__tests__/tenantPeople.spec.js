@@ -237,6 +237,23 @@ describe('/api/tenant/people', () => {
       expect(global.fetch).not.toHaveBeenCalled();
     });
 
+    it('says the person is locked out, with the steps that failed, when a clean-up after the mark failed', async () => {
+      mockEnd.mockResolvedValue({
+        ok: true,
+        email: 'sue@example.com',
+        userId: 'u1',
+        machines: 0,
+        failures: ['push'],
+      });
+      const res = await post().expect(500);
+      expect(res.body).toEqual({
+        code: 'incomplete',
+        ended: true,
+        email: 'sue@example.com',
+        failures: ['push'],
+      });
+    });
+
     it('says the person is already locked out when the file could not be changed, so the page can finish it', async () => {
       global.fetch = jest.fn(async () => ({
         ok: false,

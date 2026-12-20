@@ -4739,6 +4739,7 @@
   "com_tenant_settings_people_end_error_not_listed": "Questa persona non è più in nessun ruolo. Non resta nulla da rimuovere.",
   "com_tenant_settings_people_end_error_failed": "Non è stato possibile rimuovere l'accesso. Non è cambiato nulla; riprova tra un momento.",
   "com_tenant_settings_people_end_error_half": "La persona è già bloccata, ma l'elenco delle persone non è stato aggiornato. Premi Completa la rimozione per aggiornarlo.",
+  "com_tenant_settings_people_end_error_incomplete": "La persona è già bloccata, ma un passaggio di pulizia non è riuscito (per esempio una sottoscrizione push o una pianificazione). Premi Completa la rimozione per ripeterlo.",
   "com_tenant_settings_audit_action_access_end": "ha rimosso l'accesso di una persona",
   "com_tenant_invite_header": "Scegli la tua password",
   "com_tenant_invite_header_reset": "Scegli una nuova password",

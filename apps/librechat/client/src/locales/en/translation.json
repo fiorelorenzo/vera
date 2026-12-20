@@ -5807,6 +5807,7 @@
   "com_tenant_settings_people_end_error_not_listed": "This person is not in any role any more. There is nothing left to remove.",
   "com_tenant_settings_people_end_error_failed": "The access could not be removed. Nothing was changed; try again in a moment.",
   "com_tenant_settings_people_end_error_half": "The person is already locked out, but the people list could not be updated. Press Finish removing to update it.",
+  "com_tenant_settings_people_end_error_incomplete": "The person is already locked out, but a clean-up step failed (for example a push subscription or a schedule). Press Finish removing to run it again.",
   "com_tenant_settings_audit_action_access_end": "removed a person's access",
   "com_tenant_invite_header": "Choose your password",
   "com_tenant_invite_header_reset": "Choose a new password",

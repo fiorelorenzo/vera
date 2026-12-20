@@ -27,6 +27,7 @@ const express = require('express');
 const { WebSocketServer } = require('ws');
 const { logger } = require('@librechat/data-schemas');
 const { requireJwtAuth } = require('~/server/middleware');
+const { watch: watchConnection } = require('~/server/services/liveConnections');
 const {
   screenStatus,
   screenDone,
@@ -251,6 +252,12 @@ function bridge(client, user, profile) {
   let opened = false;
   const pending = [];
   let pendingBytes = 0;
+  /** Ending the person's access cuts the screen (`services/liveConnections.js`). */
+  const unwatch = watchConnection(user?.id, () => {
+    closeWith(client, 4003, 'ended');
+    upstream.terminate();
+  });
+  client.on('close', unwatch);
 
   upstream.on('open', () => {
     opened = true;

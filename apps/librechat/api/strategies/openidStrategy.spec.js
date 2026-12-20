@@ -117,6 +117,9 @@ jest.mock('@librechat/data-schemas', () => ({
   },
   hashToken: jest.fn().mockResolvedValue('hashed-token'),
 }));
+jest.mock('~/server/services/endedAddresses', () => ({
+  isEndedAddress: jest.fn(async () => false),
+}));
 jest.mock('~/cache/getLogStores', () =>
   jest.fn(() => ({
     get: jest.fn(),
@@ -1998,6 +2001,21 @@ describe('setupOpenId', () => {
       expect(user).toBe(false);
       expect(details).toEqual({ message: 'Access ended' });
       expect(resolveAppConfigForUser).not.toHaveBeenCalled();
+    });
+
+    it('refuses a first company sign-in from an address whose access was ended before it had an account', async () => {
+      findUser.mockResolvedValue(null);
+      jwtDecode.mockReturnValue({
+        roles: ['requiredRole', 'BASIC-USER'],
+        permissions: ['not-admin'],
+      });
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      require('~/server/services/endedAddresses').isEndedAddress.mockResolvedValueOnce(true);
+
+      const { user, details } = await validate(tokenset);
+
+      expect(user).toBe(false);
+      expect(details).toEqual({ message: 'Access ended' });
     });
 
     it('re-enforces login policy after role sync changes the role of a user without a tenant', async () => {

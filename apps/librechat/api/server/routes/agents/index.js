@@ -1,4 +1,5 @@
 const express = require('express');
+const { watch: watchConnection } = require('~/server/services/liveConnections');
 const {
   reportLocatorTraversalFailure,
   isEnabled,
@@ -236,7 +237,10 @@ router.get('/chat/stream/:streamId', async (req, res) => {
   }
   let result;
   const attachmentAbortController = new AbortController();
+  /** TENANT-ONLY: ending the person's access closes the stream they opened. */
+  const unwatch = watchConnection(req.user?.id, () => res.end());
   req.on('close', () => {
+    unwatch();
     logger.debug(`[AgentStream] Client disconnected from ${streamId}`);
     attachmentAbortController.abort();
     result?.unsubscribe();

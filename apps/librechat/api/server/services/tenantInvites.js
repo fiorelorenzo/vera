@@ -26,6 +26,7 @@ const mongoose = require('mongoose');
 const { logger } = require('@librechat/data-schemas');
 const { SystemRoles } = require('librechat-data-provider');
 const { isEnabled } = require('@librechat/api');
+const { liftAddress } = require('./endedAddresses');
 const {
   tenantActive,
   tenantAccess,
@@ -172,6 +173,7 @@ function createInvites(deps) {
       if (ended) {
         await updateAccount(account._id, LIFT);
       }
+      await liftAddress(email);
     }
     logger.info(
       `[tenant/invites] ${kind} link made for ${email} by ${String(actor?.id ?? actor?._id ?? '')}`,
@@ -287,6 +289,7 @@ function createInvites(deps) {
           credentialsChangedAt: stamp,
         });
         await deleteAllUserSessions({ userId: earlier._id });
+        await liftAddress(email);
         logger.info(`[tenant/invites] invite used for ${email} (access restored)`);
         return { ok: true, kind, userId: earlier._id, email };
       }
@@ -294,6 +297,7 @@ function createInvites(deps) {
         typeof name === 'string' ? name.trim().replace(/\s+/g, ' ').slice(0, NAME_MAX) : '';
       const local = email.split('@')[0];
       const display = [given, local, email].find((candidate) => candidate.length >= 3) ?? email;
+      await liftAddress(email);
       const created = await createUser({
         provider: 'local',
         email,

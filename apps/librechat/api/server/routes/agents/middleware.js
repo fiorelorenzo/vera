@@ -11,6 +11,15 @@ const {
 const { getEffectivePermissions } = require('~/server/services/PermissionService');
 const { getAppConfig } = require('~/server/services/Config');
 const db = require('~/models');
+const { isAccessEnded } = require('~/server/services/accessEnded');
+
+/**
+ * TENANT-ONLY: a person whose access an administrator ended is no active principal. The agent API (a key, or the remote-agent door) and every run
+ * it admitted ask this, so the key of a person who left stops answering and a run in flight stops being admitted (`tenantEndAccess.js`).
+ */
+const isPrincipalActive = async (userId) =>
+  (await db.isAgentTriggerPrincipalActive(userId)) &&
+  !isAccessEnded(await db.getUserById(String(userId), 'accessEndedAt'));
 
 const apiKeyMiddleware = createRequireApiKeyAuth({
   authorizeBinding: (...args) =>
@@ -18,7 +27,7 @@ const apiKeyMiddleware = createRequireApiKeyAuth({
   validateAgentApiKey: db.validateAgentApiKey,
   validateBoundAgentApiKey: db.validateBoundAgentApiKey,
   findUser: db.findUser,
-  isPrincipalActive: db.isAgentTriggerPrincipalActive,
+  isPrincipalActive: isPrincipalActive,
 });
 
 const requireRemoteAgentAuth = createRemoteAgentAuth({
@@ -26,14 +35,14 @@ const requireRemoteAgentAuth = createRemoteAgentAuth({
   findUser: db.findUser,
   getRolesByNames: db.findRolesByNames,
   updateUser: db.updateUser,
-  isPrincipalActive: db.isAgentTriggerPrincipalActive,
+  isPrincipalActive: isPrincipalActive,
   getAppConfig,
   recordAuditEntry: db.recordAuditEntry,
 });
 
 const requireAgentManagementAuth = createAgentManagementAuth({
   findUser: db.findUser,
-  isPrincipalActive: db.isAgentTriggerPrincipalActive,
+  isPrincipalActive: isPrincipalActive,
   getAppConfig,
 });
 

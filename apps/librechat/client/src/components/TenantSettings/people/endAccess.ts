@@ -44,7 +44,11 @@ const CODES = ['forbidden', 'owner', 'beyond', 'self', 'not_listed'] as const;
 /** The key of the sentence for what the head refused with, or the general one. */
 export function endAccessProblemKey(code: string | undefined, ended: boolean): TranslationKeys {
   if (ended) {
-    return 'com_tenant_settings_people_end_error_half' as TranslationKeys;
+    return (
+      code === 'incomplete'
+        ? 'com_tenant_settings_people_end_error_incomplete'
+        : 'com_tenant_settings_people_end_error_half'
+    ) as TranslationKeys;
   }
   const known = CODES.find((candidate) => candidate === code);
   return `com_tenant_settings_people_end_error_${known ?? 'failed'}` as TranslationKeys;

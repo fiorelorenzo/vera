@@ -3,6 +3,8 @@ const { MongoMemoryServer } = require('mongodb-memory-server');
 const { createModels, createMethods } = require('@librechat/data-schemas');
 const { createEndAccess } = require('../tenantEndAccess');
 const { createInvites } = require('../tenantInvites');
+const { markAddress, isEndedAddress } = require('../endedAddresses');
+const live = require('../liveConnections');
 
 const ACCESS = {
   owner: 'owner@example.com',
@@ -53,7 +55,14 @@ describe('ending a person’s access', () => {
   beforeEach(async () => {
     process.env = { ...ENV, TENANT_ACCESS: JSON.stringify(ACCESS), ALLOW_EMAIL_LOGIN: 'true' };
     await Promise.all(
-      [models.User, models.Session, models.Passkey, models.Token, mongoose.models.TenantInvited]
+      [
+        models.User,
+        models.Session,
+        models.Passkey,
+        models.Token,
+        mongoose.models.TenantInvited,
+        mongoose.models.TenantAccessEnded,
+      ]
         .filter(Boolean)
         .map((m) => m.deleteMany({})),
     );
@@ -148,7 +157,6 @@ describe('ending a person’s access', () => {
     await person('owner@example.com');
     await person('boss@example.com');
     await person('sue@example.com');
-    await person('stranger@example.com');
     const manager = actor('pat@example.com');
     expect(await endAccess.end({ actor: manager, email: 'owner@example.com' })).toMatchObject({
       ok: false,
@@ -163,7 +171,7 @@ describe('ending a person’s access', () => {
     expect(
       await endAccess.end({ actor: actor('boss@example.com'), email: 'boss@example.com' }),
     ).toMatchObject({ ok: false, status: 403, code: 'self' });
-    expect(await endAccess.end({ actor: manager, email: 'stranger@example.com' })).toMatchObject({
+    expect(await endAccess.end({ actor: manager, email: 'nobody@example.com' })).toMatchObject({
       ok: false,
       status: 409,
       code: 'not_listed',
@@ -207,6 +215,96 @@ describe('ending a person’s access', () => {
 
     expect(await invites.inspect(made.token)).toMatchObject({ ok: false, status: 404 });
     expect(await invites.isInvitedAddress('sue@example.com')).toBe(false);
+  });
+
+  it('ends a person who holds no role any more but still has an account and a session', async () => {
+    const gone = await person('gone@example.com');
+    const done = await endAccess.end({
+      actor: actor('pat@example.com'),
+      email: 'gone@example.com',
+    });
+    expect(done).toMatchObject({ ok: true, userId: String(gone._id) });
+    expect((await models.User.findById(gone._id).lean()).accessEndedAt).toBeInstanceOf(Date);
+  });
+
+  it('marks a listed address that has no account, so a first company sign-in is refused, and an invite lifts it', async () => {
+    const ending = createEndAccess({
+      User: models.User,
+      Session: models.Session,
+      Passkey: models.Passkey,
+      methods: { updateUser: methods.updateUser, awaitAuthUserDocEviction: async () => undefined },
+      revokeMachines,
+      forgetInvites: async () => undefined,
+      markAddress,
+    });
+    const done = await ending.end({ actor: actor('pat@example.com'), email: 'sue@example.com' });
+    expect(done).toMatchObject({ ok: true, userId: null, failures: [] });
+    expect(await isEndedAddress('Sue@Example.com')).toBe(true);
+    process.env.ALLOW_EMAIL_LOGIN = 'false';
+    const invites = createInvites({
+      Token: models.Token,
+      User: models.User,
+      createUser: (data) => models.User.create(data),
+      roleExists: async () => false,
+      deleteAllUserSessions: async () => undefined,
+    });
+    expect(
+      (
+        await invites.mint({
+          actor: actor('pat@example.com'),
+          email: 'sue@example.com',
+          kind: 'invite',
+        })
+      ).ok,
+    ).toBe(true);
+    expect(await isEndedAddress('sue@example.com')).toBe(false);
+  });
+
+  it('runs every step after the mark even when one throws, and names the ones that failed', async () => {
+    const sue = await person('sue@example.com');
+    const calls = [];
+    const note = (name) => async () => {
+      calls.push(name);
+    };
+    const failing = createEndAccess({
+      User: models.User,
+      Session: {
+        deleteMany: async () => {
+          throw new Error('boom');
+        },
+      },
+      Passkey: models.Passkey,
+      methods: { updateUser: methods.updateUser, awaitAuthUserDocEviction: async () => undefined },
+      revokeMachines: async () => {
+        calls.push('machines');
+        return 1;
+      },
+      forgetInvites: note('invites'),
+      closeConnections: note('connections'),
+      abortGenerations: note('generations'),
+      forgetPushState: note('push'),
+      pauseSchedules: async () => {
+        throw new Error('no schedules');
+      },
+      deleteApiKeys: note('apiKeys'),
+    });
+    const done = await failing.end({ actor: actor('pat@example.com'), email: 'sue@example.com' });
+    expect(done.ok).toBe(true);
+    expect(done.failures.sort()).toEqual(['retire', 'schedules']);
+    expect(calls).toEqual(['machines', 'connections', 'generations', 'push', 'apiKeys', 'invites']);
+    expect((await models.User.findById(sue._id).lean()).accessEndedAt).toBeInstanceOf(Date);
+  });
+
+  it('closes the connections the person holds open, once', () => {
+    const closed = jest.fn();
+    const other = jest.fn();
+    live.watch('u1', closed);
+    const unwatch = live.watch('u2', other);
+    unwatch();
+    expect(live.closeUser('u1')).toBe(1);
+    expect(live.closeUser('u1')).toBe(0);
+    expect(closed).toHaveBeenCalledTimes(1);
+    expect(other).not.toHaveBeenCalled();
   });
 
   describe('adding the person again', () => {

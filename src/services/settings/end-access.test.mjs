@@ -110,11 +110,18 @@ test("the change that ends access is not undone from History: the head's half wo
   await rejects(s.settings.undo(BOSS, { commit: entry.id }), { status: 409, match: /add the person again/ });
 });
 
-test("when the person's sender is the last one, it stays without their address, so the features that need an inbox sender still load", async (t) => {
-  const { s, config } = await setup(t, (text) => withPeople(text).replace(FIRST_SENDER, ""));
+test("when the person's sender is the last one, it stays without their address and delivers to the owner", async (t) => {
+  const { s, config } = await setup(t, (text) => withPeople(text).replace(FIRST_SENDER, "").replace("  owner: sam@example.com\n", "  owner: sam@example.com\n  ownerUserId: \"000000000000000000000009\"\n"));
   assert.deepEqual(config().inbox.senders.map((sender) => sender.name), ["sue"]);
   const result = await s.settings.endAccess(MANAGER, { email: SUE.email });
   assert.equal(result.unchanged, false);
-  assert.deepEqual(config().inbox.senders.map((sender) => [sender.name, sender.email]), [["sue", undefined]]);
+  assert.deepEqual(config().inbox.senders.map((sender) => [sender.name, sender.email, sender.userId]), [["sue", undefined, "000000000000000000000009"]], "no longer routes into the ended account");
   assert.ok(!config().roles.some((role) => role.members.includes(SUE.email)));
+});
+
+test("when the person's sender is the last one and the owner has no recorded id, it is refused in words and nothing is written", async (t) => {
+  const { s } = await setup(t, (text) => withPeople(text).replace(FIRST_SENDER, ""));
+  const before = await s.store.head();
+  await rejects(s.settings.endAccess(MANAGER, { email: SUE.email }), { status: 409, match: /add another inbox sender/ });
+  assert.equal(await s.store.head(), before);
 });

@@ -701,6 +701,8 @@ async function revokeAllMachines(userId) {
     { user: String(userId), revokedAt: null },
     { $set: { revokedAt: new Date() } },
   );
+  // A pairing still open, requested or approved is a key waiting to be handed out: burn it too.
+  await MachinePairing.deleteMany({ user: String(userId) });
   return modifiedCount ?? 0;
 }
 

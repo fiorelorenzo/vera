@@ -44,6 +44,7 @@ const {
 const { getAppConfig } = require('~/server/services/Config');
 const getLogStores = require('~/cache/getLogStores');
 const { isInvitedAddress } = require('~/server/services/tenantInvites');
+const { isEndedAddress } = require('~/server/services/endedAddresses');
 const { ACCESS_ENDED_MESSAGE, isAccessEnded } = require('~/server/services/accessEnded');
 
 /**
@@ -738,7 +739,7 @@ async function processOpenIDAuth(tokenset, existingUsersOnly = false) {
     throw new Error(ErrorTypes.AUTH_FAILED);
   }
 
-  if (isAccessEnded(user)) {
+  if (isAccessEnded(user) || (!user && (await isEndedAddress(email)))) {
     logger.error(`[OpenID Strategy] Authentication blocked - access ended [Identifier: ${email}]`);
     throw new Error(ACCESS_ENDED_MESSAGE);
   }

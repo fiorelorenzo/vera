@@ -824,7 +824,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
    * caller, with a subject that says what it is, so History names who did it and when. Needs `users.manage`; never the owner, never the caller
    * themselves, and nobody who holds more than the caller does (`mayManagePerson` in the head, the same rule). A person the file no longer lists is
    * `{ unchanged: true }`, so asking again after a failure is harmless. Their voices, connectors and browser profiles are not touched: those
-   * records stay for the owner to reassign. An inbox sender that delivers to them goes too, unless it is the last one: that stays, without their address.
+   * records stay for the owner to reassign. An inbox sender that delivers to them goes too; the last one stays, without their address and delivering to the owner (refused when no `access.ownerUserId` is recorded).
    * @param {{email: string, name?: string, userId?: string}} caller
    * @param {{ email?: unknown }} body
    */
@@ -838,14 +838,15 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
       audit.record({ actor: caller, action, target: email.slice(0, 80), outcome: "denied", detail: {} });
       return new ChangeError(message, { code: "forbidden", status: 403 });
     };
-    if (email === (normalizeEmail(cur.tenant.access?.owner) || null)) throw refuseWith("the owner's access cannot be ended");
-    if (email === normalizeEmail(caller.email)) throw refuseWith("you cannot end your own access");
-    const mine = accessOf(cur.tenant, caller.email);
-    if (mine.kind !== "admin") {
-      const theirs = accessOf(cur.tenant, email);
-      if (theirs.kind === "admin" || [...theirs.grants].some((capability) => !mine.grants.has(capability))) throw refuseWith("this person holds more than you do: only someone who holds as much ends their access");
-    }
     const plan = (now) => {
+      // Judged against the file as it is under the lock, not as it was a moment ago.
+      if (email === (normalizeEmail(now.tenant.access?.owner) || null)) throw refuseWith("the owner's access cannot be ended");
+      if (email === normalizeEmail(caller.email)) throw refuseWith("you cannot end your own access");
+      const mine = accessOf(now.tenant, caller.email);
+      if (mine.kind !== "admin") {
+        const theirs = accessOf(now.tenant, email);
+        if (theirs.kind === "admin" || [...theirs.grants].some((capability) => !mine.grants.has(capability))) throw refuseWith("this person holds more than you do: only someone who holds as much ends their access");
+      }
       const ops = [];
       (now.tenant.roles ?? []).forEach((role, index) => {
         const kept = (role.members ?? []).filter((member) => normalizeEmail(member) !== email);
@@ -856,7 +857,15 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
       if (keptSenders.length !== senders.length) {
         // The features that post an inbox message need at least one sender (`routineNotify`, `watch`): the last one stays as a route that no longer names the person.
         if (keptSenders.length > 0) ops.push({ op: "set", path: ["inbox", "senders"], value: keptSenders });
-        else senders.forEach((sender, index) => ops.push({ op: "unset", path: ["inbox", "senders", index, "email"] }));
+        else {
+          // The last sender stays, but no longer names the person or delivers into their account: it delivers to the owner.
+          const ownerId = now.tenant.access?.ownerUserId;
+          if (!ownerId) throw new ChangeError("this person's inbox sender is the only one and no owner id is recorded to hand it to: add another inbox sender to the tenant file first", { code: "conflict", status: 409 });
+          senders.forEach((sender, index) => {
+            ops.push({ op: "unset", path: ["inbox", "senders", index, "email"] });
+            ops.push({ op: "set", path: ["inbox", "senders", index, "userId"], value: ownerId });
+          });
+        }
       }
       return ops;
     };

@@ -149,6 +149,12 @@ router.post('/end-access', express.json({ limit: '2kb' }), async (req, res) => {
         .status(response.status)
         .json({ code: settings?.code ?? 'settings_failed', ended: true, email: done.email });
     }
+    if (done.failures?.length > 0) {
+      // Locked out, but a step after the mark failed: the page offers Finish removing, which repeats every step.
+      return res
+        .status(500)
+        .json({ code: 'incomplete', ended: true, email: done.email, failures: done.failures });
+    }
     return res.json({ ended: true, email: done.email, machines: done.machines, settings });
   } catch (error) {
     logger.error(`[tenant-people] end-access: ${error.message}`);

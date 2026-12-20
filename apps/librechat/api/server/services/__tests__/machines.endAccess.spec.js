@@ -36,7 +36,9 @@ describe('machines of a person whose access ended', () => {
   });
 
   beforeEach(async () => {
-    await Promise.all([models.User, models.Machine].map((m) => m.deleteMany({})));
+    await Promise.all(
+      [models.User, models.Machine, models.MachinePairing].map((m) => m.deleteMany({})),
+    );
     sue = await models.User.create({
       email: 'sue@example.com',
       name: 'Sue',
@@ -67,6 +69,20 @@ describe('machines of a person whose access ended', () => {
       await models.Machine.countDocuments({ user: String(sue._id), revokedAt: { $ne: null } }),
     ).toBe(2);
     expect(await machines.revokeAllMachines(sue._id)).toBe(0);
+  });
+
+  it('burns the pairings the person had open, and no one else’s', async () => {
+    const pairing = (user, requestId) =>
+      models.MachinePairing.collection.insertOne({
+        user: String(user._id),
+        requestId,
+        state: 'open',
+      });
+    await pairing(sue, 'r1');
+    await pairing(sam, 'r2');
+    await machines.revokeAllMachines(sue._id);
+    expect(await models.MachinePairing.countDocuments({ user: String(sue._id) })).toBe(0);
+    expect(await models.MachinePairing.countDocuments({ user: String(sam._id) })).toBe(1);
   });
 
   it('answers nothing to a key whose person was marked, even one nobody revoked', async () => {

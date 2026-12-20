@@ -33,11 +33,22 @@ const failure = (status, code) => ({ ok: false, status, code });
  *   methods: { updateUser: Function, awaitAuthUserDocEviction: (userId: string) => Promise<void> },
  *   revokeMachines: (userId: unknown) => Promise<number>,
  *   forgetInvites: (email: string) => Promise<void>,
+ *   markAddress?: Function, closeConnections?: Function, abortGenerations?: Function, forgetPushState?: Function, pauseSchedules?: Function, deleteApiKeys?: Function,
  *   now?: () => number,
  * }} deps
  */
 function createEndAccess(deps) {
   const { User, Session, Passkey, methods, revokeMachines, forgetInvites } = deps;
+  for (const optional of [
+    'markAddress',
+    'closeConnections',
+    'abortGenerations',
+    'forgetPushState',
+    'pauseSchedules',
+    'deleteApiKeys',
+  ]) {
+    deps[optional] ??= async () => undefined;
+  }
   const now = deps.now ?? Date.now;
 
   /**
@@ -60,36 +71,56 @@ function createEndAccess(deps) {
     if (email === normalizeEmail(actor?.email)) {
       return failure(403, 'self');
     }
-    if (rosterRoleOf(email) === null) {
+    const account = await User.findOne({ email }, '_id accessEndedAt tenantId').lean();
+    if (!account && rosterRoleOf(email) === null) {
       return failure(409, 'not_listed');
     }
+    const by = String(actor?.id ?? actor?._id ?? '');
 
-    const account = await User.findOne({ email }, '_id accessEndedAt').lean();
-    let machines = 0;
+    // The mark first: from here the person is locked out, whatever else fails.
+    let userId = null;
+    let stampedAt;
     if (account) {
-      const userId = String(account._id);
-      const stampedAt = new Date(now());
+      userId = String(account._id);
+      stampedAt = new Date(now());
       /** The first end keeps its time and its actor: a second run only finishes what the first did not. */
       const update =
         account.accessEndedAt == null
-          ? {
-              accessEndedAt: stampedAt,
-              accessEndedBy: String(actor?.id ?? actor?._id ?? ''),
-              credentialsChangedAt: stampedAt,
-            }
+          ? { accessEndedAt: stampedAt, accessEndedBy: by, credentialsChangedAt: stampedAt }
           : { credentialsChangedAt: stampedAt };
       const updated = await methods.updateUser(userId, update, {}, { preserveExpiresAt: true });
       if (!updated) {
         return failure(404, 'not_found');
       }
-      await retire({ Session, Passkey, methods }, userId, update.credentialsChangedAt);
-      machines = await revokeMachines(account._id);
+    } else {
+      // A listed person with no account yet: the address is marked, so their first company sign-in is refused.
+      await deps.markAddress(email, by);
     }
-    await forgetInvites(email);
-    logger.info(
-      `[tenant/end-access] access of ${email} ended by ${String(actor?.id ?? actor?._id ?? '')}`,
-    );
-    return { ok: true, email, userId: account ? String(account._id) : null, machines };
+
+    // Everything after the mark runs whatever one step does; the steps that failed are named, and asking again repeats them all.
+    const failures = [];
+    let machines = 0;
+    const step = async (name, run) => {
+      try {
+        return await run();
+      } catch (error) {
+        failures.push(name);
+        logger.error(`[tenant/end-access] ${name} failed for ${email}: ${error?.message ?? error}`);
+        return undefined;
+      }
+    };
+    if (userId !== null) {
+      await step('retire', () => retire({ Session, Passkey, methods }, userId, stampedAt));
+      machines = (await step('machines', () => revokeMachines(account._id))) ?? 0;
+      await step('connections', () => deps.closeConnections(userId));
+      await step('generations', () => deps.abortGenerations(userId, account.tenantId));
+      await step('push', () => deps.forgetPushState(userId));
+      await step('schedules', () => deps.pauseSchedules(account._id));
+      await step('apiKeys', () => deps.deleteApiKeys(account._id));
+    }
+    await step('invites', () => forgetInvites(email));
+    logger.info(`[tenant/end-access] access of ${email} ended by ${by}`);
+    return { ok: true, email, userId, machines, failures };
   }
 
   return { end };
@@ -100,7 +131,7 @@ let shared;
 function defaultEndAccess() {
   if (!shared) {
     const models = require('~/models');
-    const { User, Session, Passkey } = require('~/db/models');
+    const { User, Session, Passkey, Schedule, AgentApiKey } = require('~/db/models');
     const { revokeAllMachines } = require('./machines');
     const { defaultInvites } = require('./tenantInvites');
     shared = createEndAccess({
@@ -113,6 +144,18 @@ function defaultEndAccess() {
       },
       revokeMachines: revokeAllMachines,
       forgetInvites: (email) => defaultInvites().forget(email),
+      markAddress: require('./endedAddresses').markAddress,
+      closeConnections: (userId) => require('./liveConnections').closeUser(userId),
+      abortGenerations: async (userId, tenantId) => {
+        const { GenerationJobManager } = require('@librechat/api');
+        for (const id of await GenerationJobManager.getActiveJobIdsForUser(userId, tenantId)) {
+          await GenerationJobManager.abortJob(id);
+        }
+      },
+      forgetPushState: (userId) => require('../routes/tenant').forgetUserPushState(userId),
+      pauseSchedules: (userId) =>
+        Schedule.updateMany({ user: userId }, { $set: { enabled: false } }),
+      deleteApiKeys: (userId) => AgentApiKey.deleteMany({ userId }),
     });
   }
   return shared;
