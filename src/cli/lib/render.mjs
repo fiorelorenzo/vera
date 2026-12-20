@@ -13,6 +13,7 @@ import { resolveTenant } from "./tenant-resolve.mjs";
 import { skillsDirFor, skillsHomeFor } from "../../tenant/skills-dir.mjs";
 import { skillTreesRoot } from "../../tenant/skill-trees.mjs";
 import { artifactsDirFor } from "../../tenant/artifacts-dir.mjs";
+import { bedrockCredentialRef, bedrockCredentialsDir } from "../../secrets/bedrock-credentials.mjs";
 import { composeProfileLines, renderComposeProfile } from "../../install/render-compose.mjs";
 import { serviceValues } from "../../install/service-spec.mjs";
 import { hostedProfiles } from "../../tenant/hosted-servers.mjs";
@@ -42,6 +43,11 @@ export const RENDER_TARGETS = ["librechat", "env", "compose", "avatars", "all"];
 // nothing in compose.yml today, the same "none" a row in `docs/tenants.md`'s features table
 // already means.
 const COMPOSE_PROFILE_FEATURES = { meilisearch: "meilisearch", subscriptionProxy: "subscription-proxy" };
+
+/** What compose mounts at /run/vera/bedrock: the broker's directory of the head's Bedrock credentials when the tenant's bedrock provider names a credential (on an install, where the services' home is), else an empty folder of the state dir. */
+function bedrockDirFor(tenant, outDir, stack) {
+  return bedrockCredentialRef(tenant) !== null && stack?.svcHome ? bedrockCredentialsDir(stack.svcHome, tenant.id) : join(outDir, "bedrock-none");
+}
 
 /** `VERA_DATA`'s own default: the tenant's data in its own state directory (`~/.local/state/vera/<id>/data`).
  * A box that keeps its data elsewhere sets `VERA_DATA` (install.env, `src/tenant/install.mjs`). */
@@ -74,7 +80,7 @@ export function defaultOutDir(tenantId) {
  * `render-env.mjs` writes into librechat.env as `DOMAIN_CLIENT`/`DOMAIN_SERVER` with the
  * scheme attached.
  */
-export function composeEnvContent(tenant, { outDir, repoRoot, image, data, pushState, artifacts = artifactsDirFor(tenant), stack }) {
+export function composeEnvContent(tenant, { outDir, repoRoot, image, data, pushState, artifacts = artifactsDirFor(tenant), bedrock, stack }) {
   const profiles = Object.entries(COMPOSE_PROFILE_FEATURES)
     .filter(([feature]) => tenant.features[feature])
     .map(([, profile]) => profile);
@@ -100,6 +106,9 @@ export function composeEnvContent(tenant, { outDir, repoRoot, image, data, pushS
     // What compose bind-mounts read-only at /artifacts, the same way: the box's artifacts
     // directory with `features.artifacts`, an empty folder in the state dir without.
     `VERA_ARTIFACTS=${tenant.features?.artifacts ? artifacts : join(outDir, "artifacts-none")}`,
+    // What compose bind-mounts read-only at /run/vera/bedrock: the directory the secrets broker keeps the head's short-lived Bedrock credentials in when the tenant's bedrock provider names a credential,
+    // an empty folder in the state dir without.
+    `VERA_BEDROCK=${bedrock ?? bedrockDirFor(tenant, outDir, stack)}`,
     `LIBRECHAT_IMAGE=${image}`,
     `TENANT_DOMAIN=${tenant.domain}`,
     // The zone the containers that tell a model the date run in (the subscription proxy's "Today's date is"): the tenant's
@@ -197,6 +206,12 @@ export async function runRender({ repoRoot, tenant: tenantId, target = "all", ou
     mkdirSync(join(outDir, "skills-none"), { recursive: true });
     if (tenant.features.skills) mkdirSync(skillsDirFor(tenant, stack.svcHome), { recursive: true });
     mkdirSync(tenant.features.artifacts ? artifactsDirFor(tenant) : join(outDir, "artifacts-none"), { recursive: true });
+    // The services' home is read-only in the Settings container, which finds the directory made by the installer's render.
+    try {
+      mkdirSync(bedrockDirFor(tenant, outDir, stack), { recursive: true });
+    } catch (error) {
+      if (!["ENOENT", "EROFS", "EACCES"].includes(error?.code)) throw error;
+    }
     wrote.push(composeEnvPath);
   }
 

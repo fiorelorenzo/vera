@@ -33,6 +33,7 @@ import { KIND_SPEC, credentialOf, rendersBuiltInAnthropic, modelChoices, modelPr
 import { API_KEY_ENV, ensureProxyKeys, proxyConfig, subscriptionProxyUrl } from "../providers/subscription-proxy.mjs";
 import { PEOPLE_SKILLS_MOUNT, TEAM_SKILLS_MOUNT, containerSkillDirs } from "../tenant/skill-trees.mjs";
 import { credentialAad, readCredential } from "../secrets/vault.mjs";
+import { BEDROCK_CONFIG_PATH, BEDROCK_PROFILE, bedrockCredentialRef } from "../secrets/bedrock-credentials.mjs";
 import { BANK_PLACEHOLDER, groupBank, groupServer, personalServer } from "../tenant/memory-bank.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -135,6 +136,8 @@ function blockFlags(tenant) {
     anthropicProviderModels: anthropicIdentityProvider(tenant) !== undefined,
     anthropicBaseUrl: Boolean(anthropicIdentityProvider(tenant)?.baseURL),
     endpointBedrock: providerOfKind(tenant, "bedrock") !== undefined,
+    // A bedrock provider with its own credential: the head calls Bedrock through a profile of short-lived credentials, never through a key of the environment.
+    bedrockOwnCredential: bedrockCredentialRef(tenant) !== null,
     endpointVertex: providerOfKind(tenant, "vertex") !== undefined,
     endpointOpenai: providerOfKind(tenant, "openai") !== undefined,
     endpointGoogle: providerOfKind(tenant, "google") !== undefined,
@@ -264,6 +267,8 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     anthropicBaseUrl: (anthropicIdentityProvider(tenant)?.baseURL ?? "").replace(/\/+$/, ""),
     bedrockAwsModels: modelIdsOf(providerOfKind(tenant, "bedrock")),
     bedrockRegion: providerOfKind(tenant, "bedrock")?.region ?? "",
+    bedrockProfile: BEDROCK_PROFILE,
+    bedrockConfigPath: BEDROCK_CONFIG_PATH,
     vertexRegion: providerOfKind(tenant, "vertex")?.region ?? "",
     openaiModels: modelIdsOf(providerOfKind(tenant, "openai")),
     googleModels: modelIdsOf(providerOfKind(tenant, "google")),
@@ -492,7 +497,9 @@ export function renderSecrets(tenant, { clientsDir = installClientsDir(), outDir
   // instead of its own bare line: the same file backing two output lines under two different
   // names would put the same secret in the clear twice for no reason.
   const inboxTokenRefs = new Set((tenant.inbox?.senders ?? []).map((sender) => sender.tokenRef));
-  const plainRefs = Object.keys(tenant.credentials).filter((ref) => !inboxTokenRefs.has(ref));
+  // The bedrock provider's credential is the long AWS key: the secrets broker holds it and gives the head short-lived credentials instead (`src/secrets/bedrock-credentials.mjs`), so it is in no line of this file.
+  const bedrockRef = bedrockCredentialRef(tenant);
+  const plainRefs = Object.keys(tenant.credentials).filter((ref) => !inboxTokenRefs.has(ref) && ref !== bedrockRef);
 
   for (const ref of plainRefs) {
     if (!ENV_NAME.test(CREDENTIAL_ENV_ALIASES[ref] ?? ref)) throw new Error(`render-env: the credential name "${ref}" is not a valid environment variable name`);

@@ -18,6 +18,7 @@ export const SUBSCRIPTION_SERVICES = ["claude", "codex"];
  *   credential  the credential name a provider of this kind uses when it names none (also the environment variable LibreChat
  *               reads, so the secret reaches it with no alias); `null` for a kind with no credential at all.
  *   needsCredential  true when a provider of this kind must name one (no default).
+ *   optionalCredential  true when a provider of this kind may name one although it has no default and needs none (`bedrock`).
  *   needsService     true when a provider of this kind names a `service` (and no other kind may).
  *   baseURL     "required", "optional" (an Anthropic-compatible endpoint in front of the provider: `anthropic`) or "refused".
  *   region      "required" or "refused".
@@ -26,7 +27,8 @@ export const KIND_SPEC = {
   anthropic: { endpoint: "anthropic", credential: "ANTHROPIC_API_KEY", baseURL: "optional", region: "refused" },
   openai: { endpoint: "openAI", credential: "OPENAI_API_KEY", baseURL: "refused", region: "refused" },
   google: { endpoint: "google", credential: "GOOGLE_KEY", baseURL: "refused", region: "refused" },
-  bedrock: { endpoint: "bedrock", credential: null, baseURL: "refused", region: "required" },
+  // No default credential name: the instance role is the credential. A provider may name one of an `aws` secret (`aws-secret.mjs`) for a host with no instance role; it never reaches the head as a key (`src/secrets/bedrock-credentials.mjs`).
+  bedrock: { endpoint: "bedrock", credential: null, optionalCredential: true, baseURL: "refused", region: "required" },
   // The Anthropic provider identity routed through Google Cloud Vertex AI (an env switch, `ANTHROPIC_USE_VERTEX`).
   vertex: { endpoint: "anthropic", credential: "GOOGLE_SERVICE_KEY_FILE", baseURL: "refused", region: "required" },
   "openai-compatible": { endpoint: null, credential: null, needsCredential: true, baseURL: "required", region: "refused" },

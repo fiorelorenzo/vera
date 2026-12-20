@@ -22,8 +22,9 @@
 //       hand does;
 //   (f2) when `features.subscriptionProxy` is on, the proxy container runs, answers the management key on loopback (no account is a pass) and answers on
 //       no other interface (docs/servers/subscription-proxy.md);
-//   (h) bedrock only: no `AWS_ACCESS_KEY_ID` anywhere a rendered env or credential ref could
-//       carry one - bedrock's own credential is always the instance role;
+//   (h) bedrock only: no AWS key anywhere a rendered env or credential ref could carry one - bedrock's own
+//       credential is the instance role, or short-lived credentials made from an `aws` secret the provider names,
+//       and that one is checked too (the value's shape, and the file the head reads not ended);
 //   (i) when `features.escalation` is on, the escalation service reports no gate that has been
 //       failing to deliver for over a minute: a running service says nothing about
 //       whether a handoff link or a confirmation reaches his phone, and a push no device took
@@ -45,11 +46,13 @@ import { execFile, spawnSync } from "node:child_process";
 import { promisify } from "node:util";
 import { createConnection } from "node:net";
 import { homedir, networkInterfaces } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { renderEnv, CREDENTIAL_ENV_ALIASES, resolveCredentialPath } from "../../render/render-env.mjs";
 import { credentialAad, readCredential } from "../../secrets/vault.mjs";
 import { FEATURE_KEYS } from "../../tenant/tenant.mjs";
 import { providerOfKind } from "../../providers/model-providers.mjs";
+import { BEDROCK_CREDENTIALS_FILE, FORBIDDEN_HEAD_AWS, bedrockCredentialRef, bedrockCredentialsDir } from "../../secrets/bedrock-credentials.mjs";
+import { parseAwsSecret } from "../../secrets/aws-secret.mjs";
 import { resolveTenant } from "./tenant-resolve.mjs";
 import { probeHealthcheck, listTools } from "./mcp-probe.mjs";
 import { unclassifiedTools } from "../../shared/tool-pattern.mjs";
@@ -468,21 +471,58 @@ export function checkInstallServers(tenant) {
 }
 
 /**
- * Bedrock's own credential is always the EC2 instance role, never a file:
- * this fails loudly if a static key ever creeps back in, either as a `tenant.credentials` ref
- * name or as something `render-env.mjs`'s own env block would write, rather than trusting that
- * nobody re-adds one by hand later. Skipped for a tenant with no bedrock provider.
+ * What a bedrock tenant may put in the head's environment: no AWS key, ever. Bedrock's credential is the host's instance role, or, when the provider names a credential (an `aws` secret), the profile the
+ * head reads short-lived credentials from (`BEDROCK_AWS_PROFILE` and `AWS_CONFIG_FILE`, `src/secrets/bedrock-credentials.mjs`). This fails loudly if a static key ever creeps back in, either as a `tenant.credentials`
+ * name or as a line of the env `render-env.mjs` would write, rather than trusting that nobody re-adds one by hand later. Skipped for a tenant with no bedrock provider.
  */
 export function checkNoStaticAwsKey(tenant) {
   if (providerOfKind(tenant, "bedrock") === undefined) return { name: "aws-static-key", status: "skipped", reason: "models.providers has no bedrock provider" };
+  const allowed = bedrockCredentialRef(tenant) === null ? "the instance role is its credential" : "its credential reaches the head only as short-lived credentials (BEDROCK_AWS_PROFILE)";
   const refNames = new Set(Object.keys(tenant.credentials).map((ref) => CREDENTIAL_ENV_ALIASES[ref] ?? ref));
-  if (refNames.has("AWS_ACCESS_KEY_ID")) {
-    return { name: "aws-static-key", status: "fail", reason: "tenant.credentials names AWS_ACCESS_KEY_ID; bedrock must use the instance role" };
-  }
-  if (renderEnv(tenant).includes("AWS_ACCESS_KEY_ID")) {
-    return { name: "aws-static-key", status: "fail", reason: "librechat.env would carry AWS_ACCESS_KEY_ID; bedrock must use the instance role" };
-  }
+  const named = FORBIDDEN_HEAD_AWS.find((name) => refNames.has(name));
+  if (named !== undefined) return { name: "aws-static-key", status: "fail", reason: `tenant.credentials names ${named}; ${allowed}` };
+  const rendered = renderEnv(tenant);
+  const line = FORBIDDEN_HEAD_AWS.find((name) => new RegExp(`^${name}=`, "m").test(rendered));
+  if (line !== undefined) return { name: "aws-static-key", status: "fail", reason: `librechat.env would carry ${line}; ${allowed}` };
   return { name: "aws-static-key", status: "pass" };
+}
+
+/**
+ * The bedrock provider's own credential, when it names one: the value is an `aws` secret (`aws-secret.mjs`, the field that is wrong is named, never its value), and the broker's credentials file the head's profile prints is there
+ * and not ended (`src/services/secrets-broker/bedrock-credentials.mjs` makes it again before it ends). Skipped when the provider has no credential (the instance role is the credential). The file's directory is the services'
+ * home's: a doctor that cannot read it from here says so instead of failing.
+ * @param {{ clientsDir: string, svcHome?: string, offline?: boolean, now?: () => number }} options
+ */
+export function checkBedrockCredential(tenant, { clientsDir, svcHome = process.env.VERA_SVC_HOME ?? join(dirname(homedir()), "home"), offline = false, now = Date.now }) {
+  const name = "bedrock-credential";
+  const ref = bedrockCredentialRef(tenant);
+  if (ref === null) return { name, status: "skipped", reason: providerOfKind(tenant, "bedrock") === undefined ? "models.providers has no bedrock provider" : "the bedrock provider has no credential: the instance role is used" };
+  let secret;
+  try {
+    secret = parseAwsSecret(readCredential(resolveCredentialPath(clientsDir, tenant, tenant.credentials[ref]), { aad: credentialAad(tenant.id, ref) }));
+  } catch (err) {
+    return { name, status: "fail", reason: `credential "${ref}" is not usable as an aws value: ${err.code === "ENOENT" ? "no file" : err.message}` };
+  }
+  const key = `key ${secret.accessKeyId.slice(0, 4)}..., ${secret.roleArn === null ? "GetSessionToken" : "AssumeRole"}, ${secret.durationSeconds} s sessions`;
+  if (offline) return { name, status: "skipped", reason: `offline (${key})` };
+  const file = join(bedrockCredentialsDir(svcHome, tenant.id), BEDROCK_CREDENTIALS_FILE);
+  let text;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch (err) {
+    if (err.code === "ENOENT" && !existsSync(svcHome)) return { name, status: "skipped", reason: `the services' home is not readable from here (${key})` };
+    return { name, status: "fail", reason: `the head has no short-lived credentials yet (${err.code ?? err.message}); the secrets broker makes them: is it running?` };
+  }
+  let ends;
+  try {
+    ends = Date.parse(JSON.parse(text).Expiration);
+  } catch {
+    ends = Number.NaN;
+  }
+  if (!Number.isFinite(ends)) return { name, status: "fail", reason: "the head's credentials file does not hold an Expiration" };
+  const left = Math.round((ends - now()) / 60_000);
+  if (left <= 0) return { name, status: "fail", reason: `the head's short-lived credentials ended ${-left} min ago and were not made again; the secrets broker's log says why` };
+  return { name, status: "pass", reason: `${key}; the head's credentials end in ${left} min` };
 }
 
 /**
@@ -536,6 +576,7 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
 
   const skip = (name) => ({ name, status: "skipped", reason: "offline" });
   const awsStaticKey = checkNoStaticAwsKey(tenant);
+  const bedrockCredential = checkBedrockCredential(tenant, { clientsDir, offline });
 
   const features = planFeatureChecks(tenant);
   const servers = offline
@@ -572,8 +613,8 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
   const workspaceRunTimeout = checkWorkspaceRunTimeout(tenant);
   // The paths a host firewall cuts, each asked from inside a container, the way an agent and Hindsight reach it.
   const paths = offline ? [{ name: "paths", status: "skipped", reason: "offline" }] : await checkSocketPaths(tenant);
-  const anyFail = [...features, ...servers, tunnel, ...services, gates, handoffs, ...access, ...skills, ...search, ...gws, ...subscriptionProxy, ...installServers, ...paths, openid, awsStaticKey, sandboxImage].some((c) => c.status === "fail");
-  const report = { features, servers, tunnel: { name: tenant.domain, ...tunnel }, services, gates, handoffs, access, skills, search, gws, subscriptionProxy, installServers, paths, openid, awsStaticKey, sandboxImage, workspaceRunTimeout };
+  const anyFail = [...features, ...servers, tunnel, ...services, gates, handoffs, ...access, ...skills, ...search, ...gws, ...subscriptionProxy, ...installServers, ...paths, openid, awsStaticKey, bedrockCredential, sandboxImage].some((c) => c.status === "fail");
+  const report = { features, servers, tunnel: { name: tenant.domain, ...tunnel }, services, gates, handoffs, access, skills, search, gws, subscriptionProxy, installServers, paths, openid, awsStaticKey, bedrockCredential, sandboxImage, workspaceRunTimeout };
   if (json) {
     log(JSON.stringify(report, null, 2));
   } else {
@@ -594,6 +635,7 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
     log(`sandbox-image: ${sandboxImage.status}${sandboxImage.reason ? ` (${sandboxImage.reason})` : ""}`);
     log(`workspace-run-timeout: ${workspaceRunTimeout.status}${workspaceRunTimeout.reason ? ` (${workspaceRunTimeout.reason})` : ""}`);
     log(`aws-static-key: ${awsStaticKey.status}${awsStaticKey.reason ? ` (${awsStaticKey.reason})` : ""}`);
+    log(`bedrock-credential: ${bedrockCredential.status}${bedrockCredential.reason ? ` (${bedrockCredential.reason})` : ""}`);
   }
 
   return { report, exitCode: anyFail ? 1 : 0 };

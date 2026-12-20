@@ -35,6 +35,7 @@ const VARS = {
   VERA_SKILLS: `${ROOT}/admin/.config/vera/skills`,
   VERA_SKILLS_PRODUCT: `${ROOT}/product/skills`,
   VERA_ARTIFACTS: `${ROOT}/admin/.local/state/vera/artifacts`,
+  VERA_BEDROCK: `${ROOT}/home/.local/state/vera/vera/broker/bedrock`,
   VERA_MEMORY_SOCKETS: `${ROOT}/run/sockets/memory`,
   VERA_SANDBOX_SOCKETS: `${ROOT}/run/sockets/sandbox`,
 };

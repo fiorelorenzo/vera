@@ -119,6 +119,27 @@ test("a service is given only the credential files it uses: its own key, the inb
   assert.deepEqual(credentialFilesOf("nope", tenant), []);
 });
 
+test("a bedrock provider's `aws` credential is the long AWS key: no service is given a copy, whichever service's model is on that provider and whatever the credential is named", () => {
+  const base = fullTenant();
+  const ref = "bedrock/eu.anthropic.claude-haiku-4-5-20251001-v1:0";
+  const withBedrock = (name) => {
+    const tenant = structuredClone(base);
+    tenant.models.providers = [{ id: "bedrock", kind: "bedrock", label: "Bedrock", region: "eu-west-1", credential: name, models: [{ id: "eu.anthropic.claude-haiku-4-5-20251001-v1:0", label: "Haiku" }] }];
+    tenant.credentials[name] ??= "bedrock-aws.secret";
+    tenant.models.routing = { ...tenant.models.routing, memoryAgent: ref };
+    tenant.models.services = { ...tenant.models.services, skills: { model: ref }, research: { model: ref } };
+    return tenant;
+  };
+  for (const name of Object.keys(SERVICE_CREDENTIALS)) assert.ok(!credentialFilesOf(name, withBedrock("BEDROCK_AWS")).includes("bedrock-aws.secret"), `${name} is not given the long key`);
+  // The loader refuses a name a service reads for something else, and if one got past it (a hand-built tenant), the service still gets nothing: every ref any service is handed is tried as the credential's name.
+  const handed = new Set(Object.values(SERVICE_CREDENTIALS).flatMap((of) => of(base)).filter((entry) => typeof entry === "string" && entry in base.credentials));
+  assert.ok(handed.has("ANTHROPIC_API_KEY") && handed.size > 5, "the baseline hands services the model key and several bearers");
+  for (const name of handed) {
+    const tenant = withBedrock(name);
+    for (const service of Object.keys(SERVICE_CREDENTIALS)) assert.ok(!credentialFilesOf(service, tenant).includes(tenant.credentials[name]), `${service} is not given the long key named ${name}`);
+  }
+});
+
 test("a service whose model is on a plan is given the proxy's client and management keys, and only that service (an API-key service gets its provider's key instead)", () => {
   const tenant = fullTenant();
   tenant.features.subscriptionProxy = true;

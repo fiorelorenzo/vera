@@ -461,10 +461,40 @@ test("a baseURL is required for openai-compatible, optional for anthropic and re
   assert.equal(loadExample((t) => { t.models.providers[0].baseURL = "https://api.example.test"; }).models.providers[0].baseURL, "https://api.example.test", "an Anthropic key may sit behind an endpoint of its own");
 });
 
-test("an openai-compatible provider names a credential, and a bedrock or subscription provider takes none", () => {
+test("an openai-compatible provider names a credential, and a subscription provider takes none", () => {
   const compatible = { id: "local", kind: "openai-compatible", label: "Local", baseURL: "https://llm.example.test/v1", models: [{ id: "llama", label: "Llama" }] };
   assert.throws(() => loadExample((t) => asBedrock(t, compatible)), /provider "local" \(openai-compatible\) requires a credential/);
-  assert.throws(() => loadExample((t) => asBedrock(t, { ...BEDROCK_PROVIDER, credential: "ANTHROPIC_API_KEY" })), /\(bedrock\) takes no credential/);
+  const plan = { id: "plan", kind: "subscription", service: "claude", label: "Plan", credential: "PLAN_KEY", models: [{ id: "claude-sonnet-5", label: "Sonnet" }] };
+  assert.throws(() => loadExample((t) => { t.features.subscriptionProxy = true; t.credentials.PLAN_KEY = "plan.key"; asBedrock(t, plan); }), /\(subscription\) takes no credential/);
+});
+
+// A bedrock provider may name an `aws` credential (LOR-1476): the secrets broker, which runs with the Settings service, exchanges it for the short-lived credentials the head is given.
+const withBedrockCredential = (t, name = "BEDROCK_AWS", { settings = true } = {}) => {
+  t.features.settings = settings;
+  t.credentials.SETTINGS_API_KEY = "settings.key";
+  t.credentials[name] = "bedrock-aws.secret";
+  asBedrock(t, { ...BEDROCK_PROVIDER, credential: name });
+};
+
+test("a bedrock provider may name a credential, and with none it keeps the instance role", () => {
+  assert.equal(loadExample((t) => withBedrockCredential(t)).models.providers[0].credential, "BEDROCK_AWS");
+  assert.equal(loadExample((t) => asBedrock(t)).models.providers[0].credential, undefined);
+  assert.throws(() => loadExample((t) => { withBedrockCredential(t); delete t.credentials.BEDROCK_AWS; }), /provider "bedrock" \(bedrock\) uses credential "BEDROCK_AWS", which is not in credentials/);
+});
+
+test("a bedrock credential needs the Settings service (the broker), a name the head's AWS clients do not read, and a provider of its own", () => {
+  assert.throws(() => loadExample((t) => withBedrockCredential(t, "BEDROCK_AWS", { settings: false })), /names a credential, which the secrets broker exchanges.*features\.settings/);
+  // Not a name the head's AWS clients, the installation or a service reads for something else: a service that is handed `ANTHROPIC_API_KEY` or a bearer would be handed the long AWS key.
+  for (const name of ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_PROFILE", "BEDROCK_AWS_ACCESS_KEY_ID", "BEDROCK_AWS_BEARER_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_ENDPOINT_URL", "DISPATCH_API_KEY", "SETTINGS_API_KEY", "bedrock_aws"]) {
+    assert.throws(() => loadExample((t) => withBedrockCredential(t, name)), /a bedrock credential is the long AWS key, so it is named BEDROCK_ or CONN_/, name);
+  }
+  assert.equal(loadExample((t) => withBedrockCredential(t, "CONN_AWS_PROD")).models.providers[0].credential, "CONN_AWS_PROD");
+  // Nor one a server, a sender or a worker already uses.
+  assert.throws(() => loadExample((t) => { withBedrockCredential(t, "BEDROCK_AWS"); t.servers[0].auth = { kind: "header", header: "Authorization", scheme: "Bearer", ref: "BEDROCK_AWS" }; }), /shares the credential "BEDROCK_AWS" with a server, a sender or a worker/);
+  assert.throws(
+    () => loadExample((t) => { const claude = t.models.providers[0]; withBedrockCredential(t, "ANTHROPIC_API_KEY"); t.models.providers.push(claude); }),
+    /shares the credential "ANTHROPIC_API_KEY" with another provider/,
+  );
 });
 
 test("a provider whose credential is not in credentials fails, naming both", () => {
