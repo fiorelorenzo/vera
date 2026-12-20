@@ -11,7 +11,7 @@ import { kindOf } from "./library-answers.mjs";
 import { libraryProofLines } from "./library-conflicts.mjs";
 
 export const RECHECK_LIMITS = Object.freeze({
-  callsPerRun: 20,
+  callsPerRun: 120,
   modelTimeoutMs: 120_000,
 });
 
