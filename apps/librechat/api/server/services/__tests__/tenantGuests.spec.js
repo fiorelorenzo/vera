@@ -427,10 +427,9 @@ describe('guests from outside the installation', () => {
       expect((await accountOf('gwen@outside.test')).accessEndedAt).toBeFalsy();
 
       removeGrants.mockClear();
-      expect(await guests.end({ actor: as('hana@example.com'), userId: made.guest.id })).toEqual({
-        ok: true,
-        failures: [],
-      });
+      expect(
+        await guests.end({ actor: as('hana@example.com'), userId: made.guest.id }),
+      ).toMatchObject({ ok: true, failures: [] });
       expect(await accountOf('gwen@outside.test')).toBeNull();
       expect(removeGrants).toHaveBeenCalledWith(String(account._id));
       expect(await Session.countDocuments({ user: account._id })).toBe(0);
@@ -497,6 +496,141 @@ describe('guests from outside the installation', () => {
       expect(String(stuck._id)).toBe(first.guest.id);
       expect(isAccessEnded(stuck, clock)).toBe(true);
       expect((await invite('gwen@outside.test', {}, 'hugo@example.com')).ok).toBe(true);
+    });
+  });
+
+  describe('what an administrator sees and does', () => {
+    const admin = () => ({ actor: as('pat@example.com') });
+
+    it('lists every active guest and the ones that ended or ran out in the last 30 days, with the inviter, what was shared and how each stands', async () => {
+      const one = await invite('one@outside.test', { days: 10, scope: ['chats'] });
+      await invite('two@outside.test', { days: 1, scope: ['artifacts'] }, 'hugo@example.com');
+      const three = await invite('three@outside.test', { days: 20 });
+      await guests.end({ actor: as('hana@example.com'), userId: three.guest.id });
+      const old = await invite('old@outside.test', { days: 1 });
+      await Guest.updateOne(
+        { userId: old.guest.id },
+        { $set: { expiresAt: new Date(clock - 40 * DAY), createdAt: new Date(clock - 41 * DAY) } },
+      );
+      clock += 2 * DAY; // the second ran out, the first still has days
+
+      const seen = await guests.listAll(admin());
+      expect(seen.ok).toBe(true);
+      expect(seen.limits).toEqual({ days: 30, maxDays: 90, perPerson: 10 });
+      const byEmail = Object.fromEntries(seen.guests.map((g) => [g.email, g]));
+      expect(Object.keys(byEmail).sort()).toEqual([
+        'one@outside.test',
+        'three@outside.test',
+        'two@outside.test',
+      ]);
+      expect(byEmail['one@outside.test']).toMatchObject({
+        id: one.guest.id,
+        inviterEmail: 'hana@example.com',
+        scope: ['chats'],
+        status: 'active',
+        endedAt: null,
+        endedBy: null,
+      });
+      expect(byEmail['two@outside.test']).toMatchObject({
+        inviterEmail: 'hugo@example.com',
+        scope: ['artifacts'],
+        status: 'expired',
+      });
+      expect(byEmail['three@outside.test']).toMatchObject({ status: 'ended', endedBy: 'person' });
+      expect(JSON.stringify(seen)).not.toMatch(/inviterId|id-hana/);
+    });
+
+    it('is for an administrator who manages people, and for no one else, not even the person who invited the guest', async () => {
+      await invite('one@outside.test');
+      for (const email of ['hana@example.com', 'sam@example.com']) {
+        expect(await guests.listAll({ actor: as(email) })).toMatchObject({
+          ok: false,
+          status: 403,
+        });
+      }
+      expect((await guests.listAll({ actor: as('boss@example.com') })).ok).toBe(true);
+    });
+
+    it('gives an active guest more days up to the longest from its invitation, moves its end on the account at once, and refuses a day beyond', async () => {
+      const made = await invite('gwen@outside.test', { days: 80 });
+      const before = await accountOf('gwen@outside.test');
+      const done = await guests.extend({ ...admin(), userId: made.guest.id, days: 7 });
+      expect(done.ok).toBe(true);
+      expect(done.guest).toMatchObject({ days: 87, extendableDays: 3, status: 'active' });
+      const after = await accountOf('gwen@outside.test');
+      expect(new Date(after.guestExpiresAt).getTime()).toBe(
+        new Date(before.guestExpiresAt).getTime() + 7 * DAY,
+      );
+      expect(await Guest.findOne({ userId: made.guest.id }).lean()).toMatchObject({ days: 87 });
+
+      expect(await guests.extend({ ...admin(), userId: made.guest.id, days: 4 })).toMatchObject({
+        ok: false,
+        status: 400,
+        code: 'beyond_cap',
+        maxDays: 90,
+        remaining: 3,
+      });
+      expect((await guests.extend({ ...admin(), userId: made.guest.id, days: 3 })).ok).toBe(true);
+      expect((await guests.extend({ ...admin(), userId: made.guest.id, days: 1 })).code).toBe(
+        'beyond_cap',
+      );
+      for (const days of [0, -1, 1.5, '3', undefined]) {
+        expect((await guests.extend({ ...admin(), userId: made.guest.id, days })).code).toBe(
+          'bad_days',
+        );
+      }
+    });
+
+    it('is not for the inviter, a guest that ended or ran out, or an account that is no longer a guest', async () => {
+      const made = await invite('gwen@outside.test', { days: 5 });
+      expect(
+        await guests.extend({ actor: as('hana@example.com'), userId: made.guest.id, days: 1 }),
+      ).toMatchObject({ ok: false, status: 403 });
+      const gone = await invite('gus@outside.test', { days: 5 });
+      await guests.end({ actor: as('hana@example.com'), userId: gone.guest.id });
+      expect((await guests.extend({ ...admin(), userId: gone.guest.id, days: 1 })).status).toBe(
+        404,
+      );
+      const member = await accountOf('gwen@outside.test');
+      await User.updateOne({ _id: member._id }, { $set: { role: 'USER' } });
+      expect((await guests.extend({ ...admin(), userId: made.guest.id, days: 1 })).status).toBe(
+        404,
+      );
+      clock += 10 * DAY;
+      const late = await invite('late@outside.test', { days: 1 });
+      clock += 2 * DAY;
+      expect((await guests.extend({ ...admin(), userId: late.guest.id, days: 1 })).status).toBe(
+        404,
+      );
+    });
+
+    it('ends every active guest of a person who leaves, and says which, leaving the others', async () => {
+      await invite('one@outside.test');
+      await invite('two@outside.test');
+      await invite('three@outside.test', {}, 'hugo@example.com');
+      const done = await guests.endAllBy({ inviterEmail: 'Hana@Example.com', by: 'id-pat' });
+      expect(done.ended.sort()).toEqual(['one@outside.test', 'two@outside.test']);
+      expect(done.failed).toEqual([]);
+      expect(await accountOf('one@outside.test')).toBeNull();
+      expect(await accountOf('three@outside.test')).toMatchObject({ role: 'GUEST' });
+      expect(removeGrants).toHaveBeenCalledTimes(2);
+    });
+
+    it('lets an administrator end anyone’s guest and says who did, for History', async () => {
+      const made = await invite('gwen@outside.test');
+      expect(
+        await guests.end({ actor: as('pat@example.com'), userId: made.guest.id }),
+      ).toMatchObject({
+        ok: true,
+        email: 'gwen@outside.test',
+        by: 'administrator',
+      });
+      const mine = await invite('gus@outside.test');
+      expect(
+        await guests.end({ actor: as('hana@example.com'), userId: mine.guest.id }),
+      ).toMatchObject({
+        by: 'inviter',
+      });
     });
   });
 

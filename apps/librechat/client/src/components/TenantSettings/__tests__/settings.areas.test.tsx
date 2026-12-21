@@ -109,6 +109,12 @@ jest.mock('../people/invites', () => ({
   useInvites: () => ({ data: undefined }),
   useMakeLink: () => ({ mutate: jest.fn(), isLoading: false, error: null, data: undefined }),
 }));
+jest.mock('../people/guests', () => ({
+  ...jest.requireActual('../people/guests'),
+  useAdminGuests: () => ({
+    data: { guests: [], limits: { days: 30, maxDays: 90, perPerson: 10 } },
+  }),
+}));
 jest.mock('../people/endAccess', () => ({
   ...jest.requireActual('../people/endAccess'),
   useEndAccess: () => ({ mutate: jest.fn(), isLoading: false, error: null, data: undefined }),

@@ -112,6 +112,31 @@ function settingsUpstream() {
  * shows (who, when, what). Answers `{ ended: true, email, settings: { unchanged, job } }`. When the second half fails the person is
  * already locked out: the answer is that status with `ended: true`, and asking again finishes the file (every step is idempotent).
  */
+/**
+ * The guests a person invited go with their access (`docs/multi-user.md`, "Guests"): each is ended the way an ending is, and History is told of each. Never stops the
+ * ending of the person: a guest left over is ended by the sweep or by an administrator from the Guests list.
+ */
+async function endGuestsOf(actor, email) {
+  try {
+    const { defaultGuests } = require('~/server/services/tenantGuests');
+    const { tellSettings } = require('./tenantGuests');
+    const { ended, failed } = await defaultGuests().endAllBy({
+      inviterEmail: email,
+      by: String(actor?.id ?? actor?._id ?? 'administrator'),
+    });
+    for (const guest of ended) {
+      await tellSettings(actor, { action: 'end', email: guest, by: 'departure' });
+    }
+    if (failed.length > 0) {
+      logger.error(
+        `[tenant-people] ${failed.length} guest(s) of a person whose access ended were not ended`,
+      );
+    }
+  } catch (error) {
+    logger.error(`[tenant-people] the guests of a person whose access ended: ${error.message}`);
+  }
+}
+
 router.post('/end-access', express.json({ limit: '2kb' }), async (req, res) => {
   const email = typeof req.body?.email === 'string' ? req.body.email : '';
   const upstream = settingsUpstream();
@@ -124,6 +149,7 @@ router.post('/end-access', express.json({ limit: '2kb' }), async (req, res) => {
     if (!done.ok) {
       return res.status(done.status).json({ code: done.code });
     }
+    await endGuestsOf(req.user, done.email);
     const { identityHeaders } = require('~/server/services/tenantIdentity');
     let response;
     try {

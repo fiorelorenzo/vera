@@ -11,6 +11,7 @@ import { ChangeAddressDialog } from '../people/ChangeAddressDialog';
 import { useInvites } from '../people/invites';
 import type { LinkKind } from '../people/invites';
 import { EndAccessDialog } from '../people/EndAccessDialog';
+import { GuestsPanel } from '../people/GuestsPanel';
 import { LinkDialog } from '../people/LinkDialog';
 import { browsersWithoutOwner, ownerOf } from '../people/ops';
 import { agentsModeOf } from '../voices/AgentsChoice';
@@ -193,6 +194,15 @@ export default function People(p: AreaProps) {
       >
         <MemberCard {...cardProps} />
       </Block>
+
+      {canManage ? (
+        <Block
+          title={t('com_tenant_settings_guests_title')}
+          help={t('com_tenant_settings_guests_help')}
+        >
+          <GuestsPanel language={i18n.language} />
+        </Block>
+      ) : null}
 
       {orphans.length === 0 ? null : (
         <Callout tone="warn" className="mb-5">

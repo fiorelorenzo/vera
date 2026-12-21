@@ -32,6 +32,9 @@ const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}$/;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SWEEP_EVERY_MS = 60 * 1000;
 const SWEEP_BATCH = 200;
+/** How long an ended or run-out guest stays on the administrator's list, and how many rows it holds. */
+const RECENT_DAYS = 30;
+const LIST_LIMIT = 500;
 
 const normalizeEmail = (email) => (typeof email === 'string' ? email.trim().toLowerCase() : '');
 const idOf = (user) => String(user?.id ?? user?._id ?? '');
@@ -356,7 +359,129 @@ function createGuests(deps) {
     if (failures === null) {
       return failure(404, 'not_found');
     }
-    return { ok: true, failures };
+    return {
+      ok: true,
+      failures,
+      email: record.email,
+      by: record.inviterId === idOf(actor) ? 'inviter' : 'administrator',
+    };
+  }
+
+  const endedByOf = (record) => {
+    if (record.endedAt == null) {
+      return null;
+    }
+    return record.endedBy === 'expiry' ? 'expiry' : 'person';
+  };
+  const statusOf = (record, at) => {
+    if (record.endedAt != null) {
+      return 'ended';
+    }
+    return record.expiresAt.getTime() <= at ? 'expired' : 'active';
+  };
+
+  /** A guest as an administrator reads it: who invited it, what it was shared, when it ends, and how it stands. */
+  const adminViewOf = (record) => {
+    const at = now();
+    const ended = record.endedAt != null;
+    return {
+      id: String(record.userId),
+      email: record.email,
+      inviterEmail: record.inviterEmail || null,
+      scope: [...record.scope],
+      days: record.days,
+      createdAt: record.createdAt,
+      expiresAt: record.expiresAt,
+      endedAt: record.endedAt ?? null,
+      endedBy: endedByOf(record),
+      status: statusOf(record, at),
+      /** How many days more it may be given before it reaches the longest a guest lasts (counted from the invitation). */
+      extendableDays: ended ? 0 : extendable(record),
+    };
+  };
+
+  /** Whole days an active guest can still be given: the longest lifetime counted from the invitation, less what it already has. */
+  const extendable = (record) => {
+    const { maxDays } = limits();
+    const room = record.createdAt.getTime() + maxDays * DAY_MS - record.expiresAt.getTime();
+    return Math.max(0, Math.floor(room / DAY_MS));
+  };
+
+  /**
+   * Every guest of the installation an administrator who manages people sees: the active ones, and those that ended or ran out in the last `RECENT_DAYS` days, newest
+   * expiry first, with the limits the page states.
+   * @returns {Promise<{ ok: true, guests: object[], limits: object } | { ok: false, status: number, code: string }>}
+   */
+  async function listAll({ actor }) {
+    if (!tenantActive()) {
+      return failure(404, 'not_found');
+    }
+    if (!can(actor, 'users.manage')) {
+      return failure(403, 'forbidden');
+    }
+    const since = new Date(now() - RECENT_DAYS * DAY_MS);
+    const records = await Guest.find({
+      $or: [
+        { endedAt: null, expiresAt: { $gt: new Date(now()) } },
+        { endedAt: { $gte: since } },
+        { expiresAt: { $gte: since } },
+      ],
+    })
+      .sort({ expiresAt: -1 })
+      .limit(LIST_LIMIT)
+      .lean();
+    const { days, maxDays, perPerson } = limits();
+    return { ok: true, guests: records.map(adminViewOf), limits: { days, maxDays, perPerson } };
+  }
+
+  /**
+   * Gives an active guest `days` more, never past the longest a guest lasts counted from its invitation. Only an administrator who manages people: a guest that ended or
+   * ran out is not given more (it is invited again, which is a new account), and the new date is on the account at once, so the guest is refused from it on, not from the old one.
+   * @returns {Promise<{ ok: true, guest: object } | { ok: false, status: number, code: string, maxDays?: number, remaining?: number }>}
+   */
+  async function extend({ actor, userId, days }) {
+    if (!tenantActive()) {
+      return failure(404, 'not_found');
+    }
+    if (!can(actor, 'users.manage')) {
+      return failure(403, 'forbidden');
+    }
+    if (!Number.isInteger(days) || days < 1) {
+      return failure(400, 'bad_days', { maxDays: limits().maxDays });
+    }
+    const record = await Guest.findOne({ userId: String(userId) }).lean();
+    if (record == null || record.endedAt != null || record.expiresAt.getTime() <= now()) {
+      return failure(404, 'not_found');
+    }
+    const account = await User.findById(String(userId), 'role').lean();
+    if (account == null || account.role !== GUEST_ROLE) {
+      return failure(404, 'not_found');
+    }
+    const remaining = extendable(record);
+    if (days > remaining) {
+      return failure(400, 'beyond_cap', { maxDays: limits().maxDays, remaining });
+    }
+    const expiresAt = new Date(record.expiresAt.getTime() + days * DAY_MS);
+    await updateUser(String(userId), { guestExpiresAt: expiresAt });
+    await Guest.updateOne({ _id: record._id }, { $set: { expiresAt }, $inc: { days } });
+    return { ok: true, guest: adminViewOf({ ...record, expiresAt, days: record.days + days }) };
+  }
+
+  /**
+   * Ends every active guest `inviterEmail` invited, for a person whose access has just ended (their guests were theirs to answer for). Each goes the way an ending does.
+   * @returns {Promise<{ ended: string[], failed: string[] }>}
+   */
+  async function endAllBy({ inviterEmail, by }) {
+    const records = await Guest.find(
+      activeQuery({ inviterEmail: normalizeEmail(inviterEmail) }),
+    ).lean();
+    const ended = [];
+    const failed = [];
+    for (const record of records) {
+      const failures = await endGuest(record, by).catch(() => ['mark']);
+      (failures !== null && failures.length === 0 ? ended : failed).push(record.email);
+    }
+    return { ended, failed };
   }
 
   /**
@@ -389,7 +514,7 @@ function createGuests(deps) {
     return { ended, failed };
   }
 
-  return { invite, list, claimForShare, end, sweep };
+  return { invite, list, listAll, claimForShare, extend, end, endAllBy, sweep };
 }
 
 let shared;
