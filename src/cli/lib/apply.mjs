@@ -14,24 +14,18 @@
 //
 // The restart classes `live`, `service` and `rebuild` need nothing here: `live` nothing, `service` restarts units, which the
 // service does itself from an allowlist, and `rebuild` is a build (`deploy/overlay/build.mjs`) followed by `render`.
-import { spawnSync } from "node:child_process";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { CliError } from "./errors.mjs";
 import { runSync } from "./sync.mjs";
 import { avatarDigests, avatarsChanged, avatarsPending, clearAvatarsPending } from "./avatars.mjs";
 import { defaultOutDir, runRender } from "./render.mjs";
-import { restartHead, runUp } from "./up.mjs";
+import { restartHead, runSyncRoles, runUp } from "./up.mjs";
 import { resolveTenant } from "./tenant-resolve.mjs";
 import { runDoctor, composeFileFor } from "./doctor.mjs";
-
-const HERE = dirname(fileURLToPath(import.meta.url));
-const SYNC_ROLES_PATH = join(HERE, "..", "..", "render", "sync-roles.mjs");
 
 /**
  * @param {{ repoRoot: string, tenant: string, class: "sync"|"render", roles?: boolean, compose?: string, dryRun?: boolean, skipDoctor?: boolean, skipSync?: boolean }} args
  * @param {(line: string) => void} [log]
- * @param {{ render?: Function, sync?: Function, restart?: { run?: Function, wait?: Function } }} [deps] test seams for the steps that need a running install
+ * @param {{ render?: Function, sync?: Function, syncRoles?: Function, restart?: { run?: Function, wait?: Function } }} [deps] test seams for the steps that need a running install
  * @returns {Promise<{ exitCode: number }>}
  */
 export async function runApply({ repoRoot, tenant: tenantId, class: restartClass, roles = false, compose: composeArg, dryRun = false, skipDoctor = false, skipSync = false }, log = console.log, deps = {}) {
@@ -48,6 +42,9 @@ export async function runApply({ repoRoot, tenant: tenantId, class: restartClass
     return runDoctor({ repoRoot, tenant: tenantId, compose }, log);
   }
 
+  // `up` converges the roles itself, after its sync: only a render that stops short of its sync (`--skip-sync`) leaves them to this step.
+  const rolesHere = roles && !(restartClass === "render" && !skipSync);
+
   if (dryRun) {
     if (restartClass === "render") log(`[dry-run] up --tenant ${tenantId} (render, recreate${skipSync ? "; the sync is the next step's" : `, sync, restart api${skipDoctor ? "" : ", doctor"}`})`);
     else {
@@ -55,7 +52,7 @@ export async function runApply({ repoRoot, tenant: tenantId, class: restartClass
       log(`[dry-run] sync --write --tenant ${tenantId}`);
       log(`[dry-run] docker compose ... restart the head (the next head answers while it restarts; plain docker compose restart api where there is no door), then wait for it`);
     }
-    if (roles) log(`[dry-run] node src/render/sync-roles.mjs --write (VERA_TENANT_DIR=${tenantDir})`);
+    if (rolesHere) log(`[dry-run] node src/render/sync-roles.mjs --write (VERA_TENANT_DIR=${tenantDir})`);
     return { exitCode: 0 };
   }
 
@@ -79,10 +76,6 @@ export async function runApply({ repoRoot, tenant: tenantId, class: restartClass
     await restartHead({ repoRoot, tenantId, compose }, log, deps.restart);
   }
 
-  if (roles) {
-    log("running: node src/render/sync-roles.mjs --write");
-    const result = spawnSync(process.execPath, [SYNC_ROLES_PATH, "--write"], { stdio: "inherit", env: { ...process.env, VERA_TENANT_DIR: tenantDir } });
-    if (result.status !== 0) throw new CliError(`sync-roles.mjs exited ${result.status ?? "abnormally"}`, { exitCode: 1 });
-  }
+  if (rolesHere) (deps.syncRoles ?? runSyncRoles)({ tenantDir }, log);
   return { exitCode };
 }

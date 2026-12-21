@@ -84,7 +84,8 @@ The one command a fresh machine runs after `install`:
 3. Waits for `http://127.0.0.1:3080/health` to answer 200 (the head's door; the head itself answers on 3081).
 4. `sync --write`. When `librechat.yaml` is not the file the head started on (recorded in `<state>/head-config.json` each time the CLI restarts the head), the head is restarted first. A server that came up after the head is reinitialized by the sync rather than by a restart.
 5. Restarts the head so it reads the new `modelSpecs`, and waits for `/health` again.
-6. `doctor`.
+6. Converges the head's roles and their members onto the tenant file (`src/render/sync-roles.mjs --write`), so a role document and the built-in member role follow every update and not only a role change made in Settings. It fails `up` with the script's message.
+7. `doctor`.
 
 `--dry-run` prints the sequence and runs none of it. The Compose project is named `vera` in `compose.yml`, so containers and volumes keep their identity across updates. Every command that takes `--compose` (`up`, `apply`, `doctor`, `self-monitor`) falls back to `deploy/compose/compose.yml` of the product.
 
@@ -117,7 +118,7 @@ What the Settings service asks the host to do after it committed a change, as on
 | `render` | exactly `up`: render, recreate, sync, restart, doctor |
 | `doctor` | only the health check |
 
-`--skip-doctor` makes `render` do everything `up` does except its doctor (the Settings service runs the doctor last, after it installed the units a feature switch added). `--skip-sync` stops `render` once the head runs what was rendered, so the Settings service can restart the units a change names and then run `--class sync`. `--roles` also runs the role sync (`src/render/sync-roles.mjs --write`). `--dry-run` prints the steps. An operator can run it by hand.
+`--skip-doctor` makes `render` do everything `up` does except its doctor (the Settings service runs the doctor last, after it installed the units a feature switch added). `--skip-sync` stops `render` once the head runs what was rendered, so the Settings service can restart the units a change names and then run `--class sync`. `--roles` also runs the role sync (`src/render/sync-roles.mjs --write`), once: `up` already runs it, so `--class render` without `--skip-sync` adds nothing. `--dry-run` prints the steps. An operator can run it by hand.
 
 ## `config <export|import|history|undo>`
 
