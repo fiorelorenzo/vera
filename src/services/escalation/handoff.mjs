@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // hand the screen from Vera (or a worker) to the owner, inside the head, through
-// a logged-in browser profile, rationed to one open handoff on the box at a time.
+// a logged-in browser profile, at most one open handoff per profile.
 //
 // The transport is the one this service uses for a worker's question: create a gate of
 // `kind: "handoff"`, through the gate broker adapter, and the escalation service's own poller (already live,
@@ -15,29 +15,22 @@
 // `gateBroker` is the gate broker adapter, the same one `secret-notify.mjs` calls into.
 // `handoff`/`handoffEnd` come from the browser profiles adapter : this file shells out to nothing itself.
 //
-// **Why one handoff at a time, box-wide**. The VNC server behind a handoff takes no
-// password (the skill's own note: "the window is the control, not the token"), so a second
-// open link is how the owner taps the wrong one and drives the wrong browser as themselves. The
-// ration is enforced by one file, `current.json` under `~/.local/state/agent-handoff/`,
-// guarded by a `flock`: the check-and-write has to be atomic across every process on the box that can
-// ask, not just within one of them.
+// **One open handoff per profile.** A profile has one display, one deadline and one control state (`HUMAN_HAS_CONTROL`), so a
+// second handoff on it would tear the first one's screen down when it closed. Across profiles nothing is shared: each has a
+// container, a screen and a record of its own (`by-profile/<profile>.json` under `~/.local/state/agent-handoff/`), and the
+// check-and-write that opens one is guarded by a `flock`, atomic across every process on the box that can ask.
 //
-// A held lock is reclaimed two ways, both cheap to tell apart and both logged with which one
-// fired:
-//   - **expired**: `Date.now()` has passed the record's `deadline`. Nobody answered inside the
-//     window, so the run that asked is long past caring and the browser should not stay
-//     exposed on the theory that somebody might.
-//   - **owner gone**: `process.kill(record.pid, 0)` throws `ESRCH`. The process that asked for
-//     it died before it could close its own handoff: a service restarted mid-handoff (its own PID is what gets
-//     recorded for a Vera-originated request).
-// Either way the record is marked, never deleted (`status` moves to `interrupted`/`expired`, the
-// `note` says why; `handoff-state.mjs` has the whole machine), evidence survives.
+// A handoff nothing supports any more is closed, each logged with which reason fired:
+//   - **expired**: `Date.now()` has passed the record's `deadline`.
+//   - **owner gone**: the process that asked for it died before it could close it.
+//   - **browser gone**: the profile's browser stopped, or its screen is shut.
+//   - **answered**: its question was answered, or is gone, and nothing closed it (the process that waited was restarted).
+// Either way the record is marked, never deleted (`status` moves to a terminal state, the `note` says why; `handoff-state.mjs`
+// has the whole machine), evidence survives.
 //
-// Closing is proactive, not just lazy. `reapHandoff()` is called on the escalation service's
-// own poll cadence (`server.mjs`, already ticking every few seconds for `pollGates`) so an
-// expired or orphaned handoff is torn down within seconds of either condition becoming true,
-// not only the next time somebody happens to ask for a new one. `internalAcquire`'s own check
-// is kept anyway as a backstop for the case the escalation service itself is down.
+// Closing is proactive, not just lazy. `reapHandoffs()` is called on the escalation service's own poll cadence (`server.mjs`,
+// already ticking every few seconds for `pollGates`). The check in `acquireSlot` is kept as a backstop for the case the
+// escalation service itself is down.
 
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -54,7 +47,7 @@ import { ownsRecord, recipientOf } from "../../tenant/scope.mjs";
 import { escalationHealthy } from "./browser-gate.mjs";
 import { HANDOFF_STATUS, isOpen, canTransition, ownerReplaced, ownerVisible, openHandoffs } from "./handoff-state.mjs";
 import { redactLink } from "./handoff-link.mjs";
-import { LOCK, STATE_DIR, log, pidAlive, profileFile, readCurrent, writeCurrentAtomic } from "./handoff-lock.mjs";
+import { LOCK, STATE_DIR, listRecords, log, pidAlive, profileFile, readRecord, retireLegacyRecord, writeRecord } from "./handoff-lock.mjs";
 import { appPath } from "../../shared/push-path.mjs";
 
 const THIS_FILE = fileURLToPath(import.meta.url);
@@ -147,6 +140,9 @@ export function tenantArtifactsDir() {
 // racing underneath with nothing attached to explain it.
 const DEFAULT_TIMEOUT_MS = Number(process.env.HANDOFF_TIMEOUT_MS ?? 20 * 60 * 1000);
 const POLL_INTERVAL_MS = 3000;
+// How long a browser must stay gone, or a question stay answered, before the handoff is closed for it: a health probe that times out on a busy
+// machine is not a stopped browser, and the handoff's own poller is given the time to see the answer first.
+const GONE_GRACE_MS = 10_000;
 
 /** The latest handoff record on a profile, whatever state it is in; null when it never had one. */
 export function handoffRecordFor(profile) {
@@ -169,35 +165,35 @@ export function readHandoffRecord(profile) {
   }
 }
 
-// A no-op once the record has moved on (superseded by a later request, or already closed by
-// whichever of `pollAndClose` / `reapHandoff` got there first): never resurrects a record that
+// A no-op once the record has moved on (superseded by a later request on the same profile, or already closed by
+// whichever of `pollAndClose` / `reapHandoffs` got there first): never resurrects a record that
 // something else has already replaced.
 //
 // A status change is applied only along the state machine (`canTransition`): a terminal record
 // never moves, so a slow `pollAndClose` finishing after `endHandoff` or the reaper closed the
 // record cannot overwrite what really happened. Reaching a terminal state also clears the record's
 // `screen`, so the raw loopback port does not outlive the handoff.
-export function updateCurrent(id, patch) {
-  const cur = readCurrent();
+export function updateRecord(profile, id, patch) {
+  const cur = readRecord(profile);
   if (!cur || cur.id !== id) return;
   if (patch.status !== undefined && !canTransition(cur.status, patch.status)) return;
   const safe = typeof patch.note === "string" ? { ...patch, note: redactLink(patch.note) } : patch;
-  writeCurrentAtomic({ ...cur, ...safe, ...(patch.status !== undefined ? { screen: null } : {}) });
+  writeRecord({ ...cur, ...safe, ...(patch.status !== undefined ? { screen: null } : {}) });
 }
 
-/** Whether `record` is an open handoff on `profile` that was opened for the person `userId` (a record with no stamp is the owner's) and whose screen is up: the one that person's own take-control attaches to. */
-function openedFor(record, profile, userId) {
+/** Whether the open handoff `record` was opened for the person `userId` (a record with no stamp is the owner's) and its screen is up: the one that person's own take-control attaches to. */
+function openedFor(record, userId) {
   let served = null;
   try {
     served = tenant();
   } catch {
     // No tenant to say who the owner is: only an exact match of the two stamps attaches.
   }
-  return record.profile === profile && Number.isInteger(record.screen?.port) && recipientOf(served, record.userId) === recipientOf(served, userId);
+  return Number.isInteger(record.screen?.port) && recipientOf(served, record.userId) === recipientOf(served, userId);
 }
 
 /**
- * Takes the slot under `flock` (`handoff-lock.mjs`). Asynchronous: the child takes a moment to start, and this service answers its sockets (a screen
+ * Takes the profile under `flock` (`handoff-lock.mjs`). Asynchronous: the child takes a moment to start, and this service answers its sockets (a screen
  * that is already open, the live stream) meanwhile.
  * @returns {Promise<{ ok: true, record: object } | { ok: false, held: object }>}
  */
@@ -215,14 +211,14 @@ async function runLocked(payload) {
 }
 
 /**
- * What an asker is told when the slot is held by an open handoff: nothing is written either way. A person taking the screen of a handoff that was opened for them (by their agent, a voice, a
+ * What an asker is told when the profile is held by an open handoff: nothing is written either way. A person taking the screen of a handoff that was opened for them (by their agent, a voice, a
  * dispatch run or a connected machine's agent, or their own tap on another device) is attached to that handoff: it is theirs, so a second record and a second gate would only be refused by
  * the first.
  * @returns {{ ok: true, attached: object } | { ok: false, reason: string }}
  */
-function heldAnswer(held, { profile, requestedBy, userId }) {
-  if (requestedBy === "person" && openedFor(held, profile, userId)) return { ok: true, attached: held };
-  // The slot is one for the whole installation: another person's handoff is not described to this one.
+function heldAnswer(held, { requestedBy, userId }) {
+  if (requestedBy === "person" && openedFor(held, userId)) return { ok: true, attached: held };
+  // A profile two people may use: another person's handoff on it is not described to this one.
   if ((userId || held.userId) && (held.userId ?? null) !== (userId ?? null)) return { ok: false, reason: tenantText().s.slotBusy };
   return { ok: false, reason: tenantText().s.alreadyOpen(held.profile, held.requestedBy, held.deadline, held.reason) };
 }
@@ -321,7 +317,7 @@ async function pollAndClose({ id, profile, gateId, deadline, conversationId, req
     // Another process (the escalation service's reaper) may have already closed this record
     // out from under us, e.g. because this very process is about to be killed: check before
     // spending a poll on a gate nothing is waiting for any more.
-    const cur = readCurrent();
+    const cur = readRecord(profile);
     if (!cur || cur.id !== id || cur.status !== "open") return closedElsewhere(cur);
     let gates;
     try {
@@ -336,19 +332,20 @@ async function pollAndClose({ id, profile, gateId, deadline, conversationId, req
     if (mine && mine.status !== "pending") {
       // `endHandoff` marks the record closed before it resolves this gate, so a resolution it
       // caused is not announced as his answer.
-      const after = readCurrent();
+      const after = readRecord(profile);
       if (!after || after.id !== id || after.status !== "open") return closedElsewhere(after);
       try {
         await browserProfiles.handoffEnd({ profile });
       } catch (e) {
         log(`handoff ${id}: handoff-end failed after resolution (${e.message})`);
       }
-      updateCurrent(id, { status: "resumed", resolvedAt: new Date().toISOString(), note: mine.resolution ?? null });
+      updateRecord(profile, id, { status: "resumed", resolvedAt: new Date().toISOString(), note: mine.resolution ?? null });
       log(`handoff ${id} (${profile}) resumed: ${mine.resolution ?? "(no reply text)"}`);
       // Vera does not exist between turns: when it asked, or the person took control from a conversation that was
       // using this browser, that conversation's next turn is started. A worker blocked on this handoff resumes by
       // itself. Only when the turn could not be started does the line tell the person to write.
-      const line = chatStrings(tenant().locale.default).handoffClosed(profile, mine.resolution, requestedBy === "vera" || requestedBy === "person");
+      // "Write here" only where there is a chat to write in.
+      const line = chatStrings(tenant().locale.default).handoffClosed(profile, mine.resolution, Boolean(conversationId) && (requestedBy === "vera" || requestedBy === "person"));
       if (await resumeAfterHandoff({ id, profile, requestedBy, conversationId, userId, answer: mine.resolution ?? null, fallback: line })) {
         return { resumed: true, reply: mine.resolution ?? null };
       }
@@ -361,7 +358,7 @@ async function pollAndClose({ id, profile, gateId, deadline, conversationId, req
   } catch (e) {
     log(`handoff ${id}: handoff-end failed after expiry (${e.message})`);
   }
-  updateCurrent(id, { status: "expired", resolvedAt: new Date().toISOString(), note: "no answer within the window" });
+  updateRecord(profile, id, { status: "expired", resolvedAt: new Date().toISOString(), note: "no answer within the window" });
   log(`handoff ${id} (${profile}) expired with no answer; revoked`);
   await announce({
     text: await expiredLine({ profile, requestedBy }),
@@ -419,7 +416,7 @@ export async function requestHandoff({
   // What the person waits for is timed stage by stage and logged with the grant, so a slow handoff says where it was slow.
   const startedAt = Date.now();
   const taken = await runLocked({ profile: profileName, reason: reasonText, requestedBy, timeoutMs, pid, ...(userId ? { userId } : {}) });
-  const acquired = taken.ok ? taken : heldAnswer(taken.held, { profile: profileName, requestedBy, userId });
+  const acquired = taken.ok ? taken : heldAnswer(taken.held, { requestedBy, userId });
   if (!acquired.ok) return { granted: false, reason: acquired.reason };
   if (acquired.attached) {
     // No new record, browser handoff or gate: the person is shown the screen the open one holds, and answering it (`screen-route.mjs`, "done") resolves its own gate, which is what resumes whoever waits.
@@ -434,7 +431,7 @@ export async function requestHandoff({
   try {
     const handoffResult = await browserProfiles.handoff({ profile: profileName, reason: reasonText, url: pageUrl || undefined });
     if (handoffResult.enabled === false) {
-      updateCurrent(record.id, { status: "closed", resolvedAt: new Date().toISOString(), note: handoffResult.reason });
+      updateRecord(profileName, record.id, { status: "closed", resolvedAt: new Date().toISOString(), note: handoffResult.reason });
       return { granted: false, reason: handoffResult.reason };
     }
     // The tool prints the address of the websockify it started; only its loopback port is kept (the screen is
@@ -443,14 +440,14 @@ export async function requestHandoff({
     if (!Number.isInteger(screenPort) || screenPort < 1024 || screenPort > 65535) throw new Error("the browser tool named no usable screen port");
     // From here the screen is exposed, whatever happens to the rest of the setup (the guard asks
     // for a fresh snapshot after any handoff that exposed it).
-    updateCurrent(record.id, { exposed: true, screen: { port: screenPort } });
+    updateRecord(profileName, record.id, { exposed: true, screen: { port: screenPort } });
   } catch (e) {
     try {
       await browserProfiles.handoffEnd({ profile: profileName });
     } catch {
       // Best-effort, same as the gate-creation failure below; the reaper still bounds it.
     }
-    updateCurrent(record.id, { status: "closed", resolvedAt: new Date().toISOString(), note: `browser handoff failed: ${e.message}` });
+    updateRecord(profileName, record.id, { status: "closed", resolvedAt: new Date().toISOString(), note: `browser handoff failed: ${e.message}` });
     return { granted: false, reason: tenantText().s.handoffFailed(e.message) };
   }
 
@@ -477,13 +474,13 @@ export async function requestHandoff({
       // Best-effort: the profile stays exposed until the reaper notices the deadline, which is
       // still bounded (DEFAULT_TIMEOUT_MS, or the browser-handoff unit's own RuntimeMaxSec=3600 regardless).
     }
-    updateCurrent(record.id, { status: "closed", resolvedAt: new Date().toISOString(), note: `gate creation failed: ${e.message}` });
+    updateRecord(profileName, record.id, { status: "closed", resolvedAt: new Date().toISOString(), note: `gate creation failed: ${e.message}` });
     log(`handoff ${record.id} (${profileName}): gate creation failed (${e.message}), revoked`);
     return { granted: false, reason: redactLink(tenantText().s.gateFailed(e.message)) };
   }
 
   // `conversationId` is the chat the push opens on (`handoffPathFor`), never an address of the screen.
-  updateCurrent(record.id, { gateId, runId, conversationId: conversationId ?? null });
+  updateRecord(profileName, record.id, { gateId, runId, conversationId: conversationId ?? null });
   log(`handoff ${record.id} (${profileName}) open for ${requestedBy}: ${reasonText}`);
   log(`handoff ${record.id} (${profileName}) granted in ${Date.now() - startedAt} ms (slot ${lockedAt - startedAt}, screen ${screenedAt - lockedAt}, gate ${Date.now() - screenedAt})`);
 
@@ -491,28 +488,28 @@ export async function requestHandoff({
   return { granted: true, id: record.id, profile: profileName, gateId, deadline: record.deadline, outcome };
 }
 
-/** Read-only: what the box currently thinks about the one handoff slot. For a status check, or
- * for proving the mechanism without racing a real request. */
-export function currentHandoff() {
-  return readCurrent();
+const openRecords = () => openHandoffs(listRecords());
+const live = (record) => Date.now() <= Date.parse(record.deadline);
+
+/** Read-only: the handoffs that are open. For a status check, or for proving the mechanism without racing a real request. */
+export function currentHandoffs() {
+  return openRecords();
 }
 
 /** The screen route asks this on every socket it holds: a closed handoff serves nothing. */
 export function isHandoffOpen(id) {
-  const cur = readCurrent();
-  return isOpen(cur) && cur.id === id && Date.now() <= Date.parse(cur.deadline);
+  return openRecords().some((record) => record.id === id && live(record));
 }
 
-/** The open handoff on `profile` (record with its `screen` port), or null: none open, past its deadline, or on another profile. */
+/** The open handoff on `profile` (record with its `screen` port), or null: none open, or past its deadline. */
 export function openHandoffOn(profile) {
-  const cur = readCurrent();
-  return isOpen(cur) && cur.profile === profile && Date.now() <= Date.parse(cur.deadline) && Number.isInteger(cur.screen?.port) ? cur : null;
+  const cur = readRecord(profile);
+  return isOpen(cur) && cur.profile === profile && live(cur) && Number.isInteger(cur.screen?.port) ? cur : null;
 }
 
 /** The open handoff a gate belongs to (its record's `gateId`), or null. */
 export function openHandoffOfGate(gateId) {
-  const cur = readCurrent();
-  return gateId && isOpen(cur) && cur.gateId === gateId && Date.now() <= Date.parse(cur.deadline) ? cur : null;
+  return (gateId && openRecords().find((record) => record.gateId === gateId && live(record))) || null;
 }
 
 const CONVERSATION = /^[A-Za-z0-9_-]{1,64}$/;
@@ -523,97 +520,142 @@ const CONVERSATION = /^[A-Za-z0-9_-]{1,64}$/;
  * handoff's, so nothing is pushed for it. The screen itself is reached by the signed-in session in the head, never by anything in this path.
  */
 export function handoffPathFor(gate) {
-  const cur = readCurrent();
-  if (!isOpen(cur) || !cur.gateId || cur.gateId !== gate?.id) return null;
+  const cur = gate?.id ? openRecords().find((record) => record.gateId === gate.id) : null;
+  if (!cur) return null;
   return appPath({ conversationId: CONVERSATION.test(String(cur.conversationId ?? "")) ? cur.conversationId : null, browser: cur.profile, control: true });
 }
 
 /**
- * Closes the open handoff on Vera's own say-so: he has told it in chat that he is done,
- * and the phone notification that would normally close it either has not been tapped or never
- * arrived. The browser panel's "I am done" closes through here too, with `requester: "person"`, and then only a handoff his own
- * tap opened. Only a handoff the `requester` asked for can be closed this way (a worker blocked on
- * its own handoff resumes when he answers, and must not be resumed by somebody else's word),
- * and `profile`, when given, must be the open one's: a client voice reaches only its own.
+ * Closes an open handoff on somebody's own say-so: the person told Vera in chat that they are done and the phone notification that
+ * would normally close it has not been tapped or never arrived, or they tapped Done. A handoff is closed only by the `requester` that
+ * asked for it (a worker blocked on its own resumes when the person answers, and must not be resumed by somebody else's word);
+ * `requester: "owner"` is the person at the head, who may end any handoff of theirs. `profile` names which one, and a client voice
+ * reaches only its own. With no profile it is the one the same conversation asked for; when that still leaves several, nothing is closed
+ * and the profiles are listed.
  *
- * Same order as `pollAndClose` and `reapHandoff`: the browser exposure is torn down first and
- * the record is marked last, because a record that is no longer `open` frees the slot, and a
- * new handoff on the same profile must not start while the old teardown is still running (it
+ * Same order as `pollAndClose` and `reapHandoffs`: the browser exposure is torn down first and
+ * the record is marked last, because a record that is no longer `open` frees the profile, and a
+ * new handoff on it must not start while the old teardown is still running (it
  * would stop the new link). A teardown that fails leaves the record open and says so, so the
  * link is never reported revoked while it is still up; the reaper retries at the deadline.
  * Marking precedes the gate resolution so `pollAndClose` stands down instead of announcing a
  * resolution nobody typed. Resolving the gate keeps it from sitting pending in the store forever; it
- * leaves the push in his notification centre, but the card behind it then says the question is answered.
+ * leaves the push in the notification centre, but the card behind it then says the question is answered.
  */
-export async function endHandoff({ profile = null, requester = "vera", caller } = {}) {
-  const cur = readCurrent();
-  if (!cur || cur.status !== "open") return { closed: false, reason: tenantText().s.noneOpen };
+export async function endHandoff({ profile = null, requester = "vera", caller, conversationId = null } = {}) {
   // Another person's handoff is answered as no handoff at all; no `caller` is the host itself.
-  if (caller && !ownsRecord(tenant(), caller, cur.userId)) return { closed: false, reason: tenantText().s.noneOpen };
-  const by = requester === "person" ? "the person" : "Vera";
-  if (cur.requestedBy !== requester) {
-    // The panel's person is told a fixed sentence: the raw requester (a worker's run id) and the deadline are not his to read.
+  const open = openRecords().filter((r) => (!profile || r.profile === profile) && (!caller || ownsRecord(tenant(), caller, r.userId)));
+  if (open.length === 0) return { closed: false, reason: profile ? tenantText().s.noneOpenOn(profile) : tenantText().s.noneOpen };
+  let mine = requester === "owner" ? open : open.filter((r) => r.requestedBy === requester);
+  if (mine.length === 0) {
+    // The panel's person is told a fixed sentence: the raw requester (a worker's run id) and the deadline are not theirs to read.
     if (requester === "person") return { closed: false, reason: "this handoff was not started from the panel" };
-    return { closed: false, reason: tenantText().s.notAssistants(cur.requestedBy, cur.deadline) };
+    return { closed: false, reason: open.map((r) => tenantText().s.notAssistants(r.profile, r.requestedBy, r.deadline)).join("; ") };
   }
-  if (profile && cur.profile !== profile) {
-    return { closed: false, reason: tenantText().s.otherProfile(cur.profile) };
+  if (mine.length > 1) {
+    const here = conversationId ? mine.filter((r) => r.conversationId === conversationId) : [];
+    if (here.length !== 1) return { closed: false, reason: tenantText().s.severalOpen((here.length ? here : mine).map((r) => r.profile).sort()) };
+    mine = here;
   }
+  const [cur] = mine;
+  const by = requester === "vera" ? "Vera" : requester === "person" || requester === "owner" ? "the person" : requester;
   try {
     await browserProfiles.handoffEnd({ profile: cur.profile });
   } catch (e) {
     log(`handoff ${cur.id}: handoff-end failed while closing (${e.message}); left open for the reaper`);
     return { closed: false, reason: tenantText().s.notRevoked(e.message, cur.deadline) };
   }
-  updateCurrent(cur.id, { status: "closed", resolvedAt: new Date().toISOString(), note: `closed by ${by}` });
-  if (cur.gateId) {
-    try {
-      await gateBroker.resolve({ gateId: cur.gateId, resolution: `closed by ${by}` });
-    } catch (e) {
-      log(`handoff ${cur.id}: gate resolve failed while closing (${e.message})`);
-    }
-  }
+  updateRecord(cur.profile, cur.id, { status: "closed", resolvedAt: new Date().toISOString(), note: `closed by ${by}` });
+  await resolveGate(cur, `closed by ${by}`);
   log(`handoff ${cur.id} (${cur.profile}) closed by ${by}`);
   return { closed: true, profile: cur.profile };
 }
 
-/**
- * Proactively closes a handoff nothing supports any more. Meant to be called on the escalation
- * service's own poll cadence (`server.mjs` already ticks every few seconds for `pollGates`;
- * this piggybacks rather than starting a second timer to watch one JSON file) so an expired or
- * orphaned handoff is torn down within seconds of becoming one, not only the next time
- * something happens to ask for a new one. Idempotent and cheap to call whether or not one is
- * open; safe to race against `pollAndClose` noticing the same thing first, since both read
- * `status` before acting and `updateCurrent` no-ops once the record has moved on.
- */
-export async function reapHandoff({ profiles = browserProfiles } = {}) {
-  const cur = readCurrent();
-  if (!isOpen(cur)) return null;
-  const expired = Date.now() > Date.parse(cur.deadline);
-  const ownerGone = ownerVisible(cur) && (!pidAlive(cur.pid) || ownerReplaced(cur));
-  if (!expired && !ownerGone) return null;
-  const why = expired ? `its deadline (${cur.deadline}) passed` : `its owner process ${cur.pid} is gone`;
+async function resolveGate({ id, gateId }, resolution) {
+  if (!gateId) return;
   try {
-    await profiles.handoffEnd({ profile: cur.profile });
+    await gateBroker.resolve({ gateId, resolution });
   } catch (e) {
-    // The link may still be up: keep the record open so the next tick retries, instead of
-    // reporting a revocation that did not happen (a restart pass must not free a live link).
-    log(`reap ${cur.id}: handoff-end failed (${e.message}); left open, retrying`);
-    return { id: cur.id, profile: cur.profile, why, revoked: false };
+    log(`handoff ${id}: gate resolve failed while closing (${e.message})`);
   }
-  updateCurrent(cur.id, {
-    status: expired ? HANDOFF_STATUS.EXPIRED : HANDOFF_STATUS.INTERRUPTED,
-    resolvedAt: new Date().toISOString(),
-    note: `closed by the reaper: ${why}`,
-  });
-  log(`reaped handoff ${cur.id} (${cur.profile}): ${why}`);
-  return { id: cur.id, profile: cur.profile, why, revoked: true };
 }
 
-/** For `veractl doctor`: the handoffs still holding the box's one slot, with how long. */
+// Handoff id -> when the reaper first saw its browser gone, or its question answered.
+const gone = new Map();
+const answered = new Map();
+
+/** Whether `condition` has held for `id` for the whole grace period, as far as successive ticks saw it. */
+function held(map, id, condition, now) {
+  if (!condition) {
+    map.delete(id);
+    return false;
+  }
+  if (!map.has(id)) map.set(id, now);
+  return now - map.get(id) >= GONE_GRACE_MS;
+}
+
+/** Why `record` must be closed now, or null. */
+async function staleReason(record, { profiles, gates, now }) {
+  if (now > Date.parse(record.deadline)) return { status: HANDOFF_STATUS.EXPIRED, why: `its deadline (${record.deadline}) passed` };
+  if (ownerVisible(record) && (!pidAlive(record.pid) || ownerReplaced(record))) return { status: HANDOFF_STATUS.INTERRUPTED, why: `its owner process ${record.pid} is gone` };
+  // Only once the screen is up: before that, the request that opens it is still at work.
+  if (record.screen && profiles.screenState) {
+    const state = await profiles.screenState({ profile: record.profile }).catch(() => "unknown");
+    if (held(gone, record.id, state === "stopped" || state === "closed", now)) return { status: HANDOFF_STATUS.INTERRUPTED, why: state === "stopped" ? "its browser stopped" : "its screen is shut" };
+  }
+  if (record.gateId) {
+    // A listing that fails says nothing about the question.
+    const listed = await gates.list({ gateId: record.gateId }).catch(() => null);
+    const pending = !listed || listed.enabled === false || listed.gates.some((g) => g.id === record.gateId && g.status === "pending");
+    if (held(answered, record.id, !pending, now)) return { status: HANDOFF_STATUS.CLOSED, why: "its question was answered" };
+  }
+  return null;
+}
+
+/**
+ * Proactively closes every handoff nothing supports any more. Meant to be called on the escalation
+ * service's own poll cadence (`server.mjs` already ticks every few seconds for `pollGates`;
+ * this piggybacks rather than starting a second timer). Idempotent and cheap to call whether or not one is
+ * open; safe to race against `pollAndClose` noticing the same thing first, since both read
+ * `status` before acting and `updateRecord` no-ops once the record has moved on.
+ * @returns {Promise<{ id: string, profile: string, why: string, revoked: boolean }[]>} what was closed, or could not be yet
+ */
+export async function reapHandoffs({ profiles = browserProfiles, gates = gateBroker, now = Date.now() } = {}) {
+  retireLegacyRecord(now);
+  const open = openRecords();
+  for (const map of [gone, answered]) for (const id of map.keys()) if (!open.some((r) => r.id === id)) map.delete(id);
+  const results = await Promise.all(open.map(async (cur) => {
+    const stale = await staleReason(cur, { profiles, gates, now });
+    if (!stale) return null;
+    const { status, why } = stale;
+    // The probes above take time: a record that moved on meanwhile is somebody else's to close.
+    const latest = readRecord(cur.profile);
+    if (!isOpen(latest) || latest.id !== cur.id) return null;
+    try {
+      await profiles.handoffEnd({ profile: cur.profile });
+    } catch (e) {
+      // The link may still be up: keep the record open so the next tick retries, instead of
+      // reporting a revocation that did not happen (a restart pass must not free a live link).
+      log(`reap ${cur.id}: handoff-end failed (${e.message}); left open, retrying`);
+      return { id: cur.id, profile: cur.profile, why, revoked: false };
+    }
+    updateRecord(cur.profile, cur.id, { status, resolvedAt: new Date().toISOString(), note: `closed by the reaper: ${why}` });
+    // A question nobody can act on any more must not stay on the phone as if it could.
+    if (why === "its browser stopped" || why === "its screen is shut") {
+      await resolveGate(cur, `closed: ${why}`);
+      // The poller stands down on a record closed by somebody else, so whoever was waiting learns it from here.
+      await announce({ text: chatStrings(tenantLocale()).handoffStopped(cur.profile), conversationId: cur.conversationId, userId: cur.userId ?? null });
+    }
+    log(`reaped handoff ${cur.id} (${cur.profile}): ${why}`);
+    return { id: cur.id, profile: cur.profile, why, revoked: true };
+  }));
+  return results.filter(Boolean);
+}
+
+/** For `veractl doctor`: the open handoffs, with how long. */
 export function listOpenHandoffs() {
   // An explicit list of fields: this is served unauthenticated on /health.
-  return openHandoffs(readCurrent()).map(({ id, profile, reason, requestedBy, requestedAt, deadline, status }) => ({ id, profile, reason, requestedBy, requestedAt, deadline, status }));
+  return openRecords().map(({ id, profile, reason, requestedBy, requestedAt, deadline, status }) => ({ id, profile, reason, requestedBy, requestedAt, deadline, status }));
 }
 
 /**
@@ -622,7 +664,7 @@ export function listOpenHandoffs() {
  * @returns {{ profile: string, key: string, kind: "approval", ttlMs: number }[]}
  */
 export function openHandoffHolds(everyMs) {
-  return openHandoffs(readCurrent()).map((h) => ({ profile: h.profile, key: `handoff-${h.id}`, kind: "approval", ttlMs: Math.max(0, Math.min(2 * everyMs, Date.parse(h.deadline) - Date.now())) }));
+  return openRecords().map((h) => ({ profile: h.profile, key: `handoff-${h.id}`, kind: "approval", ttlMs: Math.max(0, Math.min(2 * everyMs, Date.parse(h.deadline) - Date.now())) }));
 }
 
 // --- CLI: a small surface for proving each piece independently, the same role `browser-gate.mjs`'s own `main()` plays ---
@@ -661,9 +703,9 @@ if (process.argv[1] === THIS_FILE) {
       process.exit(1);
     });
   } else if (mode === "current") {
-    process.stdout.write(`${JSON.stringify(currentHandoff(), null, 2)}\n`);
+    process.stdout.write(`${JSON.stringify(currentHandoffs(), null, 2)}\n`);
   } else if (mode === "reap") {
-    reapHandoff()
+    reapHandoffs()
       .then((r) => process.stdout.write(`${JSON.stringify(r)}\n`))
       .catch((e) => {
         process.stderr.write(`${e.stack || e.message}\n`);

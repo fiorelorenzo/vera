@@ -1,4 +1,4 @@
-// `veractl doctor` row for screen handoffs still holding the box's one slot. An open
+// `veractl doctor` row for the screen handoffs that are open, one a profile at most. An open
 // handoff is a live, exposed browser: one that outlives its deadline or its owner is a finding.
 // Read from the escalation service's `/health` (`openHandoffs`), the same door
 // `checkEscalationGates` uses, so the CLI imports nothing from `src/services/escalation`.

@@ -36,7 +36,7 @@ If the browser mount offers `request_secret` and `fill_secret`, use them for a p
 
 Only a handoff you requested can be closed with `end_handoff`. One the owner started from the browser panel ("take control") is theirs and ends by their own "I am done", the deadline or their answer. One an agent holds closes by the owner's answer.
 
-Only one handoff is open at a time across the installation, shared with agents. A refusal names the reason: tell the owner, and do not retry in a loop.
+One handoff is open at a time on each profile, shared with agents; other profiles are unaffected. A refusal names the reason: tell the owner, and do not retry in a loop.
 
 ## From an agent
 

@@ -1,4 +1,4 @@
-// The lifecycle of the one handoff record (`current.json`, see handoff.mjs) as an
+// The lifecycle of a handoff record (one per browser profile, `handoff-lock.mjs`) as an
 // explicit, small state machine instead of status strings scattered across its writers.
 //
 //   open        the screen is exposed and nobody has closed it. Covers both "waiting for him to
@@ -11,7 +11,7 @@
 //               is left to wait for his answer; the link was revoked by whoever noticed.
 //
 // Only `open` is active. Every other state is terminal, and a terminal record is never moved
-// again, which is what `updateCurrent` in handoff.mjs already relied on implicitly.
+// again, which is what `updateRecord` in handoff.mjs already relied on implicitly.
 import { readFileSync, readlinkSync } from "node:fs";
 
 export const HANDOFF_STATUS = Object.freeze({
@@ -86,7 +86,7 @@ export function ownerReplaced(record, opts) {
   return !now || now.bootId !== record.owner.bootId || now.start !== record.owner.start;
 }
 
-/** The open handoffs, for `veractl doctor`: today the slot holds at most one. */
-export function openHandoffs(record) {
-  return isOpen(record) ? [record] : [];
+/** The open ones of these records: at most one a profile. */
+export function openHandoffs(records) {
+  return records.filter(isOpen);
 }
