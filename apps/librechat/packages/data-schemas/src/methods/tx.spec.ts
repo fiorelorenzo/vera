@@ -3400,6 +3400,27 @@ describe('Opus 5.5 pricing', () => {
   });
 });
 
+describe('Opus 5.6 and Sonnet 5.6 pricing', () => {
+  /* Anthropic's pricing page, 2026-12-21: the same rates as 5.5, no long-context tier. */
+  it.each([
+    ['claude-opus-5-6', 4, 20, 5, 0.2],
+    ['claude-opus-5.6', 4, 20, 5, 0.2],
+    ['anthropic/claude-opus-5-6', 4, 20, 5, 0.2],
+    ['global.anthropic.claude-opus-5-6', 4, 20, 5, 0.2],
+    ['claude-sonnet-5-6', 2, 10, 2.5, 0.1],
+    ['claude-sonnet-5.6', 2, 10, 2.5, 0.1],
+    ['anthropic/claude-sonnet-5-6', 2, 10, 2.5, 0.1],
+    ['global.anthropic.claude-sonnet-5-6', 2, 10, 2.5, 0.1],
+  ])('prices %s at its own rates, not the 5.0 row', (model, prompt, completion, write, read) => {
+    for (const inputTokenCount of [1000, 200000, 1000000]) {
+      expect(getMultiplier({ model, tokenType: 'prompt', inputTokenCount })).toBe(prompt);
+      expect(getMultiplier({ model, tokenType: 'completion', inputTokenCount })).toBe(completion);
+      expect(getCacheMultiplier({ model, cacheType: 'write', inputTokenCount })).toBe(write);
+      expect(getCacheMultiplier({ model, cacheType: 'read', inputTokenCount })).toBe(read);
+    }
+  });
+});
+
 describe('Haiku 5.5 pricing', () => {
   const models = [
     'claude-haiku-5-5',
