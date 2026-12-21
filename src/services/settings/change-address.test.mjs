@@ -233,3 +233,28 @@ test("a dry run judges the change as it would and writes nothing", async (t) => 
   await s.settings.changeAddress(MANAGER, { email: SUE.email, newEmail: NEW });
   assert.deepEqual(await s.settings.changeAddress(MANAGER, { email: SUE.email, newEmail: NEW, dryRun: true }), { dryRun: true, unchanged: true, userIds: [SUE.userId] }, "once moved, a repeat is a no-op that still names the account");
 });
+
+test("the address of the account the syncs sign in with is not a place to move to either", async (t) => {
+  const { s } = await setup(t);
+  mkdirSync(join(s.clients, "homebase"), { recursive: true });
+  writeFileSync(join(s.clients, "homebase", "librechat-login"), "email: vera-sync@example.test\npass: not-a-real-password\n");
+  await rejects(s.settings.changeAddress(MANAGER, { email: SUE.email, newEmail: "vera-sync@example.test", dryRun: true }), { status: 409, code: "taken" });
+});
+
+test("an address the tenant schema would refuse is refused before anything else, and a dry-run refusal is audited", async (t) => {
+  const { s } = await setup(t);
+  await rejects(s.settings.changeAddress(MANAGER, { email: SUE.email, newEmail: "susan@localhost", dryRun: true }), { status: 400 });
+  await rejects(s.settings.changeAddress(MANAGER, { email: SUE.email, newEmail: "sid@example.com", dryRun: true }), { status: 409, code: "taken" });
+  const entries = s.audit.list({ limit: 20 }).filter((e) => e.action === "access.change_address");
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].outcome, "refused");
+  assert.equal(entries[0].detail.code, "taken");
+});
+
+test("the new address stays in the History subject however long the old one is", async (t) => {
+  const { s } = await setup(t);
+  await s.settings.changeAddress(MANAGER, { email: SUE.email, newEmail: "a-very-long-address-that-fills-the-subject-line-by-itself@example.org" });
+  const subject = git(s.dir, "log", "-1", "--format=%s").trim();
+  assert.ok(subject.length <= 100);
+  assert.match(subject, /fills-the-subject-line-by-itself@example\.org$/);
+});

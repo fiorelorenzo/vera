@@ -169,8 +169,12 @@ describe('changing a person’s address', () => {
     expect(await emailOf(sue)).toBe('sue@example.com');
   });
 
-  it('needs no rename when the provider already gave the account the new address: only the file was left', async () => {
+  it('needs no rename when the provider already gave the account the new address and the file ties it to the person: only the file was left', async () => {
     const sue = await person('susan@example.org');
+    askSettings.mockImplementation(async ({ dryRun }) => ({
+      ok: true,
+      data: { dryRun, unchanged: false, userIds: [String(sue._id)] },
+    }));
     const done = await changeAddress.change({
       actor: actor('pat@example.com'),
       email: 'sue@example.com',
@@ -180,6 +184,42 @@ describe('changing a person’s address', () => {
     expect(updates).toEqual([]);
     expect(askSettings).toHaveBeenCalledTimes(2);
   });
+
+  it('refuses an address held by an account the file does not tie to the person', async () => {
+    await person('susan@example.org');
+    const done = await changeAddress.change({
+      actor: actor('pat@example.com'),
+      email: 'sue@example.com',
+      newEmail: 'susan@example.org',
+    });
+    expect(done).toEqual({ ok: false, status: 409, code: 'taken' });
+    expect(askSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['the service cannot be reached', { ok: false, status: 502, code: 'settings_unreachable' }],
+    [
+      'the service fails after it may have committed',
+      { ok: false, status: 500, code: 'settings_failed' },
+    ],
+    ['the service answers without a code', { ok: false, status: 409 }],
+  ])(
+    'leaves the account on the new address when %s, so asking again settles it',
+    async (_label, answer) => {
+      const sue = await person('sue@example.com');
+      askSettings.mockImplementation(async ({ dryRun }) =>
+        dryRun ? { ok: true, data: { dryRun: true, unchanged: false, userIds: [] } } : answer,
+      );
+      const done = await changeAddress.change({
+        actor: actor('pat@example.com'),
+        email: 'sue@example.com',
+        newEmail: 'susan@example.org',
+      });
+      expect(done.ok).toBe(false);
+      expect(updates).toEqual(['susan@example.org']);
+      expect(await emailOf(sue)).toBe('susan@example.org');
+    },
+  );
 
   it('on a repeat, renames the account only when the file ties that very account to the person', async () => {
     const stranger = await person('sue@example.com');

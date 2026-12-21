@@ -154,7 +154,7 @@ describe('changing a person’s address', () => {
     type('Susan@Example.org');
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(screen.getByText('sue@example.com will be known as susan@example.org.')).toBeTruthy();
-    expect(screen.getByText(/keep their role and everything that is theirs/)).toBeTruthy();
+    expect(screen.getByText(/keep their role and what is theirs/)).toBeTruthy();
     expect(screen.getByText(/has no Undo/)).toBeTruthy();
     // The member's slot is a render field: the assistant restarts for about a minute, and the button says so.
     expect(screen.getByText(/restarts the assistant for about a minute/)).toBeTruthy();
@@ -249,5 +249,41 @@ describe('where an address is written, and what the head answered', () => {
     expect(changeAddressProblemKey('something-new')).toBe(
       'com_tenant_settings_people_address_error_failed',
     );
+  });
+});
+
+describe('what the dialog says about sign-in and plan accounts', () => {
+  const dialog = (auth: Record<string, string>) =>
+    render(
+      wrap(
+        <ChangeAddressDialog
+          open
+          onClose={jest.fn()}
+          email="sue@example.com"
+          roleName="Support"
+          config={{ ...config, auth }}
+          schema={schema}
+          onJob={jest.fn()}
+        />,
+      ),
+    );
+
+  it('tells the person to change the address at the provider first under company sign-in, and only then', () => {
+    dialog({ kind: 'oidc' });
+    expect(screen.getByText(/change their address there first, then here/)).toBeTruthy();
+  });
+
+  it('says nothing about the provider under email sign-in', () => {
+    dialog({ kind: 'email-only' });
+    expect(screen.queryByText(/change their address there first/)).toBeNull();
+  });
+
+  it('says that plan accounts given by address are not moved', () => {
+    dialog({ kind: 'email-only' });
+    fireEvent.change(screen.getByLabelText('New address'), {
+      target: { value: 'susan@example.org' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByText(/plan accounts given to them by address are not moved/)).toBeTruthy();
   });
 });

@@ -4,7 +4,7 @@
 // the old one: the person is a member now, and their voices, browser profiles and connectors (owned by the old address) and the push routing of their inbox sender
 // are no longer theirs. What ties the account to the old address is the one id the file does keep: `inbox.senders[].userId` (and `access.ownerUserId` for the
 // owner), with the address that sender was written for. The row names each such account, the address the file knows them by and what it holds, so an administrator
-// finds them before the person reports a missing voice. Read-only: People's "Change address" is the repair.
+// finds them before the person reports a missing voice. Read-only, and a warning: a rename at the provider must not roll back an update or fail every apply. People's "Change address" is the repair.
 //
 // An unlisted account with nothing tied to another address is not reported: a member of a domain, or someone whose access ended, is not a rename.
 import { join } from "node:path";
@@ -50,16 +50,10 @@ export function strandedAccounts(tenant, accounts) {
 
 const phrase = (label, names) => (names.length > 0 ? `${label} ${names.join(", ")}` : null);
 
-/** One sentence for a stranded account: who, by which address the file knows them, and what they hold. */
-export function describeStranded(person) {
-  const holds = [phrase("voices", person.voices), phrase("servers (browser profiles, connectors)", person.servers), phrase("keys", person.secrets), phrase("push routing through the inbox sender", person.senders)].filter(Boolean);
-  return `${person.email} (the file knows them as ${person.was.join(" and ")}${person.owner ? ", the owner" : ""}) holds ${holds.join("; ") || "nothing else"}`;
-}
-
 /**
  * @param {object} tenant a loaded tenant
  * @param {{ clientsDir?: string, base?: string, fetchImpl?: typeof fetch, accounts?: Array<{ id: string, email: string }> }} [deps] `accounts`: the head's accounts, when the caller has them
- * @returns {Promise<{ name: string, status: "pass"|"fail"|"skipped", reason?: string }>}
+ * @returns {Promise<{ name: string, status: "pass"|"warn"|"skipped", reason?: string }>}
  */
 export async function checkPeopleAddresses(tenant, { clientsDir = installClientsDir(), base = "http://127.0.0.1:3080", fetchImpl = fetch, accounts } = {}) {
   let list = accounts;
@@ -72,7 +66,8 @@ export async function checkPeopleAddresses(tenant, { clientsDir = installClients
     }
   }
   const stranded = strandedAccounts(tenant, list);
-  if (stranded.length === 0) return { name: NAME, status: "pass", reason: "every account that holds personal things is listed by its address" };
-  const people = stranded.map(describeStranded).join("; ");
-  return { name: NAME, status: "fail", reason: `${stranded.length === 1 ? "an account was" : `${stranded.length} accounts were`} renamed at the provider and not in the file: ${people}. They are members now and have lost these. Change the address in Settings, People and roles, on their row` };
+  if (stranded.length === 0) return { name: NAME, status: "pass", reason: "no account is known to have been renamed at the provider (only people tied to the file by an inbox sender or access.ownerUserId can be told)" };
+  // Counts only: a doctor report is job output that anyone who reads settings may see, so it names no person, address or voice. People and roles shows whose.
+  const total = (key) => stranded.reduce((sum, person) => sum + person[key].length, 0);
+  return { name: NAME, status: "warn", reason: `${stranded.length} account${stranded.length === 1 ? " was" : "s were"} renamed at the provider and not in the file: ${stranded.length === 1 ? "they are a member" : "they are members"} now and have lost ${total("voices")} voice${total("voices") === 1 ? "" : "s"}, ${total("servers")} server${total("servers") === 1 ? "" : "s"} (browser profiles, connectors), ${total("secrets")} key${total("secrets") === 1 ? "" : "s"} and ${total("senders")} push route${total("senders") === 1 ? "" : "s"} between them. Change the address in Settings, People and roles, on the person's row` };
 }

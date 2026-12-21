@@ -136,6 +136,9 @@ export function ChangeAddressDialog({
               ? t('com_tenant_settings_people_address_current', { email, role: roleName })
               : t('com_tenant_settings_people_address_current_owner', { email })}
           </p>
+          {config.auth?.kind === 'oidc' ? (
+            <Callout tone="info">{t('com_tenant_settings_people_address_oidc')}</Callout>
+          ) : null}
           <FormRow
             label={t('com_tenant_settings_people_address_new_label')}
             help={t('com_tenant_settings_people_address_new_help')}
@@ -165,6 +168,7 @@ export function ChangeAddressDialog({
           </p>
           <ul className="text-text-secondary list-disc space-y-1 pl-5 text-sm">
             <li>{t('com_tenant_settings_people_address_effect_keeps')}</li>
+            <li>{t('com_tenant_settings_people_address_effect_plans')}</li>
             <li>{t('com_tenant_settings_people_address_effect_signin')}</li>
             <li>{t('com_tenant_settings_people_address_effect_noundo')}</li>
           </ul>

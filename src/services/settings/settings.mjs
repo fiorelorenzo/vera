@@ -18,7 +18,7 @@ import { existsSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { LIBRECHAT_OWN_TOOLS, loadToolCosts } from "../../shared/tool-cost.mjs";
-import { OIDC_CREDENTIAL_REFS, parseTenantText } from "../../tenant/tenant.mjs";
+import { OIDC_CREDENTIAL_REFS, isTenantEmail, parseTenantText } from "../../tenant/tenant.mjs";
 import { checkOpenIdConfig } from "../../cli/lib/doctor-openid.mjs";
 import { CAPABILITY, CLASS_ORDER, annotateSchema } from "./fields.mjs";
 import { ChangeError, IMAGE_FILE, TEXT_FILE, isInstallServer, prepareChange } from "./changes.mjs";
@@ -35,6 +35,7 @@ import { describeChange, languageOf, say, subjectFor } from "./text.mjs";
 import { accessOf, normalizeEmail, ownerEmail } from "../../tenant/capabilities.mjs";
 import { isNamed, moveOps, slotsOf } from "../../tenant/address-slots.mjs";
 import { StoreError } from "./store.mjs";
+import { pathToString } from "./ops.mjs";
 import { createBrowsers } from "./browsers.mjs";
 import { createConnectorTest } from "./connector-test.mjs";
 import { catalog as shippedCatalog } from "./connector-catalog/index.mjs";
@@ -897,10 +898,10 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
     need(caller, cur.tenant, CAPABILITY.users, action);
     const from = normalizeEmail(body.email);
     const to = normalizeEmail(body.newEmail);
-    const address = /^[^\s@]{1,64}@[^\s@]{1,255}$/;
-    if (!address.test(from) || !address.test(to)) throw new ChangeError("send the person's address as `email` and the new one as `newEmail`", { code: "invalid", status: 400 });
+    // The schema's own rule, so an address the file would refuse is refused here, before the head renames an account to it.
+    if (!isTenantEmail(from) || !isTenantEmail(to)) throw new ChangeError("send the person's address as `email` and the new one as `newEmail`", { code: "invalid", status: 400 });
     if (from === to) throw new ChangeError("that is the address they already have", { code: "same_address", status: 422 });
-    // A refusal is audited by `change`, with its code, as every refused change is.
+    // A refusal of the real change is audited by `change`, with its code; a dry run does not go through it, so it is audited below.
     const refuseWith = (message, code, status) => new ChangeError(message, { code, status });
     const idsOf = (config, email) => [...new Set([...(config.inbox?.senders ?? []).filter((sender) => normalizeEmail(sender.email) === email).map((sender) => sender.userId), ...(normalizeEmail(config.access?.owner) === email && config.access?.ownerUserId ? [config.access.ownerUserId] : [])].filter(Boolean).map(String))];
     let userIds = [];
@@ -915,8 +916,11 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
         throw refuseWith("the file names no one with that address", "not_listed", 409);
       }
       if (isNamed(now.config, to)) throw refuseWith("that address already belongs to someone else on this installation", "taken", 409);
-      // The account the installation's own syncs sign in with is known to them by its address, kept in a login file on the host (with email sign-in it is the first administrator's).
-      if (normalizeEmail(readLogin(loginFileOf(credentialRootFor(now.tenant, installClientsDir(env))))?.email) === from) throw refuseWith("this is the account the installation's own syncs sign in with, and its address is kept in a login file on the host: the operator changes it there, with the account's own sign-in", "sync_account", 409);
+      // The account the installation's own syncs sign in with is known to them by its address, kept in a login file on the host (with email sign-in it is the first administrator's):
+      // neither moves away from it nor onto it.
+      const syncEmail = normalizeEmail(readLogin(loginFileOf(credentialRootFor(now.tenant, installClientsDir(env))))?.email);
+      if (syncEmail === to) throw refuseWith("that is the address of the account the installation's own syncs sign in with", "taken", 409);
+      if (syncEmail === from) throw refuseWith("this is the account the installation's own syncs sign in with, and its address is kept in a login file on the host: the operator changes it there, with the account's own sign-in", "sync_account", 409);
       const mine = accessOf(now.tenant, caller.email);
       if (mine.kind !== "admin") {
         if (from === ownerEmail(now.tenant)) throw refuseWith("only an administrator changes the owner's address", "forbidden", 403);
@@ -928,20 +932,38 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
       return moveOps(now.config, from, to);
     };
     // The records of the browser profiles this service made are the broker's too (`browser-profiles.json`): they move with the file, once it is known to be valid and
-    // before it is committed, and are given back when the commit does not happen.
+    // before it is committed, and are given back only when the commit did not happen.
     let records = null;
-    const guard = () => {
-      if (moves) records = browsers.reassignOwner(from, to);
+    const guard = (_cur, verdict) => {
+      // This change is trusted (the caller holds `users.manage`, not the capability of each path it touches, and a voice or a key of another person is not theirs to edit),
+      // which is only sound because it does one thing: it replaces the address in the slots that held it, and every one of those items stays its owner's. Nothing else
+      // may change, so a path outside the slots is refused rather than trusted.
+      const allowed = new Set(moveOps(_cur.config, from, to).map((op) => pathToString(op.path)));
+      const stray = verdict.paths.filter((path) => !allowed.has(pathToString(path)));
+      if (stray.length > 0) throw new ChangeError("changing an address changes the places that name it and nothing else", { code: "forbidden", status: 403 });
+      if (moves) {
+        records = browsers.reassignOwner(from, to);
+      }
     };
     if (body.dryRun === true) {
-      const ops = plan(cur);
-      return { dryRun: true, unchanged: ops.length === 0, userIds };
+      try {
+        const ops = plan(cur);
+        return { dryRun: true, unchanged: ops.length === 0, userIds };
+      } catch (err) {
+        if (err instanceof ChangeError) audit.record({ actor: caller, action, outcome: err.code === "forbidden" ? "denied" : "refused", detail: { code: err.code, dryRun: true } });
+        throw err;
+      }
     }
+    // The new address stays visible in History whatever the length of the old one.
+    const overflow = Math.max(0, say(languageOf(cur.tenant), "address_changed", { from, to }).length - 100);
+    const subject = say(languageOf(cur.tenant), "address_changed", { from: overflow > 0 ? `${from.slice(0, Math.max(6, from.length - overflow - 1))}…` : from, to }).slice(0, 100);
+    const before = await store.head();
     let result;
     try {
-      result = await change(caller, {}, { internal: { action, plan, guard, kind: "access", subject: say(languageOf(cur.tenant), "address_changed", { from, to }).slice(0, 100) } });
+      result = await change(caller, {}, { internal: { action, plan, guard, kind: "access", subject } });
     } catch (err) {
-      records?.undo();
+      // Given back only when nothing was committed: a failure after the commit leaves the file on the new address, and the records must stay with it.
+      if ((await store.head()) === before) records?.undo();
       throw err;
     }
     return { ...result, userIds };

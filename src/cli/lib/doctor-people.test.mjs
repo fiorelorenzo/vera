@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { applyOps } from "../../services/settings/ops.mjs";
 import { moveOps } from "../../tenant/address-slots.mjs";
 import { parseTenantText } from "../../tenant/tenant.mjs";
-import { checkPeopleAddresses, describeStranded, strandedAccounts } from "./doctor-people.mjs";
+import { checkPeopleAddresses, strandedAccounts } from "./doctor-people.mjs";
 import { parse as parseYaml } from "yaml";
 
 const FIXTURE = fileURLToPath(new URL("../../tenant/tenant.homebase.fixture.yaml", import.meta.url));
@@ -30,16 +30,16 @@ const accounts = (email) => [
   { id: "000000000000000000000003", email: "someone@example.com" },
 ];
 
-test("a person renamed only at the provider is named with what they hold, and the doctor row fails", async () => {
+test("a person renamed only at the provider is found with what they hold, and the doctor row warns with counts only", async () => {
   const tenant = load(text);
   const found = strandedAccounts(tenant, accounts("susan@example.org"));
   assert.deepEqual(found.map((p) => [p.email, p.was, p.voices, p.servers, p.senders]), [["susan@example.org", ["sue@example.com"], ["sue-notes"], ["browser-studio"], ["sue"]]]);
-  assert.match(describeStranded(found[0]), /^susan@example\.org \(the file knows them as sue@example\.com\) holds voices sue-notes; servers .*browser-studio; push routing through the inbox sender sue$/);
   const row = await checkPeopleAddresses(tenant, { accounts: accounts("susan@example.org") });
   assert.equal(row.name, "people-addresses");
-  assert.equal(row.status, "fail");
-  assert.match(row.reason, /susan@example\.org .*sue-notes/);
-  assert.match(row.reason, /Change the address in Settings/);
+  assert.equal(row.status, "warn", "a warning: it must not fail an apply");
+  assert.match(row.reason, /^1 account was renamed at the provider and not in the file: they are a member now and have lost 1 voice, 1 server .* 0 keys and 1 push route between them\. Change the address in Settings/);
+  // The report is job output readable with settings.read: no address, person or voice is named in it.
+  assert.doesNotMatch(row.reason, /susan|sue|notes|browser-studio|example/);
 });
 
 test("once the address is moved in the file the row passes, and it never named the unlisted accounts that hold nothing", async () => {
@@ -74,8 +74,8 @@ test("the row reads the head's accounts as the sync account and is skipped, not 
       return { ok: true, status: 200, json: async () => ({ users: accounts("susan@example.org").map((a) => ({ id: a.id, email: a.email, provider: "openid" })), total: 3 }) };
     };
     const row = await checkPeopleAddresses(tenant, { clientsDir: dir, base: "http://head", fetchImpl });
-    assert.equal(row.status, "fail");
-    assert.match(row.reason, /susan@example\.org/);
+    assert.equal(row.status, "warn");
+    assert.match(row.reason, /^1 account was renamed/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

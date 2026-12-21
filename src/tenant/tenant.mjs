@@ -59,6 +59,9 @@ const nonEmpty = () => z.string().min(1);
 
 // An email address that is trimmed and lower-cased once it is valid. A value that is not one never reaches the transform, and zod 3 then stopped the checks
 // of every object around it (they read the cleaned value: a voice's owner against its servers' owners): `abort` is how zod 4 says the same.
+/** Whether `value` is an address the tenant file accepts for a person (the rule every `emailAddress` field applies). */
+export const isTenantEmail = (value) => typeof value === "string" && z.string().email().safeParse(value.trim()).success;
+
 const emailAddress = (message) => z.string().email({ error: message, abort: true }).transform((value) => value.trim().toLowerCase());
 
 // A record whose keys are the members of `keys`, each optional. A key outside the list is refused at the key, naming the list, as it always was

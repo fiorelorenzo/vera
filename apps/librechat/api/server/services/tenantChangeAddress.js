@@ -79,11 +79,15 @@ function createChangeAddress(deps) {
     if (!judged.ok) {
       return failure(judged.status, judged.code ?? 'settings_failed');
     }
+    const tied = (judged.data.userIds ?? []).map(String);
+    // An account that already holds the new address while the person has none is theirs only when the file ties that very account to them (the provider renamed it);
+    // any other account holding it is someone else's.
+    if (!account && taken && !tied.includes(String(taken._id))) {
+      return failure(409, 'taken');
+    }
     const person = account ?? taken;
     const userId = person ? String(person._id) : null;
-    const rename =
-      account != null &&
-      (judged.data.unchanged !== true || (judged.data.userIds ?? []).map(String).includes(userId));
+    const rename = account != null && (judged.data.unchanged !== true || tied.includes(userId));
     if (rename) {
       try {
         await methods.updateUser(userId, { email: to }, {}, { preserveExpiresAt: true });
@@ -97,7 +101,11 @@ function createChangeAddress(deps) {
 
     const asked = await askSettings({ actor, email: from, newEmail: to });
     if (!asked.ok) {
-      if (rename) {
+      // Only a refusal that carries a code (a 4xx the service chose to give) proves nothing was changed. A network error, a timeout or a 5xx may have come after the commit:
+      // the account stays on the new address, which is where the file is or will be, and asking again settles it.
+      const definitive =
+        asked.status >= 400 && asked.status < 500 && typeof asked.code === 'string';
+      if (rename && definitive) {
         try {
           await methods.updateUser(userId, { email: from }, {}, { preserveExpiresAt: true });
         } catch (error) {
@@ -108,7 +116,7 @@ function createChangeAddress(deps) {
           return failure(asked.status, 'account_not_restored');
         }
       }
-      return failure(asked.status, asked.code ?? 'settings_failed');
+      return failure(asked.status, asked.code ?? 'settings_unreachable');
     }
     const settings = asked.data;
 
