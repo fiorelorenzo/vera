@@ -11,6 +11,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "./lib/args.mjs";
 import { runApply } from "./lib/apply.mjs";
+import { runSyncRoles, runUp } from "./lib/up.mjs";
 import { runConfig } from "./lib/config.mjs";
 import { fakeExecutor } from "../services/settings/test-support.mjs";
 
@@ -118,4 +119,28 @@ test("an import that is not a valid tenant is refused before anything is written
   await assert.rejects(runConfig({ tenant: "homebase", subcommand: "import", file: bad }, collect().log), /escalation/);
   await assert.rejects(runConfig({ tenant: "homebase", subcommand: "import", file: join(dir, "missing.yaml") }, collect().log), /could not be read/);
   assert.equal(readFileSync(join(tenantDir, "tenant.yaml"), "utf8"), before);
+});
+
+test("up converges the roles after the agents sync and before doctor; apply asks for them once", async (t) => {
+  scratch(t);
+  const up = collect();
+  await runUp({ repoRoot: "/repo", tenant: "homebase", compose: "/tmp/compose.yml", dryRun: true }, up.log);
+  const at = (re) => up.lines.findIndex((l) => re.test(l));
+  assert.ok(at(/sync --write/) < at(/sync-roles\.mjs --write/) && at(/sync-roles\.mjs --write/) < at(/doctor --tenant/));
+  const render = collect();
+  await runApply({ repoRoot: "/repo", tenant: "homebase", class: "render", roles: true, dryRun: true }, render.log);
+  assert.equal(render.lines.filter((l) => /sync-roles/.test(l)).length, 0, "up already runs the role sync");
+  const skip = collect();
+  await runApply({ repoRoot: "/repo", tenant: "homebase", class: "render", roles: true, skipSync: true, dryRun: true }, skip.log);
+  assert.equal(skip.lines.filter((l) => /sync-roles/.test(l)).length, 1);
+});
+
+test("runSyncRoles fails with the script's exit status and runs it against the tenant directory", () => {
+  const calls = [];
+  const spawn = (cmd, args, opts) => (calls.push({ args, env: opts.env }), { status: 3 });
+  assert.throws(() => runSyncRoles({ tenantDir: "/t/home" }, () => {}, spawn), /sync-roles\.mjs exited 3/);
+  assert.match(calls[0].args[0], /render\/sync-roles\.mjs$/);
+  assert.deepEqual(calls[0].args.slice(1), ["--write"]);
+  assert.equal(calls[0].env.VERA_TENANT_DIR, "/t/home");
+  assert.doesNotThrow(() => runSyncRoles({ tenantDir: "/t" }, () => {}, () => ({ status: 0 })));
 });

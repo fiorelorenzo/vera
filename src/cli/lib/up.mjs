@@ -10,7 +10,8 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { CliError } from "./errors.mjs";
 import { defaultOutDir, runRender } from "./render.mjs";
 import { runSync } from "./sync.mjs";
@@ -28,6 +29,15 @@ import { clientsDir as installClientsDir } from "../../tenant/install.mjs";
 import { DOOR_SERVICE } from "../../install/update/plan.mjs";
 import { SWITCH_CONTAINER } from "../../install/update/head-switch.mjs";
 import { planRoll, rollHead } from "./head-roll.mjs";
+
+const SYNC_ROLES_PATH = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "render", "sync-roles.mjs");
+
+/** Converges the head's roles and their members onto the tenant file (`src/render/sync-roles.mjs --write`); the head has to be up. Shared by `runUp` and `veractl apply --roles`. */
+export function runSyncRoles({ tenantDir }, log = console.log, spawn = spawnSync) {
+  log("running: node src/render/sync-roles.mjs --write");
+  const result = spawn(process.execPath, [SYNC_ROLES_PATH, "--write"], { stdio: "inherit", env: { ...process.env, VERA_TENANT_DIR: tenantDir } });
+  if (result.status !== 0) throw new CliError(`sync-roles.mjs exited ${result.status ?? "abnormally"}`, { exitCode: 1 });
+}
 
 // `/health` answers 200 on this LibreChat; `/api/health` is a 404 (measured at the first real `up`).
 const HEALTH_URL = "http://127.0.0.1:3080/health";
@@ -111,7 +121,7 @@ async function waitForHealth(url, timeoutMs) {
  *   caller syncs later, after it restarted the services a sync reads tools from (the Settings service's render plan restarts them between the two)
  * @param {(line: string) => void} [log]
  */
-export async function runUp({ repoRoot, tenant: tenantId, compose: composeArg, dryRun = false, doctor = true, sync = true }, log = console.log) {
+export async function runUp({ repoRoot, tenant: tenantId, compose: composeArg, dryRun = false, doctor = true, sync = true }, log = console.log, { syncRoles = runSyncRoles } = {}) {
   const { tenant, tenantDir } = resolveTenant(tenantId);
   const compose = composeFileFor({ repoRoot, compose: composeArg });
   const outDir = defaultOutDir(tenantId);
@@ -126,6 +136,7 @@ export async function runUp({ repoRoot, tenant: tenantId, compose: composeArg, d
     if (sync) {
       log(`[dry-run] sync --write --tenant ${tenantId}`);
       log(`[dry-run] docker compose ... restart api, then wait for ${HEALTH_URL} again`);
+      log(`[dry-run] node src/render/sync-roles.mjs --write (VERA_TENANT_DIR=${tenantDir})`);
     }
     if (sync && doctor) log(`[dry-run] doctor --tenant ${tenantId} --compose ${compose}`);
     return { exitCode: 0 };
@@ -157,6 +168,9 @@ export async function runUp({ repoRoot, tenant: tenantId, compose: composeArg, d
   if (syncResult.exitCode !== 0) throw new CliError(`sync-agents.mjs exited ${syncResult.exitCode}`, { exitCode: 1 });
 
   await restartHead({ repoRoot, tenantId, compose }, log);
+
+  // The head's roles follow the tenant file on every update, not only when a role is changed in Settings: a release that adds a permission bit reaches the roles here.
+  syncRoles({ tenantDir }, log);
 
   await bindOwnerIfNeeded({ tenant, tenantDir }, log);
   await refuseLeftoverAccounts({ tenant });
