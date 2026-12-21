@@ -17,6 +17,11 @@ export interface SharedLinkAccessDeps {
   mongoose: typeof import('mongoose');
   aclService?: AccessControlService;
   findActiveSharedLink?: ShareMethods['findActiveSharedLink'];
+  /**
+   * Product patch: whether the link's owner may still have it served, asked for every view and answered under the share's own tenant. A link whose
+   * owner's access ended, or whose owner no longer holds the grant to share, answers 404 as a link that does not exist. Omitted: always served.
+   */
+  isOwnerServing?: (ownerId: string | undefined) => Promise<boolean>;
 }
 
 function isAutoMigrateEnabled(): boolean {
@@ -91,6 +96,11 @@ export function createSharedLinkAccessMiddleware(deps: SharedLinkAccessDeps) {
     };
 
     await runWithTenant(async () => {
+      if (deps.isOwnerServing && !(await deps.isOwnerServing(rawShare.user))) {
+        res.status(404).json({ message: 'Shared link not found' });
+        return;
+      }
+
       const isLegacy = 'isPublic' in rawShare;
 
       if (isLegacy) {
@@ -119,13 +129,14 @@ export function createSharedLinkAccessMiddleware(deps: SharedLinkAccessDeps) {
       }
 
       if (!user) {
-        res.status(401).json({ message: 'Authentication required' });
+        // Product patch: not 401, which would tell anyone who asks that this link exists (upstream answers 401 here).
+        res.status(404).json({ message: 'Shared link not found' });
         return;
       }
 
       const userId = user.id ?? user._id?.toString();
       if (!userId) {
-        res.status(401).json({ message: 'Authentication required' });
+        res.status(404).json({ message: 'Shared link not found' });
         return;
       }
 

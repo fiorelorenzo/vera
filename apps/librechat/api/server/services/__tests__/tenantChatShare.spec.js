@@ -1,5 +1,5 @@
 const { AccessRoleIds, PrincipalType, ResourceType } = require('librechat-data-provider');
-const { rosterSearch, guardSharedLinkAccess } = require('../tenantChatShare');
+const { rosterSearch, createGuardSharedLinkAccess, isOwnerServing } = require('../tenantChatShare');
 const access = require('../tenantAccess');
 
 const TENANT = {
@@ -53,7 +53,16 @@ const group = (name) => ({
 });
 
 describe('rosterSearch', () => {
-  const found = [user('a'.repeat(24), 'Ann'), user('d'.repeat(24), 'Gone'), group('company')];
+  const found = [
+    user('a'.repeat(24), 'Ann', {
+      email: 'ann@example.com',
+      avatar: 'https://x/y.png',
+      username: 'ann',
+      role: 'USER',
+    }),
+    user('d'.repeat(24), 'Gone'),
+    group('company'),
+  ];
   const search = jest.fn(async (_q, _limit, types) =>
     found.filter((p) => (types ?? []).includes(p.type)),
   );
@@ -70,6 +79,14 @@ describe('rosterSearch', () => {
 
     expect(search).toHaveBeenCalledWith('zzz', 10, [PrincipalType.USER]);
     expect(names(results)).toEqual(['Ann']);
+    expect(Object.keys(results[0]).sort()).toEqual([
+      'email',
+      'id',
+      'idOnTheSource',
+      'name',
+      'source',
+      'type',
+    ]);
     expect(findUsers).toHaveBeenCalledWith(
       { _id: { $in: ['a'.repeat(24), 'd'.repeat(24)] }, accessEndedAt: { $ne: null } },
       '_id',
@@ -101,25 +118,31 @@ describe('rosterSearch', () => {
 });
 
 describe('guardSharedLinkAccess', () => {
-  const run = (who, body, resourceType = ResourceType.SHARED_LINK) => {
+  const ended = new Set();
+  const guard = createGuardSharedLinkAccess({
+    findUsers: async (filter) =>
+      filter._id.$in.filter((id) => ended.has(id)).map((_id) => ({ _id })),
+  });
+  beforeEach(() => ended.clear());
+  const run = async (who, body, resourceType = ResourceType.SHARED_LINK) => {
     const req = { user: who, params: { resourceType, resourceId: 'link-1' }, body };
     const res = { status: jest.fn(() => res), json: jest.fn(() => res) };
     const next = jest.fn();
-    guardSharedLinkAccess(req, res, next);
+    await guard(req, res, next);
     return { res, next };
   };
   const viewer = (principal) => ({ ...principal, accessRoleId: VIEWER });
 
-  it('lets a person who holds sharing grant a colleague and a role of the file the viewer’s access', () => {
-    const { next } = run(ann, {
+  it('lets a person who holds sharing grant a colleague and a role of the file the viewer’s access', async () => {
+    const { next } = await run(ann, {
       updated: [viewer(user('b'.repeat(24), 'Bob')), viewer(role('support')), viewer(role('USER'))],
       removed: [role('sales')],
     });
     expect(next).toHaveBeenCalledTimes(1);
   });
 
-  it('refuses a role that does not hold sharing, with the capability named', () => {
-    const { res, next } = run(bob, { updated: [] });
+  it('refuses a role that does not hold sharing, with the capability named', async () => {
+    const { res, next } = await run(bob, { updated: [] });
     expect(next).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(403);
     expect(res.json).toHaveBeenCalledWith({
@@ -141,19 +164,41 @@ describe('guardSharedLinkAccess', () => {
       },
     ],
     ['a public link', { updated: [], public: true, publicAccessRoleId: VIEWER }],
-  ])('refuses %s', (_label, body) => {
-    const { res, next } = run(owner, body);
+  ])('refuses %s', async (_label, body) => {
+    const { res, next } = await run(owner, body);
     expect(next).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(400);
     expect(res.json.mock.calls[0][0].code).toBe('OUTSIDE_ROSTER');
   });
 
-  it('does not touch another resource, or a head with no tenant layer', () => {
-    expect(
-      run(bob, { updated: [viewer(group('company'))] }, ResourceType.AGENT).next,
-    ).toHaveBeenCalled();
+  it('does not touch another resource, or a head with no tenant layer', async () => {
+    const other = await run(bob, { updated: [viewer(group('company'))] }, ResourceType.AGENT);
+    expect(other.next).toHaveBeenCalled();
     delete process.env.TENANT_ACCESS;
-    expect(run(bob, { updated: [viewer(group('company'))] }).next).toHaveBeenCalled();
+    expect((await run(bob, { updated: [viewer(group('company'))] })).next).toHaveBeenCalled();
+  });
+});
+
+describe('isOwnerServing', () => {
+  const find = (doc) => ({ findOwner: async () => doc });
+
+  it('serves the links of an owner whose access stands and whose role holds sharing', async () => {
+    expect(await isOwnerServing('x', find({ email: 'ann@example.com' }))).toBe(true);
+    expect(await isOwnerServing('x', find({ email: 'owner@example.com' }))).toBe(true);
+  });
+
+  it('stops serving them when the owner’s access ended, or their role no longer holds sharing, or they are gone', async () => {
+    expect(
+      await isOwnerServing('x', find({ email: 'ann@example.com', accessEndedAt: new Date() })),
+    ).toBe(false);
+    expect(await isOwnerServing('x', find({ email: 'bob@example.com' }))).toBe(false);
+    expect(await isOwnerServing('x', find(null))).toBe(false);
+    expect(await isOwnerServing(undefined, find({ email: 'ann@example.com' }))).toBe(false);
+  });
+
+  it('serves everything on a head with no tenant layer', async () => {
+    delete process.env.TENANT_ACCESS;
+    expect(await isOwnerServing('x', find(null))).toBe(true);
   });
 });
 

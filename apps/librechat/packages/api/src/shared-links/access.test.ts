@@ -251,7 +251,7 @@ describe('canAccessSharedLink', () => {
   });
 
   describe('private links', () => {
-    test('returns 401 for unauthenticated user', async () => {
+    test('returns 404, as for a link that does not exist, for an anonymous visitor of a link that is not public', async () => {
       const link = await createTestLink();
 
       const req = createReq({ params: { shareId: link.shareId } });
@@ -259,7 +259,7 @@ describe('canAccessSharedLink', () => {
       const next = jest.fn();
       await canAccessSharedLink(req, res, next as unknown as NextFunction);
 
-      expect(res._status).toBe(401);
+      expect(res._status).toBe(404);
       expect(next).not.toHaveBeenCalled();
     });
 
@@ -376,7 +376,39 @@ describe('canAccessSharedLink', () => {
       expect(after.status).toBe(404);
     });
 
-    test('is never public: with no public grant an anonymous visitor is asked to sign in, and nothing opens for them', async () => {
+    test('stops serving the links of an owner whose access ended or who no longer holds the grant, and serves them again when it is back', async () => {
+      let serving = true;
+      const gated = createSharedLinkAccessMiddleware({
+        mongoose,
+        aclService,
+        isOwnerServing: async (ownerId) => ownerId === userId.toString() && serving,
+      });
+      const link = await createTestLink();
+      const colleague = new Types.ObjectId();
+      await grantUserViewer(link._id, colleague);
+      const view = async () => {
+        mockPrincipalsWithRole(colleague);
+        const res = createRes();
+        const next = jest.fn();
+        await gated(
+          createReq({
+            params: { shareId: idOf(link) },
+            user: { id: colleague.toString(), _id: colleague, role: 'USER' },
+          }),
+          res,
+          next as unknown as NextFunction,
+        );
+        return { status: res._status, opened: next.mock.calls.length === 1 };
+      };
+
+      expect(await view()).toMatchObject({ opened: true });
+      serving = false;
+      expect(await view()).toEqual({ status: 404, opened: false });
+      serving = true;
+      expect(await view()).toMatchObject({ opened: true });
+    });
+
+    test('is never public: with no public grant an anonymous visitor gets what a link that does not exist gets, and nothing opens for them', async () => {
       const link = await createTestLink();
       await grantUserViewer(link._id, new Types.ObjectId());
       const res = createRes();
@@ -386,7 +418,7 @@ describe('canAccessSharedLink', () => {
         res,
         next as unknown as NextFunction,
       );
-      expect(res._status).toBe(401);
+      expect(res._status).toBe(404);
       expect(next).not.toHaveBeenCalled();
     });
   });
