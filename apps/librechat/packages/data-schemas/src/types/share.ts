@@ -109,6 +109,8 @@ export interface SharedLinksResult {
     title: string;
     createdAt: Date;
     conversationId: string;
+    /** When the link stops working, if it expires. */
+    expiredAt?: Date;
   }>;
   nextCursor?: Date | string;
   hasNextPage: boolean;
@@ -152,6 +154,8 @@ export interface GetShareLinkResult {
   shareId: string | null;
   targetMessageId?: string;
   snapshotFiles?: boolean;
+  /** When the link stops working, if it expires. */
+  expiredAt?: Date;
   success: boolean;
 }
 

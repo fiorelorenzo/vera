@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml, stringify } from "yaml";
-import { renderPermissions, planRole, planMember, buildPlan } from "./sync-roles.mjs";
+import { renderPermissions, planRole, planMember, planAdmin, buildPlan } from "./sync-roles.mjs";
 import { loadTenant } from "../tenant/tenant.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -109,6 +109,22 @@ test("SKILLS.CREATE follows the skills.create capability, not the section", () =
   assert.equal(planMember(several, { permissions: { SKILLS: { USE: true, CREATE: true } } })[0]?.permissions.SKILLS.CREATE, false, "the built-in member role is converged too");
 });
 
+test("SHARED_LINKS follows the sharing capability: a role without it cannot make a link, one with it can, and nobody gets a public one", () => {
+  const without = renderPermissions(role({}), T);
+  assert.deepEqual(without.SHARED_LINKS, { CREATE: false, SHARE: false, SHARE_PUBLIC: false });
+  const held = renderPermissions(role({ grants: ["sharing"] }), T);
+  assert.deepEqual(held.SHARED_LINKS, { CREATE: true, SHARE: true, SHARE_PUBLIC: false }, "the capability turns the link and who may open it on, never the public bit");
+  assert.deepEqual(held.PEOPLE_PICKER, { VIEW_USERS: true, VIEW_GROUPS: false, VIEW_ROLES: true }, "choosing people and roles needs the picker, groups never");
+  assert.deepEqual(without.PEOPLE_PICKER, { VIEW_USERS: false, VIEW_GROUPS: false, VIEW_ROLES: false });
+  assert.equal(renderPermissions(role({ capabilities: { SHARED_LINKS: ["CREATE"] } }), T).SHARED_LINKS.CREATE, true, "a raw bit named by hand still holds");
+  const several = tenantOf({ member: { grants: ["sharing"] } });
+  assert.deepEqual(planMember(several, { permissions: { SHARED_LINKS: { CREATE: false, SHARE: false, SHARE_PUBLIC: false } } })[0]?.permissions.SHARED_LINKS, { CREATE: true, SHARE: true, SHARE_PUBLIC: false }, "the built-in member role follows it too");
+  assert.deepEqual(planAdmin(null), []);
+  const [step] = planAdmin({ permissions: { SHARED_LINKS: { CREATE: false, SHARE: false, SHARE_PUBLIC: false } } });
+  assert.deepEqual([step.role, step.permissions], ["ADMIN", { SHARED_LINKS: { CREATE: true, SHARE: true, SHARE_PUBLIC: false } }], "an administrator holds every capability");
+  assert.deepEqual(planAdmin({ permissions: { SHARED_LINKS: { CREATE: true, SHARE: true, SHARE_PUBLIC: false } } }), [], "a converged ADMIN document plans nothing");
+});
+
 test("the model's own web search follows the websearch connector: a role that lists connectors without it has the bit off, the member role too", () => {
   const several = { ...tenantOf(), access: { agents: "central", member: { connectors: ["hindsight"] } } };
   assert.equal(renderPermissions(role({ connectors: ["hindsight", "websearch"] }), several).WEB_SEARCH.USE, true);
@@ -138,7 +154,7 @@ test("central closes the builder and the marketplace whatever a role names; pers
 });
 
 test("the USER document is converged only on the bits the member's sections touch, and nothing when it already holds them", () => {
-  const seeded = { permissions: { AGENTS: { USE: true, CREATE: false }, SKILLS: { USE: true, CREATE: false }, SCHEDULES: { USE: true, CREATE: true }, MCP_SERVERS: { USE: true }, MEMORIES: { USE: true, CREATE: true, UPDATE: true, READ: true }, WEB_SEARCH: { USE: true } } };
+  const seeded = { permissions: { AGENTS: { USE: true, CREATE: false }, SKILLS: { USE: true, CREATE: false }, SCHEDULES: { USE: true, CREATE: true }, MCP_SERVERS: { USE: true }, MEMORIES: { USE: true, CREATE: true, UPDATE: true, READ: true }, WEB_SEARCH: { USE: true }, SHARED_LINKS: { CREATE: false, SHARE: false, SHARE_PUBLIC: false }, PEOPLE_PICKER: { VIEW_USERS: false, VIEW_GROUPS: false, VIEW_ROLES: false } } };
   assert.deepEqual(planMember(T, seeded), [], "a tenant that names no sections changes nothing on a seeded head");
   assert.deepEqual(planMember(T, null), [], "no USER document yet: nothing to converge");
   const narrow = tenantOf({ member: { sections: ["skills"] } });
@@ -149,7 +165,7 @@ test("the USER document is converged only on the bits the member's sections touc
   assert.deepEqual(step.permissions.MCP_SERVERS, { USE: true }, "the connections section hides the panel, never the voices' tools");
   assert.deepEqual(step.permissions.SKILLS, { USE: true, CREATE: false }, "the member role holds no skills.create");
   assert.deepEqual(step.permissions.AGENTS, { USE: true, CREATE: false });
-  assert.deepEqual(Object.keys(step.permissions).sort(), ["AGENTS", "MCP_SERVERS", "MEMORIES", "SCHEDULES", "SKILLS", "WEB_SEARCH"], "no other type of the document is written");
+  assert.deepEqual(Object.keys(step.permissions).sort(), ["AGENTS", "MCP_SERVERS", "MEMORIES", "PEOPLE_PICKER", "SCHEDULES", "SHARED_LINKS", "SKILLS", "WEB_SEARCH"], "no other type of the document is written");
   assert.equal(step.permissions.MEMORIES.READ, false, "a member with no memory section has no memory of the head's own");
   const personal = tenantOf({ agents: "personal", member: { sections: ["agents"] } });
   assert.equal(planMember(personal, seeded)[0].permissions.AGENTS.CREATE, true);
@@ -291,7 +307,7 @@ test("an undeclared member of a declared role is removed; the syncing account is
 });
 
 test("buildPlan converges the USER document on the member's sections and leaves a default tenant's seeded one alone", async () => {
-  const seeded = { AGENTS: { USE: true, CREATE: false }, SKILLS: { USE: true, CREATE: false }, SCHEDULES: { USE: true, CREATE: true }, MCP_SERVERS: { USE: true }, WEB_SEARCH: { USE: true }, MEMORIES: { USE: true, CREATE: true, UPDATE: true, READ: true } };
+  const seeded = { AGENTS: { USE: true, CREATE: false }, SKILLS: { USE: true, CREATE: false }, SCHEDULES: { USE: true, CREATE: true }, MCP_SERVERS: { USE: true }, WEB_SEARCH: { USE: true }, MEMORIES: { USE: true, CREATE: true, UPDATE: true, READ: true }, SHARED_LINKS: { CREATE: false, SHARE: false, SHARE_PUBLIC: false }, PEOPLE_PICKER: { VIEW_USERS: false, VIEW_GROUPS: false, VIEW_ROLES: false } };
   const plain = tenantWith([]);
   const quiet = await stubLibreChat({ roles: { USER: { permissions: seeded } }, grants: {}, members: {}, users: new Map() });
   try {

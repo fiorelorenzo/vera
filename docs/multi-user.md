@@ -64,6 +64,7 @@ A role edited in the file applies to the next call, and nothing the head signs c
 | `connectors.add_supported` | add a connector from the catalog of supported services |
 | `connectors.add_custom` | add a connector by its address |
 | `browsers.add` | make a new, empty browser profile (using it is `browser.use`) |
+| `sharing` | share one of one's own chats, read only, with chosen colleagues or a role of the installation ("Chats shared with colleagues" below); off for the built-in member role, on for administrators |
 | `secrets.write` | name a key a connected machine may read, say which machines and which person may, and set its value; reading a key needs the grant on the key, never this capability |
 
 Some grants hold others, so no installation loses anything when a capability is split out: `settings.write` holds `connectors.add_supported`, `connectors.add_custom` and `browsers.add`; `browser.use` holds `browsers.add`. The rule is `IMPLIED` in `src/tenant/capabilities.mjs`, and the head carries the same table (a spec compares the two). In the Settings area, People and roles shows such a switch ticked and fixed, naming the grant that holds it.
@@ -150,6 +151,15 @@ Both are services of the installation that keep a person's documents, so both re
 **Artifacts.** The id (the directory name) is global, so a publish over an id another person holds is a 409 `exists` whatever `replace` says, which tells the second person only that the id is taken. A sweep a person asks for reaches only their own artifacts; the service's own hourly sweep reaches everyone's. A ticket to open an artifact is a bearer value for one slug for an hour and is not bound to the person: a slug closed and published again by someone else inside that hour is open to the holder of the old ticket.
 
 **Pages.** The 500-page and 64 MiB caps count the caller's own pages, so one person filling theirs never refuses another and no refusal says how much another person holds.
+
+### Chats shared with colleagues
+
+A person whose role holds `sharing` shares one of their own chats from its menu (Share). The dialog is the artifacts' General access dialog in its words: a search for people and roles, the list of who was added, the one General access line (only people and roles added), a preview of what they will see, a switch for the attached files, the date the copy stops working, and buttons to copy the link, update the copy, stop sharing and save.
+
+- **What is shared is a copy.** The head's shared link (a snapshot of the chat at the moment of sharing or of the last update, read only): the people it is shared with see the messages and the tool results, the attached files only if the sharer ticked them (off by default), and can neither write in the chat nor change it (the shared page's Continue makes a chat of their own from the copy, and the original stays as it was). Updating the copy replaces it with the chat as it is now; who may open it does not change.
+- **Who can open it.** The sharer, the people and the head roles they added, and nobody else: a signed-in person with no grant gets "not found", the answer for a link that never existed, so a link's existence cannot be learned by guessing; a visitor who is not signed in is asked to sign in. Stopping the sharing deletes the link and its grants, and access ends with it. A role is one of `USER` (everyone in no declared role), `ADMIN` (the administrators) or a role the tenant file declares: the people picker offers only the installation's own accounts, whose access has not ended, and those roles, never a group, a directory such as Entra, or a link anyone can open (`api/server/services/tenantChatShare.js`, and the write of the access list refuses anything else whoever sends it).
+- **How long.** Every link stops working `sharing.expiryDays` days after it was made or last updated (30 unless the tenant sets it, `docs/tenants.md`), whether or not the chat itself expires. A person's own links, with the day each stops working and a way to revoke it, are under Settings, Data controls, Shared links.
+- **Where the grant lives.** The role's `sharing` capability is written into the head's SHARED_LINKS bits (CREATE and SHARE) and the people picker's users and roles by `sync-roles` (`src/tenant/sections.mjs`), the way `skills.create` is written into SKILLS.CREATE, and the head's own routes check the capability too (`requireSharing`), so the window before a sync, or a head that re-seeds a role document, never gives sharing to a role without it. The public bit (SHARE_PUBLIC) is never written true: public links, and guests from outside, are separate decisions (`docs/decisions.md`, "Chats are shared inside the installation").
 
 ## Adding a person with a link
 

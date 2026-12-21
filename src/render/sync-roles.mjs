@@ -73,7 +73,7 @@ import { loadTenant, PERMISSION_CAPABILITIES, SYSTEM_CAPABILITIES } from "../ten
 import { librechatLoginFile, tenantDir } from "../tenant/tenant-dir.mjs";
 import { headSession, headSessionFile } from "../tenant/head-session.mjs";
 import { agentMode, ownerEmail } from "../tenant/capabilities.mjs";
-import { sectionPermissions } from "../tenant/sections.mjs";
+import { sectionPermissions, adminPermissions } from "../tenant/sections.mjs";
 
 const BASE = process.env.LIBRECHAT_URL ?? "http://127.0.0.1:3080";
 const WRITE = process.argv.includes("--write");
@@ -147,6 +147,16 @@ export function planMember(tenant, existing) {
   if (!existing) return [];
   const permissions = sectionPermissions(tenant, tenant.access?.member ?? {});
   return permissionsMatch(existing.permissions, permissions) ? [] : [{ action: "patch-permissions", role: "USER", permissions }];
+}
+
+/**
+ * The step that converges the head's ADMIN document on the bits that follow a capability (`adminPermissions`). The document is seeded from `interface`
+ * at the head's first start and is otherwise left to the head, so only those bits are written. Pure; exported for tests.
+ */
+export function planAdmin(existing) {
+  if (!existing) return [];
+  const permissions = adminPermissions();
+  return permissionsMatch(existing.permissions, permissions) ? [] : [{ action: "patch-permissions", role: "ADMIN", permissions }];
 }
 
 // --- API plumbing -------------------------------------------------------------------------
@@ -272,6 +282,7 @@ export async function buildPlan(tenant, base, token, selfEmail = null) {
     }
   }
   steps.push(...planMember(tenant, await readRole(base, token, "USER")));
+  steps.push(...planAdmin(await readRole(base, token, "ADMIN")));
   return { steps, warnings };
 }
 

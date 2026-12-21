@@ -58,6 +58,7 @@ const optionalShareFileAuth = require('~/server/middleware/optionalShareFileAuth
 const optionalJwtAuth = require('~/server/middleware/optionalJwtAuth');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
 const { getHeldCapabilities } = require('~/server/middleware/roles/capabilities');
+const { tenantActive, requireSharing, shareExpiryDays } = require('~/server/services/tenantAccess');
 const configMiddleware = require('~/server/middleware/config/app');
 const { getAppConfig } = require('~/server/services/Config/app');
 const router = express.Router();
@@ -114,7 +115,24 @@ const checkSharedLinksAccess = generateCheckAccess({
   getRoleByName,
 });
 
-const resolveSharedLinkExpiration = (req, conversationId) =>
+/**
+ * TENANT-ONLY: with the tenant layer active a link's lifetime is the installation's (`sharing.expiryDays`, 30 days unless set), stamped on
+ * every link whether or not the chat itself expires, and a conversation that is gone is still `undefined`, which is a 404 as upstream.
+ */
+const DAY_MS = 24 * 60 * 60 * 1000;
+const resolveTenantExpiration = async (req, conversationId) => {
+  const convo = await findShareConversationRetention(req.user.id, conversationId);
+  return convo ? new Date(Date.now() + shareExpiryDays() * DAY_MS) : undefined;
+};
+
+/**
+ * TENANT-ONLY: whether a link carries the chat's files. Upstream shares them unless the sharer unticks the box; here nothing but
+ * an explicit `true` does, so a file leaves the chat only when the person chose it.
+ */
+const wantsFiles = (requested, config) =>
+  isFileSnapshotEnabled(config) && (tenantActive() ? requested === true : requested !== false);
+
+const resolveUpstreamExpiration = (req, conversationId) =>
   getSharedLinkExpiration(
     { req, conversationId },
     {
@@ -123,6 +141,11 @@ const resolveSharedLinkExpiration = (req, conversationId) =>
       logger,
     },
   );
+
+const resolveSharedLinkExpiration = (req, conversationId) =>
+  tenantActive()
+    ? resolveTenantExpiration(req, conversationId)
+    : resolveUpstreamExpiration(req, conversationId);
 
 /**
  * Shared messages
@@ -620,6 +643,7 @@ router.get('/link/:conversationId', requireJwtAuth, async (req, res) => {
       shareId: share.shareId,
       targetMessageId: share.targetMessageId,
       snapshotFiles: share.snapshotFiles,
+      expiredAt: share.expiredAt,
       conversationId: req.params.conversationId,
     });
   } catch (error) {
@@ -631,6 +655,7 @@ router.get('/link/:conversationId', requireJwtAuth, async (req, res) => {
 router.post(
   '/:conversationId',
   requireJwtAuth,
+  requireSharing,
   configMiddleware,
   checkSharedLinksAccess,
   async (req, res) => {
@@ -653,10 +678,10 @@ router.post(
 
       const role = await getRoleByName(req.user.role);
       const sharedLinksPerms = role?.permissions?.[PermissionTypes.SHARED_LINKS] || {};
-      const grantPublic = sharedLinksPerms[Permissions.SHARE_PUBLIC] === true;
-      // Per-link opt-out: snapshot only when the feature is enabled AND the user
-      // did not uncheck "share files" (body flag absent defaults to enabled).
-      const snapshotFiles = isFileSnapshotEnabled(req.config) && requestedSnapshotFiles !== false;
+      // TENANT-ONLY: a link is never public from the start here; who opens it is chosen after, from the people and roles of the installation.
+      const grantPublic = !tenantActive() && sharedLinksPerms[Permissions.SHARE_PUBLIC] === true;
+      // Snapshot only when the feature is enabled AND the sharer asked for files (`wantsFiles`).
+      const snapshotFiles = wantsFiles(requestedSnapshotFiles, req.config);
       const contentPreflight = createShareContentPreflight(req.config?.filters, {
         onTraversalFailure: reportLocatorTraversalFailure,
         snapshotFiles,
@@ -699,6 +724,7 @@ router.post(
 router.patch(
   '/:shareId',
   requireJwtAuth,
+  requireSharing,
   configMiddleware,
   checkSharedLinksAccess,
   async (req, res) => {
@@ -723,7 +749,7 @@ router.patch(
         return res.status(404).end();
       }
 
-      const snapshotFiles = isFileSnapshotEnabled(req.config) && requestedSnapshotFiles !== false;
+      const snapshotFiles = wantsFiles(requestedSnapshotFiles, req.config);
       const contentPreflight = createShareContentPreflight(req.config?.filters, {
         onTraversalFailure: reportLocatorTraversalFailure,
         snapshotFiles,

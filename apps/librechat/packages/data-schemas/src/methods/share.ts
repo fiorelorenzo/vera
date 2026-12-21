@@ -1273,6 +1273,7 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
           title: link?.title || 'Untitled',
           createdAt: link.createdAt || new Date(),
           conversationId: link.conversationId,
+          ...(link.expiredAt ? { expiredAt: link.expiredAt } : {}),
         })),
         nextCursor,
         hasNextPage,
@@ -1501,12 +1502,13 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
         user,
         ...activeExpirationFilter<t.ISharedLink>(),
       })
-        .select('shareId targetMessageId snapshotFiles _id')
+        .select('shareId targetMessageId snapshotFiles expiredAt _id')
         .sort({ updatedAt: -1 })
         .lean()) as {
         shareId?: string;
         targetMessageId?: string;
         snapshotFiles?: boolean;
+        expiredAt?: Date;
         _id?: import('mongoose').Types.ObjectId;
       } | null;
 
@@ -1519,6 +1521,7 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
         shareId: share.shareId || null,
         targetMessageId: share.targetMessageId,
         snapshotFiles: share.snapshotFiles,
+        ...(share.expiredAt ? { expiredAt: share.expiredAt } : {}),
         success: true,
       };
     } catch (error) {

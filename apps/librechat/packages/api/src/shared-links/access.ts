@@ -141,7 +141,9 @@ export function createSharedLinkAccessMiddleware(deps: SharedLinkAccessDeps) {
       });
 
       if (!hasAccess) {
-        res.status(403).end();
+        // Product patch: a signed-in person with no grant gets what a link that never existed gets, so a link's existence is not
+        // learned by guessing ids (upstream answers 403 here).
+        res.status(404).json({ message: 'Shared link not found' });
         return;
       }
 

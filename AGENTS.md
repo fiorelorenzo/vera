@@ -333,7 +333,7 @@ browser service and the watcher; no service reads a user id from a body, a query
 browser question, a push subscription, a watch, a memory bank, a browser profile, a page and an artifact belongs to the user it was made for
 (`src/tenant/scope.mjs`: a record with no stamp belongs to `access.owner`, which is the whole migration), and a record that is
 not yours is "not found". What a person may do is the role they hold in the tenant file (`src/tenant/capabilities.mjs`:
-`settings.read`, `settings.write`, `credentials.write`, `users.manage`, `browser.use`, `skills.create`, `connectors.add_supported`, `connectors.add_custom`, `browsers.add`, `secrets.write` (the first three additions held by `settings.write`, `browsers.add` by `browser.use`), plus the voices and
+`settings.read`, `settings.write`, `credentials.write`, `users.manage`, `browser.use`, `skills.create`, `connectors.add_supported`, `connectors.add_custom`, `browsers.add`, `secrets.write`, `sharing` (the first three additions held by `settings.write`, `browsers.add` by `browser.use`; `sharing` shares one's own chats with colleagues, read only, `docs/multi-user.md`), plus the voices and
 connectors a role gets); the role is read from the file by email, never from what the head sends.
 
 **Subscriptions are a pool of accounts given to people (`docs/servers/subscription-proxy.md`).**

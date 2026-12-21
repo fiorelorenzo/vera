@@ -48,6 +48,8 @@ const {
   canPickVoice,
   can,
   tenantActive,
+  canShareChats,
+  shareExpiryDays,
 } = require('~/server/services/tenantAccess');
 const { modelChoicesOf, modelLabelsOf } = require('~/server/services/tenantModel');
 const { isMemoryBrowserConfigured } = require('~/server/services/memoryBrowser');
@@ -371,6 +373,8 @@ router.get('/', async function (req, res) {
       ...getConversationTitleCapabilities(appConfig?.interfaceConfig),
       conversationListLimits,
       sharedLinksSnapshotFilesEnabled: sharedLinksEnabled && isFileSnapshotEnabled(appConfig),
+      /* Product patch: how many days a link to a shared chat stays open, said in the share dialog (absent without the tenant layer, where links follow the chat's own retention). */
+      ...(sharedLinksEnabled && tenantActive() ? { sharedLinksExpiryDays: shareExpiryDays() } : {}),
       socialLogins: appConfig?.registration?.socialLogins ?? defaultSocialLogins,
       projects: appConfig?.projects,
       interface: withSafePolicyLinks(appConfig?.interfaceConfig),
@@ -462,6 +466,11 @@ router.get('/', async function (req, res) {
        */
       browserPanelEnabled:
         process.env.TENANT_BROWSER_PANEL === 'true' && can(req.user, 'browser.use'),
+      /**
+       * TENANT-ONLY: whether this person's role holds `sharing`, so the chat menu offers Share only to them even in the window before the role
+       * sync has written the head's SHARED_LINKS bits. Every route that makes a link answers 403 without it.
+       */
+      canShareChats: canShareChats(req.user),
     };
 
     /** TENANT-ONLY: the root voice's face (its palette entry and the lines the tenant wrote for it), when the tenant has it on. */

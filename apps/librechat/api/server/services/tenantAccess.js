@@ -35,6 +35,7 @@ const CAPABILITIES = Object.freeze([
   'connectors.add_custom',
   'browsers.add',
   'secrets.write',
+  'sharing',
 ]);
 /** What a grant holds besides itself (`IMPLIED` in `src/tenant/capabilities.mjs`). */
 const IMPLIED = Object.freeze({
@@ -387,6 +388,49 @@ function canCreateSkills(user) {
 }
 
 /**
+ * Whether `user` may share one of their own chats: the `sharing` capability of their role (off for the built-in member role until a
+ * role grants it, on for the owner and the admin role). Fails closed when `TENANT_ACCESS` is set but unreadable; with it unset
+ * (plain upstream) the head's own role bits decide alone, as upstream does.
+ */
+function canShareChats(user) {
+  return !tenantActive() || can(user, 'sharing');
+}
+
+/**
+ * Express middleware for a route that makes or changes a shared link (behind the session auth): 403 for a person whose role does
+ * not hold `sharing`, with the capability named. The role's SHARED_LINKS bits are written from the same capability by the role sync,
+ * so this is the check that still holds in the window before a sync, or after the head re-seeds its role documents.
+ */
+function requireSharing(req, res, next) {
+  if (canShareChats(req.user)) {
+    return next();
+  }
+  return res.status(403).json({ code: 'CAPABILITY_NOT_GRANTED', capability: 'sharing' });
+}
+
+/** How many days a link to a shared chat stays open (`sharing.expiryDays`, rendered as `TENANT_SHARE_EXPIRY_DAYS`): 1 to 365, 30 when unset or unreadable. */
+function shareExpiryDays() {
+  const days = Number(process.env.TENANT_SHARE_EXPIRY_DAYS);
+  return Number.isInteger(days) && days >= 1 && days <= 365 ? days : 30;
+}
+
+/**
+ * The head role names a chat may be shared with: the built-in member role (`USER`), the administrators (`ADMIN`) and every role the
+ * tenant file declares, nothing the head holds besides (`sync-roles` keeps the head's role documents to exactly these).
+ * @returns {Set<string>}
+ */
+function sharableRoleNames() {
+  const names = new Set(['USER', 'ADMIN']);
+  const roles = Array.isArray(tenantAccess()?.roles) ? tenantAccess().roles : [];
+  for (const role of roles) {
+    if (role.admin !== true && typeof role.name === 'string' && role.name !== '') {
+      names.add(role.name);
+    }
+  }
+  return names;
+}
+
+/**
  * Whether `user` is the author of the database skill `skill` (a personal skill). A personal skill is resolved and
  * readable by its author alone, whatever role anyone else holds, an administrator included: the ACL that lets a
  * skill be shared, or made public, does not widen it.
@@ -545,6 +589,10 @@ module.exports = {
   canCreateSkills,
   ownsPersonalSkill,
   requireSkillCreate,
+  canShareChats,
+  requireSharing,
+  shareExpiryDays,
+  sharableRoleNames,
   ownsRecord,
   bankOf,
   rosterRoleOf,

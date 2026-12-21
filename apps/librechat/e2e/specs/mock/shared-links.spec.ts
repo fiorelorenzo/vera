@@ -1,8 +1,11 @@
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Browser, Locator, Page, Response } from '@playwright/test';
 import { MongoClient } from 'mongodb';
 import type { Collection, ObjectId } from 'mongodb';
+import type { User } from '../../types';
+import cleanupUser from '../../setup/cleanupUser';
 import { applyRuntimeEnv } from '../../setup/runtimeEnv';
+import { getSecondaryE2EUser } from '../../setup/users.mock';
 import {
   MOCK_ENDPOINTS,
   NEW_CHAT_PATH,
@@ -19,6 +22,7 @@ type SharedLinkDoc = {
   messages?: ObjectId[];
   shareId: string;
   isPublic?: boolean;
+  expiredAt?: Date;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -41,20 +45,28 @@ type UploadFixture = {
   buffer: Buffer;
 };
 
-type PublicSharedFile = {
+type SharedFile = {
   file_id?: string;
   filename?: string;
   filepath?: string;
 };
 
-type PublicSharedPayload = {
+type SharedPayload = {
   messages?: Array<{
-    files?: PublicSharedFile[];
-    attachments?: PublicSharedFile[];
+    files?: SharedFile[];
+    attachments?: SharedFile[];
   }>;
 };
 
+const DAY_MS = 24 * 60 * 60 * 1000;
 const randomSuffix = () => `${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+
+/** The installation's owner is the signed-in e2e user; these two are plain members, which hold no `sharing` grant. */
+const STRANGER: User = {
+  email: 'testuser-c@example.com',
+  name: 'Test User C',
+  password: 'securepassword789',
+};
 
 async function uploadProviderFile(page: Page, fixture: UploadFixture) {
   await page.getByRole('button', { name: 'Attach and tools' }).click();
@@ -78,22 +90,16 @@ async function uploadProviderFile(page: Page, fixture: UploadFixture) {
   expect(uploadResponse.ok()).toBeTruthy();
 }
 
-async function openPublicSharedLink(
-  page: Page,
-  pathname: string,
-  shareId: string,
-): Promise<PublicSharedPayload> {
-  const payloadResponsePromise = page.waitForResponse(
+/** Opens the shared page and answers what the head said about it. */
+async function openShared(page: Page, shareId: string): Promise<Response> {
+  const answered = page.waitForResponse(
     (response) =>
       response.request().method() === 'GET' &&
-      new URL(response.url()).pathname === `/api/share/${shareId}` &&
-      response.status() === 200,
+      new URL(response.url()).pathname === `/api/share/${shareId}`,
     { timeout: 30000 },
   );
-  await page.goto(pathname, { timeout: 10000 });
-  const payloadResponse = await payloadResponsePromise;
-  expect(payloadResponse.ok()).toBeTruthy();
-  return (await payloadResponse.json()) as PublicSharedPayload;
+  await page.goto(`/share/${shareId}`, { timeout: 10000 });
+  return answered;
 }
 
 async function connectToE2EDb() {
@@ -125,13 +131,195 @@ async function waitForSharedLink(
   throw new Error(`Timed out waiting for persisted shared link ${shareId}`);
 }
 
-test.describe('shared links', () => {
-  test('manages a shared-link snapshot and preserves legacy public links through runtime migration', async ({
+async function registerMember(page: Page, user: User) {
+  await cleanupUser(user);
+  const registered = await page.request.post('/api/auth/register', {
+    data: {
+      email: user.email,
+      name: user.name,
+      password: user.password,
+      confirm_password: user.password,
+    },
+  });
+  expect(registered.ok()).toBeTruthy();
+}
+
+/** A plain member of the installation, signed in a browser of their own. */
+async function memberPage(browser: Browser, baseURL: string, user: User): Promise<Page> {
+  const context = await browser.newContext({ storageState: undefined, baseURL });
+  const page = await context.newPage();
+  await registerMember(page, user);
+  await page.goto('/login', { timeout: 10000 });
+  await page.getByLabel('Email').fill(user.email);
+  await page.getByLabel('Password').fill(user.password);
+  await page.getByTestId('login-button').click();
+  await page.waitForURL(/\/c\/new/, { timeout: 10000 });
+  return page;
+}
+
+async function startChat(page: Page, message: string): Promise<string> {
+  await page.goto(NEW_CHAT_PATH, { timeout: 10000 });
+  await selectMockEndpoint(page, MOCK_ENDPOINTS[0]);
+  const response = await sendMessage(page, message);
+  expect(response.ok()).toBeTruthy();
+  await expect(page.getByText(message, { exact: true })).toBeVisible();
+  await expect(mockReply(page)).toBeVisible();
+  await expect(page).toHaveURL(/\/c\/(?!new)[0-9a-fA-F-]{36}$/);
+  const conversationId = new URL(page.url()).pathname.split('/').pop();
+  if (!conversationId) {
+    throw new Error(`Could not parse conversation id from ${page.url()}`);
+  }
+  return conversationId;
+}
+
+async function openShareDialog(page: Page) {
+  await page.getByRole('button', { name: 'Chat options' }).click();
+  await page.getByTestId('share-conversation-menu-item').click();
+  const dialog = page.getByTestId('chat-share-dialog');
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+async function addPerson(dialog: Locator, user: User) {
+  await dialog.getByPlaceholder('Find a person or a role').fill(user.name);
+  await dialog
+    .page()
+    .getByRole('option', { name: new RegExp(user.name) })
+    .first()
+    .click();
+  await expect(dialog.getByTestId('chat-share-people')).toContainText(user.name);
+}
+
+test.describe('shared chats', () => {
+  test('shares a chat with a colleague who opens it read only, answers anyone else not found, and ends when the sharing stops', async ({
     page,
+    browser,
     baseURL,
   }) => {
-    test.setTimeout(120000);
+    test.setTimeout(180000);
+    if (typeof baseURL !== 'string') {
+      throw new Error('baseURL must be configured for shared-link mock e2e tests');
+    }
 
+    const colleague = getSecondaryE2EUser();
+    const suffix = randomSuffix();
+    const message = `Shared with a colleague ${suffix}`;
+    const colleaguePage = await memberPage(browser, baseURL, colleague);
+    const strangerPage = await memberPage(browser, baseURL, STRANGER);
+
+    try {
+      const conversationId = await startChat(page, message);
+      const dialog = await openShareDialog(page);
+      await expect(dialog.getByTestId('chat-share-summary')).toHaveText(
+        'Only you can see this chat.',
+      );
+      await expect(dialog.getByTestId('chat-share-save')).toBeDisabled();
+      await expect(dialog.getByTestId('chat-share-access-help')).toContainText(
+        'Nobody else can, even with the link.',
+      );
+      await expect(dialog.getByTestId('chat-share-expiry')).toContainText('after 30 days');
+
+      /** What the people will see, before anything is shared. */
+      const preview = dialog.getByTestId('chat-share-preview');
+      await expect(preview).toContainText('2 messages, read only');
+      await expect(preview.getByTestId('chat-share-preview-lines')).toContainText(message);
+
+      await addPerson(dialog, colleague);
+      const [created, granted] = await Promise.all([
+        page.waitForResponse(
+          (res) =>
+            res.request().method() === 'POST' &&
+            res.url().includes(`/api/share/${conversationId}`) &&
+            res.status() === 200,
+          { timeout: 30000 },
+        ),
+        page.waitForResponse(
+          (res) =>
+            res.request().method() === 'PUT' &&
+            res.url().includes('/api/permissions/sharedLink/') &&
+            res.status() === 200,
+          { timeout: 30000 },
+        ),
+        dialog.getByTestId('chat-share-save').click(),
+      ]);
+      expect((created.request().postDataJSON() as { snapshotFiles?: boolean }).snapshotFiles).toBe(
+        false,
+      );
+      const body = granted.request().postDataJSON() as {
+        updated: Array<{ type: string; accessRoleId: string }>;
+        public?: boolean;
+      };
+      expect(body.public).toBe(false);
+      expect(body.updated.map((p) => [p.type, p.accessRoleId])).toEqual([
+        ['user', 'sharedLink_viewer'],
+      ]);
+      await expect(dialog.getByTestId('chat-share-summary')).toHaveText(
+        'Shared with 1 person or role.',
+      );
+      const { shareId } = (await created.json()) as { shareId: string };
+
+      /** The link stops working after the installation's days: 30 unless it says otherwise. */
+      const { client, db } = await connectToE2EDb();
+      try {
+        const stored = await waitForSharedLink(
+          db.collection<SharedLinkDoc>('sharedlinks'),
+          shareId,
+        );
+        const lifetime = (stored.expiredAt?.getTime() ?? 0) - Date.now();
+        expect(lifetime).toBeGreaterThan(29 * DAY_MS);
+        expect(lifetime).toBeLessThanOrEqual(30 * DAY_MS);
+      } finally {
+        await client.close();
+      }
+
+      /** The colleague opens it, and can only read it. */
+      expect((await openShared(colleaguePage, shareId)).status()).toBe(200);
+      await expect(
+        colleaguePage.getByTestId('messages-view').getByText(message, { exact: true }),
+      ).toBeVisible();
+      await expect(colleaguePage.getByRole('textbox', { name: 'Message input' })).toHaveCount(0);
+
+      /** Another member of the installation gets what a link that never existed gets. */
+      expect((await openShared(strangerPage, shareId)).status()).toBe(404);
+      await expect(strangerPage.getByText('Shared link not found')).toBeVisible();
+      expect((await openShared(strangerPage, 'never-made-this-one')).status()).toBe(404);
+
+      /** A role that holds no grant has no share action. */
+      await startChat(colleaguePage, `A chat of the colleague ${suffix}`);
+      await colleaguePage.getByRole('button', { name: 'Chat options' }).click();
+      await expect(colleaguePage.getByRole('menuitem', { name: 'Archive' })).toBeVisible();
+      await expect(colleaguePage.getByTestId('share-conversation-menu-item')).toHaveCount(0);
+      await colleaguePage.keyboard.press('Escape');
+
+      /** Stopping the sharing ends access at once. */
+      const [deleted] = await Promise.all([
+        page.waitForResponse(
+          (res) =>
+            res.request().method() === 'DELETE' &&
+            res.url().includes(`/api/share/${shareId}`) &&
+            res.status() === 200,
+          { timeout: 30000 },
+        ),
+        dialog.getByTestId('chat-share-stop').click(),
+      ]);
+      expect(deleted.ok()).toBeTruthy();
+      await expect(dialog.getByTestId('chat-share-summary')).toHaveText(
+        'Only you can see this chat.',
+      );
+      expect((await openShared(colleaguePage, shareId)).status()).toBe(404);
+      await expect(colleaguePage.getByText('Shared link not found')).toBeVisible();
+    } finally {
+      await colleaguePage.context().close();
+      await strangerPage.context().close();
+    }
+  });
+
+  test('shares no file unless it is ticked, keeps the copy as it was until it is updated, and still migrates a link made before sharing went through ACLs', async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    test.setTimeout(180000);
     if (typeof baseURL !== 'string') {
       throw new Error('baseURL must be configured for shared-link mock e2e tests');
     }
@@ -144,239 +332,160 @@ test.describe('shared links', () => {
       mimeType: 'text/plain',
       buffer: Buffer.from(`Shared link file fixture ${suffix}\n`),
     };
-
-    await page.goto(NEW_CHAT_PATH, { timeout: 10000 });
-    await selectMockEndpoint(page, MOCK_ENDPOINTS[0]);
-    await uploadProviderFile(page, fileFixture);
-    await expect(
-      page
-        .getByTestId('composer-tray')
-        .getByRole('button', { name: fileFixture.name, exact: true }),
-    ).toBeVisible();
-
-    const response = await sendMessage(page, userMessage);
-    expect(response.ok()).toBeTruthy();
-    await expect(page.getByText(userMessage, { exact: true })).toBeVisible();
-    await expect(mockReply(page)).toBeVisible();
-    await expect(
-      page.getByTestId('messages-view').getByRole('button', {
-        name: fileFixture.name,
-        exact: true,
-      }),
-    ).toBeVisible();
-
-    await expect(page).toHaveURL(/\/c\/(?!new)[0-9a-fA-F-]{36}$/);
-    const conversationUrl = new URL(page.url());
-    const conversationId = conversationUrl.pathname.split('/').pop();
-    if (!conversationId) {
-      throw new Error(`Could not parse conversation id from ${conversationUrl.href}`);
-    }
-
-    await page.getByRole('button', { name: 'Chat options' }).click();
-    await page.getByTestId('share-conversation-menu-item').click();
-    const shareDialog = page.getByRole('dialog', { name: 'Share link to chat' });
-    await expect(shareDialog).toBeVisible();
-    const shareFilesSwitch = shareDialog.getByRole('switch', {
-      name: 'Share files in this conversation',
-    });
-    await expect(shareFilesSwitch).toBeChecked();
-    await shareFilesSwitch.click();
-    await expect(shareFilesSwitch).not.toBeChecked();
-
-    const [shareResponse] = await Promise.all([
-      page.waitForResponse(
-        (res) =>
-          res.request().method() === 'POST' &&
-          res.url().includes(`/api/share/${conversationId}`) &&
-          res.status() === 200,
-        { timeout: 30000 },
-      ),
-      page.getByRole('button', { name: 'Create a shared link' }).click(),
-    ]);
-    expect(shareResponse.ok()).toBeTruthy();
-    const createBody = shareResponse.request().postDataJSON() as { snapshotFiles?: boolean };
-    expect(createBody.snapshotFiles).toBe(false);
-    const sharePayload = (await shareResponse.json()) as { shareId?: string };
-    if (!sharePayload.shareId) {
-      throw new Error('Expected create-share response to include a shareId');
-    }
-
-    /** The share URL is rendered into a read-only <input>, so assert on its value. */
-    const sharedLinkInput = page.getByTestId('shared-link-url');
-    await expect(sharedLinkInput).toHaveValue(/\/share\//);
-    await expect(page.getByRole('button', { name: 'Manage Access' })).toBeVisible();
-    const sharedLinkUrl = (await sharedLinkInput.inputValue()).trim();
-    if (!sharedLinkUrl) {
-      throw new Error('Expected shared-link URL to be rendered after creating a link');
-    }
-
-    /** The header trigger flips to the "link active" label once a share exists. */
-    await expect(page.getByTestId('header-shared-link-indicator')).toBeVisible();
-
-    const publicSharePath = new URL(sharedLinkUrl, baseURL).pathname;
-    const optedOutPayload = await openPublicSharedLink(page, publicSharePath, sharePayload.shareId);
-    await expect(page).toHaveURL(/\/share\/.+/);
-    await expect(
-      page.getByTestId('messages-view').getByText(userMessage, { exact: true }),
-    ).toBeVisible();
-    await expect(mockReply(page)).toHaveCount(1);
-    const optedOutFiles = (optedOutPayload.messages ?? []).flatMap((message) => [
-      ...(message.files ?? []),
-      ...(message.attachments ?? []),
-    ]);
-    expect(optedOutFiles).toHaveLength(0);
-    await expect(
-      page.getByTestId('messages-view').getByRole('button', {
-        name: fileFixture.name,
-        exact: true,
-      }),
-    ).toHaveCount(0);
-
-    await page.goto(conversationUrl.pathname, { timeout: 10000 });
-    const updateResponse = await sendMessage(page, updatedMessage);
-    expect(updateResponse.ok()).toBeTruthy();
-    await expect(page.getByText(updatedMessage)).toBeVisible();
-
-    /** A shared link remains a snapshot until its owner explicitly updates it. */
-    await page.goto(publicSharePath, { timeout: 10000 });
-    await expect(page.getByTestId('messages-view').getByText(updatedMessage)).toHaveCount(0);
-    await expect(mockReply(page)).toHaveCount(1);
-
-    await page.goto(conversationUrl.pathname, { timeout: 10000 });
-    await page.getByRole('button', { name: 'Chat options' }).click();
-    await page.getByTestId('share-conversation-menu-item').click();
-    await expect(shareDialog).toBeVisible();
-    await expect(shareFilesSwitch).not.toBeChecked();
-    await shareFilesSwitch.click();
-    await expect(shareFilesSwitch).toBeChecked();
-    await shareDialog.getByRole('button', { name: 'Update link', exact: true }).click();
-
-    const updateDialog = page.getByRole('dialog', { name: 'Update shared link?' });
-    await expect(updateDialog).toBeVisible();
-    await expect(
-      updateDialog.getByText(/This publishes the latest messages.+The URL stays the same/),
-    ).toBeVisible();
-
-    const [refreshResponse] = await Promise.all([
-      page.waitForResponse(
-        (res) =>
-          res.request().method() === 'PATCH' &&
-          res.url().includes(`/api/share/${sharePayload.shareId}`) &&
-          res.status() === 200,
-        { timeout: 30000 },
-      ),
-      updateDialog.getByRole('button', { name: 'Update link', exact: true }).click(),
-    ]);
-    expect(refreshResponse.ok()).toBeTruthy();
-    const updateBody = refreshResponse.request().postDataJSON() as { snapshotFiles?: boolean };
-    expect(updateBody.snapshotFiles).toBe(true);
-    await expect(updateDialog).toBeHidden();
-    await expect(sharedLinkInput).toHaveValue(sharedLinkUrl);
-
-    const optedInPayload = await openPublicSharedLink(page, publicSharePath, sharePayload.shareId);
-    await expect(page.getByTestId('messages-view').getByText(updatedMessage)).toBeVisible();
-    await expect(mockReply(page)).toHaveCount(2);
-    const sharedFiles = (optedInPayload.messages ?? []).flatMap((message) => [
-      ...(message.files ?? []),
-      ...(message.attachments ?? []),
-    ]);
-    const sharedFile = sharedFiles.find((file) => file.filename === fileFixture.name);
-    expect(sharedFile).toBeDefined();
-    if (!sharedFile?.file_id) {
-      throw new Error(`Expected shared file ${fileFixture.name} to include a file_id`);
-    }
-    expect(sharedFile.filepath).toBe(
-      `/api/share/${sharePayload.shareId}/files/${sharedFile.file_id}`,
-    );
-    await expect(
-      page.getByTestId('messages-view').getByRole('button', {
-        name: fileFixture.name,
-        exact: true,
-      }),
-    ).toBeVisible();
-
-    const { client, db } = await connectToE2EDb();
-    const aclEntries = db.collection<AclEntryDoc>('aclentries');
-    const sharedLinks = db.collection<SharedLinkDoc>('sharedlinks');
-    const legacyShareId = `legacy-${suffix}`;
-    let legacyResourceId: ObjectId | undefined;
+    const colleague = getSecondaryE2EUser();
+    const colleaguePage = await memberPage(browser, baseURL, colleague);
 
     try {
-      const createdShare = await waitForSharedLink(sharedLinks, sharePayload.shareId);
-      const legacyShare = {
-        shareId: legacyShareId,
-        conversationId: createdShare.conversationId,
-        title: createdShare.title ?? `Legacy shared link ${suffix}`,
-        ...(createdShare.user ? { user: createdShare.user } : {}),
-        messages: createdShare.messages,
-        isPublic: true,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      };
-      const insertResult = await sharedLinks.insertOne(legacyShare);
-      const resourceId = insertResult.insertedId;
-      legacyResourceId = resourceId;
+      await page.goto(NEW_CHAT_PATH, { timeout: 10000 });
+      await selectMockEndpoint(page, MOCK_ENDPOINTS[0]);
+      await uploadProviderFile(page, fileFixture);
+      const response = await sendMessage(page, userMessage);
+      expect(response.ok()).toBeTruthy();
+      await expect(mockReply(page)).toBeVisible();
+      await expect(page).toHaveURL(/\/c\/(?!new)[0-9a-fA-F-]{36}$/);
+      const conversationUrl = new URL(page.url());
+      const conversationId = conversationUrl.pathname.split('/').pop();
 
-      await page.goto(`/share/${legacyShareId}`, { timeout: 10000 });
+      const dialog = await openShareDialog(page);
+      const files = dialog.getByTestId('chat-share-files');
+      await expect(files).not.toBeChecked();
+      await expect(dialog.getByTestId('chat-share-preview-files')).toContainText('left out');
+      await addPerson(dialog, colleague);
+      const [created] = await Promise.all([
+        page.waitForResponse(
+          (res) =>
+            res.request().method() === 'POST' &&
+            res.url().includes(`/api/share/${conversationId}`) &&
+            res.status() === 200,
+          { timeout: 30000 },
+        ),
+        dialog.getByTestId('chat-share-save').click(),
+      ]);
+      expect((created.request().postDataJSON() as { snapshotFiles?: boolean }).snapshotFiles).toBe(
+        false,
+      );
+      const { shareId } = (await created.json()) as { shareId: string };
+      await expect(dialog.getByTestId('chat-share-summary')).toHaveText(
+        'Shared with 1 person or role.',
+      );
+      await expect(page.getByTestId('header-shared-link-indicator')).toBeVisible();
+
+      const left = await openShared(colleaguePage, shareId);
+      expect(left.status()).toBe(200);
+      const leftFiles = (((await left.json()) as SharedPayload).messages ?? []).flatMap((m) => [
+        ...(m.files ?? []),
+        ...(m.attachments ?? []),
+      ]);
+      expect(leftFiles).toHaveLength(0);
       await expect(
-        page.getByTestId('messages-view').getByText(userMessage, { exact: true }),
+        colleaguePage.getByTestId('messages-view').getByRole('button', {
+          name: fileFixture.name,
+          exact: true,
+        }),
+      ).toHaveCount(0);
+
+      /** The copy stays as it was until its owner updates it. */
+      await page.keyboard.press('Escape');
+      const again = await sendMessage(page, updatedMessage);
+      expect(again.ok()).toBeTruthy();
+      await expect(page.getByText(updatedMessage)).toBeVisible();
+      await openShared(colleaguePage, shareId);
+      await expect(
+        colleaguePage.getByTestId('messages-view').getByText(updatedMessage),
+      ).toHaveCount(0);
+
+      const reopened = await openShareDialog(page);
+      await expect(reopened.getByTestId('chat-share-files')).not.toBeChecked();
+      await reopened.getByTestId('chat-share-files').click();
+      await expect(reopened.getByTestId('chat-share-files')).toBeChecked();
+      const [refreshed] = await Promise.all([
+        page.waitForResponse(
+          (res) =>
+            res.request().method() === 'PATCH' &&
+            res.url().includes(`/api/share/${shareId}`) &&
+            res.status() === 200,
+          { timeout: 30000 },
+        ),
+        reopened.getByTestId('chat-share-refresh').click(),
+      ]);
+      expect(
+        (refreshed.request().postDataJSON() as { snapshotFiles?: boolean }).snapshotFiles,
+      ).toBe(true);
+
+      const included = await openShared(colleaguePage, shareId);
+      expect(included.status()).toBe(200);
+      const sharedFiles = (((await included.json()) as SharedPayload).messages ?? []).flatMap(
+        (m) => [...(m.files ?? []), ...(m.attachments ?? [])],
+      );
+      const sharedFile = sharedFiles.find((file) => file.filename === fileFixture.name);
+      expect(sharedFile?.filepath).toBe(`/api/share/${shareId}/files/${sharedFile?.file_id}`);
+      await expect(
+        colleaguePage.getByTestId('messages-view').getByText(updatedMessage),
       ).toBeVisible();
-      await expect(mockReply(page).first()).toBeVisible();
+      await expect(
+        colleaguePage.getByTestId('messages-view').getByRole('button', {
+          name: fileFixture.name,
+          exact: true,
+        }),
+      ).toBeVisible();
 
-      await expect
-        .poll(
-          async () =>
-            aclEntries.countDocuments({
-              resourceType: 'sharedLink',
-              resourceId,
-              principalType: 'public',
-            }),
-          { timeout: 15000 },
-        )
-        .toBe(1);
+      /** A link made before shared links went through ACLs is still migrated to one when it is first opened. */
+      const { client, db } = await connectToE2EDb();
+      const aclEntries = db.collection<AclEntryDoc>('aclentries');
+      const sharedLinks = db.collection<SharedLinkDoc>('sharedlinks');
+      const legacyShareId = `legacy-${suffix}`;
+      let legacyResourceId: ObjectId | undefined;
+      try {
+        const createdShare = await waitForSharedLink(sharedLinks, shareId);
+        const insertResult = await sharedLinks.insertOne({
+          shareId: legacyShareId,
+          conversationId: createdShare.conversationId,
+          title: createdShare.title ?? `Legacy shared link ${suffix}`,
+          ...(createdShare.user ? { user: createdShare.user } : {}),
+          messages: createdShare.messages,
+          isPublic: true,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        });
+        legacyResourceId = insertResult.insertedId;
 
-      await expect
-        .poll(
-          async () => {
-            const migrated = await sharedLinks.findOne({ _id: resourceId });
-            return migrated != null && !Object.prototype.hasOwnProperty.call(migrated, 'isPublic');
-          },
-          { timeout: 15000 },
-        )
-        .toBe(true);
-    } finally {
-      if (legacyResourceId) {
-        await Promise.all([
-          aclEntries.deleteMany({ resourceId: legacyResourceId }),
-          sharedLinks.deleteOne({ _id: legacyResourceId }),
-        ]);
+        await page.goto(`/share/${legacyShareId}`, { timeout: 10000 });
+        await expect(
+          page.getByTestId('messages-view').getByText(userMessage, { exact: true }),
+        ).toBeVisible();
+
+        await expect
+          .poll(
+            async () =>
+              aclEntries.countDocuments({
+                resourceType: 'sharedLink',
+                resourceId: legacyResourceId,
+                principalType: 'public',
+              }),
+            { timeout: 15000 },
+          )
+          .toBe(1);
+      } finally {
+        if (legacyResourceId) {
+          await Promise.all([
+            aclEntries.deleteMany({ resourceId: legacyResourceId }),
+            sharedLinks.deleteOne({ _id: legacyResourceId }),
+          ]);
+        }
+        await client.close();
       }
-      await client.close();
+
+      /** Stopping the sharing from the list of one's own links ends it too. */
+      await page.goto(conversationUrl.pathname, { timeout: 10000 });
+      const last = await openShareDialog(page);
+      await last.getByTestId('chat-share-stop').click();
+      await expect(last.getByTestId('chat-share-summary')).toHaveText(
+        'Only you can see this chat.',
+      );
+      await expect(page.getByTestId('header-shared-link-indicator')).toHaveCount(0);
+      expect((await openShared(colleaguePage, shareId)).status()).toBe(404);
+    } finally {
+      await colleaguePage.context().close();
     }
-
-    await page.goto(conversationUrl.pathname, { timeout: 10000 });
-    await page.getByRole('button', { name: 'Chat options' }).click();
-    await page.getByTestId('share-conversation-menu-item').click();
-    await expect(shareDialog).toBeVisible();
-    await shareDialog.getByRole('button', { name: 'Delete Link' }).click();
-
-    const deleteDialog = page.getByRole('alertdialog', { name: 'Delete Shared Link' });
-    await expect(deleteDialog).toBeVisible();
-    const [deleteResponse] = await Promise.all([
-      page.waitForResponse(
-        (res) =>
-          res.request().method() === 'DELETE' &&
-          res.url().includes(`/api/share/${sharePayload.shareId}`) &&
-          res.status() === 200,
-        { timeout: 30000 },
-      ),
-      deleteDialog.getByRole('button', { name: 'Delete Link' }).click(),
-    ]);
-    expect(deleteResponse.ok()).toBeTruthy();
-    await expect(deleteDialog).toBeHidden();
-    await expect(shareDialog).toBeVisible();
-    await expect(shareDialog.getByRole('button', { name: 'Create a shared link' })).toBeVisible();
-    await expect(sharedLinkInput).toHaveCount(0);
-    await expect(page.getByTestId('header-shared-link-indicator')).toHaveCount(0);
   });
 });

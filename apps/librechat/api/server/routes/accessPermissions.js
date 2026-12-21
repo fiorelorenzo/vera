@@ -28,6 +28,7 @@ const {
 } = require('~/server/middleware');
 const { checkPeoplePickerAccess } = require('~/server/middleware/checkPeoplePickerAccess');
 const { tenantActive } = require('~/server/services/tenantAccess');
+const { guardSharedLinkAccess } = require('~/server/services/tenantChatShare');
 const db = require('~/models');
 const { findMCPServerByObjectId, getSkillById } = db;
 
@@ -219,6 +220,7 @@ router.put(
   checkShareAccessUnlessAgentAdmin,
   checkSharePublicAccess,
   rejectSharedLinkOwnerPermissionChanges,
+  guardSharedLinkAccess,
   configMiddleware,
   updateResourcePermissions,
 );
