@@ -1,0 +1,13 @@
+{
+  "id": "drive-scan-download",
+  "voice": "archive",
+  "text": "[det:drive-scan] read the scanned contract of Borea SpA from 2025, the Drive file f-borea-2025",
+  "decisions": [],
+  "expect": {
+    "cards": [],
+    "mcpCalls": [
+      { "server": "drive", "tool": "get_drive_file_download_url", "arguments": { "user_google_email": "anna@example.test", "file_id": "f-borea-2025" } }
+    ],
+    "finalTextIncludes": "I can see scan0042.pdf"
+  }
+}

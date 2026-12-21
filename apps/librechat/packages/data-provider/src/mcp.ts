@@ -308,6 +308,24 @@ const BaseOptionsSchema = z.object({
     )
     .optional(),
   /**
+   * Product patch: the public origin (`https://vera.example.com`, nothing after it) this server writes into
+   * its file links when it is not the origin its transport talks to (the per-user Google Workspace server
+   * links to `https://<tenant domain>/attachments/<id>` and is reached on loopback). A link on exactly that
+   * origin, under a `fileLinks` prefix, is the server's own; the head still fetches it from the transport's
+   * origin, so no request ever goes to this one (`api/server/services/mcpFileLinks.js`). Needs `fileLinks`.
+   */
+  fileLinkOrigin: z
+    .string()
+    .refine((value) => {
+      try {
+        const url = new URL(value);
+        return (url.protocol === 'https:' || url.protocol === 'http:') && url.origin === value;
+      } catch {
+        return false;
+      }
+    })
+    .optional(),
+  /**
    * Product patch: arguments of this server's tools that take a file of the calling voice's workspace
    * folder. The model writes `{ "workspace_path": "<path>" }` there; right before the call leaves, the head
    * puts in the file's bytes in the argument's `shape` (`api/server/services/mcpWorkspaceFiles.js`), and the
@@ -640,6 +658,7 @@ const omitServerManagedFields = <T extends z.ZodObject<z.ZodRawShape>>(schema: T
     groupMemory: true,
     serverInstructions: true,
     fileLinks: true,
+    fileLinkOrigin: true,
     fileRefs: true,
     sequential: true,
     inlineFiles: true,

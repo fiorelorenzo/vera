@@ -79,6 +79,46 @@ describe('MCP server fileLinks', () => {
   });
 });
 
+describe('MCP server fileLinkOrigin', () => {
+  const base = {
+    type: 'streamable-http',
+    url: 'http://127.0.0.1:8780/mcp',
+    fileLinks: ['/attachments/'],
+  };
+
+  it('accepts an http(s) origin and nothing but an origin, in the operator config', () => {
+    expect(
+      MCPOptionsSchema.safeParse({ ...base, fileLinkOrigin: 'https://vera.example.com' }).success,
+    ).toBe(true);
+    expect(
+      MCPOptionsSchema.safeParse({ ...base, fileLinkOrigin: 'https://vera.example.com:8443' })
+        .success,
+    ).toBe(true);
+  });
+
+  it.each([
+    'vera.example.com',
+    'https://vera.example.com/',
+    'https://vera.example.com/attachments/',
+    'https://vera.example.com?x=1',
+    'https://user@vera.example.com',
+    'https://VERA.example.com',
+    'ftp://vera.example.com',
+    '',
+  ])('rejects %p', (origin) => {
+    expect(MCPOptionsSchema.safeParse({ ...base, fileLinkOrigin: origin }).success).toBe(false);
+  });
+
+  it('is not a field a person can set from the MCP Builder', () => {
+    expect(MCP_USER_INPUT_FIELDS.has('fileLinkOrigin')).toBe(false);
+    const parsed = MCPServerUserInputSchema.safeParse({
+      ...base,
+      fileLinkOrigin: 'https://vera.example.com',
+    });
+    expect(parsed.success ? 'fileLinkOrigin' in parsed.data : false).toBe(false);
+  });
+});
+
 describe('MCP server fileRefs', () => {
   const base = { type: 'streamable-http', url: 'http://127.0.0.1:8771/mcp' };
   const ref = {

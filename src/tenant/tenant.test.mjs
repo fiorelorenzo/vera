@@ -743,6 +743,59 @@ test("a fileLinks prefix that could lead off the server is refused, naming the f
   }
 });
 
+// `fileLinkOrigin` names the public origin a server writes into its links when it is not its transport's. It is only what the head
+// recognises: the schema accepts nothing but an http(s) origin and needs the prefixes it applies to.
+test("a server's fileLinkOrigin is unset by default and accepts an origin beside fileLinks", () => {
+  const tenant = parseYaml(readFileSync(join(HERE, "tenant.example.yaml"), "utf8"));
+  const http = tenant.servers.findIndex((s) => s.transport.kind === "streamable-http");
+  const plain = tenantDirWith(stringifyYaml(tenant));
+  try {
+    assert.equal(loadTenant(plain).servers[http].fileLinkOrigin, undefined);
+  } finally {
+    rmSync(plain, { recursive: true, force: true });
+  }
+  tenant.servers[http].fileLinks = ["/attachments/"];
+  tenant.servers[http].fileLinkOrigin = "https://vera.example.com";
+  const declared = tenantDirWith(stringifyYaml(tenant));
+  try {
+    assert.equal(loadTenant(declared).servers[http].fileLinkOrigin, "https://vera.example.com");
+  } finally {
+    rmSync(declared, { recursive: true, force: true });
+  }
+});
+
+test("a fileLinkOrigin that is more than an origin, or has no fileLinks to apply to, is refused naming the field", () => {
+  const load = (declare) => {
+    const tenant = parseYaml(readFileSync(join(HERE, "tenant.example.yaml"), "utf8"));
+    const http = tenant.servers.findIndex((s) => s.transport.kind === "streamable-http");
+    declare(tenant.servers[http]);
+    const dir = tenantDirWith(stringifyYaml(tenant));
+    try {
+      return loadTenant(dir);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  for (const bad of ["vera.example.com", "https://vera.example.com/", "https://vera.example.com/attachments/", "https://vera.example.com?x=1", "https://user@vera.example.com", "https://VERA.example.com", "ftp://vera.example.com", ""]) {
+    assert.throws(
+      () =>
+        load((server) => {
+          server.fileLinks = ["/attachments/"];
+          server.fileLinkOrigin = bad;
+        }),
+      /fileLinkOrigin/,
+      `origin ${JSON.stringify(bad)} should be refused`,
+    );
+  }
+  assert.throws(
+    () =>
+      load((server) => {
+        server.fileLinkOrigin = "https://vera.example.com";
+      }),
+    /fileLinkOrigin without fileLinks/,
+  );
+});
+
 test("a stdio server cannot declare fileLinks: it has no origin to lock the fetch to", () => {
   const tenant = parseYaml(readFileSync(join(HERE, "tenant.example.yaml"), "utf8"));
   const stdio = tenant.servers.findIndex((s) => s.transport.kind === "stdio");

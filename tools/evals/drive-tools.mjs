@@ -32,9 +32,11 @@ const FILE_TYPES = { folder: FOLDER, document: "application/vnd.google-apps.docu
 const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp", "image/tiff", "image/svg+xml"]);
 
 /**
- * @param {{ baseUrl: string, email: string }} config `email` is the person the connector is signed in as: the fake reads it from the bearer.
+ * @param {{ baseUrl: string, email: string, linkOrigin?: string, newId?: () => string }} config `email` is the person the connector is signed in as: the fake reads it from the bearer.
+ *   `linkOrigin` is the origin the server writes into a download link: a hosted account's loopback one (the default), or the installation's public address for the per-person `gws`
+ *   (`WORKSPACE_EXTERNAL_URL`, `https://<tenant domain>`); `newId` makes the id the file is kept under (a test that scripts the answer passes a fixed one).
  */
-export function createDriveTools({ baseUrl, email }) {
+export function createDriveTools({ baseUrl, email, linkOrigin = "http://localhost:8771", newId = randomUUID }) {
   const attachments = new Map();
   const api = async (path, params = {}, raw = false) => {
     const url = new URL(`${baseUrl}/drive/v3/${path}`);
@@ -118,9 +120,9 @@ export function createDriveTools({ baseUrl, email }) {
     async get_drive_file_download_url({ file_id }) {
       const meta = await api(`files/${file_id}`, { fields: "id, name, mimeType, webViewLink", supportsAllDrives: true });
       const bytes = await api(`files/${file_id}`, { alt: "media", supportsAllDrives: true }, true);
-      const id = randomUUID();
+      const id = newId();
       attachments.set(id, { name: meta.name, mimeType: meta.mimeType, bytes });
-      return ["File downloaded successfully!", `File: ${meta.name}`, `File ID: ${meta.id}`, `Size: ${(bytes.length / 1024).toFixed(1)} KB (${bytes.length} bytes)`, `MIME Type: ${meta.mimeType}`, `\n📎 Download URL: http://localhost:8771/attachments/${id}`, "\nThe file will expire after 1 hour."].join("\n");
+      return ["File downloaded successfully!", `File: ${meta.name}`, `File ID: ${meta.id}`, `Size: ${(bytes.length / 1024).toFixed(1)} KB (${bytes.length} bytes)`, `MIME Type: ${meta.mimeType}`, `\n📎 Download URL: ${linkOrigin}/attachments/${id}`, "\nThe file will expire after 1 hour."].join("\n");
     },
   };
 }

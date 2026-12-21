@@ -14,7 +14,7 @@
 // deterministic stack the package is bind-mounted at /aimock inside the head's own container
 // (`tools/det-stack.mjs`); on the host the bare package name resolves.
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -58,6 +58,26 @@ const mcpMounts = Object.entries(config.mcp.servers).map(([server, spec]) => {
   return [spec.path, mount];
 });
 
+// The links a scripted tool answers with, served as the Google Workspace server serves its own (`/attachments/<id>`, no authentication, an unguessable id). A
+// request is answered only for an id the config lists, with the file's bytes under the name it gives; every other path is a 404. The head reaches this mount on the
+// transport origin of the server that linked to it, never on the public origin the link itself carries.
+const attachments = config.attachments ?? {};
+const attachmentsMount = {
+  async handleRequest(req, res, subPath) {
+    if (req.method !== "GET") return false;
+    const held = Object.hasOwn(attachments, subPath.slice(1)) ? attachments[subPath.slice(1)] : null;
+    if (!held) {
+      res.writeHead(404);
+      res.end();
+      return true;
+    }
+    const bytes = readFileSync(resolve(dirname(resolve(values.config)), held.file));
+    res.writeHead(200, { "content-type": held.type, "content-length": bytes.length, "content-disposition": `attachment; filename="${held.name}"` });
+    res.end(bytes);
+    return true;
+  },
+};
+
 const callsMount = {
   async handleRequest(req, res, subPath) {
     const journal = subPath === "/mcp-calls" ? calls : subPath === "/model-requests" ? modelRequests : null;
@@ -79,13 +99,25 @@ const modelRequests = [];
 const FORWARDED = "x-double-forwarded";
 const FILE_TAGS = { document: "[double:document]", image: "[double:picture]" };
 
+// A file reaches the model in the user's own message (an attachment) or inside a tool's result: the head puts the parts of a tool result (a scan found through a
+// tool, shown as the PDF or as its pages) in that result's content, which an Anthropic request carries as `tool_result.content`. The tag for the first goes on the user's message,
+// where a fixture matches it with `userMessage`; for the second it goes into the result's own content, where `toolResultContains` reads it and the user's message stays as written.
+const results = (message) => (Array.isArray(message?.content) ? message.content.filter((block) => block?.type === "tool_result" && Array.isArray(block.content)) : []);
+const kindsIn = (blocks) => Object.keys(FILE_TAGS).filter((type) => blocks.some((block) => block?.type === type));
+
 function tagFileBlocks(body) {
   const messages = Array.isArray(body?.messages) ? body.messages : [];
   const last = messages.findLast((m) => m?.role === "user");
   if (!Array.isArray(last?.content)) return { body, carried: [] };
-  const carried = Object.keys(FILE_TAGS).filter((type) => last.content.some((block) => block?.type === type));
+  const inResults = results(last).map((result) => ({ result, kinds: kindsIn(result.content) }));
+  const carried = [...new Set([...kindsIn(last.content), ...inResults.flatMap(({ kinds }) => kinds)])];
   if (carried.length === 0) return { body, carried };
-  const content = [...last.content, ...carried.map((type) => ({ type: "text", text: `\n${FILE_TAGS[type]}` }))];
+  const own = kindsIn(last.content);
+  const tagged = last.content.map((block) => {
+    const found = inResults.find(({ result }) => result === block);
+    return found && found.kinds.length > 0 ? { ...block, content: [...block.content, ...found.kinds.map((type) => ({ type: "text", text: `\n${FILE_TAGS[type]}` }))] } : block;
+  });
+  const content = [...tagged, ...own.map((type) => ({ type: "text", text: `\n${FILE_TAGS[type]}` }))];
   return { body: { ...body, messages: messages.map((m) => (m === last ? { ...m, content } : m)) }, carried };
 }
 
@@ -145,6 +177,7 @@ for (const fixture of llm.fixtures) {
 }
 for (const [path, mount] of mcpMounts) llm.mount(path, mount);
 llm.mount("/__double", callsMount);
+llm.mount("/attachments", attachmentsMount);
 llm.mount("/v1/messages", modelRequestsMount);
 await llm.start();
 console.log(`model double listening on ${llm.url}`);

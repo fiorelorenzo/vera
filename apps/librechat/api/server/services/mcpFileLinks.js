@@ -18,6 +18,13 @@
  *    that reads PDFs (the native Anthropic client, which a custom endpoint whose provider is
  *    anthropic also uses), else as its first pages drawn as pictures.
  *
+ * A server whose links carry its public address rather than the one its transport talks to (the
+ * per-user Google Workspace server writes `https://<tenant domain>/attachments/<id>` and is reached
+ * on loopback) also declares `fileLinkOrigin`. A link on exactly that origin, under a declared
+ * prefix, is the server's own and goes through every check above; it is still fetched from the
+ * transport's origin, so the head never makes a request to the public address and the declaration
+ * can only widen what is RECOGNISED, never where the head connects.
+ *
  * What stays out of scope here on purpose: a link the server does not declare (it is left as the
  * server wrote it, it is not ours to touch), a server credential (the fetch carries none), a
  * redirect (refused, so a prefix cannot lead anywhere else).
@@ -60,11 +67,13 @@ class FileLinkError extends Error {
 }
 
 /**
- * What a server's `fileLinks` declaration allows: the origin its transport talks to and the path
- * prefixes under it. Null when the server declares nothing or has no http(s) origin to lock to.
+ * What a server's `fileLinks` declaration allows: the origin its transport talks to, the public
+ * origin its links may carry instead (`fileLinkOrigin`, null when it declares none) and the path
+ * prefixes under them. Null when the server declares nothing or has no http(s) origin to lock to.
+ * A `fileLinkOrigin` that is not exactly an origin is dropped, never repaired.
  *
- * @param {{ url?: string, fileLinks?: string[] } | null | undefined} serverConfig
- * @returns {{ origin: string, protocol: string, hostname: string, port: string, loopback: boolean, prefixes: string[] } | null}
+ * @param {{ url?: string, fileLinks?: string[], fileLinkOrigin?: string } | null | undefined} serverConfig
+ * @returns {{ origin: string, protocol: string, hostname: string, port: string, loopback: boolean, linkOrigin: string | null, prefixes: string[] } | null}
  */
 function fileLinkPlan(serverConfig) {
   const declared = serverConfig?.fileLinks;
@@ -97,12 +106,35 @@ function fileLinkPlan(serverConfig) {
     hostname: url.hostname,
     port: url.port,
     loopback: LOOPBACK_HOSTS.has(url.hostname),
+    linkOrigin: declaredLinkOrigin(serverConfig.fileLinkOrigin),
     prefixes,
   };
 }
 
-/** The server's own origin: same scheme and port, and the same host or, for a loopback server, any loopback name. */
+/** The declared public origin when it is exactly an http(s) origin (no path, credential, query or fragment), else null. */
+function declaredLinkOrigin(declared) {
+  if (typeof declared !== 'string') {
+    return null;
+  }
+  try {
+    const url = new URL(declared);
+    return (url.protocol === 'https:' || url.protocol === 'http:') && url.origin === declared
+      ? url.origin
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The server's own origin: same scheme and port, and the same host or, for a loopback server, any
+ * loopback name; or exactly the public origin the server declared for its links (no loopback
+ * aliasing there, and a host that merely starts with it is another host).
+ */
 function isServerOrigin(url, plan) {
+  if (plan.linkOrigin !== null && url.origin === plan.linkOrigin) {
+    return true;
+  }
   if (url.protocol !== plan.protocol || url.port !== plan.port) {
     return false;
   }
@@ -113,7 +145,7 @@ function isServerOrigin(url, plan) {
  * Decides what one link in a result is. Null: not this server's file link, leave it alone.
  * `{ unsafe: true }`: it is under the server's prefix but shaped to escape it (credentials, a query,
  * an encoded dot or slash), so it is neither fetched nor shown. Otherwise the URL to fetch, always
- * on the server's own origin.
+ * on the origin of the server's transport, whichever origin the link itself carried.
  */
 function classifyLink(raw, plan) {
   let url;
