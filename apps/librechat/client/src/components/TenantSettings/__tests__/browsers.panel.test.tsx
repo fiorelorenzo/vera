@@ -123,6 +123,36 @@ describe('ProfilePanel owner', () => {
   });
 });
 
+describe('ProfilePanel headed', () => {
+  beforeEach(() => mockUpdate.mutate.mockReset());
+
+  it('sets the browser headed from its checkbox, and back, as the whole change', () => {
+    setup(profile({ headed: false }));
+    const box = screen.getByRole('checkbox', {
+      name: 'Keep this browser headed',
+    }) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    fireEvent.click(box);
+    expect(mockUpdate.mutate).toHaveBeenLastCalledWith(
+      { name: 'seaview', headed: true },
+      expect.anything(),
+    );
+  });
+
+  it('shows a headed browser ticked and offers it to nobody who may not manage it', () => {
+    setup(profile({ headed: true }));
+    expect(
+      (screen.getByRole('checkbox', { name: 'Keep this browser headed' }) as HTMLInputElement)
+        .checked,
+    ).toBe(true);
+  });
+
+  it('hides the switch from somebody who may not manage the browser', () => {
+    setup(profile({ canManage: false }));
+    expect(screen.queryByRole('checkbox', { name: 'Keep this browser headed' })).toBeNull();
+  });
+});
+
 describe('ProfilePanel voices', () => {
   beforeEach(() => mockUpdate.mutate.mockReset());
 

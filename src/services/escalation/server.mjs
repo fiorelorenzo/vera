@@ -51,6 +51,7 @@ import { createHandoffTools } from "./handoff-tools.mjs";
 import { createHandoffMcp } from "./handoff-mcp.mjs";
 import { createScreenFit } from "./screen-fit.mjs";
 import { createDecisionLog } from "./decision-log.mjs";
+import { createChallengeLog } from "./challenge-count.mjs";
 import { createSecretStore } from "./secret-store.mjs";
 import { createSecretRoute } from "./secret-route.mjs";
 import { profileRecipient } from "./profile-recipient.mjs";
@@ -91,6 +92,7 @@ const browserGate = createBrowserGateRoute({
   classify: classifyBrowserAction,
   matchedRules,
   audit: decisionLog,
+  challenges: createChallengeLog(),
   // The question is in the chat, so the chat's own routing: a phone is held behind an active desktop.
   push: pushToSubscribers,
   // The card's answer closes the question's notification on every device (several users: the asked user's alone).

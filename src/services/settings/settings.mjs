@@ -102,7 +102,7 @@ const maxClass = (a, b) => (CLASS_ORDER.indexOf(a) >= CLASS_ORDER.indexOf(b) ? a
  *   in the service, `wire.mjs`); without it there is none and the browser flow answers "not enabled". `connectorCatalog` is the catalog of supported connectors, `connector-catalog/index.mjs`'s `catalog` unless a test stands in its own: `{ match(server) }` is what `connector-adds.mjs` needs to tell a supported addition from a custom one, and the wizards' doors also use `entries()`, `get(id)` and `logo(id)`. `connectorTransport` and `modelTransport`
  *   stand in for `https.request` in a test (the connector test, the discovery probe and the logo lookup; the model providers' test call and list); `proxyFetch` stands in for `fetch` toward the subscription proxy's model list, `openidFetch` for the one toward a sign-in provider's discovery document (the check after a change to the OAuth client).
  */
-export function createSettings({ tenantId, tenantDir, store, audit, jobs, executor, scratchDir, can, env = process.env, resolveHost, browserProfilesFor = () => ({ list: async () => notEnabled("Browser profiles are not available here.") }), connectorCatalog = shippedCatalog, connectorTransport, modelTransport, proxyFetch, openidFetch = (url) => fetch(url, { signal: AbortSignal.timeout(5000) }), broker = createBrokerClient({ env }) }) {
+export function createSettings({ tenantId, tenantDir, store, audit, jobs, executor, scratchDir, can, env = process.env, resolveHost, browserProfilesFor = () => ({ list: async () => notEnabled("Browser profiles are not available here.") }), connectorCatalog = shippedCatalog, connectorTransport, modelTransport, proxyFetch, openidFetch = (url) => fetch(url, { signal: AbortSignal.timeout(5000) }), broker = createBrokerClient({ env }), challengeCounts = () => ({}) }) {
   const lock = new Mutex();
   const credentials = createCredentials({ env });
   const testLog = openTestLog({ file: join(scratchDir, "model-tests.json") });
@@ -571,7 +571,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
 
   // Logos: one fetcher for connectors and sites, behind the address policy of the connector test; its cache lives as long as this service.
   const logos = createLogos({ ...(resolveHost ? { resolveHost } : {}), ...(connectorTransport ? { transport: connectorTransport } : {}) });
-  const browsers = createBrowsers({ file: join(scratchDir, "browser-profiles.json"), audit, tenantNow: async () => (await current()).tenant, can, adapterFor: browserProfilesFor, current, change, logos, log: (line) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...line })}\n`) });
+  const browsers = createBrowsers({ file: join(scratchDir, "browser-profiles.json"), audit, tenantNow: async () => (await current()).tenant, can, adapterFor: browserProfilesFor, current, change, challengeCounts, logos, log: (line) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...line })}\n`) });
   // What a person sees of the connectors and browsers that are theirs, and the one change they make to them (`connections.mjs`).
   const connections = createConnections({ current, can, change, undo, head: () => store.head(), credentials, connectorChecks, jobs, browsers, record: recordConnectorCheck, audit, history: () => store.history({ limit: 500 }) });
   // The connectors a connected machine of a person receives, asked by the head's relay (`machine-connectors.mjs`).

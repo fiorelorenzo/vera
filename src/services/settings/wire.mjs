@@ -19,6 +19,7 @@ import { createJobs } from "./jobs.mjs";
 import { createSettings } from "./settings.mjs";
 import { openStore } from "./store.mjs";
 import { catalog } from "./connector-catalog/index.mjs";
+import { challengeCounts, defaultChallengeFile } from "../escalation/challenge-count.mjs";
 
 /** The browser profiles of a tenant, resolved the one way every caller resolves it. Loaded on first use: most requests never need it. */
 const browserProfilesFor = async (tenant) => (await import("../../browsers/for-tenant.mjs")).browserProfilesFor(tenant);
@@ -35,7 +36,7 @@ export async function wireSettings({ tenant, tenantDir, can, env = process.env, 
   const audit = openAudit({ file: join(state, "audit.jsonl"), keyFile: env.VERA_AUDIT_KEY_FILE || join(configHome(env), "audit", `${tenant.id}.key`) });
   const runner = executor ?? executorFor({ tenantId: tenant.id, env });
   const jobs = createJobs({ dir: join(state, "jobs"), executor: runner, rebuild: tenant.settings.rebuild });
-  const settings = createSettings({ tenantId: tenant.id, tenantDir, store, audit, jobs, executor: runner, scratchDir: state, can, env, resolveHost, browserProfilesFor, connectorCatalog: catalog });
+  const settings = createSettings({ tenantId: tenant.id, tenantDir, store, audit, jobs, executor: runner, scratchDir: state, can, env, resolveHost, browserProfilesFor, connectorCatalog: catalog, challengeCounts: () => challengeCounts(defaultChallengeFile()) });
   // The accounts a person signs in to (the subscription proxy's): the tenant file is read fresh, like the settings core does.
   const accounts = createAccounts({
     audit,

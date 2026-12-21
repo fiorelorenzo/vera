@@ -35,6 +35,8 @@ const runtime = createRuntime({
   geometry: GEOMETRY,
   headlessCommand: env("BROWSER_CHROME_HEADLESS", "/opt/chrome-headless-shell/chrome-headless-shell"),
   headedCommand: env("BROWSER_CHROME", "/opt/chrome/chrome"),
+  // `BROWSER_HEADED=1`: this profile stays headed (`containerBrowser.headed`), for a site that challenges a headless browser too often.
+  alwaysHeaded: process.env.BROWSER_HEADED === "1",
   xvncCommand: env("BROWSER_XVNC", "Xtigervnc"),
   wmCommand: env("BROWSER_WM", "openbox"),
   wmConfig: env("BROWSER_WM_CONFIG", "/opt/browser/openbox-rc.xml"),

@@ -74,7 +74,7 @@ export function ProfilePanel({
   const kept = current.filter((voice) => !offered.has(voice));
   const [owner, setOwner] = useState(profile.owner ?? '');
   const [chosen, setChosen] = useState(current.filter((voice) => offered.has(voice)));
-  const [saved, setSaved] = useState<'owner' | 'voices' | null>(null);
+  const [saved, setSaved] = useState<'owner' | 'voices' | 'headed' | null>(null);
 
   const choices = [...new Set([...(profile.owner ? [profile.owner] : []), ...owners])];
   const giving = canGive && owner !== '' && owner !== (profile.owner ?? '');
@@ -88,13 +88,18 @@ export function ProfilePanel({
     : null;
 
   const done =
-    (which: 'owner' | 'voices') => (result: { change: { job: string | null } | null }) => {
+    (which: 'owner' | 'voices' | 'headed') =>
+    (result: { change: { job: string | null } | null }) => {
       setSaved(which);
       if (result.change?.job) onJob(result.change.job);
     };
   const give = () => {
     setSaved(null);
     update.mutate({ name: profile.name, owner }, { onSuccess: done('owner') });
+  };
+  const setHeaded = (headed: boolean) => {
+    setSaved(null);
+    update.mutate({ name: profile.name, headed }, { onSuccess: done('headed') });
   };
   const saveVoices = () => {
     setSaved(null);
@@ -206,6 +211,38 @@ export function ProfilePanel({
             </p>
           ) : null}
         </div>
+
+        {profile.canManage ? (
+          <fieldset disabled={update.isLoading} className="min-w-0">
+            <legend className="text-sm font-medium">
+              {localize('com_tenant_settings_browsers_headed_title')}
+            </legend>
+            <label className="flex min-h-11 cursor-pointer items-center gap-2.5 py-1.5">
+              <input
+                type="checkbox"
+                className="h-5 w-5 shrink-0"
+                data-testid={`${id}-headed`}
+                checked={profile.headed === true}
+                onChange={(event) => setHeaded(event.target.checked)}
+              />
+              <span className="text-sm">
+                {localize('com_tenant_settings_browsers_headed_label')}
+              </span>
+            </label>
+            <p className="text-text-secondary text-xs">
+              {localize('com_tenant_settings_browsers_headed_help')}
+            </p>
+            {saved === 'headed' ? (
+              <p role="status" className="text-status-success mt-1 text-xs">
+                {localize(
+                  profile.headed
+                    ? 'com_tenant_settings_browsers_headed_saved'
+                    : 'com_tenant_settings_browsers_headless_saved',
+                )}
+              </p>
+            ) : null}
+          </fieldset>
+        ) : null}
 
         {failure ? (
           <Callout tone="error" role="alert" icon>

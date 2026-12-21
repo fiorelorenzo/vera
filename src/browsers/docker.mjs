@@ -99,9 +99,12 @@ const labelFlags = (labels) => Object.entries(labels).flatMap(([k, v]) => ["--la
  *                             container names still resolve through docker's embedded resolver
  *   --runtime runsc           optional gVisor, when the tenant names it
  *
- * @param {{ names: ReturnType<import("./config.mjs").namesFor>, labels: Record<string,string>, config: any, network: string, proxyServer: string }} a
+ * `headed` keeps the profile's Chrome headed (`BROWSER_HEADED=1`, deploy/browser-container/entrypoint.mjs); it is part of the argv, so a profile whose setting changed is recreated on its next `up`
+ * (the volumes stay).
+ *
+ * @param {{ names: ReturnType<import("./config.mjs").namesFor>, labels: Record<string,string>, config: any, network: string, proxyServer: string, headed?: boolean }} a
  */
-export function buildRunArgs({ names, labels, config, network, proxyServer }) {
+export function buildRunArgs({ names, labels, config, network, proxyServer, headed = false }) {
   return [
     "run", "-d",
     "--name", names.container,
@@ -118,6 +121,7 @@ export function buildRunArgs({ names, labels, config, network, proxyServer }) {
     // process, never in an argv another user could read with `ps`.
     "-e", "BROWSER_TOKEN",
     "-e", `BROWSER_PROXY_SERVER=${proxyServer}`,
+    ...(headed ? ["-e", "BROWSER_HEADED=1"] : []),
     "--",
     config.image,
   ];

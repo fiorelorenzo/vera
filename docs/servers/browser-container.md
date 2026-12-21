@@ -208,6 +208,7 @@ containerBrowser:
   memory: 2g                        # default
   pidsLimit: 512                    # default
   cpus: 2                           # optional
+  headed: [client]                  # optional: profiles whose Chrome stays headed ("Headed profiles")
   voices:
     client:                         # a voice of the tenant, or the profile a browser mount drives
       port: 9412                    # host loopback port, fixed: the mount names it
@@ -314,6 +315,19 @@ person's close, never by a reaper that looked up a PID in the wrong namespace.
 The cost of a handoff is the swap, about a second or a few on a loaded host, and the lost tab history; in exchange an idle profile holds a headless shell and no X server. A
 browser image built before this change has no screen: `handoff` then says to rebuild it. The fingerprint of a headless shell is not a headed Chrome's (`navigator.webdriver` is true, no plugins, a `HeadlessChrome` user agent),
 so a site that challenges headless browsers sees it until a person takes the screen; the handoff exists for exactly that wall.
+
+### Headed profiles
+
+A site that keeps challenging the headless shell turns every visit into a handoff. `containerBrowser.headed` lists the profiles that stay headed, by profile name (a voice's, the profile a browser mount drives, or one made from Settings):
+
+```yaml
+containerBrowser:
+  headed: [client, shop]
+```
+
+`docker.mjs` gives a listed profile's container `-e BROWSER_HEADED=1` (the docker guard allows that one value), and `entrypoint.mjs` passes it to the runtime as `alwaysHeaded`: the container starts Xtigervnc and openbox and then the headed Chrome on the profile's volume (`runtime.start`), and no `toHeadless` ever takes them away, so a handoff opens the screen on the browser as it is (no swap, no lost tab history) and closing it leaves the browser headed. The idle form's saving is given up for that profile (about 180 MiB more while it runs; the 2 GiB `--memory` limit already covers a headed Chrome). The flag is part of the container's spec, so a profile whose entry changed is recreated on its next `up` and keeps its volumes: cookies, logins and the rest survive, and the setting survives a restart because it is in the tenant file, not in the container. The name is checked as every profile name is, listed once; whether it names a profile that exists is not (a made profile is not known to the tenant file).
+
+Settings, Browsers shows, beside each profile, how many bot challenges it met in the last 7 days (the browser guard's detection, counted per profile by the escalation service; `docs/servers/settings.md`, "A profile that keeps meeting challenges") and a switch that writes this list for whoever may manage the profile. A profile is set headed when its count stays high; it is a measure of cost against handoffs, not a promise that a headed Chrome is never challenged.
 
 ## Profiles made from Settings
 

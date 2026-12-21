@@ -28,6 +28,10 @@ export type BrowserProfile = {
   label: string | null;
   /** The browser panel's name for it, in each language (its connector's title without the word "Chrome"); the display name when no name was given. */
   mountLabel: { it: string | null; en: string | null } | null;
+  /** Its Chrome stays headed (`containerBrowser.headed`): for a site that keeps challenging the default headless browser. */
+  headed?: boolean;
+  /** How many bot challenges it met in the last 7 days. */
+  challenges7d?: number;
   /** Made here and no connector names it: the one kind a person removes from Settings. */
   removable: boolean;
   /**
@@ -137,7 +141,7 @@ export function useUpdateBrowser() {
   return useMutation<
     BrowserUpdate,
     unknown,
-    { name: string; owner?: string; voices?: string[]; purpose?: string }
+    { name: string; owner?: string; voices?: string[]; headed?: boolean; purpose?: string }
   >(({ name, ...body }) => request.patch(url(`/browsers/${encodeURIComponent(name)}`), body), {
     onSuccess: refresh,
   });

@@ -198,3 +198,11 @@ test("profiles made in Settings: absent, they reach nothing and take 9600 to 969
     assert.equal(ContainerBrowserSchema.safeParse({ ...base, created: bad }).success, false, JSON.stringify(bad));
   }
 });
+
+test("headed lists profile names, once each, and is empty by default", () => {
+  assert.deepEqual(ContainerBrowserSchema.parse(base).headed, []);
+  assert.deepEqual(ContainerBrowserSchema.parse({ ...base, headed: ["alpha", "made-one"] }).headed, ["alpha", "made-one"]);
+  assert.throws(() => ContainerBrowserSchema.parse({ ...base, headed: ["alpha", "alpha"] }), /listed twice/);
+  assert.throws(() => ContainerBrowserSchema.parse({ ...base, headed: ["Not A Name"] }));
+  assert.throws(() => ContainerBrowserSchema.parse({ ...base, headed: "alpha" }));
+});

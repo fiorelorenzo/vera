@@ -149,7 +149,7 @@ test("an administrator lists exactly the profiles the tenant owns, shaped as the
   assert.equal(out.enabled, true);
   assert.equal(out.canCreate, true);
   assert.deepEqual(out.profiles.map((p) => p.name), ["main", "alice-work", "bob-work"], "`elsewhere` has no mount and no record: not listed");
-  assert.deepEqual(out.profiles[0], { name: "main", owner: "owner@example.com", mine: true, state: "up", mounted: true, voices: ["chat", "research"], createdHere: false, kind: "operator", purpose: null, label: null, mountLabel: { it: "Main", en: "Main" }, removable: false, accounts: [{ label: "Google (team@example.com)", host: "google.com" }, { label: "GitHub", host: "github.com" }], sites: ["google.com", "github.com"], accountsCheckedAt: null, imported: null, canManage: true });
+  assert.deepEqual(out.profiles[0], { name: "main", owner: "owner@example.com", mine: true, state: "up", mounted: true, voices: ["chat", "research"], createdHere: false, kind: "operator", headed: false, challenges7d: 0, purpose: null, label: null, mountLabel: { it: "Main", en: "Main" }, removable: false, accounts: [{ label: "Google (team@example.com)", host: "google.com" }, { label: "GitHub", host: "github.com" }], sites: ["google.com", "github.com"], accountsCheckedAt: null, imported: null, canManage: true });
   assert.equal(out.profiles[1].owner, "alice@example.com");
   assert.equal(out.profiles[1].mine, false);
   assert.equal(out.profiles[2].state, "signing-in", "pinned is signing-in, even while it is up");
@@ -203,7 +203,7 @@ test("a harness that answers NotEnabled is `enabled: false` with a reason, never
 test("create: an administrator makes a profile for themselves or for somebody; it is recorded 0600 and shows as made here", async (t) => {
   const { browsers, fake, file, entries } = setup(t);
   const made = await browsers.create(OWNER, { name: "support-inbox", purpose: "Support\ninbox" });
-  assert.deepEqual(made, { name: "support-inbox", owner: "owner@example.com", mine: true, state: "down", mounted: false, voices: [], createdHere: true, kind: "made", purpose: "Support inbox", label: null, mountLabel: null, removable: true, accounts: [], sites: [], accountsCheckedAt: null, imported: null, canManage: true });
+  assert.deepEqual(made, { name: "support-inbox", owner: "owner@example.com", mine: true, state: "down", mounted: false, voices: [], createdHere: true, kind: "made", headed: false, challenges7d: 0, purpose: "Support inbox", label: null, mountLabel: null, removable: true, accounts: [], sites: [], accountsCheckedAt: null, imported: null, canManage: true });
   assert.deepEqual(fake.created, [{ name: "support-inbox", purpose: "Support inbox" }], "one line of text reaches the harness");
   const forAlice = await browsers.create(EDITOR, { name: "alice-two", owner: "Alice@Example.com" });
   assert.equal(forAlice.owner, "alice@example.com");

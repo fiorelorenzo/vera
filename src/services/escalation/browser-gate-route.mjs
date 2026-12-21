@@ -109,6 +109,8 @@ export function createBrowserGateRoute({
   challengeDeps = lazyChallengeDeps(),
   holds = { hold: async () => {}, release: async () => {} },
   challengeCooldownMs = Number(process.env.BROWSER_CHALLENGE_COOLDOWN_MS ?? 15 * 60 * 1000),
+  // Where each new wall a profile meets is counted, for Settings, Browsers (`challenge-count.mjs`); the server passes the real one.
+  challenges = { record: () => true },
   text: textOf = () => escalationText("en"),
   tenant,
 }) {
@@ -516,6 +518,8 @@ export function createBrowserGateRoute({
     }
     // Claimed before any await, so two reports arriving together raise one handoff.
     holdUntil.set(profile, now() + 60_000);
+    // A new wall: counted whether or not the owner can be reached to take it.
+    challenges.record(profile);
     // The screen is the profile's owner's to take, and nobody else's.
     const to = await challengeDeps.recipientOf(profile).catch((err) => ({ ok: false, reason: err.message }));
     if (!to.ok) {

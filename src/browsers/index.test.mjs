@@ -946,3 +946,19 @@ test("closePages says to rebuild the image when the front refuses the command", 
   await profiles.up({ name: "shop" });
   await assert.rejects(profiles.closePages({ name: "shop", state: "k3f9x0aB7q-Zr_1w" }), /rebuild the image/);
 });
+
+test("a profile listed in containerBrowser.headed starts with BROWSER_HEADED, one that is not does not, and flipping it replaces only the browser, keeping the volumes", async () => {
+  const docker = fakeDocker();
+  const plain = createBrowserProfiles(opts(docker));
+  await plain.up({ name: "alpha" });
+  assert.ok(!flags(runOf(docker, "t-acme--alpha")[0].args, "-e").includes("BROWSER_HEADED=1"));
+  const volumes = [...docker.state.createdVolumes];
+
+  await createBrowserProfiles(opts(docker, { config: { ...config, headed: ["alpha"] } })).up({ name: "alpha" });
+  const runs = runOf(docker, "t-acme--alpha");
+  assert.equal(runs.length, 2, "the setting is part of the container's spec");
+  assert.ok(flags(runs[1].args, "-e").includes("BROWSER_HEADED=1"));
+  assert.deepEqual(docker.state.removed, ["t-acme--alpha"]);
+  assert.equal(runOf(docker, "t-acme--alpha--egress").length, 1, "the sidecar is not touched");
+  assert.deepEqual([...docker.state.createdVolumes], volumes, "the profile's cookies stay");
+});
