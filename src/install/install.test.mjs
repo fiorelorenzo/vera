@@ -232,6 +232,36 @@ test("without a head image the install stops before touching Docker, naming the 
   }
 });
 
+test("a 2 GB host with the standard preset is warned in the install's own log and in its result, and the install still goes on", async () => {
+  const base = mkdtempSync(join(tmpdir(), "install-"));
+  const imageRepo = join(base, "image");
+  fakeImageRepo(imageRepo);
+  const m = machine();
+  const log = [];
+  const exec = async (cmd, args, opts) => (cmd === "docker" && args[0] === "info" ? { code: 0, stdout: JSON.stringify({ Architecture: "x86_64", MemTotal: 2 * 2 ** 30, NCPU: 2 }), stderr: "" } : m.exec(cmd, args, opts));
+  const reached = [];
+  const fetch = async (url, init) => {
+    if (init?.method === "HEAD") { reached.push(url); if (url.includes("huggingface")) throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ENOTFOUND" } }); return { ok: false, status: 401 }; }
+    return m.fetch(url, init);
+  };
+  try {
+    const result = await runInstall({
+      parsed: { answers: { domain: "vera.example.test" }, secrets: { anthropicKey: "sk-test" }, admin: { email: "ada@example.test", name: "Ada" }, headImage: "head-base:1" },
+      opts: { root: join(base, "r"), imageRepo, env: { VERA_REGISTRY: "ghcr.io/owner", VERA_SERVICES_IMAGE: "svc:1", DOCKER_GID: "999" }, runRender: async () => {}, runUp: async () => ({ exitCode: 0 }) },
+      io: { log: (l) => log.push(l), exec, fetch, sleep: async () => {} },
+    });
+    assert.equal(result.preflight.length, 2);
+    assert.match(result.preflight[0], /2\.0 GiB of memory.*memory \(Hindsight\)/);
+    assert.match(result.preflight[1], /huggingface\.co cannot be reached from this host \(ENOTFOUND\)/);
+    assert.ok(reached.includes("https://ghcr.io/v2/") && reached.includes("https://api.anthropic.com"), "the registry and the model endpoint are asked");
+    assert.ok(log.some((l) => l.startsWith("preflight warning: ")), "the warnings are in the log as they are found");
+    assert.ok(log.some((l) => /^wrote tenant vera/.test(l)), "and the install went on to write the tenant");
+    assert.ok(log.findIndex((l) => l.startsWith("preflight")) < log.findIndex((l) => /^wrote tenant vera/.test(l)), "before it changes anything of the tenant");
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
 test("--dry-run changes nothing", async () => {
   const base = mkdtempSync(join(tmpdir(), "install-"));
   const m = machine();

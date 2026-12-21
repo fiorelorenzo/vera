@@ -1,7 +1,7 @@
 // The doctor asks the path a host firewall used to cut from inside a container, and names it when it fails.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { HINDSIGHT_CONTAINER, checkMemoryRoundTrip, checkSocketPaths } from "./doctor-sockets.mjs";
+import { HINDSIGHT_CONTAINER, METADATA_FIREWALL_RULE, checkMemoryRoundTrip, checkMetadataReach, checkSocketPaths } from "./doctor-sockets.mjs";
 import { judgeComposeServices } from "./doctor-compose.mjs";
 import { WHERE, composeTenant } from "./fixture.mjs";
 
@@ -100,4 +100,28 @@ test("the installation's own check reads an unhealthy relay and says what it mea
   const failed = Object.fromEntries(rows.filter((r) => r.status === "fail" && /health/.test(r.reason ?? "")).map((r) => [r.name, r.reason]));
   assert.match(failed["vera-hindsight-relay"], /Hindsight cannot reach its model relay/);
   assert.ok(!rows.some((r) => /dispatch|agents-probe|docker-guard-agents/.test(r.name)), "no row for the retired services");
+});
+
+test("a bridge container that reaches the metadata address gets the doctor row, with the firewall line and the other way out", async () => {
+  const calls = [];
+  // An IMDSv2 service answers a request with no token 401: that is reached.
+  const rows = await checkMetadataReach(composeTenant({ features: "standard" }), { execFn: asks(calls, () => ({ code: 0, stdout: "401\n", stderr: "" })) });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].name, "metadata address from a bridge container");
+  assert.equal(rows[0].status, "warn", "a warning: the install is not broken, and a failed row would roll an update back");
+  assert.match(rows[0].reason, /vera-hindsight, on the bridge vera-memory, reached http:\/\/169\.254\.169\.254 \(it answered 401\)/);
+  assert.ok(rows[0].reason.includes("`iptables -I DOCKER-USER -d 169.254.169.254 -j DROP`"));
+  assert.equal(METADATA_FIREWALL_RULE, "iptables -I DOCKER-USER -d 169.254.169.254 -j DROP");
+  assert.match(rows[0].reason, /hop limit to 1/);
+  assert.deepEqual(calls.map(([container]) => container), [HINDSIGHT_CONTAINER]);
+  assert.equal(calls[0][1][0], "python3", "Hindsight's image has no curl, so the probe is its own python");
+  assert.ok(calls[0][1].includes("http://169.254.169.254/latest/meta-data/"));
+});
+
+test("a host where nothing answers on the metadata address passes, and with no Hindsight to ask from there is no row", async () => {
+  const silent = await checkMetadataReach(composeTenant({ features: "standard" }), { execFn: async () => ({ code: 1, stdout: "", stderr: "Traceback\nurllib.error.URLError: <urlopen error timed out>" }) });
+  assert.deepEqual(silent.map((r) => r.status), ["pass"]);
+  assert.deepEqual(await checkMetadataReach(composeTenant({ features: "standard", memory: false }), { execFn: async () => assert.fail("nothing is run") }), []);
+  assert.deepEqual(await checkMetadataReach(composeTenant({ features: "standard" }), { execFn: async () => ({ code: 1, stdout: "", stderr: "Error response from daemon: No such container: vera-hindsight" }) }), [], "the service row already says that Hindsight is not running");
+  assert.deepEqual(await checkMetadataReach(composeTenant({ features: "standard" }), { execFn: async () => ({ code: 127, stdout: "", stderr: "spawn docker ENOENT" }) }), [], "a docker that cannot be started says nothing of the address");
 });

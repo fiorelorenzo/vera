@@ -64,7 +64,7 @@ import { identityServers } from "../../tenant/access-export.mjs";
 import { IDENTITY_HEADER } from "../../secrets/identity.mjs";
 import { checkComposeServices, checkIngress, expectedServices } from "../../install/doctor-compose.mjs";
 import { readActivatorStatus } from "../../install/lazy-services.mjs";
-import { checkSocketPaths } from "../../install/doctor-sockets.mjs";
+import { checkMetadataReach, checkSocketPaths } from "../../install/doctor-sockets.mjs";
 import { currentRecord } from "../../install/update/state.mjs";
 import { leftoverLocalAccounts, leftoverMessage } from "../../install/oidc-accounts.mjs";
 import { defaultStateDir } from "../../secrets/browser-gate-key.mjs";
@@ -623,7 +623,7 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
   const sandboxImage = checkSandboxImage(tenant, installedRecord(tenant.id));
   const workspaceRunTimeout = checkWorkspaceRunTimeout(tenant);
   // The paths a host firewall cuts, each asked from inside a container, the way an agent and Hindsight reach it.
-  const paths = offline ? [{ name: "paths", status: "skipped", reason: "offline" }] : await checkSocketPaths(tenant);
+  const paths = offline ? [{ name: "paths", status: "skipped", reason: "offline" }] : [...(await checkSocketPaths(tenant)), ...(await checkMetadataReach(tenant))];
   const anyFail = [...features, ...servers, tunnel, ...services, gates, handoffs, ...access, ...skills, ...search, ...gws, ...subscriptionProxy, ...installServers, ...paths, openid, openidAccounts, awsStaticKey, bedrockCredential, residency, sandboxImage].some((c) => c.status === "fail");
   const report = { features, servers, tunnel: { name: tenant.domain, ...tunnel }, services, gates, handoffs, access, skills, search, gws, subscriptionProxy, installServers, paths, openid, openidAccounts, awsStaticKey, bedrockCredential, residency, sandboxImage, workspaceRunTimeout };
   if (json) {

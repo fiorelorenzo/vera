@@ -60,6 +60,9 @@ export const HINDSIGHT_ENV_FILE = "hindsight.env";
  */
 export const EMBEDDINGS = Object.freeze({ provider: "onnx", modelId: "intfloat/multilingual-e5-small", file: "onnx/model_qint8_avx512_vnni.onnx", dimension: 384 });
 
+/** The host Hindsight downloads the embedding model from, once, on its first start (the model has no other source in this install): the installer's preflight asks whether it is reachable. */
+export const EMBEDDING_MODEL_HOST = "huggingface.co";
+
 /** Where Hindsight keeps the Hugging Face cache the embedding model is downloaded into: inside the data volume, so a recreated container does not download it again and a backup carries it. */
 export const HF_HOME = "/home/hindsight/.pg0/huggingface";
 
