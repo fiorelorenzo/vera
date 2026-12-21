@@ -27,7 +27,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { defaultBaseImage } from "../../deploy/fork/base-image.mjs";
 import { DIND_IMAGE, needsPull } from "./isolation-image.mjs";
-import { SERVER } from "./sync-proof/steps.mjs";
+import { SERVER, startsOf } from "./sync-proof/steps.mjs";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const ROOT = "/srv/vera";
@@ -195,8 +195,12 @@ async function install(headImage) {
 }
 
 const dockerNow = async () => Number((await dx(["date", "+%s"], { must: true })).stdout.trim());
-/** How many times the head's container started in the window: a restart and a recreate each start it once. */
-const headStarts = async (since, until) => (await dx(["docker", "events", "--since", String(since), "--until", String(until), "--filter", `container=${HEAD}`, "--filter", "event=start", "--format", "{{.Time}}"])).stdout.split("\n").filter(Boolean).length;
+/**
+ * How many times the head's container started in the window: a restart and a recreate each start it once. A head roll (the update's own sequence, which `up` uses to restart the head with the door held)
+ * also starts `${HEAD}-next` beside it, and the engine's `container=` filter matches names by prefix, so the names are read and the head's own are counted (`startsOf`).
+ */
+const startsIn = async (since, until, container) => startsOf((await dx(["docker", "events", "--since", String(since), "--until", String(until), "--filter", `container=${container}`, "--filter", "event=start", "--format", "{{.Actor.Attributes.name}}"])).stdout, container);
+const headStarts = (since, until) => startsIn(since, until, HEAD);
 /** How many sign-ins the head accepted in the window, from its own log. */
 const headLogins = async (since) => Number((await dx(["sh", "-c", `docker logs --since ${since} ${HEAD} 2>&1 | grep -c "\\[Login successful\\]"; true`])).stdout.trim() || 0);
 const signIns = (text) => (text.match(/the sync signed in to the head/g) ?? []).length;
@@ -221,11 +225,13 @@ async function applyRuns(headImage) {
     const until = await dockerNow();
     const text = r.stdout + r.stderr;
     const starts = await headStarts(since, until + 1);
-    out(`run ${n}: exit ${r.code} after ${Math.round((Date.now() - ran) / 1000)} s; the head started ${starts} time(s); the sync signed in ${signIns(text)} time(s), reused a session ${countOf(text, /the sync reused the head session/g)} time(s); ${countOf(text, /no tools yet, reinitializing/g)} reinitialize(s)`);
+    const nextStarts = await startsIn(since, until + 1, `${HEAD}-next`);
+    out(`run ${n}: exit ${r.code} after ${Math.round((Date.now() - ran) / 1000)} s; the head started ${starts} time(s) (the next head of a roll, ${nextStarts}); the sync signed in ${signIns(text)} time(s), reused a session ${countOf(text, /the sync reused the head session/g)} time(s); ${countOf(text, /no tools yet, reinitializing/g)} reinitialize(s)`);
     must(r.code === 0, `run ${n}: install.sh exited ${r.code}`);
     assertSynced(`run ${n}`, text);
     must(signIns(text) + countOf(text, /the sync reused the head session/g) === 1, `run ${n}: the sync did not say how it got its session exactly once`);
-    // The head starts once after the sync (it reads the modelSpecs the sync wrote), and once before it when the tenant file's servers changed (it reads `librechat.yaml` only when it starts).
+    // The head restarts once after the sync (it reads the modelSpecs the sync wrote), and once before it when the tenant file's servers changed (it reads `librechat.yaml` only when it starts). Each restart is a roll:
+    // the next head starts beside it and the head itself restarts once its streams ended, so the engine sees twice as many starts as restarts.
     const allowed = n === 1 ? 2 : 1;
     must(starts <= allowed, `run ${n}: the head started ${starts} times, ${allowed} at most`);
     state.results.push({ label: `${SERVER} added; install.sh run ${n}`, ok: true });

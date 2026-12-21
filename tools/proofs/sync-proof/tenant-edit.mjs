@@ -6,22 +6,30 @@ import { isMap } from "yaml";
 export const TRIMMED_FEATURES = ["memory", "selfMonitor", "watch", "pages", "artifacts", "routineNotify", "escalation"];
 export const TRIMMED_SERVERS = ["memory", "team-memory", "watch", "pages", "artifacts", "escalation"];
 
-/** Turns the features off and removes their servers from the tenant and from each voice's mounts and kept tools. */
-export function trimTenant(doc) {
-  for (const flag of TRIMMED_FEATURES) if (doc.hasIn(["features", flag])) doc.setIn(["features", flag], false);
+/** The two servers of the memory feature: the person's archive and the group's. */
+export const MEMORY_SERVERS = ["memory", "team-memory"];
+
+/**
+ * Turns the features off and removes their servers from the tenant and from each voice's mounts and kept tools. With `memory`, the memory feature and its two servers stay (Hindsight and the memory
+ * gate run in the installation, and the voices mount the archives).
+ */
+export function trimTenant(doc, { memory = false } = {}) {
+  const features = memory ? TRIMMED_FEATURES.filter((flag) => flag !== "memory") : TRIMMED_FEATURES;
+  const trimmedServers = memory ? TRIMMED_SERVERS.filter((name) => !MEMORY_SERVERS.includes(name)) : TRIMMED_SERVERS;
+  for (const flag of features) if (doc.hasIn(["features", flag])) doc.setIn(["features", flag], false);
   const servers = doc.get("servers");
   if (servers) {
     for (let i = servers.items.length - 1; i >= 0; i -= 1) {
       const name = servers.items[i].get("name");
-      if (TRIMMED_SERVERS.includes(name)) servers.items.splice(i, 1);
+      if (trimmedServers.includes(name)) servers.items.splice(i, 1);
     }
   }
   const voices = doc.get("voices");
   for (const voice of voices?.items ?? []) {
     const mounts = voice.get("servers");
-    if (mounts) mounts.items = mounts.items.filter((item) => !TRIMMED_SERVERS.includes(String(item.value ?? item)));
+    if (mounts) mounts.items = mounts.items.filter((item) => !trimmedServers.includes(String(item.value ?? item)));
     const keep = voice.get("keep");
-    if (isMap(keep)) for (const name of TRIMMED_SERVERS) keep.delete(name);
+    if (isMap(keep)) for (const name of trimmedServers) keep.delete(name);
   }
   return doc;
 }

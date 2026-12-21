@@ -15,13 +15,14 @@
 //                  (34.120.5.50, which the connector address guard accepts) and, to show the guard refuse, on a private one (10.77.5.50); the dind's hosts file names them.
 //                  The model is nothing: a real agent turn needs one, so "asks first" is proven from the rendered
 //                  approval policy, the head's own policy function applied to it, and the check route's refusal (see the evidence, "what proves asks")
-//   in the dind    no egress policy: this is not the isolation proof. The dind has no bind mount, and is removed with everything it made. Memory (Hindsight) is off
+//   in the dind    no egress policy: this is not the isolation proof. The dind has no bind mount, and is removed with everything it made. Memory (Hindsight) is off unless --memory is given
 //
 // In order: 1 images and CA  2 the dind, the images streamed in  3 `install.sh` (standard preset, then trimmed to dispatch and Settings: no memory; four roles) on the compose profile
 // 4 the stand-ins, their addresses and names in the dind's hosts, the head and Settings restarted to read them  5 the steps (`connector-proof/steps.mjs`, inside the installation) with the stand-in's
 // log read after each  6 where the key is, and where it is not (`connector-proof/evidence.mjs`).
 //
-// Phases (--only), in this order; each depends on the ones before it that it names:
+// Phases (--only), in this order; each depends on the ones before it that it names. With --memory the phase `memory` runs first (and is the only one that needs memory):
+//   memory       doctor's row `metadata address from a bridge container` is shown passing: Hindsight runs on its own bridge and its container, asked with `docker exec`, gets no answer from the metadata address
 //   capability   (i) which person is refused what: the catalog, the test of a catalog entry, the discovery and the test of an address, an addition by address
 //   discover     (ii) the OAuth stand-in says oauth_dcr with tools not listable; a private address is refused and never reached; the key stand-in says key, then bad_key, then lists its tools
 //   oauth        (iii) the OAuth stand-in added by its address (a change the way the wizard builds it), applied (the head restarts), the person signed in through the head's own sign-in (needs: install)
@@ -35,6 +36,8 @@
 //   --head-image <ref>   the head's base image (default: the one `deploy/fork/base-image.mjs` names for this source tree)
 //   --tag <tag>          the tag of the product images this run builds (default: cp-<run id>)
 //   --reuse-images       the product images for --tag are already here: do not build them (and do not remove them)
+//   --memory             leave memory on in the installation (Hindsight and the memory gate run, the voice mounts both archives) and run the phase `memory`; the dind gets 8 GB, and Hindsight's image is
+//                        streamed in from this machine when it is here (it is 4 GB, and the dind would pull it from the registry otherwise)
 //   --keep               leave the dind running at the end (it is named in the last line); remove it with `docker rm -fv <name>`
 //   --attach <name>      carry on in a dind a previous run left with --keep (it is installed, with the stand-ins running): needs --tag, --reuse-images and --only. For iterating on a step; not a proof
 //   --only <phases>      comma-separated: capability,discover,oauth,tools,catalog,refusals,evidence (default all, in this order; the phases depend on the ones before them)
@@ -74,6 +77,7 @@ const { values: opts } = parseArgs({
     "head-image": { type: "string" },
     tag: { type: "string" },
     "reuse-images": { type: "boolean", default: false },
+    memory: { type: "boolean", default: false },
     keep: { type: "boolean", default: false },
     attach: { type: "string" },
     only: { type: "string" },
@@ -84,8 +88,10 @@ const { values: opts } = parseArgs({
 const runId = randomBytes(4).toString("hex");
 const name = opts.attach ?? `cproof-${runId}`;
 const tag = opts.tag ?? `cp-${runId}`;
-const phases = opts.only ? opts.only.split(",").map((s) => s.trim()) : ALL_PHASES;
-for (const p of phases) if (!ALL_PHASES.includes(p)) throw new Error(`--only: unknown phase ${p} (have ${ALL_PHASES.join(", ")})`);
+const known = opts.memory ? ["memory", ...ALL_PHASES] : ALL_PHASES;
+const chosen = opts.only ? opts.only.split(",").map((s) => s.trim()) : ALL_PHASES;
+for (const p of chosen) if (!known.includes(p)) throw new Error(`--only: unknown phase ${p} (have ${known.join(", ")}${p === "memory" ? "; memory needs --memory" : ""})`);
+const phases = opts.memory && !chosen.includes("memory") ? ["memory", ...chosen] : chosen;
 const started = Date.now();
 const logFile = opts.log ? createWriteStream(opts.log, { flags: "w" }) : null;
 
@@ -241,8 +247,8 @@ async function startDind() {
   const held = await docker(["image", "inspect", "--format", "{{json .RepoDigests}}", DIND_IMAGE]);
   if (needsPull(held.code === 0 ? held.stdout.trim() : "")) await docker(["pull", "-q", DIND_IMAGE], { must: true });
   else out(`${DIND_IMAGE} is already here: no pull`);
-  // Memory off in the installation; the dind itself gets a ceiling so a runaway cannot take the box with it.
-  await docker(["run", "-d", "--name", name, "--privileged", "--memory", "6g", "--network", state.network, "--ip", state.dindIp, "--sysctl", "net.ipv6.conf.all.disable_ipv6=1", "--label", "vera-connector-proof=1", "-e", "DOCKER_TLS_CERTDIR=", "-v", "/var/lib/docker", DIND_IMAGE], { must: true });
+  // Memory is off in the installation unless --memory; the dind itself gets a ceiling so a runaway cannot take the box with it.
+  await docker(["run", "-d", "--name", name, "--privileged", "--memory", opts.memory ? "8g" : "6g", "--network", state.network, "--ip", state.dindIp, "--sysctl", "net.ipv6.conf.all.disable_ipv6=1", "--label", "vera-connector-proof=1", "-e", "DOCKER_TLS_CERTDIR=", "-v", "/var/lib/docker", DIND_IMAGE], { must: true });
   state.dind = true;
   for (let i = 0; i < 60; i += 1) {
     if ((await dx(["docker", "info", "--format", "{{.ServerVersion}}"])).code === 0) break;
@@ -269,6 +275,15 @@ async function loadImages() {
   const compose = readFileSync(join(REPO, "deploy/compose/compose.yml"), "utf8");
   const refs = [...new Set([...compose.matchAll(/^\s+image:\s+(\S+)\s*$/gm)].map((m) => m[1]).filter((r) => !r.includes("$") && !r.includes("@") && /mongo|meilisearch/.test(r)))];
   for (const ref of refs) if ((await docker(["image", "inspect", ref])).code === 0) await load(ref);
+  // Hindsight's image is pinned by digest, which the loop above leaves out; the dind's engine finds a loaded image by that digest, and would otherwise pull 4 GB at the registry's pace.
+  const hindsight = opts.memory ? /^\s+image:\s+(ghcr\.io\/vectorize-io\/hindsight\S+)\s*$/m.exec(compose)?.[1] : null;
+  if (opts.memory && !hindsight) throw new ProofFailure("deploy/compose/compose.yml names no Hindsight image: the proof has no memory to run");
+  if (hindsight) {
+    // The engine here lists a digest-pinned image by its digest alone, without the tag the compose file also names.
+    const held = hindsight.replace(/:[^@/]+@/, "@");
+    if ((await docker(["image", "inspect", held])).code === 0) await load(held);
+    else out(`${held} is not on this machine: the dind pulls it`);
+  }
 }
 
 /** The Docker build context as a tar on stdin, so nothing of this machine's disk is bind-mounted into the dind. */
@@ -283,7 +298,7 @@ let dockerGid = "0";
 /** A command in a container of the services image with the installation's root and the proof's directory, on the dind's own network, as `install.sh` starts the installer. */
 async function inInstall(command, { echo = true, user = "1000:1000", docker: withDocker = false, extra = [] } = {}) {
   const args = ["docker", "run", "--rm", "--network", "host", "--user", user, ...(withDocker ? ["--group-add", dockerGid, "-v", "/var/run/docker.sock:/var/run/docker.sock"] : []),
-    "-v", `${ROOT}:${ROOT}`, "-v", "/root/proof:/proof", "-v", "/root/proof/code:/opt/vera/tools/proofs/connector-proof:ro",
+    "-v", `${ROOT}:${ROOT}`, "-v", "/root/proof:/proof", "-v", "/root/proof/code:/opt/vera/tools/proofs:ro",
     "-e", `HOME=${ROOT}/admin`, "-e", `VERA_SVC_HOME=${ROOT}/home`, "-e", `VERA_ROOT=${ROOT}`, "-e", `VERA_REPO_ROOT=${ROOT}/product`, ...extra,
     servicesImage, ...command];
   return dx(args, { echo });
@@ -296,8 +311,9 @@ async function install() {
   await dx(["mkdir", "-p", "/root/proof/code", "/root/proof/evidence", "/root/proof/stub/tls", "/root/proof/stub-log"], { must: true });
   await dx(["chmod", "-R", "777", "/root/proof"], { must: true });
   await docker(["cp", join(REPO, "deploy/install/install.sh"), `${name}:/root/install.sh`], { must: true });
-  // The proof's own code, mounted over the image's copy of its directory: what runs inside the installation is this checkout's, whatever the image was built from.
-  await copyInto(join(REPO, "tools/proofs/connector-proof"), "/root/proof/code");
+  // The proofs' code, all of `tools/proofs`, mounted at the same place in the installation's container: the image carries no `tools/`, and the steps import their siblings (`sync-proof/tenant-edit.mjs`),
+  // so what runs inside the installation is this checkout's, whatever the image was built from.
+  await copyInto(join(REPO, "tools/proofs"), "/root/proof/code");
   await dx(["sh", "-c", "umask 022; mkdir -p /root/secrets"], { must: true });
   await dx(["sh", "-c", "umask 022; cat > /root/secrets/admin-password"], { input: `proof-${randomBytes(9).toString("hex")}\n`, must: true });
   await dx(["sh", "-c", "umask 022; cat > /root/secrets/anthropic-key"], { input: `key-${randomBytes(9).toString("hex")}\n`, must: true });
@@ -309,7 +325,7 @@ async function install() {
   const first = await dx([...args, "--skip-up"], { echo: true });
   if (first.code !== 0) throw new ProofFailure(`install.sh --skip-up exited ${first.code}`);
   out("install.sh --skip-up wrote and rendered the installation; nothing was started. Now the tenant file is trimmed and the roles are declared:");
-  const trim = await inInstall(step("tenant-trim"));
+  const trim = await inInstall(step("tenant-trim", opts.memory ? ["--memory"] : []));
   if (trim.code !== 0) throw new ProofFailure("trimming the tenant failed");
   const second = await dx(args, { echo: true });
   if (second.code !== 0) throw new ProofFailure(`install.sh exited ${second.code}`);
@@ -614,7 +630,17 @@ async function phaseEvidence() {
   if (stub !== "0") throw new ProofFailure("the stand-in's log holds the key");
 }
 
-const PHASE_FN = { capability: phaseCapability, discover: phaseDiscover, oauth: phaseOauth, tools: phaseTools, catalog: phaseCatalog, refusals: phaseRefusals, evidence: phaseEvidence };
+/** Memory on: doctor, run as `install.sh` runs it, has the row of the metadata address and it passes (Hindsight's container, on its own bridge, gets no answer from the address). */
+async function phaseMemory() {
+  const doctor = await inInstall(["node", "src/cli/bin/veractl.mjs", "doctor", "--tenant", TENANT, "--compose", `${ROOT}/product/deploy/compose/compose.yml`], { docker: true });
+  const row = /^\s*(metadata address from a bridge container): (\w+)(?: \((.*)\))?\s*$/m.exec(doctor.stdout + doctor.stderr);
+  if (!row) throw new ProofFailure("doctor printed no row for the metadata address: memory is not running in this installation");
+  out(`doctor: ${row[1]}: ${row[2]}${row[3] ? ` (${row[3]})` : ""}`);
+  if (row[2] !== "pass") throw new ProofFailure(`the row "${row[1]}" is ${row[2]}, not pass`);
+  if (doctor.code !== 0) throw new ProofFailure(`doctor exited ${doctor.code}`);
+}
+
+const PHASE_FN = { memory: phaseMemory, capability: phaseCapability, discover: phaseDiscover, oauth: phaseOauth, tools: phaseTools, catalog: phaseCatalog, refusals: phaseRefusals, evidence: phaseEvidence };
 
 // ---- main -----------------------------------------------------------------------------------------------------------------------------
 
@@ -654,7 +680,7 @@ async function main() {
     dockerGid = (await dx(["stat", "-c", "%g", "/var/run/docker.sock"], { must: true })).stdout.trim();
     state.key = (await dx(["cat", "/root/proof/key"], { must: true })).stdout.trim();
     state.stubOffset = (await stubLog()).length;
-    await copyInto(join(REPO, "tools/proofs/connector-proof"), "/root/proof/code");
+    await copyInto(join(REPO, "tools/proofs"), "/root/proof/code");
     out(`attached to ${name}; the stand-in's log holds ${state.stubOffset} entries already`);
   } else {
     const pki = await makePki();
@@ -674,6 +700,7 @@ async function main() {
     catalog: "vi. a catalog connector with a key: refused key, accepted key, added, applied, checked as the person",
     refusals: "vii. an address with add_supported only, a catalog connector with add_custom only, an edit of an existing connector",
     evidence: "the key appears nowhere it should not",
+    memory: "memory on: doctor's row 'metadata address from a bridge container' passes",
   };
   for (const p of phases) await check(labels[p], PHASE_FN[p]);
 }

@@ -26,6 +26,14 @@ export const CLIENT_FILE = "google-oauth-proof.json";
 
 const log = (line) => process.stdout.write(`${line}\n`);
 
+/**
+ * How many times the container named exactly `container` started, from `docker events --format '{{.Actor.Attributes.name}}'` (one name per line). The engine's `--filter container=<name>` is a prefix match, so it
+ * also lets through the next head (`vera-librechat-next`) that a head roll starts beside the head: counting the lines of that filter alone counts a roll twice.
+ */
+export function startsOf(names, container) {
+  return names.split("\n").filter((line) => line.trim() === container).length;
+}
+
 /** The hosted account the proof adds, as the tenant file holds one (`docs/servers/gws.md`, "Several accounts"). */
 export function hostedServer() {
   return {
