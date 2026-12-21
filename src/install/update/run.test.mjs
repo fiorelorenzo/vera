@@ -115,7 +115,7 @@ function world({ current = "1.0.0", doctor = [0], layoutDoor = true, health = {}
       if (args[0] === "run" && args.includes("doctor")) return out("", doctorCodes.length > 1 ? doctorCodes.shift() : doctorCodes[0]);
       if (args[0] === "run" && args.includes("build.mjs")) return out();
       if (args[0] === "run" && args.includes("render")) return out();
-      if (args[0] === "run" && args.includes("src/render/sync-roles.mjs")) return out("", rolesCode);
+      if (args[0] === "run" && args.includes("src/render/sync-roles.mjs")) return out(rolesCode === 0 ? "applied 2 changes across 2 roles\n" : "", rolesCode);
       if (args[0] === "run" && args.includes("sync")) { onSync?.(join(L.state, "librechat.yaml")); return out(); }
       if (args[0] === "compose" && args.includes("api-next") && args.includes("up")) { if (candidateUp) up.add(3082); return out(); }
       if (args[0] === "compose" && args.includes("stop") && args.at(-1) === "api") { here.directHead = false; return out(); }
@@ -160,6 +160,7 @@ test("an update moves the door to the next head before the running head's contai
     const roles = indexOfCall(c, /^docker run .* node src\/render\/sync-roles\.mjs --write/);
     assert.ok(roles > c.indexOf(sync) && roles < toNext, "the roles are converged after the agents, before the door moves to the next head");
     assert.ok(c[roles].includes("-e LIBRECHAT_URL=http://127.0.0.1:3082") && c[roles].includes(`-e VERA_TENANT_DIR=${w.L.tenantDir}`), "the roles are synced through the next head, for this installation's tenant");
+    assert.ok(w.lines.includes("the head's roles: applied 2 changes across 2 roles"), "the update's log says what the role sync did");
     assert.equal(w.doorPort(), 3081);
     const record = readJson(w.p.release);
     assert.equal(record.version, "1.1.0");
