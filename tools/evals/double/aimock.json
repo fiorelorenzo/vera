@@ -698,9 +698,35 @@
               ]
             },
             "result": "File: \"Acme Srl - Contratto di fornitura.pdf\" (ID: f-acme-2025, Type: application/pdf)\nLink: https://drive.example.test/file/d/f-acme-2025/view\n\n--- CONTENT ---\nContratto di fornitura tra Acme Srl e il Fornitore\n\nFirmato a Milano il 14 marzo 2025. Durata 24 mesi, recesso con preavviso di 90 giorni."
+          },
+          {
+            "name": "get_drive_file_download_url",
+            "description": "Downloads a file of the person's Google Drive and answers with a link to it, for a file whose content cannot be read as text (a scanned PDF, an image).",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "file_id": {
+                  "type": "string"
+                },
+                "user_google_email": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "file_id"
+              ]
+            },
+            "result": "File downloaded successfully!\nFile: scan0042.pdf\nFile ID: f-borea-2025\nSize: 0.8 KB (834 bytes)\nMIME Type: application/pdf\n\n\ud83d\udcce Download URL: https://double.invalid/attachments/5c1f0e7a-3b2d-4c68-9a4e-7d8b6f1a2c30\n\nThe file will expire after 1 hour."
           }
         ]
       }
+    }
+  },
+  "attachments": {
+    "5c1f0e7a-3b2d-4c68-9a4e-7d8b6f1a2c30": {
+      "file": "files/borea-scan.pdf",
+      "type": "application/pdf",
+      "name": "scan0042.pdf"
     }
   }
 }

@@ -1,0 +1,24 @@
+{
+  "fixtures": [
+    {
+      "match": { "userMessage": "[det:drive-scan] read the scanned contract of Borea SpA from 2025, the Drive file f-borea-2025", "hasToolResult": false },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_drive_download",
+            "name": "get_drive_file_download_url_mcp_drive",
+            "arguments": { "user_google_email": "anna@example.test", "file_id": "f-borea-2025" }
+          }
+        ]
+      }
+    },
+    {
+      "match": { "userMessage": "[det:drive-scan] read the scanned contract of Borea SpA from 2025, the Drive file f-borea-2025", "toolResultContains": "[double:document]" },
+      "response": { "content": "I can see scan0042.pdf, the 2025 contract of Borea SpA: it is a scan of two pages, and I am reading it from the document itself." }
+    },
+    {
+      "match": { "userMessage": "[det:drive-scan] read the scanned contract of Borea SpA from 2025, the Drive file f-borea-2025", "toolResultContains": "[double:picture]" },
+      "response": { "content": "I can see scan0042.pdf, the 2025 contract of Borea SpA: it is a scan of two pages, and I am reading it from the pictures of its pages." }
+    }
+  ]
+}

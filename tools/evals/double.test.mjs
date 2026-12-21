@@ -212,6 +212,35 @@ test("only the last user turn counts: a document from an earlier turn is not the
   assert.deepEqual(journal.map((entry) => entry.carried), [[]]);
 });
 
+test("a file inside a tool's result is told to the fixtures through that result, and the user's own message stays as written", async () => {
+  const user = { role: "user", content: [{ type: "text", text: "[det:drive-scan] read the scanned contract of Borea SpA from 2025, the Drive file f-borea-2025" }] };
+  const call = { role: "assistant", content: [{ type: "tool_use", id: "toolu_det_drive_download", name: "get_drive_file_download_url_mcp_drive", input: { file_id: "f-borea-2025" } }] };
+  const result = (...parts) => ({ role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_det_drive_download", content: [{ type: "text", text: "File downloaded successfully!" }, ...parts] }] });
+  await fetch(`${url}/__double/model-requests`, { method: "DELETE" });
+  const asDocument = await claude([user, call, result(pdfBlock)]);
+  assert.match(said(asDocument.text), /reading it from the document itself/);
+  const asPictures = await claude([user, call, result(imageBlock, imageBlock)]);
+  assert.match(said(asPictures.text), /from the pictures of its pages/);
+  const journal = await (await fetch(`${url}/__double/model-requests`)).json();
+  assert.deepEqual(journal.map((entry) => entry.carried), [["document"], ["image"]]);
+  /** The scan that never reached the model is not answered as if it had: no fixture matches, and the double says so. */
+  const without = await claude([user, call, result()]);
+  assert.equal(without.status, 503);
+});
+
+test("the attachments the config lists are served as the Google Workspace server serves its own, and nothing else is", async () => {
+  const config = JSON.parse(readFileSync(join(DOUBLE_DIR, "aimock.json"), "utf8"));
+  const [[id, held]] = Object.entries(config.attachments);
+  const served = await fetch(`${url}/attachments/${id}`);
+  assert.equal(served.status, 200);
+  assert.equal(served.headers.get("content-type"), held.type);
+  assert.match(served.headers.get("content-disposition"), new RegExp(`filename="${held.name}"`));
+  assert.deepEqual(Buffer.from(await served.arrayBuffer()), readFileSync(join(DOUBLE_DIR, held.file)));
+  for (const other of ["/attachments/unknown", "/attachments/", `/attachments/${id}/extra`, "/attachments/..%2faimock.json", "/attachments/__proto__", "/attachments/constructor"]) {
+    assert.equal((await fetch(`${url}${other}`)).status, 404, other);
+  }
+});
+
 test("a turn no fixture scripts is refused loudly, never answered with something plausible", async () => {
   const miss = await claude([{ role: "user", content: "[det:no-such-scenario] hello" }]);
   assert.equal(miss.status, 503);

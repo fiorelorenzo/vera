@@ -269,6 +269,11 @@ servers:
     chatMenu: false
     timeout: 15000
     identity: drive
+    # What the per-person Google Workspace server (`gws`) is declared with: its download links carry the installation's public address, which is this tenant's
+    # `domain`, while the head reaches it on the transport address above. The double serves the file at `/attachments/<id>` there (`double/serve.mjs`).
+    fileLinks:
+      - /attachments/
+    fileLinkOrigin: https://double.invalid
 
   # A profile's browser tools, for the approval card drawn in the browser band and the browser panel: a server named `browser-*`
   # is a Chrome profile to the head, and its `click` is a gated write here, so the scripted call stops on a card.
@@ -486,9 +491,12 @@ voices:
     deny:
       drive: []
     keep: {}
+    # In production the download is deferred behind `tool_search` (`docs/servers/gws.md`, "Whether the Drive tools load eagerly"); the scenario scripts the model's
+    # calls, so it is mounted eager here to keep it off the discovery round trip the double does not script.
     eager:
       - search_drive_files_mcp_drive
       - get_drive_file_content_mcp_drive
+      - get_drive_file_download_url_mcp_drive
     ceiling: 20000
 
   # Drives the profile above: one scripted `click` that waits on the approval card.
