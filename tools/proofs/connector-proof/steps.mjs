@@ -6,8 +6,8 @@
 //
 //   node tools/proofs/connector-proof/steps.mjs <phase> --root <dir> [--tenant <id>]
 //
-//   tenant-trim   the tenant file without the services the proof does not use, and four roles: administrators, `custom` (connectors.add_custom only), `supported` (connectors.add_supported
-//                 only), `keyholder` (connectors.add_supported and credentials.write)
+//   tenant-trim   the tenant file without the services the proof does not use (with --memory, memory stays), and four roles: administrators, `custom` (connectors.add_custom only), `supported`
+//                 (connectors.add_supported only), `keyholder` (connectors.add_supported and credentials.write)
 //   capability    (i) the doors: who is refused the catalog, the test of a catalog entry, the discovery by address, the test of an address, an addition by address
 //   discover      (ii) what is at the OAuth stand-in's address (OAuth with dynamic registration, tools not listable), at a private address (refused, and the stand-in is never touched),
 //                 at the key stand-in (a key, wrong and right)
@@ -150,12 +150,12 @@ function commitTenant(L, message) {
   if (git("diff", "--cached", "--name-only").trim() !== "") git("commit", "-q", "-m", message);
 }
 
-function phaseTenantTrim(L) {
+function phaseTenantTrim(L, _tenant, { memory }) {
   const file = join(L.tenantDir, "tenant.yaml");
   const doc = parseDocument(readFileSync(file, "utf8"));
-  declareRoles(trimTenant(doc));
+  declareRoles(trimTenant(doc, { memory }));
   writeFileSync(file, String(doc));
-  commitTenant(L, "proof: only dispatch and Settings, and four people who may add connectors");
+  commitTenant(L, `proof: only ${memory ? "memory and " : ""}Settings, and four people who may add connectors`);
   const tenant = tenantOf(L);
   log(`tenant: features on: ${Object.entries(tenant.features).filter(([, on]) => on).map(([k]) => k).join(", ")}; servers: ${tenant.servers.map((s) => s.name).join(", ")}; domain ${tenant.domain}`);
   for (const role of tenant.roles) log(`tenant role ${role.name}: ${role.members.join(", ")}; ${role.admin ? "every capability (the administrators' role)" : `grants ${role.grants.join(", ")}`}`);
@@ -338,9 +338,19 @@ async function phaseDiscover(L, tenantId) {
 
 // ---- phase: oauth (iii) ---------------------------------------------------------------------------------------------------------------
 
-/** The person's sign-in as a browser does it: the authorization address the head gave, redirects followed by hand, the cookies the head set kept, the head's own address in place of its public name. */
-async function followSignIn(head, person, oauthUrl) {
+/** Keeps the cookies a response of the head set, as a browser's jar does. */
+function keepCookies(jar, headers) {
+  for (const line of headers.getSetCookie?.() ?? []) jar.set(line.split("=")[0], line.split(";")[0].slice(line.indexOf("=") + 1));
+}
+
+/**
+ * The person's sign-in as a browser does it: the authorization address the head gave, redirects followed by hand, the cookies the head set kept, the head's own address in place of its public name.
+ * `started` is the head's answer that gave the address (`reinitialize`): it sets the flow's CSRF cookie and the session cookie, which the callback demands back (without them it ends at
+ * `/oauth/error?error=csrf_validation_failed`).
+ */
+async function followSignIn(head, person, oauthUrl, started) {
   const cookies = new Map();
+  keepCookies(cookies, started);
   let url = new URL(oauthUrl);
   const hops = [];
   for (let hop = 0; hop < 10; hop += 1) {
@@ -352,7 +362,7 @@ async function followSignIn(head, person, oauthUrl) {
       signal: AbortSignal.timeout(60_000),
     });
     record(await res.text().catch(() => ""));
-    if (isHead) for (const line of res.headers.getSetCookie?.() ?? []) cookies.set(line.split("=")[0], line.split(";")[0].slice(line.indexOf("=") + 1));
+    if (isHead) keepCookies(cookies, res.headers);
     const names = [...target.searchParams.keys()].join(",");
     hops.push(`${res.status} ${isHead ? "head" : target.host}${target.pathname}${names ? ` ?${names}` : ""}`);
     const next = res.headers.get("location");
@@ -409,7 +419,7 @@ async function phaseOauth(L, tenantId) {
     must(authUrl.searchParams.get("code_challenge_method") === "S256", "the head asks with PKCE S256");
     must(new URL(redirect).pathname === `/api/mcp/${NOTES}/oauth/callback`, "the redirect address is the head's callback for this server");
   }
-  const walked = await followSignIn(head, "custom", reinit.json.oauthUrl);
+  const walked = await followSignIn(head, "custom", reinit.json.oauthUrl, reinit.headers);
   for (const hop of walked.hops) log(`  ${hop}`);
   must(walked.error === null && walked.final === "/oauth/success", `the sign-in ended at ${walked.final}${walked.error ? ` with error ${walked.error}` : ""}`);
   const connected = await until("the head reports the person connected", async () => {
@@ -657,7 +667,7 @@ async function phaseAnswers(L, tenantId) {
 const PHASES = { "tenant-trim": phaseTenantTrim, capability: phaseCapability, discover: phaseDiscover, oauth: phaseOauth, tools: phaseTools, catalog: phaseCatalog, refusals: phaseRefusals, answers: phaseAnswers };
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: { root: { type: "string" }, tenant: { type: "string", default: "vera" } } });
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: { root: { type: "string" }, tenant: { type: "string", default: "vera" }, memory: { type: "boolean", default: false } } });
   const phase = PHASES[positionals[0]];
   if (!phase || !values.root) {
     process.stderr.write(`usage: steps.mjs <${Object.keys(PHASES).join("|")}> --root <dir> [--tenant <id>]\n`);
@@ -665,7 +675,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   }
   try {
     const L = layoutFor(values.root, values.tenant);
-    await phase(L, values.tenant);
+    await phase(L, values.tenant, values);
     // What each phase's answers held, counted against the two keys made for the run. (The discovery and the catalog phases are given the right key on purpose, as a person types it; no answer may hold it.)
     if (existsSync(`${PROOF}/key`) && positionals[0] !== "tenant-trim") {
       const { key, wrong } = secrets();
