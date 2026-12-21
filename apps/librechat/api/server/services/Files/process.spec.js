@@ -128,6 +128,8 @@ jest.mock('@librechat/api', () => {
     /** Grants both; these specs vary the capability set, not the role. */
     resolveToolRoleGrants: jest.fn(async () => ({ runCode: true, fileSearch: true })),
     parseText: jest.fn().mockResolvedValue({ text: '', bytes: 0 }),
+    /** The PDFs these specs upload have text: scans are covered in `uploadedScans.spec.js`. */
+    hasTextLayer: jest.fn().mockResolvedValue(true),
     /** Stores no fallback text unless a test opts in; its own rules are covered in packages/api. */
     resolveUploadFallbackText: jest.fn(async () => undefined),
     MAX_STORED_EXTRACTED_TEXT_BYTES: 15 * 1024 * 1024,
@@ -3341,10 +3343,12 @@ describe('native text fallback', () => {
     setupStoredFileUpload();
   });
 
-  test('does not read a raster image as text when no extractor handles it', async () => {
+  test('does not read a raster image as text: with no extractor it is sent to the model as a picture instead', async () => {
     /* An administrator can route images to text; without OCR nothing parses them, and
-     * reading the bytes directly would store mojibake as the file's text. */
+     * reading the bytes directly would store mojibake as the file's text. A message
+     * attachment is delivered to the model as itself (`scanUploads.js`). */
     const { parseText } = require('@librechat/api');
+    parseText.mockClear();
     const req = makeReq({ mimetype: 'image/png', ocrConfig: null });
     req.body.endpoint = EModelEndpoint.agents;
 
@@ -3359,8 +3363,23 @@ describe('native text fallback', () => {
       },
     }).catch(() => {});
 
-    const call = parseText.mock.calls.at(-1)?.[0];
-    expect(call?.allowNativeFallback).toBe(false);
+    expect(parseText).not.toHaveBeenCalled();
+  });
+
+  test('does not read a raster image kept on an agent as text either: it says why it cannot be kept', async () => {
+    const { parseText } = require('@librechat/api');
+    parseText.mockClear();
+    const req = makeReq({ mimetype: 'image/png', ocrConfig: null });
+    req.body.endpoint = EModelEndpoint.agents;
+
+    await expect(
+      processAgentFileUpload({
+        req,
+        res: mockRes,
+        metadata: { agent_id: 'agent-abc', file_id: 'f-png', tool_resource: 'context' },
+      }),
+    ).rejects.toThrow('has no text that can be read from it');
+    expect(parseText).not.toHaveBeenCalled();
   });
 
   test('still reads a text file directly', async () => {

@@ -176,6 +176,42 @@ test("a scripted turn streams a tool_use, then the final text once the tool resu
   assert.match(second.text, /"stop_reason":"end_turn"/);
 });
 
+/** What the model said, the text deltas of a streamed answer joined (aimock cuts a reply into chunks). */
+const said = (sse) => [...sse.matchAll(/"type":"text_delta","text":("(?:[^"\\]|\\.)*")/g)].map((m) => JSON.parse(m[1])).join("");
+
+const pdfBlock = { type: "document", source: { type: "base64", media_type: "application/pdf", data: "JVBERi0=" }, citations: { enabled: true } };
+const imageBlock = { type: "image", source: { type: "base64", media_type: "image/jpeg", data: "/9j/4A==" } };
+
+test("a file in the user turn is told to the fixtures: the invoice's IBAN is answered only when the document reached the model", async () => {
+  const text = { type: "text", text: "[det:scan-iban] what is the IBAN on the invoice I attached?" };
+  const withDocument = await claude([{ role: "user", content: [pdfBlock, text] }]);
+  assert.equal(withDocument.status, 200);
+  assert.match(said(withDocument.text), /IT60X0542811101000000123456/);
+  const without = await claude([{ role: "user", content: [text] }]);
+  assert.match(said(without.text), /cannot see an attached document/);
+  assert.doesNotMatch(said(without.text), /IT60X0542811101000000123456/);
+});
+
+test("a picture in the user turn is told to the fixtures apart from a document", async () => {
+  const text = { type: "text", text: "[det:photo-iban] what is the IBAN on the form in my photo?" };
+  const withPicture = await claude([{ role: "user", content: [imageBlock, text] }]);
+  assert.match(said(withPicture.text), /IT60X0542811101000000123456/);
+  const withDocument = await claude([{ role: "user", content: [pdfBlock, text] }]);
+  assert.doesNotMatch(said(withDocument.text), /IT60X0542811101000000123456/);
+});
+
+test("only the last user turn counts: a document from an earlier turn is not the file of this one", async () => {
+  await fetch(`${url}/__double/model-requests`, { method: "DELETE" });
+  const reply = await claude([
+    { role: "user", content: [pdfBlock, { type: "text", text: "[det:scan-iban] first" }] },
+    { role: "assistant", content: [{ type: "text", text: "ok" }] },
+    { role: "user", content: [{ type: "text", text: "[det:scan-iban] and now?" }] },
+  ]);
+  assert.match(said(reply.text), /cannot see an attached document/);
+  const journal = await (await fetch(`${url}/__double/model-requests`)).json();
+  assert.deepEqual(journal.map((entry) => entry.carried), [[]]);
+});
+
 test("a turn no fixture scripts is refused loudly, never answered with something plausible", async () => {
   const miss = await claude([{ role: "user", content: "[det:no-such-scenario] hello" }]);
   assert.equal(miss.status, 503);

@@ -1,0 +1,12 @@
+{
+  "fixtures": [
+    {
+      "match": { "userMessage": "[double:picture]" },
+      "response": { "content": "The IBAN on the form is IT60X0542811101000000123456." }
+    },
+    {
+      "match": { "userMessage": "[det:photo-iban]" },
+      "response": { "content": "I cannot see an attached picture." }
+    }
+  ]
+}

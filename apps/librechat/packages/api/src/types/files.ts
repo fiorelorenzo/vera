@@ -117,13 +117,23 @@ export interface BedrockDocumentBlock {
   };
 }
 
+/** A picture of a page standing in for a PDF with no text layer (`files/documents/scan.ts`). */
+export interface ImageUrlBlock {
+  type: 'image_url';
+  image_url: { url: string };
+}
+
+/** What a scanned PDF becomes where the provider cannot read it as a document: pictures of its pages and a line of text. */
+export type ImageUrlDocumentBlock = ImageUrlBlock | OpenAITextDocumentBlock;
+
 export type DocumentBlock =
   | AnthropicDocumentBlock
   | GoogleDocumentBlock
   | OpenAIFileBlock
   | OpenAITextDocumentBlock
   | OpenAIInputFileBlock
-  | BedrockDocumentBlock;
+  | BedrockDocumentBlock
+  | ImageUrlBlock;
 
 export interface DocumentResult {
   documents: DocumentBlock[];

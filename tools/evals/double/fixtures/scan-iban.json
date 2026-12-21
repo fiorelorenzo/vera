@@ -1,0 +1,12 @@
+{
+  "fixtures": [
+    {
+      "match": { "userMessage": "[double:document]" },
+      "response": { "content": "The IBAN on the invoice is IT60X0542811101000000123456." }
+    },
+    {
+      "match": { "userMessage": "[det:scan-iban]" },
+      "response": { "content": "I cannot see an attached document." }
+    }
+  ]
+}

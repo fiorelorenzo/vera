@@ -62,6 +62,21 @@ describe('renderPdfPages on a PDF with no text layer', () => {
     expect(results['nothing fits'].totalPages).toBe(3);
   });
 
+  it('never draws a page with a side over 2000 px, whatever the shape of its box', () => {
+    /* At a fixed 1400 px width a 100 x 20000 box was 1400 x 280000 px: a 1.5 GB canvas, then a failure. */
+    for (const name of ['tall', 'wide', 'normal']) {
+      const [page] = results[name].pages ?? [];
+      expect(results[name].error).toBeUndefined();
+      expect(Math.max(page.width ?? 0, page.height ?? 0)).toBeLessThanOrEqual(2000);
+    }
+    expect(results.tall.pages?.[0]).toMatchObject({ height: 2000 });
+  });
+
+  it('keeps the width ladder for an ordinary page, and takes the side limit as an option', () => {
+    expect(results.normal.pages?.[0]).toMatchObject({ width: 1400 });
+    expect(results['smaller side'].pages?.[0]).toMatchObject({ height: 500 });
+  });
+
   it('rejects a file that is not a PDF', () => {
     expect(results.invalid.error).toMatch(/Invalid PDF/);
   });

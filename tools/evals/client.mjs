@@ -5,6 +5,7 @@
 // other script in this repo that already talks to the running app as a user: LibreChat's
 // `uaParser` middleware answers "Illegal request" to anything without a browser user-agent,
 // measured there first.
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { defaultStateDir } from "../../src/secrets/browser-gate-key.mjs";
@@ -69,7 +70,7 @@ export function agentIdForVoice(voice, tenant) {
  * production callers pass none.
  */
 export async function sendMessage({
-  agentId, text, conversationId = "new", parentMessageId = NO_PARENT, fetchFn = fetch,
+  agentId, text, conversationId = "new", parentMessageId = NO_PARENT, files = [], fetchFn = fetch,
 }) {
   const headers = await appHeaders(fetchFn);
   const payload = JSON.stringify({
@@ -79,6 +80,7 @@ export async function sendMessage({
     conversationId,
     parentMessageId,
     generationProtocolVersion: 2,
+    ...(files.length > 0 ? { files } : {}),
   });
   const res = await fetchFn(`${BASE}/api/agents/chat/agents`, {
     method: "POST",
@@ -88,6 +90,35 @@ export async function sendMessage({
   const body = await res.json().catch(() => null);
   if (res.ok && body?.status === "started") return body; // { streamId, conversationId, generationCreatedAt, status: "started", generationProtocolVersion }
   throw new Error(`sendMessage failed: ${res.status} ${JSON.stringify(body)}`);
+}
+
+/**
+ * Attaches a file to the next message the way the composer does: one multipart upload to the head, as the person's own
+ * attachment (`message_file`), to the voice's agent. `asText` is the attach menu's "Upload as Text" (the context
+ * destination); without it the upload names no destination and the head routes it. Returns the file record the head
+ * answers with, reduced to what a message carries (`files` of `sendMessage`). A photo takes the image route, as it does
+ * in the composer, which also sends the picture's size: `size` is its `{ width, height }`.
+ */
+export async function uploadFile({ agentId, name, type, bytes, asText = false, size, fetchFn = fetch }) {
+  const headers = await appHeaders(fetchFn);
+  const isImage = type.startsWith("image/");
+  const file_id = randomUUID();
+  const form = new FormData();
+  form.append("endpoint", "agents");
+  form.append("endpointType", "");
+  form.append("file", new Blob([bytes], { type }), encodeURIComponent(name));
+  form.append("file_id", file_id);
+  if (isImage && size) {
+    form.append("width", String(size.width));
+    form.append("height", String(size.height));
+  }
+  form.append("message_file", "true");
+  if (asText) form.append("tool_resource", "context");
+  form.append("agent_id", agentId);
+  const res = await fetchFn(`${BASE}/api/files${isImage ? "/images" : ""}`, { method: "POST", headers, body: form });
+  const body = await res.json().catch(() => null);
+  if (!res.ok || !body?.file_id) throw new Error(`uploadFile failed: ${res.status} ${JSON.stringify(body)}`);
+  return { file_id: body.file_id, filepath: body.filepath, filename: body.filename ?? name, type: body.type ?? type, height: body.height, width: body.width };
 }
 
 export const constants = { NO_PARENT, BASE };

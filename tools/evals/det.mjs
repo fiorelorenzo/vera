@@ -13,6 +13,11 @@
 //             or `{ "decision": "edit", "editedArguments": {...} }` (Edit in the card, then continue)
 //   viaCard   optional, true: each card is answered by pressing the button of the composed approval card whose effect matches the
 //             scripted decision, posting the card and button instead of a decision of its own, so the head reads the decision from its record
+//   attach    optional, a file the person attaches to the message, as the composer does it: `{ "file": "<name under double/files/>",
+//             "as": "upload" | "text" }` ("upload" is the attach menu's plain entry, the default; "text" is "Upload as Text"), and
+//             `"size": { "width", "height" }` for a picture. The double tells the head's request to the model apart by what it carried
+//             (`serve.mjs`: a `[double:document]` or `[double:picture]` line appended to the user message), so a fixture can answer
+//             from the file only when the file reached the model
 //   presses   optional, one button label per card the voice presents (`present_card`), in order: the driver answers each paused card by
 //             pressing the button with that label, posting the button's id as the person's answer, which is all a click carries
 //   expect    { cards, mcpCalls, finalTextIncludes }, every key required, and optionally `composed` and `presented`
@@ -35,13 +40,16 @@
 //             does not have it yet. The scenario is expected to FAIL; `GAP` is reported while
 //             it does, and `GAP CLOSED` (a failing outcome) when it starts passing, so the
 //             marker cannot outlive the defect it names.
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 export const DET_SCENARIOS_ROOT = join(HERE, "scenarios-det");
+/** The files a scenario's `attach` names: what a person would attach, kept beside the double's fixtures. */
+export const DET_FILES_ROOT = join(HERE, "double", "files");
+const ATTACH_TYPES = { ".pdf": "application/pdf", ".jpg": "image/jpeg", ".png": "image/png" };
 
 const DECISIONS = new Set(["approve", "reject"]);
 const isDecision = (d) =>
@@ -86,10 +94,19 @@ export function loadDetScenario(path) {
   } else if (raw.presses !== undefined && raw.presses.length > 0) bad('"presses" goes with "expect.presented"');
   if (expect.shownFirst !== undefined && (expect.shownFirst !== true || expect.composed === undefined)) bad('"expect.shownFirst" must be true, and goes with "expect.composed"');
   if (raw.viaCard !== undefined && raw.viaCard !== true) bad('"viaCard" must be true when present');
+  if (raw.attach !== undefined) {
+    const { file, as = "upload", size, ...rest } = raw.attach ?? {};
+    if (typeof file !== "string" || file !== file.split("/").pop() || !(extname(file) in ATTACH_TYPES)) bad(`"attach.file" must be the name of a ${Object.keys(ATTACH_TYPES).join(", ")} file under double/files/`);
+    if (!existsSync(join(DET_FILES_ROOT, file))) bad(`"attach.file" ${file} is not under ${DET_FILES_ROOT}`);
+    if (as !== "upload" && as !== "text") bad('"attach.as" must be "upload" or "text"');
+    if (Object.keys(rest).length > 0) bad(`"attach" has no field ${Object.keys(rest)[0]}`);
+    const picture = ATTACH_TYPES[extname(file)].startsWith("image/");
+    if (picture !== (size !== undefined) || (picture && !(Number.isInteger(size?.width) && Number.isInteger(size?.height)))) bad('a picture needs "attach.size": { "width", "height" }, and nothing else has one');
+  }
   if (typeof expect.finalTextIncludes !== "string" || !expect.finalTextIncludes) bad('"expect.finalTextIncludes" must be a non-empty string');
   if (raw.knownGap !== undefined && (typeof raw.knownGap !== "string" || !raw.knownGap)) bad('"knownGap" must be a non-empty string when present');
   if (raw.decisions.length !== expect.cards.length) bad(`${expect.cards.length} card(s) expected but ${raw.decisions.length} decision(s) scripted`);
-  return { id, voice: raw.voice, text: raw.text, decisions: raw.decisions, presses: raw.presses ?? [], expect, knownGap: raw.knownGap, viaCard: raw.viaCard === true, path };
+  return { id, voice: raw.voice, text: raw.text, decisions: raw.decisions, presses: raw.presses ?? [], expect, knownGap: raw.knownGap, viaCard: raw.viaCard === true, attach: raw.attach, path };
 }
 
 /** Every scenario under `root`, sorted by id; `scenarioId` narrows to one and throws when it
@@ -118,7 +135,8 @@ export function loadDetScenarios({ scenarioId, root = DET_SCENARIOS_ROOT } = {})
  */
 export async function driveTurn(scenario, { client, transcript, base, fetchFn = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), pollMs = 500, timeoutMs = 90_000 }) {
   const agentId = client.agentIdForVoice(scenario.voice);
-  const sent = await client.sendMessage({ agentId, text: scenario.text });
+  const files = scenario.attach ? [await attachFile(scenario.attach, { client, agentId })] : [];
+  const sent = await client.sendMessage({ agentId, text: scenario.text, files });
   const conversationId = sent.conversationId;
   const headers = await client.appHeaders();
   const cards = [];
@@ -187,6 +205,11 @@ export async function driveTurn(scenario, { client, transcript, base, fetchFn = 
   const { reply } = await transcript.waitForReply(conversationId, { timeoutMs: 30_000 });
   const { toolCalls, finalText } = transcript.normalize(reply);
   return { conversationId, cards, composed, presented, shownFirst, toolCalls, finalText };
+}
+
+/** Uploads the file a scenario attaches, as the person's own, and returns what the message carries for it. */
+async function attachFile({ file, as = "upload", size }, { client, agentId }) {
+  return client.uploadFile({ agentId, name: file, type: ATTACH_TYPES[extname(file)], bytes: readFileSync(join(DET_FILES_ROOT, file)), asText: as === "text", size });
 }
 
 /** The card a `present_card` pause draws, from the paused batch's own questions: its title and its buttons (id, effect, label); null for any other question. */

@@ -60,11 +60,66 @@ const mcpMounts = Object.entries(config.mcp.servers).map(([server, spec]) => {
 
 const callsMount = {
   async handleRequest(req, res, subPath) {
-    if (subPath !== "/mcp-calls") return false;
-    if (req.method === "DELETE") calls.length = 0;
+    const journal = subPath === "/mcp-calls" ? calls : subPath === "/model-requests" ? modelRequests : null;
+    if (journal === null) return false;
+    if (req.method === "DELETE") journal.length = 0;
     else if (req.method !== "GET") return false;
     res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(JSON.stringify(req.method === "DELETE" ? { cleared: true } : calls));
+    res.end(JSON.stringify(req.method === "DELETE" ? { cleared: true } : journal));
+    return true;
+  },
+};
+
+// aimock reads a request to the model as text: a `document` or an `image` block the head sends is dropped before any fixture
+// can match, so "the scan reached the model" could not be told from "it did not". This mount sits in front of aimock's own
+// `/v1/messages` route, reads the body, appends one line to the last user message for each kind of file it carries (`[double:document]`,
+// `[double:picture]`), and hands the request on to aimock itself, unchanged otherwise, with the response streamed back. A fixture
+// then answers from the file only when the file was there. The shape of every request is journalled (`GET /__double/model-requests`).
+const modelRequests = [];
+const FORWARDED = "x-double-forwarded";
+const FILE_TAGS = { document: "[double:document]", image: "[double:picture]" };
+
+function tagFileBlocks(body) {
+  const messages = Array.isArray(body?.messages) ? body.messages : [];
+  const last = messages.findLast((m) => m?.role === "user");
+  if (!Array.isArray(last?.content)) return { body, carried: [] };
+  const carried = Object.keys(FILE_TAGS).filter((type) => last.content.some((block) => block?.type === type));
+  if (carried.length === 0) return { body, carried };
+  const content = [...last.content, ...carried.map((type) => ({ type: "text", text: `\n${FILE_TAGS[type]}` }))];
+  return { body: { ...body, messages: messages.map((m) => (m === last ? { ...m, content } : m)) }, carried };
+}
+
+const modelRequestsMount = {
+  async handleRequest(req, res, subPath) {
+    if (req.method !== "POST" || subPath !== "/" || req.headers[FORWARDED]) return false;
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const raw = Buffer.concat(chunks);
+    let body = null;
+    try {
+      body = JSON.parse(raw.toString("utf8"));
+    } catch {
+      // Not JSON: aimock answers it its own way.
+    }
+    const tagged = body ? tagFileBlocks(body) : { body: null, carried: [] };
+    modelRequests.push({ at: new Date().toISOString(), carried: tagged.carried });
+    const hopByHop = ["host", "content-length", "connection", "transfer-encoding", "content-encoding"];
+    const without = (headers) => Object.fromEntries(Object.entries(headers).filter(([name]) => !hopByHop.includes(name)));
+    const gone = new AbortController();
+    res.on("close", () => gone.abort());
+    const upstream = await fetch(`${llm.url}${req.url}`, {
+      method: "POST",
+      headers: { ...without(req.headers), [FORWARDED]: "1" },
+      body: tagged.body ? JSON.stringify(tagged.body) : raw,
+      signal: gone.signal,
+    });
+    res.writeHead(upstream.status, without(Object.fromEntries(upstream.headers)));
+    try {
+      for await (const chunk of upstream.body) res.write(chunk);
+    } catch (err) {
+      if (!gone.signal.aborted) throw err;
+    }
+    res.end();
     return true;
   },
 };
@@ -90,6 +145,7 @@ for (const fixture of llm.fixtures) {
 }
 for (const [path, mount] of mcpMounts) llm.mount(path, mount);
 llm.mount("/__double", callsMount);
+llm.mount("/v1/messages", modelRequestsMount);
 await llm.start();
 console.log(`model double listening on ${llm.url}`);
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => llm.stop().finally(() => process.exit(0)));
