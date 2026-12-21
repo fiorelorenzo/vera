@@ -115,7 +115,20 @@ jest.mock('../people/endAccess', () => ({
 }));
 jest.mock('../people/address', () => ({
   ...jest.requireActual('../people/address'),
-  useChangeAddress: () => ({ mutate: jest.fn(), isLoading: false, error: null, data: undefined }),
+  useChangeAddress: () => ({
+    mutate: jest.fn(),
+    reset: jest.fn(),
+    isLoading: false,
+    error: null,
+    data: undefined,
+  }),
+  useJudgeChangeAddress: () => ({
+    mutate: jest.fn(),
+    reset: jest.fn(),
+    isLoading: false,
+    error: null,
+    data: undefined,
+  }),
 }));
 jest.mock('../accounts/useAccounts', () => ({
   ...jest.requireActual('../accounts/useAccounts'),
