@@ -11,6 +11,8 @@ jest.mock('@librechat/data-schemas', () => ({
   logger: { debug: jest.fn(), error: jest.fn(), info: jest.fn(), warn: jest.fn() },
 }));
 jest.mock('@librechat/api', () => ({
+  /** A policy is active when the config names one: the rules themselves are covered in `packages/api`. */
+  hasActiveFileFieldPolicy: jest.fn((filters) => filters?.files?.pii != null),
   /** A PDF has a text layer when it says so: the reader itself is covered in `packages/api` against real files. */
   hasTextLayer: jest.fn(async (buffer) => {
     if (buffer.toString().includes('not a pdf')) {
@@ -45,6 +47,7 @@ const route = (file, overrides = {}) =>
     appConfig: {},
     messageAttachment: true,
     toolResource: context,
+    plainPath: 'provider',
     ...overrides,
   });
 
@@ -113,6 +116,53 @@ describe('routeScanUpload', () => {
       ).rejects.toThrow(noTextSentence(name));
     },
   );
+});
+
+describe('routeScanUpload under a content filter', () => {
+  const filters = { files: { pii: {} } };
+
+  it('does not send a scan on uninspected: it stays on the extraction path, which says it has no text', async () => {
+    const scan = upload('scan.pdf', 'application/pdf', 'picture only');
+    await expect(route(scan, { appConfig: { filters } })).rejects.toThrow(
+      noTextSentence('scan.pdf'),
+    );
+  });
+
+  it('does not send a photo on uninspected either', async () => {
+    await expect(
+      route(upload('form.jpg', 'image/jpeg', 'jpeg'), { appConfig: { filters } }),
+    ).resolves.toBeNull();
+  });
+});
+
+describe('routeScanUpload where the endpoint cannot read the file as itself', () => {
+  const text = { plainPath: 'text' };
+
+  it('says why a scanned PDF cannot be read, instead of storing it for an endpoint that would drop it', async () => {
+    const scan = upload('scan.pdf', 'application/pdf', 'picture only');
+    await expect(route(scan, text)).rejects.toThrow(noTextSentence('scan.pdf'));
+  });
+
+  it('leaves a photo to its own reader, which may be a text extraction the administrator set up', async () => {
+    await expect(route(upload('form.jpg', 'image/jpeg', 'jpeg'), text)).resolves.toBeNull();
+  });
+
+  it('leaves a scan to the RAG text extraction an installation configured', async () => {
+    process.env.RAG_API_URL = 'http://rag.invalid';
+    try {
+      await expect(
+        route(upload('scan.pdf', 'application/pdf', 'picture only'), text),
+      ).resolves.toBeNull();
+    } finally {
+      delete process.env.RAG_API_URL;
+    }
+  });
+
+  it('still leaves a PDF with text to the extractor', async () => {
+    await expect(
+      route(upload('text.pdf', 'application/pdf', 'has text'), text),
+    ).resolves.toBeNull();
+  });
 });
 
 describe('noTextSentence', () => {

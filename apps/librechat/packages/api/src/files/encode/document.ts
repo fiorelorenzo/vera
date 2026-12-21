@@ -24,7 +24,7 @@ import {
 } from '~/protection/adapters/nested';
 import { getFileStream, getConfiguredFileSizeLimit, skipMissingAttachment } from './utils';
 import { validatePdf, validateBedrockDocument } from '~/files/validation';
-import { attachedScanPictures } from '~/files/documents/scan';
+import { attachedScanPictures, newScanBudget } from '~/files/documents/scan';
 import { someReachableAgent } from '~/agents/traversal';
 import { runGuardedEncode } from './memoryGuard';
 
@@ -332,6 +332,8 @@ export async function encodeAndFormatDocuments(
 
   const encodingMethods: Record<string, StrategyFunctions> = {};
   const result: DocumentResult = { documents: [], files: [] };
+  /** What the message's scans may show together as pictures: a request carries a limited number of images. */
+  const scanBudget = newScanBudget();
 
   const isBedrock = provider === Providers.BEDROCK;
   const isDocSupported = isDocumentSupportedProvider(provider);
@@ -397,7 +399,7 @@ export async function encodeAndFormatDocuments(
        * would reach the model blank. It gets the pages as pictures, the way a scan a tool fetched does. */
       const scanned =
         mimeType === 'application/pdf'
-          ? await attachedScanPictures(fileBuffer, file.filename)
+          ? await attachedScanPictures(fileBuffer, file.filename, scanBudget)
           : null;
       if (scanned) {
         result.documents.push(...scanned);

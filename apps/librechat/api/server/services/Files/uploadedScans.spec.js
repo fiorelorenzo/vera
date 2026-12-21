@@ -207,6 +207,8 @@ const FILES = {
 const PROVIDERS = {
   /** A Claude plan: a custom endpoint named by the provider's id that speaks Anthropic Messages to the proxy. */
   anthropic: { endpoint: 'claude-plan', provider: 'anthropic', model: 'claude-sonnet-5-5' },
+  /** An endpoint that takes no PDF as a document (Azure without the Responses API): the plain upload of a PDF is text there. */
+  azure: { endpoint: EModelEndpoint.azureOpenAI, provider: 'azureOpenAI', model: 'gpt-4o' },
   bedrock: {
     endpoint: EModelEndpoint.bedrock,
     provider: 'bedrock',
@@ -214,8 +216,8 @@ const PROVIDERS = {
   },
 };
 
-const appConfig = () => ({
-  fileConfig: {},
+const appConfig = (fileConfig = {}) => ({
+  fileConfig,
   fileStrategy: 'local',
   imageOutputType: 'webp',
   ocr: undefined,
@@ -240,7 +242,7 @@ const respond = () => {
  * One attachment, the way a chat does it: `how` is `upload` (the attach menu's plain entry) or `text` ("Upload as Text").
  * Returns the upload's error (or null), the record it stored, and what the turn hands the provider for it.
  */
-async function attach({ file, how, on, permanent = false }) {
+async function attach({ file, how, on, permanent = false, fileConfig }) {
   const spec = FILES[file];
   const target = PROVIDERS[on];
   const bytes = await spec.bytes();
@@ -257,7 +259,7 @@ async function attach({ file, how, on, permanent = false }) {
       mimetype: spec.type,
     },
     body: { endpoint: 'agents', model: target.model },
-    config: appConfig(),
+    config: appConfig(fileConfig),
   };
   const metadata = {
     file_id,
@@ -398,6 +400,34 @@ describe('a scanned PDF, a phone photo and a text PDF attached to a chat', () =>
         expect(handed(message)).toEqual(['text']);
         expect(message.fileContext).toContain(IBAN);
       });
+    });
+  });
+
+  describe('where the endpoint would not read the file as itself', () => {
+    it('does not store a scan for an endpoint that takes no PDF: the person is told, as before', async () => {
+      const { error, record } = await attach({ file: 'scan', how: 'text', on: 'azure' });
+      expect(error?.message).toBe(
+        '"invoice-scan.pdf" has no text that can be read from it. Attach it to a message instead, and the model will look at it.',
+      );
+      expect(record).toBeNull();
+    });
+
+    it("keeps an administrator's routing of PDFs to text: a scan is refused, not sent on", async () => {
+      const fileConfig = { defaultLLMDeliveryPath: { overrides: { 'application/pdf': 'text' } } };
+      const { error, record } = await attach({
+        file: 'scan',
+        how: 'text',
+        on: 'anthropic',
+        fileConfig,
+      });
+      expect(error?.message).toContain('has no text that can be read from it');
+      expect(record).toBeNull();
+    });
+
+    it('still reads the text of a PDF with text there', async () => {
+      const { error, message } = await attach({ file: 'text', how: 'text', on: 'azure' });
+      expect(error).toBeNull();
+      expect(handed(message)).toEqual(['text']);
     });
   });
 

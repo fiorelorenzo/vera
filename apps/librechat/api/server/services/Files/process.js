@@ -836,8 +836,7 @@ const processAgentFileUpload = async ({ req, res, metadata, sseStream }) => {
     }
   }
 
-  let llmDeliveryPath = resolveUploadLLMDeliveryPath({
-    toolResource: tool_resource,
+  const deliveryArgs = {
     mimeType: file.mimetype,
     endpointConfig,
     fileConfig,
@@ -845,6 +844,10 @@ const processAgentFileUpload = async ({ req, res, metadata, sseStream }) => {
     endpointProvider: getCustomEndpointProvider(appConfig?.endpoints?.custom, endpoint),
     useResponsesApi: isResponsesApiUpload(metadata.useResponsesApi ?? req.body?.useResponsesApi),
     sttConfigured: isSpeechProviderConfigured(appConfig?.speech?.stt),
+  };
+  let llmDeliveryPath = resolveUploadLLMDeliveryPath({
+    toolResource: tool_resource,
+    ...deliveryArgs,
   });
 
   /* Destination and acceptability are one decision, made by shared policy rather than
@@ -913,6 +916,8 @@ const processAgentFileUpload = async ({ req, res, metadata, sseStream }) => {
     appConfig,
     messageAttachment,
     toolResource: effectiveToolResource,
+    /* What the plain upload of this type does on this endpoint: the person's choice of text extraction does not make the endpoint able to read a PDF or a picture. */
+    plainPath: resolveUploadLLMDeliveryPath(deliveryArgs),
   });
   if (scanRoute === 'provider') {
     effectiveToolResource = undefined;

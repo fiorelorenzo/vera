@@ -19,6 +19,7 @@ jest.mock('~/files/validation', () => ({
 /** A scan is told from a PDF with text by pdf.js, which is covered in `documents/scan.spec.ts`. */
 jest.mock('~/files/documents/scan', () => ({
   attachedScanPictures: jest.fn().mockResolvedValue(null),
+  newScanBudget: () => ({ pages: 20, chars: 4_800_000 }),
 }));
 
 /** Mock the utils module */
@@ -610,7 +611,10 @@ describe('encodeAndFormatDocuments - fileConfig integration', () => {
 
       expect(result.documents).toEqual(pictures);
       expect(result.files).toHaveLength(1);
-      expect(mockedAttachedScanPictures).toHaveBeenCalledWith(expect.any(Buffer), file.filename);
+      expect(mockedAttachedScanPictures).toHaveBeenCalledWith(expect.any(Buffer), file.filename, {
+        pages: 20,
+        chars: 4_800_000,
+      });
     });
 
     it('does not look at a Bedrock document that is not a PDF', async () => {

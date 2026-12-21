@@ -12,7 +12,7 @@
 const fs = require('fs');
 const { logger } = require('@librechat/data-schemas');
 const { EToolResources } = require('librechat-data-provider');
-const { hasTextLayer } = require('@librechat/api');
+const { hasTextLayer, hasActiveFileFieldPolicy } = require('@librechat/api');
 
 /** The sentence for a file that has no text to keep, in words a person reads: no service, no extractor. */
 const noTextSentence = (name) =>
@@ -39,13 +39,15 @@ async function isScan(file) {
 /**
  * @param {object} params
  * @param {Express.Multer.File} params.file The upload, on disk.
- * @param {object} [params.appConfig] The request's app config: an `ocr` block means an OCR strategy reads scans, and nothing here applies.
+ * @param {object} [params.appConfig] The request's app config: an `ocr` block means an OCR strategy reads scans, and nothing here applies; an active file content filter keeps the file on the extraction path.
  * @param {boolean} params.messageAttachment Whether the file is attached to a message (and so can be sent on), not kept on an agent.
  * @param {string} [params.toolResource] Where the upload is going once routing has decided.
- * @returns {Promise<'provider' | null>} `'provider'` when the file is to be delivered to the model as itself.
- * @throws {Error} for a scan or a picture kept on an agent, which holds extracted text only.
+ * @param {string} params.plainPath Where the plain upload of this type goes on this endpoint (`resolveUploadLLMDeliveryPath` with no tool resource):
+ *   `'provider'` only where the endpoint can take a PDF or a picture and the administrator did not route the type to text.
+ * @returns {Promise<'provider' | null>} `'provider'` when the file is to be delivered to the model as itself; null leaves it to its own reader.
+ * @throws {Error} for a scan that no reader can extract text from, and for a scan or a picture kept on an agent, which holds extracted text only.
  */
-async function routeScanUpload({ file, appConfig, messageAttachment, toolResource }) {
+async function routeScanUpload({ file, appConfig, messageAttachment, toolResource, plainPath }) {
   if (toolResource !== EToolResources.context || appConfig?.ocr != null) {
     return null;
   }
@@ -53,10 +55,16 @@ async function routeScanUpload({ file, appConfig, messageAttachment, toolResourc
   if (!isPicture && !(file.mimetype === 'application/pdf' && (await isScan(file)) === true)) {
     return null;
   }
-  if (messageAttachment) {
+  /* The content filter inspects the text a context upload extracts; a file sent on as itself would reach the model uninspected. */
+  const inspected = hasActiveFileFieldPolicy(appConfig?.filters, ['content']);
+  if (messageAttachment && plainPath === 'provider' && !inspected) {
     return 'provider';
   }
-  throw new Error(noTextSentence(file.originalname));
+  /* A picture on a message is left to its own reader, which may be a RAG text extraction an administrator configured. */
+  if (!messageAttachment || (!isPicture && !process.env.RAG_API_URL)) {
+    throw new Error(noTextSentence(file.originalname));
+  }
+  return null;
 }
 
 module.exports = { routeScanUpload, noTextSentence };

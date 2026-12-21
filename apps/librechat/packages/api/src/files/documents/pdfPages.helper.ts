@@ -1,9 +1,16 @@
 import { renderPdfPages } from './pdfPages';
-import { createScannedPdf } from './pdfFixtures.helper';
+import { createScannedPdf, jpegSize } from './pdfFixtures.helper';
 
 export interface PdfPagesResult {
   name: string;
-  pages?: { page: number; mimeType: string; jpeg: boolean; chars: number }[];
+  pages?: {
+    page: number;
+    mimeType: string;
+    jpeg: boolean;
+    chars: number;
+    width?: number;
+    height?: number;
+  }[];
   totalPages?: number;
   error?: string;
 }
@@ -25,6 +32,7 @@ async function run(
           .subarray(0, 3)
           .equals(Buffer.from([0xff, 0xd8, 0xff])),
         chars: data.length,
+        ...jpegSize(Buffer.from(data, 'base64')),
       })),
     };
   } catch (error) {
@@ -38,6 +46,10 @@ async function main(): Promise<void> {
     await run('all', scan),
     await run('capped', scan, { maxPages: 2 }),
     await run('nothing fits', scan, { maxBase64Chars: 10 }),
+    await run('tall', createScannedPdf(1, [100, 20000])),
+    await run('wide', createScannedPdf(1, [20000, 100])),
+    await run('normal', createScannedPdf(1, [595, 842])),
+    await run('smaller side', createScannedPdf(1, [100, 20000]), { maxSide: 500 }),
     await run('invalid', Buffer.from('not a PDF')),
   ];
   process.send?.(results);

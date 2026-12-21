@@ -69,7 +69,21 @@ describe('telling a scan from a PDF with text, and showing a scan as pictures', 
     );
   });
 
-  it('draws a scan once and serves the next turn from what it held', () => {
-    expect(results.secondCallIsTheFirst).toBe(true);
+  it('makes the note for each caller, with its own name for the file, from the same pictures', () => {
+    expect(results.secondNote).toContain('"someone else.pdf"');
+    expect(results.secondNote).not.toContain('invoice scan');
+    expect(results.samePicturesForAnotherName).toBe(true);
+  });
+
+  it('draws a tall receipt with no side over 2000 px', () => {
+    expect(results.tallPictureSides).toEqual([2000]);
+  });
+
+  it('gives the scans of one message a shared budget of pages, the first taking what it needs and the next what is left', () => {
+    expect(results.budget).toEqual({ firstPages: 3, secondIsNull: true, leftOver: 0 });
+  });
+
+  it('remembers a PDF that cannot be opened, so it is not tried and logged again on every turn', () => {
+    expect(results.brokenTwice).toEqual({ first: null, second: null, warnings: 1 });
   });
 });
