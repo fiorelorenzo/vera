@@ -1,0 +1,129 @@
+# The tenant the company sign-in proof boots (`tools/oidc-proof.mjs`): an invented installation with company sign-in against
+# a generic OpenID Connect provider, the roster join policy and a small roster. Not a deployment and never rendered into a
+# live state directory: `tools/oidc-stack.mjs` materialises it into a throwaway directory, sets `auth.issuer` to the provider
+# double's address for the run and writes stand-in credential files for everything but the OAuth client, which is the one the
+# double is started with.
+#
+# The people are the cases the proof signs in:
+#   owner@        the owner: signs in, is an administrator, ends access of the others
+#   ada@          listed, signs in (and later signs in again under a new address, `ada.moved@`, which is listed too)
+#   bob@          listed, signs in, then has access ended: the next sign-in is refused
+#   eve@          listed, never signed in, has access ended before she does: the first sign-in is refused
+#   unverified@   listed, but the provider says the address is not verified: refused
+#   mallory@      on the allowed domain but in no role: the roster refuses her
+#   zed@          on no allowed domain: refused
+id: oidcproof
+
+persona:
+  name: Proof
+  pronoun: they/them
+  description: A stand-in assistant for the company sign-in proof.
+
+brand:
+  palette:
+    graphite:
+      fg: "#1f2328"
+      bg: "#eaeef2"
+      ring: "#1f2328"
+      dark:
+        fg: "#e6edf3"
+        bg: "#2d333b"
+        ring: "#e6edf3"
+  mark:
+    kind: glyph
+    glyph: initial
+    hue: graphite
+  pwa:
+    name: Proof
+    shortName: Proof
+    themeColor: "#ffffff"
+    backgroundColor: "#ffffff"
+
+domain: vera.acme.example.test
+
+locale: en-US
+
+legal:
+  privacy: legal/privacy.md
+  terms: legal/terms.md
+
+welcome: "Proof."
+
+footer: "Proof · company sign-in"
+
+auth:
+  kind: oidc
+  provider: generic
+  # Replaced for the run: the provider double's address (https, a port of the run's own).
+  issuer: https://127.0.0.1:4430
+  allowedDomains: [acme.example.test]
+  joinPolicy: roster
+
+access:
+  owner: owner@acme.example.test
+
+roles:
+  - name: staff
+    capabilities:
+      AGENTS: [USE]
+    system: []
+    members:
+      - ada@acme.example.test
+      - ada.moved@acme.example.test
+      - bob@acme.example.test
+      - eve@acme.example.test
+      - unverified@acme.example.test
+
+models:
+  providers:
+    - id: claude
+      kind: anthropic
+      label: Claude
+      models:
+        - { id: claude-sonnet-5, label: Claude Sonnet 5 }
+  routing:
+    chat: claude/claude-sonnet-5
+    memoryAgent: claude/claude-sonnet-5
+  titles:
+    language: conversation
+  services:
+    translation: { model: claude/claude-sonnet-5 }
+    titles: { model: claude/claude-sonnet-5 }
+  defaults:
+    maxContextTokens: 200000
+    maxOutputTokens: 32000
+
+servers: []
+
+voices:
+  - id: chat
+    label: Proof
+    description: "The one voice of the proof tenant."
+    softDefault: true
+    prompt: "prompts/voice/chat.md"
+    avatar:
+      kind: initial
+      hue: graphite
+    model: claude/claude-sonnet-5
+    servers: []
+    deny: {}
+    keep: {}
+    eager: []
+    ceiling: 20000
+
+features:
+  escalation: false
+  browser: false
+  memory: false
+  inboxPush: false
+  budgetGuard: false
+  meilisearch: false
+  # The end-access route asks the Settings service for the roster change, so the head renders its address and key; a stand-in answers (`tools/oidc/serve.mjs`).
+  settings: true
+
+credentials:
+  ANTHROPIC_API_KEY: anthropic-api-key.secret
+  OIDC_CLIENT_ID: oidc-client-id.secret
+  OIDC_CLIENT_SECRET: oidc-client-secret.secret
+  OPENID_SESSION_SECRET: openid-session-secret.secret
+  SETTINGS_API_KEY: settings-api-key.secret

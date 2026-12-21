@@ -358,7 +358,7 @@ export function renderTemplateWithoutLine({ templatePath, outPath, prefix }) {
 /** The env file's CI substitutions. `renderEnv` itself is unchanged: every line below is a
  * fact about where this container runs, not about the tenant, the same division `render.mjs`
  * draws when it decides `outDir` and `clientsDir` rather than editing the module. */
-export function patchEnv(text, { origin, mongoUri, meiliUrl }) {
+export function patchEnv(text, { origin, mongoUri, meiliUrl, keepAuth = false }) {
   // The template's `HOST=127.0.0.1` is the live deployment's firewall decision, and it is
   // wrong for a bridge container whose port compose publishes to loopback (header,
   // substitution 1).
@@ -371,12 +371,12 @@ export function patchEnv(text, { origin, mongoUri, meiliUrl }) {
   // origin. Pointing both at the boot's own loopback origin keeps every URL inside the
   // project (`patchLibrechatYaml` does the same for the two legal URLs).
   text = text.replace(/^(DOMAIN_CLIENT|DOMAIN_SERVER)=.*$/gm, (_m, key) => `${key}=${origin}`);
-  text = text.replace(/^ALLOW_EMAIL_LOGIN=.*$/m, "ALLOW_EMAIL_LOGIN=true");
-  // An oidc tenant's honest render says false (it has no password form), and `/login` is a named surface: with the flag false the fork's login page renders the
-  // SSO button and no local form, and the OpenID strategy needs a real provider this fixture cannot have. So the boot runs the auth path that needs nothing but a Mongo
-  // row, and `writeStandInSecrets` leaves `OPENID_SESSION_SECRET` out, which keeps the head from configuring OpenID (`api/server/socialLogins.js`) and so from asking
-  // the provider's discovery document at boot. What the job asserts about `/api/config` is `appTitle` and `buildInfo`, neither of which this touches; the tenant's own
-  // auth posture stays `render-env.test.mjs`'s job, and a real sign-in through a provider is a proof of its own (docs/sign-in.md).
+  // The boot's fixtures reach `/login` with the email form, so unless `keepAuth` says the run is about the tenant's own sign-in (`tools/oidc-stack.mjs`), the flag is true. An oidc tenant's
+  // honest render says false (it has no password form), and with the flag false the fork's login page renders the SSO button and no local form; the OpenID strategy needs a
+  // provider, and `writeStandInSecrets` leaves `OPENID_SESSION_SECRET` out, which keeps the head from configuring OpenID (`api/server/socialLogins.js`) and so from asking the
+  // provider's discovery document at boot. What this job asserts about `/api/config` is `appTitle` and `buildInfo`, neither of which this touches; a real sign-in through a
+  // provider is the company sign-in proof's job (`tools/oidc-proof.mjs`, docs/sign-in.md, "Proving it"), which boots the honest render.
+  if (!keepAuth) text = text.replace(/^ALLOW_EMAIL_LOGIN=.*$/m, "ALLOW_EMAIL_LOGIN=true");
   text = text.replace(/^SEARCH=.*$/m, "SEARCH=true");
   // The two fixtures' `features.meilisearch` differ (one may say false) and this project
   // does start the container, so api is told to use it: a live Meilisearch behind
