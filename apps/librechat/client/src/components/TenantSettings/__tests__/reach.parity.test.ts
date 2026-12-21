@@ -1,6 +1,7 @@
 import { EMPTY_STAGED, stage } from '../ops';
 import { RESTART_ORDER, reachOf } from '../reach';
 import type { Path, SchemaNode } from '../types';
+import { END_ACCESS_RESTART } from '../people/endAccess';
 import fixture from './restart-classes.json';
 
 /**
@@ -27,4 +28,12 @@ describe('what the bar says against what the service does', () => {
       expect(reachOf(staged, {}, schema, 'en').restart).toBe(restart);
     },
   );
+});
+
+describe('ending a person’s access', () => {
+  it('names the restart class the service gives the roster change it applies', () => {
+    const entry = paths.find(({ path }) => path[0] === 'roles' && path[2] === 'members');
+    expect(END_ACCESS_RESTART).toBe(entry?.restart);
+    expect(END_ACCESS_RESTART).not.toBe('live');
+  });
 });

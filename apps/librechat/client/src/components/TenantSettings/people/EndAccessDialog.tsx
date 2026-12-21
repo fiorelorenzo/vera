@@ -2,7 +2,13 @@ import { useEffect, useRef } from 'react';
 import { Button } from '@librechat/client';
 import { JobStatus } from '../JobStatus';
 import { Callout, StepDialog } from '../ui';
-import { endAccessFailure, endAccessProblemKey, useEndAccess } from './endAccess';
+import {
+  END_ACCESS_RESTART,
+  endAccessFailure,
+  endAccessProblemKey,
+  useEndAccess,
+} from './endAccess';
+import { RESTART_TEXT } from '../reach';
 import { useLocalize } from '~/hooks';
 
 type Props = {
@@ -95,6 +101,9 @@ export function EndAccessDialog({ open, onClose, email, roleName, onJob }: Props
             <li>{t('com_tenant_settings_people_end_effect_records')}</li>
           </ul>
           <p className="text-text-secondary text-sm">{t('com_tenant_settings_people_end_again')}</p>
+          <Callout tone="info">
+            {t(RESTART_TEXT[END_ACCESS_RESTART])} {t('com_tenant_settings_bar_who_everyone')}
+          </Callout>
           {failure ? (
             <Callout tone="error" role="alert">
               {t(endAccessProblemKey(failure.code, failure.ended))}
