@@ -94,12 +94,13 @@ function Footer({ className, startupConfig, configuredOnly = false }: FooterProp
   const configuredFooter = typeof config?.customFooter === 'string' ? config.customFooter : null;
   /** The generic disclaimer is the part a conversation drops; the operator's own footer is not. */
   /* TENANT-ONLY: a config still on its way says nothing; upstream's line would be replaced by it. */
-  const genericFooter = configuredOnly || config === undefined
-    ? ''
-    : '[LibreChat ' +
-      Constants.VERSION +
-      '](https://librechat.ai) - ' +
-      localize('com_ui_latest_footer');
+  const genericFooter =
+    configuredOnly || config === undefined
+      ? ''
+      : '[LibreChat ' +
+        Constants.VERSION +
+        '](https://librechat.ai) - ' +
+        localize('com_ui_latest_footer');
   const mainContent = configuredFooter ?? genericFooter;
   const mainContentParts = mainContent === '' ? [] : mainContent.split('|');
 

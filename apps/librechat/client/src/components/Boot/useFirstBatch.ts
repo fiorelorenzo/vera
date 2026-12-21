@@ -45,9 +45,9 @@ export default function useFirstBatch(
     [queryClient],
   );
   const snapshot = useCallback(() => read(queryClient, routeId), [queryClient, routeId]);
-  const [voicesIn, voicesFailed, chatFailed, pending] = [...useSyncExternalStore(subscribe, snapshot)].map(
-    (flag) => flag === '1',
-  );
+  const [voicesIn, voicesFailed, chatFailed, pending] = [
+    ...useSyncExternalStore(subscribe, snapshot),
+  ].map((flag) => flag === '1');
   const noVoices = endpoints != null && !endpoints[EModelEndpoint.agents];
   return { voicesReady: noVoices || voicesIn, voicesFailed, chatFailed, pending };
 }

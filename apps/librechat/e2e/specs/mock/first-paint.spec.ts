@@ -198,6 +198,7 @@ async function productHead(page: Page, agentId: string) {
       json: {
         ...config,
         customFooter: 'Homebase',
+        voicePicker: false,
         interface: {
           ...config.interface,
           modelSelect: false,

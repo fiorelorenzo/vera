@@ -211,12 +211,11 @@ function RootLayout() {
                 <Banner onHeightChange={setBannerHeight} />
                 {/* The visible height while the phone's keyboard is up (`useKeyboardInset`), else `100dvh`. */}
                 <div
-                  className="relative flex"
+                  /* Unseen rather than unmounted while booting: it reads and lays out, and focus still lands. */
+                  className={holdBoot ? 'relative flex opacity-0' : 'relative flex'}
                   style={{
                     height: `calc(var(--app-height, 100dvh) - ${bannerHeight}px)`,
                     top: 'var(--app-top, 0px)',
-                    /* Unseen rather than unmounted: it reads and lays out, and focus still lands. */
-                    opacity: holdBoot ? 0 : undefined,
                   }}
                 >
                   <div
