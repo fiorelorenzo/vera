@@ -74,7 +74,7 @@ const pushed = (tag, conversationId = null, at = NOW - 1000, only = null) =>
 
 test("a chat message is pushed under its conversation's tag", async () => {
   const r = recorder();
-  await say({ text: "hello", from: "Aria" }, { send: r.send, now: NOW });
+  await say({ text: "hello", from: "Aria", conversationId: "conv-77" }, { send: r.send, now: NOW });
   assert.equal(r.sent.length, 3);
   for (const { payload } of r.sent) {
     assert.equal(payload.tag, "chat-conv-77");
@@ -85,35 +85,49 @@ test("a chat message is pushed under its conversation's tag", async () => {
 
 test("a dispatch run's own words are pushed under the run's tag, not the conversation's", async () => {
   const r = recorder();
-  await say({ text: "started", from: "ENG-600", run: "ENG-600" }, { send: r.send, now: NOW });
+  await say({ text: "started", from: "ENG-600", run: "ENG-600", conversationId: "conv-77" }, { send: r.send, now: NOW });
   assert.ok(r.sent.every((s) => s.payload.tag === "run-ENG-600"));
 });
 
 test("a run identifier that cannot be a tag falls back to the conversation's tag rather than failing a posted message", async () => {
   const r = recorder();
-  await say({ text: "started", run: "has a space" }, { send: r.send, now: NOW });
+  await say({ text: "started", run: "has a space", conversationId: "conv-77" }, { send: r.send, now: NOW });
   assert.ok(r.sent.every((s) => s.payload.tag === "chat-conv-77"));
 });
 
 test("the run is sent to the head, so it never writes the note into a conversation that is not the run's", async () => {
   const r = recorder();
-  await say({ text: "started", from: "ENG-600", run: "ENG-600" }, { send: r.send, now: NOW });
+  await say({ text: "started", from: "ENG-600", run: "ENG-600", conversationId: "conv-77" }, { send: r.send, now: NOW });
   assert.equal(inboxBodies.at(-1).run, "ENG-600");
-  await say({ text: "from a person's terminal", from: "usage" }, { send: r.send, now: NOW });
+  await say({ text: "from a person's terminal", from: "usage", conversationId: "conv-77" }, { send: r.send, now: NOW });
   assert.equal("run" in inboxBodies.at(-1), false, "a sender that is not a run names none");
 });
 
 test("a run with no conversation is pushed to open the tray on it, never a thread", async () => {
-  inboxConversation = null;
+  const before = inboxBodies.length;
   const r = recorder();
   const result = await say({ text: "finished", from: "task-9", run: "task-9" }, { send: r.send, now: NOW });
-  assert.equal(result.conversationId, null);
+  assert.equal(result.notified, true);
+  assert.equal(inboxBodies.length, before, "nothing is written into any conversation");
   assert.equal(r.sent.length, 3);
   for (const { payload } of r.sent) {
     assert.equal(payload.tag, "run-task-9");
     assert.equal(payload.conversationId, undefined);
     assert.equal(payload.path, "/c/new?task=task-9");
   }
+});
+
+test("a note that names no conversation reaches the person as a notification of its own, naming who sent it", async () => {
+  const before = inboxBodies.length;
+  const r = recorder();
+  await say({ text: "Handoff on `studio` closed", from: "handoff" }, { send: r.send, now: NOW });
+  await say({ text: "Handoff on `personal` closed", from: "handoff" }, { send: r.send, now: NOW });
+  assert.equal(inboxBodies.length, before, "nothing is written into any conversation");
+  assert.equal(r.sent.length, 6, "every device, whatever is on screen: there is no chat that could show it");
+  assert.equal(r.sent[0].payload.from, "handoff");
+  assert.equal(r.sent[0].payload.text, "Handoff on studio closed");
+  assert.equal(r.sent[0].payload.path, "/c/new");
+  assert.notEqual(r.sent[0].payload.tag, r.sent[3].payload.tag, "one note does not replace another");
 });
 
 test("a push without a tag is a programming error: it throws and sends nothing, on both routes", async () => {
@@ -307,7 +321,7 @@ test("a close file the container wrote cannot take down a gate's or a browser qu
 test("say() does not reject after the message was posted when its push cannot be built", async () => {
   inboxConversation = "has a space";
   const r = recorder();
-  const result = await say({ text: "hello", from: "Aria" }, { send: r.send, now: NOW });
+  const result = await say({ text: "hello", from: "Aria", conversationId: "conv-77" }, { send: r.send, now: NOW });
   assert.equal(result.messageId, "m1");
   assert.equal(result.push.sent, 0);
   assert.match(result.push.reason, /the conversation is not a plain id/);

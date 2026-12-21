@@ -346,6 +346,8 @@ Refined on 2026-12-21 by the next decision: the installation still runs no agent
 
 **A browser handback resumes the conversation.** When a person answers a handoff Vera asked for, or ends a take-control from a conversation whose latest turn used that browser, the conversation's next turn starts by itself. The chat shows a system line, never a message in the person's name.
 
+**A note with no conversation is a notification, never a line in another chat.** A closed handoff, a watch alert or a note sent from a command line may belong to no conversation. It is pushed to every device of its recipient with its sender as the title, and the inbox route writes only into the conversation a note names. Posting it into the most recently used chat put text about one thing inside a chat about another.
+
 ## Merging upstream
 
 **The head keeps LibreChat's behaviour where a merge offered a choice.** On taking in upstream, these were kept as upstream has them: the during-run send controls ("Send now" on a queued message), no Files side panel and no agents marketplace, the approval mode selector beside the send button, an "MCP consent" item in a scheduled chat's menu, "support agent" wording for subagents, and an MCP UI resource rendered as an MCP App in the message. Files already sent earlier in a thread are resent in full and are not charged against the file count; only the turn's own files count.
