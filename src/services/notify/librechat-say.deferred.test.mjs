@@ -50,7 +50,7 @@ beforeEach(() => {
 });
 
 test("a held announcement (202) is a delivered post: the id comes back and the head says it was held", async () => {
-  const result = await say({ text: "Task started: ENG-1", from: "task-a1b2", push: false });
+  const result = await say({ text: "Task started: ENG-1", from: "task-a1b2", conversationId: "conv-9", push: false });
   assert.equal(result.messageId, "held-1");
   assert.equal(result.conversationId, "conv-9");
   assert.equal(result.deferred, true);
@@ -60,7 +60,7 @@ test("a held announcement (202) is a delivered post: the id comes back and the h
 test("the push for a held announcement goes out at once, on the conversation the head chose", async () => {
   const sent = [];
   const result = await say(
-    { text: "Task started: ENG-1", from: "task-a1b2" },
+    { text: "Task started: ENG-1", from: "task-a1b2", conversationId: "conv-9" },
     { send: async (s, p) => { sent.push({ endpoint: s.endpoint, tag: p.tag, text: p.text }); return { ok: true, gone: false, status: 201, detail: "" }; } },
   );
   assert.equal(result.deferred, true);
@@ -69,13 +69,23 @@ test("the push for a held announcement goes out at once, on the conversation the
 });
 
 test("sayQuietly reports a held announcement as ok, not as a failure", async () => {
-  const outcome = await sayQuietly({ text: "Task started: ENG-1", from: "task-a1b2", push: false });
+  const outcome = await sayQuietly({ text: "Task started: ENG-1", from: "task-a1b2", conversationId: "conv-9", push: false });
   assert.equal(outcome.ok, true);
   assert.equal(outcome.result.deferred, true);
 });
 
 test("a refusal is still a failure, held or not", async () => {
+  status = 401;
+  body = { error: "unauthorized" };
+  await assert.rejects(say({ text: "x", conversationId: "conv-9", push: false }), /inbox refused the message \(401\)/);
+});
+
+test("a note for a conversation that is gone is notified instead of written elsewhere", async () => {
   status = 404;
   body = { error: "no conversation to post into" };
-  await assert.rejects(say({ text: "x", push: false }), /inbox refused the message \(404\)/);
+  const sent = [];
+  const result = await say({ text: "Done", from: "handoff", conversationId: "gone" }, { send: async (s, p) => { sent.push(p.path); return { ok: true, gone: false, status: 201, detail: "" }; } });
+  assert.equal(result.notified, true);
+  assert.deepEqual(sent, ["/c/new"]);
+  assert.equal(posted.length, 1, "one try at its own conversation, none at another");
 });

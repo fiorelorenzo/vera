@@ -8,14 +8,12 @@ let mockConvo = {
   isTemporary: false,
 };
 const mockGetConvo = jest.fn(async () => mockConvo);
-const mockGetConvosByCursor = jest.fn(async () => ({ conversations: [mockConvo] }));
 const mockGetMessages = jest.fn(async () => []);
 const mockSaveMessage = jest.fn(async (_meta, message) => ({ ...message, _id: 'saved-id' }));
 const mockSaveConvo = jest.fn(async () => mockConvo);
 
 jest.mock('~/models', () => ({
   getConvo: (...args) => mockGetConvo(...args),
-  getConvosByCursor: (...args) => mockGetConvosByCursor(...args),
   getMessages: (...args) => mockGetMessages(...args),
   saveMessage: (...args) => mockSaveMessage(...args),
   saveConvo: (...args) => mockSaveConvo(...args),
@@ -59,10 +57,10 @@ describe('POST /api/tenant/inbox, multi-sender token map', () => {
     const res = await request(app)
       .post('/api/tenant/inbox')
       .set('x-tenant-token', 'token-a')
-      .send({ text: 'hello from A' });
+      .send({ text: 'hello from A', conversationId: 'convo-1' });
 
     expect(res.status).toBe(201);
-    expect(mockGetConvosByCursor).toHaveBeenCalledWith('user-a', expect.anything());
+    expect(mockGetConvo).toHaveBeenCalledWith('user-a', 'convo-1');
     expect(mockSaveMessage.mock.calls[0][0]).toMatchObject({ userId: 'user-a' });
   });
 
@@ -72,11 +70,22 @@ describe('POST /api/tenant/inbox, multi-sender token map', () => {
     const res = await request(app)
       .post('/api/tenant/inbox')
       .set('x-tenant-token', 'token-b')
-      .send({ text: 'hello from B' });
+      .send({ text: 'hello from B', conversationId: 'convo-1' });
 
     expect(res.status).toBe(201);
-    expect(mockGetConvosByCursor).toHaveBeenCalledWith('user-b', expect.anything());
+    expect(mockGetConvo).toHaveBeenCalledWith('user-b', 'convo-1');
     expect(mockSaveMessage.mock.calls[0][0]).toMatchObject({ userId: 'user-b' });
+  });
+
+  it('writes a note that names no conversation, or one that is gone, into no conversation at all', async () => {
+    setTokens({ 'token-a': 'user-a' });
+    const post = (body) =>
+      request(app).post('/api/tenant/inbox').set('x-tenant-token', 'token-a').send(body);
+
+    expect((await post({ text: 'handoff closed' })).status).toBe(404);
+    mockGetConvo.mockResolvedValueOnce(null);
+    expect((await post({ text: 'handoff closed', conversationId: 'gone' })).status).toBe(404);
+    expect(mockSaveMessage).not.toHaveBeenCalled();
   });
 
   it('answers 401 with no hint for a token that matches nobody', async () => {

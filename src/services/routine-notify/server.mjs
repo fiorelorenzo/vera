@@ -44,7 +44,7 @@ const strings = chatStrings(tenant.locale.default).routine;
 const passes = resolved.map((pass) => ({
   ...pass,
   store: createStore({ mongo, ownerUserId: pass.ownerUserId }),
-  send: sendFor({ say, strings, tenant, userId: pass.ownerUserId }),
+  send: sendFor({ say, strings, tenant, userId: pass.ownerUserId, log }),
   memory: {},
 }));
 
