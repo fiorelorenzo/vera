@@ -6,7 +6,7 @@ const TENANT = {
   owner: 'owner@example.com',
   member: { grants: [] },
   roles: [
-    { name: 'root', admin: true, members: ['boss@example.com'], grants: [] },
+    { name: 'amministrazione-root', admin: true, members: ['boss@example.com'], grants: [] },
     { name: 'sales', admin: false, members: ['ann@example.com'], grants: ['sharing'] },
     { name: 'support', admin: false, members: ['bob@example.com'], grants: [] },
   ],
@@ -53,36 +53,38 @@ const group = (name) => ({
 });
 
 describe('rosterSearch', () => {
-  const found = [
-    user('a'.repeat(24), 'Ann'),
-    user('d'.repeat(24), 'Gone'),
-    role('sales'),
-    role('support'),
-    role('USER'),
-    role('ADMIN'),
-    role('leftover'),
-    group('everyone-at-the-company'),
-  ];
+  const found = [user('a'.repeat(24), 'Ann'), user('d'.repeat(24), 'Gone'), group('company')];
   const search = jest.fn(async (_q, _limit, types) =>
     found.filter((p) => (types ?? []).includes(p.type)),
   );
   const findUsers = jest.fn(async () => [{ _id: 'd'.repeat(24) }]);
+  const names = (results) => results.map((p) => p.name);
 
   beforeEach(() => jest.clearAllMocks());
 
-  it('offers the installation’s accounts whose access has not ended and the roles of the tenant file, never a group or a leftover role', async () => {
-    const results = await rosterSearch(search, { findUsers })('a', 10, [
+  it('offers the installation’s accounts whose access has not ended, never a group, and only users from the database', async () => {
+    const results = await rosterSearch(search, { findUsers })('zzz', 10, [
       PrincipalType.USER,
       PrincipalType.GROUP,
-      PrincipalType.ROLE,
     ]);
 
-    expect(search).toHaveBeenCalledWith('a', 10, [PrincipalType.USER, PrincipalType.ROLE]);
-    expect(results.map((p) => p.name)).toEqual(['Ann', 'sales', 'support', 'USER', 'ADMIN']);
+    expect(search).toHaveBeenCalledWith('zzz', 10, [PrincipalType.USER]);
+    expect(names(results)).toEqual(['Ann']);
     expect(findUsers).toHaveBeenCalledWith(
       { _id: { $in: ['a'.repeat(24), 'd'.repeat(24)] }, accessEndedAt: { $ne: null } },
       '_id',
     );
+  });
+
+  it('finds the roles of the tenant file by their names, the administrators by the name the file gives them, and the member role by its words', async () => {
+    const run = async (query) =>
+      rosterSearch(search, { findUsers })(query, 10, [PrincipalType.ROLE]);
+
+    expect(names(await run('sal'))).toEqual(['sales']);
+    expect(names(await run('amministr'))).toEqual(['ADMIN']);
+    expect(names(await run('tutti'))).toEqual(['USER']);
+    expect(names(await run('leftover'))).toEqual([]);
+    expect(search).not.toHaveBeenCalled();
   });
 
   it('answers nothing, without searching, when only groups were asked for', async () => {
@@ -93,7 +95,7 @@ describe('rosterSearch', () => {
   it('is the plain search when the tenant layer is off', async () => {
     delete process.env.TENANT_ACCESS;
     const results = await rosterSearch(search, { findUsers })('a', 10, [PrincipalType.GROUP]);
-    expect(results.map((p) => p.name)).toEqual(['everyone-at-the-company']);
+    expect(names(results)).toEqual(['company']);
     expect(findUsers).not.toHaveBeenCalled();
   });
 });
@@ -166,6 +168,12 @@ describe('the sharing capability', () => {
 
   it('names the head roles a chat may be shared with: member, administrators and every declared role', () => {
     expect([...access.sharableRoleNames()].sort()).toEqual(['ADMIN', 'USER', 'sales', 'support']);
+  });
+
+  it('names the administrators’ role as the tenant file does', () => {
+    expect(access.adminRoleName()).toBe('amministrazione-root');
+    process.env.TENANT_ACCESS = JSON.stringify({ ...TENANT, roles: [] });
+    expect(access.adminRoleName()).toBeNull();
   });
 
   it('reads the installation’s link lifetime, 30 days when it is missing or unreadable', () => {

@@ -4224,6 +4224,8 @@ export type TStartupConfig = {
   sharedLinksExpiryDays?: number;
   /** Product patch: whether this person's role may share a chat (the `sharing` capability); `false` hides the Share action. */
   canShareChats?: boolean;
+  /** Product patch: the name the tenant file gives the administrators' role, shown for the head's `ADMIN` role in the share dialog. */
+  sharedLinksAdminRoleName?: string;
   /** Effective default timing for when conversation titles become fetchable.
    * `immediate` = fetch in parallel with the active stream (default);
    * `final` = fetch only after the stream completes (legacy). */

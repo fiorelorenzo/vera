@@ -6,20 +6,61 @@
  * the head's own routes would otherwise offer more than the product decided:
  *
  *   1. the people picker (`GET /api/permissions/search-principals`) is narrowed to accounts that still have access and to the roles of the
- *      tenant file (`rosterSearch`);
+ *      tenant file, found by the names the file gives them (`rosterSearch`);
  *   2. the write of a shared link's access list (`PUT /api/permissions/shared_link/:id`) refuses anything else, whoever sends it
  *      (`guardSharedLinkAccess`), together with the `sharing` capability of the person asking.
  *
  * With the tenant layer inactive (plain upstream) both are the identity.
  */
 const { AccessRoleIds, PrincipalType, ResourceType } = require('librechat-data-provider');
-const { tenantActive, canShareChats, sharableRoleNames } = require('./tenantAccess');
+const { tenantActive, canShareChats, sharableRoleNames, adminRoleName } = require('./tenantAccess');
 
 const OBJECT_ID = /^[0-9a-f]{24}$/i;
 
+/** What a person may type to find the built-in member role, which the tenant file does not name and the client words as "everyone else". */
+const MEMBER_ALIASES = [
+  'user',
+  'member',
+  'everyone',
+  'others',
+  'default',
+  'tutti',
+  'altri',
+  'membri',
+];
+
+/**
+ * The roles a chat may be shared with that match `query`, as search results: the built-in member role (`USER`), the administrators (`ADMIN`, found by
+ * the name the tenant file gives their role) and every declared role, each by its head name, which is the id of the grant.
+ */
+function roleResults(query, limit) {
+  const wanted = query.toLowerCase();
+  const admin = adminRoleName();
+  const matches = (name) => {
+    if (name === 'USER') {
+      return MEMBER_ALIASES.some((alias) => alias.includes(wanted) || wanted.includes(alias));
+    }
+    return (
+      name.toLowerCase().includes(wanted) ||
+      (name === 'ADMIN' && admin != null && admin.toLowerCase().includes(wanted))
+    );
+  };
+  return [...sharableRoleNames()]
+    .filter(matches)
+    .slice(0, limit)
+    .map((name) => ({
+      type: PrincipalType.ROLE,
+      id: name,
+      name,
+      source: 'local',
+      idOnTheSource: name,
+      isAdmin: name === 'ADMIN',
+    }));
+}
+
 /**
  * `search` (`db.searchPrincipals`) limited to what a chat may be shared with: accounts whose access has not ended and the roles of the tenant file,
- * and nothing of the groups. `findUsers` is `db.findUsers`.
+ * found by the names a person reads, and nothing of the groups. `findUsers` is `db.findUsers`.
  * @param {(query: string, limit: number, types: string[]) => Promise<Array<{ type: string, id?: string | null, name?: string }>>} search
  * @param {{ findUsers: (filter: object, fields: string) => Promise<Array<{ _id: unknown }>> }} deps
  */
@@ -28,25 +69,19 @@ function rosterSearch(search, { findUsers }) {
     if (!tenantActive()) {
       return search(query, limit, types);
     }
-    const wanted = (types ?? []).filter(
-      (type) => type === PrincipalType.USER || type === PrincipalType.ROLE,
-    );
-    if (wanted.length === 0) {
-      return [];
+    const asked = types ?? [];
+    const roles = asked.includes(PrincipalType.ROLE) ? roleResults(query.trim(), limit) : [];
+    if (!asked.includes(PrincipalType.USER)) {
+      return roles;
     }
-    const found = await search(query, limit, wanted);
-    const ids = found.filter((p) => p.type === PrincipalType.USER && p.id).map((p) => p.id);
+    const found = await search(query, limit, [PrincipalType.USER]);
+    const ids = found.filter((p) => p.id).map((p) => p.id);
     const ended =
       ids.length === 0
         ? []
         : await findUsers({ _id: { $in: ids }, accessEndedAt: { $ne: null } }, '_id');
     const endedIds = new Set(ended.map((user) => String(user._id)));
-    const roles = sharableRoleNames();
-    return found.filter((p) =>
-      p.type === PrincipalType.USER
-        ? !endedIds.has(String(p.id))
-        : p.type === PrincipalType.ROLE && roles.has(p.name),
-    );
+    return [...found.filter((p) => !endedIds.has(String(p.id))), ...roles];
   };
 }
 

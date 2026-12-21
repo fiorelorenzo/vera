@@ -49,6 +49,7 @@ const {
   can,
   tenantActive,
   canShareChats,
+  adminRoleName,
   shareExpiryDays,
 } = require('~/server/services/tenantAccess');
 const { modelChoicesOf, modelLabelsOf } = require('~/server/services/tenantModel');
@@ -471,6 +472,10 @@ router.get('/', async function (req, res) {
        * sync has written the head's SHARED_LINKS bits. Every route that makes a link answers 403 without it.
        */
       canShareChats: canShareChats(req.user),
+      /** TENANT-ONLY: what the tenant file calls the administrators' role, for the share dialog (`ADMIN` is the head's name for it). */
+      ...(tenantActive() && adminRoleName() != null
+        ? { sharedLinksAdminRoleName: adminRoleName() }
+        : {}),
     };
 
     /** TENANT-ONLY: the root voice's face (its palette entry and the lines the tenant wrote for it), when the tenant has it on. */

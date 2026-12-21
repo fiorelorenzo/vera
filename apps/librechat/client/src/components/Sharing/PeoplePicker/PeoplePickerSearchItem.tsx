@@ -3,6 +3,8 @@ import { SeriesLabel } from '@librechat/client';
 import { PrincipalType } from 'librechat-data-provider';
 import type { TPrincipal } from 'librechat-data-provider';
 import PrincipalAvatar from '~/components/Sharing/PrincipalAvatar';
+import { principalLabel } from '~/components/Sharing/roleLabel';
+import { useGetStartupConfig } from '~/data-provider';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 
@@ -16,9 +18,15 @@ const PeoplePickerSearchItem = forwardRef<HTMLDivElement, PeoplePickerSearchItem
     forwardedRef,
   ) {
     const localize = useLocalize();
-    const { name, email, type } = principal;
+    const { email, type } = principal;
 
-    const displayName = name || localize('com_ui_unknown');
+    const { data: startupConfig } = useGetStartupConfig();
+    const displayName =
+      principalLabel(principal, {
+        adminRole: startupConfig?.sharedLinksAdminRoleName,
+        everyoneElse: localize('com_chat_share_role_default'),
+      }) || localize('com_ui_unknown');
+
     const subtitle = email || `${type} (${principal.source || 'local'})`;
 
     /** Semantic series slots rather than palette hues, so the dot moves with the theme. */

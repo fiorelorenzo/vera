@@ -7638,5 +7638,6 @@
   "com_chat_share_copied": "Copied",
   "com_chat_share_done": "Done",
   "com_chat_share_error": "The sharing could not be saved. Try again.",
-  "com_chat_share_column_expires": "Works until"
+  "com_chat_share_column_expires": "Works until",
+  "com_chat_share_role_default": "Everyone else"
 }

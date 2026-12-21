@@ -431,6 +431,19 @@ function sharableRoleNames() {
 }
 
 /**
+ * The name the tenant file gives the administrators' role (`roles[].admin: true`), or null when it declares none: what a person reads in the share dialog
+ * for the head's `ADMIN` role. The built-in member role (`USER`) has no name in the file and is worded by the client.
+ * @returns {string | null}
+ */
+function adminRoleName() {
+  const roles = Array.isArray(tenantAccess()?.roles) ? tenantAccess().roles : [];
+  const admin = roles.find(
+    (role) => role.admin === true && typeof role.name === 'string' && role.name !== '',
+  );
+  return admin ? admin.name : null;
+}
+
+/**
  * Whether `user` is the author of the database skill `skill` (a personal skill). A personal skill is resolved and
  * readable by its author alone, whatever role anyone else holds, an administrator included: the ACL that lets a
  * skill be shared, or made public, does not widen it.
@@ -593,6 +606,7 @@ module.exports = {
   requireSharing,
   shareExpiryDays,
   sharableRoleNames,
+  adminRoleName,
   ownsRecord,
   bankOf,
   rosterRoleOf,

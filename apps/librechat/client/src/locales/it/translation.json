@@ -7685,5 +7685,6 @@
   "com_chat_share_copied": "Copiato",
   "com_chat_share_done": "Fatto",
   "com_chat_share_error": "Non è stato possibile salvare la condivisione. Riprova.",
-  "com_chat_share_column_expires": "Funziona fino al"
+  "com_chat_share_column_expires": "Funziona fino al",
+  "com_chat_share_role_default": "Tutti gli altri"
 }

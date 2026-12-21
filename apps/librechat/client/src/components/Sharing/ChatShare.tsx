@@ -40,6 +40,7 @@ import { formatDay } from '~/utils/format';
 import { computeShareChanges, dedupeNewShares, principalKey } from './shareChanges';
 import { UnifiedPeopleSearch } from './PeoplePicker';
 import PrincipalAvatar from './PrincipalAvatar';
+import { principalLabel } from './roleLabel';
 import { previewChatShare } from './chatSharePreview';
 import type { ChatSharePreview } from './chatSharePreview';
 import { NotificationSeverity } from '~/common';
@@ -67,7 +68,12 @@ function Row({
   onRemove: () => void;
 }) {
   const localize = useLocalize();
-  const name = principal.name || localize('com_ui_unknown');
+  const { data: startupConfig } = useGetStartupConfig();
+  const name =
+    principalLabel(principal, {
+      adminRole: startupConfig?.sharedLinksAdminRoleName,
+      everyoneElse: localize('com_chat_share_role_default'),
+    }) || localize('com_ui_unknown');
   const isRole = principal.type === PrincipalType.ROLE;
   const detail = isRole ? localize('com_chat_share_role_detail') : principal.email;
   return (
