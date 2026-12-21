@@ -206,11 +206,14 @@ test("fileLinks render under the declaring server only", () => {
 // A server's `fileLinkOrigin` renders as `mcpServers.<name>.fileLinkOrigin`, beside the prefixes it applies to, and nowhere else.
 test("fileLinkOrigin renders under the declaring server only", () => {
   const tenant = fixtureTenant();
-  tenant.servers.find((s) => s.name === "gws-personal").fileLinkOrigin = "https://vera.homebase.example.com";
+  const personal = tenant.servers.find((s) => s.name === "gws-personal");
+  personal.fileLinkOrigin = "https://vera.homebase.example.com";
+  personal.fileLinkTools = ["get_drive_file_download_url"];
   const rendered = parseYaml(renderLibrechat(tenant));
   assert.equal(rendered.mcpServers["gws-personal"].fileLinkOrigin, "https://vera.homebase.example.com");
+  assert.deepEqual(rendered.mcpServers["gws-personal"].fileLinkTools, ["get_drive_file_download_url"]);
   for (const [name, entry] of Object.entries(rendered.mcpServers)) {
-    if (name !== "gws-personal") assert.ok(!("fileLinkOrigin" in entry), `${name} declares no link origin`);
+    if (name !== "gws-personal") assert.ok(!("fileLinkOrigin" in entry) && !("fileLinkTools" in entry), `${name} declares no link origin or tools`);
   }
 });
 

@@ -891,6 +891,10 @@ const ServerSchema = z
     // origin under a `fileLinks` prefix is taken for the server's own, and is still fetched from the transport's origin, never from this one, with the same
     // checks as any other link (`docs/head/tool-files.md`). It only names what to recognise; no request goes to it. Needs `fileLinks`.
     fileLinkOrigin: z.string().optional(),
+    // The tools of this server whose results carry its file links, by the name the server advertises (`get_drive_file_download_url`). Declared, a link counts
+    // only in the result of one of them: the same address inside a document, a mail or a search hit is shown as written and never fetched, so text somebody else
+    // wrote cannot make the head store a file as the person who reads it. Required beside `fileLinkOrigin`; on a server with none, unset means every tool's result.
+    fileLinkTools: z.array(z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/)).default([]),
     // Arguments of this server's tools that take a file of the calling voice's workspace folder (`FileRefSchema`): the model writes
     // `{ "workspace_path": "<path>" }` there and the head swaps in the bytes right before the call leaves, read as the person from that
     // voice's folder only, up to 25 MiB (`docs/servers/workspace.md`). Needs `features.workspace`. A model never holds the bytes: the
@@ -997,6 +1001,20 @@ const ServerSchema = z
           message: `server "${server.name}" declares fileLinkOrigin without fileLinks: the origin only says where the links of the declared prefixes are written`,
         });
       }
+      if (server.fileLinkTools.length === 0) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["fileLinkOrigin"],
+          message: `server "${server.name}" declares fileLinkOrigin without fileLinkTools: a public address is a link only in the result of the tools that issue links, never in any text`,
+        });
+      }
+    }
+    if (server.fileLinkTools.length > 0 && server.fileLinks.length === 0) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["fileLinkTools"],
+        message: `server "${server.name}" declares fileLinkTools without fileLinks: the tools only say where the links of the declared prefixes are issued`,
+      });
     }
     const refPairs = new Set();
     for (const ref of server.fileRefs) {

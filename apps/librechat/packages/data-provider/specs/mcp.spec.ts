@@ -119,6 +119,33 @@ describe('MCP server fileLinkOrigin', () => {
   });
 });
 
+describe('MCP server fileLinkTools', () => {
+  const base = {
+    type: 'streamable-http',
+    url: 'http://127.0.0.1:8780/mcp',
+    fileLinks: ['/attachments/'],
+  };
+
+  it('accepts tool names as a server advertises them, in the operator config', () => {
+    expect(
+      MCPOptionsSchema.safeParse({
+        ...base,
+        fileLinkTools: ['get_drive_file_download_url', 'get_gmail_attachment_content'],
+      }).success,
+    ).toBe(true);
+  });
+
+  it.each(['', 'a b', 'get_*', 'x/y', 'a'.repeat(129)])('rejects the tool name %p', (tool) => {
+    expect(MCPOptionsSchema.safeParse({ ...base, fileLinkTools: [tool] }).success).toBe(false);
+  });
+
+  it('is not a field a person can set from the MCP Builder', () => {
+    expect(MCP_USER_INPUT_FIELDS.has('fileLinkTools')).toBe(false);
+    const parsed = MCPServerUserInputSchema.safeParse({ ...base, fileLinkTools: ['x'] });
+    expect(parsed.success ? 'fileLinkTools' in parsed.data : false).toBe(false);
+  });
+});
+
 describe('MCP server fileRefs', () => {
   const base = { type: 'streamable-http', url: 'http://127.0.0.1:8771/mcp' };
   const ref = {
