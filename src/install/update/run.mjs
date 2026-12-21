@@ -635,6 +635,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
       // such as `sharing`) reaches the role documents here, not only when someone next changes a role in Settings (1.0.0-rc.53 shipped sharing off).
       const roles = await runIn(target.images.services, ["node", "src/render/sync-roles.mjs", "--write"], { ...imageEnv(target.images), VERA_TENANT_DIR: L.tenantDir, LIBRECHAT_URL: `http://127.0.0.1:${NEXT_PORT}` });
       if (roles.code !== 0) throw new UpdateError(`the sync of the roles through the next head failed (exit ${roles.code}): ${tail(roles)}`);
+      say(`the head's roles: ${(roles.stdout || "").trim().split("\n").at(-1) || "synced"}`);
       if (specAgents(read()) !== specAgents(was)) {
         say("the sync changed which agent a voice opens: the next head starts again");
         await must(["restart", NEXT_CONTAINER], "restarting the next head");
