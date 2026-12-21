@@ -23,6 +23,7 @@ describe('initializeS3', () => {
     jest.clearAllMocks();
     Object.assign(process.env, REQUIRED_ENV);
     delete process.env.AWS_ENDPOINT_URL;
+    delete process.env.S3_ENDPOINT_URL;
     delete process.env.AWS_FORCE_PATH_STYLE;
   });
 
@@ -31,6 +32,7 @@ describe('initializeS3', () => {
       delete process.env[key];
     }
     delete process.env.AWS_ENDPOINT_URL;
+    delete process.env.S3_ENDPOINT_URL;
     delete process.env.AWS_FORCE_PATH_STYLE;
   });
 
@@ -55,6 +57,16 @@ describe('initializeS3', () => {
 
   it('should include endpoint when AWS_ENDPOINT_URL is set', async () => {
     process.env.AWS_ENDPOINT_URL = 'https://fsn1.your-objectstorage.com';
+    const { MockS3Client, initializeS3 } = await load();
+    initializeS3();
+    expect(MockS3Client).toHaveBeenCalledWith(
+      expect.objectContaining({ endpoint: 'https://fsn1.your-objectstorage.com' }),
+    );
+  });
+
+  it('should take the store address from S3_ENDPOINT_URL, which wins over the SDK-wide AWS_ENDPOINT_URL', async () => {
+    process.env.AWS_ENDPOINT_URL = 'https://bedrock-proxy.example.test';
+    process.env.S3_ENDPOINT_URL = 'https://fsn1.your-objectstorage.com';
     const { MockS3Client, initializeS3 } = await load();
     initializeS3();
     expect(MockS3Client).toHaveBeenCalledWith(

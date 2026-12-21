@@ -526,6 +526,48 @@ describe('getUserController', () => {
     expect(sentUser).not.toHaveProperty('tokenset');
     expect(sentUser).not.toHaveProperty('safeLookingRuntimeField');
   });
+
+  describe('with the files in a bucket', () => {
+    const { getNewS3URL, needsRefresh } = require('@librechat/api');
+    const db = require('~/models');
+    const bucketConfig = { fileStrategy: 's3', fileStrategies: { default: 's3', avatar: 'local' } };
+
+    it('leaves an avatar kept on the host as it is, and saves nothing for the person', async () => {
+      needsRefresh.mockReturnValue(true);
+      const req = {
+        config: bucketConfig,
+        user: { id: 'user-id', _id: 'user-id', avatar: '/images/user-id/avatar-1.png?manual=true' },
+      };
+
+      await getUserController(req, mockRes);
+
+      expect(mockRes.send.mock.calls[0][0].avatar).toBe('/images/user-id/avatar-1.png?manual=true');
+      expect(getNewS3URL).not.toHaveBeenCalled();
+      expect(db.updateUser).not.toHaveBeenCalled();
+    });
+
+    it('still re-signs an avatar that is a link into the bucket', async () => {
+      needsRefresh.mockReturnValue(true);
+      getNewS3URL.mockResolvedValue('https://files.example.test/avatars/user-id/a.png?fresh=1');
+      const req = {
+        config: bucketConfig,
+        user: {
+          id: 'user-id',
+          _id: 'user-id',
+          avatar: 'https://files.example.test/avatars/user-id/a.png?stale=1',
+        },
+      };
+
+      await getUserController(req, mockRes);
+
+      expect(mockRes.send.mock.calls[0][0].avatar).toBe(
+        'https://files.example.test/avatars/user-id/a.png?fresh=1',
+      );
+      expect(db.updateUser).toHaveBeenCalledWith('user-id', {
+        avatar: 'https://files.example.test/avatars/user-id/a.png?fresh=1',
+      });
+    });
+  });
 });
 
 describe('acceptTermsController', () => {

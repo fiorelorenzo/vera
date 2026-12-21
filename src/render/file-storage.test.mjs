@@ -42,7 +42,7 @@ test("a tenant with no storage block keeps its files on the host and renders not
   assert.equal(fileStorageOf(tenant), null);
   assert.deepEqual(fileStrategyConfig(tenant), {});
   assert.doesNotMatch(renderLibrechat(tenant), /fileStrateg/);
-  assert.doesNotMatch(renderEnv(tenant), /AWS_|S3_URL_EXPIRY/);
+  assert.doesNotMatch(renderEnv(tenant), /^(AWS_|S3_)\w+=/m);
   doc.storage = { files: { kind: "local" } };
   assert.equal(fileStorageOf(load(doc)), null);
 });
@@ -75,10 +75,11 @@ test("the head's environment names the bucket, the region, the link life, and th
   assert.match(acme, /^AWS_BUCKET_NAME=acme-vera-files$/m);
   assert.match(acme, /^AWS_REGION=eu-central-1$/m);
   assert.match(acme, /^S3_URL_EXPIRY_SECONDS=600$/m);
-  assert.doesNotMatch(acme, /AWS_ENDPOINT_URL|AWS_FORCE_PATH_STYLE/);
-  assert.doesNotMatch(acme, /AWS_ACCESS_KEY_ID|AWS_SECRET_ACCESS_KEY/, "no key in the plain env, with or without one");
+  assert.doesNotMatch(acme, /^(S3_ENDPOINT_URL|AWS_FORCE_PATH_STYLE)=/m);
+  assert.doesNotMatch(acme, /^(AWS_ACCESS_KEY_ID|AWS_SECRET_ACCESS_KEY)=/m, "no key in the plain env, with or without one");
   const homebase = renderEnv(load(read("tenant.homebase.fixture.yaml")));
-  assert.match(homebase, /^AWS_ENDPOINT_URL=https:\/\/s3\.homebase\.example\.com$/m);
+  assert.match(homebase, /^S3_ENDPOINT_URL=https:\/\/s3\.homebase\.example\.com$/m);
+  assert.doesNotMatch(homebase, /^AWS_ENDPOINT_URL=/m, "the SDK's own variable would redirect every AWS client of the head, Bedrock's too");
   assert.match(homebase, /^AWS_FORCE_PATH_STYLE=true$/m);
   assert.match(homebase, /^S3_URL_EXPIRY_SECONDS=900$/m);
 });

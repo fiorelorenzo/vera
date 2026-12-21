@@ -1631,6 +1631,60 @@ describe('share-scoped file routes', () => {
     expect(backfillSharedLinkFiles).not.toHaveBeenCalled();
   });
 
+  describe('a file in the bucket asked for with ?direct=true', () => {
+    const bucketFile = {
+      file_id: 'file-1',
+      source: 's3',
+      storageKey: 'images/owner/pic.png',
+      filepath: 'https://files.example.test/images/owner/pic.png?stale=1',
+      type: 'image/png',
+      filename: 'pic.png',
+    };
+    let savedAccess;
+    let getDownloadURL;
+    let getDownloadStream;
+
+    beforeEach(() => {
+      savedAccess = process.env.TENANT_ACCESS;
+      getDownloadURL = jest.fn(async () => 'https://files.example.test/images/owner/pic.png?x=1');
+      getDownloadStream = jest.fn(async () => Readable.from(['file-bytes']));
+      mockGetStrategyFunctions.mockReturnValue({ getDownloadStream, getDownloadURL });
+      getSharedLinkFile.mockResolvedValue({ file: bucketFile, hasSnapshots: true });
+    });
+
+    afterEach(() => {
+      if (savedAccess === undefined) {
+        delete process.env.TENANT_ACCESS;
+      } else {
+        process.env.TENANT_ACCESS = savedAccess;
+      }
+    });
+
+    it('is streamed through the head, and no signed link is made, with the tenant layer active', async () => {
+      process.env.TENANT_ACCESS = JSON.stringify({ owner: 'owner@example.com', roles: [] });
+
+      const response = await request(buildApp()).get(
+        '/api/share/share-123/files/file-1?direct=true',
+      );
+
+      expect(response.status).toBe(200);
+      expect(response.headers.location).toBeUndefined();
+      expect(getDownloadURL).not.toHaveBeenCalled();
+      expect(getDownloadStream).toHaveBeenCalled();
+    });
+
+    it('is still redirected to a signed link without the tenant layer, as upstream does', async () => {
+      delete process.env.TENANT_ACCESS;
+
+      const response = await request(buildApp())
+        .get('/api/share/share-123/files/file-1?direct=true')
+        .redirects(0);
+
+      expect(response.status).toBe(302);
+      expect(getDownloadURL).toHaveBeenCalled();
+    });
+  });
+
   it('requires revalidation so a revoked link cannot be served from cache', async () => {
     const getDownloadStream = jest.fn(async () => Readable.from(['file-bytes']));
     mockGetStrategyFunctions.mockReturnValue({ getDownloadStream });

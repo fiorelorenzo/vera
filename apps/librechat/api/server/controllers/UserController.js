@@ -28,6 +28,7 @@ const { Tools, Constants, FileSources } = require('librechat-data-provider');
 const { updateUserPluginAuth, deleteUserPluginAuth } = require('~/server/services/PluginService');
 const { verifyOTPOrBackupCode } = require('~/server/services/twoFactorService');
 const { verifyEmail, resendVerificationEmail } = require('~/server/services/AuthService');
+const { isBucketLink } = require('~/server/services/tenantFileLinks');
 const { getMCPManager, getMCPServersRegistry } = require('~/config');
 const { maybeUninstallOAuthMCP } = require('~/server/services/MCP/oauthCleanup');
 const { invalidateCachedTools } = require('~/server/services/Config/getCachedTools');
@@ -108,7 +109,12 @@ const getUserController = async (req, res) => {
   const appConfig = req.config ?? (await getAppConfig(getAppConfigOptionsFromUser(req.user)));
   /** @type {IUser} */
   const userData = sanitizeUserForResponse(req.user);
-  if (appConfig.fileStrategy === FileSources.s3 && userData.avatar) {
+  /**
+   * TENANT-ONLY: only a link into the bucket is re-signed. With the files in a bucket and the avatars on the host (`fileStrategies.avatar: local`)
+   * a person's avatar is a path of this server (`/images/<user id>/…`), which `needsRefresh` reads as expired and `getNewS3URL` would turn into a
+   * dead bucket link, saved for the person (`services/tenantFileLinks.js`).
+   */
+  if (appConfig.fileStrategy === FileSources.s3 && isBucketLink(userData.avatar)) {
     const avatarNeedsRefresh = needsRefresh(userData.avatar, 3600);
     if (!avatarNeedsRefresh) {
       return res.status(200).send(userData);

@@ -39,6 +39,7 @@ const {
   withMessageToolCallPreviews,
 } = require('@librechat/api');
 const subagentThreadTaskStore = require('~/server/services/Endpoints/agents/subagentThreadStore');
+/** TENANT-ONLY: a person's own messages are read with fresh links to their files in the bucket (`services/tenantFileLinks.js`). */
 const { resignMessageFiles } = require('~/server/services/tenantFileLinks');
 const { getAppConfig } = require('~/server/services/Config');
 const { findAllArtifacts, replaceArtifactContent } = require('~/server/services/Artifacts/update');
@@ -180,6 +181,7 @@ router.get('/', async (req, res) => {
       }
       const messages = messageResult.value;
       response = {
+        /* TENANT-ONLY: fresh links to the requester's own files in the bucket. */
         messages: await resignMessageFiles(
           await previewToolCalls(messages?.length ? [messages[0]] : []),
           req.user,
@@ -193,6 +195,7 @@ router.get('/', async (req, res) => {
       }
       response = {
         ...messageResult.value,
+        /* TENANT-ONLY: fresh links to the requester's own files in the bucket. */
         messages: await resignMessageFiles(
           await previewToolCalls(messageResult.value.messages),
           req.user,
@@ -580,7 +583,7 @@ router.get('/:conversationId', prepareMessageRequestValidation, async (req, res)
     }
 
     const messages = messagesResult?.messages ?? [];
-    /** TENANT-ONLY: a message's files in the bucket are served with fresh links (`services/tenantFileLinks.js`). */
+    /** TENANT-ONLY: fresh links to the requester's own files in the bucket (`services/tenantFileLinks.js`). */
     res.status(200).json(await resignMessageFiles(await previewToolCalls(messages), req.user));
   } catch (error) {
     logger.error('Error fetching messages:', error);
@@ -642,6 +645,7 @@ router.get('/:conversationId/:messageId', validateMessageReq, async (req, res) =
     if (!message) {
       return res.status(404).json({ error: 'Message not found' });
     }
+    /** TENANT-ONLY: fresh links to the requester's own files in the bucket (`services/tenantFileLinks.js`). */
     res.status(200).json(await resignMessageFiles(message, req.user));
   } catch (error) {
     logger.error('Error fetching message:', error);

@@ -77,7 +77,8 @@ brand:
 # DOMAIN_CLIENT / DOMAIN_SERVER in librechat.env.example.
 domain: vera.homebase.example.com
 
-# Files in a bucket of an S3-compatible store (the host's role reaches it); pictures stay on the host.
+# Files in a bucket of an S3-compatible store (the host's role reaches it). Uploaded and generated pictures stay on the host; what reads `kind` itself
+# (code-interpreter output, a non-agent upload, a sign-in's avatar) follows the bucket, see docs/servers/file-storage.md.
 storage:
   files:
     kind: s3

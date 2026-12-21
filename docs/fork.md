@@ -208,6 +208,10 @@ Every line of the package the fork changed is either marked `TENANT-ONLY` (grep 
 - **The Settings dialog and the Agents marketplace stay removed** (Settings is the `/settings` route, `PageShell`); the Files side panel is gone from the rail (files are in the composer's "+" palette), as upstream has it. The agent builder is still the fork's: `AgentPanel` under `components/SidePanel/Agents/`, behind `access.agents: personal`.
 - **Lint.** `apps/librechat/eslint-suppressions.json` records the design rules' (`shadcn/*`, `design/disabled-recipe`) existing violations per file; the fork's files were recorded in the same file by `npm run lint:design:suppress`. A merge that brings new violations in fork files re-records them the same way; a new file of the fork's own is written clean.
 
+### What a merge must keep for the files in a bucket
+
+Fresh links for a person's own files (`tenantFileLinks.js` and its four call sites in `routes/messages.js`), the avatar guard in `UserController.js`, `?direct=true` refused in `routes/share.js`, and `S3_ENDPOINT_URL` in `cdn/s3.ts` and `s3Config.ts`; the list with the reason for each is the last section of [servers/file-storage.md](servers/file-storage.md), and every line is marked `TENANT-ONLY`.
+
 ## More than one deployment
 
 One copy of the fork per owner of the deployment, rendered differently per tenant by the overlay. The owner is whoever hosts and owns the code, which decides where the repository lives and who can read it.

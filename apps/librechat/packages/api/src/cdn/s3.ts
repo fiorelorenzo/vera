@@ -10,7 +10,7 @@ let s3: S3Client | null = null;
  * If AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY are provided, they will be used.
  * Otherwise, the AWS SDK's default credentials chain (including IRSA) is used.
  *
- * If AWS_ENDPOINT_URL is provided, it will be used as the endpoint.
+ * If S3_ENDPOINT_URL (else AWS_ENDPOINT_URL) is provided, it will be used as the endpoint.
  *
  * @returns An instance of S3Client if the region is provided; otherwise, null.
  */
@@ -33,7 +33,9 @@ export const initializeS3 = (): S3Client | null => {
   }
 
   // Read the custom endpoint if provided.
-  const endpoint = process.env.AWS_ENDPOINT_URL;
+  // TENANT-ONLY: `S3_ENDPOINT_URL` is the S3 store's own address. `AWS_ENDPOINT_URL` is the SDK's own variable, which every AWS client of the process reads, Bedrock's
+  // included, so a tenant's store is never given under it (`docs/servers/file-storage.md`). Upstream's variable still works when the tenant's is not set.
+  const endpoint = process.env.S3_ENDPOINT_URL || process.env.AWS_ENDPOINT_URL;
   const accessKeyId = process.env.AWS_ACCESS_KEY_ID;
   const secretAccessKey = process.env.AWS_SECRET_ACCESS_KEY;
 

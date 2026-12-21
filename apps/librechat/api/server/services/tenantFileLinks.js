@@ -12,8 +12,8 @@
  *   - the caller is a route that reads the requester's OWN messages (the queries carry `user: req.user.id`); a shared chat is not one, its files are streamed
  *     by the head through the share route and a revoked share or an owner who lost access answers "not found" before anything is read;
  *   - the requester is passed in and refused when their access has ended (the bearer strategies already refuse them; this is the second lock);
- *   - a file is re-signed only when its key is under the requester's own directory (`images/<user id>/…`), so a row that carries someone else's file
- *     (a copy, a fork, a leaked record) gets no link.
+ *   - a file is re-signed only when the user id in its key (`<kind>/<user id>/<name>`, whatever the kind: `images`, `uploads`) is the requester's, so a row
+ *     that carries someone else's file (a copy, a fork, a leaked record) gets no link.
  *
  * With the tenant layer inactive (plain upstream) this is the identity.
  */
@@ -34,7 +34,7 @@ const isBucketFile = (file) =>
 /** The head's own re-sign (`refreshS3Url`): a new signature on the same object, the stored link when it cannot. Loaded on use: `@librechat/api` is large. */
 const refreshLink = (file) => require('@librechat/api').refreshS3Url(file, ALWAYS_REFRESH_SECONDS);
 
-/** The id of the person whose directory of the bucket holds `file`, from its key (`images/<user id>/<name>`), or `undefined`. */
+/** The user id in the key of `file` (`<kind>/<user id>/<name>`, from `storageKey` or the stored link), or `undefined`. */
 const ownerOfFile = (file) => {
   const { parseS3Key, extractKeyFromS3Url } = require('@librechat/api');
   const key = file.storageKey || extractKeyFromS3Url(file.filepath);
@@ -94,4 +94,7 @@ async function resignMessageFiles(
   );
 }
 
-module.exports = { resignMessageFiles };
+/** Whether `avatar` is a link (an `http(s)` URL, as a person's avatar in the bucket is) and not a path of this server, as an avatar kept on the host is. */
+const isBucketLink = (avatar) => typeof avatar === 'string' && /^https?:\/\//i.test(avatar);
+
+module.exports = { resignMessageFiles, isBucketLink };
