@@ -541,10 +541,22 @@ describe('changing a person’s address', () => {
     expect(await ask()).toEqual({ ok: false, status: 409, code: 'sync_account' });
     await models.User.deleteOne({ _id: sue._id });
     const other = await person('susan@example.org', { name: 'Susan' });
-    expect(await ask()).toMatchObject({ ok: false, status: 409, code: 'taken', account: { id: String(other._id) } });
-    expect(await ask({ confirmAccount: String(other._id) })).toMatchObject({ ok: true, dryRun: true });
+    expect(await ask()).toMatchObject({
+      ok: false,
+      status: 409,
+      code: 'taken',
+      account: { id: String(other._id) },
+    });
+    expect(await ask({ confirmAccount: String(other._id) })).toMatchObject({
+      ok: true,
+      dryRun: true,
+    });
     await models.User.updateOne({ _id: other._id }, { accessEndedAt: new Date() });
-    expect(await ask({ confirmAccount: String(other._id) })).toEqual({ ok: false, status: 409, code: 'ended' });
+    expect(await ask({ confirmAccount: String(other._id) })).toEqual({
+      ok: false,
+      status: 409,
+      code: 'ended',
+    });
     expect(updates).toEqual([]);
   });
 });

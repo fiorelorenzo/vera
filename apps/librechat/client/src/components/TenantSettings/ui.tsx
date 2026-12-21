@@ -387,13 +387,12 @@ export function StepButtons({
           {localize('com_tenant_settings_back')}
         </Button>
       ) : null}
-      {last ? (
-        canSave ? (
-          <Button type="button" className={SAVE} loading={busy} disabled={!canNext} onClick={onSave}>
-            {saveLabel ?? localize('com_tenant_settings_save')}
-          </Button>
-        ) : null
-      ) : (
+      {last && canSave ? (
+        <Button type="button" className={SAVE} loading={busy} disabled={!canNext} onClick={onSave}>
+          {saveLabel ?? localize('com_tenant_settings_save')}
+        </Button>
+      ) : null}
+      {last ? null : (
         <Button type="button" className="min-h-11" disabled={!canNext} onClick={onNext}>
           {localize('com_tenant_settings_next')}
         </Button>

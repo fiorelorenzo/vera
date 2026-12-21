@@ -78,7 +78,13 @@ function createChangeAddress(deps) {
    * Changes `email` to `newEmail`, or with `dryRun` only judges the change as it would and answers `{ ok: true, dryRun: true, ... }` having changed nothing.
    * @returns {Promise<{ ok: true, email: string, from: string, userId: string | null, renamed: boolean, settings: object } | { ok: false, status: number, code: string }>}
    */
-  async function change({ actor, email: rawFrom, newEmail: rawTo, confirmAccount, dryRun = false }) {
+  async function change({
+    actor,
+    email: rawFrom,
+    newEmail: rawTo,
+    confirmAccount,
+    dryRun = false,
+  }) {
     if (!tenantActive()) {
       return failure(404, 'not_found');
     }
@@ -167,7 +173,15 @@ function createChangeAddress(deps) {
     // A dry run is every judgement above, the head's and the Settings service's, and then stops: the page draws its last step from it, so a refusal shows before the click
     // that would apply the change. Nothing is renamed, recorded or written.
     if (dryRun) {
-      return { ok: true, dryRun: true, email: to, from, userId, renamed: rename, settings: { unchanged: judged.data.unchanged === true } };
+      return {
+        ok: true,
+        dryRun: true,
+        email: to,
+        from,
+        userId,
+        renamed: rename,
+        settings: { unchanged: judged.data.unchanged === true },
+      };
     }
     if (rename) {
       try {

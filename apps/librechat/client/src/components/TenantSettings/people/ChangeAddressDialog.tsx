@@ -71,11 +71,8 @@ export function ChangeAddressDialog({
   // The last step is drawn from the head's judgement of the change, asked when the person reaches it and again once they confirm an account: a refusal shows there, and
   // the button that applies the change exists only when the judgement let it through. An account that holds the address asks to be confirmed first.
   const [held, setHeld] = useState<{ id: string; name: string } | null>(null);
-  const failure = change.error
-    ? changeAddressFailure(change.error)
-    : judge.error
-      ? changeAddressFailure(judge.error)
-      : null;
+  const failedWith = change.error ?? judge.error;
+  const failure = failedWith ? changeAddressFailure(failedWith) : null;
   const account = failure?.account ?? held;
   const judged = judge.data !== undefined;
   const judging = judge.isLoading;

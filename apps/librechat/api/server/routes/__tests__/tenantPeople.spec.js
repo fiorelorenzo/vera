@@ -315,12 +315,31 @@ describe('/api/tenant/people', () => {
     });
 
     it('judges without changing when asked to, and answers the refusal the change would give', async () => {
-      mockChange.mockResolvedValueOnce({ ok: true, dryRun: true, email: 'susan@example.org', from: 'sue@example.com', renamed: true, settings: {} });
-      const res = await post({ email: 'sue@example.com', newEmail: 'susan@example.org', dryRun: true }).expect(200);
+      mockChange.mockResolvedValueOnce({
+        ok: true,
+        dryRun: true,
+        email: 'susan@example.org',
+        from: 'sue@example.com',
+        renamed: true,
+        settings: {},
+      });
+      const res = await post({
+        email: 'sue@example.com',
+        newEmail: 'susan@example.org',
+        dryRun: true,
+      }).expect(200);
       expect(mockChange.mock.calls[0][1]).toMatchObject({ dryRun: true });
-      expect(res.body).toEqual({ dryRun: true, email: 'susan@example.org', from: 'sue@example.com' });
+      expect(res.body).toEqual({
+        dryRun: true,
+        email: 'susan@example.org',
+        from: 'sue@example.com',
+      });
       mockChange.mockResolvedValueOnce({ ok: false, status: 409, code: 'sync_account' });
-      const refused = await post({ email: 'sue@example.com', newEmail: 'susan@example.org', dryRun: true }).expect(409);
+      const refused = await post({
+        email: 'sue@example.com',
+        newEmail: 'susan@example.org',
+        dryRun: true,
+      }).expect(409);
       expect(refused.body).toEqual({ code: 'sync_account' });
     });
 
