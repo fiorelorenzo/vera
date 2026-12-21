@@ -5,7 +5,8 @@ import { useCallback, useEffect, useSyncExternalStore } from 'react';
  * initial chat UI, so their queries stay disabled until this store releases
  * them: after first paint, on browser idle, staggered so the requests never
  * land as one burst. Panels that need a catalog sooner call `activateCatalog`
- * and their own loading states cover the wait.
+ * and their own loading states cover the wait. The voices (`agents`) are the
+ * exception: the first screen is drawn from them.
  */
 export type CatalogId = 'prompts' | 'mcpServers' | 'mcpTools' | 'models' | 'agents' | 'assistants';
 
@@ -13,11 +14,10 @@ export type CatalogId = 'prompts' | 'mcpServers' | 'mcpTools' | 'models' | 'agen
 const IDLE_TIMEOUT_MS = 2000;
 /** Browsers without `requestIdleCallback` get a short fixed delay instead. */
 const IDLE_FALLBACK_MS = 200;
-/** Spacing between catalogs, smaller and more commonly used first. */
-const STAGGER_MS: Record<CatalogId, number> = {
+/** Spacing between catalogs, smaller and more commonly used first. The voices are not here: they are read at once. */
+const STAGGER_MS: Record<Exclude<CatalogId, 'agents'>, number> = {
   prompts: 0,
   models: 0,
-  agents: 250,
   assistants: 500,
   mcpServers: 250,
   mcpTools: 750,
@@ -94,7 +94,9 @@ export function useCatalogWarmup(isAuthenticated: boolean) {
       return;
     }
     scheduled = true;
-    (Object.keys(STAGGER_MS) as CatalogId[]).forEach((id) => {
+    /* The first screen is drawn from the voices (name, face, placeholder), so they are read with it. */
+    markReady('agents');
+    (Object.keys(STAGGER_MS) as (keyof typeof STAGGER_MS)[]).forEach((id) => {
       scheduleIdle(() => {
         pendingTimers.set(
           id,

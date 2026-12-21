@@ -237,12 +237,13 @@ jobs:
     timeout-minutes: 30
     env:
       BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-      # Under `apps/librechat/e2e/specs/mock`. The app opens, sign-in, a chat turn, an approval card, Settings.
+      # Under `apps/librechat/e2e/specs/mock`. The app opens, sign-in, a chat turn, an approval card, Settings, a load that paints nothing it replaces.
       SMOKE_SPECS: |
         app-load.spec.ts
         auth.spec.ts
         chat.spec.ts
         tool-approvals.spec.ts
+        first-paint.spec.ts
         scenarios/settings-dropdown-escape.spec.ts
       E2E_BASE_URL: http://localhost:3394
       E2E_MCP_HTTP_PORT: 18965

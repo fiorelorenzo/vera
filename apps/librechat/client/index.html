@@ -52,6 +52,175 @@
           opacity: 1;
         }
       }
+
+      /* TENANT-ONLY: the app's skeleton (`#app-skeleton`), painted here before the bundle and by `components/Boot`
+       * until the app can draw itself. No text and no icons; its colours are the app's own tokens, which the
+       * stylesheet and the boot script above set before the first paint. */
+      #loading-container[data-skeleton],
+      [data-testid='boot-screen'] {
+        display: block;
+        height: var(--app-height, 100dvh);
+        overflow: hidden;
+      }
+
+      .sk {
+        display: flex;
+        height: 100%;
+        overflow: hidden;
+        background: rgb(var(--surface-canvas, 255 255 255));
+      }
+
+      .sk i {
+        display: block;
+        flex: none;
+        border-radius: 0.5rem;
+        background: rgb(var(--surface-active-alt, 228 228 228));
+      }
+
+      .sk-rail,
+      .sk-side {
+        display: flex;
+        flex: none;
+        flex-direction: column;
+        background: rgb(var(--surface-sidebar, 247 247 248));
+      }
+
+      .sk-rail {
+        align-items: center;
+        gap: 1.25rem;
+        width: 5rem;
+        padding-top: 0.75rem;
+        border-inline-end: 1px solid rgb(var(--border-light, 228 228 228));
+      }
+
+      .sk-rail i {
+        width: 2.25rem;
+        height: 2.25rem;
+      }
+
+      .sk-side {
+        gap: 0.75rem;
+        width: calc(min(var(--boot-side, 24.375rem), 40vw) - 5rem);
+        padding: 0.75rem;
+        border-inline-end: 1px solid rgb(var(--border-light, 228 228 228));
+      }
+
+      .sk-side i {
+        height: 2rem;
+      }
+
+      .sk-side i:nth-child(odd) {
+        width: 80%;
+      }
+
+      [data-side='closed'] .sk-side {
+        display: none;
+      }
+
+      .sk-main {
+        display: flex;
+        flex: 1;
+        flex-direction: column;
+        min-width: 0;
+      }
+
+      .sk-head {
+        display: flex;
+        align-items: center;
+        height: 3.25rem;
+        padding: 0 0.75rem;
+      }
+
+      .sk-head i {
+        width: 2.25rem;
+        height: 2.25rem;
+      }
+
+      .sk-body {
+        display: flex;
+        flex: 1;
+        flex-direction: column;
+        align-items: center;
+        gap: 1.5rem;
+        width: 100%;
+        max-width: 48rem;
+        margin: 0 auto;
+        padding: 0 1rem 1.5rem;
+        box-sizing: border-box;
+      }
+
+      .sk .sk-composer {
+        flex: none;
+        width: 100%;
+        height: 6.5rem;
+        border: 1px solid rgb(var(--border-light, 228 228 228));
+        border-radius: 1.5rem;
+      }
+
+      .sk .sk-title {
+        width: 16rem;
+        height: 2.5rem;
+      }
+
+      .sk .sk-row {
+        width: 100%;
+        height: 3rem;
+      }
+
+      .sk .sk-row:nth-of-type(even) {
+        width: 60%;
+        align-self: flex-end;
+      }
+
+      [data-route='new'] .sk-body {
+        justify-content: center;
+      }
+
+      [data-route='new'] .sk-row,
+      [data-route='chat'] .sk-title,
+      [data-route='page'] .sk-composer {
+        display: none;
+      }
+
+      [data-route='chat'] .sk-body {
+        justify-content: flex-end;
+      }
+
+      [data-route='page'] .sk-body {
+        align-items: flex-start;
+        padding-top: 1.5rem;
+      }
+
+      [data-route='page'] .sk-row,
+      [data-route='page'] .sk-row:nth-of-type(even) {
+        width: 100%;
+        align-self: stretch;
+      }
+
+      @media (max-width: 48rem) {
+        .sk-rail,
+        .sk-side {
+          display: none;
+        }
+      }
+
+      @media (min-width: 48.0625rem) {
+        .sk-head i {
+          visibility: hidden;
+        }
+      }
+
+      @media (prefers-reduced-motion: no-preference) {
+        .sk i {
+          animation: sk-pulse 1.6s ease-in-out infinite;
+        }
+      }
+
+      @keyframes sk-pulse {
+        50% {
+          opacity: 0.55;
+        }
+      }
     </style>
     <script>
       (function () {
@@ -445,6 +614,20 @@
     <script defer type="module" src="/src/main.jsx"></script>
   </head>
   <body>
+    <template id="app-skeleton">
+      <div class="sk" aria-hidden="true">
+        <div class="sk-rail"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="sk-side"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="sk-main">
+          <div class="sk-head"><i></i></div>
+          <div class="sk-body">
+            <i class="sk-title"></i>
+            <i class="sk-row"></i><i class="sk-row"></i><i class="sk-row"></i><i class="sk-row"></i>
+            <i class="sk-composer"></i>
+          </div>
+        </div>
+      </div>
+    </template>
     <div id="root">
       <div id="loading-container">
         <div class="boot-indicator" role="status">
@@ -484,5 +667,66 @@
         </script>
       </div>
     </div>
+    <script>
+      /* TENANT-ONLY: on the app's own routes the skeleton stands in for the loading mark from the first paint. */
+      (function () {
+        var base = document.querySelector('base');
+        var basePath = base ? new URL(base.href).pathname : '/';
+        var here = function () {
+          var path =
+            location.pathname.indexOf(basePath) === 0
+              ? location.pathname.slice(basePath.length)
+              : location.pathname.replace(/^\//, '');
+          return path.replace(/\/+$/, '');
+        };
+        /* The shape the skeleton takes here, read by `components/Boot` too. */
+        window.__lcSkeleton = function () {
+          var path = here();
+          var open = !/^(insights|artifacts|files|memory|schedules|approvals|settings)(\/|$)/.test(
+            path,
+          );
+          var width = null;
+          try {
+            if (localStorage.getItem('unifiedSidebarExpanded') === 'false') {
+              open = false;
+            }
+            var stored = Number(localStorage.getItem('side:width'));
+            if (stored > 0) {
+              width = Math.max(stored, 390) / 16 + 'rem';
+            }
+          } catch (e) {
+            /* Denied storage keeps the default shape. */
+          }
+          return {
+            route:
+              path === '' || path === 'c' || path === 'c/new'
+                ? 'new'
+                : /^c\//.test(path)
+                  ? 'chat'
+                  : 'page',
+            side: open ? 'open' : 'closed',
+            width: width,
+          };
+        };
+        var appRoute =
+          /^($|(c|search|prompts|skills|insights|artifacts|files|memory|schedules|approvals|settings|projects)(\/|$))/;
+        var container = document.getElementById('loading-container');
+        var template = document.getElementById('app-skeleton');
+        if (!container || !template || !appRoute.test(here())) {
+          return;
+        }
+        var label = document.getElementById('boot-indicator-label');
+        var shape = window.__lcSkeleton();
+        container.setAttribute('role', 'status');
+        container.setAttribute('aria-label', label ? label.textContent : '');
+        container.setAttribute('data-skeleton', '');
+        container.setAttribute('data-route', shape.route);
+        container.setAttribute('data-side', shape.side);
+        if (shape.width) {
+          container.style.setProperty('--boot-side', shape.width);
+        }
+        container.innerHTML = template.innerHTML;
+      })();
+    </script>
   </body>
 </html>

@@ -81,10 +81,13 @@ export default function Landing({ centerFormOnLanding }: { centerFormOnLanding: 
   /** Only the temporary chat keeps a line under its heading. A voice's own description is no longer shown on the new chat screen:
    * what sits under the greeting is the person's quick prompts. */
   const description = isTemporary ? localize('com_ui_temporary_description') : '';
-  /** The conversation names a voice but the list of voices has not answered yet: who is speaking is not known, so the heading
-   *  holds its place instead of showing the tenant's greeting and then swapping it for the voice's name. */
+  /** Who is speaking is not known yet (no config, the chat not set up, or the voices not answered for the voice it names): the heading
+   *  holds its place instead of showing a greeting and then swapping it for the voice's name. */
   const identityPending =
-    !isTemporary && isAgent && conversation?.agent_id != null && agentsMap === undefined;
+    !isTemporary &&
+    (startupConfig === undefined ||
+      conversation?.endpoint == null ||
+      (isAgent && conversation?.agent_id != null && agentsMap === undefined));
 
   const customWelcome =
     typeof startupConfig?.interface?.customWelcome === 'string'
