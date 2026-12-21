@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Button } from '@librechat/client';
-import { currentValue } from '../ops';
+import { barCount, currentValue } from '../ops';
 import type { Staged } from '../ops';
 import type { Path } from '../types';
 import { card, DANGER } from '../ui';
@@ -95,6 +95,7 @@ export function RoleCard({
   invites,
   onLink,
   onEndAccess,
+  onChangeAddress,
   language,
   ...p
 }: CardProps & {
@@ -105,6 +106,8 @@ export function RoleCard({
   onLink: (email: string, kind: LinkKind, role: string) => void;
   /** Asks to end a person's access completely: the area opens its own confirmation. */
   onEndAccess: (email: string, role: string) => void;
+  /** Asks to change a person's address: the area opens its own dialog. */
+  onChangeAddress: (email: string, role: string) => void;
   language: string;
 }) {
   const t = useLocalize();
@@ -216,6 +219,23 @@ export function RoleCard({
                         )}
                       </Button>
                     ) : null}
+                    {asking === email ? null : (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="min-h-11"
+                        disabled={!p.canManage || barCount(p.staged) > 0}
+                        title={
+                          barCount(p.staged) > 0
+                            ? t('com_tenant_settings_people_address_blocked')
+                            : undefined
+                        }
+                        aria-label={t('com_tenant_settings_people_address_label', { email })}
+                        onClick={() => onChangeAddress(email, name)}
+                      >
+                        {t('com_tenant_settings_people_address_button')}
+                      </Button>
+                    )}
                     {asking === email ? (
                       <span className="flex flex-wrap items-center gap-2">
                         <span className="text-sm">

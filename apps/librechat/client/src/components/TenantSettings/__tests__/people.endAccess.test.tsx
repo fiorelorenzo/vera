@@ -72,6 +72,7 @@ describe('the row of a person in a role', () => {
           onAddPerson={jest.fn()}
           onLink={jest.fn()}
           onEndAccess={onEndAccess}
+          onChangeAddress={jest.fn()}
           language="en"
         />,
       ),

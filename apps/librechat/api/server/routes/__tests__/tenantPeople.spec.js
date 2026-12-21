@@ -41,6 +41,13 @@ jest.mock('~/server/services/tenantEndAccess', () => ({
   defaultEndAccess: () => ({ end: (...args) => mockEnd(...args) }),
 }));
 
+const mockChange = jest.fn();
+jest.mock('~/server/services/tenantChangeAddress', () => ({
+  defaultChangeAddress: (askSettings) => ({
+    change: (...args) => mockChange(askSettings, ...args),
+  }),
+}));
+
 const router = require('../tenantPeople');
 
 const app = express();
@@ -274,6 +281,129 @@ describe('/api/tenant/people', () => {
         ended: true,
         email: 'sue@example.com',
       });
+    });
+  });
+
+  describe('POST /change-address', () => {
+    const SETTINGS = {
+      TENANT_SETTINGS_URL: 'http://127.0.0.1:9000',
+      TENANT_SETTINGS_API_KEY: 'k'.repeat(40),
+    };
+    const post = (body = { email: 'sue@example.com', newEmail: 'susan@example.org' }) =>
+      request(app).post('/api/tenant/people/change-address').send(body);
+
+    beforeEach(() => {
+      Object.assign(process.env, SETTINGS);
+      mockUser = OWNER;
+      mockChange.mockReset();
+      mockChange.mockResolvedValue({
+        ok: true,
+        email: 'susan@example.org',
+        from: 'sue@example.com',
+        renamed: true,
+        settings: { unchanged: false, job: { id: 'job-1' } },
+      });
+    });
+
+    it('needs a session and the Settings service', async () => {
+      mockUser = null;
+      await post().expect(401);
+      mockUser = OWNER;
+      delete process.env.TENANT_SETTINGS_URL;
+      await post().expect(404);
+      expect(mockChange).not.toHaveBeenCalled();
+    });
+
+    it('asks the service as the caller and answers what changed', async () => {
+      const res = await post({ email: 'sue@example.com', newEmail: 'Susan@Example.org' }).expect(
+        200,
+      );
+      expect(mockChange).toHaveBeenCalledTimes(1);
+      expect(mockChange.mock.calls[0][1]).toEqual({
+        actor: OWNER,
+        email: 'sue@example.com',
+        newEmail: 'Susan@Example.org',
+      });
+      expect(res.body).toEqual({
+        changed: true,
+        email: 'susan@example.org',
+        from: 'sue@example.com',
+        renamed: true,
+        settings: { unchanged: false, job: { id: 'job-1' } },
+      });
+    });
+
+    it('passes the confirmed account on, and tells the page whose account holds the address', async () => {
+      mockChange.mockResolvedValue({
+        ok: false,
+        status: 409,
+        code: 'taken',
+        account: { id: 'u9', name: 'Susan' },
+      });
+      const res = await post({
+        email: 'sue@example.com',
+        newEmail: 'susan@example.org',
+        confirmAccount: 'u9',
+      }).expect(409);
+      expect(mockChange.mock.calls[0][1].confirmAccount).toBe('u9');
+      expect(res.body).toEqual({ code: 'taken', account: { id: 'u9', name: 'Susan' } });
+    });
+
+    it('answers a refusal as its status and code', async () => {
+      mockChange.mockResolvedValue({ ok: false, status: 409, code: 'taken' });
+      const res = await post().expect(409);
+      expect(res.body).toEqual({ code: 'taken' });
+    });
+
+    it('reaches the Settings service with its key, a dry run first and then the change', async () => {
+      global.fetch = jest.fn(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ dryRun: true, unchanged: false, userIds: ['u1'] }),
+      }));
+      mockChange.mockImplementation(async (askSettings, request) => {
+        const judged = await askSettings({ ...request, dryRun: true });
+        const asked = await askSettings(request);
+        return {
+          ok: true,
+          email: 'x',
+          from: 'y',
+          renamed: false,
+          settings: { ...judged.data, ...asked.data },
+        };
+      });
+      await post().expect(200);
+      expect(global.fetch).toHaveBeenCalledTimes(2);
+      const [url, init] = global.fetch.mock.calls[0];
+      expect(url).toBe('http://127.0.0.1:9000/v1/people/change-address');
+      expect(init.headers.authorization).toBe(`Bearer ${SETTINGS.TENANT_SETTINGS_API_KEY}`);
+      expect(JSON.parse(init.body)).toEqual({
+        email: 'sue@example.com',
+        newEmail: 'susan@example.org',
+        dryRun: true,
+      });
+      expect(JSON.parse(global.fetch.mock.calls[1][1].body)).toEqual({
+        email: 'sue@example.com',
+        newEmail: 'susan@example.org',
+      });
+    });
+
+    it('says the Settings service could not be reached, and passes its refusal on', async () => {
+      global.fetch = jest.fn(async () => {
+        throw new Error('connect ECONNREFUSED');
+      });
+      mockChange.mockImplementation(async (askSettings, request) => {
+        const asked = await askSettings(request);
+        return { ok: false, status: asked.status, code: asked.code };
+      });
+      expect((await post().expect(502)).body).toEqual({ code: 'settings_unreachable' });
+
+      global.fetch = jest.fn(async () => ({
+        ok: false,
+        status: 409,
+        json: async () => ({ code: 'not_listed' }),
+      }));
+      expect((await post().expect(409)).body).toEqual({ code: 'not_listed' });
     });
   });
 });

@@ -4,9 +4,10 @@ import { Button, EmptyState } from '@librechat/client';
 import { UsersRound } from 'lucide-react';
 import { Field } from '../Fields';
 import { nodeAt, serverTitle } from '../labels';
-import { currentValue } from '../ops';
+import { barCount, currentValue } from '../ops';
 import { AddPersonDialog } from '../people/AddPersonDialog';
 import { AddRoleDialog } from '../people/AddRoleDialog';
+import { ChangeAddressDialog } from '../people/ChangeAddressDialog';
 import { useInvites } from '../people/invites';
 import type { LinkKind } from '../people/invites';
 import { EndAccessDialog } from '../people/EndAccessDialog';
@@ -27,6 +28,9 @@ const CLOSED: Dialog = { n: 0, open: false, role: null };
 /** A link being made for a person already listed: who, which kind, and the role they are in. */
 type LinkTarget = { n: number; open: boolean; email: string; kind: LinkKind; role: string };
 const NO_LINK: LinkTarget = { n: 0, open: false, email: '', kind: 'invite', role: '' };
+/** Changing a person's address: whose, and the role they are in (none for the owner). */
+type AddressTarget = { n: number; open: boolean; email: string; role: string | null };
+const NO_ADDRESS: AddressTarget = { n: 0, open: false, email: '', role: null };
 /** Ending a person's access: who, and the role they are in. */
 type EndTarget = { n: number; open: boolean; email: string; role: string };
 const NO_END: EndTarget = { n: 0, open: false, email: '', role: '' };
@@ -46,6 +50,11 @@ export default function People(p: AreaProps) {
   const [role, setRole] = useState<Dialog>(CLOSED);
   const [link, setLink] = useState<LinkTarget>(NO_LINK);
   const [ending, setEnding] = useState<EndTarget>(NO_END);
+  const [address, setAddress] = useState<AddressTarget>(NO_ADDRESS);
+  const openAddress = (email: string, roleName: string | null) =>
+    setAddress((d) => ({ n: d.n + 1, open: true, email, role: roleName }));
+  // Staged edits address list items by position: a change made at once to the lists would move them, so the bar is saved or discarded first.
+  const barHolds = barCount(p.staged) > 0;
   const { i18n } = useTranslation();
   const invites = useInvites(canManage).data;
   const profiles = usePeopleProfiles(true);
@@ -127,6 +136,19 @@ export default function People(p: AreaProps) {
               </span>
             ) : null}
           </p>
+          {owner ? (
+            <Button
+              type="button"
+              variant="outline"
+              className="ml-auto min-h-11"
+              disabled={!canManage || barHolds}
+              title={barHolds ? t('com_tenant_settings_people_address_blocked') : undefined}
+              aria-label={t('com_tenant_settings_people_address_label', { email: owner })}
+              onClick={() => openAddress(owner, null)}
+            >
+              {t('com_tenant_settings_people_address_button')}
+            </Button>
+          ) : null}
         </div>
         {roles.length === 0 ? (
           <EmptyState
@@ -153,6 +175,7 @@ export default function People(p: AreaProps) {
                 onEndAccess={(email, roleName) =>
                   setEnding((d) => ({ n: d.n + 1, open: true, email, role: roleName }))
                 }
+                onChangeAddress={openAddress}
                 {...cardProps}
               />
             ))}
@@ -250,6 +273,16 @@ export default function People(p: AreaProps) {
         onClose={() => setEnding((d) => ({ ...d, open: false }))}
         email={ending.email}
         roleName={ending.role}
+        onJob={p.onJob}
+      />
+      <ChangeAddressDialog
+        key={`address-${address.n}`}
+        open={address.open}
+        onClose={() => setAddress((d) => ({ ...d, open: false }))}
+        email={address.email}
+        roleName={address.role}
+        config={config}
+        schema={p.schema}
         onJob={p.onJob}
       />
       <AddRoleDialog

@@ -18,7 +18,7 @@ import { existsSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { LIBRECHAT_OWN_TOOLS, loadToolCosts } from "../../shared/tool-cost.mjs";
-import { OIDC_CREDENTIAL_REFS, parseTenantText } from "../../tenant/tenant.mjs";
+import { OIDC_CREDENTIAL_REFS, isTenantEmail, parseTenantText } from "../../tenant/tenant.mjs";
 import { checkOpenIdConfig } from "../../cli/lib/doctor-openid.mjs";
 import { CAPABILITY, CLASS_ORDER, annotateSchema } from "./fields.mjs";
 import { ChangeError, IMAGE_FILE, TEXT_FILE, isInstallServer, prepareChange } from "./changes.mjs";
@@ -32,8 +32,10 @@ import { createCredentials } from "./credentials.mjs";
 import { serviceChanges } from "./feature-services.mjs";
 import { isBearerRef } from "./browser-mounts.mjs";
 import { describeChange, languageOf, say, subjectFor } from "./text.mjs";
-import { accessOf, normalizeEmail } from "../../tenant/capabilities.mjs";
+import { accessOf, normalizeEmail, ownerEmail } from "../../tenant/capabilities.mjs";
+import { holdingsOf, isNamed, moveOps, slotsOf } from "../../tenant/address-slots.mjs";
 import { StoreError } from "./store.mjs";
+import { pathToString } from "./ops.mjs";
 import { createBrowsers } from "./browsers.mjs";
 import { createConnectorTest } from "./connector-test.mjs";
 import { catalog as shippedCatalog } from "./connector-catalog/index.mjs";
@@ -48,6 +50,7 @@ import { createCatalog } from "./catalog.mjs";
 import { credentialOf } from "../../providers/model-providers.mjs";
 import { clientsDir as installClientsDir, subscriptionProxyPort } from "../../tenant/install.mjs";
 import { credentialRootFor } from "../../render/render-env.mjs";
+import { loginFileOf, readLogin } from "../../install/oidc-accounts.mjs";
 import { listProxyModels, readApiKey } from "../../providers/subscription-proxy.mjs";
 import { isOwnService } from "../../tenant/service-servers.mjs";
 import { notEnabled } from "../../shared/not-enabled.mjs";
@@ -321,7 +324,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
    * The shared tail of `change`, `undo` and `importText`: everything after the caller said what the new files are.
    * Runs inside the lock.
    */
-  async function commitChange({ caller, cur, verdict, creds = [], note = "", kind, action, extraTrailers = {}, subject, trusted = false, internal = false }) {
+  async function commitChange({ caller, cur, verdict, creds = [], note = "", kind, action, extraTrailers = {}, subject, trusted = false, internal = false, onCommitted }) {
     const tenantNow = cur.tenant;
     // A provider a change adds, or whose key it re-points, has a key by the time it is applied: already set, or typed in this very change.
     // The render that applies it would otherwise stop at a missing file, after the change was saved.
@@ -421,6 +424,8 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
       throw err;
     }
 
+    // The change is in the history from here: a caller that has to give something back when it did not happen is told it did.
+    onCommitted?.();
     const summaryText = subject ?? subjectOf(verdict.summary, languageOf(tenantNow));
     const { enable, disable } = serviceChanges(tenantNow.features, verdict.tenant.features);
     const queued = jobs.enqueue({ restart, services: verdict.services, roles, enable, disable, commit, actor: caller, summary: summaryText });
@@ -490,7 +495,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
           const own = new Set([...refsOfPersonal(cur.config, caller.email), ...refsOfPersonal(verdict.tenant, caller.email)]);
           if (creds.some((c) => !own.has(c.ref))) throw new ChangeError("a key is set or removed for your own connectors, and for no other", { code: "forbidden", status: 403 });
         }
-        const result = await commitChange({ caller, cur, verdict, creds, note: request.note, kind: trusted ? "import" : internal?.kind ?? "change", subject: internal?.subject, action, extraTrailers: personal || touchesOwned(cur.tenant, verdict.tenant) ? { Personal: "1" } : {}, trusted: trusted || internal !== null, internal: internal !== null });
+        const result = await commitChange({ caller, cur, verdict, creds, note: request.note, kind: trusted ? "import" : internal?.kind ?? "change", subject: internal?.subject, action, extraTrailers: personal || touchesOwned(cur.tenant, verdict.tenant) ? { Personal: "1" } : {}, trusted: trusted || internal !== null, internal: internal !== null, onCommitted: internal?.onCommitted });
         if (!trusted && !internal && !result.unchanged) notePending(caller, cur.tenant, verdict.tenant);
         return result;
       } catch (err) {
@@ -537,7 +542,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
         if (!entry || (personal && !(entry.personal && theirs))) throw new ChangeError("there is no such change in this tenant's history", { code: "not_found", status: 404 });
         if (!trusted && !personal && entry.personal && !theirs) throw new ChangeError("that change made another person's own connector: only its owner undoes it", { code: "forbidden", status: 403 });
         if (entry.undone) throw new ChangeError("that change was already undone", { code: "conflict", status: 409 });
-        if (entry.kind === "access") throw new ChangeError("ending a person's access is not undone here: add the person again from People and roles", { code: "conflict", status: 409 });
+        if (entry.kind === "access") throw new ChangeError("ending a person's access or changing their address is not undone here: add the person again, or change the address back, from People and roles", { code: "conflict", status: 409 });
         const plan = await store.planUndo(entry.id);
         if (plan.conflicts.length > 0) throw new ChangeError(`later changes touch the same settings as this one (${plan.conflicts.join(", ")}); undo the later ones first`, { code: "conflict", status: 409 });
         const afterText = plan.files.has("tenant.yaml") ? plan.files.get("tenant.yaml").toString("utf8") : cur.text;
@@ -872,6 +877,111 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
     return change(caller, {}, { internal: { action, plan, kind: "access", subject: say(languageOf(cur.tenant), "access_ended", { email }).slice(0, 100) } });
   }
 
+  /**
+   * A person's address changed (at the provider, or because they asked): every place the file keys them by address moves to the new one in one change, so they
+   * keep their role and what is theirs (`docs/multi-user.md`, "A person's address changes"). Asked by the head (`POST /api/tenant/people/change-address`), which
+   * then gives the person's head account the new address. One change under the settings lock, of kind `access`, made as the caller with a subject that says what it is:
+   * `access.owner`, every role's members, the voices and servers the address owns, the inbox senders that deliver to it (push routing), the model grants and the
+   * secrets that name it, and the browser profiles this service made for it. Needs `users.manage` (not `settings.write`: the change touches voices and servers only to
+   * follow the address); the owner's address only by an administrator; anyone else's only by someone who holds as much as they do. Refused for an address the file
+   * already names for another person, and for an address the file does not name at all. Asked again once the file has moved, it changes nothing (`{ unchanged: true }`),
+   * which is how the head finishes its own half after a failure.
+   *
+   * Answers the change (`unchanged`, `job`) and `userIds`: the head accounts the file ties to the person (`inbox.senders[].userId`, and `access.ownerUserId` for the
+   * owner), which the head checks before it renames an account on a repeat. With `dryRun: true` it judges the change as it would and writes nothing, answering
+   * `{ dryRun: true, unchanged, userIds }`: the head renames the account first (the roles the apply syncs are looked up by address, so the account must already have
+   * the new one when the job runs) and asks for the change only when this said yes.
+   * @param {{email: string, name?: string, userId?: string}} caller
+   * @param {{ email?: unknown, newEmail?: unknown, dryRun?: unknown, vouched?: unknown }} body
+   */
+  async function changeAddress(caller, body = {}) {
+    const action = "access.change_address";
+    const cur = await current();
+    need(caller, cur.tenant, CAPABILITY.users, action);
+    const from = normalizeEmail(body.email);
+    const to = normalizeEmail(body.newEmail);
+    // The schema's own rule, so an address the file would refuse is refused here, before the head renames an account to it.
+    if (!isTenantEmail(from) || !isTenantEmail(to)) throw new ChangeError("send the person's address as `email` and the new one as `newEmail`", { code: "invalid", status: 400 });
+    if (from === to) throw new ChangeError("that is the address they already have", { code: "same_address", status: 422 });
+    // A refusal of the real change is audited by `change`, with its code; a dry run does not go through it, so it is audited below.
+    const refuseWith = (message, code, status) => new ChangeError(message, { code, status });
+    const idsOf = (config, email) => [...new Set([...(config.inbox?.senders ?? []).filter((sender) => normalizeEmail(sender.email) === email).map((sender) => sender.userId), ...(normalizeEmail(config.access?.owner) === email && config.access?.ownerUserId ? [config.access.ownerUserId] : [])].filter(Boolean).map(String))];
+    let userIds = [];
+    let moves = false;
+    const plan = (now) => {
+      // Judged against the file as it is under the lock, not as it was a moment ago.
+      if (slotsOf(now.config, from).length === 0) {
+        if (isNamed(now.config, to)) {
+          userIds = idsOf(now.config, to);
+          return [];
+        }
+        throw refuseWith("the file names no one with that address", "not_listed", 409);
+      }
+      if (isNamed(now.config, to)) throw refuseWith("that address already belongs to someone else on this installation", "taken", 409);
+      // The account the installation's own syncs sign in with is known to them by its address, kept in a login file on the host (with email sign-in it is the first administrator's):
+      // neither moves away from it nor onto it.
+      const syncEmail = normalizeEmail(readLogin(loginFileOf(credentialRootFor(now.tenant, installClientsDir(env))))?.email);
+      if (syncEmail === to) throw refuseWith("that is the address of the account the installation's own syncs sign in with", "taken", 409);
+      if (syncEmail === from) throw refuseWith("this is the account the installation's own syncs sign in with, and its address is kept in a login file on the host: the operator changes it there, with the account's own sign-in", "sync_account", 409);
+      const mine = accessOf(now.tenant, caller.email);
+      if (mine.kind !== "admin") {
+        if (from === ownerEmail(now.tenant)) throw refuseWith("only an administrator changes the owner's address", "forbidden", 403);
+        const theirs = accessOf(now.tenant, from);
+        if (theirs.kind === "admin" || [...theirs.grants].some((capability) => !mine.grants.has(capability))) throw refuseWith("this person holds more than you do: only someone who holds as much changes their address", "forbidden", 403);
+      }
+      // What is a person's own (voices, servers, keys) moves to whatever account takes the address, so it takes more than `users.manage` unless the head vouches for the move:
+      // the account at the old address exists and is renamed, or the file ties the account that holds the new one to the person, or an earlier attempt renamed it. Without that
+      // (a person with no account yet, an account the administrator confirmed by hand) the caller must hold `settings.write` and `secrets.write`, or be an administrator. It fails
+      // closed: a request that does not say it is vouched is not.
+      if (body.vouched !== true && mine.kind !== "admin") {
+        const held = holdingsOf(now.config, from);
+        const owns = held.voices.length + held.servers.length + held.secrets.length > 0;
+        if (owns && !(can(now.tenant, caller.email, CAPABILITY.write) && can(now.tenant, caller.email, CAPABILITY.secrets))) {
+          throw refuseWith("this person owns voices, connectors or keys, and moving them to an address no account of theirs holds takes settings.write and secrets.write, or an administrator", "forbidden", 403);
+        }
+      }
+      userIds = idsOf(now.config, from);
+      moves = true;
+      return moveOps(now.config, from, to);
+    };
+    // The records of the browser profiles this service made are the broker's too (`browser-profiles.json`): they move with the file, once it is known to be valid and
+    // before it is committed, and are given back only when the commit did not happen.
+    let records = null;
+    const guard = (_cur, verdict) => {
+      // This change is trusted (the caller holds `users.manage`, not the capability of each path it touches, and a voice or a key of another person is not theirs to edit),
+      // which is only sound because it does one thing: it replaces the address in the slots that held it, and every one of those items stays its owner's. Nothing else
+      // may change, so a path outside the slots is refused rather than trusted.
+      const allowed = new Set(moveOps(_cur.config, from, to).map((op) => pathToString(op.path)));
+      const stray = verdict.paths.filter((path) => !allowed.has(pathToString(path)));
+      if (stray.length > 0) throw new ChangeError("changing an address changes the places that name it and nothing else", { code: "forbidden", status: 403 });
+      if (moves) {
+        records = browsers.reassignOwner(from, to);
+      }
+    };
+    if (body.dryRun === true) {
+      try {
+        const ops = plan(cur);
+        return { dryRun: true, unchanged: ops.length === 0, userIds };
+      } catch (err) {
+        if (err instanceof ChangeError) audit.record({ actor: caller, action, target: from.slice(0, 80), outcome: err.code === "forbidden" ? "denied" : "refused", detail: { code: err.code, dryRun: true, from, to } });
+        throw err;
+      }
+    }
+    // The new address stays visible in History whatever the length of the old one.
+    const overflow = Math.max(0, say(languageOf(cur.tenant), "address_changed", { from, to }).length - 100);
+    const subject = say(languageOf(cur.tenant), "address_changed", { from: overflow > 0 ? `${from.slice(0, Math.max(6, from.length - overflow - 1))}…` : from, to }).slice(0, 100);
+    let committed = false;
+    let result;
+    try {
+      result = await change(caller, {}, { internal: { action, plan, guard, kind: "access", subject, onCommitted: () => { committed = true; } } });
+    } catch (err) {
+      // Given back only when our commit did not happen: a failure after it leaves the file on the new address, and the records must stay with it.
+      if (!committed) records?.undo();
+      throw err;
+    }
+    return { ...result, userIds };
+  }
+
   /** An SVG file of the tenant directory as `{ type, bytes }`, or null when it is not there, is not a plain drawing, is over 128 KB or resolves outside the directory. */
   async function tenantLogo(rel) {
     try {
@@ -1064,5 +1174,5 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
     });
   }
 
-  return { state, schema, textFile, imageFile, tools, history, diff, audit: auditLog, jobs: jobList, job, change, undo, importText, retry, browsers, connections, machineConnectors, secrets, connectorLogo, connectorCatalogView, connectorCatalogLogo, discoverConnector, proposeTools, classifyConnector, endAccess, recordConnectorCheck, keepCheck: (name, body) => connectorChecks.record(name, body), testConnector, testModel, refreshModels, listPlanModels, catalogAction, scheduleModelRefresh, stopModelRefresh: () => catalog.stop(), scheduleBrowserAccounts: (options) => browsers.start(options), stopBrowserAccounts: () => browsers.stop() };
+  return { state, schema, textFile, imageFile, tools, history, diff, audit: auditLog, jobs: jobList, job, change, undo, importText, retry, browsers, connections, machineConnectors, secrets, connectorLogo, connectorCatalogView, connectorCatalogLogo, discoverConnector, proposeTools, classifyConnector, endAccess, changeAddress, recordConnectorCheck, keepCheck: (name, body) => connectorChecks.record(name, body), testConnector, testModel, refreshModels, listPlanModels, catalogAction, scheduleModelRefresh, stopModelRefresh: () => catalog.stop(), scheduleBrowserAccounts: (options) => browsers.start(options), stopBrowserAccounts: () => browsers.stop() };
 }

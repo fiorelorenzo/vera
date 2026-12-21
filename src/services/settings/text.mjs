@@ -12,6 +12,7 @@ const STRINGS = {
     hand_author: "Edited by hand",
     imported: "Imported from a file",
     access_ended: "Access ended: {email}",
+    address_changed: "Address changed: {from} to {to}",
   },
   it: {
     change_one: "Modifica {name}",
@@ -21,6 +22,7 @@ const STRINGS = {
     hand_author: "Modificato a mano",
     imported: "Importato da un file",
     access_ended: "Accesso terminato: {email}",
+    address_changed: "Indirizzo cambiato: {from} in {to}",
   },
 };
 
