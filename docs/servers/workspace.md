@@ -242,6 +242,7 @@ The live tenant's Google accounts declare the one pair `create_drive_file`, `bas
 - Sandbox code never drives a logged-in browser profile. Browser work stays in the gated browser
   mount; bytes cross between browser and sandbox through the workspace (a browser mount saves into the voice's folder, "Files from a browser").
 - LibreChat's own `execute_code` and `bash_tool` stay unequipped for voices, and its Code API is
-  not used.
+  not used. A tenant file whose role names `RUN_CODE` does not load, since the bit would reach LibreChat's hosted Code API by default
+  (`docs/decisions.md`, "Vera keeps one sandbox").
 - Docker, SSH and the Mac belong to the secrets project (`docs/servers/secrets-broker.md`), not
   to this service.

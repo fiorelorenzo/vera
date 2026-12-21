@@ -1567,6 +1567,18 @@ function checkRoles(tenant, ctx) {
     }
     seen.add(lower);
 
+    // `RUN_CODE` is LibreChat's code interpreter. With no `LIBRECHAT_CODE_BASEURL` its Code API is LibreChat's hosted one
+    // (`getCodeBaseURL`, `@librechat/agents` `dist/esm/tools/CodeExecutor.mjs`: `https://api.librechat.ai/v1`), and this product renders no such
+    // setting and runs no code service: code runs in the workspace's sandbox (`docs/decisions.md`, "Vera keeps one sandbox"). Granting the bit
+    // would send a person's code and files to a third party, so a role that names it does not load.
+    if ((role.capabilities.RUN_CODE ?? []).length > 0) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["roles", index, "capabilities", "RUN_CODE"],
+        message: `role "${role.name}" grants RUN_CODE, but this installation runs no code service: with none configured the head's code tool reaches LibreChat's hosted Code API, so no person's code or files may go there. Code runs in the workspace's sandbox (features.workspace, workspace_run); see docs/decisions.md, "Vera keeps one sandbox"`,
+      });
+    }
+
     for (const [type, caps] of Object.entries(role.capabilities)) {
       const allowed = PERMISSION_CAPABILITIES[type];
       for (const cap of caps) {
