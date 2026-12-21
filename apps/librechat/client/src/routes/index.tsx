@@ -25,6 +25,7 @@ import ShareEntry from './ShareEntry';
 import ChatRoute from './ChatRoute';
 import ConnectionsRedirect from './ConnectionsRedirect';
 import Root from './Root';
+import { GuestArtifact, GuestGuard, GuestHome, GuestLogin, GuestShell } from '~/components/Guest';
 
 const AuthLayout = () => (
   <AuthContextProvider>
@@ -185,6 +186,11 @@ export const router = createBrowserRouter(
                   element: <Login />,
                 },
                 {
+                  /** TENANT-ONLY: the guest's sign-in, a password form whatever the installation signs its own people in with. */
+                  path: 'login/guest',
+                  element: <GuestLogin />,
+                },
+                {
                   path: 'login/2fa',
                   element: <TwoFactorScreen />,
                 },
@@ -197,8 +203,21 @@ export const router = createBrowserRouter(
             dashboardRoutes,
             codeSetupRoute,
             {
+              /** TENANT-ONLY: a guest's own pages (`docs/multi-user.md`, "Guests"): what was shared with it, outside the app's layout. */
+              path: 'guest',
+              element: <GuestShell />,
+              children: [
+                { index: true, element: <GuestHome /> },
+                { path: 'artifacts/:slug', element: <GuestArtifact /> },
+              ],
+            },
+            {
               path: '/',
-              element: <Root />,
+              element: (
+                <GuestGuard>
+                  <Root />
+                </GuestGuard>
+              ),
               children: [
                 {
                   index: true,

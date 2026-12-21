@@ -3,7 +3,7 @@ import { RecoilRoot } from 'recoil';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import { AccessRoleIds, PrincipalType, ResourceType } from 'librechat-data-provider';
+import { AccessRoleIds, PrincipalType, ResourceType, request } from 'librechat-data-provider';
 import type { TPrincipal } from 'librechat-data-provider';
 import ChatShare from '../ChatShare';
 
@@ -221,6 +221,83 @@ describe('ChatShare', () => {
     expect(screen.getByTestId('chat-share-preview-files')).toHaveTextContent(
       'com_chat_share_preview_files_in',
     );
+  });
+
+  describe('guests from outside', () => {
+    const LIMITS = { days: 30, maxDays: 90, perPerson: 10 };
+    const GUEST = {
+      id: 'guest-id',
+      email: 'gwen@outside.test',
+      name: 'gwen',
+      scope: ['chats'],
+      expiresAt: '2027-01-15T00:00:00.000Z',
+    };
+
+    afterEach(() => jest.restoreAllMocks());
+
+    it('offers the invitation only where the head says the person may invite', () => {
+      renderDialog();
+      expect(screen.queryByTestId('guest-invite')).toBeNull();
+    });
+
+    it('names a guest invited from the dialog and shares with it like anyone else, read only, when Share is pressed', async () => {
+      mockStartup = { ...mockStartup, guestInvites: LIMITS };
+      jest.spyOn(request, 'get').mockResolvedValue({ guests: [], limits: LIMITS });
+      const post = jest.spyOn(request, 'post').mockResolvedValue({
+        guest: GUEST,
+        link: 'https://vera.example.test/invite#t',
+        existing: false,
+      });
+      renderDialog();
+
+      fireEvent.change(screen.getByTestId('guest-invite-email'), {
+        target: { value: 'gwen@outside.test' },
+      });
+      fireEvent.change(screen.getByTestId('guest-invite-days'), { target: { value: '1' } });
+      fireEvent.click(screen.getByTestId('guest-invite-submit'));
+
+      const people = screen.getByTestId('chat-share-people');
+      await waitFor(() => expect(within(people).getByText('gwen')).toBeInTheDocument());
+      expect(post).toHaveBeenCalledWith(expect.stringContaining('/api/tenant/guests'), {
+        email: 'gwen@outside.test',
+        days: 1,
+        scope: ['chats'],
+      });
+      // nothing is granted by inviting: the grant is the dialog's Share
+      expect(mockPermissions).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByTestId('chat-share-save'));
+      await waitFor(() => expect(mockPermissions).toHaveBeenCalledTimes(1));
+      expect(mockPermissions.mock.calls[0][0].data.public).toBe(false);
+      expect(mockPermissions.mock.calls[0][0].data.updated).toEqual([
+        expect.objectContaining({
+          type: PrincipalType.USER,
+          id: 'guest-id',
+          accessRoleId: AccessRoleIds.SHARED_LINK_VIEWER,
+        }),
+      ]);
+    });
+
+    it('marks a guest in the list with the day it ends', async () => {
+      mockStartup = { ...mockStartup, guestInvites: LIMITS };
+      jest.spyOn(request, 'get').mockResolvedValue({ guests: [GUEST], limits: LIMITS });
+      mockShare = { success: true, shareId: 'share-1', _id: 'link-1', snapshotFiles: false };
+      mockPrincipals = [
+        { ...OWNER },
+        {
+          type: PrincipalType.USER,
+          id: 'guest-id',
+          idOnTheSource: 'guest-id',
+          name: 'gwen',
+          email: 'gwen@outside.test',
+          accessRoleId: AccessRoleIds.SHARED_LINK_VIEWER,
+        },
+      ];
+      renderDialog();
+      const row = screen.getByTestId('chat-share-person-user-guest-id');
+      await waitFor(() => expect(row).toHaveTextContent('com_guest_invite_badge'));
+      expect(row).toHaveTextContent('gwen@outside.test');
+    });
   });
 
   it('says the installation’s days for the copy before there is a link', () => {

@@ -89,7 +89,7 @@ export type ArtifactAnswersResult = Omit<PublishedArtifactTicket, 'path' | 'tick
 };
 
 /** A person of the installation as the share dialog shows them. */
-export type ArtifactSharePerson = { id: string; name: string; email: string };
+export type ArtifactSharePerson = { id: string; name: string; email: string; guest?: boolean };
 
 /**
  * What `GET` and `POST /api/artifacts/items/:slug/share` answer: shared with everyone, and with these people by name, and where the

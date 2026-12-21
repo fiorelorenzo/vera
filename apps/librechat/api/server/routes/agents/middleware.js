@@ -19,7 +19,7 @@ const { isAccessEnded } = require('~/server/services/accessEnded');
  */
 const isPrincipalActive = async (userId) =>
   (await db.isAgentTriggerPrincipalActive(userId)) &&
-  !isAccessEnded(await db.getUserById(String(userId), 'accessEndedAt'));
+  !isAccessEnded(await db.getUserById(String(userId), 'accessEndedAt guestExpiresAt'));
 
 const apiKeyMiddleware = createRequireApiKeyAuth({
   authorizeBinding: (...args) =>

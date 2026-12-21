@@ -120,6 +120,30 @@ describe('the page behind an invite or reset link', () => {
     expect(await screen.findByText(LOGIN_PAGE)).toBeTruthy();
   });
 
+  it('with a guest link: asks for a password and no name, says until when, and lands on the guest page, whatever the installation signs in with', async () => {
+    // company sign-in has no passwords for the installation's people: `passwords` is true for a guest all the same
+    mockPost.mockImplementation(async (url: string) =>
+      url.endsWith('/inspect')
+        ? seen({ kind: 'guest', role: null, guestUntil: '2027-01-15T00:00:00.000Z' })
+        : { kind: 'guest', email: 'sam@example.com', signedIn: true },
+    );
+    mount();
+    expect(await screen.findByText(/was invited as a guest/)).toBeTruthy();
+    expect(screen.getByText(/your access lasts until/)).toBeTruthy();
+    expect(screen.queryByLabelText('Your name')).toBeNull();
+    expect(setHeaderText).toHaveBeenCalledWith('com_tenant_invite_header_guest');
+
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: PASSWORD } });
+    fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: PASSWORD } });
+    fireEvent.click(screen.getByRole('button', { name: 'Set my password' }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/guest'));
+    expect(mockPost).toHaveBeenLastCalledWith('/api/tenant/invites/redeem', {
+      token: TOKEN,
+      password: PASSWORD,
+      name: undefined,
+    });
+  });
+
   it('under Google sign-in has no password to choose: it names the account and goes to Google', async () => {
     mockPost.mockResolvedValue(seen({ passwords: false }));
     mount();

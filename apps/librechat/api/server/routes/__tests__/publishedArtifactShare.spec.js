@@ -8,6 +8,7 @@ let mockUser;
 const mockPostNote = jest.fn();
 const mockFindUsers = jest.fn();
 const mockSearchPrincipals = jest.fn();
+const mockClaim = jest.fn();
 
 jest.mock('~/server/middleware', () => ({
   requireJwtAuth: (req, res, next) => {
@@ -22,6 +23,9 @@ jest.mock('@librechat/data-schemas', () => ({
   logger: { warn: jest.fn(), error: jest.fn(), info: jest.fn(), debug: jest.fn() },
 }));
 jest.mock('../tenant', () => ({ postNote: (...args) => mockPostNote(...args) }));
+jest.mock('~/server/services/tenantGuests', () => ({
+  defaultGuests: () => ({ claimForShare: (...args) => mockClaim(...args) }),
+}));
 jest.mock('~/models', () => ({
   findUsers: (...args) => mockFindUsers(...args),
   searchPrincipals: (...args) => mockSearchPrincipals(...args),
@@ -431,6 +435,57 @@ describe('sharing an artifact', () => {
         expect([(await put('mine-one', body)).status, body]).toEqual([400, body]);
       }
       expect(serviceCalls).toEqual([]);
+    });
+
+    describe('guests from outside', () => {
+      const GWEN = { id: 'uGwen', email: 'gwen@outside.test', name: 'Gwen', role: 'GUEST' };
+      beforeEach(() => {
+        mockFindUsers
+          .mockReset()
+          .mockImplementation(async (filter) =>
+            [...PEOPLE, GWEN].filter((person) => filter._id.$in.includes(person.id)),
+          );
+        mockClaim.mockReset().mockResolvedValue(true);
+      });
+
+      it('names a guest of the owner’s own, which the head asks the guests’ record about for artifacts, and shows it as a guest', async () => {
+        publish('mine-one');
+        const shared = await put('mine-one', { users: [BEA.id, GWEN.id] });
+        expect(shared.status).toBe(200);
+        expect(mockClaim).toHaveBeenCalledWith({
+          inviter: expect.objectContaining({ id: OWNER.id }),
+          ids: [GWEN.id],
+          kind: 'artifacts',
+        });
+        expect(serviceCalls.at(-1).body.users).toEqual([BEA.id, GWEN.id]);
+        expect(shared.body.people.find((p) => p.id === GWEN.id)).toMatchObject({ guest: true });
+        expect(shared.body.people.find((p) => p.id === BEA.id).guest).toBeUndefined();
+      });
+
+      it('refuses another person’s guest, or one that is no longer active, and calls no service', async () => {
+        publish('mine-one');
+        mockClaim.mockResolvedValue(false);
+        const refused = await put('mine-one', { users: [GWEN.id] });
+        expect([refused.status, refused.body]).toEqual([400, { code: 'UNKNOWN_PERSON' }]);
+        expect(serviceCalls).toEqual([]);
+        // a share with no guest in it never asks
+        mockClaim.mockClear();
+        expect((await put('mine-one', { users: [BEA.id] })).status).toBe(200);
+        expect(mockClaim).not.toHaveBeenCalled();
+      });
+
+      it('never offers a guest in the search: guests are shared with from the person’s own list', async () => {
+        publish('mine-one');
+        process.env.TENANT_ACCESS = JSON.stringify({
+          owner: OWNER.email,
+          ownerUserId: OWNER.id,
+          member: { grants: [], voices: ['*'], connectors: ['*'] },
+          roles: [],
+        });
+        mockSearchPrincipals.mockResolvedValue([BEA, GWEN]);
+        const found = await request(app).get('/api/artifacts/items/mine-one/people?q=ea');
+        expect(found.body.people.map((p) => p.id)).toEqual(['uBea']);
+      });
     });
 
     it('never names the owner in the list it sends, and reads nothing else from the body', async () => {

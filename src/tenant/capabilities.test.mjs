@@ -13,7 +13,12 @@ const team = (overrides = {}) => ({
 });
 
 test("the vocabulary is closed and an unknown capability is a bug, not a no", () => {
-  assert.deepEqual([...CAPABILITIES], ["settings.read", "settings.write", "credentials.write", "users.manage", "browser.use", "skills.create", "connectors.add_supported", "connectors.add_custom", "browsers.add", "secrets.write", "sharing"]);
+  assert.deepEqual([...CAPABILITIES], ["settings.read", "settings.write", "credentials.write", "users.manage", "browser.use", "skills.create", "connectors.add_supported", "connectors.add_custom", "browsers.add", "secrets.write", "sharing", "sharing.guests"]);
+  // a role that shares does not invite guests: the second is its own grant, and only administrators hold it until a role is given it
+  const sharer = { ...team(), roles: [{ name: "sharers", members: ["pat@example.com"], grants: ["sharing"] }] };
+  assert.equal(can(sharer, "pat@example.com", "sharing"), true);
+  assert.equal(can(sharer, "pat@example.com", "sharing.guests"), false);
+  assert.equal(can(sharer, "owner@example.com", "sharing.guests"), true);
   assert.throws(() => can(team(), "x@example.com", "settings.reed"), /unknown capability/);
 });
 

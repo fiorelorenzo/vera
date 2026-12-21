@@ -149,6 +149,14 @@ const userSchema: Schema<IUser> = new Schema<IUser>(
       type: String,
       default: null,
     },
+    /**
+     * TENANT-ONLY. The instant a guest from outside the installation stops working (`docs/multi-user.md`, "Guests"): every sign-in kind and every
+     * bearer is refused from then on, as if the access had been ended, and a sweep ends the sessions and the grants. Null for everyone else.
+     */
+    guestExpiresAt: {
+      type: Date,
+      default: null,
+    },
     twoFactorAcknowledgementNonceHash: {
       type: String,
       select: false,

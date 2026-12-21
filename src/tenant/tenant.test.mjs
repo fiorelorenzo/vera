@@ -2068,3 +2068,21 @@ test("watch, pages and a fileRefs server load without writeTools or approval.ask
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("the guest limits default to 30 days, at most 90, and 10 per person, and refuse a default over the longest", () => {
+  const load = (sharing) => {
+    const tenant = parseYaml(readFileSync(join(HERE, "tenant.example.yaml"), "utf8"));
+    if (sharing !== undefined) tenant.sharing = sharing;
+    const dir = tenantDirWith(stringifyYaml(tenant));
+    try {
+      return loadTenant(dir);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const defaults = load(undefined).sharing;
+  assert.deepEqual([defaults.guestDays, defaults.guestMaxDays, defaults.guestsPerPerson], [30, 90, 10]);
+  assert.deepEqual([load({ guestDays: 7, guestMaxDays: 14, guestsPerPerson: 3 }).sharing.guestDays], [7]);
+  assert.throws(() => load({ guestDays: 100 }), /guestDays must not be more than guestMaxDays/);
+  assert.throws(() => load({ guestsPerPerson: 0 }));
+});

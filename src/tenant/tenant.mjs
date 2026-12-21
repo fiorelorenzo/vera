@@ -1878,11 +1878,18 @@ const ArtifactsSchema = z
 // How a shared chat behaves on this installation (`roles[].grants: [sharing]` decides who may share, `docs/multi-user.md`). `expiryDays` is
 // how long a link stays open: every link made here stops working that many days after it was made, and a person who shares again makes a new one.
 // The block is only written to change the default. There is no field that turns public links on: they are a separate decision (`docs/decisions.md`, "Chats are shared inside the installation").
+// A guest (`roles[].grants: [sharing.guests]`, `docs/multi-user.md`, "Guests") is an account from outside the installation that reads what was shared with it and
+// stops working on its own: `guestDays` is how long one lasts unless its inviter picks another length, `guestMaxDays` the longest an inviter may pick, and
+// `guestsPerPerson` how many guests one person may have at a time (agreed 20 December 2026: 30, 90 and 10).
 const SharingSchema = z
   .object({
     expiryDays: z.number().int().min(1).max(365).default(30),
+    guestDays: z.number().int().min(1).max(365).default(30),
+    guestMaxDays: z.number().int().min(1).max(365).default(90),
+    guestsPerPerson: z.number().int().min(1).max(100).default(10),
   })
-  .strict();
+  .strict()
+  .refine((s) => s.guestDays <= s.guestMaxDays, { message: "guestDays must not be more than guestMaxDays", path: ["guestDays"] });
 
 // The Settings service's own settings (`features.settings`). Every field has a default.
 export const SETTINGS_CREDENTIAL = "SETTINGS_API_KEY";

@@ -46,6 +46,8 @@ const deps = {
   searchPrincipals: (...args) => db.searchPrincipals(...args),
   canSee,
   userType: PrincipalType.USER,
+  claimGuests: (args) =>
+    require('~/server/services/tenantGuests').defaultGuests().claimForShare(args),
 };
 
 const answer = (res, { status, body }) => res.status(status).json(body);

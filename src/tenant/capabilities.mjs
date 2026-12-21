@@ -28,6 +28,8 @@
 //   secrets.write      name a machine key, grant it to machines and set its value; a machine reads one only through its grant, never by this capability
 //   sharing            share one of one's own chats, read only, with chosen colleagues or a role of the installation (`sections.mjs` writes it into the head's SHARED_LINKS bits);
 //                      opening what was shared with one needs no grant, and it never makes a link anyone can open
+//   sharing.guests     invite a guest from outside the installation, from a share dialog, to read what one shares with them (a chat or an artifact, read only);
+//                      held by administrators until a role is given it, and not implied by `sharing`: a guest is someone the installation does not otherwise know
 //
 // The three additions are held per role like the rest, and today's grants already hold them, so nobody loses what they can do
 // (`IMPLIED`): `settings.write` holds all three (whoever may change the connectors may add one) and `browser.use` holds `browsers.add` (a person who
@@ -51,7 +53,7 @@
 
 import { serviceGate } from "./service-servers.mjs";
 
-export const CAPABILITIES = Object.freeze(["settings.read", "settings.write", "credentials.write", "users.manage", "browser.use", "skills.create", "connectors.add_supported", "connectors.add_custom", "browsers.add", "secrets.write", "sharing"]);
+export const CAPABILITIES = Object.freeze(["settings.read", "settings.write", "credentials.write", "users.manage", "browser.use", "skills.create", "connectors.add_supported", "connectors.add_custom", "browsers.add", "secrets.write", "sharing", "sharing.guests"]);
 
 /** What a grant holds besides itself: the additions that `settings.write` and `browser.use` already allowed before they were capabilities of their own. */
 export const IMPLIED = Object.freeze({

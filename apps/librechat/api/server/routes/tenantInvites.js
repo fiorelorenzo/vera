@@ -62,8 +62,15 @@ function createRouter({
       if (!result.ok) {
         return reply(res, result);
       }
-      const { kind, email, role, passwords, expiresAt } = result;
-      return res.json({ kind, email, role, passwords, expiresAt });
+      const { kind, email, role, passwords, expiresAt, guestUntil } = result;
+      return res.json({
+        kind,
+        email,
+        role,
+        passwords,
+        expiresAt,
+        ...(guestUntil ? { guestUntil } : {}),
+      });
     } catch (error) {
       logger.error(`[tenant/invites] a link could not be read: ${error?.message ?? error}`);
       return res.status(500).json({ code: 'failed', message: 'failed' });
@@ -81,7 +88,7 @@ function createRouter({
         return reply(res, result);
       }
       let signedIn = false;
-      if (result.kind === 'invite') {
+      if (result.kind === 'invite' || result.kind === 'guest') {
         try {
           await signIn(result.userId, res, req);
           signedIn = true;

@@ -16,6 +16,8 @@ const { callService, refusal, READ_ONLY } = require('./publishedArtifactAnswers'
  */
 
 const USER_ID = /^[A-Za-z0-9._:-]{1,64}$/;
+/** The head's built-in role of a guest from outside the installation (`guestRole.js`). */
+const GUEST_ROLE = 'GUEST';
 const MAX_PEOPLE = 50;
 const SEARCH_MIN = 2;
 const SEARCH_MAX = 64;
@@ -33,14 +35,20 @@ const personOf = (found) => ({
   email: String(found.email ?? ''),
 });
 
-/** The accounts of this head among `ids`, as `[{ id, name, email }]`. A value that is not an account id finds nothing. */
+/** A person as the dialog shows them, with whether they are a guest from outside (a guest is shown as one, and is shared with only by its own inviter). */
+const personWithRole = (found) => ({
+  ...personOf(found),
+  ...(found.role === GUEST_ROLE ? { guest: true } : {}),
+});
+
+/** The accounts of this head among `ids`, as `[{ id, name, email, guest? }]`. A value that is not an account id finds nothing. */
 async function peopleByIds(ids, { findUsers }) {
   if (ids.length === 0) {
     return [];
   }
   try {
-    const found = await findUsers({ _id: { $in: ids } }, 'name username email');
-    return found.map(personOf);
+    const found = await findUsers({ _id: { $in: ids } }, 'name username email role');
+    return found.map(personWithRole);
   } catch {
     return [];
   }
@@ -117,7 +125,7 @@ async function closeArtifact(slug, user) {
  * `getShare` does. The owner is never in the list, an id that is not an account of this head is a 400, and the service has the
  * last word on who may do this at all.
  */
-async function shareArtifact(slug, body, user, { findUsers }) {
+async function shareArtifact(slug, body, user, { findUsers, claimGuests = async () => false }) {
   const { refused } = await ownedArtifact(slug, user);
   if (refused) {
     return refused;
@@ -135,6 +143,14 @@ async function shareArtifact(slug, body, user, { findUsers }) {
   if (people.length !== users.length) {
     return invalid('UNKNOWN_PERSON');
   }
+  /* A guest is named only by the person who invited it, and only while it is active: nobody shares with another person's guest. */
+  const guests = people.filter((person) => person.guest === true).map((person) => person.id);
+  if (
+    guests.length > 0 &&
+    !(await claimGuests({ inviter: user, ids: guests, kind: 'artifacts' }))
+  ) {
+    return invalid('UNKNOWN_PERSON');
+  }
   const result = await callService(slug, 'share', { everyone, users }, user);
   if (result.status < 200 || result.status >= 300) {
     return refusal(result);
@@ -148,9 +164,10 @@ async function shareArtifact(slug, body, user, { findUsers }) {
 
 /**
  * The people of this head whose name or address contains `query`, for the owner of `slug` to pick from: not themselves, and only
- * those whose role shows the Artifacts section. At most ten; nothing for a query shorter than two characters.
+ * those whose role shows the Artifacts section, and never a guest (a guest is shared with from the person's own list of guests). At most ten;
+ * nothing for a query shorter than two characters.
  */
-async function searchPeople(slug, query, user, { searchPrincipals, canSee, userType }) {
+async function searchPeople(slug, query, user, { searchPrincipals, canSee, userType, findUsers }) {
   const { refused } = await ownedArtifact(slug, user);
   if (refused) {
     return refused;
@@ -160,8 +177,23 @@ async function searchPeople(slug, query, user, { searchPrincipals, canSee, userT
     return { status: 200, body: { people: [] } };
   }
   const found = await searchPrincipals(text, RESULTS_MAX, [userType]);
+  const guestIds = new Set(
+    (
+      await peopleByIds(
+        found.map((person) => String(person.id)),
+        { findUsers },
+      )
+    )
+      .filter((person) => person.guest === true)
+      .map((person) => person.id),
+  );
   const people = found
-    .filter((person) => String(person.id) !== idOf(user) && canSee(person, 'artifacts'))
+    .filter(
+      (person) =>
+        String(person.id) !== idOf(user) &&
+        !guestIds.has(String(person.id)) &&
+        canSee(person, 'artifacts'),
+    )
     .map(personOf);
   return { status: 200, body: { people } };
 }

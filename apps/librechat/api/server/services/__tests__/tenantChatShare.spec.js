@@ -211,6 +211,52 @@ describe('guardSharedLinkAccess', () => {
   });
 });
 
+describe('guardSharedLinkAccess and guests', () => {
+  const GUEST = '1'.repeat(24);
+  const OTHERS_GUEST = '2'.repeat(24);
+  const mine = new Set([GUEST]);
+  const claimGuests = jest.fn(async ({ ids }) => ids.every((id) => mine.has(String(id))));
+  const guard = createGuardSharedLinkAccess({ findUsers: findAccounts, claimGuests });
+  const run = async (who, updated) => {
+    const req = {
+      user: who,
+      params: { resourceType: ResourceType.SHARED_LINK, resourceId: 'link-1' },
+      body: { updated },
+    };
+    const res = { status: jest.fn(() => res), json: jest.fn(() => res) };
+    const next = jest.fn();
+    await guard(req, res, next);
+    return { res, next };
+  };
+  const viewer = (principal) => ({ ...principal, accessRoleId: VIEWER });
+  beforeEach(() => claimGuests.mockClear());
+
+  it('lets a person name a guest of their own, which is asked only for what the roster does not list, and for chats', async () => {
+    const { next } = await run(ann, [viewer(user(B, 'Bob')), viewer(user(GUEST, 'Gwen'))]);
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(claimGuests).toHaveBeenCalledTimes(1);
+    expect(claimGuests).toHaveBeenCalledWith({ inviter: ann, ids: [GUEST], kind: 'chats' });
+  });
+
+  it('refuses another person’s guest, whatever else the request holds, and never asks about a person of the roster', async () => {
+    const { res, next } = await run(ann, [
+      viewer(user(B, 'Bob')),
+      viewer(user(OTHERS_GUEST, 'Gus')),
+    ]);
+    expect(next).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.json.mock.calls[0][0].code).toBe('OUTSIDE_ROSTER');
+    expect((await run(ann, [viewer(user(B, 'Bob'))])).next).toHaveBeenCalled();
+    expect(claimGuests).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a guest to a person whose role holds sharing but not the capability to have guests: the claim says so', async () => {
+    claimGuests.mockResolvedValueOnce(false);
+    const { res } = await run(ann, [viewer(user(GUEST, 'Gwen'))]);
+    expect(res.status).toHaveBeenCalledWith(400);
+  });
+});
+
 describe('isOwnerServing', () => {
   const find = (doc) => ({ findOwner: async () => doc });
 

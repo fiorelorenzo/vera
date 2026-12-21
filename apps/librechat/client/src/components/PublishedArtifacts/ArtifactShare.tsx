@@ -20,6 +20,7 @@ import {
   usePublicLink,
   useShareArtifact,
 } from './usePublishedArtifacts';
+import GuestInvite from '~/components/Sharing/GuestInvite';
 import { useDebounce } from '~/hooks/Input';
 import type { TranslationKeys } from '~/hooks';
 import { useLocalize } from '~/hooks';
@@ -60,13 +61,17 @@ function Person({
   onPick: () => void;
   testId: string;
 }) {
+  const localize = useLocalize();
   const Icon = icon === 'add' ? Plus : X;
   return (
     <li className="border-border-light flex min-h-11 items-center gap-3 border-b last:border-b-0">
       <span className="min-w-0 flex-1">
         <span className="text-text-primary block truncate text-sm font-medium">{person.name}</span>
         {person.email !== '' && person.email !== person.name ? (
-          <span className="text-text-secondary block truncate text-xs">{person.email}</span>
+          <span className="text-text-secondary block truncate text-xs">
+            {person.email}
+            {person.guest === true ? ` · ${localize('com_guest_invite_badge_short')}` : ''}
+          </span>
         ) : null}
       </span>
       <Button
@@ -303,6 +308,17 @@ export default function ArtifactShare({ artifact }: { artifact: PublishedArtifac
               ))}
             </ul>
           </div>
+
+          <GuestInvite
+            kind="artifacts"
+            chosenIds={chosen.map((p) => p.id)}
+            disabled={busy}
+            onPick={(guest) =>
+              chosenIds.has(guest.id)
+                ? undefined
+                : change({ everyone: state?.everyone ?? false, users: [...users, guest.id] })
+            }
+          />
 
           <div className="border-border-light flex flex-col gap-2 border-t pt-3">
             <h3

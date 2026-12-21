@@ -143,6 +143,8 @@ test("the local accounts left in the head are every password account but the syn
     assert.match(leftoverMessage(left, "vera"), /^2 password accounts can still sign in to the head, past the provider: p3@example\.test, p110@example\.test\. .*veractl auth link-accounts --tenant vera/);
     assert.deepEqual(await leftoverLocalAccounts({ tenant, credentialDir, base: "http://head", fetchImpl: listing(users.filter((u) => u.provider !== "local" || u.email.startsWith("vera-sync"))) }), []);
     assert.match(leftoverMessage(["a@example.test"], "vera"), /^1 password account can still/);
+    // a guest from outside has a password account on purpose and is no leftover of a person's
+    assert.deepEqual(await leftoverLocalAccounts({ tenant, credentialDir, base: "http://head", fetchImpl: listing([...users.filter((u) => u.provider !== "local" || u.email.startsWith("vera-sync")), { email: "guest@example.test", provider: "local", role: "GUEST" }]) }), []);
   } finally {
     rmSync(credentialDir, { recursive: true, force: true });
   }

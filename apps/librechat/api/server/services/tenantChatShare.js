@@ -38,7 +38,7 @@ function isSharablePerson(account) {
   return (
     email !== '' &&
     email.split('@')[0] !== SYNC_ACCOUNT &&
-    account?.accessEndedAt == null &&
+    !isAccessEnded(account) &&
     isListedAddress(email)
   );
 }
@@ -104,7 +104,9 @@ function rosterSearch(search, { findUsers }) {
     const found = await search(query, limit, [PrincipalType.USER]);
     const ids = found.filter((p) => p.id).map((p) => p.id);
     const accounts =
-      ids.length === 0 ? [] : await findUsers({ _id: { $in: ids } }, 'email accessEndedAt');
+      ids.length === 0
+        ? []
+        : await findUsers({ _id: { $in: ids } }, 'email accessEndedAt guestExpiresAt');
     const sharable = new Set(accounts.filter(isSharablePerson).map((user) => String(user._id)));
     const people = found
       .filter((p) => sharable.has(String(p.id)))
@@ -124,9 +126,10 @@ function rosterSearch(search, { findUsers }) {
  * The express middleware for `PUT /api/permissions/:resourceType/:resourceId`: for a shared link, the asker holds `sharing` and every principal
  * they grant is a person of the roster whose access has not ended (never the sync account), or a head role of the tenant file, with the viewer's access, and there is
  * no public grant. Any other resource passes. `findUsers` is `db.findUsers`.
- * @param {{ findUsers: (filter: object, fields: string) => Promise<Array<{ _id: unknown }>> }} deps
+ * @param {{ findUsers: (filter: object, fields: string) => Promise<Array<{ _id: unknown }>>, claimGuests?: (args: { inviter: object, ids: string[], kind: string }) => Promise<boolean> }} deps
+ *   `claimGuests` says whether every id is one of the asker's own active guests (`tenantGuests.js`): the one other kind of person a chat is shared with.
  */
-function createGuardSharedLinkAccess({ findUsers }) {
+function createGuardSharedLinkAccess({ findUsers, claimGuests = async () => false }) {
   return async function guardSharedLinkAccess(req, res, next) {
     if (req.params.resourceType !== ResourceType.SHARED_LINK || !tenantActive()) {
       return next();
@@ -158,11 +161,18 @@ function createGuardSharedLinkAccess({ findUsers }) {
     const ids = [...new Set(updated.filter((p) => p.type === PrincipalType.USER).map((p) => p.id))];
     if (ids.length > 0) {
       try {
-        const accounts = await findUsers({ _id: { $in: ids } }, 'email accessEndedAt');
+        const accounts = await findUsers(
+          { _id: { $in: ids } },
+          'email accessEndedAt guestExpiresAt',
+        );
         const sharable = new Set(accounts.filter(isSharablePerson).map((user) => String(user._id)));
-        if (!ids.every((id) => sharable.has(String(id)))) {
+        const others = ids.filter((id) => !sharable.has(String(id)));
+        if (
+          others.length > 0 &&
+          !(await claimGuests({ inviter: req.user, ids: others, kind: 'chats' }))
+        ) {
           return refuse(
-            'A chat is shared only with a person the tenant file lists whose access has not ended',
+            'A chat is shared only with a person the tenant file lists whose access has not ended, or with a guest of your own',
           );
         }
       } catch (error) {
@@ -178,6 +188,7 @@ function createGuardSharedLinkAccess({ findUsers }) {
 
 const guardSharedLinkAccess = createGuardSharedLinkAccess({
   findUsers: (...args) => require('~/models').findUsers(...args),
+  claimGuests: (args) => require('./tenantGuests').defaultGuests().claimForShare(args),
 });
 
 /**
