@@ -880,14 +880,20 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
   /**
    * A guest invited, extended or ended (`docs/multi-user.md`, "Guests"), told to History by the head once the head has done it (`api/server/routes/tenantGuests.js`). A guest is an
    * account of the head's, not a line of the tenant file, so there is no change to commit: the event is one audit entry, made as the caller, which History shows with the other
-   * actions (who, when, which address, how long). Needs `sharing.guests` (the person who invites) or `users.manage` (the one who extends or ends anyone's). Records names, days and
+   * actions (who, when, which address, how long). Needs `sharing.guests` or `users.manage` to invite, `users.manage` to extend or to end a guest that is not one's own, and nothing
+   * more than the head's word to end one's own (`by: "inviter"`). Records names, days and
    * a date, never a link or a password. The head acted first and this only tells: a failure here leaves the guest as the head made it.
    * @param {{email: string, name?: string, userId?: string}} caller
    * @param {{ action?: unknown, email?: unknown, days?: unknown, scope?: unknown, expiresAt?: unknown, by?: unknown }} body
    */
   async function recordGuestEvent(caller, body = {}) {
     const cur = await current();
-    needAny(caller, cur.tenant, ["sharing.guests", CAPABILITY.users], "guest.event");
+    // Who may tell which: inviting is for the person who invites (or who manages people); extending, and ending a guest that is not one's own, are the person who manages
+    // people's alone; a person ends their own guest whatever their role holds now (the head's route lets the inviter end it, and a role may have lost `sharing.guests` since).
+    if (body.action === "invite") needAny(caller, cur.tenant, ["sharing.guests", CAPABILITY.users], "guest.event");
+    else if (body.action === "end" && body.by === "inviter") {
+      if (!caller?.email) need(caller, cur.tenant, CAPABILITY.users, "guest.event");
+    } else need(caller, cur.tenant, CAPABILITY.users, "guest.event");
     const action = ["invite", "extend", "end"].includes(body.action) ? `guest.${body.action}` : null;
     const email = normalizeEmail(body.email);
     if (action === null || !/^[^\s@]{1,64}@[^\s@]{1,255}$/.test(email)) throw new ChangeError("send `action` (invite, extend or end) and the guest's `email`", { code: "invalid", status: 400 });

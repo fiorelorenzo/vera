@@ -604,16 +604,88 @@ describe('guests from outside the installation', () => {
       );
     });
 
-    it('ends every active guest of a person who leaves, and says which, leaving the others', async () => {
+    it('ends every guest of a person who leaves, found by their account id, so a changed address keeps none, and says which, leaving the others', async () => {
       await invite('one@outside.test');
       await invite('two@outside.test');
       await invite('three@outside.test', {}, 'hugo@example.com');
-      const done = await guests.endAllBy({ inviterEmail: 'Hana@Example.com', by: 'id-pat' });
+      // Hana's address changed since she invited them: the record still carries the old one
+      await Guest.updateMany(
+        { inviterId: 'id-hana@example.com' },
+        { $set: { inviterEmail: 'old.hana@example.com' } },
+      );
+      const done = await guests.endAllBy({ inviterId: 'id-hana@example.com', by: 'id-pat' });
       expect(done.ended.sort()).toEqual(['one@outside.test', 'two@outside.test']);
       expect(done.failed).toEqual([]);
       expect(await accountOf('one@outside.test')).toBeNull();
       expect(await accountOf('three@outside.test')).toMatchObject({ role: 'GUEST' });
       expect(removeGrants).toHaveBeenCalledTimes(2);
+    });
+
+    it('finishes a guest whose ending was left half done, and does not count an account that is already gone or no longer a guest as a failure', async () => {
+      const half = await invite('half@outside.test');
+      const gone = await invite('gone@outside.test');
+      const member = await invite('member@outside.test');
+      removeGrants.mockRejectedValueOnce(new Error('database busy'));
+      await guests.end({ actor: as('hana@example.com'), userId: half.guest.id });
+      await User.deleteOne({ _id: gone.guest.id });
+      await User.updateOne({ _id: member.guest.id }, { $set: { role: 'USER' } });
+      const done = await guests.endAllBy({ inviterId: 'id-hana@example.com', by: 'id-pat' });
+      expect(done).toEqual({ ended: ['half@outside.test'], failed: [] });
+      expect(await accountOf('half@outside.test')).toBeNull();
+      expect(await accountOf('member@outside.test')).toMatchObject({ role: 'USER' });
+      // and a step that fails again is reported, so the ending of the person says it is incomplete
+      const again = await invite('again@outside.test');
+      removeGrants.mockRejectedValueOnce(new Error('database busy'));
+      expect(await guests.endAllBy({ inviterId: 'id-hana@example.com', by: 'id-pat' })).toEqual({
+        ended: [],
+        failed: ['again@outside.test'],
+      });
+      expect(again.ok).toBe(true);
+    });
+
+    it('lets only one of two administrators extending at once add their days, and leaves the account and the record agreeing', async () => {
+      const made = await invite('gwen@outside.test', { days: 30 });
+      const [one, two] = await Promise.all([
+        guests.extend({ ...admin(), userId: made.guest.id, days: 7 }),
+        guests.extend({ ...admin(), userId: made.guest.id, days: 7 }),
+      ]);
+      expect([one.ok, two.ok].sort()).toEqual([false, true]);
+      const loser = one.ok ? two : one;
+      expect(loser).toMatchObject({ ok: false, status: 409, code: 'changed' });
+      const record = await Guest.findOne({ userId: made.guest.id }).lean();
+      const account = await accountOf('gwen@outside.test');
+      expect(record.days).toBe(37);
+      expect(new Date(account.guestExpiresAt).getTime()).toBe(record.expiresAt.getTime());
+      expect(record.expiresAt.getTime()).toBe(clock + 37 * DAY);
+    });
+
+    it('puts the record back when the account could not be given the new date, so the two never disagree', async () => {
+      const made = await invite('gwen@outside.test', { days: 30 });
+      const before = await Guest.findOne({ userId: made.guest.id }).lean();
+      const failing = createGuests({
+        Guest,
+        User,
+        createUser: (data) => User.create(data),
+        updateUser: async () => {
+          throw new Error('database busy');
+        },
+        mintLink: (args) => invites.mintGuest(args),
+        forgetLinks: (email) => invites.forget(email),
+        retire: async () => undefined,
+        removeGrants,
+        deleteAccount: async () => undefined,
+        limits: () => ({ days: 30, maxDays: 90, perPerson: 10 }),
+        now: () => clock,
+      });
+      await expect(failing.extend({ ...admin(), userId: made.guest.id, days: 7 })).rejects.toThrow(
+        'database busy',
+      );
+      const after = await Guest.findOne({ userId: made.guest.id }).lean();
+      expect(after.days).toBe(before.days);
+      expect(after.expiresAt.getTime()).toBe(before.expiresAt.getTime());
+      const account = await accountOf('gwen@outside.test');
+      expect(new Date(account.guestExpiresAt).getTime()).toBe(before.expiresAt.getTime());
+      expect((await guests.extend({ ...admin(), userId: made.guest.id, days: 7 })).ok).toBe(true);
     });
 
     it('lets an administrator end anyone’s guest and says who did, for History', async () => {

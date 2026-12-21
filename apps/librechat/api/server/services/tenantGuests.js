@@ -462,24 +462,43 @@ function createGuests(deps) {
       return failure(400, 'beyond_cap', { maxDays: limits().maxDays, remaining });
     }
     const expiresAt = new Date(record.expiresAt.getTime() + days * DAY_MS);
-    await updateUser(String(userId), { guestExpiresAt: expiresAt });
-    await Guest.updateOne({ _id: record._id }, { $set: { expiresAt }, $inc: { days } });
+    /* The record first, and only if it is still as it was read: two administrators extending at once cannot both add to the same date, nor extend a guest that was ended in between. */
+    const claimed = await Guest.findOneAndUpdate(
+      { _id: record._id, endedAt: null, expiresAt: record.expiresAt },
+      { $set: { expiresAt }, $inc: { days } },
+    ).lean();
+    if (claimed == null) {
+      return failure(409, 'changed');
+    }
+    try {
+      await updateUser(String(userId), { guestExpiresAt: expiresAt });
+    } catch (error) {
+      /* The account keeps the date it had: the record goes back to it, so the two never disagree about when the guest ends. */
+      await Guest.updateOne(
+        { _id: record._id, expiresAt },
+        { $set: { expiresAt: record.expiresAt }, $inc: { days: -days } },
+      );
+      throw error;
+    }
     return { ok: true, guest: adminViewOf({ ...record, expiresAt, days: record.days + days }) };
   }
 
   /**
-   * Ends every active guest `inviterEmail` invited, for a person whose access has just ended (their guests were theirs to answer for). Each goes the way an ending does.
+   * Ends every guest the person with account id `inviterId` invited that is not yet done with, for a person whose access has just ended (their guests were theirs to
+   * answer for): the active ones, and any whose ending was left half done. Found by the id, which an address change does not move. Each goes the way an ending does; a
+   * record whose account is gone or is no longer a guest is only closed and is neither ended nor failed.
    * @returns {Promise<{ ended: string[], failed: string[] }>}
    */
-  async function endAllBy({ inviterEmail, by }) {
-    const records = await Guest.find(
-      activeQuery({ inviterEmail: normalizeEmail(inviterEmail) }),
-    ).lean();
+  async function endAllBy({ inviterId, by }) {
+    const records = await Guest.find({ inviterId: String(inviterId), swept: false }).lean();
     const ended = [];
     const failed = [];
     for (const record of records) {
       const failures = await endGuest(record, by).catch(() => ['mark']);
-      (failures !== null && failures.length === 0 ? ended : failed).push(record.email);
+      if (failures === null) {
+        continue;
+      }
+      (failures.length === 0 ? ended : failed).push(record.email);
     }
     return { ended, failed };
   }

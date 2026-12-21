@@ -57,11 +57,38 @@ test("the person who manages people records an extension or an ending of anyone'
   assert.ok(entries(s).some((e) => e.action === "guest.event" && e.outcome === "denied"));
 });
 
+test("a person who only invites guests cannot tell History of an extension or of an administrator's ending, whatever they send", async (t) => {
+  const s = await setup(t);
+  for (const body of [
+    { action: "extend", email: "gwen@outside.test", days: 5 },
+    { action: "end", email: "gwen@outside.test" },
+    { action: "end", email: "gwen@outside.test", by: "administrator" },
+    { action: "end", email: "gwen@outside.test", by: "departure" },
+    { action: "end", email: "gwen@outside.test", by: "expiry" },
+  ]) {
+    await assert.rejects(s.settings.recordGuestEvent(HOST, body), (err) => err.status === 403, JSON.stringify(body));
+  }
+  assert.deepEqual(entries(s).filter((e) => e.action === "guest.extend" || e.action === "guest.end"), []);
+  assert.equal(entries(s).filter((e) => e.action === "guest.event" && e.outcome === "denied").length, 5);
+});
+
+test("a person ends their own guest and History records it, even when their role no longer holds sharing.guests", async (t) => {
+  const s = await setup(t);
+  // Sue holds neither sharing.guests nor users.manage: the head let her end the guest she invited earlier, and tells so.
+  assert.deepEqual(await s.settings.recordGuestEvent(SUE, { action: "end", email: "gwen@outside.test", by: "inviter" }), { recorded: true });
+  const entry = entries(s).find((e) => e.action === "guest.end");
+  assert.equal(entry.actor.email, SUE.email);
+  assert.deepEqual(entry.detail, { by: "inviter" });
+  // and it is still the only thing she may tell: an invitation or an extension is refused
+  await assert.rejects(s.settings.recordGuestEvent(SUE, { action: "invite", email: "gus@outside.test" }), (err) => err.status === 403);
+  await assert.rejects(s.settings.recordGuestEvent(SUE, { action: "extend", email: "gwen@outside.test", days: 3 }), (err) => err.status === 403);
+});
+
 test("an event that names no known action or no address is refused and records nothing", async (t) => {
   const s = await setup(t);
   const before = entries(s).length;
   for (const body of [{ action: "delete", email: "gwen@outside.test" }, { action: "end", email: "not an address" }, {}]) {
-    await assert.rejects(s.settings.recordGuestEvent(HOST, body), (err) => err.status === 400);
+    await assert.rejects(s.settings.recordGuestEvent(MANAGER, body), (err) => err.status === 400);
   }
   assert.equal(entries(s).length, before);
 });
