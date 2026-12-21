@@ -5917,6 +5917,8 @@
   "com_guest_invite_end_confirm_label": "End now",
   "com_guest_invite_error_bad_days": "A guest lasts from 1 to {{max}} days.",
   "com_guest_invite_error_bad_email": "That is not an email address.",
+  "com_guest_invite_error_company_address": "This address belongs to your company. Add the person to a role instead.",
+  "com_guest_invite_error_ending": "This address is still being closed from an earlier guest. Try again in a minute.",
   "com_guest_invite_error_failed": "The guest could not be invited. Try again.",
   "com_guest_invite_error_forbidden": "Your role does not let you invite guests.",
   "com_guest_invite_error_has_account": "This address cannot be invited as a guest.",

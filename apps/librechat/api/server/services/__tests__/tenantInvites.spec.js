@@ -1,6 +1,7 @@
 const crypto = require('node:crypto');
 const bcrypt = require('bcryptjs');
 const mongoose = require('mongoose');
+const { isAccessEnded } = require('../accessEnded');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 const { createModels } = require('@librechat/data-schemas');
 const { createInvites, LIFETIME_SECONDS } = require('../tenantInvites');
@@ -118,6 +119,33 @@ describe('invite and reset links', () => {
       });
       expect(await invites.inspect(made.token)).toMatchObject({ ok: false, status: 404 });
       expect(await User.countDocuments({ email: 'sam@example.com' })).toBe(1);
+    });
+
+    it('takes on a former guest of the address as a member, whose old guest date no longer ends it', async () => {
+      await Role.create({ name: 'Support', permissions: {} });
+      const past = new Date(clock - 1000);
+      await User.create({
+        email: 'sam@example.com',
+        provider: 'local',
+        username: 'guest-old',
+        name: 'sam',
+        role: 'GUEST',
+        emailVerified: true,
+        guestExpiresAt: past,
+        accessEndedAt: past,
+        accessEndedBy: 'expiry',
+      });
+      const made = await invite('boss@example.com', 'sam@example.com');
+      expect(made).toMatchObject({ ok: true, role: 'Support' });
+      expect(await invites.redeem({ token: made.token, password: FIRST })).toMatchObject({
+        ok: true,
+        kind: 'invite',
+      });
+      const member = await User.findOne({ email: 'sam@example.com' }).lean();
+      expect(member).toMatchObject({ role: 'Support' });
+      expect(member.guestExpiresAt).toBeNull();
+      expect(member.accessEndedAt).toBeNull();
+      expect(isAccessEnded(member, clock + 400 * 24 * 60 * 60 * 1000)).toBe(false);
     });
 
     it('is used once even when two people open it at the same moment', async () => {

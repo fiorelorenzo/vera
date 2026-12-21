@@ -142,6 +142,8 @@ describe('guests from outside, in a share dialog', () => {
 
   it.each([
     ['has_account', /cannot be invited as a guest/],
+    ['company_address', /belongs to your company/],
+    ['ending', /still being closed/],
     ['limit', /You already have 10 guests/],
     ['bad_days', /1 to 90 days/],
     ['forbidden', /does not let you invite/],

@@ -4849,6 +4849,8 @@
   "com_guest_invite_end_confirm_label": "Termina ora",
   "com_guest_invite_error_bad_days": "Un ospite dura da 1 a {{max}} giorni.",
   "com_guest_invite_error_bad_email": "Questo non è un indirizzo email.",
+  "com_guest_invite_error_company_address": "Questo indirizzo è della tua azienda. Aggiungi la persona a un ruolo.",
+  "com_guest_invite_error_ending": "Questo indirizzo è ancora in chiusura da un ospite precedente. Riprova tra un minuto.",
   "com_guest_invite_error_failed": "Non è stato possibile invitare l'ospite. Riprova.",
   "com_guest_invite_error_forbidden": "Il tuo ruolo non ti permette di invitare ospiti.",
   "com_guest_invite_error_has_account": "Questo indirizzo non può essere invitato come ospite.",

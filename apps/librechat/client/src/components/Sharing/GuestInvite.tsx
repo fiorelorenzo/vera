@@ -14,6 +14,8 @@ const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}$/;
 /** What each refusal of the head says, in the dialog's words. */
 const ERROR_KEYS = {
   has_account: 'com_guest_invite_error_has_account',
+  company_address: 'com_guest_invite_error_company_address',
+  ending: 'com_guest_invite_error_ending',
   limit: 'com_guest_invite_error_limit',
   bad_days: 'com_guest_invite_error_bad_days',
   bad_email: 'com_guest_invite_error_bad_email',

@@ -390,8 +390,18 @@ describe('a guest invited for one day', () => {
     expect(swept).toEqual({ ended: 1, failed: 0 });
     expect(await models.Session.countDocuments({ user: guestId })).toBe(0);
     expect(await aclFor(guestId)).toBe(0);
-    expect((await models.User.findById(guestId).lean()).accessEndedAt).toBeTruthy();
+    /* the account goes with what it held, so the address is free: a company sign-in or a new guest finds nothing in its way */
+    expect(await models.User.findById(guestId).lean()).toBeNull();
     expect((await as('hana', request(app).get('/api/tenant/guests'))).body.guests).toEqual([]);
+
+    // inviting the address again makes a new account: it has nothing of the old one's grants
+    const again = await as('hana', request(app).post('/api/tenant/guests')).send({
+      email: 'gwen@outside.test',
+      days: 1,
+    });
+    expect(again.status).toBe(201);
+    expect(again.body.guest.id).not.toBe(guestId);
+    expect(await aclFor(again.body.guest.id)).toBe(0);
 
     // the owner's link is as it was, and the other guest still reads
     expect(await models.SharedLink.countDocuments({ shareId: shares.hana.shareId })).toBe(1);

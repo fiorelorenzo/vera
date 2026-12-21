@@ -96,7 +96,8 @@ function createInvites(deps) {
     deps.updateUser ?? ((userId, update) => User.updateOne({ _id: userId }, { $set: update }));
 
   /** Adding a person again lifts the end of their access (`tenantEndAccess.js`); the account, its records and its id are the ones they had. */
-  const LIFT = Object.freeze({ accessEndedAt: null, accessEndedBy: null });
+  /** `guestExpiresAt` too: a former guest taken on as a member is not ended by the date it had as a guest. */
+  const LIFT = Object.freeze({ accessEndedAt: null, accessEndedBy: null, guestExpiresAt: null });
 
   /** The pending record for a token, or null: unknown, used and expired are one answer. */
   const claimable = (token) =>

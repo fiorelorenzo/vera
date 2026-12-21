@@ -82,6 +82,8 @@ function guestModel() {
  *   forgetLinks: (email: string) => Promise<void>,
  *   retire: (userId: string, stampedAt: Date) => Promise<void>,
  *   removeGrants: (userId: string) => Promise<unknown>,
+ *   deleteAccount: (userId: string) => Promise<unknown>,
+ *   allowedDomains?: () => Promise<string[]>,
  *   closeConnections?: (userId: string) => Promise<unknown>,
  *   abortGenerations?: (userId: string, tenantId?: string) => Promise<unknown>,
  *   limits?: () => { days: number, maxDays: number, perPerson: number },
@@ -89,7 +91,18 @@ function guestModel() {
  * }} deps
  */
 function createGuests(deps) {
-  const { Guest, User, createUser, updateUser, mintLink, forgetLinks, retire, removeGrants } = deps;
+  const {
+    Guest,
+    User,
+    createUser,
+    updateUser,
+    mintLink,
+    forgetLinks,
+    retire,
+    removeGrants,
+    deleteAccount,
+  } = deps;
+  const allowedDomains = deps.allowedDomains ?? (async () => []);
   const closeConnections = deps.closeConnections ?? (async () => undefined);
   const abortGenerations = deps.abortGenerations ?? (async () => undefined);
   const limits = deps.limits ?? limitsFromEnv;
@@ -143,6 +156,11 @@ function createGuests(deps) {
     if (isListedAddress(email)) {
       return failure(409, 'has_account');
     }
+    /* An address of the company's own domain joins by company sign-in; a local account for it would shut that door, and it is not someone from outside. */
+    const domain = email.split('@')[1];
+    if ((await allowedDomains()).some((allowed) => String(allowed).toLowerCase() === domain)) {
+      return failure(409, 'company_address');
+    }
     const inviterId = idOf(actor);
     const account = await User.findOne({ email }, '_id role').lean();
     const record = await Guest.findOne({ email }).lean();
@@ -170,32 +188,26 @@ function createGuests(deps) {
       return failure(409, 'limit', { limit: perPerson });
     }
 
-    const expiresAt = new Date(now() + lifetime * DAY_MS);
-    let userId;
     if (account) {
-      // An earlier guest of this address, ended or run out, invited again: the same account and its id, with its credentials retired and a new period.
-      userId = String(account._id);
-      await User.updateOne({ _id: userId }, { $unset: { password: '' } });
-      await updateUser(userId, {
-        accessEndedAt: null,
-        accessEndedBy: null,
-        guestExpiresAt: expiresAt,
-        role: GUEST_ROLE,
-        credentialsChangedAt: new Date(now()),
-      });
-    } else {
-      const created = await createUser({
-        provider: 'local',
-        email,
-        username: await freeUsername(),
-        name: email.split('@')[0] || email,
-        avatar: null,
-        role: GUEST_ROLE,
-        emailVerified: true,
-        guestExpiresAt: expiresAt,
-      });
-      userId = String(created._id);
+      /* An earlier guest of this address, ended or run out: what it left is finished first (its sessions, passkeys, grants, connections), and its account goes, so the
+         new guest is a new account with a new id and takes nothing of the old one with it (not a grant, not an artifact an earlier inviter shared). */
+      const failures = await endGuest(record, 'reinvite');
+      if (failures === null || failures.length > 0) {
+        return failure(503, 'ending');
+      }
     }
+    const expiresAt = new Date(now() + lifetime * DAY_MS);
+    const created = await createUser({
+      provider: 'local',
+      email,
+      username: await freeUsername(),
+      name: email.split('@')[0] || email,
+      avatar: null,
+      role: GUEST_ROLE,
+      emailVerified: true,
+      guestExpiresAt: expiresAt,
+    });
+    const userId = String(created._id);
     const fresh = {
       userId,
       email,
@@ -273,10 +285,27 @@ function createGuests(deps) {
   /**
    * Ends a guest now (`by` names who: an inviter's or an administrator's id, or `expiry`), then everything it made. The mark comes first, so from here the guest is
    * locked out whatever else fails; the steps after it are repeated by the sweep while `swept` is false.
+   * @returns {Promise<string[] | null>} the steps that failed, or null when the account is gone or is no longer a guest (nothing was touched)
    */
   async function endGuest(record, by) {
     const stampedAt = new Date(now());
     const userId = String(record.userId);
+    /* The record outlives the account it was made for. When that account is gone, or is no longer a guest (a member since: a former guest taken on by an
+       invite), there is nothing to end, and nothing of a member's may be touched: the record is only closed. */
+    const account = await User.findById(userId, 'role').lean();
+    if (account == null || account.role !== GUEST_ROLE) {
+      await Guest.updateOne(
+        { _id: record._id },
+        {
+          $set: {
+            swept: true,
+            endedAt: record.endedAt ?? stampedAt,
+            endedBy: record.endedBy ?? by,
+          },
+        },
+      );
+      return null;
+    }
     await updateUser(userId, {
       accessEndedAt: stampedAt,
       accessEndedBy: by,
@@ -300,6 +329,10 @@ function createGuests(deps) {
     await step('generations', () => abortGenerations(userId));
     await step('links', () => forgetLinks(record.email));
     if (failures.length === 0) {
+      /* Last, once nothing of it is left to retire: the account goes, so the address is free for company sign-in or a new guest. */
+      await step('account', () => deleteAccount(userId));
+    }
+    if (failures.length === 0) {
       await Guest.updateOne({ _id: record._id }, { $set: { swept: true } });
     }
     return failures;
@@ -320,6 +353,9 @@ function createGuests(deps) {
       return failure(404, 'not_found');
     }
     const failures = await endGuest(record, idOf(actor));
+    if (failures === null) {
+      return failure(404, 'not_found');
+    }
     return { ok: true, failures };
   }
 
@@ -341,6 +377,9 @@ function createGuests(deps) {
         logger.error(`[tenant/guests] a guest could not be ended: ${error?.message ?? error}`);
         return ['mark'];
       });
+      if (failures === null) {
+        continue;
+      }
       if (failures.length === 0) {
         ended += 1;
       } else {
@@ -392,6 +431,16 @@ function defaultGuests() {
           principalType: 'user',
           principalId: new mongoose.Types.ObjectId(userId),
         }),
+      deleteAccount: async (userId) => {
+        await mongoose.models.User.deleteOne({ _id: userId, role: GUEST_ROLE });
+        await mongoose.models.Balance?.deleteMany({ user: userId });
+      },
+      allowedDomains: async () => {
+        const { getAppConfig } = require('~/server/services/Config');
+        const appConfig = await getAppConfig({});
+        const domains = appConfig?.registration?.allowedDomains;
+        return Array.isArray(domains) ? domains : [];
+      },
       closeConnections: (userId) => require('./liveConnections').closeUser(userId),
       abortGenerations: async (userId) => {
         const { GenerationJobManager } = require('@librechat/api');
