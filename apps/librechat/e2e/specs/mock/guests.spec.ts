@@ -43,6 +43,15 @@ async function openShareDialog(page: Page): Promise<Locator> {
   return dialog;
 }
 
+/**
+ * Moves a signed-in page to another address by the page's own location. `goto` is aborted (ERR_ABORTED) when the app is still
+ * finishing a navigation of its own, which the guest page does right after it signs in; this waits for the address instead.
+ */
+async function visit(page: Page, path: string) {
+  await page.evaluate((target) => window.location.assign(target), path);
+  await page.waitForURL((url) => url.pathname + url.search === path, { timeout: 15000 });
+}
+
 test.describe('guests from outside', () => {
   test('a guest invited for one day reads the shared chat, sees nothing else, and is refused once the day is over, with its sessions ended', async ({
     page,
@@ -122,18 +131,16 @@ test.describe('guests from outside', () => {
       await guestPage.waitForURL(/\/guest/, { timeout: 15000 });
       await expect(guestPage.getByTestId('guest-home')).toBeVisible();
       await expect(guestPage.getByTestId('guest-bar-email')).toHaveText(email);
-      /* The page settles first: a navigation made while it still loads its own is aborted. */
-      await guestPage.waitForLoadState('networkidle');
 
       /** It reads the chat it was given, and no one else's. */
-      await guestPage.goto(`/share/${shareId}`, { timeout: 15000 });
+      await visit(guestPage, `/share/${shareId}`);
       await expect(
         guestPage.getByTestId('messages-view').getByText(message, { exact: true }),
       ).toBeVisible();
       await expect(guestPage.getByRole('textbox', { name: 'Message input' })).toHaveCount(0);
       const elsewhere = await guestPage.request.get('/api/share/not-a-share-of-the-guest');
       expect(elsewhere.status()).toBe(404);
-      await guestPage.goto(NEW_CHAT_PATH, { timeout: 15000 });
+      await guestPage.evaluate((target) => window.location.assign(target), NEW_CHAT_PATH);
       await guestPage.waitForURL(/\/guest/, { timeout: 15000 });
 
       /** The password signs it in again, on the page made for it. */
@@ -143,7 +150,6 @@ test.describe('guests from outside', () => {
       await guestPage.getByLabel('Password').fill(password);
       await guestPage.getByTestId('login-button').click();
       await guestPage.waitForURL(/\/guest/, { timeout: 15000 });
-      await guestPage.waitForLoadState('networkidle');
 
       /** Its day is over: the next request is refused, with nothing swept yet. */
       const users = db.collection<{ email: string; _id: ObjectId; guestExpiresAt?: Date }>('users');
@@ -152,7 +158,7 @@ test.describe('guests from outside', () => {
       await db
         .collection('tenantguests')
         .updateOne({ userId: guest.id }, { $set: { expiresAt: ended } });
-      await guestPage.goto(`/share/${shareId}`, { timeout: 15000 });
+      await guestPage.evaluate((target) => window.location.assign(target), `/share/${shareId}`);
       await expect(guestPage.getByTestId('login-button')).toBeVisible({ timeout: 15000 });
       await expect(guestPage.getByText(message, { exact: true })).toHaveCount(0);
       await guestPage.getByLabel('Email').fill(email);
