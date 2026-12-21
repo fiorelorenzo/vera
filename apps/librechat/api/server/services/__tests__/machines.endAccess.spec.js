@@ -76,6 +76,8 @@ describe('machines of a person whose access ended', () => {
       models.MachinePairing.collection.insertOne({
         user: String(user._id),
         requestId,
+        // The collection holds a unique index on ticketHash: two raw rows without one collide once the index is built.
+        ticketHash: `ticket-${requestId}`,
         state: 'open',
       });
     await pairing(sue, 'r1');
