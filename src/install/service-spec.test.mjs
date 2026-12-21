@@ -9,7 +9,7 @@ import { loadTenant } from "../tenant/tenant.mjs";
 import { SERVICE_FEATURE } from "../tenant/service-values.mjs";
 import { buildTenant, tenantFiles } from "./scaffold.mjs";
 import { MANAGEMENT_KEY_FILE } from "../providers/subscription-proxy.mjs";
-import { SERVICES, challengeLogOf, credentialEntriesOf, enabledServices, serviceSpec, serviceValues } from "./service-spec.mjs";
+import { SERVICES, credentialEntriesOf, enabledServices, serviceSpec, serviceValues } from "./service-spec.mjs";
 import { SCHEDULES } from "./schedule.mjs";
 import { ACTIVATOR_PORT, LAZY_CONTAINERS, LAZY_SERVICES, backendPortOf, lazyTargets } from "./lazy-services.mjs";
 
@@ -255,9 +255,9 @@ test("the activator is told, for each request-only service the tenant runs, the 
 
 test("the escalation service, which counts a profile's bot challenges, and the Settings service, which shows them, resolve the same file, in the spec and in compose, whatever their homes", () => {
   const values = serviceValues(fullTenant(), WHERE);
-  const escalation = serviceSpec("escalation", values, { repo: REPO, home: HOME }).env.BROWSER_CHALLENGE_LOG;
-  assert.equal(escalation, challengeLogOf(HOME));
-  assert.equal(serviceSpec("settings", values, { repo: REPO, home: HOME }).env.BROWSER_CHALLENGE_LOG, escalation);
+  // The two run with different HOMEs (Settings the administrator's, escalation the services'): a path the spec built from its own home would differ and would override compose's.
+  assert.equal(serviceSpec("escalation", values, { repo: REPO, home: "/srv/svc" }).env.BROWSER_CHALLENGE_LOG, undefined);
+  assert.equal(serviceSpec("settings", values, { repo: REPO, home: "/srv/admin" }).env.BROWSER_CHALLENGE_LOG, undefined);
 
   const compose = parseYaml(readFileSync(new URL("../../deploy/compose/compose.yml", import.meta.url), "utf8"), { merge: true });
   // compose substitutes ${VERA_SVC_HOME}; the services' home is the one the escalation service runs in, and the one Settings mounts read-only.
