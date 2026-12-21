@@ -57,9 +57,9 @@ function fakeAdapter() {
   return adapter;
 }
 
-async function setup(t) {
+async function setup(t, { challengeCounts } = {}) {
   const adapter = fakeAdapter();
-  const s = await makeSettings({ can: (tenant, email, capability) => tenant !== null && realCan(tenant, email, capability), browserProfilesFor: () => adapter, tenantText: (text) => `${text}${ROLES}` });
+  const s = await makeSettings({ ...(challengeCounts ? { challengeCounts } : {}), can: (tenant, email, capability) => tenant !== null && realCan(tenant, email, capability), browserProfilesFor: () => adapter, tenantText: (text) => `${text}${ROLES}` });
   t.after(s.cleanup);
   const config = () => parseYaml(readFileSync(join(s.dir, "tenant.yaml"), "utf8"));
   const git = (...args) => execFileSync("git", ["-C", s.dir, ...args], { encoding: "utf8" });
@@ -292,4 +292,12 @@ test("the container browsers: a generated mount carries the bearer's credential,
 test("who counts as a person of the installation: its owner, its roles' members and its servers' owners, lowercase", () => {
   assert.deepEqual(peopleOf({ access: { owner: "Sam@Example.com" }, roles: [{ members: ["A@example.com"] }], servers: [{ owner: "b@example.com" }, {}] }), ["a@example.com", "b@example.com", "sam@example.com"]);
   assert.deepEqual(peopleOf(null), []);
+});
+
+test("the list shows the profiles the tenant file keeps headed and the challenges each met in the last 7 days", async (t) => {
+  const { browsers } = await setup(t, { challengeCounts: () => ({ studio: 3 }) });
+  const { profiles } = await browsers.list(ED);
+  const studio = profiles.find((p) => p.name === "studio");
+  assert.deepEqual([studio.headed, studio.challenges7d], [false, 3]);
+  assert.ok(profiles.filter((p) => p.name !== "studio").every((p) => p.challenges7d === 0));
 });

@@ -97,6 +97,8 @@ const RULES = [
   ["legal", CAPABILITY.write],
   ["voices", CAPABILITY.write],
   ["servers", CAPABILITY.write],
+  // Which profiles stay headed is one switch of a profile's panel (`browsers.mjs`); the rest of `containerBrowser` stays the operator's.
+  ["containerBrowser.headed", CAPABILITY.write],
   ["models", CAPABILITY.write],
   // Who uses a key is who holds which role, as `roles` is: `users.manage`, not `settings.write`.
   ["models.providers[].grants", CAPABILITY.users],

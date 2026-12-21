@@ -10,6 +10,7 @@ import { ProfileWizard } from '../browsers/ProfileWizard';
 import { readWizard, writeWizard } from '../browsers/wizardModel';
 import { peopleOf } from '../people/ops';
 import { voiceLabel } from '../labels';
+import { currentValue, valueAt } from '../ops';
 import type { AreaProps } from './types';
 
 /**
@@ -79,6 +80,23 @@ export default function Browsers(props: AreaProps) {
     .filter((v) => v.foreign !== true)
     .map((v) => ({ id: String(v.id), label: voiceLabel(v, props.lang) }));
 
+  // Which browsers stay headed is a field of the tenant file whose restart class is `service`: it is staged in the bar, which names the restart, like any other field.
+  const headedPath = ['containerBrowser', 'headed'];
+  const headedNow = (
+    (currentValue(props.state.config, props.staged, headedPath) as string[] | undefined) ?? []
+  ).map(String);
+  const headed = props.canWrite
+    ? {
+        names: headedNow,
+        onToggle: (name: string, on: boolean) => {
+          const next = [...headedNow.filter((n) => n !== name), ...(on ? [name] : [])];
+          // Nothing listed and nothing in the file is no edit, not an empty list written into it.
+          const held = valueAt(props.state.config, headedPath) !== undefined;
+          props.onChange(headedPath, next.length === 0 && !held ? undefined : next);
+        },
+      }
+    : undefined;
+
   return (
     <>
       {intro(true)}
@@ -98,6 +116,7 @@ export default function Browsers(props: AreaProps) {
           voiceNames={Object.fromEntries(named.map((v) => [v.id, v.label]))}
           me={user?.email}
           onJob={props.onJob}
+          headed={headed}
         />
       )}
     </>

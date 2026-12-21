@@ -66,3 +66,11 @@ test("changedPaths: leaves, arrays element by element, additions and removals", 
   assert.deepEqual(changedPaths({ l: [1, 2, 3] }, { l: [1, 9] }), [["l", 1], ["l", 2]]);
   assert.deepEqual(changedPaths({ a: 1 }, {}), [["a"]]);
 });
+
+test("which browsers stay headed is read by the browser broker when it starts a container, and by nothing else: it restarts that one service", () => {
+  assert.deepEqual(policyFor(["containerBrowser", "headed"]), { editable: true, capability: CAPABILITY.write });
+  const { restart, services } = classify([["containerBrowser", "headed"]]);
+  assert.equal(restart, "service");
+  assert.deepEqual(services, ["browser-broker"]);
+  assert.equal(classify([["containerBrowser", "memory"]]).restart, "render", "the rest of the block keeps its class");
+});

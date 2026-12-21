@@ -453,10 +453,12 @@ test("a failed outcome is a second row against the decision that allowed it", as
 function challengeRoute(t, { profile = "main", handoff, cooldownMs = 0 } = {}) {
   const audit = tempLog(t);
   const raised = [];
+  const counted = [];
   const route = createRoute({
     classify,
     matchedRules,
     audit,
+    challenges: { record: (p) => counted.push(p) },
     challengeCooldownMs: cooldownMs,
     challengeDeps: {
       profileForPort: async (port) => (port === 9391 ? profile : null),
@@ -467,7 +469,7 @@ function challengeRoute(t, { profile = "main", handoff, cooldownMs = 0 } = {}) {
       },
     },
   });
-  return { route, raised, audit };
+  return { route, raised, audit, counted };
 }
 
 test("a challenge raises the handoff for the profile behind the port, and tells the model to wait", async (t) => {
@@ -770,4 +772,26 @@ test("an open question can be told to the broker again with the time it has left
   assert.deepEqual(route.openHolds(), [{ profile: "acme", key: "toolu_1", kind: "approval", ttlMs: 50 * 60_000 }]);
   assert.deepEqual(route.chatDecision(answer("reject")), { ok: true });
   assert.deepEqual(route.openHolds(), [], "an answered question pins nothing");
+});
+
+test("each new wall is counted for its profile, a repeat while the handoff is open is not, and one nobody could be asked to take is", async (t) => {
+  const open = challengeRoute(t);
+  await open.route.challenge({ tool: "take_snapshot", signal: "marker:cloudflare", cdpPort: 9391 });
+  await open.route.challenge({ tool: "take_snapshot", signal: "marker:cloudflare", cdpPort: 9391 });
+  assert.deepEqual(open.counted, ["main"]);
+
+  const refused = challengeRoute(t, { handoff: () => ({ granted: false, reason: "another handoff is open" }) });
+  await refused.route.challenge({ tool: "take_snapshot", signal: "marker:recaptcha", cdpPort: 9391 });
+  assert.deepEqual(refused.counted, ["main"]);
+
+  const nobody = challengeRoute(t);
+  await nobody.route.challenge({ tool: "take_snapshot", signal: "marker:cloudflare", cdpPort: 9999 });
+  assert.deepEqual(nobody.counted, [], "no profile behind the port, nothing to count it for");
+});
+
+test("a page that keeps reporting a challenge while nobody can take it is one wall per cooldown window, not one per report", async (t) => {
+  const noOne = challengeRoute(t, { cooldownMs: 15 * 60 * 1000, handoff: () => ({ granted: false, reason: "another handoff is open" }) });
+  for (let i = 0; i < 20; i++) await noOne.route.challenge({ tool: "take_snapshot", signal: "marker:cloudflare", cdpPort: 9391 });
+  assert.deepEqual(noOne.counted, ["main"]);
+  assert.equal(noOne.raised.length, 20, "each report still asks, as before: only the counting is throttled");
 });

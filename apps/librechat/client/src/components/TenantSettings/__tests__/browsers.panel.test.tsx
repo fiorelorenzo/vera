@@ -123,6 +123,36 @@ describe('ProfilePanel owner', () => {
   });
 });
 
+describe('ProfilePanel headed', () => {
+  beforeEach(() => mockUpdate.mutate.mockReset());
+
+  it('stages the browser as headed from its checkbox, and saves nothing itself', () => {
+    const onToggle = jest.fn();
+    setup(profile(), { headed: { names: [], onToggle } });
+    const box = screen.getByRole('checkbox', {
+      name: 'Keep this browser headed',
+    }) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    fireEvent.click(box);
+    expect(onToggle).toHaveBeenCalledWith('seaview', true);
+    expect(mockUpdate.mutate).not.toHaveBeenCalled();
+  });
+
+  it('shows the browsers the file (or the bar) lists as ticked, and stages taking one out', () => {
+    const onToggle = jest.fn();
+    setup(profile(), { headed: { names: ['seaview'], onToggle } });
+    const box = screen.getByRole('checkbox', { name: 'Keep this browser headed' });
+    expect((box as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(box);
+    expect(onToggle).toHaveBeenCalledWith('seaview', false);
+  });
+
+  it('offers no switch where nothing can be staged (no bar, or no settings.write)', () => {
+    setup(profile());
+    expect(screen.queryByRole('checkbox', { name: 'Keep this browser headed' })).toBeNull();
+  });
+});
+
 describe('ProfilePanel voices', () => {
   beforeEach(() => mockUpdate.mutate.mockReset());
 

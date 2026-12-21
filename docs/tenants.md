@@ -415,6 +415,7 @@ containerBrowser:                    # required with features.browser, refused w
   created: { egress: [], portFrom: 8940, portTo: 8960 }                 # what a profile made in Settings is given
   # image, prefix, runtime (for example runsc), memory (2g), pidsLimit (512), cpus: optional
   # idleMinutes: minutes without a browser call before the broker stops a profile (default 15); the next call starts it again
+  # headed: [chat]   profiles whose Chrome stays headed instead of the headless shell, for a site that challenges it too often (docs/servers/browser-container.md, "Headed profiles"); Settings, Browsers sets it
 ```
 
 `containerBrowser.voices` has one entry per browser, named after a voice id or the profile a browser mount drives (its `identity`); the mount names the same port. `egress` lists the only hosts the browser may reach (`host`, `*.suffix`, optionally `:port`) or `public` for any host on the public internet, never a private or loopback address.

@@ -29,11 +29,17 @@ export const MONGO_URI = "mongodb://127.0.0.1:27018/LibreChat";
 /** The environment of a service that reads the database: where its password file is (the copy it was given); nothing when the tenant has no database password (a devbox). */
 const mongoEnv = (v) => (v.mongoPasswordFile ? { MONGO_PASSWORD_FILE: v.mongoPasswordFile } : {});
 
+/**
+ * Where the escalation service counts the bot challenges each browser profile met and where the Settings service reads them (`escalation/challenge-count.mjs`). One explicit path for both: their
+ * homes differ in the compose deployment (the services' and the administrator's), so a path derived from each one's own HOME would never meet. compose.yml spells the same path.
+ */
+export const challengeLogOf = (home) => `${home}/.local/state/agent-escalation/browser-challenges.jsonl`;
+
 const TMP = (v, home) => ({ TMPDIR: `${home}/.cache/tmp` });
 
 /** @type {Record<string, ServiceDef>} */
 export const SERVICES = {
-  escalation: { image: "services", script: "src/services/escalation/server.mjs", push: true },
+  escalation: { image: "services", script: "src/services/escalation/server.mjs", push: true, env: (v, home) => ({ BROWSER_CHALLENGE_LOG: challengeLogOf(home) }) },
   "browser-broker": { image: "services", script: "src/services/browser-broker/profile-broker.mjs", env: (v) => ({ VERA_TENANT: v.tenant }), docker: true },
   // The request-only services listen on a backend port of their own (`lazy-services.mjs`): the address their clients use is the activator's, which starts them on the first request. The panel's service
   // checks the Host header of every request against the address its clients use (`BROWSER_LIVE_PORT`), so it is told that one and where to listen.
@@ -94,7 +100,7 @@ export const SERVICES = {
     image: "services",
     script: "src/services/settings/service.mjs",
     args: (v) => ["--port", String(v.ports.settings)],
-    env: (v, home) => ({ VERA_STATE_DIR: `${home}/.local/state/vera/${v.tenant}`, ...TMP(v, home) }),
+    env: (v, home) => ({ VERA_STATE_DIR: `${home}/.local/state/vera/${v.tenant}`, BROWSER_CHALLENGE_LOG: challengeLogOf(home), ...TMP(v, home) }),
   },
   // The secrets broker: the one process that opens the value of a machine key and hands it out as a short-lived lease. Its own state (the ledger of leases, its audit chain) is under the services' home;
   // the vault key, the credentials and the tenant are mounted read-only (compose.yml). It listens on the host's loopback for the Settings service and dispatch, which hold its key.

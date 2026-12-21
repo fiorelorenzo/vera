@@ -93,6 +93,9 @@ export const ContainerBrowserSchema = z
     // Minutes without a call after which the broker stops a running profile; the next call wakes it.
     idleMinutes: z.number().int().min(1).default(15),
     voices: z.record(ident("a voice name"), VoiceBrowserSchema),
+    // The profiles whose Chrome stays headed (a window on the container's display, the headless shell never started), by profile name: a voice's, the profile a browser mount drives, or one made
+    // from Settings. A site that keeps challenging a headless browser is the reason to add a profile here; Settings, Browsers shows how often each profile met a challenge and writes this list.
+    headed: z.array(ident("a profile name")).default([]),
     // Optional: absent, a made profile still works, on the default ports and with nothing reachable.
     created: CreatedBrowserSchema.optional(),
   })
@@ -109,6 +112,11 @@ export const ContainerBrowserSchema = z
       }
       seen.set(v.port, name);
     }
+    const listed = new Set();
+    cfg.headed.forEach((name, i) => {
+      if (listed.has(name)) ctx.addIssue({ code: "custom", path: ["headed", i], message: `"${name}" is listed twice` });
+      listed.add(name);
+    });
     const { portFrom, portTo } = createdOf(cfg);
     for (const [name, v] of Object.entries(cfg.voices)) {
       if (cfg.created && v.port >= portFrom && v.port <= portTo) {
@@ -116,6 +124,9 @@ export const ContainerBrowserSchema = z
       }
     }
   });
+
+/** Whether `name` is a profile that stays headed (`containerBrowser.headed`). */
+export const isHeaded = (config, name) => (config.headed ?? []).includes(name);
 
 /** The hosts and the port range of a profile made from Settings, defaults filled in. */
 export function createdOf(config) {

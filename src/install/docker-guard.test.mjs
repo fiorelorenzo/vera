@@ -91,6 +91,16 @@ test("the sidecar's mode is the one word the harness sets, `public`: any other m
   for (const mode of ["EGRESS_MODE=off", "EGRESS_MODE=public ", "EGRESS_MODE=", "EGRESS_MODE=publicly"]) assert.equal(sidecar(mode).allow, false, mode);
 });
 
+test("a browser container may carry BROWSER_HEADED=1 and no other value of it", () => {
+  const withEnv = (entry) => {
+    const body = clone(BROWSER.body);
+    body.Env = [...body.Env, entry];
+    return create(NAME, body);
+  };
+  assert.equal(withEnv("BROWSER_HEADED=1").allow, true);
+  for (const entry of ["BROWSER_HEADED=0", "BROWSER_HEADED=", "BROWSER_HEADED=1 ", "BROWSER_HEADED=true", "BROWSER_HEADLESS=1"]) assert.equal(withEnv(entry).allow, false, entry);
+});
+
 test("names outside this tenant's prefix are never allowed, for any object or verb", () => {
   for (const [method, path] of [
     ["GET", "/containers/vera-librechat/json"],

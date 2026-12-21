@@ -50,6 +50,9 @@ const MAX_VOICES = 50;
 // eslint-disable-next-line no-control-regex
 const oneLine = (value, max) => String(value ?? "").replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, max);
 
+/** The profiles of the tenant file that stay headed. */
+const headedList = (tenant) => tenant?.containerBrowser?.headed ?? [];
+
 /** The ids of the voices whose `servers` list names `server`, among the ones `email` may use (a voice of another person is not theirs to see). */
 const voicesOf = (tenant, server, email) => (tenant?.voices ?? []).filter((voice) => (voice.servers ?? []).includes(server) && canUseVoice(tenant, email, voice.id)).map((voice) => String(voice.id));
 
@@ -131,12 +134,13 @@ const portOf = (cdpUrl) => {
  *   can: (tenant: object|null, email: string|null, capability: string) => boolean,
  *   adapterFor: (tenant: object) => import("../../browsers/profiles.mjs").BrowserProfiles | Promise<import("../../browsers/profiles.mjs").BrowserProfiles>,
  *   now?: () => Date,
+ *   challengeCounts?: () => Record<string, number>,
  *   logos?: { site: (host: string) => Promise<{ type: string, bytes: Buffer } | null> },
  *   log?: (entry: object) => void,
- * }} options `file` is where the records of what this service made and imported are kept (`browser-profiles.json`). `logos` is where a site's
+ * }} options `file` is where the records of what this service made and imported are kept (`browser-profiles.json`). `challengeCounts` answers how many bot challenges each profile met in the last 7 days (`{ <profile>: <n> }`, `../escalation/challenge-count.mjs`); without it every profile has none. `logos` is where a site's
  *   logo is fetched (`../../render/logos.mjs`); without it no profile has any.
  */
-export function createBrowsers({ file, audit, tenantNow, can, adapterFor, current, change, logos = { site: async () => null }, now = () => new Date(), log = () => {} }) {
+export function createBrowsers({ file, audit, tenantNow, can, adapterFor, current, change, challengeCounts = () => ({}), logos = { site: async () => null }, now = () => new Date(), log = () => {} }) {
   const lock = new Mutex();
   let timer = null;
 
@@ -201,7 +205,7 @@ export function createBrowsers({ file, audit, tenantNow, can, adapterFor, curren
     return { enabled: true, owned, all };
   }
 
-  function view(tenant, caller, entry) {
+  function view(tenant, caller, entry, challenges = challengeCounts()) {
     const { info, mount, mounted, createdHere, owner, record } = entry;
     const last = Array.isArray(record?.imports) && record.imports.length > 0 ? record.imports.at(-1) : null;
     return {
@@ -214,6 +218,9 @@ export function createBrowsers({ file, audit, tenantNow, can, adapterFor, curren
       voices: mount ? voicesOf(tenant, mount.server, caller.email) : [],
       createdHere,
       kind: createdHere ? "made" : "operator",
+      // Whether its Chrome stays headed (`containerBrowser.headed`), and how many bot challenges it met in the last 7 days: the reason to set it.
+      headed: headedList(tenant).includes(info.name),
+      challenges7d: Number(challenges?.[info.name]) || 0,
       purpose: typeof record?.purpose === "string" && record.purpose !== "" ? record.purpose : null,
       // The name a person gave it, or null; `mountLabel` is the panel's name for the connector that drives it, which the list falls back to. The id never changes.
       label: typeof record?.label === "string" && record.label !== "" ? record.label : null,
@@ -249,7 +256,8 @@ export function createBrowsers({ file, audit, tenantNow, can, adapterFor, curren
     }
     const snap = await snapshot(tenant, await adapterFor(tenant));
     if (!snap.enabled) return { enabled: false, reason: snap.reason, canCreate: false, profiles: [] };
-    const profiles = snap.owned.map((entry) => view(tenant, caller, entry)).filter((p) => p.canManage && (!own || p.mine));
+    const challenges = challengeCounts();
+    const profiles = snap.owned.map((entry) => view(tenant, caller, entry, challenges)).filter((p) => p.canManage && (!own || p.mine));
     return { enabled: true, canCreate: mayCreate({ tenant, can, email }), profiles };
   }
 

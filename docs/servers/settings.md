@@ -410,7 +410,7 @@ every `/v1` call.
 | `POST /v1/lease-approvals/:id/withdraw` | `{ approval }`: ends it and the leases lent under it; its giver, or `secrets.write` for a key the caller may see |
 | `GET /v1/browsers` | `{ enabled, reason?, profiles[] }`: the browser profiles of the tenant the caller may manage (see "Browser profiles and cookie import") |
 | `POST /v1/browsers` | `{ name, purpose?, owner? }` makes an empty profile for `owner` (a person of the installation; default the caller); 201 with the profile |
-| `PATCH /v1/browsers/:name` | `{ owner?, voices?, purpose?, label? }`: who has the profile, which voices use it, what it is for and its display name ("Who has a browser profile and which voices use it"); `{ profile, change }`, where `change` is `{ commit, job }` when the tenant file changed and null otherwise. A body of `label` alone is the display name and answers `{ profile }` |
+| `PATCH /v1/browsers/:name` | `{ owner?, voices?, purpose?, label? }`: who has the profile, which voices use it,  what it is for and its display name ("Who has a browser profile and which voices use it"); `{ profile, change }`, where `change` is `{ commit, job }` when the tenant file changed and null otherwise. A body of `label` alone is the display name and answers `{ profile }` |
 | `POST /v1/browsers/:name/accounts/confirm` | `{ host, account? }` a site the person says they are signed in to and the browser could not show: kept in the profile's record as a note, `{ profile }` back; 422 `bad_site` for a host that is not a site |
 | `POST /v1/browsers/:name/accounts` | reads the profile's browser now for what it is signed in to (never starts it): `{ checked, profile }`; `checked` is false for a profile that is not running |
 | `DELETE /v1/browsers/:name` | removes a profile made here, with its data: `{ name, removed: true }`; 409 `mounted` (a connector names it), `operators` (the tenant file's), `profile_busy` (a person is in it) |
@@ -653,7 +653,7 @@ reachable: asking for it is a 404, the same answer as for one that does not exis
 profiles they may manage.
 
 **`GET /v1/browsers`** (needs `settings.read`) answers `{ enabled, reason?, canCreate, profiles: [{ name, kind, owner, mine, purpose, voices, state, mounted,
-createdHere, accounts, sites, accountsCheckedAt, imported, canManage }] }`. `state` is `up`, `down` or `signing-in` (a person is in the profile: a login or
+createdHere, headed, challenges7d, accounts, sites, accountsCheckedAt, imported, canManage }] }`. `headed` is whether the profile is in `containerBrowser.headed` (its Chrome stays headed), `challenges7d` how many bot challenges it met in the last 7 days ("A profile that keeps meeting challenges", below). `state` is `up`, `down` or `signing-in` (a person is in the profile: a login or
 a handoff holds it). `accounts` is what the profile is signed in to, in words: first what was detected from the
 browser (`source: "detected"`; a site the product cannot name has `unknown: true` and its host as `label`; "What a profile is signed in to", below), then what the
 profile's own list names that detection did not find (`["Google (name@example.com)", "AWS"]`), made by
@@ -736,6 +736,8 @@ made) or **not signed in**. It never says "signed in" from cookies alone: a site
 `{ host, account? }` in the record (`confirmed`, at most 40; the account is a line of at most 80 characters) and shows in `accounts[]` as `source: "confirmed"`, listed after the detected ones and
 not repeated for a site whose account was detected. The person is never blocked from finishing. Cancelling after the profile was made by the wizard offers `DELETE /v1/browsers/:name`; a browser
 the wizard was only opened on (from a row's Sign in) is never offered for removal. The audit trail has `browser.confirm`, with whether an account was named and never the account.
+
+**A profile that keeps meeting challenges.** Every profile runs `chrome-headless-shell`, which sites behind Cloudflare, Turnstile or a Google login may challenge more often than a headed Chrome (`docs/servers/browser-container.md`, "Headed profiles"). The browser guard already recognises a bot challenge in a read result and asks the escalation service for a handoff; the service counts each new wall per profile (`src/services/escalation/challenge-count.mjs`: a detection while that profile's handoff is open or cooling down is the same wall and is not counted again; a file of one JSON line per detection, `BROWSER_CHALLENGE_LOG` or `~/.local/state/agent-escalation/browser-challenges.jsonl`, cut to the last 7 days when it grows past 64 KiB). `challenges7d` is the count of the last 7 days, and Settings, Browsers shows it beside each profile. The switch that keeps the profile headed is a staged edit of `containerBrowser.headed` in the one bar (`settings.write`; the field's restart class is `service`, restarting only `browser-broker`, and the bar says so), not a call of this service: it is the same change any field of the tenant file makes. The Connections page, which has no bar, does not offer it. A person without `settings.write` sees the count and not the switch.
 
 **Who has a browser profile and which voices use it.** `PATCH /v1/browsers/:name` takes `{ owner?, voices?, purpose?, label? }` and, for a caller who may manage the profile (`settings.write`, or `browser.use` on one's own), does what each field says:
 

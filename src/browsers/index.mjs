@@ -21,7 +21,7 @@ import { PROFILE_NAME, ProfileBusyError, ProfileExistsError, ProfileNameError, P
 import { injectCookiesVia } from "./cookie-inject.mjs";
 import { closePagesVia } from "./page-close.mjs";
 import { readSessionVia } from "./session-read.mjs";
-import { namesFor, isIdent, createdOf, MAX_DNS_LABEL } from "./config.mjs";
+import { namesFor, isIdent, createdOf, isHeaded, MAX_DNS_LABEL } from "./config.mjs";
 import { cookieProblem } from "./cookies.mjs";
 import { buildProxyRunArgs, buildRunArgs, createDocker, CREATED_LABEL, DockerError, labelsFor, OWNER_LABEL, PORT_LABEL, PROFILE_LABEL, PROXY_PORT, PURPOSE_LABEL, SPEC_LABEL, specOf, TENANT_LABEL } from "./docker.mjs";
 import { deriveToken, tokenDigest } from "./token.mjs";
@@ -228,7 +228,7 @@ export function createBrowserProfiles({
       }),
     });
 
-    const runArgs = buildRunArgs({ names, labels, config, network: names.network, proxyServer: `http://${names.proxy}:${PROXY_PORT}` });
+    const runArgs = buildRunArgs({ names, labels, config, network: names.network, proxyServer: `http://${names.proxy}:${PROXY_PORT}`, headed: isHeaded(config, name) });
     const spec = specOf({ args: runArgs, imageId, credentialDigest: tokenDigest(token) });
     // A replaced sidecar may come back at another address on the internal network, and Chrome
     // keeps the address it resolved for its proxy, so the browser is recreated with it. The

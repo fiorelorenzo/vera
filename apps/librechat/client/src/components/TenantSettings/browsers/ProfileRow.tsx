@@ -76,6 +76,10 @@ export function ProfileRow({
         {profile.purpose ? (
           <p className="text-text-secondary mt-0.5 text-xs break-words">{profile.purpose}</p>
         ) : null}
+        <p className="text-text-secondary mt-0.5 text-xs break-words">
+          {localize('com_tenant_settings_browsers_challenges', { n: profile.challenges7d ?? 0 })}
+          {profile.headed ? ` · ${localize('com_tenant_settings_browsers_headed_badge')}` : ''}
+        </p>
       </Cell>
       {owner === undefined ? null : (
         <Cell label={localize('com_tenant_settings_browsers_owner')}>

@@ -29,6 +29,11 @@ type Props = {
   voices: VoiceOption[];
   /** The apply job of a change to the voices: the shell shows its status. */
   onJob: (id: string) => void;
+  /**
+   * Whether the browser stays headed, as a staged edit of the tenant file (the Settings bar names the restart): the names now listed, with what is staged in them, and the
+   * change. Absent where there is no bar (the Connections page) or the person may not change settings: the switch is not offered.
+   */
+  headed?: { names: string[]; onToggle: (name: string, headed: boolean) => void };
   onImport: () => void;
   onRefresh: () => void;
   onRename: () => void;
@@ -59,6 +64,7 @@ export function ProfilePanel({
   me,
   voices,
   onJob,
+  headed,
   onImport,
   onRefresh,
   onRename,
@@ -206,6 +212,29 @@ export function ProfilePanel({
             </p>
           ) : null}
         </div>
+
+        {headed ? (
+          <div className="min-w-0">
+            <p className="text-sm font-medium">
+              {localize('com_tenant_settings_browsers_headed_title')}
+            </p>
+            <label className="flex min-h-11 cursor-pointer items-center gap-2.5 py-1.5">
+              <input
+                type="checkbox"
+                className="h-5 w-5 shrink-0"
+                data-testid={`${id}-headed`}
+                checked={headed.names.includes(profile.name)}
+                onChange={(event) => headed.onToggle(profile.name, event.target.checked)}
+              />
+              <span className="text-sm">
+                {localize('com_tenant_settings_browsers_headed_label')}
+              </span>
+            </label>
+            <p className="text-text-secondary text-xs">
+              {localize('com_tenant_settings_browsers_headed_help')}
+            </p>
+          </div>
+        ) : null}
 
         {failure ? (
           <Callout tone="error" role="alert" icon>

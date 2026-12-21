@@ -255,3 +255,43 @@ test("handoff after handoff keeps the same tabs: a headed session is never resto
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
+
+test("a profile that stays headed starts with a display and a headed Chrome, and neither a handoff nor its end takes them away", { skip, timeout: 90_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "runtime-headed-"));
+  const cdpPort = await freePort();
+  const displayNo = 30 + (process.pid % 20);
+  let fatal = null;
+  const runtime = createRuntime({
+    profileDir: dir,
+    cdpPort,
+    display: `:${displayNo}`,
+    vncPort: await freePort(),
+    geometry: "800x600",
+    headlessCommand: shell || chromeBin,
+    headlessFlags: shell ? [] : ["--headless=new"],
+    headedCommand: chromeBin,
+    alwaysHeaded: true,
+    wmConfig: new URL("./openbox-rc.xml", import.meta.url).pathname,
+    onFatal: (code) => (fatal = code),
+  });
+  const cdp = createCdp(`http://127.0.0.1:${cdpPort}`);
+  const socket = `/tmp/.X11-unix/X${displayNo}`;
+  try {
+    await runtime.start("about:blank");
+    assert.equal(runtime.mode(), "headed");
+    assert.equal(existsSync(socket), true, "the display is there from the start");
+    assert.doesNotMatch((await cdp.get("/json/version"))["User-Agent"], /HeadlessChrome/);
+    const pid = (await cdp.get("/json/version")).webSocketDebuggerUrl;
+
+    await runtime.toScreen({});
+    assert.equal(runtime.mode(), "headed");
+    await runtime.toHeadless();
+    assert.equal(runtime.mode(), "headed", "ending a handoff does not send a headed profile back to the shell");
+    assert.equal(existsSync(socket), true);
+    assert.equal((await cdp.get("/json/version")).webSocketDebuggerUrl, pid, "the same browser, not a swap");
+    assert.equal(fatal, null);
+  } finally {
+    await runtime.stop();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

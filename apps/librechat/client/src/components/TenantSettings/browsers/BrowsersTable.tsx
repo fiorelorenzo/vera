@@ -32,6 +32,8 @@ type Props = {
   /** The signed-in person's address. */
   me?: string;
   onJob: (id: string) => void;
+  /** The headed switch of each panel, staged in the bar (`ProfilePanel`); absent where there is no bar. */
+  headed?: { names: string[]; onToggle: (name: string, headed: boolean) => void };
 };
 
 /**
@@ -48,6 +50,7 @@ export function BrowsersTable({
   voiceNames,
   me,
   onJob,
+  headed,
 }: Props) {
   const localize = useLocalize();
   const [, setParams] = useSearchParams();
@@ -140,6 +143,7 @@ export function BrowsersTable({
                 me={me}
                 voices={voices}
                 onJob={onJob}
+                headed={headed}
                 onImport={() => setDialog({ kind: 'import', name: p.name })}
                 onRefresh={() => refreshAccounts.mutate({ name: p.name })}
                 onRename={() => setDialog({ kind: 'rename', name: p.name })}

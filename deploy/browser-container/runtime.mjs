@@ -44,6 +44,7 @@ export function tabsOf(list, activity = new Map()) {
  * @param {number} opts.vncPort
  * @param {string} opts.geometry          e.g. `1280x800`
  * @param {string} opts.headlessCommand   the headless shell
+ * @param {boolean} [opts.alwaysHeaded]   a profile that stays headed (`BROWSER_HEADED=1`): the display and the headed Chrome come up with the container and no swap ever takes them away
  * @param {string[]} [opts.headlessFlags] what the command needs to run without a window (none for chrome-headless-shell)
  * @param {string} opts.headedCommand     full Chrome
  * @param {string} [opts.xvncCommand]
@@ -54,7 +55,7 @@ export function tabsOf(list, activity = new Map()) {
  * @param {(code: number) => void} opts.onFatal
  * @param {(line: string) => void} [opts.log]
  */
-export function createRuntime({ profileDir, cdpPort, display, vncPort, geometry, headlessCommand, headlessFlags = [], headedCommand, xvncCommand = "Xtigervnc", wmCommand = "openbox", wmConfig, proxyServer, beforeSwap = () => {}, onFatal, log = () => {} }) {
+export function createRuntime({ profileDir, cdpPort, display, vncPort, geometry, headlessCommand, headlessFlags = [], headedCommand, alwaysHeaded = false, xvncCommand = "Xtigervnc", wmCommand = "openbox", wmConfig, proxyServer, beforeSwap = () => {}, onFatal, log = () => {} }) {
   const cdp = createCdp(`http://127.0.0.1:${cdpPort}`);
   const sockets = `/tmp/.X11-unix/X${display.slice(1)}`;
   let mode = "stopped"; // "headless" | "headed" | "stopped"
@@ -346,8 +347,14 @@ export function createRuntime({ profileDir, cdpPort, display, vncPort, geometry,
       return list.map((t, i) => ({ t, i })).sort((a, b) => (activity.get(b.t.id) ?? 0) - (activity.get(a.t.id) ?? 0) || a.i - b.i).map(({ t }) => t);
     },
 
-    /** The first start: headless, on `front` (a profile's browser opens on a blank page). */
+    /** The first start: headless, on `front` (a profile's browser opens on a blank page); a profile that stays headed starts its display and a headed Chrome instead. */
     start: (front = "about:blank") => serial(async () => {
+      if (alwaysHeaded) {
+        await startDisplay();
+        await startChrome(true, front);
+        mode = "headed";
+        return;
+      }
       await startChrome(false, front);
       mode = "headless";
     }),
@@ -383,9 +390,9 @@ export function createRuntime({ profileDir, cdpPort, display, vncPort, geometry,
       return navigated === undefined ? {} : { navigated };
     }),
 
-    /** Takes the screen away: the headless shell again, on the page the person was on. */
+    /** Takes the screen away: the headless shell again, on the page the person was on. A profile that stays headed keeps it. */
     toHeadless: () => serial(async () => {
-      if (mode !== "headed") return;
+      if (mode !== "headed" || alwaysHeaded) return;
       await swap("headless", async (t0, captured) => {
         const [open, cookies] = await Promise.all([tabs(), sessionCookies()]);
         Object.assign(captured, { tabs: open, cookies });

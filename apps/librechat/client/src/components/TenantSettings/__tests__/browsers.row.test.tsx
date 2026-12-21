@@ -146,4 +146,16 @@ describe('ProfileRow', () => {
     expect(screen.getByText('Calendars of the clinic')).toBeTruthy();
     expect(container.textContent).not.toContain('agents-mcp');
   });
+
+  it('shows how many bot challenges the profile met in the last 7 days, and that it stays headed', () => {
+    const { container } = setup({ ...profile(), challenges7d: 4, headed: true });
+    expect(container.textContent).toContain('Bot challenges, last 7 days: 4');
+    expect(container.textContent).toContain('Headed');
+  });
+
+  it('shows none as 0, and says nothing about headed for a headless profile', () => {
+    const { container } = setup(profile());
+    expect(container.textContent).toContain('Bot challenges, last 7 days: 0');
+    expect(container.textContent).not.toContain('Headed');
+  });
 });
