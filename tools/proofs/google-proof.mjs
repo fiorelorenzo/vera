@@ -266,7 +266,7 @@ let dockerGid = "0";
 /** A command in a container of the services image with the installation's root and the proof's directory, on the dind's own network, as `install.sh` starts the installer. */
 async function inInstall(command, { echo = true, user = "1000:1000", docker: withDocker = false, extra = [] } = {}) {
   const args = ["docker", "run", "--rm", "--network", "host", "--user", user, ...(withDocker ? ["--group-add", dockerGid, "-v", "/var/run/docker.sock:/var/run/docker.sock"] : []),
-    "-v", `${ROOT}:${ROOT}`, "-v", "/root/proof:/proof", "-v", "/root/proof/code:/opt/vera/tools/proofs/google-proof:ro",
+    "-v", `${ROOT}:${ROOT}`, "-v", "/root/proof:/proof", "-v", "/root/proof/code:/opt/vera/tools/proofs:ro",
     "-e", `HOME=${ROOT}/admin`, "-e", `VERA_SVC_HOME=${ROOT}/home`, "-e", `VERA_ROOT=${ROOT}`, "-e", `VERA_REPO_ROOT=${ROOT}/product`, "-e", "NODE_EXTRA_CA_CERTS=/proof/ca/ca.crt", ...extra,
     servicesImage, ...command];
   return dx(args, { echo });
@@ -334,8 +334,9 @@ async function startStub(pki) {
 async function install(headImage) {
   heading("4. install.sh from zero on the compose profile, trimmed to dispatch and Settings (no memory), with three people and one Google account added by hand");
   await docker(["cp", join(REPO, "deploy/install/install.sh"), `${name}:/root/install.sh`], { must: true });
-  // The proof's own code, mounted over the image's copy of its directory: what runs inside the installation is this checkout's, whatever the image was built from.
-  await copyInto(join(REPO, "tools/proofs/google-proof"), "/root/proof/code");
+  // The proofs' code, all of `tools/proofs`, mounted at the same place in the installation's container: the image carries no `tools/`, and the steps import their siblings (`connector-proof/tenant-edit.mjs`,
+  // which takes the trimming from `sync-proof/tenant-edit.mjs`), so what runs inside the installation is this checkout's, whatever the image was built from.
+  await copyInto(join(REPO, "tools/proofs"), "/root/proof/code");
   await dx(["chmod", "-R", "a+rX", "/root/proof"], { must: true });
   await dx(["sh", "-c", "umask 022; mkdir -p /root/secrets"], { must: true });
   await dx(["sh", "-c", "umask 022; cat > /root/secrets/admin-password"], { input: `proof-${randomBytes(9).toString("hex")}\n`, must: true });
@@ -607,7 +608,7 @@ async function main() {
     state.stubOffset = (await stubLog()).length;
     await dx(["rm", "-rf", "/root/proof/code"], { must: true });
     await dx(["mkdir", "-p", "/root/proof/code"], { must: true });
-    await copyInto(join(REPO, "tools/proofs/google-proof"), "/root/proof/code");
+    await copyInto(join(REPO, "tools/proofs"), "/root/proof/code");
     await dx(["chmod", "-R", "a+rX", "/root/proof"], { must: true });
     out(`attached to ${name}; the stand-in's log holds ${state.stubOffset} entries already`);
   } else {
