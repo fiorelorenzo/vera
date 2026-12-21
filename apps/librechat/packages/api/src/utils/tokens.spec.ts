@@ -415,6 +415,20 @@ describe('Sonnet 5.5 token limits', () => {
   });
 });
 
+describe('Opus 5.6 and Sonnet 5.6 token limits', () => {
+  it.each([
+    'claude-opus-5-6',
+    'claude-opus-5.6',
+    'global.anthropic.claude-opus-5-6',
+    'claude-sonnet-5-6',
+    'claude-sonnet-5.6',
+    'global.anthropic.claude-sonnet-5-6',
+  ])('resolves %s to a 1M context', (model) => {
+    expect(getModelMaxTokens(model)).toBe(1000000);
+    expect(getModelMaxTokens(model, EModelEndpoint.anthropic)).toBe(1000000);
+  });
+});
+
 describe.each(['gpt-6-sol', 'gpt-6.1-terra', 'gpt-6-luna'])('%s token limits', (model) => {
   it('resolves exact, snapshot, and provider-prefixed IDs', () => {
     for (const name of [model, `${model}-2026-09-22`, `openai/${model}`]) {
