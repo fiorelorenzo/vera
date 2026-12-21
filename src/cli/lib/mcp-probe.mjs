@@ -42,15 +42,12 @@ async function rpc(url, headers, body, sessionId, { timeoutMs = PROBE_TIMEOUT_MS
 }
 
 /**
- * `initialize`, then one `tools/call` of `healthcheck.tool` with `healthcheck.args`. `headers`
- * carries whatever the server's own auth needs (e.g. `{ Authorization: "Bearer <value>" }`);
- * this never logs `headers` or any value read from them, only the pass/fail verdict and a
- * reason built from the server's own JSON-RPC response.
+ * `initialize`, then one `tools/call` of `tool` with `args`, and the whole answer. `headers` carries whatever the server's own auth needs (e.g. `{ Authorization: "Bearer <value>" }`);
+ * nothing read from it is ever returned.
  *
- * @param {{ url: string, headers: Record<string, string>, healthcheck: { tool: string, args: object }, timeoutMs?: number }} target
- * @returns {Promise<{ pass: boolean, reason: string }>}
+ * @returns {Promise<{ ok: true, isError: boolean, text: string | undefined } | { ok: false, reason: string }>} `ok: false` is a failure of the exchange, `isError` the server's own refusal.
  */
-export async function probeHealthcheck({ url, headers, healthcheck, timeoutMs }) {
+export async function callTool({ url, headers, tool, args, timeoutMs }) {
   let hello;
   try {
     hello = await rpc(url, headers, {
@@ -60,10 +57,10 @@ export async function probeHealthcheck({ url, headers, healthcheck, timeoutMs })
       params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "vera-doctor", version: "1" } },
     }, undefined, { timeoutMs });
   } catch (err) {
-    return { pass: false, reason: `initialize: ${err.message}` };
+    return { ok: false, reason: `initialize: ${err.message}` };
   }
   if (hello.json.error) {
-    return { pass: false, reason: `initialize: ${hello.json.error.message ?? JSON.stringify(hello.json.error)}` };
+    return { ok: false, reason: `initialize: ${hello.json.error.message ?? JSON.stringify(hello.json.error)}` };
   }
 
   // Best-effort: some servers answer this notification with an empty body, which is not valid
@@ -72,24 +69,28 @@ export async function probeHealthcheck({ url, headers, healthcheck, timeoutMs })
 
   let call;
   try {
-    call = await rpc(
-      url,
-      headers,
-      { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: healthcheck.tool, arguments: healthcheck.args } },
-      hello.sessionId,
-      { timeoutMs },
-    );
+    call = await rpc(url, headers, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: tool, arguments: args } }, hello.sessionId, { timeoutMs });
   } catch (err) {
-    return { pass: false, reason: `tools/call: ${err.message}` };
+    return { ok: false, reason: `tools/call: ${err.message}` };
   }
   if (call.json.error) {
-    return { pass: false, reason: `tools/call: ${call.json.error.message ?? JSON.stringify(call.json.error)}` };
+    return { ok: false, reason: `tools/call: ${call.json.error.message ?? JSON.stringify(call.json.error)}` };
   }
-  if (!call.json.result) return { pass: false, reason: "tools/call: no result in the response" };
-  if (call.json.result.isError) {
-    const detail = call.json.result.content?.[0]?.text;
-    return { pass: false, reason: `tools/call: the server reported an error${detail ? `: ${String(detail).slice(0, 160)}` : ""}` };
-  }
+  if (!call.json.result) return { ok: false, reason: "tools/call: no result in the response" };
+  return { ok: true, isError: Boolean(call.json.result.isError), text: call.json.result.content?.[0]?.text };
+}
+
+/**
+ * `initialize`, then one `tools/call` of `healthcheck.tool` with `healthcheck.args`. This never logs `headers`
+ * or any value read from them, only the pass/fail verdict and a reason built from the server's own JSON-RPC response.
+ *
+ * @param {{ url: string, headers: Record<string, string>, healthcheck: { tool: string, args: object }, timeoutMs?: number }} target
+ * @returns {Promise<{ pass: boolean, reason: string }>}
+ */
+export async function probeHealthcheck({ url, headers, healthcheck, timeoutMs }) {
+  const called = await callTool({ url, headers, tool: healthcheck.tool, args: healthcheck.args, timeoutMs });
+  if (!called.ok) return { pass: false, reason: called.reason };
+  if (called.isError) return { pass: false, reason: `tools/call: the server reported an error${called.text ? `: ${String(called.text).slice(0, 160)}` : ""}` };
   return { pass: true, reason: "tools/call ok" };
 }
 
