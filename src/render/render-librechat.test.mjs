@@ -9,6 +9,7 @@ import { parse as parseYaml } from "yaml";
 import { WORKSPACE_OPTIONAL_WRITE_TOOLS, loadTenant } from "../tenant/tenant.mjs";
 import { useAnthropic, useBedrock, useVertex } from "../tenant/tenant-models.fixture.mjs";
 import { renderLibrechat } from "./render-librechat.mjs";
+import { sectionPermissions } from "../tenant/sections.mjs";
 import { agentToolKey } from "../shared/tool-cost.mjs";
 import { createTools } from "../services/watch/tools.mjs";
 import { createTools as createPagesTools } from "../services/pages/tools.mjs";
@@ -522,8 +523,8 @@ test("access.agents: central (the default) sets disableBuilder and keeps the age
   const tenant = fixtureTenant();
   assert.equal(tenant.access.agents, "central");
   const central = parseYaml(renderLibrechat(tenant));
-  // ADMIN's AGENTS.CREATE is what lets the sync write the voices: the builder is closed by `disableBuilder`, not by this bit.
-  assert.deepEqual(central.interface.agents, { use: true, create: true, share: false, public: false });
+  // The builder is closed by `disableBuilder` and the role documents; the interface names no `create`, so a head start does not give it back (see the test on the role sync below).
+  assert.deepEqual(central.interface.agents, { use: true, share: false, public: false });
   assert.equal(central.interface.marketplace.use, false);
   assert.equal(central.endpoints.agents.disableBuilder, true, "the rail reads this beside the section list");
   const personal = structuredClone(tenant);
@@ -765,4 +766,57 @@ test("only the group memory mount carries `groupMemory`, which the approval card
 
 test("a group memory server renders the url as the tenant wrote it", () => {
   assert.equal(parseYaml(renderLibrechat(fixtureTenant())).mcpServers["team-memory"].url, "http://127.0.0.1:8333/mcp/team-homebase/");
+});
+
+// What the head writes into the USER and ADMIN documents at every start from `interface` (`updateInterfacePermissions`, `packages/api/src/app/permissions.ts`): a permission type
+// is written only when the config names it (`hasExplicitConfig`), and AGENTS and SCHEDULES write their CREATE only when the object has the key. `schedules` counts only when
+// it names `use` or `create`; its boolean form is the runtime stop. This is that rule for the bits `sync-roles` also owns.
+function bitsTheHeadStartWrites(config) {
+  const out = {};
+  const put = (type, bit, value) => { if (value !== undefined) (out[type] ??= {})[bit] = value; };
+  const flag = (value) => (typeof value === "boolean" ? value : value?.use);
+  if (config.agents !== undefined) {
+    put("AGENTS", "USE", flag(config.agents));
+    if (typeof config.agents === "object" && "create" in config.agents) put("AGENTS", "CREATE", config.agents.create);
+  }
+  if (config.mcpServers !== undefined) put("MCP_SERVERS", "USE", flag(config.mcpServers));
+  if (config.skills !== undefined) put("SKILLS", "USE", flag(config.skills));
+  if (config.webSearch !== undefined) put("WEB_SEARCH", "USE", config.webSearch);
+  if (config.memories !== undefined) put("MEMORIES", "USE", config.memories);
+  if (config.sharedLinks !== undefined) put("SHARED_LINKS", "CREATE", typeof config.sharedLinks === "object" ? config.sharedLinks.create : config.sharedLinks);
+  if (config.peoplePicker !== undefined) {
+    put("PEOPLE_PICKER", "VIEW_USERS", config.peoplePicker.users);
+    put("PEOPLE_PICKER", "VIEW_ROLES", config.peoplePicker.roles);
+  }
+  if (typeof config.schedules === "object" && config.schedules != null && (config.schedules.use !== undefined || config.schedules.create !== undefined)) {
+    put("SCHEDULES", "USE", config.schedules.use);
+    put("SCHEDULES", "CREATE", config.schedules.create);
+  }
+  return out;
+}
+
+test("a head start leaves the member role as the role sync wrote it: the interface writes no bit that sync-roles states differently", () => {
+  const base = fixtureTenant();
+  const variants = {
+    "the fixture": base,
+    "member without agents, schedules, skills or memory": { ...structuredClone(base), access: { ...base.access, member: { sections: ["files", "connections"] } } },
+    "personal agents, member with every section": { ...structuredClone(base), access: { ...base.access, agents: "personal", member: {} } },
+  };
+  for (const [name, tenant] of Object.entries(variants)) {
+    const written = bitsTheHeadStartWrites(parseYaml(renderLibrechat(tenant)).interface);
+    const stated = sectionPermissions(tenant, tenant.access?.member ?? {});
+    for (const [type, bits] of Object.entries(written)) {
+      for (const [bit, value] of Object.entries(bits)) {
+        assert.equal(stated[type]?.[bit], value, `${name}: the head start writes ${type}.${bit}=${value}, the role sync says ${stated[type]?.[bit]}`);
+      }
+    }
+  }
+  // The three bits of the card are not written at all, so a start cannot flip them.
+  const written = bitsTheHeadStartWrites(parseYaml(renderLibrechat(base)).interface);
+  assert.equal(written.AGENTS?.CREATE, undefined);
+  assert.equal(written.SCHEDULES, undefined);
+  assert.equal(written.WEB_SEARCH, undefined);
+  // And the schedules stay on at runtime: the object is there, with no `use: false`.
+  assert.equal(typeof parseYaml(renderLibrechat(base)).interface.schedules, "object");
+  assert.notEqual(parseYaml(renderLibrechat(base)).interface.schedules.use, false);
 });

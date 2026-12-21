@@ -139,8 +139,8 @@ export function planRole(role, existing, tenant) {
  * The step that converges the head's USER document (everyone in no declared role, `access.member`) on the bits its sections need.
  * Only those bits are written: every other bit of the document stays as the head's own seeding left it, and on a tenant that
  * names no sections nothing changes (the defaults say every section, which is what the seeded document already holds). The
- * document's `agents.create` is also seeded from `interface` at every start of the head; a head started again re-seeds it, which
- * the head's own section gate (`TENANT_ACCESS`) covers until the next sync. Pure; exported for tests.
+ * The rendered `interface` writes none of these bits (`render-librechat.mjs`, held by a test against `sectionPermissions`), so a head
+ * start leaves the document as this step wrote it. Pure; exported for tests.
  */
 export function planMember(tenant, existing) {
   // No USER document: the head has not seeded its roles yet (a first start does), so there is nothing to converge.
