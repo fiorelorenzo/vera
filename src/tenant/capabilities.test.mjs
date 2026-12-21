@@ -13,7 +13,7 @@ const team = (overrides = {}) => ({
 });
 
 test("the vocabulary is closed and an unknown capability is a bug, not a no", () => {
-  assert.deepEqual([...CAPABILITIES], ["settings.read", "settings.write", "credentials.write", "users.manage", "browser.use", "skills.create", "connectors.add_supported", "connectors.add_custom", "browsers.add", "secrets.write"]);
+  assert.deepEqual([...CAPABILITIES], ["settings.read", "settings.write", "credentials.write", "users.manage", "browser.use", "skills.create", "connectors.add_supported", "connectors.add_custom", "browsers.add", "secrets.write", "sharing"]);
   assert.throws(() => can(team(), "x@example.com", "settings.reed"), /unknown capability/);
 });
 

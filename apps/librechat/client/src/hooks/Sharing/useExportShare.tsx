@@ -6,7 +6,8 @@ import { useGetSharedLinkQuery } from 'librechat-data-provider/react-query';
 import type { ReactNode } from 'react';
 import type * as t from '~/common';
 import ExportModal from '~/components/Nav/ExportConversation/ExportModal';
-import { ShareButton } from '~/components/Conversations/ConvoOptions';
+import ChatShare from '~/components/Sharing/ChatShare';
+import { useGetStartupConfig } from '~/data-provider';
 import { useHasAccess, useLocalize } from '~/hooks';
 import store from '~/store';
 
@@ -35,10 +36,13 @@ export default function useExportShare({
   const shareButtonRef = useRef<HTMLButtonElement>(null);
   const exportButtonRef = useRef<HTMLButtonElement>(null);
 
-  const canCreateSharedLinks = useHasAccess({
+  const { data: startupConfig } = useGetStartupConfig();
+  const holdsCreateBit = useHasAccess({
     permissionType: PermissionTypes.SHARED_LINKS,
     permission: Permissions.CREATE,
   });
+  /** Both the head's role bit and the installation's `sharing` capability: the bit follows the capability once the role sync has run. */
+  const canCreateSharedLinks = holdsCreateBit && startupConfig?.canShareChats !== false;
   const conversation = useRecoilValue(store.conversationByIndex(0));
 
   const exportable =
@@ -87,9 +91,10 @@ export default function useExportShare({
           triggerRef={exportButtonRef}
           aria-label={localize('com_ui_export_convo_modal')}
         />
-        <ShareButton
+        <ChatShare
           triggerRef={shareButtonRef}
           conversationId={conversation.conversationId ?? ''}
+          title={conversation.title ?? localize('com_ui_untitled')}
           open={showShareDialog}
           onOpenChange={setShowShareDialog}
         />

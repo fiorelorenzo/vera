@@ -1847,6 +1847,15 @@ const ArtifactsSchema = z
   .strict()
   .refine((a) => a.noticeDays < a.retentionDays, { message: "noticeDays must be less than retentionDays", path: ["noticeDays"] });
 
+// How a shared chat behaves on this installation (`roles[].grants: [sharing]` decides who may share, `docs/multi-user.md`). `expiryDays` is
+// how long a link stays open: every link made here stops working that many days after it was made, and a person who shares again makes a new one.
+// The block is only written to change the default. There is no field that turns public links on: they are a separate decision (`docs/decisions.md`, "Chats are shared inside the installation").
+const SharingSchema = z
+  .object({
+    expiryDays: z.number().int().min(1).max(365).default(30),
+  })
+  .strict();
+
 // The Settings service's own settings (`features.settings`). Every field has a default.
 export const SETTINGS_CREDENTIAL = "SETTINGS_API_KEY";
 export const DEFAULT_SETTINGS_PORT = 8328;
@@ -2003,6 +2012,8 @@ export const TenantSchema = z
     skills: SkillsSchema.optional(),
     // The Artifacts page's own settings; used only with `features.artifacts`.
     artifacts: ArtifactsSchema.prefault({}),
+    // How long a shared chat's link stays open (`roles[].grants: [sharing]` decides who may share).
+    sharing: SharingSchema.prefault({}),
     // The browser panel's settings; read only where `features.browserPanel` is on, defaults otherwise.
     browserPanel: BrowserPanelSchema.prefault({}),
     // The quick prompts' settings; read only where `features.quickPrompts` is on, defaults otherwise.

@@ -23,7 +23,7 @@ import type { TableColumn } from '@librechat/client';
 import { useDeleteSharedLinkMutation, useSharedLinksQuery } from '~/data-provider';
 import { NotificationSeverity } from '~/common';
 import { useLocalize } from '~/hooks';
-import { When } from '~/components/ui/FormattedDate';
+import { Day, When } from '~/components/ui/FormattedDate';
 import store from '~/store';
 
 const PAGE_SIZE = 25;
@@ -210,7 +210,7 @@ export default function SharedLinks() {
           );
         },
         meta: {
-          width: 55,
+          width: 40,
           isRowHeader: true,
         },
       },
@@ -219,7 +219,18 @@ export default function SharedLinks() {
         header: localize('com_ui_date'),
         cell: ({ row }) => <When value={row.original.createdAt} />,
         meta: {
-          width: 25,
+          width: 20,
+          desktopOnly: true,
+        },
+      },
+      {
+        id: 'expiredAt',
+        header: localize('com_chat_share_column_expires'),
+        enableSorting: false,
+        cell: ({ row }) =>
+          row.original.expiredAt ? <Day value={row.original.expiredAt} /> : <span>-</span>,
+        meta: {
+          width: 20,
           desktopOnly: true,
         },
       },

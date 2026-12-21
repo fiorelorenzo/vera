@@ -76,11 +76,8 @@ const STATIC_INTERFACE = {
   },
   bookmarks: false,
   multiConvo: false,
-  sharedLinks: {
-    create: false,
-    share: false,
-    public: false,
-  },
+  // `sharedLinks` is left out on purpose: sharing a chat is the `sharing` capability of a role, written into the SHARED_LINKS bits of the role documents by
+  // `sync-roles` (`sections.mjs`), and a value here would re-seed the USER and ADMIN documents at every start of the head. Never a public link by default.
   fileSearch: false,
   fileCitations: false,
   runCode: false,

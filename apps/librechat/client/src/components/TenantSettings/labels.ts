@@ -143,6 +143,7 @@ export const CAPABILITIES = [
   'connectors.add_custom',
   'browsers.add',
   'secrets.write',
+  'sharing',
 ] as const;
 
 /**
@@ -201,6 +202,7 @@ const CAPABILITY_KEYS = {
     'com_tenant_settings_cap_secrets_write',
     'com_tenant_settings_cap_secrets_write_help',
   ],
+  sharing: ['com_tenant_settings_cap_sharing', 'com_tenant_settings_cap_sharing_help'],
 } as const satisfies Record<Capability, readonly [TranslationKeys, TranslationKeys]>;
 
 /** The locale key of a capability's one-line name (`''`) and of its sentence of help (`'_help'`). */

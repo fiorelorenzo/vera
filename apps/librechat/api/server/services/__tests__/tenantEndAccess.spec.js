@@ -301,6 +301,30 @@ describe('ending a person’s access', () => {
     expect((await models.User.findById(sue._id).lean()).accessEndedAt).toBeInstanceOf(Date);
   });
 
+  it('deletes the chats the person shared, and names the step when it fails so asking again repeats it', async () => {
+    const sue = await person('sue@example.com');
+    const deleteSharedLinks = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockResolvedValue({ deletedCount: 2 });
+    const ending = createEndAccess({
+      User: models.User,
+      Session: models.Session,
+      Passkey: models.Passkey,
+      methods: { updateUser: methods.updateUser, awaitAuthUserDocEviction: async () => undefined },
+      revokeMachines: async () => 0,
+      forgetInvites: async () => undefined,
+      deleteSharedLinks,
+    });
+
+    const first = await ending.end({ actor: actor('pat@example.com'), email: 'sue@example.com' });
+    expect(first.failures).toEqual(['sharedLinks']);
+    const again = await ending.end({ actor: actor('pat@example.com'), email: 'sue@example.com' });
+    expect(again.failures).toEqual([]);
+    expect(deleteSharedLinks).toHaveBeenCalledTimes(2);
+    expect(String(deleteSharedLinks.mock.calls[1][0])).toBe(String(sue._id));
+  });
+
   it('closes the connections the person holds open, once', () => {
     const closed = jest.fn();
     const other = jest.fn();

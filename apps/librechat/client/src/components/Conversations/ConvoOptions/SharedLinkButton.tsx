@@ -34,7 +34,9 @@ import { buildShareLinkUrl } from '~/utils';
 
 type SharePublicationErrorCode = 'TARGET_MESSAGE_NOT_FOUND' | 'NO_MESSAGES';
 
-const getSharePublicationErrorCode = (error: unknown): SharePublicationErrorCode | undefined => {
+export const getSharePublicationErrorCode = (
+  error: unknown,
+): SharePublicationErrorCode | undefined => {
   if (error == null || typeof error !== 'object') {
     return undefined;
   }
@@ -56,7 +58,7 @@ const getSharePublicationErrorCode = (error: unknown): SharePublicationErrorCode
     : undefined;
 };
 
-const publishWithTailRetry = async <T,>(
+export const publishWithTailRetry = async <T,>(
   resolveTargetMessageId: () => Promise<string | undefined>,
   publish: (targetMessageId?: string) => Promise<T>,
 ): Promise<T> => {

@@ -1682,6 +1682,32 @@ describe('GET /api/config for several people', () => {
     });
   });
 
+  it('tells each person whether their role may share a chat, and how long a link stays open', async () => {
+    process.env.TENANT_ACCESS = JSON.stringify({
+      ...access,
+      roles: [
+        ...access.roles,
+        { name: 'sharers', members: ['ann@example.com'], grants: ['sharing'] },
+      ],
+    });
+    process.env.TENANT_SHARE_EXPIRY_DAYS = '14';
+    mockGetAppConfig.mockResolvedValue({ ...baseAppConfig, modelSpecs: specs });
+    const bodyOf = async (email) =>
+      (await request(createApp(person(email))).get('/api/config')).body;
+    try {
+      const ann = await bodyOf('ann@example.com');
+      const sam = await bodyOf('sam@example.com');
+      const owner = await bodyOf('owner@example.com');
+
+      expect(ann.canShareChats).toBe(true);
+      expect(owner.canShareChats).toBe(true);
+      expect(sam.canShareChats).toBe(false);
+      expect(sam.sharedLinksExpiryDays).toBe(14);
+    } finally {
+      delete process.env.TENANT_SHARE_EXPIRY_DAYS;
+    }
+  });
+
   it('lists a voice with an owner for that person alone, a second administrator included', async () => {
     process.env.TENANT_ACCESS = JSON.stringify({
       ...access,

@@ -11,7 +11,9 @@
  *   2. what the old credentials made is retired with the one sequence a password reset uses (`retireCredentials.js`): passkeys, refresh
  *      sessions, the re-dated cutoff, the cached document;
  *   3. the person's machines stop answering (a machine key reaches the person's memory, skills and secrets with no session);
- *   4. their pending invite or reset link and their company sign-in authorisation are dropped.
+ *   4. the chats they shared are unshared: their shared links and the grants on them are deleted, so nobody keeps reading what a person
+ *      without access shared (a link is also refused at every view while its owner's access has ended);
+ *   5. their pending invite or reset link and their company sign-in authorisation are dropped.
  *
  * Their records (conversations, voices, browser profiles, memory) stay where they are, for the owner to reassign. The tenant file (the
  * rosters and the inbox senders) is changed by the Settings service, which the route asks next, so the change has a History entry that names
@@ -34,6 +36,7 @@ const failure = (status, code) => ({ ok: false, status, code });
  *   revokeMachines: (userId: unknown) => Promise<number>,
  *   forgetInvites: (email: string) => Promise<void>,
  *   markAddress?: Function, closeConnections?: Function, abortGenerations?: Function, forgetPushState?: Function, pauseSchedules?: Function, deleteApiKeys?: Function,
+ *   deleteSharedLinks?: Function,
  *   now?: () => number,
  * }} deps
  */
@@ -46,6 +49,7 @@ function createEndAccess(deps) {
     'forgetPushState',
     'pauseSchedules',
     'deleteApiKeys',
+    'deleteSharedLinks',
   ]) {
     deps[optional] ??= async () => undefined;
   }
@@ -117,6 +121,7 @@ function createEndAccess(deps) {
       await step('push', () => deps.forgetPushState(userId));
       await step('schedules', () => deps.pauseSchedules(account._id));
       await step('apiKeys', () => deps.deleteApiKeys(account._id));
+      await step('sharedLinks', () => deps.deleteSharedLinks(userId));
     }
     await step('invites', () => forgetInvites(email));
     logger.info(`[tenant/end-access] access of ${email} ended by ${by}`);
@@ -156,6 +161,10 @@ function defaultEndAccess() {
       pauseSchedules: (userId) =>
         Schedule.updateMany({ user: userId }, { $set: { enabled: false } }),
       deleteApiKeys: (userId) => AgentApiKey.deleteMany({ userId }),
+      deleteSharedLinks: (userId) =>
+        require('@librechat/api').deleteAllSharedLinksWithCleanup(String(userId), {
+          awaitCleanup: true,
+        }),
     });
   }
   return shared;

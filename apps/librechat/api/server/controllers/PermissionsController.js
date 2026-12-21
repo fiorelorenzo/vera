@@ -28,6 +28,8 @@ const {
   entraIdPrincipalFeatureEnabled,
   searchEntraIdPrincipals,
 } = require('~/server/services/GraphApiService');
+const { rosterSearch } = require('~/server/services/tenantChatShare');
+const { tenantActive } = require('~/server/services/tenantAccess');
 const db = require('~/models');
 const { invalidateCodeEnvironmentConfigCache } = require('~/server/services/Config');
 
@@ -433,10 +435,13 @@ const getUserEffectivePermissions = async (req, res) => {
  * @route GET /api/permissions/search-principals
  */
 const searchPrincipals = createPrincipalSearch({
-  searchPrincipals: db.searchPrincipals,
+  /* TENANT-ONLY: the people picker offers the installation's own accounts and roles (`tenantChatShare.js`), never a group or a directory. */
+  searchPrincipals: rosterSearch(db.searchPrincipals, {
+    findUsers: (...args) => db.findUsers(...args),
+  }),
   calculateRelevanceScore: db.calculateRelevanceScore,
   sortPrincipalsByRelevance: db.sortPrincipalsByRelevance,
-  entraIdPrincipalFeatureEnabled,
+  entraIdPrincipalFeatureEnabled: (user) => !tenantActive() && entraIdPrincipalFeatureEnabled(user),
   searchEntraIdPrincipals,
 });
 

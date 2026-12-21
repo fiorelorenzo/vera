@@ -172,6 +172,8 @@ export type SharedLinkItem = {
   title: string;
   createdAt: string;
   conversationId: string;
+  /** When the link stops working, if it expires. */
+  expiredAt?: string;
 };
 
 export interface SharedLinksResponse {

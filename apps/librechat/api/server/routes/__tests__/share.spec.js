@@ -2073,3 +2073,120 @@ describe('share-scoped file routes', () => {
     );
   });
 });
+
+/**
+ * TENANT-ONLY: with the tenant layer active (`TENANT_ACCESS`) making or changing a link is the `sharing` capability of the person's role,
+ * a link lives the installation's days, carries files only when asked for them, and is never public from the start.
+ */
+describe('share routes with the tenant layer', () => {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const access = {
+    owner: 'owner@example.com',
+    member: { grants: [] },
+    roles: [
+      { name: 'sharers', admin: false, members: ['ann@example.com'], grants: ['sharing'] },
+      { name: 'plain', admin: false, members: ['bob@example.com'], grants: [] },
+    ],
+  };
+  const ann = { id: 'user-ann', email: 'ann@example.com' };
+  const bob = { id: 'user-bob', email: 'bob@example.com' };
+  let saved;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    saved = { access: process.env.TENANT_ACCESS, days: process.env.TENANT_SHARE_EXPIRY_DAYS };
+    process.env.TENANT_ACCESS = JSON.stringify(access);
+    delete process.env.TENANT_SHARE_EXPIRY_DAYS;
+    getRoleByName.mockResolvedValue({ permissions: { SHARED_LINKS: { SHARE_PUBLIC: true } } });
+    findShareConversationRetention.mockResolvedValue({ isTemporary: false });
+    createSharedLink.mockResolvedValue({ _id: 'link-123', shareId: 'share-123' });
+    mockGrantCreationPermissions.mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    for (const [key, value] of [
+      ['TENANT_ACCESS', saved.access],
+      ['TENANT_SHARE_EXPIRY_DAYS', saved.days],
+    ]) {
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
+  });
+
+  it('refuses a person whose role does not hold sharing, and makes nothing', async () => {
+    const response = await request(buildApp({ user: bob }))
+      .post('/api/share/convo-123')
+      .send({ targetMessageId: 'msg-123' });
+
+    expect(response.status).toBe(403);
+    expect(response.body).toEqual({ code: 'CAPABILITY_NOT_GRANTED', capability: 'sharing' });
+    expect(createSharedLink).not.toHaveBeenCalled();
+    const update = await request(buildApp({ user: bob }))
+      .patch('/api/share/share-123')
+      .send({});
+    expect(update.status).toBe(403);
+    expect(updateSharedLink).not.toHaveBeenCalled();
+  });
+
+  it('lets the owner and a role that holds sharing make a link', async () => {
+    for (const user of [ann, { id: 'user-owner', email: 'owner@example.com' }]) {
+      const response = await request(buildApp({ user }))
+        .post('/api/share/convo-123')
+        .send({ targetMessageId: 'msg-123' });
+      expect(response.status).toBe(200);
+    }
+    expect(createSharedLink).toHaveBeenCalledTimes(2);
+  });
+
+  it('stamps the installation lifetime on the link, 30 days unless the installation says otherwise', async () => {
+    const before = Date.now();
+    await request(buildApp({ user: ann }))
+      .post('/api/share/convo-123')
+      .send({ targetMessageId: 'msg-123' });
+    const [, , , expiredAt] = createSharedLink.mock.calls[0];
+    expect(expiredAt.getTime() - before).toBeGreaterThanOrEqual(30 * DAY_MS - 1000);
+    expect(expiredAt.getTime() - before).toBeLessThan(30 * DAY_MS + 60_000);
+    expect(mockGetSharedLinkExpiration).not.toHaveBeenCalled();
+
+    process.env.TENANT_SHARE_EXPIRY_DAYS = '7';
+    createSharedLink.mockClear();
+    const again = Date.now();
+    await request(buildApp({ user: ann }))
+      .post('/api/share/convo-123')
+      .send({ targetMessageId: 'msg-123' });
+    const [, , , sooner] = createSharedLink.mock.calls[0];
+    expect(sooner.getTime() - again).toBeLessThan(7 * DAY_MS + 60_000);
+    expect(mockGrantCreationPermissions).toHaveBeenLastCalledWith(
+      'link-123',
+      'user-ann',
+      false,
+      sooner,
+    );
+  });
+
+  it('shares no file unless the person asked for them, and is never public from the start', async () => {
+    await request(buildApp({ user: ann }))
+      .post('/api/share/convo-123')
+      .send({ targetMessageId: 'msg-123' });
+    expect(createSharedLink.mock.calls[0][4]).toBe(false);
+    await request(buildApp({ user: ann }))
+      .post('/api/share/convo-123')
+      .send({ targetMessageId: 'msg-123', snapshotFiles: true });
+    expect(createSharedLink.mock.calls[1][4]).toBe(true);
+    for (const call of mockGrantCreationPermissions.mock.calls) {
+      expect(call[2]).toBe(false);
+    }
+  });
+
+  it('keeps a chat that is gone a 404 as upstream does', async () => {
+    findShareConversationRetention.mockResolvedValue(null);
+    createSharedLink.mockResolvedValue(null);
+    const response = await request(buildApp({ user: ann }))
+      .post('/api/share/gone')
+      .send({ targetMessageId: 'msg-123' });
+    expect(response.status).toBe(404);
+  });
+});

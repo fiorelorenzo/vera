@@ -27,7 +27,8 @@ const {
   configMiddleware,
 } = require('~/server/middleware');
 const { checkPeoplePickerAccess } = require('~/server/middleware/checkPeoplePickerAccess');
-const { tenantActive } = require('~/server/services/tenantAccess');
+const { tenantActive, requireSharing } = require('~/server/services/tenantAccess');
+const { guardSharedLinkAccess } = require('~/server/services/tenantChatShare');
 const db = require('~/models');
 const { findMCPServerByObjectId, getSkillById } = db;
 
@@ -47,7 +48,7 @@ router.use(uaParser);
  * GET /api/permissions/search-principals
  * Search for users and groups to grant permissions
  */
-router.get('/search-principals', checkPeoplePickerAccess, searchPrincipals);
+router.get('/search-principals', requireSharing, checkPeoplePickerAccess, searchPrincipals);
 
 /**
  * GET /api/permissions/{resourceType}/roles
@@ -219,6 +220,7 @@ router.put(
   checkShareAccessUnlessAgentAdmin,
   checkSharePublicAccess,
   rejectSharedLinkOwnerPermissionChanges,
+  guardSharedLinkAccess,
   configMiddleware,
   updateResourcePermissions,
 );

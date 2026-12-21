@@ -70,7 +70,7 @@ Every top-level key is listed here. `req` means the loader refuses the file with
 | `voices` | yes | the assistants in the picker |
 | `features` | yes | one switch per optional part of the product |
 | `credentials`, `secrets` | `credentials` yes | credential names and files; keys a paired machine may read |
-| `deploy`, `inbox`, `retention`, `spend`, `memory`, `gates` | no | ingress, inbound messages, conversation lifetime, allowances, memory tuning, question lifetimes |
+| `deploy`, `inbox`, `retention`, `sharing`, `spend`, `memory`, `gates` | no | ingress, inbound messages, conversation lifetime, shared-chat link lifetime, allowances, memory tuning, question lifetimes |
 | `containerBrowser` | no | browser containers |
 | `settings`, `skills`, `artifacts`, `browserPanel`, `quickPrompts`, `skillTrees` | no | the blocks of the features of the same name |
 
@@ -182,7 +182,7 @@ roles:
     connectors: [crm]
 ```
 
-This is the model of who may do what; [multi-user.md](multi-user.md) explains it in full: grants (`settings.read`, `settings.write`, `credentials.write`, `users.manage`, `browser.use`, `skills.create`, `connectors.add_supported`, `connectors.add_custom`, `browsers.add`, `secrets.write`), `sections`, `voicePicker`, `models`, and what the loader refuses. `roles[].capabilities` and `roles[].system` carry the head's own per-feature and admin permissions (validated against the head's lists); a role holds exactly what it names. A role name must not be `user`, `admin`, `members` or `permissions`, and one person holds exactly one role. At most one role is `admin: true`, and it carries no grants of its own.
+This is the model of who may do what; [multi-user.md](multi-user.md) explains it in full: grants (`settings.read`, `settings.write`, `credentials.write`, `users.manage`, `browser.use`, `skills.create`, `connectors.add_supported`, `connectors.add_custom`, `browsers.add`, `secrets.write`, `sharing`), `sections`, `voicePicker`, `models`, and what the loader refuses. `roles[].capabilities` and `roles[].system` carry the head's own per-feature and admin permissions (validated against the head's lists); a role holds exactly what it names. A role name must not be `user`, `admin`, `members` or `permissions`, and one person holds exactly one role. At most one role is `admin: true`, and it carries no grants of its own.
 
 Roles are applied by the sync (`veractl apply --class sync --roles`), not at start, because the head has no yaml for custom roles. The head reads who holds a role from its environment, so a change of members is a render.
 
@@ -380,7 +380,7 @@ One switch per optional part. A flag turns on a Compose service, a server mount,
 
 The proxy (or the tunnel's `cloudflared`) has no flag: the public door is not something a tenant turns off.
 
-### `deploy`, `inbox`, `retention`, `spend`, `memory`, `gates`
+### `deploy`, `inbox`, `retention`, `sharing`, `spend`, `memory`, `gates`
 
 ```yaml
 deploy:
@@ -389,6 +389,7 @@ inbox:
   senders:
     - { name: inbox, tokenRef: INBOX_TOKEN, userId: "64f0c0ffee0000000000abcd", email: owner@example.com }
 retention: { conversationsDays: 90, mode: all }       # 1 to 365 days; temporary | all
+sharing: { expiryDays: 30 }                           # how long a link to a shared chat stays open, 1 to 365 (default 30)
 spend:
   alerts: [0.8, 0.95]                                 # ascending shares of a window at which administrators are told
   perUser: { start: 50000, refill: 20000, interval: { value: 1, unit: weeks } }
@@ -401,6 +402,7 @@ gates: { pendingTtlHours: 48, resolvedTtlDays: 7 }
 - `deploy.ingress`: `email` only with `acme`; `tunnelTokenRef` (remotely managed) or `tunnelCredentialsRef` with `tunnelId` (locally managed) only with `tunnel`, and exactly one of the two ways ([install.md](install.md#public-access)).
 - `inbox.senders`: one row per sender the inbound route accepts, each with its own token (`tokenRef` names a credential) and the user whose conversation it lands in. `email` lets a service that knows someone only by email find their sender; name it on every sender with several people. Without `inbox`, the route answers 503.
 - `retention`: decides how long a conversation survives before the data exists. `temporary` expires only temporary chats; `all` gives every conversation and message an expiry. Unset, the head's own default applies, which is a decision nobody made.
+- `sharing.expiryDays`: how many days a link to a shared chat stays open (30 unless set). Who may share a chat is the `sharing` capability of a role (`roles[].grants`, [multi-user.md](multi-user.md)); it is written into the head's SHARED_LINKS permission bits by the role sync, and no setting makes a link anyone can open.
 - `spend.perUser` renders the head's credit balance (credits are the head's unit: a million to the dollar): `start` is granted once, `refill` is added every `interval`, so the sustained ceiling is `refill` per interval. `alerts` default to 80% and 95%. Nothing is ever stopped by them ([usage.md](usage.md)).
 - `memory.loopbackPorts` needs `features.memory`. `memory.cleanup` merges duplicate memories on a schedule (`daily`, `weekly` or `off`; `at` is `HH:MM` in `locale.timezone`, else UTC; `staleExperienceDays` archives old experiences, 0 keeps all; facts about the world are never archived).
 - `gates`: how long an unanswered question stays open and how long an answered one is kept.

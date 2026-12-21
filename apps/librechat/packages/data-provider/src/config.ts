@@ -4220,6 +4220,12 @@ export type TStartupConfig = {
   publicSharedLinksEnabled: boolean;
   /** Whether shared links snapshot conversation files (gates the per-link "share files" checkbox). */
   sharedLinksSnapshotFilesEnabled?: boolean;
+  /** Product patch: the days a link to a shared chat stays open on this installation (absent when the head applies no installation lifetime). */
+  sharedLinksExpiryDays?: number;
+  /** Product patch: whether this person's role may share a chat (the `sharing` capability); `false` hides the Share action. */
+  canShareChats?: boolean;
+  /** Product patch: the name the tenant file gives the administrators' role, shown for the head's `ADMIN` role in the share dialog. */
+  sharedLinksAdminRoleName?: string;
   /** Effective default timing for when conversation titles become fetchable.
    * `immediate` = fetch in parallel with the active stream (default);
    * `final` = fetch only after the stream completes (legacy). */

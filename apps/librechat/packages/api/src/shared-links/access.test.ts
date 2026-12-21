@@ -17,6 +17,7 @@ import type { Request, Response, NextFunction } from 'express';
 import type { IAclEntry, ISharedLink } from '@librechat/data-schemas';
 import { AccessControlService } from '~/acl/accessControlService';
 import { createSharedLinkAccessMiddleware } from './access';
+import { deleteSharedLinkWithCleanup } from './service';
 
 let mongoServer: MongoMemoryServer;
 let AclEntry: Model<IAclEntry>;
@@ -99,6 +100,18 @@ async function grantPublicViewer(resourceId: Types.ObjectId) {
     resourceType: ResourceType.SHARED_LINK,
     resourceId,
     accessRoleId: AccessRoleIds.SHARED_LINK_VIEWER,
+    grantedBy: userId,
+  });
+}
+
+/** The sharer's own owner grant, which a link made through the route always has. */
+async function grantOwner(resourceId: Types.ObjectId) {
+  await aclService.grantPermission({
+    principalType: PrincipalType.USER,
+    principalId: userId,
+    resourceType: ResourceType.SHARED_LINK,
+    resourceId,
+    accessRoleId: AccessRoleIds.SHARED_LINK_OWNER,
     grantedBy: userId,
   });
 }
@@ -250,7 +263,7 @@ describe('canAccessSharedLink', () => {
       expect(next).not.toHaveBeenCalled();
     });
 
-    test('returns 403 for authenticated user without ACL entry', async () => {
+    test('returns 404, as for a link that does not exist, for an authenticated user without ACL entry', async () => {
       const link = await createTestLink();
       const otherUser = new Types.ObjectId();
 
@@ -266,8 +279,8 @@ describe('canAccessSharedLink', () => {
       const next = jest.fn();
       await canAccessSharedLink(req, res, next as unknown as NextFunction);
 
-      expect(res._status).toBe(403);
-      expect(res._json).toBeNull();
+      expect(res._status).toBe(404);
+      expect(res._json).toEqual({ message: 'Shared link not found' });
       expect(next).not.toHaveBeenCalled();
     });
 
@@ -290,6 +303,123 @@ describe('canAccessSharedLink', () => {
 
       expect(next).toHaveBeenCalled();
       expect((req as unknown as Record<string, unknown>).shareResourceId).toBe(link._id.toString());
+    });
+  });
+
+  describe('a chat shared with chosen people and roles', () => {
+    const sharer = userId.toString();
+    const idOf = (link: { shareId?: string }) => link.shareId ?? '';
+    const open = async (shareId: string, viewer: Types.ObjectId, role = 'USER') => {
+      mockPrincipalsWithRole(viewer);
+      const req = createReq({
+        params: { shareId },
+        user: { id: viewer.toString(), _id: viewer, role },
+      });
+      const res = createRes();
+      const next = jest.fn();
+      await canAccessSharedLink(req, res, next as unknown as NextFunction);
+      return { status: res._status, json: res._json, opened: next.mock.calls.length === 1 };
+    };
+
+    test('opens for the colleague it was shared with and for nobody else, whom it answers as a link that does not exist', async () => {
+      const link = await createTestLink();
+      const colleague = new Types.ObjectId();
+      const stranger = new Types.ObjectId();
+      await grantUserViewer(link._id, colleague);
+
+      expect((await open(idOf(link), colleague)).opened).toBe(true);
+      const refused = await open(idOf(link), stranger);
+      const missing = await (async () => {
+        const res = createRes();
+        await canAccessSharedLink(
+          createReq({
+            params: { shareId: 'never-existed' },
+            user: { id: stranger.toString(), _id: stranger, role: 'USER' },
+          }),
+          res,
+          jest.fn() as unknown as NextFunction,
+        );
+        return { status: res._status, json: res._json };
+      })();
+      expect(refused).toEqual({ ...missing, opened: false });
+      expect(refused.status).toBe(404);
+    });
+
+    test('opens for everyone who holds a role it was shared with, and for no other role', async () => {
+      const link = await createTestLink();
+      await grantRoleViewer(link._id, 'sales');
+
+      expect((await open(idOf(link), new Types.ObjectId(), 'sales')).opened).toBe(true);
+      const other = await open(idOf(link), new Types.ObjectId(), 'support');
+      expect(other.opened).toBe(false);
+      expect(other.status).toBe(404);
+    });
+
+    test('stops opening the moment the sharing is revoked, whether one grant is taken back or the link is deleted', async () => {
+      const link = await createTestLink();
+      const colleague = new Types.ObjectId();
+      const teammate = new Types.ObjectId();
+      await grantUserViewer(link._id, colleague);
+      await grantRoleViewer(link._id, 'sales');
+      await grantOwner(link._id);
+
+      expect((await open(idOf(link), colleague)).opened).toBe(true);
+      expect((await open(idOf(link), teammate, 'sales')).opened).toBe(true);
+
+      await AclEntry.deleteOne({ resourceId: link._id, principalId: colleague });
+      expect((await open(idOf(link), colleague)).status).toBe(404);
+      expect((await open(idOf(link), teammate, 'sales')).opened).toBe(true);
+
+      await deleteSharedLinkWithCleanup(sharer, idOf(link));
+      const after = await open(idOf(link), teammate, 'sales');
+      expect(after.opened).toBe(false);
+      expect(after.status).toBe(404);
+    });
+
+    test('stops serving the links of an owner whose access ended or who no longer holds the grant, and serves them again when it is back', async () => {
+      let serving = true;
+      const gated = createSharedLinkAccessMiddleware({
+        mongoose,
+        aclService,
+        isOwnerServing: async (ownerId) => ownerId === userId.toString() && serving,
+      });
+      const link = await createTestLink();
+      const colleague = new Types.ObjectId();
+      await grantUserViewer(link._id, colleague);
+      const view = async () => {
+        mockPrincipalsWithRole(colleague);
+        const res = createRes();
+        const next = jest.fn();
+        await gated(
+          createReq({
+            params: { shareId: idOf(link) },
+            user: { id: colleague.toString(), _id: colleague, role: 'USER' },
+          }),
+          res,
+          next as unknown as NextFunction,
+        );
+        return { status: res._status, opened: next.mock.calls.length === 1 };
+      };
+
+      expect(await view()).toMatchObject({ opened: true });
+      serving = false;
+      expect(await view()).toEqual({ status: 404, opened: false });
+      serving = true;
+      expect(await view()).toMatchObject({ opened: true });
+    });
+
+    test('is never public: with no public grant an anonymous visitor is asked to sign in, and nothing opens for them', async () => {
+      const link = await createTestLink();
+      await grantUserViewer(link._id, new Types.ObjectId());
+      const res = createRes();
+      const next = jest.fn();
+      await canAccessSharedLink(
+        createReq({ params: { shareId: idOf(link) } }),
+        res,
+        next as unknown as NextFunction,
+      );
+      expect(res._status).toBe(401);
+      expect(next).not.toHaveBeenCalled();
     });
   });
 
@@ -325,7 +455,7 @@ describe('canAccessSharedLink', () => {
       // own role is also USER must not inherit that grant: role principals are just
       // name strings, so the middleware suppresses the viewer's role for cross-tenant
       // views. getUserPrincipals is called with role: null, so no ROLE principal is
-      // built and the tenant-a ROLE:USER grant never matches → 403.
+      // built and the tenant-a ROLE:USER grant never matches → 404.
       const link = await tenantStorage.run({ tenantId: 'tenant-a' }, async () => {
         const tenantLink = await createTestLink();
         await grantRoleViewer(tenantLink._id, 'USER');
@@ -345,7 +475,7 @@ describe('canAccessSharedLink', () => {
       );
 
       expect(next).not.toHaveBeenCalled();
-      expect(res._status).toBe(403);
+      expect(res._status).toBe(404);
       expect(mockGetUserPrincipals).toHaveBeenCalledWith({
         userId: viewer.toString(),
         role: null,
@@ -416,9 +546,9 @@ describe('canAccessSharedLink', () => {
       // Share created under tenant-a; an authenticated viewer from tenant-b would
       // miss the tenant-scoped lookup and previously get a 404 before access could
       // be evaluated. The system fallback now resolves the share, and the ACL check
-      // (run under the share's own tenant) denies the viewer who has no grant. A 403
-      // rather than a 404 confirms the share was found cross-tenant but not authorized
-      // — the fallback broadens the lookup, never the authorization.
+      // (run under the share's own tenant) denies the viewer who has no grant. The
+      // answer is the 404 of a link that does not exist, so the fallback broadens the
+      // lookup, never the authorization, and says nothing of the share's existence.
       const link = await tenantStorage.run({ tenantId: 'tenant-a' }, () => createTestLink());
       const viewer = new Types.ObjectId();
       mockGetUserPrincipals.mockResolvedValue([
@@ -436,8 +566,8 @@ describe('canAccessSharedLink', () => {
       );
 
       expect(next).not.toHaveBeenCalled();
-      expect(res._status).toBe(403);
-      expect(res._status).not.toBe(404);
+      expect(res._status).toBe(404);
+      expect(res._json).toEqual({ message: 'Shared link not found' });
     });
   });
 

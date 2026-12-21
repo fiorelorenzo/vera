@@ -218,6 +218,13 @@ const baseEnv = {
         members: ['skill-management@example.test', 'lifecycle@example.test'],
         grants: ['skills.create'],
       },
+      /** The colleagues of the shared-links specs: people the file lists, holding no grant. A chat is shared only with a listed person. */
+      {
+        name: 'colleagues',
+        members: ['testuser-b@example.com', 'testuser-c@example.com'],
+        grants: [],
+        voicePicker: true,
+      },
     ],
   }),
   DEPLOYMENT_SKILLS_DIR: deploymentSkillsPath,

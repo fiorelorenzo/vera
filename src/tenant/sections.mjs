@@ -12,6 +12,9 @@
 // (`holdsWeb`). The head strips a provider's own search tool from a turn whose role lacks the bit, and the voices of a model that
 // searches natively (`hasNativeWebSearch`) carry that tool instead of an MCP one.
 //
+// SHARED_LINKS (and the people picker that chooses who opens a link) follows the `sharing` capability the same way SKILLS.CREATE follows `skills.create`: it is no
+// section, so it is written by `sectionPermissions` and not listed in `sectionBits`. The head's ADMIN document gets the same bits (`adminPermissions`): an administrator holds every capability.
+//
 // Only the sections the head has a permission bit for appear in `sectionBits`; `files`, `connections`, `artifacts` and
 // `approvals` have none (our own page routes and the rail answer for them, `docs/multi-user.md`). Pure: no I/O.
 import { SECTIONS, agentMode, holdsWeb } from "./capabilities.mjs";
@@ -69,7 +72,17 @@ export function sectionPermissions(tenant, source) {
   // With several users, writing a skill of one's own is the `skills.create` capability, not the section's: the page opens
   // with the section (SKILLS.USE) and a person without the capability cannot create one.
   out.SKILLS.CREATE = held.has("skills") && (source?.grants ?? []).includes("skills.create");
+  // Sharing one's own chats is the `sharing` capability, not a section: CREATE (make the link) and SHARE (choose who opens it) follow it together. PUBLIC is never
+  // written true here: a link anyone can open is a decision of its own (`docs/decisions.md`, "Chats are shared inside the installation").
+  const shares = (source?.grants ?? []).includes("sharing");
+  out.SHARED_LINKS = { CREATE: shares, SHARE: shares, SHARE_PUBLIC: false };
+  // Choosing who opens it is searching the installation's people and roles, so the picker's users and roles follow the same capability; groups never (the head
+  // narrows the search itself to the roster, `api/server/services/tenantChatShare.js`).
+  out.PEOPLE_PICKER = { VIEW_USERS: shares, VIEW_GROUPS: false, VIEW_ROLES: shares };
   // A provider's own web search is gated by the head on WEB_SEARCH.USE, and that bit follows the web connector, not a section.
   out.WEB_SEARCH = { USE: holdsWeb(tenant, source) };
   return out;
 }
+
+/** The bits the head's ADMIN document holds that follow a capability: an administrator holds every capability, `sharing` included, and never a public link. */
+export const adminPermissions = () => ({ SHARED_LINKS: { CREATE: true, SHARE: true, SHARE_PUBLIC: false } });
