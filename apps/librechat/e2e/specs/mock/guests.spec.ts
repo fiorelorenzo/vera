@@ -148,7 +148,7 @@ test.describe('guests from outside', () => {
       await users.updateOne({ email }, { $set: { guestExpiresAt: ended } });
       await db
         .collection('tenantguests')
-        .updateOne({ userId: new ObjectId(guest.id) }, { $set: { expiresAt: ended } });
+        .updateOne({ userId: guest.id }, { $set: { expiresAt: ended } });
       await guestPage.goto(`/share/${shareId}`, { timeout: 15000 });
       await expect(guestPage.getByTestId('login-button')).toBeVisible({ timeout: 15000 });
       await expect(guestPage.getByText(message, { exact: true })).toHaveCount(0);
