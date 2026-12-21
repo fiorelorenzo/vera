@@ -36,7 +36,7 @@
     "@dicebear/core": "^9.4.3",
     "@headlessui/react": "^2.1.2",
     "@hyperdx/otel-web": "0.18.0",
-    "@hyperdx/otel-web-session-recorder": "2.0.0",
+    "@hyperdx/otel-web-session-recorder": "4.0.0",
     "@librechat/chat": "*",
     "@librechat/client": "*",
     "@marsidev/react-turnstile": "^1.1.0",
