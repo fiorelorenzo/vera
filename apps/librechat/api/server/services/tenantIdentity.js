@@ -12,6 +12,7 @@
  * from the verified session (`req.user`), never from a body, a query or a tool argument.
  */
 const { createHmac } = require('node:crypto');
+const { isGuest } = require('./guestRole');
 
 const IDENTITY_HEADER = 'x-vera-identity';
 const VERSION = 'v1';
@@ -33,8 +34,15 @@ const identityKey = () => {
   return key.length >= 32 ? key : null;
 };
 
-/** The user a request is for, as the id and the email of the signed-in session, or null. */
+/**
+ * The user a request is for, as the id and the email of the signed-in session, or null. A guest is none: the head signs nothing for
+ * an account from outside the installation, so every host service, the voice gate, a connector and the memory refuse it
+ * (`middleware/guestSession.js`, docs/multi-user.md, "Guests").
+ */
 function personOf(user) {
+  if (isGuest(user)) {
+    return null;
+  }
   const uid = String(user?.id ?? user?._id ?? '');
   const email = String(user?.email ?? '').trim();
   return UID.test(uid) && EMAIL.test(email) ? { uid, email } : null;

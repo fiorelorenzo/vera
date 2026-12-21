@@ -28,6 +28,27 @@ function isAgentTriggerAdmissionRequest(req) {
   }
 }
 
+/**
+ * TENANT-ONLY: the guest gate (`middleware/guestSession.js`) authenticates a request with this strategy ahead of the router, whose own sign-in
+ * check runs it again, so the user is read from the database once per request, not twice.
+ * @type {WeakMap<object, { id: unknown, loaded: Promise<unknown> }>}
+ */
+const loadedByRequest = new WeakMap();
+
+function loadOncePerRequest(req, id, load) {
+  const kept = req != null && typeof req === 'object' ? loadedByRequest.get(req) : undefined;
+  if (kept != null && kept.id === id) {
+    return kept.loaded;
+  }
+  const loaded = load();
+  if (req != null && typeof req === 'object') {
+    loadedByRequest.set(req, { id, loaded });
+    /* a failed read is not kept: the second check reads again */
+    loaded.catch(() => loadedByRequest.delete(req));
+  }
+  return loaded;
+}
+
 // JWT strategy
 const jwtLogin = () =>
   new JwtStrategy(
@@ -42,11 +63,13 @@ const jwtLogin = () =>
           done(null, false, { message: 'Agent trigger token is not valid for this endpoint' });
           return;
         }
-        const { user, deleting, remember } = await loadJwtUser(payload?.id, {
-          getUserById,
-          cacheMode: getAuthUserDocCacheMode(),
-          getCacheStore: () => getLogStores(CacheKeys.AUTH_USER_DOC),
-        });
+        const { user, deleting, remember } = await loadOncePerRequest(req, payload?.id, () =>
+          loadJwtUser(payload?.id, {
+            getUserById,
+            cacheMode: getAuthUserDocCacheMode(),
+            getCacheStore: () => getLogStores(CacheKeys.AUTH_USER_DOC),
+          }),
+        );
         if (deleting) {
           done(null, false, {
             message: 'Account deletion is in progress',

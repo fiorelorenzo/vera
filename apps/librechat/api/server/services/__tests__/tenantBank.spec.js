@@ -1,6 +1,6 @@
 const { execFileSync } = require('node:child_process');
 const path = require('node:path');
-const { bankFor, fillBank, BANK_PLACEHOLDER } = require('../tenantBank');
+const { bankFor, fillBank, userKeyOf, BANK_PLACEHOLDER } = require('../tenantBank');
 
 const access = {
   owner: 'owner@example.com',
@@ -57,5 +57,13 @@ describe('tenantBank', () => {
     );
     expect(fillBank(url, ada, access)).toMatch(/acme-65f0c0ffee0123456789abcf$/);
     expect(fillBank('http://x/banks/acme', sam, access)).toBe('http://x/banks/acme');
+  });
+
+  it('gives a guest no bank, even one whose id would make a safe name', () => {
+    const guest = { id: 'a1b2c3', email: 'guest@example.test', role: 'GUEST' };
+    expect(() => bankFor(access, guest)).toThrow('a guest has none');
+    expect(userKeyOf(guest)).toBeNull();
+    expect(userKeyOf({ ...guest, role: 'USER' })).toBe('a1b2c3');
+    expect(() => fillBank(`http://x/banks/${BANK_PLACEHOLDER}`, guest, access)).toThrow();
   });
 });

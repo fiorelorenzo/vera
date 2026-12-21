@@ -1095,6 +1095,7 @@ test("a system capability outside the fork's list is a load error", () => {
 
 test("a role named after a system role or a reserved path segment fails to load", () => {
   assert.throws(() => loadWithRoles([{ name: "ADMIN", capabilities: {} }]), /collides with the system role "ADMIN"/);
+  assert.throws(() => loadWithRoles([{ name: "Guest", capabilities: {} }]), /collides with the system role "GUEST"/);
   assert.throws(() => loadWithRoles([{ name: "members", capabilities: {} }]), /reserved by the admin API's sub-paths/);
 });
 

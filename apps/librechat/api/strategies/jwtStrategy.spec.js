@@ -105,6 +105,23 @@ describe('jwtStrategy', () => {
     expect(user.idOnTheSource).toBe('entra-oid-123');
   });
 
+  it('reads the user once for the two checks of one request, and again for the next request', async () => {
+    getUserById.mockResolvedValue({ _id: { toString: () => 'user-3' }, role: SystemRoles.GUEST });
+
+    const same = request();
+    const first = await invokeVerify({ id: 'user-3' }, same);
+    const second = await invokeVerify({ id: 'user-3' }, same);
+    expect(getUserById).toHaveBeenCalledTimes(1);
+    expect(second.user.role).toBe(first.user.role);
+
+    await invokeVerify({ id: 'user-3' }, request());
+    expect(getUserById).toHaveBeenCalledTimes(2);
+
+    // another person on the same request is not served from the first read
+    await invokeVerify({ id: 'user-4' }, same);
+    expect(getUserById).toHaveBeenCalledTimes(3);
+  });
+
   it('returns false when no user is found', async () => {
     getUserById.mockResolvedValue(null);
 

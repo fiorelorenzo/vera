@@ -119,6 +119,7 @@ const createSpaFallback = require('./utils/fallback');
 const { getAppConfig, rederiveEndpoints, loadCustomConfig } = require('./services/Config');
 const staticCache = require('./utils/staticCache');
 const noIndex = require('./middleware/noIndex');
+const { guestGate } = require('./middleware/guestSession');
 const agentEventMethods = require('~/models');
 
 /** Route admin file-config MIME patterns through a linear-time engine (ReDoS-safe) on upload. */
@@ -477,6 +478,12 @@ const startServer = async () => {
 
   /* Per-request capability cache — must be registered before any route that calls hasCapability */
   app.use(capabilityContextMiddleware);
+
+  /**
+   * TENANT-ONLY: a guest session reaches only what its allowlist names, whatever router a request is for
+   * (`middleware/guestSession.js`); every other route answers it 403, so a route an upstream merge adds is refused by default.
+   */
+  app.use(guestGate);
 
   /* Pre-auth tenant context for unauthenticated routes that need tenant scoping.
    * The reverse proxy / auth gateway sets `X-Tenant-Id` header for multi-tenant deployments. */

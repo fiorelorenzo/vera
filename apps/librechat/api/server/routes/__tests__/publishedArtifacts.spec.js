@@ -795,6 +795,39 @@ describe('/api/artifacts', () => {
       }
     });
 
+    it('shows a guest only what names it: shared with everyone is the installation, not a guest', async () => {
+      publish(root, 'for-all', { userId: 'uA', share: { everyone: true, users: [] } });
+      publish(root, 'for-guest', { userId: 'uA', share: { everyone: false, users: ['uGuest'] } });
+      publish(root, 'both', { userId: 'uA', share: { everyone: true, users: ['uGuest'] } });
+      publish(root, 'private', { userId: 'uA' });
+      const guest = { id: 'uGuest', email: 'guest@example.test', role: 'GUEST' };
+
+      mockUser = guest;
+      const list = await request(app).get('/api/artifacts/items');
+      expect(list.body.items.map((item) => item.slug).sort()).toEqual(['both', 'for-guest']);
+      for (const slug of ['for-all', 'private']) {
+        expect((await request(app).get(`/api/artifacts/items/${slug}/thumb`)).status).toBe(404);
+        expect((await request(app).get(`/api/artifacts/items/${slug}/ticket`)).status).toBe(404);
+      }
+      expect((await request(app).get('/api/artifacts/items/for-guest/ticket')).status).toBe(200);
+
+      // the same artifact shared with everyone is the people of the installation's
+      mockUser = B;
+      const peers = await request(app).get('/api/artifacts/items');
+      expect(peers.body.items.map((item) => item.slug).sort()).toEqual(['both', 'for-all']);
+      expect((await request(app).get('/api/artifacts/items/for-all/ticket')).status).toBe(200);
+    });
+
+    it('shows a guest nothing when the tenant layer is off, whoever stamped the artifact', async () => {
+      delete process.env.TENANT_ACCESS;
+      publish(root, 'unstamped', {});
+      publish(root, 'for-all', { userId: 'uA', share: { everyone: true, users: [] } });
+      mockUser = { id: 'uGuest', email: 'guest@example.test', role: 'GUEST' };
+      expect((await request(app).get('/api/artifacts/items')).body.items).toEqual([]);
+      expect((await request(app).get('/api/artifacts/items/unstamped/ticket')).status).toBe(404);
+      expect((await request(app).get('/api/artifacts/items/for-all/ticket')).status).toBe(404);
+    });
+
     it("lists only the signed-in person's artifacts, and none of the stamp", async () => {
       publish(root, 'a-sketch', { userId: 'uA' });
       publish(root, 'b-sketch', { userId: 'uB' });

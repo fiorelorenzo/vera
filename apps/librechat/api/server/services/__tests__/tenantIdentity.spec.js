@@ -5,6 +5,7 @@ const {
   signIdentity,
   identityHeaders,
   fillIdentity,
+  personOf,
 } = require('../tenantIdentity');
 
 const KEY = 'k'.repeat(64);
@@ -87,6 +88,22 @@ describe('tenantIdentity', () => {
         /^v1\./,
       );
       expect(fillIdentity('{{VERA_IDENTITY:watch}}', null, { now: NOW })).toBe('');
+    } finally {
+      delete process.env.VERA_IDENTITY_KEY;
+    }
+  });
+
+  it('signs nothing for a guest, with a key, an id and an email, for every audience and placeholder', () => {
+    const guest = { ...user, role: 'GUEST' };
+    expect(signIdentity(guest, { aud: 'artifacts', now: NOW, key: KEY })).toBeNull();
+    expect(identityHeaders(guest, { aud: 'settings', now: NOW })).toEqual({});
+    expect(personOf(guest)).toBeNull();
+    process.env.VERA_IDENTITY_KEY = KEY;
+    try {
+      expect(fillIdentity('{{VERA_IDENTITY:escalation}}', guest, { now: NOW })).toBe('');
+      expect(
+        fillIdentity('{{VERA_IDENTITY:escalation}}', { ...user, role: 'USER' }, { now: NOW }),
+      ).toMatch(/^v1\./);
     } finally {
       delete process.env.VERA_IDENTITY_KEY;
     }

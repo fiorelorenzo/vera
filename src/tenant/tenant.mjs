@@ -1565,7 +1565,7 @@ const AccessSchema = z
 //  - every capability name must exist in the fork's own tables (see the two constants above:
 //    an unknown permission TYPE or an unknown bit is silently dropped by the upstream write
 //    path, so it must fail here instead);
-//  - role names must not collide with the two system roles or the two reserved path segments
+//  - role names must not collide with the three system roles (`GUEST` is the head's built-in role for a guest, docs/multi-user.md) or the two reserved path segments
 //    (`isSystemRoleName`/`RESERVED_ROLE_NAMES`, `packages/api/src/admin/roles.ts:13-34`; a
 //    collision is a 409 at create time upstream, and here the whole tenant should not load);
 //  - at most one role may carry `admin: true`, and that role must carry no grants at all: its
@@ -1577,7 +1577,7 @@ function checkRoles(tenant, ctx) {
   const memberRoles = new Map();
   for (const [index, role] of tenant.roles.entries()) {
     const lower = role.name.toLowerCase();
-    if (lower === "user" || lower === "admin") {
+    if (lower === "user" || lower === "admin" || lower === "guest") {
       ctx.addIssue({
         code: "custom",
         path: ["roles", index, "name"],
