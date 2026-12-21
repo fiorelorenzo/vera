@@ -60,6 +60,7 @@ import { probeHealthcheck, listTools } from "./mcp-probe.mjs";
 import { unclassifiedTools } from "../../shared/tool-pattern.mjs";
 import { checkOpenHandoffs } from "./doctor-handoffs.mjs";
 import { checkAccess } from "./doctor-access.mjs";
+import { checkPeopleAddresses } from "./doctor-people.mjs";
 import { serverProbeHeaders } from "./probe-headers.mjs";
 import { checkSandboxRun } from "./doctor-sandbox.mjs";
 import { checkComposeServices, checkIngress, expectedServices } from "../../install/doctor-compose.mjs";
@@ -598,6 +599,7 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
   const skills = tenant.features.skills ? [offline ? skip("skills") : await checkSkills(tenant, { clientsDir })] : [];
   const openid = offline ? skip("openid") : await checkOpenIdConfig(tenant);
   const openidAccounts = offline ? skip("openid-accounts") : await checkLocalAccounts(tenant);
+  const peopleAddresses = offline ? skip("people-addresses") : await checkPeopleAddresses(tenant, { clientsDir });
 
   const search = tenant.features.meilisearch ? [offline ? skip("meilisearch") : checkMeilisearch(compose, undefined, tenant.id)] : [];
   // gated by the server list, not a feature flag (see `checkGws`). Its own key, not
@@ -613,8 +615,8 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
   const sandboxRun = await checkSandboxRun(tenant, { clientsDir, offline });
   // The paths a host firewall cuts, each asked from inside a container, the way an agent and Hindsight reach it.
   const paths = offline ? [{ name: "paths", status: "skipped", reason: "offline" }] : [...(await checkSocketPaths(tenant)), ...(await checkMetadataReach(tenant))];
-  const anyFail = [...features, ...servers, tunnel, ...services, gates, handoffs, ...access, ...skills, ...search, ...gws, ...subscriptionProxy, ...installServers, ...paths, openid, openidAccounts, awsStaticKey, bedrockCredential, residency, sandboxImage, sandboxRun].some((c) => c.status === "fail");
-  const report = { features, servers, tunnel: { name: tenant.domain, ...tunnel }, services, gates, handoffs, access, skills, search, gws, subscriptionProxy, installServers, paths, openid, openidAccounts, awsStaticKey, bedrockCredential, residency, sandboxImage, sandboxRun, workspaceRunTimeout };
+  const anyFail = [...features, ...servers, tunnel, ...services, gates, handoffs, ...access, ...skills, ...search, ...gws, ...subscriptionProxy, ...installServers, ...paths, openid, openidAccounts, peopleAddresses, awsStaticKey, bedrockCredential, residency, sandboxImage, sandboxRun].some((c) => c.status === "fail");
+  const report = { features, servers, tunnel: { name: tenant.domain, ...tunnel }, services, gates, handoffs, access, skills, search, gws, subscriptionProxy, installServers, paths, openid, openidAccounts, peopleAddresses, awsStaticKey, bedrockCredential, residency, sandboxImage, sandboxRun, workspaceRunTimeout };
   if (json) {
     log(JSON.stringify(report, null, 2));
   } else {
@@ -633,6 +635,7 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
     for (const p of paths) log(`${p.name}: ${p.status}${p.reason ? ` (${p.reason})` : ""}`);
     log(`openid: ${openid.status}${openid.reason ? ` (${openid.reason})` : ""}`);
     log(`openid-accounts: ${openidAccounts.status}${openidAccounts.reason ? ` (${openidAccounts.reason})` : ""}`);
+    log(`people-addresses: ${peopleAddresses.status}${peopleAddresses.reason ? ` (${peopleAddresses.reason})` : ""}`);
     log(`sandbox-image: ${sandboxImage.status}${sandboxImage.reason ? ` (${sandboxImage.reason})` : ""}`);
     log(`sandbox-run: ${sandboxRun.status}${sandboxRun.reason ? ` (${sandboxRun.reason})` : ""}`);
     log(`workspace-run-timeout: ${workspaceRunTimeout.status}${workspaceRunTimeout.reason ? ` (${workspaceRunTimeout.reason})` : ""}`);

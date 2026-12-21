@@ -164,6 +164,28 @@ export function createBrowsers({ file, audit, tenantNow, can, adapterFor, curren
     renameSync(tmp, file);
   }
 
+  /**
+   * Gives every record that `from` owns to `to`, for a person whose address changed (`settings.changeAddress`): the profile's owner is who may manage it and
+   * whom its handoffs and questions reach. `createdBy` stays, since it says who made the profile and not whose it is. Returns the names moved and a function that
+   * gives them back, for a change that was then refused. Synchronous, so no other write to the records falls between the read and the write.
+   * @returns {{ moved: string[], undo: () => void }}
+   */
+  function reassignOwner(from, to) {
+    const records = readRecords();
+    const moved = Object.keys(records).filter((name) => normalizeEmail(records[name]?.owner) === from);
+    if (moved.length === 0) return { moved, undo() {} };
+    for (const name of moved) records[name] = { ...records[name], owner: to };
+    writeRecords(records);
+    return {
+      moved,
+      undo() {
+        const back = readRecords();
+        for (const name of moved) if (normalizeEmail(back[name]?.owner) === to) back[name] = { ...back[name], owner: from };
+        writeRecords(back);
+      },
+    };
+  }
+
   // ---- who and what --------------------------------------------------------------------------------------------------
 
   async function tenantOrThrow(caller, action) {
@@ -733,5 +755,5 @@ export function createBrowsers({ file, audit, tenantNow, can, adapterFor, curren
     });
   }
 
-  return { list, create, update, preview, importCookies, remove, logo, refresh, confirm, rename, sweep, start, stop };
+  return { list, create, update, preview, importCookies, remove, logo, refresh, confirm, rename, sweep, start, stop, reassignOwner };
 }

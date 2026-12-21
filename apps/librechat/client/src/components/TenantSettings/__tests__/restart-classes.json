@@ -178,6 +178,60 @@
       "path": [
         "roles",
         0,
+        "members",
+        0
+      ],
+      "restart": "render"
+    },
+    {
+      "path": [
+        "access",
+        "owner"
+      ],
+      "restart": "render"
+    },
+    {
+      "path": [
+        "inbox",
+        "senders",
+        0,
+        "email"
+      ],
+      "restart": "render"
+    },
+    {
+      "path": [
+        "models",
+        "providers",
+        0,
+        "grants",
+        0,
+        "who"
+      ],
+      "restart": "live"
+    },
+    {
+      "path": [
+        "secrets",
+        "deploy",
+        "owner"
+      ],
+      "restart": "live"
+    },
+    {
+      "path": [
+        "secrets",
+        "deploy",
+        "grants",
+        0,
+        "person"
+      ],
+      "restart": "live"
+    },
+    {
+      "path": [
+        "roles",
+        0,
         "voices"
       ],
       "restart": "render"
@@ -423,7 +477,8 @@
             "members": {
               "x-vera": {
                 "restart": "render"
-              }
+              },
+              "items": {}
             },
             "voices": {
               "x-vera": {
@@ -443,6 +498,11 @@
           "restart": "render"
         },
         "properties": {
+          "owner": {
+            "x-vera": {
+              "restart": "render"
+            }
+          },
           "member": {
             "x-vera": {
               "restart": "render"
@@ -462,6 +522,27 @@
           }
         }
       },
+      "inbox": {
+        "x-vera": {
+          "restart": "render"
+        },
+        "properties": {
+          "senders": {
+            "x-vera": {
+              "restart": "render"
+            },
+            "items": {
+              "properties": {
+                "email": {
+                  "x-vera": {
+                    "restart": "render"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
       "models": {
         "x-vera": {
           "restart": "render"
@@ -470,6 +551,24 @@
           "providers": {
             "x-vera": {
               "restart": "render"
+            },
+            "items": {
+              "properties": {
+                "grants": {
+                  "x-vera": {
+                    "restart": "live"
+                  },
+                  "items": {
+                    "properties": {
+                      "who": {
+                        "x-vera": {
+                          "restart": "live"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
             }
           },
           "routing": {
@@ -480,6 +579,34 @@
               "chat": {
                 "x-vera": {
                   "restart": "render"
+                }
+              }
+            }
+          }
+        }
+      },
+      "secrets": {
+        "x-vera": {
+          "restart": "live"
+        },
+        "additionalProperties": {
+          "properties": {
+            "owner": {
+              "x-vera": {
+                "restart": "live"
+              }
+            },
+            "grants": {
+              "x-vera": {
+                "restart": "live"
+              },
+              "items": {
+                "properties": {
+                  "person": {
+                    "x-vera": {
+                      "restart": "live"
+                    }
+                  }
                 }
               }
             }

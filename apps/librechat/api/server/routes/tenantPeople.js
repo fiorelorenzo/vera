@@ -166,4 +166,65 @@ router.post('/end-access', express.json({ limit: '2kb' }), async (req, res) => {
   }
 });
 
+/**
+ * POST /change-address   `users.manage`   { email, newEmail }
+ *
+ * Changes a person's address (`docs/multi-user.md`, "A person's address changes"): the Settings service rewrites every slot of the tenant file that holds the old address as one
+ * audited change, then the head gives the person's account the new one (`tenantChangeAddress.js`). Answers `{ changed: true, email, from, renamed, settings: { unchanged, job } }`. A refusal
+ * is its status with a `code` (`taken`, `not_listed`, `forbidden`, `owner`, `beyond`, `sync_account`, `same_address`, `bad_email`, `settings_unreachable`); `account_not_renamed` and
+ * `account_not_restored` (500, 502) mean the account and the file disagree on the address, and asking again settles it.
+ */
+router.post('/change-address', express.json({ limit: '2kb' }), async (req, res) => {
+  const upstream = settingsUpstream();
+  if (upstream == null) {
+    return res.status(404).json({ code: 'not_found' });
+  }
+  const askSettings = async ({ email, newEmail, dryRun }) => {
+    const { identityHeaders } = require('~/server/services/tenantIdentity');
+    let response;
+    try {
+      response = await fetch(`${upstream.base}/v1/people/change-address`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${upstream.key}`,
+          ...identityHeaders(req.user, { aud: SETTINGS_AUDIENCE }),
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ email, newEmail, ...(dryRun ? { dryRun: true } : {}) }),
+        signal: AbortSignal.timeout(SETTINGS_TIMEOUT_MS),
+      });
+    } catch (error) {
+      logger.error(
+        `[tenant-people] change-address: the Settings service did not answer: ${error.message}`,
+      );
+      return { ok: false, status: 502, code: 'settings_unreachable' };
+    }
+    const data = await response.json().catch(() => null);
+    return response.ok
+      ? { ok: true, data: data ?? {} }
+      : { ok: false, status: response.status, code: data?.code ?? 'settings_failed' };
+  };
+  try {
+    const { defaultChangeAddress } = require('~/server/services/tenantChangeAddress');
+    const done = await defaultChangeAddress(askSettings).change({
+      actor: req.user,
+      email: typeof req.body?.email === 'string' ? req.body.email : '',
+      newEmail: typeof req.body?.newEmail === 'string' ? req.body.newEmail : '',
+    });
+    if (!done.ok) {
+      return res.status(done.status).json({ code: done.code });
+    }
+    return res.json({
+      changed: true,
+      email: done.email,
+      from: done.from,
+      renamed: done.renamed,
+      settings: { unchanged: done.settings.unchanged === true, job: done.settings.job },
+    });
+  } catch (error) {
+    logger.error(`[tenant-people] change-address: ${error.message}`);
+    return res.status(500).json({ code: 'failed' });
+  }
+});
+
 module.exports = router;

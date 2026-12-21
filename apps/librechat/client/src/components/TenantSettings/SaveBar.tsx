@@ -14,7 +14,8 @@ import type { BackupsAnswer } from './useBackups';
 import type { SchemaNode } from './types';
 import { SAVE } from './ui';
 
-const RESTART_TEXT: Record<RestartClass, TranslationKeys> = {
+/** What saving does for each restart class, in words (the bar's line, and the last step of a dialog that applies at once). */
+export const RESTART_TEXT: Record<RestartClass, TranslationKeys> = {
   live: 'com_tenant_settings_bar_restart_live',
   sync: 'com_tenant_settings_bar_restart_sync',
   service: 'com_tenant_settings_bar_restart_service',

@@ -119,19 +119,30 @@ export async function inspectAccount({ container, docker, email }) {
  */
 export async function leftoverLocalAccounts({ tenant, credentialDir, base, fetchImpl = fetch }) {
   const email = syncAccountEmail(tenant);
+  const accounts = await listHeadAccounts({ credentialDir, base, expectEmail: email, fetchImpl });
+  return accounts.filter((user) => user.provider === "local" && user.email.toLowerCase() !== email).map((user) => user.email);
+}
+
+/**
+ * Every account of the head, over its admin API, as the account the syncs sign in with (the login file in the credentials names it): `[{ id, email, provider }]`. With
+ * `expectEmail` the file must name that account, else this throws the same words as the callers that look for the sync account.
+ *
+ * @returns {Promise<Array<{ id: string, email: string, provider: string }>>}
+ */
+export async function listHeadAccounts({ credentialDir, base, expectEmail, fetchImpl = fetch }) {
   const loginFile = loginFileOf(credentialDir);
   const login = readLogin(loginFile);
-  if (login?.email !== email) throw new Error(`no sync account login in ${loginFile}: run \`veractl auth sync-account\``);
-  const { token } = await headSession({ base, email, password: login.pass, file: headSessionFile(loginFile), fetchImpl });
-  const left = [];
+  if (!login || (expectEmail !== undefined && login.email !== expectEmail)) throw new Error(`no sync account login in ${loginFile}: run \`veractl auth sync-account\``);
+  const { token } = await headSession({ base, email: login.email, password: login.pass, file: headSessionFile(loginFile), fetchImpl });
+  const accounts = [];
   for (let offset = 0; ; offset += 100) {
     const res = await fetchImpl(`${base}/api/admin/users?limit=100&offset=${offset}`, { headers: { authorization: `Bearer ${token}`, "user-agent": BROWSER_UA } });
     if (!res.ok) throw new Error(`listing the head's accounts answered ${res.status}`);
     const page = await res.json();
-    for (const user of page.users ?? []) if (user.provider === "local" && String(user.email).toLowerCase() !== email) left.push(user.email);
+    for (const user of page.users ?? []) accounts.push({ id: String(user.id ?? user._id ?? ""), email: String(user.email ?? ""), provider: String(user.provider ?? "") });
     if ((page.users ?? []).length === 0 || offset + page.users.length >= page.total) break;
   }
-  return left;
+  return accounts;
 }
 
 /** The refusal for what `leftoverLocalAccounts` found. */

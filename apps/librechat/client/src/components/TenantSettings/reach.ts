@@ -32,6 +32,11 @@ function pathClass(schema: SchemaNode | undefined, path: Path): RestartClass {
   return UNKNOWN;
 }
 
+/** The broadest restart class over `paths`: what a change that touches exactly these fields will do (`live` for none), as the bar reads it for what is staged. */
+export function restartOfPaths(schema: SchemaNode | undefined, paths: Path[]): RestartClass {
+  return paths.reduce<RestartClass>((all, path) => broader(all, pathClass(schema, path)), 'live');
+}
+
 export type Reach = {
   /** The broadest class over everything staged; `live` when nothing needs a restart. */
   restart: RestartClass;

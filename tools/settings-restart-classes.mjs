@@ -37,6 +37,13 @@ export const PATHS = [
   ["voices", 0, "describeIntent"],
   ["roles", 0, "grants"],
   ["roles", 0, "members"],
+  // The slots a person's address moves through (People, "Change address": `src/tenant/address-slots.mjs`).
+  ["roles", 0, "members", 0],
+  ["access", "owner"],
+  ["inbox", "senders", 0, "email"],
+  ["models", "providers", 0, "grants", 0, "who"],
+  ["secrets", "deploy", "owner"],
+  ["secrets", "deploy", "grants", 0, "person"],
   ["roles", 0, "voices"],
   ["roles", 0, "models"],
   ["access", "member", "voicePicker"],

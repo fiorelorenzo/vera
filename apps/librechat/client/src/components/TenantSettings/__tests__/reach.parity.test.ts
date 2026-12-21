@@ -1,5 +1,5 @@
 import { EMPTY_STAGED, stage } from '../ops';
-import { RESTART_ORDER, reachOf } from '../reach';
+import { RESTART_ORDER, reachOf, restartOfPaths } from '../reach';
 import type { Path, SchemaNode } from '../types';
 import fixture from './restart-classes.json';
 
@@ -25,6 +25,7 @@ describe('what the bar says against what the service does', () => {
     (_label, { path, restart }) => {
       const staged = stage(EMPTY_STAGED, {}, path, 'changed');
       expect(reachOf(staged, {}, schema, 'en').restart).toBe(restart);
+      expect(restartOfPaths(schema, [path])).toBe(restart);
     },
   );
 });

@@ -1,0 +1,257 @@
+const mongoose = require('mongoose');
+const { MongoMemoryServer } = require('mongodb-memory-server');
+const { createModels, createMethods } = require('@librechat/data-schemas');
+const { createChangeAddress } = require('../tenantChangeAddress');
+
+const ACCESS = {
+  owner: 'owner@example.com',
+  agents: 'central',
+  member: { grants: [], voices: ['*'], connectors: ['*'] },
+  roles: [
+    {
+      name: 'Administrators',
+      admin: true,
+      members: ['boss@example.com'],
+      grants: [],
+      voices: ['*'],
+    },
+    { name: 'Support', members: ['sue@example.com', 'sid@example.com'], grants: [], voices: ['*'] },
+    {
+      name: 'People managers',
+      members: ['pat@example.com'],
+      grants: ['users.manage'],
+      voices: ['*'],
+    },
+  ],
+};
+
+const actor = (email) => ({ id: `id-${email}`, email });
+const ENV = { ...process.env };
+
+describe('changing a person’s address', () => {
+  let server;
+  let models;
+  let methods;
+  let askSettings;
+  let forgetInvites;
+  let changeAddress;
+  let updates;
+
+  beforeAll(async () => {
+    server = await MongoMemoryServer.create();
+    await mongoose.connect(server.getUri());
+    models = createModels(mongoose);
+    methods = createMethods(mongoose, { getCache: () => ({ get: async () => undefined }) });
+  });
+
+  afterAll(async () => {
+    await mongoose.disconnect();
+    await server.stop();
+    process.env = ENV;
+  });
+
+  beforeEach(async () => {
+    process.env = { ...ENV, TENANT_ACCESS: JSON.stringify(ACCESS) };
+    await models.User.deleteMany({});
+    updates = [];
+    // The Settings service: it judges (dry run) and then changes. A test replaces `askSettings` to make it refuse.
+    askSettings = jest.fn(async ({ dryRun }) => ({
+      ok: true,
+      data: dryRun
+        ? { dryRun: true, unchanged: false, userIds: [] }
+        : { unchanged: false, userIds: [], job: { id: 'job-1' } },
+    }));
+    forgetInvites = jest.fn(async () => undefined);
+    changeAddress = createChangeAddress({
+      User: models.User,
+      methods: {
+        updateUser: (id, update, expected, options) => {
+          updates.push(update.email);
+          return methods.updateUser(id, update, expected, options);
+        },
+      },
+      askSettings: (...args) => askSettings(...args),
+      forgetInvites,
+    });
+  });
+
+  const person = (email, extra = {}) =>
+    models.User.create({
+      email,
+      name: email.split('@')[0],
+      username: email.split('@')[0],
+      provider: 'local',
+      emailVerified: true,
+      role: 'USER',
+      ...extra,
+    });
+  const emailOf = async (user) => (await models.User.findById(user._id).lean()).email;
+
+  it('renames the account before the file moves, so the roles the apply syncs find it by its new address', async () => {
+    const sue = await person('sue@example.com');
+    let accountAtTheChange;
+    askSettings.mockImplementation(async ({ dryRun }) => {
+      if (!dryRun) {
+        accountAtTheChange = await emailOf(sue);
+      }
+      return { ok: true, data: { unchanged: false, userIds: [], job: { id: 'job-1' } } };
+    });
+
+    const done = await changeAddress.change({
+      actor: actor('pat@example.com'),
+      email: 'Sue@Example.com',
+      newEmail: 'Susan@Example.org',
+    });
+
+    expect(done).toMatchObject({
+      ok: true,
+      email: 'susan@example.org',
+      from: 'sue@example.com',
+      renamed: true,
+      userId: String(sue._id),
+    });
+    expect(accountAtTheChange).toBe('susan@example.org');
+    expect(await emailOf(sue)).toBe('susan@example.org');
+    expect(
+      askSettings.mock.calls.map(([call]) => [call.dryRun === true, call.email, call.newEmail]),
+    ).toEqual([
+      [true, 'sue@example.com', 'susan@example.org'],
+      [false, 'sue@example.com', 'susan@example.org'],
+    ]);
+    expect(forgetInvites).toHaveBeenCalledWith('sue@example.com');
+  });
+
+  it('refuses an address another account already holds, and touches neither the account nor the file', async () => {
+    const sue = await person('sue@example.com');
+    await person('sid@example.com');
+
+    const done = await changeAddress.change({
+      actor: actor('pat@example.com'),
+      email: 'sue@example.com',
+      newEmail: 'sid@example.com',
+    });
+
+    expect(done).toEqual({ ok: false, status: 409, code: 'taken' });
+    expect(askSettings).not.toHaveBeenCalled();
+    expect(await emailOf(sue)).toBe('sue@example.com');
+  });
+
+  it('gives the account its old address back when the file then refuses', async () => {
+    const sue = await person('sue@example.com');
+    askSettings.mockImplementation(async ({ dryRun }) =>
+      dryRun
+        ? { ok: true, data: { dryRun: true, unchanged: false, userIds: [] } }
+        : { ok: false, status: 409, code: 'taken' },
+    );
+
+    const done = await changeAddress.change({
+      actor: actor('pat@example.com'),
+      email: 'sue@example.com',
+      newEmail: 'susan@example.org',
+    });
+
+    expect(done).toEqual({ ok: false, status: 409, code: 'taken' });
+    expect(updates).toEqual(['susan@example.org', 'sue@example.com']);
+    expect(await emailOf(sue)).toBe('sue@example.com');
+    expect(forgetInvites).not.toHaveBeenCalled();
+  });
+
+  it('does not rename anything when the file says no at the first look', async () => {
+    const sue = await person('sue@example.com');
+    askSettings.mockResolvedValue({ ok: false, status: 409, code: 'not_listed' });
+    const done = await changeAddress.change({
+      actor: actor('pat@example.com'),
+      email: 'sue@example.com',
+      newEmail: 'susan@example.org',
+    });
+    expect(done).toEqual({ ok: false, status: 409, code: 'not_listed' });
+    expect(updates).toEqual([]);
+    expect(await emailOf(sue)).toBe('sue@example.com');
+  });
+
+  it('needs no rename when the provider already gave the account the new address: only the file was left', async () => {
+    const sue = await person('susan@example.org');
+    const done = await changeAddress.change({
+      actor: actor('pat@example.com'),
+      email: 'sue@example.com',
+      newEmail: 'susan@example.org',
+    });
+    expect(done).toMatchObject({ ok: true, renamed: false, userId: String(sue._id) });
+    expect(updates).toEqual([]);
+    expect(askSettings).toHaveBeenCalledTimes(2);
+  });
+
+  it('on a repeat, renames the account only when the file ties that very account to the person', async () => {
+    const stranger = await person('sue@example.com');
+    askSettings.mockImplementation(async ({ dryRun }) => ({
+      ok: true,
+      data: { dryRun, unchanged: true, userIds: ['another-account-id'] },
+    }));
+    const refused = await changeAddress.change({
+      actor: actor('pat@example.com'),
+      email: 'sue@example.com',
+      newEmail: 'susan@example.org',
+    });
+    expect(refused).toMatchObject({ ok: true, renamed: false });
+    expect(await emailOf(stranger)).toBe('sue@example.com');
+
+    askSettings.mockImplementation(async ({ dryRun }) => ({
+      ok: true,
+      data: { dryRun, unchanged: true, userIds: [String(stranger._id)] },
+    }));
+    const finished = await changeAddress.change({
+      actor: actor('pat@example.com'),
+      email: 'sue@example.com',
+      newEmail: 'susan@example.org',
+    });
+    expect(finished).toMatchObject({ ok: true, renamed: true });
+    expect(await emailOf(stranger)).toBe('susan@example.org');
+  });
+
+  it('keeps the owner’s address for an administrator, and anyone else’s for someone who holds as much', async () => {
+    await person('owner@example.com');
+    await person('boss@example.com');
+    await person('sue@example.com');
+    const ask = (who, email) =>
+      changeAddress.change({ actor: actor(who), email, newEmail: 'x@example.org' });
+
+    expect(await ask('pat@example.com', 'owner@example.com')).toEqual({
+      ok: false,
+      status: 403,
+      code: 'owner',
+    });
+    expect(await ask('pat@example.com', 'boss@example.com')).toEqual({
+      ok: false,
+      status: 403,
+      code: 'beyond',
+    });
+    expect(await ask('sid@example.com', 'sue@example.com')).toEqual({
+      ok: false,
+      status: 403,
+      code: 'forbidden',
+    });
+    expect(askSettings).not.toHaveBeenCalled();
+    expect(await ask('boss@example.com', 'owner@example.com')).toMatchObject({ ok: true });
+  });
+
+  it('refuses a bad address and the same address, and answers 404 when the installation has no tenant file', async () => {
+    const ask = (email, newEmail) =>
+      changeAddress.change({ actor: actor('pat@example.com'), email, newEmail });
+    expect(await ask('sue@example.com', 'not an address')).toEqual({
+      ok: false,
+      status: 400,
+      code: 'bad_email',
+    });
+    expect(await ask('sue@example.com', 'SUE@example.com')).toEqual({
+      ok: false,
+      status: 422,
+      code: 'same_address',
+    });
+    delete process.env.TENANT_ACCESS;
+    expect(await ask('sue@example.com', 'susan@example.org')).toEqual({
+      ok: false,
+      status: 404,
+      code: 'not_found',
+    });
+  });
+});

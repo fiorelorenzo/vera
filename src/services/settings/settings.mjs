@@ -32,7 +32,8 @@ import { createCredentials } from "./credentials.mjs";
 import { serviceChanges } from "./feature-services.mjs";
 import { isBearerRef } from "./browser-mounts.mjs";
 import { describeChange, languageOf, say, subjectFor } from "./text.mjs";
-import { accessOf, normalizeEmail } from "../../tenant/capabilities.mjs";
+import { accessOf, normalizeEmail, ownerEmail } from "../../tenant/capabilities.mjs";
+import { isNamed, moveOps, slotsOf } from "../../tenant/address-slots.mjs";
 import { StoreError } from "./store.mjs";
 import { createBrowsers } from "./browsers.mjs";
 import { createConnectorTest } from "./connector-test.mjs";
@@ -48,6 +49,7 @@ import { createCatalog } from "./catalog.mjs";
 import { credentialOf } from "../../providers/model-providers.mjs";
 import { clientsDir as installClientsDir, subscriptionProxyPort } from "../../tenant/install.mjs";
 import { credentialRootFor } from "../../render/render-env.mjs";
+import { loginFileOf, readLogin } from "../../install/oidc-accounts.mjs";
 import { listProxyModels, readApiKey } from "../../providers/subscription-proxy.mjs";
 import { isOwnService } from "../../tenant/service-servers.mjs";
 import { notEnabled } from "../../shared/not-enabled.mjs";
@@ -537,7 +539,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
         if (!entry || (personal && !(entry.personal && theirs))) throw new ChangeError("there is no such change in this tenant's history", { code: "not_found", status: 404 });
         if (!trusted && !personal && entry.personal && !theirs) throw new ChangeError("that change made another person's own connector: only its owner undoes it", { code: "forbidden", status: 403 });
         if (entry.undone) throw new ChangeError("that change was already undone", { code: "conflict", status: 409 });
-        if (entry.kind === "access") throw new ChangeError("ending a person's access is not undone here: add the person again from People and roles", { code: "conflict", status: 409 });
+        if (entry.kind === "access") throw new ChangeError("ending a person's access or changing their address is not undone here: add the person again, or change the address back, from People and roles", { code: "conflict", status: 409 });
         const plan = await store.planUndo(entry.id);
         if (plan.conflicts.length > 0) throw new ChangeError(`later changes touch the same settings as this one (${plan.conflicts.join(", ")}); undo the later ones first`, { code: "conflict", status: 409 });
         const afterText = plan.files.has("tenant.yaml") ? plan.files.get("tenant.yaml").toString("utf8") : cur.text;
@@ -872,6 +874,79 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
     return change(caller, {}, { internal: { action, plan, kind: "access", subject: say(languageOf(cur.tenant), "access_ended", { email }).slice(0, 100) } });
   }
 
+  /**
+   * A person's address changed (at the provider, or because they asked): every place the file keys them by address moves to the new one in one change, so they
+   * keep their role and what is theirs (`docs/multi-user.md`, "A person's address changes"). Asked by the head (`POST /api/tenant/people/change-address`), which
+   * then gives the person's head account the new address. One change under the settings lock, of kind `access`, made as the caller with a subject that says what it is:
+   * `access.owner`, every role's members, the voices and servers the address owns, the inbox senders that deliver to it (push routing), the model grants and the
+   * secrets that name it, and the browser profiles this service made for it. Needs `users.manage` (not `settings.write`: the change touches voices and servers only to
+   * follow the address); the owner's address only by an administrator; anyone else's only by someone who holds as much as they do. Refused for an address the file
+   * already names for another person, and for an address the file does not name at all. Asked again once the file has moved, it changes nothing (`{ unchanged: true }`),
+   * which is how the head finishes its own half after a failure.
+   *
+   * Answers the change (`unchanged`, `job`) and `userIds`: the head accounts the file ties to the person (`inbox.senders[].userId`, and `access.ownerUserId` for the
+   * owner), which the head checks before it renames an account on a repeat. With `dryRun: true` it judges the change as it would and writes nothing, answering
+   * `{ dryRun: true, unchanged, userIds }`: the head renames the account first (the roles the apply syncs are looked up by address, so the account must already have
+   * the new one when the job runs) and asks for the change only when this said yes.
+   * @param {{email: string, name?: string, userId?: string}} caller
+   * @param {{ email?: unknown, newEmail?: unknown, dryRun?: unknown }} body
+   */
+  async function changeAddress(caller, body = {}) {
+    const action = "access.change_address";
+    const cur = await current();
+    need(caller, cur.tenant, CAPABILITY.users, action);
+    const from = normalizeEmail(body.email);
+    const to = normalizeEmail(body.newEmail);
+    const address = /^[^\s@]{1,64}@[^\s@]{1,255}$/;
+    if (!address.test(from) || !address.test(to)) throw new ChangeError("send the person's address as `email` and the new one as `newEmail`", { code: "invalid", status: 400 });
+    if (from === to) throw new ChangeError("that is the address they already have", { code: "same_address", status: 422 });
+    // A refusal is audited by `change`, with its code, as every refused change is.
+    const refuseWith = (message, code, status) => new ChangeError(message, { code, status });
+    const idsOf = (config, email) => [...new Set([...(config.inbox?.senders ?? []).filter((sender) => normalizeEmail(sender.email) === email).map((sender) => sender.userId), ...(normalizeEmail(config.access?.owner) === email && config.access?.ownerUserId ? [config.access.ownerUserId] : [])].filter(Boolean).map(String))];
+    let userIds = [];
+    let moves = false;
+    const plan = (now) => {
+      // Judged against the file as it is under the lock, not as it was a moment ago.
+      if (slotsOf(now.config, from).length === 0) {
+        if (isNamed(now.config, to)) {
+          userIds = idsOf(now.config, to);
+          return [];
+        }
+        throw refuseWith("the file names no one with that address", "not_listed", 409);
+      }
+      if (isNamed(now.config, to)) throw refuseWith("that address already belongs to someone else on this installation", "taken", 409);
+      // The account the installation's own syncs sign in with is known to them by its address, kept in a login file on the host (with email sign-in it is the first administrator's).
+      if (normalizeEmail(readLogin(loginFileOf(credentialRootFor(now.tenant, installClientsDir(env))))?.email) === from) throw refuseWith("this is the account the installation's own syncs sign in with, and its address is kept in a login file on the host: the operator changes it there, with the account's own sign-in", "sync_account", 409);
+      const mine = accessOf(now.tenant, caller.email);
+      if (mine.kind !== "admin") {
+        if (from === ownerEmail(now.tenant)) throw refuseWith("only an administrator changes the owner's address", "forbidden", 403);
+        const theirs = accessOf(now.tenant, from);
+        if (theirs.kind === "admin" || [...theirs.grants].some((capability) => !mine.grants.has(capability))) throw refuseWith("this person holds more than you do: only someone who holds as much changes their address", "forbidden", 403);
+      }
+      userIds = idsOf(now.config, from);
+      moves = true;
+      return moveOps(now.config, from, to);
+    };
+    // The records of the browser profiles this service made are the broker's too (`browser-profiles.json`): they move with the file, once it is known to be valid and
+    // before it is committed, and are given back when the commit does not happen.
+    let records = null;
+    const guard = () => {
+      if (moves) records = browsers.reassignOwner(from, to);
+    };
+    if (body.dryRun === true) {
+      const ops = plan(cur);
+      return { dryRun: true, unchanged: ops.length === 0, userIds };
+    }
+    let result;
+    try {
+      result = await change(caller, {}, { internal: { action, plan, guard, kind: "access", subject: say(languageOf(cur.tenant), "address_changed", { from, to }).slice(0, 100) } });
+    } catch (err) {
+      records?.undo();
+      throw err;
+    }
+    return { ...result, userIds };
+  }
+
   /** An SVG file of the tenant directory as `{ type, bytes }`, or null when it is not there, is not a plain drawing, is over 128 KB or resolves outside the directory. */
   async function tenantLogo(rel) {
     try {
@@ -1064,5 +1139,5 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
     });
   }
 
-  return { state, schema, textFile, imageFile, tools, history, diff, audit: auditLog, jobs: jobList, job, change, undo, importText, retry, browsers, connections, machineConnectors, secrets, connectorLogo, connectorCatalogView, connectorCatalogLogo, discoverConnector, proposeTools, classifyConnector, endAccess, recordConnectorCheck, keepCheck: (name, body) => connectorChecks.record(name, body), testConnector, testModel, refreshModels, listPlanModels, catalogAction, scheduleModelRefresh, stopModelRefresh: () => catalog.stop(), scheduleBrowserAccounts: (options) => browsers.start(options), stopBrowserAccounts: () => browsers.stop() };
+  return { state, schema, textFile, imageFile, tools, history, diff, audit: auditLog, jobs: jobList, job, change, undo, importText, retry, browsers, connections, machineConnectors, secrets, connectorLogo, connectorCatalogView, connectorCatalogLogo, discoverConnector, proposeTools, classifyConnector, endAccess, changeAddress, recordConnectorCheck, keepCheck: (name, body) => connectorChecks.record(name, body), testConnector, testModel, refreshModels, listPlanModels, catalogAction, scheduleModelRefresh, stopModelRefresh: () => catalog.stop(), scheduleBrowserAccounts: (options) => browsers.start(options), stopBrowserAccounts: () => browsers.stop() };
 }
