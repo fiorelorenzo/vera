@@ -3400,9 +3400,12 @@ describe('Opus 5.5 pricing', () => {
   });
 });
 
-describe('Opus 5.6 and Sonnet 5.6 pricing', () => {
-  /* Anthropic's pricing page, 2026-12-21: the same rates as 5.5, no long-context tier. */
+describe('Opus and Sonnet 5.5 and 5.6 pricing', () => {
+  /* Anthropic's pricing page, 2026-12-21: 5.6 has the 5.5 rates, no long-context tier. */
   it.each([
+    ['claude-sonnet-5-5', 2, 10, 2.5, 0.1],
+    ['claude-sonnet-5.5', 2, 10, 2.5, 0.1],
+    ['global.anthropic.claude-sonnet-5-5', 2, 10, 2.5, 0.1],
     ['claude-opus-5-6', 4, 20, 5, 0.2],
     ['claude-opus-5.6', 4, 20, 5, 0.2],
     ['anthropic/claude-opus-5-6', 4, 20, 5, 0.2],
@@ -3481,7 +3484,7 @@ describe('Sonnet 5.5 pricing', () => {
     'claude-sonnet-5.5',
     'anthropic/claude-sonnet-5-5',
     'global.anthropic.claude-sonnet-5-5',
-  ])('prices %s at the Sonnet 5 rate, without a long-context surcharge', (model) => {
+  ])('prices %s like Sonnet 5 but with a cheaper cache read, flat over length', (model) => {
     for (const inputTokenCount of [1000, 200000, 1000000]) {
       expect(getMultiplier({ model, tokenType: 'prompt', inputTokenCount })).toBe(
         tokenValues['claude-sonnet-5'].prompt,
@@ -3492,9 +3495,7 @@ describe('Sonnet 5.5 pricing', () => {
       expect(getCacheMultiplier({ model, cacheType: 'write', inputTokenCount })).toBe(
         cacheTokenValues['claude-sonnet-5'].write,
       );
-      expect(getCacheMultiplier({ model, cacheType: 'read', inputTokenCount })).toBe(
-        cacheTokenValues['claude-sonnet-5'].read,
-      );
+      expect(getCacheMultiplier({ model, cacheType: 'read', inputTokenCount })).toBe(0.1);
     }
   });
 });
