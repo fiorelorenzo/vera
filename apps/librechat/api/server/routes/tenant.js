@@ -11,8 +11,8 @@
  * the words already exist. A worker's note has to reach Luca verbatim, at no cost, and with
  * the run's identity on it, so it is a write and a fan-out, not a generation.
  *
- * A sender with no target named, or a stale one (the handoff and usage notices, a person's own
- * command-line `say`), falls back to the most recently touched conversation.
+ * A post that names no conversation, or one that is gone, is refused: nothing is written into
+ * another one, and `librechat-say.mjs` sends the note to the person's devices instead.
  */
 const express = require('express');
 const fs = require('node:fs');

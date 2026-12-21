@@ -20,6 +20,8 @@
 // (`api/server/routes/tenant.js` in the fork) both validate against the same shape.
 
 export const chatTag = (conversationId) => `chat-${conversationId}`;
+/** The `code` of the error `say` throws for a note with no conversation whose recipient has no device at all. */
+export const NO_DEVICE = "no-device";
 export const noteTag = (id) => `note-${id}`;
 export const runTag = (identifier) => `run-${identifier}`;
 export const gateTag = (gateId) => `gate-${gateId}`;

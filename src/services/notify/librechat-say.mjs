@@ -49,7 +49,7 @@ import { clientsDir } from "../../tenant/install.mjs";
 import { sendPush } from "./web-push.mjs";
 import { planPush, shouldEscalate, DEFAULT_MOBILE_DELAY_MS } from "./push-routing.mjs";
 import { randomUUID } from "node:crypto";
-import { chatTag, runTag, noteTag, closePayload, cleanTags, isTag } from "../../shared/push-tags.mjs";
+import { chatTag, runTag, noteTag, NO_DEVICE, closePayload, cleanTags, isTag } from "../../shared/push-tags.mjs";
 import { appPath, isAppPath } from "../../shared/push-path.mjs";
 import { parseCloseRequest, drainCloseRequests, recordClosed, recordPending, takePending, readClosed, wasClosedSince } from "./push-close.mjs";
 
@@ -224,7 +224,12 @@ export async function say({ text, from, conversationId, run, push = true, userId
         tag: task ? runTag(task) : noteTag(randomUUID()),
       }, { ...pushDeps, tenant, userId })
       : { sent: 0, reason: "the push was turned off" };
-    if (!outcome.sent) throw new Error(`the note names no conversation and reached no device: ${outcome.reason ?? outcome.failed?.join(", ")}`);
+    if (!outcome.sent) {
+      const error = new Error(`the note names no conversation and reached no device: ${outcome.reason ?? outcome.failed?.join(", ")}`);
+      /** Nobody has a device to send to, so asking again changes nothing: a caller with other notes behind this one can tell it from a failed send. */
+      if (!outcome.failed?.length) error.code = NO_DEVICE;
+      throw error;
+    }
     return { notified: true, push: outcome };
   };
   if (!conversationId) return notify();
