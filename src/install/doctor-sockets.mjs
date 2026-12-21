@@ -3,11 +3,13 @@
 //
 //   Hindsight -> its model relay   a POST made with the container's own python at the `hindsight-relay` service's address on its bridge (only for a memory model on a plan or on Bedrock)
 //   Hindsight -> relay -> Bedrock  with the memory model on Bedrock, the memory round trip: one real call as Hindsight makes it (its own key, its own model id), which the relay signs for Bedrock
+//   bridge -> metadata address     whether a container on a bridge reaches the cloud metadata address (`checkMetadataReach`), where the instance role's credentials are read from
 //
 // It goes through `docker exec` on a container of the project, which the settings guard allows, so the same check runs from the Settings service. The thing that talks to Docker is an
 // argument (`execFn`), as for the other doctor checks.
 import { spawn } from "node:child_process";
-import { HINDSIGHT_RELAY_SERVICE, memoryBedrock, memoryRelayed } from "../services/memory-gate/hindsight-compose.mjs";
+import { IMDS_URL } from "../providers/aws-credentials.mjs";
+import { HINDSIGHT_RELAY_SERVICE, memoryBedrock, memoryRelayed, runsHindsight } from "../services/memory-gate/hindsight-compose.mjs";
 
 export const HINDSIGHT_CONTAINER = "vera-hindsight";
 
@@ -95,6 +97,41 @@ export async function checkMemoryRoundTrip(tenant, { execFn = dockerExec } = {})
   const ours = /secrets broker|short-lived credentials|instance role|is not an AWS region/.test(answer?.message ?? "");
   const outage = answer ? answer.status === 429 || (answer.status >= 500 && !ours) : /timed out|TimeoutError/i.test(r.stderr);
   return [{ name, status: outage ? "warn" : "fail", reason: `a call made as Hindsight makes it did not come back as a message from Bedrock (${why}): ${outage ? "Bedrock did not serve it just now (a limit, an outage or a slow answer), so nothing here is shown to be wrong; run doctor again" : "the memory gate's credentials for Bedrock (the secrets broker's file, or the instance role) and the memory model's id and region are what to check, and a retain fails the same way"}` }];
+}
+
+/** The firewall rule that keeps the containers on a bridge from the metadata address. DOCKER-USER sees the traffic a bridge container forwards, not the host-network services' (the head's role stays its own). */
+export const METADATA_FIREWALL_RULE = `iptables -I DOCKER-USER -d ${new URL(IMDS_URL).hostname} -j DROP`;
+
+/**
+ * The GET of `checkMetadataReach`, run by the python of Hindsight's image with no proxy: prints the HTTP status whatever it is (an IMDSv2 service answers a request with no token 401, which is still
+ * an answer), and raises when nothing answers (a timeout is what an instance with hop limit 1 and a host firewall both look like from here), which is the exit code the caller reads.
+ */
+const METADATA_GET = [
+  "import sys, urllib.error, urllib.request",
+  "opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))",
+  "try:",
+  "    print(opener.open(sys.argv[1], timeout=3).status)",
+  "except urllib.error.HTTPError as error:",
+  "    print(error.code)",
+].join("\n");
+
+/**
+ * Whether a container on a bridge can reach the cloud metadata address, asked from the one container of the install that has a bridge of its own and a python: Hindsight's. It is a warning, never a failure: on a
+ * host that is not a cloud instance the address answers nothing and the row passes, and on one that is, what is exposed is the instance role's credentials, which the owner may mean (the head itself is on
+ * the host's network and reads them by design) but should know a third party's image on a bridge can read too. No row without memory, and none when Hindsight is not running: its service row says so.
+ *
+ * @param {import("../tenant/tenant.mjs").Tenant} tenant
+ * @param {{ execFn?: typeof dockerExec }} args
+ */
+export async function checkMetadataReach(tenant, { execFn = dockerExec } = {}) {
+  const name = "metadata address from a bridge container";
+  if (!runsHindsight(tenant)) return [];
+  const r = await execFn(HINDSIGHT_CONTAINER, ["python3", "-c", METADATA_GET, `${IMDS_URL}/latest/meta-data/`], { timeoutMs: 15_000 });
+  // Not asked: the container is not there (its service row says so), or `docker` could not be started (127), which says nothing of the metadata address.
+  if (notRunning(r) || r.code === 127) return [];
+  const status = Number(r.stdout.trim());
+  if (r.code !== 0 || !(status >= 100)) return [{ name, status: "pass", reason: `${HINDSIGHT_CONTAINER}, on the bridge vera-memory, gets no answer from ${IMDS_URL}` }];
+  return [{ name, status: "warn", reason: `${HINDSIGHT_CONTAINER}, on the bridge vera-memory, reached ${IMDS_URL} (it answered ${status}): a container on a bridge can ask the cloud's metadata service for this host's instance-role credentials. Block the address for bridge containers at the host firewall (\`${METADATA_FIREWALL_RULE}\`, made persistent the way the host keeps its rules; the services on the host's network, the head included, are not affected) or set the instance's metadata hop limit to 1 (IMDSv2: \`aws ec2 modify-instance-metadata-options --instance-id <id> --http-tokens required --http-put-response-hop-limit 1\`)` }];
 }
 
 /**

@@ -76,6 +76,10 @@ case "$ROOT" in /*) ;; *) die "--root must be an absolute path (it is mounted at
 [ -z "${DOCKER_HOST:-}" ] || die "DOCKER_HOST is set: the installer and the services mount the engine's own socket, so the engine must be on this machine"
 [ -S /var/run/docker.sock ] || die "/var/run/docker.sock is not the engine's socket on this machine"
 DOCKER_GID="$(stat -c %g /var/run/docker.sock)"
+# The one fact of the host's disk the installer's container cannot read: the space free where Docker keeps its images and volumes. `veractl install` judges it (its preflight warns, it never refuses).
+DOCKER_ROOT_DIR="$(docker info --format '{{.DockerRootDir}}' 2>/dev/null || true)"
+DOCKER_ROOT_FREE_KB=""
+if [ -n "$DOCKER_ROOT_DIR" ]; then DOCKER_ROOT_FREE_KB="$(df -Pk "$DOCKER_ROOT_DIR" 2>/dev/null | awk 'NR==2 { print $4 }')" || DOCKER_ROOT_FREE_KB=""; fi
 
 # A private registry: the user and a token come from the environment (the token on stdin, never an argument). The login lives in a
 # temporary Docker config directory that is removed when this script ends (the logout), and that same directory is what the installer
@@ -236,7 +240,7 @@ docker run --rm $TTY --network host $DOCKER_CONFIG_MOUNT --user 1000:1000 --grou
   -v "$ROOT:$ROOT" -v /var/run/docker.sock:/var/run/docker.sock $MOUNTS \
   -e HOME="$ROOT/admin" -e VERA_SVC_HOME="$ROOT/home" -e VERA_ROOT="$ROOT" -e VERA_REPO_ROOT="$ROOT/product" \
   -e VERA_SERVICES_IMAGE="$SERVICES_IMAGE" \
-  -e DOCKER_GID="$DOCKER_GID" ${REGISTRY:+-e VERA_REGISTRY="$REGISTRY"} ${HEAD_IMAGE:+-e VERA_HEAD_IMAGE="$HEAD_IMAGE"} \
+  -e DOCKER_GID="$DOCKER_GID" ${DOCKER_ROOT_FREE_KB:+-e VERA_DOCKER_ROOT_FREE_KB="$DOCKER_ROOT_FREE_KB"} ${REGISTRY:+-e VERA_REGISTRY="$REGISTRY"} ${HEAD_IMAGE:+-e VERA_HEAD_IMAGE="$HEAD_IMAGE"} \
   ${RELEASE:+-e VERA_RELEASE_VERSION="$RELEASE"} ${BROWSER_REF:+-e VERA_BROWSER_IMAGE_REF="$BROWSER_REF"} \
   ${SANDBOX_REF:+-e VERA_SANDBOX_IMAGE_REF="$SANDBOX_REF"} ${SANDBOX_CHROME_REF:+-e VERA_SANDBOX_CHROME_IMAGE_REF="$SANDBOX_CHROME_REF"} $PASS \
   "$SERVICES_IMAGE" node src/cli/bin/veractl.mjs "$SUB" --root "$ROOT" "$@"

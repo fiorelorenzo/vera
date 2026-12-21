@@ -97,6 +97,10 @@ function summarize(result, parsed, log) {
   }
   if (result.caCert) log(`  The certificate is signed by the proxy's own authority. To trust it on a client: ${result.caCert}`);
   if (result.unset.length) log(`  Still to provide in Settings: ${result.unset.join(", ")}.`);
+  if (result.preflight.length) {
+    log("  The host preflight warned of:");
+    for (const warning of result.preflight) log(`    - ${warning}`);
+  }
   log(`  Files: ${result.layout.root} (tenant ${result.layout.tenantDir}, credentials ${result.layout.credentialDir}).`);
   log("  Firewall: only ports 80 and 443 need to be reachable from outside (docs/install.md).");
 }

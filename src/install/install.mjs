@@ -3,6 +3,7 @@
 //
 //   1  the box's directories under the root, and a copy of the parts of the product the compose project mounts
 //   2  `install.env`: the images and the Docker group (absolute paths only)
+//   2b the host: memory, disk and architecture against the preset, and whether the registry, the model endpoints and the embedding model's host answer (`preflight.mjs`, warnings only)
 //   3  the tenant directory from the answers (`scaffold.mjs`), a git repository of its own, one commit
 //   4  every credential (`secrets.mjs`), the Web Push key pair
 //   5  the head's image: the tenant's brand stamped on the base image (`deploy/overlay/build.mjs`)
@@ -22,13 +23,14 @@ import { dirname, join } from "node:path";
 import { parse as parseYaml, parseDocument } from "yaml";
 import { ensureAdmin, generatePassword } from "./admin.mjs";
 import { ensureSyncAccount } from "./oidc-accounts.mjs";
-import { BROWSER_MASTER_FILE, PLACEHOLDER_USER_ID, buildTenant, credentialPlan, tenantFiles } from "./scaffold.mjs";
+import { BROWSER_MASTER_FILE, PLACEHOLDER_USER_ID, buildTenant, credentialPlan, presetFeatures, tenantFiles } from "./scaffold.mjs";
 import { ensureCredentials, generate, vapidKeyPair, writeSecretFile } from "./secrets.mjs";
 import { ensureBanks, installBanks } from "../services/memory-gate/banks.mjs";
 import { embeddingOf, hindsightUrlFor, runsHindsight } from "../services/memory-gate/hindsight-compose.mjs";
 import { REGISTRY_LOGIN } from "./update/login.mjs";
 import { updatePaths, writeJson } from "./update/state.mjs";
 import { readStamp, renderedEmbedding } from "./update/reembed.mjs";
+import { runPreflight } from "./preflight.mjs";
 
 /**
  * Where everything of a box lives, from the root and the tenant id. Two homes: `admin` is HOME of the installer and of the Settings service (the
@@ -140,7 +142,7 @@ export async function runInstall({ parsed, opts, io }) {
   const id = parsed.answers.id ?? "vera";
   const L = layoutFor(opts.root, id);
   const { log } = io;
-  const result = { layout: L, tenantId: id, adminPassword: undefined, unset: [], created: [], url: undefined, caCert: undefined };
+  const result = { layout: L, tenantId: id, adminPassword: undefined, unset: [], created: [], preflight: [], url: undefined, caCert: undefined };
 
   if (opts.dryRun) {
     log(`[dry-run] would create ${L.home} and copy ${PRODUCT_PARTS.join(", ")} to ${L.product}`);
@@ -162,8 +164,22 @@ export async function runInstall({ parsed, opts, io }) {
   const installEnv = { ...existingEnv, ...Object.fromEntries(INSTALL_ENV_KEYS.filter((k) => opts.env[k]).map((k) => [k, opts.env[k]])) };
   log(`wrote ${L.installEnv}`);
 
-  // 3. the tenant ----------------------------------------------------------------------------------
+  // 2b. the host -----------------------------------------------------------------------------------
+  // What the features this install will run need of the machine, and whether the registry, the model endpoints and the embedding model's host answer. It only warns: the install goes on.
+  // A tenant that is already there says what it runs; otherwise the answers do (the same preset and `--no-memory` that `buildTenant` reads).
   const tenantFile = join(L.tenantDir, "tenant.yaml");
+  const known = existsSync(tenantFile) ? parseYaml(readFileSync(tenantFile, "utf8")) : null;
+  result.preflight = await runPreflight({
+    io,
+    root: opts.root,
+    env: opts.env,
+    features: known?.features ?? { ...presetFeatures(parsed.answers.features ?? "standard"), ...(parsed.answers.memory === false ? { memory: false } : {}) },
+    registry: installEnv.VERA_REGISTRY ?? opts.env.VERA_REGISTRY,
+    headImage: parsed.headImage ?? installEnv.VERA_HEAD_IMAGE,
+    providers: Array.isArray(known?.models?.providers) ? known.models.providers : [{ kind: "anthropic", id: "anthropic", ...(parsed.answers.anthropicBaseUrl ? { baseURL: parsed.answers.anthropicBaseUrl.replace(/\/+$/, "") } : {}) }],
+  });
+
+  // 3. the tenant ----------------------------------------------------------------------------------
   let tenant;
   if (existsSync(tenantFile)) {
     log(`tenant ${id} exists at ${L.tenantDir}: kept as it is`);

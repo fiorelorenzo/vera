@@ -18,7 +18,7 @@ function fakeDocker(dir) {
   writeFileSync(join(bin, "docker"), `#!/bin/sh
 echo "ARGS $*" >> "${log}"
 case "$1" in
-  info) exit 0 ;;
+  info) [ "$2" = "--format" ] && [ -n "\${FAKE_DOCKER_ROOT:-}" ] && echo "$FAKE_DOCKER_ROOT"; exit 0 ;;
   login)
     cat > /dev/null
     mkdir -p "$DOCKER_CONFIG"; echo '{"auths":{"r.example":{"auth":"x"}}}' > "$DOCKER_CONFIG/config.json"
@@ -71,6 +71,20 @@ test("what the project runs is the digest of what was pulled", { skip: SKIP_NO_S
     assert.match(log, /VERA_SERVICES_IMAGE=r\.example\/team\/vera-services@sha256:beef/);
     assert.doesNotMatch(log, /WORKER|vera-worker/, "no worker image is pulled or pinned");
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("the free space where Docker keeps its images is read on the host and handed to the installer, which judges it", { skip: SKIP_NO_SOCKET }, () => {
+  const probe = mkdtempSync(join(tmpdir(), "install-sh-docker-root-"));
+  try {
+    const { dir, log } = run({ FAKE_DOCKER_ROOT: probe });
+    try {
+      assert.match(installerRun(log), / -e VERA_DOCKER_ROOT_FREE_KB=[1-9][0-9]* /);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+    const none = run({});
+    try {
+      assert.ok(!installerRun(none.log).includes("VERA_DOCKER_ROOT_FREE_KB"), "an engine that names no root leaves the fact out");
+    } finally { rmSync(none.dir, { recursive: true, force: true }); }
+  } finally { rmSync(probe, { recursive: true, force: true }); }
 });
 
 test("the script parses", () => {
