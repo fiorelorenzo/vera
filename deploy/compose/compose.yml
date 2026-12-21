@@ -54,6 +54,8 @@ name: vera
 x-service-env: &service-env
   HOME: ${VERA_SVC_HOME:-/nonexistent}
   TMPDIR: ${VERA_SVC_HOME:-/nonexistent}/.cache/tmp
+  # Where the escalation service counts the bot challenges each browser profile met (`src/services/escalation/challenge-count.mjs`); the Settings block names the same file.
+  BROWSER_CHALLENGE_LOG: ${VERA_SVC_HOME:-/nonexistent}/.local/state/agent-escalation/browser-challenges.jsonl
   VERA_TENANT_DIR: /run/vera/tenant
   VERA_CLIENTS_DIR: /run/vera/credentials
   VERA_PUSH_STATE: /run/vera/push
@@ -1188,6 +1190,8 @@ services:
       # into the head: that is the tree it names, at its host path.
       HOME: ${VERA_HOME:-/nonexistent}
       TMPDIR: ${VERA_HOME:-/nonexistent}/.cache/tmp
+      # The escalation service's file (the services' home is mounted read-only below), not one under this service's own home.
+      BROWSER_CHALLENGE_LOG: ${VERA_SVC_HOME:-/nonexistent}/.local/state/agent-escalation/browser-challenges.jsonl
       VERA_TENANT_DIR: ${VERA_TENANT_DIR:-/nonexistent}
       VERA_CLIENTS_DIR: ${VERA_CLIENTS_DIR:-/nonexistent}
       VERA_REPO_ROOT: ${VERA_REPO:-/nonexistent}

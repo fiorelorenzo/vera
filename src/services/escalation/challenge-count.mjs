@@ -2,7 +2,7 @@
 //
 // The browser gate raises one handoff per wall (`browser-gate-route.mjs`, `challenge`: a detection while that profile's handoff is open or cooling down is the same wall and is not
 // counted again) and writes each one here, one JSON line `{ ts, profile }` per detection. The decision log is not the source: it rotates by size and holds every browser call, so a busy
-// week would push the challenges out of it. This file holds nothing else and is cut down to the last `WINDOW_MS` whenever it grows past `PRUNE_BYTES`, so it stays a few kilobytes. The
+// week would push the challenges out of it. This file holds nothing else and is cut down to the last `WINDOW_MS`, and to the newest `KEEP_ROWS` rows, whenever it grows past `PRUNE_BYTES`, so it stays a few tens of kilobytes. The gate counts a profile at most once per cooldown window. The
 // escalation service is the only writer; the Settings service reads it, from the same state directory (the decision log is shared the same way).
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -11,6 +11,8 @@ import { dirname, join } from "node:path";
 /** What Settings shows: the detections of the last 7 days. */
 export const WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const PRUNE_BYTES = 64 * 1024;
+// What a prune keeps at most (the newest rows): the file stays a few tens of kilobytes however fast the detections come, and a prune that leaves it under `PRUNE_BYTES` is not run again at the next record.
+const KEEP_ROWS = 500;
 
 export function defaultChallengeFile() {
   return process.env.BROWSER_CHALLENGE_LOG || join(homedir(), ".local/state/agent-escalation/browser-challenges.jsonl");
@@ -57,7 +59,7 @@ export function createChallengeLog({ file = defaultChallengeFile(), now = Date.n
         appendFileSync(file, `${JSON.stringify({ ts: new Date(now()).toISOString(), profile: String(profile).slice(0, 80) })}\n`, { mode: 0o600 });
         if (statSync(file).size > PRUNE_BYTES) {
           const since = now() - windowMs;
-          const kept = rowsOf(file).filter((row) => row.ts >= since).map((row) => `${JSON.stringify({ ts: new Date(row.ts).toISOString(), profile: row.profile })}\n`).join("");
+          const kept = rowsOf(file).filter((row) => row.ts >= since).slice(-KEEP_ROWS).map((row) => `${JSON.stringify({ ts: new Date(row.ts).toISOString(), profile: row.profile })}\n`).join("");
           const tmp = `${file}.${process.pid}.tmp`;
           writeFileSync(tmp, kept, { mode: 0o600 });
           renameSync(tmp, file);

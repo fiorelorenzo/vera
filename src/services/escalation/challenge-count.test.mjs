@@ -35,14 +35,23 @@ test("the file is cut down to the window once it grows past the limit, and never
   const file = scratch();
   let at = Date.parse("2026-12-01T10:00:00Z");
   const log = createChallengeLog({ file, now: () => at });
-  for (let i = 0; i < 1500; i++) log.record("old"); // well past 64 KiB
+  for (let i = 0; i < 400; i++) log.record("old");
   at += WINDOW_MS + DAY;
-  for (let i = 0; i < 3; i++) log.record("fresh");
-  const rows = readFileSync(file, "utf8").trim().split("\n");
-  assert.ok(statSync(file).size < 1024, `${rows.length} rows left`);
-  assert.deepEqual(challengeCounts(file, { now: () => at }), { fresh: 3 });
+  for (let i = 0; i < 1300; i++) log.record("fresh"); // crosses the limit once
+  assert.ok(!readFileSync(file, "utf8").includes('"old"'), "what left the window is gone");
+  assert.ok(statSync(file).size < 64 * 1024 + 1024);
+  assert.ok(challengeCounts(file, { now: () => at }).fresh > 0);
 });
 
 test("record never throws: a path that cannot be written is a false", () => {
   assert.equal(createChallengeLog({ file: "/proc/nope/challenges.jsonl" }).record("shop"), false);
+});
+
+test("a prune keeps the newest rows only, so a flood inside the window cannot grow the file without bound", () => {
+  const file = scratch();
+  const at = Date.parse("2026-12-01T10:00:00Z");
+  const log = createChallengeLog({ file, now: () => at });
+  for (let i = 0; i < 5000; i++) log.record("flood");
+  assert.ok(statSync(file).size < 130 * 1024, `${statSync(file).size} bytes`);
+  assert.ok(challengeCounts(file, { now: () => at }).flood <= 1300);
 });

@@ -126,29 +126,29 @@ describe('ProfilePanel owner', () => {
 describe('ProfilePanel headed', () => {
   beforeEach(() => mockUpdate.mutate.mockReset());
 
-  it('sets the browser headed from its checkbox, and back, as the whole change', () => {
-    setup(profile({ headed: false }));
+  it('stages the browser as headed from its checkbox, and saves nothing itself', () => {
+    const onToggle = jest.fn();
+    setup(profile(), { headed: { names: [], onToggle } });
     const box = screen.getByRole('checkbox', {
       name: 'Keep this browser headed',
     }) as HTMLInputElement;
     expect(box.checked).toBe(false);
     fireEvent.click(box);
-    expect(mockUpdate.mutate).toHaveBeenLastCalledWith(
-      { name: 'seaview', headed: true },
-      expect.anything(),
-    );
+    expect(onToggle).toHaveBeenCalledWith('seaview', true);
+    expect(mockUpdate.mutate).not.toHaveBeenCalled();
   });
 
-  it('shows a headed browser ticked and offers it to nobody who may not manage it', () => {
-    setup(profile({ headed: true }));
-    expect(
-      (screen.getByRole('checkbox', { name: 'Keep this browser headed' }) as HTMLInputElement)
-        .checked,
-    ).toBe(true);
+  it('shows the browsers the file (or the bar) lists as ticked, and stages taking one out', () => {
+    const onToggle = jest.fn();
+    setup(profile(), { headed: { names: ['seaview'], onToggle } });
+    const box = screen.getByRole('checkbox', { name: 'Keep this browser headed' });
+    expect((box as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(box);
+    expect(onToggle).toHaveBeenCalledWith('seaview', false);
   });
 
-  it('hides the switch from somebody who may not manage the browser', () => {
-    setup(profile({ canManage: false }));
+  it('offers no switch where nothing can be staged (no bar, or no settings.write)', () => {
+    setup(profile());
     expect(screen.queryByRole('checkbox', { name: 'Keep this browser headed' })).toBeNull();
   });
 });

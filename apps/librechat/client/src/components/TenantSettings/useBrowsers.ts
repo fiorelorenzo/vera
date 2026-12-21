@@ -141,7 +141,7 @@ export function useUpdateBrowser() {
   return useMutation<
     BrowserUpdate,
     unknown,
-    { name: string; owner?: string; voices?: string[]; headed?: boolean; purpose?: string }
+    { name: string; owner?: string; voices?: string[]; purpose?: string }
   >(({ name, ...body }) => request.patch(url(`/browsers/${encodeURIComponent(name)}`), body), {
     onSuccess: refresh,
   });

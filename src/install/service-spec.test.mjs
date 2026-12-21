@@ -3,11 +3,13 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { readFileSync } from "node:fs";
+import { parse as parseYaml } from "yaml";
 import { loadTenant } from "../tenant/tenant.mjs";
 import { SERVICE_FEATURE } from "../tenant/service-values.mjs";
 import { buildTenant, tenantFiles } from "./scaffold.mjs";
 import { MANAGEMENT_KEY_FILE } from "../providers/subscription-proxy.mjs";
-import { SERVICES, credentialEntriesOf, enabledServices, serviceSpec, serviceValues } from "./service-spec.mjs";
+import { SERVICES, challengeLogOf, credentialEntriesOf, enabledServices, serviceSpec, serviceValues } from "./service-spec.mjs";
 import { SCHEDULES } from "./schedule.mjs";
 import { ACTIVATOR_PORT, LAZY_CONTAINERS, LAZY_SERVICES, backendPortOf, lazyTargets } from "./lazy-services.mjs";
 
@@ -249,4 +251,18 @@ test("the activator is told, for each request-only service the tenant runs, the 
   assert.deepEqual(lazyTargets(serviceValues(minimal, WHERE), enabledServices(serviceValues(minimal, WHERE))).map((t) => t.name), ["websearch"]);
   assert.deepEqual(credentialFilesOf("activator", tenant), [], "it holds no credential: it forwards bytes");
   assert.deepEqual(LAZY_CONTAINERS.length, new Set(LAZY_CONTAINERS).size);
+});
+
+test("the escalation service, which counts a profile's bot challenges, and the Settings service, which shows them, resolve the same file, in the spec and in compose, whatever their homes", () => {
+  const values = serviceValues(fullTenant(), WHERE);
+  const escalation = serviceSpec("escalation", values, { repo: REPO, home: HOME }).env.BROWSER_CHALLENGE_LOG;
+  assert.equal(escalation, challengeLogOf(HOME));
+  assert.equal(serviceSpec("settings", values, { repo: REPO, home: HOME }).env.BROWSER_CHALLENGE_LOG, escalation);
+
+  const compose = parseYaml(readFileSync(new URL("../../deploy/compose/compose.yml", import.meta.url), "utf8"), { merge: true });
+  // compose substitutes ${VERA_SVC_HOME}; the services' home is the one the escalation service runs in, and the one Settings mounts read-only.
+  const resolved = (name) => String(compose.services[name].environment.BROWSER_CHALLENGE_LOG).replace("${VERA_SVC_HOME:-/nonexistent}", "/srv/svc");
+  assert.equal(resolved("escalation"), "/srv/svc/.local/state/agent-escalation/browser-challenges.jsonl");
+  assert.equal(resolved("settings"), resolved("escalation"));
+  assert.ok(compose.services.settings.volumes.some((v) => String(v).startsWith("${VERA_SVC_HOME:-/nonexistent}:${VERA_SVC_HOME:-/nonexistent}:ro")), "Settings reads the services' home, read-only");
 });

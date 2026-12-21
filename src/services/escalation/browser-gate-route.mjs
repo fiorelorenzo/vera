@@ -487,6 +487,7 @@ export function createBrowserGateRoute({
   // page that permanently carries a challenge-looking string cannot raise one notification per
   // snapshot, per cycle.
   const holdUntil = new Map();
+  const countedAt = new Map();
   async function challenge(payload) {
     const tool = safeTool(payload?.tool);
     if (!CHALLENGE_SIGNALS.includes(payload?.signal)) {
@@ -518,8 +519,12 @@ export function createBrowserGateRoute({
     }
     // Claimed before any await, so two reports arriving together raise one handoff.
     holdUntil.set(profile, now() + 60_000);
-    // A new wall: counted whether or not the owner can be reached to take it.
-    challenges.record(profile);
+    // A new wall: counted whether or not the owner can be reached to take it, and at most once per cooldown window per profile whatever becomes of the handoff: a page that shows
+    // challenge text on every snapshot, with nobody to take the screen or another handoff open, is one wall and not one per report.
+    if (now() - (countedAt.get(profile) ?? -Infinity) >= challengeCooldownMs) {
+      countedAt.set(profile, now());
+      challenges.record(profile);
+    }
     // The screen is the profile's owner's to take, and nobody else's.
     const to = await challengeDeps.recipientOf(profile).catch((err) => ({ ok: false, reason: err.message }));
     if (!to.ok) {

@@ -38,7 +38,7 @@
 //   GET    /v1/browsers                  the browser profiles the caller may manage, or `enabled: false` with the reason
 //   POST   /v1/browsers                  { name, purpose?, owner? } makes an empty profile (201), for `owner` (a person of the installation; `settings.write`'s to name, else the caller)
 //   DELETE /v1/browsers/:name            removes a profile this service made, with its data; 409 for one a mount names or the operator's, or one a person is in
-//   PATCH  /v1/browsers/:name            { label?, purpose?, owner?, voices?, headed? } a display name (at most 60 characters; "" takes it back; the id never changes and nothing restarts), the line saying what the profile is for, who has it (`settings.write`) and which voices use it. The Connections page edits through this route too
+//   PATCH  /v1/browsers/:name            { label?, purpose?, owner?, voices? } a display name (at most 60 characters; "" takes it back; the id never changes and nothing restarts), the line saying what the profile is for, who has it (`settings.write`) and which voices use it. The Connections page edits through this route too
 //   POST   /v1/browsers/:name/accounts/confirm  { host, account? } a site the person says they are signed in to, kept as a note
 //   POST   /v1/browsers/:name/cookies/preview   { text } what an import would do, counts only
 //   POST   /v1/browsers/:name/cookies    { text } puts a cookie export into the profile: counts back, never a value

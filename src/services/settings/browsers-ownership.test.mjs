@@ -294,33 +294,10 @@ test("who counts as a person of the installation: its owner, its roles' members 
   assert.deepEqual(peopleOf(null), []);
 });
 
-test("a profile is set headed from its panel: one commit adds it to containerBrowser.headed, nothing else moves, the setting and the last 7 days' challenges show in the list, and setting it back removes the key", async (t) => {
-  const { s, git, entries, config, browsers } = await setup(t, { challengeCounts: () => ({ studio: 3 }) });
-  const before = await browsers.list(ED);
-  assert.deepEqual(before.profiles.map((p) => [p.name, p.headed, p.challenges7d]).find(([name]) => name === "studio"), ["studio", false, 3]);
-  assert.ok(before.profiles.filter((p) => p.name !== "studio").every((p) => p.challenges7d === 0));
-  assert.equal(config().containerBrowser.headed, undefined);
-
-  const out = await browsers.update(ED, "studio", { headed: true });
-  assert.deepEqual(config().containerBrowser.headed, ["studio"]);
-  assert.deepEqual([out.profile.headed, out.profile.challenges7d], [true, 3]);
-  const changed = git("show", "--format=", out.change.commit).split("\n").filter((line) => /^[+-][^+-]/.test(line)).map((line) => line[0] + line.slice(1).trim());
-  assert.ok(changed.some((line) => line.includes("studio")) && !changed.some((line) => /owner|servers|voices/.test(line)), changed.join(" | "));
-  assert.deepEqual(entries("browser.update").at(-1).detail.headed, true);
-  await s.jobs.idle();
-  assert.equal(s.jobs.get(out.change.job).status, "done");
-
-  // Asking for what already is makes no commit; asking for the opposite takes the key away.
-  assert.equal((await browsers.update(ED, "studio", { headed: true })).change, null);
-  const back = await browsers.update(ED, "studio", { headed: false });
-  assert.equal(back.profile.headed, false);
-  assert.equal(config().containerBrowser.headed, undefined);
-});
-
-test("headed is a switch for whoever manages the profile and a boolean: a stranger gets the usual 404, a reader the 403, a non-boolean a 422", async (t) => {
-  const { browsers, config } = await setup(t);
-  await reject(browsers.update(BOB, "studio", { headed: true }), { status: 404, code: "not_found" });
-  await reject(browsers.update(READER, "studio", { headed: true }), { status: 403, code: "forbidden" });
-  await reject(browsers.update(ED, "studio", { headed: "yes" }), { status: 422, code: "invalid" });
-  assert.equal(config().containerBrowser.headed, undefined);
+test("the list shows the profiles the tenant file keeps headed and the challenges each met in the last 7 days", async (t) => {
+  const { browsers } = await setup(t, { challengeCounts: () => ({ studio: 3 }) });
+  const { profiles } = await browsers.list(ED);
+  const studio = profiles.find((p) => p.name === "studio");
+  assert.deepEqual([studio.headed, studio.challenges7d], [false, 3]);
+  assert.ok(profiles.filter((p) => p.name !== "studio").every((p) => p.challenges7d === 0));
 });

@@ -16,6 +16,13 @@
     },
     {
       "path": [
+        "containerBrowser",
+        "headed"
+      ],
+      "restart": "service"
+    },
+    {
+      "path": [
         "features",
         "watch"
       ],
@@ -246,6 +253,18 @@
           "watch": {
             "x-vera": {
               "restart": "render"
+            }
+          }
+        }
+      },
+      "containerBrowser": {
+        "x-vera": {
+          "restart": "render"
+        },
+        "properties": {
+          "headed": {
+            "x-vera": {
+              "restart": "service"
             }
           }
         }

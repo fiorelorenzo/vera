@@ -788,3 +788,10 @@ test("each new wall is counted for its profile, a repeat while the handoff is op
   await nobody.route.challenge({ tool: "take_snapshot", signal: "marker:cloudflare", cdpPort: 9999 });
   assert.deepEqual(nobody.counted, [], "no profile behind the port, nothing to count it for");
 });
+
+test("a page that keeps reporting a challenge while nobody can take it is one wall per cooldown window, not one per report", async (t) => {
+  const noOne = challengeRoute(t, { cooldownMs: 15 * 60 * 1000, handoff: () => ({ granted: false, reason: "another handoff is open" }) });
+  for (let i = 0; i < 20; i++) await noOne.route.challenge({ tool: "take_snapshot", signal: "marker:cloudflare", cdpPort: 9391 });
+  assert.deepEqual(noOne.counted, ["main"]);
+  assert.equal(noOne.raised.length, 20, "each report still asks, as before: only the counting is throttled");
+});

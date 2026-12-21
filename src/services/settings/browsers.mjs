@@ -50,8 +50,6 @@ const MAX_VOICES = 50;
 // eslint-disable-next-line no-control-regex
 const oneLine = (value, max) => String(value ?? "").replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, max);
 
-const array = (value) => (Array.isArray(value) ? value : []);
-
 /** The profiles of the tenant file that stay headed. */
 const headedList = (tenant) => tenant?.containerBrowser?.headed ?? [];
 
@@ -571,7 +569,7 @@ export function createBrowsers({ file, audit, tenantNow, can, adapterFor, curren
    */
   async function update(caller, name, body = {}) {
     const action = "browser.update";
-    const keys = ["label", "purpose", "owner", "voices", "headed"].filter((key) => body !== null && typeof body === "object" && body[key] !== undefined);
+    const keys = ["label", "purpose", "owner", "voices"].filter((key) => body !== null && typeof body === "object" && body[key] !== undefined);
     if (keys.length === 1 && keys[0] === "label") return rename(caller, name, body);
     return lock.run(async () => {
       const { tenant, adapter, entry } = await manageable(caller, name, action);
@@ -579,8 +577,7 @@ export function createBrowsers({ file, audit, tenantNow, can, adapterFor, curren
         audit.record({ actor: caller, action, target: name, outcome: "refused", detail: { code } });
         return fail(message, code, status);
       };
-      if (keys.length === 0) throw refuse("send what changes: `owner`, `voices`, `headed`, `purpose` or `label`", "invalid");
-      if (keys.includes("headed") && typeof body.headed !== "boolean") throw refuse("headed is true or false", "invalid");
+      if (keys.length === 0) throw refuse("send what changes: `owner`, `voices`, `purpose` or `label`", "invalid");
       if (keys.includes("label") && typeof body.label !== "string") throw refuse("the name is a line of text", "invalid");
       if (keys.includes("purpose") && typeof body.purpose !== "string") throw refuse("the purpose is a line of text", "invalid");
       if (keys.includes("voices") && (!Array.isArray(body.voices) || body.voices.length > MAX_VOICES || body.voices.some((id) => typeof id !== "string"))) throw refuse("the voices are a list of voice ids", "invalid");
@@ -602,14 +599,10 @@ export function createBrowsers({ file, audit, tenantNow, can, adapterFor, curren
       // The tenant file's half.
       let made = null;
       let voices = null;
-      const wasHeaded = headedList(tenant).includes(name);
-      const headedChange = keys.includes("headed") && body.headed !== wasHeaded;
-      const voicesChange = keys.includes("voices") || (owner !== entry.owner && oldMount !== null);
-      if (voicesChange || headedChange) {
+      if (keys.includes("voices") || (owner !== entry.owner && oldMount !== null)) {
         if (typeof change !== "function" || typeof current !== "function") throw fail("this service cannot change the configuration", "not_enabled", 409);
-        if (voicesChange && owner === null) throw refuse("give the profile an owner before voices use it", "no_owner");
+        if (owner === null) throw refuse("give the profile an owner before voices use it", "no_owner");
         const cur = await current();
-        if (!voicesChange && !tenant.containerBrowser) throw refuse("this installation has no browser containers", "not_enabled", 409);
         // An administrator may touch every shared voice, never one that belongs to another person.
         const mayTouch = (id) => canUseVoice(tenant, caller.email, id) || (writer && voiceOwner(tenant, id) === null);
         let token = null;
@@ -620,24 +613,17 @@ export function createBrowsers({ file, audit, tenantNow, can, adapterFor, curren
             token = null;
           }
         }
-        const plan = voicesChange
-          ? planProfile({ config: cur.config, profile: name, cdpUrl: entry.info.cdpUrl, made: entry.createdHere, mount: oldMount, owner, voices: keys.includes("voices") ? body.voices : null, mayTouch, token })
-          : { ops: [], credentials: [], voices: null };
+        const plan = planProfile({ config: cur.config, profile: name, cdpUrl: entry.info.cdpUrl, made: entry.createdHere, mount: oldMount, owner, voices: keys.includes("voices") ? body.voices : null, mayTouch, token });
         if (plan.problem) {
           if (plan.problem.code === "forbidden") throw deny(caller, action, name, { reason: "voice" });
           throw refuse(plan.problem.message, plan.problem.code, ["name_taken", "token_unavailable"].includes(plan.problem.code) ? 409 : 422);
         }
         voices = plan.voices;
-        if (headedChange) {
-          const listed = array(cur.config?.containerBrowser?.headed).map(String).filter((each) => each !== name);
-          if (body.headed) listed.push(name);
-          plan.ops.push(listed.length > 0 ? { op: "set", path: ["containerBrowser", "headed"], value: listed } : { op: "unset", path: ["containerBrowser", "headed"] });
-        }
         if (plan.ops.length > 0) {
           const planned = structuredClone(cur.config);
           const guard = (now, verdict) => {
             if (!isDeepStrictEqual(now.config, planned)) throw fail("the configuration changed while this was being worked out; try again", "conflict", 409);
-            if (!verdict.paths.every((path) => ["servers", "voices", "credentials"].includes(path[0]) || (path[0] === "containerBrowser" && path[1] === "headed"))) throw fail("a browser's owner, voices and headed switch change servers, voices, the bearer's name and the headed list, and nothing else", "forbidden", 403);
+            if (!verdict.paths.every((path) => ["servers", "voices", "credentials"].includes(path[0]))) throw fail("a browser's owner and voices change servers, voices and the bearer's name, and nothing else", "forbidden", 403);
           };
           const note = typeof body.note === "string" ? body.note : undefined;
           try {
@@ -670,7 +656,6 @@ export function createBrowsers({ file, audit, tenantNow, can, adapterFor, curren
       const detail = {
         fields: keys,
         ...(owner !== entry.owner ? { owner: { from: entry.owner, to: owner } } : {}),
-        ...(headedChange ? { headed: body.headed } : {}),
         ...(voices !== null ? { voices: { added: voices.filter((id) => !oldVoices.includes(id)), removed: oldVoices.filter((id) => !voices.includes(id)) } } : {}),
         ...(made && !made.unchanged ? { commit: made.commit, job: made.job?.id } : {}),
         ...(purpose !== null ? { purposeLength: purpose.length } : {}),

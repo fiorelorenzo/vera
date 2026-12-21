@@ -29,6 +29,11 @@ type Props = {
   voices: VoiceOption[];
   /** The apply job of a change to the voices: the shell shows its status. */
   onJob: (id: string) => void;
+  /**
+   * Whether the browser stays headed, as a staged edit of the tenant file (the Settings bar names the restart): the names now listed, with what is staged in them, and the
+   * change. Absent where there is no bar (the Connections page) or the person may not change settings: the switch is not offered.
+   */
+  headed?: { names: string[]; onToggle: (name: string, headed: boolean) => void };
   onImport: () => void;
   onRefresh: () => void;
   onRename: () => void;
@@ -59,6 +64,7 @@ export function ProfilePanel({
   me,
   voices,
   onJob,
+  headed,
   onImport,
   onRefresh,
   onRename,
@@ -74,7 +80,7 @@ export function ProfilePanel({
   const kept = current.filter((voice) => !offered.has(voice));
   const [owner, setOwner] = useState(profile.owner ?? '');
   const [chosen, setChosen] = useState(current.filter((voice) => offered.has(voice)));
-  const [saved, setSaved] = useState<'owner' | 'voices' | 'headed' | null>(null);
+  const [saved, setSaved] = useState<'owner' | 'voices' | null>(null);
 
   const choices = [...new Set([...(profile.owner ? [profile.owner] : []), ...owners])];
   const giving = canGive && owner !== '' && owner !== (profile.owner ?? '');
@@ -88,18 +94,13 @@ export function ProfilePanel({
     : null;
 
   const done =
-    (which: 'owner' | 'voices' | 'headed') =>
-    (result: { change: { job: string | null } | null }) => {
+    (which: 'owner' | 'voices') => (result: { change: { job: string | null } | null }) => {
       setSaved(which);
       if (result.change?.job) onJob(result.change.job);
     };
   const give = () => {
     setSaved(null);
     update.mutate({ name: profile.name, owner }, { onSuccess: done('owner') });
-  };
-  const setHeaded = (headed: boolean) => {
-    setSaved(null);
-    update.mutate({ name: profile.name, headed }, { onSuccess: done('headed') });
   };
   const saveVoices = () => {
     setSaved(null);
@@ -212,18 +213,18 @@ export function ProfilePanel({
           ) : null}
         </div>
 
-        {profile.canManage ? (
-          <fieldset disabled={update.isLoading} className="min-w-0">
-            <legend className="text-sm font-medium">
+        {headed ? (
+          <div className="min-w-0">
+            <p className="text-sm font-medium">
               {localize('com_tenant_settings_browsers_headed_title')}
-            </legend>
+            </p>
             <label className="flex min-h-11 cursor-pointer items-center gap-2.5 py-1.5">
               <input
                 type="checkbox"
                 className="h-5 w-5 shrink-0"
                 data-testid={`${id}-headed`}
-                checked={profile.headed === true}
-                onChange={(event) => setHeaded(event.target.checked)}
+                checked={headed.names.includes(profile.name)}
+                onChange={(event) => headed.onToggle(profile.name, event.target.checked)}
               />
               <span className="text-sm">
                 {localize('com_tenant_settings_browsers_headed_label')}
@@ -232,16 +233,7 @@ export function ProfilePanel({
             <p className="text-text-secondary text-xs">
               {localize('com_tenant_settings_browsers_headed_help')}
             </p>
-            {saved === 'headed' ? (
-              <p role="status" className="text-status-success mt-1 text-xs">
-                {localize(
-                  profile.headed
-                    ? 'com_tenant_settings_browsers_headed_saved'
-                    : 'com_tenant_settings_browsers_headless_saved',
-                )}
-              </p>
-            ) : null}
-          </fieldset>
+          </div>
         ) : null}
 
         {failure ? (
