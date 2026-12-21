@@ -1,5 +1,7 @@
 const express = require('express');
 const request = require('supertest');
+const { SystemRoles } = require('librechat-data-provider');
+const { GUEST_ROLE } = require('~/server/services/guestRole');
 const { isGuestAllowed, createGuestGate } = require('../guestSession');
 
 const GUEST = { id: 'g1', email: 'guest@example.test', role: 'GUEST' };
@@ -30,6 +32,10 @@ function appFor(users) {
 }
 
 describe('guest session allowlist', () => {
+  it('names the role the head seeds', () => {
+    expect(GUEST_ROLE).toBe(SystemRoles.GUEST);
+  });
+
   it.each([
     ['GET', '/api/config'],
     ['GET', '/api/config/'],
