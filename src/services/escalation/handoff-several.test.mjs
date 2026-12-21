@@ -3,7 +3,7 @@
 // browser is gone (or whose question was answered with nobody waiting) is closed by the reaper.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,9 +15,21 @@ const home = mkdtempSync(join(tmpdir(), "handoff-several-"));
 const fronts = { personal: await startFakeFront({ profile: "personal" }), studio: await startFakeFront({ profile: "studio" }) };
 const health = createServer((_, res) => res.end(JSON.stringify({ ok: true })));
 await new Promise((r) => health.listen(0, "127.0.0.1", r));
+const posted = [];
+const inbox = createServer((req, res) => {
+  let body = "";
+  req.on("data", (d) => (body += d));
+  req.on("end", () => {
+    posted.push(JSON.parse(body));
+    res.writeHead(201, { "content-type": "application/json" }).end(JSON.stringify({ messageId: "m", conversationId: "c" }));
+  });
+});
+await new Promise((r) => inbox.listen(0, "127.0.0.1", r));
 writeTenant(join(home, "tenant"), { browserPorts: { personal: fronts.personal.port, studio: fronts.studio.port } });
 writeBrowserSecret(join(home, "clients"));
-Object.assign(process.env, { HOME: home, VERA_TENANT_DIR: join(home, "tenant"), VERA_CLIENTS_DIR: join(home, "clients"), ESCALATION_PORT: String(health.address().port), ESCALATION_GATES_DIR: join(home, "gates") });
+mkdirSync(join(home, "clients", "homebase"), { recursive: true });
+writeFileSync(join(home, "clients", "homebase", "librechat-inbox.token"), "t\n");
+Object.assign(process.env, { HOME: home, VERA_TENANT_DIR: join(home, "tenant"), VERA_CLIENTS_DIR: join(home, "clients"), ESCALATION_PORT: String(health.address().port), ESCALATION_GATES_DIR: join(home, "gates"), LIBRECHAT_INBOX_URL: `http://127.0.0.1:${inbox.address().port}/api/tenant/inbox`, LIBRECHAT_PUSH_FILE: join(home, "push.json") });
 const handoff = await import("./handoff.mjs");
 const { served } = await import("./served.mjs");
 const { browserControl } = await import("./handoff-control.mjs");
@@ -26,6 +38,7 @@ const { gateBroker } = served();
 test.after(async () => {
   await Promise.all(Object.values(fronts).map((f) => f.close()));
   health.close();
+  inbox.close();
   rmSync(home, { recursive: true, force: true });
 });
 test.afterEach(async () => {
@@ -72,7 +85,8 @@ test("a deadline reaps only the handoff it belongs to", async () => {
 });
 
 test("a handoff ends when its screen is shut or its browser stops, after a grace and not on one bad probe", async () => {
-  const first = await ask("personal");
+  const conversationId = "0b1c2d3e-0000-4000-8000-123456789abc";
+  const first = await ask("personal", { conversationId });
   await ask("studio");
   const state = { personal: "open", studio: "open" };
   const profiles = { screenState: async ({ profile }) => state[profile], handoffEnd: async () => {} };
@@ -87,6 +101,8 @@ test("a handoff ends when its screen is shut or its browser stops, after a grace
   assert.deepEqual(await tick(23_000), ["personal"]);
   assert.equal(handoff.handoffRecordFor("personal").status, "interrupted");
   assert.equal((await gateBroker.list({ gateId: first.gateId })).gates[0].status, "resolved", "its question leaves the phone's list");
+  assert.equal(posted.at(-1)?.conversationId, conversationId, "the conversation that asked is told");
+  assert.match(posted.at(-1).text, /personal/);
   assert.deepEqual(open(), ["studio"]);
 });
 

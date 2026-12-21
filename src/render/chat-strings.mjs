@@ -59,6 +59,7 @@ const STRINGS = {
       `Handoff on \`${profile}\` closed: ${resolution ?? "answered"}. ${assistantWaits ? "Write here to pick it up." : "Resuming."}`,
     // `byPerson`: the person's own "take control" in the browser panel. Nothing else asked for
     // that screen, so nothing is blocked, and `profile` is then the name the panel shows for it.
+    handoffStopped: (profile) => `Handoff on \`${profile}\` ended without an answer: its browser stopped or its screen was shut.`,
     handoffExpired: (profile, { byPerson = false } = {}) =>
       byPerson
         ? `Control of the ${profile} browser expired with no answer; the screen is closed.`
@@ -144,7 +145,7 @@ const STRINGS = {
       slotBusy: "this profile is handed over right now, try again in a few minutes",
       // The reason a handoff started from the browser panel's "take control" shows on the phone and on the screen's gate.
       panelHandoffReason: "Taking control of this browser from the browser panel",
-      notAssistants: (requestedBy, deadline) => `the handoff open on this profile was requested by ${requestedBy}, not by Vera; it closes when it is answered or at ${deadline}`,
+      notAssistants: (profile, requestedBy, deadline) => `the handoff open on this profile (${profile}) was requested by ${requestedBy}, not by Vera; it closes when it is answered or at ${deadline}`,
       notRevoked: (message, deadline) => `the screen could not be closed (${message}); it is still open and expires at ${deadline}`,
     },
     // What the scheduled-chat notifier (`routine-notify/notify.mjs`) says and who it says
@@ -230,6 +231,7 @@ const STRINGS = {
     },
     handoffClosed: (profile, resolution, assistantWaits = false) =>
       `Handoff su \`${profile}\` chiuso: ${resolution ?? "risposto"}. ${assistantWaits ? "Scrivimi qui per riprendere." : "Riprendo."}`,
+    handoffStopped: (profile) => `Handoff su \`${profile}\` terminato senza risposta: il browser si è fermato o lo schermo si è chiuso.`,
     handoffExpired: (profile, { byPerson = false } = {}) =>
       byPerson
         ? `Il controllo del browser ${profile} è scaduto senza risposta; lo schermo è chiuso.`
@@ -302,7 +304,7 @@ const STRINGS = {
       panelRequired: "un handoff si mostra nel pannello del browser, che per questa installazione è spento (features.browserPanel): non ho aperto nulla",
       slotBusy: "questo profilo è passato a qualcuno in questo momento, riprova tra qualche minuto",
       panelHandoffReason: "Prendo il controllo di questo browser dal pannello del browser",
-      notAssistants: (requestedBy, deadline) => `l'handoff aperto su questo profilo è stato richiesto da ${requestedBy}, non dall'assistente; si chiude quando riceve risposta o alle ${deadline}`,
+      notAssistants: (profile, requestedBy, deadline) => `l'handoff aperto su questo profilo (${profile}) è stato richiesto da ${requestedBy}, non dall'assistente; si chiude quando riceve risposta o alle ${deadline}`,
       notRevoked: (message, deadline) => `non è stato possibile chiudere lo schermo (${message}); è ancora aperto e scade alle ${deadline}`,
     },
     routine: {

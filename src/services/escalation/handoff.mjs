@@ -550,7 +550,7 @@ export async function endHandoff({ profile = null, requester = "vera", caller, c
   if (mine.length === 0) {
     // The panel's person is told a fixed sentence: the raw requester (a worker's run id) and the deadline are not theirs to read.
     if (requester === "person") return { closed: false, reason: "this handoff was not started from the panel" };
-    return { closed: false, reason: tenantText().s.notAssistants(open[0].requestedBy, open[0].deadline) };
+    return { closed: false, reason: open.map((r) => tenantText().s.notAssistants(r.profile, r.requestedBy, r.deadline)).join("; ") };
   }
   if (mine.length > 1) {
     const here = conversationId ? mine.filter((r) => r.conversationId === conversationId) : [];
@@ -641,7 +641,11 @@ export async function reapHandoffs({ profiles = browserProfiles, gates = gateBro
     }
     updateRecord(cur.profile, cur.id, { status, resolvedAt: new Date().toISOString(), note: `closed by the reaper: ${why}` });
     // A question nobody can act on any more must not stay on the phone as if it could.
-    if (why === "its browser stopped" || why === "its screen is shut") await resolveGate(cur, `closed: ${why}`);
+    if (why === "its browser stopped" || why === "its screen is shut") {
+      await resolveGate(cur, `closed: ${why}`);
+      // The poller stands down on a record closed by somebody else, so whoever was waiting learns it from here.
+      await announce({ text: chatStrings(tenantLocale()).handoffStopped(cur.profile), conversationId: cur.conversationId, userId: cur.userId ?? null });
+    }
     log(`reaped handoff ${cur.id} (${cur.profile}): ${why}`);
     return { id: cur.id, profile: cur.profile, why, revoked: true };
   }));
