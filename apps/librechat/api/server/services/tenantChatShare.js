@@ -13,10 +13,35 @@
  * With the tenant layer inactive (plain upstream) both are the identity.
  */
 const { AccessRoleIds, PrincipalType, ResourceType } = require('librechat-data-provider');
-const { tenantActive, canShareChats, sharableRoleNames, adminRoleName } = require('./tenantAccess');
+const {
+  tenantActive,
+  canShareChats,
+  sharableRoleNames,
+  adminRoleName,
+  isListedAddress,
+} = require('./tenantAccess');
 const { isAccessEnded } = require('./accessEnded');
 
 const OBJECT_ID = /^[0-9a-f]{24}$/i;
+
+/** The local part of the sync account's address (`syncAccountEmail`, `src/install/oidc-accounts.mjs`): `vera-sync@<domain>`, a local ADMIN no person signs in as. */
+const SYNC_ACCOUNT = 'vera-sync';
+
+/**
+ * Whether an account may be shared with: a person of the roster (the owner, or a member of a declared role, by address, the rule of the company
+ * sign-in's roster, `isListedAddress`) whose access has not ended and who is not the sync account. An account listed in no role is not a person
+ * the file names, even under `auth.joinPolicy: domain`: everyone in no role is reached through the built-in member role (`USER`), not one by one.
+ * @param {{ email?: string, accessEndedAt?: unknown } | null | undefined} account
+ */
+function isSharablePerson(account) {
+  const email = typeof account?.email === 'string' ? account.email.trim().toLowerCase() : '';
+  return (
+    email !== '' &&
+    email.split('@')[0] !== SYNC_ACCOUNT &&
+    account?.accessEndedAt == null &&
+    isListedAddress(email)
+  );
+}
 
 /** What a person may type to find the built-in member role, which the tenant file does not name and the client words as "everyone else". */
 const MEMBER_ALIASES = [
@@ -78,13 +103,11 @@ function rosterSearch(search, { findUsers }) {
     }
     const found = await search(query, limit, [PrincipalType.USER]);
     const ids = found.filter((p) => p.id).map((p) => p.id);
-    const ended =
-      ids.length === 0
-        ? []
-        : await findUsers({ _id: { $in: ids }, accessEndedAt: { $ne: null } }, '_id');
-    const endedIds = new Set(ended.map((user) => String(user._id)));
+    const accounts =
+      ids.length === 0 ? [] : await findUsers({ _id: { $in: ids } }, 'email accessEndedAt');
+    const sharable = new Set(accounts.filter(isSharablePerson).map((user) => String(user._id)));
     const people = found
-      .filter((p) => !endedIds.has(String(p.id)))
+      .filter((p) => sharable.has(String(p.id)))
       .map(({ type, id, name, email }) => ({
         type,
         id,
@@ -99,7 +122,7 @@ function rosterSearch(search, { findUsers }) {
 
 /**
  * The express middleware for `PUT /api/permissions/:resourceType/:resourceId`: for a shared link, the asker holds `sharing` and every principal
- * they grant is an account of this installation whose access has not ended, or a head role of the tenant file, with the viewer's access, and there is
+ * they grant is a person of the roster whose access has not ended (never the sync account), or a head role of the tenant file, with the viewer's access, and there is
  * no public grant. Any other resource passes. `findUsers` is `db.findUsers`.
  * @param {{ findUsers: (filter: object, fields: string) => Promise<Array<{ _id: unknown }>> }} deps
  */
@@ -132,12 +155,15 @@ function createGuardSharedLinkAccess({ findUsers }) {
         return refuse('A chat is shared read only with a person or a role of this installation');
       }
     }
-    const ids = updated.filter((p) => p.type === PrincipalType.USER).map((p) => p.id);
+    const ids = [...new Set(updated.filter((p) => p.type === PrincipalType.USER).map((p) => p.id))];
     if (ids.length > 0) {
       try {
-        const ended = await findUsers({ _id: { $in: ids }, accessEndedAt: { $ne: null } }, '_id');
-        if (ended.length > 0) {
-          return refuse('A chat is not shared with a person whose access has ended');
+        const accounts = await findUsers({ _id: { $in: ids } }, 'email accessEndedAt');
+        const sharable = new Set(accounts.filter(isSharablePerson).map((user) => String(user._id)));
+        if (!ids.every((id) => sharable.has(String(id)))) {
+          return refuse(
+            'A chat is shared only with a person the tenant file lists whose access has not ended',
+          );
         }
       } catch (error) {
         // Fails closed: a grant is not made while the check cannot be.

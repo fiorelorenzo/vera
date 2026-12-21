@@ -284,6 +284,24 @@ test.describe('shared chats', () => {
       await expect(strangerPage.getByText('Shared link not found')).toBeVisible();
       expect((await openShared(strangerPage, 'never-made-this-one')).status()).toBe(404);
 
+      /** Someone signed out is sent to sign in and back to the link, which then opens. */
+      const anonymous = await browser.newContext({ storageState: undefined, baseURL });
+      try {
+        const anonymousPage = await anonymous.newPage();
+        await anonymousPage.goto(`/share/${shareId}`, { timeout: 10000 });
+        await anonymousPage.waitForURL(/\/login/, { timeout: 15000 });
+        expect(decodeURIComponent(anonymousPage.url())).toContain(`/share/${shareId}`);
+        await anonymousPage.getByLabel('Email').fill(colleague.email);
+        await anonymousPage.getByLabel('Password').fill(colleague.password);
+        await anonymousPage.getByTestId('login-button').click();
+        await anonymousPage.waitForURL(new RegExp(`/share/${shareId}`), { timeout: 15000 });
+        await expect(
+          anonymousPage.getByTestId('messages-view').getByText(message, { exact: true }),
+        ).toBeVisible();
+      } finally {
+        await anonymous.close();
+      }
+
       /** A role that holds no grant has no share action. */
       await startChat(colleaguePage, `A chat of the colleague ${suffix}`);
       await colleaguePage.getByRole('button', { name: 'Chat options' }).click();

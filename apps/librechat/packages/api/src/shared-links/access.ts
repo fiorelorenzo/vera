@@ -129,8 +129,7 @@ export function createSharedLinkAccessMiddleware(deps: SharedLinkAccessDeps) {
       }
 
       if (!user) {
-        // Product patch: not 401, which would tell anyone who asks that this link exists (upstream answers 401 here).
-        res.status(404).json({ message: 'Shared link not found' });
+        res.status(401).json({ message: 'Authentication required' });
         return;
       }
 

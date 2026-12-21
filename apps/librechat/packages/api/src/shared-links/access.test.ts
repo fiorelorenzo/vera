@@ -251,7 +251,7 @@ describe('canAccessSharedLink', () => {
   });
 
   describe('private links', () => {
-    test('returns 404, as for a link that does not exist, for an anonymous visitor of a link that is not public', async () => {
+    test('returns 401 for unauthenticated user', async () => {
       const link = await createTestLink();
 
       const req = createReq({ params: { shareId: link.shareId } });
@@ -259,7 +259,7 @@ describe('canAccessSharedLink', () => {
       const next = jest.fn();
       await canAccessSharedLink(req, res, next as unknown as NextFunction);
 
-      expect(res._status).toBe(404);
+      expect(res._status).toBe(401);
       expect(next).not.toHaveBeenCalled();
     });
 
@@ -408,7 +408,7 @@ describe('canAccessSharedLink', () => {
       expect(await view()).toMatchObject({ opened: true });
     });
 
-    test('is never public: with no public grant an anonymous visitor gets what a link that does not exist gets, and nothing opens for them', async () => {
+    test('is never public: with no public grant an anonymous visitor is asked to sign in, and nothing opens for them', async () => {
       const link = await createTestLink();
       await grantUserViewer(link._id, new Types.ObjectId());
       const res = createRes();
@@ -418,7 +418,7 @@ describe('canAccessSharedLink', () => {
         res,
         next as unknown as NextFunction,
       );
-      expect(res._status).toBe(404);
+      expect(res._status).toBe(401);
       expect(next).not.toHaveBeenCalled();
     });
   });

@@ -8,7 +8,12 @@ const TENANT = {
   roles: [
     { name: 'amministrazione-root', admin: true, members: ['boss@example.com'], grants: [] },
     { name: 'sales', admin: false, members: ['ann@example.com'], grants: ['sharing'] },
-    { name: 'support', admin: false, members: ['bob@example.com'], grants: [] },
+    {
+      name: 'support',
+      admin: false,
+      members: ['bob@example.com', 'vera-sync@example.com', 'gone@example.com'],
+      grants: [],
+    },
   ],
 };
 const ann = { id: 'a'.repeat(24), email: 'ann@example.com' };
@@ -52,26 +57,45 @@ const group = (name) => ({
   idOnTheSource: name,
 });
 
+/** The head's accounts by id: two listed people, one listed person whose access ended, the sync account (listed, to prove it is refused), one account no role lists. */
+const A = 'a'.repeat(24);
+const B = 'b'.repeat(24);
+const GONE = 'd'.repeat(24);
+const SYNC = 'e'.repeat(24);
+const UNLISTED = 'f'.repeat(24);
+const directory = {
+  [A]: { _id: A, email: 'ann@example.com' },
+  [B]: { _id: B, email: 'Bob@Example.com' },
+  [GONE]: { _id: GONE, email: 'gone@example.com', accessEndedAt: new Date() },
+  [SYNC]: { _id: SYNC, email: 'vera-sync@example.com' },
+  [UNLISTED]: { _id: UNLISTED, email: 'stranger@example.com' },
+};
+const findAccounts = jest.fn(async (filter) =>
+  filter._id.$in.map((id) => directory[String(id)]).filter(Boolean),
+);
+
 describe('rosterSearch', () => {
   const found = [
-    user('a'.repeat(24), 'Ann', {
+    user(A, 'Ann', {
       email: 'ann@example.com',
       avatar: 'https://x/y.png',
       username: 'ann',
       role: 'USER',
     }),
-    user('d'.repeat(24), 'Gone'),
+    user(GONE, 'Gone'),
+    user(SYNC, 'Sync'),
+    user(UNLISTED, 'Stranger'),
     group('company'),
   ];
   const search = jest.fn(async (_q, _limit, types) =>
     found.filter((p) => (types ?? []).includes(p.type)),
   );
-  const findUsers = jest.fn(async () => [{ _id: 'd'.repeat(24) }]);
+  const findUsers = findAccounts;
   const names = (results) => results.map((p) => p.name);
 
   beforeEach(() => jest.clearAllMocks());
 
-  it('offers the installation’s accounts whose access has not ended, never a group, and only users from the database', async () => {
+  it('offers the people of the roster only: not an account whose access ended, not the sync account, not one no role lists, and never a group', async () => {
     const results = await rosterSearch(search, { findUsers })('zzz', 10, [
       PrincipalType.USER,
       PrincipalType.GROUP,
@@ -87,10 +111,6 @@ describe('rosterSearch', () => {
       'source',
       'type',
     ]);
-    expect(findUsers).toHaveBeenCalledWith(
-      { _id: { $in: ['a'.repeat(24), 'd'.repeat(24)] }, accessEndedAt: { $ne: null } },
-      '_id',
-    );
   });
 
   it('finds the roles of the tenant file by their names, the administrators by the name the file gives them, and the member role by its words', async () => {
@@ -120,12 +140,7 @@ describe('rosterSearch', () => {
 });
 
 describe('guardSharedLinkAccess', () => {
-  const ended = new Set();
-  const guard = createGuardSharedLinkAccess({
-    findUsers: async (filter) =>
-      filter._id.$in.filter((id) => ended.has(id)).map((_id) => ({ _id })),
-  });
-  beforeEach(() => ended.clear());
+  const guard = createGuardSharedLinkAccess({ findUsers: findAccounts });
   const run = async (who, body, resourceType = ResourceType.SHARED_LINK) => {
     const req = { user: who, params: { resourceType, resourceId: 'link-1' }, body };
     const res = { status: jest.fn(() => res), json: jest.fn(() => res) };
@@ -137,7 +152,7 @@ describe('guardSharedLinkAccess', () => {
 
   it('lets a person who holds sharing grant a colleague and a role of the file the viewer’s access', async () => {
     const { next } = await run(ann, {
-      updated: [viewer(user('b'.repeat(24), 'Bob')), viewer(role('support')), viewer(role('USER'))],
+      updated: [viewer(user(B, 'Bob')), viewer(role('support')), viewer(role('USER'))],
       removed: [role('sales')],
     });
     expect(next).toHaveBeenCalledTimes(1);
@@ -171,6 +186,21 @@ describe('guardSharedLinkAccess', () => {
     expect(next).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(400);
     expect(res.json.mock.calls[0][0].code).toBe('OUTSIDE_ROSTER');
+  });
+
+  it.each([
+    ['an account whose access has ended', GONE],
+    ['the sync account', SYNC],
+    ['an account no role lists', UNLISTED],
+    ['an id that is no account of this head', 'c'.repeat(24)],
+  ])('refuses a grant to %s, whatever else the request holds', async (_label, id) => {
+    const { res, next } = await run(ann, {
+      updated: [viewer(user(B, 'Bob')), viewer(user(id, 'X'))],
+    });
+    expect(next).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.json.mock.calls[0][0].code).toBe('OUTSIDE_ROSTER');
+    expect((await run(ann, { updated: [viewer(user(B, 'Bob'))] })).next).toHaveBeenCalled();
   });
 
   it('does not touch another resource, or a head with no tenant layer', async () => {
