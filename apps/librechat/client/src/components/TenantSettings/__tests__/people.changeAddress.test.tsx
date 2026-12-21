@@ -66,7 +66,24 @@ const wrap = (ui: React.ReactElement) => (
   </QueryClientProvider>
 );
 
-beforeEach(() => mockPost.mockReset());
+const URL = '/api/tenant/people/change-address';
+const JUDGED = { dryRun: true, email: 'susan@example.org', from: 'sue@example.com' };
+/** The head: `judge` answers a dry run, `change` the real call (each a value or a function of the body); a dry run is let through by default. */
+const head = (answers: { judge?: unknown; change?: unknown } = {}) =>
+  mockPost.mockImplementation((_url: string, body: { dryRun?: boolean }) => {
+    const answer = body.dryRun ? (answers.judge ?? JUDGED) : answers.change;
+    const next = typeof answer === 'function' ? answer(body) : answer;
+    return next instanceof Error ? Promise.reject(next) : Promise.resolve(next);
+  });
+const refusal = (status: number, data: Record<string, unknown>) =>
+  Object.assign(new Error('refused'), { response: { status, data } });
+const dryRunCalls = () => mockPost.mock.calls.filter(([, body]) => body.dryRun === true);
+const realCalls = () => mockPost.mock.calls.filter(([, body]) => body.dryRun !== true);
+
+beforeEach(() => {
+  mockPost.mockReset();
+  head();
+});
 
 describe('the row of a person in a role', () => {
   const card = (onChangeAddress = jest.fn(), canManage = true, staged = EMPTY_STAGED) =>
@@ -149,34 +166,42 @@ describe('changing a person’s address', () => {
     expect(mockPost).not.toHaveBeenCalled();
   });
 
-  it('says in the last step what it does, with the restart of the fields it touches and no Undo, and sends nothing before', () => {
+  it('says in the last step what it does, with the restart of the fields it touches and no Undo, and changes nothing before', async () => {
     open();
     type('Susan@Example.org');
+    expect(mockPost).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    expect(screen.getByText('sue@example.com will be known as susan@example.org.')).toBeTruthy();
+    expect(
+      await screen.findByText('sue@example.com will be known as susan@example.org.'),
+    ).toBeTruthy();
     expect(screen.getByText(/keep their role and what is theirs/)).toBeTruthy();
     expect(screen.getByText(/has no Undo/)).toBeTruthy();
     // The member's slot is a render field: the assistant restarts for about a minute, and the button says so.
     expect(screen.getByText(/restarts the assistant for about a minute/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Change address and restart' })).toBeTruthy();
-    expect(mockPost).not.toHaveBeenCalled();
+    expect(dryRunCalls()).toEqual([
+      [URL, { email: 'sue@example.com', newEmail: 'susan@example.org', dryRun: true }],
+    ]);
+    expect(realCalls()).toEqual([]);
   });
 
   it('sends the person and the new address, tells the area about the job and says it is recorded', async () => {
-    mockPost.mockResolvedValue({
-      changed: true,
-      email: 'susan@example.org',
-      from: 'sue@example.com',
-      renamed: true,
-      settings: { unchanged: false, job: { id: 'job-7' } },
+    head({
+      change: {
+        changed: true,
+        email: 'susan@example.org',
+        from: 'sue@example.com',
+        renamed: true,
+        settings: { unchanged: false, job: { id: 'job-7' } },
+      },
     });
     const onJob = jest.fn();
     open({}, onJob);
     type('Susan@Example.org');
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Change address and restart' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Change address and restart' }));
     expect(await screen.findByText(/sue@example.com is now susan@example.org/)).toBeTruthy();
-    expect(mockPost).toHaveBeenCalledWith('/api/tenant/people/change-address', {
+    expect(mockPost).toHaveBeenLastCalledWith(URL, {
       email: 'sue@example.com',
       newEmail: 'susan@example.org',
     });
@@ -184,49 +209,83 @@ describe('changing a person’s address', () => {
     expect(screen.getByText('job-7')).toBeTruthy();
   });
 
-  it('says in words why the head refused, and lets the person try again', async () => {
-    mockPost.mockRejectedValueOnce({ response: { status: 409, data: { code: 'taken' } } });
+  it('says in words why the change was refused at the last click, and lets the person try again', async () => {
+    head({ change: refusal(409, { code: 'taken' }) });
     open();
     type('susan@example.org');
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Change address and restart' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Change address and restart' }));
     expect(
       await screen.findByText(/already belongs to someone else on this installation/),
     ).toBeTruthy();
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Change address and restart' })).not.toBeDisabled(),
     );
-    expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(realCalls()).toHaveLength(1);
   });
 
-  it('shows whose account holds the address and sends that account’s id only once the person confirms it', async () => {
-    mockPost
-      .mockRejectedValueOnce({
-        response: { status: 409, data: { code: 'taken', account: { id: 'u9', name: 'Susan' } } },
-      })
-      .mockResolvedValueOnce({
+  it.each([
+    ['sync_account', 409, /the installation's own syncs sign in with/],
+    ['taken', 409, /already belongs to someone else on this installation/],
+    ['ended', 409, /account whose access was ended/],
+    ['forbidden', 403, /Only someone who manages users/],
+    ['owner', 403, /Only an administrator changes the owner's address/],
+    ['beyond', 403, /can do more than you can/],
+  ])(
+    'shows the refusal %s at the last step, from the dry run, with nothing to apply',
+    async (code, status, words) => {
+      head({ judge: refusal(status, { code }) });
+      open({ email: 'owner@example.com', roleName: null });
+      type('susan@example.org');
+      fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(words);
+      expect(screen.queryByRole('button', { name: /Change address/ })).toBeNull();
+      expect(screen.queryByText(/will be known as/)).toBeNull();
+      expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy();
+      expect(realCalls()).toEqual([]);
+    },
+  );
+
+  it('judges again after Back, so another address gets its own answer', async () => {
+    head({
+      judge: (body: { newEmail: string }) =>
+        body.newEmail === 'susan@example.org' ? refusal(409, { code: 'sync_account' }) : JUDGED,
+    });
+    open();
+    type('susan@example.org');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    type('suzanne@example.org');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByRole('button', { name: 'Change address and restart' })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('shows whose account holds the address at the last step, offers no apply button until the person confirms it, and then sends that account’s id', async () => {
+    head({
+      judge: (body: { confirmAccount?: string }) =>
+        body.confirmAccount
+          ? JUDGED
+          : refusal(409, { code: 'taken', account: { id: 'u9', name: 'Susan' } }),
+      change: {
         changed: true,
         email: 'susan@example.org',
         from: 'sue@example.com',
         renamed: false,
-      });
+      },
+    });
     open();
     type('susan@example.org');
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Change address and restart' }));
     expect(await screen.findByText(/already has an account: Susan \(id u9\)/)).toBeTruthy();
-    expect(mockPost).toHaveBeenLastCalledWith('/api/tenant/people/change-address', {
-      email: 'sue@example.com',
-      newEmail: 'susan@example.org',
-    });
+    expect(screen.queryByRole('button', { name: /Change address/ })).toBeNull();
     fireEvent.click(screen.getByLabelText(/that account is theirs/));
-    fireEvent.click(screen.getByRole('button', { name: 'Change address and restart' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Change address and restart' }));
     expect(await screen.findByText(/sue@example.com is now susan@example.org/)).toBeTruthy();
-    expect(mockPost).toHaveBeenLastCalledWith('/api/tenant/people/change-address', {
-      email: 'sue@example.com',
-      newEmail: 'susan@example.org',
-      confirmAccount: 'u9',
-    });
+    expect(realCalls()).toEqual([
+      [URL, { email: 'sue@example.com', newEmail: 'susan@example.org', confirmAccount: 'u9' }],
+    ]);
   });
 
   it('is the owner’s own sentence for the owner, who is in no role', () => {
@@ -310,12 +369,14 @@ describe('what the dialog says about sign-in and plan accounts', () => {
     expect(screen.queryByText(/change their address there first/)).toBeNull();
   });
 
-  it('says that plan accounts given by address are not moved', () => {
+  it('says that plan accounts given by address are not moved', async () => {
     dialog({ kind: 'email-only' });
     fireEvent.change(screen.getByLabelText('New address'), {
       target: { value: 'susan@example.org' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    expect(screen.getByText(/plan accounts given to them by address are not moved/)).toBeTruthy();
+    expect(
+      await screen.findByText(/plan accounts given to them by address are not moved/),
+    ).toBeTruthy();
   });
 });

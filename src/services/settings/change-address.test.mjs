@@ -228,6 +228,24 @@ test("the account the installation's own syncs sign in with keeps its address: i
   await s.settings.changeAddress(BOSS, { vouched: true, email: SUE.email, newEmail: NEW });
 });
 
+test("an email-only installation signs its syncs in as the owner: the owner's address is refused as sync_account in the dry run and in the change, whoever asks and however it is vouched, and nothing is written", async (t) => {
+  const { s, config, records } = await setup(t);
+  mkdirSync(join(s.clients, "homebase"), { recursive: true });
+  writeFileSync(join(s.clients, "homebase", "librechat-login"), `email: ${OWNER.email}\npass: not-a-real-password\n`);
+  const head = await s.store.head();
+  const profiles = JSON.stringify(records());
+  const audited = () => s.audit.list({ limit: 50 }).filter((e) => e.action === "access.change_address").length;
+  for (const vouched of [true, false]) {
+    for (const dryRun of [true, false]) {
+      await rejects(s.settings.changeAddress(BOSS, { vouched, dryRun, email: OWNER.email, newEmail: "samuel@example.org" }), { status: 409, code: "sync_account" });
+    }
+  }
+  assert.equal(await s.store.head(), head, "no commit");
+  assert.equal(JSON.stringify(records()), profiles, "no record moved");
+  assert.equal(config().access.owner, OWNER.email);
+  assert.ok(audited() >= 4, "every refusal is on the audit trail");
+});
+
 test("a dry run judges the change as it would and writes nothing", async (t) => {
   const { s, records } = await setup(t);
   const head = await s.store.head();

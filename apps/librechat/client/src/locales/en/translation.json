@@ -5867,6 +5867,7 @@
   "com_tenant_settings_people_address_effect_noundo": "History records it, but it has no Undo. To go back, change the address again.",
   "com_tenant_settings_people_address_confirm": "Change address",
   "com_tenant_settings_people_address_confirm_restart": "Change address and restart",
+  "com_tenant_settings_people_address_judging": "Checking what this change would do…",
   "com_tenant_settings_people_address_done": "{{email}} is now {{newEmail}}. The change is recorded in History.",
   "com_tenant_settings_people_address_error_forbidden": "Only someone who manages users can change an address.",
   "com_tenant_settings_people_address_error_owner": "Only an administrator changes the owner's address.",
