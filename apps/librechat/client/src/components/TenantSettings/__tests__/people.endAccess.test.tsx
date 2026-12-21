@@ -5,6 +5,12 @@ import { EndAccessDialog } from '../people/EndAccessDialog';
 import { endAccessFailure, endAccessProblemKey } from '../people/endAccess';
 import { RoleCard } from '../people/RoleCard';
 import { EMPTY_STAGED } from '../ops';
+import { RESTART_TEXT } from '../reach';
+import type { RestartClass } from '../reach';
+import restartFixture from './restart-classes.json';
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const en = require('~/locales/en/translation.json') as Record<string, string>;
 
 jest.mock('../usePeople', () => ({
   usePeopleProfiles: () => ({}),
@@ -113,6 +119,18 @@ describe('ending a person’s access', () => {
     expect(screen.getByText(/open tabs stop working at the next request/)).toBeTruthy();
     expect(screen.getByText(/with a password, with Google or with an invite link/)).toBeTruthy();
     expect(screen.getByText(/chats, voices and browser profiles stay where they are/)).toBeTruthy();
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  it('names the restart the roster change causes, as the bar words it, and who it reaches, before the confirm', () => {
+    // The class the service gives the roster path the apply changes, not a constant of the dialog's: stop restarting there and this fails.
+    const entry = (restartFixture.paths as Array<{ path: unknown[]; restart: string }>).find(
+      ({ path }) => path[0] === 'roles' && path[2] === 'members',
+    );
+    const restart = entry?.restart as RestartClass;
+    open();
+    expect(screen.getByText(new RegExp(escapeRegExp(en[RESTART_TEXT[restart]])))).toBeTruthy();
+    expect(screen.getByText(/Reaches everyone who uses this installation/)).toBeTruthy();
     expect(mockPost).not.toHaveBeenCalled();
   });
 
