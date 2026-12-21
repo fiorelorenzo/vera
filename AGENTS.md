@@ -28,8 +28,9 @@ A reader with only this repo should be able to answer all five without opening a
 
 Vera is one product serving several tenants. A tenant is a person or a team with its
 own persona, one or more **voices** (agents bound to one identity, with that identity's tools
-and nothing else), its own domain and its own credentials. Vera does no coding: a repository change is
-done with the owner's own tools, outside Vera (`docs/decisions.md`, "Vera does no coding"). The product itself knows no person and no client:
+and nothing else), its own domain and its own credentials. Vera's installation runs no coding agent: a repository change is
+done with the owner's own tools, and, once it is built, by Vera Code on the owner's own machines (`docs/decisions.md`, "Vera does no coding"
+and "Vera Code will work delegated tracker cards"). The product itself knows no person and no client:
 everything that makes one deployment different from another is a file in that tenant's
 directory (`<tenants root>/<id>/tenant.yaml`), and this repo's code is what turns that file into a
 running deployment. The tenants are not in this repository: they are a separate private
@@ -51,7 +52,8 @@ The layers, each replaceable without touching the others:
 6. **Escalation**: the channel an agent uses to ask a human back (a gate pushed to the owner's phone by
    Vera), all kept in a gate store the escalation service owns, and the service behind a mutating
    browser call's question, which is asked in the chat, not on the phone.
-   Linear is never a channel: nothing writes there as an app, and nothing there starts or resumes work.
+   Linear is not a channel of the chat: the chat never writes there as an app, and nothing there starts a
+   conversation. Vera Code is the one decided exception, for delegated cards (`docs/decisions.md`, not built yet).
 7. **Browsers and the sandbox**: `features.browser` runs each client voice's Chrome in a container of the
    product's own images, and `features.workspace` gives each voice a file area and a sandbox container per
    call that runs files and scripts, never repository changes; the gates live in a store the escalation
@@ -449,7 +451,7 @@ The maintainers track work in Linear, workspace and team in `.github/workflow.js
 
 - It is born with a project, a milestone, a priority, an estimate, exactly one label from the `type` group, the label `repo:vera` and at least one `area:*` label, all in the same create call. The `area:*` and `type` vocabularies, and the commit scopes derived from them, are in `.github/workflow.json`.
 - Its body states an observable outcome, not a list of files to touch, and carries no `type(scope):` prefix (commits and PR titles keep Conventional Commits).
-- Linear never starts or resumes product work: it is a record, not a trigger. A card moves to `Done` only once the PR is merged and verified.
+- This repository's own cards never start or resume work: the board is a record, not a trigger, until Vera Code is built and a card is delegated to it. A card moves to `Done` only once the PR is merged and verified.
 
 The procedure for filing a card, writing on it, opening the PR and merging is the workflow kit's skills in `.agents/skills/` (`linear-ticket`, `linear-content`, `pr-creation`; a copy sits in `.claude/skills/` for Claude Code), reading the data in `.github/workflow.json`. `ci`'s `kit` job runs `python3 .github/kit/bin/kit.py check` and, on a pull request, `python3 .github/kit/bin/pr_lint.py --github`; a hook refuses a malformed Linear write before it is sent, in the coding agents the kit has a hook for (`.github/kit/README.md`). The kit's files are copies of a shared workflow kit: do not edit them here, change the source and sync. This repository's own steps for a PR are in `docs/agents/pr-creation.md`.
 
