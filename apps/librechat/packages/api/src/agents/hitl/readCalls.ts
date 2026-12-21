@@ -204,8 +204,7 @@ function requestsOf(rules: readonly TToolApprovalReadCall[], toolInput: unknown)
   }
   const names = ruledArguments(rules);
   const holdsRuled = (value: unknown): boolean =>
-    isPlainObject(value) &&
-    names.some((name) => Object.prototype.hasOwnProperty.call(value, name));
+    isPlainObject(value) && names.some((name) => Object.prototype.hasOwnProperty.call(value, name));
   const batches = Object.values(toolInput).filter(
     (value): value is unknown[] => Array.isArray(value) && value.some(holdsRuled),
   );
