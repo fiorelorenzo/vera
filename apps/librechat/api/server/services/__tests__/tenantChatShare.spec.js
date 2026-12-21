@@ -98,7 +98,9 @@ describe('rosterSearch', () => {
       rosterSearch(search, { findUsers })(query, 10, [PrincipalType.ROLE]);
 
     expect(names(await run('sal'))).toEqual(['sales']);
-    expect(names(await run('amministr'))).toEqual(['ADMIN']);
+    expect(await run('amministr')).toEqual([
+      expect.objectContaining({ id: 'ADMIN', name: 'amministrazione-root' }),
+    ]);
     expect(names(await run('tutti'))).toEqual(['USER']);
     expect(names(await run('leftover'))).toEqual([]);
     expect(search).not.toHaveBeenCalled();

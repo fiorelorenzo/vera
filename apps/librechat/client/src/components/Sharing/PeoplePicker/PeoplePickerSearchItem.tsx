@@ -4,7 +4,6 @@ import { PrincipalType } from 'librechat-data-provider';
 import type { TPrincipal } from 'librechat-data-provider';
 import PrincipalAvatar from '~/components/Sharing/PrincipalAvatar';
 import { principalLabel } from '~/components/Sharing/roleLabel';
-import { useGetStartupConfig } from '~/data-provider';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 
@@ -20,10 +19,8 @@ const PeoplePickerSearchItem = forwardRef<HTMLDivElement, PeoplePickerSearchItem
     const localize = useLocalize();
     const { email, type } = principal;
 
-    const { data: startupConfig } = useGetStartupConfig();
     const displayName =
       principalLabel(principal, {
-        adminRole: startupConfig?.sharedLinksAdminRoleName,
         everyoneElse: localize('com_chat_share_role_default'),
       }) || localize('com_ui_unknown');
 

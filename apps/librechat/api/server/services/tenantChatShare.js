@@ -52,7 +52,8 @@ function roleResults(query, limit) {
     .map((name) => ({
       type: PrincipalType.ROLE,
       id: name,
-      name,
+      // The id stays the head's name, which is what a grant is made on; the name is what the file calls the role.
+      name: name === 'ADMIN' ? (admin ?? name) : name,
       source: 'local',
       idOnTheSource: name,
       isAdmin: name === 'ADMIN',
