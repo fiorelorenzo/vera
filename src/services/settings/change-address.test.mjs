@@ -94,7 +94,7 @@ test("a renamed person keeps their role, their server, their sender and their gr
   const mounts = (cfg, who) => cfg.servers.filter((server) => server.owner === who).map((server) => server.name);
   assert.deepEqual(mounts(config(), SUE.email), ["browser-studio"], "the fixture has a mount that is Sue's");
 
-  const result = await s.settings.changeAddress(MANAGER, { email: "Sue@Example.com", newEmail: NEW.toUpperCase() });
+  const result = await s.settings.changeAddress(MANAGER, { vouched: true, email: "Sue@Example.com", newEmail: NEW.toUpperCase() });
   assert.equal(result.unchanged, false);
   assert.deepEqual(result.userIds, [SUE.userId], "the head account the file ties to her, for the head to rename");
   assert.ok(result.job.steps.some((step) => step.spec.kind === "apply" && step.spec.roles === true), "the roster change reaches the head's roles");
@@ -133,7 +133,7 @@ test("a renamed person keeps their role, their server, their sender and their gr
 
 test("the browser profiles Settings made for the person move with them, and nobody else's do", async (t) => {
   const { s, records } = await setup(t);
-  await s.settings.changeAddress(MANAGER, { email: SUE.email, newEmail: NEW });
+  await s.settings.changeAddress(MANAGER, { vouched: true, email: SUE.email, newEmail: NEW });
   const after = records();
   assert.equal(after["sue-scratch"].owner, NEW);
   assert.equal(after["sue-scratch"].createdBy, SUE.email, "who made it is history and stays");
@@ -144,7 +144,7 @@ test("the owner's address moves too, and the answer names the owner's head accou
   const { s, config, tenant } = await setup(t);
   const ownedBefore = config().servers.filter((server) => server.owner === OWNER.email).length;
   assert.ok(ownedBefore > 0);
-  const result = await s.settings.changeAddress(BOSS, { email: OWNER.email, newEmail: "samuel@example.org" });
+  const result = await s.settings.changeAddress(BOSS, { vouched: true, email: OWNER.email, newEmail: "samuel@example.org" });
   assert.deepEqual(result.userIds, [OWNER.userId]);
   assert.equal(config().access.owner, "samuel@example.org");
   assert.equal(ownerEmail(tenant()), "samuel@example.org");
@@ -157,9 +157,9 @@ test("an address the file already names for someone else is refused in words and
   const head = await s.store.head();
   const profiles = JSON.stringify(records());
   // A colleague's address (a role's member), the owner's, and the other way round.
-  await rejects(s.settings.changeAddress(MANAGER, { email: SUE.email, newEmail: "sid@example.com" }), { status: 409, code: "taken" });
-  await rejects(s.settings.changeAddress(MANAGER, { email: SUE.email, newEmail: OWNER.email }), { status: 409, code: "taken" });
-  await rejects(s.settings.changeAddress(MANAGER, { email: "sid@example.com", newEmail: SUE.email }), { status: 409, code: "taken" });
+  await rejects(s.settings.changeAddress(MANAGER, { vouched: true, email: SUE.email, newEmail: "sid@example.com" }), { status: 409, code: "taken" });
+  await rejects(s.settings.changeAddress(MANAGER, { vouched: true, email: SUE.email, newEmail: OWNER.email }), { status: 409, code: "taken" });
+  await rejects(s.settings.changeAddress(MANAGER, { vouched: true, email: "sid@example.com", newEmail: SUE.email }), { status: 409, code: "taken" });
   assert.equal(await s.store.head(), head, "no commit");
   assert.equal(JSON.stringify(records()), profiles, "no record moved");
   const refused = s.audit.list({ limit: 20 }).filter((e) => e.action === "access.change_address");
@@ -170,18 +170,18 @@ test("an address the file already names for someone else is refused in words and
 test("an address nobody is listed under, the same address and a bad one are refused", async (t) => {
   const { s } = await setup(t);
   const head = await s.store.head();
-  await rejects(s.settings.changeAddress(MANAGER, { email: "nobody@example.com", newEmail: NEW }), { status: 409, code: "not_listed" });
-  await rejects(s.settings.changeAddress(MANAGER, { email: SUE.email, newEmail: SUE.email.toUpperCase() }), { status: 422, code: "same_address" });
-  await rejects(s.settings.changeAddress(MANAGER, { email: SUE.email, newEmail: "not an address" }), { status: 400 });
+  await rejects(s.settings.changeAddress(MANAGER, { vouched: true, email: "nobody@example.com", newEmail: NEW }), { status: 409, code: "not_listed" });
+  await rejects(s.settings.changeAddress(MANAGER, { vouched: true, email: SUE.email, newEmail: SUE.email.toUpperCase() }), { status: 422, code: "same_address" });
+  await rejects(s.settings.changeAddress(MANAGER, { vouched: true, email: SUE.email, newEmail: "not an address" }), { status: 400 });
   await rejects(s.settings.changeAddress(MANAGER, {}), { status: 400 });
   assert.equal(await s.store.head(), head);
 });
 
 test("asking again once the file has moved changes nothing and still names the head accounts, so the head can finish its half", async (t) => {
   const { s } = await setup(t);
-  await s.settings.changeAddress(MANAGER, { email: SUE.email, newEmail: NEW });
+  await s.settings.changeAddress(MANAGER, { vouched: true, email: SUE.email, newEmail: NEW });
   const head = await s.store.head();
-  const again = await s.settings.changeAddress(MANAGER, { email: SUE.email, newEmail: NEW });
+  const again = await s.settings.changeAddress(MANAGER, { vouched: true, email: SUE.email, newEmail: NEW });
   assert.equal(again.unchanged, true);
   assert.deepEqual(again.userIds, [SUE.userId]);
   assert.equal(await s.store.head(), head, "no second commit");
@@ -190,27 +190,27 @@ test("asking again once the file has moved changes nothing and still names the h
 test("only someone who manages users changes an address, the owner's only an administrator, and nobody's who holds more than the caller", async (t) => {
   const { s, config } = await setup(t);
   const before = await s.store.head();
-  await rejects(s.settings.changeAddress(SUE, { email: "sid@example.com", newEmail: NEW }), { status: 403, match: /users\.manage/ });
-  await rejects(s.settings.changeAddress(MANAGER, { email: OWNER.email, newEmail: NEW }), { status: 403, match: /owner/ });
-  await rejects(s.settings.changeAddress(MANAGER, { email: BOSS.email, newEmail: NEW }), { status: 403, match: /more than you/ });
+  await rejects(s.settings.changeAddress(SUE, { vouched: true, email: "sid@example.com", newEmail: NEW }), { status: 403, match: /users\.manage/ });
+  await rejects(s.settings.changeAddress(MANAGER, { vouched: true, email: OWNER.email, newEmail: NEW }), { status: 403, match: /owner/ });
+  await rejects(s.settings.changeAddress(MANAGER, { vouched: true, email: BOSS.email, newEmail: NEW }), { status: 403, match: /more than you/ });
   assert.equal(await s.store.head(), before, "nothing was written by any refusal");
   assert.ok(config().roles.some((role) => role.members.includes(BOSS.email)));
   // An administrator may move another administrator and the manager.
-  await s.settings.changeAddress(BOSS, { email: MANAGER.email, newEmail: "patricia@example.org" });
+  await s.settings.changeAddress(BOSS, { vouched: true, email: MANAGER.email, newEmail: "patricia@example.org" });
   assert.ok(config().roles.some((role) => role.members.includes("patricia@example.org")));
 });
 
 test("the change that moves an address is not undone from History: the head's half would stay", async (t) => {
   // Nothing of Sue's own (a voice, a server or a key) moves here, so the entry is an ordinary one that an administrator may try to undo.
   const { s } = await setup(t, (text) => withPeople(text).replace(/(  - name: browser-studio\n[\s\S]*?\n    owner: )sue@example\.com/, "$1sam@example.com").replace(/secrets:\n {2}sue-deploy:[\s\S]*$/, "").replace(", owner: sue@example.com }", " }"));
-  await s.settings.changeAddress(MANAGER, { email: SUE.email, newEmail: NEW });
+  await s.settings.changeAddress(MANAGER, { vouched: true, email: SUE.email, newEmail: NEW });
   const entry = (await s.settings.history(MANAGER)).entries[0];
   await rejects(s.settings.undo(BOSS, { commit: entry.id }), { status: 409, match: /change the address back/ });
 });
 
 test("a change that moves what is the person's own is the author's to read and undo, as every change to a person's own things is", async (t) => {
   const { s } = await setup(t);
-  await s.settings.changeAddress(MANAGER, { email: SUE.email, newEmail: NEW });
+  await s.settings.changeAddress(MANAGER, { vouched: true, email: SUE.email, newEmail: NEW });
   const entry = (await s.settings.history(BOSS)).entries[0];
   assert.equal(entry.personal, true);
   await rejects(s.settings.undo(BOSS, { commit: entry.id }), { status: 403 });
@@ -221,38 +221,38 @@ test("the account the installation's own syncs sign in with keeps its address: i
   mkdirSync(join(s.clients, "homebase"), { recursive: true });
   writeFileSync(join(s.clients, "homebase", "librechat-login"), `email: ${OWNER.email}\npass: not-a-real-password\n`);
   const head = await s.store.head();
-  await rejects(s.settings.changeAddress(BOSS, { email: OWNER.email, newEmail: "samuel@example.org" }), { status: 409, code: "sync_account" });
+  await rejects(s.settings.changeAddress(BOSS, { vouched: true, email: OWNER.email, newEmail: "samuel@example.org" }), { status: 409, code: "sync_account" });
   assert.equal(await s.store.head(), head);
   assert.equal(config().access.owner, OWNER.email);
   // Anyone else's address is free to move.
-  await s.settings.changeAddress(BOSS, { email: SUE.email, newEmail: NEW });
+  await s.settings.changeAddress(BOSS, { vouched: true, email: SUE.email, newEmail: NEW });
 });
 
 test("a dry run judges the change as it would and writes nothing", async (t) => {
   const { s, records } = await setup(t);
   const head = await s.store.head();
   const profiles = JSON.stringify(records());
-  const fresh = await s.settings.changeAddress(MANAGER, { email: SUE.email, newEmail: NEW, dryRun: true });
+  const fresh = await s.settings.changeAddress(MANAGER, { vouched: true, email: SUE.email, newEmail: NEW, dryRun: true });
   assert.deepEqual(fresh, { dryRun: true, unchanged: false, userIds: [SUE.userId] });
-  await rejects(s.settings.changeAddress(MANAGER, { email: SUE.email, newEmail: "sid@example.com", dryRun: true }), { status: 409, code: "taken" });
-  await rejects(s.settings.changeAddress(SUE, { email: "sid@example.com", newEmail: NEW, dryRun: true }), { status: 403 });
+  await rejects(s.settings.changeAddress(MANAGER, { vouched: true, email: SUE.email, newEmail: "sid@example.com", dryRun: true }), { status: 409, code: "taken" });
+  await rejects(s.settings.changeAddress(SUE, { vouched: true, email: "sid@example.com", newEmail: NEW, dryRun: true }), { status: 403 });
   assert.equal(await s.store.head(), head);
   assert.equal(JSON.stringify(records()), profiles, "no record moved by a dry run");
-  await s.settings.changeAddress(MANAGER, { email: SUE.email, newEmail: NEW });
-  assert.deepEqual(await s.settings.changeAddress(MANAGER, { email: SUE.email, newEmail: NEW, dryRun: true }), { dryRun: true, unchanged: true, userIds: [SUE.userId] }, "once moved, a repeat is a no-op that still names the account");
+  await s.settings.changeAddress(MANAGER, { vouched: true, email: SUE.email, newEmail: NEW });
+  assert.deepEqual(await s.settings.changeAddress(MANAGER, { vouched: true, email: SUE.email, newEmail: NEW, dryRun: true }), { dryRun: true, unchanged: true, userIds: [SUE.userId] }, "once moved, a repeat is a no-op that still names the account");
 });
 
 test("the address of the account the syncs sign in with is not a place to move to either", async (t) => {
   const { s } = await setup(t);
   mkdirSync(join(s.clients, "homebase"), { recursive: true });
   writeFileSync(join(s.clients, "homebase", "librechat-login"), "email: vera-sync@example.test\npass: not-a-real-password\n");
-  await rejects(s.settings.changeAddress(MANAGER, { email: SUE.email, newEmail: "vera-sync@example.test", dryRun: true }), { status: 409, code: "taken" });
+  await rejects(s.settings.changeAddress(MANAGER, { vouched: true, email: SUE.email, newEmail: "vera-sync@example.test", dryRun: true }), { status: 409, code: "taken" });
 });
 
 test("an address the tenant schema would refuse is refused before anything else, and a dry-run refusal is audited", async (t) => {
   const { s } = await setup(t);
-  await rejects(s.settings.changeAddress(MANAGER, { email: SUE.email, newEmail: "susan@localhost", dryRun: true }), { status: 400 });
-  await rejects(s.settings.changeAddress(MANAGER, { email: SUE.email, newEmail: "sid@example.com", dryRun: true }), { status: 409, code: "taken" });
+  await rejects(s.settings.changeAddress(MANAGER, { vouched: true, email: SUE.email, newEmail: "susan@localhost", dryRun: true }), { status: 400 });
+  await rejects(s.settings.changeAddress(MANAGER, { vouched: true, email: SUE.email, newEmail: "sid@example.com", dryRun: true }), { status: 409, code: "taken" });
   const entries = s.audit.list({ limit: 20 }).filter((e) => e.action === "access.change_address");
   assert.equal(entries.length, 1);
   assert.equal(entries[0].outcome, "refused");
@@ -261,7 +261,7 @@ test("an address the tenant schema would refuse is refused before anything else,
 
 test("the new address stays in the History subject however long the old one is", async (t) => {
   const { s } = await setup(t);
-  await s.settings.changeAddress(MANAGER, { email: SUE.email, newEmail: "a-very-long-address-that-fills-the-subject-line-by-itself@example.org" });
+  await s.settings.changeAddress(MANAGER, { vouched: true, email: SUE.email, newEmail: "a-very-long-address-that-fills-the-subject-line-by-itself@example.org" });
   const subject = git(s.dir, "log", "-1", "--format=%s").trim();
   assert.ok(subject.length <= 100);
   assert.match(subject, /fills-the-subject-line-by-itself@example\.org$/);
@@ -273,7 +273,7 @@ test("the browser records are given back when our commit did not happen, and sta
   s.store.commit = async () => {
     throw new Error("the repository refused");
   };
-  await assert.rejects(s.settings.changeAddress(MANAGER, { email: SUE.email, newEmail: NEW }), /repository refused/);
+  await assert.rejects(s.settings.changeAddress(MANAGER, { vouched: true, email: SUE.email, newEmail: NEW }), /repository refused/);
   assert.equal(records()["sue-scratch"].owner, SUE.email, "no commit: the record went back");
   assert.ok(JSON.stringify(config()).includes(SUE.email));
   s.store.commit = commit;
@@ -282,7 +282,7 @@ test("the browser records are given back when our commit did not happen, and sta
   s.jobs.enqueue = () => {
     throw new Error("the queue is down");
   };
-  await assert.rejects(s.settings.changeAddress(MANAGER, { email: SUE.email, newEmail: NEW }), /queue is down/);
+  await assert.rejects(s.settings.changeAddress(MANAGER, { vouched: true, email: SUE.email, newEmail: NEW }), /queue is down/);
   assert.equal(records()["sue-scratch"].owner, NEW, "the file moved, so the record stays with it");
   assert.ok(!JSON.stringify(config()).includes(SUE.email));
   s.jobs.enqueue = enqueue;
@@ -290,25 +290,25 @@ test("the browser records are given back when our commit did not happen, and sta
 
 test("a refused dry run is audited with who it was about and where to", async (t) => {
   const { s } = await setup(t);
-  await rejects(s.settings.changeAddress(MANAGER, { email: OWNER.email, newEmail: NEW, dryRun: true }), { status: 403 });
+  await rejects(s.settings.changeAddress(MANAGER, { vouched: true, email: OWNER.email, newEmail: NEW, dryRun: true }), { status: 403 });
   const entry = s.audit.list({ limit: 20 }).find((e) => e.action === "access.change_address");
   assert.equal(entry.outcome, "denied");
   assert.equal(entry.target, OWNER.email);
   assert.deepEqual([entry.detail.from, entry.detail.to], [OWNER.email, NEW]);
 });
 
-test("giving what is a person's to an account nothing ties to them takes more than users.manage when they own things", async (t) => {
+test("moving what is a person's own to an address no account of theirs holds takes more than users.manage unless the head vouches", async (t) => {
   const { s } = await setup(t);
   const OPS = { email: "ops@example.com", name: "Op Erator", userId: "u-ops" };
   const KEEP = { email: "keep@example.com", name: "Kee Per", userId: "u-keep" };
-  const ask = (who, email, confirmedAccount) => s.settings.changeAddress(who, { email, newEmail: NEW, dryRun: true, ...(confirmedAccount ? { confirmedAccount: true } : {}) });
-  // Sue owns a voice, a server and a key; Sid owns nothing.
-  await ask(MANAGER, SUE.email, false);
-  await rejects(ask(MANAGER, SUE.email, true), { status: 403, code: "forbidden", match: /settings\.write and secrets\.write/ });
-  await rejects(ask(OPS, SUE.email, true), { status: 403, code: "forbidden" });
-  assert.equal((await ask(KEEP, SUE.email, true)).dryRun, true, "who writes settings and keys may");
-  assert.equal((await ask(BOSS, SUE.email, true)).dryRun, true, "so may an administrator");
-  assert.equal((await ask(MANAGER, "sid@example.com", true)).dryRun, true, "a person with only a role needs users.manage alone");
+  const ask = (who, email, vouched = false) => s.settings.changeAddress(who, { email, newEmail: NEW, dryRun: true, ...(vouched ? { vouched: true } : {}) });
+  // Sue owns a voice, a server and a key; Sid owns nothing. Nothing said means not vouched: it fails closed.
+  await rejects(ask(MANAGER, SUE.email), { status: 403, code: "forbidden", match: /settings\.write and secrets\.write/ });
+  await rejects(ask(OPS, SUE.email), { status: 403, code: "forbidden" });
+  assert.equal((await ask(KEEP, SUE.email)).dryRun, true, "who writes settings and keys may");
+  assert.equal((await ask(BOSS, SUE.email)).dryRun, true, "so may an administrator");
+  assert.equal((await ask(MANAGER, SUE.email, true)).dryRun, true, "a move the head vouches for needs users.manage alone");
+  assert.equal((await ask(MANAGER, "sid@example.com")).dryRun, true, "a person who owns nothing needs users.manage alone");
   const refused = s.audit.list({ limit: 30 }).filter((e) => e.action === "access.change_address" && e.outcome === "denied");
   assert.equal(refused.length, 2);
 });

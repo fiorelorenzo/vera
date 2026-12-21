@@ -892,7 +892,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
    * `{ dryRun: true, unchanged, userIds }`: the head renames the account first (the roles the apply syncs are looked up by address, so the account must already have
    * the new one when the job runs) and asks for the change only when this said yes.
    * @param {{email: string, name?: string, userId?: string}} caller
-   * @param {{ email?: unknown, newEmail?: unknown, dryRun?: unknown, confirmedAccount?: unknown }} body
+   * @param {{ email?: unknown, newEmail?: unknown, dryRun?: unknown, vouched?: unknown }} body
    */
   async function changeAddress(caller, body = {}) {
     const action = "access.change_address";
@@ -929,14 +929,15 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
         const theirs = accessOf(now.tenant, from);
         if (theirs.kind === "admin" || [...theirs.grants].some((capability) => !mine.grants.has(capability))) throw refuseWith("this person holds more than you do: only someone who holds as much changes their address", "forbidden", 403);
       }
-      // The head says the new address is held by an account nothing ties to the person, which the administrator confirmed by hand: that account takes the person's role and
-      // everything that is theirs, so what is theirs must be something the caller could have touched. A person with only a role needs `users.manage` alone; one who owns voices,
-      // servers or keys needs the capabilities that write them, or to be an administrator.
-      if (body.confirmedAccount === true && mine.kind !== "admin") {
+      // What is a person's own (voices, servers, keys) moves to whatever account takes the address, so it takes more than `users.manage` unless the head vouches for the move:
+      // the account at the old address exists and is renamed, or the file ties the account that holds the new one to the person, or an earlier attempt renamed it. Without that
+      // (a person with no account yet, an account the administrator confirmed by hand) the caller must hold `settings.write` and `secrets.write`, or be an administrator. It fails
+      // closed: a request that does not say it is vouched is not.
+      if (body.vouched !== true && mine.kind !== "admin") {
         const held = holdingsOf(now.config, from);
         const owns = held.voices.length + held.servers.length + held.secrets.length > 0;
         if (owns && !(can(now.tenant, caller.email, CAPABILITY.write) && can(now.tenant, caller.email, CAPABILITY.secrets))) {
-          throw refuseWith("this person owns voices, connectors or keys, and giving them to an account nothing ties to them takes settings.write and secrets.write, or an administrator", "forbidden", 403);
+          throw refuseWith("this person owns voices, connectors or keys, and moving them to an address no account of theirs holds takes settings.write and secrets.write, or an administrator", "forbidden", 403);
         }
       }
       userIds = idsOf(now.config, from);

@@ -45,7 +45,8 @@ function pendingStore() {
         from: { type: String, required: true },
         to: { type: String, required: true },
         by: { type: String },
-        at: { type: Date, default: Date.now },
+        // Expires a day after it was written, the same time a retry honours it for; the code checks the age as well, since the sweep is not instant.
+        at: { type: Date, default: Date.now, expires: 24 * 60 * 60 },
       }),
     );
   return {
@@ -64,7 +65,7 @@ function pendingStore() {
  * @param {{
  *   User: import('mongoose').Model<any>,
  *   methods: { updateUser: Function },
- *   askSettings: (request: { actor: object, email: string, newEmail: string, dryRun?: boolean }) => Promise<{ ok: true, data: { unchanged?: boolean, userIds?: string[], job?: object } } | { ok: false, status: number, code?: string }>,
+ *   askSettings: (request: { actor: object, email: string, newEmail: string, dryRun?: boolean, vouched?: boolean }) => Promise<{ ok: true, data: { unchanged?: boolean, userIds?: string[], job?: object } } | { ok: false, status: number, code?: string }>,
  *   forgetInvites: (email: string) => Promise<void>,
  *   pending?: ReturnType<typeof pendingStore>,
  * }} deps
@@ -117,7 +118,15 @@ function createChangeAddress(deps) {
       return failure(409, 'taken');
     }
 
-    const judged = await askSettings({ actor, email: from, newEmail: to, dryRun: true });
+    // The first look only reads: which accounts the file ties to the person, and whether it has moved. It is sent as vouched, since it decides nothing; the judgement that
+    // counts comes below, with the flag the head can stand behind.
+    const judged = await askSettings({
+      actor,
+      email: from,
+      newEmail: to,
+      dryRun: true,
+      vouched: true,
+    });
     if (!judged.ok) {
       return failure(judged.status, judged.code ?? 'settings_failed');
     }
@@ -128,7 +137,6 @@ function createChangeAddress(deps) {
     // this operation renamed it (a record younger than a day, for this very pair of addresses), or when the administrator confirms it after being shown whose it is. Any other is
     // refused, with who it is so the page can ask, and one whose access ended never is: nothing hands a person's role to it.
     let resumed = false;
-    let confirmed = false;
     if (!account && taken) {
       const record = await pending.find(userId);
       resumed =
@@ -143,21 +151,19 @@ function createChangeAddress(deps) {
         if (String(confirmAccount ?? '') !== userId) {
           return failure(409, 'taken', { account: { id: userId, name: taken.name ?? '' } });
         }
-        confirmed = true;
-        // The Settings service judges again, now knowing the account is one the administrator vouched for: it asks for more than `users.manage` when the person owns things.
-        const vouched = await askSettings({
-          actor,
-          email: from,
-          newEmail: to,
-          dryRun: true,
-          confirmedAccount: true,
-        });
-        if (!vouched.ok) {
-          return failure(vouched.status, vouched.code ?? 'settings_failed');
-        }
       }
     }
     const rename = account != null && (judged.data.unchanged !== true || tied.includes(userId));
+    // The head stands behind the move when the account at the old address exists and is renamed, or the file ties the account holding the new one to the person, or an earlier
+    // attempt renamed it. Anything else (a person with no account yet, an account confirmed by hand) is judged by the Settings service as unvouched: it asks for more than
+    // `users.manage` when the person owns voices, servers or keys, and fails closed when told nothing.
+    const vouched = rename || resumed || (taken != null && tied.includes(userId));
+    if (!vouched) {
+      const judgedAgain = await askSettings({ actor, email: from, newEmail: to, dryRun: true });
+      if (!judgedAgain.ok) {
+        return failure(judgedAgain.status, judgedAgain.code ?? 'settings_failed');
+      }
+    }
     if (rename) {
       try {
         await pending.set({ userId, from, to, by: String(actor?.id ?? actor?._id ?? '') });
@@ -175,7 +181,7 @@ function createChangeAddress(deps) {
       actor,
       email: from,
       newEmail: to,
-      ...(confirmed ? { confirmedAccount: true } : {}),
+      ...(vouched ? { vouched: true } : {}),
     });
     if (!asked.ok) {
       // Only a refusal that carries a code (a 4xx the service chose to give) proves nothing was changed. A network error, a timeout or a 5xx may have come after the commit:

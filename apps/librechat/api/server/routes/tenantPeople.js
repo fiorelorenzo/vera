@@ -179,7 +179,7 @@ router.post('/change-address', express.json({ limit: '2kb' }), async (req, res) 
   if (upstream == null) {
     return res.status(404).json({ code: 'not_found' });
   }
-  const askSettings = async ({ email, newEmail, dryRun, confirmedAccount }) => {
+  const askSettings = async ({ email, newEmail, dryRun, vouched }) => {
     const { identityHeaders } = require('~/server/services/tenantIdentity');
     let response;
     try {
@@ -194,7 +194,7 @@ router.post('/change-address', express.json({ limit: '2kb' }), async (req, res) 
           email,
           newEmail,
           ...(dryRun ? { dryRun: true } : {}),
-          ...(confirmedAccount ? { confirmedAccount: true } : {}),
+          ...(vouched ? { vouched: true } : {}),
         }),
         signal: AbortSignal.timeout(SETTINGS_TIMEOUT_MS),
       });

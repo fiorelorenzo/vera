@@ -232,7 +232,7 @@ describe('changing a person’s address', () => {
     expect(askSettings).toHaveBeenCalledTimes(1);
   });
 
-  it('has the Settings service judge a confirmed account again, as one the administrator vouched for, and stops where it refuses', async () => {
+  it('tells the Settings service what it can stand behind: an unvouched move is judged for what the person owns, and a refusal stops it', async () => {
     const susan = await person('susan@example.org');
     const request = {
       actor: actor('pat@example.com'),
@@ -240,21 +240,19 @@ describe('changing a person’s address', () => {
       newEmail: 'susan@example.org',
       confirmAccount: String(susan._id),
     };
+    const flags = () =>
+      askSettings.mock.calls.map(([call]) => [call.dryRun === true, call.vouched === true]);
+    // A confirmed account nothing ties to the person: the first look is a read, the judgement and the change are unvouched.
     expect((await changeAddress.change(request)).ok).toBe(true);
-    expect(
-      askSettings.mock.calls.map(([call]) => [
-        call.dryRun === true,
-        call.confirmedAccount === true,
-      ]),
-    ).toEqual([
-      [true, false],
+    expect(flags()).toEqual([
       [true, true],
-      [false, true],
+      [true, false],
+      [false, false],
     ]);
 
     askSettings.mockReset();
-    askSettings.mockImplementation(async ({ dryRun, confirmedAccount }) =>
-      confirmedAccount
+    askSettings.mockImplementation(async ({ dryRun, vouched }) =>
+      dryRun && !vouched
         ? { ok: false, status: 403, code: 'forbidden' }
         : { ok: true, data: { dryRun, unchanged: false, userIds: [] } },
     );
@@ -263,7 +261,60 @@ describe('changing a person’s address', () => {
       status: 403,
       code: 'forbidden',
     });
+    expect(flags().every(([dry]) => dry)).toBe(true);
+  });
+
+  it('judges a person with no account, onto an address nobody holds, as unvouched, so what they own takes more than users.manage', async () => {
+    askSettings.mockImplementation(async ({ dryRun, vouched }) =>
+      dryRun && !vouched
+        ? { ok: false, status: 403, code: 'forbidden' }
+        : { ok: true, data: { dryRun, unchanged: false, userIds: [] } },
+    );
+    const done = await changeAddress.change({
+      actor: actor('pat@example.com'),
+      email: 'sue@example.com',
+      newEmail: 'susan@example.org',
+    });
+    expect(done).toEqual({ ok: false, status: 403, code: 'forbidden' });
     expect(askSettings.mock.calls.every(([call]) => call.dryRun === true)).toBe(true);
+    expect(updates).toEqual([]);
+  });
+
+  it('vouches for a renamed account, a tied one and a resumed one', async () => {
+    const vouchedOf = () => askSettings.mock.calls.map(([call]) => call.vouched === true);
+    const request = {
+      actor: actor('pat@example.com'),
+      email: 'sue@example.com',
+      newEmail: 'susan@example.org',
+    };
+    await person('sue@example.com');
+    await changeAddress.change(request);
+    expect(vouchedOf().at(-1)).toBe(true);
+
+    await models.User.deleteMany({});
+    askSettings.mockClear();
+    const tied = await person('susan@example.org');
+    askSettings.mockImplementation(async ({ dryRun }) => ({
+      ok: true,
+      data: { dryRun, unchanged: false, userIds: [String(tied._id)] },
+    }));
+    await changeAddress.change(request);
+    expect(vouchedOf().at(-1)).toBe(true);
+
+    await models.User.deleteMany({});
+    askSettings.mockClear();
+    const resumed = await person('susan@example.org');
+    askSettings.mockImplementation(async ({ dryRun }) => ({
+      ok: true,
+      data: { dryRun, unchanged: false, userIds: [] },
+    }));
+    await mongoose.models.TenantAddressChange.create({
+      userId: String(resumed._id),
+      from: 'sue@example.com',
+      to: 'susan@example.org',
+    });
+    await changeAddress.change(request);
+    expect(vouchedOf().at(-1)).toBe(true);
   });
 
   it('gives an account an earlier attempt moved its old address back when a retry is refused for good', async () => {
