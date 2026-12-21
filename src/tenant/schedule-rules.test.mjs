@@ -27,8 +27,11 @@ function renderedSchedules() {
 
 test("scheduled chats are on, bounded by a floor, a cap and a failure switch-off", () => {
   const s = renderedSchedules();
-  assert.equal(s.use, true);
-  assert.equal(s.create, true);
+  // On means an object with no `use: false` (the runtime's only stop). `use` and `create` are not rendered: they would be permission intent, written into the USER and ADMIN
+  // documents at every head start over what the role sync says (`render-librechat.mjs`).
+  assert.equal(typeof s, "object");
+  assert.notEqual(s.use, false);
+  assert.equal("use" in s || "create" in s, false);
   assert.ok(s.minIntervalMinutes >= 15, `floor ${s.minIntervalMinutes} lets a sentence schedule a polling loop`);
   assert.ok(s.maxPerUser >= 1 && s.maxPerUser <= 20, `cap ${s.maxPerUser}`);
   assert.ok(s.autoDisableAfterFailures >= 1 && s.autoDisableAfterFailures <= 10, `switch-off after ${s.autoDisableAfterFailures}`);
