@@ -308,6 +308,7 @@ describe('canAccessSharedLink', () => {
 
   describe('a chat shared with chosen people and roles', () => {
     const sharer = userId.toString();
+    const idOf = (link: { shareId?: string }) => link.shareId ?? '';
     const open = async (shareId: string, viewer: Types.ObjectId, role = 'USER') => {
       mockPrincipalsWithRole(viewer);
       const req = createReq({
@@ -326,8 +327,8 @@ describe('canAccessSharedLink', () => {
       const stranger = new Types.ObjectId();
       await grantUserViewer(link._id, colleague);
 
-      expect((await open(link.shareId, colleague)).opened).toBe(true);
-      const refused = await open(link.shareId, stranger);
+      expect((await open(idOf(link), colleague)).opened).toBe(true);
+      const refused = await open(idOf(link), stranger);
       const missing = await (async () => {
         const res = createRes();
         await canAccessSharedLink(
@@ -348,8 +349,8 @@ describe('canAccessSharedLink', () => {
       const link = await createTestLink();
       await grantRoleViewer(link._id, 'sales');
 
-      expect((await open(link.shareId, new Types.ObjectId(), 'sales')).opened).toBe(true);
-      const other = await open(link.shareId, new Types.ObjectId(), 'support');
+      expect((await open(idOf(link), new Types.ObjectId(), 'sales')).opened).toBe(true);
+      const other = await open(idOf(link), new Types.ObjectId(), 'support');
       expect(other.opened).toBe(false);
       expect(other.status).toBe(404);
     });
@@ -362,15 +363,15 @@ describe('canAccessSharedLink', () => {
       await grantRoleViewer(link._id, 'sales');
       await grantOwner(link._id);
 
-      expect((await open(link.shareId, colleague)).opened).toBe(true);
-      expect((await open(link.shareId, teammate, 'sales')).opened).toBe(true);
+      expect((await open(idOf(link), colleague)).opened).toBe(true);
+      expect((await open(idOf(link), teammate, 'sales')).opened).toBe(true);
 
       await AclEntry.deleteOne({ resourceId: link._id, principalId: colleague });
-      expect((await open(link.shareId, colleague)).status).toBe(404);
-      expect((await open(link.shareId, teammate, 'sales')).opened).toBe(true);
+      expect((await open(idOf(link), colleague)).status).toBe(404);
+      expect((await open(idOf(link), teammate, 'sales')).opened).toBe(true);
 
-      await deleteSharedLinkWithCleanup(sharer, link.shareId);
-      const after = await open(link.shareId, teammate, 'sales');
+      await deleteSharedLinkWithCleanup(sharer, idOf(link));
+      const after = await open(idOf(link), teammate, 'sales');
       expect(after.opened).toBe(false);
       expect(after.status).toBe(404);
     });
@@ -381,7 +382,7 @@ describe('canAccessSharedLink', () => {
       const res = createRes();
       const next = jest.fn();
       await canAccessSharedLink(
-        createReq({ params: { shareId: link.shareId } }),
+        createReq({ params: { shareId: idOf(link) } }),
         res,
         next as unknown as NextFunction,
       );
