@@ -59,9 +59,9 @@ import { resolveTenant } from "./tenant-resolve.mjs";
 import { probeHealthcheck, listTools } from "./mcp-probe.mjs";
 import { unclassifiedTools } from "../../shared/tool-pattern.mjs";
 import { checkOpenHandoffs } from "./doctor-handoffs.mjs";
-import { checkAccess, operatorIdentity } from "./doctor-access.mjs";
-import { identityServers } from "../../tenant/access-export.mjs";
-import { IDENTITY_HEADER } from "../../secrets/identity.mjs";
+import { checkAccess } from "./doctor-access.mjs";
+import { serverProbeHeaders } from "./probe-headers.mjs";
+import { checkSandboxRun } from "./doctor-sandbox.mjs";
 import { checkComposeServices, checkIngress, expectedServices } from "../../install/doctor-compose.mjs";
 import { readActivatorStatus } from "../../install/lazy-services.mjs";
 import { checkSocketPaths } from "../../install/doctor-sockets.mjs";
@@ -200,23 +200,10 @@ export async function checkServer({ server, tenant, clientsDir, compose, checkEn
     return { name: server.name, status: "skipped", reason: `a direct call needs streamable-http, not "${server.transport.kind}"` };
   }
 
-  const credentialValue = tenant.credentials[server.auth.ref];
-  const path = resolveCredentialPath(clientsDir, tenant, credentialValue);
-  let value;
-  try {
-    // A key typed in the head is stored sealed: read it through the vault, as the render does, so the server gets the value and not the envelope.
-    value = readCredential(path, { aad: credentialAad(tenant.id, server.auth.ref) }).trim();
-  } catch (err) {
-    return { name: server.name, status: "fail", reason: `credential file unreadable (${err.code ?? err.message})` };
-  }
-
-  // With several users the servers that keep a person's records (watch, pages, workspace, artifacts) refuse a call that names
-  // none: the probe is made as the owner, the operator of this host, with the identity the key it holds signs.
-  const audience = identityServers(tenant)[server.name];
-  // The workspace keeps each voice to its own folder and refuses a call that names none: the probe goes through the first voice that mounts it.
-  const voice = audience === "workspace" ? (tenant.voices ?? []).find((v) => v.servers?.includes(server.name))?.id ?? tenant.voices?.[0]?.id : undefined;
-  const person = audience ? operatorIdentity(tenant, audience, { voice }) : null;
-  const headers = { [server.auth.header]: `${server.auth.scheme} ${value}`, ...(person ? { [IDENTITY_HEADER]: person } : {}) };
+  // With several users the servers that keep a person's records refuse a call that names none: the probe is made as the owner (see `serverProbeHeaders`).
+  const prepared = serverProbeHeaders({ server, tenant, clientsDir });
+  if (prepared.error) return { name: server.name, status: "fail", reason: prepared.error };
+  const { headers } = prepared;
   const probe = await probeHealthcheck({ url: server.transport.url, headers, healthcheck: server.healthcheck, timeoutMs: probeTimeoutMs });
   if (!probe.pass || !server.gateUnclassified) return { name: server.name, status: probe.pass ? "pass" : "fail", reason: probe.reason };
 
@@ -622,10 +609,12 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
   const installServers = checkInstallServers(tenant);
   const sandboxImage = checkSandboxImage(tenant, installedRecord(tenant.id));
   const workspaceRunTimeout = checkWorkspaceRunTimeout(tenant);
+  // After the servers' rows, and awaited on its own: a run takes seconds, and nothing else in the report waits on it.
+  const sandboxRun = await checkSandboxRun(tenant, { clientsDir, offline });
   // The paths a host firewall cuts, each asked from inside a container, the way an agent and Hindsight reach it.
   const paths = offline ? [{ name: "paths", status: "skipped", reason: "offline" }] : await checkSocketPaths(tenant);
-  const anyFail = [...features, ...servers, tunnel, ...services, gates, handoffs, ...access, ...skills, ...search, ...gws, ...subscriptionProxy, ...installServers, ...paths, openid, openidAccounts, awsStaticKey, bedrockCredential, residency, sandboxImage].some((c) => c.status === "fail");
-  const report = { features, servers, tunnel: { name: tenant.domain, ...tunnel }, services, gates, handoffs, access, skills, search, gws, subscriptionProxy, installServers, paths, openid, openidAccounts, awsStaticKey, bedrockCredential, residency, sandboxImage, workspaceRunTimeout };
+  const anyFail = [...features, ...servers, tunnel, ...services, gates, handoffs, ...access, ...skills, ...search, ...gws, ...subscriptionProxy, ...installServers, ...paths, openid, openidAccounts, awsStaticKey, bedrockCredential, residency, sandboxImage, sandboxRun].some((c) => c.status === "fail");
+  const report = { features, servers, tunnel: { name: tenant.domain, ...tunnel }, services, gates, handoffs, access, skills, search, gws, subscriptionProxy, installServers, paths, openid, openidAccounts, awsStaticKey, bedrockCredential, residency, sandboxImage, sandboxRun, workspaceRunTimeout };
   if (json) {
     log(JSON.stringify(report, null, 2));
   } else {
@@ -645,6 +634,7 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
     log(`openid: ${openid.status}${openid.reason ? ` (${openid.reason})` : ""}`);
     log(`openid-accounts: ${openidAccounts.status}${openidAccounts.reason ? ` (${openidAccounts.reason})` : ""}`);
     log(`sandbox-image: ${sandboxImage.status}${sandboxImage.reason ? ` (${sandboxImage.reason})` : ""}`);
+    log(`sandbox-run: ${sandboxRun.status}${sandboxRun.reason ? ` (${sandboxRun.reason})` : ""}`);
     log(`workspace-run-timeout: ${workspaceRunTimeout.status}${workspaceRunTimeout.reason ? ` (${workspaceRunTimeout.reason})` : ""}`);
     log(`aws-static-key: ${awsStaticKey.status}${awsStaticKey.reason ? ` (${awsStaticKey.reason})` : ""}`);
     log(`bedrock-credential: ${bedrockCredential.status}${bedrockCredential.reason ? ` (${bedrockCredential.reason})` : ""}`);

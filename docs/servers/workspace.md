@@ -37,7 +37,7 @@ code on it. It runs files and scripts, never repository changes: those are done 
   `veractl backup` as the `workspace` tree and put back by `restore`.
 - Every call from the head carries the signed identity (`x-vera-identity`, audience `workspace`) with the `voice` claim: the
   head maps the agent whose tool makes the call to its voice (`TENANT_VOICE_AGENTS`) and signs it, so no tool
-  argument can name a voice. `doctor` makes a real `workspace_list` call as the first voice that mounts the server.
+  argument can name a voice. `doctor` makes a real `workspace_list` call as the first voice that mounts the server, and its `sandbox-run` row makes a real `workspace_run` of a one-line Python script that imports the baked libraries, also as that voice, and when it fails names the part: `guard` (the docker guard is stopped or refuses the run), `image` (missing, or without its libraries), `egress` (the run went without its network) or `quota` (the person's files are at their quota). It is skipped when `features.workspace` is off and offline.
 
 ## Running code
 
