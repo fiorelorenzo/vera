@@ -1120,6 +1120,8 @@
   "com_ui_approval_unavailable": "Impossibile rivedere questa azione perché la sua politica di approvazione è incompleta.",
   "com_ui_approval_review_first": "Apri la revisione per vedere cosa verrà eseguito prima di decidere.",
   "com_ui_approval_write_title": "Modifica in {{0}}",
+  "com_ui_approval_unreadable_title": "Azione in {{0}}",
+  "com_ui_approval_unreadable_text": "Non sono riuscita a leggere questa chiamata a {{0}}, quindi non so dire se legge soltanto o se cambia qualcosa. Non è ancora avvenuta. Guarda i dettagli, poi approva per lasciarla passare oppure rifiuta per fermarla.",
   "com_ui_approval_write_text": "Questa azione cambia qualcosa in {{0}} e non è ancora avvenuta. Approva per lasciarla passare, modifica prima i dettagli se sono quasi giusti, oppure rifiuta per fermarla.",
   "com_ui_approval_create_file_text": "Questa azione crea il file {{0}} e non è ancora avvenuta. Approva per lasciarla passare, modifica prima i dettagli se sono quasi giusti, oppure rifiuta per fermarla.",
   "com_ui_approval_edit_file_text": "Questa azione modifica il file {{0}} e non è ancora avvenuta. Approva per lasciarla passare, modifica prima i dettagli se sono quasi giusti, oppure rifiuta per fermarla.",

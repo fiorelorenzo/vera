@@ -49,7 +49,7 @@ export const PendingToolApprovalPanel = memo(function PendingToolApprovalPanel({
   const titleFor = useCallback(
     (request: { name: string }, preview: { kind: string }) =>
       preview.kind === 'generic'
-        ? approvalWording(request.name, mcpServers, localize)?.title
+        ? approvalWording(request.name, mcpServers, localize, request.description)?.title
         : undefined,
     [mcpServers, localize],
   );

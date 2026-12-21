@@ -150,7 +150,9 @@ export default function ToolApproval({
    *  `description` is what the model was told (English, with the tool id) and is only the text of a call
    *  that is not an MCP write. */
   const description =
-    (toolName != null ? approvalWording(toolName, mcpServers, localize)?.description : undefined) ??
+    (toolName != null
+      ? approvalWording(toolName, mcpServers, localize, approval.description)?.description
+      : undefined) ??
     (toolName != null ? fileApprovalWording(toolName, args, localize) : null) ??
     approval.description;
   /** A stored approval can lack the decision list. The hooks below still run on an empty one, and

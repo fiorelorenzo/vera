@@ -1,6 +1,10 @@
 import it from '~/locales/it/translation.json';
 import en from '~/locales/en/translation.json';
-import { APPROVAL_DECLINED_FOR_MODEL, approvalDeclinedReason } from 'librechat-data-provider';
+import {
+  APPROVAL_DECLINED_FOR_MODEL,
+  APPROVAL_UNREADABLE_CALL,
+  approvalDeclinedReason,
+} from 'librechat-data-provider';
 import { approvalWording, declinedWording, fileApprovalWording } from '../wording';
 
 const localizeWith =
@@ -34,6 +38,22 @@ describe('approvalWording', () => {
     const wording = approvalWording('save_note_mcp_notes', servers, english);
     expect(wording?.title).toBe('Change in notes');
     expect(wording?.description).not.toContain('shared');
+  });
+
+  test('a call that asks because it could not be read is not called a change', () => {
+    const reason = `\`call_mcp_notes\` runs without approval except for some calls, and ${APPROVAL_UNREADABLE_CALL} (method: missing).`;
+    for (const [localize, change] of [
+      [english, /This changes/],
+      [italian, /Questa azione cambia/],
+    ] as const) {
+      const wording = approvalWording('call_mcp_notes', servers, localize, reason);
+      expect(wording?.description).not.toMatch(change);
+      expect(wording?.description).toContain('notes');
+      expect(wording?.description).not.toMatch(/_mcp_|missing/);
+      expect(approvalWording('call_mcp_notes', servers, localize, 'listed')?.description).toMatch(
+        change,
+      );
+    }
   });
 
   test('a call that is not an MCP tool is not reworded', () => {
