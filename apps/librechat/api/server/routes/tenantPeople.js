@@ -112,6 +112,35 @@ function settingsUpstream() {
  * shows (who, when, what). Answers `{ ended: true, email, settings: { unchanged, job } }`. When the second half fails the person is
  * already locked out: the answer is that status with `ended: true`, and asking again finishes the file (every step is idempotent).
  */
+/**
+ * The guests a person invited go with their access (`docs/multi-user.md`, "Guests"): each is ended the way an ending is, and History is told of each. Never stops the
+ * ending of the person, but says when one was left over: the answer is then `incomplete` and the page offers Finish removing, which asks again (a guest already ended is
+ * not asked twice, and the sweep ends one whose steps failed). The guests are found by the account id of the person, which an address change does not move.
+ * @returns {Promise<boolean>} whether every guest is ended
+ */
+async function endGuestsOf(actor, inviterId) {
+  try {
+    const { defaultGuests } = require('~/server/services/tenantGuests');
+    const { tellSettings } = require('./tenantGuests');
+    const { ended, failed } = await defaultGuests().endAllBy({
+      inviterId,
+      by: String(actor?.id ?? actor?._id ?? 'administrator'),
+    });
+    for (const guest of ended) {
+      await tellSettings(actor, { action: 'end', email: guest, by: 'departure' });
+    }
+    if (failed.length > 0) {
+      logger.error(
+        `[tenant-people] ${failed.length} guest(s) of a person whose access ended were not ended`,
+      );
+    }
+    return failed.length === 0;
+  } catch (error) {
+    logger.error(`[tenant-people] the guests of a person whose access ended: ${error.message}`);
+    return false;
+  }
+}
+
 router.post('/end-access', express.json({ limit: '2kb' }), async (req, res) => {
   const email = typeof req.body?.email === 'string' ? req.body.email : '';
   const upstream = settingsUpstream();
@@ -124,6 +153,8 @@ router.post('/end-access', express.json({ limit: '2kb' }), async (req, res) => {
     if (!done.ok) {
       return res.status(done.status).json({ code: done.code });
     }
+    const guestsEnded = done.userId == null || (await endGuestsOf(req.user, done.userId));
+    const failures = guestsEnded ? (done.failures ?? []) : [...(done.failures ?? []), 'guests'];
     const { identityHeaders } = require('~/server/services/tenantIdentity');
     let response;
     try {
@@ -149,13 +180,13 @@ router.post('/end-access', express.json({ limit: '2kb' }), async (req, res) => {
         .status(response.status)
         .json({ code: settings?.code ?? 'settings_failed', ended: true, email: done.email });
     }
-    if (done.failures?.length > 0) {
+    if (failures.length > 0) {
       // Locked out, but a step after the mark failed: the page offers Finish removing, which repeats every step.
       return res.status(500).json({
         code: 'incomplete',
         ended: true,
         email: done.email,
-        failures: done.failures,
+        failures,
         settings,
       });
     }

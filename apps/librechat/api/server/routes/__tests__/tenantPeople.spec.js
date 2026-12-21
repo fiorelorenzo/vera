@@ -41,6 +41,13 @@ jest.mock('~/server/services/tenantEndAccess', () => ({
   defaultEndAccess: () => ({ end: (...args) => mockEnd(...args) }),
 }));
 
+const mockEndAllBy = jest.fn();
+jest.mock('~/server/services/tenantGuests', () => ({
+  defaultGuests: () => ({ endAllBy: (...args) => mockEndAllBy(...args) }),
+}));
+const mockTell = jest.fn();
+jest.mock('../tenantGuests', () => ({ tellSettings: (...args) => mockTell(...args) }));
+
 const mockChange = jest.fn();
 jest.mock('~/server/services/tenantChangeAddress', () => ({
   defaultChangeAddress: (askSettings) => ({
@@ -205,6 +212,8 @@ describe('/api/tenant/people', () => {
       Object.assign(process.env, SETTINGS);
       mockEnd.mockReset();
       mockEnd.mockResolvedValue({ ok: true, email: 'sue@example.com', userId: 'u1', machines: 1 });
+      mockEndAllBy.mockReset().mockResolvedValue({ ended: [], failed: [] });
+      mockTell.mockReset().mockResolvedValue(undefined);
       global.fetch = jest.fn(async () => ({
         ok: true,
         status: 200,
@@ -234,6 +243,56 @@ describe('/api/tenant/people', () => {
         ended: true,
         email: 'sue@example.com',
         settings: { job: { id: 'job-1' } },
+      });
+    });
+
+    describe('the guests of the person', () => {
+      it('are ended by the account id of the person, not their address, and History is told of each as the caller', async () => {
+        mockEndAllBy.mockResolvedValue({
+          ended: ['g1@outside.test', 'g2@outside.test'],
+          failed: [],
+        });
+        await post().expect(200);
+        expect(mockEndAllBy).toHaveBeenCalledWith({ inviterId: 'u1', by: OWNER.id });
+        expect(mockTell.mock.calls).toEqual([
+          [OWNER, { action: 'end', email: 'g1@outside.test', by: 'departure' }],
+          [OWNER, { action: 'end', email: 'g2@outside.test', by: 'departure' }],
+        ]);
+      });
+
+      it('make the ending incomplete when one could not be ended, after the file was changed, so the page offers Finish removing', async () => {
+        mockEndAllBy.mockResolvedValue({ ended: [], failed: ['g1@outside.test'] });
+        const res = await post().expect(500);
+        expect(res.body).toMatchObject({
+          code: 'incomplete',
+          ended: true,
+          email: 'sue@example.com',
+          failures: ['guests'],
+        });
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+        mockEndAllBy.mockRejectedValue(new Error('database busy'));
+        expect((await post().expect(500)).body.failures).toEqual(['guests']);
+        // asked again once they are ended: the ending is whole, with the steps that failed before kept
+        mockEndAllBy.mockReset().mockResolvedValue({ ended: [], failed: [] });
+        mockEnd.mockResolvedValue({
+          ok: true,
+          email: 'sue@example.com',
+          userId: 'u1',
+          machines: 0,
+          failures: ['push'],
+        });
+        expect((await post().expect(500)).body.failures).toEqual(['push']);
+      });
+
+      it('are not looked for when the person had no account', async () => {
+        mockEnd.mockResolvedValue({
+          ok: true,
+          email: 'sue@example.com',
+          userId: null,
+          machines: 0,
+        });
+        await post().expect(200);
+        expect(mockEndAllBy).not.toHaveBeenCalled();
       });
     });
 
