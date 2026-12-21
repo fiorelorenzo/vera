@@ -198,6 +198,7 @@ describe('ChatShare', () => {
     ]);
     expect(mockPermissions.mock.calls[0][0].data.updated).toEqual([]);
 
+    await waitFor(() => expect(screen.getByTestId('chat-share-stop')).toBeEnabled());
     fireEvent.click(screen.getByTestId('chat-share-stop'));
     await waitFor(() => expect(mockDelete).toHaveBeenCalledWith({ shareId: 'share-1' }));
   });
