@@ -12,9 +12,9 @@
  * refused by the route's own check), so a request that carries no token, or one that is not a guest's, passes through untouched.
  *
  * What is on the list, and why each is safe for a person who holds nothing:
- *   - the configuration (`GET /api/config`), the sign-in flow and the session (`/api/auth/*`: sign in, out, refresh, reset or
- *     change the password, two-factor, passkeys) and the account's own record, its terms and its deletion: they act on the caller's own
- *     account and never on anyone's data;
+ *   - the configuration (`GET /api/config`), the guest's own sign-in and session (`/api/auth/`: login, logout, refresh, the password
+ *     reset, and its own passkeys; not register, two-factor, the CloudFront and Graph token routes) and the account's own record, its terms
+ *     and its deletion: they act on the caller's own account and never on anyone's data;
  *   - the head's reading of its own role (`GET /api/roles/GUEST`), which the client reads to know what to draw;
  *   - a chat shared with the guest: the shared link's view, its configuration and its files, read only (`GET /api/share/:shareId...`;
  *     whether this link reaches this guest is the link's own access list, `canAccessSharedLink`);
@@ -35,7 +35,12 @@ const SEG = '[^/]+';
 /** `[method, path]` pairs a guest may call. A method is `GET` (which also lets `HEAD` through) or `*` for every method. */
 const ALLOWED = [
   ['GET', new RegExp('^/api/config$')],
-  ['*', new RegExp('^/api/auth/.+$')],
+  /* the guest's own sign-in: password, reset and an optional passkey; never register, two-factor, the cloud and OBO token routes */
+  ['POST', new RegExp('^/api/auth/(login|logout|refresh|requestPasswordReset|resetPassword)$')],
+  ['POST', new RegExp('^/api/auth/passkey/(login|register)/(options|verify)$')],
+  ['GET', new RegExp('^/api/auth/passkey$')],
+  ['PATCH', new RegExp(`^/api/auth/passkey/${SEG}$`)],
+  ['DELETE', new RegExp(`^/api/auth/passkey/${SEG}$`)],
   ['GET', new RegExp('^/api/user$')],
   ['GET', new RegExp('^/api/user/terms$')],
   ['POST', new RegExp('^/api/user/terms/accept$')],

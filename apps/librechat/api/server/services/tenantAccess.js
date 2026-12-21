@@ -504,7 +504,7 @@ function requireSkillCreate(req, res, next) {
  * anyone's.
  */
 function ownsRecord(user, stampedUserId) {
-  if (!tenantActive()) {
+  if (!tenantActive() && !isGuest(user)) {
     return true;
   }
   if (stampedUserId === undefined || stampedUserId === null || stampedUserId === '') {

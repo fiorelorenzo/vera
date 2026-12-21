@@ -62,7 +62,69 @@ jest.mock('@librechat/api/telemetry', () => ({
   telemetryErrorMiddleware: jest.fn((err, _req, _res, next) => next(err)),
 }));
 
+const { isGuestAllowed } = require('~/server/middleware/guestSession');
+
 const BOOT_TIMEOUT_MS = 120_000;
+/**
+ * What the app mounts as a function (not a route) ahead of the guest gate: security headers, the request context, the body parsers, the
+ * static files of the built client (`expressStaticGzip`), and the two ingress recorders mounted on the chat path. None reads a session.
+ */
+const EXPECTED_AHEAD = [
+  '/ helmetMiddleware',
+  '/ requestContextMiddleware',
+  '/api/agents/chat agentStartupIngressMiddleware',
+  '/ metricsMiddleware',
+  '/ noIndex',
+  '/ jsonParser',
+  '/ urlencodedParser',
+  '/ <anonymous>',
+  '/ <anonymous>',
+  '/ handleJsonParseError',
+  '/ <anonymous>',
+  '/ sanitizeRequest',
+  '/ corsMiddleware',
+  '/ cookieParser',
+  '/ compression',
+  '/ expressStaticGzip',
+  '/ expressStaticGzip',
+  '/ expressStaticGzip',
+  '/api/agents/chat agentStartupTelemetryMiddleware',
+  '/ initialize',
+  '/ capabilityContextMiddleware',
+];
+/** Every route a guest reaches: the guest's allowlist applied to the routes the head registers (`GET /api/roles/GUEST` is the role route with its name filled in). */
+const EXPECTED_THROUGH = [
+  'DELETE /api/auth/passkey/x',
+  'DELETE /api/user/delete',
+  'GET /api/artifacts/items',
+  'GET /api/artifacts/items/x/thumb',
+  'GET /api/artifacts/items/x/ticket',
+  'GET /api/artifacts/public/x/x',
+  'GET /api/artifacts/public/x/x/x/y',
+  'GET /api/artifacts/view/x',
+  'GET /api/artifacts/view/x/x/y',
+  'GET /api/auth/passkey',
+  'GET /api/config',
+  'GET /api/roles/GUEST',
+  'GET /api/share/x',
+  'GET /api/share/x/config',
+  'GET /api/share/x/files/x',
+  'GET /api/share/x/files/x/download',
+  'GET /api/share/x/files/x/preview',
+  'GET /api/user',
+  'GET /api/user/terms',
+  'PATCH /api/auth/passkey/x',
+  'POST /api/auth/login',
+  'POST /api/auth/logout',
+  'POST /api/auth/passkey/login/options',
+  'POST /api/auth/passkey/login/verify',
+  'POST /api/auth/passkey/register/options',
+  'POST /api/auth/passkey/register/verify',
+  'POST /api/auth/refresh',
+  'POST /api/auth/requestPasswordReset',
+  'POST /api/auth/resetPassword',
+  'POST /api/user/terms/accept',
+];
 const ALL_METHODS = ['get', 'post', 'put', 'patch', 'delete'];
 
 /**
@@ -86,11 +148,16 @@ function recordRouters() {
     return made;
   };
   proto.use = function recordedUse(...args) {
-    const flat = args.flat(Infinity);
-    const mountPath = typeof flat[0] === 'function' ? '/' : flat[0];
-    for (const handler of flat) {
-      if (typeof handler === 'function' && Array.isArray(handler.stack)) {
-        entry(this).mounts.set(handler, mountPath);
+    /* what `app.use` reads: a first argument that holds no function is the path (a string, a pattern or an array of them) */
+    const first = args[0];
+    const hasPath =
+      typeof first !== 'function' &&
+      ![first].flat(Infinity).some((one) => typeof one === 'function');
+    const paths = hasPath ? [first].flat(Infinity) : ['/'];
+    for (const handler of (hasPath ? args.slice(1) : args).flat(Infinity)) {
+      if (typeof handler === 'function') {
+        const mounts = entry(this).mounts;
+        mounts.set(handler, [...(mounts.get(handler) ?? []), ...paths]);
       }
     }
     return use.apply(this, args);
@@ -158,24 +225,36 @@ function walk(router, base, recorder, gate, state = { gated: gate == null }) {
         }
       }
     } else if (Array.isArray(layer.handle?.stack)) {
-      const mountPath = mounts.get(layer.handle);
-      if (mountPath === undefined) {
+      const mountPaths = mounts.get(layer.handle);
+      if (mountPaths === undefined) {
         throw new Error(`a router was mounted that the walk did not see: ${layer.name}`);
       }
-      if (typeof mountPath !== 'string') {
+      if (mountPaths.some((one) => typeof one !== 'string')) {
         throw new Error(
-          `a router mounted on a path that is not a string cannot be walked: ${String(mountPath)}`,
+          `a router mounted on a path that is not a string cannot be walked: ${mountPaths.map(String)}`,
         );
       }
-      found.push(
-        ...walk(layer.handle, join(base, mountPath), recorder, null, { gated: state.gated }),
-      );
+      /* a router mounted on several paths answers on each of them */
+      for (const mountPath of new Set(mountPaths)) {
+        found.push(
+          ...walk(layer.handle, join(base, mountPath), recorder, null, { gated: state.gated }),
+        );
+      }
     } else if (layer.name === 'mounted_app') {
       throw new Error('a sub-application was mounted; the walk cannot see its routes');
+    } else if (!state.gated && base === '/') {
+      /* a function the app itself mounts ahead of the gate (a static handler, a body parser, a path-mounted middleware) */
+      const mountPaths = mounts.get(layer.handle);
+      if (mountPaths === undefined) {
+        throw new Error(`a handler was mounted that the walk did not see: ${layer.name}`);
+      }
+      found.push({ handler: `${[...new Set(mountPaths)].join(',')} ${layer.name}`, gated: false });
     }
   }
   return found;
 }
+
+const uniqueSorted = (list) => [...new Set(list)].sort();
 
 describe('a guest session across every route of the head', () => {
   jest.setTimeout(BOOT_TIMEOUT_MS);
@@ -186,6 +265,7 @@ describe('a guest session across every route of the head', () => {
   let server;
   let recorder;
   let routes;
+  let handlersAhead;
   let guestToken;
   let memberToken;
 
@@ -227,7 +307,9 @@ describe('a guest session across every route of the head', () => {
     recorder.restore();
 
     const { guestGate } = require('~/server/middleware/guestSession');
-    routes = walk(app.router, '/', recorder, guestGate);
+    const found = walk(app.router, '/', recorder, guestGate);
+    routes = found.filter((r) => r.method);
+    handlersAhead = found.filter((r) => r.handler).map((r) => r.handler);
 
     const make = async (name, role) => {
       const user = await mongoose.models.User.create({
@@ -293,8 +375,28 @@ describe('a guest session across every route of the head', () => {
     );
   });
 
+  it('keeps ahead of the gate only the middleware and static handlers no session reaches', () => {
+    /* A function the app mounts before the gate answers a guest on the paths it is mounted on, so each one is named here and a new one fails. */
+    expect(handlersAhead).toEqual(EXPECTED_AHEAD);
+  });
+
+  it('lets a guest through to exactly these routes of the head, so a route added under an allowed prefix fails here', () => {
+    const through = uniqueSorted(
+      routes
+        .filter((r) => r.gated)
+        .flatMap((r) =>
+          [r.path, r.path.replace(/^\/api\/roles\/x$/, '/api/roles/GUEST')].map((path) => [
+            r.method.toUpperCase(),
+            path,
+          ]),
+        )
+        .filter(([method, path]) => isGuestAllowed(method, path))
+        .map(([method, path]) => `${method} ${path}`),
+    );
+    expect(through).toEqual(EXPECTED_THROUGH);
+  });
+
   it('answers a guest 403 on every route outside the allowlist, whatever its method', async () => {
-    const { isGuestAllowed } = require('~/server/middleware/guestSession');
     const outside = routes.filter(
       (r) => r.gated && !isGuestAllowed(r.method.toUpperCase(), r.path),
     );

@@ -3,6 +3,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { logger } = require('@librechat/data-schemas');
 const { ownsRecord } = require('./tenantAccess');
+const { isGuest } = require('./guestRole');
 const { identityHeaders } = require('./tenantIdentity');
 
 /**
@@ -212,7 +213,8 @@ function readShare(stored) {
 
 /**
  * What `user` is to the artifact whose manifest is `raw`: `'owner'` (the person it was published for; an unstamped one is the
- * owner's), `'reader'` (it is shared with everyone, or with them by name: read only), or `null` (it is none of theirs, and then it
+ * owner's), `'reader'` (it is shared with everyone, or with them by name: read only; "everyone" is the installation's people, never a
+ * guest, which reads only what names it), or `null` (it is none of theirs, and then it
  * does not exist for them). With the tenant layer off every person is the owner, as for every other record.
  */
 function roleOf(raw, user) {
@@ -221,9 +223,8 @@ function roleOf(raw, user) {
   }
   const share = readShare(raw?.share);
   const uid = String(user?.id ?? user?._id ?? '');
-  return share != null && (share.everyone || (uid !== '' && share.users.includes(uid)))
-    ? 'reader'
-    : null;
+  const everyone = share?.everyone === true && !isGuest(user);
+  return share != null && (everyone || (uid !== '' && share.users.includes(uid))) ? 'reader' : null;
 }
 
 /** Whether the artifact `slug` may be read by `user`: theirs, or shared with them. An unreadable manifest is nobody's. */
