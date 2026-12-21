@@ -333,6 +333,22 @@ describe('/api/tenant/people', () => {
       });
     });
 
+    it('passes the confirmed account on, and tells the page whose account holds the address', async () => {
+      mockChange.mockResolvedValue({
+        ok: false,
+        status: 409,
+        code: 'taken',
+        account: { id: 'u9', name: 'Susan' },
+      });
+      const res = await post({
+        email: 'sue@example.com',
+        newEmail: 'susan@example.org',
+        confirmAccount: 'u9',
+      }).expect(409);
+      expect(mockChange.mock.calls[0][1].confirmAccount).toBe('u9');
+      expect(res.body).toEqual({ code: 'taken', account: { id: 'u9', name: 'Susan' } });
+    });
+
     it('answers a refusal as its status and code', async () => {
       mockChange.mockResolvedValue({ ok: false, status: 409, code: 'taken' });
       const res = await post().expect(409);

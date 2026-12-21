@@ -210,9 +210,13 @@ router.post('/change-address', express.json({ limit: '2kb' }), async (req, res) 
       actor: req.user,
       email: typeof req.body?.email === 'string' ? req.body.email : '',
       newEmail: typeof req.body?.newEmail === 'string' ? req.body.newEmail : '',
+      confirmAccount:
+        typeof req.body?.confirmAccount === 'string' ? req.body.confirmAccount : undefined,
     });
     if (!done.ok) {
-      return res.status(done.status).json({ code: done.code });
+      return res
+        .status(done.status)
+        .json({ code: done.code, ...(done.account ? { account: done.account } : {}) });
     }
     return res.json({
       changed: true,

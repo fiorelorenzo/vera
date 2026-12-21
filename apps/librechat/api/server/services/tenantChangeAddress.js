@@ -16,14 +16,46 @@
  * Before any of it: `users.manage`, the owner's address only by an administrator, anyone else's only by someone who holds as much, and an address another account
  * already holds is refused (two accounts, one of them the person's, is a conflict no rename can settle). Asking again after a failure finishes the job: with the file already
  * moved the judgement says `unchanged`, and the head renames the account only when the file ties that very account to the person, so a repeat can never hand a role to a
- * stranger. An account the provider already renamed (the head took the new address at a sign-in) needs nothing from the head: the file is all that was left.
+ * stranger. An account the provider already renamed (the head took the new address at a sign-in) needs nothing from the head: the file is all that was left. What proves that
+ * account is theirs: the file ties it to them, or an earlier attempt of this operation renamed it (`pending`, kept until the file has moved), or the administrator confirms
+ * that very account (`confirmAccount`) after being shown whose it is. Any other account holding the new address is refused.
  */
 const { logger } = require('@librechat/data-schemas');
+const mongoose = require('mongoose');
 const { tenantAccess, tenantActive, accessOf, can, mayManagePerson } = require('./tenantAccess');
 
 const normalizeEmail = (email) => (typeof email === 'string' ? email.trim().toLowerCase() : '');
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}$/;
-const failure = (status, code) => ({ ok: false, status, code });
+const failure = (status, code, extra = {}) => ({ ok: false, status, code, ...extra });
+
+/**
+ * The rename an attempt made and has not finished (the file has not moved yet): `{ userId, from, to, by, at }`, one per account. A retry after a timeout finds its own
+ * account holding the new address and is let through by it. Kept beside the account, not on it, so the user schema of the fork stays as upstream has it.
+ */
+function pendingStore() {
+  const Model =
+    mongoose.models.TenantAddressChange ??
+    mongoose.model(
+      'TenantAddressChange',
+      new mongoose.Schema({
+        userId: { type: String, required: true, unique: true },
+        from: { type: String, required: true },
+        to: { type: String, required: true },
+        by: { type: String },
+        at: { type: Date, default: Date.now },
+      }),
+    );
+  return {
+    find: (userId) => Model.findOne({ userId: String(userId) }).lean(),
+    set: (record) =>
+      Model.updateOne(
+        { userId: String(record.userId) },
+        { $set: { ...record, at: new Date() } },
+        { upsert: true },
+      ),
+    clear: (userId) => Model.deleteOne({ userId: String(userId) }),
+  };
+}
 
 /**
  * @param {{
@@ -31,16 +63,18 @@ const failure = (status, code) => ({ ok: false, status, code });
  *   methods: { updateUser: Function },
  *   askSettings: (request: { actor: object, email: string, newEmail: string, dryRun?: boolean }) => Promise<{ ok: true, data: { unchanged?: boolean, userIds?: string[], job?: object } } | { ok: false, status: number, code?: string }>,
  *   forgetInvites: (email: string) => Promise<void>,
+ *   pending?: ReturnType<typeof pendingStore>,
  * }} deps
  */
 function createChangeAddress(deps) {
   const { User, methods, askSettings, forgetInvites } = deps;
+  const pending = deps.pending ?? pendingStore();
 
   /**
    * Changes `email` to `newEmail`.
    * @returns {Promise<{ ok: true, email: string, from: string, userId: string | null, renamed: boolean, settings: object } | { ok: false, status: number, code: string }>}
    */
-  async function change({ actor, email: rawFrom, newEmail: rawTo }) {
+  async function change({ actor, email: rawFrom, newEmail: rawTo, confirmAccount }) {
     if (!tenantActive()) {
       return failure(404, 'not_found');
     }
@@ -52,24 +86,29 @@ function createChangeAddress(deps) {
     if (from === to) {
       return failure(422, 'same_address');
     }
+    // The head keeps no audit trail of its own: a refusal of its own is also put to the Settings service as a dry run, which refuses it the same way and records it.
+    const denied = async (status, code) => {
+      await askSettings({ actor, email: from, newEmail: to, dryRun: true }).catch(() => undefined);
+      return failure(status, code);
+    };
     if (!can(actor, 'users.manage')) {
-      return failure(403, 'forbidden');
+      return denied(403, 'forbidden');
     }
     // The owner is who `mayManagePerson` refuses for a link; changing the owner's address is an administrator's.
     const owner = normalizeEmail(tenantAccess()?.owner);
     if (from === owner) {
       if (accessOf(actor).kind !== 'admin') {
-        return failure(403, 'owner');
+        return denied(403, 'owner');
       }
     } else {
       const allowed = mayManagePerson(actor, from);
       if (!allowed.ok) {
-        return failure(403, allowed.reason);
+        return denied(403, allowed.reason);
       }
     }
     const [account, taken] = await Promise.all([
       User.findOne({ email: from }, '_id').lean(),
-      User.findOne({ email: to }, '_id').lean(),
+      User.findOne({ email: to }, '_id name').lean(),
     ]);
     if (account && taken) {
       return failure(409, 'taken');
@@ -80,21 +119,27 @@ function createChangeAddress(deps) {
       return failure(judged.status, judged.code ?? 'settings_failed');
     }
     const tied = (judged.data.userIds ?? []).map(String);
-    // An account that already holds the new address while the person has none is theirs only when the file ties that very account to them (the provider renamed it);
-    // any other account holding it is someone else's.
-    if (!account && taken && !tied.includes(String(taken._id))) {
-      return failure(409, 'taken');
-    }
     const person = account ?? taken;
     const userId = person ? String(person._id) : null;
+    // An account that already holds the new address while the person has none is theirs when the file ties it to them (the provider renamed it), when an earlier attempt of
+    // this operation renamed it, or when the administrator confirms it after being shown whose it is. Any other is refused, with who it is so the page can ask.
+    if (!account && taken) {
+      const record = await pending.find(userId);
+      const resumes = record != null && record.from === from && record.to === to;
+      if (!resumes && !tied.includes(userId) && String(confirmAccount ?? '') !== userId) {
+        return failure(409, 'taken', { account: { id: userId, name: taken.name ?? '' } });
+      }
+    }
     const rename = account != null && (judged.data.unchanged !== true || tied.includes(userId));
     if (rename) {
       try {
+        await pending.set({ userId, from, to, by: String(actor?.id ?? actor?._id ?? '') });
         await methods.updateUser(userId, { email: to }, {}, { preserveExpiresAt: true });
       } catch (error) {
         logger.error(
           `[tenant/change-address] the account of ${from} was not renamed: ${error?.message ?? error}`,
         );
+        await pending.clear(userId).catch(() => undefined);
         return failure(500, 'account_not_renamed');
       }
     }
@@ -102,12 +147,13 @@ function createChangeAddress(deps) {
     const asked = await askSettings({ actor, email: from, newEmail: to });
     if (!asked.ok) {
       // Only a refusal that carries a code (a 4xx the service chose to give) proves nothing was changed. A network error, a timeout or a 5xx may have come after the commit:
-      // the account stays on the new address, which is where the file is or will be, and asking again settles it.
+      // the account stays on the new address, which is where the file is or will be, the pending record says whose it is on the next attempt, and asking again settles it.
       const definitive =
         asked.status >= 400 && asked.status < 500 && typeof asked.code === 'string';
       if (rename && definitive) {
         try {
           await methods.updateUser(userId, { email: from }, {}, { preserveExpiresAt: true });
+          await pending.clear(userId);
         } catch (error) {
           // The account is under the new address and the file under the old: asking again moves the file, which is also what the doctor's `people-addresses` row reports.
           logger.error(
@@ -119,6 +165,10 @@ function createChangeAddress(deps) {
       return failure(asked.status, asked.code ?? 'settings_unreachable');
     }
     const settings = asked.data;
+    // The file has moved: nothing is pending any more.
+    if (userId) {
+      await pending.clear(userId).catch(() => undefined);
+    }
 
     // A link made for the old address would make a second account under it.
     try {
@@ -150,4 +200,4 @@ function defaultChangeAddress(askSettings) {
   });
 }
 
-module.exports = { createChangeAddress, defaultChangeAddress };
+module.exports = { createChangeAddress, defaultChangeAddress, pendingStore };

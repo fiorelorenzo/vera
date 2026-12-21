@@ -199,6 +199,36 @@ describe('changing a person’s address', () => {
     expect(mockPost).toHaveBeenCalledTimes(1);
   });
 
+  it('shows whose account holds the address and sends that account’s id only once the person confirms it', async () => {
+    mockPost
+      .mockRejectedValueOnce({
+        response: { status: 409, data: { code: 'taken', account: { id: 'u9', name: 'Susan' } } },
+      })
+      .mockResolvedValueOnce({
+        changed: true,
+        email: 'susan@example.org',
+        from: 'sue@example.com',
+        renamed: false,
+      });
+    open();
+    type('susan@example.org');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Change address and restart' }));
+    expect(await screen.findByText(/already has an account: Susan \(id u9\)/)).toBeTruthy();
+    expect(mockPost).toHaveBeenLastCalledWith('/api/tenant/people/change-address', {
+      email: 'sue@example.com',
+      newEmail: 'susan@example.org',
+    });
+    fireEvent.click(screen.getByLabelText(/that account is theirs/));
+    fireEvent.click(screen.getByRole('button', { name: 'Change address and restart' }));
+    expect(await screen.findByText(/sue@example.com is now susan@example.org/)).toBeTruthy();
+    expect(mockPost).toHaveBeenLastCalledWith('/api/tenant/people/change-address', {
+      email: 'sue@example.com',
+      newEmail: 'susan@example.org',
+      confirmAccount: 'u9',
+    });
+  });
+
   it('is the owner’s own sentence for the owner, who is in no role', () => {
     open({ email: 'owner@example.com', roleName: null });
     expect(screen.getByText(/owner@example.com \(the owner\) has a new address/)).toBeTruthy();
@@ -237,10 +267,12 @@ describe('where an address is written, and what the head answered', () => {
     expect(changeAddressFailure({ response: { status: 409, data: { code: 'taken' } } })).toEqual({
       code: 'taken',
       status: 409,
+      account: undefined,
     });
     expect(changeAddressFailure(new Error('network'))).toEqual({
       code: undefined,
       status: undefined,
+      account: undefined,
     });
     expect(changeAddressProblemKey('taken')).toBe('com_tenant_settings_people_address_error_taken');
     expect(changeAddressProblemKey('sync_account')).toBe(

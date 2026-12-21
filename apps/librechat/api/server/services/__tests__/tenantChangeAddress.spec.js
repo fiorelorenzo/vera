@@ -73,6 +73,7 @@ describe('changing a person’s address', () => {
       askSettings: (...args) => askSettings(...args),
       forgetInvites,
     });
+    await mongoose.models.TenantAddressChange.deleteMany({});
   });
 
   const person = (email, extra = {}) =>
@@ -192,8 +193,81 @@ describe('changing a person’s address', () => {
       email: 'sue@example.com',
       newEmail: 'susan@example.org',
     });
-    expect(done).toEqual({ ok: false, status: 409, code: 'taken' });
+    expect(done).toMatchObject({
+      ok: false,
+      status: 409,
+      code: 'taken',
+      account: { name: 'susan' },
+    });
+    expect(done.account.id).toBeTruthy();
     expect(askSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets the administrator confirm that very account, and no other, once shown whose it is', async () => {
+    const susan = await person('susan@example.org');
+    await person('someone@example.org');
+    const ask = (confirmAccount) =>
+      changeAddress.change({
+        actor: actor('pat@example.com'),
+        email: 'sue@example.com',
+        newEmail: 'susan@example.org',
+        confirmAccount,
+      });
+    expect((await ask(undefined)).code).toBe('taken');
+    expect((await ask('000000000000000000000001')).code).toBe('taken');
+    const done = await ask(String(susan._id));
+    expect(done).toMatchObject({ ok: true, renamed: false, userId: String(susan._id) });
+    expect(updates).toEqual([]);
+  });
+
+  it.each([
+    ['not moved', { unchanged: false }],
+    ['moved', { unchanged: true }],
+  ])(
+    'finishes a rename an earlier attempt began when asked again with the file %s',
+    async (_label, state) => {
+      const sue = await person('sue@example.com');
+      let attempt = 0;
+      askSettings.mockImplementation(async ({ dryRun }) => {
+        if (dryRun) {
+          return {
+            ok: true,
+            data: { dryRun: true, userIds: [], ...(attempt === 0 ? { unchanged: false } : state) },
+          };
+        }
+        return attempt === 0
+          ? { ok: false, status: 502, code: 'settings_unreachable' }
+          : { ok: true, data: { unchanged: state.unchanged, userIds: [] } };
+      });
+      const request = {
+        actor: actor('pat@example.com'),
+        email: 'sue@example.com',
+        newEmail: 'susan@example.org',
+      };
+      expect((await changeAddress.change(request)).ok).toBe(false);
+      expect(await emailOf(sue)).toBe('susan@example.org');
+      expect(await mongoose.models.TenantAddressChange.countDocuments({})).toBe(1);
+      attempt = 1;
+      const again = await changeAddress.change(request);
+      expect(again).toMatchObject({ ok: true, renamed: false, userId: String(sue._id) });
+      expect(updates).toEqual(['susan@example.org']);
+      expect(await mongoose.models.TenantAddressChange.countDocuments({})).toBe(0);
+    },
+  );
+
+  it('does not let a pending rename of another address, or of another person, through', async () => {
+    const stranger = await person('susan@example.org');
+    await mongoose.models.TenantAddressChange.create({
+      userId: String(stranger._id),
+      from: 'someone-else@example.com',
+      to: 'susan@example.org',
+    });
+    const done = await changeAddress.change({
+      actor: actor('pat@example.com'),
+      email: 'sue@example.com',
+      newEmail: 'susan@example.org',
+    });
+    expect(done).toMatchObject({ ok: false, status: 409, code: 'taken' });
   });
 
   it.each([
@@ -270,7 +344,9 @@ describe('changing a person’s address', () => {
       status: 403,
       code: 'forbidden',
     });
-    expect(askSettings).not.toHaveBeenCalled();
+    // The head audits nothing itself: each of its refusals is put to the Settings service as a dry run, which refuses and records it, and nothing else is asked.
+    expect(askSettings).toHaveBeenCalledTimes(3);
+    expect(askSettings.mock.calls.every(([call]) => call.dryRun === true)).toBe(true);
     expect(await ask('boss@example.com', 'owner@example.com')).toMatchObject({ ok: true });
   });
 

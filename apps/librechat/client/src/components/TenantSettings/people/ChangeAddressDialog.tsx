@@ -60,6 +60,7 @@ export function ChangeAddressDialog({
   const change = useChangeAddress();
   const [step, setStep] = useState(0);
   const [raw, setRaw] = useState('');
+  const [confirmed, setConfirmed] = useState(false);
   const told = useRef<string | null>(null);
   const problem = newAddressProblem(raw, email, config);
   const next = normalizeEmail(raw);
@@ -107,7 +108,13 @@ export function ChangeAddressDialog({
             )}
             onBack={() => setStep(step - 1)}
             onNext={() => setStep(step + 1)}
-            onSave={() => change.mutate({ email, newEmail: next })}
+            onSave={() =>
+              change.mutate({
+                email,
+                newEmail: next,
+                ...(confirmed && failure?.account ? { confirmAccount: failure.account.id } : {}),
+              })
+            }
             onCancel={onClose}
           />
         )
@@ -173,7 +180,28 @@ export function ChangeAddressDialog({
             <li>{t('com_tenant_settings_people_address_effect_noundo')}</li>
           </ul>
           <Callout tone="info">{t(RESTART_TEXT[restart])}</Callout>
-          {failure ? (
+          {failure?.account ? (
+            <>
+              <Callout tone="error" role="alert">
+                {t('com_tenant_settings_people_address_account', {
+                  email: next,
+                  name:
+                    failure.account.name || t('com_tenant_settings_people_address_account_unnamed'),
+                  id: failure.account.id,
+                })}
+              </Callout>
+              <label className="flex min-h-11 cursor-pointer items-start gap-2.5 py-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 h-5 w-5 shrink-0"
+                  checked={confirmed}
+                  onChange={(e) => setConfirmed(e.target.checked)}
+                />
+                <span>{t('com_tenant_settings_people_address_account_confirm')}</span>
+              </label>
+            </>
+          ) : null}
+          {failure && !failure.account ? (
             <Callout tone="error" role="alert">
               {t(changeAddressProblemKey(failure.code))}
             </Callout>

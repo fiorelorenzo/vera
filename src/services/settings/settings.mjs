@@ -324,7 +324,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
    * The shared tail of `change`, `undo` and `importText`: everything after the caller said what the new files are.
    * Runs inside the lock.
    */
-  async function commitChange({ caller, cur, verdict, creds = [], note = "", kind, action, extraTrailers = {}, subject, trusted = false, internal = false }) {
+  async function commitChange({ caller, cur, verdict, creds = [], note = "", kind, action, extraTrailers = {}, subject, trusted = false, internal = false, onCommitted }) {
     const tenantNow = cur.tenant;
     // A provider a change adds, or whose key it re-points, has a key by the time it is applied: already set, or typed in this very change.
     // The render that applies it would otherwise stop at a missing file, after the change was saved.
@@ -424,6 +424,8 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
       throw err;
     }
 
+    // The change is in the history from here: a caller that has to give something back when it did not happen is told it did.
+    onCommitted?.();
     const summaryText = subject ?? subjectOf(verdict.summary, languageOf(tenantNow));
     const { enable, disable } = serviceChanges(tenantNow.features, verdict.tenant.features);
     const queued = jobs.enqueue({ restart, services: verdict.services, roles, enable, disable, commit, actor: caller, summary: summaryText });
@@ -493,7 +495,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
           const own = new Set([...refsOfPersonal(cur.config, caller.email), ...refsOfPersonal(verdict.tenant, caller.email)]);
           if (creds.some((c) => !own.has(c.ref))) throw new ChangeError("a key is set or removed for your own connectors, and for no other", { code: "forbidden", status: 403 });
         }
-        const result = await commitChange({ caller, cur, verdict, creds, note: request.note, kind: trusted ? "import" : internal?.kind ?? "change", subject: internal?.subject, action, extraTrailers: personal || touchesOwned(cur.tenant, verdict.tenant) ? { Personal: "1" } : {}, trusted: trusted || internal !== null, internal: internal !== null });
+        const result = await commitChange({ caller, cur, verdict, creds, note: request.note, kind: trusted ? "import" : internal?.kind ?? "change", subject: internal?.subject, action, extraTrailers: personal || touchesOwned(cur.tenant, verdict.tenant) ? { Personal: "1" } : {}, trusted: trusted || internal !== null, internal: internal !== null, onCommitted: internal?.onCommitted });
         if (!trusted && !internal && !result.unchanged) notePending(caller, cur.tenant, verdict.tenant);
         return result;
       } catch (err) {
@@ -950,20 +952,20 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
         const ops = plan(cur);
         return { dryRun: true, unchanged: ops.length === 0, userIds };
       } catch (err) {
-        if (err instanceof ChangeError) audit.record({ actor: caller, action, outcome: err.code === "forbidden" ? "denied" : "refused", detail: { code: err.code, dryRun: true } });
+        if (err instanceof ChangeError) audit.record({ actor: caller, action, target: from.slice(0, 80), outcome: err.code === "forbidden" ? "denied" : "refused", detail: { code: err.code, dryRun: true, from, to } });
         throw err;
       }
     }
     // The new address stays visible in History whatever the length of the old one.
     const overflow = Math.max(0, say(languageOf(cur.tenant), "address_changed", { from, to }).length - 100);
     const subject = say(languageOf(cur.tenant), "address_changed", { from: overflow > 0 ? `${from.slice(0, Math.max(6, from.length - overflow - 1))}…` : from, to }).slice(0, 100);
-    const before = await store.head();
+    let committed = false;
     let result;
     try {
-      result = await change(caller, {}, { internal: { action, plan, guard, kind: "access", subject } });
+      result = await change(caller, {}, { internal: { action, plan, guard, kind: "access", subject, onCommitted: () => { committed = true; } } });
     } catch (err) {
-      // Given back only when nothing was committed: a failure after the commit leaves the file on the new address, and the records must stay with it.
-      if ((await store.head()) === before) records?.undo();
+      // Given back only when our commit did not happen: a failure after it leaves the file on the new address, and the records must stay with it.
+      if (!committed) records?.undo();
       throw err;
     }
     return { ...result, userIds };

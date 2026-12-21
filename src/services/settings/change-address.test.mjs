@@ -258,3 +258,33 @@ test("the new address stays in the History subject however long the old one is",
   assert.ok(subject.length <= 100);
   assert.match(subject, /fills-the-subject-line-by-itself@example\.org$/);
 });
+
+test("the browser records are given back when our commit did not happen, and stay when it did and something after it failed", async (t) => {
+  const { s, records, config } = await setup(t);
+  const commit = s.store.commit;
+  s.store.commit = async () => {
+    throw new Error("the repository refused");
+  };
+  await assert.rejects(s.settings.changeAddress(MANAGER, { email: SUE.email, newEmail: NEW }), /repository refused/);
+  assert.equal(records()["sue-scratch"].owner, SUE.email, "no commit: the record went back");
+  assert.ok(JSON.stringify(config()).includes(SUE.email));
+  s.store.commit = commit;
+
+  const enqueue = s.jobs.enqueue;
+  s.jobs.enqueue = () => {
+    throw new Error("the queue is down");
+  };
+  await assert.rejects(s.settings.changeAddress(MANAGER, { email: SUE.email, newEmail: NEW }), /queue is down/);
+  assert.equal(records()["sue-scratch"].owner, NEW, "the file moved, so the record stays with it");
+  assert.ok(!JSON.stringify(config()).includes(SUE.email));
+  s.jobs.enqueue = enqueue;
+});
+
+test("a refused dry run is audited with who it was about and where to", async (t) => {
+  const { s } = await setup(t);
+  await rejects(s.settings.changeAddress(MANAGER, { email: OWNER.email, newEmail: NEW, dryRun: true }), { status: 403 });
+  const entry = s.audit.list({ limit: 20 }).find((e) => e.action === "access.change_address");
+  assert.equal(entry.outcome, "denied");
+  assert.equal(entry.target, OWNER.email);
+  assert.deepEqual([entry.detail.from, entry.detail.to], [OWNER.email, NEW]);
+});

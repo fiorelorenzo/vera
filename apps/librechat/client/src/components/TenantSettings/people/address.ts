@@ -23,27 +23,40 @@ const URL_OF = () => `${apiBaseUrl()}/api/tenant/people/change-address`;
 
 export function useChangeAddress() {
   const queryClient = useQueryClient();
-  return useMutation<ChangeAddressResult, unknown, { email: string; newEmail: string }>(
-    (body) => request.post(URL_OF(), body),
-    {
-      // Both halves change what People shows: the head's accounts and links, and the Settings service's rosters.
-      onSettled: () => {
-        void queryClient.invalidateQueries(['tenant-invites']);
-        void queryClient.invalidateQueries(['tenant-people']);
-        void queryClient.invalidateQueries(['tenant-settings']);
-      },
+  return useMutation<
+    ChangeAddressResult,
+    unknown,
+    { email: string; newEmail: string; confirmAccount?: string }
+  >((body) => request.post(URL_OF(), body), {
+    // Both halves change what People shows: the head's accounts and links, and the Settings service's rosters.
+    onSettled: () => {
+      void queryClient.invalidateQueries(['tenant-invites']);
+      void queryClient.invalidateQueries(['tenant-people']);
+      void queryClient.invalidateQueries(['tenant-settings']);
     },
-  );
+  });
 }
 
-/** The refusal code of a failed answer, and its status. */
+/** The refusal code of a failed answer, its status and, for an address an account already holds, whose account it is. */
 export function changeAddressFailure(error: unknown): {
   code: string | undefined;
   status: number | undefined;
+  account: { id: string; name: string } | undefined;
 } {
-  const response = (error as { response?: { status?: number; data?: { code?: string } } } | null)
-    ?.response;
-  return { code: response?.data?.code, status: response?.status };
+  const response = (
+    error as {
+      response?: {
+        status?: number;
+        data?: { code?: string; account?: { id?: string; name?: string } };
+      };
+    } | null
+  )?.response;
+  const account = response?.data?.account;
+  return {
+    code: response?.data?.code,
+    status: response?.status,
+    account: account?.id ? { id: account.id, name: account.name ?? '' } : undefined,
+  };
 }
 
 const CODES = [
