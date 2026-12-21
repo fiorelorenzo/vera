@@ -274,6 +274,9 @@ servers:
     fileLinks:
       - /attachments/
     fileLinkOrigin: https://double.invalid
+    # A link counts only in the result of the tool that issues it: `get_drive_file_content` returns a document's text, which somebody else may have written.
+    fileLinkTools:
+      - get_drive_file_download_url
 
   # A profile's browser tools, for the approval card drawn in the browser band and the browser panel: a server named `browser-*`
   # is a Chrome profile to the head, and its `click` is a gated write here, so the scripted call stops on a card.

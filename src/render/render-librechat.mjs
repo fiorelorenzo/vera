@@ -289,6 +289,8 @@ function buildServerEntry(server, tenant) {
   if (server.fileLinks?.length > 0) entry.fileLinks = server.fileLinks;
   // The public origin its links carry when it is not the transport's (`BaseOptionsSchema.fileLinkOrigin`): the head recognises a link on it and fetches it from the transport's origin.
   if (server.fileLinkOrigin !== undefined) entry.fileLinkOrigin = server.fileLinkOrigin;
+  // The tools whose results carry the links (`BaseOptionsSchema.fileLinkTools`): a link in any other tool's result is left as written.
+  if (server.fileLinkTools?.length > 0) entry.fileLinkTools = server.fileLinkTools;
   // The arguments that take a file of the calling voice's workspace folder (`BaseOptionsSchema.fileRefs`, read by the head's
   // `api/server/services/mcpWorkspaceFiles.js` and by the catalog that widens those arguments' schema). Emitted only when declared.
   if (server.fileRefs?.length > 0) entry.fileRefs = server.fileRefs.map(({ tool, argument, shape, sha256, mimeType }) => ({ tool, argument, shape, ...(sha256 ? { sha256 } : {}), ...(mimeType ? { mimeType } : {}) }));

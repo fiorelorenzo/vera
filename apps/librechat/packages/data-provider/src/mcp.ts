@@ -312,7 +312,8 @@ const BaseOptionsSchema = z.object({
    * its file links when it is not the origin its transport talks to (the per-user Google Workspace server
    * links to `https://<tenant domain>/attachments/<id>` and is reached on loopback). A link on exactly that
    * origin, under a `fileLinks` prefix, is the server's own; the head still fetches it from the transport's
-   * origin, so no request ever goes to this one (`api/server/services/mcpFileLinks.js`). Needs `fileLinks`.
+   * origin, so no request ever goes to this one (`api/server/services/mcpFileLinks.js`). Needs `fileLinks`
+   * and `fileLinkTools`: without them the origin is not recognised at all.
    */
   fileLinkOrigin: z
     .string()
@@ -325,6 +326,14 @@ const BaseOptionsSchema = z.object({
       }
     })
     .optional(),
+  /**
+   * Product patch: the tools of this server whose results carry its file links, by the name the server
+   * advertises (`get_drive_file_download_url`). Declared, a link counts only in the result of one of
+   * these: a link in what any other tool returns (a document's text, a mail body, a search hit) is shown
+   * as written and never fetched, so text somebody wrote cannot make the head store a file as the person
+   * reading it. Unset on a server with no `fileLinkOrigin`, every tool's result counts, as before.
+   */
+  fileLinkTools: z.array(z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/)).optional(),
   /**
    * Product patch: arguments of this server's tools that take a file of the calling voice's workspace
    * folder. The model writes `{ "workspace_path": "<path>" }` there; right before the call leaves, the head
@@ -659,6 +668,7 @@ const omitServerManagedFields = <T extends z.ZodObject<z.ZodRawShape>>(schema: T
     serverInstructions: true,
     fileLinks: true,
     fileLinkOrigin: true,
+    fileLinkTools: true,
     fileRefs: true,
     sequential: true,
     inlineFiles: true,

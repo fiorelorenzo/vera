@@ -170,9 +170,12 @@ servers:
     fileLinks:
       - /attachments/
     fileLinkOrigin: https://vera.example.com    # the tenant's `domain`, as the links carry it: scheme and host (and port), nothing after
+    fileLinkTools:                              # the tools whose results carry the server's own links; required beside fileLinkOrigin
+      - get_drive_file_download_url
+      - get_gmail_attachment_content
 ```
 
-`fileLinkOrigin` only says which address in a result is this server's own. The head takes a link on exactly that origin, under a declared
+`fileLinkOrigin` only says which address is this server's own, and `fileLinkTools` says where it counts: only in the result of those tools. The same address written inside a Drive document, a mail body or a search hit is shown as written and never fetched, so a colleague cannot plant a link to one of their files in text you read (`get_gmail_message_content` is not listed for that reason: a mail's attachments come through `get_gmail_attachment_content`). The head takes a link on exactly that origin, under a declared
 prefix, through every check a link on the transport's origin goes through (the person who asked owns the file it stores, the size cap, the
 type check, five files a result), and fetches it from the **transport's** origin with the link's path: it never connects to the public
 address, which is also why a head that cannot reach its own public name still reads the file. What the field does not widen (`docs/head/tool-files.md`,

@@ -286,6 +286,11 @@ servers:
     fileLinks:
       - /attachments/
     fileLinkOrigin: https://vera.acme.example.com
+    # The tools whose results carry the server's own download links. `get_gmail_message_content` is not one: its result holds the body a sender wrote, and a link
+    # written there is shown as written and never fetched (docs/head/tool-files.md).
+    fileLinkTools:
+      - get_drive_file_download_url
+      - get_gmail_attachment_content
     approval:
       ask:
         - send_gmail_message

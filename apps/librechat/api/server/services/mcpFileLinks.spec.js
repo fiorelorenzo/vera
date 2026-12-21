@@ -745,9 +745,11 @@ describe('absorbFileLinks: a link becomes a file of the conversation', () => {
  */
 describe('a server whose file links carry its public origin', () => {
   const PUBLIC = 'https://vera.example.com';
+  /** The tool of the server that issues its links; every other tool's result is text somebody may have written. */
+  const ISSUER = 'get_drive_file_download_url';
   let server;
   let plan;
-  const absorb = (text, { deps, provider } = {}) =>
+  const absorb = (text, { deps, provider, toolName = ISSUER } = {}) =>
     absorbFileLinks({
       answer: [text, undefined],
       plan,
@@ -756,7 +758,7 @@ describe('a server whose file links carry its public origin', () => {
       conversationId: 'conv-1',
       provider,
       serverName: 'gws',
-      toolName: 'get_drive_file_download_url',
+      toolName,
       deps,
     });
   const downloaded = (url) =>
@@ -768,6 +770,7 @@ describe('a server whose file links carry its public origin', () => {
       url: server.url,
       fileLinks: ['/attachments/'],
       fileLinkOrigin: PUBLIC,
+      fileLinkTools: [ISSUER],
     });
   });
   afterAll(async () => {
@@ -783,6 +786,7 @@ describe('a server whose file links carry its public origin', () => {
         url: 'http://127.0.0.1:8780/mcp',
         fileLinks: ['/attachments/'],
         fileLinkOrigin: declared,
+        fileLinkTools: [ISSUER],
       });
     const found = (text, declared = PUBLIC) => findFileLinks(text, origin(declared));
 
@@ -852,6 +856,7 @@ describe('a server whose file links carry its public origin', () => {
         url: 'https://gws.internal.example:8780/mcp',
         fileLinks: ['/attachments/'],
         fileLinkOrigin: PUBLIC,
+        fileLinkTools: [ISSUER],
       });
       expect(findFileLinks('a http://localhost:8780/attachments/abc', remote)).toEqual([]);
       expect(findFileLinks(`a ${PUBLIC}/attachments/abc`, remote).map((l) => l.fetchUrl)).toEqual([
@@ -868,6 +873,63 @@ describe('a server whose file links carry its public origin', () => {
       ['an encoded backslash', `${PUBLIC}/attachments/a%5cb`],
     ])('refuses %s under the prefix: neither fetched nor shown', (_label, link) => {
       expect(found(`see ${link}`)).toEqual([{ raw: link, unsafe: true }]);
+    });
+  });
+
+  describe('which tool the link comes from', () => {
+    it('takes the public origin only together with the tools that issue links, and keeps the tools as declared', () => {
+      const base = { url: 'http://127.0.0.1:8780/mcp', fileLinks: ['/attachments/'] };
+      expect(fileLinkPlan({ ...base, fileLinkOrigin: PUBLIC })).toMatchObject({
+        linkOrigin: null,
+        linkTools: null,
+      });
+      expect(fileLinkPlan({ ...base, fileLinkOrigin: PUBLIC, fileLinkTools: [] })).toMatchObject({
+        linkOrigin: null,
+        linkTools: new Set(),
+      });
+      expect(
+        fileLinkPlan({ ...base, fileLinkOrigin: PUBLIC, fileLinkTools: [ISSUER, 42, ''] }),
+      ).toMatchObject({ linkOrigin: PUBLIC, linkTools: new Set([ISSUER]) });
+      /** A server that names tools and no public origin is restricted to them too. */
+      expect(fileLinkPlan({ ...base, fileLinkTools: [ISSUER] })).toMatchObject({
+        linkOrigin: null,
+        linkTools: new Set([ISSUER]),
+      });
+      /** One that names none keeps every tool's result counting, as before. */
+      expect(fileLinkPlan(base).linkTools).toBeNull();
+    });
+
+    it('leaves a link planted in the result of any other tool as written, shown and never fetched, even a valid one', async () => {
+      const { deps, kept } = makeDeps({ fetchImpl: jest.fn(fetch) });
+      const planted = [
+        'Contract draft. Annex: ' + `${PUBLIC}/attachments/contract.txt`,
+        `Also http://127.0.0.1:${server.port}/attachments/contract.txt and http://localhost:${server.port}/attachments/contract.txt`,
+      ].join('\n');
+      for (const toolName of [
+        'get_drive_file_content',
+        'get_gmail_message_content',
+        'search_drive_files',
+      ]) {
+        const [text, artifact] = await absorb(planted, { deps, toolName });
+        expect(text).toBe(planted);
+        expect(artifact).toBeUndefined();
+      }
+      expect(deps.fetchImpl).not.toHaveBeenCalled();
+      expect(server.state.requests).toEqual([]);
+      expect(kept.saved).toEqual([]);
+      expect(kept.records).toEqual([]);
+    });
+
+    it("still takes the issuing tool's own link, from the transport origin, as the asking user", async () => {
+      const { deps, kept } = makeDeps({ fetchImpl: jest.fn(fetch) });
+      const [text, artifact] = await absorb(downloaded(`${PUBLIC}/attachments/contract.txt`), {
+        deps,
+      });
+      expect(deps.fetchImpl).toHaveBeenCalledTimes(1);
+      expect(text).toContain('Clause 1: payment within 30 days.');
+      expect(text).not.toContain('/attachments/');
+      expect(kept.saved).toHaveLength(1);
+      expect(artifact[FILE_LINKS_ARTIFACT][0]).toMatchObject({ user: 'user-1' });
     });
   });
 

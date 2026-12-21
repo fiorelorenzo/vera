@@ -756,9 +756,11 @@ test("a server's fileLinkOrigin is unset by default and accepts an origin beside
   }
   tenant.servers[http].fileLinks = ["/attachments/"];
   tenant.servers[http].fileLinkOrigin = "https://vera.example.com";
+  tenant.servers[http].fileLinkTools = ["get_drive_file_download_url"];
   const declared = tenantDirWith(stringifyYaml(tenant));
   try {
     assert.equal(loadTenant(declared).servers[http].fileLinkOrigin, "https://vera.example.com");
+    assert.deepEqual(loadTenant(declared).servers[http].fileLinkTools, ["get_drive_file_download_url"]);
   } finally {
     rmSync(declared, { recursive: true, force: true });
   }
@@ -781,6 +783,7 @@ test("a fileLinkOrigin that is more than an origin, or has no fileLinks to apply
       () =>
         load((server) => {
           server.fileLinks = ["/attachments/"];
+          server.fileLinkTools = ["get_drive_file_download_url"];
           server.fileLinkOrigin = bad;
         }),
       /fileLinkOrigin/,
@@ -794,6 +797,48 @@ test("a fileLinkOrigin that is more than an origin, or has no fileLinks to apply
       }),
     /fileLinkOrigin without fileLinks/,
   );
+  assert.throws(
+    () =>
+      load((server) => {
+        server.fileLinks = ["/attachments/"];
+        server.fileLinkOrigin = "https://vera.example.com";
+      }),
+    /fileLinkOrigin without fileLinkTools/,
+  );
+});
+
+test("fileLinkTools are plain tool names and apply to declared prefixes only", () => {
+  const load = (declare) => {
+    const tenant = parseYaml(readFileSync(join(HERE, "tenant.example.yaml"), "utf8"));
+    const http = tenant.servers.findIndex((s) => s.transport.kind === "streamable-http");
+    declare(tenant.servers[http]);
+    const dir = tenantDirWith(stringifyYaml(tenant));
+    try {
+      return loadTenant(dir).servers[http];
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  assert.deepEqual(load(() => {}).fileLinkTools, []);
+  assert.deepEqual(
+    load((server) => {
+      server.fileLinks = ["/attachments/"];
+      server.fileLinkTools = ["get_drive_file_download_url"];
+    }).fileLinkTools,
+    ["get_drive_file_download_url"],
+  );
+  for (const bad of ["", "get_*", "a b", "x/y"]) {
+    assert.throws(
+      () =>
+        load((server) => {
+          server.fileLinks = ["/attachments/"];
+          server.fileLinkTools = [bad];
+        }),
+      /fileLinkTools/,
+      `tool ${JSON.stringify(bad)} should be refused`,
+    );
+  }
+  assert.throws(() => load((server) => (server.fileLinkTools = ["get_drive_file_download_url"])), /fileLinkTools without fileLinks/);
 });
 
 test("a stdio server cannot declare fileLinks: it has no origin to lock the fetch to", () => {

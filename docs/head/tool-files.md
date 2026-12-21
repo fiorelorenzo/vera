@@ -59,6 +59,13 @@ Builder: a person cannot give their own server a `fileLinks`.
   `mcpServers.<name>.fileLinkOrigin`). A link on exactly that origin (same scheme, host and port after the URL parser has read it, and no loopback aliases) is the
   server's own, and the rules above apply to it unchanged: a host that starts with it or contains it (`https://vera.example.com.evil.example`,
   `https://vera.example.com@evil.example`), a subdomain, another scheme or port are other origins and are left alone. A declaration that is not exactly an origin is dropped by the plan, never repaired.
+  **Which tool's result.** A server also declares `fileLinkTools` (`tenant.yaml`'s `servers[].fileLinkTools`, tool names as the server advertises them, needs `fileLinks`; rendered into
+  `mcpServers.<name>.fileLinkTools`): a link counts only in the result of one of those tools, and a result of any other tool comes back exactly as it was, links shown and none fetched.
+  `fileLinkOrigin` needs it (the tenant file refuses one without it, and the plan drops the public origin when no tool is named), because the public address is the one a person can
+  write into text: a colleague who downloaded their own file could put its link in a document shared with someone else, and without this the head would store that file as the person
+  whose voice read the document and show its pages to the model. For the per-person `gws` the tools are `get_drive_file_download_url` and `get_gmail_attachment_content`;
+  `get_gmail_message_content` is left out on purpose, since its result holds the body a sender wrote, so a mail's attachments are fetched through the attachment tool. A server with no
+  `fileLinkOrigin` and no `fileLinkTools` keeps every tool's result counting (a hosted account's links are on its loopback address, which text a person writes does not usually carry).
 - **Where it is fetched from.** Always the transport origin plus the link's path, never the host the link named, so a declared public origin changes what
   is recognised and never where the head connects: no request is made to it, and a link naming it cannot be used to reach another address. No redirect is followed
   (a 3xx is a failure), no credential is sent (the server's `/attachments/` is open and an unguessable id; a server that needs one is not
@@ -89,18 +96,19 @@ Builder: a person cannot give their own server a `fileLinks`.
 - **Not covered.** A replayed approved write (`receipt.replay`) is not rewritten. The Assistants endpoint (unreachable here) gets the
   text only. The OpenAI-compatible and Open Responses callbacks do not attach the file (the record is stored, not shown). A server whose
   links carry its public origin rather than its transport's (the compose `gws` service, `WORKSPACE_EXTERNAL_URL`) is covered only when it
-  declares `fileLinkOrigin`; without it its links stay as the server wrote them. A link is looked for in the text a call to that server returned, so one written inside a document the call returns (a Drive file's text, a mail body) is taken too when it has the shape above; the
-  head does not know which ids the server issued. What bounds it is that the request goes only to the transport's own `/attachments/` under a prefix the tenant declared, carries nothing of the
-  person's, follows no redirect, and finds a file only under an id the server holds (unguessable, kept an hour): the most a written link does is have the server's own file stored as the asking person's.
+  declares `fileLinkOrigin`; without it its links stay as the server wrote them. Written links: a link in the result of a tool the server does not list in `fileLinkTools` is never fetched. What is left is the text of a tool that does issue links: its own line carries the link, and the
+  file name it also prints (`Filename:`, `File:`) is chosen by whoever named the file, so a name that contains an address on the public origin under the prefix is taken as a link too. It needs an id the
+  server holds (unguessable, kept an hour) and the request goes only to the transport's own `/attachments/` under a declared prefix, carries nothing of the person's and follows no redirect, so the most it does is
+  store the server's own file as the asking person's. A server with no `fileLinkTools` still has this for every tool's text.
 - **Specs.** `api/server/services/mcpFileLinks.spec.js` (origin lock, prefix lock, size cap by header and by stream, redirects, type,
   storage failure, the link never in the result, a scanned PDF as a document part or as page pictures, against a throwaway HTTP server; a declared public
   origin: which links it recognises, every one that is not exactly it, what no request leaves for, a redirect, the size and type checks),
   `packages/api/src/files/documents/pdfPages.spec.ts` (a real image-only PDF drawn to JPEGs, in a subprocess because pdf.js is ESM), `MCP.fileLinks.wire.spec.js` (the real `createMCPTool`
   over a stub MCP server that links to files it serves, among them a scanned PDF a per-person `gws` found in Drive with a link on the public origin, read as the document or
-  as page pictures, and a document whose text carries addresses written to make the head fetch them), the attachment cases in `callbacks.spec.js` and `specs/mcp.spec.ts`;
+  as page pictures, a document whose text carries addresses written to make the head fetch them, and the same link planted in a document result, not fetched, while the download tool's own is), the attachment cases in `callbacks.spec.js` and `specs/mcp.spec.ts`;
   the deterministic tier's `drive-scan-download` drives it through the real head with the Drive fake's answers (`docs/evals-model-double.md`).
 - **A merge of upstream must keep** the `absorbFileLinks` call in `createToolInstance._call`, the `FILE_LINKS_ARTIFACT` block in
-  `createToolEndCallback` (before the `artifact.content` branch, which returns), and `fileLinks` and `fileLinkOrigin` in `BaseOptionsSchema` and in
+  `createToolEndCallback` (before the `artifact.content` branch, which returns), and `fileLinks`, `fileLinkOrigin` and `fileLinkTools` in `BaseOptionsSchema` and in
   `omitServerManagedFields`.
 
 ## A file a tool carries inline

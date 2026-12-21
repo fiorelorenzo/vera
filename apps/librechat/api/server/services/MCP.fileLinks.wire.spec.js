@@ -253,6 +253,7 @@ const startStubServer = async () => {
               text: [
                 'A document whose text carries addresses written to make the head fetch them:',
                 `${PUBLIC_ORIGIN}/api/files/scan.pdf`,
+                `${PUBLIC_ORIGIN}/attachments/scan.pdf`,
                 'https://evil.example/attachments/scan.pdf',
                 'https://vera.example.com@evil.example/attachments/scan.pdf',
                 `${PUBLIC_ORIGIN}.evil.example/attachments/scan.pdf`,
@@ -568,6 +569,7 @@ describe('a file a server links to, on a real MCP wire', () => {
       timeout: 5000,
       fileLinks: ['/attachments/'],
       fileLinkOrigin: PUBLIC_ORIGIN,
+      fileLinkTools: [DOWNLOAD],
     };
 
     it('reaches the model as the document on Anthropic, a file of the asking user, with no link left', async () => {
@@ -625,18 +627,41 @@ describe('a file a server links to, on a real MCP wire', () => {
       expect(stub.state.requests).toEqual([]);
     });
 
-    it('is never made to fetch an address a document wrote: another origin, another path, a query', async () => {
+    it('is never made to fetch an address a document wrote, valid or not, while the download tool own link still is', async () => {
       tools = await buildTools({ ...perPerson, url: stub.url });
-      const message = await call(tools[READ_DOC], { file_id: 'any' });
+      const document = await call(tools[READ_DOC], { file_id: 'any' });
 
+      /** A link planted in a document is on the declared origin, under the prefix, for a file the server holds: it is shown and nothing is asked. */
       expect(stub.state.requests).toEqual([]);
       expect(mockSaved).toEqual([]);
-      expect(message.content).toContain('https://evil.example/attachments/scan.pdf');
-      expect(message.content).toContain('http://169.254.169.254/attachments/scan.pdf');
-      expect(message.content).toContain(`${PUBLIC_ORIGIN}/api/files/scan.pdf`);
-      /** The one on the declared origin and prefix that carries a query is refused outright, not shown. */
-      expect(message.content).not.toContain('next=');
-      expect(message.content).toContain('could not be added to the conversation');
+      expect(mockCreateFile).not.toHaveBeenCalled();
+      expect(document.artifact).toBeUndefined();
+      expect(document.content).toContain(`${PUBLIC_ORIGIN}/attachments/scan.pdf`);
+      expect(document.content).toContain('https://evil.example/attachments/scan.pdf');
+      expect(document.content).toContain('http://169.254.169.254/attachments/scan.pdf');
+      expect(document.content).toContain(`${PUBLIC_ORIGIN}/api/files/scan.pdf`);
+      expect(document.content).toContain('next=');
+      expect(document.content).not.toContain('could not be added to the conversation');
+
+      /** The same server's download tool, in the same conversation, still turns its own link into the file. */
+      const download = await call(tools[DOWNLOAD], { file_id: 'scan' });
+      expect(stub.state.requests).toEqual(['/attachments/scan.pdf']);
+      expect(download.artifact[FILE_LINKS_ARTIFACT]).toHaveLength(1);
+      expect(download.content).not.toContain('/attachments/');
+    });
+
+    it('is not taken from a server that names the public origin and no issuing tool: nothing is a link', async () => {
+      tools = await buildTools({
+        type: 'streamable-http',
+        timeout: 5000,
+        url: stub.url,
+        fileLinks: ['/attachments/'],
+        fileLinkOrigin: PUBLIC_ORIGIN,
+      });
+      const message = await call(tools[DOWNLOAD], { file_id: 'scan' });
+
+      expect(message.content).toContain(`${PUBLIC_ORIGIN}/attachments/scan.pdf`);
+      expect(stub.state.requests).toEqual([]);
     });
   });
 });

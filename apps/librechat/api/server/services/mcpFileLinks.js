@@ -25,6 +25,11 @@
  * transport's origin, so the head never makes a request to the public address and the declaration
  * can only widen what is RECOGNISED, never where the head connects.
  *
+ * A server may also declare `fileLinkTools`, the tools whose results carry its file links. Then a link counts only in
+ * the result of one of those tools: the same address written in a document, a mail or a search hit is left as it was
+ * written, shown and never fetched, so text somebody else wrote cannot make the head store a file as the person who
+ * reads it. The public origin is recognised only together with `fileLinkTools`.
+ *
  * What stays out of scope here on purpose: a link the server does not declare (it is left as the
  * server wrote it, it is not ours to touch), a server credential (the fetch carries none), a
  * redirect (refused, so a prefix cannot lead anywhere else).
@@ -68,12 +73,12 @@ class FileLinkError extends Error {
 
 /**
  * What a server's `fileLinks` declaration allows: the origin its transport talks to, the public
- * origin its links may carry instead (`fileLinkOrigin`, null when it declares none) and the path
- * prefixes under them. Null when the server declares nothing or has no http(s) origin to lock to.
+ * origin its links may carry instead (`fileLinkOrigin`, null when it declares none or no `fileLinkTools`), the
+ * tools whose results carry links (`linkTools`, null: every tool) and the path prefixes under them. Null when the server declares nothing or has no http(s) origin to lock to.
  * A `fileLinkOrigin` that is not exactly an origin is dropped, never repaired.
  *
- * @param {{ url?: string, fileLinks?: string[], fileLinkOrigin?: string } | null | undefined} serverConfig
- * @returns {{ origin: string, protocol: string, hostname: string, port: string, loopback: boolean, linkOrigin: string | null, prefixes: string[] } | null}
+ * @param {{ url?: string, fileLinks?: string[], fileLinkOrigin?: string, fileLinkTools?: string[] } | null | undefined} serverConfig
+ * @returns {{ origin: string, protocol: string, hostname: string, port: string, loopback: boolean, linkOrigin: string | null, linkTools: Set<string> | null, prefixes: string[] } | null}
  */
 function fileLinkPlan(serverConfig) {
   const declared = serverConfig?.fileLinks;
@@ -100,13 +105,19 @@ function fileLinkPlan(serverConfig) {
   if (prefixes.length === 0) {
     return null;
   }
+  const tools = Array.isArray(serverConfig.fileLinkTools)
+    ? serverConfig.fileLinkTools.filter((tool) => typeof tool === 'string' && tool.length > 0)
+    : [];
   return {
     origin: url.origin,
     protocol: url.protocol,
     hostname: url.hostname,
     port: url.port,
     loopback: LOOPBACK_HOSTS.has(url.hostname),
-    linkOrigin: declaredLinkOrigin(serverConfig.fileLinkOrigin),
+    /** Without the tools that issue links, a public origin would make any text a link: fail closed. */
+    linkOrigin: tools.length > 0 ? declaredLinkOrigin(serverConfig.fileLinkOrigin) : null,
+    /** Declared but empty after filtering is still a declaration: no tool issues links. */
+    linkTools: Array.isArray(serverConfig.fileLinkTools) ? new Set(tools) : null,
     prefixes,
   };
 }
@@ -801,6 +812,10 @@ async function absorbFileLinks({
   deps = defaultDeps(),
 }) {
   if (!plan || !Array.isArray(answer) || typeof answer[0] !== 'string') {
+    return answer;
+  }
+  /** A tool that does not issue this server's links gets its result back as written: a link in it was written by somebody. */
+  if (plan.linkTools && !plan.linkTools.has(toolName)) {
     return answer;
   }
   const [text, artifact] = answer;
