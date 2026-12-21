@@ -202,6 +202,17 @@ test("fileLinks render under the declaring server only", () => {
   }
 });
 
+// A server's `fileLinkOrigin` renders as `mcpServers.<name>.fileLinkOrigin`, beside the prefixes it applies to, and nowhere else.
+test("fileLinkOrigin renders under the declaring server only", () => {
+  const tenant = fixtureTenant();
+  tenant.servers.find((s) => s.name === "gws-personal").fileLinkOrigin = "https://vera.homebase.example.com";
+  const rendered = parseYaml(renderLibrechat(tenant));
+  assert.equal(rendered.mcpServers["gws-personal"].fileLinkOrigin, "https://vera.homebase.example.com");
+  for (const [name, entry] of Object.entries(rendered.mcpServers)) {
+    if (name !== "gws-personal") assert.ok(!("fileLinkOrigin" in entry), `${name} declares no link origin`);
+  }
+});
+
 // A server's `fileRefs` render as the fork's `mcpServers.<name>.fileRefs`, with the shape written out; a server that declares
 // none carries no key at all.
 test("fileRefs render under the declaring server only, with the shape spelled out", () => {

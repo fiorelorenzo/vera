@@ -736,3 +736,268 @@ describe('absorbFileLinks: a link becomes a file of the conversation', () => {
     expect(kept.saved).toEqual([]);
   });
 });
+
+/**
+ * A server whose links carry its public address (`fileLinkOrigin`): the per-user Google Workspace server
+ * writes `https://<tenant domain>/attachments/<id>` and is reached on loopback. Declaring the origin only
+ * widens what is recognised; every request still goes to the transport's origin, and no other origin is ever
+ * taken for the server's.
+ */
+describe('a server whose file links carry its public origin', () => {
+  const PUBLIC = 'https://vera.example.com';
+  let server;
+  let plan;
+  const absorb = (text, { deps, provider } = {}) =>
+    absorbFileLinks({
+      answer: [text, undefined],
+      plan,
+      user: USER,
+      appConfig: {},
+      conversationId: 'conv-1',
+      provider,
+      serverName: 'gws',
+      toolName: 'get_drive_file_download_url',
+      deps,
+    });
+  const downloaded = (url) =>
+    `File downloaded successfully!\n📎 Download URL: ${url}\nThe file will expire after 1 hour.`;
+
+  beforeAll(async () => {
+    server = await startServer();
+    plan = fileLinkPlan({
+      url: server.url,
+      fileLinks: ['/attachments/'],
+      fileLinkOrigin: PUBLIC,
+    });
+  });
+  afterAll(async () => {
+    await server.close();
+  });
+  beforeEach(() => {
+    server.state.requests.length = 0;
+  });
+
+  describe('which links it takes for its own', () => {
+    const origin = (declared) =>
+      fileLinkPlan({
+        url: 'http://127.0.0.1:8780/mcp',
+        fileLinks: ['/attachments/'],
+        fileLinkOrigin: declared,
+      });
+    const found = (text, declared = PUBLIC) => findFileLinks(text, origin(declared));
+
+    it('recognises a link on the public origin and the transport origin, and fetches both from the transport origin', () => {
+      expect(
+        found(
+          [
+            `a ${PUBLIC}/attachments/abc-123`,
+            'b http://127.0.0.1:8780/attachments/def',
+            `c ${PUBLIC}:443/attachments/ghi`,
+          ].join('\n'),
+        ).map((link) => link.fetchUrl),
+      ).toEqual([
+        'http://127.0.0.1:8780/attachments/abc-123',
+        'http://127.0.0.1:8780/attachments/def',
+        'http://127.0.0.1:8780/attachments/ghi',
+      ]);
+    });
+
+    it('takes none while no origin is declared, and a declaration that is not exactly an origin is dropped', () => {
+      expect(findFileLinks(`a ${PUBLIC}/attachments/abc`, plan)).toHaveLength(1);
+      const undeclared = fileLinkPlan({
+        url: 'http://127.0.0.1:8780/mcp',
+        fileLinks: ['/attachments/'],
+      });
+      expect(findFileLinks(`a ${PUBLIC}/attachments/abc`, undeclared)).toEqual([]);
+      for (const bad of [
+        'vera.example.com',
+        `${PUBLIC}/`,
+        `${PUBLIC}/attachments/`,
+        `${PUBLIC}?x=1`,
+        'https://user@vera.example.com',
+        'ftp://vera.example.com',
+        'javascript:alert(1)',
+        '',
+        42,
+      ]) {
+        expect(origin(bad).linkOrigin).toBeNull();
+        expect(found(`a ${PUBLIC}/attachments/abc`, bad)).toEqual([]);
+      }
+    });
+
+    it.each([
+      ['another host', 'https://evil.example/attachments/abc'],
+      ['a host that starts with the public one', `${PUBLIC}.evil.example/attachments/abc`],
+      ['a subdomain of it', 'https://sub.vera.example.com/attachments/abc'],
+      [
+        'a host it is only the user name of',
+        'https://vera.example.com@evil.example/attachments/abc',
+      ],
+      [
+        'a host it is only the path of',
+        'https://evil.example/https://vera.example.com/attachments/abc',
+      ],
+      ['another scheme', 'http://vera.example.com/attachments/abc'],
+      ['another port', `${PUBLIC}:8443/attachments/abc`],
+      ['another prefix', `${PUBLIC}/admin/abc`],
+      ['the bare prefix', `${PUBLIC}/attachments/`],
+      ['a prefix reached by dot segments', `${PUBLIC}/attachments/../api/files/abc`],
+      ['a private address', 'http://169.254.169.254/attachments/abc'],
+    ])("leaves %s alone: it is not the server's link", (_label, link) => {
+      expect(found(`see ${link}`)).toEqual([]);
+    });
+
+    it('gives the public origin no loopback aliases: they belong to a transport that is itself on loopback', () => {
+      const remote = fileLinkPlan({
+        url: 'https://gws.internal.example:8780/mcp',
+        fileLinks: ['/attachments/'],
+        fileLinkOrigin: PUBLIC,
+      });
+      expect(findFileLinks('a http://localhost:8780/attachments/abc', remote)).toEqual([]);
+      expect(findFileLinks(`a ${PUBLIC}/attachments/abc`, remote).map((l) => l.fetchUrl)).toEqual([
+        'https://gws.internal.example:8780/attachments/abc',
+      ]);
+    });
+
+    it.each([
+      ['a query', `${PUBLIC}/attachments/abc?next=http://169.254.169.254/`],
+      ['a fragment', `${PUBLIC}/attachments/abc#x`],
+      ['credentials', 'https://user:pw@vera.example.com/attachments/abc'],
+      ['an encoded slash', `${PUBLIC}/attachments/a%2fb`],
+      ['an encoded dot', `${PUBLIC}/attachments/a%2e%2e`],
+      ['an encoded backslash', `${PUBLIC}/attachments/a%5cb`],
+    ])('refuses %s under the prefix: neither fetched nor shown', (_label, link) => {
+      expect(found(`see ${link}`)).toEqual([{ raw: link, unsafe: true }]);
+    });
+  });
+
+  describe('what the head does with one', () => {
+    it('fetches it from the transport origin only, for the person who asked, with no credential, and never asks the public host', async () => {
+      const { deps, kept } = makeDeps({ fetchImpl: jest.fn(fetch) });
+      const [text, artifact] = await absorb(downloaded(`${PUBLIC}/attachments/contract.txt`), {
+        deps,
+      });
+
+      expect(deps.fetchImpl.mock.calls.map(([url]) => url)).toEqual([
+        `http://127.0.0.1:${server.port}/attachments/contract.txt`,
+      ]);
+      expect(server.state.requests).toEqual([
+        { url: '/attachments/contract.txt', host: `127.0.0.1:${server.port}`, authorization: null },
+      ]);
+      expect(text).not.toContain('vera.example.com');
+      expect(text).not.toContain('/attachments/');
+      expect(text).toContain('Clause 1: payment within 30 days.');
+      expect(kept.saved).toHaveLength(1);
+      expect(kept.saved[0].userId).toBe('user-1');
+      expect(artifact[FILE_LINKS_ARTIFACT][0]).toMatchObject({
+        user: 'user-1',
+        tenantId: 'tenant-a',
+        conversationId: 'conv-1',
+        context: 'message_attachment',
+      });
+    });
+
+    it('does not fetch a link on another origin, whatever its path, and leaves it as written', async () => {
+      const { deps } = makeDeps({ fetchImpl: jest.fn(fetch) });
+      const text = [
+        'https://evil.example/attachments/contract.txt',
+        'https://vera.example.com.evil.example/attachments/contract.txt',
+        'https://vera.example.com@evil.example/attachments/contract.txt',
+        'http://169.254.169.254/attachments/contract.txt',
+        `${PUBLIC}/api/files/contract.txt`,
+      ].join('\n');
+      const [rewritten, artifact] = await absorb(text, { deps });
+
+      expect(rewritten).toBe(text);
+      expect(artifact).toBeUndefined();
+      expect(deps.fetchImpl).not.toHaveBeenCalled();
+      expect(server.state.requests).toEqual([]);
+    });
+
+    it('does not fetch an address shaped to escape the prefix, and shows no link', async () => {
+      const { deps } = makeDeps({ fetchImpl: jest.fn(fetch) });
+      const [text] = await absorb(downloaded(`${PUBLIC}/attachments/a%2fb?x=1`), { deps });
+
+      expect(text).toContain('could not be added to the conversation');
+      expect(text).not.toContain('vera.example.com');
+      expect(deps.fetchImpl).not.toHaveBeenCalled();
+    });
+
+    it('follows no redirect: where it pointed is never requested, off the origin or on it', async () => {
+      const { deps } = makeDeps({ fetchImpl: jest.fn(fetch) });
+      const [text] = await absorb(downloaded(`${PUBLIC}/attachments/redirect`), { deps });
+
+      expect(text).toContain('redirected');
+      expect(text).not.toContain('/attachments/');
+      expect(deps.fetchImpl).toHaveBeenCalledTimes(1);
+      expect(server.state.requests.map((request) => request.url)).toEqual([
+        '/attachments/redirect',
+      ]);
+    });
+
+    it('applies the size and type checks of any other link', async () => {
+      const tight = makeDeps({
+        getEndpointFileConfig: () => ({ fileSizeLimit: 1000, supportedMimeTypes: [/^text\//] }),
+      });
+      const [big] = await absorb(downloaded(`${PUBLIC}/attachments/big`), { deps: tight.deps });
+      expect(big).toContain('larger than the limit');
+      expect(tight.kept.saved).toEqual([]);
+
+      const typed = makeDeps();
+      const [zip] = await absorb(downloaded(`${PUBLIC}/attachments/archive.zip`), {
+        deps: typed.deps,
+      });
+      expect(zip).toContain('its type is not one a file can have here (application/zip)');
+      expect(typed.kept.saved).toEqual([]);
+    });
+
+    it('takes at most five files of one result, as for any other link', async () => {
+      const { deps } = makeDeps({ fetchImpl: jest.fn(fetch) });
+      const links = Array.from(
+        { length: MAX_FILES_PER_RESULT + 2 },
+        (_, i) => `${PUBLIC}/attachments/n-${i}.txt`,
+      );
+      await absorb(links.join('\n'), { deps });
+      expect(deps.fetchImpl).toHaveBeenCalledTimes(MAX_FILES_PER_RESULT);
+    });
+
+    it('shows a scanned PDF found there to the model, as the document on Anthropic and as pictures elsewhere', async () => {
+      const noText = () =>
+        jest.fn(async () => {
+          throw new Error('No text found in document');
+        });
+      const anthropic = makeDeps({ parseDocument: noText() });
+      const [onAnthropic, withDocument] = await absorb(
+        downloaded(`${PUBLIC}/attachments/scanned.pdf`),
+        { deps: anthropic.deps, provider: 'anthropic' },
+      );
+      expect(withDocument.content).toHaveLength(1);
+      expect(withDocument.content[0].type).toBe('document');
+      expect(withDocument.content[0].source.data).toBe(scannedPdf().toString('base64'));
+      expect(onAnthropic).toContain('The document itself follows this result');
+      expect(onAnthropic).not.toContain('vera.example.com');
+
+      const other = makeDeps({
+        parseDocument: noText(),
+        renderPdfPages: jest.fn(async () => ({
+          totalPages: 2,
+          pages: [1, 2].map((page) => ({
+            page,
+            mimeType: 'image/jpeg',
+            data: Buffer.from(`page-${page}`).toString('base64'),
+          })),
+        })),
+      });
+      const [onOpenai, withPictures] = await absorb(
+        downloaded(`${PUBLIC}/attachments/scanned.pdf`),
+        { deps: other.deps, provider: 'openai' },
+      );
+      expect(withPictures.content).toEqual([
+        { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,cGFnZS0x' } },
+        { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,cGFnZS0y' } },
+      ]);
+      expect(onOpenai).toContain('Its pages follow this result as pictures');
+      expect(withPictures[FILE_LINKS_ARTIFACT]).toHaveLength(1);
+    });
+  });
+});

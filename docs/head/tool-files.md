@@ -54,7 +54,13 @@ Builder: a person cannot give their own server a `fileLinks`.
   the mount says `127.0.0.1`) and whose path is under a declared prefix with something after it. Anything else in a result, another host,
   another port, another prefix, a path the URL parser resolves out of the prefix, is not this feature's and is left as the server wrote
   it. A link under the prefix that carries credentials, a query, a fragment, an encoded slash or backslash is refused: neither fetched nor shown.
-- **Where it is fetched from.** Always the transport origin plus the link's path, never the host the link named. No redirect is followed
+  A server whose links carry its public address instead (the per-person `gws` writes `https://<tenant domain>/attachments/<id>` and is reached on loopback)
+  also declares `fileLinkOrigin` (`tenant.yaml`'s `servers[].fileLinkOrigin`, an http(s) origin and nothing after it, needs `fileLinks`; rendered into
+  `mcpServers.<name>.fileLinkOrigin`). A link on exactly that origin (same scheme, host and port after the URL parser has read it, and no loopback aliases) is the
+  server's own, and the rules above apply to it unchanged: a host that starts with it or contains it (`https://vera.example.com.evil.example`,
+  `https://vera.example.com@evil.example`), a subdomain, another scheme or port are other origins and are left alone. A declaration that is not exactly an origin is dropped by the plan, never repaired.
+- **Where it is fetched from.** Always the transport origin plus the link's path, never the host the link named, so a declared public origin changes what
+  is recognised and never where the head connects: no request is made to it, and a link naming it cannot be used to reach another address. No redirect is followed
   (a 3xx is a failure), no credential is sent (the server's `/attachments/` is open and an unguessable id; a server that needs one is not
   a fit), 30 seconds, and at most 5 files per result.
 - **How big and what type.** The agents endpoint's `fileConfig` (`fileSizeLimit`, falling back to `serverFileSizeLimit`) bounded by a ceiling
@@ -82,14 +88,19 @@ Builder: a person cannot give their own server a `fileLinks`.
   not be added and why, and telling the model to say so rather than try to open anything. The raw link never reaches the model or the owner.
 - **Not covered.** A replayed approved write (`receipt.replay`) is not rewritten. The Assistants endpoint (unreachable here) gets the
   text only. The OpenAI-compatible and Open Responses callbacks do not attach the file (the record is stored, not shown). A server whose
-  links carry its public origin rather than its transport's (the compose `gws` service, `WORKSPACE_EXTERNAL_URL`) is not covered by the
-  origin rule and declares no `fileLinks`.
+  links carry its public origin rather than its transport's (the compose `gws` service, `WORKSPACE_EXTERNAL_URL`) is covered only when it
+  declares `fileLinkOrigin`; without it its links stay as the server wrote them. A link is looked for in the text a call to that server returned, so one written inside a document the call returns (a Drive file's text, a mail body) is taken too when it has the shape above; the
+  head does not know which ids the server issued. What bounds it is that the request goes only to the transport's own `/attachments/` under a prefix the tenant declared, carries nothing of the
+  person's, follows no redirect, and finds a file only under an id the server holds (unguessable, kept an hour): the most a written link does is have the server's own file stored as the asking person's.
 - **Specs.** `api/server/services/mcpFileLinks.spec.js` (origin lock, prefix lock, size cap by header and by stream, redirects, type,
-  storage failure, the link never in the result, a scanned PDF as a document part or as page pictures, against a throwaway HTTP server),
+  storage failure, the link never in the result, a scanned PDF as a document part or as page pictures, against a throwaway HTTP server; a declared public
+  origin: which links it recognises, every one that is not exactly it, what no request leaves for, a redirect, the size and type checks),
   `packages/api/src/files/documents/pdfPages.spec.ts` (a real image-only PDF drawn to JPEGs, in a subprocess because pdf.js is ESM), `MCP.fileLinks.wire.spec.js` (the real `createMCPTool`
-  over a stub MCP server that links to files it serves), the attachment cases in `callbacks.spec.js` and `specs/mcp.spec.ts`.
+  over a stub MCP server that links to files it serves, among them a scanned PDF a per-person `gws` found in Drive with a link on the public origin, read as the document or
+  as page pictures, and a document whose text carries addresses written to make the head fetch them), the attachment cases in `callbacks.spec.js` and `specs/mcp.spec.ts`;
+  the deterministic tier's `drive-scan-download` drives it through the real head with the Drive fake's answers (`docs/evals-model-double.md`).
 - **A merge of upstream must keep** the `absorbFileLinks` call in `createToolInstance._call`, the `FILE_LINKS_ARTIFACT` block in
-  `createToolEndCallback` (before the `artifact.content` branch, which returns), and `fileLinks` in `BaseOptionsSchema` and in
+  `createToolEndCallback` (before the `artifact.content` branch, which returns), and `fileLinks` and `fileLinkOrigin` in `BaseOptionsSchema` and in
   `omitServerManagedFields`.
 
 ## A file a tool carries inline

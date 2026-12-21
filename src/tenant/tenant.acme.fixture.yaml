@@ -272,6 +272,13 @@ servers:
     timeout: 60000
     identity: acme-workspace
     serverInstructions: true
+    # This server saves a download and links to it on the tenant's public address
+    # (`WORKSPACE_EXTERNAL_URL=https://<domain>`), not the loopback one the head reaches it on;
+    # naming that origin lets the head take the link for the server's own and fetch the file
+    # from the loopback one (docs/servers/gws.md, "Files the server hands back").
+    fileLinks:
+      - /attachments/
+    fileLinkOrigin: https://vera.acme.example.com
     approval:
       ask:
         - send_gmail_message

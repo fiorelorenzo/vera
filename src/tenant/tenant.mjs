@@ -886,6 +886,11 @@ const ServerSchema = z
     // Each prefix starts and ends with `/` and carries no query, fragment, backslash, `%` or `..`;
     // a stdio server has no origin to lock to, so it cannot declare any (checked below).
     fileLinks: z.array(nonEmpty()).default([]),
+    // The public origin (`https://<host>[:port]`, nothing after it) the links of this server carry when it is not the transport's: the compose `gws` service
+    // writes `https://<tenant domain>/attachments/<id>` into the links it answers with (`WORKSPACE_EXTERNAL_URL`) while the head reaches it on loopback. A link on this
+    // origin under a `fileLinks` prefix is taken for the server's own, and is still fetched from the transport's origin, never from this one, with the same
+    // checks as any other link (`docs/head/tool-files.md`). It only names what to recognise; no request goes to it. Needs `fileLinks`.
+    fileLinkOrigin: z.string().optional(),
     // Arguments of this server's tools that take a file of the calling voice's workspace folder (`FileRefSchema`): the model writes
     // `{ "workspace_path": "<path>" }` there and the head swaps in the bytes right before the call leaves, read as the person from that
     // voice's folder only, up to 25 MiB (`docs/servers/workspace.md`). Needs `features.workspace`. A model never holds the bytes: the
@@ -967,6 +972,29 @@ const ServerSchema = z
           code: "custom",
           path: ["fileLinks"],
           message: `server "${server.name}" has a fileLinks prefix "${prefix}" that is not a path starting and ending with "/" (no query, fragment, "%", backslash or "..")`,
+        });
+      }
+    }
+    if (server.fileLinkOrigin !== undefined) {
+      let origin = null;
+      try {
+        const parsed = new URL(server.fileLinkOrigin);
+        if ((parsed.protocol === "https:" || parsed.protocol === "http:") && parsed.origin === server.fileLinkOrigin) origin = parsed.origin;
+      } catch {
+        // not a URL: refused below
+      }
+      if (origin === null) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["fileLinkOrigin"],
+          message: `server "${server.name}" has a fileLinkOrigin "${server.fileLinkOrigin}" that is not an origin: write https://<host>[:port], in lowercase, with no path, credentials, query or trailing "/"`,
+        });
+      }
+      if (server.fileLinks.length === 0) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["fileLinkOrigin"],
+          message: `server "${server.name}" declares fileLinkOrigin without fileLinks: the origin only says where the links of the declared prefixes are written`,
         });
       }
     }

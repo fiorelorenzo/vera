@@ -282,6 +282,7 @@ Required on every server: `name`, `transport`, `auth`, `chatMenu`, `timeout` (mi
 | `title` | the name the head shows for it (letters, digits, spaces, hyphens, apostrophes; a text or one per language) |
 | `logo` | an `.svg` file in the tenant directory, relative, shown wherever the server is listed |
 | `fileLinks` | path prefixes (`/attachments/`) under this server's own address whose links in a result are files of the conversation; `streamable-http` only; each prefix starts and ends with `/` |
+| `fileLinkOrigin` | the public origin (`https://vera.example.com`, no path) that this server's file links carry when it is not its transport's, as the per-user `gws` writes them: a link there under a `fileLinks` prefix counts as the server's own and is fetched from the transport's origin, never from this one; needs `fileLinks` |
 | `fileRefs` | tool and argument pairs (`{ tool, argument, shape: base64, sha256?, mimeType? }`) that take a file of the calling voice's workspace folder: the model writes `{ "workspace_path": "<path>" }` there and the head puts in the bytes, up to 25 MiB; needs `features.workspace`; whether the tool asks first (`writeTools`, `approval.ask` or `gateUnclassified`) is the tenant's choice ([servers/workspace.md](servers/workspace.md), "Handing a file to another tool") |
 | `hosted` | marks a server the installation runs itself (Google, WhatsApp, Telegram; below) |
 
