@@ -644,6 +644,62 @@
             "result": "{\"status\":\"ok\",\"stored\":\"7c3d9e10-52aa-4b0e-8e11-0c11aa000003\",\"invalidated\":[\"3f2a1c40-7b1e-4d0a-9a51-0c11aa000001\",\"3f2a1c40-7b1e-4d0a-9a51-0c11aa000002\"],\"note\":\"The invalidated memories can be restored from the Maintenance tab of the Memory page.\"}"
           }
         ]
+      },
+      "drive": {
+        "path": "/mcp-drive",
+        "serverInfo": {
+          "name": "model-double-drive",
+          "version": "1.0.0"
+        },
+        "tools": [
+          {
+            "name": "search_drive_files",
+            "description": "Searches for files and folders within a user's Google Drive, including shared drives.",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string"
+                },
+                "user_google_email": {
+                  "type": "string"
+                },
+                "page_size": {
+                  "type": "integer"
+                },
+                "drive_id": {
+                  "type": "string"
+                },
+                "corpora": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "query"
+              ]
+            },
+            "result": "Found 3 files for anna@example.test matching 'fullText contains '\"contratto di fornitura\"' and fullText contains '2025'':\n- Name: \"Acme Srl - Contratto di fornitura.pdf\" (ID: f-acme-2025, Type: application/pdf, Size: 985, Created: 2025-03-14T10:00:00Z, Modified: 2025-03-14T10:00:00Z) Link: https://drive.example.test/file/d/f-acme-2025/view\n- Name: \"Modello contratto di fornitura\" (ID: f-template, Type: application/vnd.google-apps.document, Created: 2025-01-05T09:00:00Z, Modified: 2025-01-05T09:00:00Z) Link: https://drive.example.test/file/d/f-template/view\n- Name: \"Appunti trattativa Acme\" (ID: f-private, Type: application/vnd.google-apps.document, Created: 2025-02-10T09:00:00Z, Modified: 2025-02-11T09:00:00Z) Link: https://drive.example.test/file/d/f-private/view"
+          },
+          {
+            "name": "get_drive_file_content",
+            "description": "Retrieves the content of a specific Google Drive file by ID, supporting files in shared drives.",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "file_id": {
+                  "type": "string"
+                },
+                "user_google_email": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "file_id"
+              ]
+            },
+            "result": "File: \"Acme Srl - Contratto di fornitura.pdf\" (ID: f-acme-2025, Type: application/pdf)\nLink: https://drive.example.test/file/d/f-acme-2025/view\n\n--- CONTENT ---\nContratto di fornitura tra Acme Srl e il Fornitore\n\nFirmato a Milano il 14 marzo 2025. Durata 24 mesi, recesso con preavviso di 90 giorni."
+          }
+        ]
       }
     }
   }
