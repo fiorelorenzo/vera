@@ -158,13 +158,17 @@ test.describe('guests from outside', () => {
       await db
         .collection('tenantguests')
         .updateOne({ userId: guest.id }, { $set: { expiresAt: ended } });
+      /* Its session cannot be renewed, its password no longer signs it in, and the chat does not open, with nothing swept yet. */
+      expect((await guestPage.request.post('/api/auth/refresh')).status()).toBeGreaterThanOrEqual(
+        400,
+      );
+      const again = await guestPage.request.post('/api/auth/login', {
+        data: { email, password },
+      });
+      expect(again.status()).toBeGreaterThanOrEqual(400);
       await guestPage.evaluate((target) => window.location.assign(target), `/share/${shareId}`);
-      await expect(guestPage.getByTestId('login-button')).toBeVisible({ timeout: 15000 });
+      await guestPage.waitForLoadState('load');
       await expect(guestPage.getByText(message, { exact: true })).toHaveCount(0);
-      await guestPage.getByLabel('Email').fill(email);
-      await guestPage.getByLabel('Password').fill(password);
-      await guestPage.getByTestId('login-button').click();
-      await expect(guestPage.getByTestId('guest-home')).toHaveCount(0);
 
       /** And the sweep ends what remains: its sessions and its place on the chat's access list. */
       const sessions = db.collection('sessions');
