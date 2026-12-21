@@ -84,6 +84,7 @@ jest.mock('@librechat/api', () => ({
   assertSharedFileMetadataAllowed: (...args) => mockAssertSharedFileMetadataAllowed(...args),
   createShareContentPreflight: (...args) => mockCreateShareContentPreflight(...args),
   isEnabled: jest.fn(() => true),
+  refreshS3Url: jest.fn(async () => 'https://files.example.test/fresh'),
   generateCheckAccess: jest.fn(() => mockSharedLinksAccess),
   grantCreationPermissions: (...args) => mockGrantCreationPermissions(...args),
   updateSharedLinkPermissionsExpiration: (...args) =>
@@ -223,6 +224,7 @@ const {
   deleteSharedLinkWithCleanup,
   isFileSnapshotEnabled,
   isFileSnapshotKillSwitchActive,
+  refreshS3Url,
 } = require('@librechat/api');
 const {
   getFiles,
@@ -388,6 +390,44 @@ describe('share routes', () => {
     expect(response.headers['cache-control']).toBe('private, no-store');
     expect(mockAssertConversationContentAllowed).not.toHaveBeenCalled();
     expect(mockAssertSharedFileMetadataAllowed).not.toHaveBeenCalled();
+  });
+
+  it('hands a viewer of a shared chat no fresh bucket link', async () => {
+    const stored = 'https://files.example.test/images/owner-123/pic.png?X-Amz-Expires=600';
+    mockSharedMessagesResult({
+      shareId: 'share-123',
+      messages: [
+        {
+          messageId: 'm1',
+          attachments: [
+            {
+              file_id: 'f1',
+              source: 's3',
+              storageKey: 'images/owner-123/pic.png',
+              filepath: stored,
+            },
+          ],
+        },
+      ],
+    });
+
+    const response = await request(buildApp()).get('/api/share/share-123');
+
+    expect(response.status).toBe(200);
+    expect(JSON.stringify(response.body)).not.toContain('files.example.test/fresh');
+    expect(refreshS3Url).not.toHaveBeenCalled();
+  });
+
+  it('answers not found for a revoked share and reads and signs nothing', async () => {
+    mockCanAccessSharedLink.mockImplementationOnce((_req, res) =>
+      res.status(404).json({ message: 'Shared link not found' }),
+    );
+
+    const response = await request(buildApp()).get('/api/share/share-123');
+
+    expect(response.status).toBe(404);
+    expect(getSharedMessages).not.toHaveBeenCalled();
+    expect(refreshS3Url).not.toHaveBeenCalled();
   });
 
   it('includes the source conversation session for an admin in the share tenant', async () => {
@@ -1589,6 +1629,60 @@ describe('share-scoped file routes', () => {
     expect(mockGetStrategyFunctions).toHaveBeenCalledWith('local');
     expect(getDownloadStream).toHaveBeenCalledWith(expect.anything(), '/images/owner/pic.png');
     expect(backfillSharedLinkFiles).not.toHaveBeenCalled();
+  });
+
+  describe('a file in the bucket asked for with ?direct=true', () => {
+    const bucketFile = {
+      file_id: 'file-1',
+      source: 's3',
+      storageKey: 'images/owner/pic.png',
+      filepath: 'https://files.example.test/images/owner/pic.png?stale=1',
+      type: 'image/png',
+      filename: 'pic.png',
+    };
+    let savedAccess;
+    let getDownloadURL;
+    let getDownloadStream;
+
+    beforeEach(() => {
+      savedAccess = process.env.TENANT_ACCESS;
+      getDownloadURL = jest.fn(async () => 'https://files.example.test/images/owner/pic.png?x=1');
+      getDownloadStream = jest.fn(async () => Readable.from(['file-bytes']));
+      mockGetStrategyFunctions.mockReturnValue({ getDownloadStream, getDownloadURL });
+      getSharedLinkFile.mockResolvedValue({ file: bucketFile, hasSnapshots: true });
+    });
+
+    afterEach(() => {
+      if (savedAccess === undefined) {
+        delete process.env.TENANT_ACCESS;
+      } else {
+        process.env.TENANT_ACCESS = savedAccess;
+      }
+    });
+
+    it('is streamed through the head, and no signed link is made, with the tenant layer active', async () => {
+      process.env.TENANT_ACCESS = JSON.stringify({ owner: 'owner@example.com', roles: [] });
+
+      const response = await request(buildApp()).get(
+        '/api/share/share-123/files/file-1?direct=true',
+      );
+
+      expect(response.status).toBe(200);
+      expect(response.headers.location).toBeUndefined();
+      expect(getDownloadURL).not.toHaveBeenCalled();
+      expect(getDownloadStream).toHaveBeenCalled();
+    });
+
+    it('is still redirected to a signed link without the tenant layer, as upstream does', async () => {
+      delete process.env.TENANT_ACCESS;
+
+      const response = await request(buildApp())
+        .get('/api/share/share-123/files/file-1?direct=true')
+        .redirects(0);
+
+      expect(response.status).toBe(302);
+      expect(getDownloadURL).toHaveBeenCalled();
+    });
   });
 
   it('requires revalidation so a revoked link cannot be served from cache', async () => {

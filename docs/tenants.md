@@ -70,7 +70,7 @@ Every top-level key is listed here. `req` means the loader refuses the file with
 | `voices` | yes | the assistants in the picker |
 | `features` | yes | one switch per optional part of the product |
 | `credentials`, `secrets` | `credentials` yes | credential names and files; keys a paired machine may read |
-| `deploy`, `inbox`, `retention`, `sharing`, `spend`, `memory`, `gates` | no | ingress, inbound messages, conversation lifetime, shared-chat link lifetime, allowances, memory tuning, question lifetimes |
+| `deploy`, `inbox`, `retention`, `sharing`, `storage`, `spend`, `memory`, `gates` | no | ingress, inbound messages, conversation lifetime, shared-chat link lifetime, where files are kept, allowances, memory tuning, question lifetimes |
 | `containerBrowser` | no | browser containers |
 | `settings`, `skills`, `artifacts`, `browserPanel`, `quickPrompts`, `skillTrees` | no | the blocks of the features of the same name |
 
@@ -381,7 +381,7 @@ One switch per optional part. A flag turns on a Compose service, a server mount,
 
 The proxy (or the tunnel's `cloudflared`) has no flag: the public door is not something a tenant turns off.
 
-### `deploy`, `inbox`, `retention`, `sharing`, `spend`, `memory`, `gates`
+### `deploy`, `inbox`, `retention`, `sharing`, `storage`, `spend`, `memory`, `gates`
 
 ```yaml
 deploy:
@@ -391,6 +391,12 @@ inbox:
     - { name: inbox, tokenRef: INBOX_TOKEN, userId: "64f0c0ffee0000000000abcd", email: owner@example.com }
 retention: { conversationsDays: 90, mode: all }       # 1 to 365 days; temporary | all
 sharing: { expiryDays: 30 }                           # how long a link to a shared chat stays open, 1 to 365 (default 30)
+storage:
+  files:                                              # where uploads, pictures and what a tool hands back are kept (file-storage.md)
+    kind: s3                                          # local (the default) | s3
+    bucket: acme-vera-files
+    region: eu-central-1
+    credentials: { accessKeyId: FILES_S3_ACCESS_KEY_ID, secretAccessKey: FILES_S3_SECRET_ACCESS_KEY }   # unset: the instance or pod role
 spend:
   alerts: [0.8, 0.95]                                 # ascending shares of a window at which administrators are told
   perUser: { start: 50000, refill: 20000, interval: { value: 1, unit: weeks } }
@@ -404,6 +410,7 @@ gates: { pendingTtlHours: 48, resolvedTtlDays: 7 }
 - `inbox.senders`: one row per sender the inbound route accepts, each with its own token (`tokenRef` names a credential) and the user whose conversation it lands in. `email` lets a service that knows someone only by email find their sender; name it on every sender with several people. Without `inbox`, the route answers 503.
 - `retention`: decides how long a conversation survives before the data exists. `temporary` expires only temporary chats; `all` gives every conversation and message an expiry. Unset, the head's own default applies, which is a decision nobody made.
 - `sharing.expiryDays`: how many days a link to a shared chat stays open (30 unless set). Who may share a chat is the `sharing` capability of a role (`roles[].grants`, [multi-user.md](multi-user.md)); it is written into the head's SHARED_LINKS permission bits by the role sync, and no setting makes a link anyone can open.
+- `storage.files`: `kind: local` (or no block) keeps uploads, pictures and what a tool hands back on the host; `kind: s3` puts them in the installation's own bucket (`bucket` and `region` required; `endpoint` for another S3-compatible store, an origin that is `https` unless the store is on this machine; `forcePathStyle` for MinIO and most of them; one bucket per installation, no key prefix). `credentials` names two entries of `credentials`, the bucket user's access key id and secret, rendered into `secrets.env` as `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`; leave it out to use the instance or pod role (a tenant with a bedrock provider must leave it out). `urlExpirySeconds` (300 to 604800, 600 unless set) is how long a signed link to a file lives: the head signs a new one each time a person's chat is read, and a link is a bearer URL that outlives a revoked share or a removed person for as long as it lives, so keep it short. `types` keeps `image`, `document` or `skills` files on the host (or sends them to the bucket) whatever `kind` says. A voice's avatar always stays on the host. The block is the operator's: Settings shows it (Backup says where the files are) and does not change it. The IAM policy, bucket settings, what stays on the host and why a backup does not carry the bucket are in [servers/file-storage.md](servers/file-storage.md).
 - `spend.perUser` renders the head's credit balance (credits are the head's unit: a million to the dollar): `start` is granted once, `refill` is added every `interval`, so the sustained ceiling is `refill` per interval. `alerts` default to 80% and 95%. Nothing is ever stopped by them ([usage.md](usage.md)).
 - `memory.loopbackPorts` needs `features.memory`. `memory.cleanup` merges duplicate memories on a schedule (`daily`, `weekly` or `off`; `at` is `HH:MM` in `locale.timezone`, else UTC; `staleExperienceDays` archives old experiences, 0 keeps all; facts about the world are never archived).
 - `gates`: how long an unanswered question stays open and how long an answered one is kept.

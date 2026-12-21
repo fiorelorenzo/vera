@@ -35,6 +35,7 @@ import { API_KEY_ENV, ensureProxyKeys, proxyConfig, subscriptionProxyUrl } from 
 import { PEOPLE_SKILLS_MOUNT, TEAM_SKILLS_MOUNT, containerSkillDirs } from "../tenant/skill-trees.mjs";
 import { credentialAad, readCredential } from "../secrets/vault.mjs";
 import { BEDROCK_CONFIG_PATH, BEDROCK_PROFILE, bedrockCredentialRef } from "../secrets/bedrock-credentials.mjs";
+import { FILES_ACCESS_KEY_ENV, FILES_SECRET_KEY_ENV, fileStorageOf } from "../tenant/file-storage.mjs";
 import { BANK_PLACEHOLDER, groupBank, groupServer, personalServer } from "../tenant/memory-bank.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -170,6 +171,10 @@ function blockFlags(tenant) {
     // Who may open Settings is read from the file on every installation, so the head is told the owner and the roles
     // whenever the tenant has an `access` block (always, after the schema's defaults).
     headAccess: accessForHead(tenant) !== null,
+    // The head's files go to a bucket (`storage.files.kind: s3`), at an address of its own and addressed by path where the store needs it.
+    fileStorage: fileStorageOf(tenant) !== null,
+    fileStorageEndpoint: Boolean(fileStorageOf(tenant)?.endpoint),
+    fileStoragePathStyle: fileStorageOf(tenant)?.forcePathStyle === true,
   };
 }
 
@@ -300,6 +305,11 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     groupMemoryUrl: groupMemoryBank(tenant)?.url ?? "",
     // Only read inside the `artifacts` block, which only renders with `features.artifacts`.
     shareExpiryDays: String(tenant.sharing?.expiryDays ?? 30),
+    // Only read inside the `fileStorage` blocks, which only render with `storage.files.kind: s3`.
+    fileBucket: fileStorageOf(tenant)?.bucket ?? "",
+    fileRegion: fileStorageOf(tenant)?.region ?? "",
+    fileEndpoint: fileStorageOf(tenant)?.endpoint ?? "",
+    fileUrlExpirySeconds: String(fileStorageOf(tenant)?.urlExpirySeconds ?? ""),
     artifactsRetentionDays: String(tenant.artifacts?.retentionDays ?? 14),
     artifactsNoticeDays: String(tenant.artifacts?.noticeDays ?? 10),
     artifactsUrl: `http://127.0.0.1:${artifactsPortFor(tenant)}`,
@@ -522,7 +532,10 @@ export function renderSecrets(tenant, { clientsDir = installClientsDir(), outDir
   const inboxTokenRefs = new Set((tenant.inbox?.senders ?? []).map((sender) => sender.tokenRef));
   // The bedrock provider's credential is the long AWS key: the secrets broker holds it and gives the head short-lived credentials instead (`src/secrets/bedrock-credentials.mjs`), so it is in no line of this file.
   const bedrockRef = bedrockCredentialRef(tenant);
-  const plainRefs = Object.keys(tenant.credentials).filter((ref) => !inboxTokenRefs.has(ref) && ref !== bedrockRef);
+  // The bucket user's key is consumed like an inbox token: written once, under the names the head's S3 client reads, not also under its own.
+  const filesKey = fileStorageOf(tenant)?.credentials ?? null;
+  const filesRefs = new Set(filesKey === null ? [] : [filesKey.accessKeyId, filesKey.secretAccessKey]);
+  const plainRefs = Object.keys(tenant.credentials).filter((ref) => !inboxTokenRefs.has(ref) && ref !== bedrockRef && !filesRefs.has(ref));
 
   for (const ref of plainRefs) {
     if (!ENV_NAME.test(CREDENTIAL_ENV_ALIASES[ref] ?? ref)) throw new Error(`render-env: the credential name "${ref}" is not a valid environment variable name`);
@@ -538,6 +551,20 @@ export function renderSecrets(tenant, { clientsDir = installClientsDir(), outDir
     }
     return `${CREDENTIAL_ENV_ALIASES[ref] ?? ref}=${value}`;
   });
+
+  if (filesKey !== null) {
+    for (const [ref, env] of [[filesKey.accessKeyId, FILES_ACCESS_KEY_ENV], [filesKey.secretAccessKey, FILES_SECRET_KEY_ENV]]) {
+      const path = resolveCredentialPath(clientsDir, tenant, tenant.credentials[ref]);
+      let value;
+      try {
+        value = readSingleLine(path, tenant.id, ref);
+      } catch (err) {
+        throw new Error(`render-env: credential "${ref}" has no file at ${path} (${err.code ?? err.message})`);
+      }
+      lines.push(`${env}=${value}`);
+      refs.push(env);
+    }
+  }
 
   if (tenant.inbox?.senders?.length) {
     const resolved = tenant.inbox.senders.map((sender) => {

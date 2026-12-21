@@ -60,7 +60,8 @@ export const s3Config: {
   /** S3 bucket name */
   AWS_BUCKET_NAME: process.env.AWS_BUCKET_NAME ?? '',
   /** Custom endpoint URL (for MinIO, R2, etc.) */
-  AWS_ENDPOINT_URL: process.env.AWS_ENDPOINT_URL,
+  /** TENANT-ONLY: the store's own variable first, the SDK's shared one only when it is not set (`cdn/s3.ts`). */
+  AWS_ENDPOINT_URL: process.env.S3_ENDPOINT_URL || process.env.AWS_ENDPOINT_URL,
   /** Use path-style URLs instead of virtual-hosted-style */
   AWS_FORCE_PATH_STYLE: isEnabled(process.env.AWS_FORCE_PATH_STYLE),
   /** Presigned URL expiry in seconds */

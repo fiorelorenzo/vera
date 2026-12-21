@@ -40,8 +40,15 @@ test("what the head may write is a short allowlist", () => {
   assert.deepEqual(yes("models", "titles", "model"), { editable: true, capability: CAPABILITY.write });
   assert.deepEqual(yes("roles", 0, "models", 1), { editable: true, capability: CAPABILITY.users });
   assert.deepEqual(yes("access", "member", "models"), { editable: true, capability: CAPABILITY.users });
-  for (const path of [["id"], ["domain"], ["auth", "kind"], ["harness"], ["deploy", "profile"], ["dispatch", "port"], ["skillTrees"], ["skills"], ["inbox"], ["features", "settings"], ["settings", "port"], ["artifacts", "dir"], ["unknown"]]) {
+  for (const path of [["id"], ["domain"], ["auth", "kind"], ["harness"], ["deploy", "profile"], ["dispatch", "port"], ["skillTrees"], ["skills"], ["inbox"], ["features", "settings"], ["settings", "port"], ["artifacts", "dir"], ["storage", "files", "kind"], ["storage", "files", "bucket"], ["storage", "files", "credentials", "accessKeyId"], ["unknown"]]) {
     assert.equal(yes(...path).editable, false, path.join("."));
+  }
+});
+
+test("the file storage is the operator's: shown read-only, and a change to it re-renders and recreates the head", () => {
+  for (const key of ["kind", "bucket", "region", "endpoint", "urlExpirySeconds"]) {
+    assert.equal(policyFor(["storage", "files", key]).editable, false, key);
+    assert.equal(classify([["storage", "files", key]]).restart, "render", key);
   }
 });
 

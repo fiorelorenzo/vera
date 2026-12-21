@@ -45,21 +45,28 @@ const answer = (over: Partial<BackupsAnswer> = {}): BackupsAnswer => ({
 });
 
 /** The shell's part: what the bar holds is its state, handed to the area, which stages into it. */
-function Shell() {
+function Shell({ config }: { config?: Record<string, unknown> }) {
   const [staged, setStaged] = React.useState<Staged>(EMPTY_STAGED);
   return (
     <>
-      <Backup {...({ lang: 'en', staged, onFile: setStaged } as unknown as AreaProps)} />
+      <Backup
+        {...({
+          lang: 'en',
+          staged,
+          onFile: setStaged,
+          state: { config: config ?? {} },
+        } as unknown as AreaProps)}
+      />
       <output data-testid="held">{JSON.stringify(staged.backup ?? null)}</output>
     </>
   );
 }
 
 /** A page open on the Backup area: a fresh cache each time, as after a reload. */
-const open = () =>
+const open = (config?: Record<string, unknown>) =>
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <Shell />
+      <Shell config={config} />
     </QueryClientProvider>,
   );
 
@@ -150,5 +157,30 @@ describe('an installation that cannot make copies', () => {
       await screen.findByText('Backups need an installation made with Docker Compose.'),
     ).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Back up now' })).toBeNull();
+  });
+});
+
+describe('where the files are kept', () => {
+  it('says a copy carries them when they are on this machine', async () => {
+    open({});
+    expect(await screen.findByTestId('backup-files-host')).toHaveTextContent(
+      'Kept on this machine, so every copy carries them.',
+    );
+    expect(screen.queryByTestId('backup-files-bucket')).toBeNull();
+  });
+
+  it('names the bucket and says a copy does not carry the files when they are in one', async () => {
+    open({ storage: { files: { kind: 's3', bucket: 'acme-vera-files', region: 'eu-central-1' } } });
+    const note = await screen.findByTestId('backup-files-bucket');
+    expect(note).toHaveTextContent('acme-vera-files');
+    expect(note).toHaveTextContent('eu-central-1');
+    expect(note).toHaveTextContent('A copy does not carry them');
+    expect(screen.queryByTestId('backup-files-host')).toBeNull();
+  });
+
+  it("offers no control to change it: it is the operator's", async () => {
+    open({ storage: { files: { kind: 's3', bucket: 'acme-vera-files', region: 'eu-central-1' } } });
+    await screen.findByTestId('backup-files-bucket');
+    expect(screen.queryByLabelText(/bucket/i)).toBeNull();
   });
 });
