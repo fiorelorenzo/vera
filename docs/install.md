@@ -101,6 +101,8 @@ It is idempotent. A second run keeps the tenant, every credential and the admin,
   run/sockets/          the directories of Unix sockets between services and sandbox runs
 ```
 
+The head's uploads, pictures and avatars are on the host (`data/uploads`, `data/images`); what keeping them in an S3 bucket does, measured, is in [docs/servers/file-storage.md](servers/file-storage.md).
+
 Everything stateful is in the root and in the engine's volumes. `veractl backup` writes all of it as one encrypted file; copying two directories is not a backup (it leaves out the volumes, the database's consistency and the meaning of the vault key). The volumes `openwa-data` and `telegram-data` hold WhatsApp and Telegram logins (a backup carries them, copied while their containers run, when the tenant hosts those servers), and `data/gws-accounts/` holds Google sign-ins: keep any copy of them as private as a credential.
 
 ## Installing a published release
