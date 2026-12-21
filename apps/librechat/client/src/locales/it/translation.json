@@ -4799,6 +4799,7 @@
   "com_tenant_settings_people_address_effect_noundo": "La Cronologia lo registra, ma non si può annullare. Per tornare indietro, cambia di nuovo l'indirizzo.",
   "com_tenant_settings_people_address_confirm": "Cambia indirizzo",
   "com_tenant_settings_people_address_confirm_restart": "Cambia indirizzo e riavvia",
+  "com_tenant_settings_people_address_judging": "Controllo cosa comporterebbe questa modifica…",
   "com_tenant_settings_people_address_done": "{{email}} ora è {{newEmail}}. La modifica è registrata nella Cronologia.",
   "com_tenant_settings_people_address_error_forbidden": "Solo chi gestisce le persone può cambiare un indirizzo.",
   "com_tenant_settings_people_address_error_owner": "Solo un amministratore cambia l'indirizzo del titolare.",

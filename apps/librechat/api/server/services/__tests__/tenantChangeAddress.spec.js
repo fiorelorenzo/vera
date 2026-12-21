@@ -510,4 +510,41 @@ describe('changing a person’s address', () => {
       code: 'not_found',
     });
   });
+
+  it('judges a dry run as the change would and writes nothing: no rename, no record, no change asked of the file', async () => {
+    const sue = await person('sue@example.com');
+    const done = await changeAddress.change({
+      actor: actor('pat@example.com'),
+      email: 'sue@example.com',
+      newEmail: 'susan@example.org',
+      dryRun: true,
+    });
+    expect(done).toMatchObject({ ok: true, dryRun: true, renamed: true, userId: String(sue._id) });
+    expect(await emailOf(sue)).toBe('sue@example.com');
+    expect(updates).toEqual([]);
+    expect(await mongoose.models.TenantAddressChange.countDocuments({})).toBe(0);
+    expect(askSettings.mock.calls.every(([call]) => call.dryRun === true)).toBe(true);
+    expect(forgetInvites).not.toHaveBeenCalled();
+  });
+
+  it('refuses in a dry run what the change would: the Settings service’s refusal, an account that needs confirming, an ended one', async () => {
+    const sue = await person('sue@example.com');
+    askSettings.mockResolvedValueOnce({ ok: false, status: 409, code: 'sync_account' });
+    const ask = (extra = {}) =>
+      changeAddress.change({
+        actor: actor('pat@example.com'),
+        email: 'sue@example.com',
+        newEmail: 'susan@example.org',
+        dryRun: true,
+        ...extra,
+      });
+    expect(await ask()).toEqual({ ok: false, status: 409, code: 'sync_account' });
+    await models.User.deleteOne({ _id: sue._id });
+    const other = await person('susan@example.org', { name: 'Susan' });
+    expect(await ask()).toMatchObject({ ok: false, status: 409, code: 'taken', account: { id: String(other._id) } });
+    expect(await ask({ confirmAccount: String(other._id) })).toMatchObject({ ok: true, dryRun: true });
+    await models.User.updateOne({ _id: other._id }, { accessEndedAt: new Date() });
+    expect(await ask({ confirmAccount: String(other._id) })).toEqual({ ok: false, status: 409, code: 'ended' });
+    expect(updates).toEqual([]);
+  });
 });

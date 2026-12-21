@@ -19,6 +19,8 @@ export type ChangeAddressResult = {
   settings?: { unchanged?: boolean; job?: Job };
 };
 
+export type ChangeAddressJudgement = { dryRun: true; email: string; from: string };
+
 const URL_OF = () => `${apiBaseUrl()}/api/tenant/people/change-address`;
 
 export function useChangeAddress() {
@@ -35,6 +37,18 @@ export function useChangeAddress() {
       void queryClient.invalidateQueries(['tenant-settings']);
     },
   });
+}
+
+/**
+ * The head's judgement of a change, without making it (`dryRun: true`): every check the change itself runs, so the last step of the dialog is drawn from what the change
+ * would meet. A refusal is the same error the change gives; nothing is written either way.
+ */
+export function useJudgeChangeAddress() {
+  return useMutation<
+    ChangeAddressJudgement,
+    unknown,
+    { email: string; newEmail: string; confirmAccount?: string }
+  >((body) => request.post(URL_OF(), { ...body, dryRun: true }));
 }
 
 /** The refusal code of a failed answer, its status and, for an address an account already holds, whose account it is. */

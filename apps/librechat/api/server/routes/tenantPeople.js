@@ -167,7 +167,7 @@ router.post('/end-access', express.json({ limit: '2kb' }), async (req, res) => {
 });
 
 /**
- * POST /change-address   `users.manage`   { email, newEmail }
+ * POST /change-address   `users.manage`   { email, newEmail, confirmAccount?, dryRun? }
  *
  * Changes a person's address (`docs/multi-user.md`, "A person's address changes"): the Settings service rewrites every slot of the tenant file that holds the old address as one
  * audited change, then the head gives the person's account the new one (`tenantChangeAddress.js`). Answers `{ changed: true, email, from, renamed, settings: { unchanged, job } }`. A refusal
@@ -217,11 +217,15 @@ router.post('/change-address', express.json({ limit: '2kb' }), async (req, res) 
       newEmail: typeof req.body?.newEmail === 'string' ? req.body.newEmail : '',
       confirmAccount:
         typeof req.body?.confirmAccount === 'string' ? req.body.confirmAccount : undefined,
+      ...(req.body?.dryRun === true ? { dryRun: true } : {}),
     });
     if (!done.ok) {
       return res
         .status(done.status)
         .json({ code: done.code, ...(done.account ? { account: done.account } : {}) });
+    }
+    if (done.dryRun) {
+      return res.json({ dryRun: true, email: done.email, from: done.from });
     }
     return res.json({
       changed: true,

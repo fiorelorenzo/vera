@@ -356,6 +356,7 @@ export function StepButtons({
   step,
   last,
   canNext,
+  canSave = true,
   busy,
   onBack,
   onNext,
@@ -366,6 +367,8 @@ export function StepButtons({
   step: number;
   last: boolean;
   canNext: boolean;
+  /** Whether the last step's button shows: a step whose judgement refused has nothing to apply. Defaults to true. */
+  canSave?: boolean;
   busy?: boolean;
   onBack: () => void;
   onNext: () => void;
@@ -385,9 +388,11 @@ export function StepButtons({
         </Button>
       ) : null}
       {last ? (
-        <Button type="button" className={SAVE} loading={busy} disabled={!canNext} onClick={onSave}>
-          {saveLabel ?? localize('com_tenant_settings_save')}
-        </Button>
+        canSave ? (
+          <Button type="button" className={SAVE} loading={busy} disabled={!canNext} onClick={onSave}>
+            {saveLabel ?? localize('com_tenant_settings_save')}
+          </Button>
+        ) : null
       ) : (
         <Button type="button" className="min-h-11" disabled={!canNext} onClick={onNext}>
           {localize('com_tenant_settings_next')}

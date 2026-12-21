@@ -314,6 +314,16 @@ describe('/api/tenant/people', () => {
       expect(mockChange).not.toHaveBeenCalled();
     });
 
+    it('judges without changing when asked to, and answers the refusal the change would give', async () => {
+      mockChange.mockResolvedValueOnce({ ok: true, dryRun: true, email: 'susan@example.org', from: 'sue@example.com', renamed: true, settings: {} });
+      const res = await post({ email: 'sue@example.com', newEmail: 'susan@example.org', dryRun: true }).expect(200);
+      expect(mockChange.mock.calls[0][1]).toMatchObject({ dryRun: true });
+      expect(res.body).toEqual({ dryRun: true, email: 'susan@example.org', from: 'sue@example.com' });
+      mockChange.mockResolvedValueOnce({ ok: false, status: 409, code: 'sync_account' });
+      const refused = await post({ email: 'sue@example.com', newEmail: 'susan@example.org', dryRun: true }).expect(409);
+      expect(refused.body).toEqual({ code: 'sync_account' });
+    });
+
     it('asks the service as the caller and answers what changed', async () => {
       const res = await post({ email: 'sue@example.com', newEmail: 'Susan@Example.org' }).expect(
         200,

@@ -9,6 +9,7 @@ import {
   changeAddressProblemKey,
   newAddressProblem,
   useChangeAddress,
+  useJudgeChangeAddress,
 } from './address';
 import type { NewAddressProblem } from './address';
 import { normalizeEmail } from './ops';
@@ -58,6 +59,7 @@ export function ChangeAddressDialog({
 }: Props) {
   const t = useLocalize();
   const change = useChangeAddress();
+  const judge = useJudgeChangeAddress();
   const [step, setStep] = useState(0);
   const [raw, setRaw] = useState('');
   const [confirmed, setConfirmed] = useState(false);
@@ -66,7 +68,22 @@ export function ChangeAddressDialog({
   const next = normalizeEmail(raw);
   const restart = restartOfPaths(schema, addressPaths(config, email));
   const restarts = restart !== 'live';
-  const failure = change.error ? changeAddressFailure(change.error) : null;
+  // The last step is drawn from the head's judgement of the change, asked when the person reaches it and again once they confirm an account: a refusal shows there, and
+  // the button that applies the change exists only when the judgement let it through. An account that holds the address asks to be confirmed first.
+  const [held, setHeld] = useState<{ id: string; name: string } | null>(null);
+  const failure = change.error
+    ? changeAddressFailure(change.error)
+    : judge.error
+      ? changeAddressFailure(judge.error)
+      : null;
+  const account = failure?.account ?? held;
+  const judged = judge.data !== undefined;
+  const judging = judge.isLoading;
+  const askJudge = (confirmAccount?: string) =>
+    judge.mutate(
+      { email, newEmail: next, ...(confirmAccount ? { confirmAccount } : {}) },
+      { onError: (error) => setHeld(changeAddressFailure(error).account ?? null) },
+    );
   const job = change.data?.settings?.job;
 
   // The area follows the apply the change starts, once, however many times the answer is read.
@@ -100,19 +117,29 @@ export function ChangeAddressDialog({
             step={step}
             last={step === CONFIRM_STEP}
             canNext={problem === null}
-            busy={change.isLoading}
+            busy={change.isLoading || judging}
             saveLabel={t(
               restarts
                 ? 'com_tenant_settings_people_address_confirm_restart'
                 : 'com_tenant_settings_people_address_confirm',
             )}
-            onBack={() => setStep(step - 1)}
-            onNext={() => setStep(step + 1)}
+            canSave={judged}
+            onBack={() => {
+              judge.reset();
+              change.reset();
+              setConfirmed(false);
+              setHeld(null);
+              setStep(step - 1);
+            }}
+            onNext={() => {
+              setStep(step + 1);
+              askJudge();
+            }}
             onSave={() =>
               change.mutate({
                 email,
                 newEmail: next,
-                ...(confirmed && failure?.account ? { confirmAccount: failure.account.id } : {}),
+                ...(confirmed && account ? { confirmAccount: account.id } : {}),
               })
             }
             onCancel={onClose}
@@ -168,26 +195,34 @@ export function ChangeAddressDialog({
           </FormRow>
         </>
       ) : null}
-      {!done && step === CONFIRM_STEP ? (
+      {!done && step === CONFIRM_STEP && judging ? (
+        <Callout tone="info" role="status">
+          {t('com_tenant_settings_people_address_judging')}
+        </Callout>
+      ) : null}
+      {!done && step === CONFIRM_STEP && !judging ? (
         <>
-          <p className="text-sm break-words">
-            {t('com_tenant_settings_people_address_summary', { email, newEmail: next })}
-          </p>
-          <ul className="text-text-secondary list-disc space-y-1 pl-5 text-sm">
-            <li>{t('com_tenant_settings_people_address_effect_keeps')}</li>
-            <li>{t('com_tenant_settings_people_address_effect_plans')}</li>
-            <li>{t('com_tenant_settings_people_address_effect_signin')}</li>
-            <li>{t('com_tenant_settings_people_address_effect_noundo')}</li>
-          </ul>
-          <Callout tone="info">{t(RESTART_TEXT[restart])}</Callout>
-          {failure?.account ? (
+          {judged ? (
+            <>
+              <p className="text-sm break-words">
+                {t('com_tenant_settings_people_address_summary', { email, newEmail: next })}
+              </p>
+              <ul className="text-text-secondary list-disc space-y-1 pl-5 text-sm">
+                <li>{t('com_tenant_settings_people_address_effect_keeps')}</li>
+                <li>{t('com_tenant_settings_people_address_effect_plans')}</li>
+                <li>{t('com_tenant_settings_people_address_effect_signin')}</li>
+                <li>{t('com_tenant_settings_people_address_effect_noundo')}</li>
+              </ul>
+              <Callout tone="info">{t(RESTART_TEXT[restart])}</Callout>
+            </>
+          ) : null}
+          {account ? (
             <>
               <Callout tone="error" role="alert">
                 {t('com_tenant_settings_people_address_account', {
                   email: next,
-                  name:
-                    failure.account.name || t('com_tenant_settings_people_address_account_unnamed'),
-                  id: failure.account.id,
+                  name: account.name || t('com_tenant_settings_people_address_account_unnamed'),
+                  id: account.id,
                 })}
               </Callout>
               <label className="flex min-h-11 cursor-pointer items-start gap-2.5 py-2 text-sm">
@@ -195,7 +230,10 @@ export function ChangeAddressDialog({
                   type="checkbox"
                   className="mt-0.5 h-5 w-5 shrink-0"
                   checked={confirmed}
-                  onChange={(e) => setConfirmed(e.target.checked)}
+                  onChange={(e) => {
+                    setConfirmed(e.target.checked);
+                    askJudge(e.target.checked ? account.id : undefined);
+                  }}
                 />
                 <span>{t('com_tenant_settings_people_address_account_confirm')}</span>
               </label>
