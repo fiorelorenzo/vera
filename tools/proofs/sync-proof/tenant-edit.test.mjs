@@ -9,6 +9,15 @@ import { trimTenant } from "./tenant-edit.mjs";
 
 const scaffold = () => parseDocument(JSON.stringify(buildTenant({ id: "vera", domain: "proof.example.test", ingress: { kind: "none" }, features: "standard", model: { kind: "gateway", url: "http://192.0.2.1:4410" }, adminEmail: "admin@example.test" })));
 
+test("trimmed with memory, the tenant keeps the memory feature, both archives and the voice's mounts and kept tools of them, and loses the rest", () => {
+  const tenant = parseTenantText(String(trimTenant(scaffold(), { memory: true })), "tenant.yaml");
+  assert.equal(tenant.features.memory, true);
+  assert.equal(tenant.features.watch, false);
+  assert.deepEqual(tenant.servers.map((s) => s.name).sort(), ["memory", "team-memory", "websearch"]);
+  assert.deepEqual([...tenant.voices[0].servers].sort(), ["memory", "team-memory", "websearch"]);
+  assert.deepEqual(Object.keys(tenant.voices[0].keep ?? {}).sort(), ["memory", "team-memory"]);
+});
+
 test("a trimmed standard tenant is still a valid tenant, keeps Settings, and no voice mounts what was taken out", () => {
   const tenant = parseTenantText(String(trimTenant(scaffold())), "tenant.yaml");
   assert.equal(tenant.features.memory, false);
