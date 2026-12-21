@@ -77,6 +77,18 @@ brand:
 # DOMAIN_CLIENT / DOMAIN_SERVER in librechat.env.example.
 domain: vera.homebase.example.com
 
+# Files in a bucket of an S3-compatible store (the host's role reaches it); pictures stay on the host.
+storage:
+  files:
+    kind: s3
+    bucket: homebase-vera-files
+    region: eu-west-1
+    endpoint: https://s3.homebase.example.com
+    forcePathStyle: true
+    urlExpirySeconds: 900
+    types:
+      image: local
+
 # The picker is written in Italian: it is the one surface here the owner reads rather than an agent.
 locale: it-IT
 

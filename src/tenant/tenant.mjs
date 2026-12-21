@@ -1875,6 +1875,52 @@ const ArtifactsSchema = z
   .strict()
   .refine((a) => a.noticeDays < a.retentionDays, { message: "noticeDays must be less than retentionDays", path: ["noticeDays"] });
 
+// Where the head keeps the files of its people (`docs/servers/file-storage.md`). Absent or `kind: local`: on the host, as ever. `kind: s3`: in the
+// installation's own bucket. A voice's avatar always stays on the host (it is written into the head's static config, which a signed link would
+// outlive), so `types` names only the other kinds of file. The static key, when there is one, is two names in `credentials`; absent, the head's
+// AWS SDK finds the instance or pod role itself.
+export const S3_BUCKET_NAME = /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/;
+const FILE_TYPES = ["image", "document", "skills"];
+const FilesStorageSchema = z
+  .object({
+    kind: z.enum(["local", "s3"]).default("local").describe("`local`: the files stay on the host. `s3`: they go to the bucket below."),
+    bucket: z.string().regex(S3_BUCKET_NAME, "a bucket name is 3 to 63 lowercase letters, digits, dots and hyphens").optional(),
+    region: z.string().regex(/^[a-z]{2,}(?:-[a-z0-9]+)+$/, "a region such as eu-central-1").optional(),
+    endpoint: z.string().trim().optional().describe("Another S3-compatible store's address (an origin: https://<host>[:port]). Unset: AWS."),
+    forcePathStyle: z.boolean().optional().describe("Address the bucket by path and not by host name, which MinIO and most compatible stores need."),
+    urlExpirySeconds: z.number().int().min(300).max(604800).default(600).describe("How long a signed link to a file lives, in seconds. The head signs a new one each time a chat is read, so it is short by default: a link is a bearer URL and outlives whatever is revoked while it lives."),
+    types: keyedRecord(FILE_TYPES, z.enum(["local", "s3"])).optional().describe("A kind of file that stays on the host (or goes to the bucket) whatever `kind` says."),
+    credentials: z
+      .object({ accessKeyId: nonEmpty(), secretAccessKey: nonEmpty() })
+      .strict()
+      .optional()
+      .describe("The names, in `credentials`, of the bucket user's access key id and secret. Unset: the head uses the instance or pod role."),
+  })
+  .strict()
+  .superRefine((files, ctx) => {
+    if (files.kind === "local") {
+      for (const key of ["bucket", "region", "endpoint", "forcePathStyle", "types", "credentials"]) {
+        if (files[key] !== undefined) ctx.addIssue({ code: "custom", path: [key], message: `storage.files.${key} only means something with kind: s3` });
+      }
+      return;
+    }
+    for (const key of ["bucket", "region"]) {
+      if (files[key] === undefined) ctx.addIssue({ code: "custom", path: [key], message: `storage.files.${key} is required with kind: s3` });
+    }
+    if (files.endpoint !== undefined) {
+      let ok = false;
+      try {
+        const url = new URL(files.endpoint);
+        // `http` only on a loopback host (a trial against a store on this machine): a signed link on any other `http` address is mixed content on an `https` head.
+        ok = url.origin === files.endpoint && (url.protocol === "https:" || (url.protocol === "http:" && ["127.0.0.1", "[::1]", "localhost"].includes(url.hostname)));
+      } catch {
+        // not a URL: refused below
+      }
+      if (!ok) ctx.addIssue({ code: "custom", path: ["endpoint"], message: `storage.files.endpoint "${files.endpoint}" is not an origin: write https://<host>[:port], in lowercase, with no path, credentials, query or trailing "/" (http only for a store on this machine)` });
+    }
+  });
+const StorageSchema = z.object({ files: FilesStorageSchema.optional() }).strict();
+
 // How a shared chat behaves on this installation (`roles[].grants: [sharing]` decides who may share, `docs/multi-user.md`). `expiryDays` is
 // how long a link stays open: every link made here stops working that many days after it was made, and a person who shares again makes a new one.
 // The block is only written to change the default. There is no field that turns public links on: they are a separate decision (`docs/decisions.md`, "Chats are shared inside the installation").
@@ -2042,6 +2088,8 @@ export const TenantSchema = z
     artifacts: ArtifactsSchema.prefault({}),
     // How long a shared chat's link stays open (`roles[].grants: [sharing]` decides who may share).
     sharing: SharingSchema.prefault({}),
+    // Where the head keeps uploads, pictures and what tools hand back (`docs/servers/file-storage.md`). Unset: on the host.
+    storage: StorageSchema.optional(),
     // The browser panel's settings; read only where `features.browserPanel` is on, defaults otherwise.
     browserPanel: BrowserPanelSchema.prefault({}),
     // The quick prompts' settings; read only where `features.quickPrompts` is on, defaults otherwise.
@@ -2089,6 +2137,18 @@ export const TenantSchema = z
         });
       }
     }
+    // The bucket user's key is two names in `credentials` (what the loader already requires of every credential: a name, never a value). A tenant with a
+    // bedrock provider keeps every static AWS key out of the head's environment (`doctor`'s `aws-static-key` row), so it reaches the bucket with the instance role.
+    const filesStorage = tenant.storage?.files;
+    if (filesStorage?.credentials !== undefined) {
+      for (const field of ["accessKeyId", "secretAccessKey"]) {
+        const name = filesStorage.credentials[field];
+        if (!credentialRefs.has(name)) ctx.addIssue({ code: "custom", path: ["storage", "files", "credentials", field], message: `storage.files.credentials.${field} names "${name}", which is not in credentials` });
+      }
+      if (filesStorage.credentials.accessKeyId === filesStorage.credentials.secretAccessKey) ctx.addIssue({ code: "custom", path: ["storage", "files", "credentials", "secretAccessKey"], message: "storage.files.credentials names one entry for both the access key id and the secret" });
+      if (tenant.models.providers.some((provider) => provider.kind === "bedrock")) ctx.addIssue({ code: "custom", path: ["storage", "files", "credentials"], message: "a tenant with a bedrock provider keeps every static AWS key out of the head's environment: leave storage.files.credentials out and give the host the instance role the bucket's policy names" });
+    }
+
     // A bedrock provider's credential is an `aws` secret the secrets broker (which runs with the Settings service) exchanges for the short-lived credentials the head is given; the long key is never rendered into the head's
     // environment (`src/secrets/bedrock-credentials.mjs`). So it has a broker to be exchanged by, and the key is its own: no other provider, and no name the head's AWS clients read as a key.
     for (const [index, provider] of tenant.models.providers.entries()) {

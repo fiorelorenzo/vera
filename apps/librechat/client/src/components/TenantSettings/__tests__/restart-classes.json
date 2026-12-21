@@ -290,6 +290,23 @@
         "transport"
       ],
       "restart": "render"
+    },
+    {
+      "path": [
+        "storage",
+        "files",
+        "bucket"
+      ],
+      "restart": "render"
+    },
+    {
+      "path": [
+        "storage",
+        "files",
+        "credentials",
+        "accessKeyId"
+      ],
+      "restart": "render"
     }
   ],
   "schema": {
@@ -627,6 +644,37 @@
             "transport": {
               "x-vera": {
                 "restart": "render"
+              }
+            }
+          }
+        }
+      },
+      "storage": {
+        "x-vera": {
+          "restart": "render"
+        },
+        "properties": {
+          "files": {
+            "x-vera": {
+              "restart": "render"
+            },
+            "properties": {
+              "bucket": {
+                "x-vera": {
+                  "restart": "render"
+                }
+              },
+              "credentials": {
+                "x-vera": {
+                  "restart": "render"
+                },
+                "properties": {
+                  "accessKeyId": {
+                    "x-vera": {
+                      "restart": "render"
+                    }
+                  }
+                }
               }
             }
           }

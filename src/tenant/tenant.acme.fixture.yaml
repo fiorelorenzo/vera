@@ -41,6 +41,13 @@ brand:
 
 domain: vera.acme.example.com
 
+# Files in the installation's own bucket, reached with the instance role (no key named).
+storage:
+  files:
+    kind: s3
+    bucket: acme-vera-files
+    region: eu-central-1
+
 locale: it
 
 legal:

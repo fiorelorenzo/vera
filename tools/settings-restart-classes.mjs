@@ -52,6 +52,9 @@ export const PATHS = [
   ["models", "routing", "chat"],
   ["servers", 0, "owner"],
   ["servers", 0, "transport"],
+  // The installation's file storage: an operator's field, shown read-only, which a render writes into librechat.yaml and the head's env.
+  ["storage", "files", "bucket"],
+  ["storage", "files", "credentials", "accessKeyId"],
 ];
 
 /** The node a key leads to, the way the head's `nodeAt` reads it: properties by name, `items` for an index, a map's one node, a union's first arm that has it. */

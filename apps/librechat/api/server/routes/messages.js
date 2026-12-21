@@ -39,6 +39,7 @@ const {
   withMessageToolCallPreviews,
 } = require('@librechat/api');
 const subagentThreadTaskStore = require('~/server/services/Endpoints/agents/subagentThreadStore');
+const { resignMessageFiles } = require('~/server/services/tenantFileLinks');
 const { getAppConfig } = require('~/server/services/Config');
 const { findAllArtifacts, replaceArtifactContent } = require('~/server/services/Artifacts/update');
 const {
@@ -179,7 +180,10 @@ router.get('/', async (req, res) => {
       }
       const messages = messageResult.value;
       response = {
-        messages: await previewToolCalls(messages?.length ? [messages[0]] : []),
+        messages: await resignMessageFiles(
+          await previewToolCalls(messages?.length ? [messages[0]] : []),
+          req.user,
+        ),
         nextCursor: null,
       };
     } else if (conversationId) {
@@ -189,7 +193,10 @@ router.get('/', async (req, res) => {
       }
       response = {
         ...messageResult.value,
-        messages: await previewToolCalls(messageResult.value.messages),
+        messages: await resignMessageFiles(
+          await previewToolCalls(messageResult.value.messages),
+          req.user,
+        ),
       };
     } else if (search) {
       const pageSize = await pageSizeRead;
@@ -573,7 +580,8 @@ router.get('/:conversationId', prepareMessageRequestValidation, async (req, res)
     }
 
     const messages = messagesResult?.messages ?? [];
-    res.status(200).json(await previewToolCalls(messages));
+    /** TENANT-ONLY: a message's files in the bucket are served with fresh links (`services/tenantFileLinks.js`). */
+    res.status(200).json(await resignMessageFiles(await previewToolCalls(messages), req.user));
   } catch (error) {
     logger.error('Error fetching messages:', error);
     res.status(500).json({ error: 'Internal server error' });
@@ -634,7 +642,7 @@ router.get('/:conversationId/:messageId', validateMessageReq, async (req, res) =
     if (!message) {
       return res.status(404).json({ error: 'Message not found' });
     }
-    res.status(200).json(message);
+    res.status(200).json(await resignMessageFiles(message, req.user));
   } catch (error) {
     logger.error('Error fetching message:', error);
     res.status(500).json({ error: 'Internal server error' });

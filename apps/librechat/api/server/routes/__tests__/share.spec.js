@@ -84,6 +84,7 @@ jest.mock('@librechat/api', () => ({
   assertSharedFileMetadataAllowed: (...args) => mockAssertSharedFileMetadataAllowed(...args),
   createShareContentPreflight: (...args) => mockCreateShareContentPreflight(...args),
   isEnabled: jest.fn(() => true),
+  refreshS3Url: jest.fn(async () => 'https://files.example.test/fresh'),
   generateCheckAccess: jest.fn(() => mockSharedLinksAccess),
   grantCreationPermissions: (...args) => mockGrantCreationPermissions(...args),
   updateSharedLinkPermissionsExpiration: (...args) =>
@@ -223,6 +224,7 @@ const {
   deleteSharedLinkWithCleanup,
   isFileSnapshotEnabled,
   isFileSnapshotKillSwitchActive,
+  refreshS3Url,
 } = require('@librechat/api');
 const {
   getFiles,
@@ -388,6 +390,44 @@ describe('share routes', () => {
     expect(response.headers['cache-control']).toBe('private, no-store');
     expect(mockAssertConversationContentAllowed).not.toHaveBeenCalled();
     expect(mockAssertSharedFileMetadataAllowed).not.toHaveBeenCalled();
+  });
+
+  it('hands a viewer of a shared chat no fresh bucket link', async () => {
+    const stored = 'https://files.example.test/images/owner-123/pic.png?X-Amz-Expires=600';
+    mockSharedMessagesResult({
+      shareId: 'share-123',
+      messages: [
+        {
+          messageId: 'm1',
+          attachments: [
+            {
+              file_id: 'f1',
+              source: 's3',
+              storageKey: 'images/owner-123/pic.png',
+              filepath: stored,
+            },
+          ],
+        },
+      ],
+    });
+
+    const response = await request(buildApp()).get('/api/share/share-123');
+
+    expect(response.status).toBe(200);
+    expect(JSON.stringify(response.body)).not.toContain('files.example.test/fresh');
+    expect(refreshS3Url).not.toHaveBeenCalled();
+  });
+
+  it('answers not found for a revoked share and reads and signs nothing', async () => {
+    mockCanAccessSharedLink.mockImplementationOnce((_req, res) =>
+      res.status(404).json({ message: 'Shared link not found' }),
+    );
+
+    const response = await request(buildApp()).get('/api/share/share-123');
+
+    expect(response.status).toBe(404);
+    expect(getSharedMessages).not.toHaveBeenCalled();
+    expect(refreshS3Url).not.toHaveBeenCalled();
   });
 
   it('includes the source conversation session for an admin in the share tenant', async () => {
