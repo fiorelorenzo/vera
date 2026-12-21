@@ -21,6 +21,8 @@
  * `TENANT_ACCESS` unset the head is plain upstream LibreChat and this file checks no one.
  */
 
+const { isGuest } = require('./guestRole');
+
 /** In a `voices` or `connectors` list: every voice, every server. */
 const ALL = '*';
 /** The closed list of the product's capabilities (`src/tenant/capabilities.mjs`). */
@@ -105,6 +107,20 @@ const NOBODY = Object.freeze({
   voices: [],
   connectors: [],
   sections: [],
+  models: [],
+  voicePicker: false,
+});
+
+/**
+ * What a guest holds (`guestRole.js`), whatever the tenant file says: no grant, no voice, no connector, no model, no picker and one
+ * section, the artifacts shared with it. The tenant file does not name a guest, so no role of it applies.
+ */
+const GUEST = Object.freeze({
+  kind: 'guest',
+  grants: new Set(),
+  voices: [],
+  connectors: [],
+  sections: ['artifacts'],
   models: [],
   voicePicker: false,
 });
@@ -202,6 +218,9 @@ function roleAccess(access, user) {
  * @param {{ email?: string } | null | undefined} user the verified session's user
  */
 function accessOf(user) {
+  if (isGuest(user)) {
+    return GUEST;
+  }
   if (!tenantActive()) {
     return PLAIN;
   }
@@ -222,6 +241,9 @@ function can(user, capability) {
  * installation's owner and every administrator included; any other voice is held by the roles whose `voices` list it.
  */
 function canUseVoice(user, voiceId) {
+  if (isGuest(user)) {
+    return false;
+  }
   if (tenantActive()) {
     const owners = tenantAccess()?.voiceOwners ?? {};
     const owner = Object.hasOwn(owners, String(voiceId))
@@ -252,6 +274,9 @@ function canPickVoice(user) {
  * reached by the roles whose `connectors` list it.
  */
 function canReachConnector(user, serverName) {
+  if (isGuest(user)) {
+    return false;
+  }
   if (!tenantActive()) {
     return true;
   }
@@ -350,6 +375,9 @@ function requireSection(section) {
  * (`callerOf` in `src/tenant/scope.mjs`).
  */
 function isOwner(user) {
+  if (isGuest(user)) {
+    return false;
+  }
   if (!tenantActive()) {
     return true;
   }
@@ -494,12 +522,15 @@ const USER_KEY = /^[a-z0-9-]{1,64}$/;
 /**
  * The memory bank `user` reads and writes, as `bankFor` in `src/tenant/memory-bank.mjs` names it: the installation's
  * owner keeps the memory server's bare `identity` (the bank that exists today, no migration), anyone else gets
- * `<identity>-<user id>`. Null, so the caller refuses, when this installation has no per-person memory, the session has
+ * `<identity>-<user id>`. Null, so the caller refuses, when the person is a guest, this installation has no per-person memory, the session has
  * no user id, or the id is not lowercase letters, digits and hyphens: such an id never becomes part of a bank name.
  * @param {{ id?: string, _id?: unknown, email?: string } | null | undefined} user the verified session's user
  * @returns {string | null}
  */
 function bankOf(user) {
+  if (isGuest(user)) {
+    return null;
+  }
   const identity = tenantAccess()?.memoryServer?.identity;
   if (typeof identity !== 'string' || identity === '') {
     return null;

@@ -33,6 +33,12 @@ export enum SystemRoles {
    * The default user role
    */
   USER = 'USER',
+  /**
+   * TENANT-ONLY (docs/multi-user.md, "Guests"): an account from outside the installation that reads what was
+   * shared with it and nothing else. Every permission is off, and the server answers 403 to every route
+   * its allowlist does not name (`api/server/middleware/guestSession.js`), so a role is never what keeps a guest out.
+   */
+  GUEST = 'GUEST',
 }
 
 export const roleSchema = z.object({
@@ -126,6 +132,10 @@ const defaultRolesSchema = z.object({
   }),
   [SystemRoles.USER]: roleSchema.extend({
     name: z.literal(SystemRoles.USER),
+    permissions: permissionsSchema,
+  }),
+  [SystemRoles.GUEST]: roleSchema.extend({
+    name: z.literal(SystemRoles.GUEST),
     permissions: permissionsSchema,
   }),
 });
@@ -280,6 +290,72 @@ export const roleDefaults = defaultRolesSchema.parse({
       [PermissionTypes.SCHEDULES]: {
         [Permissions.USE]: true,
         [Permissions.CREATE]: true,
+      },
+    },
+  },
+  [SystemRoles.GUEST]: {
+    name: SystemRoles.GUEST,
+    /** Every bit of every type is written out: a type left to its schema default would read as on. */
+    permissions: {
+      [PermissionTypes.PROMPTS]: {
+        [Permissions.USE]: false,
+        [Permissions.CREATE]: false,
+        [Permissions.SHARE]: false,
+        [Permissions.SHARE_PUBLIC]: false,
+      },
+      [PermissionTypes.BOOKMARKS]: { [Permissions.USE]: false },
+      [PermissionTypes.MEMORIES]: {
+        [Permissions.USE]: false,
+        [Permissions.CREATE]: false,
+        [Permissions.UPDATE]: false,
+        [Permissions.READ]: false,
+        [Permissions.OPT_OUT]: false,
+      },
+      [PermissionTypes.AGENTS]: {
+        [Permissions.USE]: false,
+        [Permissions.CREATE]: false,
+        [Permissions.SHARE]: false,
+        [Permissions.SHARE_PUBLIC]: false,
+      },
+      [PermissionTypes.MULTI_CONVO]: { [Permissions.USE]: false },
+      [PermissionTypes.TEMPORARY_CHAT]: { [Permissions.USE]: false },
+      [PermissionTypes.RUN_CODE]: { [Permissions.USE]: false },
+      [PermissionTypes.WEB_SEARCH]: { [Permissions.USE]: false },
+      [PermissionTypes.PEOPLE_PICKER]: {
+        [Permissions.VIEW_USERS]: false,
+        [Permissions.VIEW_GROUPS]: false,
+        [Permissions.VIEW_ROLES]: false,
+      },
+      [PermissionTypes.MARKETPLACE]: { [Permissions.USE]: false },
+      [PermissionTypes.FILE_SEARCH]: { [Permissions.USE]: false },
+      [PermissionTypes.FILE_CITATIONS]: { [Permissions.USE]: false },
+      [PermissionTypes.MCP_SERVERS]: {
+        [Permissions.USE]: false,
+        [Permissions.CREATE]: false,
+        [Permissions.SHARE]: false,
+        [Permissions.SHARE_PUBLIC]: false,
+        [Permissions.CONFIGURE_OBO]: false,
+      },
+      [PermissionTypes.REMOTE_AGENTS]: {
+        [Permissions.USE]: false,
+        [Permissions.CREATE]: false,
+        [Permissions.SHARE]: false,
+        [Permissions.SHARE_PUBLIC]: false,
+      },
+      [PermissionTypes.SKILLS]: {
+        [Permissions.USE]: false,
+        [Permissions.CREATE]: false,
+        [Permissions.SHARE]: false,
+        [Permissions.SHARE_PUBLIC]: false,
+      },
+      [PermissionTypes.SHARED_LINKS]: {
+        [Permissions.CREATE]: false,
+        [Permissions.SHARE]: false,
+        [Permissions.SHARE_PUBLIC]: false,
+      },
+      [PermissionTypes.SCHEDULES]: {
+        [Permissions.USE]: false,
+        [Permissions.CREATE]: false,
       },
     },
   },

@@ -521,4 +521,53 @@ describe('tenantAccess against packages/core (the host rule)', () => {
       users: false,
     });
   });
+
+  it('gives a guest nothing, whatever the file says and whoever the address belongs to', () => {
+    const { export: exported } = coreAnswers();
+    const guestOf = (email) => ({ id: 'g1', email, role: 'GUEST' });
+    // the owner's and an administrator's address do not make a guest an administrator
+    for (const email of [
+      'owner@example.com',
+      'boss@example.com',
+      'sam@example.com',
+      'rando@example.com',
+    ]) {
+      for (const env of [exported, 'not json']) {
+        if (env === 'not json') {
+          process.env.TENANT_ACCESS = env;
+        } else {
+          setEnv(env);
+        }
+        const guest = guestOf(email);
+        expect([email, access.accessOf(guest).kind]).toEqual([email, 'guest']);
+        expect(access.grantsOf(guest)).toEqual([]);
+        expect(access.settingsAccess(guest)).toEqual({
+          read: false,
+          write: false,
+          credentials: false,
+          users: false,
+        });
+        expect(access.isOwner(guest)).toBe(false);
+        expect(access.bankOf(guest)).toBeNull();
+        expect(access.canPickVoice(guest)).toBe(false);
+        expect(access.canShareChats(guest)).toBe(false);
+        for (const voice of VOICES) {
+          expect(access.canUseVoice(guest, voice)).toBe(false);
+        }
+        for (const server of SERVERS) {
+          expect([server, access.canReachConnector(guest, server)]).toEqual([server, false]);
+        }
+        expect(access.sectionsOf(guest)).toEqual(['artifacts']);
+        expect(access.ownsRecord(guest, null)).toBe(false);
+        expect(access.ownsRecord(guest, 'g1')).toBe(true);
+        expect(access.ownsRecord(guest, 'u0')).toBe(false);
+      }
+    }
+    // without a tenant layer a guest still holds nothing and is nobody's owner
+    delete process.env.TENANT_ACCESS;
+    const plain = guestOf('owner@example.com');
+    expect(access.accessOf(plain).kind).toBe('guest');
+    expect(access.isOwner(plain)).toBe(false);
+    expect(access.bankOf(plain)).toBeNull();
+  });
 });

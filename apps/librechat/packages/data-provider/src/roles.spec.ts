@@ -174,4 +174,21 @@ describe('roleDefaults', () => {
       expect(userMcp[Permissions.CONFIGURE_OBO]).toBe(false);
     });
   });
+  describe('GUEST role', () => {
+    it('writes out every bit of every permission type, and every one is off', () => {
+      const guestPerms = roleDefaults[SystemRoles.GUEST].permissions as Record<
+        string,
+        Record<string, boolean>
+      >;
+      for (const [permType, subSchema] of Object.entries(permissionsSchema.shape)) {
+        for (const field of Object.keys(subSchema.shape)) {
+          expect({ permType, field, value: guestPerms[permType]?.[field] }).toEqual({
+            permType,
+            field,
+            value: false,
+          });
+        }
+      }
+    });
+  });
 });

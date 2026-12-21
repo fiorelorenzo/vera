@@ -150,14 +150,14 @@ export function createRoleMethods(
 
   /**
    * Initialize platform default roles, never tenant copies, regardless of caller context.
-   * Creates the default roles (ADMIN, USER) if they don't exist in the database.
+   * Creates the default roles (ADMIN, USER, and the tenant-only GUEST) if they don't exist in the database.
    * Updates existing roles with new permission types if they're missing.
    */
   async function initializeRoles(): Promise<void> {
     return runAsSystem(async () => {
       const Role = mongoose.models.Role;
 
-      for (const roleName of [SystemRoles.ADMIN, SystemRoles.USER]) {
+      for (const roleName of [SystemRoles.ADMIN, SystemRoles.USER, SystemRoles.GUEST]) {
         // Strict mode hides off-schema SHARED_GLOBAL and won't $unset it on save; migrate it via the raw driver.
         const filter = roleDocumentFilter(roleName, 'initializeRoles');
         // eslint-disable-next-line no-restricted-syntax -- Platform-only filter; raw read exposes the off-schema field.

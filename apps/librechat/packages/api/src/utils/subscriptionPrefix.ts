@@ -20,6 +20,7 @@
  * same text.
  */
 import { createHmac } from 'node:crypto';
+import { SystemRoles } from 'librechat-data-provider';
 import type { IUser } from '@librechat/data-schemas';
 
 /** The provider kind `TENANT_MODEL_PROVIDERS` carries for a model served by the subscription proxy. */
@@ -311,7 +312,9 @@ export function subscriptionFetch({
   const picked: unknown = (user as { subscriptionAccount?: unknown } | null | undefined)
     ?.subscriptionAccount;
   const account = typeof picked === 'string' && ACCOUNT_ID.test(picked) ? picked : undefined;
-  const person = uid != null && EMAIL.test(email) ? { uid, email } : undefined;
+  /** A guest has no signed identity (`tenantIdentity.js`): it has no account to spend either. */
+  const guest = user?.role === SystemRoles.GUEST;
+  const person = !guest && uid != null && EMAIL.test(email) ? { uid, email } : undefined;
   return async (input, init) => {
     const send = baseFetch ?? globalThis.fetch;
     const text = bodyText(init?.body);

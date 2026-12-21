@@ -573,3 +573,19 @@ test("the link needs a boolean, closing the artifact takes it with it, and a rep
   assert.equal(existsSync(join(s.root, "a-share")), false);
   assert.equal((await setPublic(s, A, "a-share", { enabled: true })).status, 404);
 });
+
+// A guest (a head account from outside the installation, LOR-1473) is never signed for: what a request in its name can carry is no identity,
+// or one forged with the guest's own id and address, and the service refuses both, even for an artifact shared with it by name or with everyone.
+test("a request in a guest's name that the head did not sign is a 401, an artifact shared with that guest included", async (t) => {
+  const s = await start(t);
+  assert.equal((await s.rest(A, "POST", "/artifacts", shareBody())).status, 201);
+  assert.equal((await s.rest(A, "POST", "/artifacts/a-share/share", { users: ["uGuest"], everyone: true })).status, 200);
+  const forged = idHeader("uGuest", "guest@example.test", "artifacts", "z".repeat(64));
+  const replayed = idHeader("uGuest", "guest@example.test", "dispatch");
+  for (const who of [null, forged, replayed]) {
+    for (const [method, path] of [["GET", "/artifacts"], ["GET", "/artifacts/a-share?html=1"], ["GET", "/artifacts/a-share/thumb"], ["POST", "/artifacts/a-share/seen"]]) {
+      assert.equal((await s.rest(who, method, path, method === "POST" ? {} : undefined)).status, 401, `${method} ${path}`);
+    }
+    assert.equal((await s.tool(who, "get_artifact", { slug: "a-share" })).isError, true);
+  }
+});

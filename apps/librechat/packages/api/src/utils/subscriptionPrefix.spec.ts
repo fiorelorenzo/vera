@@ -172,6 +172,8 @@ describe('subscriptionFetch', () => {
       { id: 'x'.repeat(65), email: 'ada@example.com' },
       { id: 'user-1' },
       { id: 'user-1', email: 'not an email' },
+      // a guest is signed for no service, so it has no account to spend
+      { id: 'user-1', email: 'ada@example.com', role: 'GUEST' },
     ]) {
       const base = ok();
       const routes = jest.fn(async () => [PREFIX]);

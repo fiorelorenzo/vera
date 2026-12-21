@@ -58,6 +58,7 @@ it.each([undefined, 'tenant-a'])(
     const platformRoles = roles.filter((role) => !role.tenantId);
     expect(platformRoles.map((role) => role.name).sort()).toEqual([
       SystemRoles.ADMIN,
+      SystemRoles.GUEST,
       SystemRoles.USER,
     ]);
     const after = await tenantStorage.run({ tenantId: 'tenant-a' }, async () =>
@@ -127,6 +128,6 @@ it.each([undefined, 'tenant-a'])(
       expect(platform?.permissions[permissionType]).not.toHaveProperty('SHARED_GLOBAL');
       expect(platform?.permissions[permissionType].USE).toBeDefined();
     }
-    expect(await runAsSystem(async () => Role.countDocuments({}))).toBe(3);
+    expect(await runAsSystem(async () => Role.countDocuments({}))).toBe(4);
   },
 );
