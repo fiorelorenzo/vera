@@ -1014,6 +1014,18 @@ test("a capability name outside LibreChat's list is a load error naming the type
   );
 });
 
+test("a role that grants RUN_CODE does not load, and says there is no code service and where code runs", () => {
+  assert.throws(
+    () => loadWithRoles([{ name: "analysts", capabilities: { AGENTS: ["USE"], RUN_CODE: ["USE"] } }]),
+    /role "analysts" grants RUN_CODE, but this installation runs no code service.*hosted Code API.*workspace_run.*Vera keeps one sandbox/s,
+  );
+});
+
+test("a role that names RUN_CODE with no bit grants nothing and still loads", () => {
+  const tenant = loadWithRoles([{ name: "analysts", capabilities: { RUN_CODE: [] } }]);
+  assert.deepEqual(tenant.roles[0].capabilities.RUN_CODE, []);
+});
+
 test("a permission type outside LibreChat's list is a load error", () => {
   assert.throws(
     () => loadWithRoles([{ name: "sales", capabilities: { AGENT: { USE: true } } }]),

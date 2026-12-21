@@ -169,7 +169,7 @@ The calls are under `/api/tenant/invites` (404 without the tenant layer): `POST 
 
 ## Ending a person's access
 
-Taking an address out of every role is not the end of a person's access: they fall to the built-in member role and keep their session until their refresh token runs out (`access.sessionDays`, 90 days unless set). **Remove access** in People and roles (the row of a person in a role; `users.manage`, never the owner, never oneself, and only for someone who holds nothing the caller does not hold) ends it the same day, completely. It has its own confirmation, and it is an action, not a staged change.
+Taking an address out of every role is not the end of a person's access: they fall to the built-in member role and keep their session until their refresh token runs out (`access.sessionDays`, 90 days unless set). **Remove access** in People and roles (the row of a person in a role; `users.manage`, never the owner, never oneself, and only for someone who holds nothing the caller does not hold) ends it the same day, completely. It has its own confirmation, and it is an action, not a staged change. The confirmation says before the button that the roster change restarts the assistant and reaches everyone who uses the installation, in the Settings bar's own words for the restart class of `roles[].members` (`render`) and for who it reaches; `reach.parity.test.ts` fails when the service gives that path another class (`tools/settings-restart-classes.mjs`).
 
 What it does, in this order (`POST /api/tenant/people/end-access`, `api/server/services/tenantEndAccess.js`):
 

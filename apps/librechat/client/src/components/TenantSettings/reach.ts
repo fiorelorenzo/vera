@@ -2,10 +2,20 @@ import { listItemName, nodeAt } from './labels';
 import { currentValue } from './ops';
 import type { Staged } from './ops';
 import type { Path, SchemaNode } from './types';
+import type { TranslationKeys } from '~/hooks';
 
 /** The restart classes of `src/tenant/tenant-fields.mjs`, lightest first; the broadest class of a change decides what saving does. */
 export const RESTART_ORDER = ['live', 'sync', 'service', 'render', 'rebuild'] as const;
 export type RestartClass = (typeof RESTART_ORDER)[number];
+
+/** The sentence for what saving does at each class: the bar says it, and so does every dialog that applies a change at once. */
+export const RESTART_TEXT: Record<RestartClass, TranslationKeys> = {
+  live: 'com_tenant_settings_bar_restart_live',
+  sync: 'com_tenant_settings_bar_restart_sync',
+  service: 'com_tenant_settings_bar_restart_service',
+  render: 'com_tenant_settings_bar_restart_render',
+  rebuild: 'com_tenant_settings_bar_restart_rebuild',
+};
 
 /** What the service does with a path no schema node describes: the safe middle, as `classify` in `src/services/settings/fields.mjs`. */
 const UNKNOWN: RestartClass = 'render';

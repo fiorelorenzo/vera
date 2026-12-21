@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button, Input } from '@librechat/client';
 import { JobStatus } from '../JobStatus';
-import { restartOfPaths } from '../reach';
-import { RESTART_TEXT } from '../SaveBar';
+import { RESTART_TEXT, restartOfPaths } from '../reach';
 import { Callout, FormRow, StepButtons, StepDialog } from '../ui';
 import {
   addressPaths,

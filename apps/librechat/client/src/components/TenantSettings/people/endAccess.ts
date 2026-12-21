@@ -2,12 +2,19 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiBaseUrl, request } from 'librechat-data-provider';
 import type { Job } from '../types';
 import type { TranslationKeys } from '~/hooks';
+import type { RestartClass } from '../reach';
 
 /**
  * Ending a person's access completely (`docs/multi-user.md`, "Ending a person's access"): the head locks the person out at once (their open
  * tab is refused at its next request, no sign-in works), then asks the Settings service to take the address out of the rosters, which is
  * the change History shows. An action with its own confirmation, not a staged change.
  */
+
+/**
+ * The restart class of the roster change ending access applies (the address leaves `roles[].members`): the dialog says it before the confirm, in the
+ * bar's own words for that class. `reach.parity.test.ts` fails when the service's class for that path is another one.
+ */
+export const END_ACCESS_RESTART: RestartClass = 'render';
 
 export type EndAccessResult = {
   ended: true;

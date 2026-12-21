@@ -2,26 +2,15 @@ import type { ReactNode } from 'react';
 import { RotateCw } from 'lucide-react';
 import { Button, Textarea } from '@librechat/client';
 import { PAGE_FRAME } from '~/components/PageShell';
-import type { TranslationKeys } from '~/hooks';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 import { ChangeSummary } from './ChangeSummary';
-import { reachOf } from './reach';
-import type { RestartClass } from './reach';
+import { RESTART_TEXT, reachOf } from './reach';
 import { barCount } from './ops';
 import type { Staged } from './ops';
 import type { BackupsAnswer } from './useBackups';
 import type { SchemaNode } from './types';
 import { SAVE } from './ui';
-
-/** What saving does for each restart class, in words (the bar's line, and the last step of a dialog that applies at once). */
-export const RESTART_TEXT: Record<RestartClass, TranslationKeys> = {
-  live: 'com_tenant_settings_bar_restart_live',
-  sync: 'com_tenant_settings_bar_restart_sync',
-  service: 'com_tenant_settings_bar_restart_service',
-  render: 'com_tenant_settings_bar_restart_render',
-  rebuild: 'com_tenant_settings_bar_restart_rebuild',
-};
 
 /**
  * The one bar every area stages into. It says how many changes wait and, before the person saves, what saving does: whether the assistant
