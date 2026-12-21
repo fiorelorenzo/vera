@@ -23,7 +23,7 @@ export const BROWSER_USE = "browser.use";
 export const REQUEST_HANDOFF_TOOL = {
   // Named after what it does, not after the transport: the model asks for a handoff, it does not know or care that a confirmation gate carries it.
   name: "request_handoff",
-  description: "Hand the live browser to the owner for a login wall, a 2FA or one-time code, a CAPTCHA, or a confirmation you may not give yourself. Call it yourself as soon as you hit one; never tell them to log in on their own. Their devices get a notification that opens the live screen inside the app (also in its browser panel); there is no link to pass on, so tell them the screen is waiting in the app. Returns `granted` and a `deadline` (UTC). It closes when they tap \"I'm done\", when you call `end_handoff` after they say in chat they are done, or at `deadline`. One handoff at a time on the whole box, shared with agents: a second is refused with the reason. Never use it for a decision you can make, or to ask permission to continue.",
+  description: "Hand the live browser to the owner for a login wall, a 2FA or one-time code, a CAPTCHA, or a confirmation you may not give yourself. Call it yourself as soon as you hit one; never tell them to log in on their own. Their devices get a notification that opens the live screen inside the app (also in its browser panel); there is no link to pass on, so tell them the screen is waiting in the app. Returns `granted` and a `deadline` (UTC). It closes when they tap \"I'm done\", when you call `end_handoff` after they say in chat they are done, or at `deadline`. One handoff at a time on this profile, shared with agents: a second on it is refused with the reason. Never use it for a decision you can make, or to ask permission to continue.",
   inputSchema: {
     type: "object",
     properties: {
@@ -37,8 +37,8 @@ export const REQUEST_HANDOFF_TOOL = {
 
 export const END_HANDOFF_TOOL = {
   name: "end_handoff",
-  description: "Close the handoff you opened. Call it when they write in chat that they are done or the login worked, before you go back to the page; otherwise the screen stays open to them until the deadline. Only a handoff you requested closes this way; an agent's closes when they answer it. Returns `closed: false` with the reason when none is open or it could not be closed: then it is still open, so say so.",
-  inputSchema: { type: "object", properties: {} },
+  description: "Close the handoff you opened. Call it when they write in chat that they are done or the login worked, before you go back to the page; otherwise the screen stays open to them until the deadline. Only a handoff you requested closes this way; an agent's closes when they answer it. Returns `closed: false` with the reason when none is open, several are, or it could not be closed: then it is still open, so say so.",
+  inputSchema: { type: "object", properties: { profile: { type: "string", description: "Which profile's handoff to close. Omit for the one this conversation opened" } } },
 };
 
 export { LIST_BROWSER_PROFILES_TOOL };
@@ -73,7 +73,7 @@ export function handoffScopeTools(profile) {
       description: `${REQUEST_HANDOFF_TOOL.description} It always opens the \`${profile}\` profile, the one you drive.`,
       inputSchema: { type: "object", properties, required: ["reason"] },
     },
-    END_HANDOFF_TOOL,
+    { ...END_HANDOFF_TOOL, inputSchema: { type: "object", properties: {} } },
   ];
 }
 
@@ -135,7 +135,7 @@ export function createHandoffTools({ tenant, browserProfiles, requestHandoff, en
           const refused = profileRefusal(caller, args.profile);
           if (refused) return { isError: false, text: JSON.stringify({ closed: false, reason: refused }) };
         }
-        return { isError: false, text: JSON.stringify(await endHandoff({ profile: args?.profile, caller })) };
+        return { isError: false, text: JSON.stringify(await endHandoff({ profile: args?.profile, caller, conversationId })) };
       } catch (e) {
         return { isError: true, text: String(e.message || e) };
       }

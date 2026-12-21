@@ -38,12 +38,12 @@ import { createStuckGates } from "./stuck-gates.mjs";
 // below is only a transport for them.
 import { classifyBrowserAction, browserPolicy, matchedRules } from "./browser-gate.mjs";
 import { createBrowserGateRoute, readBoundedJson } from "./browser-gate-route.mjs";
-// The screen-handoff ration lives in its own file; the only thing this
-// process does for it is close a handoff nothing supports any more, on the same cadence it
+// The screen handoffs live in their own file; the only thing this
+// process does for it is close the handoffs nothing supports any more, on the same cadence it
 // already polls gates on. `pollGates` below needs no change for it: a handoff's gate is
 // delivered and resolved through the exact same generic path.
 import { createArtifactsWatch } from "./artifacts-watch.mjs";
-import { reapHandoff, requestHandoff, listOpenHandoffs, openHandoffHolds, isHandoffOpen, openHandoffOn, openHandoffOfGate, handoffPathFor, endHandoff, tenantLocale, tenantText, tenantPushTitle, tenantFeature, tenantGateTtl, tenantArtifactsDir, servedTenant } from "./handoff.mjs";
+import { reapHandoffs, requestHandoff, listOpenHandoffs, openHandoffHolds, isHandoffOpen, openHandoffOn, openHandoffOfGate, handoffPathFor, endHandoff, tenantLocale, tenantText, tenantPushTitle, tenantFeature, tenantGateTtl, tenantArtifactsDir, servedTenant } from "./handoff.mjs";
 import { decideGate } from "./approval-decisions.mjs";
 import { browserControl, profileForCdpPort } from "./handoff-control.mjs";
 import { createScreenRoute } from "./screen-route.mjs";
@@ -768,11 +768,11 @@ pruneGates().catch((e) => log("initial pruneGates failed:", e.message));
 // Same cadence, same fire-and-forget shape: an open handoff whose deadline passed or whose
 // requesting process is gone gets its browser exposure revoked within one tick, not only the
 // next time some other process happens to ask for a new one (`handoff.mjs`'s own comment on
-// `reapHandoff` has the two tells and why each is reclaimable).
+// `reapHandoffs` has what closes one and why).
 const handoffReapTimer = setInterval(() => {
-  reapHandoff().catch((e) => log("reapHandoff crashed:", e.message));
+  reapHandoffs().catch((e) => log("reapHandoffs crashed:", e.message));
 }, POLL_INTERVAL_MS);
-reapHandoff().catch((e) => log("initial reapHandoff crashed:", e.message));
+reapHandoffs().catch((e) => log("initial reapHandoffs crashed:", e.message));
 
 // The head cannot sign a push (the VAPID key stays on this side of the bind mount), so it
 // leaves a request file when a device reports a notification handled or a conversation seen, and

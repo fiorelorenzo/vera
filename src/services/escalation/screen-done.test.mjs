@@ -40,7 +40,8 @@ const done = async (profile, who) => {
 test("'Ho finito' on a handoff Vera pushed resolves its gate through the real service", async () => {
   const words = escalationText("it");
   const { gateId } = await broker.create({ runId: null, kind: "handoff", question: "Take over", options: words.s.handoffOptions, userId: USERS.alice.uid });
-  writeFileSync(join(handoffDir, "current.json"), JSON.stringify({
+  mkdirSync(join(handoffDir, "by-profile"), { recursive: true });
+  writeFileSync(join(handoffDir, "by-profile/personal.json"), JSON.stringify({
     id: "33333333-3333-4333-8333-333333333333", profile: "personal", reason: "Login", requestedBy: "vera", status: "open", gateId, userId: USERS.alice.uid,
     pid: process.pid, owner: ownerIdentity(process.pid), requestedAt: new Date().toISOString(), deadline: new Date(Date.now() + 600_000).toISOString(), screen: { port: 6999 },
   }));

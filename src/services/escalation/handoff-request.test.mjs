@@ -53,13 +53,13 @@ test("a gate-creation failure leaves no screen address in the record, the mirror
   assert.match(result.reason, /gate creation failed|creazione del gate fallita/, `the failure being tested must be the gate step: ${result.reason}`);
 
   const state = join(home, ".local/state/agent-handoff");
-  const files = [join(state, "current.json"), join(state, "handoff.log"), ...readdirSync(join(state, "by-profile")).map((n) => join(state, "by-profile", n))];
+  const files = [join(state, "handoff.log"), ...readdirSync(join(state, "by-profile")).map((n) => join(state, "by-profile", n))];
   const everything = [out, ...files.map((f) => readFileSync(f, "utf8"))].join("\n");
   assert.doesNotMatch(everything, /\/h\/[0-9a-f-]{36}\//, "no /h/ link is minted any more");
   assert.ok(front.calls.some((call) => call.action === "open"), "the screen was opened: the failure is after it, as the test needs");
   assert.equal(everything.includes(front.bearer), false, "the profile's bearer, which opened the screen, is never kept");
   assert.equal(result.url, undefined, "the result carries no url");
-  assert.equal(JSON.parse(readFileSync(join(state, "current.json"), "utf8")).screen, null, "the terminal transition cleared the screen port");
+  assert.equal(JSON.parse(readFileSync(join(state, "by-profile/personal.json"), "utf8")).screen, null, "the terminal transition cleared the screen port");
   assert.equal(existsSync(join(state, "links")), false, "no link store is created");
 });
 
@@ -90,5 +90,5 @@ test("a tenant with the browser panel off is refused before anything is opened: 
   assert.equal(result.granted, false);
   assert.match(result.reason, /browser panel|pannello del browser/);
   assert.deepEqual(front.calls, [], "the browser's screen door was never asked");
-  assert.equal(existsSync(join(home, ".local/state/agent-handoff/current.json")), false, "no handoff record was written");
+  assert.equal(existsSync(join(home, ".local/state/agent-handoff/by-profile/personal.json")), false, "no handoff record was written");
 });
