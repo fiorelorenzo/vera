@@ -94,6 +94,25 @@ export function entityKey(name) {
 const compact = (name) => entityKey(name).replace(/ /g, "");
 const tokensOf = (name) => new Set(entityKey(name).split(" ").filter((t) => t.length >= 3));
 
+/** Names that say nothing of a subject, in English and Italian, as compact keys: what a model writes when it has no name to give. */
+const NO_NAMES = new Set(
+  [
+    "placeholder", "untitled", "unnamed", "no name", "unknown", "undefined", "null", "none", "empty", "to be defined", "tbd", "todo", "not a subject", "no subject",
+    "misc", "miscellaneous", "miscellanea", "general", "generic", "other", "others", "various", "mixed", "uncategorized", "uncategorised",
+    "theme", "new theme", "topic", "subject", "group", "category", "entity", "entities", "name", "theme name",
+    "segnaposto", "senza nome", "senza titolo", "sconosciuto", "nessuno", "vuoto", "da definire", "generale", "generico", "altro", "altri", "varie", "vario", "misto",
+    "tema", "nuovo tema", "argomento", "soggetto", "gruppo", "categoria", "nome",
+  ].map(compact),
+);
+/** A counter in place of a name: "Theme 3", "Group 12", "G4". */
+const COUNTED_NAME = /^(?:theme|topic|subject|group|category|placeholder|tema|argomento|gruppo|categoria|g)\d+$/;
+
+/** Whether a name can be a theme's: it has letters or digits, and says something of the subject. A placeholder shared by every unnamed group would gather them all into one theme. */
+export function namesASubject(name) {
+  const key = compact(name);
+  return key !== "" && !NO_NAMES.has(key) && !COUNTED_NAME.test(key);
+}
+
 const timeOf = (value) => {
   const ms = Date.parse(value ?? "");
   return Number.isNaN(ms) ? null : ms;
@@ -189,16 +208,16 @@ function addAliases(theme, names, limits) {
   for (const raw of names) {
     const name = String(raw ?? "").trim().slice(0, limits.maxNameChars);
     const key = compact(name);
-    if (!key || have.has(key) || theme.aliases.length >= limits.maxAliases) continue;
+    if (!namesASubject(name) || have.has(key) || theme.aliases.length >= limits.maxAliases) continue;
     have.add(key);
     theme.aliases.push(name);
   }
 }
 
-/** A new name for a theme: its id stays, and the old name becomes an alias (the new one stops being one). Returns whether anything changed. */
+/** A new name for a theme: its id stays, and the old name becomes an alias (the new one stops being one). A name that says nothing is refused. Returns whether anything changed. */
 export function renameTheme(theme, name, { limits = THEME_LIMITS } = {}) {
   const next = String(name ?? "").trim().slice(0, limits.maxNameChars);
-  if (!next || next === theme.name) return false;
+  if (!namesASubject(next) || next === theme.name) return false;
   const sameSubject = compact(next) === compact(theme.name);
   const old = theme.name;
   theme.aliases = theme.aliases.filter((alias) => compact(alias) !== compact(next));
@@ -232,6 +251,23 @@ function mergeThemes(cat, ids, { name, when, limits }) {
   const renamed = name ? renameTheme(keep, name, { limits }) : false;
   keep.updatedAt = when;
   return { keep, removed: rest.length, renamed };
+}
+
+/**
+ * Themes an earlier run made under a name that says nothing are taken apart: their entities are free again, so this run places each where it belongs (an existing theme, or
+ * one of its own), and what it does not reach stays unthemed until the next. A client holding the theme's id, or one merged into it, finds no theme.
+ */
+function dropNamelessThemes(cat) {
+  let dropped = 0;
+  for (const theme of sortedThemes(cat)) {
+    if (namesASubject(theme.name)) continue;
+    for (const [key, id] of Object.entries(cat.entities)) if (id === theme.id) delete cat.entities[key];
+    for (const [from, to] of Object.entries(cat.merged)) if (to === theme.id) delete cat.merged[from];
+    for (const pair of Object.keys(cat.distinct)) if (pair.split("|").includes(theme.id)) delete cat.distinct[pair];
+    delete cat.themes[theme.id];
+    dropped += 1;
+  }
+  return dropped;
 }
 
 /** Themes whose canonical name is another's name or alias are one subject: merged without asking. */
@@ -685,7 +721,7 @@ export async function mapThemes({ bank, memories, callModel, store, now = Date.n
   const cat = store.read(bank) ?? newCatalogue(bank);
   const graph = buildGraph(memories, limits);
   const when = () => new Date(now()).toISOString();
-  const counts = { themes: 0, themesCreated: 0, themesMerged: 0, themesRenamed: 0, themeEntities: 0, themeMemories: 0, memoriesUnthemed: 0, themesPending: 0, themeModelCalls: 0, kindsAssigned: 0, kindsPending: 0, kindModelCalls: 0, kindsBackfill: false };
+  const counts = { themes: 0, themesCreated: 0, themesMerged: 0, themesRenamed: 0, themesDropped: 0, themeEntities: 0, themeMemories: 0, memoriesUnthemed: 0, themesPending: 0, themeModelCalls: 0, kindsAssigned: 0, kindsPending: 0, kindModelCalls: 0, kindsBackfill: false };
   const failures = [];
   const ask = async (request) => {
     counts.themeModelCalls += 1;
@@ -696,6 +732,7 @@ export async function mapThemes({ bank, memories, callModel, store, now = Date.n
     store.write(bank, cat);
   };
 
+  counts.themesDropped = dropNamelessThemes(cat);
   attachEntities(cat, graph, limits);
   mergeSameNames(cat, { when: when(), limits }, counts);
 
@@ -728,7 +765,8 @@ export async function mapThemes({ bank, memories, callModel, store, now = Date.n
       const variants = group.entities.slice(0, 3).map((e) => graph.display(e.key));
       const aliases = Array.isArray(p.aliases) ? p.aliases : [];
       const chosen = typeof p.theme === "string" && shown.has(p.theme) ? cat.themes[resolveTheme(cat, p.theme)] : null;
-      const name = typeof p.name === "string" ? p.name.trim() : "";
+      // A name that says nothing is no answer: the group stays pending and the next run asks again.
+      const name = typeof p.name === "string" && namesASubject(p.name) ? p.name.trim() : "";
       let theme = null;
       if (p.notASubject === true) {
         for (const key of keys) cat.ignored[key] = when();

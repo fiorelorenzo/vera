@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cleanBank } from "./cleanup.mjs";
 import { startGate } from "./gate.mjs";
-import { KIND_TOOL, KINDS_VERSION, PLACE_TOOL, THEME_LIMITS, THEME_MERGE_TOOL, createThemeStore, entityKey, mapThemes, mapThemesOffThread, renameTheme } from "./themes.mjs";
+import { KIND_TOOL, KINDS_VERSION, PLACE_TOOL, THEME_LIMITS, THEME_MERGE_TOOL, createThemeStore, entityKey, mapThemes, mapThemesOffThread, namesASubject, renameTheme } from "./themes.mjs";
 
 const NOW = Date.parse("2026-12-01T12:00:00Z");
 const DAY = 86_400_000;
@@ -197,6 +197,53 @@ test("a theme the model names the way an existing one is named joins it: a name 
     assert.equal(store.catalogue("sam").themes.length, 1);
     assert.equal(done.counts.themesCreated, 1);
     assert.equal(store.catalogue("sam").themes[0].memories, 6);
+  });
+});
+
+test("a name that says nothing is no theme's name: a model answering a placeholder makes no theme, and the groups wait for the next run", async () => {
+  await withStore(async (store) => {
+    const lazy = async (request) => {
+      const text = request.messages[0].content;
+      const placements = [...text.matchAll(/^(G\d+): /gm)].map((m, i) => ({ group: m[1], name: ["placeholder", "Miscellaneous", "Theme 3", "Altro", " - "][i % 5], aliases: ["General"] }));
+      return { stopReason: "tool_use", content: [{ type: "tool_use", name: request.toolChoice, input: request.toolChoice === PLACE_TOOL.name ? { placements } : request.toolChoice === KIND_TOOL.name ? { kinds: [] } : { merges: [] } }] };
+    };
+    const list = archive();
+    const first = await mapThemes({ bank: "sam", memories: list, callModel: lazy, store, now: () => NOW });
+    assert.deepEqual(store.catalogue("sam").themes, []);
+    assert.ok(first.counts.themesPending > 0);
+    const second = await mapThemes({ bank: "sam", memories: list, callModel: memoryModelDouble().callModel, store, now: () => NOW });
+    assert.deepEqual(store.catalogue("sam").themes.map((t) => t.name).sort(), ["Initech", "Initech blog", "Pitchbox", "Seaview"]);
+    assert.equal(second.counts.themesPending, 0);
+  });
+  for (const name of ["Seaview", "Group Therapy", "General Electric", "Altro Mondo Tours", "G7", "Tema Festival"]) assert.equal(namesASubject(name), name !== "G7", name);
+});
+
+test("a theme an earlier run called placeholder is taken apart: its entities go to the themes of their subjects, and nothing points at it any more", async () => {
+  await withStore(async (store) => {
+    const list = archive();
+    const run = () => mapThemes({ bank: "sam", memories: list, callModel: memoryModelDouble().callModel, store, now: () => NOW });
+    await run();
+    // Every theme but one gathered under a placeholder, the way one bad answer left an archive.
+    const cat = store.read("sam");
+    const [bin, ...rest] = Object.values(cat.themes).sort((a, b) => a.seq - b.seq);
+    const keep = rest.pop();
+    bin.name = "placeholder";
+    bin.aliases = [];
+    for (const theme of rest) {
+      for (const [key, id] of Object.entries(cat.entities)) if (id === theme.id) cat.entities[key] = bin.id;
+      cat.merged[theme.id] = bin.id;
+      delete cat.themes[theme.id];
+    }
+    store.write("sam", cat);
+
+    const { counts } = await run();
+    const after = store.catalogue("sam");
+    assert.equal(counts.themesDropped, 1);
+    assert.deepEqual(after.themes.map((t) => t.name).sort(), ["Initech", "Initech blog", "Pitchbox", "Seaview"]);
+    assert.ok(after.themes.some((t) => t.id === keep.id), "a theme with a real name keeps its id");
+    assert.ok(Object.values(after.merged).every((id) => after.themes.some((t) => t.id === id)), "no redirect leads to the theme that went");
+    assert.ok(Object.values(store.members("sam").memories).every((id) => id !== bin.id));
+    assert.equal((await run()).counts.themesDropped, 0);
   });
 });
 
