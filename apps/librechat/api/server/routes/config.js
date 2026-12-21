@@ -52,6 +52,7 @@ const {
   adminRoleName,
   shareExpiryDays,
 } = require('~/server/services/tenantAccess');
+const { limitsFromEnv } = require('~/server/services/tenantGuests');
 const { modelChoicesOf, modelLabelsOf } = require('~/server/services/tenantModel');
 const { isMemoryBrowserConfigured } = require('~/server/services/memoryBrowser');
 const { isArtifactsConfigured } = require('~/server/services/publishedArtifacts');
@@ -472,6 +473,13 @@ router.get('/', async function (req, res) {
        * sync has written the head's SHARED_LINKS bits. Every route that makes a link answers 403 without it.
        */
       canShareChats: canShareChats(req.user),
+      /**
+       * TENANT-ONLY: whether this person may invite a guest from outside (the `sharing.guests` capability) and the installation's limits, so a share dialog offers
+       * it only to them. Every route that makes a guest answers 403 without the capability.
+       */
+      ...(tenantActive() && req.user != null && can(req.user, 'sharing.guests')
+        ? { guestInvites: limitsFromEnv() }
+        : {}),
       /** TENANT-ONLY: what the tenant file calls the administrators' role, for the share dialog (`ADMIN` is the head's name for it). */
       ...(tenantActive() && adminRoleName() != null
         ? { sharedLinksAdminRoleName: adminRoleName() }

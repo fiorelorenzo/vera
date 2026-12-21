@@ -36,6 +36,8 @@ export interface ShareFileAuthDependencies {
   warn: (message: string, detail?: string) => void;
   enrollmentRequired?: typeof isTwoFactorEnrollmentRequired;
   tokenRetired?: typeof isTokenRetired;
+  /** TENANT-ONLY. Whether this person's access is over (an administrator ended it, or a guest's days ran out): such a viewer is anonymous. */
+  accessEnded?: (user: ShareUser) => boolean;
   enabled?: typeof isEnabled;
 }
 
@@ -127,6 +129,10 @@ export function createOptionalShareFileAuth(deps: ShareFileAuthDependencies) {
         (deps.tokenRetired ?? isTokenRetired)(verified, user)
       ) {
         clearCookies(res, user);
+        next();
+        return;
+      }
+      if (deps.accessEnded?.(user)) {
         next();
         return;
       }

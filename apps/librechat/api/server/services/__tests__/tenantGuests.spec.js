@@ -1,0 +1,523 @@
+const mongoose = require('mongoose');
+const { MongoMemoryServer } = require('mongodb-memory-server');
+const { createModels } = require('@librechat/data-schemas');
+const { createInvites } = require('../tenantInvites');
+const { createGuests, guestModel, limitsFromEnv } = require('../tenantGuests');
+const { isAccessEnded } = require('../accessEnded');
+
+/** Built at run time: a literal that looks like a password is what the secrets scan exists to refuse. */
+const PASSWORD = `guest-${'q'.repeat(10)}`;
+const DAY = 24 * 60 * 60 * 1000;
+
+const ACCESS = {
+  owner: 'owner@example.com',
+  agents: 'central',
+  member: { grants: [], voices: ['*'], connectors: ['*'] },
+  roles: [
+    {
+      name: 'Administrators',
+      admin: true,
+      members: ['boss@example.com'],
+      grants: [],
+      voices: ['*'],
+    },
+    {
+      name: 'Hosts',
+      members: ['hana@example.com'],
+      grants: ['sharing', 'sharing.guests'],
+      voices: ['*'],
+    },
+    { name: 'Sharers', members: ['sam@example.com'], grants: ['sharing'], voices: ['*'] },
+    { name: 'Managers', members: ['pat@example.com'], grants: ['users.manage'], voices: ['*'] },
+    {
+      name: 'Hosts too',
+      members: ['hugo@example.com'],
+      grants: ['sharing', 'sharing.guests'],
+      voices: ['*'],
+    },
+  ],
+};
+
+const as = (email) => ({ id: `id-${email}`, email });
+
+describe('guests from outside the installation', () => {
+  let server;
+  let User;
+  let Session;
+  let Token;
+  let Guest;
+  let clock;
+  let invites;
+  let guests;
+  let removeGrants;
+  let domains;
+  const ENV = { ...process.env };
+
+  beforeAll(async () => {
+    server = await MongoMemoryServer.create();
+    await mongoose.connect(server.getUri());
+    ({ User, Session, Token } = createModels(mongoose));
+    Guest = guestModel();
+  });
+
+  afterAll(async () => {
+    process.env = ENV;
+    await mongoose.disconnect();
+    await server.stop();
+  });
+
+  const build = (limits = { days: 30, maxDays: 90, perPerson: 10 }) => {
+    removeGrants = jest.fn(async () => undefined);
+    invites = createInvites({
+      Token,
+      User,
+      createUser: (data) => User.create(data),
+      roleExists: async () => true,
+      deleteAllUserSessions: ({ userId }) => Session.deleteMany({ user: userId }),
+      now: () => clock,
+    });
+    guests = createGuests({
+      Guest,
+      User,
+      createUser: (data) => User.create(data),
+      updateUser: (userId, update) => User.updateOne({ _id: userId }, { $set: update }),
+      mintLink: (args) => invites.mintGuest(args),
+      forgetLinks: (email) => invites.forget(email),
+      retire: async (userId) => {
+        await Session.deleteMany({ user: userId });
+      },
+      removeGrants,
+      deleteAccount: (userId) => User.deleteOne({ _id: userId, role: 'GUEST' }),
+      allowedDomains: async () => domains,
+      limits: () => limits,
+      now: () => clock,
+    });
+  };
+
+  beforeEach(async () => {
+    // company sign-in: no password form for the people of the installation, and a guest still has one
+    process.env = { ...ENV, TENANT_ACCESS: JSON.stringify(ACCESS), ALLOW_EMAIL_LOGIN: 'false' };
+    await Promise.all([User, Session, Token, Guest].map((model) => model.deleteMany({})));
+    clock = Date.now();
+    domains = [];
+    build();
+  });
+
+  const invite = (email, extra = {}, who = 'hana@example.com') =>
+    guests.invite({ actor: as(who), email, ...extra });
+  const accountOf = (email) => User.findOne({ email }).select('+password').lean();
+
+  describe('inviting one', () => {
+    it('makes a GUEST account that ends on its date, a record of who invited it, and a link that sets its password', async () => {
+      const made = await invite('Gwen@Outside.test', { days: 1, scope: ['chats'] });
+      expect(made).toMatchObject({ ok: true, existing: false });
+      expect(made.guest).toMatchObject({ email: 'gwen@outside.test', scope: ['chats'] });
+
+      const account = await accountOf('gwen@outside.test');
+      expect(account).toMatchObject({ role: 'GUEST', provider: 'local', emailVerified: true });
+      expect(account.password).toBeUndefined();
+      expect(new Date(account.guestExpiresAt).getTime()).toBe(clock + DAY);
+      const record = await Guest.findOne({ email: 'gwen@outside.test' }).lean();
+      expect(record).toMatchObject({
+        userId: String(account._id),
+        inviterId: 'id-hana@example.com',
+        inviterEmail: 'hana@example.com',
+        scope: ['chats'],
+        days: 1,
+        endedAt: null,
+        swept: false,
+      });
+
+      // the page behind the link says so, and the link sets the password even where company sign-in turned passwords off
+      expect(await invites.inspect(made.token)).toMatchObject({
+        ok: true,
+        kind: 'guest',
+        email: 'gwen@outside.test',
+        passwords: true,
+      });
+      const used = await invites.redeem({ token: made.token, password: PASSWORD });
+      expect(used).toMatchObject({ ok: true, kind: 'guest', email: 'gwen@outside.test' });
+      expect((await accountOf('gwen@outside.test')).password).toEqual(expect.any(String));
+      // used: gone (company sign-in has no password door for anyone else, so the answer is the one for a link that does not work)
+      expect((await invites.redeem({ token: made.token, password: PASSWORD })).ok).toBe(false);
+    });
+
+    it('lasts 30 days unless the inviter picks another length, and never more than the longest', async () => {
+      const made = await invite('a@outside.test');
+      expect(made.ok).toBe(true);
+      expect(new Date(made.guest.expiresAt).getTime()).toBe(clock + 30 * DAY);
+      expect(made.guest.scope).toEqual(['chats', 'artifacts']);
+      for (const days of [0, -1, 91, 1.5, '3', Number.NaN]) {
+        expect(await invite(`b${String(days)}@outside.test`, { days })).toMatchObject({
+          ok: false,
+          status: 400,
+          code: 'bad_days',
+        });
+      }
+      expect((await invite('c@outside.test', { days: 90 })).ok).toBe(true);
+      expect(await invite('d@outside.test', { scope: ['mail'] })).toMatchObject({
+        ok: false,
+        code: 'bad_scope',
+      });
+      expect(await invite('not an address')).toMatchObject({ ok: false, code: 'bad_email' });
+    });
+
+    it('is for administrators and the roles given the capability, and for no one else', async () => {
+      for (const who of ['boss@example.com', 'owner@example.com', 'hana@example.com']) {
+        expect((await invite(`${who.split('@')[0]}@outside.test`, {}, who)).ok).toBe(true);
+      }
+      // sharing chats is not inviting guests, and neither is managing people, and a person in no role holds nothing
+      for (const who of ['sam@example.com', 'pat@example.com', 'rando@example.com']) {
+        expect(await invite('x@outside.test', {}, who)).toMatchObject({
+          ok: false,
+          status: 403,
+          code: 'forbidden',
+        });
+      }
+      expect(await Guest.countDocuments({ email: 'x@outside.test' })).toBe(0);
+    });
+
+    it('is not made for an address the installation knows, and says the same thing for each', async () => {
+      await User.create({
+        email: 'someone@elsewhere.test',
+        provider: 'openid',
+        role: 'USER',
+        username: 'someone',
+        name: 'Someone',
+      });
+      const first = await invite('gwen@outside.test');
+      expect(first.ok).toBe(true);
+      const answers = [];
+      // a person of the roster, the owner, an account of anyone, and another person's active guest
+      for (const email of ['sam@example.com', 'owner@example.com', 'someone@elsewhere.test']) {
+        answers.push(await invite(email));
+      }
+      answers.push(await invite('gwen@outside.test', {}, 'hugo@example.com'));
+      for (const answer of answers) {
+        expect(answer).toEqual({ ok: false, status: 409, code: 'has_account' });
+      }
+    });
+
+    it("adds to what one's own active guest was shared and makes no second link or account", async () => {
+      const first = await invite('gwen@outside.test', { scope: ['chats'] });
+      const again = await invite('gwen@outside.test', { scope: ['artifacts'] });
+      expect(again).toMatchObject({ ok: true, existing: true, token: null });
+      expect(again.guest.scope.sort()).toEqual(['artifacts', 'chats']);
+      expect(await User.countDocuments({ email: 'gwen@outside.test' })).toBe(1);
+      expect(again.guest.id).toBe(first.guest.id);
+    });
+
+    it('is not made for an address of the company’s own domain, which joins by company sign-in and would find a local account in its way', async () => {
+      domains = ['Example.com'];
+      expect(await invite('newcomer@example.com')).toMatchObject({
+        ok: false,
+        status: 409,
+        code: 'company_address',
+      });
+      expect(await User.countDocuments({ email: 'newcomer@example.com' })).toBe(0);
+      expect((await invite('gwen@outside.test')).ok).toBe(true);
+      domains = [];
+      expect((await invite('newcomer@example.com')).ok).toBe(true);
+    });
+
+    it('stops at the number of guests a person may have, and an ended or run-out guest does not count', async () => {
+      build({ days: 30, maxDays: 90, perPerson: 2 });
+      const one = await invite('one@outside.test', { days: 1 });
+      expect((await invite('two@outside.test')).ok).toBe(true);
+      expect(await invite('three@outside.test')).toMatchObject({
+        ok: false,
+        status: 409,
+        code: 'limit',
+        limit: 2,
+      });
+      // someone else's guests are theirs
+      expect((await invite('four@outside.test', {}, 'hugo@example.com')).ok).toBe(true);
+      clock += 2 * DAY; // the first one ran out
+      expect((await invite('three@outside.test')).ok).toBe(true);
+      expect(await invite('five@outside.test')).toMatchObject({ code: 'limit' });
+      await guests.end({ actor: as('hana@example.com'), userId: one.guest.id });
+      expect((await invite('five@outside.test')).code).toBe('limit');
+    });
+  });
+
+  describe('what a guest is named for', () => {
+    it("lets a person name only their own active guests, notes what was shared, and refuses another person's, an ended one and a person without the capability", async () => {
+      const mine = await invite('gwen@outside.test', { scope: ['chats'] });
+      const theirs = await invite('gus@outside.test', {}, 'hugo@example.com');
+      const hana = as('hana@example.com');
+      expect(
+        await guests.claimForShare({ inviter: hana, ids: [mine.guest.id], kind: 'artifacts' }),
+      ).toBe(true);
+      expect((await Guest.findOne({ email: 'gwen@outside.test' }).lean()).scope.sort()).toEqual([
+        'artifacts',
+        'chats',
+      ]);
+      expect(
+        await guests.claimForShare({
+          inviter: hana,
+          ids: [mine.guest.id, theirs.guest.id],
+          kind: 'chats',
+        }),
+      ).toBe(false);
+      expect(
+        await guests.claimForShare({
+          inviter: hana,
+          ids: [String(new mongoose.Types.ObjectId())],
+          kind: 'chats',
+        }),
+      ).toBe(false);
+      expect(
+        await guests.claimForShare({
+          inviter: as('sam@example.com'),
+          ids: [mine.guest.id],
+          kind: 'chats',
+        }),
+      ).toBe(false);
+      expect(await guests.claimForShare({ inviter: hana, ids: [], kind: 'chats' })).toBe(true);
+      clock += 31 * DAY;
+      expect(
+        await guests.claimForShare({ inviter: hana, ids: [mine.guest.id], kind: 'chats' }),
+      ).toBe(false);
+    });
+
+    it("lists only the asker's own active guests, soonest to end first, with the limits", async () => {
+      await invite('later@outside.test', { days: 10 });
+      await invite('sooner@outside.test', { days: 2 });
+      await invite('other@outside.test', {}, 'hugo@example.com');
+      const listed = await guests.list(as('hana@example.com'));
+      expect(listed.guests.map((g) => g.email)).toEqual([
+        'sooner@outside.test',
+        'later@outside.test',
+      ]);
+      expect(listed.limits).toEqual({ days: 30, maxDays: 90, perPerson: 10 });
+      clock += 3 * DAY;
+      expect((await guests.list(as('hana@example.com'))).guests.map((g) => g.email)).toEqual([
+        'later@outside.test',
+      ]);
+    });
+  });
+
+  describe('when its day is over', () => {
+    it('is refused from the first moment, with no sweep, at sign-in and on each request', async () => {
+      const made = await invite('gwen@outside.test', { days: 1 });
+      await invites.redeem({ token: made.token, password: PASSWORD });
+      const account = await accountOf('gwen@outside.test');
+      expect(isAccessEnded(account, clock + DAY - 1)).toBe(false);
+      expect(isAccessEnded(account, clock + DAY)).toBe(true);
+      expect(isAccessEnded({ ...account, guestExpiresAt: null }, clock + 400 * DAY)).toBe(false);
+    });
+
+    it('stops its link, and a link made for a day cannot outlive it', async () => {
+      const made = await invite('gwen@outside.test', { days: 1 });
+      expect(new Date(made.linkExpiresAt).getTime()).toBe(clock + DAY);
+      clock += DAY + 1;
+      expect(await invites.inspect(made.token)).toMatchObject({ ok: false, status: 404 });
+      expect((await invites.redeem({ token: made.token, password: PASSWORD })).ok).toBe(false);
+      expect(await Token.countDocuments({ email: 'gwen@outside.test' })).toBe(1);
+    });
+
+    it('is ended by the sweep: the account marked, its sessions and grants gone, its link gone, and nothing done twice', async () => {
+      const made = await invite('gwen@outside.test', { days: 1 });
+      const other = await invite('gus@outside.test', { days: 30 });
+      const account = await accountOf('gwen@outside.test');
+      await Session.create({
+        user: account._id,
+        expiration: new Date(clock + 7 * DAY),
+        refreshTokenHash: 'h1',
+      });
+      await Session.create({
+        user: account._id,
+        expiration: new Date(clock + 7 * DAY),
+        refreshTokenHash: 'h2',
+      });
+      const otherAccount = await accountOf('gus@outside.test');
+      await Session.create({
+        user: otherAccount._id,
+        expiration: new Date(clock + 7 * DAY),
+        refreshTokenHash: 'h3',
+      });
+
+      expect(await guests.sweep()).toEqual({ ended: 0, failed: 0 });
+      clock += DAY + 60 * 1000;
+      expect(await guests.sweep()).toEqual({ ended: 1, failed: 0 });
+
+      /* the account is gone with what it held, so the address is free again */
+      expect(await accountOf('gwen@outside.test')).toBeNull();
+      expect(await Session.countDocuments({ user: account._id })).toBe(0);
+      expect(await Session.countDocuments({ user: otherAccount._id })).toBe(1);
+      expect(removeGrants).toHaveBeenCalledTimes(1);
+      expect(removeGrants).toHaveBeenCalledWith(String(account._id));
+      expect(await Token.countDocuments({ email: 'gwen@outside.test' })).toBe(0);
+      expect(await Guest.findOne({ email: 'gwen@outside.test' }).lean()).toMatchObject({
+        swept: true,
+        endedBy: 'expiry',
+      });
+      expect(await Guest.findOne({ email: 'gus@outside.test' }).lean()).toMatchObject({
+        swept: false,
+        endedAt: null,
+      });
+      expect(made.ok && other.ok).toBe(true);
+
+      expect(await guests.sweep()).toEqual({ ended: 0, failed: 0 });
+      expect(removeGrants).toHaveBeenCalledTimes(1);
+    });
+
+    it('is finished by the next sweep when a step failed, and the account stays locked out and is kept until nothing is left', async () => {
+      await invite('gwen@outside.test', { days: 1 });
+      clock += DAY + 1;
+      removeGrants.mockRejectedValueOnce(new Error('database busy'));
+      expect(await guests.sweep()).toEqual({ ended: 0, failed: 1 });
+      expect((await accountOf('gwen@outside.test')).accessEndedAt).toBeTruthy();
+      expect(await Guest.findOne({ email: 'gwen@outside.test' }).lean()).toMatchObject({
+        swept: false,
+      });
+      expect(await guests.sweep()).toEqual({ ended: 1, failed: 0 });
+      expect(removeGrants).toHaveBeenCalledTimes(2);
+      expect(await accountOf('gwen@outside.test')).toBeNull();
+    });
+
+    it('never touches a member that was once a guest: a stale record is closed, whoever asks and however the sweep got there', async () => {
+      const made = await invite('gwen@outside.test', { days: 1 });
+      const account = await accountOf('gwen@outside.test');
+      // taken on as a member since (an invite lifts the guest's date and changes its role)
+      await User.updateOne(
+        { _id: account._id },
+        { $set: { role: 'USER' }, $unset: { guestExpiresAt: '' } },
+      );
+      await Session.create({
+        user: account._id,
+        expiration: new Date(clock + DAY),
+        refreshTokenHash: 'h1',
+      });
+      expect(await guests.end({ actor: as('hana@example.com'), userId: made.guest.id })).toEqual({
+        ok: false,
+        status: 404,
+        code: 'not_found',
+      });
+      clock += 2 * DAY;
+      expect(await guests.sweep()).toEqual({ ended: 0, failed: 0 });
+      const member = await accountOf('gwen@outside.test');
+      expect(member).toMatchObject({ role: 'USER' });
+      expect(member.accessEndedAt).toBeFalsy();
+      expect(await Session.countDocuments({ user: account._id })).toBe(1);
+      expect(removeGrants).not.toHaveBeenCalled();
+      expect(await Guest.findOne({ email: 'gwen@outside.test' }).lean()).toMatchObject({
+        swept: true,
+      });
+    });
+  });
+
+  describe('ending one early', () => {
+    it("is for the inviter and for an administrator who manages people, and another person's guest is not found", async () => {
+      const made = await invite('gwen@outside.test');
+      const account = await accountOf('gwen@outside.test');
+      await Session.create({
+        user: account._id,
+        expiration: new Date(clock + DAY),
+        refreshTokenHash: 'h1',
+      });
+      expect(await guests.end({ actor: as('hugo@example.com'), userId: made.guest.id })).toEqual({
+        ok: false,
+        status: 404,
+        code: 'not_found',
+      });
+      expect(
+        await guests.end({ actor: as('sam@example.com'), userId: made.guest.id }),
+      ).toMatchObject({ ok: false, status: 404 });
+      expect((await accountOf('gwen@outside.test')).accessEndedAt).toBeFalsy();
+
+      removeGrants.mockClear();
+      expect(await guests.end({ actor: as('hana@example.com'), userId: made.guest.id })).toEqual({
+        ok: true,
+        failures: [],
+      });
+      expect(await accountOf('gwen@outside.test')).toBeNull();
+      expect(removeGrants).toHaveBeenCalledWith(String(account._id));
+      expect(await Session.countDocuments({ user: account._id })).toBe(0);
+      expect((await guests.list(as('hana@example.com'))).guests).toEqual([]);
+
+      const second = await invite('gus@outside.test');
+      expect((await guests.end({ actor: as('pat@example.com'), userId: second.guest.id })).ok).toBe(
+        true,
+      );
+    });
+
+    it('can be undone only by inviting again, which makes a new account: nothing of the earlier one comes back, and a pending ending is finished first', async () => {
+      const first = await invite('gwen@outside.test', { days: 1 });
+      await invites.redeem({ token: first.token, password: PASSWORD });
+      await guests.end({ actor: as('hana@example.com'), userId: first.guest.id });
+      const again = await invite('gwen@outside.test', { days: 5 }, 'hugo@example.com');
+      expect(again).toMatchObject({ ok: true, existing: false });
+      expect(again.guest.id).not.toBe(first.guest.id);
+      const account = await accountOf('gwen@outside.test');
+      expect(String(account._id)).toBe(again.guest.id);
+      expect(account.accessEndedAt).toBeFalsy();
+      expect(account.password).toBeUndefined();
+      expect(isAccessEnded(account, clock + DAY + 1)).toBe(false);
+      expect(await Guest.findOne({ email: 'gwen@outside.test' }).lean()).toMatchObject({
+        userId: again.guest.id,
+        inviterId: 'id-hugo@example.com',
+        days: 5,
+        endedAt: null,
+        swept: false,
+      });
+      expect(await invites.redeem({ token: again.token, password: PASSWORD })).toMatchObject({
+        ok: true,
+        kind: 'guest',
+      });
+
+      // a guest whose days just ran out, with the sweep not yet come: inviting again ends the old one first (grants, sessions) before the new account exists
+      const third = await invite('gus@outside.test', { days: 1 });
+      const old = await accountOf('gus@outside.test');
+      await Session.create({
+        user: old._id,
+        expiration: new Date(clock + DAY),
+        refreshTokenHash: 'h9',
+      });
+      clock += DAY + 1;
+      removeGrants.mockClear();
+      const renewed = await invite('gus@outside.test', { days: 2 }, 'hugo@example.com');
+      expect(renewed.ok).toBe(true);
+      expect(renewed.guest.id).not.toBe(third.guest.id);
+      expect(removeGrants).toHaveBeenCalledWith(third.guest.id);
+      expect(await Session.countDocuments({ user: old._id })).toBe(0);
+      expect(await User.countDocuments({ email: 'gus@outside.test' })).toBe(1);
+    });
+
+    it('is not made again while the old ending cannot be finished: the address answers busy and the old account stays locked out', async () => {
+      const first = await invite('gwen@outside.test', { days: 1 });
+      clock += DAY + 1;
+      removeGrants.mockRejectedValueOnce(new Error('database busy'));
+      expect(await invite('gwen@outside.test', {}, 'hugo@example.com')).toMatchObject({
+        ok: false,
+        status: 503,
+        code: 'ending',
+      });
+      const stuck = await accountOf('gwen@outside.test');
+      expect(String(stuck._id)).toBe(first.guest.id);
+      expect(isAccessEnded(stuck, clock)).toBe(true);
+      expect((await invite('gwen@outside.test', {}, 'hugo@example.com')).ok).toBe(true);
+    });
+  });
+
+  describe("the installation's limits", () => {
+    it('are 30 days, at most 90 and 10 per person, and read what the tenant file rendered', () => {
+      expect(limitsFromEnv({})).toEqual({ days: 30, maxDays: 90, perPerson: 10 });
+      expect(
+        limitsFromEnv({
+          TENANT_GUEST_DAYS: '7',
+          TENANT_GUEST_MAX_DAYS: '14',
+          TENANT_GUESTS_PER_PERSON: '3',
+        }),
+      ).toEqual({ days: 7, maxDays: 14, perPerson: 3 });
+      expect(limitsFromEnv({ TENANT_GUEST_DAYS: '60', TENANT_GUEST_MAX_DAYS: '14' }).days).toBe(14);
+      expect(
+        limitsFromEnv({
+          TENANT_GUEST_DAYS: 'x',
+          TENANT_GUEST_MAX_DAYS: '0',
+          TENANT_GUESTS_PER_PERSON: '-2',
+        }),
+      ).toEqual({ days: 30, maxDays: 90, perPerson: 10 });
+    });
+  });
+});

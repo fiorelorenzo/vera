@@ -103,7 +103,7 @@ describe('role name validation', () => {
 });
 
 describe('capabilities', () => {
-  it('names the eleven in the order a person reads them, each with a name and a help key', () => {
+  it('names the twelve in the order a person reads them, each with a name and a help key', () => {
     expect(CAPABILITIES).toEqual([
       'settings.read',
       'settings.write',
@@ -116,6 +116,7 @@ describe('capabilities', () => {
       'browsers.add',
       'secrets.write',
       'sharing',
+      'sharing.guests',
     ]);
     expect(CAPABILITIES.map((c) => capKey(c))).toEqual([
       'com_tenant_settings_cap_settings_read',
@@ -129,6 +130,7 @@ describe('capabilities', () => {
       'com_tenant_settings_cap_browsers_add',
       'com_tenant_settings_cap_secrets_write',
       'com_tenant_settings_cap_sharing',
+      'com_tenant_settings_cap_sharing_guests',
     ]);
     expect(capKey('users.manage', '_help')).toBe('com_tenant_settings_cap_users_manage_help');
   });

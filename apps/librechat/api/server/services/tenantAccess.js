@@ -38,6 +38,7 @@ const CAPABILITIES = Object.freeze([
   'browsers.add',
   'secrets.write',
   'sharing',
+  'sharing.guests',
 ]);
 /** What a grant holds besides itself (`IMPLIED` in `src/tenant/capabilities.mjs`). */
 const IMPLIED = Object.freeze({

@@ -59,6 +59,8 @@ export interface IUser extends Document {
   accessEndedAt?: Date | null;
   /** TENANT-ONLY. The id of the administrator who ended the access. */
   accessEndedBy?: string | null;
+  /** TENANT-ONLY. When a guest from outside the installation stops working; every sign-in and bearer is refused from then on. */
+  guestExpiresAt?: Date | null;
   /** SHA-256 hash of the one-time nonce that authorizes the backup-code acknowledgement step. */
   twoFactorAcknowledgementNonceHash?: string | null;
   /** SHA-256 hash of the one-time nonce that authorizes required-enrollment finalization. */

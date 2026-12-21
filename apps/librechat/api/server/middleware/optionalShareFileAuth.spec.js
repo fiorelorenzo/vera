@@ -71,6 +71,33 @@ describe('optionalShareFileAuth', () => {
     expect(mockFindSession).not.toHaveBeenCalled();
   });
 
+  it('treats a guest whose days ran out as anonymous, before any sweep has ended its session, and still serves one whose days stand', async () => {
+    mockVerify.mockReturnValue({ id: 'guest-1' });
+    mockFindSession.mockResolvedValue({ _id: 'session-1' });
+    const gone = { headers: { cookie: 'refreshToken=good.jwt' } };
+    mockGetUserById.mockResolvedValue({
+      _id: 'guest-1',
+      role: 'GUEST',
+      guestExpiresAt: new Date(Date.now() - 1000),
+    });
+    expect((await run(gone)).mock.calls).toHaveLength(1);
+    expect(gone.user).toBeUndefined();
+
+    const standing = { headers: { cookie: 'refreshToken=good.jwt' } };
+    mockGetUserById.mockResolvedValue({
+      _id: 'guest-1',
+      role: 'GUEST',
+      guestExpiresAt: new Date(Date.now() + 60_000),
+    });
+    await run(standing);
+    expect(standing.user).toMatchObject({ id: 'guest-1', role: 'GUEST' });
+
+    const ended = { headers: { cookie: 'refreshToken=good.jwt' } };
+    mockGetUserById.mockResolvedValue({ _id: 'guest-1', role: 'USER', accessEndedAt: new Date() });
+    await run(ended);
+    expect(ended.user).toBeUndefined();
+  });
+
   it('resolves the viewer from a valid refreshToken cookie with a live session', async () => {
     mockVerify.mockReturnValue({ id: 'viewer-1' });
     mockFindSession.mockResolvedValue({ _id: 'session-1' });

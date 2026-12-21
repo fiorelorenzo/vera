@@ -12,6 +12,9 @@ import { generatePassword, signIn } from "./admin.mjs";
 import { writeSecretFile } from "./secrets.mjs";
 import { BROWSER_UA, headSession, headSessionFile } from "../tenant/head-session.mjs";
 
+/** The head's built-in role of a guest from outside the installation (`SystemRoles.GUEST` of the fork). */
+const GUEST_ROLE = "GUEST";
+
 /** The head's container in the compose project. */
 export const HEAD_CONTAINER = "vera-librechat";
 export const SYNC_ACCOUNT_NAME = "Vera sync";
@@ -113,18 +116,19 @@ export async function inspectAccount({ container, docker, email }) {
 /**
  * The local (password) accounts of the head other than the sync account: with company sign-in the form is hidden but `ALLOW_EMAIL_LOGIN_OVERRIDE` leaves the password route open to
  * every account that has a password, whoever it was made for, with no provider, no domain rule and no offboarding at the provider. An installation that changed kind is half done
- * while any is left (`veractl auth link-accounts` ends them). Read over the head's admin API, as the sync account.
+ * while any is left (`veractl auth link-accounts` ends them). A guest (the head's `GUEST` role, docs/multi-user.md) is the one password account that stays: it is from outside
+ * the installation, has no provider account, and ends on its own date. Read over the head's admin API, as the sync account.
  *
  * @returns {Promise<string[]>} their emails
  */
 export async function leftoverLocalAccounts({ tenant, credentialDir, base, fetchImpl = fetch }) {
   const email = syncAccountEmail(tenant);
   const accounts = await listHeadAccounts({ credentialDir, base, expectEmail: email, fetchImpl });
-  return accounts.filter((user) => user.provider === "local" && user.email.toLowerCase() !== email).map((user) => user.email);
+  return accounts.filter((user) => user.provider === "local" && user.role !== GUEST_ROLE && user.email.toLowerCase() !== email).map((user) => user.email);
 }
 
 /**
- * Every account of the head, over its admin API, as the account the syncs sign in with (the login file in the credentials names it): `[{ id, email, provider }]`. With
+ * Every account of the head, over its admin API, as the account the syncs sign in with (the login file in the credentials names it): `[{ id, email, provider, role }]`. With
  * `expectEmail` the file must name that account, else this throws the same words as the callers that look for the sync account.
  *
  * @returns {Promise<Array<{ id: string, email: string, provider: string }>>}
@@ -139,7 +143,7 @@ export async function listHeadAccounts({ credentialDir, base, expectEmail, fetch
     const res = await fetchImpl(`${base}/api/admin/users?limit=100&offset=${offset}`, { headers: { authorization: `Bearer ${token}`, "user-agent": BROWSER_UA } });
     if (!res.ok) throw new Error(`listing the head's accounts answered ${res.status}`);
     const page = await res.json();
-    for (const user of page.users ?? []) accounts.push({ id: String(user.id ?? user._id ?? ""), email: String(user.email ?? ""), provider: String(user.provider ?? "") });
+    for (const user of page.users ?? []) accounts.push({ id: String(user.id ?? user._id ?? ""), email: String(user.email ?? ""), provider: String(user.provider ?? ""), role: String(user.role ?? "") });
     if ((page.users ?? []).length === 0 || offset + page.users.length >= page.total) break;
   }
   return accounts;

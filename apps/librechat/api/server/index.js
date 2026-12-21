@@ -519,6 +519,8 @@ const startServer = async () => {
   app.use('/api/convos', routes.convos);
   /** TENANT-ONLY: invite and reset links; two of its calls take no session, so it is mounted before the router below. */
   app.use('/api/tenant/invites', routes.tenantInvites);
+  /** TENANT-ONLY: a person's guests from outside the installation: invite one from a share dialog, list and end one's own. */
+  app.use('/api/tenant/guests', routes.tenantGuests);
   /** TENANT-ONLY: the out-of-band message channel for this deployment. */
   app.use('/api/tenant', routes.tenant);
   /** TENANT-ONLY: the live browser panel's stream, pictures and handoff (404 unless TENANT_BROWSER_PANEL). */
@@ -675,6 +677,8 @@ const startServer = async () => {
       }
       /** TENANT-ONLY: arms the quick prompts job where the tenant turned the feature on; never stops the head. */
       require('./services/quickPrompts').startQuickPromptsJob();
+      /** TENANT-ONLY: ends the guests whose days ran out (sessions, grants), once a minute; a request or a sign-in is refused from the first moment either way. */
+      require('./services/tenantGuests').startGuestSweep();
       serverReady = true;
       logger.info('Server readiness checks passing.');
     } catch (initErr) {

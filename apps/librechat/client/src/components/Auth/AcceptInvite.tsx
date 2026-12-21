@@ -5,16 +5,27 @@ import { apiBaseUrl, request } from 'librechat-data-provider';
 import { Alert, Button, Input, SecretInput } from '@librechat/client';
 import type { TLoginLayoutContext } from '~/common';
 import { useLocalize } from '~/hooks';
+import useLang from '~/hooks/useLang';
+import { formatDay } from '~/utils/format';
 
 /**
  * TENANT-ONLY (`docs/multi-user.md`, "Adding a person with a link"). The page behind an invite or reset link an administrator made:
  * `/invite#<token>`. The token is in the fragment, so it never reaches a server, a proxy or a referrer; the page reads it, asks
  * the head who the link is for, and posts the token with the password in a body. One page for both: an invite makes the account
  * (and signs the person in, landing them in the app), a reset changes the password and sends them to sign in. Under Google
- * sign-in there is no password: the page says who to sign in as and goes to Google.
+ * sign-in there is no password: the page says who to sign in as and goes to Google. A guest's link (`docs/multi-user.md`, "Guests") is the third kind: the person is from
+ * outside the installation, so there is no company sign-in for them whatever the installation uses: the page sets the password of the account the invitation made, says when
+ * it ends, and lands them on the guest page.
  */
 
-type Seen = { kind: 'invite' | 'reset'; email: string; role: string | null; passwords: boolean };
+type Seen = {
+  kind: 'invite' | 'reset' | 'guest';
+  email: string;
+  role: string | null;
+  passwords: boolean;
+  /** For a guest: the day it stops working. */
+  guestUntil?: string;
+};
 type Phase =
   | { name: 'checking' }
   | { name: 'invalid' }
@@ -24,6 +35,12 @@ type Form = { name: string; password: string; confirm_password: string };
 
 /** A full page load (the app reads the session cookie the head just set, and Google's sign-in is another site); a seam a test replaces. */
 export const navigation = { go: (to: string) => window.location.assign(to) };
+
+const SUBMIT_KEYS = {
+  invite: 'com_tenant_invite_submit_invite',
+  reset: 'com_tenant_invite_submit_reset',
+  guest: 'com_tenant_invite_submit_guest',
+} as const;
 
 const url = (path: string) => `${apiBaseUrl()}/api/tenant/invites${path}`;
 const statusOf = (error: unknown): number | undefined =>
@@ -38,6 +55,7 @@ const authSecretButtonClassName =
 
 export default function AcceptInvite() {
   const localize = useLocalize();
+  const lang = useLang();
   const navigate = useNavigate();
   const { setError, setHeaderText, startupConfig } = useOutletContext<TLoginLayoutContext>();
   const [phase, setPhase] = useState<Phase>({ name: 'checking' });
@@ -83,9 +101,13 @@ export default function AcceptInvite() {
       if (!passwords) {
         setHeaderText('com_tenant_invite_header_google');
       } else {
-        setHeaderText(
-          kind === 'reset' ? 'com_tenant_invite_header_reset' : 'com_tenant_invite_header',
-        );
+        if (kind === 'guest') {
+          setHeaderText('com_tenant_invite_header_guest');
+        } else {
+          setHeaderText(
+            kind === 'reset' ? 'com_tenant_invite_header_reset' : 'com_tenant_invite_header',
+          );
+        }
       }
     } else if (phase.name === 'reset-done') {
       setHeaderText('com_auth_reset_password_success');
@@ -107,9 +129,9 @@ export default function AcceptInvite() {
           setPhase({ name: 'reset-done' });
         } else if (result.signedIn) {
           const base = document.querySelector('base')?.getAttribute('href') || '/';
-          navigation.go(`${base}c/new`);
+          navigation.go(`${base}${result.kind === 'guest' ? 'guest' : 'c/new'}`);
         } else {
-          navigate('/login');
+          navigate(result.kind === 'guest' ? '/login/guest' : '/login');
         }
       } catch (error) {
         setError(
@@ -154,7 +176,7 @@ export default function AcceptInvite() {
     );
   }
 
-  const { kind, email, role, passwords } = phase.link;
+  const { kind, email, role, passwords, guestUntil } = phase.link;
 
   if (!passwords) {
     return (
@@ -175,7 +197,12 @@ export default function AcceptInvite() {
   }
 
   let intro: string;
-  if (kind === 'reset') {
+  if (kind === 'guest') {
+    intro = localize('com_tenant_invite_intro_guest', {
+      email,
+      date: guestUntil != null ? formatDay(guestUntil, lang) : '',
+    });
+  } else if (kind === 'reset') {
     intro = localize('com_tenant_invite_intro_reset', { email });
   } else if (role) {
     intro = localize('com_tenant_invite_intro_invite', { email, role });
@@ -274,9 +301,7 @@ export default function AcceptInvite() {
       </div>
       <div className="mt-6">
         <Button type="submit" loading={busy} variant="submit" className="h-12 w-full rounded-2xl">
-          {localize(
-            kind === 'reset' ? 'com_tenant_invite_submit_reset' : 'com_tenant_invite_submit_invite',
-          )}
+          {localize(SUBMIT_KEYS[kind])}
         </Button>
       </div>
     </form>

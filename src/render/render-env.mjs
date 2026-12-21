@@ -305,6 +305,9 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     groupMemoryUrl: groupMemoryBank(tenant)?.url ?? "",
     // Only read inside the `artifacts` block, which only renders with `features.artifacts`.
     shareExpiryDays: String(tenant.sharing?.expiryDays ?? 30),
+    guestDays: String(tenant.sharing?.guestDays ?? 30),
+    guestMaxDays: String(tenant.sharing?.guestMaxDays ?? 90),
+    guestsPerPerson: String(tenant.sharing?.guestsPerPerson ?? 10),
     // Only read inside the `fileStorage` blocks, which only render with `storage.files.kind: s3`.
     fileBucket: fileStorageOf(tenant)?.bucket ?? "",
     fileRegion: fileStorageOf(tenant)?.region ?? "",

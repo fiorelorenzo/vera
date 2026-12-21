@@ -12,6 +12,8 @@
  *   - The role is never an input. It is read from the rendered `TENANT_ACCESS` (the tenant file's `roles[].members`) by the
  *     address, when the link is made and again when it is used, and an invite is made only for an address a declared role lists,
  *     by someone who may give that role (`mayManagePerson`: `users.manage`, and nothing beyond what they hold themselves).
+ *   - A guest's link (`tenant_guest`, made by `tenantGuests.js` for an account it already created) sets the password of that account and signs it in, under every
+ *     sign-in kind: a guest is from outside the installation, so company sign-in and the roster do not apply to it, and it ends on its own date.
  *   - `email-only`: the link sets a password (an invite creates the account with the role's head role, and signs the person in; a
  *     reset changes the password and signs every session of that person out). `oidc` (company sign-in): passwords are off, a reset is refused,
  *     and an invite records the address as authorised, which lets that Google account in even where the install's allowed domain
@@ -27,6 +29,8 @@ const { logger } = require('@librechat/data-schemas');
 const { SystemRoles } = require('librechat-data-provider');
 const { isEnabled } = require('@librechat/api');
 const { liftAddress } = require('./endedAddresses');
+const { isAccessEnded } = require('./accessEnded');
+const { GUEST_ROLE } = require('./guestRole');
 const {
   tenantActive,
   tenantAccess,
@@ -39,6 +43,10 @@ const {
 /** `Token.type` of an invite and of a reset. */
 const TYPES = Object.freeze({ invite: 'tenant_invite', reset: 'tenant_reset' });
 const KINDS = Object.freeze(Object.keys(TYPES));
+/** `Token.type` of a guest's link: not in `TYPES`, so the People page's list of pending links never shows it. */
+const GUEST_TYPE = 'tenant_guest';
+/** Every type of link this file claims. */
+const CLAIMABLE_TYPES = Object.freeze([...Object.values(TYPES), GUEST_TYPE]);
 /** How long a link lives, in seconds: an invite is passed on by hand and may wait days, a reset is wanted at once. */
 const LIFETIME_SECONDS = Object.freeze({ invite: 7 * 24 * 60 * 60, reset: 24 * 60 * 60 });
 const PASSWORD_MIN = Math.max(parseInt(process.env.MIN_PASSWORD_LENGTH, 10) || 8, 8);
@@ -88,19 +96,53 @@ function createInvites(deps) {
     deps.updateUser ?? ((userId, update) => User.updateOne({ _id: userId }, { $set: update }));
 
   /** Adding a person again lifts the end of their access (`tenantEndAccess.js`); the account, its records and its id are the ones they had. */
-  const LIFT = Object.freeze({ accessEndedAt: null, accessEndedBy: null });
+  /** `guestExpiresAt` too: a former guest taken on as a member is not ended by the date it had as a guest. */
+  const LIFT = Object.freeze({ accessEndedAt: null, accessEndedBy: null, guestExpiresAt: null });
 
   /** The pending record for a token, or null: unknown, used and expired are one answer. */
   const claimable = (token) =>
     typeof token === 'string' && token.length >= 20 && token.length <= 200
       ? {
           token: hashOf(token),
-          type: { $in: Object.values(TYPES) },
+          type: { $in: CLAIMABLE_TYPES },
           expiresAt: { $gt: new Date(now()) },
         }
       : null;
 
-  const kindOf = (record) => (record.type === TYPES.reset ? 'reset' : 'invite');
+  const kindOf = (record) => {
+    if (record.type === GUEST_TYPE) {
+      return 'guest';
+    }
+    return record.type === TYPES.reset ? 'reset' : 'invite';
+  };
+
+  /** Whether a guest's link still means something: its account is a guest's and neither ended nor past its days. */
+  const liveGuest = (account) =>
+    account != null && account.role === GUEST_ROLE && !isAccessEnded(account, now());
+
+  /**
+   * Makes a guest's link for the account `userId` (`tenantGuests.js` made it). Any earlier link of the address stops working. The link lives a week or until the guest
+   * ends, whichever is first.
+   * @returns {Promise<{ token: string, expiresAt: Date }>}
+   */
+  async function mintGuest({ userId, email: rawEmail, guestExpiresAt, by }) {
+    const email = normalizeEmail(rawEmail);
+    const token = mintToken();
+    const expiresAt = new Date(
+      Math.min(now() + LIFETIME_SECONDS.invite * 1000, new Date(guestExpiresAt).getTime()),
+    );
+    await Token.deleteMany({ email, type: GUEST_TYPE });
+    await Token.create({
+      userId,
+      email,
+      type: GUEST_TYPE,
+      token: hashOf(token),
+      createdAt: new Date(now()),
+      expiresAt,
+      metadata: { role: GUEST_ROLE, by: String(by ?? '') },
+    });
+    return { token, expiresAt };
+  }
 
   /** The head's own role name for a declared role: the administrators' is `ADMIN`; a custom one only once `sync-roles` made it. */
   async function headRoleOf(role) {
@@ -190,7 +232,23 @@ function createInvites(deps) {
       return failure(404, 'invalid_link');
     }
     const kind = kindOf(record);
-    const account = await User.findOne({ email: record.email }, '_id accessEndedAt').lean();
+    const account = await User.findOne(
+      { email: record.email },
+      '_id role accessEndedAt guestExpiresAt',
+    ).lean();
+    if (kind === 'guest') {
+      return liveGuest(account)
+        ? {
+            ok: true,
+            kind,
+            email: record.email,
+            role: null,
+            passwords: true,
+            expiresAt: record.expiresAt,
+            guestUntil: account.guestExpiresAt,
+          }
+        : failure(404, 'invalid_link');
+    }
     const live = account && account.accessEndedAt == null;
     if ((kind === 'invite' && live) || (kind === 'reset' && !live)) {
       return failure(404, 'invalid_link');
@@ -207,6 +265,12 @@ function createInvites(deps) {
       passwords: passwordsOn(),
       expiresAt: record.expiresAt,
     };
+  }
+
+  /** Whether `token` is a guest's link that still stands (not claimed): so a guest may set its password where company sign-in turned passwords off. */
+  async function guestLinkPending(token) {
+    const query = claimable(token);
+    return query ? (await Token.exists({ ...query, type: GUEST_TYPE })) != null : false;
   }
 
   /** A username that is free: the address's local part, with a short suffix when it is taken. */
@@ -232,7 +296,8 @@ function createInvites(deps) {
    * @returns {Promise<{ ok: true, kind: string, userId: unknown, email: string } | { ok: false, status: number, code: string }>}
    */
   async function redeem({ token, password, name }) {
-    if (!passwordsOn()) {
+    /* A guest's link needs no company password door: the guest's own is the one it signs in by. */
+    if (!passwordsOn() && !(typeof token === 'string' && (await guestLinkPending(token)))) {
       return failure(400, 'passwords_off');
     }
     if (
@@ -259,6 +324,23 @@ function createInvites(deps) {
     };
     try {
       const hash = bcrypt.hashSync(password, bcrypt.genSaltSync(10));
+      if (kind === 'guest') {
+        const account = await User.findOne(
+          { email },
+          '_id role accessEndedAt guestExpiresAt',
+        ).lean();
+        if (!liveGuest(account)) {
+          return failure(404, 'invalid_link');
+        }
+        await updateAccount(account._id, {
+          password: hash,
+          emailVerified: true,
+          credentialsChangedAt: new Date(now()),
+        });
+        await deleteAllUserSessions({ userId: account._id });
+        logger.info(`[tenant/invites] guest link used for ${email}`);
+        return { ok: true, kind, userId: account._id, email };
+      }
       if (kind === 'reset') {
         const account = await User.findOne({ email }, '_id provider accessEndedAt').lean();
         if (
@@ -404,11 +486,11 @@ function createInvites(deps) {
   /** Drops what lets an address in by an invitation: its pending links and, under company sign-in, its authorisation. Run when access is ended. */
   async function forget(rawEmail) {
     const email = normalizeEmail(rawEmail);
-    await Token.deleteMany({ email, type: { $in: Object.values(TYPES) } });
+    await Token.deleteMany({ email, type: { $in: CLAIMABLE_TYPES } });
     await Invited().deleteOne({ email });
   }
 
-  return { mint, inspect, redeem, list, revoke, forget, isInvitedAddress };
+  return { mint, mintGuest, inspect, redeem, list, revoke, forget, isInvitedAddress };
 }
 
 let shared;
@@ -448,6 +530,7 @@ async function isInvitedAddress(email) {
 
 module.exports = {
   TYPES,
+  GUEST_TYPE,
   KINDS,
   LIFETIME_SECONDS,
   PASSWORD_MIN,

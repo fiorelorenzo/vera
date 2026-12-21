@@ -8,6 +8,7 @@ const {
   isEnabled,
 } = require('@librechat/api');
 const { getUserById, findSession } = require('~/models');
+const { isAccessEnded } = require('~/server/services/accessEnded');
 
 module.exports = createOptionalShareFileAuth({
   parseCookie: cookie.parse,
@@ -17,6 +18,7 @@ module.exports = createOptionalShareFileAuth({
   clearCloudFrontCookies,
   enrollmentRequired: isTwoFactorEnrollmentRequired,
   tokenRetired: isTokenRetired,
+  accessEnded: isAccessEnded,
   enabled: isEnabled,
   warn: (...args) => logger.warn(...args),
 });

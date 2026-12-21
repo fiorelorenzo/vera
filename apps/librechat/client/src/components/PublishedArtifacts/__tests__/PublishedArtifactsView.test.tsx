@@ -1,5 +1,6 @@
 import React from 'react';
 import { RecoilRoot } from 'recoil';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import PublishedArtifactsView from '../PublishedArtifactsView';
@@ -25,6 +26,9 @@ jest.mock('~/hooks', () => {
 });
 jest.mock('~/components/Chat/Menus/OpenSidebar', () => () => null);
 jest.mock('~/hooks/Input', () => ({ useDebounce: (value: string) => value }));
+/** The share dialog's guest invitation reads the head's startup configuration: here the person may invite none, unless a test says so. */
+let mockStartup: Record<string, unknown> = {};
+jest.mock('~/data-provider', () => ({ useGetStartupConfig: () => ({ data: mockStartup }) }));
 jest.mock('@librechat/client', () => ({
   /** The card's frame, which the questions are drawn in, joins its classes with the package's `cn`. */
   cn: (...classes: unknown[]) => classes.filter((c) => typeof c === 'string' && c !== '').join(' '),
@@ -42,6 +46,8 @@ jest.mock('@librechat/client', () => ({
       </button>
     ),
   useMediaQuery: () => false,
+  Input: (props: React.InputHTMLAttributes<HTMLInputElement>) => <input {...props} />,
+  Spinner: () => <span role="progressbar" />,
   OGDialog: ({ open, children }: { open: boolean; children: React.ReactNode }) =>
     open ? <div role="dialog">{children}</div> : null,
   OGDialogContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
@@ -145,10 +151,14 @@ jest.mock('../usePublishedArtifacts', () => ({
   usePublishedArtifactTicket: (...args: unknown[]) => mockTicket(...args),
   useArtifactAnswers: (...args: unknown[]) => mockAnswers(...args),
 }));
+const mockRequestGet = jest.fn();
+const mockRequestPost = jest.fn();
 jest.mock('librechat-data-provider', () => ({
   ...jest.requireActual('librechat-data-provider'),
   apiBaseUrl: () => '',
   request: {
+    get: (...args: unknown[]) => mockRequestGet(...args),
+    post: (...args: unknown[]) => mockRequestPost(...args),
     getResponse: jest.fn(async () => ({
       status: 200,
       headers: { 'content-type': 'image/png' },
@@ -207,14 +217,18 @@ const ticket = (over: Partial<PublishedArtifactTicket> = {}): PublishedArtifactT
 function renderAt(url: string, lang = 'en-US') {
   (globalThis as { __lang?: string }).__lang = lang.startsWith('it') ? 'it' : 'en';
   return render(
-    <RecoilRoot initializeState={({ set }) => set(store.lang, lang)}>
-      <MemoryRouter initialEntries={[url]}>
-        <Routes>
-          <Route path="/artifacts" element={<PublishedArtifactsView />} />
-          <Route path="/artifacts/:slug" element={<PublishedArtifactsView />} />
-        </Routes>
-      </MemoryRouter>
-    </RecoilRoot>,
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <RecoilRoot initializeState={({ set }) => set(store.lang, lang)}>
+        <MemoryRouter initialEntries={[url]}>
+          <Routes>
+            <Route path="/artifacts" element={<PublishedArtifactsView />} />
+            <Route path="/artifacts/:slug" element={<PublishedArtifactsView />} />
+          </Routes>
+        </MemoryRouter>
+      </RecoilRoot>
+    </QueryClientProvider>,
   );
 }
 
@@ -977,6 +991,7 @@ describe('sharing an artifact from its page', () => {
   };
 
   beforeEach(() => {
+    mockStartup = {};
     save.mockReset();
     publish.mockReset();
     mockList.mockReset();
@@ -989,6 +1004,43 @@ describe('sharing an artifact from its page', () => {
     expect(screen.getByTestId('artifact-share-owner').textContent).toBe('You, owner');
     expect(screen.getByTestId('artifact-share-people').querySelectorAll('li')).toHaveLength(1);
     expect(screen.getByRole('dialog').textContent).toContain('Share \u201cPannello browser');
+  });
+
+  it('names a guest invited from the dialog in the share at once, as read only like the rest, and marks one already in it', async () => {
+    const OLD = { id: 'uOld', name: 'old', email: 'old@outside.test', guest: true };
+    const GUEST = { id: 'uGwen', name: 'gwen', email: 'gwen@outside.test' };
+    mockStartup = { guestInvites: { days: 30, maxDays: 90, perPerson: 10 } };
+    mockRequestGet.mockResolvedValue({
+      guests: [],
+      limits: { days: 30, maxDays: 90, perPerson: 10 },
+    });
+    mockRequestPost.mockResolvedValue({
+      guest: { ...GUEST, scope: ['artifacts'], expiresAt: '2026-11-19T00:00:00.000Z' },
+      link: 'https://vera.example.test/invite#t',
+      existing: false,
+    });
+    open({ everyone: false, people: [BEA, OLD] });
+    expect(screen.getByTestId('artifact-share-people').textContent).toContain(
+      'old@outside.test \u00b7 Guest',
+    );
+
+    fireEvent.change(screen.getByTestId('guest-invite-email'), {
+      target: { value: 'gwen@outside.test' },
+    });
+    fireEvent.click(screen.getByTestId('guest-invite-submit'));
+    await screen.findByTestId('guest-invite-link');
+    expect(mockRequestPost).toHaveBeenCalledWith(expect.stringContaining('/api/tenant/guests'), {
+      email: 'gwen@outside.test',
+      days: 30,
+      scope: ['artifacts'],
+    });
+    expect(save).toHaveBeenCalledWith({ everyone: false, users: ['uBea', 'uOld', 'uGwen'] });
+  });
+
+  it('offers no guest invitation to a person who may not invite one', () => {
+    mockStartup = {};
+    open({ everyone: false, people: [] });
+    expect(screen.queryByTestId('guest-invite')).toBeNull();
   });
 
   it('adds a found person to the people it is shared with, keeping the rest of the share, and offers nobody twice', () => {

@@ -93,6 +93,57 @@ const EXPECTED_AHEAD = [
   '/ capabilityContextMiddleware',
 ];
 /** Every route a guest reaches: the guest's allowlist applied to the routes the head registers (`GET /api/roles/GUEST` is the role route with its name filled in). */
+/** The routes of the paired machines' own API (machine key, never a session), which the head mounts ahead of the gate: pinned as literals so a route added there is reviewed here (a handler's several methods appear once each). */
+const REMOTE_AHEAD = [
+  'post /api/machines/remote/pair',
+  'post /api/machines/remote/pair/poll',
+  'post /api/machines/remote/status',
+  'post /api/machines/remote/status',
+  'get /api/machines/remote/browser/x/handoff',
+  'post /api/machines/remote/browser/x/handoff',
+  'put /api/machines/remote/browser/x/handoff',
+  'patch /api/machines/remote/browser/x/handoff',
+  'delete /api/machines/remote/browser/x/handoff',
+  'get /api/machines/remote/settings',
+  'get /api/machines/remote/settings',
+  'post /api/machines/remote/settings',
+  'put /api/machines/remote/settings',
+  'patch /api/machines/remote/settings',
+  'delete /api/machines/remote/settings',
+  'post /api/machines/remote/settings/adopt',
+  'post /api/machines/remote/settings/adopt',
+  'get /api/machines/remote/settings/adopt',
+  'post /api/machines/remote/settings/adopt',
+  'put /api/machines/remote/settings/adopt',
+  'patch /api/machines/remote/settings/adopt',
+  'delete /api/machines/remote/settings/adopt',
+  'get /api/machines/remote/secrets',
+  'get /api/machines/remote/secrets',
+  'post /api/machines/remote/secrets',
+  'put /api/machines/remote/secrets',
+  'patch /api/machines/remote/secrets',
+  'delete /api/machines/remote/secrets',
+  'get /api/machines/remote/secrets/x',
+  'post /api/machines/remote/secrets/x/lease',
+  'delete /api/machines/remote/secrets/leases/x',
+  'get /api/machines/remote/secrets/leases/x',
+  'post /api/machines/remote/secrets/leases/x',
+  'put /api/machines/remote/secrets/leases/x',
+  'patch /api/machines/remote/secrets/leases/x',
+  'delete /api/machines/remote/secrets/leases/x',
+  'get /api/machines/remote/secrets/x/lease',
+  'post /api/machines/remote/secrets/x/lease',
+  'put /api/machines/remote/secrets/x/lease',
+  'patch /api/machines/remote/secrets/x/lease',
+  'delete /api/machines/remote/secrets/x/lease',
+  'put /api/machines/remote/secrets/x',
+  'get /api/machines/remote/secrets/x',
+  'post /api/machines/remote/secrets/x',
+  'put /api/machines/remote/secrets/x',
+  'patch /api/machines/remote/secrets/x',
+  'delete /api/machines/remote/secrets/x',
+];
+
 const EXPECTED_THROUGH = [
   'DELETE /api/auth/passkey/x',
   'DELETE /api/user/delete',
@@ -368,9 +419,7 @@ describe('a guest session across every route of the head', () => {
         'get /index.html',
         'get /connect.sh',
         'get /connect/vera.mjs',
-        ...routes
-          .filter((r) => !r.gated && r.path.startsWith('/api/machines/remote'))
-          .map((r) => `${r.method} ${r.path}`),
+        ...REMOTE_AHEAD,
       ].sort(),
     );
   });

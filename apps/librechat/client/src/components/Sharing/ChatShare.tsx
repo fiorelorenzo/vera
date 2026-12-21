@@ -39,6 +39,9 @@ import useLang from '~/hooks/useLang';
 import { formatDay } from '~/utils/format';
 import { computeShareChanges, dedupeNewShares, principalKey } from './shareChanges';
 import { UnifiedPeopleSearch } from './PeoplePicker';
+import GuestInvite from './GuestInvite';
+import { useGuests } from './useGuests';
+import type { Guest } from './useGuests';
 import PrincipalAvatar from './PrincipalAvatar';
 import { principalLabel } from './roleLabel';
 import { previewChatShare } from './chatSharePreview';
@@ -61,12 +64,16 @@ const viewersOf = (principals: TPrincipal[] | undefined): TPrincipal[] =>
 function Row({
   principal,
   disabled,
+  guestUntil,
   onRemove,
 }: {
   principal: TPrincipal;
   disabled: boolean;
+  /** The day a guest from outside ends, when this person is one. */
+  guestUntil?: string;
   onRemove: () => void;
 }) {
+  const lang = useLang();
   const localize = useLocalize();
   const { data: startupConfig } = useGetStartupConfig();
   const name =
@@ -75,7 +82,15 @@ function Row({
       everyoneElse: localize('com_chat_share_role_default'),
     }) || localize('com_ui_unknown');
   const isRole = principal.type === PrincipalType.ROLE;
-  const detail = isRole ? localize('com_chat_share_role_detail') : principal.email;
+  let detail = isRole ? localize('com_chat_share_role_detail') : principal.email;
+  if (guestUntil != null) {
+    detail = [
+      principal.email,
+      localize('com_guest_invite_badge', { date: formatDay(guestUntil, lang) }),
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  }
   return (
     <li
       className="border-border-light flex min-h-11 items-center gap-3 border-b last:border-b-0"
@@ -188,6 +203,11 @@ export default function ChatShare({
   const { data: startupConfig } = useGetStartupConfig();
   const canShareFiles = startupConfig?.sharedLinksSnapshotFilesEnabled === true;
   const expiryDays = startupConfig?.sharedLinksExpiryDays;
+  /** The person's own guests (only asked where they may invite one): what marks a name in the list as a guest, with its day. */
+  const guestList = useGuests(open && startupConfig?.guestInvites != null);
+  const guestUntil = new Map(
+    (guestList.data?.guests ?? []).map((guest) => [guest.id, guest.expiresAt]),
+  );
 
   const { data: share, isLoading: loadingLink } = useGetSharedLinkQuery(conversationId, {
     enabled: open,
@@ -367,6 +387,19 @@ export default function ChatShare({
           ],
     );
 
+  /** A guest named in the dialog is shared with like any other person: read only, and saved with the rest by Share. */
+  const addGuest = (guest: Guest) =>
+    add([
+      {
+        type: PrincipalType.USER,
+        id: guest.id,
+        idOnTheSource: guest.id,
+        name: guest.name,
+        email: guest.email,
+        source: 'local',
+      } as TPrincipal,
+    ]);
+
   const loading = loadingLink || (linkId != null && isLoadingPermissions);
   const shared = share?.success === true && held.length > 0;
   const summary = (() => {
@@ -434,6 +467,7 @@ export default function ChatShare({
               <Row
                 key={principalKey(principal)}
                 principal={principal}
+                guestUntil={guestUntil.get(String(principal.id ?? principal.idOnTheSource))}
                 disabled={busy}
                 onRemove={() =>
                   setChosen((now) => now.filter((p) => principalKey(p) !== principalKey(principal)))
@@ -442,6 +476,13 @@ export default function ChatShare({
             ))}
           </ul>
         </div>
+
+        <GuestInvite
+          kind="chats"
+          chosenIds={chosen.map((p) => String(p.id ?? p.idOnTheSource))}
+          disabled={busy}
+          onPick={addGuest}
+        />
 
         <div className="border-border-light flex flex-col gap-1 border-t pt-3">
           <h3 className="text-text-primary text-sm font-semibold">

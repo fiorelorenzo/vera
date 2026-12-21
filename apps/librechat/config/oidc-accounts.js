@@ -122,7 +122,10 @@ async function adoptAgents({ Agent, grantOwner }, agentIds, to, from, dryRun) {
 async function linkPasswordAccounts(deps, { keep, adopt, dryRun }) {
   const { User } = deps;
   const kept = keep.map(normalize);
-  const users = await User.find({ provider: 'local', email: { $nin: kept } }, '_id email').lean();
+  const users = await User.find(
+    { provider: 'local', role: { $ne: 'GUEST' }, email: { $nin: kept } },
+    '_id email',
+  ).lean();
   let adopted = [];
   if (adopt.length > 0) {
     const owner = kept.length > 0 ? await User.findOne({ email: kept[0] }, '_id').lean() : null;

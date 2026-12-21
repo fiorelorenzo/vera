@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { OpenIDIcon, useToastContext } from '@librechat/client';
 import { ErrorTypes, registerPage } from 'librechat-data-provider';
-import { useOutletContext, useSearchParams, useLocation } from 'react-router-dom';
+import { Link, useOutletContext, useSearchParams, useLocation } from 'react-router-dom';
 import type { TLoginLayoutContext } from '~/common';
 import type { TranslationKeys } from '~/hooks';
 import { getLoginError, persistRedirectToSession } from '~/utils';
@@ -130,6 +130,19 @@ function Login() {
           error={error}
           setError={setError}
         />
+      )}
+      {startupConfig != null && startupConfig.emailLoginEnabled !== true && (
+        /* TENANT-ONLY: a guest from outside has no company account; where passwords are off for the installation's own people, its way in is one link away (`components/Guest`). */
+        <p className="text-text-secondary my-4 text-center text-sm font-light">
+          {localize('com_guest_login_hint')}{' '}
+          <Link
+            to="/login/guest"
+            data-testid="guest-login-link"
+            className="text-accent-primary hover:text-accent-primary-hover inline-flex p-1 text-sm font-medium underline decoration-transparent transition-all duration-200 hover:decoration-current"
+          >
+            {localize('com_guest_login_link')}
+          </Link>
+        </p>
       )}
       {startupConfig?.registrationEnabled === true && (
         <p className="text-text-secondary my-4 text-center text-sm font-light">
