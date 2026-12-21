@@ -257,6 +257,19 @@ servers:
     timeout: 15000
     identity: memories
 
+  # Stands in for a person's Google Drive reads (`docs/servers/gws.md`, "Finding a document in the company Drive"): the two tools carry the real names, and their answers are
+  # what the pinned server answers over the invented archive of `tools/evals/drive-archive.fixture.mjs` (a test keeps them equal), so the scenario's calls are the ones the
+  # skill `searching-the-company-drive` teaches.
+  - name: drive
+    transport:
+      kind: streamable-http
+      url: http://127.0.0.1:4410/mcp-drive
+    auth:
+      kind: none
+    chatMenu: false
+    timeout: 15000
+    identity: drive
+
   # A profile's browser tools, for the approval card drawn in the browser band and the browser panel: a server named `browser-*`
   # is a Chrome profile to the head, and its `click` is a gated write here, so the scripted call stops on a card.
   - name: browser-work
@@ -458,6 +471,25 @@ voices:
       - create_note_mcp_double
     ceiling: 20000
     asks: true
+
+  # A voice a company uses to find its documents: Drive's search and read are eager, as `docs/decisions.md` has it.
+  - id: archive
+    label: Archive
+    description: "Scripted voice that finds a document in the company Drive and reads it."
+    prompt: "prompts/voice/chat.md"
+    avatar:
+      kind: initial
+      hue: graphite
+    model: claude/claude-sonnet-5
+    servers:
+      - drive
+    deny:
+      drive: []
+    keep: {}
+    eager:
+      - search_drive_files_mcp_drive
+      - get_drive_file_content_mcp_drive
+    ceiling: 20000
 
   # Drives the profile above: one scripted `click` that waits on the approval card.
   - id: driving

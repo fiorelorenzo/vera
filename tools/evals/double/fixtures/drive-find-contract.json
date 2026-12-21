@@ -1,0 +1,36 @@
+{
+  "fixtures": [
+    {
+      "match": { "userMessage": "[det:drive-contract] find the supply contract with the client signed in 2025 in the company Drive", "hasToolResult": false },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_drive_search",
+            "name": "search_drive_files_mcp_drive",
+            "arguments": {
+              "user_google_email": "anna@example.test",
+              "query": "fullText contains '\"contratto di fornitura\"' and fullText contains '2025'",
+              "corpora": "allDrives"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": { "userMessage": "[det:drive-contract] find the supply contract with the client signed in 2025 in the company Drive", "toolResultContains": "Found 3 files" },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_drive_read",
+            "name": "get_drive_file_content_mcp_drive",
+            "arguments": { "user_google_email": "anna@example.test", "file_id": "f-acme-2025" }
+          }
+        ]
+      }
+    },
+    {
+      "match": { "userMessage": "[det:drive-contract] find the supply contract with the client signed in 2025 in the company Drive", "toolResultContains": "--- CONTENT ---" },
+      "response": { "content": "I opened Acme Srl - Contratto di fornitura.pdf, signed in Milan on 14 March 2025: it runs 24 months, with 90 days' notice to withdraw." }
+    }
+  ]
+}

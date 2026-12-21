@@ -1,0 +1,22 @@
+{
+  "id": "drive-find-contract",
+  "voice": "archive",
+  "text": "[det:drive-contract] find the supply contract with the client signed in 2025 in the company Drive",
+  "decisions": [],
+  "expect": {
+    "cards": [],
+    "mcpCalls": [
+      {
+        "server": "drive",
+        "tool": "search_drive_files",
+        "arguments": {
+          "user_google_email": "anna@example.test",
+          "query": "fullText contains '\"contratto di fornitura\"' and fullText contains '2025'",
+          "corpora": "allDrives"
+        }
+      },
+      { "server": "drive", "tool": "get_drive_file_content", "arguments": { "user_google_email": "anna@example.test", "file_id": "f-acme-2025" } }
+    ],
+    "finalTextIncludes": "signed in Milan on 14 March 2025"
+  }
+}

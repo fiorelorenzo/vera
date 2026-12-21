@@ -188,6 +188,60 @@ then `veractl up`. The call is `create_drive_file { file_name, folder_id, base64
 and its media type in `content_mime_type` (unless the model gave one), and the server checks the bytes against the checksum before it stores them. The Drive file's md5 equals the workspace file's. The call is a write, and the catalog's accounts ask first (`gateUnclassified`, with the tool not in `readTools`); the schema does not require it, so a tenant that lets this account write without a card loads, and the head reads the file at execution time either way. The card names the file, its size and the start of its digest, and the send is refused if the file changed after the card.
 `docs/servers/workspace.md`, "Handing a file to another tool", has the rules (25 MiB, one voice's folder, what is refused). The Settings catalog still recognises such an account as its own: this one declaration is the only `fileRefs` it accepts on a hosted Google account.
 
+## Finding a document in the company Drive
+
+A voice finds a document in a company's Drive by searching it live, as the person who asked: the connector (`gws`, or a hosted account) searches with that person's own Google account, so Google's sharing is the access control and a file nobody shared with them does not exist for the voice. There is no index and no synced copy of the archive (`docs/decisions.md`, "Long documents are read, not indexed"): a copy built by one account would show everyone what that account sees, and would go stale.
+
+What teaches a voice to do it is the product skill `searching-the-company-drive` (`skills/head/`): query patterns for a name, a phrase, a folder, a type and a date, how to name a shared drive, reading one to three hits and what to do with a scan. `src/tenant/drive-skill.test.mjs` runs its patterns and its steps against a fake of Google's Drive API (`tools/evals/drive-fake.mjs`) through the server's own Drive reads as the pinned release answers them (`tools/evals/drive-tools.mjs`, following `gdrive/drive_tools.py` at 1.28.0), over an invented archive with a text contract, a scanned contract, a photo, an older contract, a template and a file only one person can see. When the pin moves, read `search_drive_files`, `get_drive_file_content`, `get_drive_file_download_url` and `list_drive_items` of the new release again and change the double with them.
+
+### What Drive's search finds, and what it does not
+
+From Google's query reference (`developers.google.com/workspace/drive/api/guides/ref-search-terms`):
+
+- `name contains` matches the start of a word of the name: `Hello` finds `HelloWorld`, `World` does not.
+- `fullText contains` matches whole words of the name, the description and the file's text, and a phrase when the value holds one in double quotes (`fullText contains '"contratto di fornitura"'`). It never matches part of a word, and a misspelling matches nothing.
+- `'<id>' in parents` matches direct children of one folder only; there is no search "inside this folder and below it", so a deep archive is walked one folder at a time.
+- A file's `modifiedTime` and `createdTime` are when it was saved or uploaded: Drive knows no date of signature. A voice puts the year in a `fullText` word and confirms it from what it reads.
+- `'<address>' in owners` finds nothing in a shared drive, where the drive owns the file.
+- Trashed files are returned by Drive unless the query excludes them; the server excludes them unless asked.
+
+What this install has not measured, and a live run on the real archive must show before anyone relies on it (`[unverified]`):
+
+- Which file types the full-text index covers. Google's API documentation says Drive indexes "text documents, PDFs, images with text, and other common types" and gives no size bound; a public report against another assistant's Drive connector says a search answered nothing for Office files and PDFs that Drive's own web search finds. Google Docs, Sheets and Slides are the sure case.
+- Whether the text of a given scan is recognised and indexed. The same page lists "images with text", and nothing promises it for every file, so a scan is also found by its folder, its name and its dates when its words do not search.
+- Whether accents are folded (`societa` for `società`) and how a plural is treated: the skill tells the voice to try both.
+- The per-user request quota Google applies to Drive reads, which a long chain of searches can reach.
+
+### What the pinned server does with a query and a file
+
+- `search_drive_files` sends a query as written when it contains a Drive operator (`contains`, `=`, `!=`, `>`, `<`, `in parents` and the like) and otherwise wraps the words as `fullText contains '<words>'`. It answers 10 hits by default, with a `nextPageToken` line when there are more, and adds `trashed=false` unless the query has a `trashed` clause of its own.
+- A plain search does not name a shared drive. `drive_id` limits the search to one (the corpus becomes `drive`), `corpora: "allDrives"` covers My Drive and every shared drive the person belongs to, and `list_drive_items` with `resource_type: "shared_drives"` lists their ids.
+- `get_drive_file_content` answers text for a Google Doc, a Sheet, a Slide, a Word or Excel file and a PDF with a text layer; a PDF's whole text comes back, with no page limit, so a long one belongs to the long-PDF skill. A PDF with no text answers a hint to download it. An image comes back as base64 inside the text, which is why the skill never reads one that way.
+- `get_drive_file_download_url` saves the file for an hour and answers a link to it.
+
+### Reading a scan, by the shape of the connector
+
+| Connector | What the download link becomes | What the voice does with a scanned PDF |
+| --- | --- | --- |
+| A hosted account that declares `fileLinks` | A file of the conversation (`docs/head/tool-files.md`) | The model sees the PDF or its first five pages as pictures |
+| A hosted account without `fileLinks`, on a voice that mounts `workspace` | A link `workspace_import` saves into the voice's folder | `pdftoppm`, then `workspace_view_image` on the pages that matter |
+| `gws` (each person's own account) | A link on the installation's public address, which the head does not fetch | No route: the voice names the file, says it is a scan it could not read and gives its Drive link |
+
+The last row is a gap, not a choice: `gws` writes links on its public origin (`WORKSPACE_EXTERNAL_URL`), which `fileLinks` does not accept (it locks to the origin of the server's own transport), and `web_fetch` reads text pages only. Closing it takes a head change that lets a server declare the public origin its links carry.
+
+### Whether the Drive tools load eagerly
+
+A mounted tool arrives with its schema loaded only if the voice's `eager` list names it (`docs/tenants.md`), and each eager tool costs context on every turn. Priced with the calibrated estimate (0.67 budget tokens per character of name, description and input schema, `src/shared/tool-cost.mjs`) from the pinned server's own definitions, which is an estimate and not a `contextUsage.breakdown`:
+
+| Tool | Estimate (budget tokens) |
+| --- | --- |
+| `search_drive_files` | about 2,100 |
+| `get_drive_file_content` | about 600 |
+| `get_drive_file_download_url` | about 830 |
+| `list_drive_items` | about 2,400 |
+
+The decision (`docs/decisions.md`) is that a voice a company uses to find its documents lists `search_drive_files` and `get_drive_file_content` as eager (about 2,700 tokens, 13 percent of a 20,000 ceiling, before LibreChat's own two tools) and leaves the download and the folder listing deferred behind `tool_search`, which a scan or a folder walk pays once. Nothing else changes: the catalog's Google account and every existing tenant keep Drive deferred until a tenant names the two keys (`search_drive_files_mcp_<server>`, `get_drive_file_content_mcp_<server>`). A per-user `gws` server answers `invalid_token` to the sync's own probe, so its tools have no schema to price: a tenant that makes them eager first adds each one's measured cost (`node src/shared/tool-cost.mjs --budget` reads it from a real message) to `tool-costs.json`, as for any server of that shape, and `veractl sync` then checks the voice against its ceiling.
+
 ## Checking it
 
 `veractl doctor` shows `gws gws: pass` (the container's own health check; the per-user isolation is the runbook above) and, for `gws-accounts`, the container running and healthy plus one `server <name>` row per hosted account that answers `tools/list`. A call that reaches Google needs the account's own sign-in, so `doctor` makes none.
