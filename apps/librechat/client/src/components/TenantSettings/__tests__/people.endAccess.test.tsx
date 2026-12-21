@@ -8,8 +8,8 @@ import { EMPTY_STAGED } from '../ops';
 import { RESTART_TEXT } from '../reach';
 import type { RestartClass } from '../reach';
 import restartFixture from './restart-classes.json';
-// eslint-disable-next-line @typescript-eslint/no-require-imports
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 const en = require('~/locales/en/translation.json') as Record<string, string>;
 
 jest.mock('../usePeople', () => ({
