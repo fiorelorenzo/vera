@@ -88,6 +88,14 @@ The options are in [install.md](install.md). The installer makes the credentials
 
 Going back to `email-only` is not automated: accounts that signed in through the provider have no password, and an administrator's reset link is refused for them.
 
+## Proving it
+
+`node tools/oidc-proof.mjs` (the nightly's `image` lane runs it, about two minutes after the image is built) is the only check that company sign-in works through the head's real OpenID strategy: the boot job turns email login on to avoid the provider, and the render tests read text. It boots the head with company sign-in rendered as an installation renders it, against a provider double (`tools/oidc/idp-double.mjs`) that serves the authorization code flow of a confidential client over https on the head's own loopback (its certificate is made for the run and is the one extra authority the head trusts). The double knows a few invented people (`tools/oidc/identities.mjs`) and the proof picks who signs in at its "login page" with one query parameter, so every verdict is the head's: discovery, state, the code exchange, the ID token's signature, issuer and audience, the userinfo call, `allowedDomains`, the roster and the ended-access mark.
+
+It asserts that the head offers the button and no password form; that the owner and a listed person sign in and get an account of the provider's; that an address of the domain no role lists is turned back with the roster's message and no account is made; that an address on no allowed domain and one the provider says is unverified are turned back with the generic message; that a person whose access the owner ended (through the head's own `end-access` route, a Settings stand-in answering the roster change) is refused at the next sign-in with the generic message and their token stops, and so is an address ended before it ever signed in; that the provider changing a person's address keeps their account and the head takes the new address; and that the sync account signs in through the password route while a person has no password to use there.
+
+`--break session-secret` and `--break password-override` render without `OPENID_SESSION_SECRET` and without `ALLOW_EMAIL_LOGIN_OVERRIDE` and must make the run fail. What it cannot prove is a real provider's behaviour: its certificate chain, its claims (a provider that sends no `email`, an Entra token with `preferred_username` only), a client secret that has expired.
+
 ## What it does not do
 
 - **One provider, one kind per installation.** No two providers side by side, no SAML or LDAP, no passkeys for the provider's accounts.

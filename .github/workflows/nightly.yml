@@ -6,7 +6,7 @@ name: Nightly
 #   fork-lint     ESLint over the whole fork (a pull request lints the files it changed)
 #   fork-jest     every jest spec of the fork's seven workspaces, upstream's included, in shards
 #   e2e           every spec of the fork's mock Playwright suite, upstream's included, in eight shards
-#   image         the fork's base image built from this commit, then `boot` (the overlay that ships, booted with every surface requested) and `det` (the deterministic scenarios)
+#   image         the fork's base image built from this commit, then `boot` (the overlay that ships, booted with every surface requested), `det` (the deterministic scenarios) and `oidc` (company sign-in against a fake provider)
 #   install       the install proof from the registry (`deploy/install/registry-proof.sh`)
 #
 # A night that fails opens an issue naming the test (`deploy/ci/nightly-report.mjs`), or adds to the one that is open. A test that passed only on a retry does not fail the night it
@@ -252,8 +252,12 @@ jobs:
   # (the approval card, a decline, a subagent resumed after approval, a tool the policy refuses) run against it, on a throwaway compose project on loopback 3093
   # (`tools/det-stack.mjs`). A scenario can carry a `knownGap` marker: it stays green while it fails, and one that starts passing turns this job red until the marker is
   # removed.
+  #
+  # `oidc` boots the head with company sign-in rendered as an installation renders it, a provider double standing where a company's identity provider would, and signs people in
+  # through it (`tools/oidc-proof.mjs`, `docs/sign-in.md`, "Proving it"): the owner and a listed person in, an unlisted, an outside and an ended address refused, the provider changing a
+  # person's address, the sync account's password. It is one more throwaway project on loopback 3094 and takes about two minutes, inside the lane's budget.
   image:
-    name: fork base image, boot and deterministic scenarios
+    name: fork base image, boot, deterministic scenarios and company sign-in
     needs: lanes
     if: contains(fromJSON(needs.lanes.outputs.on), 'image')
     runs-on: ubuntu-latest
@@ -283,6 +287,9 @@ jobs:
 
       - name: Run the deterministic scenarios
         run: pnpm run eval:det
+
+      - name: Sign people in through a fake identity provider
+        run: node tools/oidc-proof.mjs
 
   # The install proof from a registry (`CONTRIBUTING.md`, "Proofs of the install path"): in a Docker-in-Docker host that starts empty, `install.sh --registry <prefix> --release
   # <version>`, then doctor, a sign-in as the first administrator and a chat turn answered by a model double. It installs images that are already published, so it needs a release

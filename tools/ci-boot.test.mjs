@@ -277,6 +277,12 @@ test("patchEnv rewrites every address the real deployment cannot keep in CI", ()
   assert.match(out, /^PORT=3080$/m);
 });
 
+test("patchEnv leaves the tenant's own sign-in alone when the run is about it", () => {
+  const out = patchEnv(baseEnvText, { origin: "http://127.0.0.1:3091", mongoUri: "mongodb://mongodb:27017/LibreChat", meiliUrl: "http://meilisearch:7700", keepAuth: true });
+  assert.match(out, /^ALLOW_EMAIL_LOGIN=false$/m);
+  assert.match(out, /^HOST=0\.0\.0\.0$/m, "the addresses are still the run's");
+});
+
 test("patchLibrechatYaml drops the servers a throwaway cannot run and repoints the legal URLs", () => {
   const rendered = [
     "mcpServers:",

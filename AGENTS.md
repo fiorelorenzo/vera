@@ -114,7 +114,7 @@ sidecars/         what runs inside the images of the hosted accounts: `gws/` (th
 skills/           the product's own skills, two trees by audience: `shared` (the head's voices and a person's machines), `head` (the head only); one lint
                   (`src/services/skills/lint-trees.mjs`, run by `pnpm run check`); docs/skills.md
 tools/            `evals/` (the deterministic eval run and its model double, docs/evals-model-double.md), `proofs/` (the install, update, registry, sync, connector,
-                  Google and browser-isolation proofs `deploy/install/*-proof.sh` start), `ci-boot.mjs`, `det-stack.mjs`, `memory-recall-compare.mjs`
+                  Google and browser-isolation proofs `deploy/install/*-proof.sh` start), `ci-boot.mjs`, `det-stack.mjs`, `oidc-proof.mjs` with its stack and provider double (`oidc/`), `memory-recall-compare.mjs`
 deploy/
   compose/        compose.yml (parametric) and the LibreChat config template
   overlay/        brand assets stamped onto the fork image, per tenant
@@ -603,6 +603,8 @@ subagent resumed after approval and a policy refusal (`pnpm run eval:det`,
 `docs/evals-model-double.md`). A voice's `deny` list and its mount list are enforced at
 execution by the fork (a call naming a tool the agent does not hold gets `Tool X not found`,
 `docs/fork.md`), so a scenario for that is a plain pass, not a known gap.
+
+**The nightly's `oidc` step (in the `image` lane) proves company sign-in**. `node tools/oidc-proof.mjs` boots the same base image with `auth.kind: oidc` rendered the way an installation renders it (the tenant's `ALLOW_EMAIL_LOGIN`, the template's `ALLOW_EMAIL_LOGIN_OVERRIDE` and the secrets `renderSecrets` writes, `OPENID_SESSION_SECRET` among them), a provider double (`tools/oidc/idp-double.mjs`, node's own modules, https with a certificate made for the run) as a sidecar of the head, and signs people in through the head's real OpenID strategy: the owner and a listed person in, an address the roster does not list refused with the roster's message, an outside and an unverified one with the generic message, access ended by the owner (before and after a first sign-in) refused, the provider changing a person's address, and the sync account's password. `--break session-secret` and `--break password-override` damage the render the way the card named them and must make the proof fail (`docs/sign-in.md`, "Proving it").
 
 **Changing a tenant.** A tenant is its own repository (the operator's tenants repository, cloned
 under the tenants root, `docs/tenants.md`), so a change to one is an ordinary commit and push
