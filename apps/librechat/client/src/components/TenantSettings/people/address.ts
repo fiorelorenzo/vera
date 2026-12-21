@@ -61,6 +61,7 @@ export function changeAddressFailure(error: unknown): {
 
 const CODES = [
   'taken',
+  'ended',
   'not_listed',
   'forbidden',
   'owner',

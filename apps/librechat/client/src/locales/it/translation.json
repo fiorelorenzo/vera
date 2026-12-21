@@ -4804,6 +4804,7 @@
   "com_tenant_settings_people_address_error_owner": "Solo un amministratore cambia l'indirizzo del titolare.",
   "com_tenant_settings_people_address_error_beyond": "Questa persona può fare più di te: solo un amministratore può cambiarne l'indirizzo.",
   "com_tenant_settings_people_address_error_taken": "Quell'indirizzo appartiene già a qualcun altro di questa installazione, o a un account che non è suo. Non è stato cambiato nulla.",
+  "com_tenant_settings_people_address_error_ended": "Quell'indirizzo appartiene a un account il cui accesso è terminato, quindi non può avere il ruolo di questa persona né ciò che è suo. Non è stato cambiato nulla.",
   "com_tenant_settings_people_address_error_not_listed": "L'elenco delle persone non nomina più questo indirizzo. Ricarica la pagina: qualcuno potrebbe averlo cambiato. Non è stato cambiato nulla.",
   "com_tenant_settings_people_address_error_sync_account": "Questo è l'account con cui accedono le sincronizzazioni dell'installazione, e il suo indirizzo è scritto in un file di accesso sulla macchina. Lo cambia chi gestisce l'installazione, lì.",
   "com_tenant_settings_people_address_error_same_address": "È l'indirizzo che ha già.",

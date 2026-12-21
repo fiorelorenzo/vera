@@ -26,6 +26,9 @@ const { tenantAccess, tenantActive, accessOf, can, mayManagePerson } = require('
 
 const normalizeEmail = (email) => (typeof email === 'string' ? email.trim().toLowerCase() : '');
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}$/;
+/** How long a rename an attempt began is honoured by a retry. */
+const PENDING_TTL_MS = 24 * 60 * 60 * 1000;
+
 const failure = (status, code, extra = {}) => ({ ok: false, status, code, ...extra });
 
 /**
@@ -108,7 +111,7 @@ function createChangeAddress(deps) {
     }
     const [account, taken] = await Promise.all([
       User.findOne({ email: from }, '_id').lean(),
-      User.findOne({ email: to }, '_id name').lean(),
+      User.findOne({ email: to }, '_id name accessEndedAt').lean(),
     ]);
     if (account && taken) {
       return failure(409, 'taken');
@@ -122,12 +125,36 @@ function createChangeAddress(deps) {
     const person = account ?? taken;
     const userId = person ? String(person._id) : null;
     // An account that already holds the new address while the person has none is theirs when the file ties it to them (the provider renamed it), when an earlier attempt of
-    // this operation renamed it, or when the administrator confirms it after being shown whose it is. Any other is refused, with who it is so the page can ask.
+    // this operation renamed it (a record younger than a day, for this very pair of addresses), or when the administrator confirms it after being shown whose it is. Any other is
+    // refused, with who it is so the page can ask, and one whose access ended never is: nothing hands a person's role to it.
+    let resumed = false;
+    let confirmed = false;
     if (!account && taken) {
       const record = await pending.find(userId);
-      const resumes = record != null && record.from === from && record.to === to;
-      if (!resumes && !tied.includes(userId) && String(confirmAccount ?? '') !== userId) {
-        return failure(409, 'taken', { account: { id: userId, name: taken.name ?? '' } });
+      resumed =
+        record != null &&
+        record.from === from &&
+        record.to === to &&
+        Date.now() - new Date(record.at).getTime() < PENDING_TTL_MS;
+      if (!resumed && !tied.includes(userId)) {
+        if (taken.accessEndedAt != null) {
+          return failure(409, 'ended');
+        }
+        if (String(confirmAccount ?? '') !== userId) {
+          return failure(409, 'taken', { account: { id: userId, name: taken.name ?? '' } });
+        }
+        confirmed = true;
+        // The Settings service judges again, now knowing the account is one the administrator vouched for: it asks for more than `users.manage` when the person owns things.
+        const vouched = await askSettings({
+          actor,
+          email: from,
+          newEmail: to,
+          dryRun: true,
+          confirmedAccount: true,
+        });
+        if (!vouched.ok) {
+          return failure(vouched.status, vouched.code ?? 'settings_failed');
+        }
       }
     }
     const rename = account != null && (judged.data.unchanged !== true || tied.includes(userId));
@@ -144,13 +171,19 @@ function createChangeAddress(deps) {
       }
     }
 
-    const asked = await askSettings({ actor, email: from, newEmail: to });
+    const asked = await askSettings({
+      actor,
+      email: from,
+      newEmail: to,
+      ...(confirmed ? { confirmedAccount: true } : {}),
+    });
     if (!asked.ok) {
       // Only a refusal that carries a code (a 4xx the service chose to give) proves nothing was changed. A network error, a timeout or a 5xx may have come after the commit:
       // the account stays on the new address, which is where the file is or will be, the pending record says whose it is on the next attempt, and asking again settles it.
       const definitive =
         asked.status >= 400 && asked.status < 500 && typeof asked.code === 'string';
-      if (rename && definitive) {
+      // An account an earlier attempt moved is given back on a definitive refusal as much as one this attempt moved.
+      if ((rename || resumed) && definitive) {
         try {
           await methods.updateUser(userId, { email: from }, {}, { preserveExpiresAt: true });
           await pending.clear(userId);

@@ -34,7 +34,7 @@ Tenant-only files; upstream's own pages (skills, prompts, the agents marketplace
 
 ## Invite and reset links: a person is added, and a password reset, with a link
 
-No schema of `data-schemas` is added (nothing shared is rebuilt): a link is a record of the existing `Token` collection (types `tenant_invite` and `tenant_reset`, `expiresAt` TTL, the token's SHA-256 in `token`, the role name and the maker in `metadata`), and under company sign-in (`oidc`) the addresses an administrator invited are kept in one small native model, `TenantInvited` (`email`, `expiresAt`, `invitedBy`).
+No schema of `data-schemas` is added (nothing shared is rebuilt): a link is a record of the existing `Token` collection (types `tenant_invite` and `tenant_reset`, `expiresAt` TTL, the token's SHA-256 in `token`, the role name and the maker in `metadata`), and under company sign-in (`oidc`) the addresses an administrator invited are kept in one small native model, `TenantInvited` (`email`, `expiresAt`, `invitedBy`). Changing a person's address keeps a rename it has begun in another, `TenantAddressChange` (`userId`, `from`, `to`, `by`, `at`; one per account, honoured for 24 hours and only while the account is on `to`, cleared once the file has moved or the old address is restored), so a retry after a timeout finds its own account (`docs/multi-user.md`, "A person's address changes").
 
 | File | What |
 | --- | --- |

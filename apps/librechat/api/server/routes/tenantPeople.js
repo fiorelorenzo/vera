@@ -179,7 +179,7 @@ router.post('/change-address', express.json({ limit: '2kb' }), async (req, res) 
   if (upstream == null) {
     return res.status(404).json({ code: 'not_found' });
   }
-  const askSettings = async ({ email, newEmail, dryRun }) => {
+  const askSettings = async ({ email, newEmail, dryRun, confirmedAccount }) => {
     const { identityHeaders } = require('~/server/services/tenantIdentity');
     let response;
     try {
@@ -190,7 +190,12 @@ router.post('/change-address', express.json({ limit: '2kb' }), async (req, res) 
           ...identityHeaders(req.user, { aud: SETTINGS_AUDIENCE }),
           'content-type': 'application/json',
         },
-        body: JSON.stringify({ email, newEmail, ...(dryRun ? { dryRun: true } : {}) }),
+        body: JSON.stringify({
+          email,
+          newEmail,
+          ...(dryRun ? { dryRun: true } : {}),
+          ...(confirmedAccount ? { confirmedAccount: true } : {}),
+        }),
         signal: AbortSignal.timeout(SETTINGS_TIMEOUT_MS),
       });
     } catch (error) {

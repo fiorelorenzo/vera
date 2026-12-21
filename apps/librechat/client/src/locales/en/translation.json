@@ -5872,6 +5872,7 @@
   "com_tenant_settings_people_address_error_owner": "Only an administrator changes the owner's address.",
   "com_tenant_settings_people_address_error_beyond": "This person can do more than you can, so only an administrator can change their address.",
   "com_tenant_settings_people_address_error_taken": "That address already belongs to someone else on this installation, or to an account that is not theirs. Nothing was changed.",
+  "com_tenant_settings_people_address_error_ended": "That address belongs to an account whose access was ended, so it cannot be given this person's role or what is theirs. Nothing was changed.",
   "com_tenant_settings_people_address_error_not_listed": "The people list does not name this address any more. Reload this page: someone may have changed it. Nothing was changed.",
   "com_tenant_settings_people_address_error_sync_account": "This is the account the installation's own syncs sign in with, and its address is kept in a login file on the machine. Whoever runs the installation changes it there.",
   "com_tenant_settings_people_address_error_same_address": "That is the address they already have.",

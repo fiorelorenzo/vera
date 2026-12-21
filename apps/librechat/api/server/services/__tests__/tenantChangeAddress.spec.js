@@ -220,6 +220,95 @@ describe('changing a person’s address', () => {
     expect(updates).toEqual([]);
   });
 
+  it('never hands a role to an account whose access ended, confirmed or not', async () => {
+    const gone = await person('susan@example.org', { accessEndedAt: new Date() });
+    const done = await changeAddress.change({
+      actor: actor('pat@example.com'),
+      email: 'sue@example.com',
+      newEmail: 'susan@example.org',
+      confirmAccount: String(gone._id),
+    });
+    expect(done).toEqual({ ok: false, status: 409, code: 'ended' });
+    expect(askSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it('has the Settings service judge a confirmed account again, as one the administrator vouched for, and stops where it refuses', async () => {
+    const susan = await person('susan@example.org');
+    const request = {
+      actor: actor('pat@example.com'),
+      email: 'sue@example.com',
+      newEmail: 'susan@example.org',
+      confirmAccount: String(susan._id),
+    };
+    expect((await changeAddress.change(request)).ok).toBe(true);
+    expect(
+      askSettings.mock.calls.map(([call]) => [
+        call.dryRun === true,
+        call.confirmedAccount === true,
+      ]),
+    ).toEqual([
+      [true, false],
+      [true, true],
+      [false, true],
+    ]);
+
+    askSettings.mockReset();
+    askSettings.mockImplementation(async ({ dryRun, confirmedAccount }) =>
+      confirmedAccount
+        ? { ok: false, status: 403, code: 'forbidden' }
+        : { ok: true, data: { dryRun, unchanged: false, userIds: [] } },
+    );
+    expect(await changeAddress.change(request)).toEqual({
+      ok: false,
+      status: 403,
+      code: 'forbidden',
+    });
+    expect(askSettings.mock.calls.every(([call]) => call.dryRun === true)).toBe(true);
+  });
+
+  it('gives an account an earlier attempt moved its old address back when a retry is refused for good', async () => {
+    const sue = await person('susan@example.org');
+    await mongoose.models.TenantAddressChange.create({
+      userId: String(sue._id),
+      from: 'sue@example.com',
+      to: 'susan@example.org',
+    });
+    askSettings.mockImplementation(async ({ dryRun }) =>
+      dryRun
+        ? { ok: true, data: { dryRun: true, unchanged: false, userIds: [] } }
+        : { ok: false, status: 409, code: 'conflict' },
+    );
+    const done = await changeAddress.change({
+      actor: actor('pat@example.com'),
+      email: 'sue@example.com',
+      newEmail: 'susan@example.org',
+    });
+    expect(done).toEqual({ ok: false, status: 409, code: 'conflict' });
+    expect(await emailOf(sue)).toBe('sue@example.com');
+    expect(await mongoose.models.TenantAddressChange.countDocuments({})).toBe(0);
+  });
+
+  it('does not honour a pending rename older than a day', async () => {
+    const sue = await person('susan@example.org');
+    await mongoose.models.TenantAddressChange.collection.insertOne({
+      userId: String(sue._id),
+      from: 'sue@example.com',
+      to: 'susan@example.org',
+      at: new Date(Date.now() - 25 * 60 * 60 * 1000),
+    });
+    const done = await changeAddress.change({
+      actor: actor('pat@example.com'),
+      email: 'sue@example.com',
+      newEmail: 'susan@example.org',
+    });
+    expect(done).toMatchObject({
+      ok: false,
+      status: 409,
+      code: 'taken',
+      account: { name: 'susan' },
+    });
+  });
+
   it.each([
     ['not moved', { unchanged: false }],
     ['moved', { unchanged: true }],

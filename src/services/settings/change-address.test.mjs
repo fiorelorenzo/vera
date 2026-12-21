@@ -33,6 +33,14 @@ roles:
     capabilities: {}
     members: [sue@example.com, sid@example.com]
     grants: [settings.read]
+  - name: Operators
+    capabilities: {}
+    members: [ops@example.com]
+    grants: [settings.read, settings.write, users.manage]
+  - name: Keepers
+    capabilities: {}
+    members: [keep@example.com]
+    grants: [settings.read, settings.write, secrets.write, users.manage]
 secrets:
   sue-deploy:
     file: secrets/sue-deploy.secret
@@ -287,4 +295,20 @@ test("a refused dry run is audited with who it was about and where to", async (t
   assert.equal(entry.outcome, "denied");
   assert.equal(entry.target, OWNER.email);
   assert.deepEqual([entry.detail.from, entry.detail.to], [OWNER.email, NEW]);
+});
+
+test("giving what is a person's to an account nothing ties to them takes more than users.manage when they own things", async (t) => {
+  const { s } = await setup(t);
+  const OPS = { email: "ops@example.com", name: "Op Erator", userId: "u-ops" };
+  const KEEP = { email: "keep@example.com", name: "Kee Per", userId: "u-keep" };
+  const ask = (who, email, confirmedAccount) => s.settings.changeAddress(who, { email, newEmail: NEW, dryRun: true, ...(confirmedAccount ? { confirmedAccount: true } : {}) });
+  // Sue owns a voice, a server and a key; Sid owns nothing.
+  await ask(MANAGER, SUE.email, false);
+  await rejects(ask(MANAGER, SUE.email, true), { status: 403, code: "forbidden", match: /settings\.write and secrets\.write/ });
+  await rejects(ask(OPS, SUE.email, true), { status: 403, code: "forbidden" });
+  assert.equal((await ask(KEEP, SUE.email, true)).dryRun, true, "who writes settings and keys may");
+  assert.equal((await ask(BOSS, SUE.email, true)).dryRun, true, "so may an administrator");
+  assert.equal((await ask(MANAGER, "sid@example.com", true)).dryRun, true, "a person with only a role needs users.manage alone");
+  const refused = s.audit.list({ limit: 30 }).filter((e) => e.action === "access.change_address" && e.outcome === "denied");
+  assert.equal(refused.length, 2);
 });
