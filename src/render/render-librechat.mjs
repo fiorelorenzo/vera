@@ -28,6 +28,7 @@ import { IDENTITY_HEADER } from "../secrets/identity.mjs";
 import { agentMode } from "../tenant/capabilities.mjs";
 import { BANK_PLACEHOLDER } from "../tenant/memory-bank.mjs";
 import { runsHindsight } from "../services/memory-gate/hindsight-compose.mjs";
+import { fileStrategyConfig } from "../tenant/file-storage.mjs";
 import { MEMORY_GATE_KEY_ENV } from "../services/memory-gate/gate-key.mjs";
 import { CREDENTIAL_ENV_ALIASES } from "./render-env.mjs";
 import { credentialOf, libreChatProviderName, providerOfRef, splitModelRef } from "../providers/model-providers.mjs";
@@ -806,6 +807,8 @@ export function renderLibrechat(tenant, { corpusDocsDir = DEFAULT_DOCS_DIR, agen
     // It is the fork's own default, written out so a change of default upstream cannot switch it off unseen.
     transactions: { enabled: true },
     registration: buildRegistration(tenant),
+    // Where the head keeps its files: written only for `storage.files.kind: s3` (`docs/servers/file-storage.md`).
+    ...fileStrategyConfig(tenant),
     mcpServers: Object.fromEntries(servers.map((server) => [server.name, buildServerEntry(server, tenant)])),
     endpoints: buildEndpoints(tenant, servers, { subscriptionProxyPort }),
   };

@@ -497,6 +497,20 @@ credentials:
 #   guestDays: 30
 #   guestMaxDays: 90
 #   guestsPerPerson: 10
+# Optional. Where the head keeps its files (docs/servers/file-storage.md). Unset: on the host. `kind: s3` puts uploads, pictures and what a tool hands back in the
+# installation's own bucket; a voice's avatar always stays on the host. `credentials` names two entries of `credentials` below (the bucket user's access key id and
+# secret); leave it out to use the instance or pod role. `urlExpirySeconds` is how long a signed link lives (300 to 604800, 600 unless set): the head signs a new one each
+# time a chat is read, so keep it short. `types` keeps a kind of file (`image`, `document`, `skills`) on the host or sends it to the bucket whatever `kind` says.
+# storage:
+#   files:
+#     kind: s3
+#     bucket: example-vera-files
+#     region: eu-central-1
+#     # endpoint: https://s3.example.com        # another S3-compatible store; unset: AWS
+#     # forcePathStyle: true                    # MinIO and most compatible stores
+#     # urlExpirySeconds: 600
+#     # types: { image: local }
+#     # credentials: { accessKeyId: FILES_S3_ACCESS_KEY_ID, secretAccessKey: FILES_S3_SECRET_ACCESS_KEY }
 # Optional. The tenant's own roles: one entry per area, with the per-feature
 # capabilities its members hold, the admin-surface capabilities (the second axis,
 # `SystemCapabilities` grants; every admin route in LibreChat requires `access:admin` on

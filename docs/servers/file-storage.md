@@ -1,10 +1,10 @@
 # File storage: what the head does with S3
 
-Where the head keeps the files of its people (uploads, pictures, avatars, what a tool hands back), what happens when that is an S3 bucket instead of the host, and what a `storage.files` block has to say so that it works. Nothing here is a setting yet: the findings come from the spike LOR-1482, the block is built by LOR-1483, and a sentence below that says "measured" names a request that was made.
+Where the head keeps the files of its people (uploads, pictures, avatars, what a tool hands back), what happens when that is an S3 bucket instead of the host, and the `storage.files` block of `tenant.yaml` that moves them. The findings come from the spike LOR-1482 and the block was built on them (LOR-1483); a sentence below that says "measured" names a request that was made.
 
 ## Where files are today
 
-Nothing renders `fileStrategy`, so every installation runs upstream's `local` strategy: pictures and avatars under `<data>/images` (mounted at `/app/client/public/images`), documents under `<data>/uploads` (`/app/uploads`), both in `deploy/compose/compose.yml` and in `veractl backup` (`src/install/backup/sources.mjs`). The workspace's file area, artifacts, Mongo and Hindsight are other services' own state and are not file strategy at all.
+Without a `storage.files` block (or with `kind: local`) the head runs upstream's `local` strategy: pictures and avatars under `<data>/images` (mounted at `/app/client/public/images`), documents under `<data>/uploads` (`/app/uploads`), both in `deploy/compose/compose.yml` and in `veractl backup` (`src/install/backup/sources.mjs`). The workspace's file area, artifacts, Mongo and Hindsight are other services' own state and are not file strategy at all.
 
 A local picture is served at `/images/<owner id>/<file>` and only to a signed-in session: the request is authorised from the `refreshToken` cookie (`secureImageLinks` is on unless the config turns it off), so an `<img>` tag works and nothing expires. Measured with the head on the local strategy:
 
@@ -23,7 +23,7 @@ A local picture is served at `/images/<owner id>/<file>` and only to a signed-in
 - It is signed in the head, locally, with whatever credentials the head holds, so signing costs no call to S3. It lives `S3_URL_EXPIRY_SECONDS` seconds: **120 by default**, at most 604800 (seven days, the limit of the signature scheme, enforced in `s3Config.ts`).
 - The browser fetches it from the bucket's endpoint, not from the head. The endpoint has to be reachable from the person's device and has to be `https` when the head is: an `http` endpoint under an `https` head is mixed content.
 - The URL is a bearer link: whoever holds it can read the object until it expires, with no session.
-- The head re-signs a stored URL only where a route calls `refreshS3Url` or `refreshS3FileUrls`: `GET /api/files` (on every call, because the URL expires within the refresh buffer of an hour), `GET /api/user` (**only when `fileStrategy` itself is `s3`**, `UserController.js`), and `GET /api/agents` and `GET /api/agents/:id`. `GET /api/messages/:conversationId` and the `modelSpecs` of `librechat.yaml` are not among them.
+- The head re-signs a stored URL only where a route calls `refreshS3Url` or `refreshS3FileUrls`: `GET /api/files` (on every call, because the URL expires within the refresh buffer of an hour), `GET /api/user` (**only when `fileStrategy` itself is `s3`**, `UserController.js`), and `GET /api/agents` and `GET /api/agents/:id`. `GET /api/messages/:conversationId` and the `modelSpecs` of `librechat.yaml` are not among them (upstream; this product's fork adds the messages, below).
 - A document is not opened through its stored URL: the chip asks `GET /api/files/download-url/<owner>/<file id>` (the file's access check runs there) and opens the fresh URL it gets.
 - A file of a shared chat is not opened through a presigned URL either: the share route streams it from the bucket through the head (`/api/share/<share id>/files/<file id>`).
 
@@ -56,27 +56,16 @@ What the table does not say in a cell:
 
 ## What the answer is
 
-1. `s3` as upstream ships it cannot be the default for a head that shows pictures tools made: every generated picture and every chart is saved into the message with a link that is dead two minutes later, and the same is true of an older chat's composer picture. A longer expiry only postpones it (twelve hours worked in the test, seven days is the ceiling) and puts a bearer link in every stored message.
-2. What works, measured, is **re-signing the stored links of a message's `files` and `attachments` whenever the messages are read**, as the head already does for the file list and the avatars. Prototype (not committed): in the `GET /api/messages/:conversationId` handler, after `previewToolCalls(messages)`:
+1. `s3` as upstream ships it cannot hold a head that shows pictures tools made: every generated picture and every chart is saved into the message with a link that is dead two minutes later, and the same is true of an older chat's composer picture. A longer expiry only postpones it (twelve hours worked in the test, seven days is the ceiling) and puts a bearer link in every stored message.
+2. What works, measured, is **giving the files of a message a fresh link whenever the person's own messages are read**, as the head already does for the file list and the avatars. A conversation whose stored links had expired ten minutes earlier opened with every picture drawn, with the default 120 s expiry (before and after in the pull request of the spike). The fork does it in `api/server/services/tenantFileLinks.js`, called by the message routes (`GET /api/messages/<conversation>`, the cursor read and the read of one message).
+3. **The link is a bearer URL, so it is short and it is made only where the person has been checked.** A presigned link outlives a revoked share or a person removed after it was made, for as long as it lives, and no check of the head can take it back. Two things follow:
+   - The default life is **10 minutes** (`urlExpirySeconds`, 300 to 604800). A new link is made on every read, so the life only has to cover the time between the read and the browser fetching the picture, and a picture the browser has fetched stays in its cache (measured: an already open tab kept its pictures past the 120 s). Under an instance or pod role the credentials only ever shorten it further (measured: a link signed for an hour stopped at the 900 s of its credentials). A tenant that wants a longer life, for a tab left open on a slow link, raises it and takes the longer window with it.
+   - The fork re-signs only on the routes that read **the requester's own messages**, and refuses a person whose access ended, a person who is not signed in, and any file whose key does not carry the requester's user id (`<kind>/<user id>/<name>`, whatever the kind). A shared chat is not one of them: its files are streamed by the head through the share route (and `?direct=true`, which upstream answers with a redirect to a signed link, is not honoured there with the tenant layer active: `share.js`), so a revoked share, or an owner who lost access or the right to share, answers "not found" before anything is read and never gets a link. The specs: `share.spec.js` (`?direct=true` is streamed), `tenantFileLinks.spec.js` (an ended person, a file of someone else, no signed-in person, the layer inactive), `messages-file-links.spec.js` (the routes, an ended person) and `share.spec.js` (a revoked share and a shared chat's files get no link).
+4. A voice's avatar stays on the host (`fileStrategies.avatar: local`, not a choice): it is a brand asset the tenant owns and not a person's file, and its path is written into the static `librechat.yaml`. A person's own avatar follows the rest.
+5. The head gets `fileStrategy: s3` as well as `fileStrategies`, or a person's avatar is never re-signed (table, user avatar).
+6. A document needs nothing more: it is opened through the head, and a shared chat's files already stream through the head.
 
-   ```js
-   const { refreshS3Url } = require('@librechat/api');
-   const resign = (list) =>
-     Promise.all((list ?? []).map(async (f) =>
-       f?.source === 's3' && f.filepath ? { ...f, filepath: await refreshS3Url(f) } : f));
-   const out = await Promise.all(messages.map(async (m) => ({
-     ...m,
-     ...(m.files ? { files: await resign(m.files) } : {}),
-     ...(m.attachments ? { attachments: await resign(m.attachments) } : {}),
-   })));
-   ```
-
-   With it and the default 120 s expiry, a conversation whose stored links had expired ten minutes earlier opened with every picture drawn (before and after in the pull request of this spike). The links have to live only until the browser has fetched them, so `S3_URL_EXPIRY_SECONDS` can be short; the block below defaults it to an hour, which is also about the life of a pod's role credentials, and a person who keeps a tab for longer keeps the pictures the browser already loaded. `needsRefresh` already treats a URL as stale when it expires within an hour, so every read re-signs, which is local work.
-3. A voice's avatar must stay on the host: `fileStrategies.avatar: local`. It is a brand asset the tenant owns and not a person's file, and its path is written into the static `librechat.yaml`. A person's own avatar can follow the rest.
-4. The block has to set `fileStrategy: s3` and not only `fileStrategies`, or a person's avatar is never re-signed (table, user avatar).
-5. A document needs nothing: it is opened through the head, and a shared chat's files already stream through the head.
-
-## The block LOR-1483 needs
+## Putting the files in a bucket
 
 ```yaml
 storage:
@@ -86,23 +75,27 @@ storage:
     region: eu-central-1
     endpoint: https://minio.example.com   # optional: another S3-compatible store; absent means AWS
     forcePathStyle: true                  # optional: MinIO and most compatible stores
-    urlExpirySeconds: 3600    # optional, 900 to 604800: how long a signed link lives
-    types:                    # optional: a type that stays elsewhere
-      avatar: local           # the default under kind: s3; a voice's avatar never moves
+    urlExpirySeconds: 600     # optional, 300 to 604800: how long a signed link lives (600 unless set)
+    types:                    # optional: a kind of file (image, document, skills) that stays on the host, or goes to the bucket
+      image: local            # whatever `kind` says
     credentials:              # optional, both or neither; absent means the instance or pod role
       accessKeyId: FILES_S3_ACCESS_KEY_ID        # names in the tenant's own `credentials:` map
       secretAccessKey: FILES_S3_SECRET_ACCESS_KEY
 ```
 
-Rendered:
+The field list is `docs/tenants.md`, "`storage`"; the loader refuses a bucket with no name or region, any bucket field with `kind: local`, an `endpoint` that is not an origin (and an `http` one that is not on this machine: a signed `http` link on an `https` head is mixed content), a key that names an entry `credentials` does not have, and a key for a tenant with a bedrock provider (that installation keeps every static AWS key out of the head and uses the instance role, `doctor`'s `aws-static-key` row).
 
-- `librechat.yaml`: `fileStrategy: s3` and `fileStrategies: { default: s3, avatar: local, … }` (`image`, `document`, `avatar` and `skills` are the keys upstream knows).
-- The head's env: `AWS_BUCKET_NAME`, `AWS_REGION`, `AWS_ENDPOINT_URL`, `AWS_FORCE_PATH_STYLE`, `S3_URL_EXPIRY_SECONDS`, and the two keys into `secrets.env` when `credentials` is set. With `credentials` absent the head's AWS SDK finds the role itself.
-- `kind: local` (or no block) renders exactly what is rendered today.
+What a render writes:
 
-The fork has to change in one place for it to work, the re-sign on read above, as a product patch like any other (`docs/fork.md`); the voice avatar stays out of the bucket by the `avatar: local` the block renders.
+- `librechat.yaml`: `fileStrategy: s3` and `fileStrategies: { default: s3, avatar: local, … }` with the `types` on top. Nothing for `kind: local` or no block: the render is what it was.
+- The head's environment (`librechat.env`): `AWS_BUCKET_NAME`, `AWS_REGION`, `S3_URL_EXPIRY_SECONDS`, and `S3_ENDPOINT_URL` and `AWS_FORCE_PATH_STYLE` when set. The store's address is never `AWS_ENDPOINT_URL`: that is the AWS SDK's own variable, which every AWS client of the head follows, Bedrock's included, so it would send a bedrock tenant's model calls to the bucket's store. The fork's S3 client reads `S3_ENDPOINT_URL` first (`cdn/s3.ts`, `storage/s3/s3Config.ts`) and `AWS_ENDPOINT_URL` only when that is not set.
+- `secrets.env` (0600): the two entries of `credentials`, once, as `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. Without `credentials` the head's AWS SDK finds the instance or pod role itself.
 
-What stays on the host whichever kind is chosen: `/app/uploads` is still the place every upload is written to first (`multer.js`, `uploads/temp/<user>`), so the volume stays; the workspace's files, artifacts, Mongo and Hindsight are not file strategy; `veractl backup` copies `images` and `uploads` and **not the bucket**, so a restore brings the records back and not the objects. The bucket's own versioning or replication is the operator's backup, and a restored database pointing at a bucket that lost objects shows broken files.
+Changing the block is an operator's edit of the tenant file and a `veractl up` (the head is recreated, class `render`). The Settings area shows it, read only: Backup says where the uploads and pictures are, and that a copy does not carry them when they are in a bucket; nothing in Settings changes it.
+
+What `types` does not reach: some places read the strategy `kind` itself and not the per-kind one, so with `kind: s3` they go to the bucket even when `types` keeps their kind on the host: the code interpreter's outputs and `convertImage` (Vera runs no code interpreter: `interface.runCode` is off), a non-agent upload (`processFileUpload`), the assistants' picture lookup, and the avatar a company sign-in brings from the provider (it is stored in the bucket and re-signed by `GET /api/user`; an avatar a person uploads, and a voice's, stay on the host). The head's guard in `UserController.js` re-signs only a link, never a host path, so a person's host avatar is left as it is.
+
+What stays on the host whichever kind is chosen: `/app/uploads` is still the place every upload is written to first (`multer.js`, `uploads/temp/<user>`), so the volume stays; a voice's avatar; the workspace's files, artifacts, Mongo and Hindsight are not file strategy; and **`veractl backup` copies `images` and `uploads` and not the bucket**, so a restore brings the records back and not the objects. The bucket's own versioning or replication is the operator's backup, and a restored database pointing at a bucket that lost objects shows broken files.
 
 ## The bucket and its policy
 
@@ -134,7 +127,12 @@ With it the head uploaded (12 MB through multipart included), signed, downloaded
 - **Versioning**: on is a safe default for a bucket of people's files, with a lifecycle rule that expires noncurrent versions after a period the operator chooses (a delete otherwise stays stored).
 - **Encryption**: default SSE-S3 needs nothing from the head. SSE-KMS adds `kms:GenerateDataKey` and `kms:Decrypt` on the key to the head's role. Not run (MinIO needs a KMS server for either).
 - **CORS**: optional, a rule for `GET` and `HEAD` from the head's origin; without it the lightbox loses its file size and nothing else (above).
+- **Lifecycle**: a rule that aborts incomplete multipart uploads after a few days, and one that expires noncurrent versions.
 
-## Not proven by this spike
+## Not proven
 
-The AWS-only behaviours (Block Public Access, SSE-KMS, role credentials from IMDS or a service account, virtual-hosted URLs), CloudFront, a day's wait, and who may open a shared chat once #213's named people are involved (the file route it uses is the one measured, and it answered 200 for the signed-in person and 401 without a session). The Settings area for the block, its restart class and its translations belong to LOR-1483.
+The AWS-only behaviours (Block Public Access, SSE-KMS, role credentials from IMDS or a service account, virtual-hosted URLs), CloudFront, a day's wait, and who may open a shared chat under #213's named people against a real bucket (the file route it uses was measured, and the share specs cover a revoked share and an owner who lost access). The proof of the block itself, `kind: s3` rendered and run against MinIO, is in the pull request of LOR-1483.
+
+## A merge of upstream must keep
+
+The fork's lines for the bucket, each marked `TENANT-ONLY`: `api/server/services/tenantFileLinks.js` and its two specs; in `api/server/routes/messages.js` the import and the four reads that call `resignMessageFiles` (the conversation read, the cursor read in its two branches, the read of one message); in `api/server/controllers/UserController.js` the `isBucketLink` guard on the avatar refresh; in `api/server/routes/share.js` the `!tenantActive()` on `?direct=true`; in `packages/api/src/cdn/s3.ts` and `packages/api/src/storage/s3/s3Config.ts` the `S3_ENDPOINT_URL` read; and the `share.spec.js`, `UserController.spec.js` and `s3.test.ts` cases that pin them. `git grep TENANT-ONLY` finds them.

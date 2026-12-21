@@ -25,7 +25,7 @@ const SERVICES = ["api", "api-next", "head-switch", "mongodb", "escalation", "se
  * An installation on disk (a root, its state and install.env, a tenant with no browser) and an engine that answers from a script: every `docker` call is recorded in order,
  * the door is the file the switch writes, and a head answers on the port a test has up.
  */
-function world({ current = "1.0.0", doctor = [0], layoutDoor = true, health = {}, procNet = () => "", runs = [], previous = null, composeText = COMPOSE, candidateUp = true, signal = "ok", onSync = null, services = SERVICES, leftover = null, listFails = false } = {}) {
+function world({ current = "1.0.0", doctor = [0], layoutDoor = true, health = {}, procNet = () => "", runs = [], previous = null, composeText = COMPOSE, candidateUp = true, signal = "ok", onSync = null, services = SERVICES, leftover = null, listFails = false, rolesCode = 0 } = {}) {
   const root = mkdtempSync(join(tmpdir(), "update-run-"));
   const L = { ...layoutFor(root, "t"), tenantId: "t" };
   for (const dir of [L.state, L.configHome, join(L.tenantDir), join(L.product, "deploy/compose"), L.svcHome]) mkdirSync(dir, { recursive: true });
@@ -115,6 +115,7 @@ function world({ current = "1.0.0", doctor = [0], layoutDoor = true, health = {}
       if (args[0] === "run" && args.includes("doctor")) return out("", doctorCodes.length > 1 ? doctorCodes.shift() : doctorCodes[0]);
       if (args[0] === "run" && args.includes("build.mjs")) return out();
       if (args[0] === "run" && args.includes("render")) return out();
+      if (args[0] === "run" && args.includes("src/render/sync-roles.mjs")) return out(rolesCode === 0 ? "applied 2 changes across 2 roles\n" : "", rolesCode);
       if (args[0] === "run" && args.includes("sync")) { onSync?.(join(L.state, "librechat.yaml")); return out(); }
       if (args[0] === "compose" && args.includes("api-next") && args.includes("up")) { if (candidateUp) up.add(3082); return out(); }
       if (args[0] === "compose" && args.includes("stop") && args.at(-1) === "api") { here.directHead = false; return out(); }
@@ -156,6 +157,10 @@ test("an update moves the door to the next head before the running head's contai
     assert.equal(c.filter((l) => /stop api|rm -f vera-librechat/.test(l)).length, 0, "the head that answered is never stopped on its own");
     const sync = c.find((l) => /^docker run .* sync --tenant /.test(l));
     assert.ok(sync && sync.includes("-e LIBRECHAT_URL=http://127.0.0.1:3082") && sync.includes("-e LIBRECHAT_CONTAINER=vera-librechat-next"), "the agents are synced, and their stdio tools read, through the next head");
+    const roles = indexOfCall(c, /^docker run .* node src\/render\/sync-roles\.mjs --write/);
+    assert.ok(roles > c.indexOf(sync) && roles < toNext, "the roles are converged after the agents, before the door moves to the next head");
+    assert.ok(c[roles].includes("-e LIBRECHAT_URL=http://127.0.0.1:3082") && c[roles].includes(`-e VERA_TENANT_DIR=${w.L.tenantDir}`), "the roles are synced through the next head, for this installation's tenant");
+    assert.ok(w.lines.includes("the head's roles: applied 2 changes across 2 roles"), "the update's log says what the role sync did");
     assert.equal(w.doorPort(), 3081);
     const record = readJson(w.p.release);
     assert.equal(record.version, "1.1.0");
@@ -163,6 +168,19 @@ test("an update moves the door to the next head before the running head's contai
     assert.equal(readJson(w.p.status).outcome, "done");
     assert.ok(!existsSync(w.p.lock), "the lock is released");
     assert.ok(!existsSync(join(w.L.state, "image.next")), "the next head's image is now the head's");
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("a role sync that fails rolls the update back before the door moves, and says why", async () => {
+  const w = world({ rolesCode: 1 });
+  try {
+    const result = await runUpdate({ layout: w.L, plan: { id: "u-roles", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
+    assert.equal(result.outcome, "rolled-back");
+    assert.match(result.message, /sync of the roles through the next head failed/);
+    assert.equal(indexOfCall(w.calls, /^door 3082$/), -1, "the door never moved to the next head");
+    assert.equal(readJson(w.p.release).version, "1.0.0", "the release in place is still the previous one");
   } finally {
     w.cleanup();
   }

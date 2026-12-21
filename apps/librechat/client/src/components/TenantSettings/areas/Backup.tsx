@@ -169,8 +169,38 @@ function Schedule({ data, staged, stage, lang }: Staging & { lang: string }) {
   );
 }
 
+/** Where the head keeps its uploads and pictures, and whether a copy carries them: the operator's choice in the tenant file, shown and not changed here. */
+function FilesKept({ config }: { config: AreaProps['state']['config'] | undefined }) {
+  const localize = useLocalize();
+  const files = config?.storage?.files as
+    | { kind?: string; bucket?: string; region?: string }
+    | undefined;
+  const inBucket = files?.kind === 's3';
+  return (
+    <Block
+      title={localize('com_tenant_settings_backup_files_title')}
+      help={localize('com_tenant_settings_backup_files_help')}
+    >
+      {inBucket ? (
+        <div data-testid="backup-files-bucket">
+          <Callout tone="warn">
+            {localize('com_tenant_settings_backup_files_bucket', {
+              bucket: files?.bucket ?? '',
+              region: files?.region ?? '',
+            })}
+          </Callout>
+        </div>
+      ) : (
+        <p className="text-sm" data-testid="backup-files-host">
+          {localize('com_tenant_settings_backup_files_host')}
+        </p>
+      )}
+    </Block>
+  );
+}
+
 /** The owner's copies of the whole installation: where they go, when they are made, the key that opens them and the copies kept. */
-export default function Backup({ lang, staged, onFile }: AreaProps) {
+export default function Backup({ lang, staged, onFile, state }: AreaProps) {
   const localize = useLocalize();
   const backups = useBackups(true);
   const run = useRunBackup();
@@ -301,6 +331,8 @@ export default function Backup({ lang, staged, onFile }: AreaProps) {
           </p>
         )}
       </Block>
+
+      <FilesKept config={state?.config} />
 
       <Destination data={data} staged={staged} stage={stageInto} />
       <Schedule data={data} staged={staged} stage={stageInto} lang={lang} />
