@@ -53,9 +53,9 @@ Do not count on a plain search to reach a shared drive: name the place.
 
 ## A scan
 
-- `get_drive_file_content` answering "Could not extract text from PDF ... scanned/image-only" means the PDF has no text layer. Call `get_drive_file_download_url { file_id }`. When its answer says the file is now a file of the conversation, the pages are in front of you (as the PDF or as pictures) and you read the scan from there.
-- If the answer is still a link, and you hold `workspace_import`, import it into your folder, render the pages you need with `pdftoppm -r 110 -f 1 -l 3 -png` and look at them with `workspace_view_image` (`skill://working-in-the-sandbox`). Do not open such a link with `web_fetch`: it reads text pages only.
-- If neither works, say plainly which file it is, that it is a scan you could not read, and give its link so the person can open it.
+- `get_drive_file_content` answering "Could not extract text from PDF ... scanned/image-only" means the PDF has no text layer. Call `get_drive_file_download_url { file_id }`. Its answer says the file is now a file of the conversation, and the pages are in front of you (as the PDF itself or as pictures of its first pages): read the scan from there, whichever Google connector you searched with.
+- Only when the answer still holds a link, and you hold `workspace_import`, import it into your folder, render the pages you need with `pdftoppm -r 110 -f 1 -l 3 -png` and look at them with `workspace_view_image` (`skill://working-in-the-sandbox`). Do not open such a link with `web_fetch`: it reads text pages only. Without `workspace_import`, say which file it is, that it is a scan you could not read, and give its Drive link from the search hit.
+- When the answer says the file could not be added to the conversation (too large, a type not accepted, the server no longer has it), say so with its words, which file it is and its Drive link from the search hit, so the person can open it. Calling the download again does not change that.
 - An image (the type starts with `image/`): do not call `get_drive_file_content` on it, which puts the whole picture in the conversation as text. Download it.
 - Drive may or may not have recognised the text of a scan, and gives no promise. When the content search finds nothing and the person says the document exists, open the folder it would be in (`folder`, then `inside`) and read the file names and dates: a scan is often called `scan0042.pdf`.
 

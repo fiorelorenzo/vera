@@ -155,8 +155,30 @@ servers:
       - /attachments/
 ```
 
-then `veractl up`. The `gws` service writes its public origin into the links (`WORKSPACE_EXTERNAL_URL`), which is not its
-transport's, so it declares nothing here and its links stay as the server wrote them.
+then `veractl up`.
+
+The per-person `gws` server declares the same prefixes and one more field. It writes its public origin into the links
+(`WORKSPACE_EXTERNAL_URL`, `https://<tenant domain>`), which is not the origin of its transport (`http://127.0.0.1:8780/mcp`), and
+`fileLinks` alone recognises only the transport's:
+
+```yaml
+servers:
+  - name: gws
+    transport: { kind: streamable-http, url: http://127.0.0.1:8780/mcp }
+    auth: { kind: oauth-user, clientIdRef: GOOGLE_MCP_CLIENT_ID, clientSecretRef: GOOGLE_MCP_CLIENT_SECRET }
+    # ... chatMenu, timeout, identity as above
+    fileLinks:
+      - /attachments/
+    fileLinkOrigin: https://vera.example.com    # the tenant's `domain`, as the links carry it: scheme and host (and port), nothing after
+```
+
+`fileLinkOrigin` only says which address in a result is this server's own. The head takes a link on exactly that origin, under a declared
+prefix, through every check a link on the transport's origin goes through (the person who asked owns the file it stores, the size cap, the
+type check, five files a result), and fetches it from the **transport's** origin with the link's path: it never connects to the public
+address, which is also why a head that cannot reach its own public name still reads the file. What the field does not widen (`docs/head/tool-files.md`,
+"A file a tool hands back by link", has the whole rule): a host that merely starts with or contains the origin, another scheme or port, a path outside the
+prefixes, a link with a query, credentials or an encoded slash (refused, neither fetched nor shown), and a redirect (refused). A tenant that declares no
+`fileLinkOrigin` keeps what it had: the `gws` links stay as the server wrote them. Change the field when the tenant's `domain` changes.
 
 What changes for a voice: the result of those three tools no longer carries a URL, it says the file is now a file of the conversation,
 gives its `file_id` and carries its text (a PDF, Word or spreadsheet file read by the head's document parser, cut at
@@ -224,10 +246,14 @@ What this install has not measured, and a live run on the real archive must show
 | Connector | What the download link becomes | What the voice does with a scanned PDF |
 | --- | --- | --- |
 | A hosted account that declares `fileLinks` | A file of the conversation (`docs/head/tool-files.md`) | The model sees the PDF or its first five pages as pictures |
+| `gws` (each person's own account) that declares `fileLinks` and `fileLinkOrigin` | The same: the link is on the installation's public address, which the head recognises and fetches from the transport's address | The same |
 | A hosted account without `fileLinks`, on a voice that mounts `workspace` | A link `workspace_import` saves into the voice's folder | `pdftoppm`, then `workspace_view_image` on the pages that matter |
-| `gws` (each person's own account) | A link on the installation's public address, which the head does not fetch | No route: the voice names the file, says it is a scan it could not read and gives its Drive link |
+| `gws` with no `fileLinkOrigin` (a tenant that has not declared it) | A link on the installation's public address, which the head does not take for the server's own | No route: the voice names the file, says it is a scan it could not read and gives its Drive link |
 
-The last row is a gap, not a choice: `gws` writes links on its public origin (`WORKSPACE_EXTERNAL_URL`), which `fileLinks` does not accept (it locks to the origin of the server's own transport), and `web_fetch` reads text pages only. Closing it takes a head change that lets a server declare the public origin its links carry.
+The last row is what a `gws` server was before `fileLinkOrigin` existed (LOR-1514), and what a tenant that does not declare it still is: `web_fetch` reads
+text pages only, so the link cannot be read any other way. The skill `searching-the-company-drive` no longer teaches it as the case for `gws`: it sends
+the voice to the download, reads what the answer says (a file of the conversation, a link, or a plain line that the file could not be added) and falls back to
+`workspace_import` or to naming the file only for the last two.
 
 ### Whether the Drive tools load eagerly
 
