@@ -122,6 +122,8 @@ test.describe('guests from outside', () => {
       await guestPage.waitForURL(/\/guest/, { timeout: 15000 });
       await expect(guestPage.getByTestId('guest-home')).toBeVisible();
       await expect(guestPage.getByTestId('guest-bar-email')).toHaveText(email);
+      /* The page settles first: a navigation made while it still loads its own is aborted. */
+      await guestPage.waitForLoadState('networkidle');
 
       /** It reads the chat it was given, and no one else's. */
       await guestPage.goto(`/share/${shareId}`, { timeout: 15000 });
@@ -141,6 +143,7 @@ test.describe('guests from outside', () => {
       await guestPage.getByLabel('Password').fill(password);
       await guestPage.getByTestId('login-button').click();
       await guestPage.waitForURL(/\/guest/, { timeout: 15000 });
+      await guestPage.waitForLoadState('networkidle');
 
       /** Its day is over: the next request is refused, with nothing swept yet. */
       const users = db.collection<{ email: string; _id: ObjectId; guestExpiresAt?: Date }>('users');

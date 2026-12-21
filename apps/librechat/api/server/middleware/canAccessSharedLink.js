@@ -7,7 +7,8 @@ const canAccessSharedLink = createSharedLinkAccessMiddleware({
   /* TENANT-ONLY: a link is served only while its owner's access stands and their role holds `sharing` (`tenantChatShare.js`). */
   isOwnerServing: (ownerId) =>
     isOwnerServing(ownerId, {
-      findOwner: (id) => mongoose.models.User.findById(id).select('email role accessEndedAt guestExpiresAt').lean(),
+      findOwner: (id) =>
+        mongoose.models.User.findById(id).select('email role accessEndedAt guestExpiresAt').lean(),
     }),
 });
 
