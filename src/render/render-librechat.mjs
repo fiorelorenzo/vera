@@ -40,7 +40,7 @@ const DEFAULT_DOCS_DIR = "docs/servers";
 // decision (see the header comment in `deploy/compose/librechat.yaml`, which this reproduces):
 // the picker offers only the tenant's own voices (no bare-model escape hatch through the UI),
 // schedules are on with the caps `interface.schedules` needs to survive a scheduled fire (see
-// that file's comment on `modelSpecs.enforce: false`), agents stay usable (to talk to the voices;
+// that file's comment on `modelSpecs.enforce: false`; no `use`/`create` here, see below), agents stay usable (to talk to the voices;
 // whether anyone builds one is `access.agents`, `buildInterface` below), the marketplace
 // and prompt/bookmark surfaces are off, and file search / code execution are off
 // because nothing behind them runs in this deployment yet. None of this is tenant-configurable
@@ -52,9 +52,10 @@ const STATIC_INTERFACE = {
   parameters: false,
   contextUsage: true,
   contextCost: true,
+  // No `use` or `create` on purpose: an object that names them is permission intent, and the head would write SCHEDULES.USE and CREATE into the USER and ADMIN documents at every
+  // start, over what `sync-roles` wrote from the member role's `schedules` section. Left out, the head seeds the bits only when the document has none (a first start, `true`), the feature
+  // stays on (the runtime reads `use: false` as the stop, nothing else), and `sync-roles` is the one place that says who holds them.
   schedules: {
-    use: true,
-    create: true,
     maxPerUser: 10,
     minIntervalMinutes: 30,
     autoDisableAfterFailures: 3,
@@ -82,10 +83,8 @@ const STATIC_INTERFACE = {
   fileSearch: false,
   fileCitations: false,
   runCode: false,
-  // The model's own web search. The head seeds USER and ADMIN from this at every start and strips a provider's search tool from a
-  // turn whose role lacks the bit, so it is on here and `sync-roles` narrows it to the roles that hold the websearch connector (`holdsWeb`).
-  // It adds no search of its own: LibreChat's own search tool needs a `webSearch:` block this file never renders and no agent carries it.
-  webSearch: true,
+  // `webSearch` is left out for the same reason: the model's own web search is a bit `sync-roles` writes from the `websearch` connector (`holdsWeb`), and a value here would
+  // give it back to a member role that dropped the connector at every start of the head. A first start seeds it on (the head's default).
 };
 
 /**
@@ -127,11 +126,12 @@ function buildInterface(tenant) {
     privacyPolicy: { externalUrl: `${base}/${legalPage(tenant, "privacy").url}`, openNewTab: true },
     termsOfService: { externalUrl: `${base}/${legalPage(tenant, "terms").url}`, openNewTab: true },
     ...STATIC_INTERFACE,
-    // Agents are usable (every voice is one) and `create` stays on whatever `access.agents` says: `interface` seeds the USER
-    // and the ADMIN role documents alike, and the sync account is an administrator that writes the voices through the agent
-    // routes, which need ADMIN's AGENTS.CREATE. Who builds an agent is decided elsewhere: `disableBuilder` below, the
-    // rail's section list, the head's builder gate and the role documents `sync-roles` writes.
-    agents: { use: true, create: true, share: false, public: false },
+    // Agents are usable (every voice is one). `create` is left out on purpose: `interface` seeds the USER and the ADMIN role documents alike at every start of the
+    // head, and a `create` here gave every member agent creation back whatever the member role's `agents` section says. The sync account is an administrator that
+    // writes the voices through the agent routes, which need ADMIN's AGENTS.CREATE: the head seeds it on when the document has none (a first start) and nothing takes
+    // it away. Who builds an agent is decided elsewhere: `disableBuilder` below, the rail's section list, the head's builder gate and the role documents `sync-roles`
+    // writes (`src/tenant/sections.mjs`, which `render-librechat.test.mjs` holds this block against).
+    agents: { use: true, share: false, public: false },
     ...retention,
   };
 }

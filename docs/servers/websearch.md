@@ -58,7 +58,7 @@ A voice whose own model can search does not get the MCP `web_search`: the model 
 
 A broad or multi-source question is `web_research` (below), not a loop of `web_search` calls: a snippet is not a page. 
 
-**The role's bit.** The head strips a provider's search tool from a turn whose role lacks `WEB_SEARCH.USE`. `interface.webSearch` is `true` in the rendered `librechat.yaml`, and `veractl sync-roles` writes the bit for each role from the `websearch` connector: a role whose `connectors` list omits `websearch` has no native search either. The head re-seeds the bit at every start, so a role that dropped the connector holds it again until the next `veractl apply --roles` (`docs/multi-user.md`).
+**The role's bit.** The head strips a provider's search tool from a turn whose role lacks `WEB_SEARCH.USE`. The rendered `librechat.yaml` names no `interface.webSearch` (a first start seeds the bit on), and `veractl sync-roles` writes the bit for each role from the `websearch` connector: a role whose `connectors` list omits `websearch` has no native search either. A head start does not touch the bit again, and `veractl up` runs the role sync after every update (`docs/multi-user.md`).
 
 ## The tools
 

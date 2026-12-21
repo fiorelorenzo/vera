@@ -457,9 +457,9 @@ test("the websearch server's web_search tool goes only to a voice that cannot se
   assert.throws(() => searchTenant([COMPAT, CLAUDE_PLAN], ["local/qwen-3"], { research: "local/qwen-3" }), /services\.research needs a model on a provider with a native search tool/);
 });
 
-test("interface.webSearch is on, so the head seeds the USER and ADMIN roles with the bit the native search needs", () => {
+test("interface.webSearch is not rendered: the role sync owns WEB_SEARCH.USE, and a head start would give it back to a member role without the connector", () => {
   const rendered = parseYaml(renderLibrechat(searchTenant([CLAUDE_PLAN], ["claude-plan/claude-sonnet-4-6"])));
-  assert.equal(rendered.interface.webSearch, true);
+  assert.equal("webSearch" in rendered.interface, false);
 });
 
 test("no endpoint of a subscription provider fetches its own model list: each is a custom endpoint rendered with fetch off, and its models come from the tenant file", () => {

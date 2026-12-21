@@ -109,7 +109,7 @@ A project and a conversation may each carry a model of their own (`modelOverride
 | `approvals` | `/api/approvals/ledger` |
 | `files` | none: a person's own files |
 
-The role sync (`sync-roles`) writes the union of a role's raw `capabilities` and the bits its sections need, and always `AGENTS.USE` and `MCP_SERVERS.USE`. `WEB_SEARCH.USE`, the bit the head reads before it lets a model use its provider's own web search, follows a connector: a role holds it when its `connectors` list `websearch` or list none. Under `central` it forces `AGENTS.CREATE` and `MARKETPLACE.USE` off.
+The role sync (`sync-roles`) writes the union of a role's raw `capabilities` and the bits its sections need, and always `AGENTS.USE` and `MCP_SERVERS.USE`. `WEB_SEARCH.USE`, the bit the head reads before it lets a model use its provider's own web search, follows a connector: a role holds it when its `connectors` list `websearch` or list none. Under `central` it forces `AGENTS.CREATE` and `MARKETPLACE.USE` off. The head re-applies the rendered `interface` block to the USER and ADMIN documents at every start, so that block names none of the bits the sync owns (`agents.create`, `schedules.use` and `create`, `webSearch`, `sharedLinks`): a start changes no role document, and a dry run of the sync right after one plans nothing. `render-librechat.test.mjs` holds the block against `sectionPermissions`.
 
 **Should a normal user see the MCP settings?** Only when a connector signs each person in with their own account (OAuth, a personal mailbox): that sign-in happens in this panel. To hide it, drop `connections` from the role. When shown it lists only the connectors the person can reach and never offers add, edit or remove to anyone but an administrator.
 
