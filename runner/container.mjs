@@ -111,9 +111,9 @@ export function createRunContainer({ engine = "docker", image, id, runDir, workt
       await remove([...stdout.split("\n").filter(Boolean), ...names]);
     },
 
-    /** git on a checkout the run has written, synchronously: for what `startRun` reads of it before a start. */
+    /** git on a checkout the run has written, synchronously: for what `startRun` does to it before a start, which writes (the sparse checkout of `hideHarnessFiles`). */
     git(args, { cwd = worktree } = {}) {
-      const run = command(gitArgs(args, cwd), { interactive: false, mounted: bind(cwd, ",readonly"), network: "none" });
+      const run = command(gitArgs(args, cwd), { interactive: false, mounted: bind(cwd), network: "none" });
       try {
         return execFileSync(run.command, run.args, { env: run.env, cwd: run.cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 16 * 1024 * 1024 });
       } finally {

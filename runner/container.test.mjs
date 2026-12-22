@@ -1,5 +1,5 @@
 // The container's shape, and what the runner does around it, against a double of the engine that records what it is asked and runs nothing
-// in isolation. The real engine and the real omp are the contract lane's (`hostile-repo.test.mjs`, `VERA_RUNNER_IMAGE`).
+// in isolation. The real engine and the real omp are the contract lane's (`container-run.test.mjs`, `VERA_TEST_RUNNER_IMAGE`).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -52,9 +52,10 @@ test("git on a checkout the run wrote runs in a container with no network and no
   assert.equal(await container.inspect(["status"], { cwd: worktree }), "out");
   assert.equal(container.git(["ls-files"]), "out\n");
   const runs = asked().filter((args) => args[0] === "run");
+  // Only the reading one is read-only: the other also hides the harness's files, which writes the index and the working tree.
+  assert.deepEqual(runs.map((args) => after(args, "--mount")), [[`type=bind,src=${worktree},dst=${worktree},readonly`], [`type=bind,src=${worktree},dst=${worktree}`]]);
   for (const args of runs) {
     assert.deepEqual(after(args, "--network"), ["none"]);
-    assert.deepEqual(after(args, "--mount"), [`type=bind,src=${worktree},dst=${worktree},readonly`]);
     assert.ok(args.join(" ").includes("git -c core.hooksPath=/dev/null -c core.fsmonitor=false"));
   }
   assert.deepEqual(readdirSync(stateDir), []);
