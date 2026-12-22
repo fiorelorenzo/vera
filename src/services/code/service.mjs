@@ -7,6 +7,7 @@ import { createDelivery } from "./delivery.mjs";
 import { createHandoffGate } from "./handoff.mjs";
 import { createOutbox } from "./outbox.mjs";
 import { createRunTools } from "./run-tools.mjs";
+import { createRunnerApi } from "./runner-api.mjs";
 import { createStore } from "./store.mjs";
 
 const ARCHIVE_EVERY_MS = 3600_000;
@@ -18,7 +19,7 @@ const RECHECK_MS = 30_000;
  * @param {{ stateDir: string, installations: { id: string, credential?: string, archiveDone?: { at: number, downTo: number } }[], trackers: Map<string, object>, projects?: object[], github?: (project: object) => object, questions?: object, strings?: object, artifactExists?: (id: string) => Promise<boolean>, now?: () => number, log?: (event: object) => void }} args
  *   `trackers` holds one adapter per installation id (`tracker.mjs`); `github`, `questions` (the gate store) and `strings` are what delivery needs.
  */
-export function createCodeService({ stateDir, installations, trackers, projects = [], github, questions, strings, artifactExists, now = Date.now, log = () => {} }) {
+export function createCodeService({ stateDir, installations, trackers, owner, projects = [], github, questions, strings, artifactExists, now = Date.now, log = () => {} }) {
   const store = createStore(join(stateDir, "board.json"));
   const tracker = (id) => trackers.get(id);
   const board = createBoard({ store, tracker, now, log });
@@ -53,6 +54,8 @@ export function createCodeService({ stateDir, installations, trackers, projects 
     handoff: delivery.handoff,
     /** What a run asks while it works (`run-tools.mjs`); the runner calls it under its claim. */
     tools,
+    /** What the runners ask, through the head (`runner-api.mjs`). */
+    runners: createRunnerApi({ board, tools, owner }),
     /** What the head's model route asks about a run's token: who the run is for, on which machine, and how its project pays. */
     runs: {
       /** With `model`, one call of the run is counted: `{ spent: true }` when it may make no more. */
@@ -76,7 +79,7 @@ export function createCodeService({ stateDir, installations, trackers, projects 
           const problem = (seen && (seen.problem === "auth" || seen.times > 1) ? seen : null) ?? (owed?.problem === "auth" ? owed : null);
           return { id, credential, ok: !problem, ...(problem ? { problem: problem.problem, error: problem.error } : {}) };
         }),
-        runners: Object.entries(store.state.runners).map(([id, seenAt]) => ({ id, seenAt: new Date(seenAt).toISOString(), online: at - seenAt < RUNNER_OFFLINE_MS })),
+        runners: Object.entries(store.state.runners).map(([id, seenAt]) => ({ id, seenAt: new Date(seenAt).toISOString(), online: at - seenAt < RUNNER_OFFLINE_MS, ...store.state.reports[id] })),
       };
     },
     async tick() {

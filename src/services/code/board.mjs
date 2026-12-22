@@ -57,6 +57,13 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
     delete card.claim;
   };
 
+  /** Takes a claimed card from its runner. */
+  const give = (card) => {
+    if (card.ask) stopForAnswer(card);
+    else card.state = "queued";
+    delete card.claim;
+  };
+
   /** Queues again the cards of runners whose lease ran out, and forgets the cards done a month ago. */
   function expire() {
     const at = now();
@@ -67,9 +74,7 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
         if (card.state === "done") delete state.cards[key];
         else {
           log({ level: "warn", msg: "lease ran out, card queued again", card: key, runner: card.claim.runner });
-          if (card.ask) stopForAnswer(card);
-          else card.state = "queued";
-          delete card.claim;
+          give(card);
         }
       }
     });
@@ -79,6 +84,38 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
 
   return {
     expire,
+
+    /** What a runner last said of itself. */
+    report(runner, about) {
+      store.update((state) => {
+        state.reports[runner] = about;
+        state.runners[runner] = now();
+      });
+    },
+
+    /** The runner lets go of a card it still holds: queued again, or left waiting for its answer. False: it was not the runner's. */
+    giveBack(claim) {
+      if (!claimed(store.state, claim)) return false;
+      store.update((state) => give(state.cards[claim.key]));
+      return true;
+    },
+
+    /** The runner stopped on purpose: everything it holds goes back and it is not missed until it polls again. */
+    stopRunner(runner) {
+      store.update((state) => {
+        for (const card of Object.values(state.cards)) if (card.claim?.runner === runner) give(card);
+        delete state.runners[runner];
+        delete state.reports[runner];
+      });
+    },
+
+    /** A new token for the run, in place of the ones it had; null when the claim is not the runner's. */
+    reissue(claim) {
+      if (!claimed(store.state, claim)) return null;
+      const token = `vr_${randomBytes(32).toString("hex")}`;
+      store.update((state) => (state.cards[claim.key].claim.tokens = [{ hash: hashOf(token), since: now() }]));
+      return token;
+    },
 
     /** A runner removed on purpose is no longer missed, and a session only it held is given up: another runner starts the card afresh. */
     forget(runner) {
@@ -124,11 +161,11 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
      *
      * @param {{ runner: string, capacity: number }} who
      */
-    async assign({ runner, capacity }) {
+    async assign({ runner, capacity, mine = () => true }) {
       seen(runner);
       expire();
       if (held(store.state, runner) >= capacity) return null;
-      const waiting = Object.entries(store.state.cards).filter(([, card]) => card.state === "queued" && !(card.notBefore > now()) && (card.pinned ?? runner) === runner).sort(([, a], [, b]) => order(a, b));
+      const waiting = Object.entries(store.state.cards).filter(([, card]) => card.state === "queued" && !(card.notBefore > now()) && (card.pinned ?? runner) === runner && mine(card)).sort(([, a], [, b]) => order(a, b));
       for (const [key, { installation, id }] of waiting) {
         let fresh;
         try {
@@ -155,7 +192,7 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
           card.epoch += 1;
           card.claim = { runner, until: now() + lease, tokens: [{ hash: hashOf(token), since: now() }], calls: {} };
           const answer = card.ask?.answer === undefined ? undefined : { question: card.ask.question, answer: card.ask.answer };
-          return { key, runner, installation, id, project: card.project, branch: card.branch, epoch: card.epoch, run: card.run, sessionId: card.sessionId, session: card.session, resume, answer, token, leaseMs: lease };
+          return { key, runner, installation, id, identifier: card.identifier, project: card.project, branch: card.branch, epoch: card.epoch, run: card.run, sessionId: card.sessionId, session: card.session, resume, answer, token, leaseMs: lease };
         });
         if (claim) return claim;
       }
@@ -210,7 +247,8 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
       const found = Object.entries(store.state.cards).find(([, card]) => card.claim?.until > now() && card.claim.tokens.some((t) => t.hash === hash && now() - t.since < TOKEN_MAX_MS));
       if (!found) return null;
       const [key, card] = found;
-      return { key, machine: card.claim.runner, person: card.person ?? null, project: card.project ?? null };
+      // The runner is `<person>/<machine>` for a paired machine.
+      return { key, machine: card.claim.runner.slice(card.claim.runner.lastIndexOf("/") + 1), person: card.person ?? null, project: card.project ?? null };
     },
 
     /** Counts one model call of the token's run. False when the claim has made all it may. */

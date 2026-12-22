@@ -26,6 +26,7 @@ import { isBrowserMount } from "../../guard/gated-tools.mjs";
 import { ensureBrowserGateKey, BROWSER_GATE_KEY_ENV } from "../secrets/browser-gate-key.mjs";
 import { ensureIdentityKey, IDENTITY_KEY_ENV } from "../secrets/identity-key.mjs";
 import { ensureMemoryGateKey, MEMORY_GATE_KEY_ENV } from "../services/memory-gate/gate-key.mjs";
+import { CODE_KEY_ENV, ensureCodeKey } from "../services/code/key.mjs";
 import { hindsightUrlFor } from "../services/memory-gate/hindsight-compose.mjs";
 import { accessForHead } from "../tenant/access-export.mjs";
 import { artifactsPortFor } from "../tenant/artifacts-config.mjs";
@@ -688,6 +689,8 @@ export function renderSecrets(tenant, { clientsDir = installClientsDir(), outDir
   // The bearer the head's memory mounts present to the memory gate. Made once under the tenant's credential root (`memory-gate.key`,
   // 0600, the gate reads the same file), never rotated by a render. Not in `refs`: it is generated, not declared.
   if (tenant.features.memory) lines.push(`${MEMORY_GATE_KEY_ENV}=${ensureMemoryGateKey(credentialRootFor(tenant, clientsDir))}`);
+  // The head's key to the code service, for what it asks in a paired machine's name.
+  if (tenant.features.code) lines.push(`${CODE_KEY_ENV}=${ensureCodeKey(credentialRootFor(tenant, clientsDir))}`);
   // The client key the head presents to the subscription proxy (the proxy's config carries the same one, `renderSubscriptionProxy`): made here
   // under the tenant's credential root when a `subscription` provider exists, never rotated by a render.
   if (subscriptionProviders(tenant).length > 0) lines.push(`${API_KEY_ENV}=${ensureProxyKeys(credentialRootFor(tenant, clientsDir)).apiKey}`);

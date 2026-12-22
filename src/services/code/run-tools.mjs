@@ -22,7 +22,7 @@ const gone = { ok: false, say: "This run no longer holds its card: stop working.
  */
 export function createRunTools({ store, board, handoff, tracker, questions, strings, now = Date.now }) {
   /** Says something on the card: in its agent session when it has one, else as a comment. */
-  const tell = (claim, event, body, type) => board.say(claim, event, claim.sessionId ? { kind: "activity", content: { type, body } } : { kind: "comment", body });
+  const tell = (claim, event, body, type) => board.say(claim, event, board.holds(claim)?.sessionId ? { kind: "activity", content: { type, body } } : { kind: "comment", body });
 
   /** The cards a question is being made for: two calls of one turn must not make two. */
   const asking = new Set();
@@ -90,6 +90,13 @@ export function createRunTools({ store, board, handoff, tracker, questions, stri
         add(state, { key: `${claim.key}/${card.run}/handoff`, installation: card.installation, card: card.id, sessionId: card.sessionId, ...(card.sessionId ? { kind: "activity", content: { type: "response", body } } : { kind: "comment", body }) }, now());
       });
       return { ok: true, say: "Handed off. The service delivers it from here: end your turn." };
+    },
+
+    /** The run cannot finish the card: the card says so and leaves the queue. */
+    failed(claim, reason) {
+      if (!board.holds(claim)) return false;
+      tell(claim, "failed", strings.failedRun(reason), "error");
+      return board.release(claim);
     },
 
     async card(claim) {
