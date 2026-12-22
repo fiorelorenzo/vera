@@ -6,6 +6,7 @@ const tenantAccess = require('~/server/services/tenantAccess');
 const tenantEscalation = require('~/server/services/TenantEscalationClient');
 const { identityHeaders } = require('~/server/services/tenantIdentity');
 const machines = require('~/server/services/machines');
+const { createMachineProjects } = require('./machinesRemoteProjects');
 const { withdrawAsks } = require('~/server/services/machineAsks');
 const {
   pairAddressLimiter,
@@ -38,6 +39,7 @@ const {
  *   ask, ask/<id>                                   POST { question, options?, context?, expiresMin? } asks the person (a gate, pushed to their phone): { id, deadline }; GET: { status, answer, deadline, now } (a key)
  *   notify                                          POST { title, class?, link? } one push to the person's devices (a key)
  *   artifacts, artifacts/<id>                       GET lists or reads, POST publishes: the artifacts service, as the person (a key)
+ *   projects, projects/<id>/file                    POST finds or makes a project for a folder import, PUT writes one file of it (a key and the `connectors` flag)
  *   secrets                                         GET: the names of the keys granted to this machine for its person (a key)
  *   secrets/asks/<id>                               GET: where the question about a key that asks first stands (a key)
  *   secrets/<name>                                  GET: { name, type, path, value, lease } of a key granted to this machine and person, `Cache-Control: no-store`, never logged; PUT { value, note?, type?, path? }: sets a value, from a machine whose person holds `secrets.write`, and grants a new name to this machine (a key)
@@ -949,6 +951,9 @@ async function relayArtifacts(req, res) {
     },
   });
 }
+
+/** TENANT-ONLY: `vera project import`, a folder of the machine into one of the person's projects. */
+router.use('/projects', createMachineProjects(authenticate));
 
 /** Reading and publishing only: closing, sharing and every other route of the service are a 404 like any path that is not relayed. */
 router.get(['/artifacts', '/artifacts/:slug'], relayArtifacts);

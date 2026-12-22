@@ -7,6 +7,9 @@ import { SURFACE_RENDERERS } from '../renderers';
 import SurfaceView from '../SurfaceView';
 
 const mockNavigate = jest.fn();
+jest.mock('~/hooks/useCodeCards', () => ({
+  useCodeRun: () => ({ run: undefined, loading: true, failed: false, stop: jest.fn() }),
+}));
 jest.mock('react-router-dom', () => ({
   ...jest.requireActual('react-router-dom'),
   useNavigate: () => mockNavigate,

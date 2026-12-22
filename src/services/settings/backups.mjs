@@ -14,9 +14,10 @@ import { ownerEmail, normalizeEmail } from "../../tenant/capabilities.mjs";
 import { createDocker } from "../../install/backup/docker.mjs";
 import { installContext } from "../../install/backup/context.mjs";
 import { keyFingerprint, parseKeyText } from "../../install/backup/format.mjs";
-import { archiveName } from "../../install/backup/manifest.mjs";
+import { archiveName, isCopyOf } from "../../install/backup/manifest.mjs";
 import { writeBackup } from "../../install/backup/run.mjs";
-import { backupDirectory, badBackupDir } from "../../install/backup/sink.mjs";
+import { backupDirectory, badDestination } from "../../install/backup/sink.mjs";
+import { filesInBucket, s3Access } from "../../install/backup/s3.mjs";
 import { installPlan } from "../../install/backup/sources.mjs";
 import { holdBackupLock, updateRunning } from "../../install/update/state.mjs";
 import { checkSchedule, delayUntilNext } from "../../install/schedule.mjs";
@@ -94,7 +95,7 @@ export function createBackups({ stateDir, audit, tenantNow, docker = createDocke
   const defaultDir = (ctx) => join(ctx.home, "backups");
   const dirOf = (ctx, record) => record.dir ?? defaultDir(ctx);
   const keepOut = (ctx) => [join(ctx.configHome, "backup"), ctx.configHome, ctx.clientsDir, ctx.credentialRoot];
-  const directoryFor = (ctx, dir) => backupDirectory({ dir, docker, image: ctx.helperImage, directUnder: [ctx.home] });
+  const directoryFor = (ctx, dir) => backupDirectory({ dir, docker, image: ctx.helperImage, directUnder: [ctx.home], s3: s3Access({ tenant: ctx.tenant, clientsDir: ctx.clientsDir }) });
 
   /** Only the installation's owner; the refusal is audited and says nothing a stranger could use. */
   async function ownerOnly(caller, action) {
@@ -116,7 +117,7 @@ export function createBackups({ stateDir, audit, tenantNow, docker = createDocke
     const key = readKey(ctx);
     let copies = [];
     try {
-      copies = (await directoryFor(ctx, dirOf(ctx, record)).list()).slice(0, MAX_COPIES_LISTED);
+      copies = (await copiesOf(ctx, directoryFor(ctx, dirOf(ctx, record)))).slice(0, MAX_COPIES_LISTED);
     } catch (err) {
       log({ level: "warn", msg: "the backup directory could not be listed", error: String(err.message).slice(0, 200) });
     }
@@ -140,7 +141,7 @@ export function createBackups({ stateDir, audit, tenantNow, docker = createDocke
     const ctx = context();
     const record = readRecord();
     const dir = dirOf(ctx, record);
-    const problem = badBackupDir(dir, { keepOut: keepOut(ctx) });
+    const problem = badDestination(dir, { keepOut: keepOut(ctx) });
     if (problem) throw fail(problem, "invalid", 400);
     const directory = directoryFor(ctx, dir);
     const unwritable = await directory.probe();
@@ -174,7 +175,7 @@ export function createBackups({ stateDir, audit, tenantNow, docker = createDocke
       const steps = await installPlan(ctx, { docker, visible: [ctx.home, ctx.svcHome] });
       sink = directory.open(name);
       const written = await writeBackup({
-        about: { tenantId: ctx.tenantId },
+        about: { tenantId: ctx.tenantId, storage: filesInBucket(ctx.tenant) },
         steps,
         sink: sink.stream,
         secret: { key },
@@ -187,7 +188,7 @@ export function createBackups({ stateDir, audit, tenantNow, docker = createDocke
       // What a step said while it ran that the copy is not a snapshot of (files of a running service that changed as they were read): the copy is whole and restorable, the owner is told.
       if (written.warnings.length) outcome.warnings = written.warnings.slice(0, 10).map((w) => `${w.entry}: ${w.text}`);
       job.phase = "pruning";
-      await prune(directory, scheduleOf(readRecord()).keep);
+      await prune(ctx, directory, scheduleOf(readRecord()).keep);
     } catch (err) {
       await sink?.abort();
       outcome.error = String(err?.message ?? err).replace(/\s+/g, " ").slice(0, 300);
@@ -201,9 +202,12 @@ export function createBackups({ stateDir, audit, tenantNow, docker = createDocke
     }
   }
 
-  /** The newest `keep` copies stay; older ones this product made go. */
-  async function prune(directory, keep) {
-    const copies = await directory.list();
+  /** This installation's copies in `directory`, newest first: another installation's in the same place are not listed and never pruned. */
+  const copiesOf = async (ctx, directory) => (await directory.list()).filter((c) => isCopyOf(c.name, ctx.tenantId));
+
+  /** The newest `keep` copies stay; older ones of this installation go. */
+  async function prune(ctx, directory, keep) {
+    const copies = await copiesOf(ctx, directory);
     await directory.remove(copies.slice(keep).map((c) => c.name));
   }
 
@@ -234,7 +238,7 @@ export function createBackups({ stateDir, audit, tenantNow, docker = createDocke
       else {
         if (typeof body.dir !== "string") throw fail("the directory is not text", "invalid", 400);
         const dir = body.dir.trim();
-        const problem = badBackupDir(dir, { keepOut: keepOut(ctx) });
+        const problem = badDestination(dir, { keepOut: keepOut(ctx) });
         if (problem) throw fail(problem, "invalid", 400);
         // A directory this service cannot write itself is written through a container the settings guard starts, and the guard allows only the directory this record names:
         // the record names it before it is tried, and is put back when it cannot be written.

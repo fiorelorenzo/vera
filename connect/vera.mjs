@@ -32,7 +32,7 @@ import { constants as osConstants, freemem, homedir, hostname, platform, release
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-export const CLIENT_VERSION = "1.17.0";
+export const CLIENT_VERSION = "1.18.0";
 export const BLOCK_BEGIN = "<!-- vera:begin -->";
 export const BLOCK_END = "<!-- vera:end -->";
 const AGENT_NAMES = ["omp"];
@@ -168,6 +168,17 @@ export function makeContext(options = {}) {
     stdout: options.stdout ?? ((text) => process.stdout.write(text)),
     stdoutIsTTY: options.stdoutIsTTY ?? (() => process.stdout.isTTY === true),
     stdinIsTTY: options.stdinIsTTY ?? (() => process.stdin.isTTY === true),
+    /** One line typed at the terminal. */
+    readLine:
+      options.readLine ??
+      (() =>
+        new Promise((resolve) => {
+          process.stdin.setEncoding("utf8");
+          process.stdin.once("data", (line) => {
+            process.stdin.pause();
+            resolve(String(line));
+          });
+        })),
     readStdin:
       options.readStdin ??
       (async () => {
@@ -1696,15 +1707,15 @@ class RelayError extends Error {
   }
 }
 
-async function call(ctx, origin, path, { method = "GET", body, key, headers = {}, timeout = 30000, signal } = {}) {
+async function call(ctx, origin, path, { method = "GET", body, raw, key, headers = {}, timeout = 30000, signal } = {}) {
   let response;
   try {
     response = await ctx.fetch(`${origin}/api/machines/remote${path}`, {
       method,
       redirect: "error",
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout),
-      headers: { accept: "application/json", ...(body === undefined ? {} : { "content-type": "application/json" }), ...(key ? { authorization: `Bearer ${key}` } : {}), ...headers },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: { accept: "application/json", ...(body === undefined ? {} : { "content-type": "application/json" }), ...(raw === undefined ? {} : { "content-type": "application/octet-stream" }), ...(key ? { authorization: `Bearer ${key}` } : {}), ...headers },
+      body: raw ?? (body === undefined ? undefined : JSON.stringify(body)),
     });
   } catch (error) {
     throw new RelayError(0, null, `Could not reach ${origin}: ${error.cause?.code ?? error.message}`);
@@ -3170,6 +3181,166 @@ function connected(ctx) {
   return config;
 }
 
+// ===== a folder into a project ======================================================================================================
+
+const PROJECT_USAGE = ["vera project import <folder> [--project <name>] [--dry-run] [--archive]"];
+/** The head's limits, so a file it would refuse is listed instead of sent (`src/services/projects/store.mjs`, the head's instructions). */
+const PROJECT_PAGE_BYTES = 1024 * 1024;
+const PROJECT_DOCUMENT_BYTES = 20 * 1024 * 1024;
+const PROJECT_INSTRUCTIONS_CHARS = 16000;
+const PROJECT_FILES = 2000;
+const PROJECT_DEPTH = 6;
+const PAGE_NAME = /\.(md|txt)$/i;
+const DOCUMENT_NAME = /\.(pdf|docx?|odt|rtf|xlsx?|ods|pptx?|odp|eml|png|jpe?g|gif|webp|svg)$/i;
+const DATA_NAME = /\.(csv|tsv|jsonl?|ndjson|parquet|sqlite3?|db|sql|dump|bak|mbox|zip|tar|gz|7z|rar)$/i;
+const IMPORT_SECRET_NAME = /(^|[._ -])(secrets?|credentials?|passwords?|passwd|tokens?|private[._ -]?key|id_(rsa|ed25519|ecdsa))([._ -]|$)|\.(env|pem|key|pat|p12|pfx|jks|kdbx|ovpn)$|^\.env/i;
+/** A value that reads as a key, whatever the file is called: it stays on the machine. */
+const SECRET_TEXT = /-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{40,}|lin_api_[A-Za-z0-9]{32,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|vm_[a-f0-9]{64}|[sr]k_(live|test)_[A-Za-z0-9]{16,})|\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:[^\s/@]+@/;
+const SKIPPED_FOLDERS = new Set(["node_modules", "__pycache__"]);
+
+/**
+ * What of a folder goes into a project and what stays: `{ instructions, files: [{ from, path }], skipped: [{ path, why }] }`. The
+ * agent instructions at its root become the project's instructions, its status file the status page, the rest keeps its paths.
+ * Secrets, data files, hidden files, links and what is over a limit stay on the machine, each listed with why.
+ */
+export function planImport(root) {
+  const skipped = [];
+  const files = [];
+  let instructions = null;
+  const skip = (path, why) => void skipped.push({ path, why });
+  const walk = (dir, prefix) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      const path = `${prefix}${entry.name}`;
+      const from = join(dir, entry.name);
+      if (entry.name.startsWith(".")) {
+        skip(path, IMPORT_SECRET_NAME.test(entry.name) ? "a secrets file" : "hidden");
+      } else if (entry.isSymbolicLink()) {
+        skip(path, "a link");
+      } else if (entry.isDirectory()) {
+        if (SKIPPED_FOLDERS.has(entry.name)) skip(`${path}/`, "not the project's own content");
+        else if (IMPORT_SECRET_NAME.test(entry.name)) skip(`${path}/`, "a folder of secrets");
+        else walk(from, `${path}/`);
+      } else if (entry.isFile()) {
+        take(from, path, entry.name);
+      }
+    }
+  };
+  const take = (from, path, name) => {
+    const page = PAGE_NAME.test(name);
+    if (IMPORT_SECRET_NAME.test(name)) return skip(path, "a secrets file");
+    if (DATA_NAME.test(name)) return skip(path, "a data file");
+    if (!page && !DOCUMENT_NAME.test(name)) return skip(path, "not a page or a document");
+    if (path.split("/").length > PROJECT_DEPTH) return skip(path, `more than ${PROJECT_DEPTH} folders deep`);
+    if (path.length > 240 || path.split("/").some((part) => part !== part.trim())) return skip(path, "its name cannot be a page path");
+    const size = statSync(from).size;
+    if (size > (page ? PROJECT_PAGE_BYTES : PROJECT_DOCUMENT_BYTES)) return skip(path, `over ${page ? "1" : "20"} MiB`);
+    if (page && SECRET_TEXT.test(readFileSync(from, "utf8"))) return skip(path, "it holds what reads as a key");
+    files.push({ from, path });
+  };
+  walk(root, "");
+
+  const atRoot = (name) => files.findIndex((file) => file.path.toLowerCase() === name);
+  const agents = atRoot("agents.md") >= 0 ? atRoot("agents.md") : atRoot("claude.md");
+  if (agents >= 0) {
+    const text = readFileSync(files[agents].from, "utf8").trim();
+    if (text.length <= PROJECT_INSTRUCTIONS_CHARS) {
+      instructions = { path: files[agents].path, text };
+      files.splice(agents, 1);
+      const twin = instructions.path.toLowerCase() === "agents.md" ? atRoot("claude.md") : -1;
+      if (twin >= 0) skip(files.splice(twin, 1)[0].path, "the instructions are taken from AGENTS.md");
+    }
+  }
+  const status = atRoot("status.md");
+  if (status >= 0) files[status] = { ...files[status], path: "status.md" };
+  for (const file of files.splice(PROJECT_FILES)) skip(file.path, `a project holds at most ${PROJECT_FILES} files`);
+  return { instructions, files, skipped };
+}
+
+/** Sends a folder of this machine into one of the person's projects, and says what stayed behind. */
+export async function projectCommand(ctx, [sub, folder], { project, dryRun = false, archive = false } = {}) {
+  if (sub !== "import" || !folder) {
+    for (const line of PROJECT_USAGE) ctx.err(line);
+    return 2;
+  }
+  const root = resolve(folder);
+  if (!statSync(root, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`${folder} is not a folder`);
+  const name = (project ?? basename(root)).trim().slice(0, 100);
+  const plan = planImport(root);
+  const report = (sent, word = "imported") => {
+    for (const { path } of sent) ctx.out(`${word}\t${path}`);
+    for (const { path, why } of plan.skipped) ctx.out(`skipped\t${path}\t${why}`);
+  };
+  if (dryRun) {
+    ctx.out(`project: ${name}`);
+    if (plan.instructions) ctx.out(`instructions\t${plan.instructions.path}`);
+    report(plan.files, "would import");
+    return 0;
+  }
+  const config = connected(ctx);
+  const opened = await call(ctx, config.origin, "/projects", { method: "POST", key: config.key, body: { name, instructions: plan.instructions?.text } });
+  if (opened.status !== 200) return refused(ctx, opened, "import into projects");
+  const { id, pages } = opened.json;
+  if (plan.instructions) {
+    if (opened.json.instructions === "set") ctx.out(`instructions\t${plan.instructions.path}`);
+    else {
+      /** Instructions are written only for a project this import makes: the file goes in as a page. */
+      plan.files.unshift({ from: join(root, plan.instructions.path), path: plan.instructions.path });
+    }
+  }
+  const held = new Map(pages.map((page) => [page.path, page]));
+  const sent = [];
+  let failed = 0;
+  let lost = null;
+  for (const file of plan.files) {
+    const there = held.get(file.path);
+    /** A starting page nobody has written is replaced; anything else of that name is the project's own. */
+    if (there && there.op !== "frame") {
+      plan.skipped.push({ path: file.path, why: "already in the project" });
+      continue;
+    }
+    const query = new URLSearchParams({ path: file.path, ...(there ? { base: there.version } : {}) });
+    let answer = null;
+    if (!lost) {
+      try {
+        answer = await call(ctx, config.origin, `/projects/${id}/file?${query}`, { method: "PUT", key: config.key, raw: readFileSync(file.from), timeout: 120000 });
+      } catch (error) {
+        /** The network is gone: the rest is not tried, and everything is still listed. */
+        lost = error.message;
+      }
+    }
+    if (answer?.status === 200) sent.push(file);
+    else {
+      failed += 1;
+      plan.skipped.push({ path: file.path, why: answer ? (answer.json?.error ?? answer.json?.code ?? `Vera answered ${answer.status}`) : `not sent: ${lost}` });
+    }
+  }
+  report(sent);
+  ctx.out(`${sent.length} imported into "${name}", ${plan.skipped.length} left on this machine: ${config.origin}/projects/${id}`);
+  if (failed > 0) {
+    ctx.err("Some files were not sent. Running the import again is safe: it adds what is missing.");
+    return 1;
+  }
+  if (archive) await archiveFolder(ctx, root);
+  return 0;
+}
+
+/** After an import, the folder is moved aside beside itself, on the person's yes at the terminal; nothing is deleted. */
+async function archiveFolder(ctx, root) {
+  if (!ctx.stdinIsTTY()) {
+    ctx.err("Not archived: moving the folder asks for a yes at a terminal.");
+    return;
+  }
+  let to = `${root}.imported`;
+  for (let n = 2; existsSync(to); n += 1) to = `${root}.imported-${n}`;
+  ctx.out(`Move ${root} to ${to}? Vera then holds the copy you work on. Type yes:`);
+  if ((await ctx.readLine()).trim().toLowerCase() !== "yes") {
+    ctx.out("Left where it was.");
+    return;
+  }
+  renameSync(root, to);
+  ctx.out(`Moved to ${to}`);
+}
+
 /** One push to the phone of the person this machine belongs to. */
 export async function notifyCommand(ctx, words, { kind, link } = {}) {
   const title = words.join(" ").trim();
@@ -3663,6 +3834,10 @@ const HELP = `vera ${CLIENT_VERSION}
   vera artifact publish <page.html> --title "<title>" [--slug <id>] [--project <name>]
                                                                   publish a page the owner opens in Vera; prints its address
   vera artifact list | get <id> [--html]                          the owner's artifacts
+  vera project import <folder> [--project <name>] [--dry-run] [--archive]
+                                                                  send a folder into a project (AGENTS.md as a new project's
+                                                                  instructions, STATUS.md as its status page); secrets and data
+                                                                  files stay here; --archive moves the folder aside after a yes
   vera folders add <client> <path>                                connect a folder of this machine to a client: that client's connectors are written there
                                                                   and in the git checkouts below it (never into your user files)
   vera folders remove <client> <path>                             undo that
@@ -3695,6 +3870,7 @@ export async function main(argv, ctx = makeContext()) {
     else if (command === "notify") return await notifyCommand(ctx, rest.slice(1), { kind: flags.class, link: flags.link });
     else if (command === "artifact") return await artifactCommand(ctx, rest.slice(1), { title: flags.title, slug: flags.slug, project: flags.project, html: flags.html === true });
     else if (command === "browser") return await browserCommand(ctx, rest.slice(1), flags);
+    else if (command === "project") return await projectCommand(ctx, rest.slice(1), { project: flags.project, dryRun: flags["dry-run"] === true, archive: flags.archive === true });
     else if (command === "folders") return await foldersCommand(ctx, rest.slice(1));
     else if (command === "code") return await codeCommand(ctx, rest.slice(1), flags);
     else if (command === "secret") return await secretCommand(ctx, rest.slice(1), flags, after);

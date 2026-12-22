@@ -10,12 +10,15 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileS
 import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { modelGatewayFor } from "../../providers/provider-gateway.mjs";
 import { loadTenant } from "../../tenant/tenant.mjs";
 import { installationFrame } from "./frame.mjs";
 import { serverTokenFile, tenantDir } from "../../tenant/tenant-dir.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
 import { serveMcp } from "../skills/mcp-http.mjs";
+import { createMongo } from "../skills/mongo.mjs";
 import { createHttp } from "./http.mjs";
+import { createPass, PASS_DEFAULTS } from "./pass.mjs";
 import { createProjects } from "./projects.mjs";
 import { createProposals } from "./proposals.mjs";
 import { createRecords } from "./records.mjs";
@@ -38,7 +41,8 @@ const log = (event) => process.stdout.write(`${JSON.stringify({ at: new Date().t
 
 mkdirSync(join(stateDir, "repos"), { recursive: true, mode: 0o700 });
 const access = serviceAccess({ aud: "projects" });
-const records = createRecords();
+const mongo = createMongo();
+const records = createRecords({ mongo });
 const store = createStore({ root: join(stateDir, "repos") });
 let last = null;
 /** The tenant file as it is now, the last good copy while it is being edited: its language picks the built-in frame. */
@@ -51,9 +55,20 @@ function tenant() {
   return last;
 }
 const frame = () => installationFrame({ dir: join(tenantDir(), "projects", "frame"), language: tenant()?.locale?.default, log });
-const projects = createProjects({ store, records, frame, proposals: createProposals({ root: join(stateDir, "proposals") }), memory: () => tenant()?.features.memory !== false });
+const proposals = createProposals({ root: join(stateDir, "proposals") });
+const projects = createProjects({ store, records, frame, proposals, memory: () => tenant()?.features.memory !== false });
 // A write a restart cut off leaves a lock, or changes staged for the next commit: put every repository back before serving.
 await store.recover();
+
+// Quiet project chats are read by the learner's model, on its account: the same kind of job, and nothing more to set up.
+const current = tenant();
+if (current?.models?.services?.skills?.model) {
+  const gateway = modelGatewayFor(current);
+  const pass = createPass({ mongo, records, store, proposals, complete: (args) => gateway.complete(args), statePath: join(stateDir, "pass.json"), log });
+  setInterval(() => pass.tick().catch((error) => log({ level: "error", msg: "project pass failed", error: String(error.message) })), PASS_DEFAULTS.tickSeconds * 1000).unref();
+} else {
+  log({ level: "warn", msg: "no learner model is set (models.services.skills.model): quiet project chats are not read and no page updates are proposed" });
+}
 const tools = createTools({ projects, authorize: access.authorize });
 
 const server = serveMcp({

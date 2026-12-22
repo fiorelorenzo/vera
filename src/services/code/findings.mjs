@@ -1,6 +1,7 @@
 // The bugs and ideas a run finds beside its card (docs/servers/code.md, "What a run finds"). The run only reports them: the service decides by
 // the project's policy (`code.projects[].findings`), looks for an open card on the same thing, and files through the tracker adapter. Every
 // finding is kept in the state with what became of it and why.
+import { cardName } from "./board.mjs";
 import { createHash } from "node:crypto";
 import { EXPIRED_RESOLUTION } from "../escalation/gate-store.mjs";
 import { archiveClosed } from "./archive.mjs";
@@ -25,6 +26,8 @@ const PRIORITY = { blocking: 1, high: 2, medium: 3, low: 4 };
 const ESTIMATE = { low: 1, medium: 2, high: 3, blocking: 3 };
 /** What a drafted card's words may take, as the person edits them: the head refuses an answer past 8000 characters. */
 const MAX_DRAFT = 6000;
+/** Each of the three parts of a finding, so that the draft that holds them all is whole in that field. */
+const MAX_PART = 1900;
 const DONE = new Set(["filed", "duplicate", "discarded", "noted", "failed"]);
 
 const text = (value, max = 4000) => (typeof value === "string" ? value.trim().slice(0, max) : "");
@@ -48,9 +51,9 @@ const policyOf = (project, { kind, severity }) => project.findings?.[kind] ?? (k
  * @param {(installation: string) => object} deps.tracker - `readSource`, `searchIssues`, `createIssue` and `unarchived` (`tracker.mjs`).
  * @param {Pick<ReturnType<typeof import("../escalation/gate-store.mjs").createGateBroker>, "create" | "list">} deps.questions
  * @param {ReturnType<typeof import("../../render/chat-strings.mjs").chatStrings>["code"]} deps.strings
- * @param {(text: string) => void} [deps.notify] - tells the owner of a card filed without asking.
+ * @param {(card: { person?: string, identifier: string, title: string, url: string, source: string }) => void} [deps.filed] - a card filed without asking (`filed.mjs`).
  */
-export function createFindings({ store, board, projects, installations, tracker, questions, strings, notify = () => {}, now = Date.now, log = () => {} }) {
+export function createFindings({ store, board, projects, installations, tracker, questions, strings, filed = () => {}, now = Date.now, log = () => {} }) {
   const all = () => store.state.findings ?? {};
   const busy = new Set();
 
@@ -140,7 +143,7 @@ export function createFindings({ store, board, projects, installations, tracker,
     },
 
     async asking(key, finding) {
-      const question = strings.findings.question(finding.identifierOfSource, finding.kind, finding.title, `${finding.observed}\n\n${finding.needed}\n\n${finding.doneWhen}`);
+      const question = strings.findings.question(finding.sourceName ?? finding.identifierOfSource, finding.kind, finding.title, `${finding.observed}\n\n${finding.needed}\n\n${finding.doneWhen}`);
       const { gates } = await questions.list({});
       const gate = finding.gate ? gates.find((g) => g.id === finding.gate) : gates.find((g) => g.question === question && Date.parse(g.createdAt) >= finding.at);
       if (!gate && !finding.gate) {
@@ -150,8 +153,8 @@ export function createFindings({ store, board, projects, installations, tracker,
           type: "object",
           properties: {
             answer: { type: "string", enum: options },
-            title: { type: "string", title: strings.findings.titleField, maxLength: 200, default: finding.title },
-            description: { type: "string", title: strings.findings.bodyField, maxLength: MAX_DRAFT, default: draftOf(finding).slice(0, MAX_DRAFT) },
+            title: { type: "string", title: strings.findings.titleField, minLength: 1, maxLength: 200, default: finding.title },
+            description: { type: "string", title: strings.findings.bodyField, minLength: 1, maxLength: MAX_DRAFT, default: draftOf(finding).slice(0, MAX_DRAFT) },
           },
           required: ["answer"],
         };
@@ -181,7 +184,7 @@ export function createFindings({ store, board, projects, installations, tracker,
       const { id, identifier, url } = await to.createIssue(cardOf(finding, source));
       record(key, { status: "filed", identifier, url }, [{ about: "relate", kind: "relate", other: id }, comment("said", strings.findings.filed(finding.title, identifier, url))]);
       // A card the person was asked about needs no telling.
-      if (finding.auto) notify(strings.findings.notice(identifier, finding.title, source.identifier));
+      if (finding.auto) filed({ person: finding.person, identifier, title: finding.title, url, source: finding.sourceName ?? source.identifier });
     },
   };
 
@@ -224,9 +227,9 @@ export function createFindings({ store, board, projects, installations, tracker,
         severity: input.severity,
         basis: BASES.includes(input.basis) ? input.basis : "text",
         title: text(input.title, 200),
-        observed: text(input.observed),
-        needed: text(input.needed),
-        doneWhen: text(input.doneWhen),
+        observed: text(input.observed, MAX_PART),
+        needed: text(input.needed, MAX_PART),
+        doneWhen: text(input.doneWhen, MAX_PART),
         evidence: list(input.evidence),
         area: text(input.area, 60),
       };
@@ -238,7 +241,7 @@ export function createFindings({ store, board, projects, installations, tracker,
       if (!all()[key]) {
         if (Object.values(all()).filter((other) => other.run === card.run && other.card === card.id).length >= PER_RUN) return { ok: false, say: `Not taken: a run reports at most ${PER_RUN} findings. Put the rest in your summary.` };
         const repo = text(input.repo, 200);
-        const of = { ...finding, key, installation: card.installation, card: card.id, identifierOfSource: card.identifier ?? card.id, run: card.run, project: project.id, at: now(), outside: Boolean(repo) && !project.repos.some((r) => r.repo.toLowerCase() === repo.toLowerCase()) };
+        const of = { ...finding, key, installation: card.installation, card: card.id, identifierOfSource: card.identifier ?? card.id, sourceName: cardName(card), person: card.person, run: card.run, project: project.id, at: now(), outside: Boolean(repo) && !project.repos.some((r) => r.repo.toLowerCase() === repo.toLowerCase()) };
         const [mode, why] = decide(project, of);
         store.update((state) => {
           state.findings ??= {};

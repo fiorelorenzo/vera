@@ -59,6 +59,8 @@ RUN pnpm install --frozen-lockfile --prod --ignore-scripts --store-dir /tmp/pnpm
 COPY src ./src
 COPY guard ./guard
 COPY connect ./connect
+# The settings service checks a run's agent settings as a run would (`runner/compile.mjs`).
+COPY runner ./runner
 COPY sidecars ./sidecars
 COPY skills ./skills
 COPY deploy ./deploy

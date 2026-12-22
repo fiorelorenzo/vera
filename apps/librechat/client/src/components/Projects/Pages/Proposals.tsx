@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { Button, useToastContext } from '@librechat/client';
 import { useProjectProposalsQuery, useDecideProjectProposal } from '~/data-provider';
 import { NotificationSeverity } from '~/common';
@@ -37,23 +38,47 @@ export default function Proposals({ projectId }: { projectId: string }) {
           key={proposal.id}
           className="border-border-medium bg-surface-secondary rounded-lg border p-3 text-sm"
         >
-          <p className="text-text-primary font-semibold">
-            {localize('com_ui_project_proposal_for', {
-              page: pageTitle(proposal.path, localize),
-              who: proposal.actor.voice
-                ? voiceName(proposal.actor.voice)
-                : (proposal.actor.machine ?? ''),
-            })}
-          </p>
-          <p className="text-text-secondary mt-1 wrap-anywhere">{proposal.reason}</p>
-          <details className="mt-1">
-            <summary className="text-text-secondary cursor-pointer text-xs">
-              {localize('com_ui_project_proposal_text')}
-            </summary>
-            <pre className="text-text-primary mt-1 max-h-60 overflow-auto text-xs whitespace-pre-wrap">
-              {proposal.content}
-            </pre>
-          </details>
+          {proposal.kind === 'entry' ? (
+            <>
+              <p className="text-text-primary font-semibold">
+                {localize('com_ui_project_entry_for', { page: pageTitle(proposal.path, localize) })}
+              </p>
+              <p className="text-text-primary mt-1 wrap-anywhere">
+                {proposal.date}: {proposal.entry}
+              </p>
+              <blockquote className="border-border-medium text-text-secondary mt-1 border-s-2 ps-2 text-xs wrap-anywhere">
+                {proposal.quote}
+              </blockquote>
+              {proposal.actor.chat ? (
+                <Link
+                  className="text-text-secondary mt-1 inline-block text-xs underline"
+                  to={`/c/${proposal.actor.chat}`}
+                >
+                  {localize('com_ui_project_from_chat')}
+                </Link>
+              ) : null}
+            </>
+          ) : (
+            <>
+              <p className="text-text-primary font-semibold">
+                {localize('com_ui_project_proposal_for', {
+                  page: pageTitle(proposal.path, localize),
+                  who: proposal.actor.voice
+                    ? voiceName(proposal.actor.voice)
+                    : (proposal.actor.machine ?? ''),
+                })}
+              </p>
+              <p className="text-text-secondary mt-1 wrap-anywhere">{proposal.reason}</p>
+              <details className="mt-1">
+                <summary className="text-text-secondary cursor-pointer text-xs">
+                  {localize('com_ui_project_proposal_text')}
+                </summary>
+                <pre className="text-text-primary mt-1 max-h-60 overflow-auto text-xs whitespace-pre-wrap">
+                  {proposal.content}
+                </pre>
+              </details>
+            </>
+          )}
           <div className="mt-2 flex gap-2">
             <Button
               type="button"

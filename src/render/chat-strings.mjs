@@ -192,14 +192,26 @@ const STRINGS = {
     // fixed vocabulary: the watched server's own words never reach a sentence.
     // What Vera Code asks and says while it delivers a finished card (`services/code/delivery.mjs`): the questions on the phone and the comments on the card.
     code: {
+      stopped: (who) => `Stopped from the chat by ${who}.`,
+      plan: {
+        question: (title, cards) => `Create these cards for "${title}"?\n\n${cards}`,
+        create: "Create them",
+        drop: "Drop",
+        failed: (title, made, of, error) => `The plan "${title}" could not be created: ${made} of ${of} cards are in the tracker, then it refused (${error}). Ask me again once that is fixed.`,
+      },
       surface: {
+        openInTracker: "Open in the tracker",
+        trackerDown: (id, problem) =>
+          problem === "auth"
+            ? `Vera can no longer sign in to the tracker "${id}", so no card is picked up. Check the client id and secret of its app.`
+            : `Vera cannot reach the tracker "${id}" and keeps trying. Nothing is lost; if it lasts, check the tracker's status page.`,
+        planNote: "Nothing is in the tracker until you answer the question.",
         title: "Vera Code",
         nothing: "No card is delegated.",
         states: { "waiting-for-you": "Waiting for you", running: "Running", delivering: "Being delivered", queued: "Queued", done: "Done" },
         columns: { card: "Card", state: "State", project: "Project", runner: "Runner" },
         steps: { merge: "Merge", preview: "Preview", production: "Production" },
         delivery: "Delivery",
-        heldUntil: "Held until",
         finished: "Finished",
         asked: (card, question) => `${card} asks: ${question}`,
         pullRequestOf: (card) => `Pull request of ${card}`,
@@ -231,6 +243,7 @@ const STRINGS = {
       },
       asks: (card, question) => `${card}: ${question}`,
       unanswered: "Nobody answered in time.",
+      withdrawn: "The run was stopped, so no answer is needed.",
       failedRun: (reason) => `The run could not finish this card: ${reason}.`,
       validation: "Checked:",
       risks: "Risks:",
@@ -418,14 +431,26 @@ const STRINGS = {
       },
     },
     code: {
+      stopped: (who) => `Fermata dalla chat da ${who}.`,
+      plan: {
+        question: (title, cards) => `Creo queste schede per "${title}"?\n\n${cards}`,
+        create: "Creale",
+        drop: "Lascia stare",
+        failed: (title, made, of, error) => `Non ho potuto creare il piano "${title}": ${made} schede su ${of} sono nel tracker, poi le ha rifiutate (${error}). Chiedimelo di nuovo quando è sistemato.`,
+      },
       surface: {
+        openInTracker: "Apri nel tracker",
+        trackerDown: (id, problem) =>
+          problem === "auth"
+            ? `Vera non riesce più ad accedere al tracker "${id}", quindi non prende schede. Controlla client id e segreto della sua app.`
+            : `Vera non raggiunge il tracker "${id}" e continua a provare. Non si perde nulla; se dura, guarda la pagina di stato del tracker.`,
+        planNote: "Niente va nel tracker finché non rispondi alla domanda.",
         title: "Vera Code",
         nothing: "Nessuna scheda delegata.",
         states: { "waiting-for-you": "In attesa di te", running: "In esecuzione", delivering: "In consegna", queued: "In coda", done: "Fatta" },
         columns: { card: "Scheda", state: "Stato", project: "Progetto", runner: "Macchina" },
         steps: { merge: "Unione", preview: "Anteprima", production: "Produzione" },
         delivery: "Consegna",
-        heldUntil: "Ferma fino a",
         finished: "Finita",
         asked: (card, question) => `${card} chiede: ${question}`,
         pullRequestOf: (card) => `Pull request di ${card}`,
@@ -457,6 +482,7 @@ const STRINGS = {
       },
       asks: (card, question) => `${card}: ${question}`,
       unanswered: "Nessuno ha risposto in tempo.",
+      withdrawn: "Il lavoro è stato fermato, quindi non serve rispondere.",
       failedRun: (reason) => `Il lavoro non è riuscito a finire questa scheda: ${reason}.`,
       validation: "Verificato:",
       risks: "Rischi:",

@@ -217,6 +217,8 @@ export const SURFACE_CATALOG: Readonly<Record<string, ComponentSpec>> = {
   'vera.CalendarAgenda': { props: { result: 'value', ...weight }, required: ['result'] },
   'vera.StripeList': { props: { result: 'value', ...weight }, required: ['result'] },
   'vera.BrowserSession': { props: { profile: 'dynString', ...weight }, required: ['profile'] },
+  /** A delegated card's run, drawn by the head from Vera Code's service for the person looking: the surface names the card and nothing of it. */
+  'vera.CodeRun': { props: { card: 'dynString', ...weight }, required: ['card'] },
 };
 
 /** All that may sit under a Button or a hidden component: nothing a person can focus or press. */

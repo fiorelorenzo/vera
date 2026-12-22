@@ -133,6 +133,14 @@ test("the drafted card is filed with the person's changes, and only a card filed
   assert.equal(created[0].title, "Export a table to CSV");
   assert.match(created[0].description, /^My own words\.\n\nFound while working \[APP-1\]/);
   assert.deepEqual(told, []);
+  await report({ title: "Long", observed: "o".repeat(3000), needed: "n".repeat(3000), doneWhen: "Done by then." });
+  const long = (await questions.list({ status: "pending" })).gates;
+  assert.equal(long.length, 0);
+  await report({ kind: "feature", title: "Long feature", observed: "o".repeat(3000), needed: "n".repeat(3000), doneWhen: "Done by then." });
+  const [drafted] = (await questions.list({ status: "pending" })).gates;
+  const { description, title } = drafted.form.requestedSchema.properties;
+  assert.ok(description.default.endsWith("Done by then.") && description.default.length <= description.maxLength, "the draft is whole");
+  assert.deepEqual([title.minLength, description.minLength], [1, 1]);
   await report({ title: "Crash on export" });
-  assert.deepEqual(told, ["Filed APP-3 while working APP-1: Crash on export"]);
+  assert.deepEqual(told.map((line) => line.replace(/APP-\d+ /, "")), ["Filed while working APP-1: Long", "Filed while working APP-1: Crash on export"]);
 });

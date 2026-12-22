@@ -4169,6 +4169,7 @@ export type TStartupConfig = {
   quickPromptsEnabled?: boolean;
   /** Product patch: this deployment has the escalation service, so the head shows the person's open questions in cards. */
   escalationEnabled?: boolean;
+  codeEnabled?: boolean;
   /** Product patch: this deployment has a live browser service, so the browser shows in a panel beside the chat. */
   browserPanelEnabled?: boolean;
   /** The deployment has the Settings service (`TENANT_SETTINGS_URL`); the menu entry still waits for `/state` to answer. */

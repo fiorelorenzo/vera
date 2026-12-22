@@ -15,12 +15,24 @@ function stateOf(card) {
   return card.state === "claimed" ? "running" : card.state;
 }
 
+/** One card of the person's by its identifier, finished long ago or not: `{ key, told }`, or null. */
+export function find({ board, email, owner, card: wanted, now }) {
+  const who = email.toLowerCase();
+  const name = String(wanted ?? "").trim().toLowerCase();
+  const found = Object.entries(board.cards).find(([, card]) => (card.identifier ?? card.id).toLowerCase() === name && (card.person ?? owner)?.toLowerCase() === who);
+  if (!found) return null;
+  const [key, card] = found;
+  // What a stop is checked against: the delegation it was, and whether there is still something to stop.
+  return { key, told: { ...told(card, now), run: card.run, canStop: card.state !== "done" && card.state !== "delivering" } };
+}
+
 function told(card, at) {
   const state = stateOf(card);
   const runner = card.claim?.runner ?? card.pinned;
   const question = asked(card);
   return {
     card: card.identifier ?? card.id,
+    ...(card.title ? { title: card.title } : {}),
     project: card.project,
     state,
     ...(runner ? { runner } : {}),
@@ -39,8 +51,9 @@ function told(card, at) {
  * @param {string} [args.owner]
  * @param {string} [args.project] - one project of `code.projects`
  * @param {number} args.now
+ * @param {(id: string, problem: string) => string} args.trackerDown - what to tell of a tracker that does not answer, and what to do.
  */
-export function overview({ board, status, email, owner, project, now }) {
+export function overview({ board, status, email, owner, project, now, trackerDown }) {
   const who = email.toLowerCase();
   const mine = (person) => (person ?? owner)?.toLowerCase() === who;
   const all = Object.values(board.cards)
@@ -53,7 +66,7 @@ export function overview({ board, status, email, owner, project, now }) {
   const load = (runner) => Object.values(board.cards).filter((card) => card.claim?.runner === runner && mine(card.person)).length;
   const problems = [
     ...(status.error ? [status.error] : []),
-    ...status.trackers.filter((tracker) => !tracker.ok).map((tracker) => `the tracker "${tracker.id}" is not answering (${tracker.problem})`),
+    ...status.trackers.filter((tracker) => !tracker.ok).map((tracker) => trackerDown(tracker.id, tracker.problem)),
   ];
   return {
     counts: Object.fromEntries(ORDER.map((state) => [state, all.filter((card) => card.state === state).length]).filter(([, count]) => count)),

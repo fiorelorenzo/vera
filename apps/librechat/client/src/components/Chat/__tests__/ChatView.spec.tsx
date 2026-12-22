@@ -72,6 +72,7 @@ jest.mock('../Footer', () => ({
   useLandingFooter: () => mockLandingFooter,
 }));
 jest.mock('../Landing', () => ({ __esModule: true, default: () => <div /> }));
+jest.mock('../Asks/ChatQuestions', () => () => null);
 jest.mock('../Input/ChatForm', () => ({
   __esModule: true,
   default: (props: Record<string, unknown>) => {

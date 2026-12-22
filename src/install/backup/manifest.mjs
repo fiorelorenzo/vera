@@ -30,11 +30,13 @@ export class ManifestError extends Error {
 }
 
 /**
- * @param {{ tenantId: string, entries: object[], createdAt?: string, version?: string }} input
+ * @param {{ tenantId: string, entries: object[], createdAt?: string, version?: string, storage?: object | null }} input `storage`: the bucket that holds the files of the
+ *   installation when they are not on its disk (`filesInBucket`): the copy holds their records and not the files, and a restore asks for the bucket.
  */
-export function buildManifest({ tenantId, entries, createdAt = new Date().toISOString(), version }) {
+export function buildManifest({ tenantId, entries, createdAt = new Date().toISOString(), version, storage }) {
   const manifest = { format: FORMAT, product: PRODUCT, createdAt, tenantId, entries };
   if (version) manifest.version = version;
+  if (storage) manifest.storage = storage;
   validateManifest(manifest);
   return manifest;
 }
@@ -47,6 +49,7 @@ export function validateManifest(manifest) {
     throw new ManifestError(manifest.format > FORMAT ? `this backup has format ${manifest.format}; this version reads format ${FORMAT}: update the product first` : `this backup has format ${manifest.format}, which this version no longer reads`);
   }
   if (!ID.test(String(manifest.tenantId))) throw new ManifestError("the manifest names no valid tenant id");
+  if (manifest.storage !== undefined && (manifest.storage?.kind !== "s3" || typeof manifest.storage.bucket !== "string" || typeof manifest.storage.region !== "string")) throw new ManifestError("the manifest names a file storage this version does not know");
   if (!Array.isArray(manifest.entries) || manifest.entries.length === 0) throw new ManifestError("the manifest lists no entries");
   const seen = new Set();
   for (const entry of manifest.entries) {
@@ -94,6 +97,9 @@ export function archiveName(tenantId, at = new Date()) {
   return `vera-${tenantId}-${stamp}.asbk`;
 }
 export const ARCHIVE_NAME = /^vera-[a-z][a-z0-9-]{0,62}-\d{8}T\d{6}Z\.asbk$/;
+
+/** Whether `name` is a copy of tenant `tenantId`, and of no other: two installations may share a directory or a bucket prefix, and neither may prune the other's. */
+export const isCopyOf = (name, tenantId) => ARCHIVE_NAME.test(name) && name.slice(0, -"-YYYYMMDDTHHMMSSZ.asbk".length) === `vera-${tenantId}`;
 
 /** A short stable digest of a manifest's entry list, for a log line. */
 export const manifestDigest = (manifest) => createHash("sha256").update(JSON.stringify(manifest.entries.map((e) => `${e.kind}:${e.key}`))).digest("hex").slice(0, 12);

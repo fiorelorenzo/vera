@@ -64,9 +64,9 @@ function fakeEngine({ counts = { conversations: 0, messages: 0, files: 0, users:
 const deps = (record = []) => ({ render: async () => { record.push("render"); }, up: async () => { record.push("up"); return { exitCode: 0 }; }, buildHead: async () => { record.push("buildHead"); } });
 
 /** An archive file with a manifest and the given entries: `[{ meta, bytes }]`. */
-async function archiveOf(dir, { tenantId = "vera", entries, secret = PASS, skipFromManifest = false }) {
+async function archiveOf(dir, { tenantId = "vera", entries, secret = PASS, skipFromManifest = false, storage }) {
   const file = join(dir, "backup.asbk");
-  const manifest = buildManifest({ tenantId, entries: entries.map((e) => e.meta) });
+  const manifest = buildManifest({ tenantId, storage, entries: entries.map((e) => e.meta) });
   if (skipFromManifest) manifest.entries = manifest.entries.slice(0, -1);
   const out = createWriteStream(file);
   const writer = await createArchiveWriter(out, secret);
@@ -87,6 +87,23 @@ async function tarOf(files) {
   for await (const c of treeSource({ base: dir, paths: ["."] }, { docker: createDocker(), what: "test" })) chunks.push(c);
   return Buffer.concat(chunks);
 }
+
+test("a copy whose files are in a bucket names the bucket, and is refused before anything changes when the bucket does not answer", async () => {
+  const fx = installation();
+  const storage = { kind: "s3", bucket: "vera-files", region: "eu-central-1" };
+  const file = await archiveOf(fx.root, { storage, entries: [{ meta: { kind: "tree", key: "push", paths: [], whole: true }, bytes: await tarOf([["subscriptions.json", "[]"]]) }] });
+  const docker = fakeEngine();
+  const asked = [];
+  const log = [];
+  await assert.rejects(
+    restoreBackup({ open: () => createReadStream(file), secret: PASS, stateDir: fx.state, docker, log: (l) => log.push(l), sleep: async () => {}, deps: { ...deps(), checkBucket: async (s) => { asked.push(s); throw new Error("the bucket vera-files does not answer"); } } }),
+    (err) => err instanceof RestoreError && /vera-files does not answer.*nothing was changed/.test(err.message),
+  );
+  assert.deepEqual(asked, [storage]);
+  assert.ok(log.some((l) => /not in the backup: they are in the bucket vera-files/.test(l)));
+  assert.ok(!docker.calls.some((c) => / stop$/.test(c) || c.startsWith("stop ")), "the installation was not stopped");
+  assert.deepEqual(readdirSync(fx.push), []);
+});
 
 test("a restore onto an installation that holds a conversation is refused, and nothing was stopped or written", async () => {
   const fx = installation();

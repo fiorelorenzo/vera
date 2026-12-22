@@ -214,6 +214,8 @@ while [ "$count" -gt 0 ]; do
       MOUNTS="$MOUNTS -v $dir:/run/install-model:ro -e VERA_EMBEDDING_MODEL_HOST_DIR=$dir"
       set -- "$@" /run/install-model ;;
     --out)
+      # A bucket (`s3://...`) is the installer's to reach: nothing of this machine is mounted for it.
+      case "$arg" in s3://*) set -- "$@" "$arg"; prev="$arg"; count=$((count - 1)); continue ;; esac
       case "$arg" in /*) ;; *) arg="$(pwd)/$arg" ;; esac
       make_dir "$arg"
       dir="$(cd "$arg" && pwd)"
@@ -223,6 +225,7 @@ while [ "$count" -gt 0 ]; do
       # The archive `restore` names is the one argument that is not a flag's value: it is mounted read-only.
       case "$SUB:$arg:$archive_seen" in
         restore:-*:*|restore::*|*:*:1) set -- "$@" "$arg" ;;
+        restore:s3://*:) archive_seen=1; set -- "$@" "$arg" ;;
         restore:*:)
           case "$prev" in
             --tenant|--root) set -- "$@" "$arg" ;;
@@ -245,7 +248,7 @@ if [ -t 0 ] && [ -t 1 ]; then TTY="-it"; elif [ -t 0 ]; then TTY="-i"; fi
 
 # The names of the secrets are passed through by name: the value never appears on a command line.
 PASS=""
-for name in ANTHROPIC_API_KEY TUNNEL_TOKEN VERA_ADMIN_PASSWORD OIDC_CLIENT_ID OIDC_CLIENT_SECRET VERA_BACKUP_PASSPHRASE VERA_REGISTRY_USER VERA_REGISTRY_TOKEN; do
+for name in ANTHROPIC_API_KEY TUNNEL_TOKEN VERA_ADMIN_PASSWORD OIDC_CLIENT_ID OIDC_CLIENT_SECRET VERA_BACKUP_PASSPHRASE VERA_REGISTRY_USER VERA_REGISTRY_TOKEN AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_REGION AWS_ENDPOINT_URL_S3; do
   eval "set_p=\${$name+x}"
   [ -z "$set_p" ] || PASS="$PASS -e $name"
 done
