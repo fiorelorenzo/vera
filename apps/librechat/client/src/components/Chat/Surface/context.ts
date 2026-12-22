@@ -11,6 +11,8 @@ export interface SurfaceContextValue {
   surface: SurfaceState;
   data: unknown;
   local: Readonly<Record<string, InputValue>>;
+  /** The conversation the surface is drawn in, which is what its pictures are asked for. */
+  conversationId: string | undefined;
   /** A prefix for the ids and input names of this surface, unique on the page. */
   idPrefix: string;
   /** Nothing can be changed or pressed any more: the card was decided. */

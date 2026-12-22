@@ -2258,9 +2258,7 @@ export function revokeScheduleMCPConsent(id: string, expectedRevision: string): 
   });
 }
 
-export function resolveSurfaceRefs(
-  body: SurfaceResolveRequest,
-): Promise<SurfaceResolveResponse> {
+export function resolveSurfaceRefs(body: SurfaceResolveRequest): Promise<SurfaceResolveResponse> {
   return request.post(endpoints.surfaceResolve(), body);
 }
 
