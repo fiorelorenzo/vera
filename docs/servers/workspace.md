@@ -44,7 +44,7 @@ code on it. It runs files and scripts, never repository changes: those are done 
 `workspace_run` takes `runtime` (`python`, `node` or `shell`), `code` (the script, or for `shell` the command line, up to 100 KiB), an optional `timeoutSeconds` and optional `secrets` (names of keys the code may lease, "Keys" below). It is audience `workspace`
 with the signed `voice` claim, like every voice tool: the Files page runs nothing, and no argument names a person, a voice, an image or a mount.
 
-- **One container per call**, from the sandbox image (Python with `uv`, Node with npm and pnpm, a compiler toolchain, `git`, `curl`, `jq`, `pandoc`, `ffmpeg`, poppler and fonts),
+- **One container per call**, from the sandbox image (Python with `uv`, Node with npm and pnpm, a compiler toolchain, `git`, `curl`, `jq`, `pandoc`, `ffmpeg`, poppler, tesseract with Italian and English data, `ocrmypdf` and fonts; the OCR part added about 105 MB to an image of 2.4 GB, and other languages are not in it),
   started through the sandbox guard (`docker-guard-sandbox`, `DOCKER_GUARD_MODE=sandbox`), never the daemon's own socket. The service builds the create body in
   `src/services/workspace/sandbox-shape.mjs` and the guard judges the same shape (`checkSandboxCreate`): uid 1000, no capability, `no-new-privileges`, Docker's own seccomp
   profile, a read-only root with a 512 MiB `/tmp`, an init process, no network interface (`NetworkMode: none`, the only value the guard allows), `python3 -c`, `node -e` or `bash -c` as the command,

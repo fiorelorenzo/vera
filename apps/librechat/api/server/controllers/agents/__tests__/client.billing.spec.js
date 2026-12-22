@@ -2,7 +2,7 @@ const { tool } = require('@librechat/agents/langchain/tools');
 const { z } = require('zod');
 const { GraphEvents } = require('@librechat/agents');
 const { Constants, ContentTypes, EModelEndpoint } = require('librechat-data-provider');
-const { GenerationJobManager } = require('@librechat/api');
+const { TURN_TIME_NOTE, GenerationJobManager } = require('@librechat/api');
 const AgentClient = require('../client');
 const { ModelEndHandler } = require('../callbacks');
 const db = require('~/models');
@@ -262,6 +262,8 @@ describe('AgentClient billing through BaseClient and the real runtime', () => {
 
     expect(requests).toHaveLength(1);
     expect(requests[0].messages).toEqual([
+      /** A chat's system prompt says how to read the time lines on the person's messages (LOR-1617). */
+      { role: 'system', content: TURN_TIME_NOTE },
       expect.objectContaining({ role: 'user', content: [{ type: 'text', text: 'Continue' }] }),
     ]);
     expect(response.promptTokens).toBe(512);

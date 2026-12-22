@@ -544,8 +544,11 @@ describe('Import Timestamp Ordering', () => {
       },
     });
 
-    /** These sizes import in a few hundred milliseconds; a per-message scan takes ten seconds or more. */
-    const importBudgetMs = 3000;
+    /**
+     * These sizes import in a few hundred milliseconds alone and in up to three seconds on a runner whose workers are all busy; a
+     * per-message scan takes ten seconds or more on an idle machine.
+     */
+    const importBudgetMs = 9000;
 
     const importJson = async (jsonData) => {
       const importBatchBuilder = new ImportBatchBuilder('user-123');

@@ -76,6 +76,8 @@ export interface CheckpointRepository {
     writes: readonly SerializedCheckpointWrite[],
     options: { replace: boolean; rootConversationId?: string; storageOwner?: string },
   ): Promise<void>;
+  /** Whether a checkpoint of the thread still holds an interrupt, which is pruned when a turn ends. */
+  hasInterrupt(threadId: string): Promise<boolean>;
   measureMetadata(metadata: Record<string, unknown>): number;
   deleteThread(threadId: string): Promise<void>;
   captureGeneration(threadId: string, checkpointNamespace?: string): Promise<string[]>;

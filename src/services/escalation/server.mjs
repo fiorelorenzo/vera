@@ -38,6 +38,7 @@ import { createStuckGates } from "./stuck-gates.mjs";
 // below is only a transport for them.
 import { classifyBrowserAction, browserPolicy, matchedRules } from "./browser-gate.mjs";
 import { createBrowserGateRoute, readBoundedJson } from "./browser-gate-route.mjs";
+import { createChatPauseRoute } from "./chat-pause-route.mjs";
 // The screen handoffs live in their own file; the only thing this
 // process does for it is close the handoffs nothing supports any more, on the same cadence it
 // already polls gates on. `pollGates` below needs no change for it: a handoff's gate is
@@ -101,6 +102,14 @@ const browserGate = createBrowserGateRoute({
   from: tenantPushTitle,
   log: (line) => log(line),
   text: tenantText,
+});
+const chatPause = createChatPauseRoute({
+  push: pushToSubscribers,
+  close: (tags, opts) => closeNotifications({ tags, ...opts }),
+  announced: browserGate.announced,
+  from: tenantPushTitle,
+  locale: tenantLocale,
+  log: (line) => log(line),
 });
 const secretStore = createSecretStore({ audit: decisionLog, log, holds: brokerPins });
 
@@ -267,7 +276,7 @@ const screenRoute = createScreenRoute({
   openHandoffOn,
   isHandoffOpen,
   endHandoff,
-  // A container browser's front asks the profile's own bearer of its screen; a devbox's websockify asks nothing.
+  // A container browser's front asks the profile's own bearer of its screen.
   screenHeaders: async (profile) => (typeof browserProfiles.screenHeaders === "function" ? browserProfiles.screenHeaders(profile) : null),
   // "I am done" on a handoff Vera or a worker asked for is the answer to its own gate, claimed once with every other door.
   answerGate: async (record) => {
@@ -398,7 +407,7 @@ const server = createServer(async (req, res) => {
   // the Host check exists: only `127.0.0.1:<port>` and `localhost:<port>` pass it, and the shim's
   // own fetch is the first of them. These are the cheap layer; the claim key is the one that holds.
   const hostOk = req.headers.host === `127.0.0.1:${PORT}` || req.headers.host === `localhost:${PORT}`;
-  if ((String(req.url).startsWith("/browser-gate") || String(req.url).startsWith("/head/") || req.url === "/mcp" || String(req.url).startsWith("/handoff/")) && (!hostOk || req.headers.origin !== undefined || req.headers["sec-fetch-site"] !== undefined)) {
+  if ((String(req.url).startsWith("/browser-gate") || String(req.url).startsWith("/head/") || req.url === "/mcp" || String(req.url).startsWith("/handoff/") || String(req.url).startsWith("/chat-pause/")) && (!hostOk || req.headers.origin !== undefined || req.headers["sec-fetch-site"] !== undefined)) {
     res.writeHead(403, { "content-type": "application/json", "cache-control": "no-store" });
     res.end(JSON.stringify({ ok: false, approved: false, reason: "this route is for the browser guard, not for a page" }));
     return;
@@ -490,7 +499,14 @@ const server = createServer(async (req, res) => {
   // The chat's half, called by the head and not by the shim (`browser-guard/chat-approval-hook.mjs`
   // before a browser tool runs, the fork's resume path after the person answers the card). Same
   // loopback checks as every route here; they are JSON-only POSTs with the same bounded reader.
-  const chatRoutes = { "/browser-gate/preflight": browserGate.preflight, "/browser-gate/chat-decision": browserGate.chatDecision };
+  // `/chat-pause/*` is the push of any question a chat paused on (`chat-pause-route.mjs`): a signed person is enough for
+  // it, since it only ever reaches that person's own devices.
+  const chatRoutes = {
+    "/browser-gate/preflight": browserGate.preflight,
+    "/browser-gate/chat-decision": browserGate.chatDecision,
+    "/chat-pause/asked": chatPause.asked,
+    "/chat-pause/answered": chatPause.answered,
+  };
   const chatRoute = Object.hasOwn(chatRoutes, req.url) ? chatRoutes[req.url] : null;
   if (chatRoute && req.method === "POST") {
     // The ids these routes carry are not secret (the model sees a tool-use id, a push carries the
@@ -511,7 +527,7 @@ const server = createServer(async (req, res) => {
       return;
     }
     // Several users: the head also names whose question this is, signed (`x-vera-identity`, aud `escalation`).
-    const checked = authorizeHead(req.headers, "browser.use");
+    const checked = authorizeHead(req.headers, req.url.startsWith("/chat-pause/") ? undefined : "browser.use");
     if (!checked.ok) return refuse(checked.status, checked.reason);
     res.writeHead(200, { "content-type": "application/json" });
     res.end(JSON.stringify(await chatRoute(payload, checked.caller)));

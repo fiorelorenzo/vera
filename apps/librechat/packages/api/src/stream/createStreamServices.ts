@@ -3,7 +3,7 @@ import type { Redis, Cluster } from 'ioredis';
 import type { IJobStoreV2, IEventTransport } from './interfaces/IJobStore';
 import { InMemoryEventTransport } from './implementations/InMemoryEventTransport';
 import { RedisEventTransport } from './implementations/RedisEventTransport';
-import { InMemoryJobStore } from './implementations/InMemoryJobStore';
+import { PausedJobStore } from './implementations/PausedJobStore';
 import { RedisJobStore } from './implementations/RedisJobStore';
 import { createIoRedisSubscriber } from '~/cache/redisUtils';
 import { ioredisClient } from '~/cache/redisClients';
@@ -118,7 +118,8 @@ export function createStreamServices(config: StreamServicesConfig = {}): StreamS
  * Create in-memory stream services
  */
 function createInMemoryServices(options?: StreamServicesConfig['inMemoryOptions']): StreamServices {
-  const jobStore = new InMemoryJobStore({
+  /** TENANT-ONLY: a job waiting for an answer survives a restart and an update (LOR-1611). */
+  const jobStore = new PausedJobStore({
     ttlAfterComplete: options?.ttlAfterComplete ?? 300000, // 5 minutes
     maxJobs: options?.maxJobs ?? 1000,
     // Failsafe for crashed/hung generations (mirrors RedisJobStore's running-job TTL).

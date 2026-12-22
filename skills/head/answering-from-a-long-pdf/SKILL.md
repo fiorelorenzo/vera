@@ -38,4 +38,4 @@ for i in sorted(top):
 
 ## A page with no text is a scan
 
-The run's first line counts the pages with text. When most pages are empty, the PDF is images, and ranking finds nothing. Do not guess. Render the page you need with `pdftoppm -r 110 -f N -l N -png docs/name.pdf out/page` and look at it with `workspace_view_image`; when the owner needs a whole scanned document read, say that it needs an OCR step and ask how they want to proceed. A few empty pages among text ones are usually figures, so look at one only if the question points there.
+The run's first line counts the pages with text. When most pages are empty, the PDF is images, and ranking finds nothing. Do not guess. Render the page you need with `pdftoppm -r 110 -f N -l N -png docs/name.pdf out/page` and look at it with `workspace_view_image`; when more than a few pages of a scan matter, make a copy with text first (`skill://reading-a-scan-with-ocr`) and rank its pages as above. A few empty pages among text ones are usually figures, so look at one only if the question points there.

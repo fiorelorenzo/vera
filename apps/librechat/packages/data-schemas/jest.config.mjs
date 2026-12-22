@@ -10,6 +10,7 @@ export default {
   coverageReporters: ['text', 'cobertura'],
   testResultsProcessor: 'jest-junit',
   moduleNameMapper: {
+    '^mongodb-memory-server$': '<rootDir>/../../config/jest.mongoMemoryServer.cjs',
     '^@src/(.*)$': '<rootDir>/src/$1',
     '^~/(.*)$': '<rootDir>/src/$1',
   },

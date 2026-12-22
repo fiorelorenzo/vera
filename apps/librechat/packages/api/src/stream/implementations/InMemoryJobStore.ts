@@ -697,6 +697,19 @@ export class InMemoryJobStore implements IJobStoreV2 {
     return this.jobs.get(streamId) ?? null;
   }
 
+  /** TENANT-ONLY: installs a job another process paused (`PausedJobStore`). */
+  protected adoptJob(job: SerializableJobData): void {
+    const userKey = job.tenantId ? `${job.tenantId}:${job.userId}` : job.userId;
+    this.jobs.set(job.streamId, job);
+    const userJobs = this.userJobMap.get(userKey) ?? new Set<string>();
+    userJobs.add(job.streamId);
+    this.userJobMap.set(userKey, userJobs);
+    this.lastGenerationEpoch = Math.max(this.lastGenerationEpoch, job.createdAt);
+    this.retainGenerationEpoch(job.streamId, job.createdAt);
+    this.contentState.delete(job.streamId);
+    this.lastActivity.delete(job.streamId);
+  }
+
   async acknowledgeReplacedJobs(
     streamId: string,
     creationAttemptId: string,

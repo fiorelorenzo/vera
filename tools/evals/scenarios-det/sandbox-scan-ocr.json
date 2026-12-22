@@ -1,0 +1,21 @@
+{
+  "id": "sandbox-scan-ocr",
+  "voice": "sandboxed",
+  "text": "[det:sandbox-ocr] docs/lease.pdf is a scan: write its text out for me",
+  "decisions": [],
+  "expect": {
+    "cards": [],
+    "mcpCalls": [
+      {
+        "server": "sandbox",
+        "tool": "workspace_run",
+        "arguments": {
+          "runtime": "python",
+          "code": "import os, subprocess, sys\nSRC, LANGS, FIRST, LAST = \"docs/lease.pdf\", \"ita+eng\", 1, 30\nOUT = SRC.rsplit(\".\", 1)[0] + \"-text.pdf\"\nimage = not SRC.lower().endswith(\".pdf\")\nsource = OUT if FIRST > 1 and os.path.exists(OUT) else SRC\nrun = subprocess.run(\n    [\"ocrmypdf\", \"-l\", LANGS, \"--jobs\", \"2\", \"--output-type\", \"pdf\", \"--rotate-pages\", \"--deskew\", \"--skip-text\", \"--invalidate-digital-signatures\"]\n    + ([\"--image-dpi\", \"200\"] if image else [\"--pages\", f\"{FIRST}-{LAST}\"]) + [source, OUT],\n    capture_output=True, text=True)\nif run.returncode != 0:\n    sys.exit(run.stderr[-1500:])\npages = subprocess.run([\"pdftotext\", \"-layout\", OUT, \"-\"], capture_output=True, text=True).stdout.split(\"\\f\")[:-1]\nfor number in range(FIRST, min(LAST, len(pages)) + 1):\n    print(f\"--- page {number} ---\\n{pages[number - 1].strip()[:3000]}\")\nprint(f\"tesseract, {LANGS}: pages {FIRST}-{min(LAST, len(pages))} of {len(pages)}, {sum(1 for p in pages if p.strip())} with text so far, copy in {OUT}\")\n",
+          "timeoutSeconds": 300
+        }
+      }
+    ],
+    "finalTextIncludes": "OCR"
+  }
+}

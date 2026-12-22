@@ -1,0 +1,68 @@
+// The push of a chat paused on a question: one per pause, none for a call the browser gate already pushed, closed when answered.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+const { createChatPauseRoute } = await import("./chat-pause-route.mjs");
+
+const CALLER = { userId: "user-1" };
+
+function harness({ announced = () => false, locale = "en" } = {}) {
+  const pushes = [];
+  const closes = [];
+  const route = createChatPauseRoute({
+    push: async (message, to) => void pushes.push({ ...message, ...to }),
+    close: async (tags, to) => void closes.push({ tags, ...to }),
+    announced,
+    from: () => "Aria",
+    locale: () => locale,
+  });
+  return { route, pushes, closes };
+}
+
+const pause = (over = {}) => ({ conversationId: "convo-1", actionId: "action-1", toolUseIds: ["toolu_1", "toolu_2"], kind: "approval", ...over });
+const settled = () => new Promise((resolve) => setImmediate(resolve));
+
+test("a paused chat pushes once, opening that chat, and answering takes the push down", async () => {
+  const { route, pushes, closes } = harness();
+
+  assert.deepEqual(await route.asked(pause(), CALLER), { ok: true, pushed: true });
+  assert.deepEqual(await route.asked(pause(), CALLER), { ok: true, pushed: false });
+  await route.answered(pause(), CALLER);
+  await settled();
+
+  assert.equal(pushes.length, 1);
+  assert.equal(pushes[0].path, "/c/convo-1");
+  assert.equal(pushes[0].tag, "browser-ask-toolu_1");
+  assert.equal(pushes[0].userId, "user-1");
+  assert.match(pushes[0].text, /approval/);
+  assert.deepEqual(closes, [{ tags: ["browser-ask-toolu_1", "browser-ask-toolu_2"], userId: "user-1" }]);
+});
+
+test("a call the browser gate already pushed is not pushed again", async () => {
+  const { route, pushes } = harness({ announced: (id) => id === "toolu_2" });
+
+  assert.deepEqual(await route.asked(pause(), CALLER), { ok: true, pushed: false });
+  await settled();
+
+  assert.deepEqual(pushes, []);
+});
+
+test("a question is worded as one, in the installation's language", async () => {
+  const { route, pushes } = harness({ locale: "it" });
+
+  await route.asked(pause({ kind: "question" }), CALLER);
+  await settled();
+
+  assert.match(pushes[0].text, /risposta/);
+});
+
+test("a request that names no chat, no call or no person sends nothing", async () => {
+  const { route, pushes } = harness();
+
+  for (const [payload, caller] of [[pause({ conversationId: "a/b" }), CALLER], [pause({ toolUseIds: [] }), CALLER], [pause(), { userId: null }]]) {
+    assert.equal((await route.asked(payload, caller)).ok, false);
+  }
+  await settled();
+
+  assert.deepEqual(pushes, []);
+});

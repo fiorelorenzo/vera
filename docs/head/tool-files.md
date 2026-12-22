@@ -209,7 +209,7 @@ What each attachment is now, on the two provider families (specs: `uploadedScans
 
 ## A document longer than the provider takes
 
-A provider refuses a document past its limit (100 pages or 32 MB on Anthropic, 10 MB on OpenAI, 4.5 MB on most Bedrock models), and the head used to fail the turn before the model ran, on that message and on every later one that resent it. Now such a document is left out and a line takes its place (`overLimitNote`, `packages/api/src/files/encode/document.ts`): its name, its `file_id`, why it is not shown, and that `workspace_save_attachment` puts it in the voice's folder, where the skill `answering-from-a-long-pdf` reads only the pages the question needs. A broken or password-protected file is still an error. Pages are counted from the page objects, and by opening the file when they are compressed.
+A provider refuses a document past its limit (100 pages or 32 MB on Anthropic, 10 MB on OpenAI, 4.5 MB on most Bedrock models), and the head used to fail the turn before the model ran, on that message and on every later one that resent it. Now such a document is left out and a line takes its place (`overLimitNote`, `packages/api/src/files/encode/document.ts`): its name, its `file_id`, why it is not shown, and that `workspace_save_attachment` puts it in the voice's folder, where the skill `answering-from-a-long-pdf` reads only the pages the question needs. A file of another type (Word, CSV, text) over the size limit the installation sets for the provider is named the same way. A broken or password-protected file is still an error. Pages are counted from the page objects, and by opening the file when they are compressed.
 
 ## Files between the chat and the workspace
 

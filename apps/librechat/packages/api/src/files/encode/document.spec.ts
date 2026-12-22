@@ -1268,7 +1268,7 @@ describe('encodeAndFormatDocuments - fileConfig integration', () => {
       expect(result.files).toHaveLength(0);
     });
 
-    it('should throw when generic file exceeds configured size limit', async () => {
+    it('names a generic file over the configured size limit in place of the file, and the turn goes on', async () => {
       const req = createMockRequest(1, Providers.ANTHROPIC) as ServerRequest;
       const file = createMockDocFile(2, 'text/plain', 'large.txt');
 
@@ -1279,14 +1279,19 @@ describe('encodeAndFormatDocuments - fileConfig integration', () => {
         metadata: file,
       });
 
-      await expect(
-        encodeAndFormatDocuments(
-          req,
-          [file],
-          { provider: Providers.ANTHROPIC },
-          mockStrategyFunctions,
-        ),
-      ).rejects.toThrow('File size');
+      const result = await encodeAndFormatDocuments(
+        req,
+        [file],
+        { provider: Providers.ANTHROPIC },
+        mockStrategyFunctions,
+      );
+      expect(result.documents).toHaveLength(1);
+      expect(result.documents[0]).toMatchObject({ type: 'text' });
+      const { text } = result.documents[0] as { text: string };
+      expect(text).toContain('large.txt');
+      expect(text).toContain('2.0 MB, over the limit set for this provider');
+      expect(text).toContain('workspace_save_attachment');
+      expect(result.files).toEqual([file]);
     });
 
     it('should not push metadata when provider has no handler', async () => {

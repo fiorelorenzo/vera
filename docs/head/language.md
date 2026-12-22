@@ -117,7 +117,7 @@ Product patches, all small; a merge of upstream must keep them.
   an administrator may pick every model.
 - **Schedules.** `useClockFormat` reads the app's language when it differs from the browser's (`clockLocale`): an Italian screen on an en-US browser is 24-hour.
   A plain cron expression (`plainCadenceOfCron`) is summarised in words; the voice, not the agent, in the form's words; a new schedule starts in
-  `startupConfig.defaultTimezone` (`locale.timezone`, `TENANT_TIMEZONE`) else the browser's. Every voice, a subagent run included, is also told the date and time at each turn (`agents/currentDateTime.ts`, one line in the run's dynamic instructions) in that zone, else the request's, else UTC. A scheduled run's conversation is titled with the schedule's name
+  `startupConfig.defaultTimezone` (`locale.timezone`, `TENANT_TIMEZONE`) else the browser's. Every voice is also told the date and time (`agents/currentDateTime.ts`) in that zone, else the request's, else UTC: in a chat each of the person's messages starts, in the model's copy alone, with the time it was sent, and a subagent run (or an API call) reads one line in its instructions. A scheduled run's conversation is titled with the schedule's name
   (`metadata.scheduleName` in the fire envelope, `req._scheduleTitle` from the verified trigger, used by `Endpoints/agents/title.js` instead of a model call) and
   its header names the voice it ran on (`getDisplayValue` reads the spec whose `preset.agent_id` is the agent when the picker has no agents endpoint).
 - **Model chip label.** `/api/config` carries `modelLabels` (`{ endpoint: { modelId: label } }`, the whole catalog, names only); `resolveVoiceModel` falls
