@@ -36,6 +36,11 @@ jest.mock('~/hooks/Chat/useCompactConversation', () => ({
   supportsCompaction: () => false,
 }));
 
+let mockCost = { totalUsd: 0, spentUsd: 0, planUsd: 0 };
+jest.mock('../SpendChip/useSpend', () => ({
+  useConversationSpend: () => ({ spend: mockCost, isError: false }),
+}));
+
 jest.mock('@librechat/chat/components', () => ({
   ...jest.requireActual('@librechat/chat/components'),
   ContextBreakdown: ({
@@ -95,6 +100,7 @@ const openCard = async () => {
 describe('TokenUsage gauge', () => {
   beforeEach(() => {
     jest.useFakeTimers().setSystemTime(NOW);
+    mockCost = { totalUsd: 0, spentUsd: 0, planUsd: 0 };
     mockBalance.mockReturnValue(balance);
     mockTokenUsage.mockReturnValue(usage(0));
     mockBalanceQuery.mockReset();
@@ -116,6 +122,19 @@ describe('TokenUsage gauge', () => {
     const card = await openCard();
     expect(within(card).getByTestId('balance-summary')).toBeInTheDocument();
     expect(within(card).queryByTestId('context-breakdown-stub')).not.toBeInTheDocument();
+  });
+
+  it('carries the chat’s cost beside the ring, and its detail in the card', async () => {
+    mockStartupConfig.mockReturnValue(config({ balanceEnabled: false }));
+    mockTokenUsage.mockReturnValue(usage(83_200));
+    mockCost = { totalUsd: 1.57, spentUsd: 1, planUsd: 0.57 };
+    renderGauge();
+
+    const chip = screen.getByTestId('token-usage');
+    expect(chip).toHaveTextContent('$1.57');
+    expect(chip.getAttribute('aria-label')).toContain('This chat has cost $1.57');
+    const card = await openCard();
+    expect(within(card).getByTestId('spend-total')).toHaveTextContent('$0.57');
   });
 
   it('places the balance below the context window', async () => {

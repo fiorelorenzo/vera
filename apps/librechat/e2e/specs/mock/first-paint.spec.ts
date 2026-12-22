@@ -4,6 +4,8 @@ import { MOCK_ENDPOINTS, NEW_CHAT_PATH, getAccessToken, requestJson, sendMessage
 import { closeContext, expect, test } from './fixtures';
 import { getSecondaryE2EUser } from '../../setup/users.mock';
 import cleanupUser from '../../setup/cleanupUser';
+import { getE2EUser } from '../../setup/user';
+import { clearUserConversations } from './db';
 
 /**
  * A load must paint the skeleton and then the screen, never something it later replaces. The answers
@@ -287,7 +289,11 @@ for (const viewport of VIEWPORTS) {
       test.setTimeout(120_000);
       const agentId = await createVoice(page);
       try {
+        /* Chats other specs left behind sit in groups of their own, which other reads fill. */
+        await clearUserConversations(getE2EUser().email);
         await productHead(page, agentId);
+        /* The copy the first visit kept holds the stock config, and would be drawn before this head's answer. */
+        await dropBootCopy(page);
         await page.goto(NEW_CHAT_PATH);
         await expect(page.getByRole('textbox', { name: 'Message input' })).toBeVisible();
         await sendMessage(page, 'E2E_REPLY:first paint');

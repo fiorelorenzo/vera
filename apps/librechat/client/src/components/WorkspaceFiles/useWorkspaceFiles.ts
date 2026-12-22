@@ -104,5 +104,27 @@ export const useMoveEntry = () =>
 export const useDeleteEntry = () =>
   useChange<{ path: string; trashId: string }, { path: string }>('delete', (input) => input);
 
+/** A new file into a folder: its bytes as they are, under its own name; a taken name is refused. */
+export function useUploadFile() {
+  const queryClient = useQueryClient();
+  return useMutation<unknown, unknown, { folder: string; file: File }>({
+    /* The request client's `post` sends JSON; these are the file's own bytes, never read as one by the head. */
+    mutationFn: async ({ folder, file }) => {
+      const response = await request.authenticatedFetch(route('upload', `${folder}/${file.name}`), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/octet-stream' },
+        body: file,
+      });
+      if (!response.ok) {
+        /* The shape `errorCode` reads, as the request client's own failures have it. */
+        throw {
+          response: { status: response.status, data: await response.json().catch(() => ({})) },
+        };
+      }
+    },
+    onSettled: () => queryClient.invalidateQueries(FILES_QUERY_KEY),
+  });
+}
+
 export const useRestoreItem = () =>
   useChange<{ path: string }, { id: string; voice: string }>('restore', (input) => input);

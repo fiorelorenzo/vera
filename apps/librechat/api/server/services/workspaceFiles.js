@@ -5,7 +5,7 @@
  * (rendered with `features.workspace`) behind `WORKSPACE_API_KEY`, and every call carries the signed identity of the signed-in person (audience
  * `workspace-files`, which only this module signs, and with NO voice claim: a missing voice never widens a call, the service refuses a voice on that
  * audience). The person is the verified session's (`req.user`), never anything the browser sent; the browser's own say is a path, and that is
- * cleaned here and judged again by the service. Nothing but those six routes is asked.
+ * cleaned here and judged again by the service. Nothing but those seven routes is asked.
  */
 const { logger } = require('@librechat/data-schemas');
 const { identityHeaders } = require('./tenantIdentity');
@@ -69,6 +69,7 @@ async function ask({
   method = 'GET',
   query,
   body,
+  upload,
   bytes = false,
   env = process.env,
   fetchImpl = fetch,
@@ -92,10 +93,12 @@ async function ask({
       headers: {
         authorization: `Bearer ${env.WORKSPACE_API_KEY}`,
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+        ...(upload === undefined ? {} : { 'content-type': 'application/octet-stream' }),
         ...identity,
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      signal: AbortSignal.timeout(bytes ? FILE_TIMEOUT_MS : JSON_TIMEOUT_MS),
+      ...(upload === undefined ? {} : { body: upload }),
+      signal: AbortSignal.timeout(bytes || upload ? FILE_TIMEOUT_MS : JSON_TIMEOUT_MS),
     });
   } catch (error) {
     logger.warn(
@@ -145,6 +148,10 @@ const deleteEntry = (user, { path }, deps) =>
 const restoreItem = (user, { id, voice }, deps) =>
   ask({ ...deps, user, route: 'restore', method: 'POST', body: { id, voice } });
 
+/** A new file's bytes into a folder of one of the person's voices; a taken name is refused. */
+const uploadFile = (user, path, upload, deps) =>
+  ask({ ...deps, user, route: 'upload', method: 'POST', query: { path }, upload });
+
 module.exports = {
   WorkspaceFilesError,
   isWorkspaceFilesConfigured,
@@ -155,4 +162,5 @@ module.exports = {
   moveEntry,
   deleteEntry,
   restoreItem,
+  uploadFile,
 };

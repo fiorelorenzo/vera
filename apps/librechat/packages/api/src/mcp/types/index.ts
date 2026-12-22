@@ -16,7 +16,12 @@ import type {
   TextContent,
   Tool,
 } from '@modelcontextprotocol/sdk/types.js';
-import type { SearchResultData, UIResource, TMCPAppOperationLimits } from 'librechat-data-provider';
+import type {
+  SearchResultData,
+  UIResource,
+  TMCPAppOperationLimits,
+  SurfaceDocument,
+} from 'librechat-data-provider';
 import type { TokenMethods, IUser } from '@librechat/data-schemas';
 import type { LCTool } from '@librechat/agents';
 import type {
@@ -156,6 +161,9 @@ export type Artifacts =
       };
       [Tools.structured_content]?: {
         data: Record<string, unknown>;
+      };
+      [Tools.a2ui]?: {
+        data: SurfaceDocument;
       };
       [Tools.file_search]?: {
         sources: FileSearchSource[];

@@ -9,6 +9,7 @@ import {
   useConversationsInfiniteQuery,
   usePinnedConversationsQuery,
   useTitleGeneration,
+  useActiveJobs,
 } from '~/data-provider';
 import {
   chatFilterTagsAtom,
@@ -146,10 +147,11 @@ const ConversationsSection = memo(() => {
   } = usePinnedConversationsQuery({ enabled: isAuthenticated });
   const isPinnedComplete = isPinnedFetched && !isPinnedFetching;
 
-  /* TENANT-ONLY (components/Boot): the three lists answer one after another, and each would push the next as it
-   * arrived. Held unseen until all have answered once, which matters where the screen is drawn from the device's copy
+  /* TENANT-ONLY (components/Boot): the three lists and the running chats answer one after another, and each would push
+   * the next as it arrived. Held unseen until all have answered once, which matters where the screen is drawn from the device's copy
    * before they have. */
-  const listsIn = (projectsLoaded || projectsFailed) && !isPinnedFetching && !isLoading;
+  const { isFetched: jobsIn } = useActiveJobs(isAuthenticated);
+  const listsIn = (projectsLoaded || projectsFailed) && !isPinnedFetching && !isLoading && jobsIn;
   const [listsShown, setListsShown] = useState(listsIn);
   if (listsIn && !listsShown) {
     setListsShown(true);
