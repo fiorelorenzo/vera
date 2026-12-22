@@ -10,7 +10,7 @@ Vera Code works the tracker cards a person delegates to Vera, on that person's o
 | Code | `src/services/code/` |
 | Port | 8329 on `127.0.0.1` (`code.port`) |
 | State | `VERA_STATE_DIR` under the services' home (`.local/state/vera/<tenant>/code/`), carried by the installation's backup |
-| Health | `GET /health`, which the container's healthcheck and so `veractl doctor` read |
+| Health | `GET /health`, which the container's healthcheck and so `veractl doctor` read; `GET /status` for its trackers and runners |
 
 With the flag off the compose project has no profile, no variable and no container of it, and it is given no credential.
 
@@ -76,8 +76,7 @@ A run that says it is done is checked before anything is merged, and goes back w
 - each of the project's `checks` passed on that commit, and, where the project asks for `proofs`, a screenshot of that commit exists as an artifact;
 - the run's plan has no open item.
 
-<<<<<<< HEAD
-GitHub's side is read with the project's token. The rest comes from the runner, which observes it: nothing the agent writes counts, and a fact that was not reported is missing.
+GitHub's side is read with the project's token, which needs to read the repository's contents, pull requests, checks and statuses. A pull request that touches `.github/workflows/**` or `.github/actions/**` could have made its own checks pass: the gate notes it, and such a change is never merged without a yes. `proofs: { ui: screenshots }` needs `features.artifacts`. The rest comes from the runner, which observes it: nothing the agent writes counts, and a fact that was not reported is missing.
 
 ## Delivery
 
@@ -92,6 +91,15 @@ A handoff that passes ends the run's claim, and the service delivers with the pr
 | `tag:<pattern>` | | yes | tags the merged commit; `{sha}` and `{date}` are filled in |
 
 Only what passed the handoff is delivered: a pull request with other commits or another base, merged or not, ends the delivery, and GitHub refuses a merge whose head moved. A pull request that changes `.github/workflows/**` or `.github/actions/**` is asked about even with `merge: auto`, saying why. A card cancelled in the tracker before the merge stops it, and a card delegated again during a delivery is queued when the delivery ends. A `workflow:` production step deploys the head of the base branch, and its question says so. An `ask` is a question in Vera (yes or no), pushed like any other, so any project that may merge needs `features.escalation`; a question nobody answers before it expires counts as no. Each outcome is a comment on the card. A refusal from GitHub ends the delivery with its reason; an outage, an expired token or a base branch that moved under the merge is retried. `never` for merge stops there and leaves the pull request to you.
-=======
-GitHub's side is read with the project's token, which needs to read the repository's contents, pull requests, checks and statuses. A pull request that touches `.github/workflows/**` or `.github/actions/**` could have made its own checks pass: the gate notes it, and such a change is never merged without a yes. `proofs: { ui: screenshots }` needs `features.artifacts`. The rest comes from the runner, which observes it: nothing the agent writes counts, and a fact that was not reported is missing.
->>>>>>> feat/lor-1674-handoff-proof
+
+## When something stops
+
+`veractl doctor` and the installation's own check (`features.selfMonitor`, which pushes the owner when a row fails twice) add, beside the container's row:
+
+| Row | Fails when | What to do |
+| --- | --- | --- |
+| `code` | the service does not answer, its work is failing or its state cannot be written | `docker logs vera-code` |
+| `code tracker <id>` | the tracker refuses the token or cannot be reached (checked every two minutes; an unreachable one is checked again after thirty seconds and fails the row the second time) | put a new token in the credential the row names and run `veractl up` |
+| `code runner <id>` | the runner has not asked for work or heartbeated for three minutes | check that the machine is on and its runner service is running |
+
+A runner removed on purpose is forgotten, and no longer missed. The webhook has no row yet: there is no receiver to report on.
