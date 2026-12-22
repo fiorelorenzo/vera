@@ -419,3 +419,12 @@ test("the next head's create and the two execs of a head roll are allowed, and t
     }
   }
 });
+
+// LOR-1718: a head whose environment changed is made again by `up -d --no-deps --force-recreate api` behind the next head. Compose creates it under a temporary name and renames it.
+test("the head's recreate under compose's temporary name is allowed, and holds to the same image and privilege rules", () => {
+  const create = fixture("create vera-librechat");
+  create.url = create.url.replace("name=vera-librechat", "name=e597d02787d3_vera-librechat");
+  assert.equal(judge(create).allow, true, JSON.stringify(judge(create)));
+  create.body.HostConfig.Privileged = true;
+  assert.match(refusal(judge(create)), /privileged/);
+});

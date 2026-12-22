@@ -28,7 +28,7 @@ import { credentialRootFor } from "../../render/render-env.mjs";
 import { clientsDir as installClientsDir } from "../../tenant/install.mjs";
 import { DOOR_SERVICE } from "../../install/update/plan.mjs";
 import { SWITCH_CONTAINER } from "../../install/update/head-switch.mjs";
-import { planRoll, rollHead } from "./head-roll.mjs";
+import { planRoll, RECREATE_HEAD, rollHead } from "./head-roll.mjs";
 
 const SYNC_ROLES_PATH = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "render", "sync-roles.mjs");
 
@@ -88,15 +88,52 @@ function readUpState(base, spawn) {
 }
 
 /** `docker compose up -d` for the project, the door by itself (`upCalls`). @returns {{ status: number | null }} the first call that failed, else the last one */
-export function composeUp({ compose, outDir, log = console.log, spawn = spawnSync }) {
+export function composeUp({ compose, outDir, log = console.log, spawn = spawnSync, except = [] }) {
   const base = composeProjectArgs(compose, outDir);
   let result = { status: 0 };
-  for (const call of upCalls(readUpState(base, spawn))) {
+  const state = readUpState(base, spawn);
+  const services = state.services.filter((name) => !except.includes(name));
+  // With no door the one call names no service, which would take the excepted ones too: they are named instead.
+  const calls = except.length > 0 && !services.includes(DOOR_SERVICE) ? [["up", "-d", ...services]] : upCalls({ ...state, services });
+  for (const call of calls) {
     log(`running: docker ${[...base, ...call].join(" ")}`);
     result = spawn("docker", [...base, ...call], { stdio: "inherit" });
     if (result.status !== 0) break;
   }
   return result;
+}
+
+/** The head's compose service. No other service depends on it, so the others can be brought up without it. */
+const HEAD_SERVICE = "api";
+
+/** Whether `up -d` would make the head's container again: the hash compose gives `api` now is not the one the running container carries. */
+function headWouldBeRecreated(base, spawn) {
+  const ask = (args) => spawn("docker", args, { encoding: "utf8" });
+  const hash = ask([...base, "config", "--hash", HEAD_SERVICE]);
+  const live = ask(["inspect", "-f", `{{index .Config.Labels "${CONFIG_HASH_LABEL}"}}`, HEAD_CONTAINER]);
+  if (hash.status !== 0 || live.status !== 0) return false;
+  const expected = String(hash.stdout).match(new RegExp(`^${HEAD_SERVICE}\\s+([0-9a-f]{64})$`, "m"))?.[1];
+  const running = String(live.stdout).trim();
+  return expected !== undefined && running !== "" && expected !== running;
+}
+
+/**
+ * The project brought up on its environment as rendered now, the only way it is: a head `up -d` would make again in place is replaced by `restartHead`, behind the
+ * next head where the installation has one. Every other service first, never `api`, then the head, then `up -d` once more, which finds nothing to do for it.
+ *
+ * @param {{ repoRoot: string, tenantId: string, compose: string, outDir: string }} args
+ * @returns {Promise<{ status: number | null, recreated: boolean }>} `recreated`: the head is a new container, which has read the files as they are now and answers
+ */
+export async function upServices({ repoRoot, tenantId, compose, outDir }, log = console.log, deps = {}) {
+  const { spawn = spawnSync, up = composeUp, restart = restartHead, waitServices = waitForServices } = deps;
+  const base = composeProjectArgs(compose, outDir);
+  if (!headWouldBeRecreated(base, spawn)) return { status: up({ compose, outDir, log }).status, recreated: false };
+  log("the head's environment changed: the other services first, then the head is replaced");
+  const first = up({ compose, outDir, log, except: [HEAD_SERVICE] });
+  if (first.status !== 0) return { status: first.status, recreated: false };
+  await waitServices({ list: () => listProjectServices(base), log });
+  await restart({ repoRoot, tenantId, compose, recreate: true }, log);
+  return { status: up({ compose, outDir, log }).status, recreated: true };
 }
 
 /** The text of the host's `/proc/net/tcp` and `/proc/net/tcp6` (the Settings service and the updater share the host's network namespace). */
@@ -149,7 +186,7 @@ export async function runUp({ repoRoot, tenant: tenantId, compose: composeArg, d
   // The directories of Unix sockets exist, owned by the administrator's uid (the services', 1000), before compose bind-mounts them: a source the daemon finds missing is made as root.
   const root = parseEnvFile(readFileSync(join(outDir, "compose.env"), "utf8")).VERA_ROOT;
   if (root) ensureSocketDirs(root);
-  const composeResult = composeUp({ compose, outDir, log });
+  const composeResult = await upServices({ repoRoot, tenantId, compose, outDir }, log);
   if (composeResult.status !== 0) throw new CliError(`docker compose up failed (exit ${composeResult.status})`, { exitCode: 1 });
 
   // What `up -d` started has to be ready before the head connects to it and the sync asks for its tools, and the head has to run the config just rendered (the head,
@@ -313,26 +350,26 @@ export async function settleAfterUp({ compose, outDir, startedBefore, restart, l
  * with no door, or with an update in the middle of its own switch, restarts it in place. Shared by
  * `runUp` and `veractl apply` (the Settings service's way of applying a change to agents or roles).
  *
- * @param {{ repoRoot: string, tenantId: string, compose?: string }} args
+ * @param {{ repoRoot: string, tenantId: string, compose?: string, recreate?: boolean }} args `recreate` makes the head's container again, for a change of its environment
  * @param {(line: string) => void} [log]
  * @param {{ run?: Function, wait?: Function, startedAt?: Function, io?: object }} [deps] `io` replaces what the roll asks of the machine (`fetch`, `sleep`, `now`, `procNet`)
  */
-export async function restartHead({ repoRoot, tenantId, compose: composeArg }, log = console.log, { run = spawnSync, wait = waitForHealth, startedAt = headStartedAt, io: overrides = {} } = {}) {
+export async function restartHead({ repoRoot, tenantId, compose: composeArg, recreate = false }, log = console.log, { run = spawnSync, wait = waitForHealth, startedAt = headStartedAt, io: overrides = {} } = {}) {
   const compose = composeFileFor({ repoRoot, compose: composeArg });
   const outDir = defaultOutDir(tenantId);
   const base = composeProjectArgs(compose, outDir);
   const io = { run, fetch, sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)), now: Date.now, procNet: readProcNet, ...overrides };
   const plan = await planRoll({ composeFile: compose, outDir }, io);
   if ("plain" in plan) {
-    log(`restarting the head in place (${plan.plain})`);
-    const restartArgs = [...base, "restart", "api"];
+    log(`${recreate ? "making the head again" : "restarting the head"} in place (${plan.plain})`);
+    const restartArgs = [...base, ...(recreate ? RECREATE_HEAD : ["restart", "api"])];
     log(`running: docker ${restartArgs.join(" ")}`);
     const restart = run("docker", restartArgs, { stdio: "inherit" });
-    if (restart.status !== 0) throw new CliError(`docker compose restart api failed (exit ${restart.status})`, { exitCode: 1 });
+    if (restart.status !== 0) throw new CliError(`docker compose ${restartArgs.slice(base.length).join(" ")} failed (exit ${restart.status})`, { exitCode: 1 });
     log(`waiting for ${HEALTH_URL} ...`);
     if (!(await wait(HEALTH_URL, HEALTH_TIMEOUT_MS))) throw new CliError(`${HEALTH_URL} never answered 200 after the restart`, { exitCode: 1 });
   } else {
-    await rollHead({ base, outDir, image: plan.image, mode: plan.mode, wait, log }, io);
+    await rollHead({ base, outDir, image: plan.image, mode: plan.mode, recreate, wait, log }, io);
   }
   // The head read the file when it started: that start and that file are what the next `up` compares with.
   writeHeadConfig(outDir, { startedAt: startedAt(compose, outDir), config: readOrNull(join(outDir, "librechat.yaml")) });
