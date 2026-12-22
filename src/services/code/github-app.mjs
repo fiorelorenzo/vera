@@ -12,6 +12,9 @@ const CLOCK_SKEW_S = 60;
 
 const base64url = (value) => Buffer.from(value).toString("base64url");
 
+/** A ruleset's ref pattern, `*` and `?` staying within one level and `**` crossing them. */
+const globOf = (pattern) => new RegExp(`^${pattern.split(/(\*\*|\*|\?)/).map((part) => (part === "**" ? ".*" : part === "*" ? "[^/]*" : part === "?" ? "[^/]" : part.replace(/[.+^${}()|[\]\\]/g, "\\$&"))).join("")}$`);
+
 /**
  * @param {object} args
  * @param {string | number} args.appId
@@ -51,13 +54,28 @@ export function createGitHubApp({ appId, privateKey, fetch: send = fetch, url = 
     readToken: (repo) => token(repo, { contents: "read" }),
 
     /**
-     * Whether a ruleset keeps the App from writing `branch`: one that restricts updates, or one that asks for a pull request somebody else
-     * approves. Whether the App was made a bypass actor of it cannot be seen from here.
+     * Whether a ruleset keeps the App from writing `branch`: one that restricts updates. A required approval does not: the App can give one to a
+     * pull request somebody else opened. Whether the App was made a bypass actor of the ruleset cannot be seen from here.
      */
     async protects(repo, branch) {
       const bearer = await token(repo, { metadata: "read" });
       const rules = await call("GET", `/repos/${repo}/rules/branches/${encodeURIComponent(branch)}`, bearer);
-      return rules.some((rule) => rule.type === "update" || (rule.type === "pull_request" && rule.parameters?.required_approving_review_count > 0));
+      return rules.some((rule) => rule.type === "update");
+    },
+
+    /** Whether an active tag ruleset restricts both the creation and the update of the tag `name`. */
+    async protectsTag(repo, name) {
+      const bearer = await token(repo, { metadata: "read" });
+      const ref = `refs/tags/${name}`;
+      const covers = (patterns = []) => patterns.some((pattern) => pattern === "~ALL" || globOf(pattern).test(ref));
+      const restricted = new Set();
+      for (const { id, target, enforcement } of await call("GET", `/repos/${repo}/rulesets?targets=tag&per_page=100`, bearer)) {
+        if (target !== "tag" || enforcement !== "active") continue;
+        const { conditions, rules = [] } = await call("GET", `/repos/${repo}/rulesets/${id}`, bearer);
+        if (!covers(conditions?.ref_name?.include) || covers(conditions?.ref_name?.exclude)) continue;
+        for (const rule of rules) restricted.add(rule.type);
+      }
+      return restricted.has("creation") && restricted.has("update");
     },
   };
 }

@@ -26,11 +26,16 @@ export function briefOf({ card, repo, branch, checks, screenshots }) {
   ].join("\n\n");
 }
 
-/** The branches a run must not be able to write: the base, and those whose push delivers to preview or production. */
-export const guardedBranches = (project) => [
-  project.repos[0].branch,
-  ...[project.delivery?.preview, project.delivery?.production].flatMap((step) => (step?.trigger?.startsWith("branch:") ? [step.trigger.slice("branch:".length)] : [])),
-];
+/** The refs a run must not be able to write: the base, the branches whose push delivers, and a name of each tag that delivers. */
+export function guardedRefs(project) {
+  const triggers = [project.delivery?.preview, project.delivery?.production].map((step) => step?.trigger ?? "");
+  const after = (prefix) => triggers.flatMap((trigger) => (trigger.startsWith(prefix) ? [trigger.slice(prefix.length)] : []));
+  return {
+    branches: [project.repos[0].branch, ...after("branch:")],
+    // Filled as `delivery.mjs` fills it, with a commit and a day of no release: a ruleset has to cover the pattern, not one name.
+    tags: after("tag:").map((pattern) => pattern.replace("{sha}", "0000000").replace("{date}", "2000-01-01")),
+  };
+}
 
 /**
  * @param {object} deps
@@ -48,8 +53,12 @@ export function createJobs({ board, projects, agent = {}, images = {}, tracker, 
   async function unguarded(project) {
     const { repo } = project.repos[0];
     try {
-      for (const branch of guardedBranches(project)) {
-        if (!(await app.protects(repo, branch))) return `the branch \`${branch}\` of ${repo} takes pushes or merges from the runs' GitHub App: protect it with a ruleset (docs/servers/code.md, "What a run is given")`;
+      const { branches, tags } = guardedRefs(project);
+      for (const branch of branches) {
+        if (!(await app.protects(repo, branch))) return `the branch \`${branch}\` of ${repo} takes pushes or merges from the runs' GitHub App: restrict its updates with a ruleset (docs/servers/code.md, "What a run is given")`;
+      }
+      for (const tag of tags) {
+        if (!(await app.protectsTag(repo, tag))) return `the runs' GitHub App can make a tag like \`${tag}\` in ${repo}, which delivers: restrict the creation and update of those tags with a ruleset (docs/servers/code.md, "What a run is given")`;
       }
     } catch (error) {
       return `the runs' GitHub App could not be checked on ${repo}: ${error.message}`;

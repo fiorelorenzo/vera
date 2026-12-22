@@ -19,7 +19,7 @@ async function setup(t, options = {}) {
     github.asked.push(`${kind} ${repo}`);
     return `ghs_${kind}_${github.asked.length}`;
   };
-  const app = { pushToken: mint("push"), readToken: mint("read"), protects: async (_repo, branch) => github.protected.has(branch) };
+  const app = { pushToken: mint("push"), readToken: mint("read"), protects: async (_repo, branch) => github.protected.has(branch), protectsTag: async (_repo, tag) => github.protected.has(tag) };
   const service = createCodeService({
     stateDir: dir,
     installations: [{ id: "lin" }],
@@ -64,6 +64,10 @@ test("a run is not started where its GitHub App could write the base or a delive
   assert.match((await delivering.job()).reason, /`preview` of example\/app/);
   delivering.github.protected.add("preview");
   assert.equal((await delivering.job()).ok, true);
+  const tagging = await setup(t, { project: { delivery: { production: { trigger: "tag:v{date}-{sha}" } } } });
+  assert.match((await tagging.job()).reason, /a tag like `v2000-01-01-0000000`/);
+  tagging.github.protected.add("v2000-01-01-0000000");
+  assert.equal((await tagging.job()).ok, true);
 });
 
 test("each read of a key mints a token of the App, under the run's token alone and not after the claim; a mint that fails answers 502", async (t) => {
