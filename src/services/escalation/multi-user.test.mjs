@@ -224,7 +224,12 @@ test("HTTP /head/ask/gate: another person's question is a 404, an option by posi
   const tap = (over = {}) => ({ gateId, optionIndex: 0, idempotencyKey: "ask-0001-aaaa", ...over });
   assert.equal((await post("/head/ask/gate", tap())).status, 401);
   assert.equal((await post("/head/ask/gate", tap(), { who: USERS.alice, key: "w".repeat(48) })).status, 403);
-  assert.equal((await post("/head/ask/gate", tap(), { who: USERS.dan })).status, 403, "browser.use alone cannot answer a gate");
+  const others = await post("/head/ask/gate", tap(), { who: USERS.dan });
+  assert.deepEqual([others.status, others.body.code], [404, "no-ask"], "without settings.write only a machine's question of their own can be answered");
+  const own = (await broker.create({ runId: null, question: "Mine?", options: ["yes"], userId: USERS.dan.uid })).gateId;
+  assert.equal((await post("/head/ask/gate", tap({ gateId: own }), { who: USERS.dan })).status, 404, "not even their own gate, unless a machine of theirs asked it");
+  const machine = (await broker.create({ runId: null, question: "Ship?", options: ["yes"], userId: USERS.dan.uid, form: { ask: { machine: "laptop", name: "Laptop", expiresAt: "2100-01-01T00:00:00.000Z" } } })).gateId;
+  assert.equal((await post("/head/ask/gate", tap({ gateId: machine }), { who: USERS.dan })).status, 200);
   const refused = await post("/head/ask/gate", tap(), { who: USERS.bob });
   const nothing = await post("/head/ask/gate", tap({ gateId: "gate-00000000-0000-4000-8000-000000000000" }), { who: USERS.bob });
   assert.deepEqual([refused.status, refused.body.code], [404, "no-ask"]);
@@ -283,16 +288,20 @@ async function openAsksStream({ who, aud = "escalation", key = GATE_KEY, at = ba
   return { status: 200, events, waitFor, close: () => controller.abort() };
 }
 
-test("HTTP /head/asks/stream: the key, then a person who can have questions", async () => {
+test("HTTP /head/asks/stream: the key, then a person who can have questions", async (t) => {
   assert.equal((await openAsksStream({ who: USERS.alice, key: "w".repeat(48) })).status, 403, "wrong key");
   assert.equal((await openAsksStream({})).status, 401, "the key alone is not a person");
   assert.equal((await openAsksStream({ who: USERS.alice, aud: "dispatch" })).status, 401, "an identity signed for another service");
-  assert.equal((await openAsksStream({ who: USERS.carol })).status, 403, "a member with neither role holds no questions");
+  const carol = await openAsksStream({ who: USERS.carol });
+  t.after(() => carol.close());
+  assert.equal(carol.status, 200, "a member with neither role may still have a question of their machine");
   const alice = await openAsksStream({ who: USERS.alice });
   const dan = await openAsksStream({ who: USERS.dan });
+  t.after(() => {
+    alice.close();
+    dan.close();
+  });
   assert.deepEqual([alice.status, dan.status], [200, 200], "a password request alone is a question too");
-  alice.close();
-  dan.close();
 });
 
 test("HTTP /head/asks/stream: a question another process puts in the gate store reaches the open stream in under a second", async () => {
