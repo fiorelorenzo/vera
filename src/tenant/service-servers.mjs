@@ -52,3 +52,20 @@ export function serviceGates(servers) {
 
 /** Whether the Settings pickers leave the server out: an installation service or a browser mount is not a connector a role picks. */
 export const isOwnService = (server) => serviceGate(server) !== null || isBrowserMount(server?.name);
+
+/**
+ * Whether the server answers on the installation's own address and is not one it hosts for a person (`servers[].hosted`: a messaging or a
+ * Google account). That is what a service of the installation looks like, one this list does not name yet included, so no connected
+ * machine reaches it unless the file says so (`servers[].machines`).
+ */
+export function isLocalService(server) {
+  if (server?.transport?.kind !== "streamable-http" || server.hosted !== undefined) return false;
+  let host;
+  try {
+    host = new URL(server.transport.url).hostname;
+  } catch {
+    return true;
+  }
+  // Loopback, the container's name for the host, or a single label: a name of the installation's own network.
+  return host === "[::1]" || host === "host.docker.internal" || /^127\./.test(host) || !host.includes(".");
+}

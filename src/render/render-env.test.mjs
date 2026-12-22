@@ -302,6 +302,14 @@ test("the Entra preset keeps the provider's tokens and durable sessions, reads t
   assert.deepEqual(["OPENID_REUSE_TOKENS", "SESSION_STORE", "OPENID_SCOPE"].map((name) => envLine(other, name)), [undefined, undefined, "openid profile email"]);
 });
 
+test("auth.passkeys turns passkey sign-in on for an email-only installation, and only there", () => {
+  const tenant = fixtureTenant();
+  assert.equal(envLine(renderEnv(tenant), "ALLOW_PASSKEY_LOGIN"), "false");
+  tenant.auth = { kind: "email-only", passkeys: true };
+  assert.equal(envLine(renderEnv(tenant), "ALLOW_PASSKEY_LOGIN"), "true");
+  assert.equal(envLine(renderEnv(oidcTenant({})), "ALLOW_PASSKEY_LOGIN"), "false");
+});
+
 test("the head gets every variable it needs to configure OpenID: the client, the issuer, the scope and the session secret", () => {
   // The head sets OpenID up only when all five are present (`api/server/socialLogins.js`) and shows its button under the same condition: a render without one is a login page with no button.
   const clientsDir = scratchClientsDir({

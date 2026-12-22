@@ -16,6 +16,7 @@ import { artifactsDirFor } from "../../tenant/artifacts-dir.mjs";
 import { bedrockCredentialRef, bedrockCredentialsDir } from "../../secrets/bedrock-credentials.mjs";
 import { composeProfileLines, renderComposeProfile } from "../../install/render-compose.mjs";
 import { serviceValues } from "../../install/service-spec.mjs";
+import { assertPasskeyDomain, rememberPasskeyDomain } from "../../install/passkey-domain.mjs";
 import { hostedProfiles } from "../../tenant/hosted-servers.mjs";
 import { renderHosted } from "../../install/render-hosted.mjs";
 
@@ -141,6 +142,9 @@ export async function runRender({ repoRoot, tenant: tenantId, target = "all", ou
   // this CLI to accept a raw credential path on its own command line.
   const clientsDir = installClientsDir();
 
+  // Before anything is written: passkeys made on another domain would stop working (`passkey-domain.mjs`). A preflight renders into a scratch directory, so it reads the real state.
+  await assertPasskeyDomain(tenant, { stateDir: preflight ? defaultOutDir(tenantId) : outDir, credentialDir: join(clientsDir, tenant.id) });
+
   const wrote = [];
 
   if (target === "librechat" || target === "all") {
@@ -223,6 +227,8 @@ export async function runRender({ repoRoot, tenant: tenantId, target = "all", ou
     const { avatars, outDir: avatarsOut } = await renderAvatars(tenant, { tenantDir, outDir: join(tenantDir, "build") });
     wrote.push(...avatars.map((id) => join(avatarsOut, "avatars", `${id}.png`)));
   }
+
+  if (!preflight && (target === "env" || target === "all")) rememberPasskeyDomain(tenant, outDir);
 
   for (const path of wrote) log(`wrote ${path}`);
   return { outDir, wrote };

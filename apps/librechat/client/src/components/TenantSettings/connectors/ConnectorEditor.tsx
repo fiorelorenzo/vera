@@ -35,6 +35,18 @@ type Props = {
   onDone: () => void;
 };
 
+/** As the Settings service reads it (`isLocalService`): on the installation's own address and not one it hosts for a person. */
+function isLocalService(server: Config): boolean {
+  if (server.transport?.kind !== 'streamable-http' || server.hosted !== undefined) return false;
+  const host = /^https?:\/\/(\[[^\]]*\]|[^/:]+)/.exec(String(server.transport.url))?.[1] ?? '';
+  return (
+    host === '[::1]' ||
+    host === 'host.docker.internal' ||
+    /^127\./.test(host) ||
+    !host.includes('.')
+  );
+}
+
 /**
  * What can be changed about one connector: who may use it, which of its actions ask first, its key, and removing it. The two
  * lists are staged like any other edit (the page's own review saves them); the key and the removal go at once.
@@ -137,7 +149,9 @@ export function ConnectorEditor({
 
       <MachineScope
         value={currentValue(config, staged, machinesPath)}
-        unset={name === 'websearch' || using.length === 0 ? 'none' : 'all'}
+        unset={
+          name === 'websearch' || using.length === 0 || isLocalService(server) ? 'none' : 'all'
+        }
         canList={canPeople}
         disabled={!canWrite}
         onChange={(next) => onChange(machinesPath, next)}

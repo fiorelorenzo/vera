@@ -56,6 +56,7 @@ const mockCanvas = {
   flyToCircle: jest.fn(),
   flyToPoint: jest.fn(),
   focus: jest.fn(),
+  centre: jest.fn(),
 };
 let mockCanvasProps: Record<string, any>;
 jest.mock('../MapCanvas', () => ({
@@ -176,4 +177,12 @@ it('gives the keyboard back to the map when the sheet closes, on Escape too', ()
   fireEvent.keyDown(window, { key: 'Escape' });
   expect(screen.queryByTestId('detail')).toBeNull();
   expect(mockCanvas.focus).toHaveBeenCalled();
+});
+
+it('on a narrow screen brings the tapped point to the middle and keeps the map above the sheet', () => {
+  render(view());
+  expect(screen.getByTestId('memory-map-frame')).not.toHaveClass('fixed');
+  act(() => mockCanvasProps.onSelect(0));
+  expect(mockCanvas.centre).toHaveBeenCalledWith(0);
+  expect(screen.getByTestId('memory-map-frame')).toHaveClass('fixed', 'top-0');
 });

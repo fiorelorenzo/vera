@@ -1082,7 +1082,10 @@ describe('the Mappa and Elenco tabs', () => {
     act(() => {
       jest.advanceTimersByTime(400);
     });
-    expect(mockUseMemoryBrowser).toHaveBeenLastCalledWith(expect.objectContaining({ q: '' }));
+    // The map filters what it holds: the list's query keeps the whole archive, so a filter asks the server nothing.
+    expect(mockUseMemoryBrowser).toHaveBeenLastCalledWith(
+      expect.objectContaining({ q: '', type: null, range: 'all' }),
+    );
     jest.useRealTimers();
   });
 });

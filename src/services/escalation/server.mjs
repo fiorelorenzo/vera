@@ -47,6 +47,7 @@ import { createArtifactsWatch } from "./artifacts-watch.mjs";
 import { reapHandoffs, requestHandoff, listOpenHandoffs, openHandoffHolds, isHandoffOpen, openHandoffOn, openHandoffOfGate, handoffPathFor, endHandoff, tenantLocale, tenantText, tenantPushTitle, tenantFeature, tenantGateTtl, tenantArtifactsDir, servedTenant } from "./handoff.mjs";
 import { decideGate } from "./approval-decisions.mjs";
 import { createMachineAsks } from "./machine-ask.mjs";
+import { typedSecrets } from "../../secrets/secret-schema.mjs";
 import { createMachineNotify } from "./machine-notify.mjs";
 import { browserControl, profileForCdpPort } from "./handoff-control.mjs";
 import { createScreenRoute } from "./screen-route.mjs";
@@ -217,7 +218,15 @@ const deliverGate = createGateDelivery({
 });
 
 // A connected machine's questions: gates of its person, closed when their window passes.
-const machineAsks = createMachineAsks({ gates: gateBroker, tenant: currentTenant });
+const machineAsks = createMachineAsks({
+  gates: gateBroker,
+  tenant: currentTenant,
+  secretOf: (name) => {
+    const entry = typedSecrets(currentTenant()?.secrets).get(name);
+    return { type: entry?.type ?? null, class: entry?.class ?? null };
+  },
+  leaseQuestion: (machine, secret) => tenantText().s.leaseQuestion(machine, secret),
+});
 
 // A connected machine's notifications to its person.
 const machineNotify = createMachineNotify({ push: pushToEveryDevice, from: tenantPushTitle, fromMachine: (name) => tenantText().s.fromMachine(name) });
@@ -577,6 +586,7 @@ const server = createServer(async (req, res) => {
     "/head/ask/machine": [machineAsks.create, undefined],
     "/head/ask/machine/status": [machineAsks.read, undefined],
     "/head/ask/machine/close": [machineAsks.close, undefined],
+    "/head/lease/machine": [machineAsks.lease, undefined],
     "/head/notify/machine": [machineNotify.send, undefined],
   };
   const [headRoute, headCapability] = headRoutes[req.url] ?? [];

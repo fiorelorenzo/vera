@@ -123,3 +123,16 @@ test("a connector no voice mounts reaches the machines the file names it for, wi
   tenant.voices.push({ id: "client", label: "Client", servers: ["unused"], deny: { unused: ["delete"] } });
   assert.deepEqual(on("laptop"), []);
 });
+
+test("a service on the installation's own address reaches no machine until the file names it, unlike an outside or a hosted connector", () => {
+  const at = (name, url, extra = {}) => ({ name, transport: { kind: "streamable-http", url }, ...extra });
+  const tenant = {
+    access: { member: { connectors: ["*"] } },
+    voices: [{ id: "chat", label: "Chat", servers: ["new-service", "by-name", "outside", "google"] }],
+    servers: [at("new-service", "http://127.0.0.1:8399/mcp"), at("by-name", "http://indexer:8400/mcp"), at("outside", "https://mcp.example.com/mcp"), at("google", "http://127.0.0.1:8780/mcp", { hosted: { kind: "google-workspace" } })],
+  };
+  const names = () => machineConnectors(tenant, { email: "ada@example.com" }, "laptop").connectors.map((connector) => connector.name);
+  assert.deepEqual(names(), ["outside", "google"]);
+  tenant.servers[0].machines = "all";
+  assert.deepEqual(names(), ["new-service", "outside", "google"]);
+});

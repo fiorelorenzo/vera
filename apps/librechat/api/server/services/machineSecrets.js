@@ -123,6 +123,14 @@ async function lease(user, machine, name, fields) {
   return answer;
 }
 
+/** Records the person's yes to `name` for one lease of `machine`: `{ approved: true }`. */
+async function approve(user, machine, name) {
+  return ask(user, `/v1/machine/secrets/${encodeURIComponent(name)}/approve`, {
+    method: 'POST',
+    body: { machineId: machine.id, owner: String(user.email ?? '').toLowerCase() },
+  });
+}
+
 /** The machine gives lease `id` back: `{ released: true }`. */
 async function release(user, machine, id) {
   return ask(user, `/v1/machine/leases/${encodeURIComponent(id)}/release`, {
@@ -142,4 +150,4 @@ async function put(user, machine, name, fields) {
   });
 }
 
-module.exports = { listFor, read, lease, release, put };
+module.exports = { listFor, read, lease, approve, release, put };

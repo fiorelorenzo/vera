@@ -31,6 +31,15 @@ const sessionModel = (): mongoose.Model<StoredSession> =>
     ),
   );
 
+/** A session written under another key (a restore, a rotated `CREDS_KEY`) is no session: the person signs in again. */
+const open = (data: string): session.SessionData | null => {
+  try {
+    return JSON.parse(decryptV3(data));
+  } catch {
+    return null;
+  }
+};
+
 export class MongoSessionStore extends session.Store {
   constructor(
     private readonly prefix: string,
@@ -48,7 +57,7 @@ export class MongoSessionStore extends session.Store {
     sessionModel()
       .findOne({ _id: this.prefix + sid, expiresAt: { $gt: new Date() } })
       .lean<StoredSession>()
-      .then((found) => (found ? JSON.parse(decryptV3(found.data)) : null))
+      .then((found) => (found ? open(found.data) : null))
       .then(
         (data) => callback(null, data),
         (error) => callback(error),

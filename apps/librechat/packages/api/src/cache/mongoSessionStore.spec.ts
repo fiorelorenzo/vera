@@ -54,3 +54,12 @@ it('answers nothing for a session that expired or was destroyed', async () => {
   await new Promise((resolve) => store.destroy('gone', resolve));
   await expect(read(store, 'gone')).resolves.toBeNull();
 });
+
+it('answers nothing for a session it cannot decrypt', async () => {
+  const store = new Store('openid:');
+  await write(store, 'other', data(new Date(Date.now() + 60_000)));
+  await mongoose.connection
+    .collection<{ _id: string; data: string }>('verasessions')
+    .updateOne({ _id: 'openid:other' }, { $set: { data: 'v3:00:00:00' } });
+  await expect(read(store, 'other')).resolves.toBeNull();
+});

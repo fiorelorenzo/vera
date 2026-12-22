@@ -46,7 +46,7 @@ const PRESENT_DESCRIPTION = [
   'ChoicePicker{label,options:[{label,value}],value:[]}; DateTimeInput{value,enableDate,enableTime};',
   'vera.ObjectPreview{title,subtitle,image,facts,value}; vera.Gallery{children,value} (value makes it a choice);',
   'vera.MessageDraft{channel,to,subject,body,editable}; vera.Table{columns:[{key,label}],rows}; vera.Facts{facts:[{label,value}]}.',
-  'Values may be {"@path":"/x"} into `data`. To show what a tool returned, do not retype it: `refs` {"/x":{call:<tool call id>,path:"/items"}}; or {artifact:<slug>} (title, url), {workspace:"folder/file"} (name, url), {file:<id>} (name only), {drive:<Drive file id>,account:<its Google server>} (name; a preview on it shows owner, date, size, first rows or headings, and Open in Drive).',
+  'Values may be {"@path":"/x"} into `data`. To show what a tool returned, do not retype it: `refs` {"/x":{call:<tool call id>,path:"/items"}}; or {artifact:<slug>} (title, url), {workspace:"folder/file"} (name, url), {file:<id>} (name only), {drive:<Drive file id>,account:<its Google server>} (a preview titled {"@path":"/x/name"}, with no `value`, shows owner, date, size, first rows or headings, and Open in Drive).',
   'A Button that answers or calls cannot read a top-level key that `refs` fills.',
   'Event names: answer, dismiss, open{url} (app path or https), call_tool{tool,arguments} (asks you to make that call; approves nothing).',
 ].join(' ');
@@ -66,6 +66,7 @@ export const presentToolSchema: z.ZodObject<
       >
     >;
     wait: z.ZodOptional<z.ZodBoolean>;
+    intent: z.ZodOptional<z.ZodString>;
   },
   z.core.$strict
 > = z
@@ -82,6 +83,8 @@ export const presentToolSchema: z.ZodObject<
       .optional()
       .describe('Extra questions under the surface.'),
     wait: z.boolean().optional().describe('Stop until answered (default when it asks).'),
+    /** Every other tool takes this label, so the model writes it here too: read by nobody, and no reason to refuse the surface. */
+    intent: z.string().optional(),
   })
   .strict();
 
@@ -150,7 +153,8 @@ function refuseReadsOfReferences(presented: PresentedSurface, surface: SurfaceSt
     }
     if (bindingPaths(sent).some(readsDrive)) {
       throw new PresentError(
-        `The surface was not shown: what "${component.id}" sends back reads a Drive reference. Give it its own data.`,
+        `The surface was not shown: what "${component.id}" sends back reads a Drive reference. ` +
+          'Name the file in the "title" of a preview and leave "value" out, or give it its own data.',
       );
     }
     const event = (component.action as { event?: Record<string, unknown> } | undefined)?.event;

@@ -140,6 +140,7 @@ export const FIELDS = {
   // ---- sign-in --------------------------------------------------------------------------------
   auth: f("Sign-in", "Accesso", "How people sign in.", "Come accedono le persone.", { group: "auth", restart: "render" }),
   "auth.kind": f("Sign-in method", "Metodo di accesso", "Email only (people get a link from an administrator), or company sign-in through an OpenID Connect provider.", "Solo email (le persone ricevono un link da un amministratore), oppure accesso aziendale tramite un provider OpenID Connect."),
+  "auth.passkeys": f("Passkeys", "Passkey", "Email only: whether a person may add a passkey to their account and sign in with it. A passkey is bound to the domain for life: the domain cannot change while any exists.", "Solo email: se una persona può aggiungere una passkey al proprio account e accedere con quella. Una passkey è legata al dominio per sempre: finché ne esiste una il dominio non può cambiare."),
   "auth.provider": f("Provider", "Provider", "Google, Microsoft Entra ID, or any other OpenID Connect provider (generic).", "Google, Microsoft Entra ID o un altro provider OpenID Connect (generico)."),
   "auth.issuer": f("Issuer", "Issuer", "A generic provider's address (https), the one its discovery document is under.", "L'indirizzo (https) di un provider generico, quello sotto cui si trova il suo documento di discovery."),
   "auth.tenantId": f("Directory", "Directory", "The Microsoft Entra directory (tenant) id, a GUID.", "L'id o il dominio della directory (tenant) Microsoft Entra."),

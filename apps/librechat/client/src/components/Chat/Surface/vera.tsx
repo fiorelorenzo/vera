@@ -74,9 +74,19 @@ export function ObjectPreview({ component, scope }: NodeProps): ReactNode {
   const localize = useLocalize();
   const titleId = useId();
   const choice = useContext(GalleryContext);
-  const held = resolveText(component.title, data, scope);
-  /** A reference the person cannot read, or that names nothing, leaves the title empty: say so, never a blank row. */
   const reference = referenceOf(component.title, scope, surface.refs);
+  /** A title bound to the whole of what a reference holds reads its name. */
+  const held =
+    resolveText(component.title, data, scope) ||
+    (reference == null || reference.kind === 'call'
+      ? ''
+      : resolveText(
+          {
+            '@path': `${reference.target}/${reference.kind === 'artifact' ? 'title' : 'name'}`,
+          },
+          data,
+        ));
+  /** A reference the person cannot read, or that names nothing, leaves the title empty: say so, never a blank row. */
   const missing = held === '' && reference != null;
   const drive =
     !missing && reference?.kind === 'drive' ? readPointer(data, reference.target) : undefined;

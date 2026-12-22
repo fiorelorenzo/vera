@@ -13,7 +13,9 @@ jest.mock('~/server/middleware', () => ({
 }));
 let mockUsers = [];
 const mockFind = jest.fn();
+const mockPasskeyCount = jest.fn();
 jest.mock('~/db/models', () => ({
+  Passkey: { countDocuments: (...args) => mockPasskeyCount(...args) },
   User: {
     find: (...args) => {
       mockFind(...args);
@@ -98,6 +100,20 @@ describe('/api/tenant/people', () => {
     mockUser = null;
     await request(app).get('/api/tenant/people/profiles').expect(401);
     await request(app).get('/api/tenant/people/memory-counts').expect(401);
+  });
+
+  describe('GET /passkeys', () => {
+    it('answers the count to an administrator of the head and to whoever manages people, and to nobody else', async () => {
+      mockPasskeyCount.mockResolvedValue(3);
+      mockUser = MEMBER;
+      await request(app).get('/api/tenant/people/passkeys').expect(403);
+      mockUser = { ...MEMBER, role: 'ADMIN' };
+      expect((await request(app).get('/api/tenant/people/passkeys').expect(200)).body).toEqual({
+        count: 3,
+      });
+      mockUser = OWNER;
+      await request(app).get('/api/tenant/people/passkeys').expect(200);
+    });
   });
 
   describe('GET /profiles', () => {

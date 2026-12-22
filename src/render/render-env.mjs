@@ -305,6 +305,7 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     // The head reads `REFRESH_TOKEN_EXPIRY` in milliseconds.
     refreshTokenExpiry: String((tenant.access.sessionDays ?? DEFAULT_SESSION_DAYS) * 24 * 60 * 60 * 1000),
     allowEmailLogin: String(emailOnly),
+    allowPasskeyLogin: String(emailOnly && tenant.auth.passkeys === true),
     allowSocialLogin: String(!emailOnly),
     // SSO auto-provisions a new user on first sign-in (nobody signs up by hand for a
     // tenant with no email/password login at all); ALLOW_REGISTRATION stays false regardless,

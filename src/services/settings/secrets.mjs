@@ -212,6 +212,24 @@ export function createSecrets({ current, can, audit, credentials, change, stateF
     return { name, type: answer.type, path: answer.path, value: answer.value, lease: { id: answer.lease.id, expiresAt: answer.lease.expiresAt } };
   }
 
+  /**
+   * Records the person's yes, given to the question the head raised for this key, with the broker: one lease, for this machine alone.
+   * `body`: `{ machineId, owner }`.
+   */
+  async function approve(caller, name, body = {}) {
+    const action = "approval.grant";
+    const { machineId, person } = await machineRequest(caller, action, name, body);
+    try {
+      await broker.approve({ person, caller: machineCaller(machineId, person), secret: name, kind: "once" }, { label: "machine question", email: person });
+    } catch (err) {
+      if (!(err instanceof BrokerError)) throw err;
+      audit.record({ actor: caller, action, target: name, outcome: "failed", detail: { machine: machineId, person, reason: reasonOf(err) } });
+      throw refusal(err);
+    }
+    audit.record({ actor: caller, action, target: name, outcome: "ok", detail: { machine: machineId, person, kind: "once" } });
+    return { approved: true };
+  }
+
   /** The machine gives a lease back when the command that read the key has ended: `body` is `{ machineId, owner }`. */
   async function release(caller, id, body = {}) {
     const action = "secret.release";
@@ -431,5 +449,5 @@ export function createSecrets({ current, can, audit, credentials, change, stateF
     return { name, created: true, set: true, ...(result.job ? { job: result.job } : {}) };
   }
 
-  return { list, listFor, read: lease, lease, release, leases, revokeLease, access, approvals, withdrawApproval, put };
+  return { list, listFor, read: lease, lease, approve, release, leases, revokeLease, access, approvals, withdrawApproval, put };
 }

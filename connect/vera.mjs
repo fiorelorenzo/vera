@@ -32,7 +32,7 @@ import { constants as osConstants, freemem, homedir, hostname, platform, release
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const CLIENT_VERSION = "1.15.0";
+export const CLIENT_VERSION = "1.16.0";
 export const BLOCK_BEGIN = "<!-- vera:begin -->";
 export const BLOCK_END = "<!-- vera:end -->";
 const AGENT_NAMES = ["omp"];
@@ -3177,10 +3177,30 @@ function checkSecretName(name) {
  */
 async function readSecret(ctx, config, name) {
   checkSecretName(name);
-  const answer = await call(ctx, config.origin, `/secrets/${name}/lease`, { method: "POST", key: config.key, body: {} });
+  const ask = () => call(ctx, config.origin, `/secrets/${name}/lease`, { method: "POST", key: config.key, body: {} });
+  let answer = await ask();
+  // A key that asks first: the owner has a question on their phone, and the read is made again once they answered it.
+  if (answer.status === 409 && answer.json?.code === "APPROVAL_REQUIRED" && /^gate-[0-9a-f-]{36}$/.test(answer.json.ask ?? "")) {
+    ctx.err(`Asked the owner to allow ${name}. Waiting for the answer.`);
+    await awaitLeaseAnswer(ctx, config, answer.json.ask, name);
+    answer = await ask();
+  }
   if (answer.status !== 200 || typeof answer.json?.value !== "string") throw secretFailure(answer, `read ${name}`, name);
   const leaseId = typeof answer.json.lease?.id === "string" && /^ls_[0-9a-f]{24}$/.test(answer.json.lease.id) ? answer.json.lease.id : null;
   return { name, type: typeof answer.json.type === "string" ? answer.json.type : "token", path: typeof answer.json.path === "string" && answer.json.path !== "" ? answer.json.path : null, value: answer.json.value, leaseId };
+}
+
+/** Waits until the question `id` about the key `name` is answered; throws when it expires with no answer or cannot be followed. */
+async function awaitLeaseAnswer(ctx, config, id, name) {
+  let failures = 0;
+  for (;;) {
+    const answer = await call(ctx, config.origin, `/secrets/asks/${id}`, { key: config.key, timeout: 15000 }).catch(() => ({ status: 0, json: null }));
+    if (answer.status === 200 && answer.json?.status === "answered") return;
+    if (answer.status === 200 && answer.json?.status === "expired") throw new Error(`Nobody answered, so ${name} was not read.`);
+    if (answer.status === 200) failures = 0;
+    else if (answer.status === 401 || answer.status === 403 || answer.status === 404 || (failures += 1) >= HANDOFF_POLL_FAILURES) throw secretFailure(answer, `wait for the answer about ${name}`, name);
+    await ctx.sleep(ASK_POLL_MS);
+  }
 }
 
 /** Gives the leases back, each on its own and whatever happens to the others. A head that does not answer leaves the lease to its own end (a minute or two): the command already ran. */

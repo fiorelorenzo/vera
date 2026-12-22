@@ -28,6 +28,10 @@ jest.mock('~/server/services/machines', () => ({
   machineExists: jest.fn(async () => true),
   hiddenSection: () => null,
 }));
+const mockMachineLease = jest.fn();
+jest.mock('~/server/services/TenantEscalationClient', () => ({
+  machineLease: (...args) => mockMachineLease(...args),
+}));
 jest.mock('~/server/services/tenantAccess', () => ({ can: () => true }));
 jest.mock('~/server/middleware/limiters/machinePairLimiters', () => {
   const pass = (_req, _res, next) => next();
@@ -394,5 +398,46 @@ describe('POST /secrets/:name/lease and DELETE /secrets/leases/:id', () => {
     expect((await get(`/leases/${LEASE}`).expect(405)).headers.allow).toBe('DELETE');
     expect((await get('/k/lease').expect(405)).headers.allow).toBe('POST');
     expect(seen).toHaveLength(0);
+  });
+});
+
+describe('a key that asks first', () => {
+  const lease = () =>
+    request(head)
+      .post(`${base}/deploy-key/lease`)
+      .set('Authorization', `Bearer ${ADA_KEY}`)
+      .send({});
+
+  it('is handed out only after the person said yes, and the head records nothing before', async () => {
+    let approved = false;
+    answer = (req) => {
+      if (req.url.endsWith('/approve')) {
+        approved = true;
+        return { status: 200, body: { approved: true } };
+      }
+      return approved
+        ? { status: 200, body: { name: 'deploy-key', value: VALUE, lease: { id: 'ls_1' } } }
+        : { status: 409, body: { code: 'approval_required', message: 'this key asks first' } };
+    };
+    const id = `gate-${'0'.repeat(8)}-0000-0000-0000-${'0'.repeat(12)}`;
+
+    mockMachineLease.mockResolvedValue({ status: 200, body: { status: 'pending', id } });
+    const waiting = await lease();
+    expect(waiting.status).toBe(409);
+    expect(waiting.body).toMatchObject({ code: 'APPROVAL_REQUIRED', ask: id });
+
+    mockMachineLease.mockResolvedValue({ status: 200, body: { status: 'denied', id } });
+    expect((await lease()).status).toBe(403);
+    expect(approved).toBe(false);
+
+    mockMachineLease.mockResolvedValue({ status: 200, body: { status: 'approved', id } });
+    const given = await lease();
+    expect(given.status).toBe(200);
+    expect(given.body.value).toBe(VALUE);
+    expect(mockMachineLease).toHaveBeenLastCalledWith(ada, {
+      machine: 'ada-devbox',
+      name: undefined,
+      secret: 'deploy-key',
+    });
   });
 });

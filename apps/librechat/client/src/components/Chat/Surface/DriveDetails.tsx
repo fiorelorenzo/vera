@@ -10,6 +10,7 @@ import type { LucideIcon } from 'lucide-react';
 import type { TranslationKeys } from '~/hooks';
 import { useLocalize } from '~/hooks';
 import { formatBytes } from '~/utils';
+import { formatDay } from '~/utils/format';
 import { Table } from './vera';
 
 interface Drive {
@@ -43,13 +44,10 @@ export default function DriveDetails({ file }: { file: unknown }): ReactNode {
     'com_ui_drive_file' as TranslationKeys,
     'com_ui_drive_open' as TranslationKeys,
   ];
-  const changed = drive.modified != null ? new Date(drive.modified) : null;
   const facts = [
     localize(kind),
     drive.owner,
-    changed != null && !Number.isNaN(changed.getTime())
-      ? new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' }).format(changed)
-      : undefined,
+    formatDay(drive.modified, i18n.language),
     drive.size != null ? formatBytes(drive.size) : undefined,
   ].filter(Boolean);
   const [header, ...rows] = drive.table?.rows ?? [];

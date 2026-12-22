@@ -210,37 +210,41 @@ it('says not found for a preview of something the person cannot read, with no bu
   expect(screen.queryByRole('button')).toBeNull();
 });
 
-it('draws what the head read of a Drive file, with the way into Google and no button of the voice', async () => {
-  mockResolve.mockResolvedValue({
-    values: {
-      '/f': {
-        name: 'Budget',
-        mimeType: 'application/vnd.google-apps.spreadsheet',
-        owner: 'Sam',
-        url: 'https://docs.google.com/spreadsheets/d/f1/edit',
-        table: { tab: 'Q4', rows: [['Item'], ['Desk']] },
-      },
-    },
-  });
-  inConversation({
-    fallback: 'x',
-    messages: [
-      {
-        version: '1.0',
-        createSurface: {
-          surfaceId: 's',
-          metadata: { extensions: { vera_refs: { '/f': { drive: 'f1', account: 'gws-x' } } } },
-          components: [
-            { id: 'root', component: 'vera.ObjectPreview', title: { '@path': '/f/name' } },
-          ],
+it.each(['/f/name', '/f'])(
+  'draws what the head read of a Drive file, with the way into Google and no button of the voice (%s)',
+  async (title) => {
+    mockResolve.mockResolvedValue({
+      values: {
+        '/f': {
+          name: 'Budget',
+          mimeType: 'application/vnd.google-apps.spreadsheet',
+          owner: 'Sam',
+          url: 'https://docs.google.com/spreadsheets/d/f1/edit',
+          table: { tab: 'Q4', rows: [['Item'], ['Desk']] },
         },
       },
-    ],
-  });
-  expect(await screen.findByRole('link', { name: 'com_ui_drive_open_sheets' })).toHaveAttribute(
-    'href',
-    'https://docs.google.com/spreadsheets/d/f1/edit',
-  );
-  expect(screen.getByRole('columnheader', { name: 'Item' })).toBeInTheDocument();
-  expect(screen.getByRole('cell', { name: 'Desk' })).toBeInTheDocument();
-});
+    });
+    inConversation({
+      fallback: 'x',
+      messages: [
+        {
+          version: '1.0',
+          createSurface: {
+            surfaceId: 's',
+            metadata: { extensions: { vera_refs: { '/f': { drive: 'f1', account: 'gws-x' } } } },
+            components: [
+              { id: 'root', component: 'vera.ObjectPreview', title: { '@path': title } },
+            ],
+          },
+        },
+      ],
+    });
+    expect(await screen.findByRole('link', { name: 'com_ui_drive_open_sheets' })).toHaveAttribute(
+      'href',
+      'https://docs.google.com/spreadsheets/d/f1/edit',
+    );
+    expect(screen.getByText('Budget')).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Item' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'Desk' })).toBeInTheDocument();
+  },
+);
