@@ -26,8 +26,11 @@ export async function runFilesCommand(argv, { env = process.env, log = console.l
     }
     if (positionals.join(" ") !== "migrate") throw new UsageError("files has one command: migrate");
     const ctx = installContext({ stateDir: resolveRootAndTenant(values, env).stateDir });
-    if (ctx.tenant.storage?.files?.kind !== "s3") {
-      console.error("files: this installation keeps its files on the host. Set storage.files (kind: s3) in the tenant file and run `veractl up` first.");
+    const kind = ctx.tenant.storage?.files?.kind;
+    if (kind !== "s3") {
+      console.error(kind === "azure-blob"
+        ? "files: migrate moves files to an S3 bucket only. With storage.files kind: azure-blob the files already on this disk stay there and are still read from it."
+        : "files: this installation keeps its files on the host. Set storage.files (kind: s3) in the tenant file and run `veractl up` first.");
       return 1;
     }
     // A backup reads the files this command is moving, and an update replaces the head it runs in.

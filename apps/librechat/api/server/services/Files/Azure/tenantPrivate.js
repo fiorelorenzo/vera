@@ -7,6 +7,7 @@
  * none expires or outlives a revoked access, and Managed Identity needs no delegation key.
  */
 const path = require('path');
+const { pipeline } = require('stream');
 const mime = require('mime');
 const { logger } = require('@librechat/data-schemas');
 const { getAzureContainerClient, getSafeErrorMetadata } = require('@librechat/api');
@@ -65,7 +66,8 @@ async function serveBlobImage(req, res, next) {
       blob.readableStreamBody?.destroy();
       return res.end();
     }
-    blob.readableStreamBody.on('error', () => res.destroy()).pipe(res);
+    /* `pipeline`, so a browser that drops the request also ends the read from the container. */
+    pipeline(blob.readableStreamBody, res, () => {});
   } catch (error) {
     if (error?.statusCode !== 404) {
       logger.error('[serveBlobImage] Error reading a picture:', getSafeErrorMetadata(error));
