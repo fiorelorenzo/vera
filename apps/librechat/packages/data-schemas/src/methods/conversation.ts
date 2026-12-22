@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer';
+import { sharedChatProjects } from './chatProjectSharing';
 import {
   RetentionMode,
   isForcedTemporaryRetention,
@@ -2530,7 +2531,8 @@ export function createConversationMethods(
             _id: new mongoose.Types.ObjectId(candidate),
             user: userId,
           }).session(deps?.saveSession ?? null);
-          if (project != null) {
+          /** TENANT-ONLY: or a project shared with them. */
+          if (project != null || (await sharedChatProjects(mongoose, userId)).has(candidate)) {
             chatProjectIdOnInsert = candidate;
           }
         }
@@ -3509,6 +3511,12 @@ export function createConversationMethods(
           .lean<Array<{ _id: { toString: () => string }; user: string }>>();
         for (const project of owned) {
           ownedProjects.add(`${project.user}:${project._id.toString()}`);
+        }
+        /** TENANT-ONLY: and the ones shared with them. */
+        for (const user of new Set([...candidatePairs.values()].map((pair) => pair.user))) {
+          for (const id of (await sharedChatProjects(mongoose, user)).keys()) {
+            ownedProjects.add(`${user}:${id}`);
+          }
         }
       }
 

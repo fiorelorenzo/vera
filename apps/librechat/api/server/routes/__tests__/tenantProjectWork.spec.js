@@ -7,7 +7,10 @@ const mockReads = jest.fn();
 jest.mock('@librechat/api', () => ({
   MAX_TRACKER_LINKS: 10,
   trackerKind: (url) => (url === 'https://mcp.linear.app/mcp' ? 'linear' : null),
-  listLinearProjects: async () => [{ id: 'p1', name: 'Rollout' }],
+  listLinearProjects: async () => [
+    { id: 'p1', name: 'Rollout' },
+    { id: 'p2', name: 'Second' },
+  ],
   findJiraProject: jest.fn(),
   readTrackerWork: (...args) => mockReads(...args),
 }));
@@ -47,7 +50,10 @@ jest.mock('~/config', () => ({
 jest.mock('~/models', () => ({
   getChatProject: async (userId, id) => {
     const project = mockProjects.get(id);
-    return project?.user === userId ? project : null;
+    if (project?.user === userId) return project;
+    return project?.readers?.includes(userId)
+      ? { ...project, trackerLinks: undefined, access: 'viewer' }
+      : null;
   },
   updateChatProject: async (_userId, id, update) => Object.assign(mockProjects.get(id), update),
 }));
@@ -88,6 +94,14 @@ it('reads nothing for a person who does not reach the connector', async () => {
   await as('grace', 'post', '/links').send({ server: 'linear-acme', id: 'p1' }).expect(404);
 });
 
+it('keeps both of two links made at once', async () => {
+  await Promise.all(
+    ['p1', 'p2'].map((id) => as('ada', 'post', '/links').send({ server: 'linear-acme', id })),
+  );
+  const answer = await as('ada', 'get').expect(200);
+  expect(answer.body.links.map((link) => link.id).sort()).toEqual(['p1', 'p2']);
+});
+
 it("answers another person's project as one that does not exist", async () => {
   expect((await as('grace', 'get')).status).toBe(404);
   expect((await as('grace', 'delete', '/links?server=linear-acme&id=p1')).status).toBe(404);
@@ -100,4 +114,18 @@ it('says a connector that needs a sign-in, and unlinks', async () => {
   expect(answer.body.links[0].state).toBe('needs_sign_in');
   await as('ada', 'delete', '/links?server=linear-acme&id=p1').expect(200);
   expect((await as('ada', 'get')).body.links).toEqual([]);
+});
+
+it('tells a member the name of a linked tracker project only when their own connector answers', async () => {
+  mockProjects.set(ID, {
+    user: 'grace',
+    readers: ['ada', 'eve'],
+    trackerLinks: [{ server: 'linear-acme', kind: 'linear', id: 'p1', name: 'Rollout' }],
+  });
+  expect((await as('ada', 'get')).body.links[0]).toMatchObject({ name: 'Rollout', state: 'ok' });
+  expect((await as('eve', 'get')).body.links[0]).toEqual({
+    server: 'linear-acme',
+    kind: 'linear',
+    state: 'no_access',
+  });
 });

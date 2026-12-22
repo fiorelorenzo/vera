@@ -78,9 +78,12 @@ function Items({ link }: { link: ProjectWorkLink }) {
 export default function Work({
   projectId,
   empty = null,
+  readOnly,
 }: {
   projectId: string;
   empty?: ReactNode;
+  /** The project is shared with the person: its links are the owner's. */
+  readOnly?: boolean;
 }) {
   const localize = useLocalize();
   const [isLinking, setIsLinking] = useState(false);
@@ -117,8 +120,8 @@ export default function Work({
       {data.links.length === 0 ? (
         <p className="text-text-secondary text-xs">{localize('com_ui_project_work_empty')}</p>
       ) : null}
-      {data.links.map((link) => (
-        <div key={`${link.server}/${link.id}`} className="mt-2">
+      {data.links.map((link, index) => (
+        <div key={`${link.server}/${link.id ?? index}`} className="mt-2">
           <div className="flex min-w-0 items-center gap-2">
             <h3 className="text-text-primary min-w-0 flex-1 text-sm font-medium wrap-anywhere">
               {link.name}
@@ -126,16 +129,18 @@ export default function Work({
                 {title(link.server)}
               </span>
             </h3>
-            <Button
-              type="button"
-              variant="section-action"
-              size="icon-xs"
-              aria-label={localize('com_ui_project_work_unlink', { name: link.name })}
-              disabled={unlink.isLoading}
-              onClick={() => unlink.mutate({ server: link.server, id: link.id })}
-            >
-              <X className="size-3.5" aria-hidden="true" />
-            </Button>
+            {readOnly ? null : (
+              <Button
+                type="button"
+                variant="section-action"
+                size="icon-xs"
+                aria-label={localize('com_ui_project_work_unlink', { name: link.name ?? '' })}
+                disabled={unlink.isLoading}
+                onClick={() => unlink.mutate({ server: link.server, id: link.id ?? '' })}
+              >
+                <X className="size-3.5" aria-hidden="true" />
+              </Button>
+            )}
           </div>
           {link.state === 'ok' ? (
             <>

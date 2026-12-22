@@ -186,6 +186,8 @@ export const ResourceCapabilityMap: Record<ResourceType, SystemCapability> = {
   [ResourceType.SKILL]: SystemCapabilities.MANAGE_SKILLS,
   [ResourceType.SHARED_LINK]: SystemCapabilities.MANAGE_SHARED_LINKS,
   [ResourceType.SLACK_BOT]: SystemCapabilities.MANAGE_AGENTS,
+  /** TENANT-ONLY: a project is shared by its owner alone (`routes/accessPermissions.js`); this capability opens none. */
+  [ResourceType.PROJECT]: SystemCapabilities.MANAGE_SHARED_LINKS,
 };
 
 /**

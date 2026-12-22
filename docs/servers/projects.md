@@ -18,7 +18,7 @@ With the flag off the installation has no container, variable or credential of i
 
 The record of a project (name, description, instructions, the voice it is bound to, the project it sits under) is the head's own chat project, where only a person changes it. The service reads it from the head's database to decide what a caller reaches and writes nothing there. The content is the repository.
 
-The person comes from the signed identity and from nowhere else, so another person's project answers "no such project", as one that never existed does. A call through a client voice reaches only the projects bound to that voice; the `chat` voice and the project page reach all of the person's. A tool call must name its voice, which the head signs from the agent that makes it: one that names none is refused.
+The person comes from the signed identity and from nowhere else, so a project that is neither theirs nor shared with them answers "no such project", as one that never existed does. A shared project (`docs/multi-user.md`, "Shared projects") is read, and with edit changed, by the same calls; a change by a reader is refused (403), and its pages start from its owner's frame. A call through a client voice reaches only the projects bound to that voice; the `chat` voice and the project page reach all of the person's. A tool call must name its voice, which the head signs from the agent that makes it: one that names none is refused.
 
 ## Nesting and the starting pages
 

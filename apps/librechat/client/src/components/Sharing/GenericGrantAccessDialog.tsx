@@ -249,6 +249,8 @@ export default function GenericGrantAccessDialog({
 
   // Check if there's at least one owner (user, group, or public with owner role)
   const hasAtLeastOneOwner =
+    /** Product patch: a resource whose owner is not a grant needs none. */
+    config?.defaultOwnerRoleId == null ||
     allShares.some((share) => share.accessRoleId === config?.defaultOwnerRoleId) ||
     (isPublic && publicRole === config?.defaultOwnerRoleId);
 

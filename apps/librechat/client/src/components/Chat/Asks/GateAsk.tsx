@@ -38,11 +38,8 @@ export const ANSWERED_LINGER_MS = 4000;
 const MAX_TEXT_CHARS = 2000;
 /** A field that may take more than this is written over several lines. */
 const ONE_LINE_CHARS = 200;
-const fieldClasses = cn(
-  'border-border-medium bg-surface-primary text-text-primary mt-1 w-full resize-y rounded-md border px-3 py-2 text-base',
-  'transition-colors duration-150 motion-reduce:transition-none',
-  'focus-visible:ring-ring-primary focus-visible:ring-2 focus-visible:outline-none disabled:opacity-60',
-);
+const fieldClasses =
+  'border-border-medium bg-surface-primary text-text-primary mt-1 w-full resize-y rounded-md border px-3 py-2 text-base transition-colors duration-150 motion-reduce:transition-none focus-visible:ring-ring-primary focus-visible:ring-2 focus-visible:outline-none disabled:opacity-60';
 
 type Phase = 'idle' | 'sending' | 'sent' | 'failed';
 

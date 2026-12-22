@@ -18,7 +18,7 @@
 import { textOf } from "./projects.mjs";
 import { ProjectError } from "./store.mjs";
 
-const STATUS = { not_found: 404, conflict: 409, invalid: 400, too_large: 413 };
+const STATUS = { not_found: 404, forbidden: 403, conflict: 409, invalid: 400, too_large: 413 };
 const PROJECT = /^\/v1\/projects\/([A-Za-z0-9_-]{1,80})\/(pages|page|file|history|undo|brief|context|proposals|proposals\/[0-9a-f]{16})$/;
 /** A JSON body carries one page of at most 1 MiB, escaped. */
 const MAX_JSON_BYTES = 4 * 1024 * 1024;
@@ -55,7 +55,7 @@ async function jsonBody(req) {
   throw new ProjectError("invalid", "the body is not a JSON object");
 }
 
-const listed = ({ id, name, description, parentId, voice }) => ({ id, name, description, parentId, voice });
+const listed = ({ id, name, description, parentId, voice, access }) => ({ id, name, description, parentId, voice, access });
 
 /**
  * @param {object} deps

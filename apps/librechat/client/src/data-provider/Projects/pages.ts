@@ -49,7 +49,11 @@ const url = (id: string, what: string, path?: string) =>
   }`;
 
 export const useProjectPagesQuery = (id: string) =>
-  useQuery([KEY, id, 'pages'], () => request.get<{ pages: ProjectPageEntry[] }>(url(id, 'pages')));
+  useQuery([KEY, id, 'pages'], () =>
+    request.get<{ project: { access?: 'owner' | 'editor' | 'viewer' }; pages: ProjectPageEntry[] }>(
+      url(id, 'pages'),
+    ),
+  );
 
 export const useProjectPageQuery = (id: string, path: string | null) =>
   useQuery([KEY, id, 'page', path], () => request.get<ProjectPage>(url(id, 'page', path ?? '')), {

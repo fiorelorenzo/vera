@@ -418,3 +418,56 @@ describe('the sharing capability', () => {
     }
   });
 });
+
+describe('guardSharedLinkAccess and projects', () => {
+  const claimGuests = jest.fn(async () => true);
+  const guard = createGuardSharedLinkAccess({
+    findUsers: findAccounts,
+    findLink: async () => null,
+    claimGuests,
+  });
+  const put = async (body) => {
+    const res = { status: jest.fn().mockReturnThis(), json: jest.fn() };
+    const next = jest.fn();
+    await guard(
+      {
+        params: { resourceType: ResourceType.PROJECT, resourceId: '1'.repeat(24) },
+        user: ann,
+        body,
+      },
+      res,
+      next,
+    );
+    return { passed: next.mock.calls.length === 1, status: res.status.mock.calls[0]?.[0] };
+  };
+  const editor = { accessRoleId: AccessRoleIds.PROJECT_EDITOR };
+
+  it('grants a colleague or a role of the file to read or edit', async () => {
+    const answer = await put({
+      updated: [
+        user(B, 'Bob', editor),
+        { ...role('USER'), accessRoleId: AccessRoleIds.PROJECT_VIEWER },
+      ],
+    });
+    expect(answer.passed).toBe(true);
+  });
+
+  it('lets a person who lost the sharing grant take a project back, and do nothing else', async () => {
+    const res = { status: jest.fn().mockReturnThis(), json: jest.fn() };
+    const call = async (body) => {
+      const next = jest.fn();
+      await guard({ params: { resourceType: ResourceType.PROJECT }, user: bob, body }, res, next);
+      return next.mock.calls.length === 1;
+    };
+    expect(await call({ updated: [], removed: [user(A, 'Ann')] })).toBe(true);
+    expect(await call({ updated: [user(A, 'Ann', editor)], removed: [] })).toBe(false);
+  });
+
+  it('refuses anyone outside the roster, a guest of the asker included, and a public grant', async () => {
+    expect((await put({ updated: [user(UNLISTED, 'Stranger', editor)] })).status).toBe(400);
+    expect(claimGuests).not.toHaveBeenCalled();
+    expect(
+      (await put({ public: true, publicAccessRoleId: AccessRoleIds.PROJECT_VIEWER })).status,
+    ).toBe(400);
+  });
+});
