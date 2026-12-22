@@ -253,6 +253,13 @@ export function judge(toolName, input, policy) {
   return null;
 }
 
+/** The heading a run's instructions start with in its system prompt (`run.mjs`, `repositoryInstructions`). */
+export const INSTRUCTIONS_HEADING = "# The repository's instructions";
+/** Where the process keeps them: omp loads the gate anew for each session, a subagent's included. */
+const KEPT = Symbol.for("vera.run.instructions");
+/** The messages a compaction summarizes. */
+const COMPACTED = ["messagesToSummarize", "turnPrefixMessages", "recentMessages"];
+
 /** The extension omp loads. */
 export default function gate(pi) {
   const policy = JSON.parse(process.env[GATE_ENV] ?? "null");
@@ -261,6 +268,20 @@ export default function gate(pi) {
   // omp answers an `@path` mention in a turn's text with a message carrying the file, read with no tool call: in a subagent's job, which the model writes, as much as in a
   // prompt. No such message reaches the model.
   pi.on("context", (event) => ({ messages: event.messages.filter((message) => message.role !== "fileMention") }));
+  // A compaction summarizes the session's messages without that filter, so the file is taken out of what it was handed too: in place, the arrays being the ones it reads.
+  pi.on("session_before_compact", (event) => {
+    for (const key of COMPACTED) {
+      const messages = event.preparation[key];
+      for (let index = (messages?.length ?? 0) - 1; index >= 0; index--) if (messages[index].role === "fileMention") messages.splice(index, 1);
+    }
+  });
+  // omp hands the instructions appended to a run's system prompt to no subagent. The run's own agent starts first and every subagent runs in its process: what it was
+  // given is kept, and given to each agent that starts without it.
+  pi.on("before_agent_start", (event) => {
+    const own = event.systemPrompt.find((part) => part.includes(INSTRUCTIONS_HEADING));
+    if (own) globalThis[KEPT] = own.slice(own.indexOf(INSTRUCTIONS_HEADING));
+    else if (globalThis[KEPT]) return { systemPrompt: [...event.systemPrompt, globalThis[KEPT]] };
+  });
   pi.on("tool_call", async (event) => {
     try {
       const reason = judge(event.toolName, event.input, policy);
