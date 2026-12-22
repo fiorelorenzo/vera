@@ -177,16 +177,33 @@ test("an up that cannot ask the head for its accounts fails rather than passing 
   await refuseLeftoverAccounts({ tenant: { ...tenant, auth: { kind: "email-only" } } }, { leftover: async () => { throw new Error("must not ask"); } });
 });
 
-test("a head `up -d` would recreate is brought up by one path: the other services without it, then the head replaced, then up again", async () => {
-  const spawn = (cmd, args) => (args.includes("--hash") ? { status: 0, stdout: `api ${"a".repeat(64)}\n` } : { status: 0, stdout: `${"b".repeat(64)}\n` });
-  const calls = [];
-  const deps = {
-    spawn,
-    up: ({ except = [] }) => (calls.push(except.length > 0 ? `up without ${except.join()}` : "up"), { status: 0 }),
-    restart: async ({ recreate }) => calls.push(recreate ? "head replaced" : "head restarted"),
-    waitServices: async () => {},
-  };
-  const result = await upServices({ repoRoot: "/r", tenantId: "t", compose: "/c/compose.yml", outDir: "/s" }, () => {}, deps);
-  assert.deepEqual(calls, ["up without api", "head replaced", "up"]);
-  assert.equal(result.recreated, true);
+// `docker compose up --dry-run -d --no-deps api`, as printed (all on stderr) by Compose 5.1.4 on the host and by the 5.6.0 of the services image, recorded on a scratch
+// project with an `env_file` service named like the head's container.
+const DRY_RUN = {
+  "5.1.4": {
+    unchanged: " Container vera-librechat Running \n",
+    changed: " Container vera-librechat Recreate \n Container vera-librechat Recreated \n Container 684fa0088cfd_vera-librechat Starting \n Container 684fa0088cfd_vera-librechat Started \n",
+  },
+  "5.6.0": {
+    unchanged: " Container vera-librechat Running \n",
+    changed: " Container vera-librechat Recreate \n Container vera-librechat Recreated \n Container a97e6727a934_vera-librechat Starting \n Container a97e6727a934_vera-librechat Started \n",
+  },
+};
+
+test("a head compose says it would recreate is brought up by one path: the other services without it, then the head replaced, then up again; any other is left to `up`", async () => {
+  for (const [version, said] of Object.entries(DRY_RUN)) {
+    for (const [state, stderr] of Object.entries(said)) {
+      const calls = [];
+      const deps = {
+        spawn: (cmd, args) => (args.includes("--dry-run") ? { status: 0, stdout: "", stderr } : assert.fail(args.join(" "))),
+        up: ({ except = [] }) => (calls.push(except.length > 0 ? `up without ${except.join()}` : "up"), { status: 0 }),
+        restart: async ({ recreate }) => calls.push(recreate ? "head replaced" : "head restarted"),
+        waitServices: async () => {},
+      };
+      const result = await upServices({ repoRoot: "/r", tenantId: "t", compose: "/c/compose.yml", outDir: "/s" }, () => {}, deps);
+      const changed = state === "changed";
+      assert.deepEqual(calls, changed ? ["up without api", "head replaced", "up"] : ["up"], `${version}, ${state}`);
+      assert.equal(result.recreated, changed, `${version}, ${state}`);
+    }
+  }
 });
