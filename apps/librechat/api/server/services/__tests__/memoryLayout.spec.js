@@ -49,7 +49,13 @@ const fake = http.createServer((req, res) => {
   }
   if (url.pathname.startsWith(`/map/${BANK}/points/`)) {
     return url.searchParams.get('v') === VERSION
-      ? json(200, { id: 'm-1', neighbours: [{ index: 4, id: 'm-2' }, { index: 9, id: 'm-gone' }] })
+      ? json(200, {
+          id: 'm-1',
+          neighbours: [
+            { index: 4, id: 'm-2' },
+            { index: 9, id: 'm-gone' },
+          ],
+        })
       : json(409, {});
   }
   const memory = url.pathname.match(new RegExp(`^/v1/default/banks/${BANK}/memories/(m-\\d)$`));
