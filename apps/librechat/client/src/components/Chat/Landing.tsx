@@ -86,7 +86,7 @@ export default function Landing({ centerFormOnLanding }: { centerFormOnLanding: 
   const identityPending =
     !isTemporary &&
     (startupConfig === undefined ||
-      conversation?.endpoint == null ||
+      conversation == null ||
       (isAgent && conversation?.agent_id != null && agentsMap === undefined));
 
   const customWelcome =

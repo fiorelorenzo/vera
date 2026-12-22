@@ -36,7 +36,7 @@ export default function Settled({
     return () => clearTimeout(timer);
   }, [phase, pending, queryClient]);
 
-  const capped = useElapsed(SETTLE_CAP_MS, phase !== 'settled', 0);
+  const capped = useElapsed(SETTLE_CAP_MS, phase !== 'settled');
   const settled = phase === 'settled' || capped;
 
   return (

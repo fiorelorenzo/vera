@@ -458,6 +458,8 @@
   "com_ui_approval_review_first": "Open the review to see what will run before you decide.",
   "com_ui_approval_write_title": "Change in {{0}}",
   "com_ui_approval_write_text": "This changes something in {{0}} and has not happened yet. Approve to let it through, edit the details first if they are almost right, or reject to stop it.",
+  "com_ui_approval_unreadable_title": "Action in {{0}}",
+  "com_ui_approval_unreadable_text": "I could not read this call to {{0}}, so I cannot tell whether it only reads or changes something. It has not happened yet. Look at its details, then approve to let it through or reject to stop it.",
   "com_ui_approval_create_file_text": "This creates the file {{0}} and has not happened yet. Approve to let it through, edit the details first if they are almost right, or reject to stop it.",
   "com_ui_approval_edit_file_text": "This changes the file {{0}} and has not happened yet. Approve to let it through, edit the details first if they are almost right, or reject to stop it.",
   "com_ui_approval_group_shared": "What is saved here is shared with everyone on this installation, not only with you.",

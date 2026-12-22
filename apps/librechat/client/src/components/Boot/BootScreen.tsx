@@ -14,15 +14,9 @@ declare global {
 /**
  * The screen of an app that cannot draw itself yet: a skeleton shaped like it, with no text and no
  * icons, the same markup `index.html` paints before the bundle runs (`#app-skeleton`). With `failed`
- * it says so and offers to ask again, so it is never the last thing a person sees.
+ * it says so and offers to load again, so it is never the last thing a person sees.
  */
-export default function BootScreen({
-  failed = false,
-  onRetry,
-}: {
-  failed?: boolean;
-  onRetry?: () => void;
-}) {
+export default function BootScreen({ failed = false }: { failed?: boolean }) {
   const localize = useLocalize();
   const skeleton = useMemo(
     () => ({
@@ -40,9 +34,9 @@ export default function BootScreen({
         className="bg-surface-canvas text-text-primary fixed inset-0 z-[1000] flex flex-col items-center justify-center gap-3 p-6 text-center"
       >
         <p className="max-w-sm text-sm">{localize('com_ui_boot_failed')}</p>
-        <Button onClick={onRetry ?? (() => window.location.reload())}>
-          {localize('com_ui_retry')}
-        </Button>
+        {/* A reload, not a refetch: a request that never answers is not an error to read again, and an installed app
+            has no reload button of its own. */}
+        <Button onClick={() => window.location.reload()}>{localize('com_ui_retry')}</Button>
       </div>
     );
   }

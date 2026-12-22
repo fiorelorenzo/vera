@@ -17,22 +17,23 @@ export const SETTLE_CAP_MS = 5000;
 /** Past this without what the screen is drawn from, the wait is a failure and says so. */
 export const BOOT_DEADLINE_MS = 30000;
 
-/** True once `active` has lasted `ms`; a new `key` starts the count again. */
-export function useElapsed(ms: number, active: boolean, key: number): boolean {
-  const [elapsed, setElapsed] = useState<number | null>(null);
+/** True once `active` has lasted `ms`. */
+export function useElapsed(ms: number, active: boolean): boolean {
+  const [elapsed, setElapsed] = useState(false);
   useEffect(() => {
     if (!active) {
+      setElapsed(false);
       return;
     }
-    const timer = setTimeout(() => setElapsed(key), ms);
+    const timer = setTimeout(() => setElapsed(true), ms);
     return () => clearTimeout(timer);
-  }, [ms, active, key]);
-  return active && elapsed === key;
+  }, [ms, active]);
+  return active && elapsed;
 }
 
 /** The skeleton of a session that is not confirmed yet. It too has an end. */
 export function BootWaiting() {
-  const failed = useElapsed(BOOT_DEADLINE_MS, true, 0);
+  const failed = useElapsed(BOOT_DEADLINE_MS, true);
   return <BootScreen failed={failed} />;
 }
 
@@ -45,7 +46,6 @@ export default function BootGate({ onReady }: { onReady: () => void }) {
   const queryClient = useQueryClient();
   const { pathname } = useLocation();
   const { user, roles } = useAuthContext();
-  const [attempt, setAttempt] = useState(0);
   const routeId = pathname === '/' ? 'new' : (/^\/c\/([^/]+)/.exec(pathname)?.[1] ?? null);
   const conversation = useRecoilValue(store.conversationByIndex(0));
 
@@ -57,17 +57,18 @@ export default function BootGate({ onReady }: { onReady: () => void }) {
     (!user?.role || isSystemRoleName(user.role) || roles[user.role] != null);
   const batch = useFirstBatch(queryClient, endpoints.data, routeId);
 
+  /* Set up, whatever it could be given: with no endpoint to select the chat has none, and the app draws. */
   const chatReady =
     routeId == null ||
     routeId === 'search' ||
     batch.chatFailed ||
-    (conversation?.endpoint != null && conversation.conversationId === routeId);
+    conversation?.conversationId === routeId;
   const drawable =
     config.data != null && endpoints.data != null && rolesReady && batch.voicesReady && chatReady;
 
-  const settled = useElapsed(SETTLE_MS, drawable && !batch.pending, attempt);
-  const capped = useElapsed(SETTLE_CAP_MS, drawable, attempt);
-  const overdue = useElapsed(BOOT_DEADLINE_MS, !drawable, attempt);
+  const settled = useElapsed(SETTLE_MS, drawable && !batch.pending);
+  const capped = useElapsed(SETTLE_CAP_MS, drawable);
+  const overdue = useElapsed(BOOT_DEADLINE_MS, !drawable);
   /* A new chat drawn from the last load's copy is already the screen; a conversation still has its messages to read. */
   const ready = settled || capped || (drawable && routeId === 'new' && hasBootCopy());
 
@@ -85,10 +86,5 @@ export default function BootGate({ onReady }: { onReady: () => void }) {
       (endpoints.isError && endpoints.data == null) ||
       (userRole.isError && userRole.data == null));
 
-  const retry = () => {
-    setAttempt((n) => n + 1);
-    void queryClient.refetchQueries({ predicate: (query) => query.state.status === 'error' });
-  };
-
-  return <BootScreen failed={failed} onRetry={retry} />;
+  return <BootScreen failed={failed} />;
 }
