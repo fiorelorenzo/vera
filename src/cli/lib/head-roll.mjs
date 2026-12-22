@@ -11,6 +11,9 @@
 //      replaces cut them at once), and restarts, reading the file as it is now;
 //   4. the door moves back, the next head ends its streams the same way, waits, and is removed.
 //
+// The same sequence carries a change of the head's environment, which `up -d` would otherwise put in place by making the container again with nobody answering (`up.mjs`,
+// `upServices`): the next head starts on the new environment, and step 3 makes the head that was running again (`recreate`) where it would restart it.
+//
 // Nothing is rolled when it cannot be done safely: no door or no next head in this installation, an update in the middle of putting a release in place (`image.next`), or a door that
 // does not answer for the head it names. The caller restarts the head in place then, as it always did. A roll that stopped after the door moved (the head that was running did not
 // come back) leaves the door on the next head, which answers; the next apply finds it there and finishes the roll from step 3.
@@ -36,6 +39,9 @@ const readOrNull = (path) => {
 };
 
 const healthUrl = (port) => `http://127.0.0.1:${port}/health`;
+
+/** The head's container made again from the project as it is now, whether or not compose sees a change. */
+export const RECREATE_HEAD = ["up", "-d", "--no-deps", "--force-recreate", "api"];
 
 /** `docker inspect` says the container is running. */
 const running = (io, container) => {
@@ -66,10 +72,11 @@ export async function planRoll({ composeFile, outDir }, io) {
 /**
  * Restarts the head's `api` container with the door in front of a head that answers the whole time. See the header for the order.
  *
- * @param {{ base: string[], outDir: string, image: string, mode: "roll" | "resume", wait: (url: string, ms: number) => Promise<boolean>, log: (line: string) => void }} args `base` is the project's own `docker compose` arguments
+ * @param {{ base: string[], outDir: string, image: string, mode: "roll" | "resume", recreate?: boolean, wait: (url: string, ms: number) => Promise<boolean>, log: (line: string) => void }} args `base` is the project's own
+ *   `docker compose` arguments; `recreate` makes the head's container again instead of restarting it
  * @param {{ run: Function, fetch: Function, sleep: Function, now: () => number, procNet: () => string[] }} io
  */
-export async function rollHead({ base, outDir, image, mode, wait, log }, io) {
+export async function rollHead({ base, outDir, image, mode, recreate = false, wait, log }, io) {
   const docker = (args, options = {}) => io.run("docker", args, { stdio: "inherit", ...options });
   const compose = (args) => docker([...base, "--profile", NEXT_PROFILE, ...args], { env: { ...process.env, LIBRECHAT_IMAGE_NEXT: image } });
   const must = (result, what) => {
@@ -134,7 +141,8 @@ export async function rollHead({ base, outDir, image, mode, wait, log }, io) {
   }
 
   await leave(HEAD_CONTAINER, HEAD_PORT, "the head that was running");
-  must(docker([...base, "restart", "api"]), "docker compose restart api");
+  if (recreate) must(docker([...base, ...RECREATE_HEAD]), "docker compose up --force-recreate api");
+  else must(docker([...base, "restart", "api"]), "docker compose restart api");
   try {
     await answers(HEAD_PORT, "the restarted head");
     await moveDoor(HEAD_PORT);

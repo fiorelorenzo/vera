@@ -3,8 +3,25 @@
 // shell on the box (the chat voice, a remote session) can use it as well as one that does.
 import { ArtifactError, LIMITS } from "./store.mjs";
 
+import { chatStrings } from "../../render/chat-strings.mjs";
+
 const ok = (value) => ({ isError: false, text: JSON.stringify(value, null, 2) });
 const fail = (text) => ({ isError: true, text });
+/** The preview the head draws under a publish: the artifact as it is now, and a button to its page (`docs/head/mcp-calls.md`, "A surface in a tool result"). */
+function previewOf(published, { title, project, question }, strings) {
+  const card = {
+    id: "root",
+    component: "vera.ObjectPreview",
+    title,
+    subtitle: [project, question].filter(Boolean).join(" · "),
+    ...(published.thumbnail ? { image: `/api/artifacts/items/${published.slug}/thumb` } : {}),
+    ...(published.toAnswer > 0 ? { facts: [{ label: strings.answered, value: `0/${published.toAnswer}` }] } : {}),
+    variant: "large",
+    action: { event: { name: "open", context: { url: `/artifacts/${published.slug}` } } },
+  };
+  return { messages: [{ version: "1.0", createSurface: { surfaceId: "artifact", components: [card] } }] };
+}
+
 const SLUG_FIELD = { type: "string", pattern: "^[a-z0-9][a-z0-9-]{1,62}$", description: "The artifact id: lowercase letters, digits and hyphens, 2 to 63 characters, e.g. `<project>-<surface>`" };
 
 const ALLOWED = {
@@ -19,7 +36,7 @@ const ALLOWED = {
  * from the signed identity header of the call and from nowhere else, never from an argument.
  * @param {{ store: ReturnType<import("./store.mjs").createArtifactStore>, baseUrl?: string, authorize: (headers: object) => { ok: boolean, caller?: object, reason?: string } }} deps
  */
-export function createTools({ store, baseUrl = "", authorize }) {
+export function createTools({ store, baseUrl = "", authorize, strings = chatStrings("en").artifact }) {
   const urlOf = (slug) => (baseUrl ? `${baseUrl.replace(/\/+$/, "")}/${slug}` : undefined);
   const shown = (m) => ({ slug: m.slug, title: m.title, project: m.project, question: m.question, answered: m.answered, total: m.total, optionalAnswered: m.optionalAnswered, optionalTotal: m.optionalTotal, by: m.by, createdAt: m.createdAt, expiresAt: m.expiresAt, seen: m.seen, hasThumb: m.hasThumb, role: m.role, ...(m.role === "owner" ? { shared: Boolean(m.share?.everyone || m.share?.users?.length) } : {}), url: urlOf(m.slug) });
 
@@ -92,7 +109,7 @@ export function createTools({ store, baseUrl = "", authorize }) {
     try {
       if (name === "publish_artifact") {
         const r = await store.publish(args, caller, { conversationId: ctx?.conversationId ?? undefined });
-        return ok({ slug: r.slug, url: urlOf(r.slug), createdAt: r.createdAt, expiresAt: r.expiresAt, warnings: r.warnings });
+        return { ...ok({ slug: r.slug, url: urlOf(r.slug), createdAt: r.createdAt, expiresAt: r.expiresAt, warnings: r.warnings }), surface: previewOf(r, args, strings) };
       }
       if (name === "list_artifacts") {
         const items = await store.list(caller);

@@ -25,7 +25,7 @@ export const COOLDOWN_MS = 10 * 60_000;
  *
  * @param {{ hindsightUrl: string, hindsightKey: string, dir: string, loadTenant: () => object, modelFor?: (tenant: object) => { call?: Function, reason?: string }, library?: object|null, now?: () => number, log?: (entry: object) => void }} options
  */
-export function createCleanupRunner({ hindsightUrl, hindsightKey, dir, loadTenant, modelFor = () => ({ reason: "no memory model is wired" }), library = null, now = Date.now, log = () => {} }) {
+export function createCleanupRunner({ hindsightUrl, hindsightKey, dir, loadTenant, modelFor = () => ({ reason: "no memory model is wired" }), library = null, marks = null, now = Date.now, log = () => {} }) {
   const said = new Set();
   const since = now();
   /** bank -> the promise of its run in progress. */
@@ -57,6 +57,8 @@ export function createCleanupRunner({ hindsightUrl, hindsightKey, dir, loadTenan
     const report = await cleanBank({ hindsightUrl, hindsightKey, bank, trigger, staleExperienceDays: own.staleExperienceDays, callModel: model.call ?? null, themes, conflicts, library, group: groupBank(tenant) === bank, now, log }).catch((err) => ({
       bank, trigger, startedAt: new Date(now()).toISOString(), finishedAt: new Date(now()).toISOString(), outcome: "failed", counts: {}, remaining: 0, errors: [err.message],
     }));
+    // The run invalidates and retains beside the gate: the map is told here.
+    marks?.touch(bank);
     // Read again before writing: a run of another bank, or the schedule, may have written meanwhile. Only this run touches this bank's entry.
     const latest = readState(dir);
     latest.banks[bank] = { last: report };
