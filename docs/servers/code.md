@@ -221,6 +221,21 @@ A repository is untrusted. The pinned omp is held to that by `runner/hostile-rep
 - the run's shell can reach the run's own `models.yml`, which holds its model key, by a command the gate cannot read (`find … -name models.yml -exec cat {} +`). The key is the run's own token: it spends only that run's calls and dies with its claim;
 - the instruction files loaded into a run are bounded: past 96 KiB a file is named for the agent to read instead.
 
+## What a run is given
+
+With its claim a runner asks for the job (`job`): the card as the agent's brief, the project's first repository and base branch, the card's branch, the project's checks, the agent's settings (`code.agent`, and `code.projects[].agent` over it; the runner compiles them and refuses a key it does not know) and the run image. The image is the release's `vera-runner`, `vera-runner-chrome` for a project with `chrome: true`, or `code.image` and `code.imageChrome`. `nestedContainers: true` gives the run the wider posture of docs/servers/run-container.md.
+
+A model is written `anthropic/<id>` or `openai/<id>`: the protocol its calls take through the relay below.
+
+```yaml
+code:
+  agent:
+    models: { roles: { default: anthropic/claude-sonnet-5 } }
+    limits: { maxCostUsd: 5, wallClockMin: 60 }
+```
+
+The run holds no key when it starts. To push, git asks `vera-lease` for `git-push`, which reaches the head as `/api/machines/remote/run/...` with the run's token; the service answers with the project's GitHub token while the claim lasts, and writes each read in its log. That token ends up in the run's reach, so give the project a fine-grained one limited to its repositories, with contents and pull requests write.
+
 ## Model calls
 
 A run has no login and no key. With its claim it is given a token, and its model calls go to the head's machine relay, `/api/machines/remote/models/anthropic/v1/messages` or `.../openai/v1/responses`, with the token where a provider key would go. The head asks the service whose run it is, and then:

@@ -1332,6 +1332,12 @@ const CodeProjectSchema = z
     ci: z.boolean().default(true),
     delivery: CodeDeliverySchema,
     findings: CodeFindingsSchema,
+    // How the agent of this project's runs is configured, over `code.agent`: the runner compiles it and refuses a key it does not know.
+    agent: z.record(z.string(), z.unknown()).default({}),
+    // For a repository whose tests start containers: the run's container gets the wider posture (docs/servers/run-container.md).
+    nestedContainers: z.boolean().default(false),
+    // The run image with headless Chromium, for a project whose work shows on screen.
+    chrome: z.boolean().default(false),
     // Who pays for a run's model calls: one provider of `models.providers`, and on a plan optionally one account. Unset, the delegator's own grants decide.
     pays: z.object({ provider: nonEmpty(), account: nonEmpty().optional() }).strict().optional(),
   })
@@ -1341,6 +1347,10 @@ const CodeSchema = z
     port: z.number().int().min(1024).max(65535).default(DEFAULT_CODE_PORT),
     installations: z.array(CodeInstallationSchema).default([]),
     projects: z.array(CodeProjectSchema).default([]),
+    agent: z.record(z.string(), z.unknown()).default({}),
+    // Run images other than the release's (an installation made from a checkout has no release to name one).
+    image: nonEmpty().optional(),
+    imageChrome: nonEmpty().optional(),
   })
   .strict();
 

@@ -6,6 +6,7 @@ import { RUNNER_OFFLINE_MS, createBoard } from "./board.mjs";
 import { createDelivery } from "./delivery.mjs";
 import { createFindings } from "./findings.mjs";
 import { createHandoffGate } from "./handoff.mjs";
+import { createJobs } from "./job.mjs";
 import { createLinearIntake } from "./linear-intake.mjs";
 import { createOutbox } from "./outbox.mjs";
 import { createRunTools } from "./run-tools.mjs";
@@ -22,7 +23,7 @@ const RECHECK_MS = 30_000;
  *   `trackers` holds one adapter per installation id (`tracker.mjs`); `github`, `questions` (the gate store) and `strings` are what delivery needs.
  *   `webhookSecret` gives the signing secret of an installation's webhook.
  */
-export function createCodeService({ stateDir, installations, trackers, owner, projects = [], github, questions, strings, artifactExists, webhookSecret, now = Date.now, log = () => {} }) {
+export function createCodeService({ stateDir, installations, trackers, owner, projects = [], github, questions, strings, artifactExists, webhookSecret, agent, images, gitToken, now = Date.now, log = () => {} }) {
   const store = createStore(join(stateDir, "board.json"));
   const tracker = (id) => trackers.get(id);
   const board = createBoard({ store, tracker, now, log });
@@ -31,6 +32,7 @@ export function createCodeService({ stateDir, installations, trackers, owner, pr
   const tools = createRunTools({ store, board, handoff: delivery.handoff, tracker, questions, strings, now });
   const intake = createLinearIntake({ store, board, tracker, secretOf: webhookSecret, installations, projects, owner, strings: strings?.intake, flush: () => outbox.flush(), now, log });
   const findings = createFindings({ store, board, projects, installations, tracker, questions, strings, now, log });
+  const jobs = createJobs({ board, projects, agent, images, tracker, gitToken, log });
   let archiveAt = 0;
   let checkAt = 0;
   /** What the last check of each installation's token said. */
@@ -64,7 +66,7 @@ export function createCodeService({ stateDir, installations, trackers, owner, pr
     /** What a run finds beside its card (`findings.mjs`). */
     findings,
     /** What the runners ask, through the head (`runner-api.mjs`). */
-    runners: createRunnerApi({ board, tools, findings, owner }),
+    runners: createRunnerApi({ board, tools, findings, jobs, owner }),
     /** What the head's model route asks about a run's token: who the run is for, on which machine, and how its project pays. */
     runs: {
       /** With `model`, one call of the run is counted: `{ spent: true }` when it may make no more. */
@@ -75,6 +77,8 @@ export function createCodeService({ stateDir, installations, trackers, owner, pr
         return { ...run, pays: projects.find((p) => p.id === run.project)?.pays ?? null };
       },
       limit: (token, model, resetAt) => board.park(token, model, resetAt),
+      /** The key a run leases to push (`job.mjs`). */
+      lease: jobs.lease,
     },
     /** What `doctor` and the installation's own check read: whether each tracker answers its token, and each runner its heartbeat. */
     status() {
