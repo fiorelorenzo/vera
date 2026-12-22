@@ -22,8 +22,8 @@
  *
  * A skill names the tools it runs through (LOR-1413: `run_mcp_workspace`, `write_mcp_workspace`), and a voice that follows it calls them at its
  * first step, before any `tool_search` showed their arguments. So when a batch's `skill` call loads a body, the deferred tools of that agent
- * the body names by their exact key are loaded in the agent's registry the same way, before the batch resolves, for the primary agent and for a
- * subagent. Only a key the agent holds as deferred counts, a whole key delimited by anything but a letter, digit, `_` or `-`; no more than
+ * the body names by their exact key, or by their name alone in a code span when only one of its deferred tools has it, are loaded in the agent's registry the same way, before the batch resolves, for the primary agent and for a
+ * subagent. Only a tool the agent holds as deferred counts, a whole key delimited by anything but a letter, digit, `_` or `-`; no more than
  * `MAX_SKILL_LOADED_TOOLS` of them per skill, in the order the body names them.
  *
  * A subagent resumed after an approval is built again, with every tool deferred and its discovered set empty (LOR-1608). So what a subagent
@@ -33,6 +33,7 @@
  */
 import { logger } from '@librechat/data-schemas';
 import { Constants } from '@librechat/agents';
+import { Constants as mcpConstants } from 'librechat-data-provider';
 import type {
   ToolExecuteBatchRequest,
   ToolExecuteResult,
@@ -78,8 +79,11 @@ export interface DiscoveryRestore {
 /** The most deferred tools one skill load can load, so a skill that lists a whole server does not fill the model's tool list. */
 export const MAX_SKILL_LOADED_TOOLS = 12;
 
-/** A tool key is made of these; a run of them in a skill's text is a candidate key, so a key inside a longer word never matches. */
-const TOOL_KEY_CANDIDATE = /[A-Za-z0-9_-]+/g;
+/**
+ * A tool key is made of these; a run of them in a skill's text is a candidate key, so a key inside a longer word never matches. A run
+ * alone between backticks (first group) may also be a tool's name without its server, the way skills usually write one.
+ */
+const TOOL_KEY_CANDIDATE = /`([A-Za-z0-9_-]+)`|[A-Za-z0-9_-]+/g;
 
 /** The text a skill's loaded messages carry. */
 function skillText(result: ToolExecuteResult): string {
@@ -95,15 +99,38 @@ function skillText(result: ToolExecuteResult): string {
     .join('\n');
 }
 
-/** The deferred tools of the registry a text names by their exact key, in the order it names them, at most `MAX_SKILL_LOADED_TOOLS`. */
+/** The keys of the deferred MCP tools by their name without the server, for the names only one of them has. */
+function deferredKeysByToolName(registry: LCToolRegistry): Map<string, string> {
+  const keys = new Map<string, string | null>();
+  for (const [key, entry] of registry) {
+    const server = key.indexOf(mcpConstants.mcp_delimiter);
+    if (server > 0 && isDeferredDirectTool(entry)) {
+      const name = key.slice(0, server);
+      keys.set(name, keys.has(name) ? null : key);
+    }
+  }
+  return new Map([...keys].filter((pair): pair is [string, string] => pair[1] != null));
+}
+
+/**
+ * The deferred tools of the registry a text names, in the order it names them, at most `MAX_SKILL_LOADED_TOOLS`: by their exact key,
+ * or, in a code span, by the name alone when only one of the agent's deferred tools has it.
+ */
 function deferredToolsNamedIn(text: string, registry: LCToolRegistry): string[] {
   const named = new Set<string>();
-  for (const [candidate] of text.matchAll(TOOL_KEY_CANDIDATE)) {
+  const byName = deferredKeysByToolName(registry);
+  for (const [candidate, quoted] of text.matchAll(TOOL_KEY_CANDIDATE)) {
     if (named.size >= MAX_SKILL_LOADED_TOOLS) {
       break;
     }
-    if (isDeferredDirectTool(registry.get(candidate))) {
-      named.add(candidate);
+    const key = quoted ?? candidate;
+    if (isDeferredDirectTool(registry.get(key))) {
+      named.add(key);
+    } else if (quoted != null && !registry.has(quoted)) {
+      const only = byName.get(quoted);
+      if (only != null) {
+        named.add(only);
+      }
     }
   }
   return [...named];

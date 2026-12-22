@@ -197,8 +197,9 @@ export function surfacesFor(tenant, voice, text) {
 /** What a voice that hands work to other voices needs to know about the brief: the other voice has the skills and the accounts, and a guess about either sends it the wrong way. */
 const BRIEFING = `
 
-When you hand a job to another voice, the brief is what the person asked, in their words, and the
-limits that apply (what must not change, what waits for their yes, a deadline). Where to look and how
+When you hand a job to another voice, the brief is what the person asked, in their words, the
+limits that apply (what must not change, what waits for their yes, a deadline), and what you already
+recalled or read that the job needs, so it does not look it up again. Where to look and how
 to do it are that voice's own: it has the skills and the accounts for the job and you do not see them,
 so name no mailbox, address, site or tool the person did not name themselves.
 `;

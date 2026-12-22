@@ -211,6 +211,23 @@ describe('a deferred tool a loaded skill names', () => {
     expect(restore.loadedByTopLevelSkills()).toEqual([]);
   });
 
+  it('loads a tool a code span names without its server, when only one deferred tool has that name', () => {
+    const search = 'search_files_mcp_drive';
+    const toolRegistry = registryOf(RUN, search, 'read_mcp_workspace', 'read_mcp_drive');
+    const inputs = { agentId: 'agent_voice', toolRegistry } as unknown as AgentInputs;
+    loadSkill(
+      createDiscoveryRestore([inputs]).wrap(
+        skillHost('Then `search_files`, `read` the sheet and write the run down.'),
+      ),
+    );
+
+    expect(toolRegistry.get(search)?.defer_loading).toBe(false);
+    /** Two tools are called `read`, and `run` in a sentence is a word. */
+    expect(toolRegistry.get('read_mcp_workspace')?.defer_loading).toBe(true);
+    expect(toolRegistry.get('read_mcp_drive')?.defer_loading).toBe(true);
+    expect(toolRegistry.get(RUN)?.defer_loading).toBe(true);
+  });
+
   it('does not load a tool only code can call, or anything for a failed skill', () => {
     const programmatic = 'fetch_rows_mcp_db';
     const toolRegistry: LCToolRegistry = new Map([
