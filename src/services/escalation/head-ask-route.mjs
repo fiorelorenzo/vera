@@ -60,7 +60,7 @@ export function createHeadAsks({ tenant, secrets, listGates, getGate, resolveGat
 
   /**
    * The caller's open questions (and ones closed in the last minute, so another device sees them end).
-   * `can` says which kinds the caller's role may see: `{ password, gate }`.
+   * `can` says which kinds the caller's role may see: `{ password, gate }`. A question their own machine asked is theirs whatever it says.
    */
   async function list(caller, can = { password: true, gate: true }) {
     const asks = [];
@@ -75,17 +75,17 @@ export function createHeadAsks({ tenant, secrets, listGates, getGate, resolveGat
         });
       }
     }
-    if (can.gate) {
-      for (const gate of await listGates()) {
-        if (gate.kind !== "gate") continue;
+    for (const gate of await listGates()) {
+        if (gate.kind !== "gate" || !(can.gate || gate.form?.ask)) continue;
         if (gate.status !== "pending" && !recent(Date.parse(gate.resolvedAt ?? ""))) continue;
         if (!mine(caller, gate.userId)) continue;
-        const status = gate.status === "pending" ? "pending" : String(gate.resolution ?? "").startsWith("expired") ? "expired" : "answered";
+        // A machine's question says it was closed by its flag, so a person's own words are never read as that.
+        const lapsed = gate.form?.ask ? Boolean(gate.closed) : String(gate.resolution ?? "").startsWith("expired");
+        const status = gate.status === "pending" ? "pending" : lapsed ? "expired" : "answered";
         asks.push({
           id: gate.id, kind: "gate", status, question: String(gate.question ?? "").slice(0, QUESTION_SHOWN), options: gate.options ?? [], profile: null,
-          createdAt: gate.createdAt, ...(leaseOf(gate) ? { lease: leaseOf(gate) } : {}),
+          createdAt: gate.createdAt, ...(leaseOf(gate) ? { lease: leaseOf(gate) } : {}), ...(gate.form?.ask?.name ? { from: String(gate.form.ask.name).slice(0, 60) } : {}),
         });
-      }
     }
     asks.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
     return ok({ asks });
@@ -125,7 +125,7 @@ export function createHeadAsks({ tenant, secrets, listGates, getGate, resolveGat
   }
 
   /** A gate answered with one of its options by position, or with a line of text when it offered none. */
-  async function answerGate(payload, caller) {
+  async function answerGate(payload, caller, { machineOnly = false } = {}) {
     const { gateId, optionIndex, text } = payload ?? {};
     const key = payload?.idempotencyKey === undefined || payload?.idempotencyKey === null ? null : String(payload.idempotencyKey);
     if (typeof gateId !== "string" || !GATE_ID.test(gateId)) return refuse(400, "invalid", "malformed gate id");
@@ -138,7 +138,7 @@ export function createHeadAsks({ tenant, secrets, listGates, getGate, resolveGat
 
     const gate = await getGate(gateId);
     if (!gate || gate.kind !== "gate") return refuse(404, "no-ask", "there is no such question for you");
-    if (!mine(caller, gate.userId)) return refuse(404, "no-ask", "there is no such question for you");
+    if (!mine(caller, gate.userId) || (machineOnly && !gate.form?.ask)) return refuse(404, "no-ask", "there is no such question for you");
     const posted = (state.postedGates[gateId] ??= { runId: gate.runId ?? null, postedAt: new Date(now()).toISOString() });
     const replay = () => (key && posted.resolvedKey === key ? ok({ replay: true, gateId }) : refuse(409, "answered", "this question was already answered"));
     if (posted.resolvedAt || gate.status !== "pending") return replay();

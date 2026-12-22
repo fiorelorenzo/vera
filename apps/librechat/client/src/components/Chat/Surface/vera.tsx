@@ -7,6 +7,7 @@ import {
   childRefs,
   displayText,
   referenceOf,
+  readPointer,
   resolveList,
   resolveText,
   resolveValue,
@@ -23,6 +24,7 @@ import { BrowserSessionOfProfile } from '~/components/Chat/Messages/Content/Tool
 import { GalleryContext, useSurface } from './context';
 import { ActionButton } from './layout';
 import SurfaceImage from './SurfaceImage';
+import DriveDetails from './DriveDetails';
 import { Children, Node } from './Node';
 import { useInput } from './inputs';
 import { useLocalize } from '~/hooks';
@@ -74,7 +76,10 @@ export function ObjectPreview({ component, scope }: NodeProps): ReactNode {
   const choice = useContext(GalleryContext);
   const held = resolveText(component.title, data, scope);
   /** A reference the person cannot read, or that names nothing, leaves the title empty: say so, never a blank row. */
-  const missing = held === '' && referenceOf(component.title, scope, surface.refs) != null;
+  const reference = referenceOf(component.title, scope, surface.refs);
+  const missing = held === '' && reference != null;
+  const drive =
+    !missing && reference?.kind === 'drive' ? readPointer(data, reference.target) : undefined;
   const title = missing ? localize('com_ui_surface_not_found') : held;
   const subtitle = resolveText(component.subtitle, data, scope);
   const facts = factsOf(resolveValue(component.facts, data, scope));
@@ -119,6 +124,7 @@ export function ObjectPreview({ component, scope }: NodeProps): ReactNode {
         {picture}
         <FactList facts={facts} />
         {open !== false && <div>{open}</div>}
+        {drive != null && <DriveDetails file={drive} />}
       </div>
     );
   }
@@ -155,6 +161,7 @@ export function ObjectPreview({ component, scope }: NodeProps): ReactNode {
       )}
       <FactList facts={facts} />
       {open !== false && <div>{open}</div>}
+      {drive != null && <DriveDetails file={drive} />}
     </div>
   );
 }

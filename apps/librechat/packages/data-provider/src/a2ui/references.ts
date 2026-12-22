@@ -5,11 +5,20 @@
 import { SURFACE_LIMITS } from './catalog';
 import { absolutePointer, isBinding, isObject, pointerSegments, writePointer } from './data';
 
-export type SurfaceRefKind = 'call' | 'artifact' | 'file' | 'workspace' | 'heldCall';
+export type SurfaceRefKind = 'call' | 'artifact' | 'file' | 'workspace' | 'drive' | 'heldCall';
 
-const REF_KINDS: readonly SurfaceRefKind[] = ['call', 'artifact', 'file', 'workspace', 'heldCall'];
+const REF_KINDS: readonly SurfaceRefKind[] = [
+  'call',
+  'artifact',
+  'file',
+  'workspace',
+  'drive',
+  'heldCall',
+];
 /** A workspace path is longer than an id. */
 const MAX_PATH = 500;
+/** A Drive file id and a server's name. */
+const NAME = /^[A-Za-z0-9_.-]{1,200}$/;
 
 export interface SurfaceRef {
   /** The data model pointer the value is written to. */
@@ -19,6 +28,8 @@ export interface SurfaceRef {
   id: string;
   /** A pointer into a tool result or a held call's arguments; the whole of it when absent. */
   path?: string;
+  /** For a Drive file: the name of the person's Google server it is read through. */
+  account?: string;
 }
 
 export interface SurfaceResolveRequest {
@@ -42,8 +53,15 @@ function readRef(target: string, value: unknown): SurfaceRef | null {
   if (kinds.length !== 1 || typeof id !== 'string' || id === '' || id.length > cap) {
     return null;
   }
-  if (Object.keys(value).some((key) => key !== kind && key !== 'path')) {
+  const extra = kind === 'drive' ? 'account' : 'path';
+  if (Object.keys(value).some((key) => key !== kind && key !== extra)) {
     return null;
+  }
+  if (kind === 'drive') {
+    const account = value.account;
+    return typeof account === 'string' && NAME.test(account) && NAME.test(id)
+      ? { target, kind, id, account }
+      : null;
   }
   const path = value.path;
   if (path === undefined) {
