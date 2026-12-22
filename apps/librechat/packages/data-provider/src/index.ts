@@ -3,6 +3,7 @@ export * from './azure';
 export * from './bedrock';
 export * from './approvalDecline';
 export * from './approvalUnreadable';
+export * from './approvalShared';
 export * from './cards';
 export * from './balance';
 export * from './config';

@@ -50,6 +50,23 @@ export async function sharedChatProjects(
   return shared;
 }
 
+/** Whether anyone besides its owner reads this project. */
+export async function isSharedChatProject(
+  mongoose: typeof import('mongoose'),
+  projectId: string,
+): Promise<boolean> {
+  if (!isValidObjectIdString(projectId)) {
+    return false;
+  }
+  const AclEntry = mongoose.models.AclEntry as Model<IAclEntry>;
+  return (
+    (await AclEntry.exists({
+      resourceType: ResourceType.PROJECT,
+      resourceId: new mongoose.Types.ObjectId(projectId),
+    })) != null
+  );
+}
+
 /** Every grant on these projects, removed: they are the owner's alone again. */
 export async function unshareChatProjects(
   mongoose: typeof import('mongoose'),

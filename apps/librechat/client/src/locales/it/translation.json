@@ -1163,6 +1163,8 @@
   "com_ui_approval_review_first": "Apri la revisione per vedere cosa verrà eseguito prima di decidere.",
   "com_ui_approval_write_title": "Modifica in {{0}}",
   "com_ui_approval_unreadable_title": "Azione in {{0}}",
+  "com_ui_approval_shared_page_text": "Questo testo lo legge chiunque abbia il progetto condiviso. Può contenere cose della tua memoria o della tua posta: approva solo ciò che loro possono vedere.",
+  "com_ui_approval_shared_page_title": "Scrivere in una pagina di un progetto condiviso",
   "com_ui_approval_unreadable_text": "Non sono riuscita a leggere questa chiamata a {{0}}, quindi non so dire se legge soltanto o se cambia qualcosa. Non è ancora avvenuta. Guarda i dettagli, poi approva per lasciarla passare oppure rifiuta per fermarla.",
   "com_ui_approval_write_text": "Questa azione cambia qualcosa in {{0}} e non è ancora avvenuta. Approva per lasciarla passare, modifica prima i dettagli se sono quasi giusti, oppure rifiuta per fermarla.",
   "com_ui_approval_create_file_text": "Questa azione crea il file {{0}} e non è ancora avvenuta. Approva per lasciarla passare, modifica prima i dettagli se sono quasi giusti, oppure rifiuta per fermarla.",

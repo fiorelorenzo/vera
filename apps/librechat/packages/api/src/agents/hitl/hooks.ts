@@ -19,6 +19,8 @@ export interface ToolApprovalHookContext {
   userEmail?: string;
   /** The conversation (== LangGraph `thread_id`) the run belongs to. */
   conversationId?: string;
+  /** TENANT-ONLY: the project of the run's chat, which a new chat's stored record may not name yet. */
+  projectId?: string;
   /** Tenant id, in multi-tenant deployments. */
   tenantId?: string;
   /** The resolved app config for the request. */

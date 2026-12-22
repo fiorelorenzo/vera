@@ -7,6 +7,7 @@
  */
 const { setProjectPagesProvider } = require('@librechat/api');
 const { identityHeaders, voiceOfAgent } = require('./tenantIdentity');
+const { registerProjectPageApproval } = require('./projectPageApproval');
 
 const TIMEOUT_MS = 5000;
 
@@ -45,6 +46,7 @@ async function fetchProjectPages({ projectId, user, agentId, tools }) {
 function registerProjectPages() {
   if (projectsService()) {
     setProjectPagesProvider(fetchProjectPages);
+    registerProjectPageApproval();
   }
 }
 

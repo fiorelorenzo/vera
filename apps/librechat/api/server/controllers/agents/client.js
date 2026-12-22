@@ -4902,6 +4902,7 @@ class AgentClient extends BaseClient {
             userId: this.options.req?.user?.id,
             userEmail: this.options.req?.user?.email, // TENANT-ONLY
             conversationId: this.conversationId,
+            projectId: this.options.req?.chatProjectContext?.projectId, // TENANT-ONLY
             tenantId: resolveRequestTenantId(this.options.req ?? {}),
             appConfig,
           })
@@ -5808,6 +5809,7 @@ class AgentClient extends BaseClient {
             userId: this.options.req?.user?.id,
             userEmail: this.options.req?.user?.email, // TENANT-ONLY
             conversationId: this.conversationId,
+            projectId: this.options.req?.chatProjectContext?.projectId, // TENANT-ONLY
             tenantId: resolveRequestTenantId(this.options.req ?? {}),
             appConfig,
           })
