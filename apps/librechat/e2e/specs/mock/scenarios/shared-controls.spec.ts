@@ -1,10 +1,5 @@
 import { expect, test } from '@playwright/test';
-import {
-  NEW_CHAT_PATH,
-  MOCK_ENDPOINTS,
-  selectMockEndpoint,
-  sendMessageAndWaitForCompletion,
-} from '../helpers';
+import { NEW_CHAT_PATH, openSettingsPage } from '../helpers';
 import { openAgentBuilder } from '../agents.helpers';
 import { probeStyle } from './style.helpers';
 
@@ -38,16 +33,27 @@ test.describe('over a dialog', () => {
   test('an info hover card opened over a dialog draws a medium border @scenario:hover-card-over-dialog-draws-a-medium-border', async ({
     page,
   }) => {
+    /* The share dialog this used is now the people picker (LOR-1471), with no info card: the agent API keys dialog
+     * has one. Its section shows to a role that may use remote agents, which the harness's role does not. */
+    await page.route('**/api/roles/**', async (route) => {
+      const response = await route.fetch();
+      const role = await response.json();
+      await route.fulfill({
+        response,
+        json: {
+          ...role,
+          permissions: { ...role.permissions, REMOTE_AGENTS: { USE: true, CREATE: true } },
+        },
+      });
+    });
     await page.goto(NEW_CHAT_PATH, { timeout: 10_000 });
-    await selectMockEndpoint(page, MOCK_ENDPOINTS[0]);
-    await sendMessageAndWaitForCompletion(page, 'E2E_HTML_ARTIFACT_REPLY', { timeout: 60_000 });
-
-    await page.getByRole('button', { name: 'Chat options' }).click();
-    await page.getByTestId('share-conversation-menu-item').click();
-    const dialog = page.getByRole('dialog', { name: 'Share link to chat' });
+    const account = await openSettingsPage(page, 'Account');
+    await account.getByRole('button', { name: 'Agent API Keys' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Agent API Keys' });
     await expect(dialog).toBeVisible();
 
-    const note = 'Your name and any messages you add after sharing stay private.';
+    const note =
+      "API keys let external apps and tools run your agents through LibreChat's OpenAI-compatible API. Treat each one like a password: anyone who has it can act as you, so revoke any keys you no longer use.";
     await dialog.getByRole('button', { name: note }).hover();
     const card = page
       .locator('[data-radix-popper-content-wrapper] [data-side]')

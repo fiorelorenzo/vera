@@ -17,6 +17,7 @@ import {
  * there either, so a hiding rule gated only on its absence would hide controls that no hover can
  * ever reveal. Described to Blink directly, the same way the 2-in-1 spec does.
  */
+/* While booting the app is invisible, not transparent, so these actions wait for it (LOR-1719). */
 test.use({
   hasTouch: false,
   isMobile: false,

@@ -225,6 +225,14 @@ const baseEnv = {
         grants: [],
         voicePicker: true,
       },
+      /** The people the picker specs search for: under the tenant layer only a listed person is found (LOR-1471). */
+      {
+        name: 'searchable',
+        members: ['quill', 'exact', 'prefix', 'legacy', 'renamed', 'pause', 'badge'].map(
+          (who) => `search-${who}@search.test`,
+        ),
+        grants: [],
+      },
     ],
   }),
   DEPLOYMENT_SKILLS_DIR: deploymentSkillsPath,

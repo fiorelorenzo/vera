@@ -46,6 +46,8 @@ import BootGate, { BootWaiting } from '~/components/Boot/BootGate';
 import useKeptBoot from '~/components/Boot/useKeptBoot';
 import { ownerOf } from '~/components/Boot/bootCopy';
 import useKeyboardShortcuts from '~/hooks/useKeyboardShortcuts';
+import { canClaimWelcomeFocus, isTouchFirst } from '~/components/Chat/welcome';
+import { mainTextareaId } from '~/common';
 import useDrawerDismiss from '~/hooks/Nav/useDrawerDismiss';
 import useSidebarToggle from '~/hooks/Nav/useSidebarToggle';
 import useSidebarState from '~/hooks/Nav/useSidebarState';
@@ -97,6 +99,12 @@ function RootLayout() {
   /** TENANT-ONLY (components/Boot): the skeleton covers the app until it can draw itself; once. */
   const [booted, setBooted] = useState(false);
   const finishBoot = useCallback(() => setBooted(true), []);
+  /** What asked for the caret while the app was invisible got nothing: hand the composer the focus it was due. */
+  useEffect(() => {
+    if (booted && !isTouchFirst() && canClaimWelcomeFocus()) {
+      document.getElementById(mainTextareaId)?.focus();
+    }
+  }, [booted]);
   /** Shared with the drawer so the two agree on the breakpoint-transition frame. */
   const {
     isSmallScreen,
@@ -214,8 +222,9 @@ function RootLayout() {
                 <Banner onHeightChange={setBannerHeight} />
                 {/* The visible height while the phone's keyboard is up (`useKeyboardInset`), else `100dvh`. */}
                 <div
-                  /* Unseen rather than unmounted while booting: it reads and lays out, and focus still lands. */
-                  className={holdBoot ? 'relative flex opacity-0' : 'relative flex'}
+                  /* Unseen rather than unmounted while booting: it reads and lays out. Invisible, so that nothing in it can be
+                   * clicked, focused or announced under the skeleton. */
+                  className={holdBoot ? 'invisible relative flex' : 'relative flex'}
                   style={{
                     height: `calc(var(--app-height, 100dvh) - ${bannerHeight}px)`,
                     top: 'var(--app-top, 0px)',

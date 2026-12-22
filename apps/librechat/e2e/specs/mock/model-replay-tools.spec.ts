@@ -69,6 +69,7 @@ async function selectEphemeralMCP(page: Page) {
   await expect(page.getByRole('listitem', { name: MCP_SERVER_TITLE, exact: true })).toBeVisible();
 }
 
+/* The model's copy of a message starts with when it was sent (LOR-1617); the harness strips that before matching. */
 test.describe('recorded tool-call fixture replay', () => {
   test('a recorded tool call replays through the real tool node', async ({ page }) => {
     test.skip(

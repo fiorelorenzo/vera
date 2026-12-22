@@ -36,22 +36,12 @@ test.describe('slow and lost connections', () => {
     await page.route(/\/assets\/index\.[^/]+\.js(\?|$)/, () => undefined);
     await page.goto(NEW_CHAT_PATH, { waitUntil: 'commit' });
 
-    const indicator = page.locator('#loading-container').getByRole('status');
-    await expect(indicator).toBeVisible();
-    await expect(indicator).toHaveText('Loading...');
-    await expect
-      .poll(() => indicator.evaluate((el) => Number(getComputedStyle(el).opacity)), {
-        timeout: 5000,
-      })
-      .toBeGreaterThan(0);
-    /* It inks in the theme's text role, not a fixed color. */
-    const [ink, role] = await indicator.evaluate((el) => {
-      const probe = document.createElement('span');
-      probe.style.color = 'rgb(var(--text-primary))';
-      document.body.appendChild(probe);
-      return [getComputedStyle(el).color, getComputedStyle(probe).color];
-    });
-    expect(ink).toBe(role);
+    /* On the app's own routes the loading mark is now the app's skeleton, painted before the bundle (LOR-1623):
+     * no words on screen, the label for whoever cannot see it. */
+    const indicator = page.locator('#loading-container');
+    await expect(indicator).toHaveRole('status');
+    await expect(indicator).toHaveAccessibleName('Loading...');
+    await expect(indicator.locator('.sk-composer')).toBeVisible();
   });
 
   test('the loading label follows the language chosen before the bundle loads @scenario:loading-shell-label-follows-language', async ({
@@ -61,7 +51,7 @@ test.describe('slow and lost connections', () => {
     await page.route(/\/assets\/index\.[^/]+\.js(\?|$)/, () => undefined);
     await page.goto(NEW_CHAT_PATH, { waitUntil: 'commit' });
 
-    await expect(page.locator('#loading-container').getByRole('status')).toHaveText('Lade …');
+    await expect(page.locator('#loading-container')).toHaveAccessibleName('Lade …');
   });
 
   test.describe('with the browser language', () => {
@@ -76,7 +66,7 @@ test.describe('slow and lost connections', () => {
       await page.route(/\/assets\/index\.[^/]+\.js(\?|$)/, () => undefined);
       await page.goto(NEW_CHAT_PATH, { waitUntil: 'commit' });
 
-      await expect(page.locator('#loading-container').getByRole('status')).toHaveText('載入中…');
+      await expect(page.locator('#loading-container')).toHaveAccessibleName('載入中…');
     });
   });
 

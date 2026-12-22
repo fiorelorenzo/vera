@@ -56,6 +56,7 @@ const TURN_PROMPTS = [
   'In two short sentences, explain why the sum of those two primes is an even number. Begin with the word "Because".',
 ];
 
+/* The model's copy of a message starts with when it was sent (LOR-1617); the harness strips that before matching. */
 test.describe('recorded model fixture replay', () => {
   test('a recorded conversation replays deterministically through the real pipeline', async ({
     page,

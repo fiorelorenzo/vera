@@ -2,9 +2,8 @@ import { ObjectId } from 'mongodb';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { clickHouseTheme } from '../../../../packages/client/src/theme/themes/clickhouse';
-import { getSecondaryE2EUser } from '../../../setup/users.mock';
 import { openAgentBuilder, uniqueAgentName, cleanupAgent } from '../agents.helpers';
-import { MOCK_ENDPOINTS, NEW_CHAT_PATH, getAccessToken, requestJson, uniqueName } from '../helpers';
+import { MOCK_ENDPOINTS, NEW_CHAT_PATH, getAccessToken, requestJson } from '../helpers';
 import { getE2EUser } from '../../../setup/user';
 import { withMongo } from '../db';
 
@@ -179,53 +178,30 @@ async function openShareDialog(page: Page, agentName: string): Promise<Locator> 
   return dialog;
 }
 
-/** A minimal local group: `source: 'local'` needs no `idOnTheSource`
- *  (`packages/data-schemas/src/schema/group.ts`), and the search matches on
- *  `name` alone (`findGroupsByNamePattern`). */
-async function seedGroup(name: string): Promise<void> {
-  await withMongo(async (db) => {
-    await db.collection('groups').insertOne({
-      name,
-      source: 'local',
-      memberIds: [],
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
-  });
-}
+/** A listed account of the mock head's roster, so the search has a "user" result: under the tenant layer only listed
+ *  people are found (LOR-1471). Its name shares no word with a role's, which the same search also matches. */
+const LISTED = { name: 'Badge Holder', email: 'search-badge@search.test' };
 
-async function deleteGroup(name: string): Promise<void> {
-  await withMongo(async (db) => {
-    await db.collection('groups').deleteOne({ name });
-  });
-}
-
-/** The primary e2e user is registered by global setup, but the secondary one
- *  is not guaranteed to exist yet in this run's database: mirrors the same
- *  defensive insert `marketplace-mine.spec.ts` uses so the principal search
- *  has a "user" result to find regardless of spec run order. Left in place
- *  afterward, as that spec does, since it is a shared fixture. */
-async function ensureSecondaryUser(): Promise<{ name: string; email: string }> {
-  const secondary = getSecondaryE2EUser();
+async function ensureListedUser(): Promise<void> {
   await withMongo(async (db) => {
     const users = db.collection('users');
-    const existing = await users.findOne({ email: secondary.email });
-    if (existing) {
-      return;
-    }
     const primaryUser = await users.findOne({ email: getE2EUser().email });
     const now = new Date();
-    await users.insertOne({
-      _id: new ObjectId(),
-      email: secondary.email,
-      name: secondary.name,
-      tenantId: primaryUser?.tenantId,
-      role: primaryUser?.role,
-      createdAt: now,
-      updatedAt: now,
-    });
+    await users.updateOne(
+      { email: LISTED.email },
+      {
+        $setOnInsert: {
+          _id: new ObjectId(),
+          name: LISTED.name,
+          tenantId: primaryUser?.tenantId,
+          role: primaryUser?.role,
+          createdAt: now,
+          updatedAt: now,
+        },
+      },
+      { upsert: true },
+    );
   });
-  return secondary;
 }
 
 /** Makes the sole rendered option the active descendant (`data-active-item`),
@@ -241,30 +217,24 @@ async function activateOnlyOption(search: Locator, option: Locator): Promise<voi
 }
 
 test.describe('people picker principal type badges', () => {
-  test('@scenario:principal-type-labels-meet-text-contrast principal type labels (User/Group/Role) stay text-secondary while the series hue rides the leading dot', async ({
+  test('@scenario:principal-type-labels-meet-text-contrast principal type labels (User/Role) stay text-secondary while the series hue rides the leading dot', async ({
     page,
   }) => {
     test.setTimeout(180000);
     const agentName = uniqueAgentName('E2E Principal Badge Contrast');
-    const groupName = uniqueName('E2E Principal Badge Group');
     let agentId: string | undefined;
-    let groupSeeded = false;
 
     await installThemeBridge(page, clickHouseTheme);
 
     try {
       await page.goto(NEW_CHAT_PATH, { timeout: 10000 });
       agentId = await createAgent(page, agentName);
-      await seedGroup(groupName);
-      groupSeeded = true;
 
-      const secondaryUser = await ensureSecondaryUser();
-      /** Each query isolates exactly one result: the secondary user's full
-       *  name, the unique seeded group's name, and "admin", which matches only
-       *  the ADMIN system role (no seeded user, group, or email contains it). */
+      await ensureListedUser();
+      /** Each query isolates exactly one result: the listed user's name, and "admin", which matches only the ADMIN
+       *  role. A group is never offered under the tenant layer (LOR-1471). */
       const queries: ReadonlyArray<{ type: string; label: string; query: string }> = [
-        { type: 'user', label: 'User', query: secondaryUser.name },
-        { type: 'group', label: 'Group', query: groupName },
+        { type: 'user', label: 'User', query: LISTED.name },
         { type: 'role', label: 'Role', query: 'admin' },
       ];
 
@@ -309,9 +279,6 @@ test.describe('people picker principal type badges', () => {
       }
     } finally {
       await cleanupAgent(page, agentId);
-      if (groupSeeded) {
-        await deleteGroup(groupName);
-      }
     }
   });
 });
