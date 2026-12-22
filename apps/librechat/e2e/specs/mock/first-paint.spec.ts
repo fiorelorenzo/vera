@@ -1,7 +1,9 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Page } from '@playwright/test';
 import { MOCK_ENDPOINTS, NEW_CHAT_PATH, getAccessToken, requestJson, sendMessage } from './helpers';
-import { expect, test } from './fixtures';
+import { closeContext, expect, test } from './fixtures';
+import { getSecondaryE2EUser } from '../../setup/users.mock';
+import cleanupUser from '../../setup/cleanupUser';
 
 /**
  * A load must paint the skeleton and then the screen, never something it later replaces. The answers
@@ -301,6 +303,63 @@ for (const viewport of VIEWPORTS) {
     });
   });
 }
+
+test('a reload draws the new chat from this device before the head answers', async ({ page }) => {
+  test.setTimeout(90_000);
+  const agentId = await createVoice(page);
+  try {
+    await productHead(page, agentId);
+    await page.goto(NEW_CHAT_PATH);
+    await expect(page.getByTestId('boot-screen')).toHaveCount(0, { timeout: 30000 });
+    await page.waitForFunction(
+      (id) => localStorage.getItem('boot-copy')?.includes(id) === true,
+      agentId,
+    );
+
+    /* The head never answers again: whatever is drawn now comes from the copy. */
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await page.route(/\/api\/(config|roles|endpoints|agents)(\/|\?|$)/, () => undefined);
+    await page.reload();
+
+    await expect(page.getByRole('textbox', { name: 'Message input' })).toBeVisible();
+    await expect(page.getByTestId('boot-screen')).toHaveCount(0);
+    await expect(page.getByRole('main').getByText(VOICE, { exact: true })).toBeVisible();
+
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  } finally {
+    await removeVoice(page, agentId);
+  }
+});
+
+test('signing out removes what the device kept', async ({ browser, baseURL }) => {
+  test.setTimeout(90_000);
+  const user = getSecondaryE2EUser();
+  await cleanupUser(user);
+  const context = await browser.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
+  const page = await context.newPage();
+  try {
+    const registered = await context.request.post('/api/auth/register', {
+      data: { ...user, confirm_password: user.password },
+    });
+    expect(registered.ok()).toBe(true);
+    const signedIn = await context.request.post('/api/auth/login', {
+      data: { email: user.email, password: user.password },
+    });
+    expect(signedIn.ok()).toBe(true);
+
+    await page.goto(NEW_CHAT_PATH);
+    await page.waitForFunction(() => localStorage.getItem('boot-copy') != null);
+
+    await page.getByTestId('nav-user').click();
+    await page.getByRole('menuitem', { name: 'Log out' }).click();
+    await page.waitForURL(/\/login/);
+
+    expect(await page.evaluate(() => localStorage.getItem('boot-copy'))).toBeNull();
+  } finally {
+    await closeContext(context);
+    await cleanupUser(user);
+  }
+});
 
 test('a config that cannot be read ends the skeleton with a retry', async ({ page }) => {
   test.setTimeout(60_000);

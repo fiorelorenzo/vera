@@ -43,6 +43,7 @@ import { useUserTermsQuery, useGetStartupConfig } from '~/data-provider';
 import { MobileDrawerScrim } from '~/components/UnifiedSidebar/mobile';
 import AnalyticsConsent from '~/components/System/AnalyticsConsent';
 import BootGate, { BootWaiting } from '~/components/Boot/BootGate';
+import useKeptBoot from '~/components/Boot/useKeptBoot';
 import useKeyboardShortcuts from '~/hooks/useKeyboardShortcuts';
 import useDrawerDismiss from '~/hooks/Nav/useDrawerDismiss';
 import useSidebarToggle from '~/hooks/Nav/useSidebarToggle';
@@ -159,6 +160,7 @@ function RootLayout() {
   const assistantsMap = useAssistantsMap({ isAuthenticated });
   const agentsMap = useAgentsMap({ isAuthenticated });
   const fileMap = useFileMap({ isAuthenticated });
+  useKeptBoot(isAuthenticated ? user?.id : undefined);
 
   const { data: config, isSuccess: isConfigReady, error: configError } = useGetStartupConfig();
   const { data: termsData } = useUserTermsQuery({

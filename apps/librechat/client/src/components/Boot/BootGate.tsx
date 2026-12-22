@@ -6,6 +6,7 @@ import { SystemRoles, isSystemRoleName } from 'librechat-data-provider';
 import { useGetEndpointsQuery, useGetRole, useGetStartupConfig } from '~/data-provider';
 import { useAuthContext } from '~/hooks';
 import useFirstBatch from './useFirstBatch';
+import { hasBootCopy } from './bootCopy';
 import BootScreen from './BootScreen';
 import store from '~/store';
 
@@ -66,7 +67,8 @@ export default function BootGate({ onReady }: { onReady: () => void }) {
   const settled = useElapsed(SETTLE_MS, drawable && !batch.pending, attempt);
   const capped = useElapsed(SETTLE_CAP_MS, drawable, attempt);
   const overdue = useElapsed(BOOT_DEADLINE_MS, !drawable, attempt);
-  const ready = settled || capped;
+  /* A new chat drawn from the last load's copy is already the screen; a conversation still has its messages to read. */
+  const ready = settled || capped || (drawable && routeId === 'new' && hasBootCopy());
 
   useEffect(() => {
     if (ready) {

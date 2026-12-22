@@ -8,6 +8,7 @@ import {
   createContext,
 } from 'react';
 import debounce from 'lodash/debounce';
+import { useQueryClient } from '@tanstack/react-query';
 import { getDefaultStore } from 'jotai';
 import { useNavigate } from 'react-router-dom';
 import { useRecoilState, useSetRecoilState } from 'recoil';
@@ -49,6 +50,7 @@ import {
 import { resetChatFilterSessionAtom } from '~/components/Conversations/chatFilters';
 import { TAuthConfig, TUserContext, TAuthContext, TResError } from '~/common';
 import { resetFacetsAtom } from '~/components/Conversations/facets';
+import { clearBootCopy, restoreBootCopy } from '~/components/Boot/bootCopy';
 import useTimeout from './useTimeout';
 import store from '~/store';
 
@@ -72,6 +74,7 @@ const endSessionClientState = (): void => {
   endPullRequestSession();
   clearTitleGenerationState();
   void clearTTSCache();
+  clearBootCopy();
 };
 /** `document.prerendering` is not yet part of TypeScript's DOM types. */
 const isPrerendering = (): boolean =>
@@ -135,11 +138,16 @@ const AuthContextProvider = ({
   );
 
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
 
   const setUserContext = useMemo(
     () =>
       debounce((userContext: TUserContext) => {
         const { token, isAuthenticated, user, redirect } = userContext;
+        /* TENANT-ONLY: in before the app mounts, so its first frame is the last load's screen. */
+        if (isAuthenticated && user?.id != null) {
+          restoreBootCopy(queryClient, user.id);
+        }
         setUser(user);
         setToken(token);
         setTokenHeader(token);
@@ -182,7 +190,7 @@ const AuthContextProvider = ({
 
         navigate(finalRedirect, { replace: true });
       }, 50),
-    [navigate, setUser, setQueriesEnabled],
+    [navigate, queryClient, setUser, setQueriesEnabled],
   );
   const setErrorAfterTimeout = useCallback(
     (error: string | number | boolean | null) => setError(error as string | undefined),
@@ -285,6 +293,7 @@ const AuthContextProvider = ({
         getPostLoginRedirect(new URLSearchParams(window.location.search)) ?? '/c/new';
       /** The enrollment credential has done its job; do not leave it live in the tab. */
       clearTwoFactorSetupToken();
+      restoreBootCopy(queryClient, authenticatedUser.id);
       setUser(authenticatedUser);
       setToken(authenticatedToken);
       setTokenHeader(authenticatedToken);
@@ -296,7 +305,7 @@ const AuthContextProvider = ({
       setPullRequestSessionOwner(authenticatedUser.id);
       navigate(redirect, { replace: true });
     },
-    [navigate, setQueriesEnabled, setUser],
+    [navigate, queryClient, setQueriesEnabled, setUser],
   );
 
   /**
