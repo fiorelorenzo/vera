@@ -63,8 +63,11 @@ export default function BootGate({ onReady }: { onReady: () => void }) {
   const drawable =
     config.data != null && endpoints.data != null && rolesReady && batch.voicesReady && chatReady;
 
-  const listIn = useListCode(routeId);
-  const settled = useElapsed(BOOT_SETTLE_MS, drawable && !batch.pending && listIn);
+  const listCodeIn = useListCode(routeId);
+  const settled = useElapsed(
+    BOOT_SETTLE_MS,
+    drawable && !batch.pending && batch.listIn && listCodeIn,
+  );
   const capped = useElapsed(SETTLE_CAP_MS, drawable);
   const overdue = useElapsed(BOOT_DEADLINE_MS, !drawable);
   /* A new chat drawn from the last load's copy is already the screen, unless its quick prompts were not kept and would
