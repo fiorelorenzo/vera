@@ -272,6 +272,8 @@ function parametersFor(target, parameters) {
   const next = { ...parameters };
   const searches = NATIVE_WEB_SEARCH_KINDS.includes(target.providerKind);
   if (speaksAnthropic(target)) {
+    delete next.reasoning_effort;
+    delete next.thinkingLevel;
     return { ...next, web_search: searches };
   }
   for (const key of ANTHROPIC_ONLY) {

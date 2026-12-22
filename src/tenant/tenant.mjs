@@ -45,7 +45,7 @@ import { ACCOUNT_ID, CREDENTIAL_FILE_NAME, GWS_USER_SERVER_PORT, OPENWA_PORT, TE
 import { unpinnedStdioPackage } from "../shared/stdio-pin.mjs";
 import { BEDROCK_CREDENTIAL_NAME, FORBIDDEN_HEAD_AWS } from "../secrets/bedrock-credentials.mjs";
 import { ATTESTABLE_KINDS, RESIDENCY_VALUES, residencyIssues } from "../providers/residency.mjs";
-import { KIND_SPEC, NATIVE_SEARCH_KINDS, PROVIDER_ID_PATTERN, PROVIDER_KINDS, RESERVED_ENDPOINT_NAMES, SUBSCRIPTION_SERVICES, credentialOf, endpointOf, libreChatProviderName, rendersBuiltInAnthropic, providerOfRef, splitModelRef } from "../providers/model-providers.mjs";
+import { KIND_SPEC, NATIVE_SEARCH_KINDS, PROVIDER_ID_PATTERN, PROVIDER_KINDS, RESERVED_ENDPOINT_NAMES, SUBSCRIPTION_SERVICES, credentialOf, endpointOf, libreChatProviderName, rendersBuiltInAnthropic, providerOfRef, splitModelRef, EFFORT_LEVELS } from "../providers/model-providers.mjs";
 import { ALL_MODELS, normalizeWho, roleNameOf, whoKind } from "../providers/model-grants.mjs";
 
 // Credential VALUES are forbidden anywhere in a tenant file, not just in fields shaped to hold
@@ -435,6 +435,8 @@ const ModelsSchema = z
     residency: z.enum(RESIDENCY_VALUES).optional(),
     providers: z.array(ProviderSchema).min(1),
     routing: ModelRoutingSchema.prefault({}),
+    // The effort of the jobs that are no voice, by job id; a voice's is `voices[].effort`.
+    efforts: z.object({ browser: z.enum(EFFORT_LEVELS).optional(), reading: z.enum(EFFORT_LEVELS).optional() }).strict().optional(),
     defaults: ModelDefaultsSchema,
     titles: ModelTitlesSchema.prefault({}),
     services: ModelServicesSchema.prefault({}),
@@ -1104,6 +1106,8 @@ const VoiceSchema = z
     avatar: VoiceAvatarSchema,
     // Unset, Vera's default: the strongest model for a voice talked to, a faster one for a voice another hands work to (`providers/model-jobs.mjs`).
     model: nonEmpty().optional(),
+    // How long the model thinks for this voice (`providers/model-providers.mjs`, `effortParameters`). Unset is `normal`, the model's own default.
+    effort: z.enum(EFFORT_LEVELS).optional(),
     // The mount list: today's `VOICE_OF` inverted (server -> voices becomes voice -> servers).
     servers: z.array(nonEmpty()),
     // Per-server denylist, scoped to the servers this voice mounts. Mirrors `DENY`.

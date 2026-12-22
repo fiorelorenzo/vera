@@ -96,6 +96,8 @@ export type ModelJob = {
   holder?: 'skills' | 'research' | 'memory';
   /** The provider kinds whose models it may be given; every kind when absent. */
   kinds?: string[];
+  /** For a job an agent runs: where the file names its effort, and the models that have such a setting. */
+  effort?: { path: Path; chosen?: string; models: string[] };
   /** The feature that is off and leaves the job with nothing to do. */
   inactive?: string;
 };

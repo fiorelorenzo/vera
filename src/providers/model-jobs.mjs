@@ -6,7 +6,7 @@
 // that one cannot do the job (research needs a search tool of its own, memory a provider Hindsight speaks to). Under `models.residency: eu` every listed
 // provider already keeps the prompts in the EU (`residency.mjs`), so nothing here widens it.
 import { HELPERS } from "../tenant/helpers.mjs";
-import { NATIVE_SEARCH_KINDS, splitModelRef } from "./model-providers.mjs";
+import { NATIVE_SEARCH_KINDS, splitModelRef, supportsEffort } from "./model-providers.mjs";
 
 // How a family's name places a model among its provider's: the small ones, the middle ones, and everything else (the full models). Only the words the
 // makers themselves put in a model id; a model that carries none of them counts as a full one.
@@ -117,6 +117,7 @@ const key = (name) => `com_tenant_settings_${name}`;
  *   follows    `titles` for the cards and quick prompts, which a chosen title model writes; `conversation` for summaries, which unset are written
  *              by the model of the conversation itself, `fallback` being the chat's.
  *   inactive   the feature that is off and leaves the job with nothing to do.
+ *   effort     `{ path, chosen, models }` for a job an agent runs: where the file names how long it thinks, and the model references that have such a setting.
  */
 export function modelJobs(doc) {
   const voices = Array.isArray(doc?.voices) ? doc.voices : [];
@@ -130,6 +131,10 @@ export function modelJobs(doc) {
   const chat = providerIdOf(chatRef) ?? first;
   const talk = routing.chat ?? defaultRef(doc, chat, "strong");
 
+  // The models a job's effort applies to; a row draws the choice while the model it runs on is one of them.
+  const thinking = providersOf(doc).flatMap((provider) => (provider.models ?? []).filter((model) => supportsEffort(provider, model.id)).map((model) => `${provider.id}/${model.id}`));
+  const effort = (path, chosen) => (thinking.length === 0 ? {} : { effort: { path, chosen, models: thinking } });
+
   const spoken = voices.map((voice, index) => {
     const kind = delegated.has(voice.id) ? "delegated" : "chat";
     return {
@@ -142,6 +147,7 @@ export function modelJobs(doc) {
       chosen: voice.model,
       fallback: kind === "delegated" ? defaultRef(doc, chat, "fast") : talk,
       ...(kind === "delegated" ? { direct: talk, note: key("jobs_delegated_note") } : {}),
+      ...effort(["voices", index, "effort"], voice.effort),
     };
   });
   // The voices a person talks to come first.
@@ -173,6 +179,7 @@ export function modelJobs(doc) {
       // A helper works behind a chat, and whoever's chat it is pays.
       entry(helper.kind, "behind", ["models", "routing", helper.routing], routing[helper.routing], defaultRef(doc, chat, "fast"), {
         pays: "person",
+        ...effort(["models", "efforts", helper.kind], doc?.models?.efforts?.[helper.kind]),
         ...(doc?.features?.[helper.feature] !== false && voices.some((voice) => helper.servers({ ...voice, servers: voice?.servers ?? [] }, doc).length > 0) ? {} : { inactive: helper.kind }),
       }),
     ),
