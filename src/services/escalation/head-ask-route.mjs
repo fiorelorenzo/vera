@@ -150,7 +150,9 @@ export function createHeadAsks({ tenant, secrets, listGates, getGate, resolveGat
     if (options.length > 0 && hasText) return refuse(400, "invalid", "this question is answered with one of its options");
     if (options.length === 0 && hasOption) return refuse(400, "invalid", "this question offered no options: answer with a line of text");
     if (hasOption && optionIndex >= options.length) return refuse(400, "invalid", "that option does not exist on this question");
-    const given = enveloped ? content : { answer: hasOption ? options[optionIndex] : text.trim() };
+    /** A line of text is trimmed however it was sent, so a blank one answers nothing; an option is taken as the store writes it. */
+    const typed = options.length === 0 && typeof content?.answer === "string" ? { ...content, answer: content.answer.trim() } : content;
+    const given = enveloped ? typed : { answer: hasOption ? options[optionIndex] : text.trim() };
     const why = checkContent(schemaOfGate(gate), given);
     if (why !== null) return refuse(400, "invalid", why);
     const answer = { action: "accept", content: given };

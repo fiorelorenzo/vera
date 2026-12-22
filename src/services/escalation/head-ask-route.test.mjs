@@ -241,6 +241,14 @@ test("answerGate: an accepted envelope is checked against the gate's schema", as
   assert.deepEqual(s.resolved, [{ id: "g-1", resolution: "hold" }]);
 });
 
+test("answerGate: an envelope's text is trimmed, and a blank one is refused", async () => {
+  const s = setup({ gates: [gate("g-1", { options: [] })] });
+  const send = (text) => s.asks.answerGate({ gateId: "g-1", action: "accept", content: { answer: text } }, ALICE);
+  assert.equal((await send("   ")).status, 400);
+  assert.equal((await send("  Orchid  ")).status, 200);
+  assert.deepEqual(s.resolved, [{ id: "g-1", resolution: "Orchid" }]);
+});
+
 test("answerGate: text only for a gate that offered no options; the text is trimmed", async () => {
   const s = setup({ gates: [gate("g-1", { options: [] })] });
   const byIndex = await s.asks.answerGate(answer(), ALICE);
