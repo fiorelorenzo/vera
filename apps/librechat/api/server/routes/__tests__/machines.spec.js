@@ -1247,7 +1247,7 @@ describe('a machine publishing and telling', () => {
     });
   });
 
-  it('refuses artifacts for a machine whose profile has them off, and any other method on them', async () => {
+  it('refuses artifacts for a machine whose profile has them off, and anything but reading and publishing', async () => {
     const { auth, machineId } = await connected();
     await request(app)
       .patch(`/api/machines/${machineId}/services`)
@@ -1256,7 +1256,7 @@ describe('a machine publishing and telling', () => {
     const list = await request(app).get('/api/machines/remote/artifacts').set(auth);
     expect(list.body).toEqual({ code: 'NOT_RECEIVED', needs: 'artifacts' });
     const remove = await request(app).delete('/api/machines/remote/artifacts/report').set(auth);
-    expect(remove.status).toBe(405);
+    expect(remove.status).toBe(404);
   });
 });
 

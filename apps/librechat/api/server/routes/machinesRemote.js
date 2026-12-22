@@ -831,14 +831,14 @@ router.post(
 // ----- the person's artifacts: published, listed and read from the machine ---------------------------------------------------
 
 const ARTIFACTS_DOOR = { door: 'artifacts' };
-const ARTIFACT_PATH = /^\/artifacts(?:\/([a-z0-9][a-z0-9-]{1,62}))?$/;
+const ARTIFACT_SLUG = /^[a-z0-9][a-z0-9-]{1,62}$/;
 /** A publish carries its files as base64: the service takes 32 MiB of them (`ARTIFACTS_MAX_BYTES`). */
 const ARTIFACTS_MAX_BODY_BYTES = 46_000_000;
 
-router.all(ARTIFACT_PATH, async (req, res) => {
-  const slug = req.params[0];
-  if (req.method !== 'GET' && !(req.method === 'POST' && slug === undefined)) {
-    return send(res, 405, { code: 'METHOD_NOT_ALLOWED' });
+async function relayArtifacts(req, res) {
+  const { slug } = req.params;
+  if (slug !== undefined && !ARTIFACT_SLUG.test(slug)) {
+    return send(res, 404, { code: 'NOT_FOUND' });
   }
   const found = await authenticate(req, res, ARTIFACTS_DOOR);
   if (!found) {
@@ -870,7 +870,11 @@ router.all(ARTIFACT_PATH, async (req, res) => {
       alive: () => machines.machineExists(machine, ARTIFACTS_DOOR),
     },
   });
-});
+}
+
+/** Reading and publishing only: closing, sharing and every other route of the service are a 404 like any path that is not relayed. */
+router.get(['/artifacts', '/artifacts/:slug'], relayArtifacts);
+router.post('/artifacts', relayArtifacts);
 
 router.use('/browser', async (req, res) => {
   const isList = req.path === '/' || req.path === '';
