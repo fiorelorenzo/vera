@@ -1685,6 +1685,28 @@ describe('GET /api/config for several people', () => {
     });
   });
 
+  it('names the voice of the agents a person may use and of no other, and none to a guest', async () => {
+    process.env.TENANT_ACCESS = JSON.stringify(access);
+    process.env.TENANT_PROJECTS_URL = 'http://127.0.0.1:8335';
+    process.env.PROJECTS_API_KEY = 'projects-key';
+    process.env.TENANT_VOICE_AGENTS = JSON.stringify({
+      agent_vera: 'chat',
+      agent_support: 'support',
+      agent_private: 'private',
+    });
+    mockGetAppConfig.mockResolvedValue({ ...baseAppConfig, modelSpecs: specs });
+    const voicesFor = async (user) =>
+      (await request(createApp(user)).get('/api/config')).body.projectVoices;
+    try {
+      expect(await voicesFor(person('olga@example.com'))).toEqual({ agent_support: 'support' });
+      expect(await voicesFor({ ...person('guest@example.com'), role: 'GUEST' })).toBeUndefined();
+    } finally {
+      delete process.env.TENANT_PROJECTS_URL;
+      delete process.env.PROJECTS_API_KEY;
+      delete process.env.TENANT_VOICE_AGENTS;
+    }
+  });
+
   it('tells each person whether their role may share a chat, and how long a link stays open', async () => {
     process.env.TENANT_ACCESS = JSON.stringify({
       ...access,
