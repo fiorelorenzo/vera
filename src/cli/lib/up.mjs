@@ -106,15 +106,14 @@ export function composeUp({ compose, outDir, log = console.log, spawn = spawnSyn
 /** The head's compose service. No other service depends on it, so the others can be brought up without it. */
 const HEAD_SERVICE = "api";
 
-/** Whether `up -d` would make the head's container again: the hash compose gives `api` now is not the one the running container carries. */
+/**
+ * Whether `up -d` would make the head's container again, asked of compose itself: its dry run prints the line a real `up` would. The hashes cannot be compared by hand,
+ * since `config --hash` never equals the container's label for a service with an `env_file` (measured on Compose 5.1.4), and a hash says nothing about a new image.
+ */
 function headWouldBeRecreated(base, spawn) {
-  const ask = (args) => spawn("docker", args, { encoding: "utf8" });
-  const hash = ask([...base, "config", "--hash", HEAD_SERVICE]);
-  const live = ask(["inspect", "-f", `{{index .Config.Labels "${CONFIG_HASH_LABEL}"}}`, HEAD_CONTAINER]);
-  if (hash.status !== 0 || live.status !== 0) return false;
-  const expected = String(hash.stdout).match(new RegExp(`^${HEAD_SERVICE}\\s+([0-9a-f]{64})$`, "m"))?.[1];
-  const running = String(live.stdout).trim();
-  return expected !== undefined && running !== "" && expected !== running;
+  const dry = spawn("docker", [...base, "up", "--dry-run", "-d", "--no-deps", HEAD_SERVICE], { encoding: "utf8" });
+  if (dry.status !== 0) return false;
+  return new RegExp(`Container ${HEAD_CONTAINER}\\s+Recreate(\\s|$)`, "m").test(`${dry.stdout ?? ""}\n${dry.stderr ?? ""}`);
 }
 
 /**
