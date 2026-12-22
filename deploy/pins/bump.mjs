@@ -118,7 +118,7 @@ const normal = (text) => String(text ?? "").replace(/\r\n/g, "\n").trimEnd();
 
 /** The lines of docs, the code, deploy and the workflows that still say `needle`, as `path:line: text`, at most `max`. */
 function leftoversOf(git, needle, max = 10) {
-  const out = git.maybe(["grep", "-nIF", "-e", needle, "--", "docs", "src", "guard", "connect", "tools", "sidecars", "deploy", ".github", ...LEFTOVER_EXCLUDES]);
+  const out = git.maybe(["grep", "-nIF", "-e", needle, "--", "docs", "src", "guard", "connect", "runner", "tools", "sidecars", "deploy", ".github", ...LEFTOVER_EXCLUDES]);
   if (!out) return [];
   const lines = out.split("\n");
   const shown = lines.slice(0, max).map((l) => (l.length > 160 ? `${l.slice(0, 157)}...` : l));

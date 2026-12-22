@@ -13,8 +13,13 @@
 //
 // `versionPattern` holds a tool to a line of versions (a regular expression source tested on the version). `image` is `{ ref, tag }` and adds `digest`, the digest of the
 // manifest list a tag names, which is what `docker pull <ref>@<digest>` verifies. `hashes` is `{ <name>: { url } }` and adds `<name>`, the sha256 of that download. Templates
-// may use {version} and {tag} (the release tag: the source's `tagPrefix` and the version).
+// may use {version} and {tag} (the release tag: the source's `tagPrefix` and the version). A tool whose release publishes a signed list of its checksums names it in
+// `checksums`; each of `hashes` is then `{ asset }`, a name of that list, read only after the list's signature verified as the `signer`'s.
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { newest } from "./versions.mjs";
 
 /** A release or an asset that is named but not there yet (a tag whose image is still being built): the tool is skipped this week, which is not a failure. */
@@ -43,7 +48,35 @@ export const fill = (template, vars) =>
     return String(vars[key]);
   });
 
-export function createResolver({ fetch = globalThis.fetch, token = process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN } = {}) {
+function openssl(args) {
+  const r = spawnSync("openssl", args, { encoding: "utf8" });
+  if (r.error) throw r.error;
+  if (r.status !== 0) throw new Error(`openssl ${args[0]}: ${(r.stderr || r.stdout).trim().slice(-300)}`);
+  return r.stdout;
+}
+
+/**
+ * Throws unless `signature` (a detached CMS signature in DER) is a valid signature of `content` by a code-signing certificate whose subject is `signer` (RFC 2253) and whose
+ * chain ends in an authority of this machine (or of `caFile`, for a test).
+ */
+export function verifySignature({ content, signature, signer, caFile }) {
+  const dir = mkdtempSync(join(tmpdir(), "pin-signature-"));
+  try {
+    const file = (name) => join(dir, name);
+    writeFileSync(file("content"), content);
+    writeFileSync(file("signature"), signature);
+    // `-purpose any`: the certificate is a code-signing one, which the default (e-mail) purpose refuses; that it is one is checked below.
+    openssl(["cms", "-verify", "-binary", "-inform", "DER", "-in", file("signature"), "-content", file("content"), "-purpose", "any", ...(caFile ? ["-CAfile", caFile] : []), "-signer", file("signer"), "-out", "/dev/null"]);
+    const certificate = openssl(["x509", "-in", file("signer"), "-noout", "-subject", "-nameopt", "RFC2253", "-ext", "extendedKeyUsage"]);
+    const subject = /^subject=(.*)$/m.exec(certificate)?.[1];
+    if (subject !== signer) throw new Error(`signed by ${JSON.stringify(subject)}, not by ${JSON.stringify(signer)}`);
+    if (!/Code Signing/.test(certificate)) throw new Error("the signer's certificate is not a code-signing one");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+export function createResolver({ fetch = globalThis.fetch, token = process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN, caFile } = {}) {
   async function get(url, headers = {}) {
     const res = await fetch(url, { headers: { "user-agent": "vera-pin-bumps", ...headers }, redirect: "follow" });
     if (!res.ok) throw Object.assign(new Error(`${url} answers ${res.status}`), { status: res.status });
@@ -62,6 +95,23 @@ export function createResolver({ fetch = globalThis.fetch, token = process.env.G
     }
     for await (const chunk of res.body) hash.update(chunk);
     return hash.digest("hex");
+  }
+
+  async function bytesOf(url) {
+    try {
+      return Buffer.from(await (await get(url)).arrayBuffer());
+    } catch (e) {
+      throw e.status === 404 ? new NotPublished(`${url} is not published (404)`) : e;
+    }
+  }
+
+  /** The release's checksum list as name -> sha256, once its signature verified. */
+  async function signedChecksums({ url, signature, signer }, vars) {
+    const listUrl = fill(url, vars);
+    const content = await bytesOf(listUrl);
+    verifySignature({ content, signature: await bytesOf(fill(signature, vars)), signer, caFile });
+    const sums = new Map([...content.toString("utf8").matchAll(/^([0-9a-f]{64}) [ *](\S+)$/gm)].map((m) => [m[2], m[1]]));
+    return { listUrl, sums };
   }
 
   async function manifestDigest(ref, tag) {
@@ -160,7 +210,16 @@ export function createResolver({ fetch = globalThis.fetch, token = process.env.G
       values.digest = await manifestDigest(ref, tag);
       evidence.push(`digest: manifest digest of ${ref}:${tag} as the registry serves it`);
     }
-    for (const [name, spec] of Object.entries(tool.hashes ?? {})) {
+    if (tool.checksums) {
+      const { listUrl, sums } = await signedChecksums(tool.checksums, vars);
+      for (const [name, spec] of Object.entries(tool.hashes ?? {})) {
+        const asset = fill(spec.asset, vars);
+        if (!sums.has(asset)) throw new NotPublished(`${listUrl} does not list ${asset}`);
+        values[name] = sums.get(asset);
+        evidence.push(`${name}: the sha256 ${listUrl} lists for ${asset}; the list's signature verified as ${tool.checksums.signer}`);
+      }
+    }
+    for (const [name, spec] of tool.checksums ? [] : Object.entries(tool.hashes ?? {})) {
       const url = fill(spec.url, vars);
       values[name] = await sha256Of(url);
       evidence.push(`${name}: sha256 of ${url}, computed from the download`);

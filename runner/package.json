@@ -1,0 +1,10 @@
+{
+  "name": "vera-runner",
+  "private": true,
+  "type": "module",
+  "description": "The machine side of delegated work: what drives a pinned omp inside a run's container. No dependencies, and it imports nothing from the installation's src/.",
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "AGPL-3.0-only"
+}
