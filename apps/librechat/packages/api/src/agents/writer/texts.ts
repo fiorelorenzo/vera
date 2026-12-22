@@ -3,9 +3,11 @@
  * (docs/head/approvals.md, "Text in your name"). Pure: it reads a call's arguments and a conversation's stored messages, and changes neither.
  */
 import {
+  APPROVED_IN_CHAT_MARK,
   Constants,
   isBinding,
   isObject,
+  readApprovalDecline,
   resolveValue,
   writePointer,
 } from 'librechat-data-provider';
@@ -42,7 +44,6 @@ const TEXT_ARGUMENTS: Readonly<Record<string, readonly string[]>> = {
   create_post: ['text', 'content', 'body', 'commentary'],
   manage_event: ['description'],
   create_doc: ['content'],
-  modify_doc_text: ['text'],
   save_comment: ['body'],
   create_comment: ['body'],
   add_comment: ['body', 'comment'],
@@ -53,6 +54,23 @@ const TEXT_ARGUMENTS: Readonly<Record<string, readonly string[]>> = {
   createJiraIssue: ['description'],
   create_pull_request: ['body'],
 };
+
+/**
+ * The arguments by which a tool that also edits names an item that exists. Its text may be somebody else's (an update resends a
+ * description as it stood), so a call with one of these keeps the voice's words: only a new item is written.
+ */
+const EXISTING_ITEM: Readonly<Record<string, readonly string[]>> = {
+  draft_gmail_message: ['draft_id', 'draftId'],
+  save_issue: ['id', 'issueId'],
+  save_comment: ['id', 'commentId'],
+  addCommentToJiraIssue: ['commentId'],
+  create_post: ['id', 'post_id', 'postId'],
+};
+
+/** Whether the call changes something that exists, rather than writing something new. */
+const editsExisting = (tool: string, args: Record<string, unknown>): boolean =>
+  (tool === 'manage_event' && args.action !== 'create') ||
+  (EXISTING_ITEM[tool] ?? []).some((key) => args[key] != null && args[key] !== '');
 
 /** A browser mount is an MCP server named `browser` or `browser-<profile>` (`guard/gated-tools.mjs`). */
 const BROWSER_SERVER = /^browser(?:-[A-Za-z0-9_-]{1,40})?$/;
@@ -157,19 +175,57 @@ export function textSlots(toolName: string, args: Record<string, unknown>): Text
   if (BROWSER_SERVER.test(named.server)) {
     return browserSlots(named.tool, args);
   }
+  if (editsExisting(named.tool, args)) {
+    return [];
+  }
   return (TEXT_ARGUMENTS[named.tool] ?? []).flatMap((key) => {
     const value = args[key];
     return isText(value) ? [argumentSlot(key, value)] : [];
   });
 }
 
-/** Two texts the person would read as the same one: quotes and spacing aside. */
+const plainQuotes = (text: string): string =>
+  text.replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"');
+
+/** Two texts laid out alike that the person would read as the same one: quotes and the spacing within a line aside. */
 export const sameAs = (text: string): string =>
-  text
-    .replace(/[\u2018\u2019]/g, "'")
-    .replace(/[\u201C\u201D]/g, '"')
-    .replace(/\s+/g, ' ')
+  plainQuotes(text)
+    .replace(/[^\S\n]+/g, ' ')
+    .replace(/ ?\n ?/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
     .trim();
+
+const ENTITIES: Readonly<Record<string, string>> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: ' ',
+  '#39': "'",
+};
+
+/**
+ * The words of a text, whatever carries them: markup, layout, quote shapes and punctuation aside, each between single spaces, so one
+ * text is inside another exactly when its words are.
+ */
+export const wordsOf = (text: string): string => {
+  const plain = plainQuotes(
+    text
+      .replace(/<\/?[A-Za-z!][^>]*>/g, ' ')
+      .replace(/&(amp|lt|gt|quot|apos|nbsp|#39);/g, (_entity, name: string) => ENTITIES[name]),
+  )
+    .replace(/["()[\]:;,.!?…«»]+|\s+/g, ' ')
+    .replace(/ +/g, ' ')
+    .trim();
+  return plain === '' ? '' : ` ${plain} `;
+};
+
+/** One text the person read, and the argument it stood in (`subject`, `body`, ...). */
+export interface ShownText {
+  field: string;
+  text: string;
+}
 
 /** What the person has read or said in a conversation. */
 export interface ConversationTexts {
@@ -178,14 +234,19 @@ export interface ConversationTexts {
   /** What the assistant answered in prose. */
   answers: string[];
   /** Drafts shown on a surface or a card, exactly as they stood (with the person's edits). */
-  drafts: string[];
+  drafts: ShownText[];
 }
 
 export interface StoredMessage {
+  messageId?: string;
+  parentMessageId?: string | null;
   isCreatedByUser?: boolean;
   text?: string;
   content?: unknown[];
 }
+
+/** The argument a slot key ends in: `components.1.body` is a `body`. */
+export const fieldOfKey = (key: string): string => key.slice(key.lastIndexOf('.') + 1);
 
 function parsed(value: unknown): Record<string, unknown> {
   if (isObject(value)) {
@@ -207,16 +268,35 @@ const textOfPart = (part: Record<string, unknown>): string => {
   return typeof value === 'string' ? value : '';
 };
 
-/** The drafts a `present` call left in the chat: what its answer says was approved, else what it drew. */
-function presentedDrafts(call: Record<string, unknown>): string[] {
-  const { drafts } = parsed(call.output);
-  if (Array.isArray(drafts)) {
-    return drafts.flatMap((draft: unknown) =>
-      isObject(draft) ? DRAFT_FIELDS.map((field) => draft[field]).filter(isText) : [],
-    );
+const shown = (slots: readonly TextSlot[]): ShownText[] =>
+  slots.map((slot) => ({ field: fieldOfKey(slot.key), text: slot.text }));
+
+/**
+ * The drafts a `present` call put in front of the person: the ones its answer carries, else (a surface still waiting, or left
+ * unanswered) the ones it drew. A surface that was refused has a result without them, and showed nothing.
+ */
+function presentedDrafts(call: Record<string, unknown>): ShownText[] {
+  if (!isText(call.output)) {
+    return shown(draftSlots(parsed(call.args)));
   }
-  return draftSlots(parsed(call.args)).map((slot) => slot.text);
+  const { drafts } = parsed(call.output);
+  return Array.isArray(drafts)
+    ? drafts.flatMap((draft: unknown) =>
+        isObject(draft)
+          ? DRAFT_FIELDS.flatMap((field) =>
+              isText(draft[field]) ? [{ field, text: draft[field] }] : [],
+            )
+          : [],
+      )
+    : [];
 }
+
+/**
+ * Whether the person had the call in front of them: approved on its card, or declined there. A call that failed, that a policy
+ * denied or that ran with no card was read by nobody.
+ */
+const readOnCard = (output: string): boolean =>
+  output.includes(APPROVED_IN_CHAT_MARK) || readApprovalDecline(output) != null;
 
 /**
  * The person's words, the prose answers and the drafts shown, in the order of the conversation. `current` is the call being written:
@@ -249,11 +329,12 @@ export function conversationTexts(
       }
       if (call.name === PRESENT_TOOL_NAME) {
         texts.drafts.push(...presentedDrafts(call));
-      } else if (call.name === ASK_USER_QUESTION_TOOL_NAME && isText(call.output)) {
-        texts.person.push(call.output);
-      } else if (isText(call.output)) {
-        /** A call that ran, or was declined on its card: the person has read its text. */
-        texts.drafts.push(...textSlots(call.name, parsed(call.args)).map((slot) => slot.text));
+      } else if (call.name === ASK_USER_QUESTION_TOOL_NAME) {
+        if (isText(call.output) && !call.output.startsWith('Error')) {
+          texts.person.push(call.output);
+        }
+      } else if (isText(call.output) && readOnCard(call.output)) {
+        texts.drafts.push(...shown(textSlots(call.name, parsed(call.args))));
       }
     }
   }

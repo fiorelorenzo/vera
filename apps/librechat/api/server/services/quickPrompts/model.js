@@ -21,6 +21,7 @@ const {
   getTransactionsConfig,
   ledgerTags,
   accountPrefixes,
+  countTokens,
 } = require('@librechat/api');
 const { resolveRef } = require('~/server/services/tenantModel');
 const { getAppConfig } = require('~/server/services/Config/app');
@@ -155,18 +156,25 @@ async function completeForPerson(request, person, routes = accountPrefixes) {
     provider,
     clientOptions: { ...clientOptions, streaming: false },
   });
-  const response = await model.invoke(
-    [
-      { role: 'system', content: request.system },
-      { role: 'user', content: request.user },
-    ],
-    {
-      signal:
-        request.signal == null
-          ? AbortSignal.timeout(TIMEOUT_MS)
-          : AbortSignal.any([request.signal, AbortSignal.timeout(TIMEOUT_MS)]),
-    },
-  );
+  const signal =
+    request.signal == null
+      ? AbortSignal.timeout(TIMEOUT_MS)
+      : AbortSignal.any([request.signal, AbortSignal.timeout(TIMEOUT_MS)]);
+  let response;
+  try {
+    response = await model.invoke(
+      [
+        { role: 'system', content: request.system },
+        { role: 'user', content: request.user },
+      ],
+      { signal },
+    );
+  } catch (error) {
+    if (signal.aborted && request.ledger != null) {
+      await spendCutOff(request, person, target, appConfig, context);
+    }
+    throw error;
+  }
   const usage = usageOf(response);
   await spend(person, target, usage, appConfig, context, request.ledger).catch((error) => {
     logger.warn(`[${context}] the call could not be metered: ${error?.message ?? error}`);
@@ -178,6 +186,26 @@ async function completeForPerson(request, person, routes = accountPrefixes) {
     endpoint: target.endpoint,
     provider,
   };
+}
+
+/**
+ * A call of a turn that was cut off reports no usage, and the provider still read what it was sent: the ledger gets the prompt,
+ * counted here.
+ */
+async function spendCutOff(request, person, target, appConfig, context) {
+  try {
+    const promptTokens = await countTokens(`${request.system}\n${request.user}`);
+    await spend(
+      person,
+      target,
+      { promptTokens, completionTokens: 0 },
+      appConfig,
+      context,
+      request.ledger,
+    );
+  } catch (error) {
+    logger.warn(`[${context}] the cut off call could not be metered: ${error?.message ?? error}`);
+  }
 }
 
 /** One ledger row pair for the call, tagged with the provider that served it; with no `ledger` it groups under the person. */

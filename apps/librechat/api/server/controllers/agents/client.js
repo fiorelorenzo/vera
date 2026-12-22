@@ -451,6 +451,7 @@ function buildTextWriter(client, carried) {
     voice: client.options.agent,
     conversationId: client.conversationId,
     messageId: client.responseMessageId,
+    leaves: [client.parentMessageId, client.options.req?.body?.parentMessageId],
     projectId: client.options.chatProjectId,
     turn: () => [
       { isCreatedByUser: true, text: client.options.req?.body?.text },

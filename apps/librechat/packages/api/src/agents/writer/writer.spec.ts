@@ -79,39 +79,108 @@ describe('the text writer', () => {
     expect(requests).toHaveLength(0);
   });
 
+  const approved = 'Sam, Friday at five works.\nSee you then, “the usual” place.';
+  const onSurface = async (): Promise<StoredMessage[]> => [
+    person('tell Sam that Friday works'),
+    {
+      content: [
+        {
+          type: 'tool_call',
+          tool_call: {
+            name: 'present',
+            args: '{}',
+            output: JSON.stringify({ drafts: [{ subject: 'Friday at five', body: approved }] }),
+          },
+        },
+      ],
+    },
+  ];
+  const mail = (body: string) => ({ to: 'sam@example.com', subject: 'Friday at five', body });
+
   it('sends a draft the person approved exactly as it stood, their edits included', async () => {
-    const approved = 'Sam, Friday at five works.\nSee you then, “the usual” place.';
+    const { requests, complete } = scribe();
+    const writer = build({ complete, history: onSurface });
+    /** The voice copies it with other quotes and spacing: what was on screen is what goes. */
+    await expect(
+      writer.write(
+        call(MAIL, mail('Sam, Friday at  five works.\nSee you then, "the usual" place.')),
+      ),
+    ).resolves.toEqual(mail(approved));
+    expect(requests).toHaveLength(0);
+    expect(writer.models()).toEqual([]);
+  });
+
+  it.each([
+    ['with a signature', `${approved}\n\n-- \nAda Example, ada@example.com`],
+    [
+      'as HTML',
+      '<p>Sam, Friday at five works.<br>See you then, &quot;the usual&quot; place.</p><p>Ada</p>',
+    ],
+    ['in part', 'Sam, Friday at five works.'],
+    [
+      'in the paragraphs the person asked for',
+      'Sam, Friday at five works.\n\nSee you then, "the usual" place.',
+    ],
+  ])('does not write an approved text again when it is sent %s', async (_how, body) => {
+    const { requests, complete } = scribe();
+    const writer = build({ complete, history: onSurface });
+    await expect(writer.write(call(MAIL, mail(body)))).resolves.toBeNull();
+    expect(requests).toHaveLength(0);
+  });
+
+  it.each([
+    ['failed', 'Error: the mail server answered 500', 1],
+    ['was denied by a policy', 'Blocked: this tool is not allowed', 1],
+    ['ran with no card', 'Draft saved', 1],
+    ['was approved on its card', 'Sent\n\n[Approved in chat] A person approved this call.', 0],
+    [
+      'was declined on its card',
+      'Blocked: The person answered no to this action in the chat. It did not run.',
+      0,
+    ],
+  ])('takes a text as read only from a card: one that %s', async (_how, output, writes) => {
     const { requests, complete } = scribe();
     const writer = build({
       complete,
       history: async () => [
-        person('tell Sam that Friday works'),
         {
           content: [
             {
               type: 'tool_call',
-              tool_call: {
-                name: 'present',
-                args: '{}',
-                output: JSON.stringify({ drafts: [{ subject: 'Friday at five', body: approved }] }),
-              },
+              tool_call: { id: 'earlier', name: MAIL, args: JSON.stringify(draftArgs), output },
             },
           ],
         },
       ],
     });
-    /** The voice copies it with other quotes and spacing: what was on screen is what goes. */
-    await expect(
-      writer.write(
-        call(MAIL, {
-          to: 'sam@example.com',
-          subject: 'Friday at five',
-          body: 'Sam, Friday at five works. See you then, "the usual" place.',
-        }),
-      ),
-    ).resolves.toEqual({ to: 'sam@example.com', subject: 'Friday at five', body: approved });
+    await writer.write(call(MAIL, draftArgs));
+    expect(requests).toHaveLength(writes);
+  });
+
+  it.each([
+    ['save_issue_mcp_linear', { id: 'ACME-1', description: 'what somebody else wrote' }],
+    ['save_comment_mcp_linear', { id: 'c-1', body: 'what somebody else wrote' }],
+    ['manage_event_mcp_google', { action: 'update', event_id: 'e1', description: 'their agenda' }],
+    ['draft_gmail_message_mcp_google', { draft_id: 'd-1', body: 'what stood there' }],
+  ])('leaves the text of an update to %s', async (name, args) => {
+    const { requests, complete } = scribe();
+    await expect(build({ complete }).write(call(name, args))).resolves.toBeNull();
     expect(requests).toHaveLength(0);
-    expect(writer.models()).toEqual([]);
+  });
+
+  it('writes a new comment on an existing issue', async () => {
+    await expect(
+      build().write(call('save_comment_mcp_linear', { issueId: 'ACME-1', body: 'done today' })),
+    ).resolves.toEqual({ issueId: 'ACME-1', body: 'DONE TODAY' });
+  });
+
+  it('tells the voice the text the call ran with, the person’s edit on the card included', async () => {
+    const writer = build();
+    await writer.write(call(MAIL, draftArgs));
+    const note = writer.note(call(MAIL, { ...draftArgs, body: 'Sam, make it Monday.' }));
+    expect(note).toContain('Sam, make it Monday.');
+    expect(note).not.toContain('HI SAM');
+    expect(writer.note(call(MAIL, draftArgs, 'another'))).toBeNull();
   });
 
   it('writes the draft a surface shows, one bound to the surface data included', async () => {
@@ -196,6 +265,11 @@ describe('the text writer', () => {
 
   it.each([
     ['prose', 'Sure, here is a better mail: Dear Sam'],
+    ['that it refused', JSON.stringify({ refused: true, fields: { subject: 'x', body: 'y' } })],
+    [
+      'a refusal in a field',
+      JSON.stringify({ fields: { subject: 'Friday', body: "I'm sorry, I can't write that." } }),
+    ],
     ['a missing field', JSON.stringify({ fields: { body: 'Dear Sam' } })],
     ['an empty field', JSON.stringify({ fields: { subject: ' ', body: 'Dear Sam' } })],
     [
