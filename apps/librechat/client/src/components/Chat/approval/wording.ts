@@ -1,4 +1,8 @@
-import { isUnreadableApproval, readApprovalDecline } from 'librechat-data-provider';
+import {
+  isUnreadableApproval,
+  readApprovalDecline,
+  APPROVAL_SHARED_PAGE,
+} from 'librechat-data-provider';
 import type { MCPServersListResponse } from 'librechat-data-provider';
 import type { useLocalize } from '~/hooks';
 
@@ -37,6 +41,13 @@ export function approvalWording(
     return {
       title: localize('com_ui_approval_unreadable_title', { 0: label }),
       description: localize('com_ui_approval_unreadable_text', { 0: label }),
+    };
+  }
+  /** Product patch: a write to a shared project's page says who reads it. */
+  if (reason?.includes(APPROVAL_SHARED_PAGE) === true) {
+    return {
+      title: localize('com_ui_approval_shared_page_title'),
+      description: localize('com_ui_approval_shared_page_text'),
     };
   }
   const text = localize('com_ui_approval_write_text', { 0: label });

@@ -358,6 +358,12 @@ export default function GenericGrantAccessDialog({
                   {allShares.length}
                 </span>
               </div>
+              {/** Product patch: what is already on the pages is read by whoever is added. */}
+              {resourceType === ResourceType.PROJECT && (
+                <p className="text-text-secondary px-1 pb-3 text-xs">
+                  {localize('com_ui_project_share_existing')}
+                </p>
+              )}
 
               <div className="w-full space-y-3">
                 {isLoadingPermissions ? (

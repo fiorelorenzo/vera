@@ -50,8 +50,10 @@ export function createRecords({ mongo = createMongo() } = {}) {
       const shared = await sharedWith(db, userId);
       const theirs = shared.size ? { $or: [{ user: userId }, { _id: { $in: [...shared.keys()].map((id) => new ObjectId(id)) } }] } : { user: userId };
       const docs = await db.collection("chatprojects").find(theirs, { projection: FIELDS }).sort({ name: 1 }).limit(MAX_PROJECTS).toArray();
+      /** Which of them anyone besides the owner reads. */
+      const granted = new Set((await db.collection("aclentries").find({ resourceType: "project", resourceId: { $in: docs.map((doc) => doc._id) } }, { projection: { resourceId: 1 } }).toArray()).map((entry) => String(entry.resourceId)));
       return docs.map((doc) => {
-        const record = toRecord(doc);
+        const record = { ...toRecord(doc), shared: granted.has(String(doc._id)) };
         const access = record.userId === userId ? "owner" : shared.get(record.id) ? "editor" : "viewer";
         // The names of the owner's tracker projects are not for a member's chats: they read the open work with their own connectors.
         return { ...record, ...(access === "owner" ? {} : { trackerLinks: [] }), access };

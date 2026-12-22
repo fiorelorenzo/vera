@@ -49,6 +49,7 @@ import { decideGate } from "./approval-decisions.mjs";
 import { createMachineAsks } from "./machine-ask.mjs";
 import { typedSecrets } from "../../secrets/secret-schema.mjs";
 import { createMachineNotify } from "./machine-notify.mjs";
+import { deliverNotices } from "./notices.mjs";
 import { browserControl, profileForCdpPort } from "./handoff-control.mjs";
 import { createScreenRoute } from "./screen-route.mjs";
 import { createHandoffTools } from "./handoff-tools.mjs";
@@ -395,6 +396,7 @@ async function pollGatesOnce() {
   }
   stuckGates.prune(seen);
   await closeHandledGates(seen);
+  if (typeof gateBroker.dir === "function") await deliverNotices(gateBroker.dir(), ({ id, userId, text }) => pushToEveryDevice({ from: tenantPushTitle(), text, path: "/c/new", tag: `notice:${id}` }, userId ? { userId } : undefined)).catch((error) => log("notices not sent:", error.message));
 }
 
 // The store's own housekeeping (a gate nobody answered in two days is answered `expired`, one
