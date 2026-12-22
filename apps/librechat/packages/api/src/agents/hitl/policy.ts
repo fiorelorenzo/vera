@@ -1049,6 +1049,7 @@ export function toClientPendingAction(
     toolApprovalBindings: _toolApprovalBindings,
     toolApprovalAliases: _toolApprovalAliases,
     cardBinding: _cardBinding,
+    subagentTools: _subagentTools,
     ...clientSafe
   } = pendingAction;
   return clientSafe;

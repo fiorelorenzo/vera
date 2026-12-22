@@ -1,5 +1,9 @@
 # Files and images from tools
 
+## A tool's picture is kept as a preview
+
+A tool result's artifact is part of the graph state and is saved with every checkpoint. `packages/api/src/agents/toolMedia.ts` wraps the tool-execute handler `createRun` gives the SDK. The pictures of one result keep at most 112,000 characters of data URL in the state, all together: the SDK keeps a result's picture blocks within half of its cap for a tool result and replaces the rest with "omitted oversized atomic tool-content blocks", so they share that room and none is dropped. A picture that fits passes byte for byte, `workspace_view_image`'s output included; a larger one becomes a JPEG preview (longest side 1568 px at most; the quality goes down before the side drops under 1280 and 1024, since small text needs the pixels). The `imageAttachments` originals are dropped. The tool-end callback has already taken the full bytes by then, so the chat still shows and stores the original, and a call that needs the file reads it by `file_id` or workspace path. Six fetched pictures leave the saved state under 1 MB. A PDF sent as a `document` part (at most 240 KB, below) is unchanged.
+
 ## A tool's image stays in the model's view for the rest of the run
 
 The gap: on an Anthropic-like provider, the agents SDK folds a tool's artifact content (the image of an MCP

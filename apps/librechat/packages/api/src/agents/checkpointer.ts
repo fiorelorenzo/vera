@@ -301,6 +301,12 @@ export class LazyMongoSaver extends OwnedMongoSaver {
   private readonly warnBytes: number;
   /** Hard limit (bytes) past which a checkpoint is refused with {@link CheckpointTooLargeError}. */
   private readonly hardLimitBytes: number;
+  /**
+   * The first save this saver refused or failed. The SDK does not surface a subagent's failed save,
+   * so a pause over it would be asked and then resumed from an older step, running tools again.
+   * The host reads this before it asks (one saver is built per run).
+   */
+  saveFailure?: unknown;
 
   constructor(options: OwnedCheckpointSaverOptions & LazyCheckpointLimits);
   constructor(options: LazyMongoSaverOptions);
@@ -337,6 +343,31 @@ export class LazyMongoSaver extends OwnedMongoSaver {
   }
 
   override async putWrites(
+    config: RunnableConfig,
+    writes: PendingWrite[],
+    taskId: string,
+  ): Promise<void> {
+    return this.recordingFailure(() => this.persistWrites(config, writes, taskId));
+  }
+
+  override async put(
+    config: RunnableConfig,
+    checkpoint: Checkpoint,
+    metadata: CheckpointMetadata,
+  ): Promise<RunnableConfig> {
+    return this.recordingFailure(() => this.persistCheckpoint(config, checkpoint, metadata));
+  }
+
+  private async recordingFailure<T>(save: () => Promise<T>): Promise<T> {
+    try {
+      return await save();
+    } catch (error) {
+      this.saveFailure ??= error;
+      throw error;
+    }
+  }
+
+  private async persistWrites(
     config: RunnableConfig,
     writes: PendingWrite[],
     taskId: string,
@@ -395,13 +426,13 @@ export class LazyMongoSaver extends OwnedMongoSaver {
     }
   }
 
-  override async put(
+  private async persistCheckpoint(
     config: RunnableConfig,
     checkpoint: Checkpoint,
     metadata: CheckpointMetadata,
   ): Promise<RunnableConfig> {
     if (retainsEveryCheckpoint(config)) {
-      await this.assertCheckpointFitsDocument(config, checkpoint, metadata);
+      await this.assertCheckpointWithinLimit(config, checkpoint, metadata);
       const persisted = await super.put(toStorageCheckpointConfig(config), checkpoint, metadata);
       logger.debug(
         `[checkpointer] Persisted durable checkpoint for thread ${config.configurable?.thread_id ?? 'unknown'} (${checkpoint.id})`,
@@ -412,14 +443,14 @@ export class LazyMongoSaver extends OwnedMongoSaver {
       // Carries a resumable write (interrupt / real-channel delta anchor) — persist so resume
       // can read it, and remember the id briefly so any bookkeeping batch dispatched after
       // this `put` is forwarded rather than parked.
-      await this.assertCheckpointFitsDocument(config, checkpoint, metadata);
+      await this.assertCheckpointWithinLimit(config, checkpoint, metadata);
       sweepStale(this.persistedIds, (t) => t);
       this.persistedIds.set(checkpoint.id, Date.now());
       const persisted = await super.put(toStorageCheckpointConfig(config), checkpoint, metadata);
       logger.debug(
         `[checkpointer] Persisted durable checkpoint for thread ${config.configurable?.thread_id ?? 'unknown'} (${checkpoint.id})`,
       );
-      // `assertCheckpointFitsDocument` awaits a (potentially slow) serialization AFTER the
+      // `assertCheckpointWithinLimit` awaits a (potentially slow) serialization AFTER the
       // anchor was consumed above but BEFORE `persistedIds` was set — a bookkeeping-only
       // `putWrites` dispatched in that window sees neither marker and parks its batch. Flush
       // it now that the checkpoint is persisted; without this the marker is dropped and a
@@ -473,26 +504,17 @@ export class LazyMongoSaver extends OwnedMongoSaver {
   /**
    * Measure the checkpoint's serialized size on the persist path and act on it: `debug`-log it,
    * `warn` past {@link warnBytes}, and throw {@link CheckpointTooLargeError} past
-   * {@link hardLimitBytes} — BEFORE the write, so an oversize pause fails legibly rather than as a
-   * raw `BSONObjectTooLarge`. Serializes with the same `serde` the base `put` uses, so the measured
+   * {@link hardLimitBytes}, before the write. Serializes with the same `serde` the base `put` uses, so the measured
    * bytes match what would be stored. The extra serialization runs only when a checkpoint is
    * selected for durable retention: HITL pauses, subagents, and event-actor invocation heads.
    */
-  private async assertCheckpointFitsDocument(
+  protected async assertCheckpointWithinLimit(
     config: RunnableConfig,
     checkpoint: Checkpoint,
     metadata: CheckpointMetadata,
   ): Promise<void> {
-    // `MongoDBSaver.put` writes THREE size-bearing fields into the same
-    // `agent_checkpoints` document: the serialized `checkpoint`, the serialized
-    // `metadata`, AND `metadata_search` — the WHOLE raw `metadata` object stored a
-    // second time as a queryable BSON subdocument (`metadata_search: metadata`).
-    // So a large `metadata` (e.g. `metadata.writes` holding a big tool result) is
-    // counted twice on the wire. Measuring only checkpoint + serialized metadata
-    // let such a document pass the preflight while `metadata_search` pushed the
-    // actual BSON past 16 MB — the raw `BSONObjectTooLarge` this guard exists to
-    // prevent. Add the raw metadata's BSON size; the headroom now only has to
-    // cover ids and BSON framing.
+    // Three size-bearing values are stored: the serialized `checkpoint`, the serialized
+    // `metadata` and `metadata_search`, the raw metadata a second time as a queryable subdocument.
     const [, serializedCheckpoint] = await this.serde.dumpsTyped(checkpoint);
     const [, serializedMetadata] = await this.serde.dumpsTyped(metadata);
     const metadataSearchBytes = this.repository.measureMetadata(metadata);
@@ -505,13 +527,13 @@ export class LazyMongoSaver extends OwnedMongoSaver {
       // TTL reclaim it. Drop any parked bookkeeping so it doesn't linger in memory.
       this.bufferedBookkeeping.delete(checkpoint.id);
       logger.error(
-        `[checkpointer] Durable checkpoint for thread ${threadId ?? 'unknown'} is ${mb(bytes)} MB, over the ${mb(this.hardLimitBytes)} MB limit; refusing the write (a document past 16 MB cannot be stored in MongoDB).`,
+        `[checkpointer] Durable checkpoint for thread ${threadId ?? 'unknown'} is ${mb(bytes)} MB, over the ${mb(this.hardLimitBytes)} MB limit; refusing the write.`,
       );
       throw new CheckpointTooLargeError(bytes, this.hardLimitBytes, threadId);
     }
     if (bytes >= this.warnBytes) {
       logger.warn(
-        `[checkpointer] Durable checkpoint for thread ${threadId ?? 'unknown'} is ${mb(bytes)} MB, past the ${mb(this.warnBytes)} MB soft threshold (hard limit ${mb(this.hardLimitBytes)} MB) — approaching MongoDB's single-document ceiling.`,
+        `[checkpointer] Durable checkpoint for thread ${threadId ?? 'unknown'} is ${mb(bytes)} MB, past the ${mb(this.warnBytes)} MB soft threshold (hard limit ${mb(this.hardLimitBytes)} MB).`,
       );
       return;
     }

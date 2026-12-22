@@ -52,6 +52,7 @@ import { ALL_TOOLS_PIN, isOpenEnded, isOthersConnector, isPinnedPersonal } from 
 import { BROWSER_UA, headSession, headSessionFile } from "../tenant/head-session.mjs";
 import { toolsOf as listTools } from "../tenant/head-tools.mjs";
 import { liveServers } from "../tenant/assignment-tools.mjs";
+import { reportToolContracts } from "../tenant/tool-contracts.mjs";
 
 // The tenant this run syncs: `VERA_TENANT_DIR` (what `veractl sync` sets), else
 // `VERA_TENANT` under the tenants root. A second tenant is a second directory there, not a
@@ -393,8 +394,10 @@ async function ensureAvatar(agent, voice, headers, force) {
 const WRITE = process.argv.includes("--write");
 
 const synced = [];
+const promptTexts = [];
 for (const voice of ORDERED_VOICES) {
   const instructions = renderPrompt(tenant, voice.id, { tenantDir: TENANT_DIR });
+  promptTexts.push({ where: `prompt of ${voice.id}`, text: instructions });
   // The websearch server's `web_search` is offered only to a voice whose model cannot search the web itself.
   const mounted = offeredToolKeys(tenant, voice, LIFE.get(voice.id) ?? []);
   // The voice's own eager list intersected with what it actually mounts: a key the tenant
@@ -503,6 +506,17 @@ for (const voice of ORDERED_VOICES) {
       `${agent.subagents?.agent_ids?.length ? `, subagents -> ${agent.subagents.agent_ids.join(", ")}` : ""}`,
   );
 }
+
+// The skills and prompts that describe a tool as it no longer is, named and nothing else: the sync goes on (`tool-contracts.mjs`).
+reportToolContracts({
+  tools: COSTS,
+  servers: tenant.servers.map((s) => s.name),
+  prompts: promptTexts,
+  productDir: join(dirname(fileURLToPath(import.meta.url)), "..", "..", "skills"),
+  skillsDir: tenant.features.skills ? skillsDirFor(tenant, skillsHomeFor()) : null,
+  stateFile: join(dirname(CONFIG), "tool-contracts.json"),
+  write: WRITE,
+});
 
 if (RECORD) {
   writeFileSync(MEASUREMENTS_PATH, `${JSON.stringify(measuredNow, null, 2)}\n`);

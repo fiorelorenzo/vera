@@ -120,6 +120,28 @@ describe('activityModel: waiting on the person', () => {
     };
     expect(reduceActivity(IDLE_ACTIVITY, inputs)).toBe(IDLE_ACTIVITY);
   });
+
+  it('two handoffs are both held for the person, and the waiting state names the first', () => {
+    const feed: ActivityFeed = {
+      at: 0,
+      receivedAt: 0,
+      profiles: [
+        profile(null, { handoff: true, handoffBy: 'other' }),
+        { ...profile(null, { handoff: true, handoffBy: 'other' }), name: 'work' },
+      ],
+    };
+    const state = reduceActivity(IDLE_ACTIVITY, {
+      submitting: false,
+      parts: [],
+      failed: false,
+      pendingAction: null,
+      asks: [],
+      feed,
+      now: 0,
+    });
+    expect(state.handoffs).toEqual(['browser', 'work']);
+    expect(state.activity).toEqual({ kind: 'waiting', on: 'handoff', profile: 'browser' });
+  });
 });
 
 describe('activityModel: the feed', () => {

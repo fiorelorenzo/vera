@@ -7,6 +7,7 @@ import type {
   LCTool,
 } from '@librechat/agents';
 import { createDiscoveryRestore, MAX_SKILL_LOADED_TOOLS } from './discoveryRestore';
+import type { SubagentTools } from './discoveryRestore';
 
 const CREATE = 'create_drive_file_mcp_drive';
 const LIST = 'list_drive_items_mcp_drive';
@@ -246,7 +247,7 @@ describe('a deferred tool a loaded skill names', () => {
 
   describe('for a subagent', () => {
     /** A parent whose lazily resolved child `agent_child` gets a fresh registry of deferred tools at each resolution. */
-    function lazyChild() {
+    function lazyChild(loadedBefore?: SubagentTools) {
       const registries: LCToolRegistry[] = [];
       const parent = {
         agentId: 'agent_parent',
@@ -261,7 +262,7 @@ describe('a deferred tool a loaded skill names', () => {
           },
         ],
       } as unknown as AgentInputs;
-      const restore = createDiscoveryRestore([parent]);
+      const restore = createDiscoveryRestore([parent], loadedBefore);
       const resolve = (executionId: string) =>
         (
           parent.subagentConfigs![0] as unknown as {
@@ -292,13 +293,67 @@ describe('a deferred tool a loaded skill names', () => {
       await first.resolve('exec_pause');
       loadSkill(first.restore.wrap(skillHost(RUN)), first.inside('exec_pause'));
 
-      /** The resume builds the run again: a new restore, a new child registry, the same execution id. */
-      const resumed = lazyChild();
+      /** The resume builds the run again from what the pause stored: a new restore, a new child registry, the same execution id. */
+      const resumed = lazyChild(first.restore.loadedBySubagents());
       await resumed.resolve('exec_pause');
       await resumed.resolve('exec_other');
       expect(resumed.registries[0].get(RUN)?.defer_loading).toBe(false);
       expect(resumed.registries[0].get(WRITE)?.defer_loading).toBe(true);
       expect(resumed.registries[1].get(RUN)?.defer_loading).toBe(true);
     });
+  });
+});
+
+describe('what a subagent loaded, across an approval pause', () => {
+  const ancestry = { ancestry: [{ subagentRunId: 'run-child-1', subagentAgentId: 'agent_voice' }] };
+  const lazyParent = (registry: LCToolRegistry) => {
+    const config = {
+      type: 'voice',
+      resolveAgentInputs: async () =>
+        ({ agentId: 'agent_voice', toolRegistry: registry }) as unknown as AgentInputs,
+    };
+    return {
+      inputs: {
+        agentId: 'agent_parent',
+        subagentConfigs: [config],
+      } as unknown as AgentInputs,
+      config,
+    };
+  };
+  const resolve = (config: ReturnType<typeof lazyParent>['config']) =>
+    (
+      config.resolveAgentInputs as unknown as (context: { executionId: string }) => Promise<unknown>
+    )({ executionId: 'run-child-1' });
+
+  it('is loaded again in the child the resumed run builds, and nothing else is', async () => {
+    const first = setup();
+    const before = lazyParent(first.toolRegistry);
+    const restore = createDiscoveryRestore([before.inputs]);
+    await resolve(before.config);
+    const search: EventHandler = {
+      handle: (_event, data) => {
+        const request = data as unknown as ToolExecuteBatchRequest;
+        request.resolve([
+          {
+            toolCallId: 's1',
+            status: 'success',
+            content: 'found',
+            artifact: { tool_references: [{ tool_name: CREATE }] },
+          },
+        ]);
+      },
+    };
+    const { request } = batch([{ id: 's1', name: 'tool_search' }], []);
+    await run(restore.wrap(search), { ...request, executionContext: ancestry } as never);
+
+    /** The pause stores it as JSON, and the resumed run is built from scratch. */
+    const stored = JSON.parse(JSON.stringify(restore.loadedBySubagents()));
+    const second = setup();
+    const after = lazyParent(second.toolRegistry);
+    createDiscoveryRestore([after.inputs], stored);
+    await resolve(after.config);
+
+    expect(second.toolRegistry.get(CREATE)?.defer_loading).toBe(false);
+    expect(second.toolRegistry.get(LIST)?.defer_loading).toBe(true);
   });
 });
