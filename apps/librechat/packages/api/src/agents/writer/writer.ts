@@ -127,7 +127,9 @@ function apply(
 ): Record<string, unknown> | null {
   let next = args;
   for (const slot of slots) {
-    const text = Object.hasOwn(fields, slot.key) ? fields[slot.key] : slot.text;
+    const text = Object.prototype.hasOwnProperty.call(fields, slot.key)
+      ? fields[slot.key]
+      : slot.text;
     if (text !== slot.text) {
       next = slot.put(next, text);
     }
@@ -138,7 +140,8 @@ function apply(
 /** What of each slot the person already has: the text to keep, or nothing when it is new to them. */
 function seenText(text: string, texts: ConversationTexts): string | undefined {
   const wanted = sameAs(text);
-  const draft = texts.drafts.findLast((shown) => sameAs(shown) === wanted);
+  /** The latest of the drafts that read the same. */
+  const draft = [...texts.drafts].reverse().find((shown) => sameAs(shown) === wanted);
   if (draft !== undefined) {
     return draft;
   }
