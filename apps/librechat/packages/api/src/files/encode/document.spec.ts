@@ -431,6 +431,21 @@ describe('encodeAndFormatDocuments - fileConfig integration', () => {
         expect(result.files).toEqual([long, short]);
       },
     );
+
+    it('is not sent to the workspace when it is over what a workspace file can be', async () => {
+      const file = { ...createMockFile(40), file_id: 'huge', filename: 'atlas.pdf' };
+      mockedGetFileStream.mockResolvedValueOnce({ file, content: 'AAAA', metadata: file });
+      mockedValidatePdf.mockResolvedValueOnce({ isValid: false, overLimit: true, error: '40MB' });
+      const { documents } = await encodeAndFormatDocuments(
+        createMockRequest() as ServerRequest,
+        [file],
+        { provider: Providers.ANTHROPIC },
+        mockStrategyFunctions,
+      );
+      const { text } = documents[0] as { text: string };
+      expect(text).toContain('atlas.pdf');
+      expect(text).not.toContain('workspace_save_attachment');
+    });
   });
 
   describe('Bug reproduction scenarios', () => {
