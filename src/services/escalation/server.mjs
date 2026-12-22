@@ -205,6 +205,7 @@ const answerClaims = new Set();
 const deliverGate = createGateDelivery({
   push: pushToEveryDevice,
   from: tenantPushTitle,
+  fromMachine: (name) => tenantText().s.fromMachine(name),
   // A password request is announced under its gate: the profile it is about is the service's own fact (`secret-store.mjs`).
   askOf: (gate) => secretStore.byGate(gate.id),
   browserPanel: () => tenantFeature("browserPanel"),
@@ -570,6 +571,7 @@ const server = createServer(async (req, res) => {
     // A machine's question to its own person: no capability, the person is the one asked (`machine-ask.mjs`).
     "/head/ask/machine": [machineAsks.create, undefined],
     "/head/ask/machine/status": [machineAsks.read, undefined],
+    "/head/ask/machine/close": [machineAsks.close, undefined],
   };
   const [headRoute, headCapability] = headRoutes[req.url] ?? [];
   if (headRoute && req.method === "POST") {

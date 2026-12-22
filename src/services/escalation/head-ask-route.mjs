@@ -79,10 +79,12 @@ export function createHeadAsks({ tenant, secrets, listGates, getGate, resolveGat
         if (gate.kind !== "gate" || !(can.gate || gate.form?.ask)) continue;
         if (gate.status !== "pending" && !recent(Date.parse(gate.resolvedAt ?? ""))) continue;
         if (!mine(caller, gate.userId)) continue;
-        const status = gate.status === "pending" ? "pending" : String(gate.resolution ?? "").startsWith("expired") ? "expired" : "answered";
+        // A machine's question says it was closed by its flag, so a person's own words are never read as that.
+        const lapsed = gate.form?.ask ? Boolean(gate.closed) : String(gate.resolution ?? "").startsWith("expired");
+        const status = gate.status === "pending" ? "pending" : lapsed ? "expired" : "answered";
         asks.push({
           id: gate.id, kind: "gate", status, question: String(gate.question ?? "").slice(0, QUESTION_SHOWN), options: gate.options ?? [], profile: null,
-          createdAt: gate.createdAt, ...(leaseOf(gate) ? { lease: leaseOf(gate) } : {}),
+          createdAt: gate.createdAt, ...(leaseOf(gate) ? { lease: leaseOf(gate) } : {}), ...(gate.form?.ask?.name ? { from: String(gate.form.ask.name).slice(0, 60) } : {}),
         });
     }
     asks.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));

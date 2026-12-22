@@ -6,6 +6,7 @@ const tenantAccess = require('~/server/services/tenantAccess');
 const tenantEscalation = require('~/server/services/TenantEscalationClient');
 const { identityHeaders } = require('~/server/services/tenantIdentity');
 const machines = require('~/server/services/machines');
+const { withdrawAsks } = require('~/server/services/machineAsks');
 const {
   pairAddressLimiter,
   pairTicketLimiter,
@@ -291,6 +292,7 @@ router.post('/status', async (req, res, next) => {
     return undefined;
   }
   req.machine = found.machine;
+  req.personOfMachine = found.user;
   return next();
 });
 router.post('/status', jsonBody, bodyError, async (req, res) => {
@@ -299,6 +301,9 @@ router.post('/status', jsonBody, bodyError, async (req, res) => {
   }
   try {
     const saved = await machines.recordStatus(req.machine, req.body ?? {});
+    if (saved && req.body?.disconnected === true) {
+      await withdrawAsks(req.personOfMachine, req.machine.id);
+    }
     return saved ? send(res, 200, { ok: true }) : send(res, 400, { code: 'INVALID_STATUS' });
   } catch (error) {
     logger.error(`[machines] could not record a status: ${error.message}`);

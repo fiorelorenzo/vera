@@ -154,6 +154,7 @@ function readJsonOrDamaged(path) {
  * @property {string[]} options
  * @property {"pending"|"resolved"} status
  * @property {string|null} resolution
+ * @property {string} [closed] - `expired` when nobody answered and the service closed it; absent for a person's answer.
  * @property {string|null} resolvedAt
  * @property {string} createdAt
  *
@@ -199,6 +200,7 @@ export function createGateBroker({ dir = defaultGatesDir, now = Date.now } = {})
     createdAt: record.createdAt,
     status: answer ? "resolved" : "pending",
     resolution: answer?.resolution ?? null,
+    ...(answer?.closed ? { closed: answer.closed } : {}),
     resolvedAt: answer?.resolvedAt ?? null,
   });
 
@@ -298,13 +300,13 @@ export function createGateBroker({ dir = defaultGatesDir, now = Date.now } = {})
   }
 
   /** @type {GateBroker["resolve"]} */
-  async function resolve({ gateId, resolution } = {}) {
+  async function resolve({ gateId, resolution, closed = null } = {}) {
     checkId(gateId);
     if (typeof resolution !== "string" || !resolution.trim()) throw new Error("a resolution is the option chosen or the reply typed, not empty");
     if (resolution.length > MAX_RESOLUTION) throw new Error("the resolution is too long");
     const d = dir();
     if (!readJson(join(d, `${gateId}.json`))) throw new Error(`gate ${gateId} not found`);
-    const landed = writeExclusive(join(d, `${gateId}.resolved.json`), JSON.stringify({ resolution, resolvedAt: new Date(now()).toISOString() }));
+    const landed = writeExclusive(join(d, `${gateId}.resolved.json`), JSON.stringify({ resolution, resolvedAt: new Date(now()).toISOString(), ...(closed ? { closed } : {}) }));
     if (!landed) throw new AlreadyResolved(gateId);
     syncDir(d);
   }
@@ -330,7 +332,7 @@ export function createGateBroker({ dir = defaultGatesDir, now = Date.now } = {})
     for (const g of gates) {
       if (g.status === "pending" && t - Date.parse(g.createdAt) > pendingTtlMs) {
         try {
-          await resolve({ gateId: g.id, resolution: EXPIRED_RESOLUTION });
+          await resolve({ gateId: g.id, resolution: EXPIRED_RESOLUTION, closed: "expired" });
           expired += 1;
         } catch (e) {
           if (e.code !== "ALREADY_RESOLVED") throw e;

@@ -17,9 +17,11 @@ export const MAX_QUESTION = 2000;
 export const MAX_CONTEXT = 4000;
 export const MAX_OPTIONS = 12;
 export const MAX_OPTION = 200;
-/** Questions one machine may have waiting at once, so a loop cannot fill a person's phone. */
+/** Questions one machine may have waiting at once, and may send in an hour, so a loop cannot fill a person's phone. */
 export const MAX_PENDING = 10;
+export const MAX_PER_HOUR = 30;
 export const EXPIRED = "expired: nobody answered in time";
+export const WITHDRAWN = "expired: the machine that asked may no longer ask";
 
 const GATE_ID = /^gate-[0-9a-f-]{36}$/;
 const MACHINE_NAME = 60;
@@ -38,6 +40,8 @@ export function askArguments(payload) {
   return { args: { question: question.trim(), options: options.map((option) => option.trim()), context: context?.trim(), expiresMin } };
 }
 
+const HOUR_MS = 60 * 60 * 1000;
+
 /** Whether `gate` is a machine's question whose window has passed. */
 const overdue = (gate, at) => gate.status === "pending" && Date.parse(gate.form?.ask?.expiresAt ?? "") <= at;
 
@@ -48,9 +52,18 @@ const overdue = (gate, at) => gate.status === "pending" && Date.parse(gate.form?
  * @param {() => number} [deps.now]
  */
 export function createMachineAsks({ gates, tenant, now = Date.now }) {
-  async function expire(gate) {
+  /** The creation under way for each machine: its limits are counted and its question written one at a time. */
+  const queues = new Map();
+  function inTurn(machine, run) {
+    const next = (queues.get(machine) ?? Promise.resolve()).then(run, run);
+    queues.set(machine, next.catch(() => {}));
+    return next;
+  }
+
+  /** Closes a question nobody may answer any more. `closed` is what tells it from an answer, whatever its words. */
+  async function expire(gate, resolution = EXPIRED) {
     try {
-      await gates.resolve({ gateId: gate.id, resolution: EXPIRED });
+      await gates.resolve({ gateId: gate.id, resolution, closed: "expired" });
     } catch (e) {
       if (e.code !== "ALREADY_RESOLVED") throw e;
     }
@@ -70,21 +83,38 @@ export function createMachineAsks({ gates, tenant, now = Date.now }) {
     if (!caller.userId) return refuse(403, "forbidden", "this account has no user to ask");
     const checked = askArguments(payload);
     if (!checked.args) return refuse(400, "invalid", checked.reason);
-    const { question, options, context, expiresMin } = checked.args;
-    const { gates: pending } = await gates.list({ status: "pending", userId: caller.userId });
-    if (pending.filter((gate) => gate.form?.ask?.machine === payload.machine && !overdue(gate, now())).length >= MAX_PENDING) {
+    return inTurn(`${caller.userId}/${payload.machine}`, () => write(payload, caller, checked.args));
+  }
+
+  async function write(payload, caller, { question, options, context, expiresMin }) {
+    const { gates: all } = await gates.list({ userId: caller.userId });
+    const mine = all.filter((gate) => gate.form?.ask?.machine === payload.machine);
+    if (mine.filter((gate) => gate.status === "pending" && !overdue(gate, now())).length >= MAX_PENDING) {
       return refuse(429, "too-many", `this machine already has ${MAX_PENDING} questions waiting`);
     }
-    const from = line(payload.name, MACHINE_NAME) ? payload.name.trim() : payload.machine;
+    if (mine.filter((gate) => Date.parse(gate.createdAt) > now() - HOUR_MS).length >= MAX_PER_HOUR) {
+      return refuse(429, "too-many", `this machine has asked ${MAX_PER_HOUR} questions in the last hour`);
+    }
+    const name = line(payload.name, MACHINE_NAME) ? payload.name.trim() : payload.machine;
     const expiresAt = new Date(now() + Math.round(expiresMin * 60_000)).toISOString();
     const { gateId } = await gates.create({
       userId: caller.userId,
-      // The first paragraph is what the push shows, so the question leads and the machine's name closes.
-      question: [question, context, `(${from})`].filter(Boolean).join("\n\n"),
+      // The first paragraph is what the push shows. The machine's name is the head's to say (`form.ask.name`), never part of the text.
+      question: [question, context].filter(Boolean).join("\n\n"),
       options,
-      form: { ask: { machine: payload.machine, expiresAt } },
+      form: { ask: { machine: payload.machine, name, expiresAt } },
     });
     return ok({ id: gateId, deadline: expiresAt });
+  }
+
+  /** `{ machine }`: closes the machine's waiting questions, for a machine disconnected or whose questions were switched off. */
+  async function close(payload, caller) {
+    const { machine } = payload ?? {};
+    if (!machineRequester(machine) || !caller.userId) return refuse(400, "invalid", "x-vera-machine is not a machine id");
+    const { gates: pending } = await gates.list({ status: "pending", userId: caller.userId });
+    const open = pending.filter((gate) => gate.form?.ask?.machine === machine);
+    for (const gate of open) await expire(gate, WITHDRAWN);
+    return ok({ closed: open.length });
   }
 
   /** `{ machine, id }`: where the question stands. Another machine's or person's question is one that does not exist. */
@@ -97,10 +127,9 @@ export function createMachineAsks({ gates, tenant, now = Date.now }) {
       await expire(gate);
       [gate] = (await gates.list({ gateId: id })).gates;
     }
-    const expired = gate.status !== "pending" && String(gate.resolution).startsWith("expired");
-    const status = gate.status === "pending" ? "pending" : expired ? "expired" : "answered";
+    const status = gate.status === "pending" ? "pending" : gate.closed ? "expired" : "answered";
     return ok({ status, answer: status === "answered" ? gate.resolution : null, deadline: gate.form.ask.expiresAt, now: new Date(now()).toISOString() });
   }
 
-  return { create, read, expireDue };
+  return { create, read, close, expireDue };
 }

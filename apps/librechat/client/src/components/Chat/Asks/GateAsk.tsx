@@ -193,6 +193,12 @@ export default function GateAsk({ ask, onAnswer, onDone, takeFocus = false }: Ga
         }
       />
 
+      {ask.from ? (
+        <p className="text-text-secondary mt-2 text-xs font-semibold" data-testid="ask-gate-from">
+          {localize('com_ui_ask_gate_from', { 0: ask.from })}
+        </p>
+      ) : null}
+
       {lease ? (
         <CardFacts facts={leaseRows} testId="ask-lease" />
       ) : (

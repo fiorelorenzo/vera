@@ -187,6 +187,16 @@ async function machineAskStatus(user, { machine, id }) {
   }
 }
 
+/** Closes the waiting questions of a machine that may no longer ask. */
+async function machineAskClose(user, machine) {
+  try {
+    return await post(user, '/head/ask/machine/close', { machine });
+  } catch (error) {
+    logger.error('[TenantEscalationClient] /head/ask/machine/close failed', error);
+    throw error;
+  }
+}
+
 /** Whether the caller's own handoff is open on `profile`: `{ status, body: { ok, open, heldBy, deadline } }`. */
 async function screenStatus(user, { profile }) {
   try {
@@ -258,6 +268,7 @@ module.exports = {
   machineHandoff,
   machineAsk,
   machineAskStatus,
+  machineAskClose,
   screenStatus,
   screenDone,
   screenFit,
