@@ -32,6 +32,7 @@ const {
   getChatProjectTurnFailure,
   resolveConversationAnchor,
   getAgentStartupTelemetry,
+  markTurnStartup,
   acceptAgentStartupTelemetry,
   isSteerPreemptSupported,
   buildRecoveredSteerPayload,
@@ -2063,6 +2064,7 @@ const ResumableAgentController = async (req, res, next, initializeClient, addTit
       requestBody: mcpRequestBody,
     });
     startupTelemetry?.mark('client_initialized');
+    markTurnStartup(req, 'initialized'); // TENANT-ONLY
     client = result.client;
     const normalizedMCPRequestBody = createMCPRuntimeRequestBody({
       messageId: mcpRequestBody.messageId,

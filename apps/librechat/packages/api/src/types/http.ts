@@ -43,6 +43,8 @@ export type ServerRequest = Request<unknown, unknown, RequestBody> & {
   config?: AppConfig;
   /** Server-captured generation start time used to anchor dynamic prompt variables. */
   turnStartedAt?: number;
+  /** TENANT-ONLY: how long each step before the first model call took (`turnTiming.ts`). */
+  turnStartup?: Record<string, number>;
   /** Server-captured original conversation creation timestamp. */
   conversationCreatedAt?: string;
   /** Conversation read by request middleware (`null` = looked up, absent), reused by the
