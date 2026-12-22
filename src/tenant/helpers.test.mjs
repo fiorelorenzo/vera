@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { helperParent, helperTools, withHelpers } from "./helpers.mjs";
+import { helperParent, helperTools, withHelpers, withoutHelpers } from "./helpers.mjs";
 import { voiceSharing } from "./voice-sharing.mjs";
 
 const voice = (id, extra = {}) => ({ id, label: id, description: id, model: "p/big", servers: [], deny: {}, keep: {}, eager: [], ...extra });
@@ -78,3 +78,16 @@ test("a server the tenant file classifies keeps its own reads over the catalog's
   const own = tenant({ servers: [strict], voices: [voice("ops", { servers: ["tracker"] })] });
   assert.equal(withHelpers(own), own);
 });
+
+test("a helper that came out with no tool leaves no delegation and no prompt line behind", () => {
+  const expanded = withHelpers(tenant());
+  const [chat, ops] = withoutHelpers(expanded, new Set(["ops-reading"])).voices;
+  assert.deepEqual(ops.helpers, ["browser"]);
+  assert.deepEqual(ops.subagents.childVoices, ["ops-browser"]);
+  assert.equal(chat.id, "chat");
+  const bare = withoutHelpers(expanded, new Set(["ops-reading", "ops-browser"]));
+  assert.deepEqual(bare.voices.map((v) => v.id), ["chat", "ops"]);
+  assert.equal(bare.voices[1].subagents, undefined);
+  assert.equal(bare.voices[1].helpers, undefined);
+});
+

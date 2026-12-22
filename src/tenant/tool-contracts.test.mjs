@@ -83,7 +83,7 @@ test("the report names prompts and shared skills, only counts a person's own, an
     writeFileSync(join(root, dir, name, "SKILL.md"), `---\nname: ${name}\ndescription: x\nmetadata:\n  voices: [chat]\n---\n\n\`CallSiteAPI { nothing }\`\n`);
   };
   skill("product/head", "ours");
-  skill("skills/people/k1/skills", "private-matter");
+  skill("skills/people/person-key-1/skills", "private-matter");
   const stateFile = join(root, "tool-contracts.json");
   writeFileSync(stateFile, '{"tools": {"trunc');
   const run = (extra = {}) => {
@@ -94,9 +94,9 @@ test("the report names prompts and shared skills, only counts a person's own, an
   const said = run();
   assert.match(said, /product skill head\/ours, line 8: describes CallSiteAPI/);
   assert.match(said, /2 line\(s\) of people's own library skills/);
-  assert.doesNotMatch(said, /private-matter|k1/);
+  assert.doesNotMatch(said, /private-matter|person-key-1/);
   assert.equal(JSON.parse(readFileSync(stateFile, "utf8")).problems.filter((p) => p.where.includes("private-matter")).length, 2);
-  symlinkSync(join(root, "nowhere"), join(root, "skills", "people", "k1", "skills", "dangling"));
+  symlinkSync(join(root, "nowhere"), join(root, "skills", "people", "person-key-1", "skills", "dangling"));
   assert.match(run(), /were not checked against the tools|2 line\(s\)/);
   assert.doesNotThrow(() => run({ stateFile: join(root, "no", "such", "dir.json") }));
 });

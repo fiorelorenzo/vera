@@ -1176,7 +1176,7 @@ describe("a machine's profile", () => {
 
   it("refuses an unknown service, and another person's machine", async () => {
     const { machineId } = await connected();
-    expect((await services(ADA, machineId, { services: { models: false } })).status).toBe(400);
+    expect((await services(ADA, machineId, { services: { kitchen: false } })).status).toBe(400);
     expect((await services(SAM, machineId, { services: { secrets: false } })).status).toBe(404);
   });
 

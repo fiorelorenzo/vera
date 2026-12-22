@@ -288,6 +288,20 @@ export const AskUserQuestionToolDefinition: AskUserQuestionToolDefinitionShape =
  * from the top on the resume pass, and sibling tools in the same batch re-execute —
  * which is why the description forbids parallel calls.
  */
+type ToolRunConfig = { toolCall?: { id?: string }; configurable?: Record<string, unknown> };
+
+/** What the ask and present tools answer where nothing can wait for the person. */
+export const CANNOT_STOP =
+  'This run cannot stop to ask the person. Put the choice in words in your result.';
+
+/**
+ * Whether a call runs in a background subagent. The SDK gives such a child a saver of its own that dies with it, so a pause there
+ * would not wait for anyone: it would end the task with an error and lose its work. The SDK marks the run of a background task
+ * with this in its id.
+ */
+export const isBackgroundTask = (config?: { configurable?: Record<string, unknown> }): boolean =>
+  String(config?.configurable?.run_id ?? '').includes(':subagent-task:');
+
 export function createAskUserQuestionTool(
   validationErrorsByToolCallId?: Map<string, ToolInputValidationError>,
 ): DynamicStructuredTool<typeof askUserQuestionToolSchema> {
@@ -295,7 +309,10 @@ export function createAskUserQuestionTool(
    * rolling deploy can still rerun checkpointed legacy `{ question, ... }`
    * arguments through this schema and consume its retained `{ answer }` resume. */
   const legacyAskTool = tool(
-    async (input, config?: { toolCall?: { id?: string } }) => {
+    async (input, config?: ToolRunConfig) => {
+      if (isBackgroundTask(config)) {
+        return CANNOT_STOP;
+      }
       const resolution = askUserQuestion(input, { toolCallId: config?.toolCall?.id });
       return JSON.stringify(resolution);
     },
@@ -306,7 +323,10 @@ export function createAskUserQuestionTool(
     },
   );
   const askTool = tool(
-    async (input: AskUserQuestionToolInput, config?: { toolCall?: { id?: string } }) => {
+    async (input: AskUserQuestionToolInput, config?: ToolRunConfig) => {
+      if (isBackgroundTask(config)) {
+        return CANNOT_STOP;
+      }
       const resolution = askUserQuestions(input, { toolCallId: config?.toolCall?.id });
       return JSON.stringify(resolution);
     },

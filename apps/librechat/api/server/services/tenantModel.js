@@ -472,10 +472,24 @@ async function resolveTurnModel({
       model: result.agent.model,
     };
   }
-  return { agent: result.agent, note: result.note, origin: result.origin, applied, persist };
+  /** The voice's own model chosen by name applies nothing, and is a choice all the same. */
+  const own = refOfAgent(storedAgent);
+  const keptOwn =
+    applied == null &&
+    [turnRef, conversationRef, projectRef].some((ref) => ref?.split('#')[0] === own);
+  return {
+    agent: result.agent,
+    note: result.note,
+    origin: result.origin,
+    applied,
+    keptOwn,
+    persist,
+  };
 }
 
 module.exports = {
+  EFFORT_KEYS,
+  effortModels,
   resolveTurnModel,
   resolveRef,
   refOfAgent,
@@ -488,4 +502,5 @@ module.exports = {
   withoutModelOverride,
   parametersFor,
   languageOf,
+  speaksAnthropic,
 };

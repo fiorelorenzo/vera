@@ -2092,9 +2092,7 @@ function anyAgentHasCodeEnv(agents: RunAgent[]): boolean {
  * Whether a single agent's tool surface includes the `ask_user_question` tool, in any
  * of the three places a tool can live on a `RunAgent`: loaded instances (`tools`), the
  * schema-only registry (`toolRegistry`), or serialized definitions (`toolDefinitions`).
- * Checked against TOP-LEVEL agents only (not subagents — the tool is stripped from
- * child configs in `buildAgentInput`, since a child graph executing outside the parent
- * run's stream cannot pause the parent).
+ * Checked against TOP-LEVEL agents only: a subagent keeps the tool only under one of them that has it (`childrenMayAsk`).
  *
  * Exported for AgentClient's pre-turn orphan-checkpoint prune gate: the prune must
  * fire whenever THIS turn may attach a checkpointer, which since the ask tool is no
@@ -2444,6 +2442,7 @@ export async function createRun({
   activityPhase,
   eventActorCheckpointing = false,
   hitlCapable = false,
+  subagentsMayAsk = true,
   resolvedToolApprovalHooks,
   toolApprovalStorage,
   reviewedToolApprovals,
@@ -2606,6 +2605,11 @@ export async function createRun({
    */
   hitlCapable?: boolean;
   /**
+   * Whether a subagent keeps the ask and present tools: false where this run cannot wait for the person (a scheduled run with
+   * no shared store to hold the pause). A subagent's pause is the parent's, so `hitlCapable` still gates it too.
+   */
+  subagentsMayAsk?: boolean;
+  /**
    * Request-scoped approval hooks already resolved by the scheduled-run admission guard.
    * Reuse them here so a context-aware factory is evaluated exactly once for the run.
    */
@@ -2700,6 +2704,11 @@ export async function createRun({
 
   /** Admin kill switch for the ask tool — see {@link isAskUserQuestionAdminDisabled}. */
   const askToolAdminDisabled = isAskUserQuestionAdminDisabled(appConfig);
+  /**
+   * A subagent asks only under a voice that may itself: the pause is the run's, so the run must carry the checkpointer the voice's
+   * own tool attaches, and a voice told never to stop (`asks: false`) is not stopped through one it delegates to.
+   */
+  const childrenMayAsk = subagentsMayAsk && agents.some(agentRequestsAskUserQuestion);
 
   /** Resolves `{{LIBRECHAT_AGENT_ID}}`; derived once so subagent steps share the turn's id. */
   const safePrimaryAgent = createSafeAgent(agents[0]);
@@ -2937,13 +2946,15 @@ export async function createRun({
      * tool therefore never rides the schema-only `toolDefinitions`/`toolRegistry`
      * surfaces: on every path it is REMOVED from them (clone-before-mutate,
      * matching the registry-clone discipline above), and on the one path where it
-     * can actually work — an HITL-capable caller's top-level agent, with the admin
+     * can actually work — an HITL-capable caller, with the admin
      * filter allowing it — a real instance is supplied via `graphTools`, the SDK's
      * in-graph direct-tool seam (bound to the model, executed inside the task
      * frame; requires `@librechat/agents` > 3.2.57, older versions ignore the
      * field). Everywhere else (OpenAI-compatible + Responses controllers with no
-     * resume surface, subagent child graphs that compile without a checkpointer,
-     * admin-disabled) it is stripped fail-closed with no replacement.
+     * resume surface, a child of a run that cannot wait, admin-disabled) it is
+     * stripped fail-closed with no replacement. A child's interrupt is the parent's
+     * pause (its checkpoints are saved, docs/head/approvals.md), and the SDK takes
+     * the ask tool off a background child, which has nobody to stop.
      */
     let tools = agent.tools;
     let graphTools: GenericTool[] | undefined;
@@ -2966,7 +2977,7 @@ export async function createRun({
         toolRegistry = new Map(toolRegistry);
         toolRegistry.delete(ASK_USER_QUESTION_TOOL_NAME);
       }
-      if (hitlCapable && !isSubagent && !askToolAdminDisabled) {
+      if (hitlCapable && (!isSubagent || childrenMayAsk) && !askToolAdminDisabled) {
         graphTools = [
           createAskUserQuestionTool(toolInputValidationErrors) as unknown as GenericTool,
           createPresentTool(heldToolNames, toolInputValidationErrors) as unknown as GenericTool,
@@ -3367,7 +3378,7 @@ export async function createRun({
    * body, which needs only a durable checkpointer — NOT the tool-approval policy
    * (`humanInTheLoop`/hooks stay off unless approval is separately enabled; verified
    * end-to-end in `api/.../agents/__tests__/askUserQuestion.e2e.spec.js`). Top-level
-   * check only: subagent copies of the tool are stripped in `buildAgentInput`. Gated on
+   * check only: a subagent has the tool only under a top-level agent that does (`childrenMayAsk`). Gated on
    * `hitlCapable` like approval, and the tool itself was stripped from non-HITL callers
    * above, so a checkpointer here always has a resume surface. The LazyMongoSaver only
    * persists when a run actually pauses, so attaching it is near-zero overhead.

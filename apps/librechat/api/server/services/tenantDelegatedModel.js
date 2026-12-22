@@ -231,4 +231,6 @@ module.exports = {
   delegatedVoicesOf,
   createDelegatedModelHandler,
   titleModelFor,
+  onModel,
+  planServes,
 };
