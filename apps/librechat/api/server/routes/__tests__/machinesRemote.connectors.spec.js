@@ -114,6 +114,11 @@ jest.mock('~/models', () => ({
   findPluginAuthsByKeys: jest.fn(),
 }));
 
+const {
+  withTenantCall,
+  resolveTenantPlaceholders,
+  setTenantPlaceholderResolver,
+} = require('@librechat/api');
 const machinesRemote = require('../machinesRemote');
 
 const SETTINGS_KEY = `settings-${'k'.repeat(24)}`;
@@ -460,6 +465,25 @@ describe('POST /connectors/<name>/mcp', () => {
         user: expect.objectContaining({ id: 'user-ada' }),
       }),
     );
+  });
+
+  it('makes the call as the machine it is relayed for, down to the headers the connection asks for', async () => {
+    const seen = [];
+    setTenantPlaceholderResolver((value, _user, context) => {
+      seen.push(context);
+      return value;
+    });
+    mockCallTool.mockImplementation(async ({ resultObserver }) => {
+      // As `MCPManager.callTool` does: its own context, for an agent there is none of here.
+      withTenantCall({}, () => resolveTenantPlaceholders('{{VERA_IDENTITY:projects}}'));
+      resultObserver({ content: [], isError: false });
+    });
+    try {
+      await rpc('linear-homebase', call(7, 'tools/call', { name: 'list_issues' })).expect(200);
+      expect(seen).toEqual([{ machineId: expect.any(String) }]);
+    } finally {
+      setTenantPlaceholderResolver(undefined);
+    }
   });
 
   it('keeps a tool error an error of the tool, and never says what a failing server said', async () => {

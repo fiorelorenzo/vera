@@ -24,6 +24,8 @@ export type TenantCallContext = {
   agentId?: string;
   /** The project of the chat that makes the call, resolved by the head (`projects/context.ts`). */
   projectId?: string;
+  /** The paired machine the call is relayed for (`machineConnectors.js`), which has no agent of the head. */
+  machineId?: string;
   /** How long the identity signed for this resolution lives, when the call that holds it needs longer than the default minute (the browser guard's file tools, which upload after a fetch that can take minutes). */
   identityTtlSec?: number;
 };
@@ -42,9 +44,10 @@ export type TenantPlaceholderResolver = (
  */
 const callContext = new AsyncLocalStorage<TenantCallContext>();
 
-/** Runs `fn` as the call of `context`'s agent: every tenant placeholder resolved inside it, headers included, is for that agent. */
+/** Runs `fn` as the call of `context`'s agent: every tenant placeholder resolved inside it, headers included, is for that agent. A call relayed for a machine stays that machine's further in. */
 export function withTenantCall<T>(context: TenantCallContext, fn: () => T): T {
-  return callContext.run(context, fn);
+  const machineId = context.machineId ?? callContext.getStore()?.machineId;
+  return callContext.run(machineId == null ? context : { ...context, machineId }, fn);
 }
 
 /** One tenant placeholder, whichever kind. Non-global so `test` stays stateless. */

@@ -283,3 +283,20 @@ test("a client voice keeps its own project's pages, is refused another's, and ch
   assert.equal((await history("brief.md"))[0].author, "ada@example.com");
   assert.deepEqual((await rest(ADA, "GET", `/v1/projects/${PROJECT}/proposals`)).body.proposals, []);
 });
+
+test("a paired machine's agent works on all of its person's projects, under the machine's name, and nobody else's", async (t) => {
+  const { tool, rest, identity, ADA } = await service(t);
+  const machine = identity("uAda", "ada@example.com", { machine: "homebase-2" });
+  const { projects } = JSON.parse((await tool(machine, "list_projects")).text);
+  assert.ok(projects.some((project) => project.id === PROJECT));
+  assert.ok(!JSON.parse((await tool(identity("uGrace", "grace@example.com", { machine: "attic" }), "list_projects")).text).projects.some((project) => project.id === PROJECT));
+
+  const note = JSON.parse((await tool(machine, "add_project_note", { project: PROJECT, title: "Build", content: "Green." })).text);
+  const [change] = (await rest(ADA, "GET", `/v1/projects/${PROJECT}/history?path=${encodeURIComponent(note.path)}`)).body.changes;
+  assert.deepEqual([change.actor, change.author], ["machine", "homebase-2 for ada@example.com"]);
+
+  await tool(machine, "propose_brief_change", { project: PROJECT, content: "x", reason: "y" });
+  const [waiting] = (await rest(ADA, "GET", `/v1/projects/${PROJECT}/proposals`)).body.proposals;
+  assert.equal((await rest(machine, "POST", `/v1/projects/${PROJECT}/proposals/${waiting.id}`, { accept: true })).status, 403);
+  assert.equal((await tool(ADA, "list_projects")).isError, true, "neither a voice nor a machine");
+});

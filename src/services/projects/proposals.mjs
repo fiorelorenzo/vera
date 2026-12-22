@@ -18,9 +18,9 @@ export function createProposals({ root, now = () => new Date() }) {
   }
   return {
     list,
-    /** `{ path, content, base, reason, actor }`; the newest waiting proposal for a page replaces that voice's earlier one. */
+    /** `{ path, content, base, reason, actor }`; the newest waiting proposal for a page replaces the earlier one of the same voice or machine. */
     add(id, proposal) {
-      const kept = list(id).filter((entry) => !(entry.path === proposal.path && entry.actor.voice === proposal.actor.voice));
+      const kept = list(id).filter((entry) => !(entry.path === proposal.path && entry.actor.voice === proposal.actor.voice && entry.actor.machine === proposal.actor.machine));
       if (kept.length >= MAX_PENDING) throw new ProjectError("too_large", `${MAX_PENDING} proposals are already waiting for this project: the person decides those first`);
       const entry = { id: randomBytes(8).toString("hex"), at: now().toISOString(), ...proposal };
       save(id, [...kept, entry]);

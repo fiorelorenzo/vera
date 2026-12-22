@@ -5,7 +5,7 @@
  * `x-vera-identity` so they know whose call it is. Byte for byte what `src/secrets/identity.mjs` signs and
  * verifies (a spec cross-checks the two):
  *
- *   v1.<base64url JSON {uid, email, iat, exp, aud?, voice?, project?}>.<base64url HMAC-SHA256(key, "v1." + the claims part)>
+ *   v1.<base64url JSON {uid, email, iat, exp, aud?, voice?, project?, machine?}>.<base64url HMAC-SHA256(key, "v1." + the claims part)>
  *
  * The key is `VERA_IDENTITY_KEY` (secrets.env). Without it nothing is signed and the caller must not send the
  * call: a host service refuses an unidentified one anyway. A user id is only ever taken
@@ -28,6 +28,8 @@ const VOICE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const VOICE_AUDIENCES = new Set(['workspace', 'projects']);
 /** The audience whose calls also name the project of the chat that makes them. */
 const PROJECT_AUDIENCES = new Set(['projects']);
+/** The audience a paired machine's agent reaches with no voice: the value names the machine instead. */
+const MACHINE_AUDIENCES = new Set(['projects']);
 const PROJECT = /^[0-9a-f]{24}$/;
 
 const b64 = (value) => Buffer.from(value).toString('base64url');
@@ -55,11 +57,19 @@ function personOf(user) {
  * The signed value for `user`, for the service named `aud`; null when there is no key or the session has no usable
  * id and email.
  * @param {{ id?: string, _id?: unknown, email?: string } | null | undefined} user
- * @param {{ aud?: string, voice?: string, project?: string, now?: number, ttlSec?: number, key?: string | null }} [opts] `now` in milliseconds; `voice`: the voice the call goes through, signed as the `voice` claim (a malformed one signs nothing); `project`: the project of the chat that makes it
+ * @param {{ aud?: string, voice?: string, project?: string, machine?: string, now?: number, ttlSec?: number, key?: string | null }} [opts] `now` in milliseconds; `voice`: the voice the call goes through, signed as the `voice` claim (a malformed one signs nothing); `project`: the project of the chat that makes it
  */
 function signIdentity(
   user,
-  { aud, voice, project, now = Date.now(), ttlSec = DEFAULT_TTL_SEC, key = identityKey() } = {},
+  {
+    aud,
+    voice,
+    project,
+    machine,
+    now = Date.now(),
+    ttlSec = DEFAULT_TTL_SEC,
+    key = identityKey(),
+  } = {},
 ) {
   const person = personOf(user);
   if (!person || !key || ttlSec < 1 || ttlSec > MAX_TTL_SEC) {
@@ -71,6 +81,9 @@ function signIdentity(
   if (project !== undefined && (typeof project !== 'string' || !PROJECT.test(project))) {
     return null;
   }
+  if (machine !== undefined && (typeof machine !== 'string' || !VOICE.test(machine))) {
+    return null;
+  }
   const iat = Math.floor(now / 1000);
   const claims = {
     uid: person.uid,
@@ -80,6 +93,7 @@ function signIdentity(
     ...(aud ? { aud: String(aud) } : {}),
     ...(voice ? { voice } : {}),
     ...(project ? { project } : {}),
+    ...(machine ? { machine } : {}),
   };
   const body = `${VERSION}.${b64(JSON.stringify(claims))}`;
   return `${body}.${b64(createHmac('sha256', key).update(body).digest())}`;
@@ -110,7 +124,7 @@ function voiceOfAgent(agentId, env = process.env) {
  * head, never read from a tool argument); an agent that is no voice gets none, and the service refuses the call.
  */
 function fillIdentity(text, user, opts = {}) {
-  const { agentId, projectId, ...rest } = opts;
+  const { agentId, projectId, machineId, ...rest } = opts;
   return String(text).replace(IDENTITY_PLACEHOLDER, (_m, aud) => {
     const voice = VOICE_AUDIENCES.has(aud) ? voiceOfAgent(agentId) : undefined;
     const project =
@@ -121,6 +135,7 @@ function fillIdentity(text, user, opts = {}) {
         aud,
         ...(voice ? { voice } : {}),
         ...(project ? { project } : {}),
+        ...(machineId && MACHINE_AUDIENCES.has(aud) ? { machine: machineId } : {}),
       }) ?? ''
     );
   });

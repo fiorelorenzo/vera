@@ -39,7 +39,7 @@ export type ProjectProposal = {
   path: string;
   content: string;
   reason: string;
-  actor: { voice?: string; chat?: string };
+  actor: { voice?: string; machine?: string; chat?: string };
 };
 
 const KEY = 'tenantProjectPages';
