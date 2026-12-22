@@ -7,6 +7,7 @@ import { healToolApprovalPolicy, isHITLEnabled, matchesToolApprovalPatterns } fr
 import { buildToolApprovalHooks, resolvedToolApprovalHooksCanMatch } from './hooks';
 import { isStatefulCodeEnvironmentToolName } from './byom';
 import { hasAskCallRules, hasReadCallRules } from './readCalls';
+import { toolWatchAsks } from './watch';
 import { getSafeErrorMetadata } from '~/utils/errors';
 
 /** Default for `toolApproval.allowAlwaysMaxTools`: remembered tools per conversation. */
@@ -68,7 +69,11 @@ export function isToolAllowAlwaysEligible(
     return false;
   }
   // Whether such a call asks depends on its arguments, so remembering the tool would let every call of it through.
-  if (hasReadCallRules(policy, toolName) || hasAskCallRules(policy, toolName)) {
+  if (
+    hasReadCallRules(policy, toolName) ||
+    hasAskCallRules(policy, toolName) ||
+    toolWatchAsks(policy, toolName)
+  ) {
     return false;
   }
   return (

@@ -107,7 +107,7 @@ export function createRunTools({ store, board, handoff, tracker, questions, stri
     async card(claim) {
       const card = board.holds(claim);
       if (!card) return gone;
-      return { ok: true, say: JSON.stringify(await tracker(card.installation).describeCard(card.id)) };
+      return { ok: true, say: JSON.stringify({ ...(await tracker(card.installation).describeCard(card.id)), ...card.words }) };
     },
 
     async link(claim, input) {

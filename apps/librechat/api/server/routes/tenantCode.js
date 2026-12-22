@@ -9,7 +9,7 @@ const { logger } = require('@librechat/data-schemas');
 const { requireJwtAuth } = require('~/server/middleware');
 
 const TIMEOUT_MS = 10_000;
-const CARD = /^[A-Za-z0-9._-]{1,80}$/;
+const CARD = /^[A-Za-z0-9._#-]{1,80}$/;
 
 const router = express.Router();
 router.use((_req, res, next) => {

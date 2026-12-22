@@ -15,6 +15,7 @@ import { buildToolApprovalHooks } from './hooks';
 import { createAskCallsHook, createReadCallsHook } from './readCalls';
 import { WRITER_HOOK_TIMEOUT_MS } from '../writer/writer';
 import { PRESENT_TOOL_NAME } from './present';
+import { createToolWatchHook } from './watch';
 import { EDIT_FILE_TOOL_NAME } from '../tools';
 import { normalizeEditArgs } from '../edits';
 
@@ -178,6 +179,11 @@ export function buildHITLRunWiring(
   if ((policy.askCalls?.length ?? 0) > 0) {
     const guardedTools = policy.askCalls?.map((rule) => rule.tool) ?? [];
     onPreToolUse(createAskCallsHook(() => activePolicy, guardedTools));
+  }
+
+  // A tool of a watched connector that nobody has looked at asks (`watch.ts`).
+  if (policy.watch) {
+    onPreToolUse(createToolWatchHook(() => activePolicy));
   }
 
   const toolCatalog = toolHolders != null ? createRunToolCatalog(toolHolders) : undefined;

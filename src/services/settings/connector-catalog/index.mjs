@@ -146,7 +146,8 @@ function sameServer(entry, server) {
     if (!isObject(server.transport) || server.transport.kind !== "streamable-http" || server.transport.url !== entry.url || Object.keys(server.transport).length !== 2) return false;
     if (!sameAuth(entry.auth, server.auth)) return false;
   }
-  return sameTools(server, entry.readTools);
+  // A connector added from an entry that listed other read tools then is still that entry's.
+  return [entry.readTools, ...(entry.formerReadTools ?? [])].some((readTools) => sameTools(server, readTools));
 }
 
 const SERVER_TITLE = /^[\p{L}\p{N}][\p{L}\p{N}\p{M}'\u2019 -]*$/u;

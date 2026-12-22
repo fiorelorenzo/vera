@@ -243,7 +243,7 @@ describe('the pause a waiting surface is', () => {
     const checked = checkPresented(asked, held);
     expect(checked.wait).toBe(true);
     expect(presentAsQuestions(checked).questions[0].options).toEqual([
-      { label: 'OK', value: '_send' },
+      { label: 'Send', value: '_send' },
     ]);
   });
 

@@ -54,6 +54,8 @@ import { BROWSER_UA, headSession, headSessionFile } from "../tenant/head-session
 import { toolsOf as listTools } from "../tenant/head-tools.mjs";
 import { liveServers } from "../tenant/assignment-tools.mjs";
 import { reportToolContracts } from "../tenant/tool-contracts.mjs";
+import { respelled, toolWords } from "../shared/tool-pattern.mjs";
+import { isWatchedServer, needsLooking, observe, readWatch, summaryOf, updateWatch } from "../shared/tool-watch.mjs";
 
 // The tenant this run syncs: `VERA_TENANT_DIR` (what `veractl sync` sets), else
 // `VERA_TENANT` under the tenants root. A second tenant is a second directory there, not a
@@ -197,7 +199,7 @@ const toolsOf = (server, headers) => listTools(server, { base: BASE, headers });
 // server (memory's allowlist shape is the one exception to every other server's denylist
 // shape); when more than one voice mounts a server, they must agree on its allow/deny list,
 // which today is always true since no server is shared.
-async function resolveLife(headers, costs) {
+async function resolveLife(headers, costs, listed) {
   const life = new Map(tenant.voices.map((v) => [v.id, []]));
   for (const server of liveServers(tenant)) {
     const owners = tenant.voices.filter((v) => v.servers.includes(server.name));
@@ -230,6 +232,7 @@ async function resolveLife(headers, costs) {
     let tools;
     try {
       tools = await toolsOf(server.name, headers);
+      listed[server.name] = tools.map((name) => ({ name, readOnly: costs[`${name}_mcp_${server.name}`]?.readOnly }));
     } catch (err) {
       if (!isOpenEnded(server, keepOwners, denyOwners)) throw err;
       // A connector each person signs in to, added from Settings: the sync account has not signed in to it, so its tools cannot
@@ -251,10 +254,12 @@ async function resolveLife(headers, costs) {
       kept = tools.filter((t) => keepList.includes(keyOf(t)));
       deniedCount = tools.length - kept.length;
     } else {
-      const stale = denyList.filter((d) => !tools.includes(d));
+      // A tool a voice may not have stays away from it when its maker writes the name another way.
+      const denied = (tool) => denyList.some((d) => d === tool || toolWords(d) === toolWords(tool));
+      const stale = denyList.filter((d) => !tools.some((tool) => d === tool || toolWords(d) === toolWords(tool)));
       if (stale.length) console.warn(`warning: ${server.name} no longer exposes ${stale.join(", ")} (the denylist entry may be a rename), check before trusting it`);
-      kept = tools.filter((t) => !denyList.includes(t));
-      deniedCount = denyList.length - stale.length;
+      kept = tools.filter((t) => !denied(t));
+      deniedCount = tools.length - kept.length;
     }
     const expect = MEASURED[server.name];
     if (expect == null) {
@@ -348,7 +353,9 @@ const H = {
 const { tools: COSTS, unreachable } = await collectSchemas();
 for (const u of unreachable) console.warn(`warning: ${u.server} schemas unreadable (${u.reason}); its eager tools are priced from the tenant's tool-costs.json`);
 
-LIFE = await resolveLife(H, COSTS);
+// What each server lists now, whole: the rules of the tenant file are compared with it (`shared/tool-watch.mjs`).
+const LISTED = {};
+LIFE = await resolveLife(H, COSTS, LISTED);
 // A helper that came out with no tool (all its voice could read is behind each person's own sign-in) is not made; one made before is deleted below.
 tenant = withoutHelpers(
   tenant,
@@ -417,6 +424,11 @@ for (const voice of inSyncOrder()) {
   // A helper loads all it has, when that fits under its ceiling: a search for its own few tools would be a wasted step.
   const all = voice.helperOf ? estimateSet(mounted, COSTS, TOOL_COSTS, {}) : null;
   const eager = all && all.unmeasured.length === 0 && all.total <= voice.ceiling ? mounted : mounted.filter((t) => voice.eager.includes(t) || autoEager.includes(t));
+  // A tool the tenant file loads whose maker now writes the name another way (`list_issues`, `ListIssues`) stays loaded, where the voice has room for it.
+  for (const key of respelled(voice.eager, mounted, eager)) {
+    const { total, unmeasured } = estimateSet([...eager, key], COSTS, TOOL_COSTS);
+    if (unmeasured.length === 0 && total <= voice.ceiling) eager.push(key);
+  }
   // A voice that spawns children: their ids are read from `synced`, which this loop
   // has already filled in by the time it reaches a parent, since `inSyncOrder` guarantees
   // children come first. Resolved BEFORE pricing, not after, because whether the spawn tool
@@ -549,6 +561,16 @@ for (const [id, agentId] of Object.entries(helperAgents)) {
   delete helperAgents[id];
   delete rememberedAgents[id];
   console.log(`deleted the helper ${id} (${agentId})`);
+}
+
+// Rules that stopped matching and tools nobody sorted: named here, written for the head (which asks for them) only by a sync that writes.
+const stateDir = dirname(CONFIG);
+const before = readWatch(stateDir);
+const watch = WRITE
+  ? updateWatch({ stateDir, tenant, listed: LISTED })
+  : { servers: Object.fromEntries(liveServers(tenant).filter((s) => isWatchedServer(s) && LISTED[s.name]).map((s) => [s.name, observe(before.servers[s.name], s, tenant.voices, LISTED[s.name])])) };
+for (const [name, entry] of Object.entries(watch.servers)) {
+  if (needsLooking(entry)) console.warn(`warning: ${name}: ${summaryOf(entry)}`);
 }
 
 // The skills and prompts that describe a tool as it no longer is, named and nothing else: the sync goes on (`tool-contracts.mjs`).

@@ -24,17 +24,16 @@ next visible thing. Written in the workspace's own language.
 
 ## Writing one
 
-- `save_status_update` with `type: "project"`, the project id in a key called `project`, and
-  `health`. Omitting `type` fails on `type: is required`; `projectId` fails on `project is
-  required when creating a project status update`.
+- `CreateProjectUpdate` with `projectId`, `body` and `health`. It is visible at once; there is
+  no unpublished draft from this call.
 - Whoever merges the last open card writes the closing update, because a worktree agent never
   sees the other cards merge. List the project's cards neither Done nor Canceled (with
-  `includeArchived: true`); nothing left means yours was the last. A project that still has
+  `archiveMode: "all"`); nothing left means yours was the last. A project that still has
   open cards gets no update from that run.
 - Claims in an update come from the cards, the PRs and a command, never from a title. A card
   closed by a merge is not proof that a deploy ran: check the tag, the run or the URL.
 - Linear's issue queries leave out archived cards, and a Done card archives days after it
-  closes. Count with `includeArchived: true`, or a finished project reads as one with no
+  closes. Count with `archiveMode: "all"`, or a finished project reads as one with no
   cards and an update says so.
 - A project that is not Completed although every card is Done or Canceled and each milestone
   has cards is stale: complete it, or write an update whose body starts with `Held open:` and

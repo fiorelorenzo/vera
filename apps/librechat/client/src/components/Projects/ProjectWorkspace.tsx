@@ -140,8 +140,10 @@ export default function ProjectWorkspace() {
    *  (no RAG service) does not overwrite the split used when it is present. */
   const direction = useDocumentDirection();
   const reversed = direction === 'rtl';
+  /** With the pages the left side is what is read, so its split is its own, never the one kept for the head without them. */
+  const workspaceId = pagesOn ? 'project-pages' : 'project-workspace';
   const workspaceLayout = useDefaultLayout({
-    id: 'project-workspace-layout',
+    id: `${workspaceId}-layout`,
     panelIds: reversed ? WORKSPACE_PANEL_IDS_RTL : WORKSPACE_PANEL_IDS,
     storage: localStorage,
   });
@@ -665,8 +667,9 @@ export default function ProjectWorkspace() {
         </div>
       ) : (
         <ResizablePanelGroup
+          key={workspaceId}
           orientation="horizontal"
-          id="project-workspace"
+          id={workspaceId}
           defaultLayout={workspaceLayout.defaultLayout}
           onLayoutChanged={workspaceLayout.onLayoutChanged}
           resizeTargetMinimumSize={RESIZE_TARGET_SIZE}

@@ -24,6 +24,9 @@ export interface SurfaceContextValue {
   pictures: SurfacePictures | undefined;
   /** A prefix for the ids and input names of this surface, unique on the page. */
   idPrefix: string;
+  /** The sites whose pictures the person asked to see in this card. */
+  shownSites: ReadonlySet<string>;
+  showSite: (host: string) => void;
   /** Nothing can be changed or pressed any more: the card was decided. */
   locked: boolean;
   /** The key of the button that was pressed, and whether its answer is still on its way. */

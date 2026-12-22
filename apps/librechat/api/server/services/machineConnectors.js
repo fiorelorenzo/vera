@@ -19,7 +19,7 @@
  * coding agent's own permission prompt confirms what it is about to do.
  */
 const { logger, getTenantId } = require('@librechat/data-schemas');
-const { getAppConfigOptionsFromUser, withTenantCall } = require('@librechat/api');
+const { getAppConfigOptionsFromUser, withTenantCall, toolWords } = require('@librechat/api');
 const { getAppConfig } = require('~/server/services/Config');
 const { getMCPSetupData } = require('~/server/services/MCP');
 const { fetchAgain } = require('~/server/services/relayPipe');
@@ -70,13 +70,14 @@ function settingsTarget() {
 /**
  * Whether a tool of the connector is held by at least one voice of the person that mounts it: the rule of `holdsTool` in
  * `src/services/settings/machine-connectors.mjs` (a voice's allowlist for the server, which names tool keys `<tool>_mcp_<server>`, wins over its
- * denylist, which names bare tool names). A spec holds the two to the same vectors.
+ * denylist, which names bare tool names and also covers the same words written another way). A spec holds the two to the same vectors.
  */
 function holdsTool(entry, tool) {
+  const words = toolWords(tool);
   return entry.voices.some((voice) =>
     Array.isArray(voice.keep)
       ? voice.keep.includes(`${tool}_mcp_${entry.name}`) || voice.keep.includes(tool)
-      : !(voice.deny ?? []).includes(tool),
+      : !(voice.deny ?? []).some((denied) => denied === tool || toolWords(denied) === words),
   );
 }
 

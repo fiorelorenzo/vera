@@ -65,6 +65,10 @@ export function createOwnedBlobFileDeleter({
 }
 
 export function extractAzureBlobPath(filepath: string, containerName: string): string {
+  /* TENANT-ONLY: a private container's file is recorded as a path of the head, `/<blob path>` (`Azure/tenantPrivate.js`). */
+  if (filepath.startsWith('/') && !filepath.startsWith('//')) {
+    return filepath.split('?')[0].slice(1).split('/').map(decodeURIComponent).join('/');
+  }
   const segments = new URL(filepath).pathname.split('/').filter(Boolean);
   const containerIndex = segments.indexOf(containerName);
   if (containerIndex < 0 || containerIndex === segments.length - 1) {

@@ -221,6 +221,8 @@ export function createUserMethods(
     userId: string,
     environment: StatefulCodeEnvironment,
   ) => Promise<IUser | null>;
+  addUserPictureSite: (userId: string, site: string) => Promise<IUser | null>;
+  removeUserPictureSite: (userId: string, site: string) => Promise<IUser | null>;
 } {
   /**
    * Normalizes email fields in search criteria to lowercase and trimmed.
@@ -1016,6 +1018,28 @@ export function createUserMethods(
     return updated;
   }
 
+  /** TENANT-ONLY: the sites a person keeps always shown in cards. */
+  async function changePictureSites(
+    userId: string,
+    change: Record<string, unknown>,
+  ): Promise<IUser | null> {
+    const User = mongoose.models.User;
+    const updated = await User.findByIdAndUpdate(userId, change, {
+      new: true,
+      runValidators: true,
+    }).lean<IUser>();
+    if (updated) {
+      await invalidateAuthUserDocCache(userId);
+    }
+    return updated;
+  }
+
+  const addUserPictureSite = (userId: string, site: string): Promise<IUser | null> =>
+    changePictureSites(userId, { $addToSet: { 'personalization.pictureSites': site } });
+
+  const removeUserPictureSite = (userId: string, site: string): Promise<IUser | null> =>
+    changePictureSites(userId, { $pull: { 'personalization.pictureSites': site } });
+
   /**
    * Search for users by word prefix of name, email, or username (see `buildUserSearchFilter`)
    * @param searchPattern - The pattern to search for
@@ -1211,6 +1235,8 @@ export function createUserMethods(
     updateUserPlugins,
     toggleUserMemories,
     updateUserStatefulCodeEnvironment,
+    addUserPictureSite,
+    removeUserPictureSite,
   };
 }
 

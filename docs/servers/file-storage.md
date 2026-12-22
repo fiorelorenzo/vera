@@ -1,4 +1,4 @@
-# File storage: what the head does with S3
+# File storage: S3 and Azure Blob
 
 Where the head keeps the files of its people (uploads, pictures, avatars, what a tool hands back), what happens when that is an S3 bucket instead of the host, and the `storage.files` block of `tenant.yaml` that moves them. The findings come from the spike LOR-1482 and the block was built on them (LOR-1483); a sentence below that says "measured" names a request that was made.
 
@@ -61,7 +61,7 @@ What the table does not say in a cell:
 3. **The link is a bearer URL, so it is short and it is made only where the person has been checked.** A presigned link outlives a revoked share or a person removed after it was made, for as long as it lives, and no check of the head can take it back. Two things follow:
    - The default life is **10 minutes** (`urlExpirySeconds`, 300 to 604800). A new link is made on every read, so the life only has to cover the time between the read and the browser fetching the picture, and a picture the browser has fetched stays in its cache (measured: an already open tab kept its pictures past the 120 s). Under an instance or pod role the credentials only ever shorten it further (measured: a link signed for an hour stopped at the 900 s of its credentials). A tenant that wants a longer life, for a tab left open on a slow link, raises it and takes the longer window with it.
    - The fork re-signs only on the routes that read **the requester's own messages**, and refuses a person whose access ended, a person who is not signed in, and any file whose key does not carry the requester's user id (`<kind>/<user id>/<name>`, whatever the kind). A shared chat is not one of them: its files are streamed by the head through the share route (and `?direct=true`, which upstream answers with a redirect to a signed link, is not honoured there with the tenant layer active: `share.js`), so a revoked share, or an owner who lost access or the right to share, answers "not found" before anything is read and never gets a link. The specs: `share.spec.js` (`?direct=true` is streamed), `tenantFileLinks.spec.js` (an ended person, a file of someone else, no signed-in person, the layer inactive), `messages-file-links.spec.js` (the routes, an ended person) and `share.spec.js` (a revoked share and a shared chat's files get no link).
-4. A voice's avatar stays on the host (`fileStrategies.avatar: local`, not a choice): it is a brand asset the tenant owns and not a person's file, and its path is written into the static `librechat.yaml`. A person's own avatar follows the rest.
+4. A voice's avatar stays on the host (`fileStrategies.avatar: local`, not a choice): it is a brand asset the tenant owns and not a person's file, and its path is written into the static `librechat.yaml`. So does every other avatar a person uploads.
 5. The head gets `fileStrategy: s3` as well as `fileStrategies`, or a person's avatar is never re-signed (table, user avatar).
 6. A document needs nothing more: it is opened through the head, and a shared chat's files already stream through the head.
 
@@ -96,6 +96,39 @@ Changing the block is an operator's edit of the tenant file and a `veractl up` (
 What `types` does not reach: some places read the strategy `kind` itself and not the per-kind one, so with `kind: s3` they go to the bucket even when `types` keeps their kind on the host: the code interpreter's outputs and `convertImage` (Vera runs no code interpreter: `interface.runCode` is off), a non-agent upload (`processFileUpload`), the assistants' picture lookup, and the avatar a company sign-in brings from the provider (it is stored in the bucket and re-signed by `GET /api/user`; an avatar a person uploads, and a voice's, stay on the host). The head's guard in `UserController.js` re-signs only a link, never a host path, so a person's host avatar is left as it is.
 
 What stays on the host whichever kind is chosen: `/app/uploads` is still the place every upload is written to first (`multer.js`, `uploads/temp/<user>`), so the volume stays; a voice's avatar; the workspace's files, artifacts, Mongo and Hindsight are not file strategy; and **`veractl backup` copies `images` and `uploads` and not the bucket**, so a restore brings the records back and not the objects. The bucket's own versioning or replication is the operator's backup, and a restored database pointing at a bucket that lost objects shows broken files.
+
+### Moving the files an installation already has
+
+Each file record keeps the source it was saved with, so setting `storage.files` moves nothing: the old files are still read from the disk. After `veractl up` has put the bucket in place:
+
+```sh
+./deploy/install/install.sh files migrate --dry-run   # how many would move
+./deploy/install/install.sh files migrate
+```
+
+The command runs inside the head (`config/tenant-files-migrate.js`). For each file, skill file and shared-link copy of a file still on the host whose kind now goes to the bucket it writes the object under the key the head itself would use (`images/<user id>/<name>`, `uploads/<user id>/<name>`), compares the size the bucket reports with the file's, rewrites the copies of the path that messages and shared links carry, then the record. A file that fails is listed and left as it was; the command can be run again after it stops, and it removes nothing from the disk. Kinds that `types` keeps on the host stay, and so do avatars. The copy on the disk stays, and deleting a moved file in the chat deletes the bucket object only. Keep the folders until a run reports no failure and the files open in the chat, in your skills and in your shared links; after a backup you may then remove the copies from `<data>/uploads` and `<data>/images`, except the avatars in `images`.
+
+## Azure Blob
+
+```yaml
+storage:
+  files:
+    kind: azure-blob
+    account: acmefiles          # reached with the machine's Managed Identity
+    container: files            # optional, `files` unless set
+    # connectionString: FILES_AZURE_CONNECTION_STRING   # instead of `account`: a name in the tenant's `credentials:` map
+    types: { image: local }     # optional, as with a bucket
+```
+
+The container is private, always. Upstream stores a blob's own URL, which only a public container answers, so a private one showed broken pictures. The head records each file under a path of its own instead, `/images/<user id>/<name>` or `/uploads/<user id>/<name>`, and reads it from the container itself: a picture or an avatar by `/images/…`, behind the same check of who is asking as a file on the host (the table above), and a document by the download route. No link is signed, so nothing expires or outlives a revoked access, a picture in an old chat renders, and Managed Identity needs no delegation key. The bytes go through the head, which is the price against a bucket, whose pictures the browser fetches from the store.
+
+What a render writes: `librechat.yaml` gets `fileStrategy: azure_blob` and `fileStrategies` (a voice's avatar stays `local`), `librechat.env` gets `AZURE_STORAGE_PUBLIC_ACCESS=false`, `AZURE_CONTAINER_NAME` and, with `account`, `AZURE_STORAGE_ACCOUNT_NAME`; with `connectionString` the value is in `secrets.env` as `AZURE_STORAGE_CONNECTION_STRING`. The identity needs the role **Storage Blob Data Contributor** on the account or the container; the head creates the container private when it is missing.
+
+`veractl backup` does not carry what is in the container, and a restore says so: the account's redundancy and soft delete are the operator's backup. `files migrate` moves to a bucket only: an installation that switches to Azure keeps reading its old files from the disk, and only new ones go to the container. A tenant that already used Azure through a `librechat.yaml` of its own with a public container keeps the URLs it recorded, which the head still reads for a download.
+
+Proven against Azurite, a local double of Blob Storage, with public access off: a picture uploaded through the head's Azure strategy answered 200 with its bytes through `/images`, a document came back through the download stream, and an unsigned request to the blob and to the container's listing answered 403. Not proven: a real account, Managed Identity, and a browser.
+
+A merge of upstream must keep the `TENANT-ONLY` lines here too: `Files/Azure/tenantPrivate.js` and its spec, the private branches of `Files/Azure/crud.js`, the middleware in `routes/static.js`, the head path in `packages/api/src/storage/ownedBlobDelete.ts` and the relative base in `packages/api/src/skills/reservation.ts`.
 
 ## The bucket and its policy
 

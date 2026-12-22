@@ -296,6 +296,7 @@ for (const viewport of VIEWPORTS) {
         /* The copy the first visit kept holds the stock config, and would be drawn before this head's answer. */
         await dropBootCopy(page);
         await page.goto(NEW_CHAT_PATH);
+        await expect(page.getByTestId('boot-screen')).toHaveCount(0, { timeout: 30000 });
         await expect(page.getByRole('textbox', { name: 'Message input' })).toBeVisible();
         await sendMessage(page, 'E2E_REPLY:first paint');
         await expect(page).toHaveURL(/\/c\/(?!new)[\w-]+$/);

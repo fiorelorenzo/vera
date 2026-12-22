@@ -17,6 +17,7 @@ import { leaveNotice } from "../escalation/notices.mjs";
 import { artifactExists } from "./artifacts.mjs";
 import { createGitHub } from "./github.mjs";
 import { createGitHubApp } from "./github-app.mjs";
+import { createGitHubIssues } from "./github-issues.mjs";
 import { serveCode } from "./http.mjs";
 import { readCodeKey } from "./key.mjs";
 import { appOf, credentialReader } from "./linear-app.mjs";
@@ -33,7 +34,11 @@ const stateDir = process.env.VERA_STATE_DIR ?? join(homedir(), ".local", "state"
 const log = (event) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...event })}\n`);
 if (!process.env.VERA_TENANT_DIR) throw new Error("code: VERA_TENANT_DIR is not set");
 const tenant = loadTenant(process.env.VERA_TENANT_DIR);
-const trackers = new Map(tenant.code.installations.map((installation) => [installation.id, appOf(tenant, installation, stateDir).tracker]));
+const trackerOf = (installation) =>
+  installation.tracker === "github"
+    ? createGitHubIssues({ delegators: installation.delegators.map(({ login }) => login), app: createGitHubApp({ appId: installation.app.appId, privateKey: credentialReader(tenant, installation.app.privateKey) }) })
+    : appOf(tenant, installation, stateDir).tracker;
+const trackers = new Map(tenant.code.installations.map((installation) => [installation.id, trackerOf(installation)]));
 const webhookSecrets = new Map(tenant.code.installations.map(({ id, app }) => [id, credentialReader(tenant, app.webhookSecret)]));
 const githubs = new Map(tenant.code.projects.map(({ id, credential }) => [id, createGitHub({ token: credentialReader(tenant, credential) })]));
 // What runs work GitHub with: never one of the credentials above.

@@ -25,6 +25,7 @@ import { GalleryContext, useSurface } from './context';
 import { ActionButton } from './layout';
 import SurfaceImage from './SurfaceImage';
 import DriveDetails from './DriveDetails';
+import LinkedText from './addresses';
 import { Children, Node } from './Node';
 import { useInput } from './inputs';
 import { useLocalize } from '~/hooks';
@@ -57,7 +58,9 @@ function FactList({ facts }: { facts: Fact[] }): ReactNode {
       {facts.map((fact, index) => (
         <div key={index} className="contents">
           <dt className="text-text-secondary">{fact.label}</dt>
-          <dd className="text-text-primary [overflow-wrap:anywhere]">{fact.value}</dd>
+          <dd className="text-text-primary [overflow-wrap:anywhere]">
+            <LinkedText text={fact.value} />
+          </dd>
         </div>
       ))}
     </dl>
@@ -118,11 +121,11 @@ export function ObjectPreview({ component, scope }: NodeProps): ReactNode {
         id={titleId}
         className="text-text-primary block text-sm font-semibold [overflow-wrap:anywhere]"
       >
-        {title}
+        <LinkedText text={title} />
       </span>
       {subtitle !== '' && (
         <span className="text-text-secondary block text-xs [overflow-wrap:anywhere]">
-          {subtitle}
+          <LinkedText text={subtitle} />
         </span>
       )}
     </span>
@@ -358,7 +361,7 @@ export function Table({ component, scope }: NodeProps): ReactNode {
                     column.align === 'end' && 'text-end tabular-nums',
                   )}
                 >
-                  {resolveText(row?.[column.key], data)}
+                  <LinkedText text={resolveText(row?.[column.key], data)} />
                 </td>
               ))}
             </tr>

@@ -12,6 +12,7 @@
 //   /artifacts/<slug>                        an artifact
 //   /settings?area=features                  the installation's check (what stopped working, and when it works again)
 //   /memory?view=maintenance                 the Memory page's Maintenance tab (the weekly digest of open questions and automatic changes)
+//   /settings?area=connectors                the connectors, when one's maker changed its tools
 //   /settings?area=usage                     the Spend table of the Models and accounts area (a usage-limit alert to an administrator)
 //
 // The service worker (`apps/librechat/client/sw/tenant-push.js`) opens or focuses an app window on the path and
@@ -58,6 +59,9 @@ export const usagePath = () => "/settings?area=usage";
 
 /** The path an installation-check push opens: the Features area of Settings, which shows the check's last result. */
 export const healthPath = () => "/settings?area=features";
+
+/** The path a push about a connector's changed tools opens: the Connectors area, where they are looked at. */
+export const connectorsPath = () => "/settings?area=connectors";
 
 /** The path the weekly memory digest opens: the Maintenance tab of the Memory page. */
 export const memoryMaintenancePath = () => "/memory?view=maintenance";

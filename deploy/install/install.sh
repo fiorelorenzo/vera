@@ -7,6 +7,7 @@
 #   ./install.sh [--root <dir>] restore <archive> [--passphrase-file <f> | --key-file <f>] [--force]
 #   ./install.sh [--root <dir>] coding-data [list | remove [--export <file.tar.gz> | --no-export] [--yes]]   (what the coding work of earlier releases left on disk, and its removal after an export)
 #   ./install.sh --registry <prefix> --release <version> [installer options]                       (a release: images pinned by digest)
+#   ./install.sh [--root <dir>] files migrate [--dry-run]                                           (move the files on this disk into the bucket of storage.files, docs/servers/file-storage.md)
 #   ./install.sh [--root <dir>] version [--check]                                                    (what runs, and the newest release)
 #   ./install.sh [--root <dir>] update [--to <version>] [--dry-run]                                  (no downtime, goes back by itself when its own check fails)
 #   ./install.sh [--root <dir>] rollback [--allow-downtime]                                          (back to the release the last update replaced)
@@ -66,7 +67,7 @@ done
 # `backup`, `restore`, `coding-data`, `version`, `update` and `rollback` run the same container as the installer, with the same mounts, and the command of that name instead of `install`.
 SUB="install"
 case "${1:-}" in
-  backup|restore|coding-data|version|update|rollback) SUB="$1"; shift ;;
+  backup|restore|coding-data|files|version|update|rollback) SUB="$1"; shift ;;
 esac
 [ -z "$RELEASE" ] || [ "$SUB" = "install" ] || die "--release is for an installation (an update names its release with --to)"
 [ -z "$RELEASE" ] || [ -z "$SOURCE" ] || die "--release and --source name two different sources of the images"
@@ -110,7 +111,7 @@ RUNNER_REF=""
 RUNNER_CHROME_REF=""
 INSTALL_ENV="$ROOT/admin/.config/vera/install.env"
 case "$SUB" in
-  version|update|rollback|coding-data)
+  version|update|rollback|coding-data|files)
     # An installation that exists runs these in its own services image (`veractl update` pulls the release's images itself, with the login the installer kept).
     [ -f "$INSTALL_ENV" ] || die "$SUB: no installation under $ROOT (no $INSTALL_ENV)"
     SERVICES_IMAGE="$(sed -n 's/^VERA_SERVICES_IMAGE=//p' "$INSTALL_ENV" | tail -n 1)"

@@ -87,6 +87,11 @@ export function createDelivery({ store, board, projects, github, gate, questions
       // Merged by an earlier life of this step, or by a person: the commit that was merged is the one to deliver.
       const merged = pull.merged ? pull.mergeSha : await api.merge(delivery.repo, delivery.number, delivery.sha, project.delivery.method);
       record(key, (stored) => (stored.merged = merged));
+      // Where a merge moves no card by itself (an issue of GitHub), the service closes it.
+      store.update((state) => {
+        const card = state.cards[key];
+        if (tracker(card.installation)?.closesOnMerge) add(state, { key: `${key}/${card.run}/close`, installation: card.installation, card: card.id, kind: "state" }, now());
+      });
       return strings.merged(delivery.url);
     },
     async branch({ delivery, api }, name) {

@@ -1,10 +1,12 @@
-// How a delegated card reaches Vera Code (docs/servers/code.md, "Delegation"): Linear's webhook. A delivery is checked, written down and
+// How a delegated card reaches Vera Code (docs/servers/code.md, "Delegation"): a tracker's webhook, Linear's here and GitHub's in `github-intake.mjs`. A delivery is checked, written down and
 // answered before anything is done with it; what it asks is then done from that record, so a restart loses none. What Linear sends, and when,
 // is measured in docs/servers/linear-agent-sessions.md.
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { GITHUB_WEBHOOK_PATH, githubEventOf, signsGitHub } from "./github-intake.mjs";
 import { add } from "./outbox.mjs";
 
 export const WEBHOOK_PATH = "/hooks/linear";
+export const WEBHOOK_PATHS = [WEBHOOK_PATH, GITHUB_WEBHOOK_PATH];
 export const MAX_BODY_BYTES = 1024 * 1024;
 const MAX_AGE_MS = 60_000;
 /** Linear sends a delivery again for some hours, with the same id. */
@@ -53,14 +55,18 @@ function eventOf(body) {
  *   `tracker` gives an installation's adapter, `secretOf` its webhook signing secret, `flush` sends what was just written for the tracker.
  */
 export function createLinearIntake({ store, board, tracker, secretOf, installations, projects, owner, strings, flush, now = Date.now, log = () => {} }) {
-  const signedBy = (raw, header) => {
+  const isGitHub = (installation) => installation.tracker === "github";
+
+  const signedBy = (raw, header, github) => {
     const signature = Buffer.from(String(header ?? ""), "hex");
-    return installations.find(({ id }) => {
+    return installations.find((installation) => {
+      const { id } = installation;
+      if (isGitHub(installation) !== github) return false;
       try {
         const secret = secretOf(id);
         // Anybody can sign with an empty key.
         if (!secret) throw new Error("it is empty");
-        return signs(secret, raw, signature);
+        return github ? signsGitHub(secret, raw, header) : signs(secret, raw, signature);
       } catch (error) {
         log({ level: "warn", msg: "webhook secret not read", installation: id, error: error.message });
         return false;
@@ -69,14 +75,19 @@ export function createLinearIntake({ store, board, tracker, secretOf, installati
   };
 
   /** The person of this installation a tracker account is, when they may start work. */
-  const personOf = ({ delegators }, email) => {
+  const personOf = (installation, email) => {
+    const { delegators } = installation;
+    // Nobody knows the owner's login, so GitHub has no default: the list says who.
+    if (isGitHub(installation)) return delegators?.find((each) => each.login.toLowerCase() === email?.toLowerCase())?.person.toLowerCase() ?? null;
     const allowed = delegators?.length ? delegators : [{ email: owner }];
     const found = allowed.find((each) => each.email.toLowerCase() === email?.toLowerCase());
     return found ? (found.person ?? found.email).toLowerCase() : null;
   };
 
   const projectOf = (installation, team) => {
-    const own = projects.filter((project) => project.installation === installation);
+    const own = projects.filter((project) => project.installation === installation.id);
+    // An issue's project is the one that works its repository.
+    if (isGitHub(installation)) return own.find((project) => project.repos.some(({ repo }) => repo.toLowerCase() === team.toLowerCase()));
     return own.find((project) => project.team === team) ?? own.find((project) => !project.team);
   };
 
@@ -97,6 +108,7 @@ export function createLinearIntake({ store, board, tracker, secretOf, installati
     if (!installation) return;
     if (event.type === "teams") return board.cancelTeams(installation.id, event.teamIds);
     const { cardId } = event;
+    const says = isGitHub(installation) ? { ...strings, ...strings.github } : strings;
     const key = `${installation.id}:${cardId}`;
     /** One activity in a session, once for each `name`. It goes ahead of what else waits to be written: Linear shows a session with none as lost. */
     const say = (sessionId, type, body, name) => store.update((state) => add(state, { key: `${key}/session/${sessionId}/${name}`, installation: installation.id, card: cardId, kind: "activity", sessionId, content: { type, body }, urgent: true }, now()));
@@ -111,9 +123,18 @@ export function createLinearIntake({ store, board, tracker, secretOf, installati
 
     if (event.type === "stop") {
       const delivering = board.cancel(key) === "delivering";
-      return say(event.sessionId, "response", delivering ? strings.delivering : strings.stopped, event.id);
+      return say(event.sessionId, "response", delivering ? says.delivering : says.stopped, event.id);
     }
-    if (event.type === "reply") return say(event.sessionId, kindIn(event.sessionId), strings.reply, event.id);
+    // A transferred issue is another one now: nothing is said where it was.
+    if (event.type === "gone") return board.cancel(key);
+    if (event.type === "edited") {
+      const held = store.state.cards[key];
+      if (!held || held.state === "done") return;
+      if (personOf(installation, event.email)) return board.reword(key, event.words);
+      if (board.cancel(key) === "cancelled") say(cardId, "response", says.edited, event.id);
+      return;
+    }
+    if (event.type === "reply") return say(event.sessionId, kindIn(event.sessionId), says.reply, event.id);
 
     const linear = tracker(installation.id);
     // The card as it is now decides, not what an event said of it a moment or an hour ago.
@@ -121,7 +142,7 @@ export function createLinearIntake({ store, board, tracker, secretOf, installati
     if (event.type === "unassigned" || event.type === "status") {
       if (event.type === "unassigned" ? card.delegated : !card.closed) return;
       const session = store.state.cards[key]?.sessionId;
-      if (board.cancel(key) === "cancelled" && session) say(session, "response", event.type === "unassigned" ? strings.unassigned : strings.closed, event.id);
+      if (board.cancel(key) === "cancelled" && session) say(session, "response", event.type === "unassigned" ? says.unassigned : says.closed, event.id);
       return;
     }
 
@@ -129,7 +150,8 @@ export function createLinearIntake({ store, board, tracker, secretOf, installati
     let first = "first";
     if (event.type === "assigned") {
       if (!card.delegated || card.closed) return;
-      ({ sessionId, first } = await sessionFor(linear, event));
+      // An issue has one status comment, whichever delegation this is.
+      ({ sessionId, first } = isGitHub(installation) ? { sessionId: cardId, first: event.id } : await sessionFor(linear, event));
     }
     // A delegation tells of itself twice, by its session and by the notification: whichever comes first does the work.
     const name = `${key}/session/${sessionId}/${first}`;
@@ -137,16 +159,16 @@ export function createLinearIntake({ store, board, tracker, secretOf, installati
     const answer = (type, body) => say(sessionId, type, body, first);
 
     const person = personOf(installation, event.email);
-    if (!person) return answer("response", strings.notAllowed);
-    if (card.closed) return answer("response", strings.finished);
-    if (!card.delegated) return answer("response", strings.notDelegated);
-    const project = projectOf(installation.id, event.team);
-    if (!project) return answer("response", strings.noProject);
+    if (!person) return answer("response", says.notAllowed);
+    if (card.closed) return answer("response", says.finished);
+    if (!card.delegated) return answer("response", says.notDelegated);
+    const project = projectOf(installation, event.team);
+    if (!project) return answer("response", says.noProject);
     // A mention on a card already in hand leaves the run in the session it has.
     const held = store.state.cards[key];
-    if (event.mention && held && held.state !== "done") return answer(kindIn(sessionId), strings.already);
-    const { queued } = board.enqueue({ installation: installation.id, project: project.id, delivery: event.id, sessionId, person, card: { id: cardId, identifier: event.identifier, title: card.title, priority: card.priority, createdAt: card.createdAt, team: event.teamId } });
-    return answer(kindIn(sessionId), queued ? strings.queued : strings.already);
+    if (event.mention && held && held.state !== "done") return answer(kindIn(sessionId), says.already);
+    const { queued } = board.enqueue({ installation: installation.id, project: project.id, delivery: event.id, sessionId, person, card: { id: cardId, identifier: event.identifier, title: card.title, words: event.words, priority: card.priority, createdAt: card.createdAt, team: event.teamId } });
+    return answer(kindIn(sessionId), queued ? says.queued : says.already);
   }
 
   const drop = ({ installation, id }) => store.update((state) => (state.intake.inbox = state.intake.inbox.filter((each) => each.installation !== installation || each.id !== id)));
@@ -171,7 +193,8 @@ export function createLinearIntake({ store, board, tracker, secretOf, installati
      * @returns {[number, object]}
      */
     receive(headers, raw) {
-      const installation = signedBy(raw, headers["linear-signature"]);
+      const github = headers["x-hub-signature-256"] !== undefined;
+      const installation = signedBy(raw, headers[github ? "x-hub-signature-256" : "linear-signature"], github);
       if (!installation) return [401, { error: "not signed by the tracker" }];
       // The delivery id is not signed: the same signed bytes under another id are the same delivery.
       const bytes = `${installation.id}:body:${createHash("sha256").update(raw).digest("hex")}`;
@@ -179,12 +202,13 @@ export function createLinearIntake({ store, board, tracker, secretOf, installati
       let event;
       try {
         body = JSON.parse(raw);
-        event = eventOf(body);
+        event = github ? githubEventOf(headers["x-github-event"], body) : eventOf(body);
       } catch {
         return [400, { error: "not a payload of the tracker" }];
       }
-      if (!(Math.abs(now() - body.webhookTimestamp) <= MAX_AGE_MS)) return [401, { error: "too old" }];
-      const delivery = headers["linear-delivery"];
+      // GitHub signs no time: a delivery sent again is known by its bytes, and the issue is read before anything is done.
+      if (!github && !(Math.abs(now() - body.webhookTimestamp) <= MAX_AGE_MS)) return [401, { error: "too old" }];
+      const delivery = headers[github ? "x-github-delivery" : "linear-delivery"];
       if (!delivery) return [400, { error: "a delivery id is required" }];
       const seen = `${installation.id}:${delivery}`;
       if (Object.hasOwn(store.state.intake.seen, seen) || Object.hasOwn(store.state.intake.seen, bytes)) return [200, { repeat: true }];
@@ -192,7 +216,7 @@ export function createLinearIntake({ store, board, tracker, secretOf, installati
         for (const [old, at] of Object.entries(state.intake.seen)) if (now() - at > SEEN_TTL_MS) delete state.intake.seen[old];
         state.intake.seen[seen] = now();
         state.intake.seen[bytes] = now();
-        if (event) state.intake.inbox.push({ ...event, id: delivery, installation: installation.id, tries: 0, notBefore: event.type === "assigned" ? now() + SETTLE_MS : 0 });
+        if (event) state.intake.inbox.push({ ...event, id: delivery, installation: installation.id, tries: 0, notBefore: event.type === "assigned" && !github ? now() + SETTLE_MS : 0 });
       });
       return [200, {}];
     },

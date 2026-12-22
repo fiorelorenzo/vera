@@ -111,7 +111,11 @@ export function resultData(raw: unknown): unknown {
 
 const read = async (call: TrackerCall, tool: string, args: Json): Promise<Json> => {
   const data = resultData(await call(tool, args));
-  return isObject(data) ? data : { items: data };
+  if (!isObject(data)) {
+    return { items: data };
+  }
+  /* Atlassian answers its payload one level down, in `data`. */
+  return isObject(data.data) ? data.data : data;
 };
 
 const linearItem = (issue: Json): TrackerItem => ({

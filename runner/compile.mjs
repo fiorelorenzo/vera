@@ -44,21 +44,32 @@ function problemsOf(agent) {
   const unknown = (object, keys, at) => {
     for (const key of Object.keys(object)) if (!keys.includes(key)) no(`${at}${key} is not a setting of a run`, `A run has no setting called "${key}".`);
   };
+  /** `value` as a block of settings; anything else that is there is refused and read as empty. */
+  const block = (value, at) => {
+    if (value === undefined || isRecord(value)) return value ?? {};
+    no(`${at} is ${JSON.stringify(value)}, not a block of settings`, `"${at}" has to hold settings by name, not ${value === null ? "nothing" : "a single value"}.`);
+    return {};
+  };
   unknown(agent, Object.keys(SHAPE), "");
-  for (const [section, keys] of Object.entries(SHAPE)) if (keys && agent[section]) unknown(agent[section], keys, `${section}.`);
-  const { roles = {}, byCardType = {} } = agent.models ?? {};
-  for (const [at, set] of [["models.roles", roles], ...Object.entries(byCardType).map(([type, set]) => [`models.byCardType.${type}`, set])]) {
+  for (const [section, keys] of Object.entries(SHAPE)) {
+    const value = block(agent[section], section);
+    if (keys) unknown(value, keys, `${section}.`);
+  }
+  const models = isRecord(agent.models) ? agent.models : {};
+  const roles = block(models.roles, "models.roles");
+  const byCardType = block(models.byCardType, "models.byCardType");
+  for (const [at, set] of [["models.roles", roles], ...Object.entries(byCardType).map(([type, set]) => [`models.byCardType.${type}`, block(set, `models.byCardType.${type}`)])]) {
     for (const [role, model] of Object.entries(set)) {
       if (!ROLES.includes(role)) no(`${at}.${role} is not a role`, `A run has no role called "${role}" to give a model to.`);
       else if (typeof model !== "string" || !model.includes("/")) no(`${at}.${role} is ${JSON.stringify(model)}, not provider/model`, `Write ${ROLE_NAMES[role]} as provider/model, for example anthropic/claude-sonnet-5.`);
     }
   }
-  const { cadence, enabled, instructions } = agent.advisor ?? {};
+  const { cadence, enabled, instructions } = isRecord(agent.advisor) ? agent.advisor : {};
   if (enabled !== undefined && typeof enabled !== "boolean") no(`advisor.enabled is ${JSON.stringify(enabled)}, not a boolean`, "The reviewer is either on or off.");
   if (instructions !== undefined && typeof instructions !== "string") no(`advisor.instructions is ${JSON.stringify(instructions)}, not a string`, "The reviewer's instructions have to be text.");
   if (cadence !== undefined && !(cadence in CADENCE)) no(`advisor.cadence is ${JSON.stringify(cadence)}, not ${Object.keys(CADENCE).join(" or ")}`, "The reviewer reads either every turn or the end of the run.");
-  for (const [key, value] of Object.entries(agent.limits ?? {})) if (!(typeof value === "number" && value > 0)) no(`limits.${key} is ${JSON.stringify(value)}, not a positive number`, `${LIMIT_NAMES[key] ?? `The limit "${key}"`} has to be a number above zero.`);
-  for (const key of leaves(agent.settings ?? {})) if (pinnedBy(key)) no(`${key} is set by Vera and cannot be changed`, `Vera sets "${key}" itself, so it cannot be changed here.`);
+  for (const [key, value] of Object.entries(isRecord(agent.limits) ? agent.limits : {})) if (!(typeof value === "number" && value > 0)) no(`limits.${key} is ${JSON.stringify(value)}, not a positive number`, `${LIMIT_NAMES[key] ?? `The limit "${key}"`} has to be a number above zero.`);
+  for (const key of leaves(isRecord(agent.settings) ? agent.settings : {})) if (pinnedBy(key)) no(`${key} is set by Vera and cannot be changed`, `Vera sets "${key}" itself, so it cannot be changed here.`);
   return problems;
 }
 

@@ -171,7 +171,7 @@
     "prom-client": "^15.1.3",
     "rate-limit-redis": "^4.2.0",
     "re2js": "^2.9.1",
-    "sanitize-html": "^2.18.1",
+    "sanitize-html": "^2.18.2",
     "sharp": "^0.35.5",
     "undici": "^7.30.2",
     "yauzl": "^3.2.1",
@@ -181,6 +181,7 @@
   "dependencies": {
     "@langchain/langgraph-checkpoint": "^1.1.2",
     "@langchain/langgraph-checkpoint-mongodb": "^1.4.0",
+    "@librechat/code": "file:../../vendor/code",
     "@simplewebauthn/server": "^13.3.2",
     "cluster-key-slot": "^1.1.2",
     "croner": "^10.0.1",
@@ -189,7 +190,6 @@
     "protobufjs": "^7.6.5",
     "proxy-from-env": "^2.1.0",
     "re2js": "^2.9.1",
-    "@librechat/code": "file:../../vendor/code",
     "ws": "^8.21.0"
   }
 }

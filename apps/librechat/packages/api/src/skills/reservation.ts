@@ -99,8 +99,9 @@ export function assertSavedSkillBlobMatchesReservation(
       matches =
         extractFirebaseBlobPath(savedPath) === extractFirebaseBlobPath(reservation.filepath);
     } else if (reservation.source === FileSources.azure_blob) {
-      const savedURL = new URL(savedPath);
-      const reservedURL = new URL(reservation.filepath);
+      /* A private container's file is a path of the head, not a URL: the base only makes it parse. */
+      const savedURL = new URL(savedPath, 'http://head.invalid');
+      const reservedURL = new URL(reservation.filepath, 'http://head.invalid');
       matches =
         savedURL.origin === reservedURL.origin && savedURL.pathname === reservedURL.pathname;
     } else {
@@ -174,7 +175,9 @@ export async function reserveSkillBlob(params: {
   });
   if (!filepath) throw new Error('Skill storage strategy returned no reserved object');
   if (source === FileSources.azure_blob) {
-    const path = new URL(filepath).pathname.split('/').map(decodeURIComponent);
+    const path = new URL(filepath, 'http://head.invalid').pathname
+      .split('/')
+      .map(decodeURIComponent);
     if (path.slice(-3).join('/') !== `uploads/${userId}/${fileName}`) {
       throw new Error('Skill storage strategy returned a different reserved object');
     }

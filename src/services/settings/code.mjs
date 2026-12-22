@@ -1,6 +1,7 @@
 // What the head may change of Vera Code (docs/servers/settings.md, "What the head may change"), judged value by value: an entry added whole
 // asks for what each of its values asks for, and publishing to production by itself is its own decision.
 import { compileRun } from "../../../runner/compile.mjs";
+import { appCredentials } from "../../tenant/tenant.mjs";
 import { CAPABILITY, policyFor } from "./fields.mjs";
 
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -24,7 +25,7 @@ function publishing(project) {
 /** The names of `credentials` that Vera Code's settings point at. */
 const refsOf = (config) =>
   [
-    ...(config.code?.installations ?? []).flatMap((installation) => Object.values(installation?.app ?? {})),
+    ...(config.code?.installations ?? []).flatMap((installation) => appCredentials(installation?.app ?? {})),
     ...(config.code?.projects ?? []).map((project) => project?.credential),
     config.code?.githubApp?.privateKey,
   ].filter((ref) => typeof ref === "string");

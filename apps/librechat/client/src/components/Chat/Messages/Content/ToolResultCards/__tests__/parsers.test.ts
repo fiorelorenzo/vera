@@ -98,6 +98,37 @@ describe('safe helpers', () => {
 });
 
 describe('parseLinearIssues', () => {
+  it('reads what `ListIssues` answers: the identifier beside a UUID, in a fenced block, with a total', () => {
+    const answer = JSON.stringify({
+      totalCount: 4,
+      issues: [{ id: '00000000-0000-4000-8000-000000000001', identifier: 'DEM-7', title: 'Ship' }],
+    });
+    const card = parseLinearIssues(`totalCount: 4\n\`\`\`json\n${answer}\n\`\`\``);
+    expect(card?.rows[0]).toMatchObject({ identifier: 'DEM-7', title: 'Ship' });
+    expect(card?.hasNextPage).toBe(true);
+    expect(hasToolResultCard('ListIssues_mcp_linear-demo')).toBe(true);
+  });
+
+  it('draws the indented text `ListIssues` answers', () => {
+    const card = parseLinearIssues(read('linear-list-issues-indented.txt'));
+    expect(card?.total).toBe(2);
+    expect(card?.hasNextPage).toBe(true);
+    expect(card?.rows[0]).toMatchObject({
+      identifier: 'DEM-12',
+      title: 'Say which language wins: the demo voice',
+      status: 'In Progress',
+      priority: 2,
+      assignee: 'Ada Example',
+      labels: ['type › fix', 'area:tenant'],
+    });
+    expect(card?.rows[1]).toMatchObject({ identifier: 'DEM-13', status: 'In Review' });
+  });
+
+  it('leaves an indented answer it cannot read whole to the raw output', () => {
+    const broken = `${read('linear-list-issues-indented.txt')}\nand a sentence after it`;
+    expect(parseLinearIssues(broken)).toBeNull();
+  });
+
   it('reads the real list_issues shape', () => {
     const card = parseLinearIssues(linearJson);
     expect(card).not.toBeNull();

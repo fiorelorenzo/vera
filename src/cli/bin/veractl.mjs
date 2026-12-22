@@ -35,6 +35,11 @@ async function main(argv) {
     const { runBackupCommand, runRestoreCommand } = await import("../../install/backup-cli.mjs");
     return argv[0] === "backup" ? runBackupCommand(argv.slice(1)) : runRestoreCommand(argv.slice(1), { runUp, runRender: (a) => runRender(a) });
   }
+  // `files migrate` (the files an installation kept on its disk, moved into its bucket) parses its own arguments too.
+  if (argv[0] === "files") {
+    const { runFilesCommand } = await import("../../install/files-cli.mjs");
+    return runFilesCommand(argv.slice(1));
+  }
   // `vault status` and `vault rekey` (the installation's vault key and what it has sealed) parse their own arguments too.
   if (argv[0] === "vault") {
     const { runVaultCommand } = await import("../lib/vault.mjs");
