@@ -4177,6 +4177,8 @@ export type TStartupConfig = {
   teamSkillsEnabled?: boolean;
   /** Product patch: the subscription proxy is behind this deployment, so Settings has an Accounts area for plan sign-ins. */
   subscriptionProxyEnabled?: boolean;
+  /** Product patch: projects keep pages in the projects service, and nest. */
+  projectPagesEnabled?: boolean;
   /** Product patch: this deployment's text in the languages it speaks, when it speaks more than one. */
   tenantTexts?: TTenantTexts;
   /** Product patch: the root voice's face, when the tenant has it on; absent, the head draws the mark. */

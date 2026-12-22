@@ -1,6 +1,6 @@
 # Vera Code
 
-Vera Code works the tracker cards a person delegates to Vera, on that person's own machines (`docs/decisions.md`, "Vera Code will work delegated tracker cards"). This page is its service: the one holder of a tracker's token, of the claims and of the queue. It does not take cards yet: the tracker's webhook and the runner are still to come. What it keeps them in (the claims, the queue, the writes owed to the tracker) is below.
+Vera Code works the tracker cards a person delegates to Vera, on that person's own machines (`docs/decisions.md`, "Vera Code will work delegated tracker cards"). This page is its service: the one holder of a tracker's token, of the claims and of the queue. It does not take cards yet: the tracker's webhook and the runner are still to come. What it keeps them in (the claims, the queue, the writes owed to the tracker) is below. How Linear's agent sessions and webhooks behave, as measured, is in `linear-agent-sessions.md`.
 
 ## Where it runs
 
@@ -35,6 +35,7 @@ code:
       proofs: { ui: screenshots } # optional
       ci: true                    # false for a repository with no checks on GitHub
       pays: { provider: claude }  # optional: the provider a run's calls are spent on, on a plan with `account` for one account
+      findings: { feature: ask, improvement: never }   # optional: what happens to what a run finds, per kind
       delivery:                   # optional: these are the defaults, but for the triggers
         merge: auto
         method: merge
@@ -67,6 +68,32 @@ Writes are paced (at most 3000 an hour for a workspace, bursts of 30). Only the 
 
 With `archiveDone`, the service counts the workspace's unarchived cards once an hour and, at `at` or more, archives the oldest finished or cancelled ones until `downTo` are left.
 
+## What a run can do
+
+A run holds no tracker token. It has five tools the runner executes (`runner/host-tools.mjs`), each carried to the service under the run's claim:
+
+| Tool | What happens |
+| --- | --- |
+| `ask_owner` | the question becomes a card in Vera, pushed to the phone, and is said on the tracker's card; the agent is told to end its turn |
+| `handoff_ready` | the handoff is checked (below); what is missing comes back to the run, and a pass ends the claim and posts the summary |
+| `tracker_read_card` | the run's own card: title, description, state and its last comments |
+| `tracker_link` | a link on the card, once per address |
+| `report_finding` | a bug or idea found beside the card is filed by the project's policy ("What a run finds") |
+
+A project needs `features.escalation`, which pushes the question and expires it. While a question is unanswered the run cannot hand off, and a second question is refused. A run with a question out is stopped and holds no slot (a usage limit included): the card waits, with no lease to lose. When the answer is there, only the runner that has the session is given the card again, with the same session and the answer as its next message; a runner that dies with a question out leaves the card waiting the same way. A runner removed for good gives the session up, and another starts afresh with the question and its answer. A question nobody answers before it expires (`gates.pendingTtlHours`) resumes the run saying so.
+
+## What a run finds
+
+A run reports a bug, a missing feature, an improvement or a debt it met beside its card, and never fixes it there. Each project says per kind what happens, under `code.projects[].findings`: `auto` files a card, `ask` puts the drafted card to the owner as a question, `never` only records it. Unset, a `high` or `blocking` bug is filed and everything else is asked.
+
+- An open card of the team with a near title gets a comment and a relation instead of a second card.
+- A finding is asked about, whatever the policy says, when it belongs to a repository that is not the project's, when it rests only on a note or document in the repository, or past `perRun` (3) or `perDay` (10) cards filed without asking.
+- The new card takes the source card's team, project, milestone and `repo` label, a label named after its kind and one for its area when the team has them, a priority from its severity and, where the team estimates, an estimate. It is related to the source card, which is told in a comment what became of each finding. Nothing is pushed to the phone for a card filed without asking.
+- The question has two answers, file and discard. A question nobody answers discards it.
+- A run reports at most 10 findings; more are refused.
+- A tracker that does not answer is asked again after 30 seconds, then twice as long each time, up to an hour; nothing is asked while its token is refused or its budget spent.
+- With `archiveDone`, a card waits while finished ones are archived to make room.
+
 ## Handoff
 
 A run that says it is done is checked before anything is merged, and goes back with one sentence for each thing missing:
@@ -91,7 +118,19 @@ A handoff that passes ends the run's claim, and the service delivers with the pr
 | `workflow:<file>` | yes | yes | dispatches the workflow on the base branch |
 | `tag:<pattern>` | | yes | tags the merged commit; `{sha}` and `{date}` are filled in |
 
-Only what passed the handoff is delivered: a pull request with other commits or another base, merged or not, ends the delivery, and GitHub refuses a merge whose head moved. A pull request that changes `.github/workflows/**` or `.github/actions/**` is asked about even with `merge: auto`, saying why. A card cancelled in the tracker before the merge stops it, and a card delegated again during a delivery is queued when the delivery ends. A `workflow:` production step deploys the head of the base branch, and its question says so. An `ask` is a question in Vera (yes or no), pushed like any other, so any project that may merge needs `features.escalation`; a question nobody answers before it expires counts as no. Each outcome is a comment on the card. A refusal from GitHub ends the delivery with its reason; an outage, an expired token or a base branch that moved under the merge is retried. `never` for merge stops there and leaves the pull request to you.
+Only what passed the handoff is delivered: a pull request with other commits or another base, merged or not, ends the delivery, and GitHub refuses a merge whose head moved. A pull request that changes `.github/workflows/**` or `.github/actions/**` is asked about even with `merge: auto`, saying why. A card cancelled in the tracker before the merge stops it, and a card delegated again during a delivery is queued when the delivery ends. A `workflow:` production step deploys the head of the base branch, and its question says so. An `ask` is a question in Vera (yes or no), pushed like any other, so a project needs `features.escalation`; a question nobody answers before it expires counts as no. Each outcome is a comment on the card. A refusal from GitHub ends the delivery with its reason; an outage, an expired token or a base branch that moved under the merge is retried. `never` for merge stops there and leaves the pull request to you.
+
+## Runners
+
+A runner is a paired machine that takes cards. It is off until asked twice: the person switches "Code runner" on for the machine (Settings, Machines, "What it can reach"), and runs `vera code enable [--capacity <n>]` on it, which installs a user service (`systemd --user` or launchd) running `vera code run`. `vera code disable` removes it.
+
+The runner listens on nothing. It talks to the head, `/api/machines/remote/code/<op>`, with the machine's key; the head refuses a machine whose switch is off, or whose person cannot see their machines, and passes the request to this service's `POST /runner/<op>` under a key the two share (`code-service.key`, beside the installation's other credentials). The head writes who is asking over whatever the body says, so a machine's key is good for its person's cards only; a card that names no person is the owner's.
+
+- A request for work (`poll`) says the capacity, whether the machine can run a card, why not, and its free memory, and is held for up to 25 seconds.
+- A claim is kept alive by a heartbeat every 30 seconds; a run token lost with a service restart is given again.
+- A runner that stops gives its claims back. A machine whose switch is turned off, which is removed or which disconnects is forgotten, and its cards are queued again.
+
+Running a card (the container, the agent, the push) is not in the client yet: a runner says it cannot run one and is given none.
 
 ## When something stops
 
@@ -104,6 +143,13 @@ Only what passed the handoff is delivered: a pull request with other commits or 
 | `code runner <id>` | the runner has not asked for work or heartbeated for three minutes | check that the machine is on and its runner service is running |
 
 A runner removed on purpose is forgotten, and no longer missed. The webhook has no row yet: there is no receiver to report on.
+
+## What a repository cannot do, and what it still can
+
+A repository is untrusted. The pinned omp is held to that by `runner/hostile-repo.test.mjs`; what is left open:
+
+- the run's shell can reach the run's own `models.yml`, which holds its model key, by a command the gate cannot read (`find … -name models.yml -exec cat {} +`). The key is the run's own token: it spends only that run's calls and dies with its claim;
+- the instruction files loaded into a run are bounded: past 96 KiB a file is named for the agent to read instead.
 
 ## Model calls
 

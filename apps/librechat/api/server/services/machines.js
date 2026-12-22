@@ -56,7 +56,9 @@ const FLAGS = ['memory', 'skills', 'rules', 'connectors'];
 /** The hooks the `vera` client installs on a machine, by id, in the order a page lists them. The client's own session-start sync is not one of them. */
 const HOOK_IDS = ['reflect-gate', 'gmail-format-guard', 'ui-render-reminder'];
 /** The services of the relay that are no part of what a machine is sent, each switched per machine and on until switched off. */
-const DOOR_IDS = ['browser', 'secrets', 'models'];
+const DOOR_IDS = ['browser', 'secrets', 'models', 'ask', 'artifacts', 'code'];
+/** The doors that are off until the person switches them on: a runner takes work on their machine. */
+const OPT_IN_DOORS = new Set(['code']);
 /** Every service of a machine's profile, in the order a page lists them. */
 const SERVICE_IDS = [...FLAGS, ...DOOR_IDS];
 /** What a client reports of a hook for an agent. */
@@ -183,7 +185,12 @@ const hooksView = (machine) => {
 /** Whether each service of the profile is on for a machine, every id as a boolean. */
 const servicesView = (machine) => ({
   ...receivesView(machine.receives),
-  ...Object.fromEntries(DOOR_IDS.map((id) => [id, machine.doors?.[id] !== false])),
+  ...Object.fromEntries(
+    DOOR_IDS.map((id) => [
+      id,
+      OPT_IN_DOORS.has(id) ? machine.doors?.[id] === true : machine.doors?.[id] !== false,
+    ]),
+  ),
 });
 
 /** `{ <id>: boolean }` of known service ids with at least one entry, or null for anything else. */

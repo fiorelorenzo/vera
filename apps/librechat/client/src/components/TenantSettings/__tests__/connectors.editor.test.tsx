@@ -58,6 +58,7 @@ const props = (over: Partial<React.ComponentProps<typeof ConnectorEditor>> = {})
   lang: 'en',
   canWrite: true,
   canKeys: true,
+  canPeople: false,
   credential,
   removeBlocked: false,
   onChange: jest.fn(),

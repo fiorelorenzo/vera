@@ -28,6 +28,8 @@ import { artifactsDirFor } from "../../tenant/artifacts-dir.mjs";
 import { serverTokenFile, tenantDir } from "../../tenant/tenant-dir.mjs";
 import { createArtifactsServer } from "./http.mjs";
 import { createArtifactStore } from "./store.mjs";
+import { createQuestionRecords } from "./records.mjs";
+import { gateBroker } from "../escalation/gate-store.mjs";
 import { createChromeThumbnailer } from "./thumbnail.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
 
@@ -87,7 +89,8 @@ const key = () => readKey(tokenFile);
 const operatorKey = () => readKey(operatorFile);
 
 const access = serviceAccess({ aud: "artifacts" });
-const store = createArtifactStore({ dir, retentionDays, maxBytes, thumbnail: createChromeThumbnailer(), access });
+const records = createQuestionRecords({ gates: gateBroker, log: (e) => log({ level: "error", msg: "the question record was not written", error: String(e?.message ?? e) }) });
+const store = createArtifactStore({ dir, retentionDays, maxBytes, thumbnail: createChromeThumbnailer(), access, records });
 const server = createArtifactsServer({ store, key, operatorKey, maxBytes, retentionDays, baseUrl: process.env.ARTIFACTS_BASE_URL ?? "", access, strings: chatStrings(tenantLocale()).artifact });
 
 const sweep = () => store.sweep().then((r) => r.removed.length && log({ level: "info", msg: "swept", removed: r.removed }), (e) => log({ level: "error", msg: "sweep failed", error: String(e?.message ?? e) }));

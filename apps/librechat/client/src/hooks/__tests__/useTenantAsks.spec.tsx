@@ -104,25 +104,27 @@ describe('useTenantAsks', () => {
     expect((error as TenantAskError).code).toBe('unreachable');
   });
 
-  it('answers a gate by position, and a retry after a failure carries the same idempotency key', async () => {
+  const hold = { action: 'accept' as const, content: { answer: 'hold' } };
+
+  it('answers a gate with its envelope, and a retry after a failure carries the same idempotency key', async () => {
     const { result } = setup();
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     fetchMock.mockImplementationOnce(() => Promise.reject(new TypeError('network down')));
     await act(async () => {
-      await result.current.answerGate(GATE, { optionIndex: 1 }).catch(() => undefined);
+      await result.current.answerGate(GATE, hold).catch(() => undefined);
     });
     await act(async () => {
-      await result.current.answerGate(GATE, { optionIndex: 1 });
+      await result.current.answerGate(GATE, hold);
     });
     const bodies = fetchMock.mock.calls
       .filter(([url]) => String(url).endsWith('/answer'))
       .map(([, init]) => JSON.parse((init as { body: string }).body) as Record<string, unknown>);
     expect(bodies).toHaveLength(2);
-    expect(bodies[0].optionIndex).toBe(1);
+    expect(bodies[0]).toMatchObject(hold);
     expect(bodies[0].idempotencyKey).toBe(bodies[1].idempotencyKey);
     // Once it landed, the next tap is a new answer with a new key.
     await act(async () => {
-      await result.current.answerGate(GATE, { optionIndex: 1 });
+      await result.current.answerGate(GATE, hold);
     });
     const keys = fetchMock.mock.calls
       .filter(([url]) => String(url).endsWith('/answer'))
@@ -134,16 +136,21 @@ describe('useTenantAsks', () => {
     expect(keys[2]).not.toBe(keys[1]);
   });
 
-  it('answers a gate that offered no options with text', async () => {
+  it('sends typed text as the envelope’s answer', async () => {
     const { result } = setup();
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     await act(async () => {
-      await result.current.answerGate(GATE, { text: 'use the second account' });
+      await result.current.answerGate(GATE, {
+        action: 'accept',
+        content: { answer: 'use the second account' },
+      });
     });
     const post = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/answer')) as [
       string,
       { body: string },
     ];
-    expect(JSON.parse(post[1].body)).toMatchObject({ text: 'use the second account' });
+    expect(JSON.parse(post[1].body)).toMatchObject({
+      content: { answer: 'use the second account' },
+    });
   });
 });

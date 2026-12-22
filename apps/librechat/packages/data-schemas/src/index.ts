@@ -12,6 +12,9 @@ export * from './schema';
 export * from './utils';
 export { createModels } from './models';
 export { APPROVAL_LEDGER_STATES } from './types/approvalDecision';
+/* TENANT-ONLY */
+export { ChatProjectParentError, MAX_CHAT_PROJECT_DEPTH } from './methods/chatProjectParent';
+export type { ChatProjectParentProblem } from './methods/chatProjectParent';
 export { createSlackWorkspaceStorage } from './methods/slackWorkspace';
 export { createSlackRouteStorage } from './methods/slackRoute';
 export { createSlackDispatchStorage } from './methods/slackDispatch';

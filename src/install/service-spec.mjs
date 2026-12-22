@@ -7,6 +7,7 @@ import { API_KEY_FILE, MANAGEMENT_KEY_FILE } from "../providers/subscription-pro
 import { credentialOf, providerOfRef, serviceModelRef } from "../providers/model-providers.mjs";
 import { bedrockCredentialRef } from "../secrets/bedrock-credentials.mjs";
 import { MEMORY_GATE_KEY_FILE } from "../services/memory-gate/gate-key.mjs";
+import { CODE_KEY_FILE } from "../services/code/key.mjs";
 import { GWS_IMAGE, HOSTED_PROFILES, OPENWA_IMAGE, OPENWA_PORT, TELEGRAM_IMAGE, TELEGRAM_PORT, hostedOf } from "../tenant/hosted-servers.mjs";
 import { SCHEDULES } from "./schedule.mjs";
 import { backendPortOf, lazyTargets } from "./lazy-services.mjs";
@@ -56,6 +57,13 @@ export const SERVICES = {
     script: "src/services/pages/server.mjs",
     args: () => ["--port", String(backendPortOf("pages"))],
     env: (v, home) => ({ PAGES_TOKEN_FILE: v.pagesTokenFile, VERA_STATE_DIR: `${home}/.local/state/vera/${v.tenant}/pages`, ...TMP(v, home) }),
+  },
+  // The pages of each project (docs/servers/projects.md): the repositories live under the services' home, so the backup carries them; a project's record is read from the head's database.
+  projects: {
+    image: "services",
+    script: "src/services/projects/server.mjs",
+    args: (v) => ["--port", String(v.ports.projects)],
+    env: (v, home) => ({ PROJECTS_TOKEN_FILE: v.projectsTokenFile, VERA_STATE_DIR: `${home}/.local/state/vera/${v.tenant}/projects`, ...mongoEnv(v), ...TMP(v, home) }),
   },
   // A file area per person (docs/servers/workspace.md). The directory is the data directory's `workspace` folder, mounted at the path `VERA_WORKSPACE_DIR` names (compose.yml); a run of its `workspace_run` tool
   // starts a container through `docker-guard-sandbox`.
@@ -185,6 +193,7 @@ export const SERVICE_CREDENTIALS = {
   skills: (t) => ["SKILLS_API_KEY", "MONGO_PASSWORD", ...modelRefs(t), ...providerRefs(t, "skills"), ...planFiles(t, "skills")],
   watch: (t) => ["WATCH_API_KEY", ...inboxRefs(t)],
   pages: () => ["PAGES_API_KEY"],
+  projects: () => ["PROJECTS_API_KEY", "MONGO_PASSWORD"],
   workspace: () => ["WORKSPACE_API_KEY"],
   "routine-notify": (t) => [...inboxRefs(t), "MONGO_PASSWORD"],
   // The operator key (`artifacts-operator.token`, beside the bearer key's file, docs/servers/artifacts.md) is no declared credential, so it is a file by name: the service is given its own
@@ -196,7 +205,7 @@ export const SERVICE_CREDENTIALS = {
   // Not a credential of the tenant: the broker's service key is a file of the state directory (`broker.key`, made by `render`) and the keys' values are read from the whole credentials folder (compose.yml mounts it read-only).
   "secrets-broker": () => [],
   // The tokens of the trackers Vera Code is installed in and of its projects' repositories, and nothing else.
-  code: (t) => [...t.code.installations, ...t.code.projects].map((entry) => entry.credential),
+  code: (t) => [...[...t.code.installations, ...t.code.projects].map((entry) => entry.credential), { file: CODE_KEY_FILE }],
   // None: it asks the broker for a key as the person's sandbox, with the broker's service key, and never holds a value for longer than one request.
   "sandbox-egress": () => [],
   // None: it forwards bytes and asks the guard to start and stop containers.

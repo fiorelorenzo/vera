@@ -106,8 +106,13 @@ const cancelSecret = (user, { gateId }) =>
   askCall(user, '/head/ask/secret/cancel', { gateId }, '/head/ask/secret/cancel');
 
 /** A gate no run's panel answers, answered with an option by position or a line of text. */
-const answerAsk = (user, { gateId, optionIndex, text, idempotencyKey }) =>
-  askCall(user, '/head/ask/gate', { gateId, optionIndex, text, idempotencyKey }, '/head/ask/gate');
+const answerAsk = (user, { gateId, optionIndex, text, action, content, idempotencyKey }) =>
+  askCall(
+    user,
+    '/head/ask/gate',
+    { gateId, optionIndex, text, action, content, idempotencyKey },
+    '/head/ask/gate',
+  );
 
 /**
  * What a handoff route answered, as the callers of the old dispatch client read it: the answer itself (`{ granted, deadline }`,
@@ -163,6 +168,46 @@ async function machineHandoff(user, { profile, machine, name, args }) {
     if (!error.toolError) {
       logger.error('[TenantEscalationClient] /head/handoff/machine failed', error);
     }
+    throw error;
+  }
+}
+
+/** A connected machine's question to its person: `{ status, body: { ok, id, deadline } }`. */
+async function machineAsk(user, question) {
+  try {
+    return await post(user, '/head/ask/machine', question);
+  } catch (error) {
+    logger.error('[TenantEscalationClient] /head/ask/machine failed', error);
+    throw error;
+  }
+}
+
+/** Where a machine's question stands: `{ status, body: { ok, status, answer, deadline, now } }`. */
+async function machineAskStatus(user, { machine, id }) {
+  try {
+    return await post(user, '/head/ask/machine/status', { machine, id });
+  } catch (error) {
+    logger.error('[TenantEscalationClient] /head/ask/machine/status failed', error);
+    throw error;
+  }
+}
+
+/** A connected machine's notification to its person: `{ status, body: { ok, sent } }`. */
+async function machineNotify(user, notification) {
+  try {
+    return await post(user, '/head/notify/machine', notification);
+  } catch (error) {
+    logger.error('[TenantEscalationClient] /head/notify/machine failed', error);
+    throw error;
+  }
+}
+
+/** Closes the waiting questions of a machine that may no longer ask. */
+async function machineAskClose(user, machine) {
+  try {
+    return await post(user, '/head/ask/machine/close', { machine });
+  } catch (error) {
+    logger.error('[TenantEscalationClient] /head/ask/machine/close failed', error);
     throw error;
   }
 }
@@ -236,6 +281,10 @@ module.exports = {
   answerAsk,
   requestHandoff,
   machineHandoff,
+  machineAsk,
+  machineAskStatus,
+  machineAskClose,
+  machineNotify,
   screenStatus,
   screenDone,
   screenFit,

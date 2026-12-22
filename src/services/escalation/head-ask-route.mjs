@@ -8,22 +8,23 @@
 //              SERVICE pinned (never the page's or the model's word for it), takes one value and posts it here;
 //              it goes into the secret store exactly as the phone form's value used to (`secret-store.mjs`), so
 //              `fill_secret` is unchanged. The value is never logged, echoed, put in a gate, a run record or a push.
-//   gate       a question in the gate store: options to tap, or a line of text when it offered none. Answered once.
+//   gate       a question in the gate store, asked with a form schema and answered `{ action, content }` (`shared/question.mjs`):
+//              options to tap, or a line of text when it offered none. Answered once.
 //
 // What it refuses, and why:
 //   - a question that is not the caller's: with several users a gate or a request belongs to the person it was
 //     made for, and one that is not yours is "not found", never "forbidden" (`scope.mjs`);
 //   - a password request that is not pending, and a value that is not 8 to 1024 characters on one line;
-//   - a gate answered by position when it has options, never by free text (an option is read back from the
-//     store here, never from the browser), and free text only for a gate that offered none;
+//   - an answer that does not fit the gate's schema (an option is one of the store's, never any text the browser sends);
+//     `{ optionIndex }` and `{ text }`, what a head open since before the schema sends, are read into the same answer;
 //   - a second answer: a retry with the same idempotency key
 //     gets the first answer's receipt.
 import { ownsRecord } from "../../tenant/scope.mjs";
 import { decideGate } from "./approval-decisions.mjs";
+import { MAX_ANSWER_TEXT, checkContent, resolutionOf, schemaOfGate } from "../../shared/question.mjs";
 
 const GATE_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 const KEY = /^[A-Za-z0-9._:-]{1,80}$/;
-const MAX_TEXT = 2000;
 /** A question that was just closed stays in the list for this long, so a second device sees it end instead of vanishing. */
 const SETTLED_VISIBLE_MS = 60_000;
 const QUESTION_SHOWN = 4000;
@@ -47,7 +48,7 @@ const passwordStatus = (status) => ({ pending: "pending", submitted: "answered",
  * @param {ReturnType<import("./secret-store.mjs").createSecretStore>} deps.secrets
  * @param {() => Promise<object[]>} deps.listGates - every gate in the store (pending and recently answered), as the broker shapes them
  * @param {(gateId: string) => Promise<object|null>} deps.getGate
- * @param {(gateId: string, resolution: string) => Promise<void>} deps.resolveGate
+ * @param {(gateId: string, resolution: string, answer: object) => Promise<void>} deps.resolveGate
  * @param {{ postedGates: Record<string, object> }} deps.state
  * @param {Set<string>} deps.claims
  * @param {() => void} deps.save
@@ -60,7 +61,7 @@ export function createHeadAsks({ tenant, secrets, listGates, getGate, resolveGat
 
   /**
    * The caller's open questions (and ones closed in the last minute, so another device sees them end).
-   * `can` says which kinds the caller's role may see: `{ password, gate }`.
+   * `can` says which kinds the caller's role may see: `{ password, gate }`. A question their own machine asked is theirs whatever it says.
    */
   async function list(caller, can = { password: true, gate: true }) {
     const asks = [];
@@ -75,17 +76,18 @@ export function createHeadAsks({ tenant, secrets, listGates, getGate, resolveGat
         });
       }
     }
-    if (can.gate) {
-      for (const gate of await listGates()) {
-        if (gate.kind !== "gate") continue;
+    for (const gate of await listGates()) {
+        if (gate.kind !== "gate" || !(can.gate || gate.form?.ask)) continue;
         if (gate.status !== "pending" && !recent(Date.parse(gate.resolvedAt ?? ""))) continue;
         if (!mine(caller, gate.userId)) continue;
-        const status = gate.status === "pending" ? "pending" : String(gate.resolution ?? "").startsWith("expired") ? "expired" : "answered";
+        // A machine's question says it was closed by its flag, so a person's own words are never read as that.
+        const lapsed = gate.form?.ask ? Boolean(gate.closed) : String(gate.resolution ?? "").startsWith("expired");
+        const status = gate.status === "pending" ? "pending" : lapsed ? "expired" : "answered";
         asks.push({
           id: gate.id, kind: "gate", status, question: String(gate.question ?? "").slice(0, QUESTION_SHOWN), options: gate.options ?? [], profile: null,
-          createdAt: gate.createdAt, ...(leaseOf(gate) ? { lease: leaseOf(gate) } : {}),
+          requestedSchema: schemaOfGate(gate),
+          createdAt: gate.createdAt, ...(leaseOf(gate) ? { lease: leaseOf(gate) } : {}), ...(gate.form?.ask?.name ? { from: String(gate.form.ask.name).slice(0, 60) } : {}),
         });
-      }
     }
     asks.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
     return ok({ asks });
@@ -124,36 +126,43 @@ export function createHeadAsks({ tenant, secrets, listGates, getGate, resolveGat
     return ok({});
   }
 
-  /** A gate answered with one of its options by position, or with a line of text when it offered none. */
-  async function answerGate(payload, caller) {
-    const { gateId, optionIndex, text } = payload ?? {};
+  /** A gate answered `{ action: "accept", content }`, or the older `{ optionIndex }` or `{ text }`. */
+  async function answerGate(payload, caller, { machineOnly = false } = {}) {
+    const { gateId, optionIndex, text, action, content } = payload ?? {};
     const key = payload?.idempotencyKey === undefined || payload?.idempotencyKey === null ? null : String(payload.idempotencyKey);
     if (typeof gateId !== "string" || !GATE_ID.test(gateId)) return refuse(400, "invalid", "malformed gate id");
     if (key !== null && !KEY.test(key)) return refuse(400, "invalid", "malformed idempotency key");
     const hasOption = optionIndex !== undefined && optionIndex !== null;
     const hasText = text !== undefined && text !== null;
-    if (hasOption === hasText) return refuse(400, "invalid", "send either an option by position or a line of text");
+    const enveloped = action !== undefined && action !== null;
+    if (Number(hasOption) + Number(hasText) + Number(enveloped) !== 1) return refuse(400, "invalid", "send one answer");
+    if (enveloped && action !== "accept") return refuse(400, "invalid", "this question is answered, not turned down");
     if (hasOption && (!Number.isInteger(optionIndex) || optionIndex < 0)) return refuse(400, "invalid", "an option is chosen by position");
-    if (hasText && (typeof text !== "string" || !text.trim() || text.length > MAX_TEXT)) return refuse(400, "invalid", `an answer is some text of at most ${MAX_TEXT} characters`);
+    if (hasText && (typeof text !== "string" || !text.trim() || text.length > MAX_ANSWER_TEXT)) return refuse(400, "invalid", `an answer is some text of at most ${MAX_ANSWER_TEXT} characters`);
 
     const gate = await getGate(gateId);
     if (!gate || gate.kind !== "gate") return refuse(404, "no-ask", "there is no such question for you");
-    if (!mine(caller, gate.userId)) return refuse(404, "no-ask", "there is no such question for you");
+    if (!mine(caller, gate.userId) || (machineOnly && !gate.form?.ask)) return refuse(404, "no-ask", "there is no such question for you");
     const posted = (state.postedGates[gateId] ??= { runId: gate.runId ?? null, postedAt: new Date(now()).toISOString() });
     const replay = () => (key && posted.resolvedKey === key ? ok({ replay: true, gateId }) : refuse(409, "answered", "this question was already answered"));
     if (posted.resolvedAt || gate.status !== "pending") return replay();
     const options = gate.options ?? [];
-    if (options.length > 0 && !hasOption) return refuse(400, "invalid", "this question is answered with one of its options");
-    if (options.length === 0 && !hasText) return refuse(400, "invalid", "this question offered no options: answer with a line of text");
+    if (options.length > 0 && hasText) return refuse(400, "invalid", "this question is answered with one of its options");
+    if (options.length === 0 && hasOption) return refuse(400, "invalid", "this question offered no options: answer with a line of text");
     if (hasOption && optionIndex >= options.length) return refuse(400, "invalid", "that option does not exist on this question");
-    const resolution = hasOption ? options[optionIndex] : text.trim();
+    /** A line of text is trimmed however it was sent, so a blank one answers nothing; an option is taken as the store writes it. */
+    const typed = options.length === 0 && typeof content?.answer === "string" ? { ...content, answer: content.answer.trim() } : content;
+    const given = enveloped ? typed : { answer: hasOption ? options[optionIndex] : text.trim() };
+    const why = checkContent(schemaOfGate(gate), given);
+    if (why !== null) return refuse(400, "invalid", why);
+    const answer = { action: "accept", content: given };
 
     const verdict = await decideGate({
       gateId,
       record: posted,
       claims,
       resolve: async () => {
-        await resolveGate(gateId, resolution);
+        await resolveGate(gateId, resolutionOf(answer), answer);
         posted.resolvedBy = "head";
         if (key) posted.resolvedKey = key;
       },

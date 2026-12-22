@@ -28,11 +28,11 @@ import {
   chmodSync, closeSync, copyFileSync, existsSync, fchmodSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, readlinkSync, realpathSync,
   renameSync, rmSync, rmdirSync, statSync, symlinkSync, unlinkSync, writeFileSync, writeSync, fsyncSync,
 } from "node:fs";
-import { constants as osConstants, homedir, hostname, platform, release } from "node:os";
+import { constants as osConstants, freemem, homedir, hostname, platform, release } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const CLIENT_VERSION = "1.10.0";
+export const CLIENT_VERSION = "1.14.0";
 export const BLOCK_BEGIN = "<!-- vera:begin -->";
 export const BLOCK_END = "<!-- vera:end -->";
 const AGENT_NAMES = ["omp"];
@@ -50,6 +50,7 @@ const CLIENT_MAX_BYTES = 2 * 1024 * 1024;
 const DOOR_PORTS = [9300, 9399];
 const DOOR_HOST = "127.0.0.1";
 const DOOR_LABEL = "io.vera.browser-door";
+const RUNNER_LABEL = "io.vera.code";
 const DOOR_JSON_TIMEOUT_MS = 30000;
 const DOOR_RECONCILE_MS = 2000;
 const DOOR_UPDATE_CHECK_MS = 60000;
@@ -1694,13 +1695,13 @@ class RelayError extends Error {
   }
 }
 
-async function call(ctx, origin, path, { method = "GET", body, key, headers = {}, timeout = 30000 } = {}) {
+async function call(ctx, origin, path, { method = "GET", body, key, headers = {}, timeout = 30000, signal } = {}) {
   let response;
   try {
     response = await ctx.fetch(`${origin}/api/machines/remote${path}`, {
       method,
       redirect: "error",
-      signal: AbortSignal.timeout(timeout),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout),
       headers: { accept: "application/json", ...(body === undefined ? {} : { "content-type": "application/json" }), ...(key ? { authorization: `Bearer ${key}` } : {}), ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
@@ -2309,6 +2310,225 @@ async function disconnectLocked(ctx, { local = false }) {
   ctx.out("Disconnected: everything this client set up on this machine is removed.");
 }
 
+// ===== the code runner =============================================================================================================
+
+// A runner takes the tracker cards a person delegated to Vera and has them worked on this machine. It is off unless asked twice: the person
+// switches "Code runner" on for this machine in Vera, and runs `vera code enable` here. It talks to the head's relay with this machine's key and
+// listens on nothing. Nothing in this client runs a card yet: a runner with no `execute` says so and is given none.
+
+export const MAX_RUNNER_CAPACITY = 16;
+/** A request for work is held by the head; this waits a little longer. */
+const POLL_TIMEOUT_MS = 45_000;
+export const HEARTBEAT_MS = 30_000;
+/** How long the runner waits after a head that is away, or a switch that is off. */
+const RETRY_MS = 30_000;
+const REFUSED_MS = 300_000;
+const NO_EXECUTOR = "this client has nothing that runs a card yet";
+
+function configured(ctx) {
+  const config = loadConfig(ctx);
+  if (!config) throw new Error("This machine is not connected. Run the command from Connections, Machines in Vera.");
+  return config;
+}
+
+/** One request of the runner: `{ status, json }`. */
+const runnerCall = (ctx, config, op, body, options) => call(ctx, config.origin, `/code/${op}`, { method: "POST", key: config.key, body, ...options });
+
+/** Why the head turns a runner away, or null. */
+function runnerRefusal({ status, json }) {
+  if (status === 200) return null;
+  if (json?.code === "NOT_RECEIVED") return 'Switch "Code runner" on for this machine in Vera (Connections, Machines, What it can reach) first.';
+  if (json?.code === "CODE_NOT_CONFIGURED" || status === 404) return "Vera Code is not on in this installation.";
+  if (status === 401) return "Vera no longer takes this machine's key: connect it again.";
+  return `Vera answered ${status}.`;
+}
+
+/** The runner as a user service of this person, next to the timer: up while they are logged in, started again when it ends. */
+function installRunner(ctx, manifest, notes) {
+  if (findEntry(manifest, "code:service") || findEntry(manifest, "code:launchd")) return;
+  const wrapper = ctx.paths.wrapper;
+  if (platform() === "darwin") {
+    const path = join(ctx.home, "Library", "LaunchAgents", `${RUNNER_LABEL}.plist`);
+    const text = `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict>\n<key>Label</key><string>${RUNNER_LABEL}</string>\n<key>ProgramArguments</key><array><string>${wrapper}</string><string>code</string><string>run</string></array>\n<key>RunAtLoad</key><true/>\n<key>KeepAlive</key><true/>\n</dict></plist>\n`;
+    const uid = String(process.getuid?.() ?? 501);
+    for (const made of ensureDir(dirname(path))) putEntry(manifest, { id: `dir:${made}`, agent: "code", kind: "dir", path: made });
+    writeFileAtomic(path, text, 0o644);
+    const loaded = ctx.run("launchctl", ["bootstrap", `gui/${uid}`, path]);
+    putEntry(manifest, { id: "code:launchd", agent: "code", kind: "file", path, sha256: sha256(text), undoBefore: [["launchctl", "bootout", `gui/${uid}/${RUNNER_LABEL}`]] });
+    if (loaded.status !== 0) notes.push("the runner's launchd agent was written but could not be loaded now; it loads at the next login");
+    return;
+  }
+  const works = platform() === "linux" && ctx.run("systemctl", ["--user", "show-environment"], { timeout: 3000 }).status === 0;
+  if (!works) {
+    notes.push("no systemd user session or launchd here, so the runner does not start by itself: run `vera code run`");
+    return;
+  }
+  const dir = join(ctx.home, ".config", "systemd", "user");
+  const service = join(dir, "vera-code.service");
+  const text = `[Unit]\nDescription=Vera code runner: works the cards delegated to Vera on this machine\n\n[Service]\nExecStart=${wrapper} code run\nRestart=always\nRestartSec=5\n\n[Install]\nWantedBy=default.target\n`;
+  for (const made of ensureDir(dir)) putEntry(manifest, { id: `dir:${made}`, agent: "code", kind: "dir", path: made });
+  writeFileAtomic(service, text, 0o644);
+  putEntry(manifest, { id: "code:service", agent: "code", kind: "file", path: service, sha256: sha256(text), undoBefore: [["systemctl", "--user", "disable", "--now", "vera-code.service"]], undoAfter: [["systemctl", "--user", "daemon-reload"]] });
+  ctx.run("systemctl", ["--user", "daemon-reload"]);
+  const enabled = ctx.run("systemctl", ["--user", "enable", "--now", "vera-code.service"]);
+  if (enabled.status !== 0) notes.push("the runner was written but could not be started now; `systemctl --user enable --now vera-code.service` starts it");
+}
+
+export async function codeEnable(ctx, { capacity = 1 } = {}) {
+  const wanted = Number(capacity);
+  if (!Number.isInteger(wanted) || wanted < 1 || wanted > MAX_RUNNER_CAPACITY) throw new Error(`--capacity is a number of cards from 1 to ${MAX_RUNNER_CAPACITY}.`);
+  await locked(ctx, async () => {
+    const config = configured(ctx);
+    // Asked of the head before anything is installed. A runner already here keeps what it holds.
+    const refusal = runnerRefusal(await runnerCall(ctx, config, "check", {}));
+    if (refusal) throw new Error(refusal);
+    saveJson(ctx.paths.config, { ...config, code: { capacity: wanted } });
+    const manifest = loadManifest(ctx);
+    const notes = [];
+    installRunner(ctx, manifest, notes);
+    saveManifest(ctx, manifest);
+    ctx.out(`This machine runs a Vera code runner for up to ${wanted} card(s) at once. It takes no card yet: ${NO_EXECUTOR}.`);
+    for (const note of notes) ctx.out(`Note: ${note}`);
+  });
+}
+
+export async function codeDisable(ctx) {
+  await locked(ctx, async () => {
+    const config = configured(ctx);
+    const manifest = loadManifest(ctx);
+    const mine = manifest.entries.filter((entry) => entry.agent === "code");
+    // The service goes first, so it cannot ask for work again, then the head is told to take back what it held.
+    for (const entry of [...mine].reverse()) for (const note of revertEntry(ctx, entry)) ctx.out(`Note: ${note}`);
+    manifest.entries = manifest.entries.filter((entry) => entry.agent !== "code");
+    saveManifest(ctx, manifest);
+    const { code: _gone, ...rest } = config;
+    saveJson(ctx.paths.config, rest);
+    try {
+      await runnerCall(ctx, config, "forget", {}, { timeout: 15000 });
+    } catch (error) {
+      ctx.out(`Note: Vera was not told (${error.message}); what this runner held goes back to the queue by itself.`);
+    }
+    ctx.out("The code runner is removed from this machine.");
+  });
+}
+
+function codeStatus(ctx) {
+  const config = configured(ctx);
+  if (!config.code) return ctx.out("No code runner on this machine. `vera code enable` adds one.");
+  const service = loadManifest(ctx).entries.some((entry) => entry.id === "code:service" || entry.id === "code:launchd");
+  ctx.out(`Code runner: up to ${config.code.capacity} card(s), ${service ? "running as a service" : "no service here (run `vera code run`)"}.`);
+}
+
+/** What the runner says of itself on each request for work. */
+function runnerReport(ctx, capacity, execute) {
+  const engine = ["docker", "podman"].find((name) => ctx.run(name, ["--version"], { timeout: 3000 }).status === 0);
+  return { capacity, canRun: Boolean(execute && engine), reason: execute ? (engine ? undefined : "no container engine (docker or podman)") : NO_EXECUTOR, freeMemoryMb: Math.round(freemem() / 1048576), platform: platform(), engine, version: CLIENT_VERSION };
+}
+
+/**
+ * The runner's loop, until `signal` aborts: it asks for work, keeps the claim of each card it is given alive while `execute` works it, and
+ * gives everything back when it stops. `execute(claim, api, signal)` works one card; `api(op, body)` asks the service under the claim.
+ */
+export async function runRunner(ctx, { signal, execute, heartbeatMs = HEARTBEAT_MS, retryMs = RETRY_MS, refusedMs = REFUSED_MS } = {}) {
+  const running = new Map();
+  const pause = (ms) => new Promise((resolve) => {
+    if (signal?.aborted) return resolve();
+    const timer = setTimeout(done, ms);
+    function done() {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    }
+    signal?.addEventListener("abort", done, { once: true });
+  });
+
+  function work(config, claim) {
+    const stop = new AbortController();
+    signal?.addEventListener("abort", () => stop.abort(), { once: true });
+    const api = async (op, body = {}) => {
+      const answer = await runnerCall(ctx, config, op, { ...body, claim });
+      // The card is no longer this runner's, or the runner no longer welcome: nothing more is done with it.
+      if ([401, 403, 409].includes(answer.status)) stop.abort();
+      return answer;
+    };
+    const beat = setInterval(async () => {
+      const answer = await api("heartbeat").catch(() => null);
+      if (answer?.json?.token) claim.token = answer.json.token;
+    }, heartbeatMs);
+    const done = (async () => {
+      try {
+        await execute(claim, api, stop.signal);
+      } catch (error) {
+        ctx.err(`vera: the card ${claim.identifier ?? claim.id} stopped: ${error.message}`);
+        if (!stop.signal.aborted) await api("give-back").catch(() => {});
+      } finally {
+        clearInterval(beat);
+        running.delete(claim.key);
+      }
+    })();
+    running.set(claim.key, done);
+  }
+
+  let config = configured(ctx);
+  let said = null;
+  while (!signal?.aborted) {
+    config = configured(ctx);
+    const capacity = config.code?.capacity;
+    if (!capacity) break;
+    let answer;
+    try {
+      // At capacity the request still goes, so the runner is seen; the service gives no more than the capacity.
+      answer = await runnerCall(ctx, config, "poll", { report: runnerReport(ctx, capacity, execute) }, { timeout: POLL_TIMEOUT_MS, signal });
+    } catch (error) {
+      if (signal?.aborted) break;
+      ctx.err(`vera: ${error.message}`);
+      await pause(retryMs);
+      continue;
+    }
+    const refusal = runnerRefusal(answer);
+    if (refusal) {
+      if (refusal !== said) ctx.err(`vera: ${refusal}`);
+      said = refusal;
+      await pause(answer.status === 502 ? retryMs : refusedMs);
+      continue;
+    }
+    said = null;
+    const claim = answer.json?.claim;
+    if (claim && execute) work(config, claim);
+    // A head that answered at once with nothing is not asked again at once.
+    else await pause(1000);
+  }
+  await Promise.all(running.values());
+  try {
+    await runnerCall(ctx, config, "stop", {}, { timeout: 15000 });
+  } catch (error) {
+    ctx.err(`vera: Vera was not told this runner stopped (${error.message}); what it held goes back to the queue by itself.`);
+  }
+}
+
+async function codeRun(ctx) {
+  const stop = new AbortController();
+  for (const name of ["SIGTERM", "SIGINT"]) process.once(name, () => stop.abort());
+  // A newer client on disk: end, and the service starts that one.
+  const fingerprint = () => (lstatOrNull(ctx.paths.script)?.isFile() ? sha256(readFileSync(ctx.paths.script)) : null);
+  const started = fingerprint();
+  const watch = setInterval(() => started !== null && fingerprint() !== started && stop.abort(), DOOR_UPDATE_CHECK_MS);
+  watch.unref();
+  await runRunner(ctx, { signal: stop.signal });
+}
+
+async function codeCommand(ctx, [sub], flags) {
+  if (sub === "enable") await codeEnable(ctx, { capacity: flags.capacity ?? 1 });
+  else if (sub === "disable") await codeDisable(ctx);
+  else if (sub === "status") codeStatus(ctx);
+  else if (sub === "run") await codeRun(ctx);
+  else {
+    ctx.out(HELP);
+    return sub === undefined || sub === "help" ? 0 : 2;
+  }
+  return 0;
+}
+
 // ===== the browser door ============================================================================================================
 
 // A person's Vera browsers are reachable from this machine's coding agents as Chrome DevTools endpoints: `vera browser url <profile>` prints
@@ -2686,6 +2906,147 @@ export async function browserHandoff(ctx, { profile, reason, page, timeoutMin, e
     ctx.out(`Handoff on ${profile} ended. Take a new snapshot before going on.`);
     return 0;
   }
+}
+
+// ===== vera ask ====================================================================================================================
+
+const ASK_USAGE = [
+  'Usage: vera ask "<question>" [--option "<answer>"]... [--context "<what it is about>"] [--expires-min N]',
+  "       vera ask --wait <id>",
+];
+/** How often the answer is asked for while the command waits. */
+const ASK_POLL_MS = 5000;
+
+function askFailure(answer, what) {
+  return new Error(`Vera could not ${what} (${answer.status || "no answer"})${answer.json?.code ? `: ${answer.json.code}` : ""}.`);
+}
+
+/** Waits for the answer of question `id`, printing it: 0 answered, 3 it expired with no answer. */
+async function awaitAnswer(ctx, config, id) {
+  let failures = 0;
+  for (;;) {
+    let status;
+    try {
+      status = await call(ctx, config.origin, `/ask/${id}`, { key: config.key, timeout: 15000 });
+    } catch (error) {
+      status = { status: 0, json: null, error };
+    }
+    if (status.status === 200 && status.json?.status === "answered") {
+      ctx.out(status.json.answer);
+      return 0;
+    }
+    if (status.status === 200 && status.json?.status === "expired") {
+      ctx.err("The question expired with no answer. Do not take that as a yes: leave the work as it is and say what is still waiting.");
+      return 3;
+    }
+    if (status.status === 200 && status.json?.status === "pending") failures = 0;
+    else {
+      if (status.status === 401 || status.status === 403 || status.status === 404) throw askFailure(status, "read the answer");
+      failures += 1;
+      if (failures >= HANDOFF_POLL_FAILURES) throw new Error(`Vera stopped answering while waiting. The question stays open: \`vera ask --wait ${id}\` waits for it again.`);
+    }
+    await ctx.sleep(ASK_POLL_MS);
+  }
+}
+
+/**
+ * Asks the person this machine belongs to a question: it reaches their phone and a card in the app, and the command waits and prints what
+ * they answered (one of the options when some were given). The answer is for the agent to read; it approves nothing by itself.
+ */
+export async function askCommand(ctx, words, { options = [], context, expiresMin, wait } = {}) {
+  const usage = (line) => {
+    if (line) ctx.err(line);
+    for (const text of ASK_USAGE) ctx.err(text);
+    return 2;
+  };
+  const question = words.join(" ").trim();
+  if (!question && !wait) return usage();
+  const config = loadConfig(ctx);
+  if (!config) throw new Error("This machine is not connected. Run the command from Connections, Machines in Vera.");
+  if (wait) return /^gate-[0-9a-f-]{36}$/.test(wait) ? awaitAnswer(ctx, config, wait) : usage("--wait takes the id the question was given.");
+  const minutes = expiresMin === undefined ? undefined : Number(expiresMin);
+  if (minutes !== undefined && !(minutes >= 1 && minutes <= 2880)) return usage("--expires-min is a number of minutes from 1 to 2880.");
+  const asked = await call(ctx, config.origin, "/ask", { method: "POST", key: config.key, body: { question, ...(options.length ? { options } : {}), ...(context ? { context } : {}), ...(minutes === undefined ? {} : { expiresMin: minutes }) } });
+  if (asked.status === 400 || asked.status === 429) {
+    ctx.err(`question refused: ${asked.json?.reason ?? asked.json?.code}`);
+    return 2;
+  }
+  if (asked.status === 403) {
+    ctx.err("question refused: this machine may not ask (Connections, Machines in Vera switches it).");
+    return 2;
+  }
+  if (asked.status !== 200 || typeof asked.json?.id !== "string") throw askFailure(asked, "ask the question");
+  ctx.err(`Question sent (${asked.json.id}), open until ${asked.json.deadline}. Waiting for the answer.`);
+  return awaitAnswer(ctx, config, asked.json.id);
+}
+
+// ===== vera notify, vera artifact ===================================================================================================
+
+const NOTIFY_USAGE = ['Usage: vera notify "<title>" [--class progress|done|problem] [--link <page of the app>]'];
+const ARTIFACT_USAGE = [
+  'Usage: vera artifact publish <page.html> --title "<title>" [--slug <id>] [--project <name>]',
+  "       vera artifact list",
+  "       vera artifact get <id> [--html]",
+];
+
+/** What the head refused, in its own words where it gives them; `what` names the profile's switch for a 403. */
+function refused(ctx, answer, what) {
+  if (answer.status === 403) ctx.err(`refused: this machine may not ${what} (Connections, Machines in Vera switches it).`);
+  else ctx.err(`refused: ${answer.json?.reason ?? answer.json?.error?.message ?? answer.json?.code ?? `Vera answered ${answer.status}`}`);
+  return 2;
+}
+
+function connected(ctx) {
+  const config = loadConfig(ctx);
+  if (!config) throw new Error("This machine is not connected. Run the command from Connections, Machines in Vera.");
+  return config;
+}
+
+/** One push to the phone of the person this machine belongs to. */
+export async function notifyCommand(ctx, words, { kind, link } = {}) {
+  const title = words.join(" ").trim();
+  if (!title) {
+    for (const line of NOTIFY_USAGE) ctx.err(line);
+    return 2;
+  }
+  const config = connected(ctx);
+  // An address of this installation is taken as its page; any other is refused by the head.
+  const page = link?.startsWith(`${config.origin}/`) ? link.slice(config.origin.length) : link;
+  const answer = await call(ctx, config.origin, "/notify", { method: "POST", key: config.key, body: { title, ...(kind ? { class: kind } : {}), ...(page ? { link: page } : {}) } });
+  if (answer.status !== 200) return refused(ctx, answer, "notify");
+  ctx.err("Sent.");
+  return 0;
+}
+
+/** Publishes, lists and reads the person's artifacts. */
+export async function artifactCommand(ctx, [sub, target], { title, slug, project, html = false } = {}) {
+  const usage = () => {
+    for (const line of ARTIFACT_USAGE) ctx.err(line);
+    return 2;
+  };
+  if (sub === "list") {
+    const config = connected(ctx);
+    const answer = await call(ctx, config.origin, "/artifacts", { key: config.key });
+    if (answer.status !== 200) return refused(ctx, answer, "read artifacts");
+    for (const item of answer.json.items ?? []) ctx.out(`${item.slug}\t${item.title}\t${item.url ?? ""}`);
+    return 0;
+  }
+  if (sub === "get" && target) {
+    if (!/^[a-z0-9][a-z0-9-]{1,62}$/.test(target)) return usage();
+    const config = connected(ctx);
+    const answer = await call(ctx, config.origin, `/artifacts/${target}${html ? "?html=1" : ""}`, { key: config.key });
+    if (answer.status !== 200) return refused(ctx, answer, "read artifacts");
+    ctx.out(html ? (answer.json.html ?? "") : JSON.stringify(answer.json, null, 2));
+    return 0;
+  }
+  if (sub !== "publish" || !target || !title) return usage();
+  const page = readFileSync(target, "utf8");
+  const id = slug ?? title.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 63).replace(/-+$/, "");
+  const config = connected(ctx);
+  const answer = await call(ctx, config.origin, "/artifacts", { method: "POST", key: config.key, timeout: 120000, body: { slug: id, title, project: project ?? basename(process.cwd()).slice(0, 64), html: page, by: config.machineId } });
+  if (answer.status !== 201) return refused(ctx, answer, "publish artifacts");
+  ctx.out(answer.json.url ?? answer.json.slug);
+  return 0;
 }
 
 async function browserCommand(ctx, [sub, profile, ...words], flags = {}) {
@@ -3066,6 +3427,10 @@ async function envWithSecret(ctx, secret, flags, after) {
 
 // ===== the command line ============================================================================================================
 
+/** Every value a repeated flag was given, in order. */
+const allOf = (argv, flag) =>
+  argv.flatMap((arg, at) => (arg === flag && argv[at + 1] !== undefined ? [argv[at + 1]] : arg.startsWith(`${flag}=`) ? [arg.slice(flag.length + 1)] : []));
+
 function parseArgs(argv) {
   const flags = {};
   const rest = [];
@@ -3080,7 +3445,7 @@ function parseArgs(argv) {
     if (arg.startsWith("--")) {
       const at = arg.indexOf("=");
       const [name, inline] = at === -1 ? [arg.slice(2), undefined] : [arg.slice(2, at), arg.slice(at + 1)];
-      const takes = ["origin", "ticket", "name", "page", "timeout-min", "end", "note", "type", "path"].includes(name);
+      const takes = ["origin", "ticket", "name", "page", "timeout-min", "end", "note", "type", "path", "option", "context", "expires-min", "wait", "class", "link", "title", "slug", "project", "capacity"].includes(name);
       flags[name] = takes ? (inline ?? argv[(i += 1)]) : true;
     } else rest.push(arg);
   }
@@ -3101,10 +3466,22 @@ const HELP = `vera ${CLIENT_VERSION}
                                                                   ask the owner to take that browser (a login, a code, a CAPTCHA) and wait for them:
                                                                   exit 0 when it ends, 2 when it is refused, 3 when it expires with no answer
   vera browser handoff --end <profile>                            close the handoff this machine opened
+  vera ask "<question>" [--option "<answer>"]... [--context "<text>"] [--expires-min N]
+                                                                  ask the owner a question on their phone and wait: prints the answer,
+                                                                  exit 2 when it is refused, 3 when nobody answers in time
+  vera ask --wait <id>                                            wait again for a question already sent
+  vera notify "<title>" [--class progress|done|problem] [--link <page>]
+                                                                  a notification on the owner's phone
+  vera artifact publish <page.html> --title "<title>" [--slug <id>] [--project <name>]
+                                                                  publish a page the owner opens in Vera; prints its address
+  vera artifact list | get <id> [--html]                          the owner's artifacts
   vera folders add <client> <path>                                connect a folder of this machine to a client: that client's connectors are written there
                                                                   and in the git checkouts below it (never into your user files)
   vera folders remove <client> <path>                             undo that
   vera folders list                                               the folders mapped on this machine
+  vera code enable [--capacity <n>]                               run a code runner on this machine (switch it on in Vera first)
+  vera code disable                                               remove it
+  vera code status                                                what is set up here
   vera secret list                                                the keys Vera grants this machine (names only)
   vera secret get <name> [--show]                                 a key's value on standard output; refused on a terminal unless --show
   vera secret run <name>... -- <command>                          run a command with the keys in its environment (LINEAR_VORTEX for linear-vortex;
@@ -3126,8 +3503,12 @@ export async function main(argv, ctx = makeContext()) {
       if (result.disconnected) return 3;
     } else if (command === "install") await locked(ctx, () => installAll(ctx, detectAgents(ctx), { force: flags.force === true }));
     else if (command === "status") status(ctx);
+    else if (command === "ask") return await askCommand(ctx, rest.slice(1), { options: allOf(argv, "--option"), context: flags.context, expiresMin: flags["expires-min"], wait: flags.wait });
+    else if (command === "notify") return await notifyCommand(ctx, rest.slice(1), { kind: flags.class, link: flags.link });
+    else if (command === "artifact") return await artifactCommand(ctx, rest.slice(1), { title: flags.title, slug: flags.slug, project: flags.project, html: flags.html === true });
     else if (command === "browser") return await browserCommand(ctx, rest.slice(1), flags);
     else if (command === "folders") return await foldersCommand(ctx, rest.slice(1));
+    else if (command === "code") return await codeCommand(ctx, rest.slice(1), flags);
     else if (command === "secret") return await secretCommand(ctx, rest.slice(1), flags, after);
     else if (command === "env") return await envCommand(ctx, rest.slice(1), flags, after);
     else if (command === "disconnect") await disconnect(ctx, { local: flags.local === true });

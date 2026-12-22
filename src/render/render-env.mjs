@@ -20,12 +20,13 @@ import { fileURLToPath } from "node:url";
 import { normalizeClientLocale } from "./client-locales.mjs";
 import { textIn, tenantTextsOf } from "./tenant-text.mjs";
 import { faceConfigOf } from "../tenant/face-config.mjs";
-import { DEFAULT_SESSION_DAYS, OIDC_SESSION_SECRET_REF, SETTINGS_CREDENTIAL, oidcIssuer } from "../tenant/tenant.mjs";
+import { DEFAULT_SESSION_DAYS, OIDC_SESSION_SECRET_REF, SETTINGS_CREDENTIAL, oidcIssuer, loopbackServerPort } from "../tenant/tenant.mjs";
 import { oidcButtonLabel } from "./oidc-label.mjs";
 import { isBrowserMount } from "../../guard/gated-tools.mjs";
 import { ensureBrowserGateKey, BROWSER_GATE_KEY_ENV } from "../secrets/browser-gate-key.mjs";
 import { ensureIdentityKey, IDENTITY_KEY_ENV } from "../secrets/identity-key.mjs";
 import { ensureMemoryGateKey, MEMORY_GATE_KEY_ENV } from "../services/memory-gate/gate-key.mjs";
+import { CODE_KEY_ENV, ensureCodeKey } from "../services/code/key.mjs";
 import { hindsightUrlFor } from "../services/memory-gate/hindsight-compose.mjs";
 import { accessForHead } from "../tenant/access-export.mjs";
 import { artifactsPortFor } from "../tenant/artifacts-config.mjs";
@@ -170,9 +171,11 @@ function blockFlags(tenant) {
     deploymentSkills: containerSkillDirs(tenant).length > 0,
     // Each person's library (the skills service's `people/` directory) is read by the head with the skills feature, and only then.
     skillsLibrary: Boolean(tenant.features?.skills),
+    // The head asks the projects service for a project's pages, and offers them on its project pages, with the feature only.
+    projectPages: Boolean(tenant.features?.projects),
     // Which voice each of the head's agents is (`TENANT_VOICE_AGENTS`): a library skill reaches the voices it names, and a call to the workspace service
     // (its MCP mount and the file a `fileRefs` argument hands to another tool) is signed with the voice whose tool makes it.
-    voiceAgents: Boolean(tenant.features?.skills || tenant.features?.workspace),
+    voiceAgents: Boolean(tenant.features?.skills || tenant.features?.workspace || tenant.features?.projects),
     // Who may open Settings is read from the file on every installation, so the head is told the owner and the roles
     // whenever the tenant has an `access` block (always, after the schema's defaults).
     headAccess: accessForHead(tenant) !== null,
@@ -375,6 +378,8 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     peopleSkillsDir: PEOPLE_SKILLS_MOUNT,
     voiceAgentsJson: voiceAgentsValue(tenant, agentIds),
     skillsUrl: `http://127.0.0.1:${tenant.skills?.port ?? 8323}`,
+    // Only read inside the `projectPages` block: the projects service's address, its `projects` server entry's without the MCP path.
+    projectsUrl: `http://127.0.0.1:${loopbackServerPort(tenant.servers.find((server) => server.name === "projects") ?? {}) ?? 8335}`,
     // Only read inside the `workspace` block (`features.workspace`): where the head reads a voice's file for a `fileRefs` argument.
     workspaceUrl: workspaceUrlOf(tenant),
     // Only read inside the `settings` block (`features.settings`): where the head reaches the Settings service.
@@ -693,6 +698,8 @@ export function renderSecrets(tenant, { clientsDir = installClientsDir(), outDir
   // The bearer the head's memory mounts present to the memory gate. Made once under the tenant's credential root (`memory-gate.key`,
   // 0600, the gate reads the same file), never rotated by a render. Not in `refs`: it is generated, not declared.
   if (tenant.features.memory) lines.push(`${MEMORY_GATE_KEY_ENV}=${ensureMemoryGateKey(credentialRootFor(tenant, clientsDir))}`);
+  // The head's key to the code service, for what it asks in a paired machine's name.
+  if (tenant.features.code) lines.push(`${CODE_KEY_ENV}=${ensureCodeKey(credentialRootFor(tenant, clientsDir))}`);
   // The client key the head presents to the subscription proxy (the proxy's config carries the same one, `renderSubscriptionProxy`): made here
   // under the tenant's credential root when a `subscription` provider exists, never rotated by a render.
   if (subscriptionProviders(tenant).length > 0) lines.push(`${API_KEY_ENV}=${ensureProxyKeys(credentialRootFor(tenant, clientsDir)).apiKey}`);
