@@ -302,6 +302,19 @@ function getBase64DecodedByteCount(content: string): number {
 }
 
 /**
+ * Product patch (docs/head/tool-files.md, "A document longer than the provider takes"): what the model reads in place of a document its
+ * provider would refuse. The person's message goes through, now and on every later turn that resends it, and the model is told
+ * how to open the file by its id.
+ */
+function overLimitNote(file: IMongoFile, why: string | undefined): DocumentBlock {
+  const label = (file.filename || 'document').replace(/[^\p{L}\p{N} ._()-]/gu, '_').slice(0, 120);
+  return {
+    type: 'text',
+    text: `The attached document "${label}" (file_id: ${file.file_id}) is not shown here: ${why ?? 'it is over what this provider reads'}. It is still available to you: save it into your workspace folder with \`workspace_save_attachment\` and read there only the parts the question needs (for a PDF, the skill \`answering-from-a-long-pdf\`; look for the tools with \`tool_search\` when they are not loaded). If you have no workspace, say the document is too long to be read here.`,
+  };
+}
+
+/**
  * Encodes and formats document files for various providers.
  *
  * Callers are responsible for pre-filtering `files` to types the endpoint accepts
@@ -391,6 +404,11 @@ export async function encodeAndFormatDocuments(
         model,
       );
 
+      if (validation.overLimit) {
+        result.documents.push(overLimitNote(file, validation.error));
+        result.files.push(metadata);
+        continue;
+      }
       if (!validation.isValid) {
         throw new Error(`Document validation failed: ${validation.error}`);
       }
@@ -432,6 +450,11 @@ export async function encodeAndFormatDocuments(
         model,
       );
 
+      if (validation.overLimit) {
+        result.documents.push(overLimitNote(file, validation.error));
+        result.files.push(metadata);
+        continue;
+      }
       if (!validation.isValid) {
         throw new Error(`PDF validation failed: ${validation.error}`);
       }

@@ -2,6 +2,12 @@ import { Providers } from '@librechat/agents';
 import { mbToBytes } from 'librechat-data-provider';
 import { validatePdf, validateBedrockDocument, validateVideo, validateAudio } from './validation';
 
+/** pdf.js is an ES module Jest does not load; what it counts is the test's to say. */
+const mockGetDocument = jest.fn();
+jest.mock('pdfjs-dist/legacy/build/pdf.mjs', () => ({
+  getDocument: (...args: unknown[]) => mockGetDocument(...args),
+}));
+
 describe('PDF Validation with fileConfig.endpoints.*.fileSizeLimit', () => {
   /** Helper to create a PDF buffer with valid header */
   const createMockPdfBuffer = (sizeInMB: number): Buffer => {
@@ -115,6 +121,32 @@ describe('PDF Validation with fileConfig.endpoints.*.fileSizeLimit', () => {
 
       expect(result.isValid).toBe(true);
       expect(result.error).toBeUndefined();
+    });
+
+    it('says a PDF past the page or size limit is over it, and a broken or locked one is not', async () => {
+      const long = Buffer.from(`%PDF-1.4\n${'<< /Type /Page >>\n'.repeat(300)}`);
+      expect(await validatePdf(long, long.length, provider)).toMatchObject({
+        isValid: false,
+        overLimit: true,
+        error: expect.stringContaining('300 pages'),
+      });
+      const large = createMockPdfBuffer(35);
+      expect((await validatePdf(large, large.length, provider)).overLimit).toBe(true);
+      const locked = Buffer.from('%PDF-1.4\n/Encrypt ');
+      expect((await validatePdf(locked, locked.length, provider)).overLimit).toBeUndefined();
+    });
+
+    it('counts the pages of a PDF whose page objects are compressed by opening it', async () => {
+      const pages = (numPages: number) => ({
+        promise: Promise.resolve({ numPages, destroy: async () => undefined }),
+      });
+      const packed = Buffer.from('%PDF-1.7\n<< /Type /ObjStm >>\n');
+      mockGetDocument.mockReturnValueOnce(pages(300));
+      expect((await validatePdf(packed, packed.length, provider)).overLimit).toBe(true);
+      mockGetDocument.mockReturnValueOnce(pages(12));
+      expect((await validatePdf(packed, packed.length, provider)).isValid).toBe(true);
+      mockGetDocument.mockReturnValueOnce({ promise: Promise.reject(new Error('unreadable')) });
+      expect((await validatePdf(packed, packed.length, provider)).isValid).toBe(true);
     });
 
     it('should reject encrypted PDFs regardless of size', async () => {
