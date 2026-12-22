@@ -211,7 +211,7 @@ credentials:
 
 For a remotely managed tunnel, create the tunnel and a public hostname pointing at `http://127.0.0.1:3080`. For a locally managed one, put the credentials file at `<clients dir>/<tenant>/cloudflared-tunnel.json` (0600); `veractl render` writes the routing table itself, `<state>/tunnel/config.yml`, with one rule per hostname of the tenant (`domain`, then `domainAliases`) to the head and a 404 for any other name. The credentials are in `tunnel.env`, not in that file, and a credentials file that is not this tunnel's stops the render. A second connector for the same tunnel id shares traffic with the first, so stop an older one before this one starts.
 
-Whichever the kind, the head is told one client address, the one the proxy in front saw, so its limits on sign-ins and messages and its bans count per client. A proxy of your own (`none`) has to add the client's address at the end of `X-Forwarded-For`.
+Whichever the kind, the head is told one client address, the one the proxy in front saw, so its limits on sign-ins and messages and its bans count per client. A proxy of your own (`none`) has to add the client's address at the end of `X-Forwarded-For`. Cloudflare's proxy in front of the project's own proxy or of a balancer, without the tunnel, needs Cloudflare's address ranges listed as trusted there, or everyone behind one of its edges shares the limits.
 
 The proxy sets security headers, an upload ceiling and long timeouts for a streamed answer, and the authorization server's fixed paths for a tenant with an `oauth-user` server (`src/install/caddy.mjs`).
 
