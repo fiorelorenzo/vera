@@ -1,6 +1,6 @@
 # Vera Code
 
-Vera Code works the tracker cards a person delegates to Vera, on that person's own machines (`docs/decisions.md`, "Vera Code will work delegated tracker cards"). This page is its service: the one holder of a tracker's token, of the claims and of the queue. It does not take cards yet: the tracker's webhook and the runner are still to come. What it keeps them in (the claims, the queue, the writes owed to the tracker) is below.
+Vera Code works the tracker cards a person delegates to Vera, on that person's own machines (`docs/decisions.md`, "Vera Code will work delegated tracker cards"). This page is its service: the one holder of a tracker's token, of the claims and of the queue. It does not take cards yet: the tracker's webhook and the runner are still to come. What it keeps them in (the claims, the queue, the writes owed to the tracker) is below. How Linear's agent sessions and webhooks behave, as measured, is in `linear-agent-sessions.md`.
 
 ## Where it runs
 
@@ -104,6 +104,13 @@ Only what passed the handoff is delivered: a pull request with other commits or 
 | `code runner <id>` | the runner has not asked for work or heartbeated for three minutes | check that the machine is on and its runner service is running |
 
 A runner removed on purpose is forgotten, and no longer missed. The webhook has no row yet: there is no receiver to report on.
+
+## What a repository cannot do, and what it still can
+
+A repository is untrusted. The pinned omp is held to that by `runner/hostile-repo.test.mjs`; what is left open:
+
+- the run's shell can reach the run's own `models.yml`, which holds its model key, by a command the gate cannot read (`find … -name models.yml -exec cat {} +`). The key is the run's own token: it spends only that run's calls and dies with its claim;
+- the instruction files loaded into a run are bounded: past 96 KiB a file is named for the agent to read instead.
 
 ## Model calls
 

@@ -47,8 +47,8 @@ function decode(bytes) {
 
 /**
  * The repository's instructions as the text a run appends to its omp's system prompt, `""` when it has none: the root `AGENTS.md` and `CLAUDE.md`, the files they import
- * and the names of the folders' own instructions. Only a regular file inside the worktree, links followed, is read; an import that leads anywhere else stays the words it
- * is. omp takes the text as it is, `@` and all (`hostile-repo.test.mjs`).
+ * and the names of the folders' own instructions. Only a regular file inside the worktree and outside its `.git` (which may hold a token), links followed, is read; an
+ * import that leads anywhere else stays the words it is. omp takes the text as it is, `@` and all (`hostile-repo.test.mjs`).
  */
 export function repositoryInstructions(worktree) {
   const root = realPath(worktree);
@@ -60,24 +60,26 @@ export function repositoryInstructions(worktree) {
   const queue = INSTRUCTION_FILES.map((name) => join(root, name));
   for (const path of queue) {
     const real = realPath(path);
-    if (!real.startsWith(`${root}${sep}`) || read.has(real)) continue;
+    if (!real.startsWith(`${root}${sep}`) || relative(root, real).split(sep).includes(".git") || read.has(real)) continue;
     const stat = statSync(real, { throwIfNoEntry: false });
     if (!stat?.isFile()) continue;
     read.add(real);
     const text = stat.size > INSTRUCTIONS_LIMIT ? null : decode(readFileSync(real)).trim();
-    if (text === null || size + Buffer.byteLength(text) > INSTRUCTIONS_LIMIT) {
+    // The heading counts with the text: thousands of tiny imports are otherwise past the limit of the command line.
+    const section = text === null ? null : `## ${relative(root, real)}\n\n${text}`;
+    if (section === null || size + Buffer.byteLength(section) + 2 > INSTRUCTIONS_LIMIT) {
       tooLarge.push(relative(root, real));
       continue;
     }
-    size += Buffer.byteLength(text);
-    sections.push(`## ${relative(root, real)}\n\n${text}`);
+    size += Buffer.byteLength(section) + 2;
+    sections.push(section);
     for (const [, written] of text.matchAll(IMPORT)) queue.push(resolve(dirname(path), written.replace(IMPORT_TAIL, "").replaceAll("\\ ", " ")));
   }
   const listed = execFileSync("git", ["-C", worktree, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...INSTRUCTION_FILES.map((name) => `:(glob)**/${name}`)], { encoding: "utf8" });
   // A file kept out of the checkout (`hideHarnessFiles`) is listed by git and is not there.
   const nested = listed.split("\0").filter((file) => file.includes("/") && existsSync(join(worktree, file)) && !read.has(realPath(join(root, file))));
   const notes = [
-    ...(tooLarge.length ? [`Too large to be here, read them before you work: ${tooLarge.join(", ")}.`] : []),
+    ...(tooLarge.length ? [`Too large to be here, read them before you work: ${tooLarge.join(", ").slice(0, 8192)}.`] : []),
     ...(nested.length ? [`Folders with instructions of their own, read them before you work in one: ${nested.join(", ").slice(0, 8192)}.`] : []),
   ];
   if (!sections.length && !notes.length) return "";

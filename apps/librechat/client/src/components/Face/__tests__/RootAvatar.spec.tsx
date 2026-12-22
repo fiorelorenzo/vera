@@ -98,6 +98,8 @@ describe('a voice avatar drawn from an image address', () => {
 
   it('keeps the face alone, with no loader, when the running row is the root voice', async () => {
     renderIn(<URLIcon iconURL={ROOT_ICON} altName="Vera" liveFace faceWorking />);
+    /** The face is loaded lazily: on a busy machine that takes longer than waitFor's one second. */
+    await screen.findByTestId('face', {}, { timeout: 30_000 });
     await waitFor(() =>
       expect(screen.getByTestId('face')).toHaveAttribute('data-expression', 'thinking'),
     );

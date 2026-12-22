@@ -265,7 +265,7 @@ describe('GET /connectors', () => {
     await get('').expect(200);
     expect(settingsSeen).toHaveLength(2);
     expect(settingsSeen[0]).toMatchObject({
-      url: '/v1/machine/connectors',
+      url: expect.stringMatching(/^\/v1\/machine\/connectors\?machineId=./),
       authorization: `Bearer ${SETTINGS_KEY}`,
       claims: { uid: 'user-ada', email: 'ada@example.com', aud: 'settings' },
     });

@@ -1,0 +1,101 @@
+{
+  "headers": {
+    "linear-event": "AgentSessionEvent",
+    "linear-delivery": "00000000-0000-4000-8000-000000000001",
+    "linear-timestamp": "1797938859921"
+  },
+  "body": {
+    "type": "AgentSessionEvent",
+    "action": "created",
+    "createdAt": "2026-12-22T11:27:39.854Z",
+    "organizationId": "00000000-0000-4000-8000-000000000002",
+    "oauthClientId": "00000000000000000000000000000001",
+    "appUserId": "00000000-0000-4000-8000-000000000003",
+    "agentSession": {
+      "id": "00000000-0000-4000-8000-000000000004",
+      "createdAt": "2026-12-22T11:27:39.371Z",
+      "updatedAt": "2026-12-22T11:27:39.371Z",
+      "archivedAt": null,
+      "creatorId": "00000000-0000-4000-8000-000000000005",
+      "appUserId": "00000000-0000-4000-8000-000000000003",
+      "commentId": null,
+      "sourceCommentId": null,
+      "issueId": "00000000-0000-4000-8000-000000000006",
+      "pullRequestId": null,
+      "sourceAgentSessionId": null,
+      "sourceAiConversationId": null,
+      "slugId": "000000000000",
+      "status": "pending",
+      "startedAt": null,
+      "endedAt": null,
+      "lastAgentReplyAt": null,
+      "dismissedAt": null,
+      "trashed": null,
+      "dismissedById": null,
+      "externalLink": null,
+      "summary": null,
+      "sourceMetadata": null,
+      "modelSelection": null,
+      "plan": null,
+      "availableSkills": [],
+      "workspaceDiff": null,
+      "context": [],
+      "url": "https://linear.app/acme/agent-session/00000000-0000-4000-8000-000000000004",
+      "externalUrls": [],
+      "organizationId": "00000000-0000-4000-8000-000000000002",
+      "creator": {
+        "id": "00000000-0000-4000-8000-000000000005",
+        "name": "Alex Owner",
+        "email": "owner@example.com",
+        "avatarUrl": "https://example.com/avatar.png",
+        "url": "https://linear.app/acme/profiles/owner"
+      },
+      "issue": {
+        "id": "00000000-0000-4000-8000-000000000006",
+        "title": "Label the toy shelf",
+        "teamId": "00000000-0000-4000-8000-000000000007",
+        "team": {
+          "id": "00000000-0000-4000-8000-000000000007",
+          "key": "APP",
+          "name": "App"
+        },
+        "identifier": "APP-6",
+        "url": "https://linear.app/acme/issue/APP-6/label-the-toy-shelf",
+        "description": "Invented card for a test."
+      }
+    },
+    "agentActivity": {
+      "id": "00000000-0000-4000-8000-000000000008",
+      "createdAt": "2026-12-22T11:27:39.371Z",
+      "updatedAt": "2026-12-22T11:27:39.371Z",
+      "archivedAt": null,
+      "agentSessionId": "00000000-0000-4000-8000-000000000004",
+      "sourceCommentId": null,
+      "userId": "00000000-0000-4000-8000-000000000005",
+      "sourceMetadata": null,
+      "executionSkippedReason": null,
+      "signal": null,
+      "ephemeral": false,
+      "pushSummary": null,
+      "queued": false,
+      "sentAt": null,
+      "signalMetadata": null,
+      "content": {
+        "type": "prompt",
+        "body": "Work on [APP-6](https://linear.app/acme/issue/APP-6/label-the-toy-shelf)"
+      },
+      "user": {
+        "id": "00000000-0000-4000-8000-000000000005",
+        "name": "Alex Owner",
+        "email": "owner@example.com",
+        "avatarUrl": "https://example.com/avatar.png",
+        "url": "https://linear.app/acme/profiles/owner"
+      }
+    },
+    "previousComments": null,
+    "guidance": null,
+    "promptContext": "<issue identifier=\"APP-6\">\n<title>Label the toy shelf</title>\n<description>Invented card for a test.</description>\n<team name=\"App\"/>\n</issue>\n\n<user-request>\nWork on [APP-6](https://linear.app/acme/issue/APP-6/label-the-toy-shelf)\n</user-request>",
+    "webhookTimestamp": 1797938859921,
+    "webhookId": "00000000-0000-4000-8000-000000000009"
+  }
+}
