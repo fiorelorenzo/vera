@@ -583,6 +583,8 @@
   "com_machines_service_connectors_help": "I connettori che hai in Vera, offerti agli agenti della macchina.",
   "com_machines_service_memory_help": "Richiamare dalla tua memoria e aggiungerci.",
   "com_machines_service_rules_help": "Le tue regole e le note di questa macchina.",
+  "com_machines_service_models": "Modelli",
+  "com_machines_service_models_help": "Lavorare le schede delegate con i modelli dei tuoi account.",
   "com_machines_service_secrets": "Chiavi",
   "com_machines_service_secrets_help": "Leggere e impostare le chiavi concesse a questa macchina.",
   "com_machines_service_skills_help": "Le tue skill, sincronizzate agli agenti della macchina.",

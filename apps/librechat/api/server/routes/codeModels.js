@@ -102,6 +102,10 @@ async function askCode(path, body) {
   });
 }
 
+/** The run's machine while it is still paired to the person, with the services switched off for it. */
+const machineOf = (user, id) =>
+  Machine.findOne({ user: user.id, id, revokedAt: null }).select('doors').lean();
+
 /** The run a request's token is of, with its person, answering the refusal itself. */
 async function authenticate(req, res, next) {
   if (codeUrl() === '') {
@@ -130,8 +134,12 @@ async function authenticate(req, res, next) {
       return send(res, 403, 'PERSON_NOT_ALLOWED');
     }
     const user = { id: String(person._id), email: person.email, role: person.role };
-    if (!(await Machine.exists({ user: user.id, id: run.machine, revokedAt: null }))) {
+    const machine = await machineOf(user, run.machine);
+    if (!machine) {
       return send(res, 403, 'MACHINE_NOT_ALLOWED');
+    }
+    if (machine.doors?.models === false) {
+      return send(res, 403, 'NOT_RECEIVED', { needs: 'models' });
     }
     const hidden = machines.hiddenSection(user, 'connectors');
     if (hidden) {
@@ -345,10 +353,13 @@ const relay = (protocol) => async (req, res) => {
   }
   open.set(run, (open.get(run) ?? 0) + 1);
   const gone = new AbortController();
-  /** A stream outlives no claim: the service is asked again while it runs. */
+  /** A stream outlives no claim and no switch: both are asked about again while it runs. */
   const watch = setInterval(async () => {
-    const still = await askCode('/run-token', { token }).catch(() => null);
-    if (still?.status === 401) {
+    const [still, machine] = await Promise.all([
+      askCode('/run-token', { token }).catch(() => null),
+      machineOf(user, req.run.machine).catch(() => undefined),
+    ]);
+    if (still?.status === 401 || machine === null || machine?.doors?.models === false) {
       gone.abort();
       res.destroy();
     }

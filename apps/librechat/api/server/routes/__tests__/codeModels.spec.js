@@ -31,9 +31,14 @@ jest.mock('~/server/services/machines', () => ({ hiddenSection: () => mockHidden
 
 const mockPerson = { _id: 'u1', email: 'ada@example.com', role: 'USER' };
 let mockFound = mockPerson;
+let mockDoors = {};
 jest.mock('~/db/models', () => ({
   User: { findOne: () => ({ select: () => ({ lean: async () => mockFound }) }) },
-  Machine: { exists: async ({ id }) => (id === 'laptop' ? { _id: 'm' } : null) },
+  Machine: {
+    findOne: ({ id }) => ({
+      select: () => ({ lean: async () => (id === 'laptop' ? { doors: mockDoors } : null) }),
+    }),
+  },
 }));
 
 const mockMayPick = jest.fn(async (_user, ref) => !ref.includes('opus'));
@@ -75,6 +80,7 @@ beforeEach(() => {
   mockBalance = { enabled: false };
   mockCredits = 100;
   mockHidden = null;
+  mockDoors = {};
   router.options.recheckMs = 5000;
   upstream = () =>
     new Response('data: hello\n\n', { headers: { 'content-type': 'text/event-stream' } });
@@ -174,6 +180,9 @@ describe('the models of a Vera Code run', () => {
     expect((await ask('sonnet')).body.code).toBe('ALLOWANCE_SPENT');
     mockHidden = 'connections';
     expect((await ask('sonnet')).body.code).toBe('SECTION_NOT_GRANTED');
+    mockHidden = null;
+    mockDoors = { models: false };
+    expect((await ask('sonnet')).body).toEqual({ code: 'NOT_RECEIVED', needs: 'models' });
     expect(toModel()).toEqual([]);
   });
 
