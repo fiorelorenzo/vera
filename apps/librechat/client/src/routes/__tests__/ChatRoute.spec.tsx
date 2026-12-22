@@ -29,7 +29,8 @@ let mockEndpointsQuery = {
 };
 const mockRoles = { USER: {} };
 let mockAssistantListMap = {};
-const mockNewConversation = jest.fn(({ template }: { template?: Partial<TConversation> }) => {
+type NewConversation = { template?: Partial<TConversation>; preset?: Partial<TConversation> };
+const mockNewConversation = jest.fn(({ template }: NewConversation) => {
   mockConversation = { conversationId: 'new', ...template };
   mockSetConversation();
 });
@@ -410,7 +411,7 @@ it.each([
   ['is set up again with the voice the fresh config names', '', 2],
   ['is left to the person who has started typing', 'Hello', 1],
 ])('a new chat set up from the device copy %s', (_case, typed, setups) => {
-  mockNewConversation.mockImplementation(({ preset }: { preset?: Partial<TConversation> } = {}) => {
+  mockNewConversation.mockImplementation(({ preset }: NewConversation) => {
     mockConversation = { conversationId: 'new', ...preset };
     mockSetConversation();
   });

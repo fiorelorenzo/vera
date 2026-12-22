@@ -316,13 +316,10 @@ test('a reload draws the new chat from this device before the head answers', asy
     await dropBootCopy(page);
     await page.goto(NEW_CHAT_PATH);
     await expect(page.getByTestId('boot-screen')).toHaveCount(0, { timeout: 30000 });
-    await page.waitForFunction(
-      (id) => {
-        const copy = localStorage.getItem('boot-copy') ?? '';
-        return copy.includes('homebase-voice') && copy.includes(id);
-      },
-      agentId,
-    );
+    await page.waitForFunction((id) => {
+      const copy = localStorage.getItem('boot-copy') ?? '';
+      return copy.includes('homebase-voice') && copy.includes(id);
+    }, agentId);
 
     /* The head never answers again: whatever is drawn now comes from the copy. */
     await page.unrouteAll({ behavior: 'ignoreErrors' });
