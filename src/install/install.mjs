@@ -177,7 +177,12 @@ export async function runInstall({ parsed, opts, io }) {
     ];
     const missing = [];
     for (const image of wanted) if ((await io.exec("docker", ["image", "inspect", image])).code !== 0) missing.push(image);
-    if (missing.length > 0) throw new Error(`install: ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} not on this machine: docker load ${missing.length === 1 ? "it" : "them"} first (docs/install.md, "A host with no internet"), or turn off what needs ${missing.length === 1 ? "it" : "them"} with --features standard`);
+    if (missing.length > 0) {
+      const them = missing.length === 1 ? "it" : "them";
+      // Only the browser's and the sandbox's images can be done without, by installing without what runs them; the head's cannot.
+      const without = missing.includes(headRef) ? "" : `, or turn off what needs ${them} with --features standard`;
+      throw new Error(`install: ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} not on this machine: docker load ${them} first (docs/install.md, "A host with no internet")${without}`);
+    }
   }
 
   // 1. directories and the product copy ------------------------------------------------------------

@@ -41,7 +41,7 @@ export function withoutOwned(env) {
 import { credentialAad, loadVaultKey, readCredential, vaultRingDir, writeFileAtomic } from "../secrets/vault.mjs";
 import { ensureCodeKey } from "../services/code/key.mjs";
 import { ensureBrokerKey, ensureSandboxEgressKey, ensureSandboxJobsKey } from "../secrets/broker-key.mjs";
-import { installEnvFile } from "../tenant/install.mjs";
+import { loadInstallEnv } from "../tenant/install.mjs";
 
 /**
  * A short digest of the Google accounts a tenant hosts: each one's name, port, address and the content of its OAuth client file. It names nothing secret (a SHA-256 cut to 16 hex characters of text
@@ -113,8 +113,12 @@ export function sandboxImageOf(tenant, { env, outDir }) {
   const named = chrome ? env.VERA_SANDBOX_CHROME_IMAGE_REF : env.VERA_SANDBOX_IMAGE_REF;
   if (named) return named;
   const recorded = outDir ? currentRecord({ state: outDir, installEnv: {} }).images?.[chrome ? "sandbox-chrome" : "sandbox"] : null;
-  // With no release, the one the installer found `docker load`ed (there is no Chrome variant of it).
-  return recorded ?? (chrome ? "" : (installEnvFile(env).VERA_LOADED_SANDBOX_IMAGE ?? ""));
+  if (recorded) return recorded;
+  // With no release, the one the installer found `docker load`ed and wrote in install.env (there is no Chrome variant of it).
+  if (chrome) return "";
+  const installed = { ...env };
+  loadInstallEnv(installed);
+  return installed.VERA_LOADED_SANDBOX_IMAGE ?? "";
 }
 
 /**
