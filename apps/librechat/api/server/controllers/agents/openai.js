@@ -1139,6 +1139,7 @@ const executeOpenAIChatCompletion = async (envelope, { req, res }) => {
         signal: execution.signal,
         customHandlers: handlers,
         modelCallbacks: [terminalRunError.modelCallback],
+        projectId: req.chatProjectContext?.projectId, // TENANT-ONLY
         requestBody: mcpRequestBody,
         user: { ...createSafeUser(req.user), id: userId },
         traceContext: { endpoint: EModelEndpoint.agents },
