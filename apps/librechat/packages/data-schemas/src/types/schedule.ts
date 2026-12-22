@@ -21,6 +21,9 @@ export interface ISchedule {
   /** Chat project every run's conversation is filed under. Re-validated at each
    *  fire; a pinned operator project (interface.schedules.projectId) overrides it. */
   chatProjectId?: string;
+  /** TENANT-ONLY */
+  modelOverride?: string | null;
+  effort?: 'quick' | 'normal' | 'deep' | null;
   file_ids?: string[];
   tools?: string[];
   mcpConsent?: ScheduledMCPEnrollment;

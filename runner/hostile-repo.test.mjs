@@ -246,6 +246,43 @@ describe("a run behaves the same whatever its repository carries", { skip: optIn
   });
 
   test("a value omp does not accept refuses the run instead of becoming the default", { timeout: 300_000 }, async () => {
-    await refused("bad-value", (put) => put("README.md", "x\n"), { approvalMode: "careful" }, /tools\.approvalMode is "yolo", asked "careful"/);
+    await refused("bad-value", (put) => put("README.md", "x\n"), { approvalMode: "careful" }, /tools\.approvalMode is "careful", not one of/);
   });
+
+  test("a record with dotted keys and a value of two lines reach omp as written", { timeout: 300_000 }, async () => {
+    const place = repository("written", (repo) => writeFileSync(join(repo, "README.md"), "card\n"));
+    const settings = { retry: { fallbackChains: { [`${STUB_PROVIDER}/stub.model-4.5`]: [MODEL] } }, hindsight: { bankMission: "Keep what matters.\nDrop the rest." }, emptyUnknown: {} };
+    const { stub, run } = await start(place, undefined, { settings });
+    try {
+      await assert.rejects(run, (error) => error instanceof RunRefused && error.differences.join() === "omp has no setting emptyUnknown");
+    } finally {
+      await stub.close();
+    }
+    delete settings.emptyUnknown;
+    const second = await start(place, undefined, { settings });
+    try {
+      const { client } = await second.run;
+      await client.close();
+    } finally {
+      await second.stub.close();
+    }
+  });
+
+  test("a setting omp does not have, a value it would replace and a model it does not know stop the run before its first prompt", { timeout: 300_000 }, async () => {
+    const place = repository("unknown", (repo) => writeFileSync(join(repo, "README.md"), "card\n"));
+    for (const [options, says] of [
+      [{ settings: { advisor: { enabld: true } } }, /omp has no setting advisor\.enabld/],
+      [{ settings: { compaction: { thresholdPercent: "sixty" } } }, /compaction\.thresholdPercent is "sixty", not a number/],
+      [{ models: { default: MODEL, smol: `${STUB_PROVIDER}/nobody` } }, /role smol.*is not one this run can use/],
+    ]) {
+      const { stub, run } = await start(place, undefined, options);
+      try {
+        await assert.rejects(run, (error) => error instanceof RunRefused && says.test(error.message));
+        assert.equal(stub.requests?.length ?? 0, 0, "nothing was prompted");
+      } finally {
+        await stub.close();
+      }
+    }
+  });
+
 });

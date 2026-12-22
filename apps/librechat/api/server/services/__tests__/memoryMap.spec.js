@@ -10,12 +10,9 @@ jest.mock('~/models', () => ({ getUserById: jest.fn() }));
 const {
   MemoryMapNotFoundError,
   clearMapCaches,
-  entityMemories,
   isMemoryMapConfigured,
-  listThemes,
   memoryDetail,
   searchMap,
-  themeEntities,
 } = require('../memoryMap');
 const { clearSourceCache } = require('../memoryBrowser');
 
@@ -63,60 +60,8 @@ const CATALOGUE = {
   ],
 };
 
-/** The themes of each entity spelling and each memory, as the gate's `/members` answers. */
-const MEMBERS = {
-  entities: {
-    Seaview: T_SEAVIEW,
-    'Mario Rossi': T_SEAVIEW,
-    'Portale pazienti': T_SEAVIEW,
-    'Élena Gallo': T_SEAVIEW,
-    Vortex: T_VORTEX,
-  },
-  /** What the catalogue judged each of them to be; Portale pazienti was never judged and 'Élena Gallo' came back as something that is no kind. */
-  kinds: {
-    Seaview: 'organisation',
-    'Mario Rossi': 'person',
-    'Élena Gallo': 'spaceship',
-    Vortex: 'project',
-  },
-  memories: { 'm-1': T_SEAVIEW, 'm-2': T_SEAVIEW, 'm-3': T_SEAVIEW },
-};
-
-const entity = (
-  id,
-  name,
-  mentions,
-  first = '2026-02-01T00:00:00Z',
-  last = '2026-11-20T00:00:00Z',
-) => ({
-  id,
-  canonical_name: name,
-  mention_count: mentions,
-  first_seen: first,
-  last_seen: last,
-  metadata: null,
-});
-
-/** Ada is named by more memories than any theme holds (the biggest has 600): a hub. Seaview is named by as many as its theme holds: not one. */
-const ENTITIES = [
-  entity('e-ada', 'Ada Fox', 1000),
-  entity('e-seaview', 'Seaview', 600),
-  entity('e-mario', 'Mario Rossi', 300),
-  entity('e-portale', 'Portale pazienti', 288),
-  entity('e-elena', 'Élena Gallo', 33, '2025-01-01T00:00:00Z', '2025-03-01T00:00:00Z'),
-  entity('e-vortex', 'Vortex', 200),
-  entity('e-loose', 'Loose end', 5),
-];
-
-const EDGES = [
-  ['e-seaview', 'e-mario', 50],
-  ['e-mario', 'e-portale', 30],
-  ['e-ada', 'e-mario', 900],
-  ['e-seaview', 'e-vortex', 9],
-  ['e-portale', 'e-elena', 4],
-].map(([source, target, weight]) => ({
-  data: { id: `${source}-${target}`, source, target, weight, linkType: 'cooccurrence' },
-}));
+/** The theme of each memory id, as the gate's `/members` answers. */
+const MEMBERS = { memories: { 'm-1': T_SEAVIEW, 'm-2': T_SEAVIEW, 'm-3': T_SEAVIEW } };
 
 const memory = (id, text, over = {}) => ({
   id,
@@ -184,29 +129,10 @@ beforeAll(async () => {
     const rest = url.pathname.slice(HINDSIGHT.length);
     const limit = Number(url.searchParams.get('limit') ?? 100);
     const offset = Number(url.searchParams.get('offset') ?? 0);
-    if (rest === '/entities') {
-      return json(res, 200, {
-        items: ENTITIES.slice(offset, offset + limit),
-        total: ENTITIES.length,
-        limit,
-        offset,
-      });
-    }
-    if (rest === '/entities/graph') {
-      return json(res, 200, { nodes: [], edges: EDGES, total_entities: 6, total_edges: 5, limit });
-    }
     if (rest === '/memories/list') {
-      const wanted = url.searchParams.get('entity_id');
       const q = url.searchParams.get('q');
-      const names = wanted ? [ENTITIES.find((e) => e.id === wanted)?.canonical_name] : null;
-      const start = url.searchParams.get('start_date');
-      const end = url.searchParams.get('end_date');
       const matching = Object.values(MEMORIES).filter(
-        (m) =>
-          (names == null || names.some((n) => m.entities.includes(n))) &&
-          (!q || m.text.toLowerCase().includes(q.toLowerCase())) &&
-          (!start || m.mentioned_at >= start) &&
-          (!end || m.mentioned_at <= end),
+        (m) => !q || m.text.toLowerCase().includes(q.toLowerCase()),
       );
       return json(res, 200, {
         items: matching.slice(offset, offset + limit),
@@ -252,21 +178,17 @@ afterEach(() => {
   }
 });
 
-describe('memory map reads', () => {
+describe('the memory of a point, and the search', () => {
   it('is configured only with the memory, the gate and the gate key', () => {
     expect(isMemoryMapConfigured()).toBe(true);
     delete process.env.MEMORY_GATE_KEY;
     expect(isMemoryMapConfigured()).toBe(false);
   });
 
-  it('reads only the session bank, with GET, whatever the call', async () => {
-    await listThemes(user);
-    await themeEntities(T_SEAVIEW, {}, user);
-    await entityMemories('e-mario', {}, user);
+  it('reads only the session bank, with GET, the gate with its key', async () => {
     await memoryDetail('m-1', user);
     await searchMap('mario', user);
 
-    expect(requests.length).toBeGreaterThan(10);
     expect(requests.every((r) => r.method === 'GET')).toBe(true);
     expect(
       requests.every((r) => r.path.startsWith(`${HINDSIGHT}/`) || r.path.startsWith(THEMES)),
@@ -280,240 +202,27 @@ describe('memory map reads', () => {
 
   it('has no write verb in its source', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'memoryMap.js'), 'utf8');
-    const methods = [...source.matchAll(/method:\s*'([A-Z]+)'/g)].map((m) => m[1]);
-    expect(methods).toEqual(['GET']);
     expect(source).not.toMatch(/\b(POST|PUT|PATCH|DELETE)\b/);
   });
-});
 
-describe('listThemes', () => {
-  it('lists the themes that hold memories, drops one with an unsafe id, and names the hubs', async () => {
-    const out = await listThemes(user);
-
-    expect(out.themes.map((t) => t.id)).toEqual([T_SEAVIEW, T_VORTEX]);
-    expect(out.themes[0]).toMatchObject({
-      name: 'Seaview',
-      aliases: ['Seaview S.r.l.', 'Cliente Sen'],
-      memories: 600,
-    });
-    expect(out.unthemed).toEqual({ memories: 100, entities: 2 });
-    expect(out.memories).toBe(1000);
-    expect(out.hubs).toEqual(['Ada Fox']);
-    expect(out.totalThemes).toBe(2);
-  });
-
-  it('sends the links between the islands drawn, with how many entities each pair shares, and none to a theme that is not drawn', async () => {
-    const out = await listThemes(user);
-    expect(out.links).toEqual([{ a: T_SEAVIEW, b: T_VORTEX, weight: 7 }]);
-  });
-
-  it('sends no links when the catalogue holds none (a catalogue from before they were kept)', async () => {
-    const { links } = CATALOGUE;
-    delete CATALOGUE.links;
-    try {
-      expect((await listThemes(user)).links).toEqual([]);
-    } finally {
-      CATALOGUE.links = links;
-    }
-  });
-});
-
-describe('themeEntities', () => {
-  it('draws the most named entities of the theme, never a hub or another theme, with links among them only', async () => {
-    const out = await themeEntities(T_SEAVIEW, {}, user);
-
-    expect(out.theme).toMatchObject({ id: T_SEAVIEW, name: 'Seaview' });
-    expect(out.nodes.map((n) => n.name)).toEqual([
-      'Seaview',
-      'Mario Rossi',
-      'Portale pazienti',
-      'Élena Gallo',
-    ]);
-    expect(out.edges.map((e) => [e.a, e.b, e.weight])).toEqual([
-      ['e-seaview', 'e-mario', 50],
-      ['e-mario', 'e-portale', 30],
-      ['e-portale', 'e-elena', 4],
-    ]);
-  });
-
-  it('gives each entity the kind the catalogue judged it, and other for one it has not judged or whose kind is not one of the five', async () => {
-    const out = await themeEntities(T_SEAVIEW, {}, user);
-    expect(Object.fromEntries(out.nodes.map((n) => [n.name, n.kind]))).toEqual({
-      Seaview: 'organisation',
-      'Mario Rossi': 'person',
-      'Portale pazienti': 'other',
-      'Élena Gallo': 'other',
-    });
-  });
-
-  it('keeps the entities named inside the window', async () => {
-    const out = await themeEntities(T_SEAVIEW, { from: '2026-06-01', to: '2026-12-01' }, user);
-
-    expect(out.nodes.map((n) => n.name)).not.toContain('Élena Gallo');
-    expect(out.edges.every((e) => e.a !== 'e-elena' && e.b !== 'e-elena')).toBe(true);
-  });
-
-  it('follows a merged id to the theme that took its place', async () => {
-    const out = await themeEntities(T_OLD, {}, user);
-    expect(out.theme.id).toBe(T_SEAVIEW);
-  });
-
-  it('shows the entities no theme took as the grey island', async () => {
-    const out = await themeEntities('none', {}, user);
-    expect(out.theme.id).toBe('none');
-    expect(out.nodes.map((n) => n.name)).toEqual(['Loose end']);
-  });
-
-  it('says a theme that is not in the catalogue is not found', async () => {
-    await expect(themeEntities('th-eeeeeeeeee', {}, user)).rejects.toBeInstanceOf(
-      MemoryMapNotFoundError,
-    );
-  });
-});
-
-describe('what a level may draw', () => {
-  it('draws no more than a few hundred entities and links of a theme, the most named first', async () => {
-    const extra = Array.from({ length: 400 }, (_, i) =>
-      entity(`e-x${i}`, `Extra ${i}`, 120 - (i % 100)),
-    );
-    const links = Array.from({ length: 900 }, (_, i) => ({
-      data: {
-        id: `x${i}`,
-        source: `e-x${i % 400}`,
-        target: `e-x${(i * 7 + 1) % 400}`,
-        weight: 2 + (i % 5),
-      },
-    })).filter((edge) => edge.data.source !== edge.data.target);
-    ENTITIES.push(...extra);
-    EDGES.push(...links);
-    for (const row of extra) MEMBERS.entities[row.canonical_name] = T_SEAVIEW;
-    try {
-      const out = await themeEntities(T_SEAVIEW, {}, user);
-
-      expect(out.nodes).toHaveLength(240);
-      expect(out.total).toBe(404);
-      expect(out.edges.length).toBeLessThanOrEqual(600);
-      expect(out.nodes[0].name).toBe('Seaview');
-      const shown = new Set(out.nodes.map((n) => n.id));
-      expect(out.edges.every((e) => shown.has(e.a) && shown.has(e.b))).toBe(true);
-    } finally {
-      ENTITIES.length -= extra.length;
-      EDGES.length -= links.length;
-      for (const row of extra) delete MEMBERS.entities[row.canonical_name];
-    }
-  });
-
-  it('lists the biggest themes only, and says how many there are', async () => {
-    const original = CATALOGUE.themes;
-    CATALOGUE.themes = Array.from({ length: 300 }, (_, i) =>
-      theme(`th-${String(i).padStart(10, '0')}`, `Theme ${i}`, { memories: 10 + i }),
-    );
-    try {
-      const out = await listThemes(user);
-
-      expect(out.themes).toHaveLength(240);
-      expect(out.totalThemes).toBe(300);
-      expect(out.themes[0].memories).toBe(309);
-      expect(out.themes.at(-1).memories).toBe(70);
-    } finally {
-      CATALOGUE.themes = original;
-    }
-  });
-});
-
-describe('entityMemories', () => {
-  it('asks Hindsight for the entity and the window, and leaves out a memory that was removed', async () => {
-    const out = await entityMemories('e-mario', { from: '2026-11-01', to: '2026-12-01' }, user);
-
-    const asked = requests.find((r) => r.path === `${HINDSIGHT}/memories/list`);
-    expect(asked.params).toMatchObject({
-      entity_id: 'e-mario',
-      time_field: 'mentioned_at',
-      start_date: '2026-11-01T00:00:00Z',
-      end_date: '2026-12-01T23:59:59.999Z',
-    });
-    expect(out.items.map((i) => i.id)).toEqual(['m-1', 'm-3', 'm-long']);
-    expect(out.items.find((i) => i.id === 'm-long').text.length).toBeLessThanOrEqual(280);
-    expect(out.total).toBe(4);
-  });
-
-  it('says what the entity is, other when the gate cannot be read', async () => {
-    expect((await entityMemories('e-mario', {}, user)).kind).toBe('person');
-    clearMapCaches();
-    gateAnswer = 500;
-    try {
-      expect((await entityMemories('e-mario', {}, user)).kind).toBe('other');
-    } finally {
-      gateAnswer = undefined;
-    }
-  });
-
-  it('points at the next page while there is one', async () => {
-    const out = await entityMemories('e-mario', { limit: 2 }, user);
-    expect(out.nextOffset).toBe(2);
-  });
-});
-
-describe('memoryDetail', () => {
-  it('carries the memory, its entities and the memories that share them, strongest first', async () => {
-    const out = await memoryDetail('m-1', user);
-
-    expect(out).toMatchObject({
-      id: 'm-1',
-      type: 'experience',
-      removable: true,
-      theme: { id: T_SEAVIEW, name: 'Seaview' },
-      provenance: { kind: 'document', documentId: 'doc-1' },
-    });
-    expect(out.entities.map((e) => e.name)).toEqual(['Mario Rossi', 'Portale pazienti']);
-    expect(out.related.map((r) => r.id)).toEqual(['m-4', 'm-2', 'm-long', 'm-3']);
-    expect(out.related.every((r) => r.id !== 'm-1' && r.id !== 'm-gone')).toBe(true);
-  });
-
-  it('does not offer to remove a derived memory', async () => {
+  it('carries the memory with its theme, and offers to remove only one that is not derived', async () => {
+    const detail = await memoryDetail('m-1', user);
+    expect(detail).toMatchObject({ id: 'm-1', theme: { id: T_SEAVIEW, name: 'Seaview' } });
+    expect(detail.removable).toBe(true);
     expect((await memoryDetail('m-3', user)).removable).toBe(false);
   });
 
-  it('does not follow a hub to relate memories', async () => {
-    await memoryDetail('m-2', user);
-    const listed = requests.filter((r) => r.path === `${HINDSIGHT}/memories/list`);
-    expect(listed.map((r) => r.params.entity_id)).not.toContain('e-ada');
-  });
-
   it('says a memory that is not there is not found', async () => {
-    await expect(memoryDetail('nope', user)).rejects.toBeInstanceOf(MemoryMapNotFoundError);
+    await expect(memoryDetail('m-none', user)).rejects.toBeInstanceOf(MemoryMapNotFoundError);
   });
-});
 
-describe('searchMap', () => {
-  it('finds a theme by an alias and an entity without its accents, with the theme each sits under', async () => {
-    const byAlias = await searchMap('cliente sen', user);
-    expect(byAlias.themes.map((t) => t.id)).toEqual([T_SEAVIEW]);
-
-    const byName = await searchMap('elena', user);
-    expect(byName.entities).toEqual([
-      expect.objectContaining({
-        id: 'e-elena',
-        kind: 'other',
-        theme: { id: T_SEAVIEW, name: 'Seaview' },
-      }),
+  it('finds a theme by an alias, and memories by their words with the theme of each, never a removed one', async () => {
+    expect((await searchMap('cliente sen', user)).themes).toEqual([
+      { id: T_SEAVIEW, name: 'Seaview', memories: 600 },
     ]);
-  });
-
-  it('gives a memory the theme and the entity the map goes down by', async () => {
-    const out = await searchMap('piano di migrazione', user);
-
-    expect(out.memories).toHaveLength(1);
-    expect(out.memories[0]).toMatchObject({
-      id: 'm-1',
-      theme: { id: T_SEAVIEW },
-      entity: { id: 'e-portale' },
-    });
-  });
-
-  it('matches a word as a plain substring, never as a pattern', async () => {
-    await searchMap('50%_', user);
-    const asked = requests.find((r) => r.path === `${HINDSIGHT}/memories/list`);
-    expect(asked.params.q).toBe('50\\%\\_');
+    const { memories } = await searchMap('portale', user);
+    expect(memories.map((m) => m.id)).toEqual(['m-1', 'm-2', 'm-4']);
+    expect(memories[0].theme).toEqual({ id: T_SEAVIEW, name: 'Seaview' });
+    expect((await searchMap('Removed', user)).memories).toEqual([]);
   });
 });

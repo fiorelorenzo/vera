@@ -109,6 +109,7 @@ export function withHelpers(tenant) {
         label: `${name} · ${kind.kind}`,
         description: kind.description(name),
         model,
+        effort: tenant.models?.efforts?.[kind.kind],
         delegatedModel: undefined,
         softDefault: undefined,
         subagents: undefined,
