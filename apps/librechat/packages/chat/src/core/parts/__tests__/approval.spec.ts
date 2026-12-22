@@ -173,6 +173,13 @@ describe('messageKindForTool', () => {
     ['send_gmail_message_mcp_any-other-server', 'email'],
     ['MessageSendText_mcp_openwa', 'whatsapp'],
     ['MessageReply_mcp_openwa', 'whatsapp'],
+    ['MessageSendImage_mcp_openwa', 'whatsapp'],
+    ['MessageSendDocument_mcp_openwa', 'whatsapp'],
+    ['send_message_mcp_telegram', 'message'],
+    ['reply_to_message_mcp_telegram', 'message'],
+    ['forward_message_mcp_telegram', 'message'],
+    ['slack_send_message_mcp_slack-acme', 'message'],
+    ['slack_schedule_message_mcp_slack-acme', 'message'],
   ])('%s is a %s preview', (name, kind) => {
     expect(messageKindForTool(name)).toBe(kind);
     expect(buildApprovalPreview({ name, tool_call_id: 'call-1', arguments: {} }).kind).toBe(kind);
@@ -183,7 +190,8 @@ describe('messageKindForTool', () => {
     'send_gmail_message',
     'MessageForward_mcp_openwa',
     'MessageReact_mcp_openwa',
-    'MessageSendImage_mcp_openwa',
+    'send_reaction_mcp_telegram',
+    'slack_send_message_draft_mcp_slack-acme',
     'manage_event_mcp_gws-personal',
   ])('%s keeps the generic block', (name) => {
     expect(messageKindForTool(name)).toBeUndefined();
@@ -196,17 +204,21 @@ describe('messageKindForTool', () => {
 describe('resolveEffectiveArguments', () => {
   const original = { to: 'a@x.test' };
 
-  test('uses the interrupt arguments unless Edit is the active decision', () => {
+  /** Approve sends an edit too (the last block of this file), so it is only the original while the text still says the same. */
+  test('uses the interrupt arguments with no draft, or an approval of the unchanged text', () => {
     expect(resolveEffectiveArguments(original, undefined)).toEqual({
       arguments: original,
       edited: false,
       invalid: false,
     });
-    expect(resolveEffectiveArguments(original, { active: 'approve', editText: '{}' })).toEqual({
-      arguments: original,
-      edited: false,
-      invalid: false,
-    });
+    const unchanged = JSON.stringify(original, null, 2);
+    expect(resolveEffectiveArguments(original, { active: 'approve', editText: unchanged })).toEqual(
+      {
+        arguments: original,
+        edited: false,
+        invalid: false,
+      },
+    );
   });
 
   test('uses the parsed edit text when Edit is active and a JSON object', () => {
@@ -220,5 +232,25 @@ describe('resolveEffectiveArguments', () => {
       edited: true,
       invalid: true,
     });
+  });
+});
+
+describe('approving after an edit', () => {
+  const original = { to: 'a@example.test', body: 'old' };
+
+  test('runs the edited arguments, and the original ones when the text says the same', () => {
+    const edited = JSON.stringify({ ...original, body: 'new' });
+    expect(resolveEffectiveArguments(original, { active: 'approve', editText: edited })).toEqual({
+      arguments: { ...original, body: 'new' },
+      edited: true,
+      invalid: false,
+    });
+    const same = JSON.stringify(original, null, 2);
+    expect(resolveEffectiveArguments(original, { active: 'approve', editText: same }).edited).toBe(
+      false,
+    );
+    expect(resolveEffectiveArguments(original, { active: 'approve', editText: '{' }).invalid).toBe(
+      true,
+    );
   });
 });
