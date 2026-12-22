@@ -1441,10 +1441,10 @@ function normalizeHookSettings(value) {
  * not the shape): the caller then leaves the hooks as they are and keeps what it was last told.
  * @returns {Promise<{ hooks: Record<string, boolean>, hookSettings?: { gmail: { typedClosingServers: string[] } } | null } | null>}
  */
-export async function fetchMachineSettings(ctx, config, { quiet = false } = {}) {
+export async function fetchMachineSettings(ctx, config, { quiet = false, timeout = quiet ? 8000 : 30000 } = {}) {
   let answer;
   try {
-    answer = await call(ctx, config.origin, "/settings", { key: config.key, timeout: quiet ? 8000 : 30000 });
+    answer = await call(ctx, config.origin, "/settings", { key: config.key, timeout });
   } catch {
     return null;
   }
@@ -1915,6 +1915,10 @@ export async function sync(ctx, options = {}) {
   return outcome;
 }
 
+/** What a quiet sync waits for the settings and the bundle together, and for the settings alone. */
+const QUIET_BUDGET_MS = 8000;
+const QUIET_SETTINGS_MS = 3000;
+
 /**
  * Keeps the installed client at the version the installation serves. Asks `/connect/vera.mjs` with the ETag of the copy that is installed (the
  * ETag is the quoted sha256 of the text, so it is only sent while the installed file still hashes to it), and on a 200 checks that it is a
@@ -1986,14 +1990,16 @@ async function syncLocked(ctx, { quiet = false, force = false }) {
   const say = (line) => (quiet ? undefined : ctx.out(line));
   cleanUpOtherAgents(ctx, say);
   migrateLegacy(ctx, paired, say);
-  // First, so the rest of this sync runs on the profile Vera holds now.
-  const settings = await fetchMachineSettings(ctx, paired, { quiet });
+  // First, so the rest of this sync runs on the profile Vera holds now. A quiet sync runs as a session starts, in a hook that is given
+  // 10 s: the settings and the bundle share one budget.
+  const started = ctx.now();
+  const settings = await fetchMachineSettings(ctx, paired, { quiet, timeout: quiet ? QUIET_SETTINGS_MS : 30000 });
   const config = syncProfile(ctx, paired, settings?.receives, say);
   const state = loadState(ctx);
   const conditional = !force && state.etag && state.revision && treeInPlace(ctx, state.revision) ? { "if-none-match": state.etag } : {};
   let answer;
   try {
-    answer = await call(ctx, origin, "/skills/bundle", { key, headers: conditional, timeout: quiet ? 8000 : 30000 });
+    answer = await call(ctx, origin, "/skills/bundle", { key, headers: conditional, timeout: quiet ? Math.max(QUIET_BUDGET_MS - (ctx.now() - started), 1000) : 30000 });
   } catch (error) {
     if (quiet) return { changed: false, revision: state.revision ?? null, offline: true };
     throw error;

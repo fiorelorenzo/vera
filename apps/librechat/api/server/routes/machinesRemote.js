@@ -1105,11 +1105,12 @@ router.post(
     }
   },
 );
+/** Giving a lease back stays open with the keys switched off: it only ends one. */
 router.delete('/secrets/leases/:id', async (req, res) => {
   if (!LEASE_ID_ROUTE.test(req.params.id)) {
     return send(res, 404, { code: 'NOT_FOUND' });
   }
-  const found = await authenticate(req, res, SECRETS_DOOR);
+  const found = await authenticate(req, res);
   if (!found) {
     return undefined;
   }
