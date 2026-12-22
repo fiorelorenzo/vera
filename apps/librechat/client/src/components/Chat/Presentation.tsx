@@ -138,7 +138,7 @@ export default function Presentation({
   const panelElement = isUndocked ? null : artifactsElement;
 
   return (
-    <DragDropWrapper className="bg-surface-canvas relative flex w-full grow overflow-hidden">
+    <DragDropWrapper className="bg-surface-canvas relative flex w-full grow overflow-hidden pb-(--panel-sheet-inset,0px)">
       <AppChatSurface>
         {/* The editor buffer belongs to the pane's session, not to the window
             it happens to be in: hoisted, an undock keeps unsaved edits. */}
