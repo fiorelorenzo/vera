@@ -34,6 +34,7 @@ code:
       checks: [pnpm test]        # optional: run on the last commit of a handoff
       proofs: { ui: screenshots } # optional
       ci: true                    # false for a repository with no checks on GitHub
+      pays: { provider: claude }  # optional: the provider a run's calls are spent on, on a plan with `account` for one account
       delivery:                   # optional: these are the defaults, but for the triggers
         merge: auto
         method: merge
@@ -103,3 +104,14 @@ The merge is refused by GitHub if the pull request's head is no longer the commi
 | `code runner <id>` | the runner has not asked for work or heartbeated for three minutes | check that the machine is on and its runner service is running |
 
 A runner removed on purpose is forgotten, and no longer missed. The webhook has no row yet: there is no receiver to report on.
+
+## Model calls
+
+A run has no login and no key. With its claim it is given a token, good while the claim is: its model calls go to the head's machine relay, `/api/machines/remote/models/anthropic/v1/messages` or `.../openai/v1/responses`, with the token where a provider key would go. The head asks the service whose run it is, and then:
+
+- the run's machine must still be paired to the person who delegated the card, and that person's access not ended;
+- the model must be one the person may pick (the Settings service's answer, so `features.settings`), and of the project's `pays.provider` when it names one;
+- a plan is spent through the subscription proxy on the person's accounts, or on `pays.account`; an API-key provider with the head's key for it;
+- a usage limit is answered `429` with `retry-after` and `resets_at`. A reset more than two minutes away parks the run: its claim ends and the card waits in the queue until then.
+
+A token stops working when its claim ends: released, handed off, parked or lapsed. Only its hash is stored.

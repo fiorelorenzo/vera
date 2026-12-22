@@ -1,6 +1,7 @@
 // The queue of delegated cards and the claims on them (docs/servers/code.md, "Claims"). A claim is a stored record with an epoch and a lease:
 // a runner heartbeats it, one that goes quiet past the lease is presumed lost and its card queued again, and the epoch refuses everything that
 // runner says afterwards. Everything a runner says is stored in the outbox in the same write that accepts it.
+import { createHash, randomBytes } from "node:crypto";
 import { add } from "./outbox.mjs";
 
 export const HEARTBEAT_MS = 30_000;
@@ -11,6 +12,7 @@ const DONE_TTL_MS = 30 * 24 * 3600_000;
 
 /** Linear's priority: 1 is urgent, 4 is low, 0 is none, which goes last. */
 const rank = (priority) => priority || 5;
+const hashOf = (token) => createHash("sha256").update(token).digest("hex");
 const order = (a, b) => rank(a.priority) - rank(b.priority) || a.createdAt.localeCompare(b.createdAt);
 
 export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEARTBEAT_MS, log = () => {} }) {
@@ -58,9 +60,9 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
      * A card was delegated. `delivery` names the event that said so: the same one again, however late, starts nothing. A card already in
      * hand stays as it is.
      *
-     * @param {{ installation: string, project?: string, delivery: string, sessionId?: string, card: { id: string, identifier?: string, priority: number, createdAt: string } }} event
+     * @param {{ installation: string, project?: string, delivery: string, sessionId?: string, person?: string, card: { id: string, identifier?: string, priority: number, createdAt: string } }} event
      */
-    enqueue({ installation, project, delivery, sessionId, card: { id, identifier, priority, createdAt } }) {
+    enqueue({ installation, project, delivery, sessionId, person, card: { id, identifier, priority, createdAt } }) {
       const key = `${installation}:${id}`;
       return store.update((state) => {
         const known = state.cards[key];
@@ -72,7 +74,7 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
         }
         // One branch per card, the same for every run of it.
         const branch = `vera/${(identifier ?? id).toLowerCase()}`;
-        state.cards[key] = { installation, project, id, identifier, branch, priority, createdAt, sessionId, state: "queued", epoch: known?.epoch ?? 0, run: delivery, deliveries: [...(known?.deliveries ?? []), delivery] };
+        state.cards[key] = { installation, project, person, id, identifier, branch, priority, createdAt, sessionId, state: "queued", epoch: known?.epoch ?? 0, run: delivery, deliveries: [...(known?.deliveries ?? []), delivery] };
         return { key, queued: true };
       });
     },
@@ -87,7 +89,7 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
       seen(runner);
       expire();
       if (held(store.state, runner) >= capacity) return null;
-      const waiting = Object.entries(store.state.cards).filter(([, card]) => card.state === "queued").sort(([, a], [, b]) => order(a, b));
+      const waiting = Object.entries(store.state.cards).filter(([, card]) => card.state === "queued" && !(card.notBefore > now())).sort(([, a], [, b]) => order(a, b));
       for (const [key, { installation, id }] of waiting) {
         let fresh;
         try {
@@ -96,6 +98,8 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
           log({ level: "warn", msg: "card not read, left in the queue", card: key, error: error.message });
           continue;
         }
+        // The run's token for its model calls, good while the claim is: only its hash is kept.
+        const token = `vr_${randomBytes(32).toString("hex")}`;
         const claim = store.update((state) => {
           const card = state.cards[key];
           if (card?.state !== "queued" || held(state, runner) >= capacity) return null;
@@ -105,8 +109,8 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
           }
           card.state = "claimed";
           card.epoch += 1;
-          card.claim = { runner, until: now() + lease };
-          return { key, runner, installation, id, project: card.project, branch: card.branch, epoch: card.epoch, run: card.run, sessionId: card.sessionId, leaseMs: lease };
+          card.claim = { runner, until: now() + lease, tokenHash: hashOf(token) };
+          return { key, runner, installation, id, project: card.project, branch: card.branch, epoch: card.epoch, run: card.run, sessionId: card.sessionId, token, leaseMs: lease };
         });
         if (claim) return claim;
       }
@@ -134,6 +138,28 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
       store.update((state) => {
         const card = state.cards[claim.key];
         add(state, { ...write, key: `${claim.key}/${card.run}/${event}`, installation: card.installation, card: card.id, sessionId: card.sessionId }, now());
+      });
+      return true;
+    },
+
+    /** The run a token is of, while its claim lasts; else null. */
+    runOf(token) {
+      const hash = hashOf(token);
+      const found = Object.entries(store.state.cards).find(([, card]) => card.claim?.tokenHash === hash && card.claim.until > now());
+      if (!found) return null;
+      const [key, card] = found;
+      return { key, machine: card.claim.runner, person: card.person ?? null, project: card.project ?? null };
+    },
+
+    /** A run that met a usage limit: its claim ends, and its card waits until the reset before a runner is given it again. False: the token is of no run. */
+    park(token, until) {
+      const run = this.runOf(token);
+      if (!run) return false;
+      store.update((state) => {
+        const card = state.cards[run.key];
+        card.state = "queued";
+        card.notBefore = until;
+        delete card.claim;
       });
       return true;
     },

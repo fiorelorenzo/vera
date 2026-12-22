@@ -23,6 +23,7 @@ const {
  *   POST /status      { clientVersion, lastSyncAt, agents, skills, revision, hooks } or { disconnected: true } (a key; a revoked one only for the last)
  *   GET  /settings    { hooks: { <hook id>: boolean }, hookSettings } which of the product's hooks are on for this machine, and the person's hook settings (null when none), applied by the client at every sync (a key)
  *   POST /settings/adopt  { hookSettings } a machine's own hooks.json, stored only when the person has no hook settings: { adopted } (a key)
+ *   models/anthropic|openai/...   a Vera Code run's model calls (a run token, `codeModels.js`)
  *   memory/mcp/ and memory/v1/default/banks/...   to the memory gate, as the head, for the person's bank (a key)
  *   skills/v1/library/...                          to the skills service, as the person and as this machine's agent (a key)
  *   skills/bundle                                  this machine's whole view of the library in one answer, with an ETag (a key)
@@ -1147,6 +1148,9 @@ router.use('/connectors', async (req, res) => {
     return send(res, 502, { code: 'CONNECTORS_UNAVAILABLE' });
   }
 });
+
+/** A Vera Code run's model calls, on its run token and no machine key. */
+router.use('/models', require('./codeModels'));
 
 router.use(async (req, res) => {
   /** The path comes first: a path that is not relayed is a 404 whoever asks and whatever they hold. */

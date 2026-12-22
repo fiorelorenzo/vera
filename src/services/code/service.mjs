@@ -42,6 +42,16 @@ export function createCodeService({ stateDir, installations, trackers, projects 
     store,
     board,
     handoff: delivery.handoff,
+    /** What the head's model route asks about a run's token: who the run is for, on which machine, and how its project pays. */
+    runs: {
+      of(token) {
+        const run = board.runOf(token);
+        if (!run) return null;
+        const { machine, person, project } = run;
+        return { machine, person, project, pays: projects.find((p) => p.id === project)?.pays ?? null };
+      },
+      limit: (token, resetAt) => board.park(token, resetAt),
+    },
     /** What `doctor` and the installation's own check read: whether each tracker answers its token, and each runner its heartbeat. */
     status() {
       const at = now();

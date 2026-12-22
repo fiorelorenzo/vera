@@ -1286,6 +1286,8 @@ const CodeProjectSchema = z
     // False for a repository with no CI: a handoff then needs no check of GitHub to have reported.
     ci: z.boolean().default(true),
     delivery: CodeDeliverySchema,
+    // Who pays for a run's model calls: one provider of `models.providers`, and on a plan optionally one account. Unset, the delegator's own grants decide.
+    pays: z.object({ provider: nonEmpty(), account: nonEmpty().optional() }).strict().optional(),
   })
   .strict();
 const CodeSchema = z
@@ -2597,6 +2599,7 @@ export const TenantSchema = z
         projects.add(project.id);
         if (!ids.has(project.installation)) ctx.addIssue({ code: "custom", path: at("installation"), message: `project "${project.id}" names the installation "${project.installation}", which \`code.installations\` does not have` });
         if (!credentialRefs.has(project.credential)) ctx.addIssue({ code: "custom", path: at("credential"), message: `project "${project.id}" names the credential "${project.credential}", which \`credentials\` does not have` });
+        if (project.pays && !tenant.models.providers.some((provider) => provider.id === project.pays.provider)) ctx.addIssue({ code: "custom", path: at("pays"), message: `project "${project.id}" is paid by the provider "${project.pays.provider}", which \`models.providers\` does not have` });
         const { merge, preview, production } = project.delivery;
         const asks = merge === "ask" || [preview, production].some((s) => s.trigger !== "none" && s.mode === "ask");
         if (asks && !tenant.features.escalation) ctx.addIssue({ code: "custom", path: at("delivery"), message: `project "${project.id}" asks before a delivery step, and the question reaches the phone through features.escalation` });

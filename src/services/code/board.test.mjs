@@ -89,3 +89,24 @@ test("the lease is three heartbeats and never under a minute", () => {
   assert.equal(leaseMs(10_000), 60_000);
   assert.equal(leaseMs(30_000), 90_000);
 });
+
+test("a run's token names its run while the claim lasts, and a usage limit parks the card until the reset", async (t) => {
+  const { board, clock, store } = setup(t);
+  board.enqueue({ installation: "lin", project: "app", person: "ada@example.com", delivery: "d", card: { id: "c", priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
+  const claim = await board.assign({ runner: "laptop", capacity: 1 });
+  assert.deepEqual(board.runOf(claim.token), { key: claim.key, machine: "laptop", person: "ada@example.com", project: "app" });
+  assert.ok(!JSON.stringify(store.state).includes(claim.token), "only its hash is stored");
+  assert.equal(board.runOf("vr_other"), null);
+  assert.equal(board.park(claim.token, clock.at + 3600_000), true);
+  assert.equal(board.runOf(claim.token), null);
+  assert.equal(board.park(claim.token, clock.at + 3600_000), false);
+  assert.equal(await board.assign({ runner: "laptop", capacity: 1 }), null);
+  clock.at += 3600_000;
+  const resumed = await board.assign({ runner: "laptop", capacity: 1 });
+  assert.equal(resumed.epoch, claim.epoch + 1);
+  clock.at += resumed.leaseMs;
+  assert.equal(board.runOf(resumed.token), null, "a lapsed lease ends the token");
+  clock.at -= resumed.leaseMs;
+  board.release(resumed);
+  assert.equal(board.runOf(resumed.token), null);
+});
