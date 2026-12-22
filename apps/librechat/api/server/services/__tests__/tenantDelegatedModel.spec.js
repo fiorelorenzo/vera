@@ -1,8 +1,16 @@
 jest.mock('../tenantChoices', () => ({ fetchChoices: jest.fn() }));
+jest.mock('../tenantAccess', () => ({
+  canUseVoice: (user, voice) => !user?.denied?.includes(voice),
+}));
 jest.mock('@librechat/api', () => ({ accountPrefixes: jest.fn() }));
 const { accountPrefixes } = require('@librechat/api');
 const { fetchChoices } = require('../tenantChoices');
-const { delegatedAgent, titleModelFor } = require('../tenantDelegatedModel');
+const {
+  delegatedAgent,
+  delegatedVoicesOf,
+  createDelegatedModelHandler,
+  titleModelFor,
+} = require('../tenantDelegatedModel');
 
 const PROVIDERS = {
   anthropic: {
@@ -142,5 +150,68 @@ describe('the model a title is written with', () => {
     expect(await title({ switching: false, preferred: 'A' }, undefined, 'anthropic')).toBe(
       'claude-sonnet-5',
     );
+  });
+});
+
+describe("a person's own model for delegated work", () => {
+  const granted = () =>
+    fetchChoices.mockResolvedValue([{ providerId: 'claude', models: [{ id: 'claude-opus-5' }] }]);
+  const choosing = (model) => ({
+    ...USER,
+    personalization: { delegatedModels: [{ voice: 'posts', model }] },
+  });
+
+  it('runs on it while their role grants it', async () => {
+    granted();
+    const agent = stored('agent_posts');
+    await expect(run(agent, choosing('claude/claude-opus-5'))).resolves.toBe(agent);
+  });
+
+  it("takes the installation's where the grant is gone", async () => {
+    fetchChoices.mockResolvedValue([]);
+    await expect(
+      run(stored('agent_posts'), choosing('claude/claude-opus-5')),
+    ).resolves.toMatchObject({ model: 'claude-sonnet-5' });
+  });
+
+  it('lists the delegated voices the role allows, with the installation model named', () => {
+    expect(delegatedVoicesOf(USER)).toEqual([{ voice: 'posts', label: 'Claude Sonnet 5' }]);
+    expect(delegatedVoicesOf({ ...USER, denied: ['posts'] })).toEqual([]);
+  });
+
+  const put = async (body, user = USER) => {
+    const updateUser = jest.fn().mockResolvedValue({});
+    const res = { status: jest.fn().mockReturnThis(), json: jest.fn() };
+    await createDelegatedModelHandler(updateUser)({ user, body, headers: {} }, res);
+    return { updateUser, status: res.status.mock.calls[0][0] };
+  };
+
+  it('stores a granted model, and null takes the choice out', async () => {
+    granted();
+    const set = await put({ voice: 'posts', model: 'claude/claude-opus-5' });
+    expect(set.status).toBe(200);
+    expect(set.updateUser).toHaveBeenCalledWith('u1', {
+      'personalization.delegatedModels': [{ voice: 'posts', model: 'claude/claude-opus-5' }],
+    });
+    const cleared = await put({ voice: 'posts', model: null }, choosing('claude/claude-opus-5'));
+    expect(cleared.updateUser).toHaveBeenCalledWith('u1', {
+      'personalization.delegatedModels': [],
+    });
+  });
+
+  it('refuses a model the person was not granted, and a voice that is not theirs or not delegated', async () => {
+    granted();
+    for (const [body, user] of [
+      [{ voice: 'posts', model: 'claude/claude-sonnet-5' }, USER],
+      [{ voice: 'chat', model: null }, USER],
+      [
+        { voice: 'posts', model: null },
+        { ...USER, denied: ['posts'] },
+      ],
+    ]) {
+      const refused = await put(body, user);
+      expect(refused.status).toBe(403);
+      expect(refused.updateUser).not.toHaveBeenCalled();
+    }
   });
 });

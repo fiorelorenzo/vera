@@ -48,6 +48,9 @@ export function useSettingsContext(): SettingsContextValue {
   const adminPanelURL = startupConfig?.adminPanelURL ?? '';
   const planAccountsEnabled = offeredServices(startupConfig?.modelChoices).length > 0;
   const quickPromptsEnabled = startupConfig?.quickPromptsEnabled === true;
+  const chatModelsEnabled =
+    (startupConfig?.delegatedVoices?.length ?? 0) > 0 &&
+    (startupConfig?.modelChoices?.length ?? 0) > 0;
   const isLocalProvider = user?.provider === 'local';
   const emailEnabled = startupConfig?.emailEnabled === true;
   const allowEmailChange = startupConfig?.allowEmailChange === true;
@@ -109,6 +112,7 @@ export function useSettingsContext(): SettingsContextValue {
       langfusePromptSyncAccess,
       adminPanelURL,
       planAccountsEnabled,
+      chatModelsEnabled,
       quickPromptsEnabled,
       sharedLinksEnabled,
       sttAvailable,
@@ -140,6 +144,7 @@ export function useSettingsContext(): SettingsContextValue {
       langfusePromptSyncAccess,
       adminPanelURL,
       planAccountsEnabled,
+      chatModelsEnabled,
       quickPromptsEnabled,
       sharedLinksEnabled,
       sttAvailable,
