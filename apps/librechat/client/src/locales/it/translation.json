@@ -578,6 +578,8 @@
   "com_insights_total_users": "Utenti unici",
   "com_insights_unknown_user": "Utente sconosciuto",
   "com_insights_user": "Utente",
+  "com_machines_service_ask": "Domande",
+  "com_machines_service_ask_help": "Farti una domanda, che arriva sul telefono, e leggere la risposta.",
   "com_machines_service_browser": "Browser",
   "com_machines_service_browser_help": "Guidare i tuoi profili del browser e chiederti di prenderne il controllo.",
   "com_machines_service_connectors_help": "I connettori che hai in Vera, offerti agli agenti della macchina.",

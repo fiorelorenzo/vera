@@ -124,7 +124,7 @@ function readJsonOrDamaged(path) {
  * @property {string[]} [options] - the named choices a resolution is usually one of (a typed reply is allowed too).
  * @property {"gate"|"handoff"|"password"|"plan"|"ask"} [kind] - what kind of answer it asks for; `gate` by default. A `plan` is the agent's plan waiting for approval and an `ask` is the agent's own form
  *   waiting for the person's answers: both were answered in a run's task panel only, with a structured resolution (a JSON text), never by a tapped option. Nothing makes them any more; the store still reads them.
- * @property {object|null} [form] - for a `plan` or an `ask` (or `{ lease }` on a `gate`, the key a lease's question is about): what the panel draws (`{ title, plan }` or `{ html }`), kept in the gate's file so it survives a restart of any service.
+ * @property {object|null} [form] - for a `plan` or an `ask` (or, on a `gate`, `{ ask }`, the machine that asked and until when, or `{ lease }`, the key a lease's question is about): what the panel draws (`{ title, plan }` or `{ html }`), kept in the gate's file so it survives a restart of any service.
  * @property {string|null} [userId] - the user the gate is for: the stamp of the run it blocks, or of the
  *   person who asked for a handoff or a password. Null or absent is an unstamped gate (the owner's).
  * @property {boolean} [silent] - the person is looking at the question already (a screen they took from the panel themselves): the
@@ -214,8 +214,8 @@ export function createGateBroker({ dir = defaultGatesDir, now = Date.now } = {})
     }
     if (form !== null && form !== undefined) {
       // A plan and an ask carry what the panel draws; a lease's question carries which key is asked for, and for what, so the head's card can say it.
-      if (kind !== "plan" && kind !== "ask" && !(kind === "gate" && form !== null && typeof form === "object" && !Array.isArray(form) && Object.keys(form).join() === "lease")) {
-        throw new Error("only a plan or an ask gate carries a form (and a lease's question, its key)");
+      if (kind !== "plan" && kind !== "ask" && !(kind === "gate" && form !== null && typeof form === "object" && !Array.isArray(form) && ["lease", "ask"].includes(Object.keys(form).join()))) {
+        throw new Error("only a plan or an ask gate carries a form (and a lease's question its key, a machine's question its machine)");
       }
       if (typeof form !== "object" || Array.isArray(form) || JSON.stringify(form).length > MAX_FORM) throw new Error("a gate's form is an object of at most 80000 characters");
     }
@@ -270,6 +270,33 @@ export function createGateBroker({ dir = defaultGatesDir, now = Date.now } = {})
     return { gates, unreadable };
   }
 
+  /**
+   * The delivery ledger: that `surface` carried this gate, and what it says of it (a notification's tag, a comment's id). One file per gate
+   * and surface, written once, so a second pass of the same surface changes nothing. Answers whether this call wrote it.
+   */
+  async function recordDelivery({ gateId, surface, ref = null }) {
+    checkId(gateId);
+    if (typeof surface !== "string" || !/^[a-z]{1,32}$/.test(surface)) throw new Error("a surface is a short lowercase name");
+    const d = dir();
+    if (!readJson(join(d, `${gateId}.json`))) throw new Error(`gate ${gateId} not found`);
+    return writeExclusive(join(d, `${gateId}.delivered.${surface}`), JSON.stringify({ ref, at: new Date(now()).toISOString() }));
+  }
+
+  /** What the ledger holds of a gate: `{ <surface>: { ref, at } }`. */
+  async function deliveries({ gateId }) {
+    checkId(gateId);
+    const d = dir();
+    const prefix = `${gateId}.delivered.`;
+    let names;
+    try {
+      names = readdirSync(d);
+    } catch (e) {
+      if (e.code === "ENOENT") return {};
+      throw e;
+    }
+    return Object.fromEntries(names.filter((n) => n.startsWith(prefix) && /^[a-z]+$/.test(n.slice(prefix.length))).map((n) => [n.slice(prefix.length), readJsonOrDamaged(join(d, n))]));
+  }
+
   /** @type {GateBroker["resolve"]} */
   async function resolve({ gateId, resolution } = {}) {
     checkId(gateId);
@@ -309,7 +336,8 @@ export function createGateBroker({ dir = defaultGatesDir, now = Date.now } = {})
           if (e.code !== "ALREADY_RESOLVED") throw e;
         }
       } else if (g.status === "resolved" && t - Date.parse(g.resolvedAt) > resolvedTtlMs) {
-        for (const f of [`${g.id}.resolved.json`, `${g.id}.json`]) {
+        const ledger = names.filter((name) => name.startsWith(`${g.id}.delivered.`));
+        for (const f of [...ledger, `${g.id}.resolved.json`, `${g.id}.json`]) {
           try {
             unlinkSync(join(d, f));
           } catch (e) {
@@ -331,7 +359,7 @@ export function createGateBroker({ dir = defaultGatesDir, now = Date.now } = {})
     return { removed, expired };
   }
 
-  return { create, list, resolve, prune, dir };
+  return { create, list, resolve, prune, dir, recordDelivery, deliveries };
 }
 
 /** @type {ReturnType<typeof createGateBroker>} */

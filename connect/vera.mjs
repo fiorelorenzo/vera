@@ -32,7 +32,7 @@ import { constants as osConstants, homedir, hostname, platform, release } from "
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const CLIENT_VERSION = "1.10.0";
+export const CLIENT_VERSION = "1.11.0";
 export const BLOCK_BEGIN = "<!-- vera:begin -->";
 export const BLOCK_END = "<!-- vera:end -->";
 const AGENT_NAMES = ["omp"];
@@ -2670,6 +2670,78 @@ export async function browserHandoff(ctx, { profile, reason, page, timeoutMin, e
   }
 }
 
+// ===== vera ask ====================================================================================================================
+
+const ASK_USAGE = [
+  'Usage: vera ask "<question>" [--option "<answer>"]... [--context "<what it is about>"] [--expires-min N]',
+  "       vera ask --wait <id>",
+];
+/** How often the answer is asked for while the command waits. */
+const ASK_POLL_MS = 5000;
+
+function askFailure(answer, what) {
+  return new Error(`Vera could not ${what} (${answer.status || "no answer"})${answer.json?.code ? `: ${answer.json.code}` : ""}.`);
+}
+
+/** Waits for the answer of question `id`, printing it: 0 answered, 3 it expired with no answer. */
+async function awaitAnswer(ctx, config, id) {
+  let failures = 0;
+  for (;;) {
+    let status;
+    try {
+      status = await call(ctx, config.origin, `/ask/${id}`, { key: config.key, timeout: 15000 });
+    } catch (error) {
+      status = { status: 0, json: null, error };
+    }
+    if (status.status === 200 && status.json?.status === "answered") {
+      ctx.out(status.json.answer);
+      return 0;
+    }
+    if (status.status === 200 && status.json?.status === "expired") {
+      ctx.err("The question expired with no answer. Do not take that as a yes: leave the work as it is and say what is still waiting.");
+      return 3;
+    }
+    if (status.status === 200 && status.json?.status === "pending") failures = 0;
+    else {
+      if (status.status === 401 || status.status === 403 || status.status === 404) throw askFailure(status, "read the answer");
+      failures += 1;
+      if (failures >= HANDOFF_POLL_FAILURES) throw new Error(`Vera stopped answering while waiting. The question stays open: \`vera ask --wait ${id}\` waits for it again.`);
+    }
+    await ctx.sleep(ASK_POLL_MS);
+  }
+}
+
+/**
+ * Asks the person this machine belongs to a question: it reaches their phone and a card in the app, and the command waits and prints what
+ * they answered (one of the options when some were given). The answer is for the agent to read; it approves nothing by itself.
+ */
+export async function askCommand(ctx, words, { options = [], context, expiresMin, wait } = {}) {
+  const usage = (line) => {
+    if (line) ctx.err(line);
+    for (const text of ASK_USAGE) ctx.err(text);
+    return 2;
+  };
+  const question = words.join(" ").trim();
+  if (!question && !wait) return usage();
+  const config = loadConfig(ctx);
+  if (!config) throw new Error("This machine is not connected. Run the command from Connections, Machines in Vera.");
+  if (wait) return /^gate-[0-9a-f-]{36}$/.test(wait) ? awaitAnswer(ctx, config, wait) : usage("--wait takes the id the question was given.");
+  const minutes = expiresMin === undefined ? undefined : Number(expiresMin);
+  if (minutes !== undefined && !(minutes >= 1 && minutes <= 2880)) return usage("--expires-min is a number of minutes from 1 to 2880.");
+  const asked = await call(ctx, config.origin, "/ask", { method: "POST", key: config.key, body: { question, ...(options.length ? { options } : {}), ...(context ? { context } : {}), ...(minutes === undefined ? {} : { expiresMin: minutes }) } });
+  if (asked.status === 400 || asked.status === 429) {
+    ctx.err(`question refused: ${asked.json?.reason ?? asked.json?.code}`);
+    return 2;
+  }
+  if (asked.status === 403) {
+    ctx.err("question refused: this machine may not ask (Connections, Machines in Vera switches it).");
+    return 2;
+  }
+  if (asked.status !== 200 || typeof asked.json?.id !== "string") throw askFailure(asked, "ask the question");
+  ctx.err(`Question sent (${asked.json.id}), open until ${asked.json.deadline}. Waiting for the answer.`);
+  return awaitAnswer(ctx, config, asked.json.id);
+}
+
 async function browserCommand(ctx, [sub, profile, ...words], flags = {}) {
   if (sub === "list") await browserList(ctx);
   else if (sub === "url") await browserUrl(ctx, profile);
@@ -3048,6 +3120,10 @@ async function envWithSecret(ctx, secret, flags, after) {
 
 // ===== the command line ============================================================================================================
 
+/** Every value a repeated flag was given, in order. */
+const allOf = (argv, flag) =>
+  argv.flatMap((arg, at) => (arg === flag && argv[at + 1] !== undefined ? [argv[at + 1]] : arg.startsWith(`${flag}=`) ? [arg.slice(flag.length + 1)] : []));
+
 function parseArgs(argv) {
   const flags = {};
   const rest = [];
@@ -3062,7 +3138,7 @@ function parseArgs(argv) {
     if (arg.startsWith("--")) {
       const at = arg.indexOf("=");
       const [name, inline] = at === -1 ? [arg.slice(2), undefined] : [arg.slice(2, at), arg.slice(at + 1)];
-      const takes = ["origin", "ticket", "name", "page", "timeout-min", "end", "note", "type", "path"].includes(name);
+      const takes = ["origin", "ticket", "name", "page", "timeout-min", "end", "note", "type", "path", "option", "context", "expires-min", "wait"].includes(name);
       flags[name] = takes ? (inline ?? argv[(i += 1)]) : true;
     } else rest.push(arg);
   }
@@ -3083,6 +3159,10 @@ const HELP = `vera ${CLIENT_VERSION}
                                                                   ask the owner to take that browser (a login, a code, a CAPTCHA) and wait for them:
                                                                   exit 0 when it ends, 2 when it is refused, 3 when it expires with no answer
   vera browser handoff --end <profile>                            close the handoff this machine opened
+  vera ask "<question>" [--option "<answer>"]... [--context "<text>"] [--expires-min N]
+                                                                  ask the owner a question on their phone and wait: prints the answer,
+                                                                  exit 2 when it is refused, 3 when nobody answers in time
+  vera ask --wait <id>                                            wait again for a question already sent
   vera folders add <client> <path>                                connect a folder of this machine to a client: that client's connectors are written there
                                                                   and in the git checkouts below it (never into your user files)
   vera folders remove <client> <path>                             undo that
@@ -3108,6 +3188,7 @@ export async function main(argv, ctx = makeContext()) {
       if (result.disconnected) return 3;
     } else if (command === "install") await locked(ctx, () => installAll(ctx, detectAgents(ctx), { force: flags.force === true }));
     else if (command === "status") status(ctx);
+    else if (command === "ask") return await askCommand(ctx, rest.slice(1), { options: allOf(argv, "--option"), context: flags.context, expiresMin: flags["expires-min"], wait: flags.wait });
     else if (command === "browser") return await browserCommand(ctx, rest.slice(1), flags);
     else if (command === "folders") return await foldersCommand(ctx, rest.slice(1));
     else if (command === "secret") return await secretCommand(ctx, rest.slice(1), flags, after);

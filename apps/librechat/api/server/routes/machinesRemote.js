@@ -30,6 +30,7 @@ const {
  *   browser, browser/<profile>/json/... and browser/<profile>/devtools/...   the person's browser profiles through the broker, HTTP and WebSocket, for the machine's coding agents (a key and `browser.use`)
  *   browser/<profile>/handoff   POST { reason, page?, timeoutMin? } asks the person to take the profile's screen (a gate, pushed to their phone), GET says whether it is still open, DELETE closes the one this machine opened (a key and `browser.use`)
  *   connectors, connectors/<name>/mcp               the connectors the person has in Vera, listed and served as MCP servers to the machine's coding agents (a key and the `connectors` flag)
+ *   ask, ask/<id>                                   POST { question, options?, context?, expiresMin? } asks the person (a gate, pushed to their phone): { id, deadline }; GET: { status, answer, deadline, now } (a key)
  *   secrets                                         GET: the names of the keys granted to this machine for its person (a key)
  *   secrets/<name>                                  GET: { name, type, path, value, lease } of a key granted to this machine and person, `Cache-Control: no-store`, never logged; PUT { value, note?, type?, path? }: sets a value, from a machine whose person holds `secrets.write`, and grants a new name to this machine (a key)
  *   secrets/<name>/lease                            POST { ttlSec? }: a short lease on a key granted to this machine and person, from the secrets broker, with the value it hands back: { name, type, path, value, lease: { id, expiresAt } } (a key)
@@ -719,6 +720,74 @@ router.all(HANDOFF_ROUTE, jsonBody, bodyError, async (req, res) => {
     args,
   );
   return asked.answer ? send(res, 200, asked.answer) : send(res, asked.status, asked.body);
+});
+
+// ----- a question the machine's coding agent asks its person ---------------------------------------------------------------
+
+const ASK_ROUTE = /^\/ask\/(gate-[0-9a-f-]{36})$/;
+const ASK_DOOR = { door: 'ask' };
+const ASK_FIELDS = ['question', 'options', 'context', 'expiresMin'];
+/** A question and its context are some thousands of characters: more than `JSON_LIMIT` once escaped. */
+const askBody = express.json({ limit: '64kb' });
+
+/** The escalation service's answer about a question, as the machine is told it: its refusals as they are, anything else a 502. */
+async function relayAsk(res, call) {
+  let answer;
+  try {
+    answer = await call();
+  } catch (error) {
+    if (!error.unidentified) {
+      logger.error(`[machines] the escalation service did not answer a question: ${error.message}`);
+    }
+    return send(res, error.unidentified ? 503 : 502, { code: 'ASK_UNAVAILABLE' });
+  }
+  const { status, body } = answer;
+  if (status === 200 && body?.ok === true) {
+    const { ok: _ok, ...rest } = body;
+    return send(res, 200, rest);
+  }
+  if ((status === 400 || status === 404 || status === 429) && body !== null) {
+    return send(res, status, { code: String(body.code).toUpperCase(), reason: body.reason });
+  }
+  logger.warn(`[machines] the escalation service answered ${status} to a question`);
+  return send(res, 502, { code: 'ASK_UNAVAILABLE' });
+}
+
+router.post(
+  '/ask',
+  async (req, res, next) => {
+    /** The key is checked before a body is read, so a refused machine's body is never parsed. */
+    const found = await authenticate(req, res, ASK_DOOR);
+    if (!found) {
+      return undefined;
+    }
+    req.found = found;
+    return next();
+  },
+  askBody,
+  bodyError,
+  async (req, res) => {
+    const body = req.body ?? {};
+    const { user, machine } = req.found;
+    const question = Object.fromEntries(
+      ASK_FIELDS.filter((field) => body[field] !== undefined).map((field) => [field, body[field]]),
+    );
+    return relayAsk(res, () =>
+      tenantEscalation.machineAsk(user, { ...question, machine: machine.id, name: machine.name }),
+    );
+  },
+);
+router.get(ASK_ROUTE, async (req, res) => {
+  const found = await authenticate(req, res, ASK_DOOR);
+  if (!found) {
+    return undefined;
+  }
+  return relayAsk(res, () =>
+    tenantEscalation.machineAskStatus(found.user, {
+      machine: found.machine.id,
+      id: req.params[0],
+    }),
+  );
 });
 
 router.use('/browser', async (req, res) => {

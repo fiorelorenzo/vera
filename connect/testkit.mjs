@@ -108,6 +108,10 @@ export async function fakeRelay({ polls = 1, receives = { memory: true, skills: 
     /** The person's hook settings the head holds (`{ gmail: { typedClosingServers } }`) or null; `POST /settings/adopt` stores the first offer, as the head does. */
     hookSettings: null,
     settingsAnswer: null,
+    /** `POST /ask` records each question in `asked` (or answers `askRefusal`); each `GET /ask/<id>` takes the next of `askAnswers`, pending when none is left. */
+    asked: [],
+    askRefusal: null,
+    askAnswers: [],
     /** What the machine is sent now, as `GET /settings` names it; null as from a head that does not name it. */
     receives: null,
     /** The keys the head grants this machine: name to `{ type, path, note, value }`; `secretRefusals` maps a name to the `{ status, body }` the head answers it with, and `secretWrites` records each PUT. */
@@ -173,6 +177,12 @@ export async function fakeRelay({ polls = 1, receives = { memory: true, skills: 
         if (state.connectorsAnswer) return json(state.connectorsAnswer.status, state.connectorsAnswer.body);
         return json(200, { connectors: state.connectors });
       }
+      if (req.url === `${base}/ask` && req.method === "POST") {
+        if (state.askRefusal) return json(state.askRefusal.status, state.askRefusal.body);
+        state.asked.push(body);
+        return json(200, { id: "gate-00000000-0000-0000-0000-000000000000", deadline: "2030-01-01T00:00:00.000Z" });
+      }
+      if (req.url.startsWith(`${base}/ask/`) && req.method === "GET") return json(200, state.askAnswers.shift() ?? { status: "pending" });
       if (req.url === `${base}/settings` && req.method === "GET") {
         if (state.settingsAnswer) return json(state.settingsAnswer.status, state.settingsAnswer.body);
         return json(200, { ...(state.receives ? { receives: state.receives } : {}), hooks: state.hooks, hookSettings: state.hookSettings });

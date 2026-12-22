@@ -1189,6 +1189,42 @@ describe("a machine's profile", () => {
   });
 });
 
+describe("a machine's question", () => {
+  const ASK = '/api/machines/remote/ask';
+  const escalation = require('~/server/services/TenantEscalationClient');
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it('goes on as the machine and its person, with nothing of the body but the question', async () => {
+    const asked = jest
+      .spyOn(escalation, 'machineAsk')
+      .mockResolvedValue({ status: 200, body: { ok: true, id: 'gate-1', deadline: 'later' } });
+    const { auth, machineId } = await connected();
+    const answer = await request(app)
+      .post(ASK)
+      .set(auth)
+      .send({ question: 'Ship it?', machine: 'other', userId: 'someone' });
+    expect(answer.body).toEqual({ id: 'gate-1', deadline: 'later' });
+    expect(asked).toHaveBeenCalledWith(expect.objectContaining({ id: ADA.id }), {
+      question: 'Ship it?',
+      machine: machineId,
+      name: 'Work laptop',
+    });
+  });
+
+  it('is refused for a machine whose profile has questions off', async () => {
+    const asked = jest.spyOn(escalation, 'machineAsk');
+    const { auth, machineId } = await connected();
+    await request(app)
+      .patch(`/api/machines/${machineId}/services`)
+      .set(asUser(ADA))
+      .send({ services: { ask: false } });
+    const answer = await request(app).post(ASK).set(auth).send({ question: 'Ship it?' });
+    expect(answer.body).toEqual({ code: 'NOT_RECEIVED', needs: 'ask' });
+    expect(asked).not.toHaveBeenCalled();
+  });
+});
+
 describe('disconnecting, and what the page shows of a machine', () => {
   it('revokes the key and keeps the row, marked revoked, until it is removed by a second delete', async () => {
     const { auth, machineId } = await connected();
