@@ -29,7 +29,7 @@ export default function Composer({ name, onAsk }: { name: string; onAsk: (text: 
         type="submit"
         size="icon"
         disabled={!text.trim()}
-        aria-label={localize('com_ui_send')}
+        aria-label={localize('com_nav_send_message')}
       >
         <ArrowUp className="size-4" aria-hidden="true" />
       </Button>
