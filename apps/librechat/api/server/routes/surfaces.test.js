@@ -31,6 +31,11 @@ jest.mock('~/server/middleware', () => ({
   },
 }));
 jest.mock('~/server/services/tenantAccess', () => ({ canSee: () => true }));
+jest.mock('~/server/services/tenantMcpCall', () => ({
+  approvalOf: jest.fn(),
+  invokeTool: jest.fn(),
+}));
+jest.mock('~/server/services/Config', () => ({ getAppConfig: jest.fn() }));
 jest.mock('~/server/services/publishedArtifacts', () => ({ readManifest: async () => null }));
 jest.mock('@librechat/api', () => ({
   ...jest.requireActual('@librechat/api'),
