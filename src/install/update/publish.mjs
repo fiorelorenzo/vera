@@ -11,7 +11,7 @@ export function digestOfPush(output) {
 }
 
 /**
- * @param {{ registry: string, version: string, images: Partial<Record<"head" | "services" | "worker" | "browser" | "sandbox" | "sandbox-chrome", string>>, from?: string, source?: string, now?: () => Date,
+ * @param {{ registry: string, version: string, images: Partial<Record<"head" | "services" | "worker" | "browser" | "sandbox" | "sandbox-chrome" | "runner" | "runner-chrome", string>>, from?: string, source?: string, now?: () => Date,
  *   exec: (cmd: string, args: string[], opts?: { input?: string }) => Promise<{ code: number, stdout: string, stderr: string }>, log?: (line: string) => void }} args
  *   `images` are what to publish, each a local image (tagged, or by id) or a reference already pinned by digest, which is kept as it is.
  * @returns {Promise<{ release: import("./release.mjs").Release, digest: string, ref: string }>}

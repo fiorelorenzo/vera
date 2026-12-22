@@ -17,7 +17,7 @@
  *   - `TENANT_MODEL_CHOICES`: `[{ id, label, kind, endpoint, models: [{ id, label }] }]`, the names of every model (`modelLabelsOf`).
  * Without the first nothing can be resolved and the feature is inert.
  *
- * The provider's own parameters apply: Anthropic-only parameters (prompt caching, thinking) go only to an agent whose client speaks Anthropic (the `anthropic` endpoint or a Claude plan's custom endpoint), the same rule `src/providers/model-providers.mjs` (`agentModelFields`) applies to a voice's stored agent, since
+ * The provider's own parameters apply: Anthropic-only parameters (prompt caching, thinking) go only to an agent whose client speaks Anthropic (the `anthropic` endpoint or a Claude plan's custom endpoint) or is Bedrock's running a Claude model, whose Converse request carries them in its own words, since
  * another provider's client would send an unknown parameter to its API. `web_search` is the model's own web search: true
  * on a provider that answers it (`NATIVE_WEB_SEARCH_KINDS`, `hasNativeWebSearch` there), false on an Anthropic agent that cannot (a
  * server tool through the omp gateway fails every message), and absent otherwise.
@@ -56,6 +56,15 @@ const ANTHROPIC_ONLY = Object.freeze([
 const speaksAnthropic = (target) =>
   target.endpoint === 'anthropic' ||
   (target.providerKind === 'subscription' && target.service === 'claude');
+
+/**
+ * Whether the target is a Claude model on Bedrock. Its client carries `thinking` (and its budget), `effort`
+ * (as `output_config.effort`), `promptCache` and `promptCacheTtl` (as `cachePoint` blocks) and `topK` (as `top_k`); the
+ * search tool it does not. `bedrockInputParser` drops what a given Claude model does not take. docs/tenants.md.
+ * @param {{ providerKind?: string, modelId?: string }} target
+ */
+const isBedrockClaude = (target) =>
+  target.providerKind === 'bedrock' && /claude/.test(target.modelId ?? '');
 
 /** The words the note and the refusal are written in, by the person's language (`Accept-Language`, English by default). */
 /** What a refused choice was chosen for, by where it was made. */
@@ -285,9 +294,10 @@ function effortModels() {
 }
 
 /**
- * The agent's parameters for the model it now runs on: the voice's own, with the Anthropic-only ones kept on an Anthropic agent and
- * dropped on any other, and `web_search` set by what the model's provider can do, as `agentModelFields` does for a stored voice.
- * @param {{ endpoint: string, providerKind?: string, service?: string }} target the model it runs on: the LibreChat provider the agent now carries, and the kind (and service) of its provider
+ * The agent's parameters for the model it now runs on: the voice's own, with the Anthropic-only ones kept on a Claude model (an
+ * Anthropic client's, or Bedrock's) and dropped on any other, and `web_search` set by what the model's provider can do, as
+ * `agentModelFields` does for a stored voice.
+ * @param {{ endpoint: string, providerKind?: string, service?: string, modelId?: string }} target the model it runs on: the LibreChat provider the agent now carries, the kind (and service) of its provider, and the model
  * @param {Record<string, unknown> | undefined} parameters
  */
 function parametersFor(target, parameters) {
@@ -295,7 +305,8 @@ function parametersFor(target, parameters) {
   const searches = NATIVE_WEB_SEARCH_KINDS.includes(target.providerKind);
   /** How hard a model thinks is set in its own provider's words and values: said again for the target, or not at all. */
   /** `medium` and `high` of Claude's `effort` are no job's level (`quick` and `deep` never send them there) and every thinking Claude takes them. */
-  const kept = speaksAnthropic(target) && ['medium', 'high'].includes(next.effort);
+  const claude = speaksAnthropic(target) || isBedrockClaude(target);
+  const kept = claude && ['medium', 'high'].includes(next.effort);
   const said = kept ? { effort: next.effort } : effortModels()[target.ref]?.[effortLevelOf(next)];
   for (const key of EFFORT_KEYS) {
     delete next[key];
@@ -305,7 +316,7 @@ function parametersFor(target, parameters) {
     return { ...next, web_search: searches };
   }
   for (const key of ANTHROPIC_ONLY) {
-    if (!EFFORT_KEYS.includes(key)) {
+    if (!EFFORT_KEYS.includes(key) && (key === 'web_search' || !claude)) {
       delete next[key];
     }
   }

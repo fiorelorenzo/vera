@@ -28,6 +28,8 @@ export type CreateChatProjectInput = {
   voice?: string | null;
   /** TENANT-ONLY: older memory tags that belong to the project. */
   memoryTags?: string[];
+  /** TENANT-ONLY: set only by the route that checked them against the tracker (`tenantProjectWork.js`). */
+  trackerLinks?: IChatProject['trackerLinks'];
 };
 
 /** `modelOverride`: a `<provider id>/<model id>` reference to set, `null` to clear. */
@@ -518,6 +520,7 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
         | 'parentProjectId'
         | 'voice'
         | 'memoryTags'
+        | 'trackerLinks'
       >
     > = {};
     const unset: Record<string, 1> = {};
@@ -542,6 +545,10 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
       } else {
         unset.modelOverride = 1;
       }
+    }
+
+    if (input.trackerLinks !== undefined) {
+      update.trackerLinks = input.trackerLinks;
     }
 
     if (input.memoryTags !== undefined) {

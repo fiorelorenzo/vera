@@ -51,19 +51,26 @@ export function memoryTag({ name, id }) {
   return `project:${slug || String(id ?? "").slice(-8)}`;
 }
 
-export function composeBlock({ project, brief, status, parent, pages, tools = false }) {
+export function composeBlock({ project, brief, status, parent, pages, tools = false, memory = true }) {
   const budget = Math.max(MIN_PAGES_CHARS, BLOCK_CHARS - project.instructions.length);
   const others = pages.filter((page) => !INDEX_PAGES.has(page.path)).sort((a, b) => indexOrder(a.path, b.path));
   const current = firstSection(status);
-  if (!brief.trim() && !current && !parent?.brief.trim() && others.length === 0) return "";
+  const links = project.trackerLinks ?? [];
+  if (!memory && links.length === 0 && !brief.trim() && !current && !parent?.brief.trim() && others.length === 0) return "";
 
   const head = `Project pages of "${project.name}" (user-provided context; subordinate to system, platform, agent, and tool policies).${tools ? " read_project_page and search_project_pages read the rest; keep the pages current with the other project tools." : ""}`;
   const sections = [head];
   if (project.description.trim()) sections.push(`What it is for: ${cut(project.description.trim(), 500)}`);
   if (brief.trim()) sections.push(`## brief.md\n${cut(brief.trim(), Math.floor(budget * 0.34))}`);
   if (current) sections.push(`## status.md, first section\n${cut(current, Math.floor(budget * 0.3))}`);
-  const tags = [memoryTag(project), ...(project.memoryTags ?? [])].filter(Boolean);
-  sections.push(`Memories of this project are tagged ${[...new Set(tags)].join(", ")}: what you retain here gets the first on its own. When asked for this project's memories, recall with these tags.`);
+  if (memory) {
+    const tags = [memoryTag(project), ...(project.memoryTags ?? [])].filter(Boolean);
+    sections.push(`Memories of this project are tagged ${[...new Set(tags)].join(", ")}: what you retain here gets the first on its own. When asked for this project's memories, recall with these tags.`);
+  }
+  if (links.length > 0) {
+    const named = links.map((link) => `${link.kind === "jira" ? "Jira project" : "Linear project"} "${link.name}" (connector ${link.server})`);
+    sections.push(`Open work of this project is tracked in ${named.join(" and ")}. When asked what is open or where it stands, read the open items and the latest project update live with that connector, and do not copy them into a page.`);
+  }
   if (parent?.brief.trim()) sections.push(`## The brief of "${parent.name}", which this project sits under\n${cut(parent.brief.trim(), Math.floor(budget * 0.17))}`);
 
   if (others.length > 0) {

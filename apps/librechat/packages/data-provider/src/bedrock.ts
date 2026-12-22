@@ -832,6 +832,20 @@ export const bedrockInputParser = s.tConversationSchema
       }
     }
 
+    /** Claude refuses `top_k` while it is thinking: every config but the "thinking off" ones. */
+    if (
+      isThinkingModel &&
+      additionalFields.thinking != null &&
+      !isThinkingOffConfig(additionalFields.thinking)
+    ) {
+      const persisted = typedData.additionalModelRequestFields as
+        | Record<string, unknown>
+        | undefined;
+      delete additionalFields.top_k;
+      delete persisted?.top_k;
+      delete persisted?.topK;
+    }
+
     if (shouldOmitSamplingParameters) {
       delete typedData.temperature;
       delete typedData.topP;

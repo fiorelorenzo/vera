@@ -46,6 +46,7 @@ import ProjectEditor from './ProjectEditor';
 /** TENANT-ONLY: the project's pages, where the installation keeps them (`features.projects`). */
 import PagesPanel from './Pages/PagesPanel';
 import Proposals from './Pages/Proposals';
+import Work from './Pages/Work';
 import PhoneTabs from './Pages/PhoneTabs';
 import Composer from './Pages/Composer';
 import Meta from './Pages/Meta';
@@ -468,6 +469,11 @@ export default function ProjectWorkspace() {
     >
       <div className="flex h-full min-h-0 min-w-0 flex-col gap-3 py-6 ps-3 pe-4 md:pe-6">
         {pagesOn ? <Proposals projectId={project._id} /> : null}
+        {pagesOn ? (
+          <div className="max-h-[55%] shrink-0 overflow-y-auto">
+            <Work projectId={project._id} />
+          </div>
+        ) : null}
         <div className="min-h-0 flex-1">{chatsSection}</div>
       </div>
     </ResizablePanel>,
@@ -564,6 +570,16 @@ export default function ProjectWorkspace() {
                     projectId={project._id}
                     stacked
                     onInstructions={() => setIsInstructionsOpen(true)}
+                  />
+                }
+                work={
+                  <Work
+                    projectId={project._id}
+                    empty={
+                      <p className="text-text-secondary text-sm">
+                        {localize('com_ui_project_work_no_tracker')}
+                      </p>
+                    }
                   />
                 }
                 chats={<div className="flex h-[26.25rem] flex-col">{chatsSection}</div>}

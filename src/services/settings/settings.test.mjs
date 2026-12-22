@@ -302,6 +302,17 @@ test("a new connector with its credential, in one change; and the rules a connec
   await rejects(priv.settings.change(ADMIN, { ops: [{ op: "set", path: ["credentials", "CONN_CRM_API_KEY"], value: "crm.token" }, { op: "append", path: ["servers"], value: server }] }), { status: 403, match: /inside this machine/ });
 });
 
+test("which machines receive a connector is set from the head even for one it could not add, and nothing else of it is", async (t) => {
+  const s = await makeSettings();
+  t.after(s.cleanup);
+  const { servers } = (await s.settings.state(ADMIN)).config;
+  const at = servers.findIndex((server) => server.transport?.url === "http://127.0.0.1:8771/mcp");
+  assert.ok(at >= 0, "the fixture has a connector on the installation's own address");
+  await rejects(s.settings.change(ADMIN, { ops: [{ op: "set", path: ["servers", at, "machines"], value: "all" }, { op: "set", path: ["servers", at, "timeout"], value: 1234 }] }), { status: 403, match: /inside this machine/ });
+  assert.equal((await s.settings.change(ADMIN, { ops: [{ op: "set", path: ["servers", at, "machines"], value: "all" }] })).restart, "live");
+  assert.equal((await s.settings.state(ADMIN)).config.servers[at].machines, "all");
+});
+
 test("files: only prompts, legal text and brand images, and only real ones", async (t) => {
   const s = await makeSettings();
   t.after(s.cleanup);

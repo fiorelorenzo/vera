@@ -341,6 +341,15 @@ test("correct_memory stores the correction as a confirmed memory and invalidates
   assert.equal(listOpenConflicts(store, BANK).length, 1);
 });
 
+test("a correction made in a project chat carries the project's tag", async () => {
+  for (const u of [early, late]) bank.set(u.id, { ...u });
+  const body = rpc("correct_memory", { memory_ids: ["m-early"], text: "The client posts on Friday" });
+  body.params._meta = { "vera/projectTag": "project:buying" };
+  const done = tool(await mcp(body));
+  assert.equal(done.isError, false);
+  assert.ok(bank.get(done.data.stored).tags.includes("project:buying"), bank.get(done.data.stored).tags.join(", "));
+});
+
 test("a correction is stored once: the same call again finds its memory and the invalidations already done", async () => {
   for (const u of [early, late]) bank.set(u.id, { ...u });
   const args = { memory_ids: ["m-early"], text: "The client posts on Tuesday from 15 December" };
