@@ -48,7 +48,7 @@ const CHECKS = {
     title: "Vera host test suite",
     repo: true,
     timeout: 3600,
-    script: "cd /work && pnpm install --frozen-lockfile --prefer-offline --reporter=silent && $([ "$MATRIX_CARD" = nested ] && echo vera-nested) pnpm test > /tmp/suite.log 2>&1; status=$?; grep -E '^ℹ (tests|pass|fail|skipped|cancelled) ' /tmp/suite.log; grep -E '^✖' /tmp/suite.log | sort -u | head -20; exit $status",
+    script: "cd /work && pnpm install --frozen-lockfile --prefer-offline --reporter=silent && $([ $MATRIX_CARD = nested ] && echo vera-nested) pnpm test > /tmp/suite.log 2>&1; status=$?; grep -E '^ℹ (tests|pass|fail|skipped|cancelled) ' /tmp/suite.log; grep -E '^✖' /tmp/suite.log | sort -u | head -20; exit $status",
     summary: (out) => [...out.matchAll(/^ℹ (tests|pass|fail|skipped) (\d+)/gm)].map((m) => `${m[2]} ${m[1]}`).join(", "),
   },
   testcontainers: {
