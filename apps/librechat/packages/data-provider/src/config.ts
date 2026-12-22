@@ -4237,6 +4237,9 @@ export type TStartupConfig = {
   sharedLinksExpiryDays?: number;
   /** Product patch: whether this person's role may share a chat (the `sharing` capability); `false` hides the Share action. */
   canShareChats?: boolean;
+  /** Product patch: present when this person may open a chat to anyone with the link, and whether this installation's address is one an outsider cannot reach. */
+  sharedLinksPublic?: boolean;
+  sharedLinksInternalAddress?: boolean;
   /** Product patch: present when this person may invite a guest from outside (the `sharing.guests` capability): the days a guest lasts by default, the most, and how many one person may have. */
   guestInvites?: { days: number; maxDays: number; perPerson: number };
   /** Product patch: the name the tenant file gives the administrators' role, shown for the head's `ADMIN` role in the share dialog. */

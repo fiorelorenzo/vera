@@ -179,7 +179,7 @@ function PreviewBody({
 /**
  * Shares one of the person's own chats, read only, with chosen people and roles of the installation (`docs/multi-user.md`, "Chats shared
  * with colleagues"). What a person it is shared with opens is a copy of the chat as it was when it was shared or last updated: the messages
- * and the tool results, the attached files only if they were ticked. Nobody else can open it, and stopping the sharing ends access at once;
+ * and the tool results, the attached files only if they were ticked. Nobody else can open it unless they chose "anyone with the link" where the installation and their role allow it, and stopping the sharing ends access at once;
  * the copy also stops working after the installation's lifetime for links. The words follow the artifacts' General access dialog.
  */
 export default function ChatShare({
@@ -219,6 +219,10 @@ export default function ChatShare({
 
   const [chosen, setChosen] = useState<TPrincipal[]>([]);
   const [files, setFiles] = useState(false);
+  /** Whether the person wants anyone with the link to read it; only offered where they may (`sharedLinksPublic`). */
+  const [anyone, setAnyone] = useState(false);
+  const mayBePublic = startupConfig?.sharedLinksPublic === true;
+  const heldPublic = permissionsData?.public === true;
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -228,8 +232,9 @@ export default function ChatShare({
     /* Not while a save runs: the link made halfway would otherwise empty the list before it is written. */
     if (open && !busy) {
       setChosen(held.map((p) => ({ ...p })));
+      setAnyone(heldPublic);
     }
-  }, [held, open, busy]);
+  }, [held, heldPublic, open, busy]);
   useEffect(() => {
     if (open) {
       setFiles(share?.success === true && share.snapshotFiles === true);
@@ -280,6 +285,7 @@ export default function ChatShare({
   const changes = computeShareChanges(held, chosen);
   const peopleChanged = changes.updated.length > 0 || changes.removed.length > 0;
   const filesChanged = share?.success === true && (share.snapshotFiles === true) !== files;
+  const publicChanged = anyone !== heldPublic;
   const expiresOn = share?.expiredAt ? formatDay(share.expiredAt, lang) : null;
 
   const fail = (error: unknown) => {
@@ -316,14 +322,15 @@ export default function ChatShare({
         throw new Error('the link has no id');
       }
       const { updated, removed } = computeShareChanges(linkId == null ? [] : held, chosen);
-      if (updated.length > 0 || removed.length > 0) {
+      if (updated.length > 0 || removed.length > 0 || publicChanged) {
         await updatePermissionsMutation.mutateAsync({
           resourceType: ResourceType.SHARED_LINK,
           resourceId: id,
           data: {
             updated: updated.map((p) => ({ ...p, accessRoleId: AccessRoleIds.SHARED_LINK_VIEWER })),
             removed,
-            public: false,
+            public: anyone,
+            ...(anyone ? { publicAccessRoleId: AccessRoleIds.SHARED_LINK_VIEWER } : {}),
           },
         });
       }
@@ -360,6 +367,7 @@ export default function ChatShare({
     try {
       await remove.mutateAsync({ shareId });
       setChosen([]);
+      setAnyone(false);
     } catch (error) {
       fail(error);
     } finally {
@@ -401,13 +409,16 @@ export default function ChatShare({
     ]);
 
   const loading = loadingLink || (linkId != null && isLoadingPermissions);
-  const shared = share?.success === true && held.length > 0;
+  const shared = share?.success === true && (held.length > 0 || heldPublic);
   const summary = (() => {
     if (loading) {
       return '\u00a0';
     }
     if (!shared) {
       return localize('com_chat_share_state_private');
+    }
+    if (heldPublic) {
+      return localize('com_chat_share_state_public');
     }
     return localize(held.length === 1 ? 'com_chat_share_state_one' : 'com_chat_share_state_other', {
       count: held.length,
@@ -419,7 +430,9 @@ export default function ChatShare({
   } else if (expiryDays != null) {
     expiryLine = localize('com_chat_share_expires_in', { days: expiryDays });
   }
-  const canSave = chosen.length > 0 && (share?.success !== true || peopleChanged || filesChanged);
+  const canSave =
+    (chosen.length > 0 || anyone || publicChanged) &&
+    (share?.success !== true || peopleChanged || filesChanged || publicChanged);
 
   return (
     <OGDialog open={open} onOpenChange={onOpenChange} triggerRef={triggerRef}>
@@ -488,10 +501,40 @@ export default function ChatShare({
           <h3 className="text-text-primary text-sm font-semibold">
             {localize('com_chat_share_access')}
           </h3>
-          <p className="text-text-primary text-sm">{localize('com_chat_share_access_people')}</p>
+          {mayBePublic || heldPublic ? (
+            <div role="radiogroup" aria-label={localize('com_chat_share_access')}>
+              {[false, true].map((value) => (
+                <label
+                  key={String(value)}
+                  className="text-text-primary flex min-h-11 cursor-pointer items-center gap-2 text-sm"
+                >
+                  <input
+                    type="radio"
+                    name="chat-share-access"
+                    className="accent-surface-submit size-4"
+                    checked={anyone === value}
+                    disabled={busy || (value && !mayBePublic)}
+                    onChange={() => setAnyone(value)}
+                  />
+                  {localize(
+                    value ? 'com_chat_share_access_public' : 'com_chat_share_access_people',
+                  )}
+                </label>
+              ))}
+            </div>
+          ) : (
+            <p className="text-text-primary text-sm">{localize('com_chat_share_access_people')}</p>
+          )}
           <p data-testid="chat-share-access-help" className="text-text-secondary text-xs">
-            {localize('com_chat_share_access_people_help')}
+            {localize(
+              anyone ? 'com_chat_share_access_public_help' : 'com_chat_share_access_people_help',
+            )}
           </p>
+          {anyone && startupConfig?.sharedLinksInternalAddress === true ? (
+            <p data-testid="chat-share-internal" className="text-status-warning text-xs">
+              {localize('com_chat_share_access_internal')}
+            </p>
+          ) : null}
         </div>
 
         <section

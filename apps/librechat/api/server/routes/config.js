@@ -49,6 +49,8 @@ const {
   can,
   tenantActive,
   canShareChats,
+  canSharePublicly,
+  isInternalAddress,
   adminRoleName,
   shareExpiryDays,
 } = require('~/server/services/tenantAccess');
@@ -478,6 +480,16 @@ router.get('/', async function (req, res) {
        * sync has written the head's SHARED_LINKS bits. Every route that makes a link answers 403 without it.
        */
       canShareChats: canShareChats(req.user),
+      /**
+       * TENANT-ONLY: whether this person may open a chat to anyone with the link, and whether the installation's address is one an
+       * outsider cannot reach, which the share dialog says.
+       */
+      ...(tenantActive() && req.user != null && canSharePublicly(req.user)
+        ? {
+            sharedLinksPublic: true,
+            sharedLinksInternalAddress: isInternalAddress(process.env.DOMAIN_CLIENT),
+          }
+        : {}),
       /**
        * TENANT-ONLY: whether this person may invite a guest from outside (the `sharing.guests` capability) and the installation's limits, so a share dialog offers
        * it only to them. Every route that makes a guest answers 403 without the capability.

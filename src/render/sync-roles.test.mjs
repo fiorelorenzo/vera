@@ -119,10 +119,21 @@ test("SHARED_LINKS follows the sharing capability: a role without it cannot make
   assert.equal(renderPermissions(role({ capabilities: { SHARED_LINKS: ["CREATE"] } }), T).SHARED_LINKS.CREATE, true, "a raw bit named by hand still holds");
   const several = tenantOf({ member: { grants: ["sharing"] } });
   assert.deepEqual(planMember(several, { permissions: { SHARED_LINKS: { CREATE: false, SHARE: false, SHARE_PUBLIC: false } } })[0]?.permissions.SHARED_LINKS, { CREATE: true, SHARE: true, SHARE_PUBLIC: false }, "the built-in member role follows it too");
-  assert.deepEqual(planAdmin(null), []);
-  const [step] = planAdmin({ permissions: { SHARED_LINKS: { CREATE: false, SHARE: false, SHARE_PUBLIC: false } } });
+  assert.deepEqual(planAdmin(null, T), []);
+  const [step] = planAdmin({ permissions: { SHARED_LINKS: { CREATE: false, SHARE: false, SHARE_PUBLIC: false } } }, T);
   assert.deepEqual([step.role, step.permissions], ["ADMIN", { SHARED_LINKS: { CREATE: true, SHARE: true, SHARE_PUBLIC: false } }], "an administrator holds every capability");
-  assert.deepEqual(planAdmin({ permissions: { SHARED_LINKS: { CREATE: true, SHARE: true, SHARE_PUBLIC: false } } }), [], "a converged ADMIN document plans nothing");
+  assert.deepEqual(planAdmin({ permissions: { SHARED_LINKS: { CREATE: true, SHARE: true, SHARE_PUBLIC: false } } }, T), [], "a converged ADMIN document plans nothing");
+});
+
+test("SHARE_PUBLIC takes the installation's switch, `sharing` and `sharing.public` together", () => {
+  const on = { ...T, sharing: { publicLinks: true } };
+  const bit = (grants, tenant) => renderPermissions(role({ grants }), tenant).SHARED_LINKS.SHARE_PUBLIC;
+  assert.equal(bit(["sharing", "sharing.public"], on), true);
+  assert.equal(bit(["sharing", "sharing.public"], T), false);
+  assert.equal(bit(["sharing"], on), false);
+  assert.equal(bit(["sharing.public"], on), false);
+  const [step] = planAdmin({ permissions: {} }, on);
+  assert.equal(step.permissions.SHARED_LINKS.SHARE_PUBLIC, true);
 });
 
 test("the model's own web search follows the websearch connector: a role that lists connectors without it has the bit off, the member role too", () => {

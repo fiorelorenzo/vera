@@ -72,10 +72,11 @@ export function sectionPermissions(tenant, source) {
   // With several users, writing a skill of one's own is the `skills.create` capability, not the section's: the page opens
   // with the section (SKILLS.USE) and a person without the capability cannot create one.
   out.SKILLS.CREATE = held.has("skills") && (source?.grants ?? []).includes("skills.create");
-  // Sharing one's own chats is the `sharing` capability, not a section: CREATE (make the link) and SHARE (choose who opens it) follow it together. PUBLIC is never
-  // written true here: a link anyone can open is a decision of its own (`docs/decisions.md`, "Chats are shared inside the installation").
+  // Sharing one's own chats is the `sharing` capability, not a section: CREATE (make the link) and SHARE (choose who opens it) follow it together. PUBLIC, a link
+  // anyone can open, also takes the installation's switch and `sharing.public`.
   const shares = (source?.grants ?? []).includes("sharing");
-  out.SHARED_LINKS = { CREATE: shares, SHARE: shares, SHARE_PUBLIC: false };
+  const publicly = shares && tenant.sharing?.publicLinks === true && (source?.grants ?? []).includes("sharing.public");
+  out.SHARED_LINKS = { CREATE: shares, SHARE: shares, SHARE_PUBLIC: publicly };
   // Choosing who opens it is searching the installation's people and roles, so the picker's users and roles follow the same capability; groups never (the head
   // narrows the search itself to the roster, `api/server/services/tenantChatShare.js`).
   out.PEOPLE_PICKER = { VIEW_USERS: shares, VIEW_GROUPS: false, VIEW_ROLES: shares };
@@ -84,5 +85,5 @@ export function sectionPermissions(tenant, source) {
   return out;
 }
 
-/** The bits the head's ADMIN document holds that follow a capability: an administrator holds every capability, `sharing` included, and never a public link. */
-export const adminPermissions = () => ({ SHARED_LINKS: { CREATE: true, SHARE: true, SHARE_PUBLIC: false } });
+/** The bits the head's ADMIN document holds that follow a capability: an administrator holds every capability, so a public link wherever the installation allows one. */
+export const adminPermissions = (tenant) => ({ SHARED_LINKS: { CREATE: true, SHARE: true, SHARE_PUBLIC: tenant.sharing?.publicLinks === true } });
