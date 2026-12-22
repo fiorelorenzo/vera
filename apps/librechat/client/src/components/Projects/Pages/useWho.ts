@@ -3,6 +3,7 @@ import type { ProjectPageEntry } from '~/data-provider';
 import { useGetStartupConfig } from '~/data-provider';
 import { useAuthContext, useLocalize } from '~/hooks';
 import useLang from '~/hooks/useLang';
+import { formatWhen } from '~/utils/format';
 
 /** How the page says who changed something, and when: "you", a voice's name, a machine or an address. */
 export default function useWho() {
@@ -38,13 +39,7 @@ export default function useWho() {
     [localize, user?.email, voiceName],
   );
 
-  const when = useCallback(
-    (at: string) =>
-      new Intl.DateTimeFormat(lang, { dateStyle: 'medium', timeStyle: 'short' }).format(
-        new Date(at),
-      ),
-    [lang],
-  );
+  const when = useCallback((at: string) => formatWhen(at, lang), [lang]);
 
   return { who, when, voiceName };
 }
