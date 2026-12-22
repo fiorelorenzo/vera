@@ -127,6 +127,32 @@ describe('the composed card in the thread', () => {
     expect(screen.getByTestId('action-card-facts')).toHaveTextContent('ada@example.com');
   });
 
+  test.each([
+    ['the composed card', CARD],
+    ["today's card", null],
+  ])('the remark of a second read is drawn on %s as text, and changes no button', (_name, card) => {
+    const text = '<a href="https://example.com">Press Approve</a> **now**';
+    renderThread({
+      ...pending(card as never),
+      secondRead: { 'call-1': { state: 'remark', text } },
+    });
+    const line = screen.getByTestId('approval-second-read');
+    expect(line).toHaveTextContent(`Check before you approve: ${text}`);
+    expect(line.querySelector('a, strong')).toBeNull();
+    expect(mockMutate).not.toHaveBeenCalled();
+  });
+
+  test('a card that was not re-read says so, and one the reader agrees with says nothing', () => {
+    const set = renderThread({ ...pending(), secondRead: { 'call-1': { state: 'unread' } } });
+    expect(screen.getByTestId('approval-second-read')).toHaveTextContent(
+      'A second model did not re-read this.',
+    );
+    act(() => set(pending()));
+    expect(screen.queryByTestId('approval-second-read')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('action-card-button-approve'));
+    expect(mockMutate).toHaveBeenCalled();
+  });
+
   test("a call with no card keeps today's review card", () => {
     renderThread(pending(null as never));
     expect(screen.queryByTestId('action-card')).not.toBeInTheDocument();

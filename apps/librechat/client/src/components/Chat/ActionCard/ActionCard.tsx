@@ -74,6 +74,8 @@ export interface ActionCardProps<B extends ActionCardButton = ActionCardButton> 
   logo?: ReactNode;
   /** The call's arguments drawn by code, shown on demand: nobody decides a call whose arguments cannot be read. */
   details?: ReactNode;
+  /** A line the card opens with, above the facts: what a second model made of a payment or a deletion. */
+  notice?: ReactNode;
   /** When the person answered, for the folded line. */
   decidedAt?: Date;
   /** Why the answer failed, under the buttons; the buttons stay so the same answer can be sent again. */
@@ -134,6 +136,7 @@ export default function ActionCard<B extends ActionCardButton = ActionCardButton
   pressedId = null,
   logo,
   details,
+  notice,
   decidedAt,
   failure,
   compact = false,
@@ -198,6 +201,8 @@ export default function ActionCard<B extends ActionCardButton = ActionCardButton
             }
             trailing={<CardChip state={state} label={chipLabel} />}
           />
+
+          {notice}
 
           <CardFacts facts={facts} testId="action-card-facts" />
 

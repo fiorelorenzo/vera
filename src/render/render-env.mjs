@@ -171,6 +171,8 @@ function blockFlags(tenant) {
     cardComposer: serviceModelRef(tenant, "cards") !== undefined,
     // Texts in a person's name are written by their own model where one is named (the loader's default included).
     writer: serviceModelRef(tenant, "writing") !== undefined,
+    // Payments and deletions are re-read before their card where a model is named for it (the loader's default included).
+    secondRead: serviceModelRef(tenant, "secondRead") !== undefined,
     // Each voice another one hands work to, and the model such a run takes.
     delegatedModels: Object.keys(delegatedRuns(tenant)).length > 0,
     helperModels: tenant.features?.browserHelper !== false || tenant.features?.readingHelper !== false,
@@ -221,11 +223,12 @@ const quickPromptsValue = (tenant) => `'${JSON.stringify({ max: tenant.quickProm
 const cardComposerValue = (tenant) => `'${JSON.stringify({ model: serviceModelRef(tenant, "cards") }).replaceAll("'", "\\u0027")}'`;
 
 /**
- * `TENANT_WRITER`: who writes the text that leaves in a person's name (docs/head/approvals.md, "Text in your name"), `{ model, ranked }`: the model of
- * `models.services.writing` and every listed model strongest first, for a person who may not use that one.
+ * The model of a job made inside a person's turn, `{ model, ranked }`: the model of `models.services.<job>` and every listed model
+ * strongest first, for a person who may not use that one. `TENANT_WRITER` (who writes the text that leaves in a person's name) and
+ * `TENANT_SECOND_READ` (who re-reads a payment or a deletion).
  */
-const writerValue = (tenant) => {
-  const model = serviceModelRef(tenant, "writing");
+const rankedJobValue = (tenant, job) => {
+  const model = serviceModelRef(tenant, job);
   const ranked = strongestFirst(tenant, splitModelRef(model)?.providerId);
   return `'${JSON.stringify({ model, ranked }).replaceAll("'", "\\u0027")}'`;
 };
@@ -389,7 +392,9 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     // Only read inside the `cardComposer` block, which renders with a card model (`models.services.cards`).
     cardComposerJson: cardComposerValue(tenant),
     // Only read inside the `writer` block.
-    writerJson: writerValue(tenant),
+    writerJson: rankedJobValue(tenant, "writing"),
+    // Only read inside the `secondRead` block.
+    secondReadJson: rankedJobValue(tenant, "secondRead"),
     delegatedModelsJson: delegatedModelsValue(tenant),
     effortModelsJson: effortModelsValue(tenant),
     scheduleJobJson: scheduleJobValue(tenant),

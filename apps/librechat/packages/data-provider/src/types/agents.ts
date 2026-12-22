@@ -657,6 +657,13 @@ export namespace Agents {
     buttonId: string;
   }
 
+  /** What a second model made of one payment or deletion it was given to re-read: its remark, or that it did not re-read it. */
+  export interface ApprovalSecondRead {
+    state: 'remark' | 'unread';
+    /** Plain text, capped by the server. */
+    text?: string;
+  }
+
   /**
    * Server-side record of a job that is waiting for user input.
    * Persisted with the job; consumed by approval routes and the status endpoint.
@@ -732,6 +739,11 @@ export namespace Agents {
     subagentDefinitions?: Record<string, string>;
     /** Server-only: what was timed of the answer before the pause. */
     timing?: TurnTiming;
+    /**
+     * What a second model made of the payments and deletions of this pause, by tool call id; a call it agrees with is not listed
+     * (TENANT-ONLY, docs/write-approval-gate.md, "A second read of payments and deletions").
+     */
+    secondRead?: Record<string, ApprovalSecondRead>;
     /** Server-only: the texts written for calls of this run, by tool call id (TENANT-ONLY, docs/head/approvals.md, "Text in your name"). */
     writtenTexts?: Record<string, { model: string | null; fields: Record<string, string> }>;
   }

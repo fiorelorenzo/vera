@@ -25,6 +25,8 @@ export interface ToolApprovalHookContext {
   tenantId?: string;
   /** The resolved app config for the request. */
   appConfig?: AppConfig;
+  /** TENANT-ONLY: a hook that asks tells the host what class of action it asks about, by the call's id. */
+  noteAsk?: (toolCallId: string, ask: { class?: string }) => void;
 }
 
 /**

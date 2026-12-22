@@ -433,6 +433,8 @@ const ModelServicesSchema = z
     summaries: ModelServiceSchema.optional(),
     // The text that leaves in a person's name (docs/head/approvals.md, "Text in your name").
     writing: ModelServiceSchema.optional(),
+    // Re-reads a payment or a deletion before its card (docs/write-approval-gate.md).
+    secondRead: ModelServiceSchema.optional(),
   })
   .strict();
 

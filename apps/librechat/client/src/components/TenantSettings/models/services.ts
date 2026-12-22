@@ -36,6 +36,7 @@ export const SERVICE_NAME: Record<ServiceId, TranslationKeys> = {
   quickPrompts: 'com_tenant_settings_services_name_quickPrompts',
   cards: 'com_tenant_settings_services_name_cards',
   writing: 'com_tenant_settings_services_name_writing',
+  secondRead: 'com_tenant_settings_services_name_secondRead',
 };
 
 /** A job beside the voices as a use of a model reads in a list ("Vera, the titles"). */
@@ -47,6 +48,7 @@ export const SERVICE_USE: Record<ServiceId | 'summaries', TranslationKeys> = {
   quickPrompts: 'com_tenant_settings_services_use_quickPrompts',
   cards: 'com_tenant_settings_services_use_cards',
   writing: 'com_tenant_settings_services_use_writing',
+  secondRead: 'com_tenant_settings_services_use_secondRead',
 };
 
 /** A holder as a use reads in a name: the services by their names, and the memory role. */

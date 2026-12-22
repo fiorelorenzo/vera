@@ -68,7 +68,7 @@ Both routes need the shared key described under "Accepted residual risk" below.
    service's `/browser-gate` base and each mount's CDP port read from its own `--browserUrl`). It abstains (`{}`) for
    every read and for every other server; for a gated tool it posts `POST /browser-gate/preflight` (5 s) and maps
    `allow` to `{}`, `ask` to `{ decision: "ask", reason, allowedDecisions: ["approve", "reject"] }` and `deny` to
-   `{ decision: "deny", reason }`. Any failure to get an answer is a `deny` that tells the model the guard could not
+   `{ decision: "deny", reason }`. With an `ask` it tells the head the verdict's `class`, which decides whether a second model re-reads the call ([write-approval-gate.md](../write-approval-gate.md), "A second read of payments and deletions"). Any failure to get an answer is a `deny` that tells the model the guard could not
    be asked, because a hook that throws fails open in the SDK. Edit and free-text answers are not offered: the yes is
    bound to the exact call asked about. The arguments it sends are the ones the browser server will receive: the head's
    own `intent` argument (the fork's `describeIntent`, stripped before every MCP call) is dropped first, or the yes is

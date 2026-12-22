@@ -70,7 +70,9 @@ test("it abstains for a read of a browser mount, a gated tool of another server,
 test("a gated call of a browser mount is sent to preflight with its port, ids and arguments, and each verdict maps to the hook output", async (t) => {
   let answer = { decision: "allow" };
   const { gateUrl, seen } = await escalation(t, (req, res) => json(res, answer));
-  const hook = await load({ gateUrl, servers: { browser: 9391, "browser-acme": 9392 } }, CONTEXT);
+  const noted = [];
+  const noteAsk = (id, ask) => noted.push([id, ask]);
+  const hook = await load({ gateUrl, servers: { browser: 9391, "browser-acme": 9392 } }, { ...CONTEXT, noteAsk });
 
   assert.deepEqual(await hook(call("click_mcp_browser-acme", { uid: "1_3" }, "toolu_7")), {});
   assert.deepEqual(seen[0], {
@@ -85,6 +87,7 @@ test("a gated call of a browser mount is sent to preflight with its port, ids an
     reason: "It involves a refund, so I am checking with you first.",
     allowedDecisions: ["approve", "reject"],
   });
+  assert.deepEqual(noted, [["toolu_1", { class: "refund" }]], "the head learns what class it was asked about, for the second read");
 
   answer = { decision: "deny", reason: "The owner already declined this action." };
   assert.deepEqual(await hook(call("navigate_page_mcp_browser", { url: "https://bank.example" })), { decision: "deny", reason: "The owner already declined this action." });
