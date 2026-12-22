@@ -129,7 +129,7 @@ test("a bucket needs its name and region, and kind local takes none of the bucke
   assert.match(message, /storage\.files\.bucket is required/);
   assert.match(message, /storage\.files\.region is required/);
   doc.storage = { files: { kind: "local", bucket: "acme-vera-files" } };
-  assert.match(messageOf(doc), /only means something with kind: s3/);
+  assert.match(messageOf(doc), /does not go with kind: local/);
   doc.storage = { files: { kind: "s3", bucket: "Not A Bucket", region: "eu-central-1" } };
   assert.match(messageOf(doc), /bucket name/);
   doc.storage = { files: { kind: "s3", bucket: "acme-vera-files", region: "eu-central-1", prefix: "x" } };

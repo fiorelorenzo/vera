@@ -184,7 +184,8 @@ export async function restoreBackup({ open, secret, stateDir, docker, deps, forc
     throw new RestoreError(`the memory in this backup was dumped from ${dumped.hindsightImage ?? "a Hindsight the backup does not name"} and this release runs ${ctx.hindsightImage ?? "no Hindsight"}, which would migrate a new database to another schema than the dump's. Restore it onto the release it was taken under (install that release, restore, then update)`);
   }
   // Files in a bucket are not in the copy: the bucket has to be there, and answer, before anything here is changed.
-  if (manifest.storage) {
+  if (manifest.storage?.kind === "azure-blob") log(`the files of this installation are not in the backup: they are in the Azure container ${manifest.storage.container}${manifest.storage.account ? ` of the account ${manifest.storage.account}` : ""}, which must still hold what it held on ${manifest.createdAt} (it is not checked here)`);
+  if (manifest.storage?.kind === "s3") {
     const { bucket, region, endpoint } = manifest.storage;
     log(`the files of this installation are not in the backup: they are in the bucket ${bucket} (${endpoint ?? `AWS, ${region}`}), which must still hold what it held on ${manifest.createdAt}`);
     try {

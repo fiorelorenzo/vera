@@ -15,6 +15,7 @@ const {
   getRemoteFileFetchTimeoutMs,
   assertRemoteFileContentLength,
 } = require('@librechat/api');
+const { isPrivateContainer, headPath, blobPathOfHeadPath } = require('./tenantPrivate');
 
 const defaultBasePath = 'images';
 const { AZURE_STORAGE_PUBLIC_ACCESS = 'true', AZURE_CONTAINER_NAME = 'files' } = process.env;
@@ -47,7 +48,7 @@ async function saveBufferToAzure({
     const blobPath = `${basePath}/${userId}/${fileName}`;
     const blockBlobClient = containerClient.getBlockBlobClient(blobPath);
     await blockBlobClient.uploadData(buffer);
-    return blockBlobClient.url;
+    return isPrivateContainer() ? headPath(blobPath) : blockBlobClient.url;
   } catch (error) {
     logger.error('[saveBufferToAzure] Error uploading buffer:', error);
     throw error;
@@ -109,7 +110,7 @@ async function getAzureURL({ fileName, basePath = defaultBasePath, userId, conta
     const containerClient = await getAzureContainerClient(containerName);
     const blobPath = userId ? `${basePath}/${userId}/${fileName}` : `${basePath}/${fileName}`;
     const blockBlobClient = containerClient.getBlockBlobClient(blobPath);
-    return blockBlobClient.url;
+    return isPrivateContainer() ? headPath(blobPath) : blockBlobClient.url;
   } catch (error) {
     logger.error('[getAzureURL] Error retrieving blob URL:', error);
     throw error;
@@ -188,7 +189,7 @@ async function streamFileToAzure({
       },
     );
 
-    return blockBlobClient.url;
+    return isPrivateContainer() ? headPath(blobPath) : blockBlobClient.url;
   } catch (error) {
     logger.error('[streamFileToAzure] Error streaming file:', error);
     throw error;
@@ -247,6 +248,14 @@ async function uploadFileToAzure({
  */
 async function getAzureFileStream(_req, fileURL, { signal } = {}) {
   try {
+    const recorded = blobPathOfHeadPath(fileURL);
+    if (recorded !== null) {
+      const privateContainer = await getAzureContainerClient();
+      const download = await privateContainer.getBlockBlobClient(recorded).download(0, undefined, {
+        abortSignal: signal,
+      });
+      return download.readableStreamBody;
+    }
     const url = new URL(fileURL);
     const configuredClient = await getAzureContainerClient();
     const configuredURL = configuredClient.url ? new URL(configuredClient.url) : undefined;

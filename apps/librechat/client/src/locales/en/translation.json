@@ -6887,6 +6887,7 @@
   "com_tenant_settings_backup_files_help": "Where the assistant keeps the files people send and the pictures it makes. The operator chooses it in the tenant file; it is shown here, not changed here.",
   "com_tenant_settings_backup_files_host": "Kept on this machine, so every copy carries them.",
   "com_tenant_settings_backup_files_bucket": "Kept in the bucket {{bucket}} ({{region}}). A copy does not carry them: protect the bucket with its own versioning or replication.",
+  "com_tenant_settings_backup_files_container": "Kept in the private Azure container {{container}}. A copy does not carry them: protect it with the storage account's own redundancy and soft delete.",
   "com_tenant_settings_backup_dir_label": "Folder",
   "com_tenant_settings_backup_schedule_title": "Schedule",
   "com_tenant_settings_backup_schedule_help": "Make copies by themselves, and keep only the newest ones.",

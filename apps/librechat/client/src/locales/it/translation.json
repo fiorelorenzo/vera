@@ -5822,6 +5822,7 @@
   "com_tenant_settings_backup_files_help": "Dove l'assistente tiene i file che le persone inviano e le immagini che crea. La sceglie l'operatore nel file del tenant: qui si vede, non si cambia.",
   "com_tenant_settings_backup_files_host": "Restano su questa macchina, quindi ogni copia li include.",
   "com_tenant_settings_backup_files_bucket": "Sono nel bucket {{bucket}} ({{region}}). La copia non li include: proteggi il bucket con il versioning o la replica del bucket stesso.",
+  "com_tenant_settings_backup_files_container": "Conservati nel contenitore Azure privato {{container}}. Una copia non li contiene: proteggilo con la ridondanza e l'eliminazione reversibile dell'account di archiviazione.",
   "com_tenant_settings_backup_dir_label": "Cartella",
   "com_tenant_settings_backup_schedule_title": "Pianificazione",
   "com_tenant_settings_backup_schedule_help": "Fai le copie in automatico e tieni solo le più recenti.",
