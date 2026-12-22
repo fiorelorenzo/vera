@@ -50,7 +50,9 @@ async function relayRunner(req, res, { machine, user }) {
   const { url, key } = config();
   const { op } = req.params;
   if (url === '' || key === '' || !OPS.has(op)) {
-    return res.status(404).json({ code: url === '' || key === '' ? 'CODE_NOT_CONFIGURED' : 'NOT_FOUND' });
+    return res
+      .status(404)
+      .json({ code: url === '' || key === '' ? 'CODE_NOT_CONFIGURED' : 'NOT_FOUND' });
   }
   /** A runner that hangs up is given no card: the service is told by hanging up on it. */
   const gone = new AbortController();
