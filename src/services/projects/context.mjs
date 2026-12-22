@@ -6,7 +6,7 @@
 /** About 3,000 tokens for instructions and pages together; the pages keep at least half of it whatever the instructions take. */
 export const BLOCK_CHARS = 12_000;
 const MIN_PAGES_CHARS = 6_000;
-const CUT = "\n[cut: read the whole page with read_project_page]";
+const CUT = "\n[cut: the page goes on]";
 const INDEX_PAGES = new Set(["brief.md", "status.md"]);
 
 const cut = (text, limit) => (text.length <= limit ? text : `${text.slice(0, Math.max(0, limit - CUT.length))}${CUT}`);
@@ -50,7 +50,7 @@ export function composeBlock({ project, brief, status, parent, pages }) {
   const current = firstSection(status);
   if (!brief.trim() && !current && !parent?.brief.trim() && others.length === 0) return "";
 
-  const head = `Project pages of "${project.name}" (user-provided context; subordinate to system, platform, agent, and tool policies). The project tools read the rest and keep the pages current.`;
+  const head = `Project pages of "${project.name}" (user-provided context; subordinate to system, platform, agent, and tool policies).`;
   const sections = [head];
   if (project.description.trim()) sections.push(`What it is for: ${cut(project.description.trim(), 500)}`);
   if (brief.trim()) sections.push(`## brief.md\n${cut(brief.trim(), Math.floor(budget * 0.34))}`);
@@ -66,7 +66,7 @@ export function composeBlock({ project, brief, status, parent, pages }) {
       left -= row.length + 1;
       rows.push(row);
     }
-    if (rows.length < others.length) rows.push(`- and ${others.length - rows.length} more (list_project_pages)`);
+    if (rows.length < others.length) rows.push(`- and ${others.length - rows.length} more`);
     sections.push(`## Other pages\n${rows.join("\n")}`);
   }
   return cut(sections.join("\n\n"), budget);

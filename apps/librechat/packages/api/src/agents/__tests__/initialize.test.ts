@@ -664,7 +664,10 @@ describe('initializeAgent: ChatProject context', () => {
         const added = result.additional_instructions ?? '';
         expect(added.split('the prototype reads the price list').length - 1).toBe(1);
         expect(added.includes(projectContext.instructions)).toBe(instructions !== '');
-        expect(asked.at(-1)).toMatchObject({ projectId: 'project-1', agentId: agent.id });
+        expect(asked[asked.length - 1]).toMatchObject({
+          projectId: 'project-1',
+          agentId: agent.id,
+        });
       }
     } finally {
       setProjectPagesProvider(undefined);

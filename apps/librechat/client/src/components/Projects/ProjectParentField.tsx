@@ -47,17 +47,18 @@ export default function ProjectParentField(props: ProjectParentFieldProps) {
 function ParentPicker({ value, onChange, projectId, disabled }: ProjectParentFieldProps) {
   const localize = useLocalize();
   const labelId = useId();
-  const { data, hasNextPage, isFetchingNextPage, fetchNextPage } = useProjectsInfiniteQuery({
-    sortBy: 'name',
-    sortDirection: 'asc',
-    limit: 100,
-  });
+  const { data, hasNextPage, isFetchingNextPage, isError, fetchNextPage } =
+    useProjectsInfiniteQuery({
+      sortBy: 'name',
+      sortDirection: 'asc',
+      limit: 100,
+    });
   /** A list page holds at most 100: the rest are fetched too, so any project can be picked. */
   useEffect(() => {
-    if (hasNextPage && !isFetchingNextPage) {
+    if (hasNextPage && !isFetchingNextPage && !isError) {
       void fetchNextPage();
     }
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+  }, [hasNextPage, isFetchingNextPage, isError, fetchNextPage]);
   const options = useMemo(() => {
     const projects = data?.pages.flatMap((page) => page.projects) ?? [];
     return [

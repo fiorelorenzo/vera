@@ -27,6 +27,7 @@ export function textOf(content) {
 const stamped = (file, change) => ({ ...file, updatedAt: change?.at ?? null, author: change?.author ?? null, actor: change?.actor ?? null, voice: change?.voice ?? null, chat: change?.chat ?? null, commit: change?.commit ?? null });
 
 const seedSubject = "start from the frame";
+const READS_AT_ONCE = 8;
 
 /**
  * @param {object} deps
@@ -98,6 +99,15 @@ export function createProjects({ store, records, frame = () => ({}) }) {
     return project;
   }
 
+  /** Every page with its first line, a few reads at a time: each is a `git` process, and a project holds up to 2,000 pages. */
+  async function linesOf(repo, files) {
+    const out = [];
+    for (let at = 0; at < files.length; at += READS_AT_ONCE) {
+      out.push(...(await Promise.all(files.slice(at, at + READS_AT_ONCE).map(async (file) => ({ path: file.path, line: await lineOf(repo, file) })))));
+    }
+    return out;
+  }
+
   /** The block a chat of this project carries (`context.mjs`). Reading it never starts a project's pages. */
   async function context(caller, id) {
     const project = await openChatProject(caller, id);
@@ -112,7 +122,7 @@ export function createProjects({ store, records, frame = () => ({}) }) {
       brief: await textAt("brief.md"),
       status: await textAt("status.md"),
       parent,
-      pages: await Promise.all(files.map(async (file) => ({ path: file.path, line: await lineOf(project.id, file) }))),
+      pages: await linesOf(project.id, files),
     });
   }
 
