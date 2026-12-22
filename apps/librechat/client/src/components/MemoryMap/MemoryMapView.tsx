@@ -412,7 +412,7 @@ export default function MemoryMapView({
               : ''}
           </p>
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-            <div className="min-w-0 flex-1 sm:w-72">{search}</div>
+            <div className="w-full min-w-0 sm:w-72">{search}</div>
             {listButton}
           </div>
         </div>
