@@ -20,6 +20,8 @@ const MODEL_KEY = "VERA_MODEL_KEY";
 /** What the relay speaks, by the provider a model is written under. */
 const PROTOCOLS = Object.freeze({ anthropic: "/models/anthropic", openai: "/models/openai/v1" });
 const CHECK_TIMEOUT_MS = 30 * 60_000;
+/** How often a live process is asked whether its token was renewed. */
+const RENEWAL_CHECK_MS = 30_000;
 const AUTHOR = Object.freeze({ name: "Vera", email: "vera@vera.invalid" });
 
 /** `models.yml` sending every model of the run through the head's relay: the built-in providers, asked elsewhere with the run's token. */
@@ -92,9 +94,10 @@ const openItems = (state) => (state.todoPhases ?? []).flatMap((phase) => phase.t
  * @param {AbortSignal} args.signal - the claim is lost or the runner is stopping.
  * @param {string} args.origin - the head, as this machine reaches it.
  * @param {string} args.root - the runner's own directory.
+ * @param {number} [args.renewalCheckMs]
  * @returns {Promise<{ status: string, reason?: string }>}
  */
-export async function executeCard({ job, claim, api, signal, origin, root, engine, network, log = () => {}, modelsYmlFor = relayModelsYml, checkoutUrl = (repo) => repo.url }) {
+export async function executeCard({ job, claim, api, signal, origin, root, engine, network, log = () => {}, renewalCheckMs = RENEWAL_CHECK_MS, modelsYmlFor = relayModelsYml, checkoutUrl = (repo) => repo.url }) {
   const ask = async (op, body) => {
     const answer = await api(op, body);
     if (answer.status !== 200) throw new Error(`the service answered ${answer.status} to ${op}`);
@@ -123,7 +126,11 @@ export async function executeCard({ job, claim, api, signal, origin, root, engin
   for (const dir of [runDir, stateDir, checkoutsDir, nativesDir]) mkdirSync(dir, { recursive: true, mode: 0o700 });
   const containerOf = (worktree) => createRunContainer({ engine, network, image: job.image, id: claim.session, runDir, worktree, stateDir, nativesDir, posture: job.posture });
   const inspector = containerOf(join(checkoutsDir, name));
-  const git = gitWithToken(await leaseKey({ origin, token: claim.token, key: job.key }));
+  // The read-only token the runner clones and asks the remote with: leased while the claim holds, and again at the handoff, since the claim
+  // is over when the checkout is looked at to be removed and a token lasts an hour.
+  const lease = () => leaseKey({ origin, token: claim.token, key: job.readKey });
+  let readToken = await lease();
+  const git = (args, at) => gitWithToken(readToken)(args, at);
   const checkouts = createCheckouts({ root: checkoutsDir, git, inspect: (args, at) => inspector.inspect(args, at) });
   const url = checkoutUrl(job.repo);
   const worktree = await checkouts.prepare({ key: name, url, base: job.repo.base, branch: job.branch });
@@ -137,6 +144,7 @@ export async function executeCard({ job, claim, api, signal, origin, root, engin
     const head = await container.inspect(["rev-parse", "HEAD"], { cwd: worktree });
     const checks = [];
     for (const command of job.checks) checks.push({ command, sha: head, exitCode: await check(container, command, worktree) });
+    readToken = await lease().catch(() => readToken);
     return { head, repo: job.repo.name, checks, openItems: openItems(await client.getState()), proofs: [] };
   };
   const { tools, outcome } = hostTools({
@@ -151,6 +159,7 @@ export async function executeCard({ job, claim, api, signal, origin, root, engin
   });
 
   let result;
+  let renewal;
   try {
     result = await runCard({
       claim,
@@ -161,6 +170,13 @@ export async function executeCard({ job, claim, api, signal, origin, root, engin
       signal,
       heard: () => api("heard"),
       start: async () => {
+        // omp and vera-lease hold the token they were started with: when the claim's is renewed, the process is started again with the new one.
+        const { token } = claim;
+        clearInterval(renewal);
+        const stale = new Promise((resolve) => {
+          renewal = setInterval(() => claim.token !== token && resolve(), renewalCheckMs);
+          renewal.unref();
+        });
         const started = await startRun({
           container,
           runDir,
@@ -169,24 +185,25 @@ export async function executeCard({ job, claim, api, signal, origin, root, engin
           sessionId: claim.session,
           models: compiled.models,
           modelsYml,
-          modelKeys: { [MODEL_KEY]: claim.token },
+          modelKeys: { [MODEL_KEY]: token },
           reviewers: compiled.reviewers,
           advisorModel: compiled.advisorModel,
           settings: compiled.settings,
           maxCostUsd: compiled.maxCostUsd,
           nativesDir,
           hostTools: tools,
-          env: runEnv({ origin, token: claim.token, key: job.key, host: new URL(job.repo.url).host }),
+          env: runEnv({ origin, token, key: job.key, host: new URL(job.repo.url).host }),
         });
         client = started.client;
         await api("configured", { model: compiled.models.default });
-        return started;
+        return { ...started, stale };
       },
     });
   } catch (error) {
     if (error instanceof RunRefused) return fail(error.message);
     throw error;
   } finally {
+    clearInterval(renewal);
     await container.reap();
   }
 

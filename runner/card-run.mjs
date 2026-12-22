@@ -36,8 +36,9 @@ const after = (ms) => new Promise((resolve) => setTimeout(resolve, ms).unref());
 
 /**
  * @param {object} args
- * @param {() => Promise<{ client: import("./rpc.mjs").OmpRpcClient, session: { resumed: boolean } }>} args.start - omp on the claim's session,
- *   with the host tools of `tools` set.
+ * @param {() => Promise<{ client: import("./rpc.mjs").OmpRpcClient, session: { resumed: boolean }, stale?: Promise<void> }>} args.start - omp on the claim's session,
+ *   with the host tools of `tools` set. `stale`, when it resolves, says what the process was started with is running out: it is ended and another
+ *   started on the session, which does not count as a restart of a broken one.
  * @param {{ session: string, answer?: { question: string, answer: string } }} args.claim
  * @param {string} args.brief - the card's work, given once to a session.
  * @param {{ outcome: { asked: boolean, handedOff: boolean } }} args.tools - `hostTools`.
@@ -74,9 +75,14 @@ export async function runCard({ start, claim, brief, tools, stateFile, heard = (
   /** The claim ends at the handoff: whatever stops the run after it, the card was handed off. */
   const ending = (other) => (outcome.handedOff ? { status: "handed-off" } : other);
 
+  const RENEW = { renew: true };
+  /** The owner's answer is in the session: a later process is not told it again. */
+  let heardNow = false;
+
   /** One life of the process: null when it died and the session is worth another. */
   async function life() {
-    const { client, session } = await start();
+    const { client, session, stale } = await start();
+    const renewal = stale?.then(() => RENEW);
     const stop = async () => {
       await Promise.race([client.abort().catch(() => {}), after(abortGraceMs)]);
     };
@@ -89,7 +95,7 @@ export async function runCard({ start, claim, brief, tools, stateFile, heard = (
       });
       const resumed = session.resumed && state.briefed;
       let message = resumed ? CONTINUE_PROMPT : brief;
-      if (claim.answer) message = resumed ? answerPrompt(claim.answer) : `${brief}\n\n${answerPrompt(claim.answer)}`;
+      if (claim.answer && !heardNow) message = resumed ? answerPrompt(claim.answer) : `${brief}\n\n${answerPrompt(claim.answer)}`;
       for (let nudges = 0; ; ) {
         const given = () => {
           if (!state.briefed) {
@@ -103,7 +109,11 @@ export async function runCard({ start, claim, brief, tools, stateFile, heard = (
           if (!result.exited && !result.sessionSettled) await Promise.race([settled, new Promise((resolve) => client.once("exit", resolve))]);
           return result;
         });
-        const result = await Promise.race([turn, stopped]);
+        const result = await Promise.race([turn, stopped, ...(renewal ? [renewal] : [])]);
+        if (result === RENEW) {
+          await stop();
+          return outcome.handedOff ? { status: "handed-off" } : outcome.asked ? { status: "asked" } : RENEW;
+        }
         // Limit or lost claim: the turn is aborted and the process closed, whatever it answers.
         if (!("sessionSettled" in result) && !("exited" in result)) {
           await stop();
@@ -112,7 +122,10 @@ export async function runCard({ start, claim, brief, tools, stateFile, heard = (
         client.off("frame", given);
         if (outcome.handedOff) return { status: "handed-off" };
         if (result.exited) return null;
-        if (claim.answer) await heard();
+        if (claim.answer && !heardNow) {
+          heardNow = true;
+          await heard();
+        }
         if (outcome.asked) return { status: "asked" };
         if (result.status !== "completed") return { status: "failed", reason: result.error?.code === "cost_cap" ? "cost-cap" : (result.error?.message ?? result.status) };
         if (nudges++ === MAX_NUDGES) return { status: "failed", reason: "no-handoff" };
@@ -133,6 +146,7 @@ export async function runCard({ start, claim, brief, tools, stateFile, heard = (
   try {
     for (;;) {
       const ended = await lived();
+      if (ended === RENEW) continue;
       if (ended) return ended;
       if (outcome.handedOff) return { status: "handed-off" };
       if (state.reopens >= MAX_REOPENS) return { status: "failed", reason: "crash" };

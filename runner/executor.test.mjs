@@ -65,7 +65,7 @@ describe("a claimed card", { skip: optIn("VERA_TEST_RUNNER_IMAGE", "the built ru
         assert.equal(req.headers.authorization, `Bearer ${TOKEN}`);
         leases.push(req.url.slice("/api/machines/remote/run".length));
         if (req.url.endsWith("/value")) return json(200, { value: "leased-key", kind: "value", type: "token" });
-        return json(req.url.endsWith("/leases") ? 201 : 200, req.url.endsWith("/leases") ? { lease: { id: "git-push" } } : {});
+        return json(req.url.endsWith("/leases") ? 201 : 200, req.url.endsWith("/leases") ? { lease: { id: JSON.parse(body).secret } } : {});
       }
       if (req.url.startsWith("/api/machines/remote/models/anthropic/v1/messages")) {
         const request = JSON.parse(body);
@@ -89,6 +89,7 @@ describe("a claimed card", { skip: optIn("VERA_TEST_RUNNER_IMAGE", "the built ru
       image,
       posture: "strict",
       key: "git-push",
+      readKey: "git-read",
     };
     const api = async (op, body) => {
       asked.push([op, body]);
@@ -107,7 +108,7 @@ describe("a claimed card", { skip: optIn("VERA_TEST_RUNNER_IMAGE", "the built ru
       });
       assert.deepEqual(result, { status: "handed-off" });
       assert.ok(toolResults.join().includes("password=leased-key"), toolResults.join().slice(0, 2000));
-      assert.ok(leases.includes("/leases/git-push/value"));
+      assert.ok(leases.includes("/leases/git-push/value") && leases.includes("/leases/git-read/value"));
       assert.deepEqual([...new Set(models.map((call) => `${call.model} ${call.key}`))], [`claude-sonnet-4-5 ${TOKEN}`]);
       const [, handoff] = asked.find(([op, sent]) => op === "tool" && sent.tool === "handoff");
       assert.deepEqual(handoff.observed.checks.map((check) => check.exitCode), [0, 1]);
