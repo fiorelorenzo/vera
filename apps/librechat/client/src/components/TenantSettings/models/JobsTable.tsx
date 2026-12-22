@@ -110,10 +110,13 @@ function JobLine({
   const labelId = useId();
   const { job, chosen, fallback, payer } = row;
   const conversation = job.follows === 'conversation';
-  const ref = chosen ?? (conversation ? undefined : fallback);
+  /** Unset, the job runs on each scheduled chat's voice: no one model names it. */
+  const voices = job.follows === 'voice';
+  const ref = chosen ?? (conversation || voices ? undefined : fallback);
   let model = t('com_tenant_settings_models_default_none');
   if (ref) model = modelName(ref);
   else if (conversation) model = t('com_tenant_settings_jobs_conversation');
+  else if (voices) model = t('com_tenant_settings_jobs_voice');
 
   let tag = t('com_tenant_settings_models_default');
   if (job.inactive !== undefined) tag = t('com_tenant_settings_jobs_tag_off');
@@ -142,9 +145,9 @@ function JobLine({
           disabled={!canWrite}
           groups={row.candidates}
           clearLabel={
-            conversation
-              ? t('com_tenant_settings_jobs_default_conversation')
-              : defaultLabel(fallback)
+            (conversation && t('com_tenant_settings_jobs_default_conversation')) ||
+            (voices && t('com_tenant_settings_jobs_default_voice')) ||
+            defaultLabel(fallback)
           }
           onClear={() => onChange(job.path, undefined)}
           onChange={(next) => onChange(job.path, next)}

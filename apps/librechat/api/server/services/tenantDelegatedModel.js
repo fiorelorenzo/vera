@@ -145,4 +145,4 @@ function onModel(agent, target) {
   };
 }
 
-module.exports = { delegatedAgent, delegatedRefOf, titleModelFor };
+module.exports = { delegatedAgent, delegatedRefOf, titleModelFor, onModel, planServes };

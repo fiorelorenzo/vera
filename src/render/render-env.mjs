@@ -30,7 +30,7 @@ import { accessForHead } from "../tenant/access-export.mjs";
 import { artifactsPortFor } from "../tenant/artifacts-config.mjs";
 import { BROWSER_LIVE_PORT } from "../tenant/browser-live.mjs";
 import { clientsDir as installClientsDir, subscriptionProxyPort } from "../tenant/install.mjs";
-import { KIND_SPEC, credentialOf, rendersBuiltInAnthropic, modelChoices, modelProviderMap, nativeEndpoints, providerOfKind, serviceModelRef, subscriptionProviders } from "../providers/model-providers.mjs";
+import { KIND_SPEC, credentialOf, rendersBuiltInAnthropic, modelChoices, modelProviderMap, nativeEndpoints, providerOfKind, serviceModelRef, subscriptionProviders, effortParameters, supportsEffort } from "../providers/model-providers.mjs";
 import { API_KEY_ENV, ensureProxyKeys, proxyConfig, subscriptionProxyUrl } from "../providers/subscription-proxy.mjs";
 import { PEOPLE_SKILLS_MOUNT, TEAM_SKILLS_MOUNT, containerSkillDirs } from "../tenant/skill-trees.mjs";
 import { credentialAad, readCredential } from "../secrets/vault.mjs";
@@ -232,6 +232,21 @@ const helperModelsOf = (tenant, agentIds) =>
     }),
   );
 
+/**
+ * `TENANT_SCHEDULE_JOB`: what a scheduled chat runs on when its schedule says nothing (`model`, `effort`), and the parameters each effort sends to each
+ * model that has the setting (`efforts`), which a schedule's own effort needs too.
+ */
+const scheduleJobValue = (tenant) => {
+  const efforts = {};
+  for (const provider of tenant.models.providers) {
+    for (const model of provider.models) {
+      if (supportsEffort(provider, model.id)) efforts[`${provider.id}/${model.id}`] = { quick: effortParameters(provider, model.id, "quick"), deep: effortParameters(provider, model.id, "deep") };
+    }
+  }
+  const job = { model: tenant.models.routing.schedules, effort: tenant.models.efforts?.schedules, efforts };
+  return `'${JSON.stringify(job).replaceAll("'", "\\u0027")}'`;
+};
+
 /** `TENANT_DELEGATED_MODELS`: `{ "<voice id>": "<provider id>/<model id>" }`, what a delegated voice with no model of its own runs on when another voice hands it work (`providers/model-jobs.mjs`). */
 const delegatedModelsValue = (tenant) => `'${JSON.stringify(Object.fromEntries(tenant.voices.filter((voice) => voice.delegatedModel !== undefined).map((voice) => [voice.id, voice.delegatedModel]))).replaceAll("'", "\\u0027")}'`;
 
@@ -344,6 +359,7 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     // Only read inside the `cardComposer` block, which renders with a card model (`models.services.cards`).
     cardComposerJson: cardComposerValue(tenant),
     delegatedModelsJson: delegatedModelsValue(tenant),
+    scheduleJobJson: scheduleJobValue(tenant),
     helperModelsJson: `'${JSON.stringify(helperModelsOf(tenant, agentIds)).replaceAll("'", "\\u0027")}'`,
     // Only read inside the `browserPanel` block: the live browser service's loopback address (`browser-live.mjs`).
     browserLiveUrl: `http://127.0.0.1:${BROWSER_LIVE_PORT}`,

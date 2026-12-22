@@ -1,0 +1,83 @@
+/**
+ * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ *
+ * What a scheduled chat runs on. Its schedule may name a model and an effort; otherwise the installation's choice for scheduled chats
+ * (`TENANT_SCHEDULE_JOB`, rendered by the host) applies, and with neither it runs as its voice does. A schedule's model is the person's
+ * choice, held to what they may pick, like a conversation's; the installation's needs no listing, like a delegated voice's model, and is
+ * left aside where the person's plan does not serve it. The effort is the same on every turn of the run.
+ */
+const { logger } = require('@librechat/data-schemas');
+const { isScheduleFireRequest } = require('@librechat/api');
+const { applyModelOverride, refOfAgent, resolveRef } = require('./tenantModel');
+const { onModel, planServes } = require('./tenantDelegatedModel');
+
+/** The model parameters an effort sets, whichever provider's. */
+const EFFORT_KEYS = ['effort', 'reasoning_effort', 'thinkingLevel'];
+
+function scheduleJob() {
+  try {
+    const job = JSON.parse(process.env.TENANT_SCHEDULE_JOB || '{}');
+    return job !== null && typeof job === 'object' ? job : {};
+  } catch {
+    return {};
+  }
+}
+
+/** `agent` with `level` as its effort, where the model it runs on has the setting. */
+function withEffort(agent, level, efforts) {
+  const settings = efforts?.[refOfAgent(agent)];
+  if (level == null || settings == null) {
+    return agent;
+  }
+  const parameters = { ...agent.model_parameters };
+  for (const key of EFFORT_KEYS) {
+    delete parameters[key];
+  }
+  return { ...agent, model_parameters: { ...parameters, ...settings[level] } };
+}
+
+/**
+ * `agent` as this run of it: unchanged for a turn that is no scheduled fire.
+ * @param {object} params
+ * @param {import('express').Request} params.req
+ * @param {object} params.agent the agent after the turn's model choice
+ * @param {boolean} params.chosen whether the conversation or its project already chose the model
+ * @param {(id: string, userId: string) => Promise<{ modelOverride?: string | null, effort?: string | null } | null>} params.getScheduleById
+ */
+async function scheduledAgent({ req, agent, chosen, getScheduleById }) {
+  const scheduleId = req.body?.scheduleId;
+  if (typeof scheduleId !== 'string' || !isScheduleFireRequest(req)) {
+    return agent;
+  }
+  let schedule = null;
+  try {
+    schedule = await getScheduleById(scheduleId, req.user.id);
+  } catch (error) {
+    logger.warn('[tenantScheduleModel] Could not read the schedule', error);
+  }
+  const job = scheduleJob();
+  let run = agent;
+  const own = await applyModelOverride({
+    user: req.user,
+    agent,
+    candidates: [{ source: 'schedule', ref: schedule?.modelOverride }],
+    req,
+  });
+  if (own.applied != null) {
+    run = own.agent;
+    if (own.applied.account != null) {
+      req.user.subscriptionAccount = own.applied.account;
+    }
+  } else if (!chosen) {
+    const target = resolveRef(job.model);
+    if (
+      target != null &&
+      (target.providerKind !== 'subscription' || (await planServes(req.user, target)))
+    ) {
+      run = onModel(agent, target);
+    }
+  }
+  return withEffort(run, schedule?.effort ?? job.effort, job.efforts);
+}
+
+module.exports = { scheduledAgent };

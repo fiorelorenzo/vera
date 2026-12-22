@@ -115,7 +115,7 @@ const key = (name) => `com_tenant_settings_${name}`;
  *   holder     the service that holds plan accounts for the job (`service:<holder>`).
  *   kinds      the provider kinds whose models it may be given; all when absent.
  *   follows    `titles` for the cards and quick prompts, which a chosen title model writes; `conversation` for summaries, which unset are written
- *              by the model of the conversation itself, `fallback` being the chat's.
+ *              by the model of the conversation itself, and `voice` for scheduled chats, which unset run on their voice's; `fallback` is the chat's.
  *   inactive   the feature that is off and leaves the job with nothing to do.
  *   effort     `{ path, chosen, models }` for a job an agent runs: where the file names how long it thinks, and the model references that have such a setting.
  */
@@ -175,6 +175,13 @@ export function modelJobs(doc) {
     }),
     service("skills", "alone", capable(canCall), { holder: "skills", stops: key("services_none_skills"), ...(doc?.features?.skills ? {} : { inactive: "skills" }) }),
     entry("memory", "alone", ["models", "routing", "memoryAgent"], routing.memoryAgent, capable(remembers), { holder: "memory", stops: key("services_none_memory") }),
+    entry("schedules", "alone", ["models", "routing", "schedules"], routing.schedules, chatRef, {
+      // Unset, each scheduled chat runs on its own voice's model, which `fallback` names for the chat voice.
+      follows: "voice",
+      pays: "person",
+      note: key("services_schedules_note"),
+      ...effort(["models", "efforts", "schedules"], doc?.models?.efforts?.schedules),
+    }),
     ...HELPERS.map((helper) =>
       // A helper works behind a chat, and whoever's chat it is pays.
       entry(helper.kind, "behind", ["models", "routing", helper.routing], routing[helper.routing], defaultRef(doc, chat, "fast"), {
@@ -195,7 +202,7 @@ export function modelJobs(doc) {
 export function applyModelDefaults(tenant) {
   const jobs = modelJobs(tenant);
   for (const job of jobs) {
-    if (job.chosen !== undefined || job.kind === "summaries" || job.inactive || job.fallback === null) continue;
+    if (job.chosen !== undefined || job.follows === "conversation" || job.follows === "voice" || job.inactive || job.fallback === null) continue;
     if (job.voice !== undefined) {
       const voice = tenant.voices[job.path[1]];
       voice.model = job.kind === "delegated" ? job.direct : job.fallback;

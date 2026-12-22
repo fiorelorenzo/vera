@@ -15,7 +15,7 @@ import { cn } from '~/utils';
 /** The radio group's value while the stored ref marks no row (an old ref several groups hold, or an account no longer offered). */
 const NO_ROW = '\u0000none';
 
-const fieldRowClasses = (selected: boolean) =>
+export const fieldRowClasses = (selected: boolean) =>
   cn(
     'flex w-full cursor-pointer items-center gap-3 rounded-lg border px-3 py-2 min-h-11 text-left',
     'outline-none motion-safe:transition-colors motion-safe:duration-theme-fast',
@@ -33,10 +33,13 @@ export default function ProjectModelField({
   value,
   onChange,
   disabled = false,
+  words,
 }: {
   value: string | null;
   onChange: (ref: string | null) => void;
   disabled?: boolean;
+  /** For a field that is not the project's: its label, its hint and what no choice reads as. */
+  words?: { label: string; hint: string; none: string };
 }) {
   const localize = useLocalize();
   const labelId = useId();
@@ -53,10 +56,10 @@ export default function ProjectModelField({
     <div className="space-y-2" data-testid="project-model-field">
       <div>
         <div id={labelId} className="text-text-primary text-sm font-medium">
-          {localize('com_ui_model_override_project_label')}
+          {words?.label ?? localize('com_ui_model_override_project_label')}
         </div>
         <p id={hintId} className="text-text-secondary text-xs">
-          {localize('com_ui_model_override_project_hint')}
+          {words?.hint ?? localize('com_ui_model_override_project_hint')}
         </p>
       </div>
       <Ariakit.RadioProvider
@@ -76,7 +79,7 @@ export default function ProjectModelField({
           >
             <RotateCcw className="text-text-secondary size-4 shrink-0" aria-hidden="true" />
             <span className="text-text-primary min-w-0 flex-1 truncate text-sm font-medium">
-              {localize('com_ui_model_override_use_voice')}
+              {words?.none ?? localize('com_ui_model_override_use_voice')}
             </span>
             {value == null && (
               <>
