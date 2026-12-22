@@ -2763,7 +2763,7 @@ describe('Agent Methods', () => {
 
       const updated = await updateAgent({ id: agentId }, { name: 'v1' });
       expect(updated!.versions).toHaveLength(MAX_AGENT_VERSIONS);
-      expect(updated!.versions!.at(-1)!.name).toBe('v1');
+      expect(updated!.versions![MAX_AGENT_VERSIONS - 1].name).toBe('v1');
       expect(updated!.versions![0].name).toBe(`old ${40 - MAX_AGENT_VERSIONS + 1}`);
 
       const again = await updateAgent({ id: agentId }, { name: 'v2' });
