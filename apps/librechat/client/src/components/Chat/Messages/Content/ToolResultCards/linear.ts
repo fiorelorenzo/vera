@@ -56,9 +56,6 @@ export interface LinearCardData {
 const MAX_LABELS = 4;
 const IDENTIFIER = /^[A-Za-z][A-Za-z0-9]{0,11}-\d{1,9}$/;
 
-/** `ListIssues`, and the former `list_issues` and `list_my_issues`, on whichever Linear server is mounted. */
-export const LINEAR_TOOL = /^(ListIssues|list_issues|list_my_issues)_mcp_linear(-.+)?$/;
-
 function nameOf(value: unknown, max: number): string {
   if (typeof value === 'string') {
     return cleanText(value, max);

@@ -1,4 +1,11 @@
-import { ContentTypes, Constants, APPROVAL_DECLINED_PREFIX } from 'librechat-data-provider';
+import {
+  ContentTypes,
+  Constants,
+  isBrowserServer,
+  BROWSER_FRAME_LINE,
+  BROWSER_PAGES_HEADER,
+  APPROVAL_DECLINED_PREFIX,
+} from 'librechat-data-provider';
 import type { Agents, TMessageContentParts } from 'librechat-data-provider';
 import { resolveToolCallPhase } from '@librechat/chat';
 import type { ToolCallPhase } from '@librechat/chat';
@@ -30,8 +37,6 @@ const MAX_FRAMES = 40;
  * The one line the shim adds, last: a page's own text cannot follow it. After the id, when the shim knew which page the
  * call acted on, `page: <n>` names it by the number the browser server prints in its page list.
  */
-const FRAME_LINE = /(?:^|\n)frame: ([0-9a-f]{32})(?: page: (\d{1,6}))?\s*$/;
-const PAGES_HEADER = '## Pages';
 const PAGE_LINE =
   /^(\d+): (.*?)(?: \((\S+)\))?( \[selected\])?(?: isolatedContext=[A-Za-z0-9_-]{1,64})?$/;
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
@@ -206,10 +211,7 @@ export interface BrowserSessionOptions {
   pendingRequests?: ReadonlyArray<Pick<Agents.ToolApprovalRequest, 'tool_call_id' | 'description'>>;
 }
 
-/** Whether an MCP server name is one of the agent's Chrome profiles. */
-export function isBrowserServer(server: unknown): boolean {
-  return typeof server === 'string' && (server === 'browser' || server.startsWith('browser-'));
-}
+export { isBrowserServer };
 
 /** The tool and the server of a mounted tool name (`<tool>_mcp_<server>`), or `null` when it is not one. */
 export function splitMountedTool(
@@ -330,7 +332,7 @@ function isAddressLike(title: string, url: string | undefined, host: string | un
  */
 export function parsePages(text: string): BrowserTab[] | null {
   const lines = text.split('\n');
-  const at = lines.lastIndexOf(PAGES_HEADER);
+  const at = lines.lastIndexOf(BROWSER_PAGES_HEADER);
   if (at < 0) {
     return null;
   }
@@ -373,7 +375,7 @@ function parseOutput(call: Record<string, unknown>, output: string): ParsedOutpu
     return cached;
   }
   const text = extractResultText(output);
-  const frameMatch = text == null ? null : FRAME_LINE.exec(text);
+  const frameMatch = text == null ? null : BROWSER_FRAME_LINE.exec(text);
   const parsed: ParsedOutput = {
     output,
     frame:
