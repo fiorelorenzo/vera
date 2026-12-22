@@ -35,7 +35,7 @@ export function createOutbox({ store, tracker, now = Date.now, log = () => {}, h
   const spend = (installation) => {
     const at = now();
     const bucket = buckets.get(installation) ?? { tokens: BURST, at };
-    bucket.tokens = Math.min(BURST, bucket.tokens + ((at - bucket.at) * hourlyBudget) / 3600_000);
+    bucket.tokens = Math.min(BURST, bucket.tokens + (Math.max(0, at - bucket.at) * hourlyBudget) / 3600_000);
     bucket.at = at;
     buckets.set(installation, bucket);
     if (bucket.tokens < 1) return false;

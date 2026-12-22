@@ -39,6 +39,9 @@ test("each refusal says what the outbox may do about it", async () => {
   await assert.rejects(failing(answer(401, {})), { kind: "auth" });
   await assert.rejects(failing(answer(200, error("INPUT_ERROR"))), { kind: "permanent", message: "no" });
   await assert.rejects(failing(answer(502, {})), { kind: "transient" });
+  await assert.rejects(failing(answer(200, error("INTERNAL_SERVER_ERROR"))), { kind: "transient" });
+  await assert.rejects(failing(answer(200, {})), { kind: "transient" });
+  await assert.rejects(failing(async () => new Response('{"data": {"comm', { status: 200 })), { kind: "transient" });
   await assert.rejects(failing(async () => { throw new Error("socket hang up"); }), { kind: "transient" });
 });
 

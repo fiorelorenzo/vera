@@ -105,3 +105,14 @@ test("near the cap the oldest finished cards are archived, once each, and under 
   tracker.unarchived = async () => ({ total: 8, closed: [...closed] });
   assert.equal(await pass(), 0);
 });
+
+test("a clock that jumps back does not stall the writes", async (t) => {
+  const { clock, outbox, owe, bodies } = setup(t);
+  clock.at = 10_000_000;
+  owe("a");
+  await outbox.flush();
+  clock.at -= 3600_000;
+  owe("b");
+  await outbox.flush();
+  assert.deepEqual(bodies(), ["a", "b"]);
+});

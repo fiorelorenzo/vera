@@ -68,7 +68,6 @@ const SERVICE = {
   budgetGuard: "budget-guard",
   settings: "settings",
   websearch: "websearch",
-  code: "code",
 };
 
 /** `f(en label, it label, en help or null (the schema's `.describe()` text), it help, extra)`. */
