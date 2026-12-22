@@ -230,6 +230,24 @@ function accessOf(user) {
   return access ? roleAccess(access, user) : NOBODY;
 }
 
+/**
+ * Whether one of `whos` (a provider's grants: an email, `role:<name>`, `role:member` for everyone in no declared role) is `user`'s.
+ * An administrator spends every key.
+ */
+function holdsGrant(user, whos) {
+  if (accessOf(user).kind === 'admin') {
+    return true;
+  }
+  const email = normalizeEmail(user?.email);
+  if (email === '') {
+    return false;
+  }
+  const role = (tenantAccess()?.roles ?? []).find((each) =>
+    (each.members ?? []).some((member) => normalizeEmail(member) === email),
+  );
+  return whos.includes(email) || whos.includes(`role:${role?.name ?? 'member'}`);
+}
+
 /** Whether `user` holds `capability`. An unknown capability name is a bug and throws. */
 function can(user, capability) {
   if (!CAPABILITIES.includes(capability)) {
@@ -668,6 +686,7 @@ module.exports = {
   tenantAccess,
   tenantActive,
   accessOf,
+  holdsGrant,
   can,
   grantsOf,
   canUseVoice,

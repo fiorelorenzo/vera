@@ -40,3 +40,10 @@ test("only a voice with pictures holds the picture tool", () => {
   assert.deepEqual(agentToolKeys({ asks: false, pictures: false }, ["a_mcp_x"]), ["a_mcp_x"]);
   assert.deepEqual(agentToolKeys({ asks: true, pictures: true }, []), ["ask_user_question", "generate_picture"]);
 });
+
+test("a key with grants carries who may spend it on the picture model, the role model lists included", () => {
+  const tenant = tenantWith([provider("key", "openai", { grants: [{ who: "ada@example.com", models: ["*"] }, { who: "role:finance", models: ["gpt-5"] }] })]);
+  tenant.roles = [{ name: "design", models: ["key/gpt-image-2"] }];
+  assert.deepEqual(pictureRoutes(tenant)[0].grants, ["ada@example.com", "role:design"]);
+  assert.equal(pictureRoutes(tenantWith([provider("key", "openai")]))[0].grants, undefined);
+});

@@ -95,6 +95,16 @@ describe('generatePicture', () => {
     expect(calls).toHaveLength(1);
   });
 
+  it('spends a granted key only for the people the grant names', async () => {
+    const granted = { ...key, grants: ['role:finance'] };
+    const { calls, fetch } = provider(picture());
+    await expect(run([granted], { fetch })).rejects.toThrow('not granted');
+    await expect(run([granted], { fetch, maySpend: () => false })).rejects.toThrow('not granted');
+    expect(calls).toHaveLength(0);
+    const made = await run([granted], { fetch, maySpend: (whos) => whos.includes('role:finance') });
+    expect(made.route.providerId).toBe('key');
+  });
+
   it('stops at a refused description and takes it to no other provider', async () => {
     const { calls, fetch } = provider(
       answer(400, { error: { message: 'one/ refused by the safety system' } }),

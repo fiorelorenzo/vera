@@ -75,6 +75,7 @@ export interface PictureToolOptions {
   user?: Partial<IUser> | null;
   routes?: readonly PictureRoute[];
   deps?: PictureDeps;
+  maySpend?: PictureDeps['maySpend'];
   /** Called once a picture was made, with what it was asked with. */
   onPicture?: (picture: Picture) => Promise<void>;
 }
@@ -83,6 +84,7 @@ export function createPictureTool({
   user,
   routes,
   deps,
+  maySpend,
   onPicture,
 }: PictureToolOptions): DynamicStructuredTool<typeof pictureSchema> {
   return tool(
@@ -104,7 +106,7 @@ export function createPictureTool({
           },
           person: { uid, email },
           signal: config?.signal,
-          deps,
+          deps: { ...deps, maySpend: maySpend ?? deps?.maySpend },
         });
       } catch (error) {
         if (error instanceof PictureError) {

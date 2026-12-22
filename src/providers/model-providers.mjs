@@ -5,8 +5,6 @@
 // `baseURL` or a `region` is required), so the schema, the renderers and `sync-agents` never restate it.
 // Pure: no I/O.
 
-import { PICTURE_TOOL_KEY } from "./picture-routes.mjs";
-
 export const PROVIDER_KINDS = ["anthropic", "openai", "google", "bedrock", "vertex", "openai-compatible", "subscription"];
 
 /** The subscriptions a `subscription` provider can spend (`service`): a Claude plan (a custom endpoint that speaks Anthropic Messages) or a ChatGPT plan (an OpenAI-compatible custom endpoint). */
@@ -164,6 +162,9 @@ export const researchCanSearch = (tenant) => NATIVE_SEARCH_KINDS.includes(provid
  * second, slower search through MCP, and a voice is never offered a tool that can only answer an error.
  */
 export const webSearchToolOffered = (tenant, voice) => !hasNativeWebSearch(providerOfRef(tenant, voice.model)) && researchCanSearch(tenant);
+
+/** The head's own tool a voice with `pictures: true` holds (`picture-routes.mjs` says where its pictures are made). */
+export const PICTURE_TOOL_KEY = "generate_picture";
 
 /** The agent tool key of the websearch server's `web_search` tool (`<tool>_mcp_<server>`). */
 export const WEB_SEARCH_TOOL_KEY = "web_search_mcp_websearch";
