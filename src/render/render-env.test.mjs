@@ -292,6 +292,14 @@ test("auth.kind email-only never renders the OPENID_* block, nor opens the passw
   assert.equal(envLine(text, "OPENID_STRICT_EMAIL"), undefined);
 });
 
+test("auth.passkeys turns passkey sign-in on for an email-only installation, and only there", () => {
+  const tenant = fixtureTenant();
+  assert.equal(envLine(renderEnv(tenant), "ALLOW_PASSKEY_LOGIN"), "false");
+  tenant.auth = { kind: "email-only", passkeys: true };
+  assert.equal(envLine(renderEnv(tenant), "ALLOW_PASSKEY_LOGIN"), "true");
+  assert.equal(envLine(renderEnv(oidcTenant({})), "ALLOW_PASSKEY_LOGIN"), "false");
+});
+
 test("the head gets every variable it needs to configure OpenID: the client, the issuer, the scope and the session secret", () => {
   // The head sets OpenID up only when all five are present (`api/server/socialLogins.js`) and shows its button under the same condition: a render without one is a login page with no button.
   const clientsDir = scratchClientsDir({

@@ -98,7 +98,7 @@ It asserts that the head offers the button and no password form; that the owner 
 
 ## What it does not do
 
-- **One provider, one kind per installation.** No two providers side by side, no SAML or LDAP, no passkeys for the provider's accounts.
+- **One provider, one kind per installation.** No two providers side by side, no SAML or LDAP, no passkeys for the provider's accounts ([tenants.md](tenants.md), "Passkeys, SAML and LDAP").
 - **Roles stay in the tenant file.** The provider decides who may sign in (the domain); it does not decide a person's role, and a provider's groups are not read.
 - **The OAuth client can be replaced from Settings, never deleted, and a wrong one locks everyone out.** An administrator with `credentials.write` may type a new client id or secret (not the session secret, and the client secret is never leased to a machine); Settings refuses to remove either, and tells you in its result when a value is empty or still the installer's marker, but only a sign-in proves a client is the provider's. A sign-in that stopped working after such a change is put back by the operator's edit of the credential file under `<clients dir>/<tenant>/` (the sync account and the owner's file edit do not depend on the provider), then `veractl up`.
 - **Under `joinPolicy: domain` the whole domain may join.** Every address on `allowedDomains` gets an account at its first sign-in as `access.member` (every voice and connector, no Settings, unless `access.member` says otherwise). Taking a person out of every role demotes them; it does not end their sessions or ban them ("Remove access" does). Under `roster` an address that is in no role cannot sign in.
