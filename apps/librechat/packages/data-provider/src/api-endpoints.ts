@@ -735,3 +735,8 @@ export const graphToken = (scopes: string) =>
   `${BASE_URL}/api/auth/graph-token?scopes=${encodeURIComponent(scopes)}`;
 
 export const resetToolApprovalGrants = (): string => `${BASE_URL}/api/agents/tools/approvals/reset`;
+
+/** A surface's references and remote pictures (the card language), resolved for the signed-in person. */
+export const surfaceResolve = () => `${BASE_URL}/api/surfaces/resolve`;
+export const surfaceImage = (conversationId: string, url: string) =>
+  `${BASE_URL}/api/surfaces/image?${new URLSearchParams({ conversationId, url }).toString()}`;

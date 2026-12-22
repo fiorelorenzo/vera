@@ -49,6 +49,7 @@ import { TOOL_CALL_PREVIEWS_PARAM, TOOL_CALL_PREVIEWS_VERSION } from './previews
 import * as permissions from './accessPermissions';
 import { setClientLimits } from './clientLimits';
 import * as endpoints from './api-endpoints';
+import type { SurfaceResolveRequest, SurfaceResolveResponse } from './a2ui';
 import { uploadEventStream } from './upload';
 import * as mcp from './types/mcpServers';
 import * as qt from './types/queuedTurns';
@@ -2255,4 +2256,17 @@ export function revokeScheduleMCPConsent(id: string, expectedRevision: string): 
   return request.deleteWithOptions(endpoints.scheduleMCPConsent(id), {
     data: { expectedRevision },
   });
+}
+
+export function resolveSurfaceRefs(
+  body: SurfaceResolveRequest,
+): Promise<SurfaceResolveResponse> {
+  return request.post(endpoints.surfaceResolve(), body);
+}
+
+export async function getSurfaceImage(conversationId: string, url: string): Promise<Blob> {
+  const response = await request.getResponse<Blob>(endpoints.surfaceImage(conversationId, url), {
+    responseType: 'blob',
+  });
+  return response.data;
 }
