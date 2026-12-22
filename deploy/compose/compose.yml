@@ -912,7 +912,9 @@ services:
     environment:
       MEMORY_MAP_DIR: /run/vera/memory-map
       MEMORY_THEMES_DIR: /run/vera/memory-themes
+      MEMORY_MARKS_DIR: /run/vera/memory-marks
     volumes:
+      - ${VERA_SVC_HOME:-/nonexistent}/.local/state/vera/${VERA_TENANT_ID:-vera}/memory-cleanup/marks:/run/vera/memory-marks:ro
       - ${VERA_SVC_HOME:-/nonexistent}/.local/state/vera/${VERA_TENANT_ID:-vera}/memory-cleanup/themes:/run/vera/memory-themes:ro
       - ${VERA_SVC_HOME:-/nonexistent}/.local/state/vera/${VERA_TENANT_ID:-vera}/memory-cleanup/map:/run/vera/memory-map
     pids_limit: 64

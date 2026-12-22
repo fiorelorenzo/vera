@@ -156,6 +156,38 @@ test("at the daemon: the guard asks for the name of a bare id before it judges, 
   }
 });
 
+test("at the daemon: a container may join another's network only when the daemon says the other is this project's", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "guard-netns-"));
+  const upstream = join(dir, "daemon.sock");
+  const ours = "ab".repeat(32);
+  const theirs = "cd".repeat(32);
+  const projects = { [ours]: "vera", [theirs]: "other" };
+  const daemon = createServer((req, res) => {
+    const key = req.url.match(/^\/containers\/([^/]+)\/json$/)?.[1];
+    res.writeHead(key ? (projects[key] ? 200 : 404) : 201, { "content-type": "application/json" });
+    res.end(JSON.stringify(projects[key] ? { Name: `/x-${key.slice(0, 4)}`, Config: { Labels: { "com.docker.compose.project": projects[key] } } } : {}));
+  });
+  await new Promise((r) => daemon.listen(upstream, r));
+  const guardSocket = join(dir, "guard.sock");
+  const guard = serve({ policy: settingsPolicyFromTenant(tenant, settingsOptionsFromEnv(ENV)), socket: guardSocket, upstream, log: () => {} });
+  await new Promise((r) => guard.once("listening", r));
+  const item = fixture("create vera-pages");
+  const create = (id) => new Promise((resolve, reject) => {
+    const body = JSON.stringify({ ...item.body, HostConfig: { ...item.body.HostConfig, NetworkMode: `container:${id}` }, NetworkingConfig: undefined });
+    const req = request({ socketPath: guardSocket, method: "POST", path: item.url, headers: { "content-type": "application/json", "content-length": Buffer.byteLength(body) } }, (res) => { res.resume(); res.on("end", () => resolve(res.statusCode)); });
+    req.on("error", reject);
+    req.end(body);
+  });
+  try {
+    assert.equal(await create(ours), 201);
+    assert.equal(await create(theirs), 403);
+  } finally {
+    guard.close();
+    daemon.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a container of another project or tenant, or one not named like the install's, is refused", () => {
   assert.match(refusal(created("create vera-pages", (b) => { b.Labels["com.docker.compose.project"] = "other"; })), /not labelled com\.docker\.compose\.project=vera/);
   assert.match(refusal(created("create vera-pages", (b) => { delete b.Labels["com.docker.compose.project"]; })), /not labelled/);

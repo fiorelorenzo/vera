@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { NEIGHBOURS, computeLayout } from "./layout.mjs";
+import { NEIGHBOURS, computeLayout, parts } from "./layout.mjs";
 
 const DIM = 16;
 
@@ -72,4 +72,12 @@ test("the same archive draws the same picture, and a run from the last one barel
   const moved = kept.flatMap((p, k) => (at.has(p.id) ? [Math.hypot(second.x[k] - first.x[at.get(p.id)], second.y[k] - first.y[at.get(p.id)]) / span] : []));
   moved.sort((a, b) => a - b);
   assert.ok(moved[Math.floor(moved.length * 0.9)] < 0.1, `90th percentile moved ${moved[Math.floor(moved.length * 0.9)]} of the map`);
+});
+
+test("a group too large to compare pair by pair is cut in parts of what means alike", () => {
+  const { points, vectors, dim } = archive([["homebase", "", 400]]);
+  let seed = 3;
+  const cut = parts([...points.keys()], vectors, dim, () => ((seed = (seed * 48271) % 2147483647) / 2147483647), 100);
+  assert.ok(cut.length === 4 && cut.every((p) => p.length === 100));
+  assert.deepEqual(cut.flat().sort((a, b) => a - b), [...points.keys()]);
 });

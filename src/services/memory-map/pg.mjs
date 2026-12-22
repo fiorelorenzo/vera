@@ -51,6 +51,9 @@ export function connectPostgres({ host = "127.0.0.1", port = 5432, user, passwor
     let failed = null;
     let tail = Promise.resolve();
 
+    // The silence that is a failure is one while something is waited for: between queries the connection may be quiet for as long as it likes.
+    const waiting = (on) => socket.setTimeout(on ? timeoutMs : 0);
+
     const fail = (err) => {
       failed ??= err;
       socket.destroy();
@@ -73,6 +76,7 @@ export function connectPostgres({ host = "127.0.0.1", port = 5432, user, passwor
         if (current.onRow) current.onRow(columns(body));
         else current.rows.push(columns(body));
       } else if (type === "Z") {
+        waiting(false);
         if (!ready) {
           ready = true;
           resolve({ query, close });
@@ -85,7 +89,8 @@ export function connectPostgres({ host = "127.0.0.1", port = 5432, user, passwor
       }
     };
 
-    socket.setTimeout(timeoutMs, () => fail(new Error("postgres did not answer in time")));
+    socket.on("timeout", () => fail(new Error("postgres did not answer in time")));
+    waiting(true);
     socket.on("error", fail);
     socket.on("close", () => fail(new Error("postgres closed the connection")));
     socket.on("data", (chunk) => {
@@ -115,6 +120,7 @@ export function connectPostgres({ host = "127.0.0.1", port = 5432, user, passwor
           new Promise((done, broke) => {
             if (failed) return broke(failed);
             current = { rows: [], onRow, resolve: done, reject: broke };
+            waiting(true);
             socket.write(message("Q", strings(sql)));
           }),
       );

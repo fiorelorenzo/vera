@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { createArchiveDatabase, DIMENSIONS } from "./database.mjs";
 import { NEIGHBOURS } from "./layout.mjs";
-import { createMapStore, updateLayouts } from "./map.mjs";
+import { createMapStore, createWatch, updateLayouts } from "./map.mjs";
+import { connectPostgres } from "./pg.mjs";
 
 /** An archive in memory: per bank, rows with a project, a subject (their vector's direction) and a text the map must never see. */
 function world() {
@@ -15,9 +16,21 @@ function world() {
   const vectorOf = (row) => Array.from({ length: DIMENSIONS }, (_, d) => (d === row.subject ? 1 : d === 10 + (row.n % 20) ? 0.2 : 0));
   const rows = (bank) => [...(banks.get(bank)?.values() ?? [])];
   const plain = (r) => ({ id: r.id, project: r.project, type: r.type, day: r.day });
+  let stamps = 0;
+  const marked = new Map();
+  const stampOf = (m) => [...m.keys()].join();
+  const marks = { banks: () => [...marked.keys()], at: (bank) => marked.get(bank) ?? 0 };
   const database = {
     calls: () => calls,
-    banks: async () => [...banks].filter(([, m]) => m.size).map(([bank, m]) => ({ bank, stamp: [...m.keys()].join() })),
+    asked: () => stamps,
+    stamp: async (bank) => {
+      stamps += 1;
+      return banks.get(bank)?.size ? stampOf(banks.get(bank)) : null;
+    },
+    banks: async () => {
+      stamps += 1;
+      return [...banks].filter(([, m]) => m.size).map(([bank, m]) => ({ bank, stamp: stampOf(m) }));
+    },
     ids: async (bank) => rows(bank).map((r) => r.id),
     rows: async (bank, ids) => rows(bank).filter((r) => ids.includes(r.id)).map(plain),
     all: async (bank) => {
@@ -30,7 +43,7 @@ function world() {
     },
   };
   const members = new Map();
-  const themes = { members: (bank) => members.get(bank) ?? { updatedAt: null, memories: {} } };
+  const themes = { members: (bank) => members.get(bank) ?? { updatedAt: null, memories: {} }, changedAt: (bank) => Date.parse(members.get(bank)?.updatedAt ?? 0) };
   const add = (bank, id, { project = "homebase", subject = 0, theme = null } = {}) => {
     const map = banks.get(bank) ?? new Map();
     banks.set(bank, map);
@@ -38,7 +51,7 @@ function world() {
     if (theme) (members.get(bank) ?? members.set(bank, { updatedAt: "2030-01-01T00:00:00Z", memories: {} }).get(bank)).memories[id] = theme;
   };
   const cleanup = (bank, updatedAt) => (members.get(bank).updatedAt = updatedAt);
-  return { banks, database, themes, add, cleanup };
+  return { banks, database, themes, marks, marked, add, cleanup };
 }
 
 const setup = () => {
@@ -48,10 +61,16 @@ const setup = () => {
   for (let i = 0; i < 10; i += 1) w.add("team", `t${i}`, { project: "acme", subject: 3 });
   const dir = mkdtempSync(join(tmpdir(), "memory-map-"));
   const store = createMapStore(dir);
-  const seen = new Map();
+  const watch = createWatch();
+  const clock = { at: 1_900_000_000_000 };
   const logs = [];
-  const run = () => updateLayouts({ database: w.database, store, themes: w.themes, seen, log: (e) => logs.push(e) });
-  return { ...w, dir, store, run, logs };
+  const run = () => updateLayouts({ database: w.database, store, themes: w.themes, marks: w.marks, watch, now: () => clock.at, log: (e) => logs.push(e) });
+  /** What the gate does on a write, some minutes later. */
+  const write = (bank, minutes = 6) => {
+    clock.at += minutes * 60_000;
+    w.marked.set(bank, clock.at);
+  };
+  return { ...w, dir, store, run, logs, write, clock };
 };
 
 /** What a layout says of one memory. */
@@ -74,12 +93,13 @@ test("every bank gets a layout: each memory with its project, theme, type, day a
 });
 
 test("a new memory is put among its neighbours without a whole run, and a removed one goes, the rest staying put", async () => {
-  const { store, run, add, banks, database } = setup();
+  const { store, run, add, banks, database, write } = setup();
   await run();
   const before = store.read("ada");
   const whole = database.calls();
   add("ada", "new", { subject: 1 });
   banks.get("ada").delete("k3");
+  write("ada");
   await run();
   const after = store.read("ada");
   assert.equal(database.calls(), whole, "no vector of the archive was read again");
@@ -93,17 +113,42 @@ test("a new memory is put among its neighbours without a whole run, and a remove
 });
 
 test("a cleanup makes a whole run that starts from the last, and a bank without memories loses its layout", async () => {
-  const { store, run, cleanup, banks, database } = setup();
+  const { store, run, cleanup, banks, database, write, clock } = setup();
   await run();
   const whole = database.calls();
   await run();
   assert.equal(database.calls(), whole, "nothing changed, nothing is read");
   cleanup("ada", "2030-02-02T00:00:00Z");
   banks.get("team").clear();
+  write("ada");
   await run();
   assert.equal(database.calls(), whole + 1);
+  assert.notEqual(store.read("team"), null, "a bank nobody marked is left for the hourly look");
+  clock.at += 3_600_000;
+  await run();
   assert.equal(store.read("team"), null);
   assert.deepEqual(store.banks(), ["ada"]);
+});
+
+test("with nothing written the database is asked once an hour; a bank written to at most once in five minutes, and for a quarter of an hour after", async () => {
+  const { run, database, write, clock } = setup();
+  await run();
+  const first = database.asked();
+  for (let minute = 2; minute < 60; minute += 2) {
+    clock.at += 2 * 60_000;
+    await run();
+  }
+  assert.equal(database.asked(), first);
+  write("ada", 1);
+  const before = database.asked();
+  for (let i = 0; i < 2; i += 1) await run();
+  assert.equal(database.asked(), before + 1, "once, not at each pass");
+  for (let minute = 0; minute < 40; minute += 2) {
+    clock.at += 2 * 60_000;
+    await run();
+  }
+  const asked = database.asked() - before;
+  assert.ok(asked >= 3 && asked <= 5, `asked ${asked} times in the 40 minutes after one write (the hourly look included)`);
 });
 
 /** A Postgres double: asks for the password, answers each query with the rows `answer(sql)` gives, records the queries. */
@@ -135,7 +180,9 @@ async function postgres(answer, queries) {
       else if (data[0] === 0x51) {
         const sql = data.toString("utf8", 5, data.length - 1);
         queries.push(sql);
-        const bytes = Buffer.concat([...answer(sql).map(row), frame("C", Buffer.from("SELECT\0")), frame("Z", Buffer.from("I"))]);
+        const rows = answer(sql);
+        if (rows === null) return;
+        const bytes = Buffer.concat([...rows.map(row), frame("C", Buffer.from("SELECT\0")), frame("Z", Buffer.from("I"))]);
         // In two pieces, as a socket delivers.
         socket.write(bytes.subarray(0, 7));
         setImmediate(() => socket.write(bytes.subarray(7)));
@@ -145,6 +192,20 @@ async function postgres(answer, queries) {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   return server;
 }
+
+test("a quiet connection is not a failed one, a query nobody answers is", async (t) => {
+  const server = await postgres((sql) => (sql === "silence" ? null : [["1"]]), []);
+  const session = await connectPostgres({ port: server.address().port, user: "u", password: "p", database: "d", timeoutMs: 100 });
+  t.after(() => {
+    session.close();
+    server.close();
+  });
+  assert.deepEqual(await session.query("select 1"), [["1"]]);
+  // Longer than the time a query may take, with nothing asked.
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.deepEqual(await session.query("select 1"), [["1"]]);
+  await assert.rejects(session.query("silence"), /did not answer in time/);
+});
 
 test("the database is read over its own protocol: vectors decoded, no query names a memory's text", async (t) => {
   const floats = Buffer.alloc(4 + DIMENSIONS * 4);

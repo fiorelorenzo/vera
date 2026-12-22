@@ -188,26 +188,59 @@ export async function updateLayout({ bank, database, store, themes, now = Date.n
   return did;
 }
 
-/**
- * One pass over every archive: the layout of a bank that no longer has memories is removed, each other is updated when its memories or its themes changed since `seen` (kept by the caller).
- * A bank that fails is logged and tried again at the next pass; it does not stop the others.
- */
-export async function updateLayouts({ database, store, themes, seen = new Map(), log = () => {}, now = Date.now }) {
-  const banks = await database.banks();
-  const present = new Set(banks.map((b) => b.bank));
-  for (const bank of store.banks()) {
-    if (present.has(bank)) continue;
+/** How often every bank is looked at, marked or not. */
+const SWEEP_MS = 60 * 60_000;
+/** For how long after a bank's mark it is looked at again: a retain is stored some time after it is asked. */
+const SETTLE_MS = 15 * 60_000;
+/** At most one look at a bank in this time, however often it is written to. */
+const GAP_MS = 5 * 60_000;
+
+/** What the service remembers between passes. */
+export const createWatch = () => ({ sweptAt: null, banks: new Map() });
+
+/** The banks to look at now, each with its stamp: every one once an hour, else only those the gate marked. A bank with no memory left loses its layout. */
+async function due({ database, store, marks, watch, at, log }) {
+  const forget = (bank) => {
     store.remove(bank);
-    seen.delete(bank);
+    watch.banks.delete(bank);
     log({ level: "info", msg: "memory map removed with its archive", bank });
+  };
+  if (watch.sweptAt === null || at - watch.sweptAt >= SWEEP_MS) {
+    const banks = await database.banks();
+    const present = new Set(banks.map((b) => b.bank));
+    for (const bank of store.banks()) if (!present.has(bank)) forget(bank);
+    watch.sweptAt = at;
+    return banks;
   }
-  for (const { bank, stamp } of banks) {
-    const mark = `${stamp}|${themes.members(bank).updatedAt}`;
-    if (seen.get(bank) === mark) continue;
+  const out = [];
+  for (const bank of marks.banks()) {
+    const last = watch.banks.get(bank);
+    if (last && !(marks.at(bank) + SETTLE_MS > last.checkedAt && at - last.checkedAt >= GAP_MS)) continue;
+    const stamp = await database.stamp(bank);
+    if (stamp !== null) out.push({ bank, stamp });
+    else {
+      if (store.read(bank)) forget(bank);
+      watch.banks.set(bank, { checkedAt: at, key: null });
+    }
+  }
+  return out;
+}
+
+/**
+ * One pass: the banks that are due (`due`) and whose memories or themes changed since the last look are brought up to date. A bank that fails is logged and tried again later; it does
+ * not stop the others. An installation where nothing is written asks the database once an hour.
+ */
+export async function updateLayouts({ database, store, themes, marks, watch = createWatch(), log = () => {}, now = Date.now }) {
+  const at = now();
+  for (const { bank, stamp } of await due({ database, store, marks, watch, at, log })) {
+    const key = `${stamp}|${themes.changedAt(bank)}`;
+    const last = watch.banks.get(bank);
+    watch.banks.set(bank, { checkedAt: at, key: last?.key ?? null });
+    if (last?.key === key) continue;
     try {
       const started = now();
       const did = await updateLayout({ bank, database, store, themes, now });
-      seen.set(bank, mark);
+      watch.banks.set(bank, { checkedAt: at, key });
       if (did !== "none") log({ level: "info", msg: "memory map updated", bank, did, seconds: Math.round((now() - started) / 1000), peakMemoryMb: Math.round(process.resourceUsage().maxRSS / 1024) });
     } catch (err) {
       log({ level: "warn", msg: "memory map not updated", bank, reason: err.message });

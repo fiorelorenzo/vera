@@ -724,7 +724,7 @@ export function checkProjectCreate(policy, name, body) {
   for (const cap of host.CapAdd ?? []) if (!allowedCaps.includes(String(cap).replace(/^CAP_/, ""))) return `capability ${cap} is refused`;
   for (const opt of host.SecurityOpt ?? []) if (!/^no-new-privileges(:true)?$/.test(opt)) return `security option ${opt} is refused`;
   const net = host.NetworkMode;
-  // `container:<id>` is what compose sends for `network_mode: service:<name>` (the memory map in Hindsight's namespace): no wider than `host`, allowed above.
+  // `container:<id>` is what compose sends for `network_mode: service:<name>`; `decideProject` also has the daemon say that container is this project's.
   if (!["", "host", "default", "bridge", "none", undefined, null].includes(net) && !/^container:[0-9a-f]{64}$/.test(net) && !p.network.test(net)) return `network ${JSON.stringify(net)} is not one of this project's`;
   const log = host.LogConfig;
   if (log !== undefined && log !== null && (!objectOrNull(log) || !["", "json-file", "local"].includes(log.Type ?? "") || !zero(log.Config ?? {}))) return "a log driver other than json-file or local, or with options, is refused";
@@ -796,7 +796,10 @@ export function decideProject(policy, { method, path, query = new URLSearchParam
     const name = query.get("name");
     if (typeof name !== "string" || !p.container.test(name)) return no(`container name ${JSON.stringify(name)} is not one of this project's`);
     const why = checkProjectCreate(policy, name, body);
-    return why ? no(why) : { allow: true };
+    if (why) return no(why);
+    // A container in another's network namespace (`network_mode: service:<name>`, the memory map beside Hindsight): the other one is asked of the daemon and must be this project's.
+    const shared = /^container:([0-9a-f]{64})$/.exec(body.HostConfig?.NetworkMode ?? "");
+    return shared ? { allow: true, also: { kind: "container", name: shared[1], label: scope } } : { allow: true };
   }
   if ((m = pth.match(/^\/containers\/([^/]+)\/(json|logs|top|start|stop|restart|kill|wait|rename|exec)$/)) || (m = pth.match(/^\/containers\/([^/]+)()$/))) {
     const ref = decodeURIComponent(m[1]);

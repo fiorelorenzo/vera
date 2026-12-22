@@ -54,6 +54,11 @@ export function createArchiveDatabase({ connect = connectPostgres, account = ACC
   const from = (bank) => `from memory_units where bank_id = ${literal(bank)} and embedding is not null`;
   return {
     close,
+    /** One bank's stamp (as `banks` gives it), or null when it holds no memory. */
+    async stamp(bank) {
+      const [[count, ...rest]] = await run(`select count(*), max(created_at), max(updated_at) ${from(bank)}`);
+      return Number(count) === 0 ? null : [count, ...rest].join("|");
+    },
     /** Every bank that holds memories, with a stamp that changes when one is added, removed or edited. */
     async banks() {
       const rows = await run("select bank_id, count(*), max(created_at), max(updated_at) from memory_units where embedding is not null group by 1");

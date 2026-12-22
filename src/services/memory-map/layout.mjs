@@ -5,6 +5,8 @@
 
 /** Nearest neighbours kept per memory, over its theme. */
 export const NEIGHBOURS = 8;
+/** The most memories compared pair by pair: a larger group (an archive with no themes yet) is cut in two along a direction of its own, over and over, until each part is this small. */
+export const COMPARED_MAX = 12_000;
 /** A theme in a project with fewer memories than this is dust around the big ones. */
 const CORE_MIN = 40;
 const GOLDEN = Math.PI * (3 - Math.sqrt(5));
@@ -44,6 +46,23 @@ function offer(ids, scores, at, k, id, score) {
   }
   scores[slot] = score;
   ids[slot] = id;
+}
+
+/** `members` in parts of at most `max` that mean alike: split at the median along the direction between two of them. */
+export function parts(members, vectors, dim, random, max = COMPARED_MAX) {
+  if (members.length <= max) return [members];
+  const a = members[(random() * members.length) | 0];
+  const b = members[(random() * members.length) | 0];
+  const along = new Map(
+    members.map((p) => {
+      let sum = 0;
+      for (let d = 0; d < dim; d += 1) sum += vectors[p * dim + d] * (vectors[a * dim + d] - vectors[b * dim + d]);
+      return [p, sum];
+    }),
+  );
+  const sorted = [...members].sort((i, j) => along.get(i) - along.get(j) || i - j);
+  const half = sorted.length >> 1;
+  return [sorted.slice(0, half), sorted.slice(half)].flatMap((side) => parts(side, vectors, dim, random, max));
 }
 
 /**
@@ -316,7 +335,8 @@ export function computeLayout({ points, vectors, dim, previous = null }) {
   const neighbours = new Int32Array(points.length * NEIGHBOURS).fill(-1);
   const slot = new Int32Array(points.length);
   for (const cell of cells.values()) cell.members.forEach((p, i) => (slot[p] = i));
-  for (const members of themes.values()) {
+  const groups = [...themes].flatMap(([group, members]) => parts(members, vectors, dim, seeded(group)));
+  for (const members of groups) {
     const { all, near } = neighboursOf(members, members.map((p) => points[p].project), vectors, dim);
     members.forEach((p, i) => {
       for (let e = 0; e < NEIGHBOURS; e += 1) {
