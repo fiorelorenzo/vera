@@ -1,9 +1,9 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * The right panel slot: the one place at the right of the chat, holding at most one panel. It reads which
- * panel is open from the `rightPanel` atom (so opening one closes the other), keeps the frame mounted while it plays its
- * exit, and fills it with the browser panel, loaded the first time it opens. It is also the one
+ * The right panel slot: the one place at the right of the chat, holding at most one panel: the browser panel (the
+ * `rightPanel` atom) or a subagent's thread (the presentation's `subagent`), and opening one closes the other. It keeps the
+ * frame mounted while it plays its exit; the browser panel is loaded the first time it opens. It is also the one
  * reader of what asks for a panel from outside: a deep link (`?browser=<profile>`, `&control=1`, `&ask=<gate>`,
  * cleaned from the URL once read), a push, a chat line's "show".
  *
@@ -11,6 +11,7 @@
  * for a panel this deployment does not have (no live browser).
  */
 import { lazy, Suspense, useCallback, useContext, useEffect, useRef } from 'react';
+import type { ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useRecoilState } from 'recoil';
 import { useMediaQuery } from '@librechat/client';
@@ -29,7 +30,14 @@ import usePresence from './usePresence';
 
 const BrowserPanelBody = lazy(() => import('~/components/Chat/BrowserPanel/BrowserPanelBody'));
 
-export default function RightPanelHost() {
+export default function RightPanelHost({
+  subagent = null,
+  onCloseSubagent,
+}: {
+  /** The selected subagent's thread, which draws its own header and close. */
+  subagent?: ReactNode;
+  onCloseSubagent?: () => void;
+}) {
   const live = useContext(BrowserLiveContext);
   const localize = useLocalize();
   const { mode } = useRightPanel();
@@ -40,9 +48,35 @@ export default function RightPanelHost() {
   const [intent, setIntent] = useRecoilState(store.rightPanelIntent);
 
   const hasBrowser = live != null;
-  const available = hasBrowser;
 
-  const { mounted, shown } = usePresence(panel != null && available, reduced ? 0 : TRANSITION_MS);
+  let current: 'browser' | 'subagent' | null = panel != null && hasBrowser ? 'browser' : null;
+  if (subagent != null) {
+    current = 'subagent';
+  }
+  const { mounted, shown } = usePresence(current != null, reduced ? 0 : TRANSITION_MS);
+  /* What was in the slot stays drawn while the frame leaves. */
+  const last = useRef<{ kind: 'browser' | 'subagent'; node: ReactNode }>({
+    kind: 'browser',
+    node: null,
+  });
+  if (current != null) {
+    last.current = { kind: current, node: current === 'subagent' ? subagent : null };
+  }
+
+  /* Opening one closes the other: each effect answers only a change of its own side. */
+  const hasSubagent = subagent != null;
+  useEffect(() => {
+    if (hasSubagent) {
+      setPanel(null);
+    }
+  }, [subagent, hasSubagent, setPanel]);
+  useEffect(() => {
+    if (panel != null && hasSubagent) {
+      onCloseSubagent?.();
+    }
+    // Only the panel's own change closes the subagent.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [panel]);
 
   // A panel remembered open (the browser column) is not remembered into a window too narrow for a column: it would greet
   // the person with a drawer over the chat. Declared before the deep-link effect, so a link that asks for it still wins.
@@ -105,20 +139,26 @@ export default function RightPanelHost() {
     return null;
   }
 
+  const isSubagent = last.current.kind === 'subagent';
   return (
     <RightPanelShell
-      panel="browser"
-      panelId={BROWSER_PANEL_ID}
-      title={localize('com_ui_browser_live_title')}
+      panel={last.current.kind}
+      panelId={isSubagent ? 'subagent-panel' : BROWSER_PANEL_ID}
+      title={localize(isSubagent ? 'com_ui_subagent_thread_panel' : 'com_ui_browser_live_title')}
       closeLabel={localize('com_ui_browser_live_close')}
       resizeLabel={localize('com_ui_right_panel_resize')}
-      returnFocusId={BROWSER_BUTTON_ID}
+      returnFocusId={isSubagent ? undefined : BROWSER_BUTTON_ID}
+      bare={isSubagent}
       open={shown}
-      onClose={() => setPanel(null)}
+      onClose={() => (isSubagent ? onCloseSubagent?.() : setPanel(null))}
     >
-      <Suspense fallback={<Loading label={localize('com_ui_loading')} />}>
-        <BrowserPanelBody intent={intent?.browser} onIntentUsed={() => setIntent(null)} />
-      </Suspense>
+      {isSubagent ? (
+        last.current.node
+      ) : (
+        <Suspense fallback={<Loading label={localize('com_ui_loading')} />}>
+          <BrowserPanelBody intent={intent?.browser} onIntentUsed={() => setIntent(null)} />
+        </Suspense>
+      )}
     </RightPanelShell>
   );
 }

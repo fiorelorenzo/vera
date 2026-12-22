@@ -6,10 +6,10 @@
  * rules are testable without a render.
  */
 
-export type RightPanelId = 'browser';
+export type RightPanelId = 'browser' | 'subagent';
 
-/** How the open panel sits: beside the chat, over it at the right edge, or as a bottom sheet. */
-export type RightPanelMode = 'column' | 'drawer' | 'sheet';
+/** How the open panel sits: beside the chat, or as a bottom sheet on a phone. */
+export type RightPanelMode = 'column' | 'sheet';
 
 /** What a deep link asked for; `stamp` makes two identical links two requests. */
 export interface RightPanelIntent {
@@ -21,11 +21,12 @@ export interface RightPanelIntent {
 
 export const PANEL_DEFAULT_WIDTH: Record<RightPanelId, number> = {
   browser: 440,
+  subagent: 440,
 };
 export const PANEL_MIN_WIDTH = 320;
 export const PANEL_MAX_WIDTH = 720;
 /** The least the chat keeps beside a column. */
-export const CHAT_MIN_WIDTH = 560;
+export const CHAT_MIN_WIDTH = 360;
 export const KEY_STEP = 20;
 export const KEY_STEP_LARGE = 80;
 /** The phone breakpoint. */
@@ -36,24 +37,17 @@ export const widthKey = (panel: RightPanelId) => `rightPanel:width:${panel}`;
 export const clampWidth = (width: number, max: number = PANEL_MAX_WIDTH): number =>
   Math.round(Math.min(Math.max(width, PANEL_MIN_WIDTH), Math.max(PANEL_MIN_WIDTH, max)));
 
-/** The widest a panel may be in a row `rowWidth` wide: the chat keeps its share in a column, and a drawer may take the row. */
+/** The widest a panel may be in a row `rowWidth` wide: the chat keeps its share beside it, and a sheet takes the row. */
 export function maxWidthFor(mode: RightPanelMode, rowWidth: number): number {
-  if (mode === 'column') {
-    return Math.min(PANEL_MAX_WIDTH, Math.max(PANEL_MIN_WIDTH, rowWidth - CHAT_MIN_WIDTH));
-  }
-  return Math.min(PANEL_MAX_WIDTH, Math.max(PANEL_MIN_WIDTH, rowWidth));
+  const room = mode === 'column' ? rowWidth - CHAT_MIN_WIDTH : rowWidth;
+  return Math.min(PANEL_MAX_WIDTH, Math.max(PANEL_MIN_WIDTH, room));
 }
 
-/** Whether a panel `width` wide may sit beside the chat in a row `rowWidth` wide. */
-export const canDock = (rowWidth: number, width: number): boolean =>
-  rowWidth >= width + CHAT_MIN_WIDTH;
+/** Whether the narrowest panel fits beside the chat in a row `rowWidth` wide. */
+export const fitsBeside = (rowWidth: number): boolean =>
+  rowWidth >= PANEL_MIN_WIDTH + CHAT_MIN_WIDTH;
 
-export function pickMode(phone: boolean, rowWidth: number, width: number): RightPanelMode {
-  if (phone) {
-    return 'sheet';
-  }
-  return canDock(rowWidth, width) ? 'column' : 'drawer';
-}
+export const pickMode = (phone: boolean): RightPanelMode => (phone ? 'sheet' : 'column');
 
 export function readWidth(
   storage: Pick<Storage, 'getItem'> | undefined,
