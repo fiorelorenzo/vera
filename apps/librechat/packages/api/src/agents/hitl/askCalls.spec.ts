@@ -1,4 +1,5 @@
 import { executeHooks } from '@librechat/agents';
+import { APPROVAL_UNREADABLE_CALL } from 'librechat-data-provider';
 import type { TToolApprovalPolicy } from 'librechat-data-provider';
 import { isToolAllowAlwaysEligible } from './allow';
 import { buildHITLRunWiring } from './runtime';
@@ -175,6 +176,56 @@ describe('askCalls: a tool that runs free except for some calls', () => {
     ).not.toBe('ask');
     expect((await decide({ method: 'GET', url: 42 })).decision).toBe('ask');
     expect((await decide({ method: 'GET' })).decision).toBe('ask');
+  });
+
+  describe('a batch of requests', () => {
+    const get = (id: string) => ({
+      method: 'GET',
+      url: `https://www.wixapis.com/site-media/v1/files?parentFolderId=${id}`,
+      pick: ['files.id'],
+    });
+    const batch = (requests: unknown[], rest = {}) => ({
+      siteId: 'site-1',
+      reason: 'looking at the folders',
+      sourceDocUrl: 'https://dev.wix.com/docs/files/list-files',
+      requests,
+      ...rest,
+    });
+
+    test('runs without a card when no request is one the rules name', async () => {
+      expect((await decide(batch([get('a'), get('b'), get('c')]))).decision).not.toBe('ask');
+      const insert = { method: 'POST', url: 'https://www.wixapis.com/wix-data/v2/items' };
+      expect((await decide(batch([get('a'), insert]))).decision).not.toBe('ask');
+    });
+
+    test('asks when one request is a delete, and says which', async () => {
+      const remove = { method: 'DELETE', url: 'https://www.wixapis.com/wix-data/v2/items/abc' };
+      const result = await decide(batch([get('a'), remove, get('b')]));
+      expect(result.decision).toBe('ask');
+      expect(result.reason).toContain('request 2 of 3, method: "DELETE"');
+      expect(result.reason).not.toContain(APPROVAL_UNREADABLE_CALL);
+    });
+
+    test('asks when the delete is beside the list, or in a second list', async () => {
+      const remove = { method: 'DELETE', url: 'https://www.wixapis.com/wix-data/v2/items/abc' };
+      expect((await decide(batch([get('a')], remove))).decision).toBe('ask');
+      expect((await decide(batch([get('a')], { more: [remove] }))).decision).toBe('ask');
+      expect((await decide({ ...get('a'), requests: [remove] })).decision).toBe('ask');
+      expect((await decide(batch([get('a')], { request: remove }))).decision).toBe('ask');
+      const odd = { more: [{ Method: 'DELETE' }] };
+      expect((await decide(batch([get('a')], odd))).decision).toBe('ask');
+    });
+
+    test.each([
+      ['a request with no url', [{ method: 'GET' }]],
+      ['a request that is not an object', ['DELETE https://www.wixapis.com/x']],
+      ['an empty list', undefined],
+    ])('asks as a call it could not read for %s', async (_name, broken) => {
+      const result = await decide(batch(broken == null ? [] : [get('a'), ...broken]));
+      expect(result.decision).toBe('ask');
+      expect(result.reason).toContain(APPROVAL_UNREADABLE_CALL);
+      expect(result.reason).not.toContain('this call is one of them');
+    });
   });
 
   test('code longer than a rule reads asks, since a delete could sit past the cap', async () => {

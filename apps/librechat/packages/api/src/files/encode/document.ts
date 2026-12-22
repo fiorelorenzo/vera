@@ -301,6 +301,33 @@ function getBase64DecodedByteCount(content: string): number {
   return Math.floor((content.length * 3) / 4) - paddingChars;
 }
 
+/** The most a file of the workspace can be (`MAX_FILE_REF_BYTES`, `api/server/services/mcpWorkspaceFiles.js`). */
+const MAX_WORKSPACE_FILE_BYTES = 25 * 1024 * 1024;
+
+function overLimitName(file: IMongoFile, why: string | undefined): string {
+  const label = (file.filename || 'document').replace(/[^\p{L}\p{N} ._()-]/gu, '_').slice(0, 120);
+  return `The attached document "${label}" (file_id: ${file.file_id}) is not shown here: ${why ?? 'it is over what this provider reads'}.`;
+}
+
+/**
+ * Product patch (docs/head/tool-files.md, "A document longer than the provider takes"): what the model reads in place of a document its
+ * provider would refuse. The person's message goes through, now and on every later turn that resends it, and the model is told
+ * how to open the file by its id.
+ */
+function overLimitNote(file: IMongoFile, why: string | undefined): DocumentBlock {
+  const named = overLimitName(file, why);
+  if ((file.bytes ?? 0) > MAX_WORKSPACE_FILE_BYTES) {
+    return {
+      type: 'text',
+      text: `${named} It is also over the 25 MB a workspace file can be, so it cannot be opened from here: say so, and ask for a smaller file or only the pages that matter.`,
+    };
+  }
+  return {
+    type: 'text',
+    text: `${named} It is still available to you: save it into your workspace folder with \`workspace_save_attachment\` and read there only the parts the question needs (for a PDF, the skill \`answering-from-a-long-pdf\`; look for the tools with \`tool_search\` when they are not loaded). If you have no workspace, say the document is too long to be read here.`,
+  };
+}
+
 /**
  * Encodes and formats document files for various providers.
  *
@@ -391,6 +418,11 @@ export async function encodeAndFormatDocuments(
         model,
       );
 
+      if (validation.overLimit) {
+        result.documents.push(overLimitNote(file, validation.error));
+        result.files.push(metadata);
+        continue;
+      }
       if (!validation.isValid) {
         throw new Error(`Document validation failed: ${validation.error}`);
       }
@@ -432,6 +464,11 @@ export async function encodeAndFormatDocuments(
         model,
       );
 
+      if (validation.overLimit) {
+        result.documents.push(overLimitNote(file, validation.error));
+        result.files.push(metadata);
+        continue;
+      }
       if (!validation.isValid) {
         throw new Error(`PDF validation failed: ${validation.error}`);
       }

@@ -47,9 +47,9 @@ export const PendingToolApprovalPanel = memo(function PendingToolApprovalPanel({
   );
   /** The one source of the sentence: a write to a connector is worded from its tool, never from what the model was told. */
   const titleFor = useCallback(
-    (request: { name: string }, preview: { kind: string }) =>
+    (request: { name: string; description?: string }, preview: { kind: string }) =>
       preview.kind === 'generic'
-        ? approvalWording(request.name, mcpServers, localize)?.title
+        ? approvalWording(request.name, mcpServers, localize, request.description)?.title
         : undefined,
     [mcpServers, localize],
   );

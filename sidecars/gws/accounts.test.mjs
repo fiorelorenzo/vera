@@ -147,8 +147,11 @@ def main():
     host, port = os.environ["WORKSPACE_MCP_HOST"], int(os.environ["WORKSPACE_MCP_PORT"])
     seen = {"pid": os.getpid(), "bind": host, "port": port, "mount": os.environ.get("GWS_GUARD_MOUNT_NAME"), "hasClient": bool(os.environ.get("GOOGLE_OAUTH_CLIENT_ID")),
             "argv": os.sys.argv[1:], "supervisorSettings": [k for k in os.environ if k.startswith("GWS_ACCOUNT_")]}
-    with open(os.path.join(os.environ["STUB_RECORD"], "started.%d" % os.getpid()), "w") as f:
+    # Written aside and renamed: the test polls for the name and must never open a file that is still being written.
+    aside = os.path.join(os.environ["STUB_RECORD"], "writing.%d" % os.getpid())
+    with open(aside, "w") as f:
         json.dump(seen, f)
+    os.rename(aside, os.path.join(os.environ["STUB_RECORD"], "started.%d" % os.getpid()))
 
     sessions, ready = set(), set()
 

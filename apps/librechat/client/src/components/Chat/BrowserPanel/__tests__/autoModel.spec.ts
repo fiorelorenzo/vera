@@ -1,6 +1,6 @@
 import { IDLE_ACTIVITY } from '~/hooks/Activity/activityModel';
 import type { ActivityFeed, ActivityState } from '~/hooks/Activity/activityModel';
-import { baselineOf, browserWorkOver, drivenByOthers } from '../autoModel';
+import { baselineOf, browserWorkOver, drivenByOthers, wantOf } from '../autoModel';
 
 const feed = (...moves: Array<[string, number | null]>): ActivityFeed => ({
   at: 100_000,
@@ -43,5 +43,28 @@ describe('whose move keeps the head from closing the panel', () => {
     expect(browserWorkOver(ended({ approvals: ['browser'] }), null, baseline)).toBe(false);
     expect(browserWorkOver(ended({ handoffs: ['browser'] }), null, baseline)).toBe(false);
     expect(browserWorkOver(IDLE_ACTIVITY, null, baseline)).toBe(true);
+  });
+});
+
+describe('what the panel is asked to bring forward with two handoffs', () => {
+  const two = ended({ handoffs: ['browser', 'work'] });
+
+  it('asks for one at a time: a second handoff is a new ask, and a seen one is not asked again', () => {
+    expect(wantOf(two)?.profile).toBe('browser');
+    expect(wantOf(two, new Set(['handoff:browser']))).toEqual({
+      profile: 'work',
+      kind: 'attention',
+      control: true,
+      key: 'handoff:work',
+    });
+    expect(wantOf(two, new Set(['handoff:browser', 'handoff:work']))).toBeNull();
+    // The one that arrives first in the list is still the new one.
+    expect(wantOf(two, new Set(['handoff:work']))?.profile).toBe('browser');
+  });
+
+  it('an approval outranks both', () => {
+    const asked = ended({ handoffs: ['browser', 'work'], approvals: ['spare'] });
+    expect(wantOf(asked)?.key).toBe('approval:spare');
+    expect(wantOf(asked, new Set(['approval:spare']))).toBeNull();
   });
 });

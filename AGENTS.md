@@ -213,8 +213,9 @@ answered one is deleted after `gates.resolvedTtlDays` (7), both tenant settings.
 ### A screen handoff is shown inside the head
 
 A handoff (`request_handoff`, a connected machine's `vera browser handoff`, or the browser panel's "Take control") hands a Chrome profile's
-screen to the owner. There is no link to it: nothing is minted, pushed, logged or returned to a model. The browser containers start a
-websockify on `127.0.0.1:609<slot>` (`CHROME_PROFILES_HANDOFF_LOOPBACK`) and the handoff record keeps only that port; the escalation
+screen to the owner, one open handoff per profile. There is no link to it: nothing is minted, pushed, logged or returned to a model. Each
+browser container's front serves its screen at `/websockify` on the profile's own loopback port while a handoff is open, asking the
+profile's bearer, and the handoff record keeps only that port; the escalation
 service's loopback `/head/screen/*` (`src/services/escalation/screen-route.mjs`, the head's key and the person's signed identity,
 `browser.use`, the handoff and the profile both theirs) is the one client of it, and the head bridges it to the page over a
 same-origin WebSocket opened with a 20-second single-use ticket (`apps/librechat/api/server/routes/tenantScreen.js`) into the
