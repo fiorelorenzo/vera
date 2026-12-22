@@ -422,6 +422,23 @@ the installation's own names (the owner, a tenant, a brand, a host), a path unde
 path). What is true of one installation lives in its tenant directory (prompts, settings), or in a person's library. The
 words are "the owner", "the installation", "the tenant".
 
+### When a tool changes under a skill
+
+A tool's arguments and what it answers change with a release of the product or of the server behind it, and a skill or a prompt that still
+describes the old shape costs a voice a failed call each time. `veractl sync` has every server's current tools in hand, so it checks them
+against every text a voice reads: the rendered prompt of each voice, the product's skills, the team's, and the library skills given to a
+voice (`src/tenant/tool-contracts.mjs`). It names the file, the line and what is wrong:
+
+- a written call (`tool { a, b }`) with an argument the tool does not take, or without one it requires;
+- a near miss of a real argument beside the tool's name (`sourceUrls` for `sourceUrl`);
+- an argument, a declared result or a whole tool the server had at an earlier sync and has dropped since. `sync --write` keeps what each
+  tool had in `<state>/tool-contracts.json`; a server that does not answer loses nothing;
+- a result this product changed. No schema says that, so **the change that alters what a tool answers adds a line to `CHANGED_RESULTS`** in
+  that file, with the words an old text uses for it.
+
+It only warns: a wrong line in someone's skill is no reason to keep an installation on its last agents. A dry run (`sync` without
+`--write`) prints the same list.
+
 ### One lint
 
 `node src/services/skills/lint-trees.mjs` (run by `pnpm run check`, and by `src/services/skills/lint-trees.test.mjs`
