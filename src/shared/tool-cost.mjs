@@ -69,6 +69,10 @@ export const BUDGET_TOKENS_PER_CHAR = 0.67;
 // `sync-agents.mjs`'s own comment on `EAGER_CEILING`, the measured delta).
 export const LIBRECHAT_OWN_TOOLS = { tool_search: 671, subagent: 465 };
 
+// The two tools a voice that may ask is equipped with (`voices[].asks`): one in its tools, `present` added by the head beside it. Both are
+// the head's own, so no server can be asked for their schemas: these are the estimate above over each definition, measured 2026-12-22.
+export const ASK_TOOLS = { ask_user_question: 1550, present: 1357 };
+
 // The tools whose schema nothing here can read, with the cost taken from a real breakdown
 // instead. A server that authenticates per user over OAuth keeps its token encrypted in Mongo
 // and answers `invalid_token` to any probe, yet its eager tools still have to be counted, or the
@@ -317,6 +321,16 @@ export function estimateSet(keys, tools, known = {}, ownTools = LIBRECHAT_OWN_TO
   }
   for (const [k, v] of Object.entries(ownTools)) { total += v; perTool.push({ key: k, cost: v, measured: "budget" }); }
   return { total, perTool: perTool.sort((a, b) => b.cost - a.cost), unmeasured };
+}
+
+/**
+ * Whether a voice is equipped with `ASK_TOOLS`, and the own tools to price it with. A voice that may ask but has no room for the two under its ceiling
+ * is left without them: a tool everyone holds by default must not be what fails a sync. An eager set already over the ceiling still fails it.
+ */
+export function askToolsFor(voice, eager, tools, known, ownTools) {
+  if (!voice.asks) return { asks: false, ownTools };
+  const priced = { ...ownTools, ...ASK_TOOLS };
+  return estimateSet(eager, tools, known, priced).total <= voice.ceiling ? { asks: true, ownTools: priced } : { asks: false, ownTools };
 }
 
 // --- talking to LibreChat itself -----------------------------------------------------------
