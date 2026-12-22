@@ -115,6 +115,10 @@ export async function fakeRelay({ polls = 1, receives = { memory: true, skills: 
     rotatedKey: null,
     notified: [],
     published: [],
+    /** `vera project import`: the projects asked for, the pages the head says each holds, and the files put into one. */
+    projects: [],
+    projectPages: [],
+    projectFiles: [],
     askRefusal: null,
     askAnswers: [],
     /** The keys the head grants this machine: name to `{ type, path, note, value }`; `secretRefusals` maps a name to the `{ status, body }` the head answers it with, and `secretWrites` records each PUT. */
@@ -141,7 +145,7 @@ export async function fakeRelay({ polls = 1, receives = { memory: true, skills: 
     req.on("data", (c) => chunks.push(c));
     req.on("end", () => {
       const text = Buffer.concat(chunks).toString();
-      const body = text ? JSON.parse(text) : null;
+      const body = text && req.headers["content-type"] !== "application/octet-stream" ? JSON.parse(text) : null;
       state.requests.push({ method: req.method, url: req.url, headers: req.headers, body });
       const json = (status, value, headers = {}) => {
         res.writeHead(status, { "content-type": "application/json", ...headers });
@@ -196,6 +200,15 @@ export async function fakeRelay({ polls = 1, receives = { memory: true, skills: 
       if (req.url === `${base}/artifacts` && req.method === "POST") {
         state.published.push(body);
         return json(201, { slug: body.slug, url: `https://vera.test/artifacts/${body.slug}` });
+      }
+      if (req.url === `${base}/projects` && req.method === "POST") {
+        state.projects.push(body);
+        return json(200, { id: "a".repeat(24), instructions: body.instructions ? "set" : "kept", pages: state.projectPages });
+      }
+      if (req.url.startsWith(`${base}/projects/`) && req.method === "PUT") {
+        const query = new URL(req.url, "http://x").searchParams;
+        state.projectFiles.push({ path: query.get("path"), base: query.get("base"), text });
+        return json(200, { commit: "c" });
       }
       if (req.url === `${base}/ask` && req.method === "POST") {
         if (state.askRefusal) return json(state.askRefusal.status, state.askRefusal.body);
