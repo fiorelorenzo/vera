@@ -160,6 +160,7 @@ function JobLine({
           <EffortPicker
             name={name}
             value={row.effort.value}
+            unsetLabel={voices ? t('com_tenant_settings_jobs_effort_voice') : undefined}
             disabled={!canWrite}
             onChange={(next) => row.effort && onChange(row.effort.path, next)}
           />

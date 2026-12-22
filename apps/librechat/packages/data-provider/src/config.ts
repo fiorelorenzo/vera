@@ -4209,6 +4209,8 @@ export type TStartupConfig = {
    * the composer's model chip and a project's default model. Empty: the voice's own model only.
    */
   modelChoices?: TModelChoiceGroup[];
+  /** TENANT-ONLY: the model scheduled chats run on, when one is chosen, and the models that have an effort setting. */
+  scheduleModels?: { model: string | null; effort: string[] };
   /**
    * Product patch: the display label of every model of the catalog, by LibreChat endpoint then model id, whatever the
    * person's role may pick. A voice runs on a model the role does not list, and the model chip names it by its label, not its id.

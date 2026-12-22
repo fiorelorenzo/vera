@@ -69,9 +69,11 @@ function effortOf(
     return undefined;
   }
   const value = currentValue(config, staged, effort.path);
+  /** Where unset means the voice's own effort, `normal` is a choice of its own and is kept. */
+  const unset = job.follows === 'voice' ? '' : 'normal';
   return {
     path: effort.path,
-    value: typeof value === 'string' && value !== 'normal' && value !== '' ? value : undefined,
+    value: typeof value === 'string' && value !== unset && value !== '' ? value : undefined,
     staged: Object.hasOwn(staged.edits, pathKey(effort.path)),
   };
 }

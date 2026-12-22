@@ -778,6 +778,7 @@ export default function ScheduleFormPanel({
                 control={control}
                 render={({ field: effort }) => (
                   <ScheduleModelFields
+                    agentId={selectedAgentId}
                     model={model.value}
                     effort={effort.value}
                     onModel={model.onChange}
