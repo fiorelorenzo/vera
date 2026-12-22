@@ -360,9 +360,33 @@ export function createAccounts({ audit, tenantNow, can, credentialRoot, identity
         await session.client.stamp(account.name, stamp);
       }
       cache.delete(`${account.name}|${account.authIndex}`);
+      await makeUsable(session.client, account.name);
       accountId ??= account.name;
     }
     return pending !== null ? { pending } : { accountId };
+  }
+
+  /**
+   * The proxy keeps the error of the earlier sign-in on its record of an account signed in again (v8.0.40: a re-read file carries the old state over), and no turn goes to an account in
+   * error. Turning it off and on clears it; the sign-in is not done until the proxy reports the account usable.
+   */
+  async function makeUsable(client, name) {
+    const read = async () => (await client.accounts()).find((account) => account.name === name);
+    let held = await read();
+    // An account somebody turned off stays off.
+    if (!held || held.state === "ok" || held.state === "disabled") return;
+    try {
+      await client.setDisabled(name, true);
+    } finally {
+      // Never left off, whatever happened to the first call.
+      await client.setDisabled(name, false).catch(() => client.setDisabled(name, false));
+    }
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      if (attempt > 0) await sleep(pollMs);
+      held = await read();
+      if (held?.state === "ok") return;
+    }
+    throw Object.assign(new Error("The account was signed in, but the subscription proxy still reports it as broken, so nothing can use it yet. An administrator can restart the proxy."), { code: "still_broken" });
   }
 
   /** Asks the proxy about the sign-in every `pollMs` until it ends, the five minutes pass or the service stops. */
@@ -402,7 +426,7 @@ export function createAccounts({ audit, tenantNow, can, credentialRoot, identity
           audit.record({ actor, action: "account.signin.done", target: outcome.accountId, outcome: "ok", detail: { service: session.service } });
         }
       } catch (err) {
-        end(session, "error", { error: `The account was signed in but could not be made yours: ${String(err?.message ?? err).slice(0, 200)}. An administrator can remove it.` });
+        end(session, "error", { error: err?.code === "still_broken" ? err.message : `The account was signed in but could not be made yours: ${String(err?.message ?? err).slice(0, 200)}. An administrator can remove it.` });
         audit.record({ actor, action: "account.signin.done", target: session.service, outcome: "failed", detail: { reason: "stamp" } });
       }
       return;

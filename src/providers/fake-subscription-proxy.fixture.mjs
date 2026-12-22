@@ -58,6 +58,14 @@ export async function startFakeProxy({ managementKey = "m".repeat(40), now = () 
       if (entry.refresh_error) return send(500, { error: entry.refresh_error });
       return send(200, { ok: true });
     }
+    // Off and on again: the one thing that drops the error an earlier sign-in left on the record (measured on v8.0.40, where enabling alone keeps it unusable).
+    if (req.method === "PATCH" && route === "/credentials/status") {
+      const entry = credentials.get(body?.name);
+      if (!entry) return send(404, { error: "auth file not found" });
+      if (body.disabled === false && entry.disabled && !entry.stuck) Object.assign(entry, { status: undefined, status_message: undefined });
+      entry.disabled = body.disabled;
+      return send(200, { status: "ok", disabled: body.disabled });
+    }
     if (req.method === "GET" && route === "/credentials") return send(200, { files: [...credentials.values()].map(listed) });
     if (req.method === "PATCH" && route === "/credentials/fields") {
       const entry = credentials.get(body?.name);
@@ -102,7 +110,7 @@ export async function startFakeProxy({ managementKey = "m".repeat(40), now = () 
       const at = stamp();
       const before = credentials.get(file);
       // The real proxy writes the whole file again: a sign-in of an account that is already there loses its prefix and note.
-      credentials.set(file, { name: file, provider: session.provider, email, note: "", auth_index: before?.auth_index ?? `idx-${file}`, created_at: at, modtime: at });
+      credentials.set(file, { name: file, provider: session.provider, email, note: "", auth_index: before?.auth_index ?? `idx-${file}`, created_at: at, modtime: at, status: before?.status, status_message: before?.status_message, stuck: before?.stuck });
       prefixes.delete(file);
       session.phase = "ok";
       return send(200, { status: "ok" });

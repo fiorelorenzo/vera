@@ -363,6 +363,10 @@ export function createProxyClient({ port = DEFAULT_SUBSCRIPTION_PROXY_PORT, mana
     async refresh(name) {
       await call("POST", "/credentials/refresh", { body: { name } });
     },
+    /** Turns one account off or on. Turning it off and on again is the one way the pinned proxy drops the error of an earlier sign-in from its record without a restart. */
+    async setDisabled(name, disabled) {
+      await call("PATCH", "/credentials/status", { body: { name, disabled } });
+    },
     /** Starts a sign-in: `{ state, url, expiresIn }` (the proxy's sessions last five minutes). */
     async startSignIn(service) {
       if (!PROXY_SERVICES.includes(service)) throw new ProxyError(`no such service: ${service}`, { code: "bad_request" });
