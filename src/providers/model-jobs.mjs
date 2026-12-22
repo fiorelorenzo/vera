@@ -5,6 +5,7 @@
 // A default is always a model some provider lists. It comes from the provider the chat runs on, and from the next provider in the file's order only when
 // that one cannot do the job (research needs a search tool of its own, memory a provider Hindsight speaks to). Under `models.residency: eu` every listed
 // provider already keeps the prompts in the EU (`residency.mjs`), so nothing here widens it.
+import { HELPERS } from "../tenant/helpers.mjs";
 import { NATIVE_SEARCH_KINDS, splitModelRef } from "./model-providers.mjs";
 
 // How a family's name places a model among its provider's: the small ones, the middle ones, and everything else (the full models). Only the words the
@@ -168,6 +169,13 @@ export function modelJobs(doc) {
     }),
     service("skills", "alone", capable(canCall), { holder: "skills", stops: key("services_none_skills"), ...(doc?.features?.skills ? {} : { inactive: "skills" }) }),
     entry("memory", "alone", ["models", "routing", "memoryAgent"], routing.memoryAgent, capable(remembers), { holder: "memory", stops: key("services_none_memory") }),
+    ...HELPERS.map((helper) =>
+      // A helper works behind a chat, and whoever's chat it is pays.
+      entry(helper.kind, "behind", ["models", "routing", helper.routing], routing[helper.routing], defaultRef(doc, chat, "fast"), {
+        pays: "person",
+        ...(doc?.features?.[helper.feature] !== false && voices.some((voice) => helper.servers({ ...voice, servers: voice?.servers ?? [] }, doc).length > 0) ? {} : { inactive: helper.kind }),
+      }),
+    ),
   );
   return jobs;
 }
@@ -196,6 +204,8 @@ export function applyModelDefaults(tenant) {
       if (job.kind === "delegated" && job.fallback !== job.direct) voice.delegatedModel = job.fallback;
     } else if (job.kind === "memory") {
       tenant.models.routing.memoryAgent = job.fallback;
+    } else if (job.path[1] === "routing") {
+      tenant.models.routing[job.path[2]] = job.fallback;
     } else {
       tenant.models.services[job.id] = { ...tenant.models.services[job.id], model: job.fallback };
     }

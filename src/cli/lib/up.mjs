@@ -9,7 +9,7 @@
 // below is a different, routine step: `docker compose restart api` operates on the container directly.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CliError } from "./errors.mjs";
@@ -203,10 +203,12 @@ export async function runUp({ repoRoot, tenant: tenantId, compose: composeArg, d
   }
 
   if (avatars) log("a voice's picture changed: the sync uploads the pictures again");
+  const agentsBefore = readOrNull(join(outDir, AGENTS_FILE));
   const syncResult = runSync({ repoRoot, tenant: tenantId, write: true, record: false, avatars }, log);
   if (syncResult.exitCode !== 0) throw new CliError(`sync-agents.mjs exited ${syncResult.exitCode}`, { exitCode: 1 });
 
-  await restartHead({ repoRoot, tenantId, compose }, log);
+  // A head made again for the new agents has read what the sync wrote: it is not restarted a second time.
+  if (!(await recreateForNewAgents({ repoRoot, tenantId, compose, outDir, before: agentsBefore }, log))) await restartHead({ repoRoot, tenantId, compose }, log);
 
   // The head's roles follow the tenant file on every update, not only when a role is changed in Settings: a release that adds a permission bit reaches the roles here.
   syncRoles({ tenantDir }, log);
@@ -218,6 +220,30 @@ export async function runUp({ repoRoot, tenant: tenantId, compose: composeArg, d
   // a doctor run before that reports the new unit as inactive and fails a change that is fine.
   if (!doctor) return { exitCode: 0 };
   return runDoctor({ repoRoot, tenant: tenantId, compose }, log);
+}
+
+/** The voice id -> agent id map the sync keeps beside the rendered config. */
+export const AGENTS_FILE = "agents.json";
+
+/** Left in the state directory while the head's environment still has to catch up with the agent map: a render that failed is made again by the next apply. */
+const AGENTS_PENDING = "agents-env.pending";
+
+/**
+ * The head's environment names every agent the sync knows (`TENANT_VOICE_AGENTS`, `TENANT_HELPER_MODELS`), so after a sync that made or removed one
+ * the environment is rendered again and the head brought up on it (`upServices`). `before` is the agent map as it was before the sync.
+ *
+ * @returns {Promise<boolean>} whether the head is a new container now, which has read what the sync wrote and answers
+ */
+export async function recreateForNewAgents({ repoRoot, tenantId, compose, outDir, before }, log = console.log, { render = runRender, up = upServices } = {}) {
+  const pending = join(outDir, AGENTS_PENDING);
+  if (readOrNull(join(outDir, AGENTS_FILE)) === before && !existsSync(pending)) return false;
+  writeFileSync(pending, "");
+  log("the sync changed which agents there are: the head's environment is rendered again");
+  await render({ repoRoot, tenant: tenantId, target: "all", out: outDir }, log);
+  const result = await up({ repoRoot, tenantId, compose: composeFileFor({ repoRoot, compose }), outDir }, log);
+  if (result.status !== 0) throw new CliError(`docker compose up failed (exit ${result.status})`, { exitCode: 1 });
+  rmSync(pending, { force: true });
+  return result.recreated;
 }
 
 /**

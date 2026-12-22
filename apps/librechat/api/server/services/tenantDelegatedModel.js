@@ -25,12 +25,13 @@ const {
 } = require('./tenantModel');
 const { canUseVoice } = require('./tenantAccess');
 
-let parsed = { raw: undefined, value: {} };
+const parsed = new Map();
 
-/** `TENANT_DELEGATED_MODELS`, parsed once per value; an empty map when absent or not a JSON object. */
-function delegatedModels() {
-  const raw = process.env.TENANT_DELEGATED_MODELS;
-  if (parsed.raw !== raw) {
+/** The JSON object of the environment variable `name`, parsed once per value; an empty map when absent or not a JSON object. */
+function envMap(name) {
+  const raw = process.env[name];
+  let entry = parsed.get(name);
+  if (entry === undefined || entry.raw !== raw) {
     let value = {};
     try {
       const json = JSON.parse(raw || '{}');
@@ -38,10 +39,17 @@ function delegatedModels() {
     } catch {
       value = {};
     }
-    parsed = { raw, value };
+    entry = { raw, value };
+    parsed.set(name, entry);
   }
-  return parsed.value;
+  return entry.value;
 }
+
+/** `TENANT_DELEGATED_MODELS`: the model of delegated work per delegated voice. */
+const delegatedModels = () => envMap('TENANT_DELEGATED_MODELS');
+
+/** `TENANT_HELPER_MODELS`: each helper agent's voice model. */
+const helperModels = () => envMap('TENANT_HELPER_MODELS');
 
 /** What was already asked for a request: its `user` object lives as long as it. */
 const asked = new WeakMap();
@@ -146,11 +154,26 @@ async function delegatedTarget(user, voice) {
  * @param {object | null | undefined} params.agent the stored agent of the subagent
  */
 async function delegatedAgent({ user, appConfig, agent }) {
+  const voiceRef = helperModels()[agent?.id];
+  if (voiceRef !== undefined) {
+    /** A helper's agent is stored on its own faster model; where the plan does not serve it, it runs on its voice's. */
+    const own = resolveRef(refOfAgent(agent));
+    if (own == null || (await reaches(user, own))) {
+      return agent;
+    }
+    const fallback = resolveRef(voiceRef);
+    return fallback == null ? agent : onModel(agent, fallback);
+  }
   const voice = delegatedVoiceOf(appConfig, agent?.id);
   const target = voice == null ? null : await delegatedTarget(user, voice);
   if (target == null || (agent.provider === target.endpoint && agent.model === target.modelId)) {
     return agent;
   }
+  return onModel(agent, target);
+}
+
+/** A per-run copy of `agent` on `target`. */
+function onModel(agent, target) {
   return {
     ...agent,
     provider: target.endpoint,

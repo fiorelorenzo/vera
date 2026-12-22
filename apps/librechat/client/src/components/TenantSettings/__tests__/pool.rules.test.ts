@@ -29,6 +29,8 @@ const words = {
 const slotWords = {
   chat: 'Normal turns',
   memory: 'Memory',
+  browser: 'Browser work',
+  reading: 'Reading',
   services: {
     skills: 'Learned skills',
     research: 'Web research',
