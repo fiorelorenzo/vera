@@ -1,4 +1,4 @@
-import { memo, useCallback, Suspense } from 'react';
+import { memo, useCallback, useEffect, Suspense } from 'react';
 import { SquarePen } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
 import { Sidebar, Button, TooltipAnchor, pxToRem } from '@librechat/client';
@@ -181,6 +181,16 @@ function ExpandedPanel({
   const effectiveActive = resolveActivePanel(active, links);
   const isInsightsRoute = location.pathname.startsWith('/insights');
   const onPageRoute = isPageRoute(location.pathname);
+
+  /* The Skills pages keep their panel beside them, so arriving on one selects it: the rail then
+     marks Skills, not the panel that happened to be open. */
+  const onSkills = /^\/skills(\/|$)/.test(location.pathname);
+  const hasSkills = links.some((link) => link.id === 'skills');
+  useEffect(() => {
+    if (onSkills && hasSkills) {
+      setActive('skills');
+    }
+  }, [onSkills, hasSkills, setActive]);
 
   /** The routed entries are active on their own route; the panels, when no routed entry is the page. */
   const isLinkActive = (id: string) => {

@@ -1,10 +1,10 @@
 // The contract lane: every case of `contract/scenarios.mjs` against the pinned omp, and its transcript held to the recorded one. It needs the binary, so it is chosen and not
-// part of the suite: CI runs it when the runner or the pin changed, and every night (`VERA_REAL_OMP="$(node runner/fetch-omp.mjs <dir>)"`). No model, account or network is
-// used: the model is a stub on loopback and whatever else omp asks for goes to a proxy that refuses it.
+// part of the suite: CI runs it when the runner or the pin changed, and every night, through `contract/lane.sh "$(node runner/fetch-omp.mjs <dir>)"`, in a network
+// namespace with loopback alone. No model or account is used: the model is a stub on loopback, and whatever else omp asks for goes to a proxy that records and refuses it.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { optIn } from "../deploy/test-sandbox/prerequisites.mjs";
@@ -18,6 +18,10 @@ const binary = process.env.VERA_REAL_OMP;
 describe("the pinned omp keeps its contract", { skip: optIn("VERA_REAL_OMP", "the path of the pinned omp (runner/fetch-omp.mjs)"), timeout: 900_000 }, () => {
   const nativesDir = mkdtempSync(join(tmpdir(), "vera-omp-natives-"));
   after(() => rmSync(nativesDir, { recursive: true, force: true }));
+
+  test("there is no network to reach: loopback is the only interface", () => {
+    assert.deepEqual(Object.keys(networkInterfaces()).filter((name) => name !== "lo"), [], "run the lane through runner/contract/lane.sh");
+  });
 
   test("it is the pinned release, byte for byte", async () => {
     assert.equal(await sha256OfFile(binary), PIN.sha256[platformKey()]);

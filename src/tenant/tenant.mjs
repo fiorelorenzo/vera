@@ -2197,9 +2197,8 @@ export const TenantSchema = z
       const elsewhere = new Set([
         ...tenant.servers.flatMap((server) => [server.auth?.ref, server.auth?.clientIdRef, server.auth?.clientSecretRef, ...Object.values(server.transport?.env ?? {})]),
         ...(tenant.inbox?.senders ?? []).map((sender) => sender.tokenRef),
-        ...Object.values(tenant.containerHarness?.workerEnv ?? {}),
       ]);
-      if (elsewhere.has(provider.credential)) ctx.addIssue({ code: "custom", path: at, message: `provider "${provider.id}" (bedrock) shares the credential "${provider.credential}" with a server, a sender or a worker; an AWS key is for Bedrock alone` });
+      if (elsewhere.has(provider.credential)) ctx.addIssue({ code: "custom", path: at, message: `provider "${provider.id}" (bedrock) shares the credential "${provider.credential}" with a server or a sender; an AWS key is for Bedrock alone` });
       if (tenant.models.providers.some((other) => other !== provider && credentialOf(other) === provider.credential)) ctx.addIssue({ code: "custom", path: at, message: `provider "${provider.id}" (bedrock) shares the credential "${provider.credential}" with another provider; an AWS key is for Bedrock alone` });
     }
     const checkModelRef = (ref, path, label) => {

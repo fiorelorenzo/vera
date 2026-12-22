@@ -86,6 +86,16 @@ test("the top lists the person's voices that mount the workspace, with or withou
   assert.equal((await s.get("list", ALICE, path("chat/missing"))).status, 404);
 });
 
+test("a folder says whether anything is in it, so the tree draws no arrow on an empty one", async (t) => {
+  const s = await start(t);
+  s.put("uA", "chat", "photos/a.png", "x");
+  mkdirSync(join(s.folder("uA", "chat"), "drafts"));
+  const inside = await (await s.get("list", ALICE, path("chat"))).json();
+  assert.deepEqual(inside.entries.map((e) => [e.name, e.empty]), [["drafts", true], ["photos", false]]);
+  const top = await (await s.get("list")).json();
+  assert.deepEqual(top.entries.map((e) => [e.name, e.empty]), [["chat", false], ["ideas", true], ["research", true]]);
+});
+
 test("a file comes back byte for byte with its type, and a folder or a missing path is refused", async (t) => {
   const s = await start(t);
   const pdf = Buffer.concat([Buffer.from("%PDF-1.7\n"), randomBytes(200 * 1024)]);

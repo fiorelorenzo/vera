@@ -376,6 +376,27 @@ describe('ExpandedPanel', () => {
     });
   });
 
+  describe('the Skills pages', () => {
+    it.each(['/skills', '/skills/abc', '/skills/rules'])(
+      '%s marks Skills and not the chat panel that was open',
+      (path) => {
+        renderPanel({
+          links: [
+            ...createLinks(),
+            { title: 'com_ui_skills' as const, icon: NotebookPen, id: 'skills' },
+          ],
+          initialPanel: DEFAULT_PANEL,
+          initialPath: path,
+        });
+
+        const pressed = screen.getAllByRole('button', { pressed: true });
+        expect(pressed.map((button) => button.getAttribute('data-testid'))).toEqual([
+          'nav-panel-skills',
+        ]);
+      },
+    );
+  });
+
   describe('a page with no panel of its own', () => {
     const pageLinks = (): NavLink[] => [
       ...createLinks(),

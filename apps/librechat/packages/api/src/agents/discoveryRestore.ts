@@ -37,6 +37,7 @@
 import { logger } from '@librechat/data-schemas';
 import { Constants } from '@librechat/agents';
 import type { BaseMessage } from '@librechat/agents/langchain/messages';
+import type { ToolCall } from '@langchain/core/messages/tool';
 import { Constants as mcpConstants } from 'librechat-data-provider';
 import type {
   ToolExecuteBatchRequest,
@@ -150,7 +151,7 @@ function mcpKeysByToolName(registry: LCToolRegistry): Map<string, string | null>
  * The deferred tools of the registry a text names, in the order it names them, at most `MAX_SKILL_LOADED_TOOLS`: by their exact key,
  * or, in a code span, by the name alone when only one of the agent's MCP tools has it and that one is deferred.
  */
-function deferredToolsNamedIn(text: string, registry: LCToolRegistry): string[] {
+export function deferredToolsNamedIn(text: string, registry: LCToolRegistry): string[] {
   const named = new Set<string>();
   const byName = mcpKeysByToolName(registry);
   for (const [candidate, quoted] of text.matchAll(TOOL_KEY_CANDIDATE)) {
@@ -187,6 +188,30 @@ export function toolsNamedByLoadedSkills(
       ? deferredToolsNamedIn(textOf(content), registry)
       : [],
   );
+}
+
+/** By `skill` call id, what each skill loaded in earlier turns named: the history holds a body apart from its call. */
+export function toolsLoadedBySkillCalls(
+  messages: readonly BaseMessage[],
+  registry: LCToolRegistry | undefined,
+): Map<string, string[]> {
+  const bodies = new Map<unknown, BaseMessage>();
+  for (const message of messages) {
+    if (message.additional_kwargs?.source === 'skill') {
+      bodies.set(message.additional_kwargs.skillName, message);
+    }
+  }
+  const byCall = new Map<string, string[]>();
+  for (const message of messages) {
+    for (const call of (message as { tool_calls?: ToolCall[] }).tool_calls ?? []) {
+      const body =
+        call.name === Constants.SKILL_TOOL ? bodies.get(call.args?.skillName) : undefined;
+      if (body != null && call.id != null) {
+        byCall.set(call.id, toolsNamedByLoadedSkills([body], registry));
+      }
+    }
+  }
+  return byCall;
 }
 
 /** Loads the named deferred tools in the registry; returns the ones that were still deferred. */
