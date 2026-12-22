@@ -7,7 +7,6 @@
 import { useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Button } from '@librechat/client';
 import {
   apiBaseUrl,
   dataService,
@@ -128,11 +127,15 @@ function Remote({
       return null;
     }
     return (
-      <AltText alt={alt} className={cn(className, 'h-auto min-h-12 min-w-28')}>
+      <AltText alt={alt} className={cn(className, 'h-auto min-h-12 w-32 max-w-full')}>
         {!inert && (
-          <Button type="button" variant="link" size="xs" onClick={() => setAsked(true)}>
+          <button
+            type="button"
+            className="text-text-primary focus-visible:ring-ring-primary max-w-full rounded-sm text-xs [overflow-wrap:anywhere] underline underline-offset-2 focus-visible:ring-2 focus-visible:outline-none"
+            onClick={() => setAsked(true)}
+          >
             {localize('com_ui_surface_show_picture', { 0: host })}
-          </Button>
+          </button>
         )}
       </AltText>
     );

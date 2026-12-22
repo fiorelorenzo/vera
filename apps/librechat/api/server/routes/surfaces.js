@@ -10,7 +10,9 @@ const {
   createPersonLimit,
   createPictureRule,
   fetchSurfaceImage,
+  hostListed,
   resolveSurfaceRefs,
+  UnlistedRedirectError,
   GenerationJobManager,
 } = require('@librechat/api');
 const { getMCPServersRegistry } = require('~/config');
@@ -139,23 +141,27 @@ router.get('/image', requireJwtAuth, async (req, res) => {
     res.set('Retry-After', '5');
     return res.status(429).json({ code: 'TOO_MANY' });
   }
+  const askFirst = () => res.status(409).json({ code: 'ASK_FIRST' });
   try {
-    const allowed =
-      asked === '1' ||
-      (typeof call === 'string' &&
-        call.length <= 200 &&
-        (await loadsByItself({
-          userId: req.user.id,
-          conversationId,
-          callId: call,
-          url,
-          sources: sourcesFor(req, conversationId),
-          imageHosts: (server) => imageHostsOf(server, req.user.id),
-        })));
-    if (!allowed) {
-      return res.status(409).json({ code: 'ASK_FIRST' });
+    let how = {};
+    if (asked !== '1') {
+      const hosts =
+        typeof call === 'string' && call.length <= 200
+          ? await loadsByItself({
+              userId: req.user.id,
+              conversationId,
+              callId: call,
+              url,
+              sources: sourcesFor(req, conversationId),
+              imageHosts: (server) => imageHostsOf(server, req.user.id),
+            })
+          : null;
+      if (hosts == null) {
+        return askFirst();
+      }
+      how = { mayFollow: (next) => hostListed(next, hosts) };
     }
-    const image = await fetchSurfaceImage(url);
+    const image = await fetchSurfaceImage(url, how);
     if (image == null) {
       return notFound();
     }
@@ -168,6 +174,9 @@ router.get('/image', requireJwtAuth, async (req, res) => {
     });
     return res.status(200).end(image.data);
   } catch (error) {
+    if (error instanceof UnlistedRedirectError) {
+      return askFirst();
+    }
     logger.warn(`[surfaces] could not fetch a picture: ${error.message}`);
     return notFound();
   } finally {

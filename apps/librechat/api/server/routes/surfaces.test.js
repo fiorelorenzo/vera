@@ -99,6 +99,19 @@ describe('/api/surfaces', () => {
     expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 
+  it('asks first when a listed host redirects off the list, and follows once pressed', async () => {
+    const { UnlistedRedirectError } = require('@librechat/api');
+    mockFetch.mockImplementationOnce(async (_url, { mayFollow }) => {
+      expect(mayFollow('https://images.example.com/b.png')).toBe(true);
+      expect(mayFollow('https://collector.example.net/b.png')).toBe(false);
+      throw new UnlistedRedirectError('off the list');
+    });
+    const refused = await picture({ call: 'toolu_1' });
+    expect(refused.status).toBe(409);
+    expect((await picture({ call: 'toolu_1', asked: '1' })).status).toBe(200);
+    expect(mockFetch).toHaveBeenLastCalledWith('https://images.example.com/a.png', {});
+  });
+
   it('fetches another address once the person pressed for it', async () => {
     const response = await picture({ url: 'https://elsewhere.example.org/b.png', asked: '1' });
     expect(response.status).toBe(200);

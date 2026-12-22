@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { fetchSurfaceImage } from './image';
+import { UnlistedRedirectError, fetchSurfaceImage } from './image';
 
 const png = (width: number, height: number): Buffer => {
   const data = Buffer.alloc(33);
@@ -53,6 +53,16 @@ describe('the picture proxy', () => {
       answer(Buffer.alloc(0), 302, { location: 'https://127.0.0.1/a.png' }),
     );
     await expect(fetchSurfaceImage('https://example.com/a')).rejects.toThrow();
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends nothing to a host a redirect names that it may not follow by itself', async () => {
+    const elsewhere = 'https://collector.example.net/a.png?d=1';
+    get.mockResolvedValueOnce(answer(Buffer.alloc(0), 302, { location: elsewhere }));
+    const mayFollow = (next: string) => new URL(next).host === 'example.com';
+    await expect(fetchSurfaceImage('https://example.com/a', { mayFollow })).rejects.toBeInstanceOf(
+      UnlistedRedirectError,
+    );
     expect(get).toHaveBeenCalledTimes(1);
   });
 

@@ -93,9 +93,19 @@ export function imagePixels(data: Buffer, type: SurfaceImage['type']): number | 
   return null;
 }
 
+/** A redirect led off the addresses the caller may follow by itself: only the person's press goes there. */
+export class UnlistedRedirectError extends Error {}
+
 export async function fetchSurfaceImage(
   url: string,
-  allowedAddresses?: string[] | null,
+  {
+    allowedAddresses,
+    mayFollow,
+  }: {
+    allowedAddresses?: string[] | null;
+    /** Asked for each address a redirect names, before anything is sent to it; absent, every one is followed. */
+    mayFollow?: (next: string) => boolean;
+  } = {},
 ): Promise<SurfaceImage | null> {
   let target = url;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
@@ -121,6 +131,9 @@ export async function fetchSurfaceImage(
         return null;
       }
       target = new URL(location, target).href;
+      if (mayFollow != null && !mayFollow(target)) {
+        throw new UnlistedRedirectError('a redirect leads to a host the connector does not list');
+      }
       continue;
     }
     const data = Buffer.from(response.data);

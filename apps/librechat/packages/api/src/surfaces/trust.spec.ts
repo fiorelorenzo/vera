@@ -25,23 +25,23 @@ const ask = (tool: string, url = PICTURE, hosts: string[] = ['*.example.com']) =
 
 describe('which picture loads by itself', () => {
   it("is one a connector's result holds, on a host that connector lists", async () => {
-    await expect(ask('list_listings_mcp_homes')).resolves.toBe(true);
+    await expect(ask('list_listings_mcp_homes')).resolves.toEqual(['*.example.com']);
   });
 
   it.each(['run_mcp_workspace', 'web_fetch_mcp_websearch', 'web_search'])(
     'never one a result of %s holds, whatever is listed',
     async (tool) => {
-      await expect(ask(tool)).resolves.toBe(false);
+      await expect(ask(tool)).resolves.toBeNull();
     },
   );
 
   it('never one on a host the connector does not list, or with none listed', async () => {
-    await expect(ask('list_mcp_homes', PICTURE, ['example.org'])).resolves.toBe(false);
-    await expect(ask('list_mcp_homes', PICTURE, [])).resolves.toBe(false);
+    await expect(ask('list_mcp_homes', PICTURE, ['example.org'])).resolves.toBeNull();
+    await expect(ask('list_mcp_homes', PICTURE, [])).resolves.toBeNull();
   });
 
   it('never an address the call did not return', async () => {
-    await expect(ask('list_mcp_homes', `${PICTURE}&secret=1`)).resolves.toBe(false);
+    await expect(ask('list_mcp_homes', `${PICTURE}&secret=1`)).resolves.toBeNull();
   });
 
   it('matches a suffix on whole labels only', () => {

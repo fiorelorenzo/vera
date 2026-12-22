@@ -40,9 +40,13 @@ export interface PictureQuestion {
   imageHosts: (server: string) => Promise<readonly string[] | undefined>;
 }
 
+/**
+ * The hosts a picture may be fetched from without a press, when this one may: the list of the connector whose result it is bound to,
+ * which every redirect is held to as well. Null when only a press fetches it.
+ */
 export function createPictureRule(
   now: () => number = Date.now,
-): (question: PictureQuestion) => Promise<boolean> {
+): (question: PictureQuestion) => Promise<readonly string[] | null> {
   const cache = new Map<string, { at: number; held: Promise<CallAddresses | null> }>();
   return async ({ userId, conversationId, callId, url, sources, imageHosts }) => {
     const key = JSON.stringify([userId, conversationId, callId]);
@@ -61,9 +65,13 @@ export function createPictureRule(
       if (held == null) {
         cache.delete(key);
       }
-      return false;
+      return null;
     }
     const { server } = held;
-    return server != null && NEVER[server] !== true && hostListed(url, await imageHosts(server));
+    if (server == null || NEVER[server] === true) {
+      return null;
+    }
+    const hosts = await imageHosts(server);
+    return hosts != null && hostListed(url, hosts) ? hosts : null;
   };
 }
