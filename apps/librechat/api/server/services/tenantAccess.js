@@ -329,6 +329,8 @@ function settingsAccess(user) {
     write: can(user, 'settings.write'),
     credentials: can(user, 'credentials.write'),
     users: can(user, 'users.manage'),
+    /** Backup and Updates answer the owner alone: the Settings rail draws them, or not, from the first frame. */
+    owner: isOwner(user),
   };
 }
 

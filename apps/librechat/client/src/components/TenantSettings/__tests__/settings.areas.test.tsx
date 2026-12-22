@@ -3,6 +3,7 @@ import React from 'react';
 import { RouterProvider, createMemoryRouter } from 'react-router-dom';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import SettingsView from '../SettingsView';
 import type { SettingsState } from '../types';
 
@@ -227,11 +228,13 @@ const admin: SettingsState = {
 
 /** A data router: leaving Impostazioni with something in the bar is guarded by the router's own blocker. */
 const at = (address: string) => (
-  <RouterProvider
-    router={createMemoryRouter([{ path: '*', element: <SettingsView /> }], {
-      initialEntries: [address],
-    })}
-  />
+  <QueryClientProvider client={new QueryClient()}>
+    <RouterProvider
+      router={createMemoryRouter([{ path: '*', element: <SettingsView /> }], {
+        initialEntries: [address],
+      })}
+    />
+  </QueryClientProvider>
 );
 
 const open = (address: string) => render(at(address));
@@ -281,6 +284,34 @@ describe('the owner’s Backup area', () => {
     mockBackups = { isSuccess: true };
     open('/settings?area=models');
     expect(areaNames().some((name) => name.startsWith('Backup'))).toBe(true);
+  });
+});
+
+describe('the rail before the Settings service has answered', () => {
+  beforeEach(() => {
+    mockState = { data: undefined, isError: false, isSuccess: false };
+  });
+
+  it('is complete from what the startup config says, so no entry arrives later', () => {
+    mockStartup = { ...mockStartup, settingsAccess: { read: true, owner: true } };
+    open('/settings?area=models');
+    const names = areaNames();
+    expect(names.some((name) => name.startsWith('Models'))).toBe(true);
+    expect(names.some((name) => name.startsWith('Backup'))).toBe(true);
+    expect(names.some((name) => name.startsWith('Updates'))).toBe(true);
+  });
+
+  it('never draws what the config says this person will not get', () => {
+    mockStartup = { ...mockStartup, settingsAccess: { read: true, owner: false } };
+    mockBackups = { isSuccess: true };
+    open('/settings?area=models');
+    expect(areaNames().some((name) => name.startsWith('Backup'))).toBe(false);
+  });
+
+  it('draws no administration group for a member', () => {
+    mockStartup = { ...mockStartup, settingsAccess: { read: false, owner: false } };
+    open('/settings');
+    expect(groups()).toHaveLength(1);
   });
 });
 
@@ -674,7 +705,11 @@ describe('leaving Impostazioni with something in the bar', () => {
       ],
       { initialEntries: ['/settings?area=features'] },
     );
-    render(<RouterProvider router={router} />);
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
     return router;
   };
 

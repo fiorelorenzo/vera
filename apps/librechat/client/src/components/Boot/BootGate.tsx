@@ -17,7 +17,8 @@ export const SETTLE_CAP_MS = 5000;
 /** Past this without what the screen is drawn from, the wait is a failure and says so. */
 export const BOOT_DEADLINE_MS = 30000;
 
-function useElapsed(ms: number, active: boolean, key: number): boolean {
+/** True once `active` has lasted `ms`; a new `key` starts the count again. */
+export function useElapsed(ms: number, active: boolean, key: number): boolean {
   const [elapsed, setElapsed] = useState<number | null>(null);
   useEffect(() => {
     if (!active) {

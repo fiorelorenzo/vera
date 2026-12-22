@@ -1667,18 +1667,21 @@ describe('GET /api/config for several people', () => {
       write: true,
       credentials: false,
       users: false,
+      owner: false,
     });
     expect(olga.settingsAccess).toEqual({
       read: true,
       write: false,
       credentials: false,
       users: false,
+      owner: false,
     });
     expect(owner.settingsAccess).toEqual({
       read: true,
       write: true,
       credentials: true,
       users: true,
+      owner: true,
     });
   });
 

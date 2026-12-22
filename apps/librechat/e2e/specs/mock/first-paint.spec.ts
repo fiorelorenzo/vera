@@ -279,7 +279,7 @@ for (const viewport of VIEWPORTS) {
   test.describe(`first paint at ${viewport.name} px`, () => {
     test.use({ viewport: { width: viewport.width, height: viewport.height } });
 
-    test('a new chat and a conversation show the skeleton and then themselves', async ({
+    test('a new chat, a conversation and Settings show the skeleton and then themselves', async ({
       page,
     }) => {
       test.setTimeout(120_000);
@@ -293,7 +293,7 @@ for (const viewport of VIEWPORTS) {
         const conversation = new URL(page.url()).pathname;
 
         await page.addInitScript(watchPaint, STOCK);
-        for (const path of [NEW_CHAT_PATH, conversation]) {
+        for (const path of [NEW_CHAT_PATH, conversation, '/settings']) {
           expectStill(await loadAndRead(page, () => page.goto(path)), `${path}, first load`);
           expectStill(await loadAndRead(page, () => page.reload()), `${path}, second load`);
         }
