@@ -385,13 +385,14 @@ export default function MemoryBrowserView() {
             {view === 'map' ? (
               <div className="mt-5">
                 <MemoryMapView
-                  range={range}
                   type={type}
                   removedIds={removedIds}
                   fly={fly}
                   search={<MapSearch value={search} onChange={setSearch} onPick={pick} />}
                   windowFrom={windowStart(range, new Date())}
                   onAsk={setAsking}
+                  onShowList={() => chooseView('list')}
+                  onFlown={() => setFly(null)}
                 />
               </div>
             ) : (

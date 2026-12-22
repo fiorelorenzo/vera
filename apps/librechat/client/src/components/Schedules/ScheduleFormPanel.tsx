@@ -50,6 +50,8 @@ import {
 import { scheduleMCPErrorMessage, scheduleMCPErrorOutcomes } from './errors';
 import { useLocalize, useClockFormat, useWeekStart } from '~/hooks';
 import { useChatProjectPicker } from './useScheduleProjects';
+import ScheduleModelFields from './ScheduleModelFields';
+import type { ScheduleEffort } from './ScheduleModelFields';
 import { hidesFavorite } from '~/components/Nav/Favorites/voiceFavorites';
 import { VariableEditor } from '~/components/Variables';
 import ScheduleMCPRecovery from './ScheduleMCPRecovery';
@@ -77,6 +79,9 @@ type ScheduleFormValues = {
   agent_id: string;
   /** `''` means unscoped; the picker has no null option of its own. */
   chatProjectId: string;
+  /** TENANT-ONLY: '' for the default. */
+  modelOverride: string;
+  effort: ScheduleEffort | '';
   frequency: ScheduleFrequency;
   hour: number;
   minute: number;
@@ -135,6 +140,8 @@ const getDefaultValues = (
       prompt: prefill?.prompt ?? '',
       agent_id: prefill?.agent_id ?? '',
       chatProjectId: '',
+      modelOverride: '',
+      effort: '',
       frequency: 'daily',
       hour: 9,
       minute: 0,
@@ -148,6 +155,8 @@ const getDefaultValues = (
     prompt: schedule.prompt,
     agent_id: schedule.agent_id,
     chatProjectId: schedule.chatProjectId ?? '',
+    modelOverride: schedule.modelOverride ?? '',
+    effort: schedule.effort ?? ('' as const),
     // A stored row always has one; the fallback only covers a legacy row written
     // before the field existed, which would otherwise render an empty picker.
     timezone: schedule.timezone || localTimezone,
@@ -460,6 +469,8 @@ export default function ScheduleFormPanel({
         ...(dirtyFields.chatProjectId && pinnedProjectId == null
           ? { chatProjectId: values.chatProjectId || null }
           : {}),
+        ...(dirtyFields.modelOverride ? { modelOverride: values.modelOverride || null } : {}),
+        ...(dirtyFields.effort ? { effort: values.effort || null } : {}),
         ...(cadenceTouched ? { cadence } : {}),
         ...(dirtyFields.timezone === true ? { timezone: values.timezone } : {}),
       };
@@ -491,6 +502,8 @@ export default function ScheduleFormPanel({
       ...(pinnedProjectId == null && values.chatProjectId
         ? { chatProjectId: values.chatProjectId }
         : {}),
+      ...(values.modelOverride ? { modelOverride: values.modelOverride } : {}),
+      ...(values.effort ? { effort: values.effort } : {}),
       cadence: buildCadence(values),
       timezone: values.timezone,
       target: 'new' as const,
@@ -756,6 +769,25 @@ export default function ScheduleFormPanel({
             />
             <FieldMessage id="schedule-agent-message" message={errors.agent_id?.message} />
           </SettingRow>
+          <Controller
+            name="modelOverride"
+            control={control}
+            render={({ field: model }) => (
+              <Controller
+                name="effort"
+                control={control}
+                render={({ field: effort }) => (
+                  <ScheduleModelFields
+                    agentId={selectedAgentId}
+                    model={model.value}
+                    effort={effort.value}
+                    onModel={model.onChange}
+                    onEffort={effort.onChange}
+                  />
+                )}
+              />
+            )}
+          />
           <SettingRow label={localize('com_ui_project')} htmlFor="schedule-project">
             {pinnedProjectId != null ? (
               /* Pinned by the operator: there is no choice to offer, so show the destination

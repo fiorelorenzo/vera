@@ -14,24 +14,14 @@ import type { SearchAnswer } from './types';
 
 const DEBOUNCE_MS = 250;
 
-/** Where a result takes the map: a theme, an entity inside its theme, or a memory inside its entity and theme. */
+/** Where a result takes the map: a theme, or a memory. */
 export type FlyTarget =
   | { kind: 'theme'; theme: { id: string; name: string } }
-  | {
-      kind: 'entity';
-      theme: { id: string; name: string } | null;
-      entity: { id: string; name: string };
-    }
-  | {
-      kind: 'memory';
-      memoryId: string;
-      theme: { id: string; name: string } | null;
-      entity: { id: string; name: string } | null;
-    };
+  | { kind: 'memory'; memoryId: string };
 
 type Option = {
   id: string;
-  group: 'themes' | 'entities' | 'memories';
+  group: 'themes' | 'memories';
   title: string;
   hint: string;
   target: FlyTarget;
@@ -41,7 +31,6 @@ function optionsOf(
   answer: SearchAnswer | undefined,
   hint: {
     theme: (n: number) => string;
-    entity: (n: number, theme: string | null) => string;
     memory: (theme: string | null) => string;
     other: string;
   },
@@ -57,29 +46,13 @@ function optionsOf(
         target: { kind: 'theme', theme },
       }),
     ),
-    ...answer.entities.map(
-      (entity): Option => ({
-        id: `entity-${entity.id}`,
-        group: 'entities',
-        title: entity.name,
-        hint: hint.entity(
-          entity.mentions,
-          entity.theme ? themeLabel(entity.theme.name, hint.other) : null,
-        ),
-        target: {
-          kind: 'entity',
-          theme: entity.theme,
-          entity: { id: entity.id, name: entity.name },
-        },
-      }),
-    ),
     ...answer.memories.map(
       (memory): Option => ({
         id: `memory-${memory.id}`,
         group: 'memories',
         title: cleanMemoryText(memory.text),
         hint: hint.memory(memory.theme ? themeLabel(memory.theme.name, hint.other) : null),
-        target: { kind: 'memory', memoryId: memory.id, theme: memory.theme, entity: memory.entity },
+        target: { kind: 'memory', memoryId: memory.id },
       }),
     ),
   ];
@@ -87,13 +60,12 @@ function optionsOf(
 
 const GROUP_KEY = {
   themes: 'com_memory_map_group_themes',
-  entities: 'com_memory_map_group_entities',
   memories: 'com_memory_map_group_memories',
 } as const;
 
 /**
- * The search of the map (the sheet's "la ricerca vola a un punto"): what is typed finds themes, entities and memories, and a pick, or Enter for the
- * first, sends the map there at the level that shows it. A combobox: the arrows walk the results, Escape closes them.
+ * The search of the map (the sheet's "la ricerca vola a un punto"): what is typed finds themes and memories, and a pick, or Enter for the
+ * first, flies the map there. A combobox: the arrows walk the results, Escape closes them.
  */
 export default function MapSearch({
   value,
@@ -121,8 +93,6 @@ export default function MapSearch({
     () =>
       optionsOf(search.data, {
         theme: (n) => counted(localize, 'com_memory_map_memories', n, lang),
-        entity: (n, theme) =>
-          [theme, counted(localize, 'com_memory_map_memories', n, lang)].filter(Boolean).join(', '),
         memory: (theme) => theme ?? localize('com_memory_map_no_theme'),
         other: localize('com_memory_map_other_theme'),
       }),

@@ -73,6 +73,12 @@ The head's page for what Vera remembers (a list, a map, the Maintenance tab with
   the entry, or an entry that never appears.
 - `GET` and `POST /api/memory-browser/cleanup`, behind the same `requireSection('memory')`, call the memory gate (`services/memoryCleanup.js`), never Hindsight: `TENANT_MEMORY_CLEANUP_URL` with the bank filled from the session user by `fillBank`, and `MEMORY_GATE_KEY` as the bearer. The verbs live in that file so the reader (`services/memoryBrowser.js`) still holds no verb but `GET`, which its spec keeps checking. Unconfigured is 404 `MEMORY_CLEANUP_NOT_CONFIGURED` and the panel is not drawn; a gate that fails is 502 `MEMORY_UNAVAILABLE` and a start that fails says so; the gate's 409 is passed through, and the panel says "cleaned a few minutes ago" when no run is going (the gate refuses a start by hand for ten minutes after the last run). While a run is going the panel reads the status every 3 s, announces the change in a `role="status"` region, and refreshes the list when it ends. The group tab has no button: the group archive is cleaned by the schedule only. What a run does is `docs/servers/hindsight.md`, "Cleaning an archive".
 
+## The map
+
+The Mappa tab (`components/MemoryMap/`) draws the whole archive on one canvas (docs/decisions.md): `MemoryMapView.tsx` (the header, the panel on a wide screen and the bottom sheet on a narrow one, the filters and the search), `MapCanvas.tsx` (pan, wheel, pinch, keys, taps, names on a 2D canvas), `renderer.ts` (WebGL: the lines first, then every point, one draw call each), `camera.ts` and `payload.ts` (pure: the camera, what is under a finger, the download's bytes). Arrow keys pan, `+` and `-` zoom, `0` shows everything, Enter opens what is in the middle, and a status line says which project and theme are there. Where WebGL is missing the page offers the list.
+
+`GET /api/memory-browser/map/memories/:id` is one memory in full for the panel, `GET /api/memory-browser/map/search?q=` themes and memories (`services/memoryMap.js`), `GET /api/memory-browser/map/layout/snippets?v=&i=` the first words of up to 30 points and `GET /api/memory-browser/map/layout/locate?id=` where a memory is. All of the signed-in person's bank only.
+
 ## The whole map in one download
 
 The map's layout is kept by the map service and served by the memory gate (`docs/servers/hindsight.md`, "The map layout"); `services/memoryLayout.js` passes it to the page, for the signed-in person's own bank only, and no request names a bank.

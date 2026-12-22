@@ -98,6 +98,13 @@ const scheduleSchema: Schema<IScheduleDocument> = new Schema(
     chatProjectId: {
       type: String,
     },
+    /** TENANT-ONLY: the model and effort of this schedule's runs. */
+    modelOverride: {
+      type: String,
+    },
+    effort: {
+      type: String,
+    },
     file_ids: {
       type: [String],
       default: undefined,
