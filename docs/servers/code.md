@@ -72,11 +72,11 @@ A run that says it is done is checked before anything is merged, and goes back w
 
 - the branch is on GitHub at the commit the run is at, with an open pull request to the project's base branch from the same repository;
 - the pull request is not a draft, no review asks for changes and every review thread is resolved;
-- every check and status of the last commit passed (skipped and neutral count), and at least one reported, unless the project says `ci: false`;
+- every check and status of the last commit passed (skipped and neutral count), at least one reported (unless the project says `ci: false`), and every check the base branch requires is among them;
 - each of the project's `checks` passed on that commit, and, where the project asks for `proofs`, a screenshot of that commit exists as an artifact;
 - the run's plan has no open item.
 
-GitHub's side is read with the project's token. The rest comes from the runner, which observes it: nothing the agent writes counts, and a fact that was not reported is missing.
+GitHub's side is read with the project's token, which needs to read the repository's contents, pull requests, checks and statuses. A pull request that touches `.github/workflows/**` or `.github/actions/**` could have made its own checks pass: the gate notes it, and such a change is never merged without a yes. `proofs: { ui: screenshots }` needs `features.artifacts`. The rest comes from the runner, which observes it: nothing the agent writes counts, and a fact that was not reported is missing.
 
 ## Delivery
 
@@ -90,7 +90,7 @@ A handoff that passes ends the run's claim, and the service delivers with the pr
 | `workflow:<file>` | yes | yes | dispatches the workflow on the base branch |
 | `tag:<pattern>` | | yes | tags the merged commit; `{sha}` and `{date}` are filled in |
 
-The merge is refused by GitHub if the pull request's head is no longer the commit that was checked. An `ask` is a question in Vera (yes or no), pushed like any other, so it needs `features.escalation`; a question nobody answers before it expires counts as no. Each outcome is a comment on the card. A refusal from GitHub ends the delivery with its reason; an outage is retried. `never` for merge stops there and leaves the pull request to you.
+Only what passed the handoff is delivered: a pull request with other commits or another base, merged or not, ends the delivery, and GitHub refuses a merge whose head moved. A pull request that changes `.github/workflows/**` or `.github/actions/**` is asked about even with `merge: auto`, saying why. A card cancelled in the tracker before the merge stops it, and a card delegated again during a delivery is queued when the delivery ends. A `workflow:` production step deploys the head of the base branch, and its question says so. An `ask` is a question in Vera (yes or no), pushed like any other, so any project that may merge needs `features.escalation`; a question nobody answers before it expires counts as no. Each outcome is a comment on the card. A refusal from GitHub ends the delivery with its reason; an outage, an expired token or a base branch that moved under the merge is retried. `never` for merge stops there and leaves the pull request to you.
 
 ## When something stops
 
@@ -98,8 +98,8 @@ The merge is refused by GitHub if the pull request's head is no longer the commi
 
 | Row | Fails when | What to do |
 | --- | --- | --- |
-| `code` | the service does not answer | `docker logs vera-code` |
-| `code tracker <id>` | the tracker refuses the token or cannot be reached (checked every two minutes) | put a new token in the credential the row names and run `veractl up` |
+| `code` | the service does not answer, its work is failing or its state cannot be written | `docker logs vera-code` |
+| `code tracker <id>` | the tracker refuses the token or cannot be reached (checked every two minutes; an unreachable one is checked again after thirty seconds and fails the row the second time) | put a new token in the credential the row names and run `veractl up` |
 | `code runner <id>` | the runner has not asked for work or heartbeated for three minutes | check that the machine is on and its runner service is running |
 
 A runner removed on purpose is forgotten, and no longer missed. The webhook has no row yet: there is no receiver to report on.

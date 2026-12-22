@@ -25,10 +25,11 @@ test("a comment is created under the entry's id, and the token is read for each 
 
 test("a card is the run's while it is delegated to the token's own user and not finished", async () => {
   const card = (delegate, type, archivedAt = null) => createLinear({ token: () => "t", fetch: answer(200, { data: { viewer: { id: "vera" }, issue: { priority: 2, createdAt: "2026-01-01T00:00:00Z", archivedAt, delegate, state: { type } } } }) }).readCard("c");
-  assert.deepEqual(await card({ id: "vera" }, "started"), { delegated: true, closed: false, priority: 2, createdAt: "2026-01-01T00:00:00Z" });
+  assert.deepEqual(await card({ id: "vera" }, "started"), { delegated: true, closed: false, canceled: false, priority: 2, createdAt: "2026-01-01T00:00:00Z" });
   assert.equal((await card({ id: "someone" }, "started")).delegated, false);
   assert.equal((await card(null, "started")).delegated, false);
   assert.equal((await card({ id: "vera" }, "completed")).closed, true);
+  assert.deepEqual([(await card({ id: "vera" }, "completed")).canceled, (await card({ id: "vera" }, "canceled")).canceled], [false, true]);
   assert.equal((await card({ id: "vera" }, "started", "2026-01-02T00:00:00Z")).closed, true);
 });
 
@@ -39,6 +40,9 @@ test("each refusal says what the outbox may do about it", async () => {
   await assert.rejects(failing(answer(401, {})), { kind: "auth" });
   await assert.rejects(failing(answer(200, error("INPUT_ERROR"))), { kind: "permanent", message: "no" });
   await assert.rejects(failing(answer(502, {})), { kind: "transient" });
+  await assert.rejects(failing(answer(200, error("INTERNAL_SERVER_ERROR"))), { kind: "transient" });
+  await assert.rejects(failing(answer(200, {})), { kind: "transient" });
+  await assert.rejects(failing(async () => new Response('{"data": {"comm', { status: 200 })), { kind: "transient" });
   await assert.rejects(failing(async () => { throw new Error("socket hang up"); }), { kind: "transient" });
 });
 

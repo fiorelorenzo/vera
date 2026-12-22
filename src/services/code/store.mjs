@@ -2,7 +2,7 @@
 // and what is owed to the tracker live in the same file on purpose: a change that touches two of them is one rename, so no crash can leave a
 // card claimed with its activity lost, or queued and claimed at once. The service is the file's only writer, and a write is synchronous, so
 // two changes never interleave.
-import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeSync } from "node:fs";
+import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 const empty = () => ({ version: 1, cards: {}, outbox: [], sent: {}, failures: [], trackers: {}, runners: {} });
@@ -31,7 +31,8 @@ export function createStore(path) {
         const result = change(state);
         const fd = openSync(tmp, "w", 0o600);
         try {
-          writeSync(fd, `${JSON.stringify(state)}\n`);
+          // Writes it all or throws: a short write on a full disk must never be renamed over the state.
+          writeFileSync(fd, `${JSON.stringify(state)}\n`);
           fsyncSync(fd);
         } finally {
           closeSync(fd);

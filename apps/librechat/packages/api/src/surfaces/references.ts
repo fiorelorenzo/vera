@@ -19,6 +19,8 @@ export interface SurfaceSources {
   /** The held calls of the conversation waiting for the person. */
   pendingCalls: () => Promise<Array<{ id: string; args: unknown }>>;
   file: (fileId: string) => Promise<Record<string, unknown> | null>;
+  /** A file of the person's workspace, by `voice/path`. */
+  workspace: (path: string) => Promise<Record<string, unknown> | null>;
   artifact: (slug: string) => Promise<Record<string, unknown> | null>;
 }
 
@@ -145,6 +147,8 @@ export async function resolveSurfaceRefs(
         value = readPointer(held?.args, ref.path ?? '');
       } else if (ref.kind === 'file') {
         value = (await sources.file(ref.id)) ?? undefined;
+      } else if (ref.kind === 'workspace') {
+        value = (await sources.workspace(ref.id)) ?? undefined;
       } else {
         value = (await sources.artifact(ref.id)) ?? undefined;
       }

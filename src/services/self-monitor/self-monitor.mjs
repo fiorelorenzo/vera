@@ -191,8 +191,10 @@ export async function collectChecks({ tenant, where, ps, ingress, server, server
   const door = await ingress();
   results.push({ ...door, name: tenant.domain, group: "ingress" });
   // Vera Code's trackers and runners; with the feature off it has none, and what it had is forgotten.
-  ran.push("code");
-  for (const row of await code()) results.push({ ...row, group: "code" });
+  const rows = await code();
+  // A service that does not answer says nothing about its trackers and runners: they are kept as they were, not forgotten and then announced again.
+  if (!(rows.length === 1 && rows[0].status === "fail")) ran.push("code");
+  for (const row of rows) results.push({ ...row, group: "code" });
   if (serversDue) {
     ran.push("servers");
     for (const entry of probedServers(tenant)) results.push({ ...(await server(entry)), name: entry.name, group: "servers" });

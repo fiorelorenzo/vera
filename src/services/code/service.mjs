@@ -10,6 +10,8 @@ import { createStore } from "./store.mjs";
 
 const ARCHIVE_EVERY_MS = 3600_000;
 const TOKEN_CHECK_EVERY_MS = 2 * 60_000;
+/** How soon a tracker that did not answer is asked again: one lost packet is not news. */
+const RECHECK_MS = 30_000;
 
 /**
  * @param {{ stateDir: string, installations: { id: string, credential?: string, archiveDone?: { at: number, downTo: number } }[], trackers: Map<string, object>, projects?: object[], github?: (project: object) => object, questions?: object, strings?: object, artifactExists?: (id: string) => Promise<boolean>, now?: () => number, log?: (event: object) => void }} args
@@ -20,7 +22,7 @@ export function createCodeService({ stateDir, installations, trackers, projects 
   const tracker = (id) => trackers.get(id);
   const board = createBoard({ store, tracker, now, log });
   const outbox = createOutbox({ store, tracker, now, log });
-  const delivery = createDelivery({ store, board, projects, github, gate: createHandoffGate({ github, artifactExists }), questions, strings, now, log });
+  const delivery = createDelivery({ store, board, projects, github, gate: createHandoffGate({ github, artifactExists }), questions, strings, tracker, now, log });
   let archiveAt = 0;
   let checkAt = 0;
   /** What the last check of each installation's token said. */
@@ -30,13 +32,18 @@ export function createCodeService({ stateDir, installations, trackers, projects 
       try {
         await tracker(id).check();
         checked.delete(id);
+        // The token works again, so the writes it was refused for are sent without waiting.
+        if (store.state.trackers[id]?.problem === "auth") store.update((state) => delete state.trackers[id]);
       } catch (error) {
         // A spent budget passes on its own.
         if (error.kind === "rate-limited") checked.delete(id);
-        else checked.set(id, { problem: error.kind === "auth" ? "auth" : "unreachable", error: error.message });
+        else checked.set(id, { problem: error.kind === "auth" ? "auth" : "unreachable", error: error.message, times: (checked.get(id)?.times ?? 0) + 1 });
       }
     }
   }
+  /** Why the service cannot do its work, if it cannot: the last tick that threw, or a state file that does not take a write. */
+  let failing = null;
+  let unwritable = null;
 
   return {
     store,
@@ -46,33 +53,50 @@ export function createCodeService({ stateDir, installations, trackers, projects 
     status() {
       const at = now();
       return {
+        error: unwritable ?? failing,
         trackers: installations.map(({ id, credential }) => {
           const owed = store.state.trackers[id];
-          const problem = checked.get(id) ?? (owed?.problem === "auth" ? owed : null);
+          const seen = checked.get(id);
+          // A refused token is certain; a tracker that did not answer is reported when it did not answer twice.
+          const problem = (seen && (seen.problem === "auth" || seen.times > 1) ? seen : null) ?? (owed?.problem === "auth" ? owed : null);
           return { id, credential, ok: !problem, ...(problem ? { problem: problem.problem, error: problem.error } : {}) };
         }),
         runners: Object.entries(store.state.runners).map(([id, seenAt]) => ({ id, seenAt: new Date(seenAt).toISOString(), online: at - seenAt < RUNNER_OFFLINE_MS })),
       };
     },
     async tick() {
-      board.expire();
-      await delivery.advance();
-      if (now() >= checkAt) {
-        checkAt = now() + TOKEN_CHECK_EVERY_MS;
-        await checkTrackers();
-      }
-      if (now() >= archiveAt) {
-        archiveAt = now() + ARCHIVE_EVERY_MS;
-        for (const { id, archiveDone } of installations) {
-          if (!archiveDone) continue;
+      try {
+        // The checks come first, so that nothing that fails later stops them.
+        if (now() >= checkAt) {
           try {
-            await archiveClosed({ store, installation: id, tracker: tracker(id), ...archiveDone, now });
+            // Nothing may have changed for hours: a write of its own says the state can still be written.
+            store.update(() => {});
+            unwritable = null;
           } catch (error) {
-            log({ level: "warn", msg: "archive pass failed", installation: id, error: error.message });
+            unwritable = `its state cannot be written: ${error.message}`;
+          }
+          await checkTrackers();
+          checkAt = now() + ([...checked.values()].some((problem) => problem.problem === "unreachable") ? RECHECK_MS : TOKEN_CHECK_EVERY_MS);
+        }
+        board.expire();
+        await delivery.advance();
+        if (now() >= archiveAt) {
+          archiveAt = now() + ARCHIVE_EVERY_MS;
+          for (const { id, archiveDone } of installations) {
+            if (!archiveDone) continue;
+            try {
+              await archiveClosed({ store, installation: id, tracker: tracker(id), ...archiveDone, now });
+            } catch (error) {
+              log({ level: "warn", msg: "archive pass failed", installation: id, error: error.message });
+            }
           }
         }
+        await outbox.flush();
+        failing = null;
+      } catch (error) {
+        failing = `its work is failing: ${error.message}`;
+        throw error;
       }
-      await outbox.flush();
     },
   };
 }

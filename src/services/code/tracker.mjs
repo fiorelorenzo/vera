@@ -1,6 +1,6 @@
 // What the code service needs of a tracker, whichever it is (`linear.mjs` is the one there is):
 //
-//   readCard(id)        -> { delegated, closed, priority, createdAt }: the card as it is now.
+//   readCard(id)        -> { delegated, closed, canceled, priority, createdAt }: the card as it is now.
 //   write(entry)        applies one outbox entry (`comment`, `activity`, `state` or `archive`). A `comment` and an `activity` are created
 //                       under `entry.id`, so the same entry applied twice makes one object.
 //   exists(entry)       -> whether the object a `comment` or `activity` entry creates is already there.
