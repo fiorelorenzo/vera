@@ -30,6 +30,7 @@ export const badS3Destination = (value) => (parseS3Url(value) ? null : "a bucket
 /** Where the files of this tenant are kept when they are in a bucket (`storage.files.kind: s3`), else null: what a copy records it does not hold. */
 export function filesInBucket(tenant) {
   const files = tenant?.storage?.files;
+  if (files?.kind === "azure-blob") return { kind: "azure-blob", container: files.container ?? "files", ...(files.account ? { account: files.account } : {}) };
   if (files?.kind !== "s3") return null;
   return { kind: "s3", bucket: files.bucket, region: files.region, ...(files.endpoint ? { endpoint: files.endpoint } : {}), ...(files.forcePathStyle === true ? { forcePathStyle: true } : {}) };
 }

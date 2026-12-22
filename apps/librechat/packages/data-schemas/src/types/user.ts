@@ -87,6 +87,8 @@ export interface IUser extends Document {
     statefulCodeEnvironment?: StatefulCodeEnvironment;
     /** TENANT-ONLY: the person's model for work another voice hands to a voice. */
     delegatedModels?: Array<{ voice: string; model: string }>;
+    /** TENANT-ONLY: the sites whose pictures a card shows this person without a press. */
+    pictureSites?: string[];
   };
   favorites?: TUserFavorite[];
   /** Display order for the sidebar's Pinned section: favorite and pinned-chat

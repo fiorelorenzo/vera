@@ -40,6 +40,7 @@ const STRINGS = {
     health: {
       title: (persona) => `${persona} · installation check`,
       down: (what, reason) => `${what} is not working: ${reason}.`,
+      tools: (connector, detail) => `The tools of ${connector} changed: ${detail}. Look in Settings, Connectors.`,
       downMany: (count) => `${count} parts of the installation are not working:`,
       up: (what) => `${what} is working again.`,
       upMany: (count) => `${count} parts of the installation are working again:`,
@@ -264,6 +265,12 @@ const STRINGS = {
         stopped: "Stopped.",
         delivering: "The work on this card is already being delivered, so I cannot stop it from here.",
         reply: "I do not read replies here yet. If I asked you something, answer it in Vera.",
+        github: {
+          notDelegated: "Add the `vera` label to the issue and I will take it.",
+          noProject: "No project of mine works this repository, so I cannot work on this issue.",
+          unassigned: "The `vera` label is gone, so I stopped.",
+          edited: "The title or the description was changed by somebody who may not give me work, so I stopped. Add the `vera` label again to have me work it as it is now.",
+        },
       },
       merged: (url) => `Merged ${url}.`,
       leftToMerge: (url) => `${url} passed its checks. Merging is left to you.`,
@@ -307,6 +314,7 @@ const STRINGS = {
     health: {
       title: (persona) => `${persona} · controllo dell'installazione`,
       down: (what, reason) => `${what} non funziona: ${reason}.`,
+      tools: (connector, detail) => `Gli strumenti di ${connector} sono cambiati: ${detail}. Guarda in Impostazioni, Connettori.`,
       downMany: (count) => `${count} parti dell'installazione non funzionano:`,
       up: (what) => `${what} funziona di nuovo.`,
       upMany: (count) => `${count} parti dell'installazione funzionano di nuovo:`,
@@ -502,6 +510,12 @@ const STRINGS = {
         stopped: "Mi sono fermata.",
         delivering: "Il lavoro su questa scheda è già in consegna, quindi da qui non posso fermarlo.",
         reply: "Qui non leggo ancora le risposte. Se ti ho chiesto qualcosa, rispondi in Vera.",
+        github: {
+          notDelegated: "Aggiungi l'etichetta `vera` alla issue e la prendo in carico.",
+          noProject: "Nessun mio progetto lavora su questo repository, quindi non posso lavorare a questa issue.",
+          unassigned: "L'etichetta `vera` non c'è più, quindi mi sono fermata.",
+          edited: "Il titolo o la descrizione sono stati cambiati da chi non può affidarmi lavoro, quindi mi sono fermata. Rimetti l'etichetta `vera` per farmela lavorare com'è ora.",
+        },
       },
       merged: (url) => `Ho unito ${url}.`,
       leftToMerge: (url) => `${url} ha superato i controlli. L'unione resta a te.`,

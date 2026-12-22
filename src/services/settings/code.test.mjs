@@ -55,6 +55,7 @@ test("an agent setting a run would refuse, and a value that is not one, are refu
   t.after(s.cleanup);
   await refused(s.settings.change(EDITOR, set(["code", "agent"], { models: { roles: { default: "gpt" } } })), 422, /^Write the main model as provider\/model/);
   await refused(s.settings.change(EDITOR, set(["code", "projects", 0, "agent"], { limits: { maxCostUsd: -1 } })), 422, /^The most spent on one card has to be a number above zero\.$/);
+  await refused(s.settings.change(EDITOR, set(["code", "agent"], { models: { byCardType: { x: null }, roles: { default: "a/b" } } })), 422, /^"models\.byCardType\.x" has to hold settings by name/);
   await refused(s.settings.change(EDITOR, set(["code", "projects", 0, "delivery", "merge"], "sometimes")), 422, /not a valid configuration/);
 });
 

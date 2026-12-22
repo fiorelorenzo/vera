@@ -18,7 +18,7 @@ non-archived, with creation already failing. The number to watch is the unfilter
 
 **Manual archiving exists**, contrary to Linear's own documentation: `issueArchive(id:)`
 returns `success: true`, is reversible (`issueUnarchive`), and took a workspace from 275 to 201
-in one pass. Archived issues stay readable through `includeArchived`. It is the lever for a
+in one pass. Archived issues stay readable through `includeArchived` (`archiveMode: "all"` on the MCP server). It is the lever for a
 full free workspace, not a rewrite of the backlog.
 
 Auto-archiving works as documented, and it is why the count creeps:
@@ -38,4 +38,4 @@ Plan-gated features worth knowing before designing around one: pull-request revi
 Linear and the `Releases` feature are on a higher plan than free, so PRs are reviewed on the
 git host and a release is modelled as a project or milestone. Projects, milestones, cycles,
 initiatives, project status updates, the API and webhooks work on free. A fresh workspace has
-no templates; an empty `list_templates` means nobody created any, not that they are unavailable.
+no templates; an empty `ListIssueTemplates` means nobody created any, not that they are unavailable.

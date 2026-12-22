@@ -99,7 +99,9 @@ export function createFindings({ store, board, projects, installations, tracker,
   /** The source card's project, milestone and repo label, a type label by kind and the area's, from the labels the team already has. */
   function cardOf(finding, source) {
     const named = (name) => source.teamLabels.find((l) => l.name.toLowerCase() === name.toLowerCase());
-    const labels = [...source.labels.filter((l) => l.group?.toLowerCase() === "repo"), named(finding.kind), finding.area ? (named(`area:${finding.area}`) ?? named(finding.area)) : null];
+    // GitHub's own word for the two that are neither a bug nor a debt.
+    const kind = named(finding.kind) ?? (finding.kind === "feature" || finding.kind === "improvement" ? named("enhancement") : null);
+    const labels = [...source.labels.filter((l) => l.group?.toLowerCase() === "repo"), kind, finding.area ? (named(`area:${finding.area}`) ?? named(finding.area)) : null];
     return {
       id: idOf(finding.key),
       teamId: source.teamId,
@@ -120,11 +122,8 @@ export function createFindings({ store, board, projects, installations, tracker,
   }
 
 
-  const STEPS = {
-    /** An open card on the same thing gets a comment and a link instead of a second card. */
-    async new(key, finding) {
-      const to = tracker(finding.installation);
-      const source = await to.readSource(finding.card);
+  /** An open card on the same thing gets a comment and a link instead of a second card: true when there was one. */
+  async function seen(key, finding, to, source) {
       const [near] = (await to.searchIssues({ teamId: source.teamId, title: finding.title }))
         .filter((found) => found.id !== finding.card)
         .map((found) => ({ ...found, score: alike(found.title, finding.title) }))
@@ -136,8 +135,21 @@ export function createFindings({ store, board, projects, installations, tracker,
           { about: "relate", kind: "relate", other: near.id },
           comment("said", strings.findings.already(finding.title, near.identifier, near.url)),
         ]);
-        return;
+        return true;
       }
+      return false;
+  }
+
+  const STEPS = {
+    async new(key, finding) {
+      const to = tracker(finding.installation);
+      const source = await to.readSource(finding.card);
+      // Where anybody reads what is filed, a run's account of a flaw leaves only on the owner's yes, unless the project says `auto` for its kind.
+      if (source.public && projects.find(({ id }) => id === finding.project)?.findings?.[finding.kind] !== "auto") {
+        record(key, { status: "asking", mode: "ask", auto: false, why: "public" });
+        return true;
+      }
+      if (await seen(key, finding, to, source)) return;
       record(key, { status: finding.mode === "ask" ? "asking" : "filing" });
       return true;
     },
@@ -181,6 +193,8 @@ export function createFindings({ store, board, projects, installations, tracker,
       if (await full(finding)) return record(key, later(finding));
       const to = tracker(finding.installation);
       const source = await to.readSource(finding.card);
+      // Asked before the search, which would have published it: the search comes now.
+      if (finding.why === "public" && (await seen(key, finding, to, source))) return;
       const { id, identifier, url } = await to.createIssue(cardOf(finding, source));
       record(key, { status: "filed", identifier, url }, [{ about: "relate", kind: "relate", other: id }, comment("said", strings.findings.filed(finding.title, identifier, url))]);
       // A card the person was asked about needs no telling.

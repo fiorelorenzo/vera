@@ -49,7 +49,7 @@ export function validateManifest(manifest) {
     throw new ManifestError(manifest.format > FORMAT ? `this backup has format ${manifest.format}; this version reads format ${FORMAT}: update the product first` : `this backup has format ${manifest.format}, which this version no longer reads`);
   }
   if (!ID.test(String(manifest.tenantId))) throw new ManifestError("the manifest names no valid tenant id");
-  if (manifest.storage !== undefined && (manifest.storage?.kind !== "s3" || typeof manifest.storage.bucket !== "string" || typeof manifest.storage.region !== "string")) throw new ManifestError("the manifest names a file storage this version does not know");
+  if (manifest.storage !== undefined && !(manifest.storage?.kind === "s3" && typeof manifest.storage.bucket === "string" && typeof manifest.storage.region === "string") && !(manifest.storage?.kind === "azure-blob" && typeof manifest.storage.container === "string")) throw new ManifestError("the manifest names a file storage this version does not know");
   if (!Array.isArray(manifest.entries) || manifest.entries.length === 0) throw new ManifestError("the manifest lists no entries");
   const seen = new Set();
   for (const entry of manifest.entries) {

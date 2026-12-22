@@ -153,6 +153,8 @@ services:
       - NODE_OPTIONS=--max-old-space-size=1280
     volumes:
       - ${VERA_STATE}/librechat.yaml:/app/librechat.yaml:ro
+      # The connector tools nobody has looked at, which ask: written by the sync and the self check, read per call (docs/write-approval-gate.md).
+      - ${VERA_STATE}/tool-watch:/app/tool-watch:ro
       - ${VERA_DATA:?set by veractl render}/images:/app/client/public/images
       - ${VERA_DATA:?set by veractl render}/uploads:/app/uploads
       - ${VERA_DATA:?set by veractl render}/logs:/app/api/logs
@@ -1214,6 +1216,7 @@ services:
       - *push-mount
       - *vapid-mount
       - ${VERA_STATE:-/nonexistent}/self-monitor:/run/vera/self-monitor
+      - ${VERA_STATE:-/nonexistent}/tool-watch:/run/vera/tool-watch
       - docker-guard-monitor-socket:/run/docker-guard:ro
 
   # The Settings area's apply path: it renders, syncs and recreates the project when an admin

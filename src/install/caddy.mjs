@@ -12,6 +12,7 @@
 // certificate. It answers only the listed proxies (and this machine's own checks), and takes the client's address from them alone.
 //
 // Pure: it returns the Caddyfile text. `render.mjs` writes it; nothing here talks to Caddy or ACME.
+import { GITHUB_WEBHOOK_PATH } from "../services/code/github-intake.mjs";
 import { WEBHOOK_PATH } from "../services/code/linear-intake.mjs";
 
 // The authorization server's own fixed routes (docs/servers/gws.md; the same list `site.conf.tmpl` carries).
@@ -20,8 +21,12 @@ const GWS_PATHS = ["/.well-known/oauth-authorization-server", "/.well-known/oaut
 const HEAD = "127.0.0.1:3080";
 const GWS = "127.0.0.1:8780";
 
-/** The path and loopback port of Vera Code's webhook, or null when no tracker sends one. */
-export const codeWebhook = ({ features, code }) => (features?.code && code?.installations?.length ? { path: WEBHOOK_PATH, port: code.port } : null);
+/** The paths and loopback port of Vera Code's webhooks, one per kind of tracker installed, or null when none sends one. */
+export function codeWebhook({ features, code }) {
+  if (!features?.code || !code?.installations?.length) return null;
+  const paths = new Set(code.installations.map(({ tracker }) => (tracker === "github" ? GITHUB_WEBHOOK_PATH : WEBHOOK_PATH)));
+  return { paths: [...paths], port: code.port };
+}
 
 /**
  * @param {{ domain: string, deploy?: { ingress?: { kind: string, email?: string } }, servers?: { auth?: { kind?: string } }[], features?: { code?: boolean }, code?: { port: number, installations: object[] } }} tenant
@@ -91,22 +96,20 @@ export function renderCaddyfile(tenant) {
           "",
         ]
       : []),
-    ...(webhook
-      ? [
-          "\t# Vera Code's webhook, which its tracker signs: a POST of this one path reaches the code service, and a small one.",
-          `\thandle ${webhook.path} {`,
+    ...(webhook?.paths ?? []).flatMap((path) => [
+      "\t# Vera Code's webhook, which its tracker signs: a POST of this one path reaches the code service, and a small one.",
+      `\thandle ${path} {`,
           "\t\t@other not method POST",
           "\t\trespond @other 405",
           "\t\trequest_body {",
           "\t\t\tmax_size 1MB",
           "\t\t}",
           // The matcher reads the path tidied up, and the address is forwarded as written: the service gets this path and no other.
-          `\t\trewrite * ${webhook.path}`,
+          `\t\trewrite * ${path}`,
           `\t\treverse_proxy 127.0.0.1:${webhook.port}`,
           "\t}",
           "",
-        ]
-      : []),
+    ]),
     "\thandle {",
     ...proxyHead("\t\t"),
     "\t}",

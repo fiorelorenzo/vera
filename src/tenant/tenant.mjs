@@ -1267,15 +1267,16 @@ const codeId = () => z.string().regex(CODE_ID, "an id is lowercase letters, digi
 const CodeInstallationSchema = z
   .object({
     id: codeId(),
-    // The tracker this installation of the Vera agent is in. Linear is the one there is an adapter for.
-    tracker: z.literal("linear"),
-    // Vera's own OAuth app in that workspace (`actor=app`), each the name of an entry in `credentials`: its client id and secret, and the signing
-    // secret of its webhook. Only the code service is given them.
-    app: z.object({ clientId: nonEmpty(), clientSecret: nonEmpty(), webhookSecret: nonEmpty() }).strict(),
-    // Who may start work by delegating a card, by the address of their tracker account; `person` is who they are in Vera when that address differs.
-    // Unset: the installation's owner alone.
+    // The tracker this installation of the Vera agent is in.
+    tracker: z.enum(["linear", "github"]),
+    // Vera's app in that tracker. Each name is an entry of `credentials` and only the code service is given them: for Linear the OAuth app
+    // (`actor=app`) with its client id and secret, for GitHub a GitHub App with its id (not a credential) and private key; both with the
+    // signing secret of its webhook.
+    app: z.object({ clientId: nonEmpty().optional(), clientSecret: nonEmpty().optional(), appId: z.union([nonEmpty(), z.number().int().positive()]).optional(), privateKey: nonEmpty().optional(), webhookSecret: nonEmpty() }).strict(),
+    // Who may start work, by the address of their tracker account, or on GitHub by their login; `person` is who they are in Vera when it differs.
+    // Unset, on Linear: the installation's owner alone.
     delegators: z
-      .array(z.object({ email: emailAddress("a delegator's email must be an email address"), person: emailAddress("a delegator's person must be an email address").optional() }).strict())
+      .array(z.object({ email: emailAddress("a delegator's email must be an email address").optional(), login: nonEmpty().optional(), person: emailAddress("a delegator's person must be an email address").optional() }).strict())
       .default([]),
     // Near the plan's cap on unarchived cards: at `at` of them, archive the oldest finished ones down to `downTo`. Unset, nothing is archived.
     archiveDone: z
@@ -1284,7 +1285,21 @@ const CodeInstallationSchema = z
       .refine((a) => a.downTo < a.at, { message: "downTo must be less than at", path: ["downTo"] })
       .optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((installation, ctx) => {
+    const github = installation.tracker === "github";
+    const wanted = github ? ["appId", "privateKey"] : ["clientId", "clientSecret"];
+    const other = github ? ["clientId", "clientSecret"] : ["appId", "privateKey"];
+    for (const key of wanted) if (installation.app[key] === undefined) ctx.addIssue({ code: "custom", path: ["app", key], message: `a ${installation.tracker} installation needs app.${key}` });
+    for (const key of other) if (installation.app[key] !== undefined) ctx.addIssue({ code: "custom", path: ["app", key], message: `app.${key} is not part of a ${installation.tracker} installation` });
+    installation.delegators.forEach((delegator, i) => {
+      if (github ? !delegator.login || !delegator.person : !delegator.email) ctx.addIssue({ code: "custom", path: ["delegators", i], message: github ? "a GitHub delegator has a login and a person (their address in Vera)" : "a delegator has the email of their tracker account" });
+    });
+    if (github && installation.archiveDone) ctx.addIssue({ code: "custom", path: ["archiveDone"], message: "GitHub has no cap on cards, so nothing is archived" });
+  });
+
+/** The names of `credentials` an installation's app points at: every value but the App's id. */
+export const appCredentials = (app) => Object.entries(app).filter(([key]) => key !== "appId").map(([, ref]) => ref);
 // What the service does with a card whose handoff passed. Full automation up to the preview is the default; production is asked.
 const deliveryMode = z.enum(["auto", "ask", "never"]);
 const step = (triggers, mode) =>
@@ -2058,13 +2073,16 @@ export const S3_BUCKET_NAME = /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/;
 const FILE_TYPES = ["image", "document", "skills"];
 const FilesStorageSchema = z
   .object({
-    kind: z.enum(["local", "s3"]).default("local").describe("`local`: the files stay on the host. `s3`: they go to the bucket below."),
+    kind: z.enum(["local", "s3", "azure-blob"]).default("local").describe("`local`: the files stay on the host. `s3`: they go to the bucket below. `azure-blob`: to a private container of an Azure storage account."),
+    account: z.string().regex(/^[a-z0-9]{3,24}$/, "a storage account name is 3 to 24 lowercase letters and digits").optional().describe("Azure: the storage account, reached with the machine's Managed Identity."),
+    container: z.string().regex(/^[a-z0-9](?:[a-z0-9]|-(?!-)){1,61}[a-z0-9]$/, "a container name is 3 to 63 lowercase letters, digits and single hyphens").optional().describe("Azure: the container, `files` unless set. It is private."),
+    connectionString: nonEmpty().optional().describe("Azure: the name, in `credentials`, of a connection string, instead of Managed Identity."),
     bucket: z.string().regex(S3_BUCKET_NAME, "a bucket name is 3 to 63 lowercase letters, digits, dots and hyphens").optional(),
     region: z.string().regex(/^[a-z]{2,}(?:-[a-z0-9]+)+$/, "a region such as eu-central-1").optional(),
     endpoint: z.string().trim().optional().describe("Another S3-compatible store's address (an origin: https://<host>[:port]). Unset: AWS."),
     forcePathStyle: z.boolean().optional().describe("Address the bucket by path and not by host name, which MinIO and most compatible stores need."),
     urlExpirySeconds: z.number().int().min(300).max(604800).default(600).describe("How long a signed link to a file lives, in seconds. The head signs a new one each time a chat is read, so it is short by default: a link is a bearer URL and outlives whatever is revoked while it lives."),
-    types: keyedRecord(FILE_TYPES, z.enum(["local", "s3"])).optional().describe("A kind of file that stays on the host (or goes to the bucket) whatever `kind` says."),
+    types: keyedRecord(FILE_TYPES, z.enum(["local", "s3", "azure-blob"])).optional().describe("A kind of file that stays on the host (or goes to the bucket) whatever `kind` says."),
     credentials: z
       .object({ accessKeyId: nonEmpty(), secretAccessKey: nonEmpty() })
       .strict()
@@ -2073,10 +2091,18 @@ const FilesStorageSchema = z
   })
   .strict()
   .superRefine((files, ctx) => {
-    if (files.kind === "local") {
-      for (const key of ["bucket", "region", "endpoint", "forcePathStyle", "types", "credentials"]) {
-        if (files[key] !== undefined) ctx.addIssue({ code: "custom", path: [key], message: `storage.files.${key} only means something with kind: s3` });
-      }
+    const S3_KEYS = ["bucket", "region", "endpoint", "forcePathStyle", "credentials"];
+    const AZURE_KEYS = ["account", "container", "connectionString"];
+    const refused = files.kind === "local" ? [...S3_KEYS, ...AZURE_KEYS, "types"] : files.kind === "s3" ? AZURE_KEYS : S3_KEYS;
+    for (const key of refused) {
+      if (files[key] !== undefined) ctx.addIssue({ code: "custom", path: [key], message: `storage.files.${key} does not go with kind: ${files.kind}` });
+    }
+    for (const [type, kind] of Object.entries(files.types ?? {})) {
+      if (kind !== "local" && kind !== files.kind) ctx.addIssue({ code: "custom", path: ["types", type], message: `storage.files.types.${type} is local or ${files.kind}, the one store this installation has` });
+    }
+    if (files.kind === "local") return;
+    if (files.kind === "azure-blob") {
+      if (files.account === undefined && files.connectionString === undefined) ctx.addIssue({ code: "custom", path: ["account"], message: "storage.files with kind: azure-blob needs account (reached with Managed Identity) or connectionString" });
       return;
     }
     for (const key of ["bucket", "region"]) {
@@ -2136,6 +2162,7 @@ const SettingsSchema = z
 
 // The container browsers' block shape and cross-field rules live with the code that reads them.
 import { ContainerBrowserSchema, checkContainerBrowser } from "../browsers/config.mjs";
+import { followCatalogReads } from "./catalog-reads.mjs";
 
 // The language of the head. `default` is what a person with no choice of their own
 // (no cookie, no stored setting) is shown, before the browser's language: the render writes it
@@ -2326,6 +2353,7 @@ export const TenantSchema = z
     // The bucket user's key is two names in `credentials` (what the loader already requires of every credential: a name, never a value). A tenant with a
     // bedrock provider keeps every static AWS key out of the head's environment (`doctor`'s `aws-static-key` row), so it reaches the bucket with the instance role.
     const filesStorage = tenant.storage?.files;
+    if (filesStorage?.connectionString !== undefined && !credentialRefs.has(filesStorage.connectionString)) ctx.addIssue({ code: "custom", path: ["storage", "files", "connectionString"], message: `storage.files.connectionString names "${filesStorage.connectionString}", which is not in credentials` });
     if (filesStorage?.credentials !== undefined) {
       for (const field of ["accessKeyId", "secretAccessKey"]) {
         const name = filesStorage.credentials[field];
@@ -2690,6 +2718,7 @@ export const TenantSchema = z
         if (ids.has(installation.id)) ctx.addIssue({ code: "custom", path: ["code", "installations", index, "id"], message: `two installations are both "${installation.id}"` });
         ids.add(installation.id);
         for (const [field, ref] of Object.entries(installation.app)) {
+          if (field === "appId") continue;
           if (!credentialRefs.has(ref)) ctx.addIssue({ code: "custom", path: ["code", "installations", index, "app", field], message: `installation "${installation.id}" names the credential "${ref}", which \`credentials\` does not have` });
         }
       });
@@ -2704,8 +2733,16 @@ export const TenantSchema = z
         if (projects.has(project.id)) ctx.addIssue({ code: "custom", path: at("id"), message: `two projects are both "${project.id}"` });
         projects.add(project.id);
         if (!ids.has(project.installation)) ctx.addIssue({ code: "custom", path: at("installation"), message: `project "${project.id}" names the installation "${project.installation}", which \`code.installations\` does not have` });
+        // An issue of GitHub says its repository and no team, so there a repository has one project.
+        const github = tenant.code.installations.find(({ id }) => id === project.installation)?.tracker === "github";
+        if (github && project.team) ctx.addIssue({ code: "custom", path: at("team"), message: `project "${project.id}" names a team, which GitHub has not: its repositories say which issues are its own` });
+        const taken = github ? project.repos.map(({ repo }) => repo.toLowerCase()) : [];
+        for (const repo of taken) {
+          if (teams.has(`${project.installation}:${repo}`)) ctx.addIssue({ code: "custom", path: at("repos"), message: `two projects of "${project.installation}" work ${repo}: an issue must have one project` });
+          teams.add(`${project.installation}:${repo}`);
+        }
         const team = `${project.installation}/${project.team ?? ""}`;
-        if (teams.has(team)) ctx.addIssue({ code: "custom", path: at("team"), message: `two projects of "${project.installation}" take the cards of ${project.team ? `the team "${project.team}"` : "every other team"}: a card must have one project` });
+        if (!github && teams.has(team)) ctx.addIssue({ code: "custom", path: at("team"), message: `two projects of "${project.installation}" take the cards of ${project.team ? `the team "${project.team}"` : "every other team"}: a card must have one project` });
         teams.add(team);
         if (project.proofs.ui && !tenant.features.artifacts) ctx.addIssue({ code: "custom", path: at("proofs"), message: `project "${project.id}" asks for screenshots, which are artifacts: turn on features.artifacts` });
         if (githubApp && fileOf(project.credential) === fileOf(githubApp.privateKey)) ctx.addIssue({ code: "custom", path: at("credential"), message: `project "${project.id}" delivers with the credential its runs push with: give the delivery one an identity of its own` });
@@ -2838,5 +2875,6 @@ export function parseTenantText(raw, label = "tenant.yaml", { retired = RETIRED_
     throw Object.assign(new Error(messages.join("\n")), { issues: issues.map((issue) => ({ path: issue.path, message: issue.message })) });
   }
 
-  return applyModelDefaults(result.data);
+  const tenant = applyModelDefaults(result.data);
+  return { ...tenant, servers: tenant.servers.map(followCatalogReads) };
 }

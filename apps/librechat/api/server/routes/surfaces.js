@@ -9,6 +9,8 @@ const { readRefs } = require('librechat-data-provider');
 const {
   createPersonLimit,
   createPictureRule,
+  createPictureSiteHandlers,
+  pictureSitesOf,
   createDriveReader,
   DRIVE_EXTRA_CALLS,
   fetchSurfaceImage,
@@ -35,6 +37,7 @@ const DRIVE_TIMEOUT_MS = 15_000;
 const loadsByItself = createPictureRule();
 const readDrive = createDriveReader();
 const takePlace = createPersonLimit();
+const sites = createPictureSiteHandlers(db);
 
 /** The hosts an operator listed for a server; a server a person added themselves lists none. */
 async function imageHostsOf(server, userId) {
@@ -182,8 +185,9 @@ router.post('/resolve', requireJwtAuth, async (req, res) => {
 });
 
 /**
- * A remote picture. One bound to the result of a connector that lists its host is fetched as the page asks; any other only when the
- * person pressed for it (`asked`), so nothing a model or a page wrote is called without a person's click.
+ * A remote picture. One bound to the result of a connector that lists its host, or from a site the person keeps always shown, is
+ * fetched as the page asks; any other only when the person pressed for it (`asked`), so nothing a model or a page wrote is called
+ * without a person's click or standing choice.
  */
 router.get('/image', requireJwtAuth, async (req, res) => {
   const { conversationId, url, call, asked } = req.query;
@@ -216,10 +220,11 @@ router.get('/image', requireJwtAuth, async (req, res) => {
               imageHosts: (server) => imageHostsOf(server, req.user.id),
             })
           : null;
-      if (hosts == null) {
+      const allowed = hosts ?? (await pictureSitesOf(db.getUserById, req.user.id));
+      if (!hostListed(url, allowed)) {
         return askFirst();
       }
-      how = { mayFollow: (next) => hostListed(next, hosts) };
+      how = { mayFollow: (next) => hostListed(next, allowed) };
     }
     const image = await fetchSurfaceImage(url, how);
     if (image == null) {
@@ -243,5 +248,9 @@ router.get('/image', requireJwtAuth, async (req, res) => {
     release();
   }
 });
+
+router.get('/sites', requireJwtAuth, sites.list);
+router.put('/sites', requireJwtAuth, sites.add);
+router.delete('/sites/:site', requireJwtAuth, sites.remove);
 
 module.exports = router;

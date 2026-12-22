@@ -82,6 +82,14 @@ it('lists the Linear projects to link, past the first page', async () => {
   expect(await listLinearProjects(new Set(['ListProjects']), call)).toHaveLength(60);
 });
 
+it('reads the answers Atlassian wraps in `data`', async () => {
+  const call: TrackerCall = async (tool) =>
+    tool === 'getAccessibleAtlassianResources'
+      ? json({ data: { resources: [{ cloudId: 'c1', url: 'https://one.atlassian.net' }] } })
+      : json({ data: { isLast: true, issues: [{ key: 'SHOP-1', fields: { summary: 'Fix' } }] } });
+  expect(await findJiraProject('SHOP', call)).toMatchObject({ id: 'SHOP', site: 'c1' });
+});
+
 it('finds a Jira project on the site that has it and asks only for what is not done', async () => {
   const asked: string[] = [];
   const call: TrackerCall = async (tool, args) => {

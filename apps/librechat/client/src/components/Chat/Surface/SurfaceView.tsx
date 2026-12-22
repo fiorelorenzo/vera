@@ -10,6 +10,7 @@ import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   Constants,
+  PRESENT_SEND_ID,
   dataService,
   errorMessage,
   inputKey,
@@ -41,6 +42,9 @@ import { SurfaceContext } from './context';
 import { useLocalize } from '~/hooks';
 import { ChatContext } from '~/Providers/ChatContext';
 import { InlineMark } from '~/components/Loading';
+import { useChangePictureSite, usePictureSites } from './sites';
+import LinkedText from './addresses';
+import { sendCaptionKey } from './send';
 import { Node } from './Node';
 import { accessibleLabel } from './layout';
 import { logger } from '~/utils';
@@ -145,7 +149,7 @@ function SurfaceCard(props: CardProps): ReactNode {
       className="text-text-primary text-sm [overflow-wrap:anywhere] whitespace-pre-wrap"
       data-testid="surface-fallback"
     >
-      {read.fallback}
+      <LinkedText text={read.fallback} />
     </p>
   );
   return (
@@ -189,6 +193,44 @@ function SurfaceCard(props: CardProps): ReactNode {
       )}
       {props.footer}
     </CardFrame>
+  );
+}
+
+/** Under a card whose pictures the person asked to see: keep a site always shown, from the same place. */
+function KeepSites({ sites }: { sites: string[] }): ReactNode {
+  const localize = useLocalize();
+  const { data } = usePictureSites();
+  const change = useChangePictureSite();
+  if (data == null) {
+    return null;
+  }
+  return (
+    <ul className="text-text-secondary mt-2 flex flex-col gap-1 text-xs">
+      {sites.map((site) => (
+        <li key={site} className="flex min-w-0 flex-wrap items-center gap-x-2">
+          <span className="min-w-0 [overflow-wrap:anywhere]">
+            {data.sites.includes(site)
+              ? localize('com_ui_surface_site_kept', { 0: site })
+              : localize('com_ui_surface_site_shown', { 0: site })}
+          </span>
+          {!data.sites.includes(site) && (
+            <button
+              type="button"
+              className="text-text-primary focus-visible:ring-ring-primary min-h-8 rounded-sm underline underline-offset-2 focus-visible:ring-2 focus-visible:outline-none"
+              disabled={change.isLoading}
+              onClick={() => change.mutate({ site, keep: true })}
+            >
+              {localize('com_ui_surface_keep_site')}
+            </button>
+          )}
+        </li>
+      ))}
+      {change.isError && (
+        <li role="alert" className="text-text-primary">
+          {localize('com_ui_surface_site_failed')}
+        </li>
+      )}
+    </ul>
   );
 }
 
@@ -248,9 +290,12 @@ function SurfaceBody({
   pictures,
 }: CardProps & { surface: SurfaceState; initialData: unknown }): ReactNode {
   const navigate = useNavigate();
+  const localize = useLocalize();
   const idPrefix = useId();
   const [data, setData] = useState<unknown>(initialData);
   const [local, setLocal] = useState<Record<string, InputValue>>({});
+  const [shownSites, setShownSites] = useState<ReadonlySet<string>>(() => new Set());
+  const showSite = (host: string) => setShownSites((held) => new Set(held).add(host));
 
   const openTarget = (action: PressedAction) => resolveOpenTarget(action.context.url);
   const pressable = (component: SurfaceComponent, scope: string): boolean => {
@@ -282,8 +327,10 @@ function SurfaceBody({
     onPress?.({
       componentId: inputKey(component.id, scope),
       label:
-        visibleText(surface, String(component.child), data, scope) ||
-        (accessibleLabel(component, data, scope) ?? ''),
+        component.id === PRESENT_SEND_ID
+          ? localize(sendCaptionKey(surface))
+          : visibleText(surface, String(component.child), data, scope) ||
+            (accessibleLabel(component, data, scope) ?? ''),
       action,
       values: surfaceValues(surface, data, local),
     });
@@ -312,6 +359,8 @@ function SurfaceBody({
     conversationId,
     pictures,
     idPrefix,
+    shownSites,
+    showSite,
     locked,
     busy,
     pressedKey,
@@ -328,6 +377,7 @@ function SurfaceBody({
       <div className="min-w-0">
         <Node id={start} scope="" />
       </div>
+      {shownSites.size > 0 && <KeepSites sites={[...shownSites]} />}
       {writesCalls && <Calls surface={surface} data={data} callId={blockId} />}
     </SurfaceContext.Provider>
   );

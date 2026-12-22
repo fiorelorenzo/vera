@@ -16,6 +16,8 @@ import type {
 import type { ToolPolicyConfig } from '@librechat/agents';
 import type { MCPToolAlias } from '~/tools/classification';
 import { hasAskCallRules, hasReadCallRules, withCallRuleAllows } from './readCalls';
+import { globToRegex, matchesToolWords, toolWords } from './toolWords';
+import { toolWatchAsks } from './watch';
 
 /**
  * Layered sources that combine into the effective tool-approval policy for a turn.
@@ -137,6 +139,7 @@ export function isToolApprovalPauseCapable(
         hasProgrammaticHooks ||
         hasReadCallRules(enabledPolicy, name) ||
         hasAskCallRules(enabledPolicy, name) ||
+        toolWatchAsks(enabledPolicy, name) ||
         matchesToolApprovalPatterns(enabledPolicy.ask, name)
       ) {
         return true;
@@ -169,17 +172,13 @@ const UNSUPPORTED_SERVER_CHARS = /[^a-zA-Z0-9_.-]/g;
 
 interface MCPToolApprovalPattern {
   tool: RegExp;
+  /** The tool glob by its words, for entries that ask or refuse. */
+  words?: RegExp;
   server: RegExp;
   /** The one runtime key a glob-free entry names. */
   key?: string;
   /** The server glob has optional edge underscores, so it may not grant. */
   widened?: boolean;
-}
-
-/** Anchored-glob matcher mirroring the SDK's `createToolPolicyHook` semantics exactly. */
-function globToRegex(pattern: string): RegExp {
-  const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp('^' + escaped.replace(/\*/g, '.*') + '$');
 }
 
 /**
@@ -220,11 +219,12 @@ function parseMCPToolApprovalPattern(pattern: string): MCPToolApprovalPattern | 
   const tool = rest.slice(separator + 1);
   if (server.includes('*')) {
     const { regex, widened } = serverGlobToRegex(server);
-    return { tool: globToRegex(tool), server: regex, widened };
+    return { tool: globToRegex(tool), words: globToRegex(toolWords(tool)), server: regex, widened };
   }
   const serverKey = normalizeServerName(server);
   return {
     tool: globToRegex(tool),
+    words: globToRegex(toolWords(tool)),
     server: globToRegex(serverKey),
     ...(tool.includes('*') ? {} : { key: `${tool}${Constants.mcp_delimiter}${serverKey}` }),
   };
@@ -237,14 +237,16 @@ function parseMCPToolApprovalPattern(pattern: string): MCPToolApprovalPattern | 
  * `_mcp_` delimiters is otherwise ambiguous without the server registry (the tool or the
  * server name may contain the delimiter), so a globbed `grant` (an `allow` entry) never
  * matches it, while `ask` and `deny` entries match at any delimiter and so err toward
- * review or refusal. A server glob with optional edge underscores never grants either.
+ * review or refusal. A server glob with optional edge underscores never grants either. An
+ * entry that asks or refuses also matches its tool by its words (`toolWords.ts`), so a tool
+ * renamed in case or separator stays covered.
  */
 function matchesToolApprovalPattern(pattern: string, toolName: string, grant: boolean): boolean {
   const mcp = parseMCPToolApprovalPattern(pattern);
   if (!mcp) {
-    return globToRegex(pattern).test(toolName);
+    return globToRegex(pattern).test(toolName) || (!grant && matchesToolWords(pattern, toolName));
   }
-  if (mcp.key != null) {
+  if (mcp.key != null && (grant || mcp.key === toolName)) {
     return mcp.key === toolName;
   }
   const delimiter = Constants.mcp_delimiter;
@@ -258,7 +260,8 @@ function matchesToolApprovalPattern(pattern: string, toolName: string, grant: bo
     }
     const tool = toolName.slice(0, index);
     const server = toolName.slice(index + delimiter.length);
-    if (mcp.tool.test(tool) && mcp.server.test(server)) {
+    const words = !grant && mcp.words?.test(toolWords(tool)) === true;
+    if ((mcp.tool.test(tool) || words) && mcp.server.test(server)) {
       return true;
     }
   }
@@ -278,7 +281,8 @@ export function matchesToolApprovalPatterns(
  * The SDK globs every entry against the whole tool name, which cannot express a server
  * boundary. For one concrete call, each `mcp:` entry becomes that tool's literal name when
  * it matches and is dropped when it does not, so the SDK decides exactly as the local
- * matchers predict.
+ * matchers predict. An entry that asks or refuses by the words of the name alone, which the
+ * SDK cannot see either, adds the literal name beside the entries.
  */
 function resolveToolApprovalPatterns(
   patterns: string[] | undefined,
@@ -286,12 +290,19 @@ function resolveToolApprovalPatterns(
   grant: boolean,
 ): string[] | undefined {
   if (!patterns?.some((pattern) => parseMCPToolApprovalPattern(pattern) != null)) {
-    return patterns;
+    const byWords =
+      !grant &&
+      patterns?.some((pattern) => matchesToolWords(pattern, toolName)) === true &&
+      !patterns.some((pattern) => globToRegex(pattern).test(toolName));
+    return byWords ? [...patterns, toolName] : patterns;
   }
   const resolved: string[] = [];
   for (const pattern of patterns) {
     if (parseMCPToolApprovalPattern(pattern) == null) {
       resolved.push(pattern);
+      if (!grant && matchesToolWords(pattern, toolName)) {
+        resolved.push(toolName);
+      }
     } else if (matchesToolApprovalPattern(pattern, toolName, grant)) {
       resolved.push(toolName);
     }

@@ -1,7 +1,8 @@
 /**
  * TENANT-ONLY. A picture of a surface. The browser loads no remote address a surface names: an `https` picture is asked from the head,
- * which fetches by itself only one bound to the result of a connector that lists its host; any other shows its text alternative and a
- * button to fetch it, so no address is called without a person's press. An artifact's thumbnail is read with the person's session,
+ * which fetches by itself only one bound to the result of a connector that lists its host, or from a site the person keeps always
+ * shown; any other shows its text alternative and a button to fetch it, so no address is called without a person's press or standing
+ * choice. One press shows every picture of that site in the card. An artifact's thumbnail is read with the person's session,
  * and one of the person's own files comes from the head's own path. Outside a conversation there is nobody to ask.
  */
 import { useContext, useEffect, useState } from 'react';
@@ -15,6 +16,7 @@ import {
   resolveText,
 } from 'librechat-data-provider';
 import { InertContext, useSurface } from './context';
+import { usePictureSites } from './sites';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 
@@ -92,6 +94,14 @@ function Thumbnail({ url, alt, className }: { url: string; alt: string; classNam
   return src == null ? loading(className) : <Picture src={src} alt={alt} className={className} />;
 }
 
+function hostOf(url: string): string | null {
+  try {
+    return new URL(url).hostname || null;
+  } catch {
+    return null;
+  }
+}
+
 function Remote({
   conversationId,
   url,
@@ -108,31 +118,36 @@ function Remote({
 }): ReactNode {
   const localize = useLocalize();
   const inert = useContext(InertContext);
-  const [asked, setAsked] = useState(false);
+  const { shownSites, showSite } = useSurface();
+  const sites = usePictureSites();
+  const host = hostOf(url);
+  const asked = host != null && shownSites.has(host);
+  const kept = host != null && (sites.data?.sites.includes(host) ?? false);
   const { data, error } = useQuery({
-    queryKey: ['surfaceImage', conversationId, url, call ?? '', asked],
+    queryKey: ['surfaceImage', conversationId, url, call ?? '', asked, kept],
     queryFn: () => dataService.getSurfaceImage(conversationId, url, { call, asked }),
-    enabled: asked || call != null,
+    enabled: asked || kept || call != null,
     retry: (count, failure) => statusOf(failure) === 429 && count < 3,
     retryDelay: 5_000,
     staleTime: Infinity,
     refetchOnWindowFocus: false,
   });
   const src = useObjectUrl(data);
-  if (!asked && (call == null || statusOf(error) === 409)) {
-    let host: string;
-    try {
-      host = new URL(url).host;
-    } catch {
-      return null;
-    }
+  if (host == null) {
+    return null;
+  }
+  /** Whether this site is kept is not known yet: no button that would vanish a moment later. */
+  if (!asked && call == null && sites.isInitialLoading) {
+    return loading(className);
+  }
+  if (!asked && ((call == null && !kept) || statusOf(error) === 409)) {
     return (
       <AltText alt={alt} className={cn(className, 'h-auto min-h-12 w-32 max-w-full')}>
         {!inert && (
           <button
             type="button"
             className="text-text-primary focus-visible:ring-ring-primary max-w-full rounded-sm text-xs [overflow-wrap:anywhere] underline underline-offset-2 focus-visible:ring-2 focus-visible:outline-none"
-            onClick={() => setAsked(true)}
+            onClick={() => showSite(host)}
           >
             {localize('com_ui_surface_show_picture', { 0: host })}
           </button>

@@ -310,3 +310,28 @@ test("a PostgreSQL entry's server is a valid tenant on its own and an HTTP entry
   }
   assert.equal(mine.match(database()), null, "a catalog of other entries does not recognise it");
 });
+
+test("Linear: a connector added when the entry listed the former reads is still the entry's, and reads the renamed tools without a card", () => {
+  const entry = shipped.get("linear");
+  const added = shipped.serverFor(entry, {});
+  assert.equal(shipped.match(added), "linear");
+  const before = { ...added, readTools: [...entry.formerReadTools[0]] };
+  assert.equal(shipped.match(before), "linear");
+  const raw = parseYaml(readFileSync(FIXTURE, "utf8"));
+  raw.servers.push(before);
+  raw.voices[0].servers.push(before.name);
+  const loaded = parseTenantText(stringify(raw)).servers.find((server) => server.name === before.name);
+  const read = (tool) => loaded.readTools.some((pattern) => new RegExp(`^${pattern.replaceAll("*", ".*")}$`).test(tool));
+  for (const tool of ["ListIssues", "RetrieveEntities", "ListProjects", "GetCurrentUser", "list_issues", "get_issue"]) assert.ok(read(tool), tool);
+  for (const tool of ["CreateIssue", "UpdateIssue", "DeleteIssue", "MergePullRequest", "ShareDocument", "PostComment"]) assert.ok(!read(tool), tool);
+  assert.ok(read(entry.check.tool) && read(entry.check.otherwise.tool), "the check is a free call under both names");
+});
+
+test("a connector whose read tools were changed by hand is left as written", () => {
+  const added = shipped.serverFor(shipped.get("linear"), {});
+  const own = { ...added, readTools: ["list_*"] };
+  const raw = parseYaml(readFileSync(FIXTURE, "utf8"));
+  raw.servers.push(own);
+  raw.voices[0].servers.push(own.name);
+  assert.deepEqual(parseTenantText(stringify(raw)).servers.find((server) => server.name === own.name).readTools, ["list_*"]);
+});

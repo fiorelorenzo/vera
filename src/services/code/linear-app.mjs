@@ -143,8 +143,9 @@ export const appOf = (tenant, { id, app }, stateDir) => createLinearApp({ id, st
 async function main([command, id, answer]) {
   loadInstallEnv();
   const tenant = loadTenant(process.env.VERA_TENANT_DIR);
-  const installation = tenant.code.installations.find((each) => each.id === id);
-  if (command !== "connect" || !installation) throw new Error(`usage: linear-app.mjs connect <${tenant.code.installations.map((each) => each.id).join("|") || "installation"}> [address or code]`);
+  const linear = tenant.code.installations.filter((each) => each.tracker === "linear");
+  const installation = linear.find((each) => each.id === id);
+  if (command !== "connect" || !installation) throw new Error(`usage: linear-app.mjs connect <${linear.map((each) => each.id).join("|") || "installation"}> [address or code]`);
   const app = appOf(tenant, installation, process.env.VERA_STATE_DIR ?? resolveRun("code").env.VERA_STATE_DIR);
   if (!answer) {
     process.stdout.write(`Open this as an administrator of the workspace, approve, then run the same command with the address you are sent to, in quotes:\n${app.authorizeUrl()}\n`);

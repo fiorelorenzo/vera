@@ -14,7 +14,7 @@ own credential ref, and each mounted only on the voice that belongs to that work
 
 Loading all of a tracker's tools eagerly costs about 50,000 tokens of schema per workspace, so a voice lists only the two or three reads it needs as `eager` and everything else goes through `tool_search`.
 
-Adding a workspace is one server entry in the tenant file with its own credential reference, mounted on the voices that belong to it. A workspace with no credential yet is simply not mounted. `veractl doctor` checks each one with a real call (`get_workspace`) and the key it carries.
+Adding a workspace is one server entry in the tenant file with its own credential reference, mounted on the voices that belong to it. A workspace with no credential yet is simply not mounted. `veractl doctor` checks each one with a real call (`ListTeams`) and the key it carries. Linear renamed its tools (`list_issues` is `ListIssues`, `get_issue` is `RetrieveEntities`): a rule that asks follows a name that only changed case (`docs/write-approval-gate.md`, "When a connector changes its tools"), and an `eager` name written the former way (`list_issues`) still loads `ListIssues` where the voice has room for it. A name with no twin, a `keep` and a healthcheck are for the tenant file to update.
 
 When two trackers share a ticket prefix on purpose (an internal one and a product one), a bare
 `ACME-42` is ambiguous: the voice's prompt must say that every reference names which tracker it

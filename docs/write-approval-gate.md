@@ -190,6 +190,37 @@ A person approves quickly, and nobody has compared the recipient, the amount, th
 
 What it cannot do: it reads the same pages and documents as the voice, so a text that steers the voice may steer the reader into agreeing. It is one more pair of eyes, not the gate.
 
+## When a connector changes its tools
+
+A rule names tools as they were on the day it was written, and a connector's maker can rename or add them on any day. Two things keep a
+rule from going quiet.
+
+**A rule that asks or refuses matches by words too.** `approval.ask`, `approval.deny`, `writeTools` and the tool of an `askCalls` rule also
+match the same words written another way (case, `_`, `-`), so `delete_*` covers `DeleteIssue` and `deleteIssue`, and not `DeletedIssues`. It
+is the head that does it, at the call, so it holds before any sync, in a chat and in the head's direct calls (a connected machine's relay, the
+connector check, a surface, a project's work). A rule that grants (`readTools`, `readCalls`) matches only as written. A
+voice's `deny` covers a respelled tool the same way at the sync.
+
+**What nobody has looked at asks.** At each sync, and at each self check for the connectors it can list by itself (a key in a header), every
+name and pattern of `approval.ask`, `writeTools`, `readTools`, `approval.deny` and the voices' `keep`, `deny` and `eager` is compared with
+the tools the server lists (`src/shared/tool-watch.mjs`). The first look takes the list as known, and names a rule that asks or refuses
+and already matches nothing, which holds nothing. After it:
+
+- a tool that is new, that no rule names, and that does not both declare itself read-only (`readOnlyHint`) and start with a reading verb, is **unsorted** and asks;
+- a rule that matched and matches nothing any more is **quiet**; a quiet rule that asked **holds** the server, and every unsorted tool of it asks, old or new.
+
+The state is `<state>/tool-watch/tool-watch.json`, mounted read-only into the head, which reads it at each call (`toolApproval.watch`), so a
+tool renamed to words no rule covers asks at its first call. Where the file is missing, and on a connector with no rule that asks, nothing
+changes; a server with `gateUnclassified` already asks. The owner gets one push per connector (`features.selfMonitor`), and Settings,
+Connectors, lists the quiet rules and the unsorted names with **I have looked**: what is listed now is known from then on, and stops asking.
+That takes cards away from everyone who uses the connector, so it needs `settings.write`; a person's own connector is its owner's to look at, on
+their Connections page.
+Sorting a tool means writing it in the tenant file or the connector's editor, like any other.
+
+Two limits. A connector that only a sync can list (a per-person sign-in) is compared at syncs alone, and the head's list carries no
+`readOnlyHint`, so a new read of one asks until somebody looks. Deploy the head with the product: a head older than this drops
+`toolApproval.watch` and matches names only as written.
+
 ## A retried approved write is not sent twice
 
 The card cannot tell a retry from a new request: after a lost response, a model that re-issues the call, or a resume delivered twice, a second card for the same send is a normal-looking question, and approving it sent twice. The mail, WhatsApp and Slack servers are third-party and keep none.

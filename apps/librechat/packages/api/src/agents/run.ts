@@ -176,6 +176,7 @@ import { createStepBudgetHook } from '~/agents/stepBudget';
 import { keepToolMediaByPreview } from '~/agents/toolMedia'; // TENANT-ONLY
 import { pinSubagentDefinitions } from '~/agents/subagentPins'; // TENANT-ONLY
 import type { SubagentDefinitions } from '~/agents/subagentPins'; // TENANT-ONLY
+import { createSubagentContext } from '~/agents/subagentContext'; // TENANT-ONLY
 import { installRunImageRetention } from '~/agents/runImages';
 import { buildHITLRunWiring } from '~/agents/hitl/runtime';
 import { buildLangfuseConfig } from '~/langfuse/config';
@@ -3568,10 +3569,8 @@ export async function createRun({
     subagentTasks: activeSubagentTasks,
     // Without it a subagent that cannot start logs nothing beyond the SDK's fixed `cause`.
     onSubagentResolutionFailure: reportSubagentResolutionFailure,
-    ...(runFilesActive &&
-      runFiles != null && {
-        subagentContext: { prepare: runFiles.prepare, complete: runFiles.complete },
-      }),
+    /** TENANT-ONLY: the granted files of a child, and the person's card answers on its result. */
+    subagentContext: createSubagentContext(runFilesActive ? runFiles : undefined),
     // Exclude side-effecting / large-free-form-arg tools from eager execution.
     // Eager speculatively runs a tool mid-stream; for a big streamed arg (a
     // file body, a bash heredoc, a code block) the accumulated args can diverge

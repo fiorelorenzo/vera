@@ -13,6 +13,7 @@ import { resolveText } from 'librechat-data-provider';
 import { useSurface } from './context';
 import type { NodeProps } from './context';
 import { useLocalize } from '~/hooks';
+import { formatWhen } from '~/utils';
 
 const STATE: Record<CodeRunView['state'], { key: TranslationKeys; chip: CardState }> = {
   queued: { key: 'com_ui_code_state_queued', chip: 'waiting' },
@@ -38,12 +39,6 @@ function useOnScreen() {
   return { ref, visible };
 }
 
-const when = (iso: string) =>
-  new Intl.DateTimeFormat(document.documentElement.lang || undefined, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(new Date(iso));
-
 export function CodeRun({ component, scope }: NodeProps): ReactNode {
   const { data } = useSurface();
   const localize = useLocalize();
@@ -65,7 +60,10 @@ export function CodeRun({ component, scope }: NodeProps): ReactNode {
           ['com_ui_code_fact_project', run.project],
           ['com_ui_code_fact_runner', run.runner?.slice(run.runner.lastIndexOf('/') + 1)],
           ['com_ui_code_fact_delivery', run.delivery],
-          ['com_ui_code_fact_finished', run.finishedAt && when(run.finishedAt)],
+          [
+            'com_ui_code_fact_finished',
+            run.finishedAt && formatWhen(run.finishedAt, document.documentElement.lang),
+          ],
         ] as const
       ).flatMap(([label, value]) => (value ? [{ key: label, label: localize(label), value }] : []))
     : [];

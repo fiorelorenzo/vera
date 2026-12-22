@@ -222,6 +222,11 @@ const userSchema: Schema<IUser> = new Schema<IUser>(
           type: [{ _id: false, voice: String, model: String }],
           default: undefined,
         },
+        /** TENANT-ONLY: the sites whose pictures a card shows this person without a press. */
+        pictureSites: {
+          type: [String],
+          default: undefined,
+        },
       },
       default: {},
     },
