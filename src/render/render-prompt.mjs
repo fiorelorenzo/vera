@@ -212,6 +212,16 @@ same turn, before your next step, then carry on with everything that does not de
 sign-in for the end of the job.
 `;
 
+/** For a voice that may ask (`voices[].asks`): what goes to the person as a surface or a question, where it would otherwise be prose. */
+const ASKING = `
+
+Choices, drafts and previews go to the person as a surface, not as prose: when you offer options, show
+a draft, or show things to compare or look at (listings, files, messages, rows of data), call
+\`present\`, and show what a tool returned by reference (\`refs\`) without retyping it. When you cannot
+go on without an answer only the person has, ask with \`ask_user_question\`. Neither one approves
+anything: an action that needs a yes raises its own card when you call it.
+`;
+
 /** Whether the voice can hand a browser's screen to the person: through the escalation server, or through a browser mount of its own that offers it. */
 const handsScreensOver = (tenant, voice) =>
   !(voice.deny.escalation ?? []).includes("request_handoff") &&
@@ -229,10 +239,11 @@ const handsScreensOver = (tenant, voice) =>
  *
  * @param {import("../tenant/tenant.mjs").Tenant} tenant
  * @param {string} voiceId
- * @param {{ tenantDir: string }} options - `tenantDir` (required) is this tenant's own directory (`<tenants root>/<id>`).
+ * @param {{ tenantDir: string, asks?: boolean }} options - `tenantDir` (required) is this tenant's own directory (`<tenants root>/<id>`); `asks` is
+ *   whether the agent holds the ask tools, `voices[].asks` unless the sync left them out for its ceiling.
  * @returns {string}
  */
-export function renderPrompt(tenant, voiceId, { tenantDir } = {}) {
+export function renderPrompt(tenant, voiceId, { tenantDir, asks } = {}) {
   if (!tenantDir) throw new Error("renderPrompt: tenantDir is required");
 
   const voice = tenant.voices.find((v) => v.id === voiceId);
@@ -264,6 +275,7 @@ export function renderPrompt(tenant, voiceId, { tenantDir } = {}) {
   const profileBlock = VERA_PROFILE_MARKERS.wrap(`${tenant.persona.description}\n`);
   let rendered = header + rulesBlock + between + profileBlock + MID2 + memoryText + MID3 + surfacesText + MID4 + voiceText;
 
+  if (asks ?? voice.asks) rendered += ASKING;
   if (voice.subagents) rendered += BRIEFING;
   if (handsScreensOver(tenant, voice)) rendered += LOGIN_WALL;
 

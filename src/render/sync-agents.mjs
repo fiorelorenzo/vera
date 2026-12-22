@@ -36,7 +36,7 @@ import { fileURLToPath } from "node:url";
 import { autoEagerKeys } from "../tenant/auto-eager.mjs";
 import { withGateTools } from "../tenant/memory-gate-tools.mjs";
 import { buildToolOptions } from "./tool-options.mjs";
-import { collectSchemas, estimateSet, loadToolCosts, LIBRECHAT_OWN_TOOLS } from "../shared/tool-cost.mjs";
+import { askToolsFor, collectSchemas, estimateSet, loadToolCosts, LIBRECHAT_OWN_TOOLS } from "../shared/tool-cost.mjs";
 import { voiceSharing } from "../tenant/voice-sharing.mjs";
 import { voiceOwner } from "../tenant/capabilities.mjs";
 import { findUserByEmail } from "./sync-roles.mjs";
@@ -396,8 +396,6 @@ const WRITE = process.argv.includes("--write");
 const synced = [];
 const promptTexts = [];
 for (const voice of ORDERED_VOICES) {
-  const instructions = renderPrompt(tenant, voice.id, { tenantDir: TENANT_DIR });
-  promptTexts.push({ where: `prompt of ${voice.id}`, text: instructions });
   // The websearch server's `web_search` is offered only to a voice whose model cannot search the web itself.
   const mounted = offeredToolKeys(tenant, voice, LIFE.get(voice.id) ?? []);
   // The voice's own eager list intersected with what it actually mounts: a key the tenant
@@ -433,10 +431,15 @@ for (const voice of ORDERED_VOICES) {
     ...(mounted.length > eager.length ? { tool_search: LIBRECHAT_OWN_TOOLS.tool_search } : {}),
     ...(subagents ? { subagent: LIBRECHAT_OWN_TOOLS.subagent } : {}),
   };
+  const asking = askToolsFor(voice, eager, COSTS, TOOL_COSTS, ownTools);
+  if (voice.asks && !asking.asks) console.log(`${voice.id}: ask_user_question and present do not fit under its ceiling of ${voice.ceiling.toLocaleString("en-US")}, so it is left without them (raise voices[].ceiling to give it both)`);
   // Before the PATCH, deliberately: an agent that is over the ceiling would already be the
   // live one by the time a check after the write noticed.
-  enforceCeiling(voice.id, eager, COSTS, ownTools, voice.ceiling);
-  const agentTools = agentToolKeys(voice, mounted);
+  enforceCeiling(voice.id, eager, COSTS, asking.ownTools, voice.ceiling);
+  const agentTools = agentToolKeys(asking, mounted);
+  // After the fit, so the prompt never names a tool this agent was left without.
+  const instructions = renderPrompt(tenant, voice.id, { tenantDir: TENANT_DIR, asks: asking.asks });
+  promptTexts.push({ where: `prompt of ${voice.id}`, text: instructions });
   const body = {
     name: voice.label,
     description: voice.description,
@@ -465,7 +468,7 @@ for (const voice of ORDERED_VOICES) {
   if (!WRITE) {
     // `estimateSet`, not a sum over `COSTS`: an entry there is a schema object, not a number,
     // and the ceiling check already owns the one correct way to price a set.
-    const { total } = estimateSet(eager, COSTS, TOOL_COSTS, ownTools);
+    const { total } = estimateSet(eager, COSTS, TOOL_COSTS, asking.ownTools);
     // The list route returns `tools: []` for every agent, so the live set has to come from the
     // per-agent route or the diff is pure fiction.
     const live = found
