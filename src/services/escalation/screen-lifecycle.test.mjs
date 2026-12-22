@@ -90,7 +90,7 @@ const waitFor = async (fn, ms = 8000) => {
   }
   return false;
 };
-const record = () => handoff.currentHandoff();
+const record = () => handoff.handoffRecordFor("personal");
 
 test("a person's take-control: opened from the head, closed at once by Done, the socket cut, a fresh snapshot demanded after", async () => {
   const granted = await handoff.requestHandoff({ profile: "personal", reason: "take control from the panel", requestedBy: "person", userId: OWNER.userId });
@@ -166,15 +166,15 @@ test("a handoff that reaches its deadline is reaped, and its screen is cut", asy
   await new Promise((r) => setTimeout(r, 1700));
   assert.equal(handoff.isHandoffOpen(granted.id), false, "past its deadline the record no longer counts as open");
   await closing;
-  const reaped = await handoff.reapHandoff();
+  const [reaped] = await handoff.reapHandoffs();
   assert.equal(reaped.revoked, true);
   assert.equal(record().status, "expired");
   assert.equal(record().screen, null);
   await granted.outcome.catch(() => {});
 });
 
-test("taking the slot leaves this service's event loop free, and the grant is logged with where its time went", async () => {
-  // The slot is taken in a child under `flock` (a lock every process that can ask shares). Waiting for it must not stop the loop that serves the screen sockets and the live stream:
+test("taking the profile leaves this service's event loop free, and the grant is logged with where its time went", async () => {
+  // The profile is taken in a child under `flock` (a lock every process that can ask shares). Waiting for it must not stop the loop that serves the screen sockets and the live stream:
   // a loop held for the child's start would let none of these timers run.
   let ticks = 0;
   const timer = setInterval(() => ticks++, 5);
@@ -186,7 +186,7 @@ test("taking the slot leaves this service's event loop free, and the grant is lo
   }
   assert.equal(granted.granted, true, granted.reason);
   try {
-    assert.ok(ticks >= 3, `the loop ran ${ticks} timer ticks while the slot was taken`);
+    assert.ok(ticks >= 3, `the loop ran ${ticks} timer ticks while the profile was taken`);
     const log = readFileSync(join(home, ".local/state/agent-handoff/handoff.log"), "utf8");
     assert.match(log, new RegExp(`handoff ${granted.id} \\(personal\\) granted in \\d+ ms \\(slot \\d+, screen \\d+, gate \\d+\\)`));
   } finally {

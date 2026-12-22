@@ -1,4 +1,5 @@
 import { RE2JS } from 're2js';
+import { APPROVAL_UNREADABLE_CALL } from 'librechat-data-provider';
 import type { HookCallback } from '@librechat/agents';
 import type {
   TToolApprovalPolicy,
@@ -182,38 +183,73 @@ export function hasAskCallRules(
   return askCallRules(policy, toolName).length > 0;
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value != null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** The arguments the rules look at, each once. */
+function ruledArguments(rules: readonly TToolApprovalReadCall[]): string[] {
+  return [...new Set(rules.flatMap((rule) => rule.when.map((condition) => condition.argument)))];
+}
+
 /**
- * The one matcher of both lists: whether the arguments of one call satisfy at least one rule. `unreadable` is what a condition
+ * The requests one call makes, each to be judged on its own. A generic tool may take a batch: an argument that is a list whose
+ * entries hold the arguments the rules look at (`requests: [{ method, url }, ...]`). Every entry of such a list is a request, an entry
+ * that is not an object one that cannot be read, and the call's own arguments are one more when they hold an argument of the rules
+ * too. Beside a batch, an object or a list of objects the rules do not know is a request that cannot be read, since the tool may act on it.
+ * A call with no such list is one request.
+ */
+function requestsOf(rules: readonly TToolApprovalReadCall[], toolInput: unknown): unknown[] {
+  if (!isPlainObject(toolInput)) {
+    return [toolInput];
+  }
+  const names = ruledArguments(rules);
+  const holdsRuled = (value: unknown): boolean =>
+    isPlainObject(value) && names.some((name) => Object.prototype.hasOwnProperty.call(value, name));
+  const own: unknown[] = holdsRuled(toolInput) ? [toolInput] : [];
+  const batched: unknown[] = [];
+  const unknownParts: unknown[] = [];
+  for (const value of Object.values(toolInput)) {
+    if (Array.isArray(value) && value.some(holdsRuled)) {
+      batched.push(...value);
+    } else if (isPlainObject(value) || (Array.isArray(value) && value.some(isPlainObject))) {
+      unknownParts.push(null);
+    }
+  }
+  return batched.length === 0 ? [toolInput] : [...own, ...batched, ...unknownParts];
+}
+
+/**
+ * The one matcher of both lists: whether one request satisfies at least one rule. `unreadable` is what a condition
  * that cannot be evaluated counts as (see `conditionHolds`), and the answer for arguments that are not a plain object.
  */
 function matchesCallRules(
   rules: readonly TToolApprovalReadCall[],
-  toolInput: unknown,
+  request: unknown,
   unreadable: boolean,
 ): boolean {
-  if (toolInput == null || typeof toolInput !== 'object' || Array.isArray(toolInput)) {
+  if (!isPlainObject(request)) {
     return unreadable;
   }
-  const input = toolInput as Record<string, unknown>;
   return rules.some((rule) =>
-    rule.when.every((condition) => conditionHolds(condition, input, unreadable)),
+    rule.when.every((condition) => conditionHolds(condition, request, unreadable)),
   );
 }
 
 /**
- * Whether the arguments of one call satisfy at least one `readCalls` rule. Anything that is not a plain object of
+ * Whether every request of one call satisfies at least one `readCalls` rule. Anything that is not a plain object of
  * arguments, or does not hold a condition's argument as a short string, is not a read.
  */
 export function isReadCall(rules: readonly TToolApprovalReadCall[], toolInput: unknown): boolean {
-  return matchesCallRules(rules, toolInput, false);
+  return requestsOf(rules, toolInput).every((request) => matchesCallRules(rules, request, false));
 }
 
 /**
- * Whether one call matches at least one `askCalls` rule, so it asks. Fails closed: a call whose arguments are not a plain object, or
- * that does not hold a condition's argument as a short string, or that meets a pattern this check does not honour, asks.
+ * Whether a request of one call matches at least one `askCalls` rule, so the call asks. Fails closed: a request whose arguments are not
+ * a plain object, or that does not hold a condition's argument as a short string, or that meets a pattern this check does not honour, asks.
  */
 export function isAskCall(rules: readonly TToolApprovalReadCall[], toolInput: unknown): boolean {
-  return matchesCallRules(rules, toolInput, true);
+  return requestsOf(rules, toolInput).some((request) => matchesCallRules(rules, request, true));
 }
 
 function quoted(value: unknown): string {
@@ -225,42 +261,66 @@ function quoted(value: unknown): string {
   );
 }
 
-/** The arguments a card quotes back: those the rules look at, as the call has them. */
-function seenArguments(rules: readonly TToolApprovalReadCall[], toolInput: unknown): string {
-  const input =
-    toolInput != null && typeof toolInput === 'object' && !Array.isArray(toolInput)
-      ? (toolInput as Record<string, unknown>)
-      : {};
-  const names = [...new Set(rules.flatMap((rule) => rule.when.map((c) => c.argument)))];
-  return names
+/** The arguments a reason quotes back: those the rules look at, as the request at `index` has them, and which request of a batch it is. */
+function seenArguments(
+  rules: readonly TToolApprovalReadCall[],
+  requests: readonly unknown[],
+  index: number,
+): string {
+  const request = requests[index];
+  const input = isPlainObject(request) ? request : {};
+  const seen = ruledArguments(rules)
     .map(
       (name) =>
         `${name}: ${Object.prototype.hasOwnProperty.call(input, name) ? quoted(input[name]) : 'missing'}`,
     )
     .join(', ');
+  return requests.length > 1 ? `request ${index + 1} of ${requests.length}, ${seen}` : seen;
 }
 
-/** The sentence the model is told when a call of a read-by-arguments tool is not one of its reads. */
+/**
+ * The sentence the model is told when a call of a read-by-arguments tool is not one of its reads: because a request is shown to be
+ * something else, or, marked with `APPROVAL_UNREADABLE_CALL`, only because one could not be read.
+ */
 function askReason(
   toolName: string,
   rules: readonly TToolApprovalReadCall[],
   toolInput: unknown,
 ): string {
+  const requests = requestsOf(rules, toolInput);
+  const other = requests.findIndex((request) => !matchesCallRules(rules, request, true));
+  const index =
+    other >= 0 ? other : requests.findIndex((request) => !matchesCallRules(rules, request, false));
+  const why = other >= 0 ? 'this call is not one of them' : APPROVAL_UNREADABLE_CALL;
   return (
-    `\`${toolName}\` only runs without approval for the reads this tenant listed, and this call is not one of them (${seenArguments(rules, toolInput)}), ` +
+    `\`${toolName}\` only runs without approval for the reads this tenant listed, and ${why} (${seenArguments(rules, requests, index)}), ` +
     'so it is treated as a write. It has not happened yet: approve to let it through, edit the arguments first if they are almost right, ' +
     'or reject to stop it.'
   );
 }
 
-/** The sentence the model is told when a call of a tool that runs free is one of the calls its `askCalls` rules name. */
+/**
+ * The sentence the model is told when a call of a tool that runs free asks: because a request is one of the calls its `askCalls` rules
+ * name, or, when none is shown to be, because a request could not be read. The second is marked with `APPROVAL_UNREADABLE_CALL`, which
+ * the card reads so it does not call a change what nobody could tell.
+ */
 function askCallReason(
   toolName: string,
   rules: readonly TToolApprovalReadCall[],
   toolInput: unknown,
 ): string {
+  const requests = requestsOf(rules, toolInput);
+  const listed = requests.findIndex((request) => matchesCallRules(rules, request, false));
+  const why =
+    listed >= 0
+      ? `and this call is one of them (${seenArguments(rules, requests, listed)}).`
+      : `and ${APPROVAL_UNREADABLE_CALL} (${seenArguments(
+          rules,
+          requests,
+          requests.findIndex((request) => matchesCallRules(rules, request, true)),
+        )}).`;
   return (
-    `\`${toolName}\` runs without approval except for the calls this tenant listed as ones that cannot be taken back, and this call is one of them (${seenArguments(rules, toolInput)}). ` +
+    `\`${toolName}\` runs without approval except for the calls this tenant listed as ones that cannot be taken back, ${why} ` +
     'It has not happened yet: approve to let it through, edit the arguments first if they are almost right, ' +
     'or reject to stop it.'
   );
@@ -352,7 +412,7 @@ export function createAskCallsHook(
         return guarded.has(input.toolName)
           ? {
               decision: 'ask',
-              reason: `\`${input.toolName}\` could not be checked, so it is treated as a call that cannot be taken back.`,
+              reason: `\`${input.toolName}\` asks because ${APPROVAL_UNREADABLE_CALL}.`,
             }
           : {};
       }
@@ -366,7 +426,7 @@ export function createAskCallsHook(
     } catch {
       return {
         decision: 'ask',
-        reason: `\`${input.toolName}\` could not be checked, so it is treated as a call that cannot be taken back.`,
+        reason: `\`${input.toolName}\` asks because ${APPROVAL_UNREADABLE_CALL}.`,
       };
     }
   };

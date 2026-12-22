@@ -81,7 +81,8 @@ notification once it has left (`src/shared/push-tags.mjs`, thrown on by `pushToS
 
 | Push | `tag` | Sent by |
 |---|---|---|
-| a chat message (`say`, routines, watches, a handoff's end) | `chat-<conversationId>`: one per conversation, the newest replaces the older | `librechat-say.mjs` |
+| a chat message (`say`, routines, a handoff's end in a chat) | `chat-<conversationId>`: one per conversation, the newest replaces the older | `librechat-say.mjs` |
+| a note that names no conversation (a watch, a handoff with no chat, a schedule switched off) | `note-<id>`: one each | `librechat-say.mjs` |
 | a gate's decision link | `gate-<gateId>` | `gate-delivery.mjs` (it returns the tag; `server.mjs` keeps it in `postedGates`) |
 | a browser action waiting for the person's yes in the chat | `browser-ask-<toolUseId>` | `browser-gate-route.mjs` |
 

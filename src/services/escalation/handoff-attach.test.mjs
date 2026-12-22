@@ -76,15 +76,12 @@ test("the person's take-control attaches to the handoff their agent opened; nobo
   }
   assert.equal(gates.length, 1, "no second gate was made for the person");
   assert.equal(front.calls.filter((c) => c.action === "open").length, 1, "the browser's screen was opened once");
-  const record = JSON.parse(readFileSync(join(state, "current.json"), "utf8"));
+  const record = JSON.parse(readFileSync(join(state, "by-profile/personal.json"), "utf8"));
   assert.deepEqual([record.id, record.status, record.requestedBy, record.userId], [agent.id, "open", "machine:ada-laptop", alice], "the record is still the agent's");
 
   assert.deepEqual([result.byBob.granted, result.byBob.reason], [false, words.s.slotBusy], "another person's handoff is not theirs to take, and is not described to them");
-  assert.deepEqual(
-    [result.elsewhere.granted, result.elsewhere.reason],
-    [false, words.s.alreadyOpen("personal", "machine:ada-laptop", agent.deadline, "Sign in to Buffer")],
-    "a handoff on another profile refuses and names who holds the slot",
-  );
+  assert.equal(result.elsewhere.granted, false, "the fixture runs one front: the other profile's browser is not running");
+  assert.ok(!result.elsewhere.reason.includes("Sign in to Buffer"), `another profile's handoff does not hold this one: ${result.elsewhere.reason}`);
   assert.deepEqual(
     [result.byAssistant.granted, result.byAssistant.reason],
     [false, words.s.alreadyOpen("personal", "machine:ada-laptop", agent.deadline, "Sign in to Buffer")],
@@ -107,7 +104,7 @@ test("answering the handoff the person attached to ends the agent's wait", async
   const { result, state } = await runChild(t, script);
   assert.equal(result.attached, true);
   assert.equal(result.outcome.resumed, true, "the agent's wait ended with the person's answer");
-  const record = JSON.parse(readFileSync(join(state, "current.json"), "utf8"));
+  const record = JSON.parse(readFileSync(join(state, "by-profile/personal.json"), "utf8"));
   assert.deepEqual([record.status, record.requestedBy, record.screen], ["resumed", "machine:ada-laptop", null]);
 });
 

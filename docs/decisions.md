@@ -83,6 +83,10 @@ Refined on 2026-12-21 by the next decision: the installation still runs no agent
 
 **The panel marks every profile that waits and never switches a screen the person is on.** With several handoffs open, each waiting profile is marked on its chip and named in a banner; what the head brings forward by itself does not replace the screen on show, while a tapped push or banner opens what was tapped, and going back to a taken profile reconnects it. A handoff can be ended from the panel without opening its screen. Switching by itself would put the person's typing into the wrong account.
 
+**No cap on concurrent handoff screens.** Each open screen adds about 250 to 350 MiB (`docs/servers/browser-container.md`, "Several screens at once"), there is at most one per profile, a profile only gets one while a person is asked to act on it, and each container has its own memory limit. A cap would refuse the person the screen they were asked to take in order to save memory; it is a few lines inside the handoff lock if a box ever is.
+
+**One open handoff per profile, any number across profiles.** A profile has one display, one deadline and one control state, so a second handoff on it would tear the first one's screen down when it closed. The earlier single slot for the whole installation existed because a handoff was once a link to an unprotected screen that could be tapped by mistake; there is no link now, and each profile has its own container, port and ticket, so the slot only let one stale handoff, or one person's, block every other. It was never recorded as a decision.
+
 ## Questions, panels and leases
 
 **An agent's questions, gates and screen handoffs are answered in the head, by the person's tap.** The head calls the escalation service's `/head/ask/*` routes, with a key the chat voice's model does not have: the model is never on the path. An answer is an option by position, bound to the question shown, once and idempotent by key; a password is typed on its form. No link enters a record the model reads. A push carries a path of the app, never an address, and a tap opens or focuses the installed PWA on it; the former decision page and password page are gone, because a path is not a credential, so there is nothing to leak or revoke.
@@ -357,6 +361,8 @@ Why one language: Vera had eight ways to draw a card or ask a question, each wit
 **A post made while a turn is answering is held until the answer is saved.** The inbox route picks the thread's leaf as the new message's parent, and during a turn the leaf is the person's own message, so an announcement posted from inside the turn would become a sibling of the answer. The route answers `202` with the id the message will have and writes it once the answer is saved.
 
 **A browser handback resumes the conversation.** When a person answers a handoff Vera asked for, or ends a take-control from a conversation whose latest turn used that browser, the conversation's next turn starts by itself. The chat shows a system line, never a message in the person's name.
+
+**A note with no conversation is a notification, never a line in another chat.** A closed handoff, a watch alert or a note sent from a command line may belong to no conversation. It is pushed to every device of its recipient with its sender as the title, and the inbox route writes only into the conversation a note names. Posting it into the most recently used chat put text about one thing inside a chat about another.
 
 ## Merging upstream
 
