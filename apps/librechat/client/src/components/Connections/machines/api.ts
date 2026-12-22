@@ -7,6 +7,7 @@ import type {
   MachinesAnswer,
   PairRequest,
   Receives,
+  ServiceId,
   Ticket,
 } from './model';
 
@@ -91,6 +92,18 @@ export function useRenameMachine() {
     ({ id, name }) => request.patch(url(`/${id}`), { name }),
     { onSuccess: () => client.invalidateQueries(MACHINES_KEY, { exact: true }) },
   );
+}
+
+/** Switches services of a machine's profile; saved at once, and Vera holds the machine to it from its next call. */
+export function useSetMachineServices() {
+  const client = useQueryClient();
+  return useMutation<
+    unknown,
+    unknown,
+    { id: string; services: Partial<Record<ServiceId, boolean>> }
+  >(({ id, services }) => request.patch(url(`/${id}/services`), { services }), {
+    onSuccess: () => client.invalidateQueries(MACHINES_KEY, { exact: true }),
+  });
 }
 
 /** Switches one or more of a machine's hooks; saved at once. The machine applies it at its next sync. */

@@ -31,6 +31,7 @@ import { failureOf } from './model';
 import { useMachineActivity, useRemoveMachine, useRenameMachine } from './api';
 import { ManualSteps } from './ManualSteps';
 import { MachineHooks } from './MachineHooks';
+import { MachineServices } from './MachineServices';
 
 const LOOK: Record<MachineState, Look> = {
   synced: SHARED.done,
@@ -330,6 +331,7 @@ function Details({
           </dl>
         </section>
       ) : null}
+      {active && machine.services ? <MachineServices machine={machine} /> : null}
       {active ? <MachineHooks machine={machine} /> : null}
       {gaps.length > 0 ? (
         <Callout tone="error" icon>

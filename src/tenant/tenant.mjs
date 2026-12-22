@@ -260,6 +260,9 @@ const ModelRoutingSchema = z
     // the other jobs are `models.services`. Both are optional: what a job runs on when the file names no model is `providers/model-jobs.mjs`'s.
     chat: nonEmpty().optional(),
     memoryAgent: nonEmpty().optional(),
+    // What a voice's browser helper and reading helper run on (`helpers.mjs`).
+    browserAgent: nonEmpty().optional(),
+    readingAgent: nonEmpty().optional(),
   })
   .strict();
 
@@ -1167,6 +1170,10 @@ const FeaturesSchema = z
   .object({
     escalation: z.boolean(),
     browser: z.boolean(),
+    // A voice with a browser hands a long browser task to a helper on a model of its own, and a voice whose servers classify their reads hands
+    // long reading to one with those read tools only (`helpers.mjs`). Default on.
+    browserHelper: z.boolean().default(true),
+    readingHelper: z.boolean().default(true),
     memory: z.boolean(),
     inboxPush: z.boolean(),
     budgetGuard: z.boolean(),
