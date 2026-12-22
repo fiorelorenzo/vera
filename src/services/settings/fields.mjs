@@ -108,6 +108,18 @@ const RULES = [
   ["memory.cleanup", CAPABILITY.write],
   ["credentials", CAPABILITY.credentials],
   ["secrets", CAPABILITY.secrets],
+  // Vera Code. A name of `credentials` is a key, so it takes what keys take; the port and the run images stay the operator's, since an image is
+  // code that runs on the paired machines. Publishing to production by itself takes more, judged by the value (`code.mjs`).
+  ["code", CAPABILITY.write],
+  ["code.port", null],
+  ["code.image", null],
+  ["code.imageChrome", null],
+  ["code.installations[].app", CAPABILITY.credentials],
+  ["code.githubApp", CAPABILITY.credentials],
+  ["code.projects[].credential", CAPABILITY.credentials],
+  // A delegator names the person their cards run as, on that person's machine and models; nested containers widen what a run can do on it.
+  ["code.installations[].delegators", CAPABILITY.users],
+  ["code.projects[].nestedContainers", CAPABILITY.users],
   ["roles", CAPABILITY.users],
   ["access", CAPABILITY.users],
 ];
