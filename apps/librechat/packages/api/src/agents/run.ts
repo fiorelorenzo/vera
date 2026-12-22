@@ -3313,7 +3313,7 @@ export async function createRun({
     textWriter,
   );
   if (textWriter != null) {
-    for (const agent of collectReachableAgents(agents)) {
+    for (const agent of collectReachableAgents<SubagentTreeNode>(agents as SubagentTreeNode[])) {
       textWriter.addAgent(agent);
     }
   }
