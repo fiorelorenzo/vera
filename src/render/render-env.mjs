@@ -31,13 +31,14 @@ import { accessForHead } from "../tenant/access-export.mjs";
 import { artifactsPortFor } from "../tenant/artifacts-config.mjs";
 import { BROWSER_LIVE_PORT } from "../tenant/browser-live.mjs";
 import { clientsDir as installClientsDir, subscriptionProxyPort } from "../tenant/install.mjs";
-import { KIND_SPEC, credentialOf, rendersBuiltInAnthropic, modelChoices, modelProviderMap, nativeEndpoints, providerOfKind, serviceModelRef, subscriptionProviders } from "../providers/model-providers.mjs";
+import { KIND_SPEC, credentialOf, rendersBuiltInAnthropic, modelChoices, modelProviderMap, nativeEndpoints, providerOfKind, serviceModelRef, subscriptionProviders, effortParameters, supportsEffort } from "../providers/model-providers.mjs";
 import { API_KEY_ENV, ensureProxyKeys, proxyConfig, subscriptionProxyUrl } from "../providers/subscription-proxy.mjs";
 import { PEOPLE_SKILLS_MOUNT, TEAM_SKILLS_MOUNT, containerSkillDirs } from "../tenant/skill-trees.mjs";
 import { credentialAad, readCredential } from "../secrets/vault.mjs";
 import { BEDROCK_CONFIG_PATH, BEDROCK_PROFILE, bedrockCredentialRef } from "../secrets/bedrock-credentials.mjs";
 import { FILES_ACCESS_KEY_ENV, FILES_SECRET_KEY_ENV, fileStorageOf } from "../tenant/file-storage.mjs";
 import { BANK_PLACEHOLDER, groupBank, groupServer, personalServer } from "../tenant/memory-bank.mjs";
+import { helperParent } from "../tenant/helpers.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_TEMPLATE_PATH = resolve(HERE, "..", "..", "deploy", "compose", "librechat.env.tmpl");
@@ -163,6 +164,7 @@ function blockFlags(tenant) {
     cardComposer: serviceModelRef(tenant, "cards") !== undefined,
     // Each voice another one hands work to, and the model such a run takes.
     delegatedModels: Object.keys(delegatedRuns(tenant)).length > 0,
+    helperModels: tenant.features?.browserHelper !== false || tenant.features?.readingHelper !== false,
     timezone: tenant.locale.timezone !== undefined,
     // The head loads deployment skills when there is any directory to load (the product's trees, the learned ones, or both).
     deploymentSkills: containerSkillDirs(tenant).length > 0,
@@ -213,11 +215,37 @@ const cardComposerValue = (tenant) => `'${JSON.stringify({ model: serviceModelRe
 const voiceAgentsValue = (tenant, agentIds) => {
   const voices = new Set(tenant.voices.map((voice) => voice.id));
   const byAgent = {};
-  for (const [voice, agent] of Object.entries(agentIds ?? {})) {
-    if (voices.has(voice) && typeof agent === "string" && agent) byAgent[agent] = voice;
+  for (const [id, agent] of Object.entries(agentIds ?? {})) {
+    // A helper counts as its voice: its files land in the voice's folder, and the voice's library skills are its own.
+    const voice = voices.has(id) ? id : helperParent(id, tenant.voices);
+    if (voice !== undefined && typeof agent === "string" && agent) byAgent[agent] = voice;
   }
   return `'${JSON.stringify(byAgent).replaceAll("'", "\\u0027")}'`;
 };
+
+/** `TENANT_HELPER_MODELS`: `{ "<helper agent id>": "<provider id>/<model id>" }`, the model of the helper's voice: what it runs on where a person's plan does not serve the helper's own. */
+const helperModelsOf = (tenant, agentIds) =>
+  Object.fromEntries(
+    Object.entries(agentIds ?? {}).flatMap(([id, agent]) => {
+      const parent = helperParent(id, tenant.voices);
+      const model = tenant.voices.find((voice) => voice.id === parent)?.model;
+      return model !== undefined && typeof agent === "string" && agent ? [[agent, model]] : [];
+    }),
+  );
+
+/** `TENANT_EFFORT_MODELS`: what `quick` and `deep` send to each model that has the setting, for a run the head moves to another model. */
+const effortModelsValue = (tenant) => {
+  const models = {};
+  for (const provider of tenant.models.providers) {
+    for (const model of provider.models) {
+      if (supportsEffort(provider, model.id)) models[`${provider.id}/${model.id}`] = { quick: effortParameters(provider, model.id, "quick"), deep: effortParameters(provider, model.id, "deep") };
+    }
+  }
+  return `'${JSON.stringify(models).replaceAll("'", "\\u0027")}'`;
+};
+
+/** `TENANT_SCHEDULE_JOB`: what a scheduled chat runs on when its schedule says nothing (`model`, `effort`). */
+const scheduleJobValue = (tenant) => `'${JSON.stringify({ model: tenant.models.routing.schedules, effort: tenant.models.efforts?.schedules }).replaceAll("'", "\\u0027")}'`;
 
 /** `TENANT_DELEGATED_MODELS`: `{ "<voice id>": "<provider id>/<model id>" }`, what each delegated voice runs on when another voice hands it work (`providers/model-jobs.mjs`). */
 const delegatedModelsValue = (tenant) => `'${JSON.stringify(delegatedRuns(tenant)).replaceAll("'", "\\u0027")}'`;
@@ -331,6 +359,9 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     // Only read inside the `cardComposer` block, which renders with a card model (`models.services.cards`).
     cardComposerJson: cardComposerValue(tenant),
     delegatedModelsJson: delegatedModelsValue(tenant),
+    effortModelsJson: effortModelsValue(tenant),
+    scheduleJobJson: scheduleJobValue(tenant),
+    helperModelsJson: `'${JSON.stringify(helperModelsOf(tenant, agentIds)).replaceAll("'", "\\u0027")}'`,
     // Only read inside the `browserPanel` block: the live browser service's loopback address (`browser-live.mjs`).
     browserLiveUrl: `http://127.0.0.1:${BROWSER_LIVE_PORT}`,
     // Only read inside the `browserPanel` block: the browser broker's loopback address, which the machine relay's raw door forwards to.
@@ -347,6 +378,7 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     workspaceUrl: workspaceUrlOf(tenant),
     // Only read inside the `settings` block (`features.settings`): where the head reaches the Settings service.
     settingsUrl: settingsUrlFor(tenant),
+    codeUrl: `http://127.0.0.1:${tenant.code.port}`,
     // Only read inside the `subscriptionProxy` block: the subscription proxy's loopback address (`VERA_SUBSCRIPTION_PROXY_PORT`).
     subscriptionProxyUrl: subscriptionProxyUrl(subscriptionProxyPort()),
     // Only read inside the `headAccess` block: `access-export.mjs`'s object, in single quotes like `TENANT_TEXTS` (an apostrophe is its `\u0027`).

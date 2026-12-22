@@ -1151,6 +1151,44 @@ const connected = async (user = ADA, body = { name: 'Work laptop' }) => {
   return { ...made, row: listed.find((machine) => machine.id === made.machineId) };
 };
 
+describe("a machine's profile", () => {
+  const services = (user, id, body) =>
+    request(app).patch(`/api/machines/${id}/services`).set(asUser(user)).send(body);
+
+  it('refuses a service switched off from the next call, and serves it again when switched on', async () => {
+    const { auth, machineId } = await connected();
+    const secrets = () => request(app).get('/api/machines/remote/secrets').set(auth);
+
+    const off = await services(ADA, machineId, { services: { secrets: false, memory: false } });
+    expect(off.status).toBe(200);
+    expect(off.body.services).toMatchObject({ secrets: false, memory: false, browser: true });
+    expect((await secrets()).body).toEqual({ code: 'NOT_RECEIVED', needs: 'secrets' });
+    expect((await request(app).get('/api/machines/remote/memory/mcp/').set(auth)).body).toEqual({
+      code: 'NOT_RECEIVED',
+      needs: 'memory',
+    });
+    const told = await request(app).get('/api/machines/remote/settings').set(auth);
+    expect(told.body.receives.memory).toBe(false);
+
+    await services(ADA, machineId, { services: { secrets: true } });
+    expect((await secrets()).body.code).not.toBe('NOT_RECEIVED');
+  });
+
+  it("refuses an unknown service, and another person's machine", async () => {
+    const { machineId } = await connected();
+    expect((await services(ADA, machineId, { services: { kitchen: false } })).status).toBe(400);
+    expect((await services(SAM, machineId, { services: { secrets: false } })).status).toBe(404);
+  });
+
+  it('never gives the id of a removed machine to another one', async () => {
+    const first = await connected();
+    await request(app).delete(`/api/machines/${first.machineId}`).set(asUser(ADA));
+    await request(app).delete(`/api/machines/${first.machineId}`).set(asUser(ADA));
+    const second = await connected();
+    expect(second.machineId).not.toBe(first.machineId);
+  });
+});
+
 describe('disconnecting, and what the page shows of a machine', () => {
   it('revokes the key and keeps the row, marked revoked, until it is removed by a second delete', async () => {
     const { auth, machineId } = await connected();
@@ -1344,7 +1382,7 @@ describe('a machine named like the relay', () => {
     expect((await request(app).delete(`/api/machines/${machineId}`).set(asUser(ADA))).status).toBe(
       204,
     );
-    expect(await Machine.countDocuments({ user: ADA.id })).toBe(0);
+    expect(await Machine.countDocuments({ user: ADA.id, removedAt: null })).toBe(0);
   });
 });
 

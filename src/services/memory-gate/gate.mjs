@@ -34,6 +34,7 @@ import { request as httpsRequest } from "node:https";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { bankExists, ensureMemoryDefense } from "./defense.mjs";
 import { bankClient } from "./cleanup.mjs";
+import { versionOf } from "../memory-map/payload.mjs";
 import { answerConflict, listDismissedConflicts, listOpenConflicts, listSettledConflicts, undoSettled } from "./conflicts.mjs";
 import { LIBRARY_ANSWER_KINDS, kindOf, reconcileRuleRecords } from "./library-answers.mjs";
 import { PAUSED_MESSAGE } from "./pause.mjs";
@@ -368,6 +369,11 @@ function reply(res, status, body) {
  * `themes`, when given, is the catalogue the cleanup keeps (`createThemeStore`): `/themes/<bank>` answers the themes with their names, aliases and counts and `/themes/<bank>/members` which
  * theme each entity spelling and memory belongs to, to the head's key on the loopback listener only, GET only. The gate never writes it, and it reaches nothing of Hindsight.
  *
+ * `maps`, when given, is the layout store of the map service (`createMapStore`): `/map/<bank>` answers the download of a bank (gzipped bytes, `ETag` its version) and
+ * `/map/<bank>/points/<index>?v=<version>` the memory at a point with its neighbours, to the head's key only. The gate never writes it.
+ *
+ * `marks`, when given (`createMarks`), is told of every bank a call may write to: the map service looks only at those.
+ *
  * `conflicts`, when given, is the conflict store the cleanup keeps (`createConflictStore`, `cleanup.conflicts`): the gate marks recall results that are in an open conflict and offers and answers `answer_memory_conflict` and `correct_memory` (`gate-tools.mjs`), and `/conflicts/<bank>` answers an archive's open questions (a page, most behaviour-changing first) and what the
  * cleanup settled this week, `POST /conflicts/<bank>/<id>/answer` takes the person's answer (`answerConflict`: the losing memory is invalidated, the confirmed one stored) and `POST /conflicts/<bank>/<id>/undo`
  * puts back what the cleanup invalidated, to the head's key only. Which person may ask for which archive is the head's to decide (the group archive's questions are for administrators); the gate holds the bank the head names.
@@ -385,7 +391,7 @@ function reply(res, status, body) {
  * @param {{ port?: number, hindsightUrl: string, hindsightKey: string, headKey: string, now?: () => number, voices?: (agentId: string) => string[] | null, conflicts?: ReturnType<typeof import("./conflicts.mjs").createConflictStore>, pauses?: ReturnType<typeof import("./pause.mjs").createPauseStore>, themes?: { catalogue: (bank: string) => object, members: (bank: string) => object }, cleanup?: { start: (bank: string, trigger: string) => "started"|"running"|"recent", status: (bank: string) => object }, library?: ReturnType<typeof import("./library-client.mjs").createLibraryClient>|null }} options
  * @returns {Promise<{ close: () => Promise<void>, port: number }>}
  */
-export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headKey, now = Date.now, voices, themes, cleanup, conflicts, pauses, library = null }) {
+export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headKey, now = Date.now, voices, themes, maps, marks, cleanup, conflicts, pauses, library = null }) {
   if (!hindsightUrl || !hindsightKey || !headKey) throw new Error("memory gate: hindsightUrl, hindsightKey and headKey are required");
   if (headKey.length < 32) throw new Error("memory gate: the head key must be at least 32 characters");
   const upstream = new URL(hindsightUrl);
@@ -430,6 +436,34 @@ export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headK
     if (outcome === "started") return reply(res, 202, cleanup.status(bank));
     const error = outcome === "recent" ? "this archive was cleaned a few minutes ago" : "a cleanup of this archive is already running";
     return reply(res, 409, { ...cleanup.status(bank), error });
+  }
+
+  /**
+   * `/map/<bank>` (the whole layout in one download, versioned by its ETag), `/map/<bank>/points/<index>?v=` (the memory at a point and its neighbours), `/map/<bank>/points?v=&i=1,2` (the
+   * memories at some points) and `/map/<bank>/locate?id=a,b` (where some memories are): the head's key only, and only to read.
+   */
+  function serveMap(req, res, bank, what, index, query) {
+    who(req);
+    req.resume();
+    if (req.method !== "GET") throw new Refusal(405, "memory gate: the map is read with GET, the map service keeps it");
+    if (what !== null) {
+      const version = query.get("v");
+      const list = (name) => (query.get(name) ?? "").split(",").filter(Boolean).slice(0, 100);
+      const found =
+        what === "locate" ? maps.locate(bank, list("id")) : index === null ? maps.points(bank, version, list("i").map(Number).filter(Number.isInteger)) : maps.point(bank, version, Number(index));
+      if (found === null) return reply(res, 404, { error: "no such point" });
+      if (found === "stale") return reply(res, 409, { error: "the map has moved on" });
+      return reply(res, 200, found);
+    }
+    const download = maps.download(bank);
+    if (!download) return reply(res, 404, { error: "no map yet" });
+    const etag = `"${versionOf(download)}"`;
+    if (req.headers["if-none-match"] === etag) {
+      res.writeHead(304, { etag });
+      return res.end();
+    }
+    res.writeHead(200, { "content-type": "application/octet-stream", "content-length": download.length, etag });
+    return res.end(download);
   }
 
   /** `/themes/<bank>[/members]`: the head's key only, and only to read. */
@@ -486,12 +520,14 @@ export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headK
     try {
       const call = bankClient({ hindsightUrl, hindsightKey, bank });
       if (action === "undo") {
+        marks?.touch(bank);
         await undoSettled({ store: conflicts, call, bank, id, by, now });
       } else {
         const given = body?.answer;
         if (!given || typeof given !== "object" || !ANSWER_KINDS.has(given.kind)) throw new Refusal(400, "memory gate: an answer is keep_a, keep_b, both, own, later, update_rule, update_skill or memory_wrong");
         if (given.kind === "own" && (typeof given.text !== "string" || given.text.trim() === "" || given.text.length > MAX_OWN_ANSWER)) throw new Refusal(400, `memory gate: an answer of your own is text of 1 to ${MAX_OWN_ANSWER} characters`);
         const answer = { kind: given.kind, ...(given.kind === "own" ? { text: given.text } : {}), ...(given.kind === "both" ? { applyRewrite: given.applyRewrite === true } : {}) };
+        marks?.touch(bank);
         await answerConflict({ store: conflicts, call, bank, id, answer, library, by, now });
       }
     } catch (err) {
@@ -559,6 +595,7 @@ export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headK
       }
     }
     await defenseOn(target.bank, false);
+    marks?.touch(target.bank);
     const done = await runGateTool({ name: params.name, args, bank: target.bank, store: conflicts, call: bankClient({ hindsightUrl, hindsightKey, bank: target.bank }), tags, by: "chat", now });
     return { jsonrpc: "2.0", id: rpcId, result: { content: [{ type: "text", text: done.text }], ...(done.isError ? { isError: true } : {}) } };
   }
@@ -569,6 +606,8 @@ export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headK
     if (cleanupPath && cleanup) return serveCleanup(req, res, plainSegment(cleanupPath[1]));
     const themesPath = url.pathname.match(/^\/themes\/([^/]+)(\/members)?\/?$/);
     if (themesPath && themes) return serveThemes(req, res, plainSegment(themesPath[1]), themesPath[2] !== undefined);
+    const mapPath = url.pathname.match(/^\/map\/([^/]+)(?:\/(points|locate)(?:\/(\d{1,9}))?)?\/?$/);
+    if (mapPath && maps) return serveMap(req, res, plainSegment(mapPath[1]), mapPath[2] ?? null, mapPath[3] ?? null, url.searchParams);
     const conflictsPath = url.pathname.match(/^\/conflicts\/([^/]+)(?:\/([^/]+)\/(answer|undo))?\/?$/);
     if (conflictsPath && conflicts) return serveConflicts(req, res, plainSegment(conflictsPath[1]), conflictsPath[2] === undefined ? null : plainSegment(conflictsPath[2]), conflictsPath[3] ?? null);
     const pausePath = url.pathname.match(/^\/pause\/([^/]+)\/?$/);
@@ -635,7 +674,9 @@ export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headK
       if (paused !== null) return reply(res, paused.status, paused.body);
     }
 
-    await defenseOn(target.bank, writes(target, method, parsed));
+    const write = writes(target, method, parsed);
+    await defenseOn(target.bank, write);
+    if (write) marks?.touch(target.bank);
 
     const headers = {};
     for (const [name, value] of Object.entries(req.headers)) if (!NOT_FORWARDED.has(name)) headers[name] = value;

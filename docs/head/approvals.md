@@ -30,6 +30,10 @@ All `TENANT-ONLY`. One frame, six states and one loader draw every question the 
 - **Edits to `packages/chat`** a merge must keep: the `card/` directory and its exports in `components.ts`; `Question.tsx` and `Questions.tsx` draw the thread card with `CardFrame` and take `promptId` (the id the active question's text carries, which names the frame).
 - **Specs.** `packages/chat/src/components/card/__tests__/Frame.spec.tsx`, `parts/ask/__tests__/Question.spec.tsx` ("on the action card"), `Chat/Asks/__tests__/Asks.spec.tsx` (the password in no log, storage or page, a gate answered once), `ActionCard/__tests__/ComposedApprovalCard.spec.tsx` ("the browser band").
 
+## Questions inside a subagent
+
+A subagent of a run that can wait keeps `ask_user_question` and `present` (`run.ts`, `childrenMayAsk`): only under a voice that has the tool itself, never for a caller with no resume surface, and not in a scheduled run that cannot hold the pause (`subagentsMayAsk` in `client.js`). Its interrupt is the parent's pause, answered in the parent's thread, where the card carries the subagent's name (`askingSubagentName`, the pause's `from`). Two subagents asking at once are asked one after the other. A background subagent has nothing to pause: the SDK takes the ask tool off it, and `present` there answers that it cannot stop. Spec: `subagentApprovalResume.e2e.spec.js`.
+
 ## Approvals inside a subagent
 
 Approving a gated tool called by a subagent resumes the child where it stopped. Without the fix, each Approve restarted the child from its task message and asked again, so the gated call never ran.
@@ -120,12 +124,20 @@ The gap: a voice's mount list and `deny` list only decided which tools the model
 
 ## The message preview in the approval panel
 
-A gated send is shown as a message preview, not as a JSON block with an escaped `to` string. It is a head React component keyed by the mounted tool name (`send_gmail_message_mcp_<any server>`, `MessageSendText_mcp_<server>`, `MessageReply_mcp_<server>`) and built only from the approval arguments: not an MCP Apps view, no iframe, no `ui://` resource behind it, nothing fetched (the head does draw a third-party server's `ui://` resources, "What the head renders of an MCP server's `ui://` resource"). The reasons are in `docs/decisions.md`.
+A gated send is shown as a message preview, not as a JSON block with an escaped `to` string. It is a head React component keyed by the mounted tool name (`send_gmail_message_mcp_<any server>`, WhatsApp's `MessageSendText`, `MessageReply`, `MessageSendImage` and `MessageSendDocument`, and Telegram's and Slack's `send_message`, `reply_to_message`, `forward_message` and `schedule_message`, each read by its tool's name) and built only from the approval arguments: not an MCP Apps view, no iframe, no `ui://` resource behind it, nothing fetched (the head does draw a third-party server's `ui://` resources, "What the head renders of an MCP server's `ui://` resource"). The reasons are in `docs/decisions.md`.
 
 - **It draws the object that will run.** The interrupt's arguments, or the parsed Edit text while
   Edit is the active decision (the resume route sends it as `updatedInput`). Invalid edit JSON
   hides the preview. The same rule now applies to the JSON block of every other tool: it used to
   keep showing the original arguments after an edit.
+- **Subject and text are edited in place** where the call's `allowed_decisions` include `edit`: the field writes the Edit draft (the
+  arguments with that one value changed), so it is the same approval with edited arguments as the card's Edit. While the draft
+  differs from what the model proposed, Approve reads "Approve edited" and sends the edit. A forwarded Telegram message has no
+  text to edit.
+- **The recipient, the text and the answered message are read by the tool's name**, never from which arguments are present: a
+  server ignores the ones it does not know. An argument that is another send's recipient, text or reply, or a WhatsApp image or
+  document with both a `url` and a `base64`, keeps the JSON block. Only `send_message`, whose server the head's name does not
+  tell, is Slack's when it names a `channel_id`, and then naming `chat_id` too keeps the JSON.
 - **Recipients are a ledger.** From, To, Cc, Bcc, Subject, Attachments, a count. Header strings
   are split into addr-specs; the address is the value, the display name is secondary and flagged
   when it holds an `@` or names another domain, and an invalid address, an unterminated quote or

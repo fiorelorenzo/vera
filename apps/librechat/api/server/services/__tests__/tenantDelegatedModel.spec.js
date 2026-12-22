@@ -104,6 +104,16 @@ describe('a delegated run on a plan', () => {
     return (await run(stored('agent_posts', 'plan'), user)).model;
   };
 
+  it("runs a helper on its voice's model when the plan does not serve the helper's own", async () => {
+    process.env.TENANT_HELPER_MODELS = JSON.stringify({ agent_helper: 'plan/claude-opus-5' });
+    const helper = { ...stored('agent_helper', 'plan'), model: 'claude-sonnet-5' };
+    person({});
+    expect((await run(helper, { ...USER })).model).toBe('claude-sonnet-5');
+    person({ switching: false, preferred: 'A' });
+    expect((await run(helper, { ...USER })).model).toBe('claude-opus-5');
+    delete process.env.TENANT_HELPER_MODELS;
+  });
+
   it('takes the faster model where routing has an account for it', async () => {
     expect(await modelFor()).toBe('claude-sonnet-5');
     expect(await modelFor({}, 'B')).toBe('claude-sonnet-5');

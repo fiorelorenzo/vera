@@ -10,7 +10,9 @@ A tool result of a mounted MCP server may carry an embedded resource whose URI s
 
 ## A surface in a tool result
 
-A mounted server's result may carry a surface of the card language: `_meta["org.a2ui/ui"].messages` (with an optional `title`) or a resource of type `application/a2ui+json` holding the message list. `mcp/surface.ts` reads it with the validator; the result's own text is the fallback, and with it the model does not get the list. The head stores it as an `a2ui` attachment of the call and `Chat/Surface/ResultSurfaces.tsx` draws it under the call, with `open` and `dismiss` only: nothing on it answers or calls a tool. Above it the head writes "From <server>", taken from the tool's name, so it cannot pass for a card of Vera's own. A surface that is not valid, that binds to a reference, or that has a field or a browser card is drawn as its text alone. An `https` address it writes is asked for as that call's, so it loads by itself only from a host the server lists in `imageHosts`.
+A mounted server's result may carry a surface of the card language: `_meta["org.a2ui/ui"].messages` (with an optional `title`) or a resource of type `application/a2ui+json` holding the message list. `mcp/surface.ts` reads it with the validator; the result's own text is the fallback, and with it the model does not get the list. The head stores it as an `a2ui` attachment of the call and `Chat/Surface/ResultSurfaces.tsx` draws it under the call, with `open` and `dismiss` only: nothing on it answers or calls a tool. Above it the head writes "From <server>", taken from the tool's name, so it cannot pass for a card of Vera's own. A surface that is not valid, that binds to a reference, or that has a field or a browser card is drawn as its text alone. An `https` address it writes is asked for as that call's, so it loads by itself only from a host the server lists in `imageHosts`. The artifacts server uses it: `publish_artifact` answers with a preview of the page (title, project and caption, thumbnail, questions to answer) whose button opens the artifact.
+
+A voice's own surface gets the same things by reference: `refs` take `{artifact: <slug>}`, `{file: <id>}` and `{workspace: "<voice>/<path>"}`, resolved as the signed-in person: an artifact gives `title` and `url`, a workspace file `name` and `url`, an uploaded file `name` only (no page of the app opens one). A preview whose reference resolves to nothing says "not found".
 
 ## Reinitialize is a retry
 
@@ -54,8 +56,8 @@ agent of the chat, not the agent a subagent's tool belongs to. So the patch is t
   map the agent sync writes (`<state>/agents.json`; the compose install mounts that file into the gate's container, `VERA_AGENTS_FILE`) and the voice to its tags with the tenant file
   (`voices[].client`). Both files are read again when they change. An agent the map does not know, in a tenant that has a client voice, may read but not write: a refusal, never a guess.
 
-The mapping lives with the gate on purpose: the head's `TENANT_VOICE_AGENTS` env is written at render time and goes stale for a voice the sync creates after it, which for a skill is
-a delay and for a client's tag would be a write stored untagged. Not covered: the Agents API routes `/v1` and `/v1/responses` (`packages/api/src/agents/openai/service.ts`) call MCP
+The mapping lives with the gate on purpose: the head's `TENANT_VOICE_AGENTS` env is written at render time. `veractl up` and a Settings apply render it again and recreate the head when their sync
+made or removed an agent; a `veractl sync` run by hand leaves it stale until the next of those, which for a skill is a delay and for a client's tag would be a write stored untagged. Not covered: the Agents API routes `/v1` and `/v1/responses` (`packages/api/src/agents/openai/service.ts`) call MCP
 tools without an `agentId`, so a write through them carries no voice's tags (an API-key caller is not a voice of the picker). Spec: `src/services/memory-gate/gate.test.mjs`,
 `voice-tags.test.mjs`.
 

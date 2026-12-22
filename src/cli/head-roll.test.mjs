@@ -193,3 +193,19 @@ test("the head is restarted in place, as before, when it cannot be rolled: no ne
   assert.match((await plain({ door: NEXT_PORT }, (_s, m) => void (m.heads[NEXT_PORT] = true))).plain, /no next head there/);
   assert.match((await plain({}, (s) => writeFileSync(join(s.outDir, "compose.env"), "VERA_ROOT=/r\n"))).plain, /image is not recorded/);
 });
+
+test("a roll for a changed environment recreates the head that was running instead of restarting it", async () => {
+  const s = install();
+  try {
+    const m = machine({ outDir: s.outDir });
+    const wait = async (url) => {
+      if (m.calls.some((c) => c.text.endsWith(" up -d --no-deps --force-recreate api"))) m.heads[HEAD_PORT] = true;
+      return m.wait(url);
+    };
+    await rollHead({ base: BASE, outDir: s.outDir, image: IMAGE, mode: "roll", recreate: true, wait, log: () => {} }, m.io);
+    assert.equal(m.calls.filter((c) => c.text.endsWith(" up -d --no-deps --force-recreate api")).length, 1);
+    assert.equal(m.calls.some((c) => c.text.endsWith(" restart api")), false);
+  } finally {
+    s.done();
+  }
+});

@@ -61,6 +61,11 @@ export const machineSchema: Schema<IMachineDocument> = new Schema<IMachineDocume
     revision: { type: String, maxlength: 64 },
     /** Which of the product's hooks are switched on for this machine; an id that is not here is on, as is every hook of a machine made before this. */
     hooks: { type: Map, of: Boolean },
+    /** The relay's services switched off for this machine; absent is on. */
+    doors: { browser: Boolean, secrets: Boolean, models: Boolean },
+    servicesChangedAt: { type: Date },
+    /** Taken off the person's lists: the row stays so its id is never another machine's. */
+    removedAt: { type: Date },
     /** When the person last changed a switch: the client has not applied it until it syncs after this. */
     hooksChangedAt: { type: Date },
     /** What the client reported after its last sync: each hook's state for each agent. */

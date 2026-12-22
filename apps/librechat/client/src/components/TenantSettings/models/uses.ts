@@ -18,6 +18,9 @@ export function useWords(config: Record<string, any>, lang: string): (uses: Use[
         }
         if (use.kind === 'chat') return t('com_tenant_settings_models_use_chat');
         if (use.kind === 'memory') return t('com_tenant_settings_models_use_memory');
+        if (use.kind === 'browser') return t('com_tenant_settings_models_use_browser');
+        if (use.kind === 'reading') return t('com_tenant_settings_models_use_reading');
+        if (use.kind === 'schedules') return t('com_tenant_settings_models_use_schedules');
         return t(SERVICE_USE[use.id]);
       })
       .join(', ');

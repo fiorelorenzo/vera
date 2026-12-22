@@ -214,6 +214,39 @@ export function modelChoices(tenant) {
   }));
 }
 
+/** How long a model thinks for a job: `normal` is the model's own default, and nothing is sent for it. */
+export const EFFORT_LEVELS = ["quick", "normal", "deep"];
+
+/** A Claude id's family version, `claude-opus-4-6` as 4.6; a date suffix is not a minor version. */
+function claudeVersion(modelId) {
+  const match = modelId.match(/(opus|sonnet|haiku)-(\d+)(?:-(\d{1,2}))?(?!\d)/);
+  return match ? { family: match[1], version: Number(match[2]) + Number(match[3] ?? 0) / 10 } : null;
+}
+const isAlwaysThinking = (modelId) => /claude-(fable|mythos)/.test(modelId);
+
+/**
+ * What `effort` sends to a model of `provider`: the model parameters, or `null` where the model has no such setting. Claude models with adaptive thinking take
+ * `effort` (the head's `supportsAdaptiveThinking`; `xhigh` from 4.7, `max` before), OpenAI reasoning models `reasoning_effort`, Gemini 3 `thinkingLevel`.
+ */
+function effortSetting(provider, modelId) {
+  const kind = provider.kind === "subscription" ? (provider.service === "claude" ? "anthropic" : "openai") : provider.kind;
+  if (kind === "anthropic" || kind === "vertex" || kind === "bedrock") {
+    const claude = claudeVersion(modelId);
+    const adaptive = isAlwaysThinking(modelId) || (claude !== null && claude.version >= (claude.family === "haiku" ? 5.5 : 4.6));
+    if (!adaptive) return null;
+    return { quick: { effort: "low" }, deep: { effort: claude === null || claude.version >= 4.7 ? "xhigh" : "max" } };
+  }
+  if (kind === "openai") return /^(gpt-5|o\d)/.test(modelId) ? { quick: { reasoning_effort: "low" }, deep: { reasoning_effort: "high" } } : null;
+  if (kind === "google") return /^gemini-([3-9])/.test(modelId) ? { quick: { thinkingLevel: "low" }, deep: { thinkingLevel: "high" } } : null;
+  return null;
+}
+
+/** Whether a job on `modelId` of `provider` has an effort to choose. */
+export const supportsEffort = (provider, modelId) => effortSetting(provider, modelId) !== null;
+
+/** The model parameters of `effort` on a model of `provider`; none for `normal`, for no effort, and for a model that has no such setting. */
+export const effortParameters = (provider, modelId, effort) => effortSetting(provider, modelId)?.[effort] ?? {};
+
 /**
  * The model-dependent fields of a voice's LibreChat agent: the provider LibreChat expects, the model id (the reference's
  * right side), and the parameters. Every Anthropic-only parameter goes only to an agent whose client speaks Anthropic (`speaksAnthropic`: the built-in `anthropic` endpoint or a Claude plan):
@@ -232,10 +265,12 @@ export function agentModelFields(tenant, voice, { maxContextTokens, maxOutputTok
   const provider = providerOfRef(tenant, voice.model);
   const { modelId } = splitModelRef(voice.model);
   const name = libreChatProviderName(provider);
-  const native = hasNativeWebSearch(provider);
+  // A browser helper has its browser's tools and nothing else.
+  const native = !voice.helperOf && hasNativeWebSearch(provider);
   return {
     provider: name,
     model: modelId,
-    model_parameters: { maxContextTokens, maxOutputTokens, ...(native ? { web_search: true } : speaksAnthropic(provider) ? { web_search: false } : {}) },
+    // The effort is the voice's, the same on every turn: changing it between turns would drop the prompt cache's messages.
+    model_parameters: { maxContextTokens, maxOutputTokens, ...(native ? { web_search: true } : speaksAnthropic(provider) ? { web_search: false } : {}), ...effortParameters(provider, modelId, voice.effort) },
   };
 }

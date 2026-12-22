@@ -60,7 +60,10 @@ export type ModelTestRecord = {
 /** What uses a model in the tenant file (the catalog's `uses`): a voice, one of the routing entries, or one of the internal services. */
 export type ModelCatalogUse =
   | { kind: 'voice'; id: string; label: string }
-  | { kind: 'routing'; name: 'chat' | 'memoryAgent' }
+  | {
+      kind: 'routing';
+      name: 'chat' | 'memoryAgent' | 'browserAgent' | 'readingAgent' | 'schedules';
+    }
   | {
       kind: 'service';
       id: 'skills' | 'research' | 'titles' | 'quickPrompts' | 'cards' | 'summaries';
@@ -96,6 +99,8 @@ export type ModelJob = {
   holder?: 'skills' | 'research' | 'memory';
   /** The provider kinds whose models it may be given; every kind when absent. */
   kinds?: string[];
+  /** For a job an agent runs: where the file names its effort, and the models that have such a setting. */
+  effort?: { path: Path; chosen?: string; models: string[] };
   /** The feature that is off and leaves the job with nothing to do. */
   inactive?: string;
 };

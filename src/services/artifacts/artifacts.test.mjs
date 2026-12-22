@@ -290,7 +290,7 @@ async function mcpClient(base, key = AGENT) {
     },
     async call(name, args) {
       const { result } = await (await post({ jsonrpc: "2.0", id: ++id, method: "tools/call", params: { name, arguments: args } }, session)).json();
-      return { isError: result.isError, text: result.content[0].text, json: result.isError ? null : JSON.parse(result.content[0].text) };
+      return { isError: result.isError, meta: result._meta, text: result.content[0].text, json: result.isError ? null : JSON.parse(result.content[0].text) };
     },
   };
 }
@@ -308,6 +308,10 @@ test("MCP: tools/list names the four tools and tools/call round-trips publish, l
     assert.equal(published.json.url, "https://vera.example.test/artifacts/mcp-demo");
     assert.ok(existsSync(join(s.dir, "mcp-demo", "index.html")), "it landed in the same store the HTTP API reads");
     assert.equal((await (await s.call("GET", "/artifacts")).json()).items[0].by, "agent");
+
+    const [{ createSurface }] = published.meta["org.a2ui/ui"].messages;
+    const [card] = createSurface.components;
+    assert.deepEqual([card.component, card.title, card.action.event.context.url], ["vera.ObjectPreview", "Via MCP", "/artifacts/mcp-demo"], "a publish draws its preview, whose button opens the artifact");
 
     const listed = await client.call("list_artifacts", {});
     assert.equal(listed.json.count, 1);

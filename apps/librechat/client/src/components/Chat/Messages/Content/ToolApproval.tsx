@@ -20,6 +20,7 @@ import {
   bindingHash,
   boundApprovalLabel,
   buildApprovalPreview,
+  resolveEffectiveArguments,
 } from '@librechat/chat';
 import type { Agents } from 'librechat-data-provider';
 import type { KeyboardEvent } from 'react';
@@ -206,6 +207,7 @@ export default function ToolApproval({
   };
   const { active, editText, responseText, reason } = decisionDraft;
   const allowAlways = canAllowAlways && active === 'approve' && decisionDraft.allowAlways === true;
+  const changed = resolveEffectiveArguments(args ?? {}, { active: 'approve', editText }).edited;
   const updateDecisionDraft = (updates: Partial<typeof decisionDraft>) =>
     setDecisionDraft(actionId, toolCallId, { ...decisionDraft, ...updates });
 
@@ -250,6 +252,20 @@ export default function ToolApproval({
       return;
     }
     if (active === 'approve') {
+      /** Approving after an edit sends what was edited, never the arguments the preview no longer shows. */
+      const effective = resolveEffectiveArguments(args ?? {}, { active, editText });
+      if (effective.invalid) {
+        setDecision(actionId, toolCallId, null);
+        return;
+      }
+      if (effective.edited) {
+        setDecision(actionId, toolCallId, {
+          tool_call_id: toolCallId,
+          decision: 'edit',
+          editedArguments: effective.arguments as Record<string, unknown>,
+        });
+        return;
+      }
       setDecision(actionId, toolCallId, {
         tool_call_id: toolCallId,
         decision: 'approve',
@@ -293,6 +309,7 @@ export default function ToolApproval({
   }, [
     active,
     allowAlways,
+    args,
     editText,
     responseText,
     reason,
@@ -435,7 +452,12 @@ export default function ToolApproval({
     >
       {descriptionNode}
       {inlineRequest != null && inlinePreview != null && (
-        <ArgumentsPreview request={inlineRequest} preview={inlinePreview} actionId={actionId} />
+        <ArgumentsPreview
+          request={inlineRequest}
+          preview={inlinePreview}
+          actionId={actionId}
+          editable={allowedDecisions.includes('edit')}
+        />
       )}
       {!argumentsShown && (
         <div
@@ -489,7 +511,11 @@ export default function ToolApproval({
               className="inline-flex items-center gap-1.5"
             >
               <Icon className="h-4 w-4" aria-hidden="true" />
-              {localize(DECISION_LABEL[decision])}
+              {localize(
+                decision === 'approve' && changed
+                  ? 'com_ui_approve_edited'
+                  : DECISION_LABEL[decision],
+              )}
             </Button>
           );
         })}

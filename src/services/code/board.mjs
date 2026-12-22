@@ -1,0 +1,241 @@
+// The queue of delegated cards and the claims on them (docs/servers/code.md, "Claims"). A claim is a stored record with an epoch and a lease:
+// a runner heartbeats it, one that goes quiet past the lease is presumed lost and its card queued again, and the epoch refuses everything that
+// runner says afterwards. Everything a runner says is stored in the outbox in the same write that accepts it.
+import { createHash, randomBytes } from "node:crypto";
+import { add } from "./outbox.mjs";
+
+export const HEARTBEAT_MS = 30_000;
+/** A run token is good this long at most; a claim that lives on is given a new one an hour before. */
+export const TOKEN_MAX_MS = 8 * 3600_000;
+export const TOKEN_RENEW_MS = TOKEN_MAX_MS - 3600_000;
+/** The model calls one claim may make. */
+export const MAX_RUN_CALLS = 3000;
+/** No park is longer than the longest limit window there is, whatever a provider's header says. */
+export const MAX_PARK_MS = 7 * 24 * 3600_000;
+export const leaseMs = (heartbeatMs) => Math.max(60_000, 3 * heartbeatMs);
+/** A runner not heard from for this long is offline: it asks for work or heartbeats every `HEARTBEAT_MS`. */
+export const RUNNER_OFFLINE_MS = 3 * 60_000;
+const DONE_TTL_MS = 30 * 24 * 3600_000;
+
+/** Linear's priority: 1 is urgent, 4 is low, 0 is none, which goes last. */
+const rank = (priority) => priority || 5;
+/** Ends a card's work: done, or queued again when it was delegated anew while it was being delivered. */
+export function endCard(card, at) {
+  delete card.claim;
+  delete card.delivery;
+  if (card.again) {
+    Object.assign(card, card.again, { state: "queued" });
+    delete card.again;
+  } else {
+    card.state = "done";
+    card.doneAt = at;
+  }
+}
+const hashOf = (token) => createHash("sha256").update(token).digest("hex");
+const order = (a, b) => rank(a.priority) - rank(b.priority) || a.createdAt.localeCompare(b.createdAt);
+
+export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEARTBEAT_MS, log = () => {} }) {
+  const lease = leaseMs(heartbeatMs);
+  const held = (state, runner) => Object.values(state.cards).filter((card) => card.claim?.runner === runner).length;
+  /** The card when `runner` still holds it under `epoch`, else null. A lease that ran out is not held, whether or not anybody noticed yet. */
+  const claimed = (state, { key, runner, epoch }) => {
+    const card = state.cards[key];
+    return card?.claim && card.claim.runner === runner && card.epoch === epoch && card.claim.until > now() ? card : null;
+  };
+
+  /** Queues again the cards of runners whose lease ran out, and forgets the cards done a month ago. */
+  function expire() {
+    const at = now();
+    const stale = ([, card]) => (card.claim && card.claim.until <= at) || (card.state === "done" && at - card.doneAt > DONE_TTL_MS);
+    if (!Object.entries(store.state.cards).some(stale)) return;
+    store.update((state) => {
+      for (const [key, card] of Object.entries(state.cards).filter(stale)) {
+        if (card.state === "done") delete state.cards[key];
+        else {
+          log({ level: "warn", msg: "lease ran out, card queued again", card: key, runner: card.claim.runner });
+          card.state = "queued";
+          delete card.claim;
+        }
+      }
+    });
+  }
+
+  const seen = (runner) => store.update((state) => (state.runners[runner] = now()));
+
+  return {
+    expire,
+
+    /** A runner removed on purpose is no longer missed. */
+    forget(runner) {
+      store.update((state) => delete state.runners[runner]);
+    },
+
+    /**
+     * A card was delegated. `delivery` names the event that said so: the same one again, however late, starts nothing. A card already in
+     * hand stays as it is.
+     *
+     * @param {{ installation: string, project?: string, delivery: string, sessionId?: string, person?: string, card: { id: string, identifier?: string, priority: number, createdAt: string } }} event
+     */
+    enqueue({ installation, project, delivery, sessionId, person, card: { id, identifier, priority, createdAt } }) {
+      const key = `${installation}:${id}`;
+      return store.update((state) => {
+        const known = state.cards[key];
+        if (known?.deliveries.includes(delivery)) return { key, queued: false };
+        if (known && known.state !== "done") {
+          known.deliveries.push(delivery);
+          // A card being delivered has no run to hand the new session to: the delegation waits for the delivery to end.
+          if (known.state === "delivering") known.again = { run: delivery, sessionId: sessionId ?? known.sessionId, person: person ?? known.person };
+          else known.sessionId = sessionId ?? known.sessionId;
+          return { key, queued: false };
+        }
+        // One branch per card, the same for every run of it.
+        const branch = `vera/${(identifier ?? id).toLowerCase()}`;
+        state.cards[key] = { installation, project, person, id, identifier, branch, priority, createdAt, sessionId, state: "queued", epoch: known?.epoch ?? 0, run: delivery, deliveries: [...(known?.deliveries ?? []), delivery] };
+        return { key, queued: true };
+      });
+    },
+
+    /**
+     * The next card for a runner with room, or null: by priority, then age, each read again from the tracker first, so a card that was
+     * closed or taken back while it waited is dropped and not worked.
+     *
+     * @param {{ runner: string, capacity: number }} who
+     */
+    async assign({ runner, capacity }) {
+      seen(runner);
+      expire();
+      if (held(store.state, runner) >= capacity) return null;
+      const waiting = Object.entries(store.state.cards).filter(([, card]) => card.state === "queued" && !(card.notBefore > now())).sort(([, a], [, b]) => order(a, b));
+      for (const [key, { installation, id }] of waiting) {
+        let fresh;
+        try {
+          fresh = await tracker(installation).readCard(id);
+        } catch (error) {
+          log({ level: "warn", msg: "card not read, left in the queue", card: key, error: error.message });
+          continue;
+        }
+        // The run's token for its model calls, good while the claim is: only its hash is kept.
+        const token = `vr_${randomBytes(32).toString("hex")}`;
+        const claim = store.update((state) => {
+          const card = state.cards[key];
+          if (card?.state !== "queued" || held(state, runner) >= capacity) return null;
+          if (!fresh.delegated || fresh.closed) {
+            endCard(card, now());
+            return null;
+          }
+          card.state = "claimed";
+          card.epoch += 1;
+          card.claim = { runner, until: now() + lease, tokens: [{ hash: hashOf(token), since: now() }], calls: {} };
+          return { key, runner, installation, id, project: card.project, branch: card.branch, epoch: card.epoch, run: card.run, sessionId: card.sessionId, token, leaseMs: lease };
+        });
+        if (claim) return claim;
+      }
+      return null;
+    },
+
+    /**
+     * False: the claim is no longer the runner's, which must stop working the card. `token`, when the run's is getting old, is a new one to
+     * give the run in its place; the old one lasts out its own age.
+     *
+     * @returns {false | { token?: string }}
+     */
+    heartbeat(claim) {
+      const card = claimed(store.state, claim);
+      if (!card) return false;
+      const renew = now() - card.claim.tokens.at(-1).since >= TOKEN_RENEW_MS;
+      const token = renew ? `vr_${randomBytes(32).toString("hex")}` : undefined;
+      store.update((state) => {
+        const { claim: held } = state.cards[claim.key];
+        held.until = now() + lease;
+        if (token) held.tokens = [held.tokens.at(-1), { hash: hashOf(token), since: now() }];
+        state.runners[claim.runner] = now();
+      });
+      return token ? { token } : {};
+    },
+
+    /** The model the run was configured to work with, as its runner compiled it. */
+    configured(claim, model) {
+      if (!claimed(store.state, claim)) return false;
+      store.update((state) => (state.cards[claim.key].claim.model = model));
+      return true;
+    },
+
+    /**
+     * Something the run says to the tracker. `event` names it within the run: a runner that sends it again after a lost answer, or a second
+     * runner resuming the same session, posts nothing twice.
+     *
+     * @returns {boolean} false when the claim is no longer the runner's.
+     */
+    say(claim, event, write) {
+      if (!claimed(store.state, claim)) return false;
+      store.update((state) => {
+        const card = state.cards[claim.key];
+        add(state, { ...write, key: `${claim.key}/${card.run}/${event}`, installation: card.installation, card: card.id, sessionId: card.sessionId }, now());
+      });
+      return true;
+    },
+
+    /** The run a token is of, while its claim lasts and the token is young enough; else null. */
+    runOf(token) {
+      const hash = hashOf(token);
+      const found = Object.entries(store.state.cards).find(([, card]) => card.claim?.until > now() && card.claim.tokens.some((t) => t.hash === hash && now() - t.since < TOKEN_MAX_MS));
+      if (!found) return null;
+      const [key, card] = found;
+      return { key, machine: card.claim.runner, person: card.person ?? null, project: card.project ?? null };
+    },
+
+    /** Counts one model call of the token's run. False when the claim has made all it may. */
+    countCall(token, model) {
+      const run = this.runOf(token);
+      if (!run) return false;
+      return store.update((state) => {
+        const { calls } = state.cards[run.key].claim;
+        if (Object.values(calls).reduce((sum, n) => sum + n, 0) >= MAX_RUN_CALLS) return false;
+        calls[model] = (calls[model] ?? 0) + 1;
+        return true;
+      });
+    },
+
+    /**
+     * A run that met a usage limit on the model it works with: its claim ends, and its card waits until the reset before a runner is given
+     * it again. A limit on a side model (a title, a summary, an advisor) parks nothing: the model the runner said it configured is the one
+     * that counts, and until it has said, the one the run has called most.
+     *
+     * @returns {boolean | null} whether the card was parked; null when the token is of no run.
+     */
+    park(token, model, until) {
+      const run = this.runOf(token);
+      if (!run) return null;
+      return store.update((state) => {
+        const card = state.cards[run.key];
+        const { calls, model: main } = card.claim;
+        if (main ? model !== main : (calls[model] ?? 0) < Math.max(0, ...Object.values(calls))) return false;
+        card.state = "queued";
+        card.notBefore = Math.min(until, now() + MAX_PARK_MS);
+        delete card.claim;
+        return true;
+      });
+    },
+
+    /** The card `claim` still holds, or null. */
+    holds: (claim) => claimed(store.state, claim),
+
+    /** The run's work passed its handoff: the claim ends and the card is the service's to deliver (`delivery.mjs`). */
+    handOff(claim, delivery) {
+      if (!claimed(store.state, claim)) return false;
+      store.update((state) => {
+        const card = state.cards[claim.key];
+        card.state = "delivering";
+        card.delivery = delivery;
+        delete card.claim;
+      });
+      return true;
+    },
+
+    release(claim) {
+      if (!claimed(store.state, claim)) return false;
+      store.update((state) => endCard(state.cards[claim.key], now()));
+      return true;
+    },
+  };
+}

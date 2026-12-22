@@ -5,7 +5,8 @@
 // A default is always a model some provider lists. It comes from the provider the chat runs on, and from the next provider in the file's order only when
 // that one cannot do the job (research needs a search tool of its own, memory a provider Hindsight speaks to). Under `models.residency: eu` every listed
 // provider already keeps the prompts in the EU (`residency.mjs`), so nothing here widens it.
-import { NATIVE_SEARCH_KINDS, splitModelRef } from "./model-providers.mjs";
+import { HELPERS } from "../tenant/helpers.mjs";
+import { NATIVE_SEARCH_KINDS, splitModelRef, supportsEffort } from "./model-providers.mjs";
 
 // How a family's name places a model among its provider's: the small ones, the middle ones, and everything else (the full models). Only the words the
 // makers themselves put in a model id; a model that carries none of them counts as a full one.
@@ -114,8 +115,9 @@ const key = (name) => `com_tenant_settings_${name}`;
  *   holder     the service that holds plan accounts for the job (`service:<holder>`).
  *   kinds      the provider kinds whose models it may be given; all when absent.
  *   follows    `titles` for the cards and quick prompts, which a chosen title model writes; `conversation` for summaries, which unset are written
- *              by the model of the conversation itself, `fallback` being the chat's.
+ *              by the model of the conversation itself, and `voice` for scheduled chats, which unset run on their voice's; `fallback` is the chat's.
  *   inactive   the feature that is off and leaves the job with nothing to do.
+ *   effort     `{ path, chosen, models }` for a job an agent runs: where the file names how long it thinks, and the model references that have such a setting.
  */
 export function modelJobs(doc) {
   const voices = Array.isArray(doc?.voices) ? doc.voices : [];
@@ -129,6 +131,10 @@ export function modelJobs(doc) {
   const chat = providerIdOf(chatRef) ?? first;
   const talk = routing.chat ?? defaultRef(doc, chat, "strong");
 
+  // The models a job's effort applies to; a row draws the choice while the model it runs on is one of them.
+  const thinking = providersOf(doc).flatMap((provider) => (provider.models ?? []).filter((model) => supportsEffort(provider, model.id)).map((model) => `${provider.id}/${model.id}`));
+  const effort = (path, chosen) => (thinking.length === 0 ? {} : { effort: { path, chosen, models: thinking } });
+
   const spoken = voices.map((voice, index) => {
     const kind = delegated.has(voice.id) ? "delegated" : "chat";
     return {
@@ -141,6 +147,7 @@ export function modelJobs(doc) {
       chosen: voice.model,
       fallback: kind === "delegated" ? defaultRef(doc, chat, "fast") : talk,
       ...(kind === "delegated" ? { direct: talk, note: key("jobs_delegated_note") } : {}),
+      ...effort(["voices", index, "effort"], voice.effort),
     };
   });
   // The voices a person talks to come first.
@@ -168,6 +175,21 @@ export function modelJobs(doc) {
     }),
     service("skills", "alone", capable(canCall), { holder: "skills", stops: key("services_none_skills"), ...(doc?.features?.skills ? {} : { inactive: "skills" }) }),
     entry("memory", "alone", ["models", "routing", "memoryAgent"], routing.memoryAgent, capable(remembers), { holder: "memory", stops: key("services_none_memory") }),
+    entry("schedules", "alone", ["models", "routing", "schedules"], routing.schedules, chatRef, {
+      // Unset, each scheduled chat runs on its own voice's model, which `fallback` names for the chat voice.
+      follows: "voice",
+      pays: "person",
+      note: key("services_schedules_note"),
+      ...effort(["models", "efforts", "schedules"], doc?.models?.efforts?.schedules),
+    }),
+    ...HELPERS.map((helper) =>
+      // A helper works behind a chat, and whoever's chat it is pays.
+      entry(helper.kind, "behind", ["models", "routing", helper.routing], routing[helper.routing], defaultRef(doc, chat, "fast"), {
+        pays: "person",
+        ...effort(["models", "efforts", helper.kind], doc?.models?.efforts?.[helper.kind]),
+        ...(doc?.features?.[helper.feature] !== false && voices.some((voice) => helper.servers({ ...voice, servers: voice?.servers ?? [] }, doc).length > 0) ? {} : { inactive: helper.kind }),
+      }),
+    ),
   );
   return jobs;
 }
@@ -189,13 +211,15 @@ export function delegatedRuns(tenant) {
 export function applyModelDefaults(tenant) {
   const jobs = modelJobs(tenant);
   for (const job of jobs) {
-    if (job.chosen !== undefined || job.kind === "summaries" || job.inactive || job.fallback === null) continue;
+    if (job.chosen !== undefined || job.follows === "conversation" || job.follows === "voice" || job.inactive || job.fallback === null) continue;
     if (job.voice !== undefined) {
       const voice = tenant.voices[job.path[1]];
       voice.model = job.kind === "delegated" ? job.direct : job.fallback;
       if (job.kind === "delegated" && job.fallback !== job.direct) voice.delegatedModel = job.fallback;
     } else if (job.kind === "memory") {
       tenant.models.routing.memoryAgent = job.fallback;
+    } else if (job.path[1] === "routing") {
+      tenant.models.routing[job.path[2]] = job.fallback;
     } else {
       tenant.models.services[job.id] = { ...tenant.models.services[job.id], model: job.fallback };
     }

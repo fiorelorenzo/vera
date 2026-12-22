@@ -332,8 +332,7 @@ test("a machine that does not receive connectors never asks for them, and one th
     relay.state.bundleForbidden = true;
     await pair(ctx, relay);
     assert.ok(read(home, ".omp/agent/mcp.json").includes("linear-acme"), "the bundle answered 403 and the connectors came anyway");
-    const path = join(home, ".config/vera/machine.json");
-    writeFileSync(path, `${JSON.stringify({ ...json(home, ".config/vera/machine.json"), receives: { ...WHOLE, connectors: false } })}\n`, { mode: 0o600 });
+    relay.state.receives = { ...WHOLE, connectors: false };
     await quietSync(ctx);
     assert.ok(!read(home, ".omp/agent/mcp.json").includes("linear-acme"));
     assertOtherAgentsUntouched(home);

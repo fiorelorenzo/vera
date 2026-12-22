@@ -25,6 +25,7 @@ import type { PresentedSurface, SurfaceState } from 'librechat-data-provider';
 import type { DynamicStructuredTool } from '@librechat/agents/langchain/tools';
 import type { ToolInputValidationError } from '../toolValidation';
 import { recordToolInputValidationError } from '../toolValidation';
+import { CANNOT_STOP, isBackgroundTask } from './askUserQuestionTool';
 
 export { PRESENT_TOOL_NAME };
 
@@ -42,7 +43,7 @@ const PRESENT_DESCRIPTION = [
   'ChoicePicker{label,options:[{label,value}],value:[]}; DateTimeInput{value,enableDate,enableTime};',
   'vera.ObjectPreview{title,subtitle,image,facts,value}; vera.Gallery{children,value} (value makes it a choice);',
   'vera.MessageDraft{channel,to,subject,body,editable}; vera.Table{columns:[{key,label}],rows}; vera.Facts{facts:[{label,value}]}.',
-  'Values may be {"@path":"/x"} into `data`. To show what a tool returned, do not retype it: `refs` {"/x":{call:<tool call id>,path:"/items"}}.',
+  'Values may be {"@path":"/x"} into `data`. To show what a tool returned, do not retype it: `refs` {"/x":{call:<tool call id>,path:"/items"}}; or {artifact:<slug>} (title, url), {workspace:"folder/file"} (name, url), {file:<id>} (name only).',
   'A Button that answers or calls cannot read a top-level key that `refs` fills.',
   'Event names: answer, dismiss, open{url} (app path or https), call_tool{tool,arguments} (asks you to make that call; approves nothing).',
 ].join(' ');
@@ -348,7 +349,10 @@ export function createPresentTool(
 ): DynamicStructuredTool<typeof presentToolSchema> {
   let refused = false;
   const presentTool = tool(
-    async (input: PresentToolInput, config?: { toolCall?: { id?: string } }) => {
+    async (
+      input: PresentToolInput,
+      config?: { toolCall?: { id?: string }; configurable?: Record<string, unknown> },
+    ) => {
       let checked: CheckedSurface;
       try {
         checked = checkPresented(input, heldToolNames);
@@ -364,11 +368,17 @@ export function createPresentTool(
         });
       }
       if (!checked.wait) {
+        const context = config?.configurable?.executionContext as { depth?: number } | undefined;
         return JSON.stringify({
           surface: input.title,
           shown: true,
-          next: 'The surface is in the chat. Carry on.',
+          next: context?.depth
+            ? 'The surface is in your own panel, not in the person’s thread. If they must see it, say what it holds in your result.'
+            : 'The surface is in the chat. Carry on.',
         });
+      }
+      if (isBackgroundTask(config)) {
+        return JSON.stringify({ surface: input.title, shown: 'text', next: CANNOT_STOP });
       }
       const resolution = askUserQuestions(presentAsQuestions(checked), {
         toolCallId: config?.toolCall?.id,

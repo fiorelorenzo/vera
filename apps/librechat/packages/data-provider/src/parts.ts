@@ -184,6 +184,8 @@ export type AskUserQuestionData = {
   questions?: Agents.AskUserQuestionBatchItem[];
   /** The ask tool call that raised the pause, when the server reported it. */
   tool_call_id?: string;
+  /** TENANT-ONLY: the subagent that asked, when it is not the voice the person talks to. */
+  from?: string;
 };
 
 /**

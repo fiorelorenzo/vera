@@ -55,6 +55,10 @@ const FLAGS = ['memory', 'skills', 'rules', 'connectors'];
 
 /** The hooks the `vera` client installs on a machine, by id, in the order a page lists them. The client's own session-start sync is not one of them. */
 const HOOK_IDS = ['reflect-gate', 'gmail-format-guard', 'ui-render-reminder'];
+/** The services of the relay that are no part of what a machine is sent, each switched per machine and on until switched off. */
+const DOOR_IDS = ['browser', 'secrets', 'models'];
+/** Every service of a machine's profile, in the order a page lists them. */
+const SERVICE_IDS = [...FLAGS, ...DOOR_IDS];
 /** What a client reports of a hook for an agent. */
 const HOOK_STATES = ['installed', 'edited', 'off', 'absent', 'skipped'];
 const MAX_HOOK_STATES = 24;
@@ -176,15 +180,26 @@ const hooksView = (machine) => {
   return Object.fromEntries(HOOK_IDS.map((id) => [id, stored[id] !== false]));
 };
 
+/** Whether each service of the profile is on for a machine, every id as a boolean. */
+const servicesView = (machine) => ({
+  ...receivesView(machine.receives),
+  ...Object.fromEntries(DOOR_IDS.map((id) => [id, machine.doors?.[id] !== false])),
+});
+
+/** `{ <id>: boolean }` of known service ids with at least one entry, or null for anything else. */
+const parseServiceSwitches = (value) => parseSwitches(value, SERVICE_IDS);
+
 /** `{ <id>: boolean }` of known hook ids with at least one entry, or null for anything else (an unknown id, a value that is not a boolean). */
-function parseHookSwitches(value) {
+const parseHookSwitches = (value) => parseSwitches(value, HOOK_IDS);
+
+function parseSwitches(value, known) {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     return null;
   }
   const ids = Object.keys(value);
   if (
     ids.length === 0 ||
-    !ids.every((id) => HOOK_IDS.includes(id) && typeof value[id] === 'boolean')
+    !ids.every((id) => known.includes(id) && typeof value[id] === 'boolean')
   ) {
     return null;
   }
@@ -235,6 +250,8 @@ const machineView = (machine) => ({
   hooks: hooksView(machine),
   hookStates: machine.hookStates ?? [],
   hooksChangedAt: machine.hooksChangedAt ?? null,
+  services: servicesView(machine),
+  servicesChangedAt: machine.servicesChangedAt ?? null,
 });
 
 /**
@@ -243,7 +260,7 @@ const machineView = (machine) => ({
  * (`routes/tenantMachines.js`, `users.manage`); read-only. A row whose person no longer exists has `owner: null`.
  */
 async function listAllMachines() {
-  const rows = await Machine.find({}).sort({ createdAt: -1 }).lean();
+  const rows = await Machine.find({ removedAt: null }).sort({ createdAt: -1 }).lean();
   const ids = [...new Set(rows.map((row) => String(row.user)))];
   const owners = await ownersOf(ids);
   return rows.map((row) => ({ ...machineView(row), owner: owners.get(String(row.user)) ?? null }));
@@ -260,7 +277,7 @@ async function userRecord(userId) {
 
 /** The person's machines, newest first. */
 async function listMachines(user) {
-  const machines = await Machine.find({ user: idOf(user) })
+  const machines = await Machine.find({ user: idOf(user), removedAt: null })
     .sort({ createdAt: -1 })
     .lean();
   return machines.map(machineView);
@@ -352,9 +369,40 @@ async function setMachineHooks(user, id, switches) {
 }
 
 /**
+ * Switches some services of a live machine's profile (`switches` is `parseServiceSwitches`' answer). The relay reads the profile on every call,
+ * so a change holds from the next one; the machine's own files follow at its next sync. The machine's view, `{ refused: <section> }` when the
+ * person cannot see what they switch on, or null when they have no live machine of that id.
+ */
+async function setMachineServices(user, id, switches) {
+  for (const [service, on] of Object.entries(switches)) {
+    const hidden = on && FLAGS.includes(service) ? hiddenSection(user, service) : null;
+    if (hidden) {
+      return { refused: hidden };
+    }
+  }
+  const machine = await Machine.findOneAndUpdate(
+    { user: idOf(user), id, revokedAt: null },
+    {
+      $set: {
+        ...Object.fromEntries(
+          Object.entries(switches).map(([service, on]) => [
+            `${FLAGS.includes(service) ? 'receives' : 'doors'}.${service}`,
+            on,
+          ]),
+        ),
+        servicesChangedAt: new Date(),
+      },
+    },
+    { new: true },
+  ).lean();
+  return machine ? machineView(machine) : null;
+}
+
+/**
  * Disconnects a machine. A machine with a live key is marked
  * revoked (the relay looks the hash up on every call and refuses it from that moment) and the row stays, so the page can say its files
- * are not cleaned up; deleting a row that is already revoked removes it. True when something changed.
+ * are not cleaned up; removing a row that is already revoked takes it off every list and keeps it, so its id is never given to another
+ * machine and no grant made to it (a key, a connector) passes on. True when something changed.
  */
 async function removeMachine(user, id) {
   const revoked = await Machine.findOneAndUpdate(
@@ -364,17 +412,16 @@ async function removeMachine(user, id) {
   if (revoked) {
     return true;
   }
-  const { deletedCount } = await Machine.deleteOne({
-    user: idOf(user),
-    id,
-    revokedAt: { $ne: null },
-  });
-  return deletedCount === 1;
+  const { modifiedCount } = await Machine.updateOne(
+    { user: idOf(user), id, revokedAt: { $ne: null }, removedAt: null },
+    { $set: { removedAt: new Date() } },
+  );
+  return modifiedCount === 1;
 }
 
 /** The machine of the person with this id, for the page, or null. */
 async function findMachine(user, id) {
-  const machine = await Machine.findOne({ user: idOf(user), id }).lean();
+  const machine = await Machine.findOne({ user: idOf(user), id, removedAt: null }).lean();
   return machine ? machineView(machine) : null;
 }
 
@@ -679,7 +726,7 @@ async function authenticateKey(key, { allowRevoked = false } = {}) {
     return null;
   }
   const machine = await Machine.findOneAndUpdate(
-    { keyHash: sha256(key), ...(allowRevoked ? {} : { revokedAt: null }) },
+    { keyHash: sha256(key), removedAt: null, ...(allowRevoked ? {} : { revokedAt: null }) },
     { $set: { lastSeenAt: new Date() } },
     { new: true },
   ).lean();
@@ -707,10 +754,17 @@ async function revokeAllMachines(userId) {
 
 /**
  * Whether the machine still has a live key: its record exists and is not revoked. A stream that stays open is asked again, since removing
- * or disconnecting the machine must end it.
+ * or disconnecting the machine must end it. So must switching off the service that carries it: `door`, or all of `receives` it may go by.
  */
-async function machineExists(machine) {
-  return (await Machine.exists({ _id: machine._id, revokedAt: null })) !== null;
+async function machineExists(machine, { door, receives } = {}) {
+  return (
+    (await Machine.exists({
+      _id: machine._id,
+      revokedAt: null,
+      ...(door ? { [`doors.${door}`]: { $ne: false } } : {}),
+      ...(receives ? { $or: receives.map((flag) => ({ [`receives.${flag}`]: true })) } : {}),
+    })) !== null
+  );
 }
 
 /**
@@ -776,7 +830,7 @@ function parseSkills(value) {
 /**
  * What a client reports about itself after a sync (`docs/head/machines.md`, "Machines"); only these fields are taken, and a time in the future is now.
  * `{ disconnected: true }` is the client saying it has removed what it set up (after the person disconnected it, or on its own `disconnect`):
- * the row is deleted and nothing else in the body is read. False for a body this does not accept.
+ * the machine is taken off the lists, its key stops answering, and nothing else in the body is read. False for a body this does not accept.
  */
 async function recordStatus(machine, body) {
   const { clientVersion, lastSyncAt, agents, skills, revision, hooks, disconnected } = body;
@@ -784,7 +838,12 @@ async function recordStatus(machine, body) {
     if (disconnected !== true) {
       return false;
     }
-    await Machine.deleteOne({ _id: machine._id });
+    /** The row stays off every list, as `removeMachine` keeps one, so the id is not given out again. */
+    const at = new Date();
+    await Machine.updateOne(
+      { _id: machine._id },
+      { $set: { revokedAt: machine.revokedAt ?? at, removedAt: at } },
+    );
     return true;
   }
   const set = {};
@@ -849,8 +908,12 @@ module.exports = {
   machineView,
   HOOK_IDS,
   hooksView,
+  receivesView,
   parseHookSwitches,
   setMachineHooks,
+  setMachineServices,
+  parseServiceSwitches,
+  servicesView,
   parseHookSettings,
   getHookSettings,
   setHookSettings,

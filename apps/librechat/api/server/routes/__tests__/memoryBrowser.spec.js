@@ -55,24 +55,15 @@ jest.mock('~/server/services/memoryBrowser', () => ({
   listMemoryTags: (...args) => mockListMemoryTags(...args),
 }));
 const mockMapConfigured = jest.fn();
-const mockListThemes = jest.fn();
-const mockThemeEntities = jest.fn();
-const mockEntityMemories = jest.fn();
 const mockMemoryDetail = jest.fn();
 const mockSearchMap = jest.fn();
 jest.mock('~/server/services/memoryMap', () => {
   class MemoryMapNotFoundError extends Error {}
   return {
     MIN_SEARCH_CHARS: 2,
-    MAX_MEMORIES: 200,
-    NO_THEME: 'none',
-    THEME_ID: /^th-[0-9a-f]{10}$/,
     SAFE_ID: /^[A-Za-z0-9_-]{1,100}$/,
     MemoryMapNotFoundError,
     isMemoryMapConfigured: () => mockMapConfigured(),
-    listThemes: (...args) => mockListThemes(...args),
-    themeEntities: (...args) => mockThemeEntities(...args),
-    entityMemories: (...args) => mockEntityMemories(...args),
     memoryDetail: (...args) => mockMemoryDetail(...args),
     searchMap: (...args) => mockSearchMap(...args),
   };
@@ -310,94 +301,45 @@ describe('GET /api/memory-browser/tags', () => {
 
 describe('GET /api/memory-browser/map', () => {
   const { MemoryMapNotFoundError } = require('~/server/services/memoryMap');
-  const THEME = 'th-0123456789';
   beforeEach(() => {
     jest.clearAllMocks();
     mockSignedIn = true;
     mockMapConfigured.mockReturnValue(true);
-    mockListThemes.mockResolvedValue({ themes: [] });
-    mockThemeEntities.mockResolvedValue({ nodes: [], edges: [] });
-    mockEntityMemories.mockResolvedValue({ items: [] });
     mockMemoryDetail.mockResolvedValue({ id: 'm-1' });
-    mockSearchMap.mockResolvedValue({ themes: [], entities: [], memories: [] });
+    mockSearchMap.mockResolvedValue({ themes: [], memories: [] });
   });
 
-  it('reads for the signed-in person only, never cached, with no bank in the call', async () => {
-    const res = await request(app).get('/api/memory-browser/map/themes');
-
-    expect(res.status).toBe(200);
-    expect(res.headers['cache-control']).toBe('no-store');
-    expect(mockListThemes).toHaveBeenCalledTimes(1);
-    expect(mockListThemes.mock.calls[0][0]).toMatchObject({ id: 'user-1' });
-    expect(mockListThemes.mock.calls[0]).toHaveLength(1);
-  });
-
-  it('passes a theme, a window and the person to the entities read', async () => {
-    await request(app).get(
-      `/api/memory-browser/map/themes/${THEME}/entities?from=2026-01-01&to=2026-02-01`,
-    );
-    await request(app).get('/api/memory-browser/map/themes/none/entities');
-
-    expect(mockThemeEntities.mock.calls[0]).toEqual([
-      THEME,
-      { from: '2026-01-01', to: '2026-02-01' },
-      expect.objectContaining({ id: 'user-1' }),
-    ]);
-    expect(mockThemeEntities.mock.calls[1][0]).toBe('none');
-  });
-
-  it('pages the memories around an entity inside the limit the map draws', async () => {
-    await request(app).get('/api/memory-browser/map/entities/e-1/memories?offset=200&limit=100');
-    expect(mockEntityMemories.mock.calls[0][1]).toMatchObject({ offset: 200, limit: 100 });
-
-    const big = await request(app).get('/api/memory-browser/map/entities/e-1/memories?limit=201');
-    expect(big.status).toBe(400);
-  });
-
-  it.each([
-    ['a bank in the query', '/themes?bank=other'],
-    ['a theme id that is not one', '/themes/abc/entities'],
-    ['an archive', '/themes/th-0123456789/entities?archive=group'],
-    ['a day that is not one', '/themes/th-0123456789/entities?from=2026-02-31'],
-    [
-      'a window the wrong way round',
-      '/themes/th-0123456789/entities?from=2026-03-01&to=2026-02-01',
-    ],
-    ['an entity id with a slash in it', '/entities/a%2Fb/memories'],
-    ['an offset that is a list', '/entities/e-1/memories?offset=1&offset=2'],
-    ['a search with one letter', '/search?q=a'],
-    ['a search with a bank', '/search?q=mario&bank=x'],
-    ['a memory with a query', '/memories/m-1?bank=x'],
-  ])('refuses %s', async (_name, path) => {
-    const res = await request(app).get(
-      `/api/memory-browser/map${path.replace('/themes?', '/themes?')}`,
-    );
-
-    expect(res.status).toBe(400);
-    expect(res.body).toEqual({ code: 'INVALID_MEMORY_QUERY' });
-    for (const mock of [
-      mockListThemes,
-      mockThemeEntities,
-      mockEntityMemories,
-      mockMemoryDetail,
-      mockSearchMap,
-    ]) {
-      expect(mock).not.toHaveBeenCalled();
-    }
-  });
-
-  it('reads a memory and a search', async () => {
+  it('reads a memory and a search for the signed-in person, never cached', async () => {
     const one = await request(app).get('/api/memory-browser/map/memories/m-1');
     const found = await request(app).get('/api/memory-browser/map/search?q=%20mario%20');
 
     expect(one.body).toEqual({ id: 'm-1' });
+    expect(one.headers['cache-control']).toBe('no-store');
+    expect(mockMemoryDetail.mock.calls[0][1]).toMatchObject({ id: 'user-1' });
     expect(found.status).toBe(200);
     expect(mockSearchMap.mock.calls[0][0]).toBe('mario');
   });
 
-  it('answers 404 with a code when the map is not configured, and when the theme or memory is not there', async () => {
+  it.each([
+    ['a search with one letter', '/search?q=a'],
+    ['a search with a bank', '/search?q=mario&bank=x'],
+    ['a memory with a query', '/memories/m-1?bank=x'],
+    ['a point of no version', '/layout/points/3'],
+    ['a point of a bank', '/layout/points/3?v=0123456789abcdef&bank=x'],
+    ['too many snippets', `/layout/snippets?v=0123456789abcdef&i=${'1,'.repeat(30)}1`],
+    ['a locate of nothing', '/layout/locate'],
+  ])('refuses %s', async (_name, path) => {
+    const res = await request(app).get(`/api/memory-browser/map${path}`);
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ code: 'INVALID_MEMORY_QUERY' });
+    expect(mockMemoryDetail).not.toHaveBeenCalled();
+    expect(mockSearchMap).not.toHaveBeenCalled();
+  });
+
+  it('answers 404 with a code when the map is not configured, and when the memory is not there', async () => {
     mockMapConfigured.mockReturnValue(false);
-    const off = await request(app).get('/api/memory-browser/map/themes');
+    const off = await request(app).get('/api/memory-browser/map/memories/m-1');
     expect(off.status).toBe(404);
     expect(off.body).toEqual({ code: 'MEMORY_NOT_CONFIGURED' });
 
@@ -409,8 +351,8 @@ describe('GET /api/memory-browser/map', () => {
   });
 
   it('answers a code, never the failure text, when the memory cannot be read', async () => {
-    mockListThemes.mockRejectedValue(new Error('secret internals'));
-    const res = await request(app).get('/api/memory-browser/map/themes');
+    mockSearchMap.mockRejectedValue(new Error('secret internals'));
+    const res = await request(app).get('/api/memory-browser/map/search?q=mario');
 
     expect(res.status).toBe(502);
     expect(res.body).toEqual({ code: 'MEMORY_UNAVAILABLE' });
@@ -418,10 +360,10 @@ describe('GET /api/memory-browser/map', () => {
 
   it('needs a signed-in person', async () => {
     mockSignedIn = false;
-    const res = await request(app).get('/api/memory-browser/map/themes');
+    const res = await request(app).get('/api/memory-browser/map/memories/m-1');
 
     expect(res.status).toBe(401);
-    expect(mockListThemes).not.toHaveBeenCalled();
+    expect(mockMemoryDetail).not.toHaveBeenCalled();
   });
 });
 
@@ -440,10 +382,11 @@ describe('the memory view is read only', () => {
     expect(verbs).toEqual([
       'get /items',
       'get /tags',
-      'get /map/themes',
-      'get /map/themes/:id/entities',
-      'get /map/entities/:id/memories',
       'get /map/memories/:id',
+      'get /map/layout',
+      'get /map/layout/points/:index',
+      'get /map/layout/snippets',
+      'get /map/layout/locate',
       'get /map/search',
       'post /items/:id/remove',
       'post /items/:id/restore',

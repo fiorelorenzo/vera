@@ -18,6 +18,7 @@ const sources = (held: Partial<SurfaceSources> = {}): SurfaceSources => ({
   pendingCalls: async () => [],
   file: async () => null,
   artifact: async () => null,
+  workspace: async () => null,
   ...held,
 });
 
@@ -37,6 +38,16 @@ describe('what a surface reference resolves to', () => {
       sources({ messages: async () => [{ content: [call('toolu_1', listings)] }] }),
     );
     expect(values).toEqual({ '/name': 'Terrace flat', '/all': listings });
+  });
+
+  it('is a file of the workspace by its path, and nothing for a path the person has no file at', async () => {
+    const values = await resolveSurfaceRefs(
+      [ref('/here', 'workspace', 'chat/plan.md'), ref('/gone', 'workspace', '../other/plan.md')],
+      sources({
+        workspace: async (path) => (path === 'chat/plan.md' ? { name: 'plan.md' } : null),
+      }),
+    );
+    expect(values).toEqual({ '/here': { name: 'plan.md' } });
   });
 
   it('reads a call of the turn that is still running', async () => {

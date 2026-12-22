@@ -40,6 +40,7 @@ import { askToolsFor, collectSchemas, estimateSet, loadToolCosts, LIBRECHAT_OWN_
 import { voiceSharing } from "../tenant/voice-sharing.mjs";
 import { voiceOwner } from "../tenant/capabilities.mjs";
 import { findUserByEmail } from "./sync-roles.mjs";
+import { helperTools, withHelpers, withoutHelpers } from "../tenant/helpers.mjs";
 import { loadTenant } from "../tenant/tenant.mjs";
 import { librechatConfigFile, librechatLoginFile, tenantDir } from "../tenant/tenant-dir.mjs";
 import { textIn } from "./tenant-text.mjs";
@@ -60,14 +61,16 @@ import { reportToolContracts } from "../tenant/tool-contracts.mjs";
 const TENANT_DIR = tenantDir();
 const MEASUREMENTS_PATH = join(TENANT_DIR, "measurements.json");
 
-const tenant = loadTenant(TENANT_DIR);
+const declared = loadTenant(TENANT_DIR);
+// With each voice's helpers (`helpers.mjs`): synced and shared like a voice, never offered in the picker.
+let tenant = withHelpers(declared);
 // The product's own head skills are in each eligible voice's allowlist next to the team's, so a
 // tenant that turns the skills feature off but keeps the product trees still gets a `selected` list. A person's library skills are in no allowlist.
 const SKILL_SCOPE = tenant.features.skills || tenant.skillTrees.head
   ? skillIdsByVoice(
       // The team's skills (`<working copy>/team`) go to every voice.
-      [...(tenant.features.skills ? readTeamSkillScopes(skillsDirFor(tenant, skillsHomeFor()), tenant.voices.map((v) => v.id)) : []), ...headSkillScopes(tenant)],
-      tenant.voices.map((v) => v.id),
+      [...(tenant.features.skills ? readTeamSkillScopes(skillsDirFor(tenant, skillsHomeFor()), declared.voices.map((v) => v.id)) : []), ...headSkillScopes(declared)],
+      declared.voices.map((v) => v.id),
     )
   : null;
 
@@ -85,6 +88,9 @@ const COMPOSE_ARGS = ["compose", "-f", join(dirname(fileURLToPath(import.meta.ur
 // Lives next to the config, in the state dir, never in a repo.
 const AGENTS_STATE = process.env.VERA_AGENTS_STATE ?? join(dirname(CONFIG), "agents.json");
 const rememberedAgents = existsSync(AGENTS_STATE) ? JSON.parse(readFileSync(AGENTS_STATE, "utf8")) : {};
+// The helper agents this sync created, `{ "<helper id>": "<agent id>" }`: the only agents it ever deletes, when their helper is no longer derived.
+const HELPERS_STATE = join(dirname(AGENTS_STATE), "helper-agents.json");
+const helperAgents = existsSync(HELPERS_STATE) ? JSON.parse(readFileSync(HELPERS_STATE, "utf8")) : {};
 const CREDS = librechatLoginFile(tenant.id);
 
 const MAX_CONTEXT = Number(process.env.VERA_MAX_CONTEXT ?? tenant.models.defaults.maxContextTokens);
@@ -167,7 +173,7 @@ function orderVoices(voices) {
 // record is what the model's own prompt is built from, so it never changes per reader. The other
 // languages reach a person through `TENANT_TEXTS`, which the head's client lays over the record's
 // name and description by the voice's id (`docs/head/language.md`).
-const ORDERED_VOICES = orderVoices(
+const inSyncOrder = () => orderVoices(
   tenant.voices.map((voice) => ({ ...voice, label: textIn(tenant, voice.label), description: textIn(tenant, voice.description) })),
 );
 
@@ -343,6 +349,11 @@ const { tools: COSTS, unreachable } = await collectSchemas();
 for (const u of unreachable) console.warn(`warning: ${u.server} schemas unreadable (${u.reason}); its eager tools are priced from the tenant's tool-costs.json`);
 
 LIFE = await resolveLife(H, COSTS);
+// A helper that came out with no tool (all its voice could read is behind each person's own sign-in) is not made; one made before is deleted below.
+tenant = withoutHelpers(
+  tenant,
+  new Set(tenant.voices.filter((voice) => voice.helperOf && helperTools(tenant, voice, offeredToolKeys(tenant, voice, LIFE.get(voice.id) ?? [])).length === 0).map((voice) => voice.id)),
+);
 
 const existing = await (await fetch(`${BASE}/api/agents?limit=100`, { headers: H })).json();
 const agents = existing.data ?? existing.agents ?? [];
@@ -395,17 +406,19 @@ const WRITE = process.argv.includes("--write");
 
 const synced = [];
 const promptTexts = [];
-for (const voice of ORDERED_VOICES) {
+for (const voice of inSyncOrder()) {
   // The websearch server's `web_search` is offered only to a voice whose model cannot search the web itself.
-  const mounted = offeredToolKeys(tenant, voice, LIFE.get(voice.id) ?? []);
+  const mounted = helperTools(tenant, voice, offeredToolKeys(tenant, voice, LIFE.get(voice.id) ?? []));
   // The voice's own eager list intersected with what it actually mounts: a key the tenant
   // file names as eager but that is not (or is no longer) mounted cannot be eager on this
   // agent, which is what lets a voice inherit exactly the doors it needs without every server
   // rename or reshuffle requiring a matching edit here.
   const autoEager = autoEagerKeys(voice);
-  const eager = mounted.filter((t) => voice.eager.includes(t) || autoEager.includes(t));
+  // A helper loads all it has, when that fits under its ceiling: a search for its own few tools would be a wasted step.
+  const all = voice.helperOf ? estimateSet(mounted, COSTS, TOOL_COSTS, {}) : null;
+  const eager = all && all.unmeasured.length === 0 && all.total <= voice.ceiling ? mounted : mounted.filter((t) => voice.eager.includes(t) || autoEager.includes(t));
   // A voice that spawns children: their ids are read from `synced`, which this loop
-  // has already filled in by the time it reaches a parent, since `ORDERED_VOICES` guarantees
+  // has already filled in by the time it reaches a parent, since `inSyncOrder` guarantees
   // children come first. Resolved BEFORE pricing, not after, because whether the spawn tool
   // exists on this agent at all (see `ownTools` below) depends on whether this resolves to a
   // real config. Left unresolved (not thrown) when a child has no id yet, which only happens
@@ -431,7 +444,9 @@ for (const voice of ORDERED_VOICES) {
     ...(mounted.length > eager.length ? { tool_search: LIBRECHAT_OWN_TOOLS.tool_search } : {}),
     ...(subagents ? { subagent: LIBRECHAT_OWN_TOOLS.subagent } : {}),
   };
-  const asking = askToolsFor(voice, eager, COSTS, TOOL_COSTS, ownTools);
+  // The spawn tool a voice has only for its helpers is not charged to its ceiling, so adding helpers never stops a sync.
+  const { subagent, ...charged } = ownTools;
+  const asking = askToolsFor(voice, eager, COSTS, TOOL_COSTS, voice.helperOnly ? charged : ownTools);
   if (voice.asks && !asking.asks) console.log(`${voice.id}: ask_user_question and present do not fit under its ceiling of ${voice.ceiling.toLocaleString("en-US")}, so it is left without them (raise voices[].ceiling to give it both)`);
   // Before the PATCH, deliberately: an agent that is over the ceiling would already be the
   // live one by the time a check after the write noticed.
@@ -452,19 +467,24 @@ for (const voice of ORDERED_VOICES) {
     // of being described up front. The key is the tool id exactly as it appears in `tools`.
     // Everything not in the eager set is deferred; `describeIntent` decides where the `intent` parameter goes (`tool-options.mjs`).
     tool_options: buildToolOptions(voice, mounted, eager),
-    ...(subagents ? { subagents } : {}),
+    // Always said: a PATCH that leaves it out keeps the voices the agent delegated to before.
+    subagents: subagents ?? { enabled: false, allowSelf: false, agent_ids: [] },
     // The structural skill scope. `selected` with this voice's own ids, never the
     // default `all`: an empty list under `selected` is an empty catalog, not everyone's skills.
     // `skills` service keeps the same field in step between syncs, from the same helper.
-    ...(SKILL_SCOPE ? { skills_enabled: true, skills_scope: "selected", skills: SKILL_SCOPE[voice.id] ?? [] } : {}),
+    // The reading helper only reads: with skills off the head gives it no skill and none of the tools that write one (`create_file`, `edit_file`).
+    ...(voice.helperKind === "reading"
+      ? { skills_enabled: false, skills_scope: "selected", skills: [] }
+      : SKILL_SCOPE
+        ? { skills_enabled: true, skills_scope: "selected", skills: SKILL_SCOPE[voice.helperOf ?? voice.id] ?? [] }
+        : {}),
   };
   // Id from the config first (by voice id, then by label for a block written before the id
   // became the key), then the current label.
-  const found =
-    byId.get(rememberedAgents[voice.id]) ??
-    byId.get(idInConfig.get(voice.id)) ??
-    byId.get(idInConfig.get(voice.label)) ??
-    byName.get(voice.label);
+  // A helper is only ever the agent this sync made for it: one found by its name may be somebody's own, and it would be deleted later.
+  const found = voice.helperOf
+    ? byId.get(helperAgents[voice.id])
+    : (byId.get(rememberedAgents[voice.id]) ?? byId.get(idInConfig.get(voice.id)) ?? byId.get(idInConfig.get(voice.label)) ?? byName.get(voice.label));
   if (!WRITE) {
     // `estimateSet`, not a sum over `COSTS`: an entry there is a schema object, not a number,
     // and the ceiling check already owns the one correct way to price a set.
@@ -502,12 +522,31 @@ for (const voice of ORDERED_VOICES) {
   await shareWithMembers(agent, voice, H);
   synced.push({ ...voice, agentId: agent.id, avatar, promptBytes: instructions.length, toolCount: (agent.tools ?? []).length });
   rememberedAgents[voice.id] = agent.id;
+  // At once, so a sync that fails further on still knows the helper it made and does not make a second one.
+  if (voice.helperOf && helperAgents[voice.id] !== agent.id) {
+    helperAgents[voice.id] = agent.id;
+    writeFileSync(HELPERS_STATE, `${JSON.stringify(helperAgents, null, 2)}\n`);
+  }
   console.log(
     `${found ? "updated" : "created"} ${voice.label.padEnd(13)} ${agent.id}  ` +
       `${(agent.tools ?? []).length} tools, prompt ${Math.round(instructions.length / 4)} tokens` +
       `${avatar ? "" : ", no avatar"}` +
       `${agent.subagents?.agent_ids?.length ? `, subagents -> ${agent.subagents.agent_ids.join(", ")}` : ""}`,
   );
+}
+
+// A helper whose switch was turned off, or whose voice lost what it was for, is deleted (its shares with it), after no voice names it any more.
+for (const [id, agentId] of Object.entries(helperAgents)) {
+  if (tenant.voices.some((voice) => voice.id === id)) continue;
+  if (!WRITE) {
+    console.log(`would delete the helper ${id} (${agentId})`);
+    continue;
+  }
+  const res = await fetch(`${BASE}/api/agents/${agentId}`, { method: "DELETE", headers: H });
+  if (!res.ok && res.status !== 404) throw new Error(`${id}: deleting its helper agent answered ${res.status} ${(await res.text()).slice(0, 200)}`);
+  delete helperAgents[id];
+  delete rememberedAgents[id];
+  console.log(`deleted the helper ${id} (${agentId})`);
 }
 
 // The skills and prompts that describe a tool as it no longer is, named and nothing else: the sync goes on (`tool-contracts.mjs`).
@@ -556,7 +595,7 @@ const block = [
   // parent, but a person reads top-to-bottom and expects their own everyday voice first, not
   // last. `softDefault` alone already decides which voice a new chat opens on; this sort only
   // fixes what is SEEN in the picker.
-  ...[...synced].sort((a, b) => (b.softDefault ? 1 : 0) - (a.softDefault ? 1 : 0)).flatMap((s) => [
+  ...synced.filter((s) => !s.helperOf).sort((a, b) => (b.softDefault ? 1 : 0) - (a.softDefault ? 1 : 0)).flatMap((s) => [
     `    - name: ${JSON.stringify(s.id)}`,
     `      label: ${JSON.stringify(s.label)}`,
     `      description: ${JSON.stringify(s.description)}`,
@@ -587,5 +626,6 @@ try {
 
 writeFileSync(CONFIG, yaml);
 writeFileSync(AGENTS_STATE, `${JSON.stringify(rememberedAgents, null, 2)}\n`);
+writeFileSync(HELPERS_STATE, `${JSON.stringify(helperAgents, null, 2)}\n`);
 console.log(`wrote the modelSpecs block into ${CONFIG} and the voice -> agent map into ${AGENTS_STATE}`);
 console.log(`restart the api for it to be read: docker ${COMPOSE_ARGS.join(" ")} restart api`);

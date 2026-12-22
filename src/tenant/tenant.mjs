@@ -45,7 +45,7 @@ import { ACCOUNT_ID, CREDENTIAL_FILE_NAME, GWS_USER_SERVER_PORT, OPENWA_PORT, TE
 import { unpinnedStdioPackage } from "../shared/stdio-pin.mjs";
 import { BEDROCK_CREDENTIAL_NAME, FORBIDDEN_HEAD_AWS } from "../secrets/bedrock-credentials.mjs";
 import { ATTESTABLE_KINDS, RESIDENCY_VALUES, residencyIssues } from "../providers/residency.mjs";
-import { KIND_SPEC, NATIVE_SEARCH_KINDS, PROVIDER_ID_PATTERN, PROVIDER_KINDS, RESERVED_ENDPOINT_NAMES, SUBSCRIPTION_SERVICES, credentialOf, endpointOf, libreChatProviderName, rendersBuiltInAnthropic, providerOfRef, splitModelRef } from "../providers/model-providers.mjs";
+import { KIND_SPEC, NATIVE_SEARCH_KINDS, PROVIDER_ID_PATTERN, PROVIDER_KINDS, RESERVED_ENDPOINT_NAMES, SUBSCRIPTION_SERVICES, credentialOf, endpointOf, libreChatProviderName, rendersBuiltInAnthropic, providerOfRef, splitModelRef, EFFORT_LEVELS } from "../providers/model-providers.mjs";
 import { ALL_MODELS, normalizeWho, roleNameOf, whoKind } from "../providers/model-grants.mjs";
 
 // Credential VALUES are forbidden anywhere in a tenant file, not just in fields shaped to hold
@@ -260,6 +260,11 @@ const ModelRoutingSchema = z
     // the other jobs are `models.services`. Both are optional: what a job runs on when the file names no model is `providers/model-jobs.mjs`'s.
     chat: nonEmpty().optional(),
     memoryAgent: nonEmpty().optional(),
+    // What a voice's browser helper and reading helper run on (`helpers.mjs`).
+    browserAgent: nonEmpty().optional(),
+    readingAgent: nonEmpty().optional(),
+    // What a scheduled chat runs on when its schedule names no model. Unset, its voice's.
+    schedules: nonEmpty().optional(),
   })
   .strict();
 
@@ -432,6 +437,8 @@ const ModelsSchema = z
     residency: z.enum(RESIDENCY_VALUES).optional(),
     providers: z.array(ProviderSchema).min(1),
     routing: ModelRoutingSchema.prefault({}),
+    // The effort of the jobs that are no voice, by job id; a voice's is `voices[].effort`.
+    efforts: z.object({ browser: z.enum(EFFORT_LEVELS).optional(), reading: z.enum(EFFORT_LEVELS).optional(), schedules: z.enum(EFFORT_LEVELS).optional() }).strict().optional(),
     defaults: ModelDefaultsSchema,
     titles: ModelTitlesSchema.prefault({}),
     services: ModelServicesSchema.prefault({}),
@@ -1101,6 +1108,8 @@ const VoiceSchema = z
     avatar: VoiceAvatarSchema,
     // Unset, Vera's default: the strongest model for a voice talked to, a faster one for a voice another hands work to (`providers/model-jobs.mjs`).
     model: nonEmpty().optional(),
+    // How long the model thinks for this voice (`providers/model-providers.mjs`, `effortParameters`). Unset is `normal`, the model's own default.
+    effort: z.enum(EFFORT_LEVELS).optional(),
     // The mount list: today's `VOICE_OF` inverted (server -> voices becomes voice -> servers).
     servers: z.array(nonEmpty()),
     // Per-server denylist, scoped to the servers this voice mounts. Mirrors `DENY`.
@@ -1167,6 +1176,10 @@ const FeaturesSchema = z
   .object({
     escalation: z.boolean(),
     browser: z.boolean(),
+    // A voice with a browser hands a long browser task to a helper on a model of its own, and a voice whose servers classify their reads hands
+    // long reading to one with those read tools only (`helpers.mjs`). Default on.
+    browserHelper: z.boolean().default(true),
+    readingHelper: z.boolean().default(true),
     memory: z.boolean(),
     inboxPush: z.boolean(),
     budgetGuard: z.boolean(),
@@ -1226,6 +1239,75 @@ const FeaturesSchema = z
     // something breaks (two checks in a row) and once when it works again, with the check's own words; Settings shows the last result. Default
     // false. It runs as the `self-monitor` compose service, and it needs `access.ownerUserId`, the person whose devices it pushes to, to say anything.
     selfMonitor: z.boolean().default(false),
+    // `code` service, Vera Code (`src/services/code`, docs/servers/code.md): the one holder of the tracker's
+    // credentials, of the claims and of the queue of delegated cards. Default false; off, the compose project has
+    // no trace of it. Its settings are the `code:` block.
+    code: z.boolean().default(false),
+  })
+  .strict();
+
+// Vera Code's own settings (`features.code`, docs/servers/code.md). Every field has a default.
+export const DEFAULT_CODE_PORT = 8329;
+const CODE_ID = /^[a-z0-9][a-z0-9-]*$/;
+const codeId = () => z.string().regex(CODE_ID, "an id is lowercase letters, digits and hyphens, like `personal-linear`");
+const CodeInstallationSchema = z
+  .object({
+    id: codeId(),
+    // The tracker this installation of the Vera agent is in. Linear is the one there is an adapter for.
+    tracker: z.literal("linear"),
+    // The name, in `credentials`, of the tracker's token. Only the code service is given it.
+    credential: nonEmpty(),
+    // Near the plan's cap on unarchived cards: at `at` of them, archive the oldest finished ones down to `downTo`. Unset, nothing is archived.
+    archiveDone: z
+      .object({ at: z.number().int().positive(), downTo: z.number().int().positive() })
+      .strict()
+      .refine((a) => a.downTo < a.at, { message: "downTo must be less than at", path: ["downTo"] })
+      .optional(),
+  })
+  .strict();
+// What the service does with a card whose handoff passed. Full automation up to the preview is the default; production is asked.
+const deliveryMode = z.enum(["auto", "ask", "never"]);
+const step = (triggers, mode) =>
+  z
+    .object({ trigger: z.string().regex(triggers, "not a trigger of this step").default("none"), mode: deliveryMode.default(mode) })
+    .strict()
+    .prefault({});
+const CodeDeliverySchema = z
+  .object({
+    merge: deliveryMode.default("auto"),
+    method: z.enum(["merge", "squash", "rebase"]).default("merge"),
+    preview: step(/^(none|pr|branch:[\w./-]+|workflow:[\w.-]+)$/, "auto"),
+    production: step(/^(none|workflow:[\w.-]+|branch:[\w./-]+|tag:[\w./{}-]+)$/, "ask"),
+  })
+  .strict()
+  .prefault({});
+
+// A tracker project Vera Code works: its repositories, the GitHub token the service reads and delivers with, and the proof a handoff needs.
+const CodeProjectSchema = z
+  .object({
+    id: codeId(),
+    // The id of the entry of `code.installations` its cards come from.
+    installation: nonEmpty(),
+    repos: z
+      .array(z.object({ repo: z.string().regex(/^[\w.-]+\/[\w.-]+$/, "a GitHub repository is `owner/name`"), branch: nonEmpty().default("main") }).strict())
+      .min(1),
+    // The name, in `credentials`, of the GitHub token of those repositories.
+    credential: nonEmpty(),
+    // The project's own checks, each a command that must pass on the last commit of a handoff.
+    checks: z.array(nonEmpty()).default([]),
+    proofs: z.object({ ui: z.literal("screenshots").optional() }).strict().prefault({}),
+    // False for a repository with no CI: a handoff then needs no check of GitHub to have reported.
+    ci: z.boolean().default(true),
+    delivery: CodeDeliverySchema,
+    // Who pays for a run's model calls: one provider of `models.providers`, and on a plan optionally one account. Unset, the delegator's own grants decide.
+    pays: z.object({ provider: nonEmpty(), account: nonEmpty().optional() }).strict().optional(),
+  })
+  .strict();
+const CodeSchema = z
+  .object({
+    port: z.number().int().min(1024).max(65535).default(DEFAULT_CODE_PORT),
+    installations: z.array(CodeInstallationSchema).default([]),
+    projects: z.array(CodeProjectSchema).default([]),
   })
   .strict();
 
@@ -2131,6 +2213,8 @@ export const TenantSchema = z
     storage: StorageSchema.optional(),
     // The browser panel's settings; read only where `features.browserPanel` is on, defaults otherwise.
     browserPanel: BrowserPanelSchema.prefault({}),
+    // Vera Code's settings; read only where `features.code` is on, defaults otherwise.
+    code: CodeSchema.prefault({}),
     // The quick prompts' settings; read only where `features.quickPrompts` is on, defaults otherwise.
     quickPrompts: QuickPromptsSchema.prefault({}),
     // Which of the product's skill trees the head loads; defaults load all of them.
@@ -2512,6 +2596,29 @@ export const TenantSchema = z
       } else if (pages.auth.kind !== "header" || pages.auth.ref !== "PAGES_API_KEY" || pages.healthcheck?.tool !== "page_list") {
         ctx.addIssue({ code: "custom", path: ["servers"], message: 'server "pages" must use header auth with ref PAGES_API_KEY and healthcheck tool page_list, so doctor can prove it with a real call' });
       }
+    }
+    // Vera Code: each tracker installation names a token of `credentials`, under an id of its own.
+    if (tenant.features.code) {
+      const ids = new Set();
+      tenant.code.installations.forEach((installation, index) => {
+        if (ids.has(installation.id)) ctx.addIssue({ code: "custom", path: ["code", "installations", index, "id"], message: `two installations are both "${installation.id}"` });
+        ids.add(installation.id);
+        if (!credentialRefs.has(installation.credential)) ctx.addIssue({ code: "custom", path: ["code", "installations", index, "credential"], message: `installation "${installation.id}" names the credential "${installation.credential}", which \`credentials\` does not have` });
+      });
+      const projects = new Set();
+      tenant.code.projects.forEach((project, index) => {
+        const at = (key) => ["code", "projects", index, key];
+        if (projects.has(project.id)) ctx.addIssue({ code: "custom", path: at("id"), message: `two projects are both "${project.id}"` });
+        projects.add(project.id);
+        if (!ids.has(project.installation)) ctx.addIssue({ code: "custom", path: at("installation"), message: `project "${project.id}" names the installation "${project.installation}", which \`code.installations\` does not have` });
+        if (project.proofs.ui && !tenant.features.artifacts) ctx.addIssue({ code: "custom", path: at("proofs"), message: `project "${project.id}" asks for screenshots, which are artifacts: turn on features.artifacts` });
+        if (!credentialRefs.has(project.credential)) ctx.addIssue({ code: "custom", path: at("credential"), message: `project "${project.id}" names the credential "${project.credential}", which \`credentials\` does not have` });
+        if (project.pays && !tenant.models.providers.some((provider) => provider.id === project.pays.provider)) ctx.addIssue({ code: "custom", path: at("pays"), message: `project "${project.id}" is paid by the provider "${project.pays.provider}", which \`models.providers\` does not have` });
+        const { merge, preview, production } = project.delivery;
+        // A merge that is `auto` still asks for a pull request that changes workflows.
+        const asks = merge !== "never" || [preview, production].some((s) => s.trigger !== "none" && s.mode === "ask");
+        if (asks && !tenant.features.escalation) ctx.addIssue({ code: "custom", path: at("delivery"), message: `project "${project.id}" may ask before a delivery step, and the question reaches the phone through features.escalation` });
+      });
     }
     // The artifacts service. Its own block, like the two above.
     if (tenant.features.artifacts) {
