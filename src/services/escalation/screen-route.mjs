@@ -1,13 +1,13 @@
 // The screen of a handoff, shown inside the head.
 //
-// A handoff (`handoff.mjs`) starts a websockify on 127.0.0.1 that carries the profile's VNC screen as a WebSocket, and the
-// record keeps its port (`screen`). The head's signed-in session opens that screen here, never anything else: this module is
+// While a handoff (`handoff.mjs`) is open, the profile's container front serves its VNC screen as a WebSocket at `/websockify` on the
+// profile's loopback port (`deploy/browser-container/screen.mjs`), and the record keeps that port (`screen`). The head's signed-in session opens that screen here, never anything else: this module is
 // the escalation service's `/head/screen` surface, called by the head's own routes with the shared key and the person's signed
 // identity, on the loopback address only. The page then speaks to the head (`/api/tenant/screen/<profile>/ws`), which dials this.
 //
 //   POST /head/screen/status   {profile} -> whether the caller's handoff on it is open, who holds it, its deadline
 //   POST /head/screen/done     {profile} -> "I am done" on the caller's handoff, whoever asked for it
-//   GET  /head/screen/<profile>  (WebSocket upgrade) the RFB stream, passed through to the handoff's websockify
+//   GET  /head/screen/<profile>  (WebSocket upgrade) the RFB stream, passed through to the profile's `/websockify`
 //
 // What it refuses, and why:
 //   - a request with no key, or a browser (an Origin or Sec-Fetch-Site header): the head's server is the only caller;
@@ -15,9 +15,9 @@
 //     to be one they own and the record theirs): such a handoff is "not open", never "forbidden";
 //   - a socket after the handoff stopped being open: every socket is cut within SWEEP_MS of the record closing, whatever
 //     closed it, and told why with a WebSocket close frame (4001) when the handoff is what ended;
-//   - an address: nothing here is ever returned that names the websockify, and the model has no route to this surface.
-// The VNC server behind the websockify takes no password, which is why the websockify binds 127.0.0.1 only
-// (`CHROME_PROFILES_HANDOFF_LOOPBACK`, set by `browser-profiles.mjs`) and this module is its only client.
+//   - an address: nothing here is ever returned that names the port, and the model has no route to this surface.
+// The VNC server takes no password: it listens on the container's own loopback, and the front asks the profile's bearer of whoever opens
+// the screen (`screenHeaders`).
 import { connect } from "node:net";
 import { ownsRecord } from "../../tenant/scope.mjs";
 import { mayUseProfileNamed, profileRecordsFile, readProfileRecords } from "../browser-broker/profile-access.mjs";
@@ -25,7 +25,7 @@ import { mayUseProfileNamed, profileRecordsFile, readProfileRecords } from "../b
 const PROFILE = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const SCREEN_PATH = /^\/head\/screen\/([a-z0-9][a-z0-9-]{0,31})$/;
 const SWEEP_MS = 2000;
-/** After the websockify goes away, how long the record is given to say the handoff ended before the drop is reported as a fault. */
+/** After the screen's socket goes away, how long the record is given to say the handoff ended before the drop is reported as a fault. */
 const SETTLE_MS = 1500;
 /** One person on one screen, plus the overlap of a reconnect. */
 const MAX_SOCKETS = 3;
@@ -51,7 +51,7 @@ function closeFrame(code, reason) {
  * @param {(record: object) => Promise<"resolved"|"already-answered">} deps.answerGate - answers the handoff's own gate "I am done"
  * @param {(port: number, host: string) => import("node:net").Socket} [deps.dial]
  * @param {(tenant: object) => object} [deps.profileRecords] - the records of the profiles Settings made (`profile-access.mjs`), read per request
- * @param {(profile: string) => Promise<Record<string, string> | null> | Record<string, string> | null} [deps.screenHeaders] - what a profile's own screen asks of its client besides the upgrade: a container browser's bearer. Absent on a host whose websockify asks nothing.
+ * @param {(profile: string) => Promise<Record<string, string> | null> | Record<string, string> | null} [deps.screenHeaders] - what a profile's own screen asks of its client besides the upgrade: the container browser's bearer.
  */
 export function createScreenRoute({ tenant, keyRefusal, authorize, openHandoffOn, isHandoffOpen, endHandoff, answerGate, fit = null, idleMs = IDLE_MS, dial = connect, profileRecords = (t) => readProfileRecords(profileRecordsFile(t.id)), screenHeaders = () => null, sweepMs = SWEEP_MS, settleMs = SETTLE_MS, log = () => {} }) {
   const live = new Map(); // handoff id -> sockets to cut when it closes
@@ -118,7 +118,7 @@ export function createScreenRoute({ tenant, keyRefusal, authorize, openHandoffOn
     return { status: 200, body: { ok: true, closed: true } };
   }
 
-  /** One head-side connection and its dial to the websockify, kept per handoff so they can be cut together. */
+  /** One head-side connection and its dial to the screen, kept per handoff so they can be cut together. */
   function track(id, pair) {
     let set = live.get(id);
     if (!set) live.set(id, (set = new Set()));
@@ -156,7 +156,7 @@ export function createScreenRoute({ tenant, keyRefusal, authorize, openHandoffOn
     socket.on("end", () => upstream.destroy());
     socket.on("close", () => upstream.destroy());
     upstream.once("connect", async () => {
-      // A container browser's front asks the profile's own bearer of its screen; a devbox's websockify asks nothing and has no such headers.
+      // The container's front asks the profile's own bearer of its screen.
       let extra = null;
       try {
         extra = await screenHeaders(match[1]);
@@ -174,7 +174,7 @@ export function createScreenRoute({ tenant, keyRefusal, authorize, openHandoffOn
     });
     upstream.once("close", () => {
       if (socket.destroyed) return;
-      // The websockify stops before the record is marked closed: give the record a moment to say the handoff ended, so
+      // The screen stops before the record is marked closed: give the record a moment to say the handoff ended, so
       // the head is told "ended" (4001) and does not retry, instead of a dropped connection it would retry.
       const started = Date.now();
       const settle = () => {
