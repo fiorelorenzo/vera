@@ -54,10 +54,20 @@ export function createProjects({ store, records, frame = () => ({}), proposals, 
     return project;
   }
 
-  /** A repository a project has never had starts from the person's frame, else the installation's. */
+  /** The project a call may change: its owner's, or one shared to be edited. */
+  async function openToWrite(caller, id) {
+    const project = await open(caller, id);
+    if (project.access === "viewer") throw new ProjectError("forbidden", "this project is shared with you to read, not to change");
+    return project;
+  }
+
+  /**
+   * A repository a project has never had starts from its owner's frame, else the installation's. Someone who only reads it leaves
+   * it unstarted.
+   */
   async function seed(caller, project) {
-    if (store.exists(project.id)) return;
-    const own = `${FRAME}-${caller.userId}`;
+    if (project.access === "viewer" || store.exists(project.id)) return;
+    const own = `${FRAME}-${project.userId}`;
     const mine = project.id === own ? [] : await store.files(own);
     const changes = mine.length
       ? await Promise.all(mine.map(async (file) => ({ path: file.path, content: await store.blob(own, file.version) })))
@@ -74,8 +84,8 @@ export function createProjects({ store, records, frame = () => ({}), proposals, 
     const all = await reachable(caller);
     const project = await open(caller, id);
     const textAt = async (repo) => textOf((await store.read(repo, "brief.md").catch(() => ({ content: Buffer.alloc(0) }))).content) ?? "";
-    // The parent's brief is read by its child's readers, whatever voice the parent is bound to.
-    const parent = project.parentId ? (await records.list(caller.userId)).find((candidate) => candidate.id === project.parentId) : undefined;
+    // The parent's brief is read by its child's readers, whatever voice the parent is bound to and whoever it is shared with.
+    const parent = project.parentId ? (await records.list(project.userId)).find((candidate) => candidate.id === project.parentId) : undefined;
     return {
       brief: await textAt(project.id),
       parent: parent ? { id: parent.id, name: parent.name, brief: await textAt(parent.id), reachable: all.some((candidate) => candidate.id === parent.id) } : null,
@@ -139,7 +149,7 @@ export function createProjects({ store, records, frame = () => ({}), proposals, 
   }
 
   async function write(caller, id, changes, actor, meta) {
-    const project = await open(caller, id);
+    const project = await openToWrite(caller, id);
     await seed(caller, project);
     return store.write(project.id, changes, actor, meta);
   }
@@ -149,7 +159,7 @@ export function createProjects({ store, records, frame = () => ({}), proposals, 
   }
 
   async function undo(caller, id, commit, actor) {
-    return store.undo((await open(caller, id)).id, commit, actor);
+    return store.undo((await openToWrite(caller, id)).id, commit, actor);
   }
 
   /**
@@ -178,7 +188,7 @@ export function createProjects({ store, records, frame = () => ({}), proposals, 
 
   /** A new note under `notes/`, never over another one. */
   async function addNote(caller, id, { title, content, date }, actor) {
-    const project = await open(caller, id);
+    const project = await openToWrite(caller, id);
     await seed(caller, project);
     const slug = title.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "note";
     const taken = new Set((await store.files(project.id)).map((file) => file.path));
@@ -191,7 +201,7 @@ export function createProjects({ store, records, frame = () => ({}), proposals, 
 
   /** A voice's change to the brief waits for a person. */
   async function propose(caller, id, { path, content, reason }, actor) {
-    const project = await open(caller, id);
+    const project = await openToWrite(caller, id);
     await seed(caller, project);
     const current = (await store.files(project.id)).find((file) => file.path === path);
     return proposals.add(project.id, { path, content, reason: reason ?? "", base: current?.version ?? null, actor });
@@ -206,7 +216,7 @@ export function createProjects({ store, records, frame = () => ({}), proposals, 
    * is not written over, and the proposal stays for them to read against it.
    */
   async function decide(caller, id, proposalId, accept, actor) {
-    const project = await open(caller, id);
+    const project = await openToWrite(caller, id);
     const proposal = proposals.get(project.id, proposalId);
     const written = accept ? await store.write(project.id, [{ path: proposal.path, content: proposal.content, base: proposal.base }], actor, { op: "accept" }) : null;
     proposals.remove(project.id, proposal.id);

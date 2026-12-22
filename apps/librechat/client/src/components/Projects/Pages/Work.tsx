@@ -78,9 +78,12 @@ function Items({ link }: { link: ProjectWorkLink }) {
 export default function Work({
   projectId,
   empty = null,
+  readOnly,
 }: {
   projectId: string;
   empty?: ReactNode;
+  /** The project is shared with the person: its links are the owner's. */
+  readOnly?: boolean;
 }) {
   const localize = useLocalize();
   const [isLinking, setIsLinking] = useState(false);
@@ -126,16 +129,18 @@ export default function Work({
                 {title(link.server)}
               </span>
             </h3>
-            <Button
-              type="button"
-              variant="section-action"
-              size="icon-xs"
-              aria-label={localize('com_ui_project_work_unlink', { name: link.name })}
-              disabled={unlink.isLoading}
-              onClick={() => unlink.mutate({ server: link.server, id: link.id })}
-            >
-              <X className="size-3.5" aria-hidden="true" />
-            </Button>
+            {readOnly ? null : (
+              <Button
+                type="button"
+                variant="section-action"
+                size="icon-xs"
+                aria-label={localize('com_ui_project_work_unlink', { name: link.name })}
+                disabled={unlink.isLoading}
+                onClick={() => unlink.mutate({ server: link.server, id: link.id })}
+              >
+                <X className="size-3.5" aria-hidden="true" />
+              </Button>
+            )}
           </div>
           {link.state === 'ok' ? (
             <>

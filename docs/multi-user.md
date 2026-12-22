@@ -165,6 +165,18 @@ A person whose role holds `sharing` shares one of their own chats from its menu 
 - **How long.** Every link stops working `sharing.expiryDays` days after it was made or last updated (30 unless the tenant sets it, `docs/tenants.md`), whether or not the chat itself expires. A person's own links, with the day each stops working and a way to revoke it, are under Settings, Data controls, Shared links.
 - **Where the grant lives.** The role's `sharing` capability is written into the head's SHARED_LINKS bits (CREATE and SHARE) and the people picker's users and roles by `sync-roles` (`src/tenant/sections.mjs`), the way `skills.create` is written into SKILLS.CREATE, and the head's own routes check the capability too (`requireSharing`), so the window before a sync, or a head that re-seeds a role document, never gives sharing to a role without it. The public bit (SHARE_PUBLIC) is never written true: public links are a separate decision, and what a guest from outside reaches is "Guests: what a guest session reaches" below (`docs/decisions.md`, "Chats are shared inside the installation").
 
+### Shared projects
+
+The owner of a project shares it from its page with the same General access dialog, to **read** or to **edit**, with people of the roster and roles of the tenant file, never a group, a public link or a guest (`guardSharedLinkAccess`, `services/tenantChatShare.js`). It takes the `sharing` capability, the one chats take. The record stays the owner's: the grant is an ACL entry (`project_viewer`, `project_editor`) that the head (`methods/chatProjectSharing.ts`) and the projects service (`records.mjs`) read at every request, so removing it stops the next one.
+
+| | Owner | Can edit | Can read | Anyone else |
+| --- | --- | --- | --- | --- |
+| Pages | all | all, under their own name | read | "not found" |
+| Name, instructions, voice, parent, tracker links, sharing, delete | yes | no | no | no |
+| Chats in the project | their own | their own | their own | none |
+
+A member's chats of the project carry its instructions and pages like the owner's, and stay private to them. Sharing grants no voice and no connector: a member without the project's voice reads it through the chat voice, and open work is read with the member's own tracker connectors. A sub-project's readers also read its parent's brief. When access is removed, that person's chats leave the project and are back among their own; deleting the project, erasing the owner's account or ending the owner's access removes every grant.
+
 ### Guests: invited from a share dialog, and what a guest session reaches
 
 A guest is an account from outside the installation: someone who reads a chat or an artifact that was shared with them and does nothing else. Its head role is the built-in `GUEST`, next to `USER` and `ADMIN`, with every permission of every type switched off (the tenant file cannot name a role `guest`, and the role sync never touches it). A person whose role holds `sharing.guests` (administrators until a role is given it) invites one from a share dialog; what a guest session reaches is a list of what it may, never a list of what it may not.

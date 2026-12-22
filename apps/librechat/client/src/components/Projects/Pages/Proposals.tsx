@@ -6,7 +6,14 @@ import { useLocalize } from '~/hooks';
 import useWho from './useWho';
 
 /** What voices proposed and waits for the person's yes: nothing changes until then. Renders nothing when nothing waits. */
-export default function Proposals({ projectId }: { projectId: string }) {
+export default function Proposals({
+  projectId,
+  readOnly,
+}: {
+  projectId: string;
+  /** Shared to read: what waits is shown, its yes is not offered. */
+  readOnly?: boolean;
+}) {
   const localize = useLocalize();
   const { voiceName } = useWho();
   const { showToast } = useToastContext();
@@ -54,7 +61,7 @@ export default function Proposals({ projectId }: { projectId: string }) {
               {proposal.content}
             </pre>
           </details>
-          <div className="mt-2 flex gap-2">
+          <div className={readOnly ? 'hidden' : 'mt-2 flex gap-2'}>
             <Button
               type="button"
               size="sm"

@@ -97,12 +97,15 @@ function ProjectCard({
           </span>
         ) : null}
         <span className="text-text-secondary mt-auto flex max-w-full min-w-0 items-center gap-2 pt-3 text-xs tabular-nums">
+          {/** TENANT-ONLY: the count of chats is the owner's; a shared project says it is shared. */}
           <span>
-            {project.conversationCount === 1
-              ? localize('com_ui_project_chat_count_single')
-              : localize('com_ui_project_chat_count', {
-                  count: project.conversationCount,
-                })}
+            {project.access ? localize('com_ui_project_shared_with_you') : null}
+            {!project.access &&
+              (project.conversationCount === 1
+                ? localize('com_ui_project_chat_count_single')
+                : localize('com_ui_project_chat_count', {
+                    count: project.conversationCount,
+                  }))}
           </span>
           {activity ? (
             <>
@@ -114,7 +117,7 @@ function ProjectCard({
           ) : null}
         </span>
       </Button>
-      <div className="absolute inset-e-2 top-2">
+      <div className={cn('absolute inset-e-2 top-2', project.access && 'hidden')}>
         <DropdownPopup
           portal={true}
           focusLoop={true}

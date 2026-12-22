@@ -7,7 +7,10 @@ const mockReads = jest.fn();
 jest.mock('@librechat/api', () => ({
   MAX_TRACKER_LINKS: 10,
   trackerKind: (url) => (url === 'https://mcp.linear.app/mcp' ? 'linear' : null),
-  listLinearProjects: async () => [{ id: 'p1', name: 'Rollout' }],
+  listLinearProjects: async () => [
+    { id: 'p1', name: 'Rollout' },
+    { id: 'p2', name: 'Second' },
+  ],
   findJiraProject: jest.fn(),
   readTrackerWork: (...args) => mockReads(...args),
 }));
@@ -86,6 +89,14 @@ it('reads nothing for a person who does not reach the connector', async () => {
   expect(answer.body.links[0].state).toBe('no_access');
   expect(mockReads).not.toHaveBeenCalled();
   await as('grace', 'post', '/links').send({ server: 'linear-acme', id: 'p1' }).expect(404);
+});
+
+it('keeps both of two links made at once', async () => {
+  await Promise.all(
+    ['p1', 'p2'].map((id) => as('ada', 'post', '/links').send({ server: 'linear-acme', id })),
+  );
+  const answer = await as('ada', 'get').expect(200);
+  expect(answer.body.links.map((link) => link.id).sort()).toEqual(['p1', 'p2']);
 });
 
 it("answers another person's project as one that does not exist", async () => {

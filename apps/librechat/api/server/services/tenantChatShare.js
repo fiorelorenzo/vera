@@ -11,6 +11,9 @@
  *      (`guardSharedLinkAccess`), together with the `sharing` capability of the person asking.
  *
  * With the tenant layer inactive (plain upstream) both are the identity.
+ *
+ * A project is shared by the same rules, to read or edit ("Shared projects" there): the grant is checked here, who may make it in
+ * `routes/accessPermissions.js`. Never public, never a guest.
  */
 const { AccessRoleIds, PrincipalType, ResourceType } = require('librechat-data-provider');
 const {
@@ -134,7 +137,8 @@ function rosterSearch(search, { findUsers }) {
  */
 function createGuardSharedLinkAccess({ findUsers, findLink, claimGuests = async () => false }) {
   return async function guardSharedLinkAccess(req, res, next) {
-    if (req.params.resourceType !== ResourceType.SHARED_LINK || !tenantActive()) {
+    const project = req.params.resourceType === ResourceType.PROJECT;
+    if ((!project && req.params.resourceType !== ResourceType.SHARED_LINK) || !tenantActive()) {
       return next();
     }
     if (!canShareChats(req.user)) {
@@ -143,6 +147,9 @@ function createGuardSharedLinkAccess({ findUsers, findLink, claimGuests = async 
     const refuse = (message) =>
       res.status(400).json({ error: 'Bad Request', code: 'OUTSIDE_ROSTER', message });
     if (req.body?.public === true || req.body?.publicAccessRoleId) {
+      if (project) {
+        return refuse('A project is never public');
+      }
       if (!publicLinksAllowed()) {
         return res.status(403).json({ code: 'PUBLIC_LINKS_OFF' });
       }
@@ -162,7 +169,10 @@ function createGuardSharedLinkAccess({ findUsers, findLink, claimGuests = async 
     const updated = Array.isArray(req.body?.updated) ? req.body.updated : [];
     const roles = sharableRoleNames();
     for (const principal of updated) {
-      const viewer = principal?.accessRoleId === AccessRoleIds.SHARED_LINK_VIEWER;
+      const viewer = project
+        ? principal?.accessRoleId === AccessRoleIds.PROJECT_VIEWER ||
+          principal?.accessRoleId === AccessRoleIds.PROJECT_EDITOR
+        : principal?.accessRoleId === AccessRoleIds.SHARED_LINK_VIEWER;
       const person =
         principal?.type === PrincipalType.USER &&
         typeof principal.id === 'string' &&
@@ -172,7 +182,11 @@ function createGuardSharedLinkAccess({ findUsers, findLink, claimGuests = async 
         typeof principal.id === 'string' &&
         roles.has(principal.id);
       if (!viewer || !(person || role)) {
-        return refuse('A chat is shared read only with a person or a role of this installation');
+        return refuse(
+          project
+            ? 'A project is shared to read or edit with a person or a role of this installation'
+            : 'A chat is shared read only with a person or a role of this installation',
+        );
       }
     }
     const ids = [...new Set(updated.filter((p) => p.type === PrincipalType.USER).map((p) => p.id))];
@@ -186,7 +200,7 @@ function createGuardSharedLinkAccess({ findUsers, findLink, claimGuests = async 
         const others = ids.filter((id) => !sharable.has(String(id)));
         if (
           others.length > 0 &&
-          !(await claimGuests({ inviter: req.user, ids: others, kind: 'chats' }))
+          (project || !(await claimGuests({ inviter: req.user, ids: others, kind: 'chats' })))
         ) {
           return refuse(
             'A chat is shared only with a person the tenant file lists whose access has not ended, or with a guest of your own',
