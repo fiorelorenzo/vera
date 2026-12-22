@@ -39,6 +39,12 @@ it('finds the project of the chat, or the one the call names outside a project c
   expect(await decide({ conversationId: 'c2' }, { project: OWN })).toBe('allow');
 });
 
+it('asks when any of the projects the call may write in is shared', async () => {
+  mockConvos.set('moved', { chatProjectId: OWN });
+  expect(await decide({ conversationId: 'moved' }, { project: SHARED })).toBe('ask');
+  expect(await decide({ projectId: SHARED, conversationId: 'moved' })).toBe('ask');
+});
+
 it('asks when it cannot tell who reads the project', async () => {
   expect(await decide({ projectId: 'down' })).toBe('ask');
 });

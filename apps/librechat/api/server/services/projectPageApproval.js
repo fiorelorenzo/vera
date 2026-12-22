@@ -21,17 +21,26 @@ const ASK = {
   allowedDecisions: ['approve', 'reject'],
 };
 
-/** The project the call writes in: the chat's, else the one it names. */
+/**
+ * Asks when any project the call may write in is shared: the run's, the one the stored chat is filed in and the one the call names.
+ * One of them being private says nothing of the others (a chat moved a moment ago, a run that named its own).
+ */
 function createHook({ userId, projectId, conversationId }) {
   return async (input) => {
     try {
       const filed =
-        projectId ??
-        (userId && conversationId
+        userId && conversationId
           ? (await db.getConvo(userId, conversationId))?.chatProjectId
-          : undefined);
-      const target = filed ?? input.toolInput?.project;
-      return typeof target === 'string' && (await isSharedChatProject(mongoose, target)) ? ASK : {};
+          : undefined;
+      const targets = new Set(
+        [projectId, filed, input.toolInput?.project].filter((id) => typeof id === 'string'),
+      );
+      for (const target of targets) {
+        if (await isSharedChatProject(mongoose, target)) {
+          return ASK;
+        }
+      }
+      return {};
     } catch (error) {
       /** Not knowing who reads it is no reason to write unasked. */
       logger.error(`[projects] could not tell whether a project is shared: ${error.message}`);

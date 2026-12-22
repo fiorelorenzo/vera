@@ -1343,6 +1343,7 @@
   "com_ui_project_page_work": "Lavoro",
   "com_ui_project_role_editor_desc": "Modifica le pagine a proprio nome.",
   "com_ui_project_role_viewer_desc": "Legge le pagine e le usa nelle proprie chat.",
+  "com_ui_project_share_existing": "Chi aggiungi legge anche ciò che è già nelle pagine e ciò che aspetta il tuo sì, scritto quando il progetto era privato.",
   "com_ui_project_shared": "Condiviso",
   "com_ui_project_shared_edit": "Condiviso con te: puoi modificare",
   "com_ui_project_shared_read": "Condiviso con te: sola lettura",

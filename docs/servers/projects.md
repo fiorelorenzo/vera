@@ -43,7 +43,7 @@ The person, the voice and the project of the chat come from the head's signed id
 
 ## Writes to a shared project
 
-A voice may use the person's own memory and mail, and a shared page is read by others. So in a project shared with anyone, `write_project_page`, `add_project_note` and `propose_brief_change` stop on an approval card that shows the text; in a project nobody else reads they run as before. The head decides it (`api/server/services/projectPageApproval.js`, a tool-approval hook, so no policy entry can switch it off), for the owner's chats and a member's alike; a run with nobody to ask, a scheduled chat included, does not write. A paired machine's agent writes through the service and is not asked: it is the person's own tool, not a voice.
+A voice may use the person's own memory and mail, and a shared page is read by others. So in a project shared with anyone, `write_project_page`, `add_project_note` and `propose_brief_change` stop on an approval card that shows the text; in a project nobody else reads they run as before. The head decides it (`api/server/services/projectPageApproval.js`, a tool-approval hook, so no policy entry can switch it off), for the owner's chats and a member's alike; a run with nobody to ask, a scheduled chat included, does not write. A paired machine's agent cannot be asked, so the service refuses its writes in a shared project; in the person's own unshared ones they run as before.
 
 ## Open work
 

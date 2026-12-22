@@ -2407,6 +2407,7 @@ export async function createRun({
   runId,
   signal,
   conversationId,
+  projectId,
   agents,
   messages,
   discoveredToolNames,
@@ -2464,6 +2465,8 @@ export async function createRun({
   /** Conversation-stable identity, used by the e2e run hook to tell a resumed
    *  run apart from a fresh attempt (a resume carries no messages). */
   conversationId?: string;
+  /** TENANT-ONLY: the project of the run's chat, which the tool-approval hooks ask about. */
+  projectId?: string;
   streaming?: boolean;
   streamUsage?: boolean;
   requestBody?: t.RequestBody;
@@ -3272,6 +3275,7 @@ export async function createRun({
       userId: user?.id,
       userEmail: user?.email, // TENANT-ONLY
       conversationId: requestBody?.conversationId,
+      projectId, // TENANT-ONLY
       tenantId: tenantId ?? user?.tenantId,
       appConfig,
     },
@@ -3283,6 +3287,7 @@ export async function createRun({
           userId: user?.id,
           userEmail: user?.email, // TENANT-ONLY
           conversationId: requestBody?.conversationId,
+          projectId, // TENANT-ONLY
           tenantId: tenantId ?? user?.tenantId,
           appConfig,
         })),
