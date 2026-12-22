@@ -3,7 +3,7 @@
 // moved on. Reads come from git's own objects, never from a working tree a writer is in the middle of changing.
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 
@@ -17,6 +17,8 @@ export const LIMITS = Object.freeze({
   files: 2000,
   depth: 6,
   segmentChars: 120,
+  // A file system's own limit on one name, which non-Latin letters reach first.
+  segmentBytes: 255,
   pathChars: 240,
   historyEntries: 200,
 });
@@ -49,7 +51,7 @@ export function checkPath(path, limits = LIMITS) {
   const segments = clean.split("/");
   if (segments.length > limits.depth) throw invalid(`a path is at most ${limits.depth} folders deep`);
   for (const segment of segments) {
-    if (segment === "" || segment.startsWith(".") || segment !== segment.trim() || segment.length > limits.segmentChars) {
+    if (segment === "" || segment.startsWith(".") || segment !== segment.trim() || segment.length > limits.segmentChars || Buffer.byteLength(segment) > limits.segmentBytes) {
       throw invalid(`"${clean.slice(0, 80)}" is not a page path: folders and names are not empty, do not start with a dot or end with a space`);
     }
   }
@@ -159,8 +161,10 @@ export function createStore({ root, limits: overrides } = {}) {
     return (await git(id, ["rev-parse", "HEAD"])).trim();
   }
 
-  /** Puts the working tree back on the newest commit after a change that failed half way. */
+  /** Puts the working tree back on the newest commit after a change that failed half way. Only ever called by the one writer of a repository, so a lock left behind is stale. */
   async function discard(id) {
+    for (const stale of ["index.lock", "HEAD.lock", "refs/heads/main.lock"]) rmSync(join(dirOf(id), ".git", stale), { force: true });
+    await git(id, ["revert", "--quit"]).catch(() => {});
     await git(id, ["rm", "-r", "-q", "--cached", "--ignore-unmatch", "."]).catch(() => {});
     await git(id, ["reset", "-q", "--hard"]).catch(() => {});
     await git(id, ["clean", "-q", "-f", "-d"]).catch(() => {});
@@ -174,7 +178,7 @@ export function createStore({ root, limits: overrides } = {}) {
    *
    * @param {string} id
    * @param {Array<{ path: string, content: Buffer | string | null, base?: string | null }>} changes `content: null` removes the file.
-   *   `base` is the version the writer read; `null` or absent says the file must not exist yet; `"*"` writes over whatever is there.
+   *   `base` is the version the writer read; `null` or absent says the file must not exist yet.
    * @param {object} actor
    * @param {{ subject?: string, op?: string }} [meta]
    * @returns {Promise<{ commit: string | null, files: Array<{ path: string, version: string | null }> }>} `commit` is null when nothing changed
@@ -189,7 +193,7 @@ export function createStore({ root, limits: overrides } = {}) {
         const path = checkPath(change.path, limits);
         if (planned.has(path)) throw invalid(`${path} is named twice`);
         const version = current.get(path)?.version ?? null;
-        if (change.base !== "*" && (change.base || null) !== version) {
+        if ((change.base || null) !== version) {
           if (!change.base && version) throw new ProjectError("conflict", `${path} already exists: read it and write on top of its version`, { path, current: version });
           throw conflict(path, version);
         }
@@ -243,6 +247,12 @@ export function createStore({ root, limits: overrides } = {}) {
         throw error;
       }
     });
+  }
+
+  /** At the start of the service: whatever a stopped process left half done is dropped, so it never joins the next commit or blocks it. */
+  async function recover() {
+    const ids = existsSync(root) ? readdirSync(root).filter((id) => REPO_ID.test(id) && exists(id)) : [];
+    for (const id of ids) await locked(id, () => discard(id));
   }
 
   /** The changes of a repository, newest first, optionally those that touched `path`. */
@@ -313,5 +323,5 @@ export function createStore({ root, limits: overrides } = {}) {
     });
   }
 
-  return { limits, exists, files, read, blob, write, history, lastChanges, undo };
+  return { limits, exists, files, read, blob, write, history, lastChanges, undo, recover };
 }

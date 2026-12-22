@@ -26,6 +26,8 @@ export function createTools({ projects, authorize }) {
     if (unknown.length) return fail(`unknown argument(s) for ${name}: ${unknown.slice(0, 8).map(echo).join(", ")}`);
     const who = authorize(ctx?.headers ?? {});
     if (!who.ok) return fail(who.reason);
+    // A tool call is a voice's: one that names none is refused, never read as the person with every project (that is `/v1` alone).
+    if (!who.caller.voice) return fail("this identity names no voice: a tool call must carry the voice it is made through");
     try {
       return await tool.run(args, who.caller, ctx);
     } catch (error) {

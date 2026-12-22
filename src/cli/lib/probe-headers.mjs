@@ -6,8 +6,8 @@ import { operatorIdentity } from "./doctor-access.mjs";
 
 /**
  * The headers doctor calls a header-auth server with: its credential (read through the vault, as the render does, so a key typed in the head is the value and not the envelope) and, for a server that keeps a
- * person's records (watch, pages, workspace, artifacts), the identity of the owner, the operator of this host, which the key it holds signs. The workspace keeps each voice to its own folder and refuses a call that
- * names none, so its call goes through the first voice that mounts it.
+ * person's records (watch, pages, projects, workspace, artifacts), the identity of the owner, the operator of this host, which the key it holds signs. The workspace keeps each voice to its own folder and refuses a call that
+ * names none, so its call goes through the chat voice, else the first voice that mounts it; the projects service asks the same.
  *
  * @returns {{ headers: Record<string, string> } | { error: string }}
  */
@@ -20,7 +20,9 @@ export function serverProbeHeaders({ server, tenant, clientsDir }) {
     return { error: `credential file unreadable (${err.code ?? err.message})` };
   }
   const audience = identityServers(tenant)[server.name];
-  const voice = audience === "workspace" ? (tenant.voices ?? []).find((v) => v.servers?.includes(server.name))?.id ?? tenant.voices?.[0]?.id : undefined;
+  // The workspace and projects services answer a tool call only through a voice: the chat voice where it mounts the server.
+  const mounting = (tenant.voices ?? []).filter((v) => v.servers?.includes(server.name));
+  const voice = audience === "workspace" || audience === "projects" ? (mounting.find((v) => v.id === "chat") ?? mounting[0] ?? tenant.voices?.[0])?.id : undefined;
   const person = audience ? operatorIdentity(tenant, audience, { voice }) : null;
   return { headers: { [server.auth.header]: `${server.auth.scheme} ${value}`, ...(person ? { [IDENTITY_HEADER]: person } : {}) } };
 }

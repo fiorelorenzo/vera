@@ -39,7 +39,11 @@ describe('projects that nest', () => {
   it('moves a project under another and out again, keeping its chats', async () => {
     const client = await make('Client');
     const engagement = await make('Engagement');
-    await mongoose.models.Conversation.create({ conversationId: 'chat-1', user, endpoint: 'agents' });
+    await mongoose.models.Conversation.create({
+      conversationId: 'chat-1',
+      user,
+      endpoint: 'agents',
+    });
     await methods.assignConversationToProject(user, 'chat-1', engagement);
 
     await methods.updateChatProject(user, engagement, { parentProjectId: client });
@@ -47,7 +51,9 @@ describe('projects that nest', () => {
     await methods.updateChatProject(user, engagement, { parentProjectId: null });
     expect(await parentOf(engagement)).toBeUndefined();
 
-    const chat = await mongoose.models.Conversation.findOne({ conversationId: 'chat-1' }).lean<IConversation>();
+    const chat = await mongoose.models.Conversation.findOne({
+      conversationId: 'chat-1',
+    }).lean<IConversation>();
     expect(chat?.chatProjectId).toBe(engagement);
   });
 
@@ -55,14 +61,25 @@ describe('projects that nest', () => {
     const a = await make('a');
     const b = await make('b', a);
     const c = await make('c', b);
-    await expect(methods.updateChatProject(user, a, { parentProjectId: c })).rejects.toMatchObject({ reason: 'cycle' });
-    await expect(methods.updateChatProject(user, a, { parentProjectId: a })).rejects.toMatchObject({ reason: 'cycle' });
+    await expect(methods.updateChatProject(user, a, { parentProjectId: c })).rejects.toMatchObject({
+      reason: 'cycle',
+    });
+    await expect(methods.updateChatProject(user, a, { parentProjectId: a })).rejects.toMatchObject({
+      reason: 'cycle',
+    });
 
     await make('d', c);
-    await expect(make('e', (await methods.listChatProjects(user, { search: 'd' })).projects[0]._id?.toString())).rejects.toMatchObject({ reason: 'depth' });
+    await expect(
+      make(
+        'e',
+        (await methods.listChatProjects(user, { search: 'd' })).projects[0]._id?.toString(),
+      ),
+    ).rejects.toMatchObject({ reason: 'depth' });
     const tall = await make('tall');
     await make('under', tall);
-    await expect(methods.updateChatProject(user, tall, { parentProjectId: c })).rejects.toMatchObject({ reason: 'depth' });
+    await expect(
+      methods.updateChatProject(user, tall, { parentProjectId: c }),
+    ).rejects.toMatchObject({ reason: 'depth' });
 
     const theirs = await make('theirs', undefined, 'user-2');
     await expect(make('mine', theirs)).rejects.toMatchObject({ reason: 'not_found' });

@@ -35,8 +35,12 @@ if (!existsSync(tokenFile)) {
 const token = readFileSync(tokenFile, "utf8").trim();
 const log = (event) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...event })}\n`);
 
+mkdirSync(join(stateDir, "repos"), { recursive: true, mode: 0o700 });
+const access = serviceAccess({ aud: "projects" });
+const records = createRecords();
+const store = createStore({ root: join(stateDir, "repos") });
 let last = null;
-/** The tenant file as it is now (a voice added or removed shows without a restart), the last good copy while it is being edited. */
+/** The tenant file as it is now, the last good copy while it is being edited: its language picks the built-in frame. */
 function tenant() {
   try {
     last = loadTenant(tenantDir());
@@ -45,13 +49,10 @@ function tenant() {
   }
   return last;
 }
-
-mkdirSync(join(stateDir, "repos"), { recursive: true, mode: 0o700 });
-const access = serviceAccess({ aud: "projects", tenant });
-const records = createRecords();
-const store = createStore({ root: join(stateDir, "repos") });
 const frame = () => installationFrame({ dir: join(tenantDir(), "projects", "frame"), language: tenant()?.locale?.default });
-const projects = createProjects({ store, records, tenant, frame });
+const projects = createProjects({ store, records, frame });
+// A write a restart cut off leaves a lock, or changes staged for the next commit: put every repository back before serving.
+await store.recover();
 const tools = createTools({ projects, authorize: access.authorize });
 
 const server = serveMcp({

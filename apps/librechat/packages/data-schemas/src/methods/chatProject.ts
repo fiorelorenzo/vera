@@ -502,7 +502,10 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
 
     const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
     const update: Partial<
-      Pick<IChatProject, 'name' | 'description' | 'instructions' | 'modelOverride' | 'parentProjectId'>
+      Pick<
+        IChatProject,
+        'name' | 'description' | 'instructions' | 'modelOverride' | 'parentProjectId'
+      >
     > = {};
     const unset: Record<string, 1> = {};
     const { maxDescriptionLength } = resolveChatProjectLimits(limits);

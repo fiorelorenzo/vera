@@ -119,7 +119,9 @@ const parseParent = (value: unknown): string | null | undefined | false => {
 /** TENANT-ONLY: the response to a parent the record refuses, or null for any other error. */
 const parentRefusal = (res: Response, error: unknown): Response | null =>
   error instanceof ChatProjectParentError
-    ? res.status(400).json({ error: error.message, code: `PROJECT_PARENT_${error.reason.toUpperCase()}` })
+    ? res
+        .status(400)
+        .json({ error: error.message, code: `PROJECT_PARENT_${error.reason.toUpperCase()}` })
     : null;
 
 const instructionValidationError = (

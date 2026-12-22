@@ -18,7 +18,13 @@ With the flag off the installation has no container, variable or credential of i
 
 The record of a project (name, description, instructions, the voice it is bound to, the project it sits under) is the head's own chat project, where only a person changes it. The service reads it from the head's database to decide what a caller reaches and writes nothing there. The content is the repository.
 
-The person comes from the signed identity and from nowhere else, so another person's project answers "no such project", as one that never existed does. A call through a client voice reaches only the projects bound to that voice; the chat voice, the project page and the person's own machines reach all of the person's.
+The person comes from the signed identity and from nowhere else, so another person's project answers "no such project", as one that never existed does. A call through a client voice reaches only the projects bound to that voice; the `chat` voice and the project page reach all of the person's. A tool call must name its voice, which the head signs from the agent that makes it: one that names none is refused.
+
+## Nesting and the starting pages
+
+A project has no fixed meaning: an engagement, a client with its engagements under it, or anything a person makes of it. In the project's edit dialog, "Inside" puts it under another of the person's projects, or back at the top; it keeps its pages and chats either way. A project cannot sit under itself or under its own sub-projects, a tree is at most 4 deep, and deleting a project moves its sub-projects up to where it sat. A sub-project's readers also read its parent's brief.
+
+A project's repository starts, the first time it is opened or written, from a frame: the person's own when they have one (edited like a project, at `/v1/projects/frame/...`), else the installation's (the files under `projects/frame/` of the tenant directory), else a built-in one in the installation's default language (`brief.md`, `status.md`, `people.md`, `glossary.md`, `decisions.md`). The frame is only a starting point: the code relies on `brief.md`, the first section of `status.md` and the date in a note's file name.
 
 ## Changes
 
@@ -28,6 +34,8 @@ Every change is one commit, with its author: the person, a voice acting for the 
 - anything else, or none for a page that exists: refused with a conflict that names the current version, and nothing is written.
 
 An undo is a new commit that reverts one change. It is refused, leaving the pages as they are, when a later change stands on the same text. Deleting a project in the head leaves its repository in the service's state, unreachable, until removed by hand.
+
+A server called `projects` in a tenant file is this service only when it authenticates with `PROJECTS_API_KEY`; another one of that name is left alone. When the service starts it drops what a stopped process left half written.
 
 ## Limits
 
@@ -41,7 +49,7 @@ An undo is a new commit that reverts one change. It is refused, leaving the page
 
 ## The API
 
-`GET /v1/projects`; `GET /v1/projects/<id>/pages`; `GET`, `PUT` (`content`, `base`) and `DELETE` (`base`) on `/v1/projects/<id>/page`; `GET` and `PUT` on `/v1/projects/<id>/file` for a document's bytes; `GET /v1/projects/<id>/history`; `POST /v1/projects/<id>/undo` (`commit`). All behind the bearer and the signed identity. A voice's tools are on `/mcp`: `list_projects`.
+`GET /v1/projects`; `GET /v1/projects/<id>/brief` (its brief and its parent's); `GET /v1/projects/<id>/pages`; `GET`, `PUT` (`content`, `base`) and `DELETE` (`base`) on `/v1/projects/<id>/page`; `GET` and `PUT` on `/v1/projects/<id>/file` for a document's bytes; `GET /v1/projects/<id>/history`; `POST /v1/projects/<id>/undo` (`commit`). All behind the bearer and the signed identity. A voice's tools are on `/mcp`: `list_projects`.
 
 ## Configuration in `tenant.yaml`
 

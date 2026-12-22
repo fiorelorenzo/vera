@@ -2479,6 +2479,8 @@
   "com_ui_project_delete_error": "Non è stato possibile eliminare il progetto. Riprova.",
   "com_ui_project_name": "Nome progetto",
   "com_ui_project_name_placeholder": "Nuovo progetto",
+  "com_ui_project_parent": "Dentro",
+  "com_ui_project_parent_none": "Niente (in cima)",
   "com_ui_project_not_found": "Progetto non trovato",
   "com_ui_project_rename_error": "Non è stato possibile salvare il progetto. Riprova.",
   "com_ui_project_update_error": "Non è stato possibile spostare la chat in quel progetto. Riprova.",

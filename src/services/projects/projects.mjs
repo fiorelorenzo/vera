@@ -6,11 +6,11 @@ import { ProjectError } from "./store.mjs";
 /** The person's own frame, edited like a project: `/v1/projects/frame/...`. */
 export const FRAME = "frame";
 
-/** The voices that reach every project of the person: the chat voice, the one that hands work to the others. */
-export const isGeneralist = (tenant, voice) => (tenant?.voices ?? []).some((v) => v.id === voice && (v.id === "chat" || v.subagents !== undefined));
+/** The one voice that reaches every project of the person. */
+export const CHAT_VOICE = "chat";
 
-/** A call through a voice reaches what is bound to that voice; the chat voice, the pages and a person's machine reach all of the person's. */
-const inReach = (tenant, caller, project) => !caller.voice || isGeneralist(tenant, caller.voice) || project.voice === caller.voice;
+/** A call through a voice reaches what is bound to that voice; the chat voice and the project page (no voice) reach all of the person's. */
+const inReach = (caller, project) => !caller.voice || caller.voice === CHAT_VOICE || project.voice === caller.voice;
 
 const utf8 = new TextDecoder("utf-8", { fatal: true });
 /** The bytes as text, or null for a document that is not text. */
@@ -31,13 +31,11 @@ const seedSubject = "start from the frame";
  * @param {object} deps
  * @param {ReturnType<import("./store.mjs").createStore>} deps.store
  * @param {{ list(userId: string): Promise<Array<object>> }} deps.records
- * @param {() => object | null} deps.tenant
  * @param {() => Record<string, string | Buffer>} [deps.frame]  the installation's frame
  */
-export function createProjects({ store, records, tenant, frame = () => ({}) }) {
+export function createProjects({ store, records, frame = () => ({}) }) {
   async function reachable(caller) {
-    const current = tenant();
-    return (await records.list(caller.userId)).filter((project) => inReach(current, caller, project));
+    return (await records.list(caller.userId)).filter((project) => inReach(caller, project));
   }
 
   /** The record of a project the caller reaches, or `not_found`. The person's frame is theirs alone and no voice's. */
