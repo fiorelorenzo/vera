@@ -27,6 +27,8 @@ const provider = {
 const delegated: ModelJob = {
   id: 'voice:posts',
   kind: 'delegated',
+  group: 'answer',
+  help: '',
   path: ['voices', 0, 'model'],
   fallback: 'claude/sonnet',
   direct: 'claude/opus',

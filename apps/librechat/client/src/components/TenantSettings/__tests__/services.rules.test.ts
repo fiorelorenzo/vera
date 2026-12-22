@@ -47,6 +47,8 @@ const stageModel = (from: Staged, id: ServiceId, ref: string | undefined) =>
 const job = (id: string, fallback: string | null, over: Partial<ModelJob> = {}): ModelJob => ({
   id,
   kind: id,
+  group: 'alone',
+  help: '',
   path: ['models', 'services', id, 'model'],
   fallback,
   ...over,

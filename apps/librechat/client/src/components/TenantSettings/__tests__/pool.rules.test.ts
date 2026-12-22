@@ -571,6 +571,8 @@ describe('what a model is the default of', () => {
       {
         id: 'research',
         kind: 'research',
+        group: 'alone',
+        help: '',
         path: ['models', 'services', 'research', 'model'],
         fallback: 'claude/haiku',
       },
