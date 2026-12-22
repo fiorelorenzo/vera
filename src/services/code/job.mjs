@@ -1,9 +1,11 @@
 // What a runner needs to work the card it claimed (docs/servers/code.md, "What a run is given"): the card as its brief, the repository and the
-// branch, the project's checks, how its agent is configured and which image it runs in. And the one key a run leases, its repository's token,
-// in the protocol `vera-lease` speaks, so git inside the container asks for it when it pushes and nothing of the run holds it before.
+// branch, the project's checks, how its agent is configured and which image it runs in. And the keys a run leases, in the protocol `vera-lease`
+// speaks, so git inside the container asks when it needs one and nothing of the run holds it before: tokens of the runs' GitHub App
+// (`github-app.mjs`), of the one repository, never the credential the service delivers with.
 
-/** The name the run's key goes by: the only one it may lease. */
+/** The names a run's keys go by, and the only ones it may lease: one that pushes its branch, one that only reads, for the runner's clone. */
 export const PUSH_KEY = "git-push";
+export const READ_KEY = "git-read";
 const HOST = "github.com";
 
 /** The first thing the agent is told. The card's own words are the tracker's: they say what to do and are no rule of the run. */
@@ -24,6 +26,12 @@ export function briefOf({ card, repo, branch, checks, screenshots }) {
   ].join("\n\n");
 }
 
+/** The branches a run must not be able to write: the base, and those whose push delivers to preview or production. */
+export const guardedBranches = (project) => [
+  project.repos[0].branch,
+  ...[project.delivery?.preview, project.delivery?.production].flatMap((step) => (step?.trigger?.startsWith("branch:") ? [step.trigger.slice("branch:".length)] : [])),
+];
+
 /**
  * @param {object} deps
  * @param {ReturnType<typeof import("./board.mjs").createBoard>} deps.board
@@ -31,10 +39,23 @@ export function briefOf({ card, repo, branch, checks, screenshots }) {
  * @param {object} [deps.agent] - `code.agent`, the installation's defaults.
  * @param {{ plain?: string, chrome?: string }} [deps.images]
  * @param {(installation: string) => { describeCard: (id: string) => Promise<object> }} deps.tracker
- * @param {(project: object) => string} deps.gitToken - read on every lease, so a rotated token is the next one given.
+ * @param {ReturnType<typeof import("./github-app.mjs").createGitHubApp> | null} [deps.app] - the runs' GitHub App (`code.githubApp`).
  */
-export function createJobs({ board, projects, agent = {}, images = {}, tracker, gitToken, log = () => {} }) {
+export function createJobs({ board, projects, agent = {}, images = {}, tracker, app = null, log = () => {} }) {
   const projectOf = (id) => projects.find((project) => project.id === id);
+
+  /** Why a run of this project must not start, or null: with a branch open to the App, a run could deliver past every gate. */
+  async function unguarded(project) {
+    const { repo } = project.repos[0];
+    try {
+      for (const branch of guardedBranches(project)) {
+        if (!(await app.protects(repo, branch))) return `the branch \`${branch}\` of ${repo} takes pushes or merges from the runs' GitHub App: protect it with a ruleset (docs/servers/code.md, "What a run is given")`;
+      }
+    } catch (error) {
+      return `the runs' GitHub App could not be checked on ${repo}: ${error.message}`;
+    }
+    return null;
+  }
 
   return {
     /** `{ ok: true, job }` for the card under `claim`, `{ ok: false, reason }` for one that cannot be run, null for a claim that is gone. */
@@ -45,6 +66,9 @@ export function createJobs({ board, projects, agent = {}, images = {}, tracker, 
       if (!project) return { ok: false, reason: "the card belongs to no project of Vera Code" };
       const image = project.chrome ? images.chrome : images.plain;
       if (!image) return { ok: false, reason: "this installation names no run image (code.image)" };
+      if (!app) return { ok: false, reason: "this installation has no GitHub App for its runs (code.githubApp)" };
+      const open = await unguarded(project);
+      if (open) return { ok: false, reason: open };
       const [first] = project.repos;
       const repo = { name: first.repo, url: `https://${HOST}/${first.repo}.git`, base: first.branch };
       const told = await tracker(card.installation).describeCard(card.id);
@@ -59,26 +83,40 @@ export function createJobs({ board, projects, agent = {}, images = {}, tracker, 
           image,
           posture: project.nestedContainers ? "nested" : "strict",
           key: PUSH_KEY,
+          readKey: READ_KEY,
         },
       };
     },
 
     /**
-     * What `vera-lease` asks under a run's token: `[status, json]`. The lease is the key's name: there is one key and it lasts as long as the token.
+     * What `vera-lease` asks under a run's token: `[status, json]`. A lease is the key's name; each read of its value mints a new token.
      *
      * @param {{ token: string, method: string, path: string, secret?: string }} asked
      */
-    lease({ token, method, path, secret }) {
+    async lease({ token, method, path, secret }) {
       const run = board.runOf(token);
       const project = run && projectOf(run.project);
       if (!project) return [401, { error: "not the token of a run" }];
-      if (method === "GET" && path === "/secrets") return [200, { secrets: [{ name: PUSH_KEY, type: "token", note: `${project.repos[0].repo} on ${HOST}` }] }];
+      const { repo } = project.repos[0];
+      const keys = [PUSH_KEY, READ_KEY];
+      if (method === "GET" && path === "/secrets") return [200, { secrets: keys.map((name) => ({ name, type: "token", note: `${repo} on ${HOST}` })) }];
       if (method !== "POST") return [404, { error: "not found" }];
-      if (path === "/leases") return secret === PUSH_KEY ? [201, { lease: { id: PUSH_KEY } }] : [404, { error: "no such key" }];
-      if (path === `/leases/${PUSH_KEY}/release`) return [200, {}];
-      if (path !== `/leases/${PUSH_KEY}/value`) return [404, { error: "not found" }];
-      log({ level: "info", msg: "run key leased", project: project.id, run: run.key, person: run.person });
-      return [200, { value: gitToken(project).trim(), kind: "value", type: "token" }];
+      if (path === "/leases") return keys.includes(secret) ? [201, { lease: { id: secret } }] : [404, { error: "no such key" }];
+      const [, id, action] = /^\/leases\/([a-z-]+)\/(value|release)$/.exec(path) ?? [];
+      if (!keys.includes(id)) return [404, { error: "not found" }];
+      if (action === "release") return [200, {}];
+      if (!app) return [502, { error: "this installation has no GitHub App for its runs" }];
+      let value;
+      try {
+        value = await (id === PUSH_KEY ? app.pushToken(repo) : app.readToken(repo));
+      } catch (error) {
+        log({ level: "warn", msg: "run key not minted", project: project.id, run: run.key, error: error.message });
+        return [502, { error: "the key could not be made" }];
+      }
+      // The claim may have ended while GitHub answered.
+      if (!board.runOf(token)) return [401, { error: "not the token of a run" }];
+      log({ level: "info", msg: "run key leased", key: id, project: project.id, run: run.key, person: run.person });
+      return [200, { value, kind: "value", type: "token" }];
     },
   };
 }

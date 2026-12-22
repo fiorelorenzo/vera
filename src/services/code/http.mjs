@@ -78,7 +78,11 @@ export function serveCode({ port, status, runs, runners, webhook, key, mcp, onLi
     if (req.method === "POST" && req.url === "/run-lease") {
       const body = await readBody(req).catch(() => null);
       if (typeof body?.token !== "string" || typeof body.path !== "string") return send(res, 400, { error: "a token and a path are required" });
-      return send(res, ...runs.lease(body));
+      try {
+        return send(res, ...(await runs.lease(body)));
+      } catch (error) {
+        return send(res, 502, { error: error.message });
+      }
     }
     if (req.method === "POST" && req.url.startsWith("/runner/")) {
       if (!fromHead(req, key?.())) return send(res, 401, { error: "not the head" });
