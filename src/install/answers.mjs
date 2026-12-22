@@ -25,6 +25,7 @@ const FLAGS = {
   "--admin-name": "adminName",
   "--admin-password-file": "adminPasswordFile",
   "--head-image": "headImage",
+  "--embedding-model": "embeddingModel",
   "--chat-model": "chatModel",
   "--titles-model": "titlesModel",
   "--registry": "registry",
@@ -75,6 +76,7 @@ export const INSTALL_USAGE = `usage: veractl install [options]
   --head-image <ref>         the head's base image to pull (default: the one in install.env)
   --root <dir>               where the box keeps its files (default /srv/vera)
   --yes                      never ask: fail on a missing answer
+  --embedding-model <dir>    memory's embedding model from local files, for a host with no internet (docs/install.md)
   --no-memory                the preset with memory off: no Hindsight and no memory gate
   --skip-up                  write the tenant and the credentials, start nothing
   --dry-run                  print the steps, change nothing
@@ -163,7 +165,7 @@ export function answersFromOptions({ opts, browserHosts }, env, readFile) {
   const missing = [];
   if (!answers.domain) missing.push("domain");
   if (!opts.adminEmail) missing.push("adminEmail");
-  return { answers, secrets, admin: { email: opts.adminEmail, name: opts.adminName }, headImage: opts.headImage, missing };
+  return { answers, secrets, admin: { email: opts.adminEmail, name: opts.adminName }, headImage: opts.headImage, embeddingModel: opts.embeddingModel, missing };
 }
 
 /**

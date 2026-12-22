@@ -1,5 +1,9 @@
 # v0.8.9
 
+# TENANT-ONLY: the MCP packages a tenant mounts over stdio, given by the build as `--build-context mcp-pins=deploy/overlay/mcp`
+# (the release and `deploy/fork/base-image.mjs` do) and empty otherwise. See the end of this file.
+FROM scratch AS mcp-pins
+
 # Base node image
 FROM docker.io/library/node:26.15.0-alpine AS node
 
@@ -76,6 +80,11 @@ ARG BUILD_DATE=
 ENV BUILD_COMMIT=${BUILD_COMMIT}
 ENV BUILD_BRANCH=${BUILD_BRANCH}
 ENV BUILD_DATE=${BUILD_DATE}
+
+# TENANT-ONLY: `/app/mcp` installed in the base, so that stamping a tenant's brand on it (`deploy/overlay`) needs no npm registry:
+# a host with no internet builds its head from a loaded image. Nothing is installed when the build names no `mcp-pins`.
+COPY --chown=node:node --from=mcp-pins . /app/mcp/
+RUN if [ -f /app/mcp/package-lock.json ]; then cd /app/mcp && npm ci --omit=dev --ignore-scripts --no-audit --no-fund && npm cache clean --force; fi
 
 # Node API setup
 EXPOSE 3080

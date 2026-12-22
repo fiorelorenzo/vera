@@ -19,7 +19,7 @@
 import { browserGateKeyFile, defaultStateDir, readBrowserGateKey } from "../secrets/browser-gate-key.mjs";
 import { ensureSocketDirs } from "../shared/sockets.mjs";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { parse as parseYaml, parseDocument } from "yaml";
 import { ensureAdmin, generatePassword } from "./admin.mjs";
 import { ensureSyncAccount } from "./oidc-accounts.mjs";
@@ -29,7 +29,8 @@ import { ensureBanks, installBanks } from "../services/memory-gate/banks.mjs";
 import { embeddingOf, hindsightUrlFor, runsHindsight } from "../services/memory-gate/hindsight-compose.mjs";
 import { REGISTRY_LOGIN } from "./update/login.mjs";
 import { updatePaths, writeJson } from "./update/state.mjs";
-import { readStamp, renderedEmbedding } from "./update/reembed.mjs";
+import { HINDSIGHT_CONTAINER, readStamp, renderedEmbedding } from "./update/reembed.mjs";
+import { embeddingIsLocal, markEmbeddingLocal, seedArgs, verifyEmbeddingModel } from "../services/memory-gate/embedding-model.mjs";
 import { runPreflight } from "./preflight.mjs";
 
 /**
@@ -151,6 +152,15 @@ export async function runInstall({ parsed, opts, io }) {
     return result;
   }
 
+  // Local model files are checked before anything is written: a wrong or partial copy stops here.
+  const modelDir = parsed.embeddingModel ? resolve(parsed.embeddingModel) : null;
+  if (modelDir) await verifyEmbeddingModel(modelDir, opts.embeddingFiles);
+  // A tenant that is already there says what it runs; otherwise the answers do (the same preset and `--no-memory` that `buildTenant` reads).
+  const tenantFile = join(L.tenantDir, "tenant.yaml");
+  const known = existsSync(tenantFile) ? parseYaml(readFileSync(tenantFile, "utf8")) : null;
+  const features = known?.features ?? { ...presetFeatures(parsed.answers.features ?? "standard"), ...(parsed.answers.memory === false ? { memory: false } : {}) };
+  if (modelDir && !features.memory) throw new Error("install: --embedding-model is memory's model, and this installation has memory off");
+
   // 1. directories and the product copy ------------------------------------------------------------
   for (const dir of [L.home, L.svcHome, L.configHome, L.tenantsRoot, L.state, join(L.home, ".cache", "tmp"), join(L.svcHome, ".cache", "tmp")]) mkdirSync(dir, { recursive: true });
   mkdirSync(L.clientsDir, { recursive: true, mode: 0o700 });
@@ -166,14 +176,12 @@ export async function runInstall({ parsed, opts, io }) {
 
   // 2b. the host -----------------------------------------------------------------------------------
   // What the features this install will run need of the machine, and whether the registry, the model endpoints and the embedding model's host answer. It only warns: the install goes on.
-  // A tenant that is already there says what it runs; otherwise the answers do (the same preset and `--no-memory` that `buildTenant` reads).
-  const tenantFile = join(L.tenantDir, "tenant.yaml");
-  const known = existsSync(tenantFile) ? parseYaml(readFileSync(tenantFile, "utf8")) : null;
   result.preflight = await runPreflight({
     io,
     root: opts.root,
     env: opts.env,
-    features: known?.features ?? { ...presetFeatures(parsed.answers.features ?? "standard"), ...(parsed.answers.memory === false ? { memory: false } : {}) },
+    localEmbedding: modelDir !== null || embeddingIsLocal(L.state),
+    features,
     registry: installEnv.VERA_REGISTRY ?? opts.env.VERA_REGISTRY,
     headImage: parsed.headImage ?? installEnv.VERA_HEAD_IMAGE,
     providers: Array.isArray(known?.models?.providers) ? known.models.providers : [{ kind: "anthropic", id: "anthropic", ...(parsed.answers.anthropicBaseUrl ? { baseURL: parsed.answers.anthropicBaseUrl.replace(/\/+$/, "") } : {}) }],
@@ -185,7 +193,10 @@ export async function runInstall({ parsed, opts, io }) {
     log(`tenant ${id} exists at ${L.tenantDir}: kept as it is`);
     tenant = parseYaml(readFileSync(tenantFile, "utf8"));
   } else {
-    tenant = buildTenant({ ...parsed.answers, adminEmail: parsed.admin.email, id });
+    // Images that were `docker load`ed may be on a host with no internet at all: asked once, so its tenant file holds no check only the internet can answer.
+    const offline = opts.env.VERA_IMAGES_PRELOADED === "1" && !(await io.fetch("https://example.com/", { method: "HEAD" }).then(() => true, () => false));
+    if (offline) log("this host reaches no internet: the web search server is given no healthcheck (add one in tenant.yaml if that changes)");
+    tenant = buildTenant({ ...parsed.answers, adminEmail: parsed.admin.email, id, ...(offline ? { offline } : {}) });
     for (const [rel, text] of Object.entries(tenantFiles(tenant))) {
       const path = join(L.tenantDir, rel);
       mkdirSync(dirname(path), { recursive: true });
@@ -247,10 +258,13 @@ export async function runInstall({ parsed, opts, io }) {
     const registry = installEnv.VERA_REGISTRY;
     const pinned = opts.env.VERA_BROWSER_IMAGE_REF;
     const source = pinned || (registry ? `${registry}/${image}` : null);
+    // `install.sh` with neither a registry nor a checkout (`VERA_IMAGES_PRELOADED`): an image that was `docker load`ed is used as it is, since building it needs the internet.
+    const loaded = !source && opts.env.VERA_IMAGES_PRELOADED === "1" && (await io.exec("docker", ["image", "inspect", image])).code === 0;
+    if (loaded) log(`browser image ${image} is on this machine`);
     const pulled = source ? await io.exec("docker", ["pull", source], { inherit: true }) : { code: 1 };
     if (pulled.code === 0) await must(io, "docker", ["tag", source, image], "tagging the browser image");
     else if (pinned) throw new Error(`install: pulling the release's browser image ${pinned} failed`);
-    else await must(io, "docker", ["build", "-t", image, join(opts.imageRepo, "deploy/browser-container")], "building the browser image", { inherit: true });
+    else if (!loaded) await must(io, "docker", ["build", "-t", image, join(opts.imageRepo, "deploy/browser-container")], "building the browser image", { inherit: true });
   }
 
   // 6b. the release this installation runs, and the login it reads the next one with ----------------
@@ -320,6 +334,15 @@ export async function runInstall({ parsed, opts, io }) {
   // that redacts a credential before it is stored, so the first write of the first person already lands in a protected bank.
   const withMemory = parseYaml(readFileSync(tenantFile, "utf8"));
   if (runsHindsight(withMemory)) {
+    if (modelDir) {
+      await must(io, "docker", [...composeArgs, "create", "hindsight"], "making Hindsight's container and volume");
+      const mounts = await must(io, "docker", ["inspect", "--format", "{{range .Mounts}}{{if eq .Type \"volume\"}}{{.Name}}{{end}}{{end}}", HINDSIGHT_CONTAINER], "finding Hindsight's volume");
+      await must(io, "docker", seedArgs({ volume: mounts.stdout.trim(), dir: opts.env.VERA_EMBEDDING_MODEL_HOST_DIR || modelDir }), "copying the embedding model into Hindsight's volume");
+      // Marked only once the volume holds it: the render then keeps Hindsight off huggingface.co.
+      markEmbeddingLocal(L.state);
+      await opts.runRender({ repoRoot: L.product, tenant: id, target: "all" });
+      log(`memory's embedding model taken from ${opts.env.VERA_EMBEDDING_MODEL_HOST_DIR || modelDir}`);
+    }
     await must(io, "docker", [...composeArgs, "up", "-d", "hindsight", "memory-gate"], "starting Hindsight and the memory gate");
     const url = hindsightUrlFor({});
     log(`waiting for Hindsight at ${url}: its first start takes minutes`);
