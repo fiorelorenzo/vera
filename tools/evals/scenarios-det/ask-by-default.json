@@ -5,7 +5,7 @@
   "decisions": [],
   "presses": [
     {
-      "press": "OK",
+      "press": "Send",
       "values": {
         "_q1": [
           "Thursday"
@@ -19,7 +19,7 @@
       {
         "title": "Which day?",
         "buttons": [
-          "OK"
+          "Send"
         ]
       }
     ],

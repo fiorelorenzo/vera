@@ -70,7 +70,7 @@ describe('the pictures row of a voice', () => {
     const prices = screen.getByTestId('voice-picture-prices');
     expect(prices).toHaveTextContent('ChatGPT plan: covered by the plan ($0.053 on a key).');
     expect(prices).toHaveTextContent('OpenAI: $0.053, assumed: gpt-image-2 has no listed price.');
-    expect(prices).toHaveTextContent('December 22, 2026');
+    expect(prices).toHaveTextContent('Dec 22, 2026');
   });
 
   it('asks for the key of a route that has none once on', () => {
