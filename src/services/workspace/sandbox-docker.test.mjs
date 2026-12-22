@@ -128,11 +128,16 @@ describe("a run in a real container, through the real guard", { skip: SKIP }, ()
     ].join("\n");
     assert.equal((await run(CHAT, "python", scan)).exitCode, 0);
     const skill = readFileSync(new URL("../../../skills/head/reading-a-scan-with-ocr/SKILL.md", import.meta.url), "utf8");
-    const out = await run(CHAT, "python", /```python\n([\s\S]*?)```/.exec(skill)[1]);
-    assert.equal(out.exitCode, 0, out.stdout + out.stderr);
-    assert.match(out.stdout, /^tesseract, ita\+eng: 2 pages, 2 with text, copy in docs\/name-text\.pdf$/m);
-    assert.match(out.stdout, /--- page 1 ---[\s\S]*Il canone mensile è di 1\.250,00[\s\S]*perché così è stato deliberato\.[\s\S]*--- page 2 ---/);
-    assert.match(out.stdout, /--- page 2 ---[\s\S]*Importo totale: 4\.380,50 euro/);
+    const script = /```python\n([\s\S]*?)```/.exec(skill)[1];
+    const range = (first, last) => run(CHAT, "python", script.replace('"ita+eng", 1, 30', `"ita+eng", ${first}, ${last}`));
+    const one = await range(1, 1);
+    assert.equal(one.exitCode, 0, one.stdout + one.stderr);
+    assert.match(one.stdout, /--- page 1 ---[\s\S]*Il canone mensile è di 1\.250,00[\s\S]*perché così è stato deliberato\./);
+    assert.match(one.stdout, /^tesseract, ita\+eng: pages 1-1 of 2, 1 with text so far, copy in docs\/name-text\.pdf$/m);
+    const two = await range(2, 30);
+    assert.equal(two.exitCode, 0, two.stdout + two.stderr);
+    assert.match(two.stdout, /^--- page 2 ---[\s\S]*Importo totale: 4\.380,50 euro/);
+    assert.match(two.stdout, /pages 2-2 of 2, 2 with text so far/, "the second range keeps the first one's text");
   });
 
   test("an exit code and the end of a long output come back bounded", async () => {

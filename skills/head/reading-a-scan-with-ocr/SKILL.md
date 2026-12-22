@@ -10,24 +10,24 @@ metadata:
 A page or two that you can see: look at them (the attachment itself, or `workspace_view_image` on a rendered page) and answer. OCR is for the rest: a long scan, a copy whose text can be selected and searched, or a model that cannot read pictures.
 
 1. **Have the file in your folder.** An attachment of this conversation: `workspace_save_attachment { file_id, path: "docs/<name>.pdf" }`. Load the tools with `tool_search` if they are not in hand.
-2. **Run it, in one `workspace_run`** (python). Set `timeoutSeconds` for the size: about 5 seconds a page, more on a busy machine, and split a scan of more than 60 pages with `FIRST` and `LAST`. `LANGS` names the document's own languages, never the language of the conversation: Italian and English are installed, `ita+eng` reads both.
+2. **Run it, in one `workspace_run`** (python). Set `timeoutSeconds` for the size: about 5 seconds a page, more on a busy machine, and read a longer scan in ranges of 30 pages, one run each, with `FIRST` and `LAST`: each run adds its pages to the same copy. `LANGS` names the document's own languages, never the language of the conversation: Italian and English are installed, `ita+eng` reads both.
 
 ```python
-import subprocess, sys
-SRC, LANGS, FIRST, LAST = "docs/name.pdf", "ita+eng", 1, 60
+import os, subprocess, sys
+SRC, LANGS, FIRST, LAST = "docs/name.pdf", "ita+eng", 1, 30
 OUT = SRC.rsplit(".", 1)[0] + "-text.pdf"
 image = not SRC.lower().endswith(".pdf")
+source = OUT if FIRST > 1 and os.path.exists(OUT) else SRC
 run = subprocess.run(
-    ["ocrmypdf", "-l", LANGS, "--output-type", "pdf", "--rotate-pages", "--deskew", "--skip-text"]
-    + (["--image-dpi", "200"] if image else ["--pages", f"{FIRST}-{LAST}"]) + [SRC, OUT],
+    ["ocrmypdf", "-l", LANGS, "--jobs", "2", "--output-type", "pdf", "--rotate-pages", "--deskew", "--skip-text", "--invalidate-digital-signatures"]
+    + (["--image-dpi", "200"] if image else ["--pages", f"{FIRST}-{LAST}"]) + [source, OUT],
     capture_output=True, text=True)
 if run.returncode != 0:
     sys.exit(run.stderr[-1500:])
-pages = subprocess.run(["pdftotext", "-layout", OUT, "-"], capture_output=True, text=True).stdout.split("\f")
-if pages and not pages[-1].strip(): pages.pop()
-print(f"tesseract, {LANGS}: {len(pages)} pages, {sum(1 for p in pages if p.strip())} with text, copy in {OUT}")
-for number, page in enumerate(pages, 1):
-    print(f"--- page {number} ---\n{page.strip()[:3000]}")
+pages = subprocess.run(["pdftotext", "-layout", OUT, "-"], capture_output=True, text=True).stdout.split("\f")[:-1]
+for number in range(FIRST, min(LAST, len(pages)) + 1):
+    print(f"--- page {number} ---\n{pages[number - 1].strip()[:3000]}")
+print(f"tesseract, {LANGS}: pages {FIRST}-{min(LAST, len(pages))} of {len(pages)}, {sum(1 for p in pages if p.strip())} with text so far, copy in {OUT}")
 ```
 
 3. **Read the output page by page.** It is cut when long: read the rest with `pdftotext -layout -f N -l N` on the copy. A question on a long scan goes on as in `skill://answering-from-a-long-pdf`, on the copy.
