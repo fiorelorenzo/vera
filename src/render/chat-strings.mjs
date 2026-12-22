@@ -192,7 +192,15 @@ const STRINGS = {
     // fixed vocabulary: the watched server's own words never reach a sentence.
     // What Vera Code asks and says while it delivers a finished card (`services/code/delivery.mjs`): the questions on the phone and the comments on the card.
     code: {
+      stopped: (who) => `Stopped from the chat by ${who}.`,
+      plan: {
+        question: (title, cards) => `Create these cards for "${title}"?\n\n${cards}`,
+        create: "Create them",
+        drop: "Drop",
+      },
       surface: {
+        openInTracker: "Open in the tracker",
+        planNote: "Nothing is in the tracker until you answer the question.",
         title: "Vera Code",
         nothing: "No card is delegated.",
         states: { "waiting-for-you": "Waiting for you", running: "Running", delivering: "Being delivered", queued: "Queued", done: "Done" },
@@ -418,7 +426,15 @@ const STRINGS = {
       },
     },
     code: {
+      stopped: (who) => `Fermata dalla chat da ${who}.`,
+      plan: {
+        question: (title, cards) => `Creo queste schede per "${title}"?\n\n${cards}`,
+        create: "Creale",
+        drop: "Lascia stare",
+      },
       surface: {
+        openInTracker: "Apri nel tracker",
+        planNote: "Niente va nel tracker finché non rispondi alla domanda.",
         title: "Vera Code",
         nothing: "Nessuna scheda delegata.",
         states: { "waiting-for-you": "In attesa di te", running: "In esecuzione", delivering: "In consegna", queued: "In coda", done: "Fatta" },

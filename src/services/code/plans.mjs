@@ -1,0 +1,107 @@
+// A plan a voice proposes before anything is written to the tracker (docs/servers/code.md, "In the chat"): the person sees its cards and answers
+// one question, from the card in Vera or from the phone. Only on a yes are they created, beside a delegated card of theirs, whose team, project,
+// milestone and labels they take.
+import { EXPIRED_RESOLUTION } from "../escalation/gate-store.mjs";
+import { idOf } from "./outbox.mjs";
+
+export const MAX_PLAN_CARDS = 20;
+/** A plan nobody answered and every finished one are forgotten after this. */
+const KEPT_MS = 30 * 24 * 3600_000;
+const MAX_RETRY_MS = 3600_000;
+
+const text = (value, max) => (typeof value === "string" ? value.trim().slice(0, max) : "");
+
+/**
+ * @param {object} deps
+ * @param {ReturnType<typeof import("./store.mjs").createStore>} deps.store
+ * @param {(installation: string) => object} deps.tracker - `readSource` and `createIssue`.
+ * @param {Pick<ReturnType<typeof import("../escalation/gate-store.mjs").createGateBroker>, "create" | "list">} deps.questions
+ * @param {ReturnType<typeof import("../../render/chat-strings.mjs").chatStrings>["code"]} deps.strings
+ * @param {string} [deps.owner]
+ */
+export function createPlans({ store, tracker, questions, strings, owner, now = Date.now, log = () => {} }) {
+  const all = () => store.state.plans ?? {};
+  const busy = new Set();
+  const change = (id, fields) => store.update((state) => Object.assign(state.plans[id], fields));
+
+  async function create(id, plan) {
+    const to = tracker(plan.installation);
+    const source = await to.readSource(plan.beside);
+    for (const [index, card] of plan.cards.entries()) {
+      if (plan.created?.[index]) continue;
+      const made = await to.createIssue({
+        // The same card of the same plan has the same id, so a retry after a lost answer makes no second one.
+        id: idOf(`${id}/${index}`),
+        teamId: source.teamId,
+        title: card.title,
+        description: card.description,
+        priority: 3,
+        labelIds: source.labels.filter((label) => label.group?.toLowerCase() === "repo").map((label) => label.id),
+        ...(source.projectId ? { projectId: source.projectId } : {}),
+        ...(source.milestoneId ? { projectMilestoneId: source.milestoneId } : {}),
+      });
+      plan = store.update((state) => {
+        (state.plans[id].created ??= {})[index] = made.identifier;
+        return state.plans[id];
+      });
+    }
+    change(id, { status: "created" });
+  }
+
+  return {
+    /**
+     * `{ ok, say, plan? }`: the plan is put to the person who asked. Nothing is written to the tracker here.
+     *
+     * @param {{ email: string, userId?: string }} caller
+     * @param {{ beside?: string, title?: string, cards?: { title: string, description: string }[] }} input
+     */
+    async propose(caller, input) {
+      const who = caller.email.toLowerCase();
+      const beside = text(input.beside, 60).toLowerCase();
+      const found = Object.values(store.state.cards).find((card) => (card.identifier ?? card.id).toLowerCase() === beside && (card.person ?? owner)?.toLowerCase() === who);
+      if (!found) return { ok: false, say: "Name in `beside` one of your delegated cards: the new ones take its team and project." };
+      const title = text(input.title, 200);
+      const cards = (Array.isArray(input.cards) ? input.cards : []).map((card) => ({ title: text(card?.title, 200), description: text(card?.description, 4000) })).filter((card) => card.title);
+      if (!title || !cards.length || cards.length > MAX_PLAN_CARDS) return { ok: false, say: `A plan has a title and from 1 to ${MAX_PLAN_CARDS} cards, each with a title.` };
+      const options = [strings.plan.create, strings.plan.drop];
+      const { gateId } = await questions.create({ question: strings.plan.question(title, cards.map((card) => `- ${card.title}`).join("\n")), options, ...(caller.userId ? { userId: caller.userId } : {}) });
+      const plan = { gate: gateId, installation: found.installation, beside: found.id, title, cards, person: who, at: now(), status: "asking" };
+      store.update((state) => {
+        state.plans ??= {};
+        for (const [old, { at }] of Object.entries(state.plans)) if (now() - at > KEPT_MS) delete state.plans[old];
+        state.plans[gateId] = plan;
+      });
+      return { ok: true, say: "The plan is put to the person as a question. Nothing is in the tracker until they say yes; do not ask them again.", plan };
+    },
+
+    /** What the service's tick does: the answers, and the cards the tracker did not take the first time. */
+    async advance() {
+      const open = Object.entries(all()).filter(([id, plan]) => (plan.status === "asking" || plan.status === "creating") && !(plan.notBefore > now()) && !busy.has(id));
+      if (!open.length) return;
+      const { gates } = await questions.list({});
+      for (const [id, plan] of open) {
+        busy.add(id);
+        try {
+          if (plan.status === "asking") {
+            const gate = gates.find((candidate) => candidate.id === plan.gate);
+            if (gate?.status === "pending") continue;
+            // Anything but a yes leaves the tracker alone.
+            const yes = gate && gate.resolution !== EXPIRED_RESOLUTION && gate.resolution === strings.plan.create;
+            change(id, { status: yes ? "creating" : "dropped" });
+            if (!yes) continue;
+          }
+          await create(id, all()[id]);
+        } catch (error) {
+          log({ level: "warn", msg: "plan not created", plan: id, error: error.message });
+          if (error.kind === "permanent") change(id, { status: "failed", error: error.message });
+          else {
+            const tries = (all()[id].tries ?? 0) + 1;
+            change(id, { tries, notBefore: error.resetAt ?? now() + Math.min(MAX_RETRY_MS, 30_000 * 2 ** tries) });
+          }
+        } finally {
+          busy.delete(id);
+        }
+      }
+    },
+  };
+}

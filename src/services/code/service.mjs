@@ -4,7 +4,11 @@ import { join } from "node:path";
 import { archiveClosed } from "./archive.mjs";
 import { RUNNER_OFFLINE_MS, createBoard } from "./board.mjs";
 import { createDelivery } from "./delivery.mjs";
+import { createFiled } from "./filed.mjs";
 import { createFindings } from "./findings.mjs";
+import { createHeadApi } from "./head-api.mjs";
+import { createPlans } from "./plans.mjs";
+import { find } from "./status.mjs";
 import { createHandoffGate } from "./handoff.mjs";
 import { createJobs } from "./job.mjs";
 import { createLinearIntake } from "./linear-intake.mjs";
@@ -31,7 +35,9 @@ export function createCodeService({ stateDir, installations, trackers, owner, pr
   const delivery = createDelivery({ store, board, projects, github, gate: createHandoffGate({ github, artifactExists }), questions, strings, tracker, now, log });
   const tools = createRunTools({ store, board, handoff: delivery.handoff, tracker, questions, strings, now });
   const intake = createLinearIntake({ store, board, tracker, secretOf: webhookSecret, installations, projects, owner, strings: strings?.intake, flush: () => outbox.flush(), now, log });
-  const findings = createFindings({ store, board, projects, installations, tracker, questions, strings, notify, now, log });
+  const findings = createFindings({ store, board, projects, installations, tracker, questions, strings, filed: (card) => filed.add(card), now, log });
+  const filed = createFiled({ store, strings, notify, owner, now });
+  const plans = createPlans({ store, tracker, questions, strings, owner, now, log });
   const jobs = createJobs({ board, projects, agent, images, tracker, app, log });
   let archiveAt = 0;
   let checkAt = 0;
@@ -63,6 +69,17 @@ export function createCodeService({ stateDir, installations, trackers, owner, pr
     handoff: delivery.handoff,
     /** What a run asks while it works (`run-tools.mjs`); the runner calls it under its claim. */
     tools,
+    /** What the head asks for a person (`head-api.mjs`), and what a voice reads and proposes in their name (`mcp.mjs`). */
+    head: createHeadApi({ store, board, filed, strings, owner, now }),
+    propose: (caller, input) => plans.propose(caller, input),
+    filed,
+    find: ({ email, card }) => find({ board: store.state, email, owner, card, now: now() })?.told ?? null,
+    async ticket({ email, card }) {
+      const found = find({ board: store.state, email, owner, card, now: now() });
+      if (!found) return null;
+      const held = store.state.cards[found.key];
+      return tracker(held.installation).describeCard(held.id);
+    },
     /** What a run finds beside its card (`findings.mjs`). */
     findings,
     /** What the runners ask, through the head (`runner-api.mjs`). */
@@ -114,6 +131,8 @@ export function createCodeService({ stateDir, installations, trackers, owner, pr
         await intake.process();
         await delivery.advance();
         await findings.advance();
+        await plans.advance();
+        filed.send();
         if (now() >= archiveAt) {
           archiveAt = now() + ARCHIVE_EVERY_MS;
           for (const { id, archiveDone } of installations) {

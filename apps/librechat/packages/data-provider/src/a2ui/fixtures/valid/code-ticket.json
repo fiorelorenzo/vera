@@ -1,0 +1,59 @@
+{
+  "fallback": "APP-1, in progress.",
+  "title": "Vera Code",
+  "messages": [
+    {
+      "version": "1.0",
+      "createSurface": {
+        "surfaceId": "code",
+        "catalogId": "vera:catalog/v1"
+      }
+    },
+    {
+      "version": "1.0",
+      "updateComponents": {
+        "surfaceId": "code",
+        "components": [
+          {
+            "id": "root",
+            "component": "Column",
+            "children": [
+              "card",
+              "body",
+              "open"
+            ]
+          },
+          {
+            "id": "card",
+            "component": "vera.ObjectPreview",
+            "title": "APP-1 Export drops the last row",
+            "subtitle": "In Progress"
+          },
+          {
+            "id": "body",
+            "component": "Text",
+            "text": "The last row is missing."
+          },
+          {
+            "id": "open",
+            "component": "Button",
+            "child": "open_words",
+            "action": {
+              "event": {
+                "name": "open",
+                "context": {
+                  "url": "https://linear.app/x/issue/APP-1"
+                }
+              }
+            }
+          },
+          {
+            "id": "open_words",
+            "component": "Text",
+            "text": "Open in the tracker"
+          }
+        ]
+      }
+    }
+  ]
+}

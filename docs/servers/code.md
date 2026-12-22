@@ -118,9 +118,18 @@ With `archiveDone`, the service counts the workspace's unarchived cards once an 
 
 ## Asking where the work stands
 
-A voice with the `code` server has two read-only tools (`POST /mcp` on the service's port, `src/services/code/mcp.mjs`). `code_status`: the delegated cards of the person asking, what waits for them first, then what runs, what is being delivered, what is queued and the last ten finished, with questions out, pull requests, the runners and their load, and a tracker that is not answering. A card with nobody's name on it is the owner's; nobody is told another person's cards. `code_run`, with a card's identifier, is one of those cards alone.
+A voice with the `code` server reads the delegated cards of the person asking, and may propose new ones (`POST /mcp` on the service's port, `src/services/code/mcp.mjs`):
 
-Each is also drawn under its call as a card of Vera's card language (`surfaces.mjs`): the counts, the cards in a table, what a run asks, the runners; for one run, its state, runner, delivery step and pull request. These cards only show, with a button that opens the pull request; they are what was true when asked. It is optional, and needs a server entry, its bearer and a voice that mounts it:
+| Tool | What it answers, and what is drawn under the call |
+| --- | --- |
+| `code_status` | every delegated card, what waits for the person first, with pull requests, runners and a tracker that is not answering: counts, a table, what a run asks |
+| `code_run` | one card's run, finished long ago or not: a card the head draws live (`vera.CodeRun`), with its state, runner, delivery, pull request and a stop |
+| `code_ticket` | one delegated card as the tracker has it: title, state, description, a button to the tracker |
+| `code_plan` | a plan of new cards beside a delegated one: its table, and one question (create or drop). Nothing is written to the tracker until the answer is yes |
+
+The live card asks the head (`/api/tenant/code/runs/<card>`), which asks the service in the signed-in person's name; it follows the run while it is on screen. Stop names the delegation on screen: a run that changed since is left alone and the card says so. A card filed by a run without asking is a ticket card above the composer for a week, with a switch to be told once a day instead of each time. A run's questions, a drafted card and a plan are answered from the same place, or from the phone.
+
+It is optional, and needs a server entry, its bearer and a voice that mounts it:
 
 ```yaml
 servers:

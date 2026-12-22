@@ -75,12 +75,15 @@ const mcp = tenant.servers.some(isCodeService)
   ? codeMcp({
       token: credentialReader(tenant, "CODE_API_KEY"),
       strings: chatStrings(tenant.locale.default).code.surface,
+      find: service.find,
+      ticket: service.ticket,
+      propose: service.propose,
       authorize: access.authorize,
       overview: ({ email, project }) => overview({ board: service.store.state, status: service.status(), email, owner: tenant.access.owner, project, now: Date.now() }),
     })
   : undefined;
 
-const server = serveCode({ mcp,  port, status: service.status, runs: service.runs, runners: service.runners, webhook: service.intake, key: () => readCodeKey(join(clientsDir(), tenant.id)), onListening: (addr) => log({ level: "info", msg: "code service listening", host: addr.address, port: addr.port }) });
+const server = serveCode({ mcp,  port, status: service.status, runs: service.runs, runners: service.runners, head: service.head, webhook: service.intake, key: () => readCodeKey(join(clientsDir(), tenant.id)), onListening: (addr) => log({ level: "info", msg: "code service listening", host: addr.address, port: addr.port }) });
 
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, () => {

@@ -530,6 +530,7 @@ const startServer = async () => {
   app.use('/api/tenant/browser', routes.tenantBrowser);
   /** TENANT-ONLY: the question cards' reads and answers: a password request, a gate no run's panel answers. */
   app.use('/api/tenant/asks', routes.tenantAsks);
+  app.use('/api/tenant/code', routes.tenantCode);
   /** TENANT-ONLY: the person's take-over of a Chrome profile's screen, ticket and done (its WebSocket is attached below). */
   app.use('/api/tenant/screen', routes.tenantScreen);
   /** TENANT-ONLY: the Settings area's proxy to the host's Settings service. */

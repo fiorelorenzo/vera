@@ -52,22 +52,33 @@ export function statusSurface(told, strings) {
   return document(strings.title, column(parts), rows.length ? { cards: rows } : undefined);
 }
 
-/** One delegated card's run, as it was when asked. */
-export function runSurface(card, strings) {
-  const facts = [
-    [strings.columns.project, card.project],
-    [strings.columns.runner, card.runner?.slice(card.runner.lastIndexOf("/") + 1)],
-    [strings.delivery, card.delivery && (strings.steps[card.delivery] ?? card.delivery)],
-    [strings.heldUntil, card.heldUntil],
-    [strings.finished, card.finishedAt],
-  ]
-    .filter(([, value]) => value)
-    .map(([label, value]) => ({ label, value: String(value) }));
+/** One delegated card's run: the head draws it from the service, as it is while the message is on screen. */
+export const runSurface = (card, strings) => document(strings.title, [{ id: "root", component: "vera.CodeRun", card: card.card }]);
+
+const excerpt = (value, max = 1200) => (value.length > max ? `${value.slice(0, max)}…` : value);
+
+/** A delegated card as the tracker has it. */
+export function ticketSurface(ticket, strings) {
   const parts = [
-    [{ id: "card", component: "vera.ObjectPreview", variant: "large", title: card.card, subtitle: strings.states[card.state] }],
-    card.runAsks ? [{ id: "asks", component: "Text", text: strings.asked(card.card, card.runAsks) }] : null,
-    facts.length ? [{ id: "facts", component: "vera.Facts", facts }] : null,
-    opens([card], strings),
+    [{ id: "card", component: "vera.ObjectPreview", title: `${ticket.id} ${ticket.title}`, subtitle: ticket.state }],
+    ticket.description ? [{ id: "body", component: "Text", text: excerpt(ticket.description) }] : null,
+    HTTPS.test(ticket.url ?? "")
+      ? [
+          { id: "open", component: "Button", child: "open_words", action: { event: { name: "open", context: { url: ticket.url } } } },
+          { id: "open_words", component: "Text", text: strings.openInTracker },
+        ]
+      : null,
   ];
   return document(strings.title, column(parts));
+}
+
+/** A plan waiting for the person's yes. */
+export function planSurface(plan, strings) {
+  const rows = plan.cards.map((card, i) => ({ n: String(i + 1), card: card.title }));
+  const parts = [
+    [{ id: "title", component: "Text", text: plan.title }],
+    [{ id: "cards", component: "vera.Table", columns: [{ key: "n", label: "#" }, { key: "card", label: strings.columns.card }], rows: { "@path": "/cards" } }],
+    [{ id: "note", component: "Text", variant: "caption", text: strings.planNote }],
+  ];
+  return document(strings.title, column(parts), { cards: rows });
 }

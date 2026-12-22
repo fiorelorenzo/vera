@@ -15,6 +15,17 @@ function stateOf(card) {
   return card.state === "claimed" ? "running" : card.state;
 }
 
+/** One card of the person's by its identifier, finished long ago or not: `{ key, told }`, or null. */
+export function find({ board, email, owner, card: wanted, now }) {
+  const who = email.toLowerCase();
+  const name = String(wanted ?? "").trim().toLowerCase();
+  const found = Object.entries(board.cards).find(([, card]) => (card.identifier ?? card.id).toLowerCase() === name && (card.person ?? owner)?.toLowerCase() === who);
+  if (!found) return null;
+  const [key, card] = found;
+  // What a stop is checked against: the delegation it was, and whether there is still something to stop.
+  return { key, told: { ...told(card, now), run: card.run, canStop: card.state !== "done" && card.state !== "delivering" } };
+}
+
 function told(card, at) {
   const state = stateOf(card);
   const runner = card.claim?.runner ?? card.pinned;
