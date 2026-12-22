@@ -276,7 +276,7 @@ const screenRoute = createScreenRoute({
   openHandoffOn,
   isHandoffOpen,
   endHandoff,
-  // A container browser's front asks the profile's own bearer of its screen; a devbox's websockify asks nothing.
+  // A container browser's front asks the profile's own bearer of its screen.
   screenHeaders: async (profile) => (typeof browserProfiles.screenHeaders === "function" ? browserProfiles.screenHeaders(profile) : null),
   // "I am done" on a handoff Vera or a worker asked for is the answer to its own gate, claimed once with every other door.
   answerGate: async (record) => {

@@ -488,9 +488,12 @@ export async function encodeAndFormatDocuments(
     } else if (isDocSupported && !isBedrock) {
       const decodedByteCount = getBase64DecodedByteCount(content);
       if (configuredFileSizeLimit && decodedByteCount > configuredFileSizeLimit) {
-        throw new Error(
-          `File size (~${(decodedByteCount / 1024 / 1024).toFixed(1)}MB) exceeds the configured limit for ${provider}`,
+        const size = (decodedByteCount / 1024 / 1024).toFixed(1);
+        result.documents.push(
+          overLimitNote(file, `it is ${size} MB, over the limit set for this provider`),
         );
+        result.files.push(metadata);
+        continue;
       }
 
       const block = formatDocumentBlock(
