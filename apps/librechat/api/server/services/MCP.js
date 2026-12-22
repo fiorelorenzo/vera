@@ -874,6 +874,7 @@ function createMCPTools(params) {
 async function createMCPToolsImpl({
   agentId,
   projectId,
+  projectTag,
   res,
   mcpPermissionContext,
   user,
@@ -970,6 +971,7 @@ async function createMCPToolsImpl({
     const toolInstance = await createMCPTool({
       agentId,
       projectId,
+      projectTag,
       res,
       mcpPermissionContext,
       user,

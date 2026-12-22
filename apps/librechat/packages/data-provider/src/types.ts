@@ -424,6 +424,8 @@ export type TChatProject = {
   parentProjectId?: string | null;
   /** Product patch: the voice the project is bound to. */
   voice?: string | null;
+  /** Product patch: older memory tags that belong to the project. */
+  memoryTags?: string[];
   createdAt: string;
   updatedAt: string;
 };
@@ -436,6 +438,8 @@ export type TCreateChatProjectRequest = {
   parentProjectId?: string | null;
   /** Product patch: the voice the project is bound to; `null` for the chat voice alone. */
   voice?: string | null;
+  /** Product patch: older memory tags that belong to the project. */
+  memoryTags?: string[];
 };
 
 export type TUpdateChatProjectRequest = Partial<TCreateChatProjectRequest> & {

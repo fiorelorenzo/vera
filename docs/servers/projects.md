@@ -30,6 +30,10 @@ A project's repository starts, the first time it is opened or written, from a fr
 
 Every turn of a chat filed in a project, a scheduled chat included, gets after the project's instructions: what it is for, `brief.md`, the first section of `status.md` (up to its second `##` heading), the brief of the project it sits under, and an index of the other pages (path and first line, the notes newest first). It is labelled as user-provided context, subordinate to policy. It is at most 12,000 characters less the instructions (never under 6,000), about 3,000 tokens however long the pages grow, and holds no time or author, so the cached prompt changes only when a page does. A project bound to a voice gives its pages to that voice and to the chat voice; one bound to none, to whichever voice its chat talks to. A turn never fails for want of the pages: with the service away it carries the instructions alone.
 
+## Memory
+
+The archive stays one per person and recall stays unfiltered. What a project chat retains is tagged `project:<slug of the name>` by the memory gate, from the head's own call (`_meta`, `vera/projectTag`), never from a tool argument. The project lists older tags that belong to it in its edit dialog (another repository's `project:` tag, a `client:` tag); a renamed project keeps its old name's tag there by itself. The chat's context names these tags, so asking for the project's memories recalls with them. Two projects of one name share a tag. With `features.projects` off nothing is tagged.
+
 ## The voices' tools
 
 On `/mcp`, mounted like any server (`voices[].servers`): `list_projects`, `list_project_pages`, `read_project_page`, `search_project_pages` (a plain scan of the text pages, no index), `write_project_page`, `add_project_note` and `propose_brief_change`. None needs an approval card: every write is a commit in the person's history and can be undone. A voice never writes `brief.md`: it proposes a whole new brief with the reason, and it changes only when the person accepts it on the project page, under their name; a brief changed in between is not written over.

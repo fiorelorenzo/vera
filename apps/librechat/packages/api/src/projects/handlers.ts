@@ -352,6 +352,13 @@ export function createProjectHandlers(
     if (voice !== undefined) {
       input.voice = voice;
     }
+    const memoryTags: unknown = req.body?.memoryTags;
+    if (memoryTags !== undefined) {
+      if (!Array.isArray(memoryTags) || !memoryTags.every((tag) => typeof tag === 'string')) {
+        return res.status(400).json({ error: 'memoryTags must be a list of tags' });
+      }
+      input.memoryTags = memoryTags;
+    }
     const modelOverride: unknown = req.body?.modelOverride;
     if (modelOverride !== undefined) {
       if (modelOverride !== null && typeof modelOverride !== 'string') {

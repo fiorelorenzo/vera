@@ -1,3 +1,4 @@
+import { projectMemoryTag } from '@librechat/data-schemas';
 import type { IChatProject, IConversation } from '@librechat/data-schemas';
 import type { TEndpointOption } from 'librechat-data-provider';
 import type { CanonicalProjectResource, GetProjectFiles } from './resources';
@@ -8,6 +9,8 @@ export interface ResolvedChatProjectContext {
   projectId: string;
   contextRevision: number;
   instructions: string;
+  /** TENANT-ONLY: the project's own memory tag, which the memory gate adds to what its chats retain. */
+  memoryTag?: string;
   /** TENANT-ONLY: the project's pages as this turn's agent reads them (`pages.ts`), added at initialization. */
   pages?: string;
   file_ids: string[];
@@ -22,6 +25,7 @@ export type ConversationSnapshot = Partial<IConversation> & {
 };
 
 type ProjectSnapshot = Pick<IChatProject, 'instructions' | 'contextRevision' | 'file_ids'> & {
+  name?: string;
   _id?: { toString(): string } | string;
   tenantId?: string | null;
 };
@@ -261,6 +265,9 @@ export async function resolveChatProjectContext(
         });
   return {
     projectId: projectIdFromRecord,
+    ...(typeof project.name === 'string' && {
+      memoryTag: projectMemoryTag(project.name, projectIdFromRecord),
+    }),
     contextRevision:
       typeof project.contextRevision === 'number' && Number.isSafeInteger(project.contextRevision)
         ? project.contextRevision

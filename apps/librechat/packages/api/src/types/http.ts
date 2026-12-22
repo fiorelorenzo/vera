@@ -21,6 +21,8 @@ export type RequestBody = {
   agentId?: string;
   /** TENANT-ONLY: the chat's project, server-assigned the same way. */
   projectId?: string;
+  /** TENANT-ONLY: the chat's project's memory tag, server-assigned the same way. */
+  projectTag?: string;
   messageId?: string;
   fileTokenLimit?: number;
   conversationId?: string;

@@ -3,7 +3,7 @@
 // is one copy of who owns what and nothing to keep in step (docs/decisions.md, "The record is the head's chat project").
 import { createMongo } from "../skills/mongo.mjs";
 
-const FIELDS = { name: 1, description: 1, instructions: 1, parentProjectId: 1, voice: 1, user: 1 };
+const FIELDS = { name: 1, description: 1, instructions: 1, parentProjectId: 1, voice: 1, user: 1, memoryTags: 1 };
 const MAX_PROJECTS = 1000;
 const OBJECT_ID = /^[0-9a-f]{24}$/;
 
@@ -15,6 +15,7 @@ const toRecord = (doc) => ({
   parentId: typeof doc.parentProjectId === "string" && OBJECT_ID.test(doc.parentProjectId) ? doc.parentProjectId : null,
   voice: typeof doc.voice === "string" && doc.voice !== "" ? doc.voice : null,
   userId: String(doc.user),
+  memoryTags: Array.isArray(doc.memoryTags) ? doc.memoryTags.filter((tag) => typeof tag === "string") : [],
 });
 
 /**
