@@ -431,6 +431,8 @@ const ModelServicesSchema = z
     cards: ModelServiceSchema.optional(),
     // Unset, a conversation is summarised by the model it runs on.
     summaries: ModelServiceSchema.optional(),
+    // The text that leaves in a person's name (docs/head/approvals.md, "Text in your name").
+    writing: ModelServiceSchema.optional(),
   })
   .strict();
 

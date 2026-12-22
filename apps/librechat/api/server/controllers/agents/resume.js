@@ -2150,6 +2150,14 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
           subagentTools: pendingAction.subagentTools,
           subagentDefinitions: pendingAction.subagentDefinitions,
           paused: { timing: pendingAction.timing, askedAt: pendingAction.createdAt }, // TENANT-ONLY
+          /** TENANT-ONLY: the texts already written, and the calls the person has read, which are not written again. */
+          writing: {
+            written: pendingAction.writtenTexts,
+            settled: [
+              ...(pendingAction.payload.action_requests ?? []).map((call) => call.tool_call_id),
+              pendingAction.payload.tool_call_id,
+            ].filter(Boolean),
+          },
           authoredSkills: job.metadata?.authoredSkills,
           activityPhaseSnapshot: job.metadata?.activityPhaseSnapshot,
           compactionSemanticIndex: job.metadata?.compactionSemanticIndex,

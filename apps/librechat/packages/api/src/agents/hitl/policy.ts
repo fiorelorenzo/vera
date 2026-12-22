@@ -1052,6 +1052,7 @@ export function toClientPendingAction(
     subagentTools: _subagentTools,
     subagentDefinitions: _subagentDefinitions,
     timing: _timing,
+    writtenTexts: _writtenTexts,
     ...clientSafe
   } = pendingAction;
   return clientSafe;

@@ -72,6 +72,17 @@ function pick(models, want) {
 const providersOf = (doc) => (Array.isArray(doc?.models?.providers) ? doc.models.providers : []);
 const providerIdOf = (ref) => splitModelRef(ref)?.providerId;
 
+/**
+ * Every listed model as a reference, strongest first: by the family word, then the models of `ownProvider` before the others, then by
+ * version within a provider. What a person who may not use the writing model is given instead is the first of these they may.
+ */
+export function strongestFirst(doc, ownProvider) {
+  return providersOf(doc)
+    .flatMap((provider, at) => (provider.models ?? []).map((model) => ({ ref: `${provider.id}/${model.id}`, id: model.id, at: provider.id === ownProvider ? -1 : at })))
+    .sort((a, b) => tierOf(b.id) - tierOf(a.id) || a.at - b.at || newerFirst(versionOf(a.id), versionOf(b.id)) || variantOf(a.id) - variantOf(b.id))
+    .map((model) => model.ref);
+}
+
 /** The first model for `want` from the chat's provider, else from the next provider in the file's order that can do the job; `null` when none can. */
 function defaultRef(doc, chatProvider, want, fits = () => true) {
   const providers = providersOf(doc);
@@ -166,6 +177,7 @@ export function modelJobs(doc) {
     service("cards", "behind", titles ?? cheap, { follows: "titles", note: key("services_cards_default") }),
     service("quickPrompts", "behind", titles ?? cheap, { follows: "titles", note: key("services_quick_prompts_default") }),
     service("summaries", "behind", chatRef, { follows: "conversation" }),
+    service("writing", "behind", defaultRef(doc, chat, "strong"), { pays: "person" }),
     service("research", "alone", capable(canSearch), {
       holder: "research",
       stops: key("services_none_research"),

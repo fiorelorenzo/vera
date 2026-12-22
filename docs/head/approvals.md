@@ -10,6 +10,20 @@ All `TENANT-ONLY`; the contract, the rules and what is built are in `docs/write-
 - **Edits to `packages/chat`** a merge must keep: `useResumeSubmit`'s `submitToolApproval(actionId, card?)` and the host's `submitToolApproval` body carry `card` (`components/approval/context.tsx`, `react/approval.ts`), and the app's `submitToolApproval` mutation posts it (`client/src/data-provider/SSE/mutations.ts`).
 - **Specs.** `packages/api/src/agents/hitl/card.spec.ts`, `client/src/components/Chat/ActionCard/__tests__/`, the Settings services rules (`TenantSettings/__tests__/services.rules.test.ts`), `src/tenant/tenant.test.mjs` and `render-env.test.mjs`, and the deterministic scenarios `write-composed-card` and `write-composed-decline` (the driver waits for the composer's words before it presses a button when a scenario pins them).
 
+## Text in your name
+
+All `TENANT-ONLY`. What leaves in a person's name is written by `models.services.writing` (docs/tenants.md), whichever model the chat or the voice is on.
+
+- **Where.** A `PreToolUse` hook rewrites the text arguments of a call before it runs and before its card: the `vera.MessageDraft` of a `present` surface, the send, reply, post, comment, ticket, document and calendar tools listed in `packages/api/src/agents/writer/texts.ts`, and prose (12 words or more) typed into a page by a browser mount. Every other hook of the run, the browser gate included, reads the rewritten arguments.
+- **What the writer is told.** The person's last messages, the drafts already shown and the voice's draft of the text fields, as data. It answers those fields and nothing else, in one JSON object.
+- **What is never rewritten.** A text the person dictated, one they have read in the chat, one shown on a draft surface (with their own edits) or on a card. A copy that differs from a shown draft only in spacing or quotes is put back as shown. A draft surface answers with `drafts`, the words that exist, which the voice sends.
+- **Across a pause.** What was written is kept on the pause (server only), so the card, the resume and the call carry the same bytes and nothing is written twice; a call the person was asked about is never written again.
+- **Who writes.** The setting's model if the person may use it, else the strongest listed model they may; the voice's own model needs no grant. A voice already on that model writes its own text.
+- **Failure.** No model, no account, no answer in 60 seconds or an unusable one leaves the voice's text.
+- **Record.** The call is metered as `writing` in the ledger and in the answer's usage, and the answer's `metadata.writing` names the model of each call.
+- **Limits.** A draft a voice writes as prose, not on a surface, stays as written (the prompt tells voices to use the surface).
+- **Specs.** `packages/api/src/agents/writer/writer.spec.ts`, `writer/wiring.spec.ts`, `api/server/services/textWriter/__tests__/textWriter.spec.js`.
+
 ## Surfaces a voice presents
 
 All `TENANT-ONLY`; what the tool does and every rule it keeps is in `docs/write-approval-gate.md` ("Surfaces a voice presents").

@@ -274,6 +274,7 @@ const {
 const { resolveConfigServers, getAccessibleMcpServerNames } = require('~/server/services/MCP');
 const { getMCPServerTools } = require('~/server/services/Config');
 const { waitingCardFor, finishCard } = require('~/server/services/cardComposer');
+const { textWriterFor } = require('~/server/services/textWriter');
 const { withoutModelOverride } = require('~/server/services/tenantModel');
 const { titleModelFor } = require('~/server/services/tenantDelegatedModel');
 const { getAccessibleMCPServers } = require('~/server/services/MCP');
@@ -3964,7 +3965,79 @@ class AgentClient extends BaseClient {
     if (typeof turnModel === 'string' && turnModel !== '') {
       metadata.model = turnModel;
     }
+    /** TENANT-ONLY: which model wrote the text of which call (`[{ toolCallId, model }]`, docs/head/approvals.md, "Text in your name"). */
+    const writing = this.textWriter?.models();
+    if (writing?.length) {
+      metadata.writing = writing;
+    }
     return Object.keys(metadata).length > 0 ? metadata : undefined;
+  }
+
+  /**
+   * TENANT-ONLY: the writer of what leaves in the person's name for a run of this turn (docs/head/approvals.md, "Text in your name"), undefined where the
+   * tenant names no writing model. `written` and `settled` are what a pause carried over.
+   */
+  buildTextWriter({ written, settled } = {}) {
+    this.textWriter = textWriterFor({
+      user: this.options.req?.user,
+      voice: this.options.agent,
+      conversationId: this.conversationId,
+      messageId: this.responseMessageId,
+      projectId: this.options.chatProjectId,
+      turn: () => [
+        { isCreatedByUser: true, text: this.options.req?.body?.text },
+        { isCreatedByUser: false, content: this.contentParts?.filter(Boolean) },
+      ],
+      onUsage: (spent) => this.emitWritingUsage(spent),
+      written,
+      settled,
+    });
+    return this.textWriter ?? undefined;
+  }
+
+  /** TENANT-ONLY: a writing call's spend, metered where it was made, joins what this answer shows it spent. */
+  emitWritingUsage({ model, endpoint, provider, usage }) {
+    const entry = {
+      input_tokens: usage.promptTokens,
+      output_tokens: usage.completionTokens,
+      model,
+      provider,
+    };
+    /** Shares the labels' negative `seq` space: billed apart from the run, so it has no position in `collectedUsage`. */
+    this.activityLabelUsageSeq = (this.activityLabelUsageSeq ?? 0) + 1;
+    const data = {
+      ...entry,
+      usage_type: 'writing',
+      runId:
+        this.jobCreatedAt != null
+          ? `${this.responseMessageId}:${this.jobCreatedAt}`
+          : this.responseMessageId,
+      seq: -this.activityLabelUsageSeq,
+      cost:
+        this.options.req?.config?.interfaceConfig?.contextCost === true
+          ? computeUsageCostUSD(
+              entry,
+              { getMultiplier: db.getMultiplier, getCacheMultiplier: db.getCacheMultiplier },
+              endpoint === this.options.agent?.endpoint
+                ? this.options.endpointTokenConfig
+                : undefined,
+            )
+          : undefined,
+    };
+    this.usageEmitSink?.push(data);
+    const streamId = this.options.req?._resumableStreamId;
+    if (!streamId) {
+      return;
+    }
+    this.pendingSubagentEmits.push(
+      GenerationJobManager.emitChunk(
+        streamId,
+        { event: UsageEvents.ON_TOKEN_USAGE, data },
+        { expectedCreatedAt: this.jobCreatedAt },
+      ).catch((error) => {
+        logger.warn(`[AgentClient] Failed to emit writing usage: ${error?.message ?? error}`);
+      }),
+    );
   }
 
   /**
@@ -4767,6 +4840,11 @@ class AgentClient extends BaseClient {
     if (timing) {
       pendingAction.timing = timing;
     }
+    /** TENANT-ONLY: what was written goes on with the pause, so the resumed run replays the same text and writes nothing twice. */
+    const writtenTexts = this.textWriter?.written();
+    if (writtenTexts != null && Object.keys(writtenTexts).length > 0) {
+      pendingAction.writtenTexts = writtenTexts;
+    }
 
     // The card composer: the pause goes out at once with the card code can draw from the call alone (the facts band and the plain
     // yes and no, each bound to its effect here, server-only), and `finishCard` fills in the composer's words once the pause is on screen.
@@ -5363,6 +5441,7 @@ class AgentClient extends BaseClient {
             this.conversationId,
           ),
           turnTimer: this.turnTimer, // TENANT-ONLY
+          textWriter: this.buildTextWriter(), // TENANT-ONLY
           agents,
           // Conversation-stable identity for the e2e run hook; a resumed run
           // carries no messages, so history cannot identify the conversation.
@@ -5762,6 +5841,7 @@ class AgentClient extends BaseClient {
     subagentTools,
     subagentDefinitions,
     paused,
+    writing, // TENANT-ONLY
     authoredSkills,
     activityPhaseSnapshot,
     compactionSemanticIndex,
@@ -6203,6 +6283,7 @@ class AgentClient extends BaseClient {
           this.conversationId,
         ),
         turnTimer: this.turnTimer, // TENANT-ONLY
+        textWriter: this.buildTextWriter(writing), // TENANT-ONLY
         agents,
         conversationId: this.conversationId,
         isTemporary: isTemporaryTurn(this.options.req),
