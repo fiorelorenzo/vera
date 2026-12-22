@@ -15,8 +15,6 @@ const path = require('path');
 const { FileSources, FileContext } = require('librechat-data-provider');
 const { resolveLocalFile } = require('@librechat/api');
 
-/** The kinds of record that are avatars: the avatar strategy, which stays on the host, serves them. */
-const isAvatar = (file) => file.context === FileContext.avatar;
 
 /** A record still on this host: upstream's older ones carry no source at all. */
 const ON_HOST = { $in: [FileSources.local, null] };
