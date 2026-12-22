@@ -1,6 +1,6 @@
 // An omp that is a script: it speaks enough of the RPC mode for the runner's supervision, keeps a session as a file, and does on each prompt
 // what the next entry of its plan says. `node scripted-omp.fixture.mjs <dir>`: the plan is `<dir>/plan.json`, one of `done`, `ask`,
-// `handoff`, `crash`, `hang`, `deaf` (ignores abort, its own end included) or `cost` for each prompt of every life; what it was prompted is
+// `handoff`, `crash`, `die-first` (gone before it takes the prompt), `handoff-hang`, `hang`, `deaf` (ignores abort, its own end included) or `cost` for each prompt of every life; what it was prompted is
 // appended to `<dir>/prompts.jsonl`.
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -25,7 +25,8 @@ createInterface({ input: process.stdin })
     const message = JSON.parse(line);
     if (message.type === "open_session") return answer(message, { resumed: existsSync(session) });
     if (message.type === "abort") {
-      if (deaf) return;
+      // A turn that does not answer its abort after a handoff.
+      if (deaf || existsSync(join(dir, "stuck"))) return;
       answer(message);
       if (running) end(running, "aborted");
       running = null;
@@ -33,17 +34,24 @@ createInterface({ input: process.stdin })
     }
     if (message.type === "host_tool_result") return;
     if (message.type !== "prompt") return answer(message);
+    // Gone before the prompt is even taken.
+    if (JSON.parse(readFileSync(join(dir, "plan.json"), "utf8"))[0] === "die-first") {
+      take();
+      process.exit(1);
+    }
     answer(message);
     writeFileSync(session, "");
     appendFileSync(join(dir, "prompts.jsonl"), `${JSON.stringify(message.message)}\n`);
     running = message.id;
     send({ type: "agent_start" });
     const step = take();
+    if (step === "handoff-hang") writeFileSync(join(dir, "stuck"), "");
     if (step === "crash") setImmediate(() => process.exit(1));
     else if (step === "ask") {
       send({ type: "host_tool_call", id: "h1", toolName: "ask_owner", arguments: { question: "Which colour?" } });
       setTimeout(() => end(running, "completed"), 50);
-    } else if (step === "handoff") send({ type: "host_tool_call", id: "h2", toolName: "handoff_ready", arguments: { summary: "done", validation: [] } });
+    } else if (step === "handoff-hang") send({ type: "host_tool_call", id: "h3", toolName: "handoff_ready", arguments: { summary: "done", validation: [] } });
+    else if (step === "handoff") send({ type: "host_tool_call", id: "h2", toolName: "handoff_ready", arguments: { summary: "done", validation: [] } });
     else if (step === "cost") end(running, "error", { code: "cost_cap", message: "the cost cap was reached" });
     else if (step === "done") end(running, "completed");
     else if (step === "deaf") {
