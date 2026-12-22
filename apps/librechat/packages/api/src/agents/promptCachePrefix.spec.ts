@@ -209,7 +209,8 @@ function relocate(request: Request) {
   }
   const system = request.system.map((block) => ({ role: 'system', content: [bare(block)] }));
   return {
-    tools: request.tools.map(bare),
+    /** A deferred tool is no part of what the provider caches. */
+    tools: request.tools.filter((tool) => tool.defer_loading !== true).map(bare),
     messages: [...messages.slice(0, at), ...system, ...messages.slice(at)],
     cachedMessages: at + system.length,
   };
@@ -223,6 +224,10 @@ function prefixes(earlier: Request, later: Request): [string, string] {
     JSON.stringify([request.tools, request.messages.slice(0, before.cachedMessages)]);
   return [span(before), span(after)];
 }
+
+/** The names a request lists as deferred. */
+const deferred = (request: Request) =>
+  request.tools.filter((tool) => tool.defer_loading === true).map((tool) => tool.name);
 
 /** The content of each tool result of a request. */
 const toolResults = (request: Request) =>
@@ -246,13 +251,14 @@ describe('the prompt cache prefix of a chat', () => {
     expect(prefixes(opening, nextMessage)[1]).toBe(prefixes(opening, nextMessage)[0]);
   });
 
-  it('refers to a tool a skill names without changing the list of tools', async () => {
+  it('adds a tool a skill names as deferred and refers to it', async () => {
     skillBody = `Look things up with ${LOOKUP}.`;
     await turn([first()], [{ name: 'skill', input: { skillName: 'filing' } }]);
 
     const [opening, afterSkill] = requests;
-    expect(opening.tools.find((tool) => tool.name === LOOKUP)?.defer_loading).toBe(true);
-    expect(afterSkill.tools.map(bare)).toEqual(opening.tools.map(bare));
+    expect(deferred(opening)).toEqual(['deferred_placeholder']);
+    expect(deferred(afterSkill)).toEqual(['deferred_placeholder', LOOKUP]);
+    expect(relocate(afterSkill).tools).toEqual(relocate(opening).tools);
     expect(toolResults(afterSkill)).toEqual([[{ type: 'tool_reference', tool_name: LOOKUP }]]);
   });
 
@@ -309,6 +315,7 @@ describe('the prompt cache prefix of a chat', () => {
 
     const [, afterSkill, nextMessage] = requests;
     expect(nextMessage.tools.map(bare)).toEqual(afterSkill.tools.map(bare));
+    expect(deferred(nextMessage)).toContain(LOOKUP);
     expect(prefixes(afterSkill, nextMessage)[1]).toBe(prefixes(afterSkill, nextMessage)[0]);
   });
 
@@ -346,7 +353,7 @@ describe('the prompt cache prefix of a chat', () => {
 
     const [opening, found, nextMessage] = requests;
     for (const request of [found, nextMessage]) {
-      expect(request.tools.map(bare)).toEqual(opening.tools.map(bare));
+      expect(deferred(request)).toEqual(['deferred_placeholder', LOOKUP]);
       expect(toolResults(request)).toEqual([[{ type: 'tool_reference', tool_name: LOOKUP }]]);
     }
     expect(prefixes(opening, found)[1]).toBe(prefixes(opening, found)[0]);

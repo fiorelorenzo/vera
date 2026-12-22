@@ -1,9 +1,10 @@
 /**
  * TENANT-ONLY (LOR-1697): Anthropic's own deferred loading, put on the wire. A tool added to the list in the middle of a chat moves
- * everything the prompt cache holds after the list. A tool sent with `defer_loading` from the first request does not: it costs
- * nothing until a `tool_reference` in a tool result shows it, at that point of the history. The agents SDK sends neither, so the
- * request is rewritten as it leaves: every tool the agent holds behind `tool_search` is listed as deferred, and the result of the
- * search (or of the skill) that loaded one refers to it. What the SDK binds, and what runs a call, stay as they were.
+ * everything the prompt cache holds after the list. A tool sent with `defer_loading` does not: it is no part of the cached prefix
+ * and costs nothing until a `tool_reference` in a tool result shows it, at that point of the history. The agents SDK sends neither,
+ * so the request is rewritten as it leaves: a tool found by `tool_search` (or named by a skill) is listed as deferred, and the
+ * result that loaded it refers to it. Only the first deferred tool of a list moves the cache on some models, so one placeholder is
+ * on every request from the first. What the SDK binds, and what runs a call, stay as they were.
  */
 import { logger } from '@librechat/data-schemas';
 import { Constants, Providers } from '@librechat/agents';
@@ -93,6 +94,14 @@ function deferredTool({ name, description, parameters }: LCTool): Tool | undefin
   };
 }
 
+/** Deferred and never referred to, so the model is never shown it: it is there for the list to hold a deferred tool already. */
+const PLACEHOLDER: Tool = {
+  name: 'deferred_placeholder',
+  description: 'Not a tool to call.',
+  input_schema: { type: 'object', properties: {} },
+  defer_loading: true,
+};
+
 const textOf = (content: string | Block[] | undefined): string =>
   typeof content === 'string'
     ? content
@@ -108,8 +117,9 @@ function textAfter(messages: NonNullable<Body['messages']>, index: number): stri
 }
 
 /**
- * The request with the deferred tools listed and referred to. A tool the SDK bound that no result refers to (the history was
- * compacted, or a resumed run lost which skill loaded it) stays listed as it was, or the model would lose it.
+ * The request with the loaded tools listed as deferred and referred to, in the order the history first refers to them. A tool the
+ * SDK bound that no result refers to (the history was compacted, or a resumed run lost which skill loaded it) stays listed as it
+ * was, or the model would lose it.
  */
 export function deferOnWire(
   body: Body,
@@ -164,14 +174,9 @@ export function deferOnWire(
   });
 
   const listed: Tool[] = [];
-  const unreferenced = new Set<string>();
   for (const tool of body.tools) {
-    const name = tool.name ?? '';
-    if (!tools.has(name)) {
+    if (!referenced.has(tool.name ?? '')) {
       listed.push(tool);
-    } else if (!referenced.has(name)) {
-      listed.push(tool);
-      unreferenced.add(name);
     } else if (tool.cache_control != null && listed.length > 0) {
       /** The list's cache marker stays on what is now its last loaded tool. */
       listed[listed.length - 1] = {
@@ -180,10 +185,9 @@ export function deferOnWire(
       };
     }
   }
-  for (const [name, tool] of tools) {
-    if (!unreferenced.has(name)) {
-      listed.push(tool);
-    }
+  listed.push(PLACEHOLDER);
+  for (const name of referenced) {
+    listed.push(tools.get(name) as Tool);
   }
   return { ...body, tools: listed, messages: rewritten };
 }
@@ -208,7 +212,7 @@ const built = new WeakMap<Fetch, { loading: DeferredLoading; base: Fetch }>();
  */
 export function createDeferredLoadingFetch(loading: DeferredLoading, base: Fetch = fetch): Fetch {
   const tools = new Map<string, Tool>();
-  for (const definition of [...loading.definitions].sort((a, b) => (a.name < b.name ? -1 : 1))) {
+  for (const definition of loading.definitions) {
     const tool = deferredTool(definition);
     if (tool != null) {
       tools.set(definition.name, tool);
@@ -239,13 +243,13 @@ export function createDeferredLoadingFetch(loading: DeferredLoading, base: Fetch
         if (plain.ok) {
           refused = true;
           logger.warn(
-            `[deferredLoading] The provider refused the request with ${tools.size} deferred tools, so this run goes without: ${refusal.slice(0, 300)}`,
+            `[deferredLoading] The provider refused the request with ${sent.tools?.filter((tool) => tool.defer_loading).length} deferred tools, so this run goes without: ${refusal.slice(0, 300)}`,
           );
         }
         return plain;
       }
       logger.warn(
-        `[deferredLoading] The provider refused the tool ${name}, left out of ${tools.size + 1} deferred tools: ${refusal.slice(0, 300)}`,
+        `[deferredLoading] The provider refused the tool ${name}, left out of the deferred ones: ${refusal.slice(0, 300)}`,
       );
     }
     return base(input, init);

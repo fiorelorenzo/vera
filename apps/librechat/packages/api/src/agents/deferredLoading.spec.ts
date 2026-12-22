@@ -9,10 +9,14 @@ const definitions: LCTool[] = ['good_mcp_a', 'broken_mcp_a'].map((name) => ({
   defer_loading: true,
 }));
 
+/** A request whose history found both tools. */
 const request = {
   body: JSON.stringify({
     tools: [{ name: 'tool_search' }],
-    messages: [{ role: 'user', content: 'go' }],
+    messages: [
+      { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'tool_search' }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'found' }] },
+    ],
   }),
 };
 
@@ -20,7 +24,12 @@ const request = {
 function provider(refuses: (names: string[]) => boolean, refusal: string) {
   const seen: string[][] = [];
   const fetch = createDeferredLoadingFetch(
-    { definitions, foundNames: () => [], skillNames: () => [], loadedBySkillCall: new Map() },
+    {
+      definitions,
+      foundNames: () => definitions.map((d) => d.name),
+      skillNames: () => [],
+      loadedBySkillCall: new Map(),
+    },
     async (_input, init) => {
       const { tools } = JSON.parse(init?.body as string) as { tools: Array<{ name: string }> };
       const names = tools.map((tool) => tool.name);
@@ -34,15 +43,13 @@ function provider(refuses: (names: string[]) => boolean, refusal: string) {
 it('leaves out the tool the refusal names and keeps deferring the rest', async () => {
   const { seen, send } = provider(
     (names) => names.includes('broken_mcp_a'),
-    'tools.1.custom.input_schema: JSON schema is invalid',
+    'tools.3.custom.input_schema: JSON schema is invalid',
   );
   expect((await send()).status).toBe(200);
   await send();
 
-  expect(seen.slice(1)).toEqual([
-    ['tool_search', 'good_mcp_a'],
-    ['tool_search', 'good_mcp_a'],
-  ]);
+  const kept = ['tool_search', 'deferred_placeholder', 'good_mcp_a'];
+  expect(seen.slice(1)).toEqual([kept, kept]);
 });
 
 it('goes without for the rest of the run once only the rewrite is refused', async () => {
@@ -50,19 +57,19 @@ it('goes without for the rest of the run once only the rewrite is refused', asyn
   expect((await send()).status).toBe(200);
   await send();
 
-  expect(seen.map((names) => names.length)).toEqual([3, 1, 1]);
+  expect(seen.map((names) => names.length)).toEqual([4, 1, 1]);
 });
 
 it('keeps deferring after a refusal that has nothing to do with the tools', async () => {
   const account = provider(() => true, JSON.stringify({ code: SUBSCRIPTION_ACCOUNT_CODE }));
   await account.send();
   await account.send();
-  expect(account.seen.map((names) => names.length)).toEqual([3, 3]);
+  expect(account.seen.map((names) => names.length)).toEqual([4, 4]);
 
   const tooLong = provider(() => true, 'prompt is too long');
   await tooLong.send();
   await tooLong.send();
-  expect(tooLong.seen.map((names) => names.length)).toEqual([3, 1, 3, 1]);
+  expect(tooLong.seen.map((names) => names.length)).toEqual([4, 1, 4, 1]);
 });
 
 it('is for Anthropic and the subscription proxy, not another baseURL', () => {
