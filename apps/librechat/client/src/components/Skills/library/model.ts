@@ -205,7 +205,7 @@ export function actorOf(label: string | null | undefined): Actor {
     case 'person':
       return { kind: 'person' };
     case 'agent':
-      return { kind: 'agent', machine: parts[1] ?? '', agent: parts[2] ?? 'unknown' };
+      return { kind: 'agent', machine: parts[1] ?? '', agent: parts[2] || 'unknown' };
     case 'run':
       return { kind: 'run' };
     case 'learner':

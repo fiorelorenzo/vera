@@ -15,6 +15,21 @@ export type Directory = {
   machineName: (id: string) => string;
 };
 
+/** Machines that share a name are told apart by their host name, else by their id. */
+export function namedApart(
+  machines: Array<{ id: string; name: string; hostname?: string | null }>,
+): Array<{ id: string; name: string }> {
+  return machines.map(({ id, name, hostname }) => {
+    const twins = machines.filter((other) => other.name === name);
+    if (twins.length === 1) {
+      return { id, name };
+    }
+    const hostTells =
+      !!hostname && twins.filter((other) => other.hostname === hostname).length === 1;
+    return { id, name: `${name} (${hostTells ? hostname : id})` };
+  });
+}
+
 /**
  * The names the Skills page speaks in: the voices (the Connections state's, else the ids the library lists) and the person's machines
  * (a disconnected one is gone). Read once for every row, the audience box and the rules view.
@@ -38,9 +53,9 @@ export function useDirectory(): Directory {
     }));
     const voices =
       labels.length > 0 ? labels : (library.data?.voices ?? []).map((id) => ({ id, label: id }));
-    const machineList = (machines.data?.machines ?? [])
-      .filter((machine) => machine.revokedAt == null)
-      .map((machine) => ({ id: machine.id, name: machine.name }));
+    const machineList = namedApart(
+      (machines.data?.machines ?? []).filter((machine) => machine.revokedAt == null),
+    );
     return {
       ready,
       voices,

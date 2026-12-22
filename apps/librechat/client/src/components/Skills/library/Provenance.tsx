@@ -10,6 +10,7 @@ import { formatAgo, formatDay } from '~/utils';
 const WRITTEN: Record<string, TranslationKeys> = {
   person: 'com_skills_written_person',
   agent: 'com_skills_written_agent',
+  agentUnknown: 'com_skills_written_agent_unknown',
   run: 'com_skills_written_run',
   learner: 'com_skills_written_learner',
   team: 'com_skills_written_team',
@@ -18,11 +19,19 @@ const WRITTEN: Record<string, TranslationKeys> = {
 const CHANGED: Record<string, TranslationKeys> = {
   person: 'com_skills_changed_person',
   agent: 'com_skills_changed_agent',
+  agentUnknown: 'com_skills_changed_agent_unknown',
   run: 'com_skills_changed_run',
   learner: 'com_skills_changed_learner',
   team: 'com_skills_changed_team',
   unknown: 'com_skills_changed_unknown',
 };
+
+/** An agent whose name is not known is said as such, never as an empty slot. */
+const sentenceOf = (
+  table: Record<string, TranslationKeys>,
+  who: { kind: string; agent: string },
+): TranslationKeys =>
+  who.kind === 'agent' && who.agent === '' ? table.agentUnknown : table[who.kind];
 
 /** What a sentence about a change names: what the actor is, the agent and its machine, or the voice of a chat. */
 export function whoOf(entry: HistoryEntry, directory: Directory) {
@@ -81,13 +90,13 @@ export function Provenance({
     const whole = entries.length < HISTORY_MAX;
     if (whole && first.op === 'create') {
       const who = whoOf(first, directory);
-      parts.push(localize(WRITTEN[who.kind], { ...who, date: formatDay(first.at, lang) }));
+      parts.push(localize(sentenceOf(WRITTEN, who), { ...who, date: formatDay(first.at, lang) }));
     } else if (whole && first.op === 'migrate') {
       parts.push(localize('com_skills_written_moved', { date: formatDay(first.at, lang) }));
     }
     if (last.commit !== first.commit || !whole) {
       const who = whoOf(last, directory);
-      parts.push(localize(CHANGED[who.kind], { ...who, when: formatAgo(last.at, lang) }));
+      parts.push(localize(sentenceOf(CHANGED, who), { ...who, when: formatAgo(last.at, lang) }));
     }
   }
   return <p className="text-text-secondary text-xs">{parts.join(' · ')}</p>;

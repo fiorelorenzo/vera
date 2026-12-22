@@ -370,7 +370,7 @@ describe('WorkspaceFilesView', () => {
     renderView('/files/chat');
     const names = within(screen.getByTestId('files-tree'))
       .getAllByTestId(/^files-tree-(folder|file)-chat\//)
-      .map((one) => one.textContent);
+      .map((one) => one.lastElementChild?.textContent);
     expect(names).toEqual([
       'reports',
       'data.bin',
@@ -381,6 +381,39 @@ describe('WorkspaceFilesView', () => {
     ]);
     fireEvent.click(screen.getByTestId('files-tree-file-chat/notes.txt'));
     expect(where()).toBe('/files/chat?open=notes.txt');
+  });
+
+  it('gives the tree one tab stop, moved with the arrows, and says which row is a file', () => {
+    renderView('/files/chat');
+    const tree = screen.getByTestId('files-tree');
+    const stops = () =>
+      Array.from(tree.querySelectorAll<HTMLElement>('button')).filter((one) => one.tabIndex === 0);
+    expect(stops()).toEqual([screen.getByTestId('files-tree-folder-chat')]);
+
+    act(() => stops()[0].focus());
+    fireEvent.keyDown(stops()[0], { key: 'ArrowDown' });
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'ArrowDown' });
+    const file = screen.getByTestId('files-tree-file-chat/data.bin');
+    expect(file).toHaveFocus();
+    expect(stops()).toEqual([file]);
+    expect(file).toHaveAccessibleName('File data.bin');
+
+    fireEvent.keyDown(file, { key: 'ArrowLeft' });
+    expect(screen.getByTestId('files-tree-folder-chat')).toHaveFocus();
+  });
+
+  it('says a folder cut at the cap, and draws nothing under one now said empty', () => {
+    mockFolders.chat = {
+      ...mockFolders.chat,
+      data: { path: 'chat', entries: [file('notes.txt', 11)], truncated: true },
+    };
+    renderView('/files/chat');
+    const tree = within(screen.getByTestId('files-tree'));
+    expect(tree.getByText(/first 1000 items/)).toBeInTheDocument();
+
+    mockFolders[''] = listing('', [{ ...folder('chat'), empty: true }]);
+    const { container } = renderView('/files/chat');
+    expect(within(container).queryByTestId('files-tree-file-chat/notes.txt')).toBeNull();
   });
 
   it('draws no arrow on an empty folder, and one loading indicator while the page loads', () => {
