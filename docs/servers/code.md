@@ -1,6 +1,6 @@
 # Vera Code
 
-Vera Code works the tracker cards a person delegates to Vera, on that person's own machines (`docs/decisions.md`, "Vera Code will work delegated tracker cards"). This page is its service: the one holder of a tracker's token, of the claims and of the queue. It does not take cards yet: the tracker's webhook and the runner are still to come. What it keeps them in (the claims, the queue, the writes owed to the tracker) is below. How Linear's agent sessions and webhooks behave, as measured, is in `linear-agent-sessions.md`.
+Vera Code works the tracker cards a person delegates to Vera, on that person's own machines (`docs/decisions.md`, "Vera Code will work delegated tracker cards"). This page is its service: the one holder of a tracker's tokens, of the claims and of the queue. A card delegated to the Vera agent in Linear is received, answered and queued here; the client does not run cards yet. How Linear's agent sessions and webhooks behave, as measured, is in `linear-agent-sessions.md`.
 
 ## Where it runs
 
@@ -23,11 +23,18 @@ code:
   installations:
     - id: personal-linear
       tracker: linear
-      credential: LINEAR_TOKEN   # the name in `credentials`, never the value
+      app:                       # Vera's own app in that workspace; each a name in `credentials`, never the value
+        clientId: LINEAR_CLIENT_ID
+        clientSecret: LINEAR_CLIENT_SECRET
+        webhookSecret: LINEAR_WEBHOOK_SECRET
+      delegators:                # optional: who may start work, by the address of their Linear account. Unset, the owner alone
+        - { email: owner@example.com }
+        - { email: ada@tracker.example.com, person: ada@example.com }   # `person` when their Vera address differs
       archiveDone: { at: 240, downTo: 220 }   # optional, for a plan with a cap on unarchived cards
   projects:
     - id: app
       installation: personal-linear
+      team: APP                  # optional: the Linear team key of this project's cards; unset, those no other project names
       repos:
         - { repo: example/app, branch: main }
       credential: GITHUB_TOKEN_APP
@@ -42,15 +49,56 @@ code:
         preview: { trigger: branch:preview, mode: auto }
         production: { trigger: workflow:deploy.yml, mode: ask }
 credentials:
-  LINEAR_TOKEN: linear.token
+  LINEAR_CLIENT_ID: linear.client-id
+  LINEAR_CLIENT_SECRET: linear.client-secret
+  LINEAR_WEBHOOK_SECRET: linear.webhook-secret
   GITHUB_TOKEN_APP: github-app.token
 ```
 
-The service is given a copy of the tokens its installations and projects name and no other credential.
+The service is given a copy of the credentials its installations and projects name and no other.
+
+## Vera's app in Linear
+
+One OAuth application per workspace, made by an administrator in Linear's settings (API, New OAuth application):
+
+| Field | Value |
+| --- | --- |
+| Name and icon | how the agent appears in Linear |
+| Redirect URI | `http://localhost/vera/linear` (nothing listens there: the address is copied from the browser) |
+| Public | off: private to the workspace |
+| Webhook URL | `https://<domain>/hooks/linear` |
+| Webhook categories | Agent session events, Inbox notifications, Permission changes |
+
+Its client id, client secret and webhook signing secret go into the three credentials, then `veractl up`. Installing it is one command, run twice:
+
+```sh
+docker exec -it vera-code node src/services/code/linear-app.mjs connect personal-linear            # prints the page to open
+docker exec -it vera-code node src/services/code/linear-app.mjs connect personal-linear '<address the browser was sent to>'
+```
+
+The first prints the authorization page (`actor=app`; scopes `read,write,app:assignable,app:mentionable`), where the administrator picks the teams the app may see. The tokens are the service's own file, sealed under a key derived from the client secret, so a copy of the state alone holds no usable token. An access token lasts a day: it is renewed when it has less than an hour left, or when Linear refuses it, one renewal at a time, because each one replaces the refresh token. A new client secret means connecting again. With `archiveDone`, the count covers only the teams the app may see.
+
+## Delegation
+
+Linear's webhook is the one path of this service that the installation's proxy or tunnel passes on: `POST /hooks/linear`, of at most 1 MB. A remotely managed tunnel (`deploy.ingress.tunnelTokenRef`) has its routes in Cloudflare: add the path there, to `http://127.0.0.1:<code.port>`.
+
+The proxy and a locally managed tunnel are started again by `veractl up` when their routes change. A delivery is refused unless an installation's signing secret signed it and it was sent in the last 60 seconds. One already seen (by its `Linear-Delivery`, which a retry keeps, or by the very bytes that were signed, since that id is not signed; kept seven days) is answered and dropped. What it asks is written down, answered with 200, and only then done, so a restart loses nothing; what fails because Linear did not answer is tried again, in order for its card.
+
+| What happens | What the service does |
+| --- | --- |
+| A card is delegated | a first thought in the session and the card queued, with no runner needed. The card is read from Linear first |
+| A delegation that makes no session (through the API, or of a card that had one) | only an Inbox notification arrives: the service takes the session Linear made or one still open, or creates one |
+| The delegator is not on the list, or no project takes the team | a refusal in the session; nothing is queued |
+| The card is taken back, closed or cancelled | the queued or running card is cancelled and the session told so; a running claim's next heartbeat is refused |
+| Stop, in the session | the same; a card already being delivered is left to the delivery, which checks the card before it merges |
+| The app loses a team | that team's cards are cancelled |
+| A reply in the session | a note that replies are not read here yet: a question is answered in Vera |
+
+What the service says is a `thought`, which leaves the session at work, only where the card is in hand; everywhere else it is a `response`, which closes it. It is written ahead of whatever else waits for the tracker.
 
 ## State
 
-One file, `board.json`, replaced atomically: the cards and their claims, the writes owed to the tracker, the keys already sent and the writes the tracker refused. A change that touches two of these is one rename, so a crash leaves all of it or none.
+One file, `board.json`, replaced atomically: the cards and their claims, the writes owed to the tracker, the keys already sent, the writes the tracker refused, and the webhook deliveries seen and still to be handled. A change that touches two of these is one rename, so a crash leaves all of it or none.
 
 ## Claims
 
@@ -141,10 +189,10 @@ Running a card from the client (its configuration, the lease for the push, the i
 | Row | Fails when | What to do |
 | --- | --- | --- |
 | `code` | the service does not answer, its work is failing or its state cannot be written | `docker logs vera-code` |
-| `code tracker <id>` | the tracker refuses the token or cannot be reached (checked every two minutes; an unreachable one is checked again after thirty seconds and fails the row the second time) | put a new token in the credential the row names and run `veractl up` |
+| `code tracker <id>` | the app is not connected, Linear refuses its token or cannot be reached (checked every two minutes; an unreachable one is checked again after thirty seconds and fails the row the second time) | run the `connect` command above |
 | `code runner <id>` | the runner has not asked for work or heartbeated for three minutes | check that the machine is on and its runner service is running |
 
-A runner removed on purpose is forgotten, and no longer missed. The webhook has no row yet: there is no receiver to report on.
+A runner removed on purpose is forgotten, and no longer missed. The webhook has no row of its own: a delivery that does not arrive leaves no trace to judge.
 
 ## What a repository cannot do, and what it still can
 

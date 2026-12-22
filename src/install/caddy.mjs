@@ -6,7 +6,10 @@
 // streamed answer, and, for a tenant that runs its own OAuth 2.1 authorization server (an
 // `oauth-user` server), the same fixed paths proxied to it.
 //
+// With Vera Code installed in a tracker, the tracker's webhook is the one other thing forwarded: one path, to the code service.
+//
 // Pure: it returns the Caddyfile text. `render.mjs` writes it; nothing here talks to Caddy or ACME.
+import { WEBHOOK_PATH } from "../services/code/linear-intake.mjs";
 
 // The authorization server's own fixed routes (docs/servers/gws.md; the same list `site.conf.tmpl` carries).
 const GWS_PATHS = ["/.well-known/oauth-authorization-server", "/.well-known/oauth-protected-resource", "/authorize", "/token", "/register", "/consent", "/oauth2callback", "/attachments/*"];
@@ -14,14 +17,18 @@ const GWS_PATHS = ["/.well-known/oauth-authorization-server", "/.well-known/oaut
 const HEAD = "127.0.0.1:3080";
 const GWS = "127.0.0.1:8780";
 
+/** The path and loopback port of Vera Code's webhook, or null when no tracker sends one. */
+export const codeWebhook = ({ features, code }) => (features?.code && code?.installations?.length ? { path: WEBHOOK_PATH, port: code.port } : null);
+
 /**
- * @param {{ domain: string, deploy?: { ingress?: { kind: string, email?: string } }, servers?: { auth?: { kind?: string } }[] }} tenant
+ * @param {{ domain: string, deploy?: { ingress?: { kind: string, email?: string } }, servers?: { auth?: { kind?: string } }[], features?: { code?: boolean }, code?: { port: number, installations: object[] } }} tenant
  * @returns {string}
  */
 export function renderCaddyfile(tenant) {
   const ingress = tenant.deploy?.ingress ?? { kind: "acme" };
   if (ingress.kind !== "acme" && ingress.kind !== "internal") throw new Error(`caddy: access kind "${ingress.kind}" runs no proxy`);
   const gws = (tenant.servers ?? []).some((server) => server.auth?.kind === "oauth-user");
+  const webhook = codeWebhook(tenant);
 
   const global = [
     "# Rendered by `veractl render` from tenant.yaml (deploy.ingress). Do not edit: the next render replaces it.",
@@ -73,6 +80,22 @@ export function renderCaddyfile(tenant) {
           `\t@gws path ${GWS_PATHS.join(" ")}`,
           "\thandle @gws {",
           `\t\treverse_proxy ${GWS}`,
+          "\t}",
+          "",
+        ]
+      : []),
+    ...(webhook
+      ? [
+          "\t# Vera Code's webhook, which its tracker signs: a POST of this one path reaches the code service, and a small one.",
+          `\thandle ${webhook.path} {`,
+          "\t\t@other not method POST",
+          "\t\trespond @other 405",
+          "\t\trequest_body {",
+          "\t\t\tmax_size 1MB",
+          "\t\t}",
+          // The matcher reads the path tidied up, and the address is forwarded as written: the service gets this path and no other.
+          `\t\trewrite * ${webhook.path}`,
+          `\t\treverse_proxy 127.0.0.1:${webhook.port}`,
           "\t}",
           "",
         ]

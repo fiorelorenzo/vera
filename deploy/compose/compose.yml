@@ -1358,6 +1358,8 @@ services:
     container_name: vera-proxy
     restart: ${COMPOSE_RESTART_POLICY:-unless-stopped}
     profiles: [proxy]
+    labels:
+      com.vera.routes: ${VERA_PROXY_DIGEST:-none}
     network_mode: host
     init: true
     read_only: true
@@ -1380,6 +1382,8 @@ services:
     container_name: vera-tunnel
     restart: ${COMPOSE_RESTART_POLICY:-unless-stopped}
     profiles: [tunnel]
+    labels:
+      com.vera.routes: ${VERA_TUNNEL_DIGEST:-none}
     network_mode: host
     init: true
     read_only: true

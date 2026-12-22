@@ -432,7 +432,7 @@ classified is a write; that renders `mode: default` plus an `allow` list rather 
 
 **The no-open-port rule.** The public door is the installation's proxy (or its `cloudflared` container, which dials out), and nothing else of the project is published beyond loopback: the head's own port is on
 `127.0.0.1` behind the `head-switch`, Mongo on `127.0.0.1:27018`. A host firewall stays default-deny incoming and nothing in this project needs an allow rule: a bind on `0.0.0.0` walks straight past the
-firewall and is never how a new service here gets reached. Outside access goes through the proxy or a tunnel that dials out.
+firewall and is never how a new service here gets reached. Outside access goes through the proxy or a tunnel that dials out. The one path that reaches a service past the head is Vera Code's webhook (`/hooks/linear`, signed, `docs/servers/code.md`).
 
 **The tool budget and the eager ceiling.** Three accountings exist and every wrong number
 anywhere in this project's history came from mixing them: `chars / 4` (nothing, 2.2x low),

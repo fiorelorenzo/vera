@@ -6,6 +6,7 @@ import { RUNNER_OFFLINE_MS, createBoard } from "./board.mjs";
 import { createDelivery } from "./delivery.mjs";
 import { createFindings } from "./findings.mjs";
 import { createHandoffGate } from "./handoff.mjs";
+import { createLinearIntake } from "./linear-intake.mjs";
 import { createOutbox } from "./outbox.mjs";
 import { createRunTools } from "./run-tools.mjs";
 import { createRunnerApi } from "./runner-api.mjs";
@@ -17,16 +18,18 @@ const TOKEN_CHECK_EVERY_MS = 2 * 60_000;
 const RECHECK_MS = 30_000;
 
 /**
- * @param {{ stateDir: string, installations: { id: string, credential?: string, archiveDone?: { at: number, downTo: number } }[], trackers: Map<string, object>, projects?: object[], github?: (project: object) => object, questions?: object, strings?: object, artifactExists?: (id: string) => Promise<boolean>, now?: () => number, log?: (event: object) => void }} args
+ * @param {{ stateDir: string, installations: { id: string, delegators?: object[], archiveDone?: { at: number, downTo: number } }[], trackers: Map<string, object>, projects?: object[], github?: (project: object) => object, questions?: object, strings?: object, artifactExists?: (id: string) => Promise<boolean>, webhookSecret?: (installation: string) => string, now?: () => number, log?: (event: object) => void }} args
  *   `trackers` holds one adapter per installation id (`tracker.mjs`); `github`, `questions` (the gate store) and `strings` are what delivery needs.
+ *   `webhookSecret` gives the signing secret of an installation's webhook.
  */
-export function createCodeService({ stateDir, installations, trackers, owner, projects = [], github, questions, strings, artifactExists, now = Date.now, log = () => {} }) {
+export function createCodeService({ stateDir, installations, trackers, owner, projects = [], github, questions, strings, artifactExists, webhookSecret, now = Date.now, log = () => {} }) {
   const store = createStore(join(stateDir, "board.json"));
   const tracker = (id) => trackers.get(id);
   const board = createBoard({ store, tracker, now, log });
   const outbox = createOutbox({ store, tracker, now, log });
   const delivery = createDelivery({ store, board, projects, github, gate: createHandoffGate({ github, artifactExists }), questions, strings, tracker, now, log });
   const tools = createRunTools({ store, board, handoff: delivery.handoff, tracker, questions, strings, now });
+  const intake = createLinearIntake({ store, board, tracker, secretOf: webhookSecret, installations, projects, owner, strings: strings?.intake, flush: () => outbox.flush(), now, log });
   const findings = createFindings({ store, board, projects, installations, tracker, questions, strings, now, log });
   let archiveAt = 0;
   let checkAt = 0;
@@ -53,6 +56,8 @@ export function createCodeService({ stateDir, installations, trackers, owner, pr
   return {
     store,
     board,
+    /** What Linear's webhook says (`linear-intake.mjs`). */
+    intake,
     handoff: delivery.handoff,
     /** What a run asks while it works (`run-tools.mjs`); the runner calls it under its claim. */
     tools,
@@ -76,12 +81,12 @@ export function createCodeService({ stateDir, installations, trackers, owner, pr
       const at = now();
       return {
         error: unwritable ?? failing,
-        trackers: installations.map(({ id, credential }) => {
+        trackers: installations.map(({ id }) => {
           const owed = store.state.trackers[id];
           const seen = checked.get(id);
           // A refused token is certain; a tracker that did not answer is reported when it did not answer twice.
           const problem = (seen && (seen.problem === "auth" || seen.times > 1) ? seen : null) ?? (owed?.problem === "auth" ? owed : null);
-          return { id, credential, ok: !problem, ...(problem ? { problem: problem.problem, error: problem.error } : {}) };
+          return { id, ok: !problem, ...(problem ? { problem: problem.problem, error: problem.error } : {}) };
         }),
         runners: Object.entries(store.state.runners).map(([id, seenAt]) => ({ id, seenAt: new Date(seenAt).toISOString(), online: at - seenAt < RUNNER_OFFLINE_MS, ...store.state.reports[id] })),
       };
@@ -102,6 +107,7 @@ export function createCodeService({ stateDir, installations, trackers, owner, pr
         }
         board.expire();
         await tools.collectAnswers();
+        await intake.process();
         await delivery.advance();
         await findings.advance();
         if (now() >= archiveAt) {

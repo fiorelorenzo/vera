@@ -134,9 +134,9 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
      * A card was delegated. `delivery` names the event that said so: the same one again, however late, starts nothing. A card already in
      * hand stays as it is.
      *
-     * @param {{ installation: string, project?: string, delivery: string, sessionId?: string, person?: string, card: { id: string, identifier?: string, priority: number, createdAt: string } }} event
+     * @param {{ installation: string, project?: string, delivery: string, sessionId?: string, person?: string, card: { id: string, identifier?: string, priority: number, createdAt: string, team?: string } }} event
      */
-    enqueue({ installation, project, delivery, sessionId, person, card: { id, identifier, priority, createdAt } }) {
+    enqueue({ installation, project, delivery, sessionId, person, card: { id, identifier, priority, createdAt, team } }) {
       const key = `${installation}:${id}`;
       return store.update((state) => {
         const known = state.cards[key];
@@ -150,9 +150,32 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
         }
         // One branch per card, the same for every run of it.
         const branch = `vera/${(identifier ?? id).toLowerCase()}`;
-        state.cards[key] = { installation, project, person, id, identifier, branch, priority, createdAt, sessionId, state: "queued", epoch: known?.epoch ?? 0, run: delivery, deliveries: [...(known?.deliveries ?? []), delivery] };
+        state.cards[key] = { installation, project, person, id, identifier, branch, team, priority, createdAt, sessionId, state: "queued", epoch: known?.epoch ?? 0, run: delivery, deliveries: [...(known?.deliveries ?? []), delivery] };
         return { key, queued: true };
       });
+    },
+
+    /**
+     * The tracker took a card back: stopped, undelegated or closed. A claimed run's next heartbeat is refused and its runner stops it. A card
+     * being delivered stays with the delivery, which checks the card itself before it merges.
+     *
+     * @returns {"cancelled" | "delivering" | null} what became of it; null when there was nothing to stop.
+     */
+    cancel(key) {
+      const known = store.state.cards[key];
+      if (!known || known.state === "done") return null;
+      return store.update((state) => {
+        const card = state.cards[key];
+        delete card.again;
+        if (card.state === "delivering") return "delivering";
+        endCard(card, now());
+        return "cancelled";
+      });
+    },
+
+    /** The tracker no longer lets the app into these teams: their cards are stopped. */
+    cancelTeams(installation, teamIds) {
+      for (const [key, card] of Object.entries(store.state.cards)) if (card.installation === installation && teamIds.includes(card.team)) this.cancel(key);
     },
 
     /**
