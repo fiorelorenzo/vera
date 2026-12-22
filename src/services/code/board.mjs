@@ -5,8 +5,9 @@ import { createHash, randomBytes } from "node:crypto";
 import { add } from "./outbox.mjs";
 
 export const HEARTBEAT_MS = 30_000;
-/** A run token is good this long at most, however long its claim is renewed. */
+/** A run token is good this long at most; a claim that lives on is given a new one an hour before. */
 export const TOKEN_MAX_MS = 8 * 3600_000;
+export const TOKEN_RENEW_MS = TOKEN_MAX_MS - 3600_000;
 /** The model calls one claim may make. */
 export const MAX_RUN_CALLS = 3000;
 /** No park is longer than the longest limit window there is, whatever a provider's header says. */
@@ -124,7 +125,7 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
           }
           card.state = "claimed";
           card.epoch += 1;
-          card.claim = { runner, until: now() + lease, tokenHash: hashOf(token), since: now(), calls: {} };
+          card.claim = { runner, until: now() + lease, tokens: [{ hash: hashOf(token), since: now() }], calls: {} };
           return { key, runner, installation, id, project: card.project, branch: card.branch, epoch: card.epoch, run: card.run, sessionId: card.sessionId, token, leaseMs: lease };
         });
         if (claim) return claim;
@@ -132,13 +133,30 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
       return null;
     },
 
-    /** False: the claim is no longer the runner's, which must stop working the card. */
+    /**
+     * False: the claim is no longer the runner's, which must stop working the card. `token`, when the run's is getting old, is a new one to
+     * give the run in its place; the old one lasts out its own age.
+     *
+     * @returns {false | { token?: string }}
+     */
     heartbeat(claim) {
-      if (!claimed(store.state, claim)) return false;
+      const card = claimed(store.state, claim);
+      if (!card) return false;
+      const renew = now() - card.claim.tokens.at(-1).since >= TOKEN_RENEW_MS;
+      const token = renew ? `vr_${randomBytes(32).toString("hex")}` : undefined;
       store.update((state) => {
-        state.cards[claim.key].claim.until = now() + lease;
+        const { claim: held } = state.cards[claim.key];
+        held.until = now() + lease;
+        if (token) held.tokens = [held.tokens.at(-1), { hash: hashOf(token), since: now() }];
         state.runners[claim.runner] = now();
       });
+      return token ? { token } : {};
+    },
+
+    /** The model the run was configured to work with, as its runner compiled it. */
+    configured(claim, model) {
+      if (!claimed(store.state, claim)) return false;
+      store.update((state) => (state.cards[claim.key].claim.model = model));
       return true;
     },
 
@@ -160,7 +178,7 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
     /** The run a token is of, while its claim lasts and the token is young enough; else null. */
     runOf(token) {
       const hash = hashOf(token);
-      const found = Object.entries(store.state.cards).find(([, card]) => card.claim?.tokenHash === hash && card.claim.until > now() && now() - card.claim.since < TOKEN_MAX_MS);
+      const found = Object.entries(store.state.cards).find(([, card]) => card.claim?.until > now() && card.claim.tokens.some((t) => t.hash === hash && now() - t.since < TOKEN_MAX_MS));
       if (!found) return null;
       const [key, card] = found;
       return { key, machine: card.claim.runner, person: card.person ?? null, project: card.project ?? null };
@@ -180,7 +198,8 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
 
     /**
      * A run that met a usage limit on the model it works with: its claim ends, and its card waits until the reset before a runner is given
-     * it again. A limit on a side model (one the run has called less than another: a title, a summary, an advisor) parks nothing.
+     * it again. A limit on a side model (a title, a summary, an advisor) parks nothing: the model the runner said it configured is the one
+     * that counts, and until it has said, the one the run has called most.
      *
      * @returns {boolean | null} whether the card was parked; null when the token is of no run.
      */
@@ -189,8 +208,8 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
       if (!run) return null;
       return store.update((state) => {
         const card = state.cards[run.key];
-        const { calls } = card.claim;
-        if ((calls[model] ?? 0) < Math.max(0, ...Object.values(calls))) return false;
+        const { calls, model: main } = card.claim;
+        if (main ? model !== main : (calls[model] ?? 0) < Math.max(0, ...Object.values(calls))) return false;
         card.state = "queued";
         card.notBefore = Math.min(until, now() + MAX_PARK_MS);
         delete card.claim;

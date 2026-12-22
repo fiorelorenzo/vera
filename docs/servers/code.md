@@ -113,8 +113,8 @@ A run has no login and no key. With its claim it is given a token, and its model
 - the model must be one the person may pick (the Settings service's answer, so `features.settings`), and of the project's `pays.provider` when it names one;
 - a plan is spent through the subscription proxy on the person's accounts, or on `pays.account` **and no other**: its limit is the run's limit. An API-key provider is called with the head's key for it;
 - only the request fields omp sends are passed on: no tool that runs at the provider, no stored response or file;
-- every call is logged (run, person, project, model, account, outcome) and written in the spend ledger, and where the installation has a per-person allowance a spent one refuses;
+- every call is logged (run, person, project, model, account, outcome) and written in the spend ledger (a stream cut before the provider states its count, by estimate), and where the installation has a per-person allowance a spent one refuses;
 - a run has at most 8 calls open and 3000 in a claim;
-- a usage limit is answered `429` with `retry-after` and `resets_at`. A reset the provider states, more than two minutes away, on the model the run has called most parks the run (at most seven days): its claim ends and the card waits in the queue. A side model's limit parks nothing.
+- a usage limit is answered `429` with `retry-after` and `resets_at`. A reset the provider states, more than two minutes away, on the model the run was configured with (until its runner says which, the one it has called most) parks the run (at most seven days): its claim ends and the card waits in the queue. A side model's limit parks nothing.
 
-A token is good while its claim lasts and at most eight hours; released, handed off, parked or lapsed it is refused, and a stream still open is cut within seconds. Only its hash is stored.
+A token is good while its claim lasts and at most eight hours, and an hour before that a heartbeat hands the runner a new one; released, handed off, parked or lapsed it is refused, and a stream still open is cut within seconds. Only its hash is stored.

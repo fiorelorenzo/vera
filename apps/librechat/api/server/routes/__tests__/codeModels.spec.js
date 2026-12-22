@@ -61,6 +61,8 @@ jest.mock('~/server/services/tenantModel', () => ({
 }));
 
 const router = require('../codeModels');
+const { logger } = require('@librechat/data-schemas');
+const mockLog = jest.spyOn(logger, 'info');
 
 const TOKEN = `vr_${'a'.repeat(64)}`;
 let run;
@@ -172,6 +174,68 @@ describe('the models of a Vera Code run', () => {
       .set('x-api-key', TOKEN)
       .send({ model: 'gpt', input: [{ content: [{ type: 'input_file', file_id: 'f' }] }] });
     expect(stored.body.code).toBe('STORED_CONTENT_NOT_ALLOWED');
+  });
+
+  it('looks for stored content in content blocks, never in the arguments of a tool call', async () => {
+    const send = (messages) =>
+      request(app)
+        .post('/models/anthropic/v1/messages')
+        .set('x-api-key', TOKEN)
+        .send({ model: 'sonnet', messages });
+    const call = { type: 'tool_use', id: 't', name: 'drive_read', input: { file_id: 'abc' } };
+    expect((await send([{ role: 'assistant', content: [call] }])).status).toBe(200);
+    const file = { type: 'document', source: { type: 'file', file_id: 'file_1' } };
+    const nested = { type: 'tool_result', tool_use_id: 't', content: [file] };
+    for (const content of [[file], [nested]]) {
+      expect((await send([{ role: 'user', content }])).body.code).toBe(
+        'STORED_CONTENT_NOT_ALLOWED',
+      );
+    }
+  });
+
+  it('counts a stream cut before the provider said what it used', async () => {
+    const delta = { type: 'response.output_text.delta', delta: 'x'.repeat(400) };
+    upstream = () =>
+      new Response(`data: ${JSON.stringify(delta)}\n\n`, {
+        headers: { 'content-type': 'text/event-stream' },
+      });
+    await ask('codex', '/models/openai/v1/responses');
+    const [, { promptTokens, completionTokens }] = mockSpend.mock.calls[0];
+    expect(completionTokens).toBe(100);
+    expect(promptTokens.input).toBeGreaterThan(0);
+  });
+
+  it('holds nothing for a client that left while its grants were asked, and logs its fields', async () => {
+    const server = app.listen(0);
+    const http = require('node:http');
+    let release;
+    mockMayPick.mockImplementationOnce(
+      () => new Promise((resolve) => (release = () => resolve(true))),
+    );
+    const call = http.request(
+      `http://127.0.0.1:${server.address().port}/models/anthropic/v1/messages`,
+      {
+        method: 'POST',
+        headers: { 'x-api-key': TOKEN, 'content-type': 'application/json' },
+      },
+    );
+    call.on('error', () => {});
+    call.end(JSON.stringify({ model: 'sonnet' }));
+    while (!release) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    const closed = new Promise((resolve) => server.once('connection', resolve));
+    call.destroy();
+    await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, 50))]);
+    release();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(toModel()).toEqual([]);
+    expect(mockLog).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /run=lin:c person=ada@example.com project=app model="claude-plan\/sonnet" .*outcome=cut/,
+      ),
+    );
+    server.close();
   });
 
   it('refuses a person whose allowance is spent or who no longer sees the machines', async () => {

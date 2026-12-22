@@ -69,7 +69,7 @@ test("a claim lives while its runner heartbeats, across a restart of the service
   const claim = await board.assign({ runner: "a", capacity: 1 });
   assert.equal(claim.leaseMs, leaseMs(30_000));
   clock.at += claim.leaseMs - 1;
-  assert.equal(board.heartbeat(claim), true);
+  assert.deepEqual(board.heartbeat(claim), {});
   clock.at += claim.leaseMs - 1;
   const restarted = open();
   assert.equal(await restarted.board.assign({ runner: "b", capacity: 1 }), null, "the card is still the first runner's");
@@ -80,7 +80,7 @@ test("a claim lives while its runner heartbeats, across a restart of the service
   assert.equal(restarted.board.heartbeat(claim), false);
   assert.equal(restarted.board.say(claim, "late", { kind: "comment", body: "late" }), false);
   assert.equal(restarted.board.release(claim), false);
-  assert.equal(restarted.board.heartbeat(next), true);
+  assert.deepEqual(restarted.board.heartbeat(next), {});
   assert.equal(restarted.store.state.outbox.length, 0);
   assert.notEqual(store, restarted.store);
 });
@@ -113,16 +113,34 @@ test("a run's token names its run while the claim lasts, and a usage limit on it
   assert.equal(board.runOf(resumed.token), null);
 });
 
-test("a token ages out however long its claim is renewed, and a claim makes only so many calls", async (t) => {
+test("an ageing token is replaced while the claim lives, the old one dies at its age, and a claim makes only so many calls", async (t) => {
   const { board, clock } = setup(t);
   delegate(board, "c");
   const claim = await board.assign({ runner: "a", capacity: 1 });
   for (let i = 0; i < MAX_RUN_CALLS; i += 1) board.countCall(claim.token, "main");
   assert.equal(board.countCall(claim.token, "main"), false);
+  let renewed;
   for (let held = 0; held < TOKEN_MAX_MS; held += claim.leaseMs - 1) {
-    assert.equal(board.heartbeat(claim), true);
+    const beat = board.heartbeat(claim);
+    if (beat.token) {
+      assert.equal(renewed, undefined, "renewed once");
+      renewed = beat.token;
+      assert.ok(board.runOf(claim.token), "the old token still works while the run takes the new one");
+    }
     clock.at += claim.leaseMs - 1;
   }
-  assert.equal(board.heartbeat(claim), true);
+  assert.ok(board.heartbeat(claim));
   assert.equal(board.runOf(claim.token), null);
+  assert.ok(board.runOf(renewed));
+  assert.equal(board.countCall(renewed, "main"), false, "the count is the claim's");
+});
+
+test("the limit that parks is the one of the model the run was configured with", async (t) => {
+  const { board, clock } = setup(t);
+  delegate(board, "c");
+  const claim = await board.assign({ runner: "a", capacity: 1 });
+  assert.equal(board.configured(claim, "main"), true);
+  for (const model of ["main", "advisor", "advisor"]) board.countCall(claim.token, model);
+  assert.equal(board.park(claim.token, "advisor", clock.at + 1000), false);
+  assert.equal(board.park(claim.token, "main", clock.at + 1000), true);
 });

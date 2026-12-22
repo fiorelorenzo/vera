@@ -94,7 +94,7 @@ test("a handoff that misses something goes back with it and the claim stays", as
   assert.deepEqual([result.ok, result.missing.length], [false, 1]);
   await service.tick();
   assert.deepEqual(github.done, []);
-  assert.equal(service.board.heartbeat(claim), true);
+  assert.deepEqual(service.board.heartbeat(claim), {});
 });
 
 test("anything but yes is no: the merge is left alone, and so is everything after it", async (t) => {

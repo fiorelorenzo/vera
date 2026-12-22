@@ -267,6 +267,25 @@ async function limited(req, res, response, model) {
   );
 }
 
+/**
+ * Whether a content block, or one inside it (a message's content, a tool's result), points at something the provider keeps: a file source,
+ * an OpenAI `file_id`, or a reference to a stored item. A tool call's arguments are the run's own data and are never looked into.
+ */
+function pointsAtStored(blocks) {
+  return (
+    Array.isArray(blocks) &&
+    blocks.some(
+      (block) =>
+        block?.type === 'item_reference' ||
+        block?.source?.type === 'file' ||
+        (['input_file', 'input_image'].includes(block?.type) && block.file_id != null) ||
+        (block?.id != null && Object.keys(block).length === 1) ||
+        pointsAtStored(block?.content) ||
+        pointsAtStored(block?.output),
+    )
+  );
+}
+
 /** The request as it is passed on: the fields omp sends, and no tool that would run at the provider. Null when it points at stored files. */
 function forwarded(protocol, body) {
   const kept = Object.fromEntries(
@@ -280,12 +299,7 @@ function forwarded(protocol, body) {
   if (protocol === 'openai') {
     kept.store = false;
   }
-  let stored = false;
-  JSON.stringify([kept.messages, kept.system, kept.input], (key, value) => {
-    stored ||= key === 'file_id' || (key === 'type' && value === 'item_reference');
-    return value;
-  });
-  return stored ? null : kept;
+  return [kept.messages, kept.system, kept.input].some(pointsAtStored) ? null : kept;
 }
 
 /** Writes what a call used in the spend ledger, like any turn of the person. */
@@ -324,15 +338,11 @@ const relay = (protocol) => async (req, res) => {
   const target = typeof model === 'string' ? targetOf(protocol, model, pays) : null;
   const account = pays?.account;
   const body = target ? forwarded(protocol, req.body) : null;
+  /** In the message itself: the head's console format prints nothing else of a record. */
   const log = (outcome, spent) =>
-    logger.info('[codeModels] call', {
-      run,
-      person: user.email,
-      project,
-      model: target?.ref ?? String(model).slice(0, 100),
-      account: spent ?? null,
-      outcome,
-    });
+    logger.info(
+      `[codeModels] call run=${run} person=${user.email} project=${project} model=${JSON.stringify(target?.ref ?? String(model).slice(0, 100))} account=${spent ?? '-'} outcome=${outcome}`,
+    );
   const refuse = (status, code) => {
     log(code);
     return send(res, status, code);
@@ -351,6 +361,10 @@ const relay = (protocol) => async (req, res) => {
       'This run has too many calls open at once.',
     );
   }
+  /** The client may have left while the person's grants were asked: `close` has fired already, and nothing may be held for it. */
+  if (res.destroyed) {
+    return log('cut');
+  }
   open.set(run, (open.get(run) ?? 0) + 1);
   const gone = new AbortController();
   /** A stream outlives no claim and no switch: both are asked about again while it runs. */
@@ -365,6 +379,8 @@ const relay = (protocol) => async (req, res) => {
     }
   }, options.recheckMs);
   let reader = null;
+  /** The input's size in tokens, for an answer cut before it said what it used. */
+  let estimate = 0;
   let appConfig;
   let done = false;
   const finish = (outcome, spent) => {
@@ -379,7 +395,7 @@ const relay = (protocol) => async (req, res) => {
     }
     log(outcome, spent);
     if (reader) {
-      meter(user, target, appConfig, reader.usage()).catch((error) =>
+      meter(user, target, appConfig, reader.usage(estimate)).catch((error) =>
         logger.error(`[codeModels] a call could not be metered: ${error.message}`),
       );
     }
@@ -416,10 +432,11 @@ const relay = (protocol) => async (req, res) => {
     } else {
       headers.authorization = `Bearer ${upstream.key}`;
     }
+    let sent;
     const response = await upstream.send(upstream.url, {
       method: 'POST',
       headers,
-      body: JSON.stringify(body),
+      body: (sent = JSON.stringify(body)),
       signal: gone.signal,
     });
     spentOn = upstream.spent.account;
@@ -437,6 +454,7 @@ const relay = (protocol) => async (req, res) => {
       return res.end();
     }
     if (response.ok) {
+      estimate = Math.ceil(sent.length / 4);
       reader = usageReader(response.headers.get('content-type')?.includes('event-stream'));
     }
     const answer = Readable.fromWeb(response.body);
