@@ -93,3 +93,8 @@ test("company sign-in is refused, each problem named, when the provider is incom
   assert.throws(check(["--auth", "email", "--oidc-provider", "google"]), /contradict/);
   assert.doesNotThrow(check(["--oidc-provider", "google", "--allowed-domain", "example.test"]));
 });
+
+test("--ingress private takes the address, the port and each --trusted-proxy", () => {
+  const parsed = parseInstallArgs(["--domain", "vera.example.test", "--ingress", "private", "--listen-address", "10.0.1.5", "--listen-port", "8080", "--trusted-proxy", "10.0.0.0/24", "--trusted-proxy", "10.0.2.0/24", "--admin-email", "a@example.test"], {});
+  assert.deepEqual(answersFromOptions(parsed, {}, () => "").answers.ingress, { kind: "private", address: "10.0.1.5", port: 8080, trustedProxies: ["10.0.0.0/24", "10.0.2.0/24"] });
+});

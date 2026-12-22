@@ -4,12 +4,29 @@
 //
 // These schemas live here, not in `tenant.mjs`, for the reason `harness-container/config.mjs`
 // does: the shape and the rules that read it sit in one file, and `tenant.mjs` imports the names.
+import { BlockList, isIP } from "node:net";
 import { z } from "zod";
 import { CLEANUP_AT, CLEANUP_DEFAULTS, CLEANUP_SCHEDULES } from "../services/memory-gate/cleanup-schedule.mjs";
 
 const TUNNEL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-export const INGRESS_KINDS = ["acme", "internal", "tunnel", "none"];
+export const INGRESS_KINDS = ["acme", "internal", "tunnel", "private", "none"];
+
+/** The addresses that are not on the public internet: RFC 1918, the carrier-grade range a tailnet uses, loopback's absence is deliberate, and IPv6's unique local ones. */
+const PRIVATE = new BlockList();
+for (const [address, prefix] of [["10.0.0.0", 8], ["172.16.0.0", 12], ["192.168.0.0", 16], ["100.64.0.0", 10]]) PRIVATE.addSubnet(address, prefix, "ipv4");
+PRIVATE.addSubnet("fc00::", 7, "ipv6");
+
+/** Whether `text` is one private address of this machine's kind (not a name, not `0.0.0.0`, not a public address). */
+export const isPrivateAddress = (text) => isIP(text) !== 0 && PRIVATE.check(text, isIP(text) === 6 ? "ipv6" : "ipv4");
+
+/** Whether `text` is a range `<address>/<bits>` narrow enough to mean some proxies and not the internet. */
+export function isProxyRange(text) {
+  const [address, bits, ...rest] = String(text).split("/");
+  const family = isIP(address);
+  const n = Number(bits);
+  return rest.length === 0 && family !== 0 && /^\d+$/.test(bits ?? "") && n >= (family === 4 ? 8 : 16) && n <= (family === 4 ? 32 : 128);
+}
 
 // How the head is reached from outside the box. `acme`: the proxy gets a certificate from Let's
 // Encrypt for `domain` (ports 80 and 443 reachable from the internet). `internal`: the proxy
@@ -17,15 +34,19 @@ export const INGRESS_KINDS = ["acme", "internal", "tunnel", "none"];
 // that CA (`docs/install.md`). `tunnel`: a Cloudflare tunnel dials out, so no port is opened at
 // all, either remotely managed (a token, the routes are set in Cloudflare's dashboard) or locally
 // managed (the tunnel's credentials file and its id: the install renders the routes, for the tenant's
-// hostnames, to the head). `none`: no proxy and no tunnel, the head stays on `127.0.0.1:3080` and the operator brings
+// hostnames, to the head). `private`: the proxy listens with plain HTTP on one private address the operator names, for a load balancer (which holds the certificate) or a private
+// network, and answers only the proxies the operator lists, whose forwarded headers it believes. `none`: no proxy and no tunnel, the head stays on `127.0.0.1:3080` and the operator brings
 // their own.
 export const IngressSchema = z
   .object({
-    kind: z.enum(INGRESS_KINDS).default("acme").describe("How the head is reached: acme (the proxy gets a public certificate), internal (the proxy signs its own, for a LAN or a test), tunnel (a Cloudflare tunnel dials out), none (no proxy, the head stays on loopback)."),
+    kind: z.enum(INGRESS_KINDS).default("acme").describe("How the head is reached: acme (the proxy gets a public certificate), internal (the proxy signs its own, for a LAN or a test), tunnel (a Cloudflare tunnel dials out), private (plain HTTP on a private address, behind a load balancer that holds the certificate), none (no proxy, the head stays on loopback)."),
     email: z.string().email().optional().describe("Contact address of the ACME account, told about an expiring certificate. Only with kind acme; unset, the account has none."),
     tunnelTokenRef: z.string().min(1).optional().describe("Name of the credential holding the Cloudflare tunnel token (a remotely managed tunnel, whose routes are set in Cloudflare's dashboard). Only with kind tunnel, which needs this or tunnelCredentialsRef with tunnelId."),
     tunnelCredentialsRef: z.string().min(1).optional().describe("Name of the credential holding the tunnel's credentials file (the JSON `cloudflared tunnel create` wrote), for a locally managed tunnel: the install renders its routes for the domain and its aliases. Only with kind tunnel, with tunnelId."),
     tunnelId: z.string().regex(TUNNEL_ID, "tunnelId is the tunnel's UUID").optional().describe("The id of the locally managed tunnel (the `tunnel:` of its config). Only with tunnelCredentialsRef."),
+    address: z.string().optional().describe("The private address of this machine the proxy listens on, such as `10.0.1.5`. Only with kind private, which needs it."),
+    port: z.number().int().min(1).max(65535).optional().describe("The port on that address (80 unless set). Only with kind private."),
+    trustedProxies: z.array(z.string()).min(1).optional().describe("The load balancer's address ranges, such as `10.0.0.0/24`: only they are answered, and only their `X-Forwarded-*` headers are believed. Only with kind private, which needs them."),
   })
   .strict();
 
@@ -59,7 +80,7 @@ export const MemorySchema = z
  * The cross-field rules of the deploy and memory blocks. Run
  * after `tenant.mjs`'s own.
  *
- * @param {{ id: string, deploy: { ingress?: { kind: string, tunnelTokenRef?: string, tunnelCredentialsRef?: string, tunnelId?: string, email?: string } }, models: { providers: { kind: string }[] }, credentials: Record<string, unknown> }} tenant
+ * @param {{ id: string, deploy: { ingress?: { kind: string, address?: string, port?: number, trustedProxies?: string[], tunnelTokenRef?: string, tunnelCredentialsRef?: string, tunnelId?: string, email?: string } }, models: { providers: { kind: string }[] }, credentials: Record<string, unknown> }} tenant
  * @param {import("zod").RefinementCtx} ctx
  */
 export function checkComposeProfile(tenant, ctx) {
@@ -80,6 +101,14 @@ export function checkComposeProfile(tenant, ctx) {
     for (const key of ["tunnelTokenRef", "tunnelCredentialsRef", "tunnelId"]) {
       if (ingress?.[key]) issue(["deploy", "ingress", key], `deploy.ingress.${key} is only used with kind "tunnel" (kind is "${ingress.kind}")`);
     }
+  }
+  if (ingress?.kind === "private") {
+    if (!ingress.address) issue(["deploy", "ingress", "address"], 'deploy.ingress.kind "private" needs address, the private address of this machine to listen on');
+    else if (!isPrivateAddress(ingress.address)) issue(["deploy", "ingress", "address"], `deploy.ingress.address "${ingress.address}" is not a private address (10/8, 172.16/12, 192.168/16, 100.64/10 or an IPv6 fc00::/7): plain HTTP is never served on a public one`);
+    if (!ingress.trustedProxies) issue(["deploy", "ingress", "trustedProxies"], 'deploy.ingress.kind "private" needs trustedProxies, the address ranges of the load balancer in front of it');
+    else for (const range of ingress.trustedProxies) if (!isProxyRange(range)) issue(["deploy", "ingress", "trustedProxies"], `deploy.ingress.trustedProxies "${range}" is not a range such as 10.0.0.0/24 (at least /8, or /16 for IPv6)`);
+  } else {
+    for (const key of ["address", "port", "trustedProxies"]) if (ingress?.[key] !== undefined) issue(["deploy", "ingress", key], `deploy.ingress.${key} is only used with kind "private" (kind is "${ingress.kind}")`);
   }
   if (ingress?.email && ingress.kind !== "acme") {
     issue(["deploy", "ingress", "email"], `deploy.ingress.email is only used with kind "acme" (kind is "${ingress.kind}")`);

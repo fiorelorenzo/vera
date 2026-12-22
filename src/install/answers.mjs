@@ -15,6 +15,9 @@ const FLAGS = {
   "--domain": "domain",
   "--locale": "locale",
   "--ingress": "ingress",
+  "--listen-address": "listenAddress",
+  "--listen-port": "listenPort",
+  "--trusted-proxy": "trustedProxy",
   "--acme-email": "acmeEmail",
   "--tunnel-token-file": "tunnelTokenFile",
   "--anthropic-api-key-file": "anthropicKeyFile",
@@ -50,6 +53,9 @@ export const INSTALL_USAGE = `usage: veractl install [options]
 
   --domain <host>            the hostname the head is served on
   --ingress <kind>           ${INGRESS_KINDS.join(" | ")}  (default acme)
+  --listen-address <ip>      the private address to listen on (private)
+  --listen-port <n>          the port on it (private; default 80)
+  --trusted-proxy <range>    the load balancer's addresses, such as 10.0.0.0/24 (private; repeatable)
   --acme-email <address>     contact of the certificate account (acme)
   --tunnel-token-file <f>    file holding the Cloudflare tunnel token (tunnel)
   --anthropic-api-key-file <f>   file holding the Anthropic API key; or ANTHROPIC_API_KEY in the environment
@@ -99,6 +105,7 @@ export function parseInstallArgs(argv, env = process.env) {
     if (value === undefined || value.startsWith("--")) throw new UsageError(`${arg} needs a value`);
     if (key === "browserHost") browserHosts.push(value);
     else if (key === "allowedDomain") (opts.allowedDomains ??= []).push(value);
+    else if (key === "trustedProxy") (opts.trustedProxies ??= []).push(value);
     else opts[key] = value;
   }
   return { opts, browserHosts };
@@ -140,7 +147,13 @@ export function answersFromOptions({ opts, browserHosts }, env, readFile) {
     ...(opts.locale ? { locale: opts.locale } : {}),
     ...(opts.chatModel ? { chatModel: opts.chatModel } : {}),
     ...(opts.titlesModel ? { titlesModel: opts.titlesModel } : {}),
-    ingress: { kind: ingressKind, ...(opts.acmeEmail ? { email: opts.acmeEmail } : {}) },
+    ingress: {
+      kind: ingressKind,
+      ...(opts.acmeEmail ? { email: opts.acmeEmail } : {}),
+      ...(opts.listenAddress ? { address: opts.listenAddress } : {}),
+      ...(opts.listenPort ? { port: Number(opts.listenPort) } : {}),
+      ...(opts.trustedProxies ? { trustedProxies: opts.trustedProxies } : {}),
+    },
     ...(opts.anthropicBaseUrl ? { anthropicBaseUrl: opts.anthropicBaseUrl } : {}),
     ...(opts.features ? { features: opts.features } : {}),
     ...(opts.noMemory ? { memory: false } : {}),

@@ -8,6 +8,9 @@
 //
 // With Vera Code installed in a tracker, the tracker's webhook is the one other thing forwarded: one path, to the code service.
 //
+// `deploy.ingress.kind` `private` is the same proxy behind somebody else's: plain HTTP on the one private address the operator names, for a load balancer that holds the
+// certificate. It answers only the listed proxies (and this machine's own checks), and takes the client's address from them alone.
+//
 // Pure: it returns the Caddyfile text. `render.mjs` writes it; nothing here talks to Caddy or ACME.
 import { WEBHOOK_PATH } from "../services/code/linear-intake.mjs";
 
@@ -26,9 +29,10 @@ export const codeWebhook = ({ features, code }) => (features?.code && code?.inst
  */
 export function renderCaddyfile(tenant) {
   const ingress = tenant.deploy?.ingress ?? { kind: "acme" };
-  if (ingress.kind !== "acme" && ingress.kind !== "internal") throw new Error(`caddy: access kind "${ingress.kind}" runs no proxy`);
+  if (!["acme", "internal", "private"].includes(ingress.kind)) throw new Error(`caddy: access kind "${ingress.kind}" runs no proxy`);
   const gws = (tenant.servers ?? []).some((server) => server.auth?.kind === "oauth-user");
   const webhook = codeWebhook(tenant);
+  const behind = ingress.kind === "private" ? ingress : null;
 
   const global = [
     "# Rendered by `veractl render` from tenant.yaml (deploy.ingress). Do not edit: the next render replaces it.",
@@ -41,6 +45,8 @@ export function renderCaddyfile(tenant) {
     "\t\t\tread_header 30s",
     "\t\t\tidle 1h",
     "\t\t}",
+    // Read from the right of `X-Forwarded-For`, so what a client wrote there itself is never taken for its address.
+    ...(behind ? [`\t\ttrusted_proxies static ${behind.trustedProxies.join(" ")}`, "\t\ttrusted_proxies_strict"] : []),
     "\t}",
     ...(ingress.kind === "acme" && ingress.email ? [`\temail ${ingress.email}`] : []),
     "}",
@@ -51,6 +57,8 @@ export function renderCaddyfile(tenant) {
     `${indent}reverse_proxy ${HEAD} {`,
     // Server-sent events and the realtime socket: flush every write, hold the connection open.
     `${indent}\tflush_interval -1`,
+    // The head trusts one proxy, this one: it is told the client's address, not the balancer's.
+    ...(behind ? [`${indent}\theader_up X-Forwarded-For {client_ip}`] : []),
     `${indent}\ttransport http {`,
     `${indent}\t\tread_timeout 1h`,
     `${indent}\t\twrite_timeout 1h`,
@@ -58,8 +66,7 @@ export function renderCaddyfile(tenant) {
     `${indent}}`,
   ];
 
-  const site = [
-    `${tenant.domain} {`,
+  const route = [
     ...(ingress.kind === "internal" ? ["\ttls internal"] : []),
     "\theader {",
     "\t\tStrict-Transport-Security \"max-age=31536000; includeSubDomains\"",
@@ -103,9 +110,24 @@ export function renderCaddyfile(tenant) {
     "\thandle {",
     ...proxyHead("\t\t"),
     "\t}",
-    "}",
-    "",
   ];
 
-  return [...global, ...site].join("\n");
+  if (!behind) return [...global, `${tenant.domain} {`, ...route, "}", ""].join("\n");
+
+  // `route` keeps the order written: without it Caddy would answer a `handle` before the refusal. A balancer's health check carries the target's address as Host, so the site takes any.
+  const at = route.indexOf("") + 1;
+  const [head, routes] = [route.slice(0, at), route.slice(at)];
+  return [
+    ...global,
+    `http://:${behind.port ?? 80} {`,
+    `\tbind ${behind.address}`,
+    ...head,
+    "\troute {",
+    `\t\t@stranger not remote_ip ${[...behind.trustedProxies, behind.address].join(" ")}`,
+    "\t\trespond @stranger 403",
+    ...routes.map((line) => (line ? `\t${line}` : line)),
+    "\t}",
+    "}",
+    "",
+  ].join("\n");
 }
