@@ -6,9 +6,12 @@
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { chatStrings } from "../../render/chat-strings.mjs";
 import { resolveCredentialPath } from "../../render/render-env.mjs";
 import { clientsDir } from "../../tenant/install.mjs";
 import { DEFAULT_CODE_PORT, loadTenant } from "../../tenant/tenant.mjs";
+import { createGateBroker } from "../escalation/gate-store.mjs";
+import { createGitHub } from "./github.mjs";
 import { serveCode } from "./http.mjs";
 import { createLinear } from "./linear.mjs";
 import { createCodeService } from "./service.mjs";
@@ -22,13 +25,23 @@ const stateDir = process.env.VERA_STATE_DIR ?? join(homedir(), ".local", "state"
 const log = (event) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...event })}\n`);
 if (!process.env.VERA_TENANT_DIR) throw new Error("code: VERA_TENANT_DIR is not set");
 const tenant = loadTenant(process.env.VERA_TENANT_DIR);
-const trackers = new Map(
-  tenant.code.installations.map(({ id, credential }) => {
-    const file = resolveCredentialPath(clientsDir(), tenant, tenant.credentials[credential]);
-    return [id, createLinear({ token: () => readFileSync(file, "utf8").trim() })];
-  }),
-);
-const service = createCodeService({ stateDir, installations: tenant.code.installations, trackers, log });
+/** Reads a credential of the tenant from the copy this service was given, on each call. */
+const tokenOf = (credential) => {
+  const file = resolveCredentialPath(clientsDir(), tenant, tenant.credentials[credential]);
+  return () => readFileSync(file, "utf8").trim();
+};
+const trackers = new Map(tenant.code.installations.map(({ id, credential }) => [id, createLinear({ token: tokenOf(credential) })]));
+const githubs = new Map(tenant.code.projects.map(({ id, credential }) => [id, createGitHub({ token: tokenOf(credential) })]));
+const service = createCodeService({
+  stateDir,
+  installations: tenant.code.installations,
+  trackers,
+  projects: tenant.code.projects,
+  github: (project) => githubs.get(project.id),
+  questions: createGateBroker(),
+  strings: chatStrings(tenant.locale.default).code,
+  log,
+});
 let ticking = false;
 setInterval(async () => {
   if (ticking) return;

@@ -49,9 +49,9 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
      * A card was delegated. `delivery` names the event that said so: the same one again, however late, starts nothing. A card already in
      * hand stays as it is.
      *
-     * @param {{ installation: string, delivery: string, sessionId?: string, card: { id: string, priority: number, createdAt: string } }} event
+     * @param {{ installation: string, project?: string, delivery: string, sessionId?: string, card: { id: string, identifier?: string, priority: number, createdAt: string } }} event
      */
-    enqueue({ installation, delivery, sessionId, card: { id, priority, createdAt } }) {
+    enqueue({ installation, project, delivery, sessionId, card: { id, identifier, priority, createdAt } }) {
       const key = `${installation}:${id}`;
       return store.update((state) => {
         const known = state.cards[key];
@@ -61,7 +61,9 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
           known.sessionId = sessionId ?? known.sessionId;
           return { key, queued: false };
         }
-        state.cards[key] = { installation, id, priority, createdAt, sessionId, state: "queued", epoch: known?.epoch ?? 0, run: delivery, deliveries: [...(known?.deliveries ?? []), delivery] };
+        // One branch per card, the same for every run of it.
+        const branch = `vera/${(identifier ?? id).toLowerCase()}`;
+        state.cards[key] = { installation, project, id, identifier, branch, priority, createdAt, sessionId, state: "queued", epoch: known?.epoch ?? 0, run: delivery, deliveries: [...(known?.deliveries ?? []), delivery] };
         return { key, queued: true };
       });
     },
@@ -94,7 +96,7 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
           card.state = "claimed";
           card.epoch += 1;
           card.claim = { runner, until: now() + lease };
-          return { key, runner, installation, id, epoch: card.epoch, run: card.run, sessionId: card.sessionId, leaseMs: lease };
+          return { key, runner, installation, id, project: card.project, branch: card.branch, epoch: card.epoch, run: card.run, sessionId: card.sessionId, leaseMs: lease };
         });
         if (claim) return claim;
       }
@@ -119,6 +121,21 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
       store.update((state) => {
         const card = state.cards[claim.key];
         add(state, { ...write, key: `${claim.key}/${card.run}/${event}`, installation: card.installation, card: card.id, sessionId: card.sessionId }, now());
+      });
+      return true;
+    },
+
+    /** The card `claim` still holds, or null. */
+    holds: (claim) => claimed(store.state, claim),
+
+    /** The run's work passed its handoff: the claim ends and the card is the service's to deliver (`delivery.mjs`). */
+    handOff(claim, delivery) {
+      if (!claimed(store.state, claim)) return false;
+      store.update((state) => {
+        const card = state.cards[claim.key];
+        card.state = "delivering";
+        card.delivery = delivery;
+        delete card.claim;
       });
       return true;
     },

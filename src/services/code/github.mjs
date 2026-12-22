@@ -53,8 +53,45 @@ export function createGitHub({ token, fetch: send = fetch, url = GITHUB_URL }) {
     return data.data;
   }
 
+  const ref = async (repo, path) => {
+    const { status, data } = await call("GET", `/repos/${repo}/git/ref/${path}`, undefined, [404]);
+    return status === 404 ? null : data.object.sha;
+  };
+
   return {
-    call,
+    async pull(repo, number) {
+      const { data } = await call("GET", `/repos/${repo}/pulls/${number}`);
+      return { merged: data.merged, mergeSha: data.merge_commit_sha };
+    },
+
+    /** Merges the pull request only while its head is `sha`, the commit that was checked. */
+    async merge(repo, number, sha, method) {
+      const { data } = await call("PUT", `/repos/${repo}/pulls/${number}/merge`, { sha, merge_method: method });
+      return data.sha;
+    },
+
+    /** Puts `branch` at `sha`, fast-forward only; a branch that is not there is made. */
+    async setBranch(repo, branch, sha) {
+      const current = await ref(repo, `heads/${branch}`);
+      if (current === null) await call("POST", `/repos/${repo}/git/refs`, { ref: `refs/heads/${branch}`, sha });
+      else if (current !== sha) await call("PATCH", `/repos/${repo}/git/refs/heads/${branch}`, { sha, force: false });
+    },
+
+    async tag(repo, name, sha) {
+      const current = await ref(repo, `tags/${name}`);
+      if (current === null) await call("POST", `/repos/${repo}/git/refs`, { ref: `refs/tags/${name}`, sha });
+      else if (current !== sha) throw new GitHubError(422, `the tag ${name} is already on another commit`);
+    },
+
+    /** Whether `workflow` was dispatched on `branch` since `since` (ISO 8601). */
+    async dispatched(repo, workflow, branch, since) {
+      const { data } = await call("GET", `/repos/${repo}/actions/workflows/${workflow}/runs?event=workflow_dispatch&branch=${encodeURIComponent(branch)}&created=${encodeURIComponent(`>=${since}`)}&per_page=1`);
+      return data.total_count > 0;
+    },
+
+    async dispatch(repo, workflow, branch) {
+      await call("POST", `/repos/${repo}/actions/workflows/${workflow}/dispatches`, { ref: branch });
+    },
 
     /** The branch's commit and the open pull request from it to `base`, one from a fork never counted. */
     async facts(repo, branch, base) {
