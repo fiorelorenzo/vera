@@ -1,6 +1,6 @@
 const mongoose = require('mongoose');
 const { v4: uuidv4 } = require('uuid');
-const { Constants, actionDelimiter } = require('librechat-data-provider');
+const { Constants, SystemRoles, actionDelimiter } = require('librechat-data-provider');
 const { agentSchema } = require('@librechat/data-schemas');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 
@@ -619,6 +619,19 @@ describe('MCP Tool Authorization', () => {
     it('keeps it on an agent the owner creates, and drops it from a member’s', async () => {
       expect((await createAs('owner@example.com')).tools).toContain('generate_picture');
       expect((await createAs('member@example.com')).tools).not.toContain('generate_picture');
+    });
+
+    it('lets the head’s ADMIN, listed nowhere in the tenant file, create and edit a voice with it', async () => {
+      mockReq.user.role = SystemRoles.ADMIN;
+      const agent = await createAs('sync@example.net');
+      expect(agent.tools).toContain('generate_picture');
+
+      await Agent.updateOne({ id: agent.id }, { $set: { tools: ['web_search'] } });
+      mockReq.params.id = agent.id;
+      mockReq.body = { tools: ['web_search', 'generate_picture'] };
+      await updateAgentHandler(mockReq, mockRes);
+      const saved = await Agent.findOne({ id: agent.id }).lean();
+      expect(saved.tools).toEqual(['web_search', 'generate_picture']);
     });
 
     it('refuses a member who adds it to their own agent', async () => {

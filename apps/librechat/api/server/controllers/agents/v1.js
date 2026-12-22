@@ -78,6 +78,7 @@ const {
   hasActivePiiPatterns,
   openapiToFunction,
   removeNullishValues,
+  SystemRoles,
 } = require('librechat-data-provider');
 const {
   findPubliclyAccessibleResources,
@@ -114,9 +115,10 @@ const systemTools = {
 
 /**
  * TENANT-ONLY: the picture tool spends the installation's providers, so only a person who may change a voice's switch
- * (`settings.write`, the sync included) puts it on an agent. It is not in the tool cache, so the builder never lists it.
+ * (`settings.write`), or the head's ADMIN (the sync account, which under company sign-in the tenant file lists nowhere), puts it on
+ * an agent. It is not in the tool cache, so the builder never lists it.
  */
-const mayHoldPictures = (user) => can(user, 'settings.write');
+const mayHoldPictures = (user) => user?.role === SystemRoles.ADMIN || can(user, 'settings.write');
 
 const MAX_SEARCH_LEN = 100;
 const escapeRegex = (str = '') => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
