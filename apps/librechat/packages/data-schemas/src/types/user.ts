@@ -85,6 +85,8 @@ export interface IUser extends Document {
   personalization?: {
     memories?: boolean;
     statefulCodeEnvironment?: StatefulCodeEnvironment;
+    /** TENANT-ONLY: the person's model for work another voice hands to a voice. */
+    delegatedModels?: Array<{ voice: string; model: string }>;
   };
   favorites?: TUserFavorite[];
   /** Display order for the sidebar's Pinned section: favorite and pinned-chat

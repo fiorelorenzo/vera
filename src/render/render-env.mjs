@@ -12,6 +12,7 @@
 // Neither function shells out to docker, matching every other renderer here
 // (`render-librechat.mjs`): deciding to restart anything is the CLI's
 // call, not this module's.
+import { delegatedRuns } from "../providers/model-jobs.mjs";
 import { randomBytes } from "node:crypto";
 import { readFileSync, mkdirSync, writeFileSync, existsSync, chmodSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -160,8 +161,8 @@ function blockFlags(tenant) {
     face: tenant.features.face === true,
     // approval cards are composed only where a model writes them (`models.services.cards`, the loader's default included).
     cardComposer: serviceModelRef(tenant, "cards") !== undefined,
-    // Each delegated voice with no model of its own, and the faster one it runs on when work is handed to it.
-    delegatedModels: tenant.voices.some((voice) => voice.delegatedModel !== undefined),
+    // Each voice another one hands work to, and the model such a run takes.
+    delegatedModels: Object.keys(delegatedRuns(tenant)).length > 0,
     timezone: tenant.locale.timezone !== undefined,
     // The head loads deployment skills when there is any directory to load (the product's trees, the learned ones, or both).
     deploymentSkills: containerSkillDirs(tenant).length > 0,
@@ -218,8 +219,8 @@ const voiceAgentsValue = (tenant, agentIds) => {
   return `'${JSON.stringify(byAgent).replaceAll("'", "\\u0027")}'`;
 };
 
-/** `TENANT_DELEGATED_MODELS`: `{ "<voice id>": "<provider id>/<model id>" }`, what a delegated voice with no model of its own runs on when another voice hands it work (`providers/model-jobs.mjs`). */
-const delegatedModelsValue = (tenant) => `'${JSON.stringify(Object.fromEntries(tenant.voices.filter((voice) => voice.delegatedModel !== undefined).map((voice) => [voice.id, voice.delegatedModel]))).replaceAll("'", "\\u0027")}'`;
+/** `TENANT_DELEGATED_MODELS`: `{ "<voice id>": "<provider id>/<model id>" }`, what each delegated voice runs on when another voice hands it work (`providers/model-jobs.mjs`). */
+const delegatedModelsValue = (tenant) => `'${JSON.stringify(delegatedRuns(tenant)).replaceAll("'", "\\u0027")}'`;
 
 /** `TENANT_MODEL_CHOICES`: `modelChoices` as one JSON array in single quotes, quoted like `TENANT_MODEL_PROVIDERS`. */
 const modelChoicesValue = (tenant) => `'${JSON.stringify(modelChoices(tenant)).replaceAll("'", "\\u0027")}'`;

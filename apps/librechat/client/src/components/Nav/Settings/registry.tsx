@@ -61,6 +61,7 @@ import ProviderKeys from '../SettingsTabs/ProviderKeys';
 import { autoScrollAtom } from '~/store/autoScroll';
 import MyUsage from '../SettingsTabs/Account/MyUsage';
 import PlanAccounts from '../SettingsTabs/Account/PlanAccounts';
+import DelegatedModels from '../SettingsTabs/Account/DelegatedModels';
 import ClearSuggestions from '../SettingsTabs/Account/ClearSuggestions';
 import Avatar from '../SettingsTabs/Account/Avatar';
 import ConnectedAccounts from './ConnectedAccounts';
@@ -868,6 +869,15 @@ export const registry: SettingEntry[] = [
     ],
     show: (ctx) => ctx.planAccountsEnabled,
     Component: PlanAccounts,
+  },
+  {
+    id: 'chatModels',
+    tab: ACCOUNT,
+    section: 'chatModels',
+    labelKey: 'com_ui_chat_models_title',
+    keywords: ['model', 'voice', 'delegated'],
+    Component: DelegatedModels,
+    show: (ctx) => ctx.chatModelsEnabled,
   },
   // Account · Suggestions: the person deletes the quick prompts written for them and stops the job for them
   {
