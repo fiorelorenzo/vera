@@ -34,8 +34,14 @@ export type SidebarToggle = {
 export default function useSidebarToggle(): SidebarToggle {
   const setSidebarExpanded = useSetRecoilState(store.sidebarExpanded);
 
+  const setFold = useSetRecoilState(store.sidebarFold);
+
   const setSidebarOpen = useCallback(
     (next: boolean, afterSlide?: () => void) => {
+      /* Asking for a list a panel folded is a choice to have it beside the panel. */
+      if (next) {
+        setFold((fold) => (fold === 'folded' ? 'declined' : fold));
+      }
       const mode = kickDrawerAnimation(next, () => {
         startTransition(() => {
           setSidebarExpanded(next);
@@ -58,13 +64,13 @@ export default function useSidebarToggle(): SidebarToggle {
       }
       return mode;
     },
-    [setSidebarExpanded],
+    [setSidebarExpanded, setFold],
   );
 
   const toggleSidebar = useRecoilCallback(
     ({ snapshot }) =>
       () => {
-        const committed = snapshot.getLoadable(store.sidebarExpanded).valueMaybe() as
+        const committed = snapshot.getLoadable(store.sidebarShown).valueMaybe() as
           | boolean
           | undefined;
         setSidebarOpen(!(getPendingDrawerFlip() ?? committed ?? false));

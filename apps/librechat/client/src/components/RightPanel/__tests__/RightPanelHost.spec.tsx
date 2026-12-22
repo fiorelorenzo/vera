@@ -41,8 +41,10 @@ function Where() {
 function Panel() {
   const [panel, setPanel] = useRecoilState(store.rightPanel);
   const intent = useRecoilValue(store.rightPanelIntent);
+  const listOpen = useRecoilValue(store.sidebarShown);
   return (
     <>
+      <output data-testid="list">{listOpen ? 'open' : 'folded'}</output>
       <output data-testid="panel">{panel ?? 'none'}</output>
       <output data-testid="intent">{intent == null ? 'none' : 'set'}</output>
       <button onClick={() => setPanel('browser')}>open browser</button>
@@ -58,7 +60,17 @@ function Link({ to }: { to: string }) {
 
 function mount(
   entry = '/c/new',
-  { browser = true, extra = null }: { browser?: boolean; extra?: React.ReactNode } = {},
+  {
+    browser = true,
+    extra = null,
+    subagent,
+    onCloseSubagent,
+  }: {
+    browser?: boolean;
+    extra?: React.ReactNode;
+    subagent?: React.ReactNode;
+    onCloseSubagent?: () => void;
+  } = {},
 ) {
   return render(
     <RecoilRoot>
@@ -68,7 +80,7 @@ function mount(
             <Panel />
             <Where />
             {extra}
-            <RightPanelHost />
+            <RightPanelHost subagent={subagent} onCloseSubagent={onCloseSubagent} />
           </BrowserLiveContext.Provider>
         </RightPanelProvider>
       </MemoryRouter>
@@ -215,10 +227,8 @@ describe('the resize handle and the width kept', () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1100 });
     localStorage.setItem(widthKey('browser'), '700');
     const handle = await openWith('open browser');
-    // 1100 - 560 = 540: the stored 700 is held to what fits, and arrows cannot go past it.
-    const column = screen.queryByTestId('right-panel-column');
-    const drawer = screen.queryByTestId('right-panel-drawer');
-    expect(column != null || drawer != null).toBe(true);
+    // 1100 - 360 = 740, past the panel's own 720: the stored 700 is held to what fits, and arrows cannot go past it.
+    expect(screen.getByTestId('right-panel-column')).toBeTruthy();
     for (let i = 0; i < 10; i += 1) {
       fireEvent.keyDown(handle, { key: 'ArrowLeft' });
     }
@@ -251,14 +261,44 @@ describe('how it sits', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('is a drawer over the chat where the row is too narrow for a column', async () => {
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 900 });
+  it('stays a column on a narrow desktop, folding the open conversation list to make room', async () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 600 });
     mount();
     fireEvent.click(screen.getByText('open browser'));
-    const drawer = await screen.findByTestId('right-panel-drawer');
-    expect(slot()).toBeNull();
-    expect(screen.getByRole('dialog', { name: 'Browser' })).toBe(drawer);
-    expect(screen.getByRole('separator')).toBeTruthy();
+    await screen.findByTestId('browser-body');
+    expect(slot()).not.toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByTestId('list').textContent).toBe('folded');
+    fireEvent.click(screen.getByRole('button', { name: 'Close the browser panel' }));
+    await waitFor(() => expect(screen.getByTestId('list').textContent).toBe('open'));
+  });
+
+  it('never writes the folded list to the saved preference, and opens it again when the page is left', async () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 600 });
+    localStorage.setItem('unifiedSidebarExpanded', 'true');
+    const view = mount();
+    fireEvent.click(screen.getByText('open browser'));
+    await screen.findByTestId('browser-body');
+    expect(screen.getByTestId('list').textContent).toBe('folded');
+    expect(localStorage.getItem('unifiedSidebarExpanded')).toBe('true');
+    view.unmount();
+    expect(localStorage.getItem('unifiedSidebarExpanded')).toBe('true');
+  });
+
+  it('shows the list as the person left it after a reload with no panel open', () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 600 });
+    localStorage.setItem('unifiedSidebarExpanded', 'true');
+    mount();
+    expect(screen.getByTestId('list').textContent).toBe('open');
+  });
+
+  it('holds a subagent thread in the same slot, and opening the browser closes it', async () => {
+    const onCloseSubagent = jest.fn();
+    mount('/c/new', { subagent: <div data-testid="thread" />, onCloseSubagent });
+    expect(await screen.findByTestId('thread')).toBeTruthy();
+    expect(slot()?.getAttribute('data-panel')).toBe('subagent');
+    fireEvent.click(screen.getByText('open browser'));
+    expect(onCloseSubagent).toHaveBeenCalled();
   });
 
   it('is a bottom sheet with a grab handle on a phone, and the grab handle drags it closed', async () => {
@@ -320,12 +360,12 @@ describe('how it sits', () => {
     await waitFor(() => expect(screen.getByTestId('panel').textContent).toBe('none'));
   });
 
-  it('does not remember a browser column open into a window that cannot hold it', async () => {
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 900 });
+  it('does not raise a remembered browser column as a sheet on a phone', async () => {
+    mockPhone = true;
     localStorage.setItem('browserPanelExpanded', 'true');
     mount();
     await waitFor(() => expect(screen.getByTestId('panel').textContent).toBe('none'));
-    expect(screen.queryByTestId('right-panel-drawer')).toBeNull();
+    expect(screen.queryByTestId('right-panel-sheet')).toBeNull();
   });
 
   it('remembers a browser column open where a column fits, and closed otherwise', async () => {
@@ -378,14 +418,6 @@ describe('deep links', () => {
     mount('/c/new?browser=personal', { browser: false });
     await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/c/new'));
     expect(slot()).toBeNull();
-  });
-
-  it('a link wins over a browser column remembered open that does not fit', async () => {
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 900 });
-    localStorage.setItem('browserPanelExpanded', 'true');
-    mount('/c/new?browser=personal');
-    await screen.findByTestId('right-panel-drawer');
-    expect(screen.getByTestId('panel').textContent).toBe('browser');
   });
 });
 

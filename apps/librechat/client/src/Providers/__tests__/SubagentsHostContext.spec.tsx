@@ -9,8 +9,6 @@ const mockUseSubagentThreadQuery = jest.fn();
 const mockForkMutate = jest.fn();
 const mockNavigate = jest.fn();
 const mockNavigateToConvo = jest.fn();
-const mockMediaQuery = jest.fn();
-let mockRemScale = 1;
 
 jest.mock('~/data-provider', () => ({
   ...jest.requireActual('~/data-provider'),
@@ -39,15 +37,8 @@ jest.mock('~/hooks/Conversations/useNavigateToConvo', () => ({
   default: () => ({ navigateToConvo: mockNavigateToConvo }),
 }));
 
-jest.mock('@librechat/client', () => ({
-  ...jest.requireActual('@librechat/client'),
-  useRemScale: () => mockRemScale,
-  useMediaQuery: (query: string) => mockMediaQuery(query),
-}));
-
 beforeEach(() => {
   jest.clearAllMocks();
-  mockRemScale = 1;
 });
 
 describe('appSubagentsHost reads', () => {
@@ -128,26 +119,5 @@ describe('appSubagentsHost writes and navigation', () => {
     const { result } = renderHook(() => appSubagentsHost.useNavigation());
     result.current.openConversation(conversation);
     expect(mockNavigateToConvo).toHaveBeenCalledWith(conversation);
-  });
-});
-
-describe('appSubagentsHost layout', () => {
-  /** The panel turns into a modal sheet at the artifacts breakpoint, measured in the units
-   *  the layout uses: 868 px at the default rem scale, wider when the reader scales text up. */
-  it.each([
-    [1, '(max-width: 868px)'],
-    [1.25, '(max-width: 1085px)'],
-  ])('measures the sheet breakpoint at rem scale %s', (scale, query) => {
-    mockRemScale = scale;
-    mockMediaQuery.mockReturnValue(true);
-    const { result } = renderHook(() => appSubagentsHost.useSheetLayout());
-    expect(mockMediaQuery).toHaveBeenCalledWith(query);
-    expect(result.current).toBe(true);
-  });
-
-  it('is a side region when the viewport is wider than the sheet breakpoint', () => {
-    mockMediaQuery.mockReturnValue(false);
-    const { result } = renderHook(() => appSubagentsHost.useSheetLayout());
-    expect(result.current).toBe(false);
   });
 });
