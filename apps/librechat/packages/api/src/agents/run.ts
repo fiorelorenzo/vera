@@ -6,6 +6,7 @@ import {
   hasActivePiiPatterns,
   KnownEndpoints,
   EModelEndpoint,
+  Tools,
   ReasoningEffort,
   MAX_SUBAGENT_DEPTH,
   MAX_SUBAGENT_RUN_CONFIGS,
@@ -136,8 +137,13 @@ import { getDirectDispatcher, getProxyDispatcher } from '~/utils/proxy';
 import { getAzureCredentials, constructAzureURL } from '~/utils/azure';
 import { buildEffectiveToolApprovalPolicy } from '~/agents/hitl/allow';
 import { prepareQueuedCodeFileContext } from '~/files/code/queued';
-import { createDiscoveryRestore } from '~/agents/discoveryRestore'; // TENANT-ONLY
+import {
+  keepDiscoveredTools,
+  createDiscoveryRestore,
+  toolsNamedByLoadedSkills,
+} from '~/agents/discoveryRestore'; // TENANT-ONLY
 import type { SubagentTools } from '~/agents/discoveryRestore'; // TENANT-ONLY
+import { TURN_TIME_NOTE } from '~/agents/currentDateTime'; // TENANT-ONLY
 import { describeDeferredTools } from '~/agents/deferredToolRoster'; // TENANT-ONLY
 import type { ModelCallTimingCallback, TurnTimer } from '~/agents/turnTiming'; // TENANT-ONLY
 import { getBuiltInBaseURL } from '~/endpoints/openai/initialize';
@@ -159,7 +165,6 @@ import { buildHITLRunWiring } from '~/agents/hitl/runtime';
 import { buildLangfuseConfig } from '~/langfuse/config';
 import { getCustomEndpointConfig } from '~/app/config';
 import { applyTestRunHook } from '~/agents/testHook';
-import { frameDynamicInstructions } from './tail';
 import { isUserProvided } from '~/utils/common';
 
 /** Expected shape of JSON tool search results */
@@ -389,6 +394,33 @@ export function overrideDeferLoadingForDiscoveredTools(
 }
 
 /**
+ * TENANT-ONLY: a self-spawned child runs on its parent's inputs, but its task carries no stamp, so its instructions say the time
+ * where the parent's say how to read the stamps.
+ */
+function dateSelfChild(parent: AgentInputs, turnTime = ''): void {
+  const self = parent.subagentConfigs?.find(
+    (config): config is SubagentConfig => 'self' in config && config.self === true,
+  );
+  if (self == null) {
+    return;
+  }
+  const inputs = self.agentInputs ?? parent;
+  self.agentInputs = {
+    ...inputs,
+    instructions: inputs.instructions?.replace(TURN_TIME_NOTE, turnTime),
+    additional_instructions: inputs.additional_instructions?.replace(TURN_TIME_NOTE, turnTime),
+  };
+}
+
+/** TENANT-ONLY: the definitions that load at once first, then the deferred ones, each group in its own order. */
+function deferredDefinitionsLast(definitions: LCTool[]): LCTool[] {
+  return [
+    ...definitions.filter((definition) => definition.defer_loading !== true),
+    ...definitions.filter((definition) => definition.defer_loading === true),
+  ];
+}
+
+/**
  * Clones an agent's registry and definitions for a subagent child so later
  * parent-graph builds cannot mutate what the child holds. A definition that is
  * the same object as its parent registry entry (every deferred tool) becomes the
@@ -540,6 +572,8 @@ type RunAgent = Omit<Agent, 'tools'> & {
    * is actually registered.
    */
   codeEnvAvailable?: boolean;
+  /** TENANT-ONLY: the line `initializeAgent` wrote with the turn's date and time. */
+  turnTimeInstruction?: string;
   /**
    * Per-agent stateful-session gate set by `initializeAgent`: the admin
    * `stateful_code_sessions` capability AND the agent's builder opt-in AND
@@ -2376,6 +2410,7 @@ export async function createRun({
   sdkResumeState,
   streaming = true,
   streamUsage = true,
+  turnsCarryTime = false,
 }: {
   agents: RunAgent[];
   signal: AbortSignal;
@@ -2424,6 +2459,8 @@ export async function createRun({
   subagentTools?: SubagentTools;
   /** TENANT-ONLY: the definition ids the paused run's subagents resume under. */
   subagentDefinitions?: SubagentDefinitions;
+  /** TENANT-ONLY: the person's messages start with the time they were sent, so the top-level system prompt carries no clock. */
+  turnsCarryTime?: boolean;
   summarizationConfig?: SummarizationConfig;
   /**
    * Manual compaction: the primary agent summarizes the history outright and
@@ -2598,6 +2635,12 @@ export async function createRun({
       for (const name of extractDiscoveredToolsFromHistory(messages)) {
         discoveredTools.add(name);
       }
+      /** TENANT-ONLY: and what the skills loaded then named, so the tool list is the same as when they were loaded. */
+      for (const agent of agents) {
+        for (const name of toolsNamedByLoadedSkills(messages, agent.toolRegistry)) {
+          discoveredTools.add(name);
+        }
+      }
     }
     // Resume path: replay names captured at pause, since `messages` is empty (the
     // paused run's tool_search results live only in the checkpoint, not here).
@@ -2734,7 +2777,11 @@ export async function createRun({
         .trim();
 
     const toolInstructions = joinInstructionMap(agent.toolContextMap);
-    const dynamicToolInstructions = joinInstructionMap(agent.dynamicToolContextMap);
+    /** TENANT-ONLY: the built-in web search's context is the turn's date and time alone, which the person's message carries. */
+    const { [Tools.web_search]: _searchClock, ...clockless } = agent.dynamicToolContextMap ?? {};
+    const dynamicToolInstructions = joinInstructionMap(
+      turnsCarryTime && !isSubagent ? clockless : agent.dynamicToolContextMap,
+    );
 
     /**
      * TENANT-ONLY: the names of the tools behind `tool_search` (`deferredToolRoster.ts`), read before a later turn marks anything
@@ -2750,6 +2797,9 @@ export async function createRun({
     let additionalInstructions = [dynamicToolInstructions, agent.additional_instructions ?? '']
       .join('\n')
       .trim();
+    /** TENANT-ONLY: a subagent's task carries no stamp, so it is told the time in its instructions, which hold for its whole run. */
+    const turnTime = turnsCarryTime && !isSubagent ? TURN_TIME_NOTE : agent.turnTimeInstruction;
+    additionalInstructions = [additionalInstructions, turnTime].filter(Boolean).join('\n\n');
     if (isSubagent && agent.alwaysApplySkillPrimes?.length) {
       const skillInstructions = agent.alwaysApplySkillPrimes
         .map((prime) => `# Always-apply skill: ${prime.name}\n${prime.body}`)
@@ -2784,10 +2834,17 @@ export async function createRun({
      * has to gate the whole block (clearing fields post-return can't
      * undo registry writes).
      */
-    let toolDefinitions = agent.toolDefinitions ?? [];
+    /** TENANT-ONLY: deferred definitions last, so a tool loaded mid-run joins the tool list after the ones already cached. */
+    let toolDefinitions = deferredDefinitionsLast(agent.toolDefinitions ?? []);
     let toolRegistry = agent.toolRegistry;
     if (!isSubagent && discoveredTools.size > 0 && agent.toolRegistry) {
-      overrideDeferLoadingForDiscoveredTools(agent.toolRegistry, discoveredTools);
+      /**
+       * TENANT-ONLY: the SDK binds a discovered tool behind the tool list's cache breakpoint and `keepDiscoveredTools` keeps it
+       * discovered, so it stays deferred. Another runtime reads only `defer_loading`.
+       */
+      if (registration != null) {
+        overrideDeferLoadingForDiscoveredTools(agent.toolRegistry, discoveredTools);
+      }
 
       /** Add discovered tools' definitions so the LLM can see their schemas */
       const existingToolNames = new Set(toolDefinitions.map((d) => d.name));
@@ -2886,6 +2943,15 @@ export async function createRun({
     }
 
     const reasoningKey = getReasoningKey(provider, llmConfig, agent.endpoint, agent.reasoningKey);
+    /**
+     * TENANT-ONLY: with prompt caching the SDK sends `additional_instructions` as a message before the newest one, and the
+     * subscription proxy moves the system prompt after the first messages, so the start of every request changed (LOR-1617).
+     * Nothing in them changes from one turn to the next any more, so they are part of the system prompt.
+     */
+    const cachedPrompt =
+      'promptCache' in llmConfig &&
+      llmConfig.promptCache === true &&
+      (provider === Providers.ANTHROPIC || provider === Providers.OPENROUTER);
     const agentInput: AgentInputs = {
       provider,
       endpoint: agent.endpoint ?? provider,
@@ -2894,13 +2960,10 @@ export async function createRun({
       agentId: agent.id,
       tools,
       clientOptions: llmConfig,
-      instructions: systemContent,
-      additional_instructions:
-        frameDynamicInstructions({
-          instructions: additionalInstructions,
-          provider,
-          promptCache: 'promptCache' in llmConfig && llmConfig.promptCache === true,
-        }) || undefined,
+      instructions: cachedPrompt
+        ? [systemContent, additionalInstructions].filter(Boolean).join('\n\n')
+        : systemContent,
+      additional_instructions: cachedPrompt ? undefined : additionalInstructions || undefined,
       name: agent.name ?? undefined,
       toolRegistry,
       maxContextTokens: effectiveMaxContextTokens,
@@ -2995,6 +3058,9 @@ export async function createRun({
       agentInput.subagentConfigs = subagentConfigs;
       /** Seed the SDK countdown that bounds nested delegation across isolated child graphs. */
       agentInput.maxSubagentDepth = MAX_SUBAGENT_DEPTH;
+      if (turnsCarryTime) {
+        dateSelfChild(agentInput, agent.turnTimeInstruction);
+      }
     }
     if (activeSubagentTasks != null) {
       agentInput.toolDefinitions = registerBackgroundTaskTool({
@@ -3486,7 +3552,9 @@ export async function createRun({
   if (runCheckpointer != null) {
     runCheckpointers.set(run, runCheckpointer);
   }
+  keepDiscoveredTools(run.Graph, [...discoveredTools]); // TENANT-ONLY
   if (discoveryRestore != null) {
+    discoveryRestore.attach(run.Graph);
     runSkillLoadedTools.set(run, discoveryRestore.loadedByTopLevelSkills);
     runSubagentTools.set(run, discoveryRestore.loadedBySubagents);
   }

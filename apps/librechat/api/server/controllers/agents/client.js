@@ -151,6 +151,7 @@ const {
   createMultiAgentMapper,
   filterMalformedContentParts,
   countFormattedMessageTokens,
+  stampTurnTimes,
   prependFileContext,
   prependQuotes,
   applyAttachmentOnlyText,
@@ -2962,6 +2963,18 @@ class AgentClient extends BaseClient {
       this.injectedYouTubeVideo = hasYouTubeVideoParts(latestFormatted.content);
     }
 
+    /** TENANT-ONLY: each of the person's messages starts with the time it was sent, in the model's copy alone. */
+    for (const [index, line] of stampTurnTimes({
+      rows: orderedMessages,
+      messages: formattedMessages,
+      runAt: this.options.req.turnStartedAt,
+      requestTimezone: this.options.req.body?.timezone,
+    })) {
+      const lineTokens = countFormattedMessageTokens({ role: 'user', content: line }, encoding);
+      indexTokenCountMap[index] = (indexTokenCountMap[index] ?? 0) + lineTokens;
+      promptTokenTotal += lineTokens;
+    }
+
     payload = formattedMessages;
     this.modelBoundSteerFileIdsBySourceMessageId = new Map();
     /** Persisted steer parts of past turns replay with their attachments and
@@ -5320,6 +5333,7 @@ class AgentClient extends BaseClient {
           // opts into the tool-approval wiring. Non-resumable callers (OpenAI-compat, Responses)
           // leave this off so an approval-gated tool can't pause where there's no resume path.
           hitlCapable: true,
+          turnsCarryTime: true, // TENANT-ONLY: `stampTurnTimes` in `buildMessages`
           toolApprovalStorage: db,
           resolvedToolApprovalHooks,
           toolApprovalAllows: resolveRunToolApprovalAllows(
@@ -6151,6 +6165,7 @@ class AgentClient extends BaseClient {
         // The resumed run can pause AGAIN (another tool, a follow-up question), and this
         // controller owns that lifecycle, so it must keep the HITL wiring on the rebuilt run.
         hitlCapable: true,
+        turnsCarryTime: true, // TENANT-ONLY: the checkpointed messages carry their stamps
         toolApprovalStorage: db,
         reviewedToolApprovals,
         resolvedToolApprovalHooks,
