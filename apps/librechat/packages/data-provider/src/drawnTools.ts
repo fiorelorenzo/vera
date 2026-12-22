@@ -16,6 +16,9 @@ export const RESULT_CARD_TOOLS = {
   stripeList: /^(stripe_api_read|stripe_api_search)_mcp_stripe(-.+)?$/,
 } as const;
 
+/** The longest result a card reads; a longer one draws nothing, so it is not worth sending whole. */
+export const MAX_CARD_OUTPUT_CHARS = 1_000_000;
+
 export type ResultCardKind = keyof typeof RESULT_CARD_TOOLS;
 
 export function resultCardKind(name: unknown): ResultCardKind | null {

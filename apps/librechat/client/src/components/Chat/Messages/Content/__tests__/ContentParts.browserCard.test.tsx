@@ -377,3 +377,28 @@ describe('ContentParts: one browser card per profile per message', () => {
     });
   });
 });
+
+/**
+ * A subagent's panel draws its stored transcript with this renderer (`register.tsx`), once it has fetched the whole call
+ * (`panel.spec.tsx`): a reopened chat's cards inside it are these.
+ */
+it('draws the issue card and the browser card of a stored transcript', () => {
+  const issues = JSON.stringify({
+    issues: [{ identifier: 'DEM-1', title: 'Say which language wins', status: 'Todo' }],
+  });
+  render(
+    <Providers>
+      <ContentParts
+        content={[call('l', 'list_issues_mcp_linear-example', issues), browser('b', 'ok')]}
+        messageId="child-message"
+        conversationId="child-conversation"
+        isCreatedByUser={false}
+        isLast={true}
+        isLatestMessage={false}
+        isSubmitting={false}
+      />
+    </Providers>,
+  );
+  expect(screen.getByTestId('linear-card')).toHaveTextContent('Say which language wins');
+  expect(screen.getByTestId('browser-card')).toHaveAttribute('data-server', 'browser');
+});

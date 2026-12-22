@@ -5,8 +5,10 @@
  * has passed a scheme and host allowlist.
  */
 
+import { MAX_CARD_OUTPUT_CHARS } from 'librechat-data-provider';
+
 /** A result larger than this is not parsed at all (the raw output block still shows it). */
-export const MAX_OUTPUT_CHARS = 1_000_000;
+export const MAX_OUTPUT_CHARS = MAX_CARD_OUTPUT_CHARS;
 /** Rows drawn per card; the rest are counted, never drawn. */
 export const MAX_ROWS = 25;
 

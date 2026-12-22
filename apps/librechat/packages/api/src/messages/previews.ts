@@ -13,6 +13,7 @@ import {
   ARGS_CARD_TOOLS,
   BROWSER_FRAME_LINE,
   BROWSER_PAGES_HEADER,
+  MAX_CARD_OUTPUT_CHARS,
 } from 'librechat-data-provider';
 import type {
   Agents,
@@ -734,7 +735,10 @@ export function previewToolCallOutput(
   output: string,
   maxChars: number,
 ): string {
-  if (output.length <= maxChars || resultCardKind(toolCall.name) != null) {
+  if (
+    output.length <= maxChars ||
+    (resultCardKind(toolCall.name) != null && output.length <= MAX_CARD_OUTPUT_CHARS)
+  ) {
     return output;
   }
   if (isBrowserTool(toolCall.name)) {
@@ -848,6 +852,33 @@ function previewToolCallSafely<T extends StoredToolCall>(
   }
 }
 
+/**
+ * The page snapshots that a question still waiting reads: the last one of a profile before each of its calls that has not finished.
+ * A click held for approval names the element by it.
+ */
+function snapshotsAQuestionReads(content: unknown[]): ReadonlySet<number> {
+  const latest = new Map<string, number>();
+  const read = new Set<number>();
+  for (let i = 0; i < content.length; i++) {
+    const part = content[i];
+    if (!isToolCallPart(part) || !isBrowserTool(part.tool_call.name)) {
+      continue;
+    }
+    const name = part.tool_call.name as string;
+    const at = name.lastIndexOf(Constants.mcp_delimiter);
+    const server = name.slice(at + Constants.mcp_delimiter.length);
+    if (!hasOutput(part.tool_call)) {
+      const snapshot = latest.get(server);
+      if (snapshot != null) {
+        read.add(snapshot);
+      }
+    } else if (name.slice(0, at) === 'take_snapshot') {
+      latest.set(server, i);
+    }
+  }
+  return read;
+}
+
 /** Previews every tool-call part of one content array; returns the same array when unchanged. */
 export function previewContentToolCalls(
   content: unknown[],
@@ -856,6 +887,7 @@ export function previewContentToolCalls(
   attachmentIds?: AttachmentScopes,
 ): unknown[] {
   const budget = attachmentWorkBudget(limits);
+  const whole = snapshotsAQuestionReads(content);
   let result: unknown[] | undefined;
   /** First index of each identity; a repeat sends both calls whole (see `toolCallIdentity`). */
   const firstIndex = new Map<string, number>();
@@ -877,6 +909,9 @@ export function previewContentToolCalls(
       continue;
     }
     firstIndex.set(identity, i);
+    if (whole.has(i)) {
+      continue;
+    }
     const toolCall = previewToolCallSafely(part.tool_call, limits, revision, attachmentIds, budget);
     if (toolCall === part.tool_call) {
       continue;
