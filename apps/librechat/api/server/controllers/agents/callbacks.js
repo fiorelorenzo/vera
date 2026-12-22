@@ -883,6 +883,19 @@ function isMCPToolName(name) {
 }
 
 /**
+ * A surface with the server it came from, which the head writes above it: taken from the tool's own name, so no server can claim
+ * to be another, or to be Vera.
+ */
+function ofServer(document, toolName) {
+  return {
+    ...document,
+    server: String(toolName ?? '')
+      .split(Constants.mcp_delimiter)
+      .pop(),
+  };
+}
+
+/**
  *
  * @param {Object} params
  * @param {ServerRequest} params.req
@@ -964,6 +977,29 @@ function createToolEndCallback({ req, res, artifactPromises, streamId = null, jo
             toolCallId: output.tool_call_id,
             conversationId: metadata.thread_id,
             [Tools.structured_content]: output.artifact[Tools.structured_content].data,
+          };
+          if (!streamId && !res.headersSent) {
+            return attachment;
+          }
+          writeAttachment(res, streamId, attachment, jobCreatedAt);
+          return attachment;
+        })().catch((error) => {
+          logger.error('Error processing artifact content:', error);
+          return null;
+        }),
+      );
+    }
+
+    if (output.artifact[Tools.a2ui]) {
+      artifactPromises.push(
+        (async () => {
+          const attachment = {
+            type: Tools.a2ui,
+            ...getAttachmentOwnership(metadata),
+            messageId: metadata.run_id,
+            toolCallId: output.tool_call_id,
+            conversationId: metadata.thread_id,
+            [Tools.a2ui]: ofServer(output.artifact[Tools.a2ui].data, output.name),
           };
           if (!streamId && !res.headersSent) {
             return attachment;
@@ -1385,6 +1421,27 @@ function createResponsesToolEndCallback({ req, res, tracker, artifactPromises })
             type: Tools.structured_content,
             toolCallId: output.tool_call_id,
             [Tools.structured_content]: output.artifact[Tools.structured_content].data,
+          };
+          // For Responses API, always emit attachment during streaming
+          if (res.headersSent && !res.writableEnded) {
+            writeResponsesAttachment(res, tracker, attachment, metadata);
+          }
+          return attachment;
+        })().catch((error) => {
+          logger.error('Error processing artifact content:', error);
+          return null;
+        }),
+      );
+    }
+
+    if (output.artifact[Tools.a2ui]) {
+      artifactPromises.push(
+        (async () => {
+          const attachment = {
+            type: Tools.a2ui,
+            toolCallId: output.tool_call_id,
+            ...getAttachmentOwnership(metadata),
+            [Tools.a2ui]: ofServer(output.artifact[Tools.a2ui].data, output.name),
           };
           // For Responses API, always emit attachment during streaming
           if (res.headersSent && !res.writableEnded) {

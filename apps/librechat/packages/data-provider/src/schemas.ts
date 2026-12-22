@@ -4,6 +4,7 @@ import type { AgentSubagentGraph } from './types/agents';
 import type { SearchResultData } from './types/web';
 import type { FunctionTool } from './types/tools';
 import type { TFile } from './types/files';
+import type { SurfaceDocument } from './a2ui/document';
 import {
   CODE_ENVIRONMENT_MODES,
   CODE_WORKSPACE_ID_PATTERN,
@@ -1136,6 +1137,7 @@ export type TAttachmentMetadata = {
   [Tools.memory]?: MemoryArtifact;
   [Tools.ui_resources]?: UIResource[];
   [Tools.structured_content]?: Record<string, unknown>;
+  [Tools.a2ui]?: SurfaceDocument;
   [Tools.web_search]?: SearchResultData;
   [Tools.file_search]?: SearchResultData;
 };

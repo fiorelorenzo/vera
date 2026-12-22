@@ -606,6 +606,7 @@
   "com_ui_surface_choose": "Choose",
   "com_ui_surface_from": "from: {{0}}",
   "com_ui_surface_open": "Open",
+  "com_ui_surface_origin": "From {{0}}",
   "com_ui_surface_picture": "Picture",
   "com_ui_surface_show_picture": "Show the picture from {{0}}",
   "com_ui_surface_table": "Table",

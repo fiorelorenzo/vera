@@ -158,7 +158,7 @@ export default function SurfaceImage({
   alt: string;
   className?: string;
 }): ReactNode {
-  const { conversationId, data, surface } = useSurface();
+  const { conversationId, data, surface, pictures } = useSurface();
   const localize = useLocalize();
   const url = resolveText(source, data, scope);
   const name = alt || localize('com_ui_surface_picture');
@@ -177,12 +177,16 @@ export default function SurfaceImage({
   if (!url.startsWith('https://')) {
     return null;
   }
+  const bound = referencedCall(source, scope, surface.refs);
+  if (bound == null && pictures?.pending === true) {
+    return loading(className);
+  }
   return (
     <Remote
       key={url}
       conversationId={conversationId}
       url={url}
-      call={referencedCall(source, scope, surface.refs)}
+      call={bound ?? pictures?.call}
       alt={name}
       className={className}
     />
