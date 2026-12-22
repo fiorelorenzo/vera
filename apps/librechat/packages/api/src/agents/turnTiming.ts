@@ -1,0 +1,80 @@
+/**
+ * TENANT-ONLY (LOR-1622): when each model call of an answer was sent, when its first token came and when it ended, and how long the
+ * run waited on the person. Numbers only, kept in the answer's `metadata.timing`, so a past turn splits into model, tools and waiting
+ * without the proxy's log: the model is the time the calls cover, waiting is `waits`, and the tools are the rest of the turn.
+ */
+import type { Agents } from 'librechat-data-provider';
+
+/** The handler a model client carries; `awaitHandlers` keeps each time taken as the event happens, not from a queue. */
+export interface ModelCallTimingCallback {
+  name: string;
+  awaitHandlers: true;
+  handleChatModelStart: (llm: unknown, messages: unknown, runId: string) => void;
+  handleLLMNewToken: (token: unknown, indices: unknown, runId: string) => void;
+  handleLLMEnd: (output: unknown, runId: string) => void;
+  handleLLMError: (error: unknown, runId: string) => void;
+}
+
+export interface TurnTimer {
+  /** For the model client of the voice that answers, or of a subagent. */
+  callback: (subagent: boolean) => ModelCallTimingCallback;
+  /** What was recorded so far, or nothing when no model was called and nothing was waited for. */
+  snapshot: () => Agents.TurnTiming | undefined;
+}
+
+/**
+ * @param startedAt - When the turn was sent.
+ * @param paused - What the run recorded before it paused to ask, and when it asked: resuming it closes that wait.
+ */
+export function createTurnTimer({
+  startedAt,
+  paused,
+}: {
+  startedAt: number;
+  paused?: { timing?: Agents.TurnTiming; askedAt: number };
+}): TurnTimer {
+  const earlier = paused?.timing;
+  const timing: Agents.TurnTiming = {
+    startedAt: earlier?.startedAt ?? startedAt,
+    calls: [...(earlier?.calls ?? [])],
+    waits: [...(earlier?.waits ?? [])],
+  };
+  if (paused != null) {
+    timing.waits.push({ askedAt: paused.askedAt, answeredAt: Date.now() });
+  }
+  const open = new Map<string, Agents.ModelCallTiming>();
+  const end = (runId: string): void => {
+    const call = open.get(runId);
+    if (call != null) {
+      call.endedAt = Date.now();
+      open.delete(runId);
+    }
+  };
+
+  return {
+    callback: (subagent) => ({
+      name: subagent ? 'vera-turn-timing-subagent' : 'vera-turn-timing',
+      awaitHandlers: true,
+      handleChatModelStart: (_llm, _messages, runId) => {
+        const call: Agents.ModelCallTiming = {
+          sentAt: Date.now(),
+          ...(subagent && { subagent: true }),
+        };
+        open.set(runId, call);
+        timing.calls.push(call);
+      },
+      handleLLMNewToken: (_token, _indices, runId) => {
+        const call = open.get(runId);
+        if (call != null) {
+          call.firstTokenAt ??= Date.now();
+        }
+      },
+      handleLLMEnd: (_output, runId) => end(runId),
+      handleLLMError: (_error, runId) => end(runId),
+    }),
+    snapshot: () =>
+      timing.calls.length === 0 && timing.waits.length === 0
+        ? undefined
+        : { ...timing, calls: [...timing.calls], waits: [...timing.waits] },
+  };
+}

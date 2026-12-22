@@ -139,6 +139,7 @@ import { prepareQueuedCodeFileContext } from '~/files/code/queued';
 import { createDiscoveryRestore } from '~/agents/discoveryRestore'; // TENANT-ONLY
 import type { SubagentTools } from '~/agents/discoveryRestore'; // TENANT-ONLY
 import { describeDeferredTools } from '~/agents/deferredToolRoster'; // TENANT-ONLY
+import type { ModelCallTimingCallback, TurnTimer } from '~/agents/turnTiming'; // TENANT-ONLY
 import { getBuiltInBaseURL } from '~/endpoints/openai/initialize';
 import { getProviderConfig } from '~/endpoints/config/providers';
 import { createSafeUser, createSafeAgent } from '~/utils/env';
@@ -1750,7 +1751,10 @@ type CallbackClientOptions = {
   fallbacks?: FallbackConfig[];
 };
 
-type RunModelCallback = ModelBoundChatModelCallback | ModelErrorTrackerCallback;
+type RunModelCallback =
+  | ModelBoundChatModelCallback
+  | ModelErrorTrackerCallback
+  | ModelCallTimingCallback; // TENANT-ONLY
 
 /**
  * Installs run-stable callbacks on the model client itself. Subagent child
@@ -2345,6 +2349,7 @@ export async function createRun({
   compactionSemanticIndex,
   initialSummary,
   modelCallbacks,
+  turnTimer,
   clientToolNames,
   calibrationRatio,
   fadingTier,
@@ -2432,6 +2437,8 @@ export async function createRun({
   initialSummary?: { text: string; tokenCount: number };
   /** Model callbacks inherited by root, summary, fallback, and subagent clients. */
   modelCallbacks?: readonly RunModelCallback[];
+  /** TENANT-ONLY: records when each model call is sent, answers and ends (`turnTiming.ts`). */
+  turnTimer?: TurnTimer;
   /** Caller-executed tools must never run eagerly before handoff is decided. */
   clientToolNames?: ReadonlySet<string>;
   /** Calibration ratio from previous run's contextMeta, seeds the pruner EMA */
@@ -2676,6 +2683,11 @@ export async function createRun({
       agent: safePrimaryAgent,
     });
 
+    /** TENANT-ONLY: each model client also says whose call it timed. */
+    const agentCallbacks: readonly RunModelCallback[] | undefined =
+      turnTimer == null
+        ? modelCallbacks
+        : [...(modelCallbacks ?? []), turnTimer.callback(isSubagent)];
     const modelParameters = normalizeAgentModelParameters(agent.model_parameters);
     const shapedSummarization = shapeSummarizationConfig(
       agent.summarization ?? summarizationConfig,
@@ -2686,14 +2698,14 @@ export async function createRun({
       { user, tenantId, requestBody, agent: safePrimaryAgent },
       agent,
     );
-    const summarization = modelCallbacks?.length
+    const summarization = agentCallbacks?.length
       ? {
           ...shapedSummarization,
           config: {
             ...shapedSummarization.config,
             parameters: withModelCallbacks(
               { ...(shapedSummarization.config.parameters ?? {}) },
-              modelCallbacks,
+              agentCallbacks,
             ),
           },
         }
@@ -2712,7 +2724,7 @@ export async function createRun({
         },
         modelParameters,
       ) as t.RunLLMConfig,
-      modelCallbacks,
+      agentCallbacks,
     );
 
     const joinInstructionMap = (map?: Record<string, unknown>) =>

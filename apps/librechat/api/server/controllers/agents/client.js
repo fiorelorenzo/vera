@@ -6,6 +6,7 @@ const { logger, MAX_AGENT_EVENT_ACTOR_ENCODING_LENGTH } = require('@librechat/da
 const { getBufferString, HumanMessage } = require('@librechat/agents/langchain/messages');
 const {
   createRun,
+  createTurnTimer,
   isEnabled,
   checkAccess,
   buildRunToolSet,
@@ -3916,6 +3917,11 @@ class AgentClient extends BaseClient {
     if (usage) {
       metadata.usage = usage;
     }
+    /** TENANT-ONLY: when each model call was sent, answered and ended, and each wait on the person. */
+    const timing = this.turnTimer?.snapshot();
+    if (timing) {
+      metadata.timing = { ...timing, endedAt: Date.now() };
+    }
     /** The model a choice moved this turn onto (`<provider id>/<model id>`), so the answer can say which one wrote it. */
     const turnModel = this.options?.req?._turnModelRef;
     if (typeof turnModel === 'string' && turnModel !== '') {
@@ -4710,6 +4716,11 @@ class AgentClient extends BaseClient {
     if (Object.keys(subagentTools).length > 0) {
       pendingAction.subagentTools = subagentTools;
     }
+    /** TENANT-ONLY: what was timed so far goes on with the pause, so the resumed answer keeps it. */
+    const timing = this.turnTimer?.snapshot();
+    if (timing) {
+      pendingAction.timing = timing;
+    }
 
     // The card composer: the pause goes out at once with the card code can draw from the call alone (the facts band and the plain
     // yes and no, each bound to its effect here, server-only), and `finishCard` fills in the composer's words once the pause is on screen.
@@ -4778,6 +4789,8 @@ class AgentClient extends BaseClient {
   }
 
   async chatCompletion({ payload, userMCPAuthMap, abortController = null }) {
+    /** TENANT-ONLY: the model calls of this answer are timed from the moment the turn was sent. */
+    this.turnTimer = createTurnTimer({ startedAt: this.options.req.turnStartedAt ?? Date.now() });
     /** The inherited state is on the job before any abortable setup begins; a
      * publish already started while loading history is simply awaited. */
     await this.publishRunContextMeta?.();
@@ -5288,6 +5301,7 @@ class AgentClient extends BaseClient {
             this.options.req?.user?.id,
             this.conversationId,
           ),
+          turnTimer: this.turnTimer, // TENANT-ONLY
           agents,
           // Conversation-stable identity for the e2e run hook; a resumed run
           // carries no messages, so history cannot identify the conversation.
@@ -5683,10 +5697,16 @@ class AgentClient extends BaseClient {
     discoveredToolNames,
     subagentTools,
     subagentDefinitions,
+    paused,
     authoredSkills,
     activityPhaseSnapshot,
     compactionSemanticIndex,
   }) {
+    /** TENANT-ONLY: the wait on the person ends here. */
+    this.turnTimer = createTurnTimer({
+      startedAt: this.options.req.turnStartedAt ?? Date.now(),
+      paused,
+    });
     restoreAuthoredSkills(
       this.options.eventHandlers?.[GraphEvents.ON_TOOL_EXECUTE],
       authoredSkills,
@@ -6116,6 +6136,7 @@ class AgentClient extends BaseClient {
           this.options.req?.user?.id,
           this.conversationId,
         ),
+        turnTimer: this.turnTimer, // TENANT-ONLY
         agents,
         conversationId: this.conversationId,
         isTemporary: isTemporaryTurn(this.options.req),

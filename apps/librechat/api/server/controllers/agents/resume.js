@@ -2142,6 +2142,7 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
           discoveredToolNames: job.metadata?.discoveredTools,
           subagentTools: pendingAction.subagentTools,
           subagentDefinitions: pendingAction.subagentDefinitions,
+          paused: { timing: pendingAction.timing, askedAt: pendingAction.createdAt }, // TENANT-ONLY
           authoredSkills: job.metadata?.authoredSkills,
           activityPhaseSnapshot: job.metadata?.activityPhaseSnapshot,
           compactionSemanticIndex: job.metadata?.compactionSemanticIndex,

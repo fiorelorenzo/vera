@@ -728,6 +728,30 @@ export namespace Agents {
     subagentTools?: Record<string, { agentId?: string; names: string[] }>;
     /** Server-only: the definition id each subagent resumes under, by subagent type. */
     subagentDefinitions?: Record<string, string>;
+    /** Server-only: what was timed of the answer before the pause. */
+    timing?: TurnTiming;
+  }
+
+  /** TENANT-ONLY: one model call of an answer, in epoch milliseconds. */
+  export interface ModelCallTiming {
+    sentAt: number;
+    firstTokenAt?: number;
+    endedAt?: number;
+    /** A subagent's call: it runs inside a tool call of the voice that delegated. */
+    subagent?: true;
+  }
+
+  export interface ApprovalWait {
+    askedAt: number;
+    answeredAt: number;
+  }
+
+  /** TENANT-ONLY: an answer's `metadata.timing`: the model is the time `calls` cover, waiting is `waits`, the tools are the rest. */
+  export interface TurnTiming {
+    startedAt: number;
+    endedAt?: number;
+    calls: ModelCallTiming[];
+    waits: ApprovalWait[];
   }
 
   export interface CodeExecutionApprovalTargetBinding {
