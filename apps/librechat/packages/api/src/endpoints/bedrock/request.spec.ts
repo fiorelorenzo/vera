@@ -160,7 +160,7 @@ describe('a Claude voice on Bedrock', () => {
     return usage;
   }
 
-  it('sends thinking, the effort, topK and the three cache points, and reports the cache read', async () => {
+  it('sends thinking, the effort and the three cache points without topK, and reports the cache read', async () => {
     const usage = await turn({ model: MODEL, effort: 'medium', topK: 40 });
 
     expect(sent).toHaveLength(1);
@@ -170,8 +170,9 @@ describe('a Claude voice on Bedrock', () => {
     expect(body.additionalModelRequestFields).toMatchObject({
       thinking: { type: 'adaptive' },
       output_config: { effort: 'medium' },
-      top_k: 40,
     });
+    /* Claude refuses `top_k` while it is thinking, so the voice's is left out. */
+    expect(body.additionalModelRequestFields).not.toHaveProperty('top_k');
     const cachePoint = { cachePoint: expect.objectContaining({ type: 'default' }) };
     expect(body.toolConfig.tools).toContainEqual(cachePoint);
     expect(body.system).toContainEqual(cachePoint);
@@ -182,10 +183,11 @@ describe('a Claude voice on Bedrock', () => {
   });
 
   it('sends thinking off and no cache point when the voice says so', async () => {
-    await turn({ model: MODEL, thinking: false, promptCache: false });
+    await turn({ model: MODEL, thinking: false, promptCache: false, topK: 40 });
 
     const [{ body }] = sent;
     expect(body.additionalModelRequestFields?.thinking).toBeUndefined();
+    expect(body.additionalModelRequestFields?.top_k).toBe(40);
     expect(JSON.stringify(body)).not.toContain('cachePoint');
   });
 });

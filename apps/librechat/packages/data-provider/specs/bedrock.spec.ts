@@ -1329,7 +1329,17 @@ describe('bedrockInputParser', () => {
       const additionalFields = result.additionalModelRequestFields as Record<string, unknown>;
       expect(result.temperature).toBe(0.7);
       expect(result.topP).toBe(0.9);
-      expect(additionalFields.top_k).toBe(40);
+      /* Thinking is adaptive here, and Claude refuses `top_k` beside it. */
+      expect(additionalFields.top_k).toBeUndefined();
+    });
+
+    test('should send topK to Opus 4.6 only while thinking is off', () => {
+      const result = bedrockInputParser.parse({
+        model: 'anthropic.claude-opus-4-6-v1',
+        thinking: false,
+        topK: 40,
+      }) as Record<string, unknown>;
+      expect(result.additionalModelRequestFields).toMatchObject({ top_k: 40 });
     });
 
     test('should set adaptive thinking and strip sampling params for Fable 5 Bedrock models', () => {

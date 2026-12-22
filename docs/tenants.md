@@ -266,7 +266,7 @@ A voice whose model is on `anthropic`, `openai` or a plan searches the web with 
 | `thinking`, `thinkingBudget` | `additionalModelRequestFields.thinking` | adaptive from the 4.6 models on, with no budget |
 | `effort` | `additionalModelRequestFields.output_config.effort` | the 4.6 models on; a voice's `effort` |
 | `promptCache`, `promptCacheTtl` | `cachePoint` blocks in `tools`, `system` and `messages` | on unless set to false, with a 1 hour lifetime unless set to `5m` |
-| `topK` | `additionalModelRequestFields.top_k` | removed for the models that take no sampling parameters (Sonnet 5 and Opus 4.7 on) |
+| `topK` | `additionalModelRequestFields.top_k` | only while thinking is off, since Claude refuses it beside thinking; removed for the models that take no sampling parameters (Sonnet 5 and Opus 4.7 on) |
 | `web_search` | not sent | no search tool on Bedrock here; the `websearch` server's `web_search` covers it |
 
 AWS only caches a prefix above the model's minimum (512 to 4,096 tokens), and reports what it read in the response, which the usage ledger counts as cache reads.
