@@ -501,24 +501,28 @@ describe('tenantAccess against packages/core (the host rule)', () => {
       write: true,
       credentials: true,
       users: true,
+      owner: true,
     });
     expect(access.settingsAccess({ email: 'olga@example.com' })).toEqual({
       read: true,
       write: false,
       credentials: false,
       users: false,
+      owner: false,
     });
     expect(access.settingsAccess({ email: 'sam@example.com' })).toEqual({
       read: false,
       write: false,
       credentials: false,
       users: false,
+      owner: false,
     });
     expect(access.settingsAccess(undefined)).toEqual({
       read: true,
       write: false,
       credentials: false,
       users: false,
+      owner: false,
     });
   });
 
@@ -546,6 +550,7 @@ describe('tenantAccess against packages/core (the host rule)', () => {
           write: false,
           credentials: false,
           users: false,
+          owner: false,
         });
         expect(access.isOwner(guest)).toBe(false);
         expect(access.bankOf(guest)).toBeNull();

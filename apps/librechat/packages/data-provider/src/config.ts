@@ -4182,7 +4182,13 @@ export type TStartupConfig = {
   /** Product patch: the root voice's face, when the tenant has it on; absent, the head draws the mark. */
   face?: TFaceConfig;
   /** Product patch: what the signed-in person may do in the Settings area, from their role (`can()` on the api). */
-  settingsAccess?: { read: boolean; write: boolean; credentials: boolean; users: boolean };
+  settingsAccess?: {
+    read: boolean;
+    write: boolean;
+    credentials: boolean;
+    users: boolean;
+    owner?: boolean;
+  };
   /**
    * Product patch: the sections of the rail the signed-in person sees (`skills`, `files`, `memory`, ...), from their role
    * in the tenant file. Absent on a head that predates the list: every section is shown.

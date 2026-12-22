@@ -1,0 +1,148 @@
+/**
+ * TENANT-ONLY. What the first screen is drawn from, kept on this device so a reload draws the app at
+ * once and reads it again behind it: the config, the roles, the endpoints, the voices and the fixed
+ * quick prompts. Never a chat's title or messages, nor a prompt written from them. One person and one
+ * build at a time; signing out removes it, in every tab.
+ */
+import { PermissionBits, QueryKeys } from 'librechat-data-provider';
+import type { QueryClient, QueryKey } from '@tanstack/react-query';
+import { QUICK_PROMPTS_KEY } from '~/data-provider/QuickPrompts';
+import type { QuickPromptsAnswer } from '~/data-provider/QuickPrompts';
+
+export const BOOT_COPY_KEY = 'boot-copy';
+
+type BootCopy = { user: string; build: string; entries: Array<[QueryKey, unknown]> };
+
+/** Who the copy may be written for: nobody once the session has ended, whatever still answers. */
+let owner: string | null = null;
+let restored = false;
+
+/**
+ * Whose copy it is. The token refresh answers with the stored record, which has `_id` alone; the user
+ * query that follows adds `id`. The copy has to be read back before that second answer.
+ */
+export const ownerOf = (user: object | null | undefined): string | undefined => {
+  const { id, _id } = (user ?? {}) as { id?: string; _id?: string };
+  return id ?? _id;
+};
+
+/** The entry script's hashed name: a release reads nothing an earlier one kept. */
+const build = (): string =>
+  document.querySelector('script[type="module"][src*="assets/index"]')?.getAttribute('src') ??
+  'dev';
+
+export function isKept(key: QueryKey): boolean {
+  switch (key[0]) {
+    case QueryKeys.startupConfig:
+      return key[1] === true;
+    case QueryKeys.endpoints:
+      return key.length === 1;
+    case QueryKeys.roles:
+      return key.length === 2;
+    case QueryKeys.agents: {
+      const params = key[1] as Record<string, unknown> | undefined;
+      return params?.requiredPermission === PermissionBits.VIEW && Object.keys(params).length === 1;
+    }
+    default:
+      return key[0] === QUICK_PROMPTS_KEY[0] && key[1] === QUICK_PROMPTS_KEY[1];
+  }
+}
+
+/**
+ * A prompt written for the person (`source`) is made of what their chats say, and names one: such a
+ * set stays off the device, whole, since half a set would be drawn and then replaced. Only the
+ * tenant's fixed prompts are kept.
+ */
+function isPersonal(key: QueryKey, data: unknown): boolean {
+  if (key[0] !== QUICK_PROMPTS_KEY[0]) {
+    return false;
+  }
+  return (data as QuickPromptsAnswer).prompts.some((prompt) => prompt.source != null);
+}
+
+/**
+ * Puts the copy of `user` into the empty query cache, marked old so it is read again. Anybody else's
+ * copy, or an earlier build's, is deleted unread.
+ */
+export function restoreBootCopy(queryClient: QueryClient, user: string): void {
+  owner = user;
+  restored = false;
+  try {
+    const stored = JSON.parse(localStorage.getItem(BOOT_COPY_KEY) ?? 'null') as BootCopy | null;
+    if (stored == null) {
+      return;
+    }
+    if (stored.user !== user || stored.build !== build()) {
+      localStorage.removeItem(BOOT_COPY_KEY);
+      return;
+    }
+    for (const [key, data] of stored.entries) {
+      if (queryClient.getQueryData(key) === undefined) {
+        queryClient.setQueryData(key, data, { updatedAt: 0 });
+        restored = true;
+      }
+    }
+  } catch {
+    /* Storage refused or a copy nobody can read: this load starts from nothing. */
+  }
+}
+
+/** Whether this session's screen was drawn from the copy. */
+export const hasBootCopy = (): boolean => restored;
+
+export function clearBootCopy(): void {
+  owner = null;
+  restored = false;
+  try {
+    localStorage.removeItem(BOOT_COPY_KEY);
+  } catch {
+    /* A browser that refuses storage kept nothing. */
+  }
+}
+
+function write(queryClient: QueryClient, user: string): void {
+  if (owner !== user) {
+    return;
+  }
+  const entries = queryClient
+    .getQueryCache()
+    .getAll()
+    .filter(
+      (query) =>
+        isKept(query.queryKey) &&
+        query.state.data !== undefined &&
+        !isPersonal(query.queryKey, query.state.data),
+    )
+    .map((query): [QueryKey, unknown] => [query.queryKey, query.state.data]);
+  try {
+    localStorage.setItem(BOOT_COPY_KEY, JSON.stringify({ user, build: build(), entries }));
+  } catch {
+    /* Full or refused storage: the next load starts from nothing. */
+  }
+}
+
+/** Writes the copy whenever one of its reads answers, for as long as `user` is signed in. */
+export function keepBootCopy(queryClient: QueryClient, user: string): () => void {
+  owner = user;
+  write(queryClient, user);
+  /* Another tab signing out removes the copy: this one, still signed in until it asks, must not put it back. */
+  const forget = (event: StorageEvent) => {
+    if ((event.key === BOOT_COPY_KEY || event.key === null) && event.newValue === null) {
+      owner = null;
+    }
+  };
+  window.addEventListener('storage', forget);
+  const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
+    if (
+      event.type === 'updated' &&
+      event.action.type === 'success' &&
+      isKept(event.query.queryKey)
+    ) {
+      write(queryClient, user);
+    }
+  });
+  return () => {
+    window.removeEventListener('storage', forget);
+    unsubscribe();
+  };
+}

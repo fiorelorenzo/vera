@@ -1,9 +1,14 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import { EModelEndpoint, PermissionBits, QueryKeys } from 'librechat-data-provider';
 import type { TEndpointsConfig } from 'librechat-data-provider';
-import type { QueryClient } from '@tanstack/react-query';
+import type { Query, QueryClient } from '@tanstack/react-query';
+import { QUICK_PROMPTS_KEY } from '~/data-provider/QuickPrompts';
 
 const VOICES_KEY = [QueryKeys.agents, { requiredPermission: PermissionBits.VIEW }];
+
+/** A read that has nothing to show yet: a screen drawn now would change when it answers. */
+export const isFirstRead = (query: Query): boolean =>
+  query.state.data === undefined && query.state.fetchStatus === 'fetching';
 
 /** What the query cache says about the first read, as one string so it only re-renders on a change. */
 function read(queryClient: QueryClient, routeId: string | null): string {
@@ -16,15 +21,14 @@ function read(queryClient: QueryClient, routeId: string | null): string {
     routeId != null && routeId !== 'new'
       ? queryClient.getQueryState([QueryKeys.conversation, routeId])
       : undefined;
-  const pending = queryClient
-    .getQueryCache()
-    .getAll()
-    .some((query) => query.state.data === undefined && query.state.fetchStatus === 'fetching');
+  const pending = queryClient.getQueryCache().getAll().some(isFirstRead);
+  const prompts = queryClient.getQueryState(QUICK_PROMPTS_KEY)?.status;
   return [
     voices?.data !== undefined || refused,
     voices?.data === undefined && voices?.status === 'error' && !refused,
     chat?.status === 'error',
     pending,
+    prompts === 'success' || prompts === 'error',
   ]
     .map(Number)
     .join('');
@@ -32,8 +36,8 @@ function read(queryClient: QueryClient, routeId: string | null): string {
 
 /**
  * The reads of the first screen: whether the voices are in (or will never be asked for, where the
- * installation has no agents), whether they or the routed chat failed, and whether anything is still
- * on its first read.
+ * installation has no agents), whether they or the routed chat failed, whether anything is still on
+ * its first read and whether the quick prompts, which sit above the composer, have answered.
  */
 export default function useFirstBatch(
   queryClient: QueryClient,
@@ -45,9 +49,9 @@ export default function useFirstBatch(
     [queryClient],
   );
   const snapshot = useCallback(() => read(queryClient, routeId), [queryClient, routeId]);
-  const [voicesIn, voicesFailed, chatFailed, pending] = [
+  const [voicesIn, voicesFailed, chatFailed, pending, promptsIn] = [
     ...useSyncExternalStore(subscribe, snapshot),
   ].map((flag) => flag === '1');
   const noVoices = endpoints != null && !endpoints[EModelEndpoint.agents];
-  return { voicesReady: noVoices || voicesIn, voicesFailed, chatFailed, pending };
+  return { voicesReady: noVoices || voicesIn, voicesFailed, chatFailed, pending, promptsIn };
 }

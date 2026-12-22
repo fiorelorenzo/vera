@@ -1,33 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { useRecoilValue } from 'recoil';
 import { useLocation } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { SystemRoles, isSystemRoleName } from 'librechat-data-provider';
 import { useGetEndpointsQuery, useGetRole, useGetStartupConfig } from '~/data-provider';
 import { useAuthContext } from '~/hooks';
+import { BOOT_DEADLINE_MS, BOOT_SETTLE_MS, SETTLE_CAP_MS, useElapsed } from './timing';
 import useFirstBatch from './useFirstBatch';
+import { hasBootCopy } from './bootCopy';
 import BootScreen from './BootScreen';
 import store from '~/store';
-
-/** How long nothing may be on its first read before the screen is taken to be complete. */
-export const SETTLE_MS = 150;
-/** A read nobody's screen depends on may be slow or keep failing: past this, the app shows anyway. */
-export const SETTLE_CAP_MS = 5000;
-/** Past this without what the screen is drawn from, the wait is a failure and says so. */
-export const BOOT_DEADLINE_MS = 30000;
-
-function useElapsed(ms: number, active: boolean): boolean {
-  const [elapsed, setElapsed] = useState(false);
-  useEffect(() => {
-    if (!active) {
-      setElapsed(false);
-      return;
-    }
-    const timer = setTimeout(() => setElapsed(true), ms);
-    return () => clearTimeout(timer);
-  }, [ms, active]);
-  return active && elapsed;
-}
 
 /** The skeleton of a session that is not confirmed yet. It too has an end. */
 export function BootWaiting() {
@@ -64,10 +46,17 @@ export default function BootGate({ onReady }: { onReady: () => void }) {
   const drawable =
     config.data != null && endpoints.data != null && rolesReady && batch.voicesReady && chatReady;
 
-  const settled = useElapsed(SETTLE_MS, drawable && !batch.pending);
+  const settled = useElapsed(BOOT_SETTLE_MS, drawable && !batch.pending);
   const capped = useElapsed(SETTLE_CAP_MS, drawable);
   const overdue = useElapsed(BOOT_DEADLINE_MS, !drawable);
-  const ready = settled || capped;
+  /* A new chat drawn from the last load's copy is already the screen, unless its quick prompts were not kept and would
+     move the composer when they answer. A conversation still has its messages to read. */
+  const copied =
+    drawable &&
+    routeId === 'new' &&
+    hasBootCopy() &&
+    (config.data?.quickPromptsEnabled !== true || batch.promptsIn);
+  const ready = settled || capped || copied;
 
   useEffect(() => {
     if (ready) {

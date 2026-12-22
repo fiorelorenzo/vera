@@ -1051,6 +1051,7 @@ export function toClientPendingAction(
     cardBinding: _cardBinding,
     subagentTools: _subagentTools,
     subagentDefinitions: _subagentDefinitions,
+    timing: _timing,
     ...clientSafe
   } = pendingAction;
   return clientSafe;
