@@ -63,6 +63,7 @@ const {
 } = require('@librechat/api');
 const { recordApprovalDecisions } = require('~/server/services/approvalLedger');
 const { notifyBrowserDecisions } = require('~/server/services/browserGateNotify');
+const { notifyPauseAnswered } = require('~/server/services/chatPauseNotify');
 const { recordApplied, forgetApplied, wasApplied } = require('~/server/services/resumeReplay');
 const { disposeClient } = require('~/server/cleanup');
 const { decryptMetadata } = require('~/server/services/ActionService');
@@ -1963,6 +1964,7 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
         pendingAction,
         decisions: req.body.decisions,
       });
+      void notifyPauseAnswered({ user: req.user, conversationId, pendingAction });
 
       /**
        * An interrupt steer enqueued just before the pause survives durably with

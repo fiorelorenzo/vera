@@ -1,5 +1,6 @@
 const { GraphEvents } = require('@librechat/agents');
 const { getMCPRequestContext } = require('~/server/services/MCPRequestContext');
+const { notifyPauseAsked } = require('~/server/services/chatPauseNotify');
 require('events').EventEmitter.defaultMaxListeners = 100;
 const { logger, MAX_AGENT_EVENT_ACTOR_ENCODING_LENGTH } = require('@librechat/data-schemas');
 const { getBufferString, HumanMessage } = require('@librechat/agents/langchain/messages');
@@ -4468,6 +4469,14 @@ class AgentClient extends BaseClient {
       { expectedCreatedAt: this.jobCreatedAt },
     );
     this.exposedApprovalActionId = staged.pendingAction.actionId;
+    /** A scheduled run announces its own pause. */
+    if (this.options.req?._isScheduledFire !== true) {
+      void notifyPauseAsked({
+        user: this.options.req?.user,
+        conversationId: this.conversationId,
+        pendingAction: staged.pendingAction,
+      });
+    }
     logger.debug(
       `[AgentClient] Paused ${staged.streamId} for ${staged.interruptType} (action ${staged.pendingAction.actionId})`,
     );

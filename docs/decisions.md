@@ -77,6 +77,8 @@ Refined on 2026-12-21 by the next decision: the installation still runs no agent
 
 **A held browser action is confirmed in the app.** The tool approval pauses the turn, the yes approves that one call, and the push opens the conversation.
 
+**Every question a chat pauses on is pushed, once.** A tool approval, a subagent's included, and a question the voice asked reach the person's devices under the presence rules of the chat, and the push closes when answered (LOR-1612). Reason: on 2026-12-21 a card raised inside a subagent waited 13 minutes and another was never answered, because only held browser actions and scheduled runs sent a push.
+
 **A person's own tools get the raw debugging protocol of that person's browsers.** A coding tool on a connected machine reaches the person's profiles through four authenticated hops (the machine's local door, the head's machine relay, the browser broker, the browser front), each rewriting addresses to its own base so Playwright and screenshot tools work unchanged, and every session is written to the browser decision log. This is full control: a page opened through it is not judged by the gate, and a password typed through it is not held by the secret flow. The containment is who can reach it: only a machine the person paired and did not revoke, only that person's profiles, and no hop hands the profile bearer to the machine.
 
 **Browser profiles belong to a person.** A profile has a name, an owner, a purpose line, an egress policy and the voices that may use it. Profiles of the tenant file and profiles made in Settings are managed the same way. A profile name is limited in length because the egress container's DNS name must fit in 63 characters.
