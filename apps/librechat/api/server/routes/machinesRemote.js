@@ -20,7 +20,8 @@ const {
  * Everything a person's machine calls on the head's own origin, with no session, under `/api/machines/remote`:
  *
  *   POST /pair        { ticket, hostname, os, agents } ask to be connected: answers { code, pollToken }
- *   POST /pair/poll   { pollToken } pending, refused, expired, or, once, { key, machineId, base }
+ *   POST /pair/poll   { pollToken, rotationToken? } pending, refused, expired, or, once, { key, machineId, base }
+ *   POST /rotate      { rotationToken } after the person rotated the key: { key }, until a key so given is used
  *   POST /status      { clientVersion, lastSyncAt, agents, skills, revision, hooks } or { disconnected: true } (a key; a revoked one only for the last)
  *   GET  /settings    { receives, hooks: { <hook id>: boolean }, hookSettings } what the machine is to be sent, which of the product's hooks are on for it, and the person's hook settings (null when none), applied by the client at every sync (a key)
  *   POST /settings/adopt  { hookSettings } a machine's own hooks.json, stored only when the person has no hook settings: { adopted } (a key)
@@ -217,7 +218,7 @@ router.post(
       return send(res, 400, { code: 'INVALID_POLL_TOKEN' });
     }
     try {
-      const answer = await machines.pollPairing(pollToken);
+      const answer = await machines.pollPairing(pollToken, req.body?.rotationToken);
       return res.json(answer.key ? { ...answer, base: baseOf(req) } : answer);
     } catch (error) {
       logger.error(`[machines] could not answer a pairing poll: ${error.message}`);
@@ -225,6 +226,17 @@ router.post(
     }
   },
 );
+
+/** A machine whose key was rotated collects the next one here: its rotation token is the credential, never the old key. */
+router.post('/rotate', pollAddressLimiter, jsonBody, bodyError, async (req, res) => {
+  try {
+    const key = await machines.collectKey(req.body?.rotationToken);
+    return key ? send(res, 200, { key }) : send(res, 409, { code: 'NO_ROTATION' });
+  } catch (error) {
+    logger.error(`[machines] could not give a rotated key: ${error.message}`);
+    return send(res, 500, { code: 'MACHINES_UNAVAILABLE' });
+  }
+});
 
 // ----- the relay: a machine key is the credential ------------------------------------------------------------------------------------
 

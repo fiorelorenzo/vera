@@ -110,6 +110,9 @@ export async function fakeRelay({ polls = 1, receives = { memory: true, skills: 
     settingsAnswer: null,
     /** `POST /ask` records each question in `asked` (or answers `askRefusal`); each `GET /ask/<id>` takes the next of `askAnswers`, pending when none is left. */
     asked: [],
+    /** The token the machine gave at pairing, and the key `POST /rotate` hands it when a test rotated it. */
+    rotationToken: null,
+    rotatedKey: null,
     notified: [],
     published: [],
     askRefusal: null,
@@ -164,7 +167,13 @@ export async function fakeRelay({ polls = 1, receives = { memory: true, skills: 
           return json(200, { status: "pending" });
         }
         state.keys.add(state.nextKey);
+        state.rotationToken = body.rotationToken;
         return json(200, { status: "approved", key: state.nextKey, machineId: "desk", receives: state.receives, base: `http://x${base}` });
+      }
+      if (req.url === `${base}/rotate` && req.method === "POST") {
+        const key = state.rotatedKey;
+        if (key === null || body.rotationToken !== state.rotationToken) return json(409, { code: "NO_ROTATION" });
+        return json(200, { key });
       }
       const presented = String(req.headers.authorization ?? "").slice(7);
       if (!state.keys.has(presented) && !(state.revoked && presented === KEY)) return json(401, { code: "MACHINE_KEY_REQUIRED" });

@@ -32,7 +32,7 @@ import { constants as osConstants, freemem, homedir, hostname, platform, release
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const CLIENT_VERSION = "1.14.0";
+export const CLIENT_VERSION = "1.15.0";
 export const BLOCK_BEGIN = "<!-- vera:begin -->";
 export const BLOCK_END = "<!-- vera:end -->";
 const AGENT_NAMES = ["omp"];
@@ -1450,6 +1450,7 @@ export async function fetchMachineSettings(ctx, config, { quiet = false, timeout
     return null;
   }
   const hooks = answer.json?.hooks;
+  if (answer.status === 401) return { unauthorized: true };
   if (answer.status !== 200 || hooks === null || typeof hooks !== "object" || Array.isArray(hooks)) return null;
   const settings = { hooks: Object.fromEntries(HOOK_IDS.filter((id) => typeof hooks[id] === "boolean").map((id) => [id, hooks[id]])) };
   const receives = answer.json.receives;
@@ -1920,6 +1921,47 @@ export async function sync(ctx, options = {}) {
 const QUIET_BUDGET_MS = 8000;
 const QUIET_SETTINGS_MS = 3000;
 
+/** Writes `next` wherever this client put `old`: the files its manifest names and the manifest's own record of what it wrote. */
+function rekey(ctx, old, next) {
+  const manifest = loadManifest(ctx);
+  for (const path of new Set(manifest.entries.map((entry) => entry.path ?? entry.file).filter(Boolean))) {
+    const stat = lstatOrNull(path);
+    if (!stat?.isFile()) continue;
+    const text = readText(path);
+    if (text?.includes(old)) writeFileAtomic(path, text.replaceAll(old, next));
+  }
+  saveManifest(ctx, JSON.parse(JSON.stringify(manifest).replaceAll(old, next)));
+}
+
+/**
+ * Vera refuses the key: the person may have rotated it, and the rotation token collects the next one. `{ config }` with the new key,
+ * `{ gone: true }` when there is nothing to collect (the machine was removed), `{ offline: true }` when Vera could not say.
+ */
+async function collectKey(ctx, config) {
+  if (!config.rotationToken) return { gone: true };
+  let answer;
+  try {
+    answer = await call(ctx, config.origin, "/rotate", { method: "POST", body: { rotationToken: config.rotationToken }, timeout: 8000 });
+  } catch {
+    return { offline: true };
+  }
+  if (answer.status === 409 || answer.status === 404) return { gone: true };
+  if (answer.status !== 200 || !/^vm_[a-f0-9]{64}$/.test(answer.json?.key ?? "")) return { offline: true };
+  // The new key is saved first: losing it would leave the machine with none.
+  const next = { ...config, key: answer.json.key };
+  saveJson(ctx.paths.config, next);
+  rekey(ctx, config.key, next.key);
+  return { config: next };
+}
+
+/**
+ * Whether a refused key means the machine was removed: a rotated key is collected instead, wherever in a sync it is noticed, and the next
+ * sync runs on it. False also when Vera cannot say.
+ */
+async function removedInVera(ctx) {
+  return (await collectKey(ctx, loadConfig(ctx))).gone === true;
+}
+
 /**
  * Keeps the installed client at the version the installation serves. Asks `/connect/vera.mjs` with the ETag of the copy that is installed (the
  * ETag is the quoted sha256 of the text, so it is only sent while the installed file still hashes to it), and on a 200 checks that it is a
@@ -1987,15 +2029,27 @@ async function updateClient(ctx, { origin, say }) {
 async function syncLocked(ctx, { quiet = false, force = false }) {
   const paired = loadConfig(ctx);
   if (!paired) throw new Error("This machine is not connected. Run the command from Connections, Machines in Vera.");
-  const { origin, key } = paired;
+  const { origin } = paired;
   const say = (line) => (quiet ? undefined : ctx.out(line));
   cleanUpOtherAgents(ctx, say);
   migrateLegacy(ctx, paired, say);
   // First, so the rest of this sync runs on the profile Vera holds now. A quiet sync runs as a session starts, in a hook that is given
   // 10 s: the settings and the bundle share one budget.
   const started = ctx.now();
-  const settings = await fetchMachineSettings(ctx, paired, { quiet, timeout: quiet ? QUIET_SETTINGS_MS : 30000 });
-  const config = syncProfile(ctx, paired, settings?.receives, say);
+  let settings = await fetchMachineSettings(ctx, paired, { quiet, timeout: quiet ? QUIET_SETTINGS_MS : 30000 });
+  let current = paired;
+  if (settings?.unauthorized) {
+    const collected = await collectKey(ctx, paired);
+    if (collected.offline) return { changed: false, revision: loadState(ctx).revision ?? null, offline: true };
+    if (collected.config) {
+      current = collected.config;
+      say("Vera rotated this machine's key: the new one is in place.");
+      settings = await fetchMachineSettings(ctx, current, { quiet });
+    }
+    if (settings?.unauthorized) settings = null;
+  }
+  const config = syncProfile(ctx, current, settings?.receives, say);
+  const { key } = config;
   const state = loadState(ctx);
   const conditional = !force && state.etag && state.revision && treeInPlace(ctx, state.revision) ? { "if-none-match": state.etag } : {};
   let answer;
@@ -2006,6 +2060,7 @@ async function syncLocked(ctx, { quiet = false, force = false }) {
     throw error;
   }
   if (answer.status === 401) {
+    if (!(await removedInVera(ctx))) return { changed: false, revision: state.revision ?? null, offline: true };
     await cleanUpAfterRevocation(ctx, config);
     say("This machine was disconnected in Vera. What this client had set up here is removed.");
     return { changed: false, revision: null, disconnected: true };
@@ -2040,6 +2095,7 @@ async function syncLocked(ctx, { quiet = false, force = false }) {
   }
   const connectors = await syncConnectors(ctx, config, { quiet, say });
   if (connectors.revoked) {
+    if (!(await removedInVera(ctx))) return { changed, revision, offline: true };
     await cleanUpAfterRevocation(ctx, config);
     say("This machine was disconnected in Vera. What this client had set up here is removed.");
     return { changed, revision, disconnected: true };
@@ -2058,6 +2114,7 @@ async function syncLocked(ctx, { quiet = false, force = false }) {
   try {
     const posted = await call(ctx, origin, "/status", { method: "POST", key, body: status, timeout: 10000 });
     if (posted.status === 401) {
+      if (!(await removedInVera(ctx))) return { changed, revision, offline: true };
       await cleanUpAfterRevocation(ctx, config);
       say("This machine was disconnected in Vera. What this client had set up here is removed.");
       return { changed, revision, disconnected: true };
@@ -2100,14 +2157,16 @@ async function pair(ctx, { origin, ticket, name, agents }) {
   return asked.json;
 }
 
+/** Waits for the person's yes. The rotation token goes with each poll, so the machine the approval makes is the one that holds it. */
 async function waitForApproval(ctx, origin, pollToken) {
+  const rotationToken = `vr_${randomBytes(32).toString("hex")}`;
   const started = ctx.now();
   let failures = 0;
   while (ctx.now() - started < POLL_LIMIT_MS) {
     await ctx.sleep(POLL_MS);
     let answer;
     try {
-      answer = await call(ctx, origin, "/pair/poll", { method: "POST", body: { pollToken }, timeout: 15000 });
+      answer = await call(ctx, origin, "/pair/poll", { method: "POST", body: { pollToken, rotationToken }, timeout: 15000 });
       failures = 0;
     } catch (error) {
       failures += 1;
@@ -2120,7 +2179,7 @@ async function waitForApproval(ctx, origin, pollToken) {
       continue;
     }
     const status = answer.json?.status;
-    if (status === "approved" && answer.json.key) return answer.json;
+    if (status === "approved" && answer.json.key) return { ...answer.json, rotationToken };
     if (status === "refused") throw new Error("The request was refused in Vera.");
     if (status === "expired" || (answer.status !== 200 && answer.status !== 429)) throw new Error("The request expired before it was approved. Make a new command in Vera.");
   }
@@ -2181,7 +2240,7 @@ async function connectLocked(ctx, { origin, ticket, name, force }) {
   manifest.origin = origin;
   manifest.machineId = approved.machineId;
   saveManifest(ctx, manifest);
-  saveJson(ctx.paths.config, { origin, machineId: approved.machineId, key: approved.key, receives, ...(folders ? { folders } : {}) });
+  saveJson(ctx.paths.config, { origin, machineId: approved.machineId, key: approved.key, rotationToken: approved.rotationToken, receives, ...(folders ? { folders } : {}) });
   ctx.out(`Approved. This machine is "${approved.machineId}".`);
   if (receives.skills || receives.rules || receives.connectors) await syncLocked(ctx, {});
   return installAll(ctx, agents, { force });

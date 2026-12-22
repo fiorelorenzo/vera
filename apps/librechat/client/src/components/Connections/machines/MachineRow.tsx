@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
-import { ChevronDown, Pencil, PowerOff, Trash2 } from 'lucide-react';
+import { ChevronDown, KeyRound, Pencil, PowerOff, Trash2 } from 'lucide-react';
 import { Button, Input, StatusBadge } from '@librechat/client';
 import { LOOK as SHARED } from '~/components/Status/vocabulary';
 import type { Look } from '~/components/Status/vocabulary';
@@ -28,7 +28,13 @@ import type {
   SkillOrigin,
 } from './model';
 import { failureOf } from './model';
-import { useMachineActivity, useRemoveMachine, useRenameMachine } from './api';
+import {
+  useMachineActivity,
+  useMachineCalls,
+  useRemoveMachine,
+  useRenameMachine,
+  useRotateKey,
+} from './api';
 import { ManualSteps } from './ManualSteps';
 import { MachineHooks } from './MachineHooks';
 import { MachineServices } from './MachineServices';
@@ -229,6 +235,33 @@ function WroteText({ id, lang }: { id: string; lang: string }) {
   );
 }
 
+const CALL_WORD = {
+  ok: 'com_machines_call_ok',
+  error: 'com_machines_call_error',
+  timeout: 'com_machines_call_timeout',
+  refused: 'com_machines_call_refused',
+} as const;
+
+/** The connector calls Vera relayed for the machine, read when the row opens: the newest few. */
+function CallsText({ id, lang }: { id: string; lang: string }) {
+  const localize = useLocalize();
+  const { data, isError } = useMachineCalls(id, true);
+  if (isError) {
+    return <span className="text-text-secondary">{localize('com_machines_calls_failed')}</span>;
+  }
+  if (!data) return null;
+  if (data.calls.length === 0) return <span>{localize('com_machines_calls_none')}</span>;
+  return (
+    <ul>
+      {data.calls.slice(0, 5).map((call) => (
+        <li key={`${call.at}-${call.server}-${call.tool}`} className="break-words">
+          {`${call.server} \u00b7 ${call.tool} \u00b7 ${localize(CALL_WORD[call.result])} \u00b7 ${formatAgo(call.at, lang)}`}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** The proposals that wait for the person, and whether the machine has the library's current revision: each is "not known" when the service did not say. */
 function RulesText({
   revision,
@@ -308,7 +341,11 @@ function Details({
               <Fact label={localize('com_machines_client')}>{machine.clientVersion}</Fact>
             ) : null}
             <Fact label={localize('com_machines_key_start')}>
-              <code className="font-mono text-xs">{machine.keyPrefix}</code>
+              {machine.keyPending ? (
+                <span className="text-text-secondary">{localize('com_machines_key_pending')}</span>
+              ) : (
+                <code className="font-mono text-xs">{machine.keyPrefix}</code>
+              )}
             </Fact>
           </dl>
         </section>
@@ -324,6 +361,9 @@ function Details({
             </Fact>
             <Fact label={localize('com_machines_wrote_label')}>
               <WroteText id={machine.id} lang={lang} />
+            </Fact>
+            <Fact label={localize('com_machines_calls_label')}>
+              <CallsText id={machine.id} lang={lang} />
             </Fact>
             <Fact label={localize('com_machines_rules_label')}>
               <RulesText revision={machine.revision} rules={rules} />
@@ -415,6 +455,50 @@ function RenameDialog({ machine, onClose }: { machine: Machine; onClose: () => v
       {failed ? (
         <p role="alert" className="text-status-error text-xs">
           {failed}
+        </p>
+      ) : null}
+    </StepDialog>
+  );
+}
+
+/** Rotating a machine's key: the old one stops at once, so it is confirmed first. */
+function RotateDialog({ machine, onClose }: { machine: Machine; onClose: () => void }) {
+  const localize = useLocalize();
+  const rotate = useRotateKey();
+  const pairAgain = failureOf(rotate.error).code === 'PAIR_AGAIN';
+  return (
+    <StepDialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      title={localize('com_machines_rotate')}
+      step={0}
+      steps={1}
+      footer={
+        <>
+          <Button type="button" variant="outline" className="mr-auto min-h-11" onClick={onClose}>
+            {localize('com_ui_cancel')}
+          </Button>
+          <Button
+            type="button"
+            className="min-h-11"
+            loading={rotate.isLoading}
+            data-testid={`machine-rotate-confirm-${machine.id}`}
+            onClick={() => rotate.mutate(machine.id, { onSuccess: onClose })}
+          >
+            {localize('com_machines_rotate')}
+          </Button>
+        </>
+      }
+    >
+      <p className="text-sm font-medium">
+        {localize('com_machines_rotate_confirm', { name: machine.name })}
+      </p>
+      <p className="text-text-secondary text-sm">{localize('com_machines_rotate_help')}</p>
+      {rotate.isError ? (
+        <p role="alert" className="text-status-error text-sm">
+          {localize(pairAgain ? 'com_machines_rotate_pair' : 'com_machines_rotate_failed')}
         </p>
       ) : null}
     </StepDialog>
@@ -514,7 +598,7 @@ export function MachineRow({
 }) {
   const localize = useLocalize();
   const panelId = useId();
-  const [dialog, setDialog] = useState<'rename' | 'remove' | null>(null);
+  const [dialog, setDialog] = useState<'rename' | 'rotate' | 'remove' | null>(null);
   const state = machineState(machine);
   const look = LOOK[state];
   const day = formatDay(machine.createdAt, lang);
@@ -656,6 +740,12 @@ export function MachineRow({
                     label: localize('com_machines_rename'),
                     onSelect: () => setDialog('rename'),
                   },
+                  {
+                    id: 'rotate',
+                    icon: KeyRound,
+                    label: localize('com_machines_rotate'),
+                    onSelect: () => setDialog('rotate'),
+                  },
                 ]),
             {
               id: state === 'revoked' ? 'remove' : 'disconnect',
@@ -670,6 +760,9 @@ export function MachineRow({
         />
         {dialog === 'rename' ? (
           <RenameDialog machine={machine} onClose={() => setDialog(null)} />
+        ) : null}
+        {dialog === 'rotate' ? (
+          <RotateDialog machine={machine} onClose={() => setDialog(null)} />
         ) : null}
         {dialog === 'remove' ? (
           <RemoveDialog

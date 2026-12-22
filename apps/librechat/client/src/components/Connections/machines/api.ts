@@ -4,6 +4,7 @@ import type {
   ActivityEntry,
   HookId,
   HookSettings,
+  MachineCall,
   MachinesAnswer,
   PairRequest,
   Receives,
@@ -75,6 +76,23 @@ export function useMachineActivity(id: string, enabled: boolean) {
     () => request.get(url(`/${id}/activity`)),
     { enabled, retry: false, refetchOnWindowFocus: false },
   );
+}
+
+/** The connector calls Vera relayed for a machine, newest first. Read only while `enabled` (the row is open). */
+export function useMachineCalls(id: string, enabled: boolean) {
+  return useQuery<{ calls: MachineCall[] }>(
+    [...MACHINES_KEY, 'calls', id],
+    () => request.get(url(`/${id}/calls`)),
+    { enabled, retry: false, refetchOnWindowFocus: false },
+  );
+}
+
+/** Ends the machine's key at once; the machine collects a new one at its next sync. */
+export function useRotateKey() {
+  const client = useQueryClient();
+  return useMutation<unknown, unknown, string>((id) => request.post(url(`/${id}/rotate`), {}), {
+    onSuccess: () => client.invalidateQueries(MACHINES_KEY, { exact: true }),
+  });
 }
 
 /** The person's answer to a request: the machine that shows this code may have a key, or may not (the ticket is burned). */

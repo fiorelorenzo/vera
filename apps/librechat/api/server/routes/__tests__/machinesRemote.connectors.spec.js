@@ -50,6 +50,7 @@ jest.mock('@librechat/data-schemas', () => ({
 jest.mock('~/server/services/machines', () => ({
   authenticateKey: jest.fn(async (key) => mockKeys()[key] ?? null),
   machineExists: jest.fn(async () => true),
+  recordCall: jest.fn(async () => {}),
   hiddenSection: () => mockState.hidden,
 }));
 jest.mock('~/server/services/tenantAccess', () => ({ can: () => true }));

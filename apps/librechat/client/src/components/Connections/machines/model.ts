@@ -70,6 +70,16 @@ export type Machine = {
   /** Whether each service of the profile is on; absent from a head that does not send it. */
   services?: Record<ServiceId, boolean>;
   servicesChangedAt?: string | null;
+  /** The key was rotated and the machine has not collected the new one yet. */
+  keyPending?: boolean;
+};
+
+/** One connector call Vera relayed for a machine, newest first in `GET /api/machines/:id/calls`. */
+export type MachineCall = {
+  server: string;
+  tool: string;
+  result: 'ok' | 'error' | 'timeout' | 'refused';
+  at: string;
 };
 
 /** The hooks' settings the person keeps in Vera for all of their machines (`GET /api/machines/hook-settings`). */

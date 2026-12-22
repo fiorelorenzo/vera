@@ -64,6 +64,9 @@ export interface IMachine {
     artifacts?: boolean;
   };
   servicesChangedAt?: Date;
+  rotationHash?: string;
+  keyPending?: boolean;
+  rotatedAt?: Date;
   /** Taken off the person's lists; the row stays so its id is never another machine's. */
   removedAt?: Date;
   createdAt?: Date;
@@ -116,3 +119,15 @@ export interface IMachinePairing {
 }
 
 export interface IMachinePairingDocument extends Omit<IMachinePairing, '_id'>, Document {}
+
+export interface IMachineCall {
+  user: string;
+  machine: string;
+  server: string;
+  tool: string;
+  result: 'ok' | 'error' | 'timeout' | 'refused';
+  at?: Date;
+  tenantId?: string;
+}
+
+export interface IMachineCallDocument extends IMachineCall, Document {}

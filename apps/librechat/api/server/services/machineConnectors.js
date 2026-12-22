@@ -23,6 +23,7 @@ const { getAppConfigOptionsFromUser } = require('@librechat/api');
 const { getAppConfig } = require('~/server/services/Config');
 const { getMCPSetupData } = require('~/server/services/MCP');
 const { fetchAgain } = require('~/server/services/relayPipe');
+const { recordCall } = require('~/server/services/machines');
 const { identityHeaders } = require('~/server/services/tenantIdentity');
 const { User } = require('~/db/models');
 const {
@@ -200,7 +201,7 @@ async function toolsList({ id, user, entry, context }) {
   return ok(id, { tools });
 }
 
-async function toolsCall({ id, params, machine, entry, context }) {
+async function toolsCall({ id, params, user, machine, entry, context }) {
   const { name: tool, arguments: args } = params ?? {};
   if (typeof tool !== 'string' || tool === '' || tool.length > 128) {
     return failure(id, RPC.invalidParams, 'a tool call names a tool');
@@ -208,7 +209,9 @@ async function toolsCall({ id, params, machine, entry, context }) {
   if (args != null && (typeof args !== 'object' || Array.isArray(args))) {
     return failure(id, RPC.invalidParams, 'the arguments of a tool call are an object');
   }
+  const note = (result) => recordCall({ user, machine, server: entry.name, tool, result });
   if (!holdsTool(entry, tool) || (await deniedByPolicy(context, entry.name)(tool))) {
+    await note('refused');
     return failure(id, RPC.invalidParams, `Unknown tool: ${tool}`);
   }
   /** A machine has no card to answer, and its agent's own prompt is not this head's approval: a call that is not one of the tool's listed reads is refused, not asked. */
@@ -217,6 +220,7 @@ async function toolsCall({ id, params, machine, entry, context }) {
     args,
   );
   if (asked != null) {
+    await note('refused');
     return failure(
       id,
       RPC.invalidParams,
@@ -246,12 +250,14 @@ async function toolsCall({ id, params, machine, entry, context }) {
     logger.warn(
       `[machines] ${entry.name}: a call from machine ${machine.id} ${timedOut ? 'timed out' : `failed: ${error?.name ?? 'Error'}`}`,
     );
+    await note(timedOut ? 'timeout' : 'error');
     if (isSignInError(error)) {
       return ok(id, toolError(REASONS.needs_sign_in));
     }
     return ok(id, toolError(timedOut ? REASONS.timeout : REASONS.call_failed));
   }
   logger.info(`[machines] ${entry.name}: ${tool} called for machine ${machine.id}`);
+  await note(raw == null || raw.isError === true ? 'error' : 'ok');
   if (raw == null) {
     return ok(id, toolError(REASONS.call_failed));
   }
@@ -298,7 +304,7 @@ async function handleMessage({ message, user, machine, entry, context }) {
       case 'tools/list':
         return await toolsList({ id, user, entry, context });
       case 'tools/call':
-        return await toolsCall({ id, params, machine, entry, context });
+        return await toolsCall({ id, params, user, machine, entry, context });
       default:
         return failure(id, RPC.methodNotFound, `Method not found: ${method}`);
     }

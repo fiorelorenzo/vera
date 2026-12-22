@@ -1289,6 +1289,60 @@ describe('a machine publishing and telling', () => {
   });
 });
 
+describe("rotating a machine's key, and its calls", () => {
+  const TOKEN = `vr_${'1'.repeat(64)}`;
+  const REMOTE = '/api/machines/remote';
+  const rotate = (id, user = ADA) =>
+    request(app).post(`/api/machines/${id}/rotate`).set(asUser(user));
+
+  it('refuses the old key at once, and collects the new one with the token given at pairing alone', async () => {
+    const machines = require('~/server/services/machines');
+    const { auth, machineId } = await connected();
+    expect((await rotate(machineId)).body).toEqual({ code: 'PAIR_AGAIN' });
+    await Machine.updateOne(
+      { id: machineId },
+      {
+        $set: {
+          rotationHash: require('node:crypto').createHash('sha256').update(TOKEN).digest('hex'),
+        },
+      },
+    );
+    const before = await Machine.findOne({ id: machineId }).lean();
+    expect((await rotate(machineId, SAM)).status).toBe(404);
+    expect((await rotate(machineId)).body.keyPending).toBe(true);
+    expect((await request(app).get(`${REMOTE}/settings`).set(auth)).status).toBe(401);
+    await expect(machines.machineExists(before)).resolves.toBe(false);
+
+    const collect = () => request(app).post(`${REMOTE}/rotate`).send({ rotationToken: TOKEN });
+    const lost = (await collect()).body.key;
+    const { key } = (await collect()).body;
+    const using = (value) =>
+      request(app)
+        .get(`${REMOTE}/settings`)
+        .set({ authorization: `Bearer ${value}` });
+    expect((await using(lost)).status).toBe(401);
+    expect((await using(key)).status).toBe(200);
+    expect((await collect()).status).toBe(409);
+  });
+
+  it("lists a machine's calls to its person only", async () => {
+    const { machineId } = await connected();
+    const machines = require('~/server/services/machines');
+    await machines.recordCall({
+      user: ADA,
+      machine: { id: machineId },
+      server: 'linear',
+      tool: 'list_issues',
+      result: 'ok',
+    });
+    const read = (user) => request(app).get(`/api/machines/${machineId}/calls`).set(asUser(user));
+    expect((await read(ADA)).body.calls).toEqual([
+      { server: 'linear', tool: 'list_issues', result: 'ok', at: expect.any(String) },
+    ]);
+    expect((await read(SAM)).body.calls).toEqual([]);
+  });
+});
+
 describe('disconnecting, and what the page shows of a machine', () => {
   it('revokes the key and keeps the row, marked revoked, until it is removed by a second delete', async () => {
     const { auth, machineId } = await connected();

@@ -1,7 +1,7 @@
 import type { Model } from 'mongoose';
-import type { IMachineDocument, IMachinePairingDocument } from '~/types';
+import type { IMachineCallDocument, IMachineDocument, IMachinePairingDocument } from '~/types';
 import { applyTenantIsolation } from '~/models/plugins/tenantIsolation';
-import { machineSchema, machinePairingSchema } from '~/schema/machine';
+import { machineCallSchema, machineSchema, machinePairingSchema } from '~/schema/machine';
 
 export function createMachineModel(mongoose: typeof import('mongoose')): Model<IMachineDocument> {
   applyTenantIsolation(machineSchema);
@@ -15,5 +15,15 @@ export function createMachinePairingModel(
   return (
     mongoose.models.MachinePairing ||
     mongoose.model<IMachinePairingDocument>('MachinePairing', machinePairingSchema)
+  );
+}
+
+export function createMachineCallModel(
+  mongoose: typeof import('mongoose'),
+): Model<IMachineCallDocument> {
+  applyTenantIsolation(machineCallSchema);
+  return (
+    mongoose.models.MachineCall ||
+    mongoose.model<IMachineCallDocument>('MachineCall', machineCallSchema)
   );
 }

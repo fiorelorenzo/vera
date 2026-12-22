@@ -1,5 +1,5 @@
 import { Schema } from 'mongoose';
-import type { IMachineDocument, IMachinePairingDocument } from '~/types';
+import type { IMachineCallDocument, IMachineDocument, IMachinePairingDocument } from '~/types';
 
 const receivesDefinition = {
   memory: { type: Boolean, required: true },
@@ -36,8 +36,9 @@ export const machineSchema: Schema<IMachineDocument> = new Schema<IMachineDocume
     agents: { type: [new Schema(agentDefinition, { _id: false })], default: [] },
     receives: { type: new Schema(receivesDefinition, { _id: false }), required: true },
     /** SHA-256 of the key, hex. The key itself is never stored. */
-    keyHash: { type: String, required: true, immutable: true, select: false },
-    keyPrefix: { type: String, required: true, immutable: true },
+    /** Changed only by a rotation (`rotateKey`, `collectKey`). */
+    keyHash: { type: String, required: true, select: false },
+    keyPrefix: { type: String, required: true },
     lastSeenAt: { type: Date, default: null },
     lastSyncAt: { type: Date, default: null },
     /** Set when the person disconnects it: the key is refused from then on, and the row stays until the client reports its cleanup or the person removes it. */
@@ -71,6 +72,12 @@ export const machineSchema: Schema<IMachineDocument> = new Schema<IMachineDocume
       code: Boolean,
     },
     servicesChangedAt: { type: Date },
+    /** SHA-256 of the machine's rotation token, which alone collects the key a rotation makes. */
+    rotationHash: { type: String },
+    /** A rotation was asked and the machine has not collected its new key: the old one is refused already. */
+    keyPending: { type: Boolean },
+    /** When the key was last rotated: a stream opened before it is closed. */
+    rotatedAt: { type: Date },
     /** Taken off the person's lists: the row stays so its id is never another machine's. */
     removedAt: { type: Date },
     /** When the person last changed a switch: the client has not applied it until it syncs after this. */
@@ -128,3 +135,15 @@ machinePairingSchema.index({ pollTokenHash: 1 }, { sparse: true });
 machinePairingSchema.index({ user: 1, state: 1 });
 machinePairingSchema.index({ user: 1, requestId: 1 }, { unique: true });
 machinePairingSchema.index({ deleteAt: 1 }, { expireAfterSeconds: 0 });
+
+/** One connector call relayed for a machine: who, what and how it ended, never the arguments or the answer. Kept 90 days. */
+export const machineCallSchema: Schema<IMachineCallDocument> = new Schema<IMachineCallDocument>({
+  user: { type: String, required: true },
+  machine: { type: String, required: true },
+  server: { type: String, required: true },
+  tool: { type: String, required: true },
+  result: { type: String, enum: ['ok', 'error', 'timeout', 'refused'], required: true },
+  at: { type: Date, default: Date.now, expires: 90 * 24 * 60 * 60 },
+  tenantId: { type: String, index: true },
+});
+machineCallSchema.index({ user: 1, machine: 1, at: -1 });
