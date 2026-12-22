@@ -57,6 +57,7 @@ jest.mock('~/data-provider', () => ({
     data: projectId != null && projectId !== '' ? mockFetchedProject : undefined,
   }),
   useGetStartupConfig: () => ({ data: mockStartupConfig }),
+  useGetAgentByIdQuery: () => ({ data: undefined }),
   useListAgentsQuery: () => ({
     data: [
       { id: 'agent-1', name: 'Research Agent' },
