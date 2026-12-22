@@ -9,7 +9,8 @@
  * person's choice and never becomes the remembered one: the head announces each such change (`announceAutoPanelChange`) just
  * before making it, and the change that follows is not written to the remembered key.
  */
-import { atom } from 'recoil';
+import { atom, selector } from 'recoil';
+import settings from './settings';
 import type { RightPanelId, RightPanelIntent } from '~/components/RightPanel/rightPanelModel';
 
 const BROWSER_OPEN_KEY = 'browserPanelExpanded';
@@ -77,7 +78,21 @@ const browserStrip = atom<{ profile: string; kind: 'driving' | 'attention' } | n
 /** What a deep link or a push asked for, until the panel's body has used it. */
 const rightPanelIntent = atom<RightPanelIntent | null>({ key: 'rightPanelIntent', default: null });
 
+/**
+ * The conversation list folded to make room for a right panel. It lives only while the panel does and never touches the saved
+ * preference, so a reload or another page finds the list as the person left it. `declined`: they opened it again, so it stays.
+ */
+const sidebarFold = atom<'none' | 'folded' | 'declined'>({ key: 'sidebarFold', default: 'none' });
+
+/** Whether the conversation list is on screen: the person's preference, unless a panel has folded it. */
+const sidebarShown = selector<boolean>({
+  key: 'sidebarShown',
+  get: ({ get }) => get(settings.sidebarExpanded) && get(sidebarFold) !== 'folded',
+});
+
 export default {
+  sidebarFold,
+  sidebarShown,
   rightPanel,
   rightPanelAuto,
   rightPanelIntent,

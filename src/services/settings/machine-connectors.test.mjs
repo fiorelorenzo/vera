@@ -98,3 +98,28 @@ test("the service lists nothing while the configuration does not load", async ()
   assert.deepEqual(await createMachineConnectors({ current: async () => ({ tenant: null }) }).list({ email: "owner@example.com" }), { connectors: [] });
   assert.deepEqual(names(await createMachineConnectors({ current: async () => ({ tenant }) }).list({ email: "ben@example.com" })), ["linear-homebase", "mail-homebase"]);
 });
+
+test("a connector's machine scope keeps it off a machine, and the web search is off every machine unless the file says so", () => {
+  const tenant = {
+    access: { roles: { member: { connectors: ["*"] } }, defaultRole: "member" },
+    voices: [{ id: "chat", label: "Chat", servers: ["listed", "nowhere", "everywhere", "websearch"] }],
+    servers: [{ name: "listed", machines: ["ada@example.com/laptop"] }, { name: "nowhere", machines: "none" }, { name: "everywhere" }, { name: "websearch" }],
+  };
+  const names = (machine) => machineConnectors(tenant, { email: "ada@example.com" }, machine).connectors.map((connector) => connector.name);
+  assert.deepEqual(names("laptop"), ["listed", "everywhere"]);
+  assert.deepEqual(names("desktop"), ["everywhere"]);
+  tenant.servers[3].machines = "all";
+  assert.deepEqual(names("desktop"), ["everywhere", "websearch"]);
+});
+
+test("a connector no voice mounts reaches the machines the file names it for, with every tool, and no other", () => {
+  const tenant = { access: { roles: { member: { connectors: ["*"] } }, defaultRole: "member" }, voices: [{ id: "chat", label: "Chat", servers: [] }], servers: [{ name: "unused", machines: ["ada@example.com/laptop"] }, { name: "idle" }] };
+  const on = (machine) => machineConnectors(tenant, { email: "ada@example.com" }, machine).connectors;
+  assert.deepEqual(on("laptop").map((connector) => connector.name), ["unused"]);
+  assert.equal(holdsTool(on("laptop")[0], "anything"), true);
+  assert.deepEqual(on("desktop"), []);
+  // Mounted on a voice this person cannot use: its limits are that voice's, so it is not theirs to have whole.
+  tenant.access.member = { voices: ["chat"] };
+  tenant.voices.push({ id: "client", label: "Client", servers: ["unused"], deny: { unused: ["delete"] } });
+  assert.deepEqual(on("laptop"), []);
+});

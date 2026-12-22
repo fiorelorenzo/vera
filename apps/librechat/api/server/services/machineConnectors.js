@@ -84,7 +84,7 @@ function holdsTool(entry, tool) {
  * The person's connectors as the Settings service names them: `{ connectors: [{ name, voices }] }`, or the refusal for a service that is not
  * configured or does not answer (`{ status, code }`).
  */
-async function connectorsOf(user) {
+async function connectorsOf(user, machine) {
   const target = settingsTarget();
   if (target === null) {
     return { status: 404, code: 'CONNECTORS_NOT_CONFIGURED' };
@@ -95,7 +95,8 @@ async function connectorsOf(user) {
     return { status: 503, code: 'CONNECTORS_UNAVAILABLE' };
   }
   try {
-    const answer = await fetchAgain(`${target.base}/v1/machine/connectors`, {
+    const url = `${target.base}/v1/machine/connectors?machineId=${encodeURIComponent(machine.id)}`;
+    const answer = await fetchAgain(url, {
       headers: { authorization: `Bearer ${target.key}`, ...identity },
       redirect: 'error',
       signal: AbortSignal.timeout(SETTINGS_TIMEOUT_MS),
@@ -141,8 +142,8 @@ async function contextOf(user) {
  * The person's connectors as a machine's client reads them: `{ connectors: [{ name, title, voices: [{ id, label, client }] }] }`, only the ones
  * the head has (a connector the tenant file names that the head has not applied yet is not offered), or `{ status, code }`.
  */
-async function listFor(user) {
-  const asked = await connectorsOf(user);
+async function listFor(user, machine) {
+  const asked = await connectorsOf(user, machine);
   if (!asked.connectors) {
     return asked;
   }
@@ -319,7 +320,7 @@ async function handleMessage({ message, user, machine, entry, context }) {
  * @param {{ user: { id: string, email: string }, machine: { id: string }, name: string, payload: unknown }} request
  */
 async function handleMcp({ user, machine, name, payload }) {
-  const asked = await connectorsOf(user);
+  const asked = await connectorsOf(user, machine);
   if (!asked.connectors) {
     return { status: asked.status, body: { code: asked.code } };
   }

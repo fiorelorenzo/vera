@@ -403,7 +403,7 @@ already understands (`<tree>/<name>/SKILL.md`, optional flat `references/*.md`):
 | Tree | Who reads it | Examples |
 | --- | --- | --- |
 | `skills/shared` | the head's voices and a person's own machines | `using-long-term-memory`, `publishing-artifacts`, `handing-browser-to-owner`, `deciding-when-to-ask-owner`, `filing-linear-issues`, `fixing-a-tool-not-its-output` |
-| `skills/head` | the head's voices only | `answering-from-a-long-pdf`, `proposing-transcript-actions`, `reading-a-scan-with-ocr`, `researching-with-an-agent`, `searching-the-company-drive`, `working-in-the-sandbox` |
+| `skills/head` | the head's voices only | `answering-from-a-long-pdf`, `planning-a-piece-of-work`, `proposing-transcript-actions`, `reading-a-scan-with-ocr`, `researching-with-an-agent`, `searching-the-company-drive`, `working-in-the-sandbox` |
 
 A skill says which tree it belongs to in its own frontmatter, and may narrow the head's voices:
 

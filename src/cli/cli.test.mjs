@@ -21,7 +21,7 @@ import { resolveTenant, tenantDirFor } from "./lib/tenant-resolve.mjs";
 import { runRender, defaultOutDir, composeEnvContent, defaultDataDir, defaultPushStateDir } from "./lib/render.mjs";
 import { probeHealthcheck } from "./lib/mcp-probe.mjs";
 import { checkServer, planFeatureChecks, checkLocalAccounts, checkMeilisearch, runDoctor, checkNoStaticAwsKey, checkBedrockCredential, checkGws, checkEscalationGates, checkSkills, checkSubscriptionProxy } from "./lib/doctor.mjs";
-import { loadTenant } from "../tenant/tenant.mjs";
+import { FEATURE_KEYS, loadTenant } from "../tenant/tenant.mjs";
 import { checkOpenIdConfig } from "./lib/doctor-openid.mjs";
 import { runUp } from "./lib/up.mjs";
 // The real watch tools and MCP transport, in process: a fake would pass whatever the healthcheck
@@ -571,26 +571,18 @@ test("checkServer: a header-auth server with no healthcheck is skipped, not sile
   assert.deepEqual(result, { name: "no-hc", status: "skipped", reason: "no healthcheck" });
 });
 
-test("planFeatureChecks: every feature false reports twenty skipped lines, pure, no docker or network", () => {
-  const tenant = {
-    features: { escalation: false, browser: false, memory: false, inboxPush: false, budgetGuard: false, meilisearch: false, skills: false, routineNotify: false, watch: false, pages: false, artifacts: false, browserPanel: false },
-  };
-  const result = planFeatureChecks(tenant);
-  assert.equal(result.length, 21);
+/** Every flag the schema declares, off: a flag added there is in these two specs without touching them. */
+const allFeaturesOff = () => Object.fromEntries(FEATURE_KEYS.map((flag) => [flag, false]));
+
+test("planFeatureChecks: every feature false reports a skipped line for each, pure, no docker or network", () => {
+  const result = planFeatureChecks({ features: allFeaturesOff() });
   assert.ok(result.every((r) => r.status === "skipped" && r.reason === "feature disabled"));
-  assert.deepEqual(
-    result.map((r) => r.name).sort(),
-    ["artifacts", "browser", "browserHelper", "browserPanel", "budgetGuard", "code", "escalation", "face", "inboxPush", "meilisearch", "memory", "pages", "quickPrompts", "readingHelper", "routineNotify", "selfMonitor", "settings", "skills", "subscriptionProxy", "watch", "workspace"],
-  );
+  assert.deepEqual(result.map((r) => r.name).sort(), [...FEATURE_KEYS].sort());
 });
 
 test("planFeatureChecks: an enabled feature produces no line", () => {
-  const tenant = {
-    features: { escalation: true, browser: false, memory: false, inboxPush: false, budgetGuard: false, meilisearch: false, skills: false, routineNotify: false, watch: false, pages: false, artifacts: false, browserPanel: false },
-  };
-  const result = planFeatureChecks(tenant);
-  assert.equal(result.length, 20);
-  assert.ok(!result.some((r) => r.name === "escalation"));
+  const result = planFeatureChecks({ features: { ...allFeaturesOff(), escalation: true } });
+  assert.deepEqual(result.map((r) => r.name).sort(), FEATURE_KEYS.filter((flag) => flag !== "escalation").sort());
 });
 
 test("planFeatureChecks: the skills loop needs only the model of its own service (models.services.skills), which doctor checks on the service itself", () => {

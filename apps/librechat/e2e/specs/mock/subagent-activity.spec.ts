@@ -50,7 +50,8 @@ async function createAgent(
 const childActivityPanel = (page: Page) =>
   page
     .getByRole('region', { name: 'Agent activity' })
-    .or(page.getByRole('dialog', { name: 'Agent activity' }));
+    .or(page.getByRole('dialog', { name: 'Agent activity' }))
+    .first();
 
 /**
  * Records what the panel's activity stream delivers, read from the page's own request.

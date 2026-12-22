@@ -1,0 +1,28 @@
+{
+  "headers": {
+    "linear-event": "OAuthAuthorization",
+    "linear-delivery": "00000000-0000-4000-8000-000000000045",
+    "linear-timestamp": "1797942144277"
+  },
+  "body": {
+    "type": "OAuthAuthorization",
+    "action": "revoked",
+    "userId": "00000000-0000-4000-8000-000000000003",
+    "user": {
+      "id": "00000000-0000-4000-8000-000000000003",
+      "name": "Vera",
+      "email": "00000000-0000-4000-8000-000000000017@oauthapp.linear.app",
+      "url": "https://linear.app/acme/profiles/vera"
+    },
+    "activeTokensForUser": 0,
+    "createdAt": "2026-12-22T12:22:24.267Z",
+    "organizationId": "00000000-0000-4000-8000-000000000002",
+    "oauthClientId": "00000000-0000-4000-8000-000000000017",
+    "oauthClient": {
+      "id": "00000000-0000-4000-8000-000000000017",
+      "name": "Vera"
+    },
+    "webhookTimestamp": 1797942144277,
+    "webhookId": "00000000-0000-4000-8000-000000000009"
+  }
+}

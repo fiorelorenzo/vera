@@ -183,7 +183,7 @@ export function composeProfileLines(tenant, { home, tenantDir, clientsDir, env, 
   if (hostedOf(tenant, "google-workspace").length) lines.push(`VERA_GWS_ACCOUNTS_DIGEST=${gwsAccountsDigest(tenant, { clientsDir })}`);
   if (hostedOf(tenant, "telegram").length) lines.push(`VERA_TELEGRAM_GATE_DIGEST=${telegramGateDigest(tenant)}`);
   // Vera Code leaves no trace in an installation that does not have it on, not even this line.
-  for (const name of INPUT_SERVICES) if (name !== "code" || tenant.features.code) lines.push(`${inputsVarOf(name)}=${serviceInputsDigest(name, tenant, { clientsDir })}`);
+  for (const name of INPUT_SERVICES) if ((name !== "code" || tenant.features.code) && (name !== "projects" || tenant.features.projects)) lines.push(`${inputsVarOf(name)}=${serviceInputsDigest(name, tenant, { clientsDir })}`);
   const profiles = [...profilesFor(tenant, values), "head-switch"];
   // The subscription proxy is a third party's container with no `SERVICES` row: `COMPOSE_PROFILES` gets its profile from `features.subscriptionProxy`
   // (`src/cli/lib/render.mjs`), not from here, and its port is what compose.yml interpolates.

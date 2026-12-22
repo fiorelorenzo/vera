@@ -60,6 +60,7 @@ export default function Connectors(p: AreaProps) {
   const installationKeys = p.state.credentials.filter((row) => !ownRefs.has(row.ref));
 
   const canKeys = p.state.capabilities.includes('credentials.write');
+  const canPeople = p.state.capabilities.includes('users.manage');
   // A dialog that saves at once moves the revision and the list indexes under any edit still waiting to be saved.
   const waiting = stagedCount(p.staged) > 0;
   // Adding is two capabilities of their own: the list of supported connectors, and any address. `settings.write` holds both.
@@ -276,6 +277,7 @@ export default function Connectors(p: AreaProps) {
                       lang={p.lang}
                       canWrite={p.canWrite}
                       canKeys={canKeys}
+                      canPeople={canPeople}
                       credential={credential}
                       removeBlocked={waiting}
                       onChange={p.onChange}

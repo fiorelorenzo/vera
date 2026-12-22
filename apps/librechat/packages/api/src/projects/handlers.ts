@@ -9,6 +9,7 @@ import {
   parseAvailableProjectFilesCursor,
   logger,
   isValidObjectIdString,
+  ChatProjectParentError,
 } from '@librechat/data-schemas';
 import type {
   AppConfig,
@@ -106,6 +107,23 @@ const normalizeSortDirection = (
   const sortDirection = queryString(value);
   return sortDirection === 'asc' || sortDirection === 'desc' ? sortDirection : undefined;
 };
+/** TENANT-ONLY: a parent project id, `null` for the top, `undefined` when not sent, `false` when it is neither. */
+const INVALID_PARENT = 'parentProjectId must be a project id or null';
+const parseParent = (value: unknown): string | null | undefined | false => {
+  if (value === undefined || value === null) {
+    return value;
+  }
+  return typeof value === 'string' && isValidObjectIdString(value) ? value : false;
+};
+
+/** TENANT-ONLY: the response to a parent the record refuses, or null for any other error. */
+const parentRefusal = (res: Response, error: unknown): Response | null =>
+  error instanceof ChatProjectParentError
+    ? res
+        .status(400)
+        .json({ error: error.message, code: `PROJECT_PARENT_${error.reason.toUpperCase()}` })
+    : null;
+
 const instructionValidationError = (
   value: unknown,
   maxInstructionsLength: number = MAX_CHAT_PROJECT_INSTRUCTIONS_LENGTH,
@@ -140,11 +158,17 @@ const createProjectInput = (
     return { error: `description must be at most ${maxDescriptionLength} characters` };
   }
 
+  const parentProjectId = parseParent(req.body?.parentProjectId);
+  if (parentProjectId === false) {
+    return { error: INVALID_PARENT };
+  }
+
   return {
     input: {
       name,
       description,
       ...(req.body?.instructions !== undefined && { instructions: req.body.instructions }),
+      ...(parentProjectId && { parentProjectId }),
     },
   };
 };
@@ -198,6 +222,10 @@ export function createProjectHandlers(
       );
       return res.status(201).json(project);
     } catch (error) {
+      const refused = parentRefusal(res, error);
+      if (refused) {
+        return refused;
+      }
       logger.error('[projects] Error creating project', error);
       return res.status(500).json({ error: 'Error creating project' });
     }
@@ -293,6 +321,13 @@ export function createProjectHandlers(
       }
       input.contextRevision = revision;
     }
+    const parentProjectId = parseParent(req.body?.parentProjectId);
+    if (parentProjectId === false) {
+      return res.status(400).json({ error: INVALID_PARENT });
+    }
+    if (parentProjectId !== undefined) {
+      input.parentProjectId = parentProjectId;
+    }
     const modelOverride: unknown = req.body?.modelOverride;
     if (modelOverride !== undefined) {
       if (modelOverride !== null && typeof modelOverride !== 'string') {
@@ -324,6 +359,10 @@ export function createProjectHandlers(
           message: 'Project was changed by another session',
           code: 'CHAT_PROJECT_CONFLICT',
         });
+      }
+      const refused = parentRefusal(res, error);
+      if (refused) {
+        return refused;
       }
       logger.error('[projects] Error updating project', error);
       return res.status(500).json({ error: 'Error updating project' });
