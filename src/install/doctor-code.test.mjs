@@ -16,7 +16,7 @@ test("a quiet runner and a revoked token fail their rows and say what to do, and
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const clock = { at: Date.parse("2026-03-04T10:00:00Z") };
   const tracker = fakeTracker();
-  const service = createCodeService({ stateDir: dir, installations: [{ id: "lin", credential: "LINEAR_TOKEN" }], trackers: new Map([["lin", tracker]]), now: () => clock.at });
+  const service = createCodeService({ stateDir: dir, installations: [{ id: "lin" }], trackers: new Map([["lin", tracker]]), now: () => clock.at });
   const server = serveCode({ port: 0, status: service.status });
   await once(server, "listening");
   const tenant = { features: { code: true }, code: { port: server.address().port } };
@@ -32,7 +32,7 @@ test("a quiet runner and a revoked token fail their rows and say what to do, and
   };
   await service.tick();
   const [, token, runner] = await rows();
-  assert.match(token, /tracker lin: fail .*token revoked.*LINEAR_TOKEN.*veractl up/);
+  assert.match(token, /tracker lin: fail .*token revoked.*linear-app\.mjs connect lin/);
   assert.match(runner, /runner laptop: fail not heard from since 2026-03-04T10:00:00.000Z.*runner service/);
 
   service.board.forget("laptop");

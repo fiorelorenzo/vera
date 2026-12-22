@@ -651,17 +651,17 @@ test("a workspace with no Settings service still has the sandbox egress and jobs
   }
 });
 
-test("Vera Code is in the project only with its flag: a profile, its port, the head's key and its tracker's token; off, the render has no trace of it", () => {
+test("Vera Code is in the project only with its flag: a profile, its port, the head's key and its tracker app's credentials; off, the render has no trace of it", () => {
   const block = (t) => {
-    t.credentials.LINEAR_TOKEN = "linear.token";
-    t.code = { port: 18329, installations: [{ id: "personal", tracker: "linear", credential: "LINEAR_TOKEN" }] };
+    Object.assign(t.credentials, { LINEAR_ID: "linear.id", LINEAR_SECRET: "linear.secret", LINEAR_HOOK: "linear.hook" });
+    t.code = { port: 18329, installations: [{ id: "personal", tracker: "linear", app: { clientId: "LINEAR_ID", clientSecret: "LINEAR_SECRET", webhookSecret: "LINEAR_HOOK" } }] };
   };
   const on = composeTenant({ features: "minimal", ingress: { kind: "none" } }, (t) => { block(t); t.features.code = true; });
   const off = composeTenant({ features: "minimal", ingress: { kind: "none" } }, block);
   const lines = (tenant) => composeProfileLines(tenant, { home: "/h", tenantDir: "/t", clientsDir: "/c", env: {}, values: valuesOf(tenant) }).lines;
   assert.ok(profilesFor(on, valuesOf(on)).includes("code"));
   assert.ok(lines(on).includes("VERA_CODE_PORT=18329"));
-  assert.deepEqual(credentialFilesOf("code", on), ["code-service.key", "linear.token"]);
+  assert.deepEqual(credentialFilesOf("code", on), ["code-service.key", "linear.hook", "linear.id", "linear.secret"]);
   assert.deepEqual(serviceSpec("code", valuesOf(on), WHERE).command.slice(-2), ["--port", "18329"]);
   assert.ok(!profilesFor(off, valuesOf(off)).includes("code"));
   assert.deepEqual(lines(off).filter((line) => /CODE|=code\b|,code\b/.test(line)), []);

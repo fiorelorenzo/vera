@@ -47,6 +47,8 @@ export function createLinear({ token, fetch: send = fetch, url = LINEAR_URL }) {
   const LOOKUPS = { comment: "query($id: ID!) { found: comments(filter: { id: { eq: $id } }) { nodes { id } } }", activity: "query($id: ID!) { found: agentActivities(filter: { id: { eq: $id } }) { nodes { id } } }" };
 
   return {
+    /** A query or mutation of Linear's own, with the errors sorted as every other call's. */
+    call,
     write: (entry) => WRITES[entry.kind](entry),
 
     /** Resolves when the token still works. */

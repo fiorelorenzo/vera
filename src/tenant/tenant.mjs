@@ -1255,8 +1255,14 @@ const CodeInstallationSchema = z
     id: codeId(),
     // The tracker this installation of the Vera agent is in. Linear is the one there is an adapter for.
     tracker: z.literal("linear"),
-    // The name, in `credentials`, of the tracker's token. Only the code service is given it.
-    credential: nonEmpty(),
+    // Vera's own OAuth app in that workspace (`actor=app`), each the name of an entry in `credentials`: its client id and secret, and the signing
+    // secret of its webhook. Only the code service is given them.
+    app: z.object({ clientId: nonEmpty(), clientSecret: nonEmpty(), webhookSecret: nonEmpty() }).strict(),
+    // Who may start work by delegating a card, by the address of their tracker account; `person` is who they are in Vera when that address differs.
+    // Unset: the installation's owner alone.
+    delegators: z
+      .array(z.object({ email: emailAddress("a delegator's email must be an email address"), person: emailAddress("a delegator's person must be an email address").optional() }).strict())
+      .default([]),
     // Near the plan's cap on unarchived cards: at `at` of them, archive the oldest finished ones down to `downTo`. Unset, nothing is archived.
     archiveDone: z
       .object({ at: z.number().int().positive(), downTo: z.number().int().positive() })
@@ -1288,6 +1294,8 @@ const CodeProjectSchema = z
     id: codeId(),
     // The id of the entry of `code.installations` its cards come from.
     installation: nonEmpty(),
+    // The key of the tracker's team whose cards are this project's. Unset: the installation's cards that no other project names.
+    team: nonEmpty().optional(),
     repos: z
       .array(z.object({ repo: z.string().regex(/^[\w.-]+\/[\w.-]+$/, "a GitHub repository is `owner/name`"), branch: nonEmpty().default("main") }).strict())
       .min(1),
@@ -2603,14 +2611,20 @@ export const TenantSchema = z
       tenant.code.installations.forEach((installation, index) => {
         if (ids.has(installation.id)) ctx.addIssue({ code: "custom", path: ["code", "installations", index, "id"], message: `two installations are both "${installation.id}"` });
         ids.add(installation.id);
-        if (!credentialRefs.has(installation.credential)) ctx.addIssue({ code: "custom", path: ["code", "installations", index, "credential"], message: `installation "${installation.id}" names the credential "${installation.credential}", which \`credentials\` does not have` });
+        for (const [field, ref] of Object.entries(installation.app)) {
+          if (!credentialRefs.has(ref)) ctx.addIssue({ code: "custom", path: ["code", "installations", index, "app", field], message: `installation "${installation.id}" names the credential "${ref}", which \`credentials\` does not have` });
+        }
       });
       const projects = new Set();
+      const teams = new Set();
       tenant.code.projects.forEach((project, index) => {
         const at = (key) => ["code", "projects", index, key];
         if (projects.has(project.id)) ctx.addIssue({ code: "custom", path: at("id"), message: `two projects are both "${project.id}"` });
         projects.add(project.id);
         if (!ids.has(project.installation)) ctx.addIssue({ code: "custom", path: at("installation"), message: `project "${project.id}" names the installation "${project.installation}", which \`code.installations\` does not have` });
+        const team = `${project.installation}/${project.team ?? ""}`;
+        if (teams.has(team)) ctx.addIssue({ code: "custom", path: at("team"), message: `two projects of "${project.installation}" take the cards of ${project.team ? `the team "${project.team}"` : "every other team"}: a card must have one project` });
+        teams.add(team);
         if (project.proofs.ui && !tenant.features.artifacts) ctx.addIssue({ code: "custom", path: at("proofs"), message: `project "${project.id}" asks for screenshots, which are artifacts: turn on features.artifacts` });
         if (!credentialRefs.has(project.credential)) ctx.addIssue({ code: "custom", path: at("credential"), message: `project "${project.id}" names the credential "${project.credential}", which \`credentials\` does not have` });
         if (project.pays && !tenant.models.providers.some((provider) => provider.id === project.pays.provider)) ctx.addIssue({ code: "custom", path: at("pays"), message: `project "${project.id}" is paid by the provider "${project.pays.provider}", which \`models.providers\` does not have` });

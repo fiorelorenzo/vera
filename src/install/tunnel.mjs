@@ -2,8 +2,10 @@
 // that holds its secret) and a routing table the operator keeps; the install does what the operator did by hand: the credentials file is the tenant's
 // credential `deploy.ingress.tunnelCredentialsRef`, the tunnel is `deploy.ingress.tunnelId`, and the routing table is rendered here for the tenant's own hostnames
 // (`domain` and `domainAliases`), every one to the head. No dashboard step: nothing is set in Cloudflare except the DNS records that point the hostnames at the tunnel.
+// With Vera Code installed in a tracker, the tracker's webhook path is routed to the code service instead; the service takes only a small POST.
 //
 // Pure: the text of `tunnel/config.yml` and the value of `TUNNEL_CRED_CONTENTS`. `render-compose.mjs` writes them.
+import { codeWebhook } from "./caddy.mjs";
 
 /** Where the head answers on the box's own loopback (the tunnel container shares the host's network). */
 const HEAD = "http://127.0.0.1:3080";
@@ -27,7 +29,12 @@ export function renderTunnelConfig(tenant) {
     "no-autoupdate: true",
     "ingress:",
   ];
-  for (const hostname of tunnelHostnames(tenant)) lines.push(`  - hostname: ${hostname}`, `    service: ${HEAD}`);
+  const webhook = codeWebhook(tenant);
+  for (const hostname of tunnelHostnames(tenant)) {
+    // The first rule that matches wins: the one path, then everything else of the hostname.
+    if (webhook) lines.push(`  - hostname: ${hostname}`, `    path: ^${webhook.path}$`, `    service: http://127.0.0.1:${webhook.port}`);
+    lines.push(`  - hostname: ${hostname}`, `    service: ${HEAD}`);
+  }
   lines.push("  - service: http_status:404", "");
   return lines.join("\n");
 }
