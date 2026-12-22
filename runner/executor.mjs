@@ -71,18 +71,26 @@ function runEnv({ origin, token, key, host }) {
   };
 }
 
-/** The project's own check, in a container of the run's shape with no key of the run: its exit status. */
-async function check(container, command, worktree) {
-  const run = container.command({ command: "sh", args: ["-c", command], env: { HOME: "/home/node" }, cwd: worktree }, { interactive: false });
+/** The project's own check on `head`, in a container that is removed when the check ends or `signal` says to stop: its exit status. */
+async function check(container, { script, head, dir, signal }) {
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const run = container.check({ script, head, dir });
   try {
-    await promisify(execFile)(run.command, run.args, { env: run.env, cwd: run.cwd, timeout: CHECK_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 });
+    await promisify(execFile)(run.command, run.args, { env: run.env, cwd: run.cwd, signal, timeout: CHECK_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 });
     return 0;
   } catch (error) {
+    if (signal.aborted) throw error;
     return Number.isInteger(error.code) ? error.code : 1;
   } finally {
+    // Stopping the engine's client does not stop the container.
     await run.cleanup();
+    rmSync(dir, { recursive: true, force: true });
   }
 }
+
+/** The ends of a run that another try would not change; anything else may be the head or a provider being away. */
+const FINAL = new Set(["time-limit", "cost-cap", "no-handoff", "session-lost", "crash"]);
 
 const openItems = (state) => (state.todoPhases ?? []).flatMap((phase) => phase.tasks).filter((task) => !["completed", "abandoned"].includes(task.status)).map((task) => task.content);
 
@@ -143,7 +151,7 @@ export async function executeCard({ job, claim, api, signal, origin, root, engin
   const observe = async () => {
     const head = await container.inspect(["rev-parse", "HEAD"], { cwd: worktree });
     const checks = [];
-    for (const command of job.checks) checks.push({ command, sha: head, exitCode: await check(container, command, worktree) });
+    for (const command of job.checks) checks.push({ command, sha: head, exitCode: await check(container, { script: command, head, dir: join(root, "checks", name), signal }) });
     readToken = await lease().catch(() => readToken);
     return { head, repo: job.repo.name, checks, openItems: openItems(await client.getState()), proofs: [] };
   };
@@ -208,7 +216,11 @@ export async function executeCard({ job, claim, api, signal, origin, root, engin
   }
 
   if (result.status === "asked") await api("await");
-  else if (result.status === "failed") await api("failed", { reason: result.reason });
+  else if (result.status === "failed") {
+    // Thrown, the caller gives the card back and counts it; it fails the card when this keeps happening.
+    if (!FINAL.has(result.reason)) throw new Error(result.reason);
+    await api("failed", { reason: result.reason });
+  }
   else if (result.status === "handed-off") {
     // What is on the remote is not kept twice: the next run of the card clones its branch.
     const left = await checkouts.remove({ key: name, url });

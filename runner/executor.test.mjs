@@ -53,7 +53,7 @@ describe("a claimed card", { skip: optIn("VERA_TEST_RUNNER_IMAGE", "the built ru
     const toolResults = [];
     const models = [];
     const steps = [
-      { tool: "bash", input: { command: "printf 'protocol=https\\nhost=github.com\\n\\n' | git credential fill && echo made > made.txt && git add made.txt && git commit -qm made", i: "Working" } },
+      { tool: "bash", input: { command: "printf 'protocol=https\\nhost=github.com\\n\\n' | git credential fill && echo made > made.txt && git add made.txt && git commit -qm made && touch uncommitted.txt", i: "Working" } },
       { tool: "handoff_ready", input: { summary: "made it", validation: [] } },
       { text: "done" },
     ];
@@ -84,7 +84,7 @@ describe("a claimed card", { skip: optIn("VERA_TEST_RUNNER_IMAGE", "the built ru
       brief: "Make the file made.txt, commit it and hand off.",
       repo: { name: "example/app", url: "https://github.com/example/app.git", base: "main" },
       branch: "vera/app-1",
-      checks: ["test -f made.txt", "false"],
+      checks: ["test -f made.txt", "false", "test -f uncommitted.txt"],
       agent: { defaults: { models: { roles: { default: "anthropic/claude-sonnet-4-5" } } }, project: {} },
       image,
       posture: "strict",
@@ -111,7 +111,7 @@ describe("a claimed card", { skip: optIn("VERA_TEST_RUNNER_IMAGE", "the built ru
       assert.ok(leases.includes("/leases/git-push/value") && leases.includes("/leases/git-read/value"));
       assert.deepEqual([...new Set(models.map((call) => `${call.model} ${call.key}`))], [`claude-sonnet-4-5 ${TOKEN}`]);
       const [, handoff] = asked.find(([op, sent]) => op === "tool" && sent.tool === "handoff");
-      assert.deepEqual(handoff.observed.checks.map((check) => check.exitCode), [0, 1]);
+      assert.deepEqual(handoff.observed.checks.map((check) => check.exitCode), [0, 1, 1], "what is not committed proves nothing");
       assert.equal(handoff.observed.openItems.length, 0);
       // Nothing was pushed, so the checkout with the commit is kept.
       assert.ok(existsSync(join(root, "code", "checkouts", "lin-card-1", "made.txt")));

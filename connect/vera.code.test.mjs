@@ -142,11 +142,11 @@ test("the runner is taken out of the run image once, the image pulled when it is
 test("a card whose run keeps breaking is given back, then failed with what broke it", async (t) => {
   const { head, ctx, ops } = await setup(t);
   await codeEnable(ctx);
-  for (let i = 0; i < 3; i += 1) head.state.claims.push({ key: "lin:c1", id: "c1", epoch: i + 1 });
+  for (let i = 0; i < 5; i += 1) head.state.claims.push({ key: "lin:c1", id: "c1", epoch: i + 1 });
   const stop = new AbortController();
   const running = runRunner(ctx, {
     signal: stop.signal,
-    retryMs: 10,
+    retryMs: 2,
     execute: async () => {
       throw new Error("no such image");
     },
@@ -154,6 +154,35 @@ test("a card whose run keeps breaking is given back, then failed with what broke
   await until(() => ops().includes("failed"));
   stop.abort();
   await running;
-  assert.equal(ops().filter((op) => op === "give-back").length, 2);
+  assert.equal(ops().filter((op) => op === "give-back").length, 4);
   assert.equal(head.state.requests.find((request) => request.op === "failed").body.reason, "no such image");
+});
+
+test("the same card again waits for the run that had it, and a run that hears nothing for a lease is ended", async (t) => {
+  const { head, ctx } = await setup(t);
+  await codeEnable(ctx, { capacity: "2" });
+  const log = [];
+  const stop = new AbortController();
+  const running = runRunner(ctx, {
+    signal: stop.signal,
+    heartbeatMs: 20,
+    execute: async (claim, _api, signal) => {
+      log.push(`start ${claim.epoch}`);
+      await new Promise((resolve) => signal.addEventListener("abort", resolve));
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      log.push(`end ${claim.epoch}`);
+    },
+  });
+  head.state.claims.push({ key: "lin:c1", id: "c1", epoch: 1 });
+  await until(() => log.includes("start 1"));
+  head.state.claims.push({ key: "lin:c1", id: "c1", epoch: 2 });
+  await until(() => log.includes("start 2"));
+  assert.deepEqual(log, ["start 1", "end 1", "start 2"]);
+
+  head.state.answers.heartbeat = { status: 502, body: {} };
+  head.state.claims.push({ key: "lin:c2", id: "c2", epoch: 3, leaseMs: 60 });
+  await until(() => log.includes("end 3"));
+  assert.ok(!log.includes("end 2"), "a run whose lease has not passed goes on");
+  stop.abort();
+  await running;
 });

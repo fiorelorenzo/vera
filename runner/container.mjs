@@ -105,6 +105,15 @@ export function createRunContainer({ engine = "docker", image, id, runDir, workt
     tmpDir,
     command,
 
+    /**
+     * The project's check `script` on the commit `head` alone: a fresh clone of the checkout in `dir`, a directory of its own, so that nothing
+     * uncommitted or ignored counts, and nothing of the run's directory (its token) is in reach. The command of the container and its cleanup.
+     */
+    check({ script, head, dir }) {
+      const clone = `git -c core.hooksPath=/dev/null clone --quiet --no-hardlinks "$1" "$2/repo" && git -C "$2/repo" checkout --quiet --detach "$3" && cd "$2/repo" && exec sh -c "$4"`;
+      return command({ command: "sh", args: ["-c", clone, "check", worktree, dir, head, script], env: { HOME: "/home/node" }, cwd: dir }, { interactive: false, mounted: [...bind(worktree, ",readonly"), ...bind(dir)] });
+    },
+
     /** The image's own omp, with nothing of a run in reach, unpacks its native addon into the natives directory, which every run only reads. */
     async unpack() {
       const run = command({ command: IMAGE_OMP, args: ["config", "list"], env: { HOME: "/home/node", PI_NATIVES_DIR: nativesDir }, cwd: "/home/node" }, { interactive: false, mounted: bind(nativesDir), network: "none" });
