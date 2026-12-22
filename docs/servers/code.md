@@ -234,7 +234,23 @@ code:
     limits: { maxCostUsd: 5, wallClockMin: 60 }
 ```
 
-The run holds no key when it starts. To push, git asks `vera-lease` for `git-push`, which reaches the head as `/api/machines/remote/run/...` with the run's token; the service answers with the project's GitHub token while the claim lasts, and writes each read in its log. That token ends up in the run's reach, so give the project a fine-grained one limited to its repositories, with contents and pull requests write.
+Runs have a GitHub identity of their own, a GitHub App you create and install on the projects' repositories with **Contents** and **Pull requests** read and write (no Actions, no Workflows):
+
+```yaml
+code:
+  githubApp: { appId: 123456, privateKey: GITHUB_APP_KEY }
+credentials:
+  GITHUB_APP_KEY: github-app.pem
+```
+
+Only the code service is given that key. A run holds no token when it starts: the runner leases `git-read` to clone, and git asks `vera-lease` for `git-push` when it needs it, which reaches the head as `/api/machines/remote/run/...` with the run's token. Each read mints a new token of the App for the one repository, which GitHub ends after an hour, and is written in the service's log; no read is answered once the claim is over. A token already read lives out its hour.
+
+The project's `credential`, which checks, merges and releases, is another identity and never reaches a run; the tenant file refuses one that is the App's key. What keeps a run from doing the service's work is the repository's rulesets, which must stop the App on:
+
+- the base branch, and a branch whose push delivers to preview or production: a ruleset that restricts updates, or one that requires a pull request with at least one approval, with the App in no bypass list (the delivery identity is the one that bypasses it, when the ruleset would stop the merge too);
+- release tags, when a tag delivers: a tag ruleset that restricts creation and updates.
+
+A claim whose base or delivering branch no such ruleset covers is not run: the card says which branch. Classic branch protection is not read, the tags are not checked, and whether the App is a bypass actor cannot be seen from the service.
 
 ## Model calls
 

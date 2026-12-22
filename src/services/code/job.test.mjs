@@ -8,11 +8,18 @@ import { createGateBroker } from "../escalation/gate-store.mjs";
 import { createCodeService } from "./service.mjs";
 import { fakeTracker } from "./tracker.fixture.mjs";
 
-async function setup(t, { project = {}, images = { plain: "runner@sha256:1", chrome: "chrome@sha256:2" } } = {}) {
+async function setup(t, options = {}) {
+  const { project = {}, images = { plain: "runner@sha256:1", chrome: "chrome@sha256:2" } } = options;
   const dir = mkdtempSync(join(tmpdir(), "code-job-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const projects = [{ id: "app", installation: "lin", repos: [{ repo: "example/app", branch: "main" }], credential: "GH", checks: ["pnpm test"], proofs: {}, agent: { limits: { maxCostUsd: 2 } }, ...project }];
-  let token = "ghp_one\n";
+  const github = { protected: new Set(["main"]), asked: [], broken: null };
+  const mint = (kind) => async (repo) => {
+    if (github.broken) throw github.broken;
+    github.asked.push(`${kind} ${repo}`);
+    return `ghs_${kind}_${github.asked.length}`;
+  };
+  const app = { pushToken: mint("push"), readToken: mint("read"), protects: async (_repo, branch) => github.protected.has(branch) };
   const service = createCodeService({
     stateDir: dir,
     installations: [{ id: "lin" }],
@@ -20,14 +27,14 @@ async function setup(t, { project = {}, images = { plain: "runner@sha256:1", chr
     projects,
     images,
     agent: { models: { roles: { default: "anthropic/m" } } },
-    gitToken: () => token,
+    app: options.app === null ? null : app,
     questions: createGateBroker({ dir: () => join(dir, "gates") }),
     strings: chatStrings("en").code,
   });
   service.board.enqueue({ installation: "lin", project: "app", delivery: "d", card: { id: "c1", identifier: "APP-1", priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
   const claim = await service.board.assign({ runner: "u/laptop", capacity: 1 });
   const job = async () => (await service.runners.handle("job", { claim, runner: "u/laptop", person: "ada@example.com" }))[1];
-  return { service, claim, job, rotate: (next) => (token = next) };
+  return { service, claim, job, github };
 }
 
 test("the job of a claim is the card, its repository, the project's agent over the installation's, and no key", async (t) => {
@@ -38,7 +45,8 @@ test("the job of a claim is the card, its repository, the project's agent over t
   assert.deepEqual([made.branch, made.image, made.posture, made.checks], ["vera/app-1", "runner@sha256:1", "strict", ["pnpm test"]]);
   assert.deepEqual(made.agent, { defaults: { models: { roles: { default: "anthropic/m" } } }, project: { limits: { maxCostUsd: 2 } } });
   assert.ok(made.brief.includes("`pnpm test`") && made.brief.includes("handoff_ready") && made.brief.includes("vera/app-1"));
-  assert.ok(!JSON.stringify(made).includes("ghp_"));
+  assert.deepEqual([made.key, made.readKey], ["git-push", "git-read"]);
+  assert.ok(!JSON.stringify(made).includes("ghs_"));
 });
 
 test("a project that needs a browser or starts containers says so, and one with no image to run in says why", async (t) => {
@@ -49,15 +57,28 @@ test("a project that needs a browser or starts containers says so, and one with 
   assert.deepEqual(await none.job(), { ok: false, reason: "this installation names no run image (code.image)" });
 });
 
-test("the repository's token is leased under the run's token alone, the one in the file now, and not after the claim", async (t) => {
-  const { service, claim, rotate } = await setup(t);
+test("a run is not started where its GitHub App could write the base or a delivering branch, or where there is no App", async (t) => {
+  const bare = await setup(t, { app: null });
+  assert.match((await bare.job()).reason, /code\.githubApp/);
+  const delivering = await setup(t, { project: { delivery: { preview: { trigger: "branch:preview" }, production: { trigger: "workflow:deploy.yml" } } } });
+  assert.match((await delivering.job()).reason, /`preview` of example\/app/);
+  delivering.github.protected.add("preview");
+  assert.equal((await delivering.job()).ok, true);
+});
+
+test("each read of a key mints a token of the App, under the run's token alone and not after the claim; a mint that fails answers 502", async (t) => {
+  const { service, claim, github } = await setup(t);
   const ask = (method, path, extra) => service.runs.lease({ token: claim.token, method, path, ...extra });
-  assert.equal(ask("GET", "/secrets")[1].secrets[0].name, "git-push");
-  assert.equal(ask("POST", "/leases", { secret: "other" })[0], 404);
-  assert.equal(ask("POST", "/leases", { secret: "git-push" })[0], 201);
-  rotate("ghp_two\n");
-  assert.equal(ask("POST", "/leases/git-push/value")[1].value, "ghp_two");
-  assert.equal(service.runs.lease({ token: `vr_${"0".repeat(64)}`, method: "POST", path: "/leases/git-push/value" })[0], 401);
+  assert.deepEqual((await ask("GET", "/secrets"))[1].secrets.map((s) => s.name), ["git-push", "git-read"]);
+  assert.equal((await ask("POST", "/leases", { secret: "other" }))[0], 404);
+  assert.equal((await ask("POST", "/leases", { secret: "git-push" }))[0], 201);
+  assert.equal((await ask("POST", "/leases/git-push/value"))[1].value, "ghs_push_1");
+  assert.equal((await ask("POST", "/leases/git-read/value"))[1].value, "ghs_read_2");
+  assert.deepEqual(github.asked, ["push example/app", "read example/app"]);
+  assert.equal((await service.runs.lease({ token: `vr_${"0".repeat(64)}`, method: "POST", path: "/leases/git-push/value" }))[0], 401);
+  github.broken = Object.assign(new Error("ENOENT: github-app.pem"), { code: "ENOENT" });
+  assert.equal((await ask("POST", "/leases/git-push/value"))[0], 502);
+  github.broken = null;
   service.board.giveBack(claim);
-  assert.equal(ask("POST", "/leases/git-push/value")[0], 401);
+  assert.equal((await ask("POST", "/leases/git-push/value"))[0], 401);
 });
