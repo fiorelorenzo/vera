@@ -58,16 +58,12 @@ describe('who asked', () => {
   });
 
   it('is the one still waiting, when a provider used the same call id before', () => {
-    const reused = new Map([
-      ...aggregators,
-      [
-        'toolu_earlier',
-        {
-          contentParts: [{ tool_call: { id: 'toolu_child_ask', output: 'answered' } }],
-          subagentIdentity: { subagentKind: 'agent' as const, subagentAgentId: 'agent_other' },
-        },
-      ],
-    ]);
+    type Aggregator = NonNullable<ReturnType<Parameters<typeof askingSubagentName>[0]['get']>>;
+    const reused = new Map<string, Aggregator>(aggregators);
+    reused.set('toolu_earlier', {
+      contentParts: [{ tool_call: { id: 'toolu_child_ask', output: 'answered' } }],
+      subagentIdentity: { subagentKind: 'agent', subagentAgentId: 'agent_other' },
+    });
     expect(askingSubagentName(reused, 'toolu_child_ask', agents)).toBe('Homes');
   });
 
