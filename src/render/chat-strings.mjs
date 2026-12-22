@@ -53,6 +53,7 @@ const STRINGS = {
     // persona's name plus this, the body is the artifact's title and its project.
     artifact: {
       from: (persona) => `${persona} · new artifact to look at`,
+      answered: "Questions answered",
       body: (title, project) => (project ? `${title} (${project})` : title),
     },
     handoffClosed: (profile, resolution, assistantWaits = false) =>
@@ -227,6 +228,7 @@ const STRINGS = {
     },
     artifact: {
       from: (persona) => `${persona} · nuovo artefatto da guardare`,
+      answered: "Domande risposte",
       body: (title, project) => (project ? `${title} (${project})` : title),
     },
     handoffClosed: (profile, resolution, assistantWaits = false) =>

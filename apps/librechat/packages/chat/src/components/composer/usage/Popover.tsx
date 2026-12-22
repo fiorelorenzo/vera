@@ -29,6 +29,8 @@ export interface UsagePopoverProps {
   wide?: boolean;
   /** The gauge face; receives whether the card is open */
   trigger: (open: boolean) => ReactNode;
+  /** A trigger drawn as a chip with words brings its own classes in place of the round control's size. */
+  triggerClassName?: string;
   /** Card content, mounted only while the card is open */
   children: ReactNode;
 }
@@ -44,9 +46,10 @@ export default function UsagePopover({
   busy = false,
   wide = false,
   trigger,
+  triggerClassName,
   children,
 }: UsagePopoverProps): React.JSX.Element {
-  const popover = Ariakit.usePopoverStore({ placement: 'top' });
+  const popover = Ariakit.usePopoverStore({ placement: 'top-end' });
   const popoverOpen = Ariakit.useStoreState(popover, 'open');
   const disclosureRef = useRef<HTMLButtonElement>(null);
   const showTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -163,7 +166,8 @@ export default function UsagePopover({
           popover.show();
         }}
         className={cn(
-          'size-theme-control rounded-theme-control-round flex items-center justify-center transition-colors',
+          triggerClassName ??
+            'size-theme-control rounded-theme-control-round flex items-center justify-center transition-colors',
           'hover:bg-surface-hover focus-visible:ring-text-primary focus-visible:ring-2 focus-visible:outline-hidden',
           'animate-in fade-in zoom-in-95 duration-300',
         )}

@@ -106,6 +106,7 @@ let mockBytes: Result = {};
 const mockFolderCalls: Array<[string, boolean]> = [];
 const mockMove = jest.fn();
 const mockDelete = jest.fn();
+const mockUpload = jest.fn();
 const mockRestore = jest.fn();
 const mockDownload = jest.fn();
 let mockMoveState: Record<string, unknown> = {};
@@ -129,6 +130,7 @@ jest.mock('../useWorkspaceFiles', () => ({
     reset: jest.fn(),
     ...mockMoveState,
   }),
+  useUploadFile: () => ({ mutate: mockUpload, isLoading: false }),
   useDeleteEntry: () => ({ mutate: mockDelete, isLoading: false }),
   useRestoreItem: () => ({
     mutate: mockRestore,
@@ -234,6 +236,19 @@ describe('WorkspaceFilesView', () => {
     mockBytes = { data: bytesOf('hello from a voice'), isLoading: false, isError: false };
     URL.createObjectURL = jest.fn(() => 'blob:preview');
     URL.revokeObjectURL = jest.fn();
+  });
+
+  it('adds a file to the open voice folder, and says why one was refused', () => {
+    renderView('/files');
+    expect(screen.queryByTestId('files-upload')).toBeNull();
+    renderView('/files/chat');
+    const picked = new File(['x'], 'budget.xlsx');
+    fireEvent.change(screen.getByTestId('files-upload-input'), { target: { files: [picked] } });
+    expect(mockUpload).toHaveBeenCalledWith({ folder: 'chat', file: picked }, expect.anything());
+    act(() =>
+      mockUpload.mock.calls[0][1].onError({ response: { data: { code: 'WORKSPACE_TAKEN' } } }),
+    );
+    expect(screen.getByTestId('files-notice')).toHaveTextContent('budget.xlsx is already there');
   });
 
   it('lists one folder per voice at the top, with no action that moves or deletes a voice’s own folder', () => {

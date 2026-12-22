@@ -53,3 +53,20 @@ describe('isAskToolName', () => {
     expect(isAskToolName(undefined)).toBe(false);
   });
 });
+
+describe('the Files page as a place a card opens', () => {
+  it.each(['/files', '/files/chat', '/files/chat/notes?open=plan%201.md'])('takes %s', (url) => {
+    expect(resolveOpenTarget(url)).toEqual({ kind: 'path', href: url });
+  });
+
+  it.each([
+    '/files/..',
+    '/files/chat/../x',
+    '/files/%2e%2e',
+    '/files/chat/.%2E',
+    '/files/chat%2f..',
+    '/files/chat?open=a&view=trash',
+  ])('refuses %s', (url) => {
+    expect(resolveOpenTarget(url)).toBeNull();
+  });
+});

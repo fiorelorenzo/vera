@@ -13,6 +13,8 @@ export enum Tools {
   memory = 'memory',
   ui_resources = 'ui_resources',
   structured_content = 'structured_content',
+  /** A surface of the card language a tool result carries. */
+  a2ui = 'a2ui',
   skill = 'skill',
   read_file = 'read_file',
   bash_tool = 'bash_tool',

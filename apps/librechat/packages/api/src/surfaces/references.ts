@@ -19,6 +19,8 @@ export interface SurfaceSources {
   /** The held calls of the conversation waiting for the person. */
   pendingCalls: () => Promise<Array<{ id: string; args: unknown }>>;
   file: (fileId: string) => Promise<Record<string, unknown> | null>;
+  /** A file of the person's workspace, by `voice/path`. */
+  workspace: (path: string) => Promise<Record<string, unknown> | null>;
   artifact: (slug: string) => Promise<Record<string, unknown> | null>;
 }
 
@@ -67,12 +69,14 @@ function resultOfPart(part: unknown): ToolResult | null {
 }
 
 /** Attachments that carry a tool's own data beside its text: structured content, and a surface the server returned. */
-function attachmentData(attachment: unknown): ToolResult | null {
+function attachmentData(attachment: unknown): (ToolResult & { standsIn: boolean }) | null {
   if (!isRecord(attachment) || typeof attachment.toolCallId !== 'string') {
     return null;
   }
   const value = attachment.structured_content ?? attachment.a2ui;
-  return value === undefined ? null : { id: attachment.toolCallId, value };
+  return value === undefined
+    ? null
+    : { id: attachment.toolCallId, value, standsIn: attachment.structured_content !== undefined };
 }
 
 async function contentOf(sources: SurfaceSources): Promise<{
@@ -107,8 +111,8 @@ async function contentOf(sources: SurfaceSources): Promise<{
         continue;
       }
       extras.set(data.id, [...(extras.get(data.id) ?? []), data.value]);
-      /** The structured content stands in only where the call's text is not data itself. */
-      if (typeof results.get(data.id) === 'string') {
+      /** The structured content stands in only where the call's text is not data itself; a surface never does. */
+      if (data.standsIn && typeof results.get(data.id) === 'string') {
         results.set(data.id, data.value);
       }
     }
@@ -143,6 +147,8 @@ export async function resolveSurfaceRefs(
         value = readPointer(held?.args, ref.path ?? '');
       } else if (ref.kind === 'file') {
         value = (await sources.file(ref.id)) ?? undefined;
+      } else if (ref.kind === 'workspace') {
+        value = (await sources.workspace(ref.id)) ?? undefined;
       } else {
         value = (await sources.artifact(ref.id)) ?? undefined;
       }

@@ -19,9 +19,9 @@ import { useUseWords } from '../models/ModelsTable';
 import { Preview } from '../models/Preview';
 import { RemoveProviderDialog } from '../models/RemoveProviderDialog';
 import { Strip } from '../models/Strip';
-import { ServicesTable } from '../models/ServicesTable';
+import { JobsTable } from '../models/JobsTable';
 import { SERVICE_NAME } from '../models/kindUi';
-import { SERVICE_NAME as SERVICE_NAME_OF } from '../models/services';
+import { HOLDER_NAME } from '../models/services';
 import type { Service } from '../models/kinds';
 import { SECTIONS, anchorOf, attentionOf, isSection } from '../models/pool';
 import type { Section } from '../models/pool';
@@ -47,7 +47,7 @@ function jump(section: Section) {
  * Models and accounts: the one place the assistant's spending is looked after. At the top, "what does this
  * person see?" reads a chosen person's model picker (administrators only). The strip says what needs the administrator; three tables
  * follow, each a list of one kind of thing: accounts and keys (with their windows, their models and who uses them with which models),
- * the internal services (each with its own model and who pays for it), and spend. Who has which model is the account's
+ * every job that calls a model (with the model it is on and who pays for it), and spend. Who has which model is the account's
  * own panel, never a table of models apart. A window's percentage, a time to reset, a cost and a count of tokens each has one home (the
  * account's row, the spend table); anywhere else they are a state in words and a way to that home. Everything that is not a sign-in or a
  * key is staged and reviewed in the foot bar; a sign-in, a key and a person's access to an account are made at once.
@@ -88,7 +88,7 @@ export default function Models(p: AreaProps) {
       plan: (service) => t(SERVICE_NAME[service]),
       window: (id) => (WINDOW_NAMES[id] ? t(WINDOW_NAMES[id]) : id),
       uses: usesWords,
-      service: (id) => t(SERVICE_NAME_OF[id]),
+      service: (id) => t(HOLDER_NAME[id]),
     },
   });
   const ready = !(proxyEnabled && accounts.isLoading);
@@ -202,11 +202,12 @@ export default function Models(p: AreaProps) {
       {section(
         'services',
         t('com_tenant_settings_pool_services_help'),
-        <ServicesTable
+        <JobsTable
           config={p.state.config}
           staged={p.staged}
           accounts={accounts.data}
-          jobs={p.state.modelJobs}
+          jobs={p.state.modelJobs ?? []}
+          lang={p.lang}
           canWrite={p.canWrite}
           canManage={canManage}
           onChange={p.onChange}

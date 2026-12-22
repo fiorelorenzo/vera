@@ -155,3 +155,57 @@ it('shows the button where the head will not fetch a bound picture by itself', a
     await screen.findByRole('button', { name: 'com_ui_surface_show_picture example.com' }),
   ).toBeInTheDocument();
 });
+
+it('asks for a written address under the call whose result held the surface', async () => {
+  mockImage.mockResolvedValue(new Blob(['x']));
+  const components = [
+    { id: 'root', component: 'Image', url: 'https://example.com/a.png', description: 'The front' },
+  ];
+  const client = new QueryClient();
+  render(
+    <QueryClientProvider client={client}>
+      <ChatContext.Provider value={{ conversation: { conversationId: 'convo-1' } } as never}>
+        <SurfaceView
+          document={{
+            fallback: 'x',
+            messages: [{ version: '1.0', createSurface: { surfaceId: 's', components } }],
+          }}
+          pictures={{ call: 'toolu_9', pending: false }}
+        />
+      </ChatContext.Provider>
+    </QueryClientProvider>,
+  );
+  await waitFor(() =>
+    expect(mockImage).toHaveBeenCalledWith('convo-1', 'https://example.com/a.png', {
+      call: 'toolu_9',
+      asked: false,
+    }),
+  );
+});
+
+it('says not found for a preview of something the person cannot read, with no button', async () => {
+  mockResolve.mockResolvedValue({ values: {} });
+  const components = [
+    {
+      id: 'root',
+      component: 'vera.ObjectPreview',
+      title: { '@path': '/a/title' },
+      action: { event: { name: 'open', context: { url: { '@path': '/a/url' } } } },
+    },
+  ];
+  inConversation({
+    fallback: 'x',
+    messages: [
+      {
+        version: '1.0',
+        createSurface: {
+          surfaceId: 's',
+          metadata: { extensions: { vera_refs: { '/a': { artifact: 'someone-elses' } } } },
+          components,
+        },
+      },
+    ],
+  });
+  expect(await screen.findByText('com_ui_surface_not_found')).toBeInTheDocument();
+  expect(screen.queryByRole('button')).toBeNull();
+});

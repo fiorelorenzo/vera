@@ -247,17 +247,15 @@ describe('the one area, in three tables', () => {
     const jumps = within(screen.getByRole('navigation', { name: 'Parts of this page' }));
     expect(jumps.getAllByRole('button').map((b) => b.textContent)).toEqual([
       'Accounts and keys',
-      'Internal services',
+      'Models by job',
       'Spend',
     ]);
     const titles = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
-    expect(titles).toEqual(
-      expect.arrayContaining(['Accounts and keys', 'Internal services', 'Spend']),
-    );
+    expect(titles).toEqual(expect.arrayContaining(['Accounts and keys', 'Models by job', 'Spend']));
     expect(titles).not.toContain('Models');
     expect(screen.getByTestId('accounts-grid')).toBeTruthy();
     expect(screen.queryByTestId('models-table')).toBeNull();
-    expect(screen.getByTestId('services-table')).toBeTruthy();
+    expect(screen.getByTestId('jobs-table')).toBeTruthy();
     expect(screen.getByTestId('usage-table')).toBeTruthy();
   });
 
@@ -540,7 +538,7 @@ describe('who sees what', () => {
   });
 });
 
-describe('the internal services', () => {
+describe('the services given accounts', () => {
   const plan = {
     id: 'plan',
     kind: 'subscription',
@@ -567,85 +565,26 @@ describe('the internal services', () => {
       },
     });
   const holders = ['service:skills', 'service:research'];
-  const row = (id: string) => screen.getByTestId(`service-${id}`);
+  const jobs = [
+    {
+      id: 'research',
+      kind: 'research',
+      group: 'alone',
+      name: 'com_tenant_settings_services_name_research',
+      help: 'com_tenant_settings_services_help_research',
+      stops: 'com_tenant_settings_services_none_research',
+      holder: 'research' as const,
+      path: ['models', 'services', 'research', 'model'],
+      fallback: 'plan/plan-opus',
+    },
+  ];
+  const planned = () => ({ ...withServices({}), modelJobs: jobs });
 
-  it('draws one row per service, each with its name, its help and a picker of models', () => {
-    setup({ state: withServices({ titles: { model: 'claude/claude-haiku-5' } }) });
-    expect(screen.getByTestId('services-table')).toBeTruthy();
-    const names = {
-      skills: 'Learned skills',
-      research: 'Web research',
-      titles: 'Conversation titles',
-    };
-    for (const [id, name] of Object.entries(names)) {
-      expect(within(row(id)).getByText(name)).toBeTruthy();
-      expect(within(row(id)).getByRole('radiogroup', { name })).toBeTruthy();
-    }
-    const titles = within(row('titles')).getByRole('radiogroup', { name: 'Conversation titles' });
-    expect(within(titles).getByRole('radio', { name: 'Haiku' })).toBeChecked();
-    const skills = within(row('skills')).getByRole('radiogroup', { name: 'Learned skills' });
-    expect(within(skills).getByRole('radio', { name: "Vera's default" })).toBeChecked();
-  });
-
-  it('stages the service model path with the chosen reference, and the default takes the model out', () => {
-    const { onChange } = setup({
-      state: withServices({ titles: { model: 'claude/claude-haiku-5' } }),
-    });
-    fireEvent.click(within(row('skills')).getByRole('radio', { name: 'Opus' }));
-    expect(onChange).toHaveBeenLastCalledWith(
-      ['models', 'services', 'skills', 'model'],
-      'claude/claude-opus-5',
-    );
-    fireEvent.click(within(row('titles')).getByRole('radio', { name: "Vera's default" }));
-    expect(onChange).toHaveBeenLastCalledWith(['models', 'services', 'titles', 'model'], undefined);
-  });
-
-  it('offers research only the models of a provider with a web search of its own, and says why', () => {
-    setup({ state: withServices({}) });
-    const research = row('research');
-    expect(within(research).getByRole('radio', { name: 'Opus' })).toBeTruthy();
-    expect(within(research).getByRole('radio', { name: 'Plan Opus' })).toBeTruthy();
-    expect(within(research).queryByRole('radio', { name: 'Bedrock X' })).toBeNull();
-    expect(within(row('titles')).getByRole('radio', { name: 'Bedrock X' })).toBeTruthy();
-    expect(
-      within(research).getByText(/other providers have no web search of their own/),
-    ).toBeTruthy();
-  });
-
-  it("says the provider's key pays for a model on an API-key provider, and the person's for titles", () => {
-    setup({
-      state: withServices({
-        research: { model: 'claude/claude-haiku-5' },
-        titles: { model: 'plan/plan-opus' },
-      }),
-    });
-    expect(row('research').textContent).toContain("The provider's key (Claude).");
-    expect(within(row('research')).queryByRole('button', { name: /Manage/ })).toBeNull();
-    expect(row('titles').textContent).toContain('The person whose chat it is.');
-    expect(within(row('titles')).queryByRole('button', { name: /Manage/ })).toBeNull();
-    expect(row('skills').textContent).toContain('Off: it spends nothing.');
-  });
-
-  it('lists the accounts given to a service on a plan, by name', () => {
-    mockAccounts = ok(
-      answer({
-        accounts: [account({ grants: everyModel('ada@example.com', 'service:research') })],
-        serviceHolders: holders,
-      }),
-    );
-    setup({ state: withServices({ research: { model: 'plan/plan-opus' } }) });
-    expect(screen.getByTestId('service-accounts-research').textContent).toBe(
-      'Ada work (ada@example.com)',
-    );
-    expect(screen.queryByTestId('service-warning-research')).toBeNull();
-  });
-
-  it('warns, in the row and in the strip, when a service on a plan has no account given to it', () => {
+  it('warns, in the row and in the strip, when a job on a plan has no account given to it', () => {
     mockAccounts = ok(answer({ serviceHolders: holders }));
-    setup({ state: withServices({ research: { model: 'plan/plan-opus' } }) });
-    const warning = screen.getByTestId('service-warning-research');
+    setup({ state: planned() });
+    const warning = screen.getByTestId('job-warning-research');
     expect(warning.textContent).toContain('No account (Claude plan) is given to this service.');
-    expect(warning.textContent).toContain('web research answers with an error');
     expect(screen.getByTestId('pool-strip').textContent).toContain(
       'The “Web research” service has no account',
     );
@@ -653,39 +592,17 @@ describe('the internal services', () => {
 
   it('opens the accounts of the plan from Manage, and gives the service the ticked account at once', async () => {
     mockAccounts = ok(answer({ serviceHolders: holders }));
-    setup({ state: withServices({ research: { model: 'plan/plan-opus' } }) });
-    fireEvent.click(within(row('research')).getByRole('button', { name: 'Manage Web research' }));
+    setup({ state: planned() });
+    const line = () => within(screen.getByTestId('job-research'));
+    fireEvent.click(line().getByRole('button', { name: 'Manage Web research' }));
     const panel = screen.getByRole('group', { name: 'Accounts that pay for Web research' });
     fireEvent.click(within(panel).getByRole('checkbox', { name: /Ada work/ }));
     await act(async () => {
-      fireEvent.click(within(row('research')).getByRole('button', { name: 'Save the accounts' }));
+      fireEvent.click(line().getByRole('button', { name: 'Save the accounts' }));
     });
     expect(mockGive).toHaveBeenCalledWith({
       id: 'claude-ada.json',
       grants: everyModel('ada@example.com', 'service:research'),
-    });
-  });
-
-  it('takes the service off an account without touching the people on it', async () => {
-    mockAccounts = ok(
-      answer({
-        accounts: [
-          account({
-            grants: everyModel('ada@example.com', 'service:research', 'service:skills'),
-          }),
-        ],
-        serviceHolders: holders,
-      }),
-    );
-    setup({ state: withServices({ research: { model: 'plan/plan-opus' } }) });
-    fireEvent.click(within(row('research')).getByRole('button', { name: 'Manage Web research' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: /Ada work/ }));
-    await act(async () => {
-      fireEvent.click(within(row('research')).getByRole('button', { name: 'Save the accounts' }));
-    });
-    expect(mockGive).toHaveBeenCalledWith({
-      id: 'claude-ada.json',
-      grants: everyModel('ada@example.com', 'service:skills'),
     });
   });
 

@@ -345,7 +345,7 @@ change wins. A credential change is at least `render`.
 | `live` | none: read the next time it is used |
 | `sync` | `veractl apply --class sync`: `sync --write`, restart the head's api container behind the door (the next head answers while it restarts, so chats keep working), wait for it |
 | `service` | restart the named services |
-| `render` | `veractl apply --class render --skip-doctor --skip-sync` (= `veractl up` up to the head running what was rendered: render, recreate), start the services a feature switch added and stop and remove the ones it took away, restart the named services, `veractl apply --class sync` (after the restarts: a sync inside `up` asked the head for a new browser's tools while the broker still ran the old tenant), and **last** `veractl apply --class doctor` (a doctor run inside `up` would report a new service not running before it is started) |
+| `render` | `veractl apply --class render --skip-doctor --skip-sync` (= `veractl up` up to the head running what was rendered: render, recreate: a head whose environment changed is replaced behind the door, after the other services, never made again with nobody answering), start the services a feature switch added and stop and remove the ones it took away, restart the named services, `veractl apply --class sync` (after the restarts: a sync inside `up` asked the head for a new browser's tools while the broker still ran the old tenant), and **last** `veractl apply --class doctor` (a doctor run inside `up` would report a new service not running before it is started) |
 | `rebuild` | baked into the head's image (the brand, the legal pages). `settings.rebuild: queue` (default): does the `render` steps and says the image must be rebuilt, which an operator does (`deploy/overlay/build.mjs`, several minutes). `run`: builds first |
 
 `roles` and `access` changes add `sync-roles --write`. A job is one at a time, in order; each step's result and the last of its
@@ -603,19 +603,19 @@ Each person's own WhatsApp and Telegram are added, linked and removed from the C
 
 **The API id and hash.** With none held (the two files `hosted.apiIdFile` and `hosted.apiHashFile` name, under the credential root), the wizard begins with a step of four lines on my.telegram.org and two fields, the person's own values (the product ships none). They are written there by `PUT /v1/linked-accounts/telegram/key` (0600, never returned, logged or audited) and the install is rendered and started with them, without the closing doctor, which would fail on the one thing that is not there yet.
 
-## Internal services: "Servizi interni"
+## The model of every job
 
-The Models and accounts area has a section of its own for the services (`skills`, `research`, `titles`, `quickPrompts`, `cards`: `docs/tenants.md`,
-"The model of every job"). One row per service: its name and what it does, the **model** (picked from the same catalog as a voice's; `research`
-offers only the providers whose own search tool a service can call, `anthropic`, `openai`, `google` and `subscription`, with a line saying why the
-others are not), and **who pays**. A row the file names no model for has "Vera's default" chosen, with the model it resolves to; picking that again
-after a choice is an `unset` of `models.services.<id>.model`. A voice's own page offers the same for `voices[].model`. A change is judged by the
-same rules as every `models` edit: a service model is one a provider lists, and a provider or model a job still names is not removed ("the learner
-model still uses claude/haiku, but ...").
+The Models and accounts area has one table of every job that calls a model (`docs/tenants.md`, "The model of every job"), under three captions:
+who answers (each voice), behind a chat (titles, approval cards, quick prompts, summaries) and by itself (web research, learned skills, memory).
+One row per job: its name and what it does, the **model** it is on with whether that is Vera's default or chosen, **who pays**, and the actions.
+Change opens the row on the picker (`research` offers only the providers whose own search tool a service can call, `anthropic`, `openai`, `google`
+and `subscription`, with a line saying so); Use default, on a chosen row, is an `unset` of the job's path. A voice's own page offers the same
+for `voices[].model`. A change is judged by the same rules as every `models` edit: a job's model is one a provider lists, and a provider or
+model a job still names is not removed ("the learner model still uses claude/haiku, but ...").
 
 The state answers `modelJobs` to whoever may read the settings: one entry per job (each voice, each service, memory), with the `path` that names its
 model in the file, `chosen` (what the file names, absent when it names none), `fallback` (the default, `null` when no listed model can do the job),
-and, for a delegated voice, `direct` (what it answers with when talked to). It is computed by `src/providers/model-jobs.mjs`, the same code the
+and, for a delegated voice, `direct` (what it answers with when talked to). Each entry also says how its row is drawn (`group`, the `name`, `help`, `note` and `stops` locale keys, who pays, the service holding accounts, the provider kinds allowed, the job it follows), so a new kind of work is a new entry and no change to the page. It is computed by `src/providers/model-jobs.mjs`, the same code the
 loader uses.
 
 "Who pays" is read, not edited, on the row: for an API-key provider it says "the provider's key" and names the provider; for a `subscription` provider it

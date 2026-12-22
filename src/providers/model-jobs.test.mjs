@@ -29,7 +29,7 @@ const installation = (providers, { models = {}, voices } = {}) => ({
 });
 const resolved = (doc) => Object.fromEntries(modelJobs(doc).map((job) => [job.id, job.chosen ?? job.fallback]));
 const listedIn = (doc) => new Set(doc.models.providers.flatMap((p) => p.models.map((m) => `${p.id}/${m.id}`)));
-const JOBS = ["voice:chat", "voice:posts", "titles", "cards", "quickPrompts", "research", "skills", "memory", "summaries"];
+const JOBS = ["voice:chat", "voice:posts", "titles", "cards", "quickPrompts", "summaries", "research", "skills", "memory"];
 
 test("an installation with only an OpenAI key has a listed model for every job: the full one to talk to, smaller ones behind", () => {
   const doc = installation([OPENAI]);
@@ -98,6 +98,16 @@ test("a Vertex-only installation with Hindsight gets no memory model, since Hind
   );
 });
 
+test("every job says in the head's two languages what it is, where the table puts it and where its model is named", () => {
+  const locales = ["en", "it"].map((lang) => JSON.parse(readFileSync(join(HERE, "..", "..", "apps", "librechat", "client", "src", "locales", lang, "translation.json"), "utf8")));
+  for (const job of modelJobs(installation([CLAUDE]))) {
+    assert.ok(["answer", "behind", "alone"].includes(job.group), job.id);
+    assert.ok(job.path.length > 0 && job.help !== undefined && (job.voice !== undefined || job.name !== undefined), `${job.id}: a row needs a group, a name, a line of help and a path`);
+    const keys = [job.name, job.help, job.note, job.stops, `com_tenant_settings_jobs_group_${job.group}`].filter(Boolean);
+    for (const locale of locales) for (const name of keys) assert.ok(locale[name], `${job.id}: ${name}`);
+  }
+});
+
 /** The homebase fixture naming no model at all, with `mutate` applied, loaded through the real loader. */
 function unset(mutate = () => {}) {
   const doc = parseYaml(readFileSync(join(HERE, "..", "tenant", "tenant.homebase.fixture.yaml"), "utf8"));
@@ -129,7 +139,7 @@ test("the loader writes the defaults in, and the head is told which faster model
   assert.match(env, /^TENANT_DELEGATED_MODELS='\{"acme":"claude\/claude-sonnet-5","studio":"claude\/claude-sonnet-5"\}'$/m);
 
   const chosen = unset((doc) => { for (const voice of doc.voices) voice.model = "claude/claude-opus-5"; });
-  assert.doesNotMatch(renderEnv(chosen), /TENANT_DELEGATED_MODELS/);
+  assert.match(renderEnv(chosen), /^TENANT_DELEGATED_MODELS='\{"acme":"claude\/claude-opus-5","studio":"claude\/claude-opus-5"\}'$/m, "a voice the file gives a model still runs delegated work on it, and a person may choose another");
 });
 
 test("the head is told what summarises a long conversation only when the file names a model for it", () => {

@@ -156,6 +156,38 @@ test("at the daemon: the guard asks for the name of a bare id before it judges, 
   }
 });
 
+test("at the daemon: a container may join another's network only when the daemon says the other is this project's", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "guard-netns-"));
+  const upstream = join(dir, "daemon.sock");
+  const ours = "ab".repeat(32);
+  const theirs = "cd".repeat(32);
+  const projects = { [ours]: "vera", [theirs]: "other" };
+  const daemon = createServer((req, res) => {
+    const key = req.url.match(/^\/containers\/([^/]+)\/json$/)?.[1];
+    res.writeHead(key ? (projects[key] ? 200 : 404) : 201, { "content-type": "application/json" });
+    res.end(JSON.stringify(projects[key] ? { Name: `/x-${key.slice(0, 4)}`, Config: { Labels: { "com.docker.compose.project": projects[key] } } } : {}));
+  });
+  await new Promise((r) => daemon.listen(upstream, r));
+  const guardSocket = join(dir, "guard.sock");
+  const guard = serve({ policy: settingsPolicyFromTenant(tenant, settingsOptionsFromEnv(ENV)), socket: guardSocket, upstream, log: () => {} });
+  await new Promise((r) => guard.once("listening", r));
+  const item = fixture("create vera-pages");
+  const create = (id) => new Promise((resolve, reject) => {
+    const body = JSON.stringify({ ...item.body, HostConfig: { ...item.body.HostConfig, NetworkMode: `container:${id}` }, NetworkingConfig: undefined });
+    const req = request({ socketPath: guardSocket, method: "POST", path: item.url, headers: { "content-type": "application/json", "content-length": Buffer.byteLength(body) } }, (res) => { res.resume(); res.on("end", () => resolve(res.statusCode)); });
+    req.on("error", reject);
+    req.end(body);
+  });
+  try {
+    assert.equal(await create(ours), 201);
+    assert.equal(await create(theirs), 403);
+  } finally {
+    guard.close();
+    daemon.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a container of another project or tenant, or one not named like the install's, is refused", () => {
   assert.match(refusal(created("create vera-pages", (b) => { b.Labels["com.docker.compose.project"] = "other"; })), /not labelled com\.docker\.compose\.project=vera/);
   assert.match(refusal(created("create vera-pages", (b) => { delete b.Labels["com.docker.compose.project"]; })), /not labelled/);
@@ -416,6 +448,33 @@ test("the next head's create and the two execs of a head roll are allowed, and t
       const verdict = judge(item);
       assert.equal(verdict.allow, true, `${container}: ${JSON.stringify(verdict)}`);
       assert.equal(verdict.execFor, container);
+    }
+  }
+});
+
+// LOR-1718: a head whose environment changed is made again by `up -d --no-deps --force-recreate api` behind the next head. Compose creates it under a temporary name and renames it.
+test("the head's recreate under compose's temporary name is allowed, and holds to the same image and privilege rules", () => {
+  const create = fixture("create vera-librechat");
+  create.url = create.url.replace("name=vera-librechat", "name=e597d02787d3_vera-librechat");
+  assert.equal(judge(create).allow, true, JSON.stringify(judge(create)));
+  create.body.HostConfig.Privileged = true;
+  assert.match(refusal(judge(create)), /privileged/);
+});
+
+// What `docker compose up --dry-run -d --no-deps api` asks the daemon, recorded through a logging socket from Compose 5.1.4 and 5.6.0 (the services image): reads only.
+test("the calls of the dry run that asks whether the head would be recreated are allowed, on both Compose versions", () => {
+  const project = encodeURIComponent(`{"label":{"com.docker.compose.project=vera":true}}`);
+  const listed = encodeURIComponent(`{"label":{"com.docker.compose.config-hash":true,"com.docker.compose.project=vera":true}}`);
+  const containers = `/v1.54/containers/json?all=1&filters=${listed}`;
+  const calls = {
+    "5.1.4": ["/_ping", "/v1.54/images/vera-librechat:proof/json", containers, "/v1.54/containers/vera-librechat/json"],
+    "5.6.0": ["/_ping", "/v1.54/images/vera-librechat:proof/json?manifests=1", containers, `/v1.54/networks?filters=${project}`, `/v1.54/volumes?filters=${project}`, "/v1.54/containers/vera-librechat/json"],
+  };
+  for (const [version, urls] of Object.entries(calls)) {
+    for (const url of urls) {
+      const method = url === "/_ping" ? "HEAD" : "GET";
+      const verdict = judge({ method, url });
+      assert.equal(verdict.allow, true, `${version}: ${method} ${url} ${JSON.stringify(verdict)}`);
     }
   }
 });
