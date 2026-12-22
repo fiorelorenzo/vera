@@ -149,7 +149,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
     if (voice) write({ detail: `syncing the agents (${voice})` });
   };
   const cli = (argv) => ["node", "src/cli/bin/veractl.mjs", ...argv];
-  const imageEnv = (images) => ({ ...(images.services ? { VERA_SERVICES_IMAGE: images.services } : {}), ...(images.worker ? { VERA_WORKER_IMAGE: images.worker } : {}), ...(images.head ? { VERA_HEAD_IMAGE: images.head } : {}), ...(images.sandbox ? { VERA_SANDBOX_IMAGE_REF: images.sandbox } : {}), ...(images["sandbox-chrome"] ? { VERA_SANDBOX_CHROME_IMAGE_REF: images["sandbox-chrome"] } : {}) });
+  const imageEnv = (images) => ({ ...(images.services ? { VERA_SERVICES_IMAGE: images.services } : {}), ...(images.worker ? { VERA_WORKER_IMAGE: images.worker } : {}), ...(images.head ? { VERA_HEAD_IMAGE: images.head } : {}), ...(images.sandbox ? { VERA_SANDBOX_IMAGE_REF: images.sandbox } : {}), ...(images["sandbox-chrome"] ? { VERA_SANDBOX_CHROME_IMAGE_REF: images["sandbox-chrome"] } : {}), ...(images.runner ? { VERA_RUNNER_IMAGE_REF: images.runner } : {}), ...(images["runner-chrome"] ? { VERA_RUNNER_CHROME_IMAGE_REF: images["runner-chrome"] } : {}) });
 
   const renderWith = async (images, extraEnv = {}) => {
     const r = await runIn(images.services, cli(["render", "all", "--tenant", L.tenantId]), { ...imageEnv(images), ...extraEnv });
@@ -481,6 +481,8 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
       for (const [kind, ref] of Object.entries(target.images)) {
         // The Chrome variant of the sandbox is large: it is pulled only for an installation whose administrator turned it on (`sandbox.chrome`).
         if (kind === "sandbox-chrome" && !tenantFile()?.sandbox?.chrome) continue;
+        // The run images are pulled by the paired machines that work cards, never by the installation.
+        if (kind.startsWith("runner")) continue;
         if ((await docker(["image", "inspect", ref])).code === 0) continue;
         say(`pulling ${kind}: ${ref}`);
         await must(["pull", ref], `pulling ${ref}`);

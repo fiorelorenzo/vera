@@ -6,6 +6,8 @@ A delegated run's omp runs in one container of the image built from `deploy/runn
 
 ## Image
 
+A release publishes it for amd64 and arm64 as `vera-runner` (the default target) and `vera-runner-chrome`, each pinned by digest in the release manifest (docs/install.md), with build provenance. An installation records the two references and never pulls them: a paired machine does, with its own registry login where the registry is private.
+
 | | |
 | --- | --- |
 | Targets | the default one, and `chrome` (the same with Debian's Chromium at `CHROME_BIN`, to run with `--no-sandbox`: the container is the sandbox) |

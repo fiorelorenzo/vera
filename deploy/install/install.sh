@@ -104,6 +104,8 @@ SERVICES_IMAGE="vera-services:$VERSION"
 BROWSER_REF=""
 SANDBOX_REF=""
 SANDBOX_CHROME_REF=""
+RUNNER_REF=""
+RUNNER_CHROME_REF=""
 INSTALL_ENV="$ROOT/admin/.config/vera/install.env"
 case "$SUB" in
   version|update|rollback|coding-data)
@@ -136,6 +138,9 @@ elif [ -n "$RELEASE" ]; then
   SANDBOX_REF="$(release_label sandbox)"
   # The Chrome variant is only recorded: it is pulled when an administrator turns it on (`sandbox.chrome`), and by `veractl update` then.
   SANDBOX_CHROME_REF="$(release_label sandbox-chrome)"
+  # The images of a delegated run are only recorded: the paired machines that work cards pull them.
+  RUNNER_REF="$(release_label runner)"
+  RUNNER_CHROME_REF="$(release_label runner-chrome)"
   [ -z "$HEAD_IMAGE" ] || [ "$HEAD_IMAGE" = "$(release_label head)" ] || die "--head-image names another head than release $RELEASE does: a release names its own"
   HEAD_IMAGE="$(release_label head)"
   for ref in "$SERVICES_IMAGE" "$HEAD_IMAGE" "$BROWSER_REF" "$SANDBOX_REF"; do
@@ -242,7 +247,8 @@ docker run --rm $TTY --network host $DOCKER_CONFIG_MOUNT --user 1000:1000 --grou
   -e VERA_SERVICES_IMAGE="$SERVICES_IMAGE" \
   -e DOCKER_GID="$DOCKER_GID" ${DOCKER_ROOT_FREE_KB:+-e VERA_DOCKER_ROOT_FREE_KB="$DOCKER_ROOT_FREE_KB"} ${REGISTRY:+-e VERA_REGISTRY="$REGISTRY"} ${HEAD_IMAGE:+-e VERA_HEAD_IMAGE="$HEAD_IMAGE"} \
   ${RELEASE:+-e VERA_RELEASE_VERSION="$RELEASE"} ${BROWSER_REF:+-e VERA_BROWSER_IMAGE_REF="$BROWSER_REF"} \
-  ${SANDBOX_REF:+-e VERA_SANDBOX_IMAGE_REF="$SANDBOX_REF"} ${SANDBOX_CHROME_REF:+-e VERA_SANDBOX_CHROME_IMAGE_REF="$SANDBOX_CHROME_REF"} $PASS \
+  ${SANDBOX_REF:+-e VERA_SANDBOX_IMAGE_REF="$SANDBOX_REF"} ${SANDBOX_CHROME_REF:+-e VERA_SANDBOX_CHROME_IMAGE_REF="$SANDBOX_CHROME_REF"} \
+  ${RUNNER_REF:+-e VERA_RUNNER_IMAGE_REF="$RUNNER_REF"} ${RUNNER_CHROME_REF:+-e VERA_RUNNER_CHROME_IMAGE_REF="$RUNNER_CHROME_REF"} $PASS \
   "$SERVICES_IMAGE" node src/cli/bin/veractl.mjs "$SUB" --root "$ROOT" "$@"
 status=$?
 exit "$status"
