@@ -40,7 +40,7 @@ import { askToolsFor, collectSchemas, estimateSet, loadToolCosts, LIBRECHAT_OWN_
 import { voiceSharing } from "../tenant/voice-sharing.mjs";
 import { voiceOwner } from "../tenant/capabilities.mjs";
 import { findUserByEmail } from "./sync-roles.mjs";
-import { helperTools, withHelpers } from "../tenant/helpers.mjs";
+import { helperTools, withHelpers, withoutHelpers } from "../tenant/helpers.mjs";
 import { loadTenant } from "../tenant/tenant.mjs";
 import { librechatConfigFile, librechatLoginFile, tenantDir } from "../tenant/tenant-dir.mjs";
 import { textIn } from "./tenant-text.mjs";
@@ -63,7 +63,7 @@ const MEASUREMENTS_PATH = join(TENANT_DIR, "measurements.json");
 
 const declared = loadTenant(TENANT_DIR);
 // With each voice's helpers (`helpers.mjs`): synced and shared like a voice, never offered in the picker.
-const tenant = withHelpers(declared);
+let tenant = withHelpers(declared);
 // The product's own head skills are in each eligible voice's allowlist next to the team's, so a
 // tenant that turns the skills feature off but keeps the product trees still gets a `selected` list. A person's library skills are in no allowlist.
 const SKILL_SCOPE = tenant.features.skills || tenant.skillTrees.head
@@ -173,7 +173,7 @@ function orderVoices(voices) {
 // record is what the model's own prompt is built from, so it never changes per reader. The other
 // languages reach a person through `TENANT_TEXTS`, which the head's client lays over the record's
 // name and description by the voice's id (`docs/head/language.md`).
-const ORDERED_VOICES = orderVoices(
+const inSyncOrder = () => orderVoices(
   tenant.voices.map((voice) => ({ ...voice, label: textIn(tenant, voice.label), description: textIn(tenant, voice.description) })),
 );
 
@@ -349,6 +349,11 @@ const { tools: COSTS, unreachable } = await collectSchemas();
 for (const u of unreachable) console.warn(`warning: ${u.server} schemas unreadable (${u.reason}); its eager tools are priced from the tenant's tool-costs.json`);
 
 LIFE = await resolveLife(H, COSTS);
+// A helper that came out with no tool (all its voice could read is behind each person's own sign-in) is not made; one made before is deleted below.
+tenant = withoutHelpers(
+  tenant,
+  new Set(tenant.voices.filter((voice) => voice.helperOf && helperTools(tenant, voice, offeredToolKeys(tenant, voice, LIFE.get(voice.id) ?? [])).length === 0).map((voice) => voice.id)),
+);
 
 const existing = await (await fetch(`${BASE}/api/agents?limit=100`, { headers: H })).json();
 const agents = existing.data ?? existing.agents ?? [];
@@ -401,7 +406,7 @@ const WRITE = process.argv.includes("--write");
 
 const synced = [];
 const promptTexts = [];
-for (const voice of ORDERED_VOICES) {
+for (const voice of inSyncOrder()) {
   // The websearch server's `web_search` is offered only to a voice whose model cannot search the web itself.
   const mounted = helperTools(tenant, voice, offeredToolKeys(tenant, voice, LIFE.get(voice.id) ?? []));
   // The voice's own eager list intersected with what it actually mounts: a key the tenant
@@ -413,7 +418,7 @@ for (const voice of ORDERED_VOICES) {
   const all = voice.helperOf ? estimateSet(mounted, COSTS, TOOL_COSTS, {}) : null;
   const eager = all && all.unmeasured.length === 0 && all.total <= voice.ceiling ? mounted : mounted.filter((t) => voice.eager.includes(t) || autoEager.includes(t));
   // A voice that spawns children: their ids are read from `synced`, which this loop
-  // has already filled in by the time it reaches a parent, since `ORDERED_VOICES` guarantees
+  // has already filled in by the time it reaches a parent, since `inSyncOrder` guarantees
   // children come first. Resolved BEFORE pricing, not after, because whether the spawn tool
   // exists on this agent at all (see `ownTools` below) depends on whether this resolves to a
   // real config. Left unresolved (not thrown) when a child has no id yet, which only happens

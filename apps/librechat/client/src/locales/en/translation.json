@@ -10,6 +10,8 @@
   "com_machines_service_connectors_help": "The connectors you have in Vera, served to the machine's agents.",
   "com_machines_service_memory_help": "Recall from your memory and add to it.",
   "com_machines_service_rules_help": "Your rules and this machine's notes.",
+  "com_machines_service_models": "Models",
+  "com_machines_service_models_help": "Run delegated tracker cards on your accounts’ models.",
   "com_machines_service_secrets": "Keys",
   "com_machines_service_secrets_help": "Read and set the keys granted to this machine.",
   "com_machines_service_skills_help": "Your skills, synced to the machine's agents.",
