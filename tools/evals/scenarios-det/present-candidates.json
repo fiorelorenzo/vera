@@ -1,0 +1,35 @@
+{
+  "id": "present-candidates",
+  "voice": "chat",
+  "text": "[det:present-candidates] pick the next listing",
+  "decisions": [],
+  "presses": [
+    {
+      "press": "Prepare the draft",
+      "values": {
+        "homes": [
+          "b"
+        ]
+      }
+    }
+  ],
+  "expect": {
+    "cards": [],
+    "presented": [
+      {
+        "title": "Which listing next?",
+        "buttons": [
+          "Prepare the draft"
+        ]
+      }
+    ],
+    "mcpCalls": [
+      {
+        "server": "double",
+        "tool": "list_listings",
+        "arguments": {}
+      }
+    ],
+    "finalTextIncludes": "the garden flat"
+  }
+}

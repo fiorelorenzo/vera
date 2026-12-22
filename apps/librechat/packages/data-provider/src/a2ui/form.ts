@@ -3,17 +3,19 @@
  * button is pressed and the server reads the same list to check what came back, so a key or a value the surface never offered is
  * dropped. Pure.
  */
-import { SURFACE_INPUTS } from './catalog';
+import { SURFACE_INPUTS, SURFACE_LIMITS } from './catalog';
 import { walkSurface } from './validate';
 import type { SurfaceState, SurfaceComponent } from './validate';
 import {
   absolutePointer,
+  childRefs,
+  displayText,
   hasKey,
   isBinding,
   resolveList,
   resolveText,
   resolveValue,
-  displayText,
+  writePointer,
 } from './data';
 
 export type InputValue = string | boolean | string[];
@@ -102,4 +104,80 @@ export function surfaceValues(
   return Object.fromEntries(
     surfaceInputs(surface, data).map((input) => [input.key, inputValue(input, data, local)]),
   );
+}
+
+/** The words a component shows, which is what a button that holds it is called by. */
+export function visibleText(
+  surface: SurfaceState,
+  id: string,
+  data: unknown,
+  scope: string,
+): string {
+  const component = surface.components.get(id);
+  if (component?.component === 'Text') {
+    return resolveText(component.text, data, scope);
+  }
+  if (component?.children === undefined) {
+    return '';
+  }
+  return childRefs(component.children, data, scope)
+    .map((child) => visibleText(surface, child.id, data, child.scope))
+    .filter(Boolean)
+    .join(' ');
+}
+
+/** The component and template item a key of `inputKey` names. */
+export function splitKey(key: string): { id: string; scope: string } {
+  const at = key.indexOf(':');
+  return at < 0 ? { id: key, scope: '' } : { id: key.slice(0, at), scope: key.slice(at + 1) };
+}
+
+const MAX_VALUE_ITEMS = 50;
+
+function isValueOf(kind: SurfaceInput['kind'], value: unknown): value is InputValue {
+  if (kind === 'flag') {
+    return typeof value === 'boolean';
+  }
+  /** An input is sent whole, so a long one is not cut to the length of a string that is only shown. */
+  if (kind === 'text') {
+    return typeof value === 'string' && value.length <= SURFACE_LIMITS.drawnText;
+  }
+  return (
+    Array.isArray(value) &&
+    value.length <= MAX_VALUE_ITEMS &&
+    value.every((item) => typeof item === 'string' && item.length <= SURFACE_LIMITS.text)
+  );
+}
+
+/**
+ * Values a person gave, checked against the inputs the surface has and put where each is held: in the data model when the input is
+ * bound, beside it otherwise. A key that names no input, or a value of another kind, is dropped.
+ */
+export function applyValues(
+  surface: SurfaceState,
+  data: unknown,
+  values: Readonly<Record<string, unknown>>,
+): {
+  data: unknown;
+  local: Record<string, InputValue>;
+  values: Record<string, InputValue>;
+} {
+  let held = data;
+  const local: Record<string, InputValue> = {};
+  const kept: Record<string, InputValue> = {};
+  for (const [key, value] of Object.entries(values)) {
+    const { id, scope } = splitKey(key);
+    const component = surface.components.get(id);
+    const input = component == null ? null : inputOf(component, scope);
+    if (input == null || !isValueOf(input.kind, value)) {
+      continue;
+    }
+    kept[input.key] = value;
+    if (input.pointer != null) {
+      held = writePointer(held, input.pointer, value);
+    } else {
+      local[input.key] = value;
+    }
+  }
+  return { data: held, local, values: kept };
 }

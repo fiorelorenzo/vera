@@ -1,0 +1,40 @@
+{
+  "id": "present-call-tool",
+  "voice": "chat",
+  "text": "[det:present] offer to create the note",
+  "decisions": [
+    "approve"
+  ],
+  "presses": [
+    "Create it"
+  ],
+  "expect": {
+    "cards": [
+      {
+        "tools": [
+          "create_note_mcp_double"
+        ],
+        "subagent": false
+      }
+    ],
+    "presented": [
+      {
+        "title": "Create the note?",
+        "buttons": [
+          "Create it",
+          "Not now"
+        ]
+      }
+    ],
+    "mcpCalls": [
+      {
+        "server": "double",
+        "tool": "create_note",
+        "arguments": {
+          "title": "card note"
+        }
+      }
+    ],
+    "finalTextIncludes": "Created the note card note"
+  }
+}

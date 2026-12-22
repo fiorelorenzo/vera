@@ -115,7 +115,7 @@ import {
   ASK_USER_QUESTION_TOOL_NAME,
   createAskUserQuestionTool,
 } from '~/agents/hitl/askUserQuestionTool';
-import { PRESENT_CARD_TOOL_NAME, createPresentCardTool } from '~/agents/hitl/presentCard';
+import { PRESENT_TOOL_NAME, createPresentTool } from '~/agents/hitl/present';
 import {
   createRunFileTools,
   eventOnlyRunFileTools,
@@ -2892,7 +2892,7 @@ export async function createRun({
     let tools = agent.tools;
     let graphTools: GenericTool[] | undefined;
     if (agentRequestsAskUserQuestion(agent)) {
-      /** What the voice holds, read before the ask tool leaves these surfaces: the tools a presented card may name. */
+      /** What the voice holds, read before the ask tool leaves these surfaces: the tools a presented surface may name. */
       const heldToolNames = new Set<string>();
       for (const held of agent.tools ?? []) {
         const name = (held as { name?: unknown } | undefined)?.name;
@@ -2901,7 +2901,7 @@ export async function createRun({
       for (const def of toolDefinitions) heldToolNames.add(def.name);
       for (const name of toolRegistry?.keys() ?? []) heldToolNames.add(name);
       heldToolNames.delete(ASK_USER_QUESTION_TOOL_NAME);
-      heldToolNames.delete(PRESENT_CARD_TOOL_NAME);
+      heldToolNames.delete(PRESENT_TOOL_NAME);
       tools = tools?.filter(
         (tool) => (tool as { name?: string } | undefined)?.name !== ASK_USER_QUESTION_TOOL_NAME,
       );
@@ -2913,7 +2913,7 @@ export async function createRun({
       if (hitlCapable && !isSubagent && !askToolAdminDisabled) {
         graphTools = [
           createAskUserQuestionTool(toolInputValidationErrors) as unknown as GenericTool,
-          createPresentCardTool(heldToolNames, toolInputValidationErrors) as unknown as GenericTool,
+          createPresentTool(heldToolNames, toolInputValidationErrors) as unknown as GenericTool,
         ];
       }
     }
@@ -3134,7 +3134,7 @@ export async function createRun({
         buildEffectiveToolApprovalPolicy(toolApprovalPolicy, mcpToolAliases, toolApprovalAllows),
         ASK_USER_QUESTION_TOOL_NAME,
       ),
-      PRESENT_CARD_TOOL_NAME,
+      PRESENT_TOOL_NAME,
     );
   const nativeEditFileAgentIds = collectNativeEditFileAgentIds(agents);
   const agentApprovalSession = createAgentToolApprovalSession({
@@ -3460,7 +3460,7 @@ export async function createRun({
         Constants.EXECUTE_CODE,
         Constants.BASH_TOOL,
         ASK_USER_QUESTION_TOOL_NAME,
-        PRESENT_CARD_TOOL_NAME,
+        PRESENT_TOOL_NAME,
         /**
          * Background-capable tools: eager execution could launch the detached
          * task with speculative/partial args before the final tool call, and a

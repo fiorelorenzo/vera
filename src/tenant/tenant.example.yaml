@@ -334,7 +334,7 @@ voices:
     # Optional, default false: the tool card shows a one-sentence status the model writes in the
     # tenant's language instead of the raw tool name. Costs one parameter per eager tool.
     # describeIntent: true
-    # Optional, default false: the voice may stop to ask a question and put a card with buttons in the chat (`ask_user_question`, `present_card`).
+    # Optional, default false: the voice may stop to ask a question and put a surface in the chat, cards with pictures, choices and buttons (`ask_user_question`, `present`).
     # asks: true
     # Optional: only a voice that can spawn other voices as isolated subagents sets this.
     subagents:

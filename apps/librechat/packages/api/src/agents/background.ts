@@ -105,7 +105,7 @@ import { registerShutdownTask, getRemainingShutdownMs } from '~/app/shutdown';
 import { SubagentTaskOwnerUnavailableError } from './subagentTaskRouting';
 import { SET_MEMORY_TOOL_NAME, DELETE_MEMORY_TOOL_NAME } from './memory';
 import { ASK_USER_QUESTION_TOOL_NAME } from './hitl/askUserQuestionTool';
-import { PRESENT_CARD_TOOL_NAME } from './hitl/presentCard';
+import { PRESENT_TOOL_NAME } from './hitl/present';
 import { normalizeActionToolName } from '~/actions/tools';
 import { truncateMiddle } from '~/utils';
 
@@ -157,7 +157,7 @@ const EXCLUDED_BACKGROUND_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
   SET_MEMORY_TOOL_NAME,
   DELETE_MEMORY_TOOL_NAME,
   ASK_USER_QUESTION_TOOL_NAME,
-  PRESENT_CARD_TOOL_NAME,
+  PRESENT_TOOL_NAME,
   CHECK_BACKGROUND_TASK_NAME,
   /**
    * Built-ins whose results are turned into user-visible attachments/citations

@@ -2,7 +2,7 @@ import { Constants } from '@librechat/agents';
 import type { HookCallback } from '@librechat/agents';
 import type { ScheduleMCPExecution } from './execution';
 import { ASK_USER_QUESTION_TOOL_NAME } from '~/agents/hitl/askUserQuestionTool';
-import { PRESENT_CARD_TOOL_NAME } from '~/agents/hitl/presentCard';
+import { PRESENT_TOOL_NAME } from '~/agents/hitl/present';
 import { ScheduledMCPPolicyError } from './policy';
 
 interface HandoffEdge {
@@ -104,7 +104,7 @@ export function createScheduledMCPRunPolicy(
     Constants.SUBAGENT,
     Constants.TOOL_SEARCH,
     ASK_USER_QUESTION_TOOL_NAME,
-    PRESENT_CARD_TOOL_NAME,
+    PRESENT_TOOL_NAME,
   ]);
   const denied = (input: Parameters<HookCallback<'PreToolUse'>>[0]): boolean => {
     const agentId = input.executingAgentId;

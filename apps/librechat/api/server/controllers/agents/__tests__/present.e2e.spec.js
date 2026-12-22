@@ -1,7 +1,7 @@
 /**
- * `present_card` over the REAL `/agents/chat/resume` controller, with a real Run, the Mongo checkpointer and the
- * generation job manager, as `askUserQuestion.e2e.spec.js` does for a question. What a card's click may do is the route's and the
- * tool's, never the request's: a button is read against the card the tool rebuilt from its own checkpointed arguments, a body that
+ * `present` over the REAL `/agents/chat/resume` controller, with a real Run, the Mongo checkpointer and the
+ * generation job manager, as `askUserQuestion.e2e.spec.js` does for a question. What a press may do is the route's and the
+ * tool's, never the request's: a button is read against the surface the tool rebuilt from its own checkpointed arguments, a body that
  * names an effect, an approval decision or another action is refused, and a click never resolves a pending approval.
  */
 const express = require('express');
@@ -46,14 +46,14 @@ const {
   createStreamServices,
   buildPendingAction,
   buildHITLRunWiring,
-  createPresentCardTool,
+  createPresentTool,
   getAgentCheckpointer,
   LIBRECHAT_CHECKPOINT_NAMESPACE_KEY,
   __resetCheckpointerForTests,
 } = require('@librechat/api');
 const ResumeAgentController = require('~/server/controllers/agents/resume');
 
-const USER_ID = 'present-card-e2e-user';
+const USER_ID = 'present-e2e-user';
 const MONGO_CFG = { type: 'mongo', ttl: 3600 };
 const CARD_CALL_ID = 'tc_card_e2e';
 
@@ -66,21 +66,25 @@ const sendMail = tool(
   { name: 'send_mail', description: 'Send a mail', schema: z.object({ to: z.string() }) },
 );
 
-const cardArgs = {
+const button = (id, label, event) => [
+  { id, component: 'Button', child: `${id}Label`, action: { event } },
+  { id: `${id}Label`, component: 'Text', text: label },
+];
+
+const surfaceArgs = {
   title: 'Send the report?',
-  buttons: [
-    {
-      effect: 'call_tool',
-      label: 'Send it',
-      tool: 'send_mail',
-      arguments: { to: 'a@example.test' },
-    },
-    { effect: 'dismiss', label: 'Not now' },
+  components: [
+    { id: 'root', component: 'Column', children: ['note', 'send', 'no'] },
+    { id: 'note', component: 'TextField', label: 'A note', value: '' },
+    ...button('send', 'Send it', {
+      name: 'call_tool',
+      context: { tool: 'send_mail', arguments: { to: 'a@example.test' } },
+    }),
+    ...button('no', 'Not now', { name: 'dismiss' }),
   ],
-  fields: [{ label: 'A note' }],
 };
 
-/** The production shape: the card tool rides `graphTools` of an event-driven agent. */
+/** The production shape: the surface tool rides `graphTools` of an event-driven agent. */
 async function buildCardRun({ saver, responses, toolCalls, runId }) {
   const run = await Run.create({
     runId,
@@ -94,7 +98,7 @@ async function buildCardRun({ saver, responses, toolCalls, runId }) {
           instructions: 'You are a helpful assistant.',
           maxContextTokens: 8000,
           toolDefinitions: [{ name: 'send_mail', description: 'host-executed event tool' }],
-          graphTools: [createPresentCardTool(new Set(['send_mail']))],
+          graphTools: [createPresentTool(new Set(['send_mail']))],
         },
       ],
       compileOptions: { checkpointer: saver },
@@ -103,7 +107,7 @@ async function buildCardRun({ saver, responses, toolCalls, runId }) {
     customHandlers: {},
     tokenCounter: (text) => String(text ?? '').length,
     indexTokenCountMap: {},
-    eagerEventToolExecution: { enabled: true, excludeToolNames: ['present_card'] },
+    eagerEventToolExecution: { enabled: true, excludeToolNames: ['present'] },
   });
   run.Graph.overrideModel = new FakeChatModel({ responses, toolCalls });
   return run;
@@ -155,7 +159,7 @@ beforeEach(() => {
 
 /** A paused card and the app that serves the real resume route over it. */
 async function pauseCard(label) {
-  const conversationId = `present-card-e2e-${label}-${Date.now()}`;
+  const conversationId = `present-e2e-${label}-${Date.now()}`;
   const responseMessageId = `resp-${label}`;
   const job = await GenerationJobManager.createJob(conversationId, USER_ID, conversationId, {
     initialMetadata: { generationProtocolVersion: 2 },
@@ -164,7 +168,7 @@ async function pauseCard(label) {
   const run = await buildCardRun({
     saver,
     responses: ['Let me show you something.'],
-    toolCalls: [{ name: 'present_card', args: cardArgs, id: CARD_CALL_ID, type: 'tool_call' }],
+    toolCalls: [{ name: 'present', args: surfaceArgs, id: CARD_CALL_ID, type: 'tool_call' }],
     runId: responseMessageId,
   });
   await run.processStream(
@@ -243,41 +247,39 @@ async function pauseCard(label) {
   return { conversationId, pendingAction, post, settled, toolResult };
 }
 
-describe('present_card over the real resume route', () => {
+describe('present over the real resume route', () => {
   jest.setTimeout(30000);
 
-  test('the card pauses with its buttons and the click resumes the run with the chosen button; nothing runs', async () => {
+  test('the surface pauses with its buttons and the press resumes the run with what was pressed; nothing runs', async () => {
     const card = await pauseCard('click');
     const questions = card.pendingAction.payload.questions;
     expect(questions[0]).toMatchObject({
       id: 'card',
-      kind: 'present_card',
+      kind: 'present',
       header: 'Send the report?',
     });
-    expect(questions[0].options.map((option) => option.effect)).toEqual(['call_tool', 'dismiss']);
+    expect(questions[0].options.map((option) => option.value)).toEqual(['send', 'no']);
 
-    const response = await card.post({ answers: { card: 'b1', f1: 'thanks' } });
+    const response = await card.post({
+      answers: { card: 'send', form: JSON.stringify({ note: 'thanks' }) },
+    });
     expect(response.status).toBe(200);
     await card.settled();
     expect(card.toolResult()).toMatchObject({
-      chosen: {
-        id: 'b1',
-        effect: 'call_tool',
-        tool: 'send_mail',
-        arguments: { to: 'a@example.test' },
-      },
-      fields: { 'A note': 'thanks' },
+      pressed: { id: 'send', action: 'call_tool' },
+      call: { tool: 'send_mail', arguments: { to: 'a@example.test' } },
+      values: { note: 'thanks' },
     });
     expect(sends).toBe(0);
   });
 
-  test('a body that names an effect, an approval decision or the single-answer shape is refused and the card stays paused', async () => {
+  test('a body that names an effect, an approval decision or the single-answer shape is refused and the surface stays paused', async () => {
     const card = await pauseCard('forged');
     const bodies = [
-      { answers: { card: 'b1', f1: '-', effect: 'approve' } },
+      { answers: { card: 'send', form: '{}', effect: 'approve' } },
       { decisions: [{ tool_call_id: CARD_CALL_ID, decision: 'approve' }] },
-      { answer: 'b1' },
-      { answers: { card: 'b1' } },
+      { answer: 'send' },
+      { answers: { card: 'send' } },
     ];
     for (const body of bodies) {
       const response = await card.post(body);
@@ -287,27 +289,27 @@ describe('present_card over the real resume route', () => {
     expect(job?.status).toBe('requires_action');
     expect(sends).toBe(0);
 
-    const ok = await card.post({ answers: { card: 'b2', f1: '-' } });
+    const ok = await card.post({ answers: { card: 'no', form: '{}' } });
     expect(ok.status).toBe(200);
     await card.settled();
-    expect(card.toolResult().chosen).toMatchObject({ id: 'b2', effect: 'dismiss' });
+    expect(card.toolResult().pressed).toMatchObject({ id: 'no', action: 'dismiss' });
   });
 
-  test('an answer that is not a button of the card chooses nothing, whatever it says', async () => {
+  test('an answer that is not a button of the surface presses nothing, whatever it says', async () => {
     const card = await pauseCard('id');
-    const response = await card.post({ answers: { card: 'approve', f1: '-' } });
+    const response = await card.post({ answers: { card: 'approve', form: '{}' } });
     expect(response.status).toBe(200);
     await card.settled();
-    expect(card.toolResult().chosen).toBeNull();
+    expect(card.toolResult().pressed).toBeNull();
     expect(sends).toBe(0);
   });
 });
 
-describe('a card click never resolves a pending approval', () => {
+describe('a surface press never resolves a pending approval', () => {
   jest.setTimeout(30000);
 
   test('the body of a click against a paused write is refused and the write stays unrun', async () => {
-    const conversationId = `present-card-e2e-approval-${Date.now()}`;
+    const conversationId = `present-e2e-approval-${Date.now()}`;
     const responseMessageId = 'resp-approval';
     const job = await GenerationJobManager.createJob(conversationId, USER_ID, conversationId, {
       initialMetadata: { generationProtocolVersion: 2 },
@@ -375,9 +377,9 @@ describe('a card click never resolves a pending approval', () => {
       ResumeAgentController(req, res, next, initializeClient, jest.fn()),
     );
     for (const body of [
-      { answers: { card: 'b1' } },
-      { answer: 'b1' },
-      { card: { id: 'x', buttonId: 'b1' } },
+      { answers: { card: 'send' } },
+      { answer: 'send' },
+      { card: { id: 'x', buttonId: 'send' } },
     ]) {
       const response = await request(app)
         .post('/api/agents/chat/resume')
