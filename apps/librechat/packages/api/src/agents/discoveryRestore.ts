@@ -36,6 +36,7 @@
  */
 import { logger } from '@librechat/data-schemas';
 import { Constants } from '@librechat/agents';
+import type { BaseMessage } from '@librechat/agents/langchain/messages';
 import type {
   ToolExecuteBatchRequest,
   ToolExecuteResult,
@@ -113,18 +114,19 @@ export const MAX_SKILL_LOADED_TOOLS = 12;
 /** A tool key is made of these; a run of them in a skill's text is a candidate key, so a key inside a longer word never matches. */
 const TOOL_KEY_CANDIDATE = /[A-Za-z0-9_-]+/g;
 
+/** The text of a message's content, a string or its text parts. */
+function textOf(content: string | readonly unknown[]): string {
+  return typeof content === 'string'
+    ? content
+    : content
+        .map((part) => (part as { text?: unknown }).text)
+        .filter((text): text is string => typeof text === 'string')
+        .join('\n');
+}
+
 /** The text a skill's loaded messages carry. */
 function skillText(result: ToolExecuteResult): string {
-  return (result.injectedMessages ?? [])
-    .map((message) =>
-      typeof message.content === 'string'
-        ? message.content
-        : message.content
-            .map((part) => (part as { text?: unknown }).text)
-            .filter((text): text is string => typeof text === 'string')
-            .join('\n'),
-    )
-    .join('\n');
+  return (result.injectedMessages ?? []).map((message) => textOf(message.content)).join('\n');
 }
 
 /** The deferred tools of the registry a text names by their exact key, in the order it names them, at most `MAX_SKILL_LOADED_TOOLS`. */
@@ -139,6 +141,25 @@ function deferredToolsNamedIn(text: string, registry: LCToolRegistry): string[] 
     }
   }
   return [...named];
+}
+
+/**
+ * The deferred tools of the registry that the skills loaded in earlier turns named: the history rebuilds what a `skill` call loaded
+ * as a message marked `source: 'skill'` (a skill the person picked carries a `trigger` and loads none), and these are the tools
+ * that call loaded when it ran.
+ */
+export function toolsNamedByLoadedSkills(
+  messages: readonly BaseMessage[],
+  registry: LCToolRegistry | undefined,
+): string[] {
+  if (registry == null) {
+    return [];
+  }
+  return messages.flatMap(({ additional_kwargs: marks, content }) =>
+    marks?.source === 'skill' && marks.trigger == null
+      ? deferredToolsNamedIn(textOf(content), registry)
+      : [],
+  );
 }
 
 /** Loads the named deferred tools in the registry; returns the ones that were still deferred. */

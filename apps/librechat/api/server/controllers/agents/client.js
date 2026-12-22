@@ -2966,6 +2966,7 @@ class AgentClient extends BaseClient {
     for (const [index, line] of stampTurnTimes({
       rows: orderedMessages,
       messages: formattedMessages,
+      runAt: this.options.req.turnStartedAt,
       requestTimezone: this.options.req.body?.timezone,
     })) {
       const lineTokens = countFormattedMessageTokens({ role: 'user', content: line }, encoding);

@@ -4,7 +4,12 @@
  * moves after the leading user messages). The request up to and including the system prompt has to be byte for byte the same.
  */
 import { createServer } from 'http';
-import { Providers, GraphEvents, ToolSearchToolDefinition } from '@librechat/agents';
+import {
+  Providers,
+  GraphEvents,
+  formatAgentMessages,
+  ToolSearchToolDefinition,
+} from '@librechat/agents';
 import { AIMessage, HumanMessage, ToolMessage } from '@librechat/agents/langchain/messages';
 import type { ToolExecuteBatchRequest, ToolExecuteResult, LCTool } from '@librechat/agents';
 import type { BaseMessage } from '@librechat/agents/langchain/messages';
@@ -119,7 +124,7 @@ const handler = {
 };
 
 /** A chat voice with one tool behind `tool_search`, listed first so that loading it can move the others. */
-function voice() {
+function voice(extra: Record<string, unknown> = {}) {
   const parameters = { type: 'object', properties: {} } as const;
   const definitions: LCTool[] = [
     { name: LOOKUP, description: 'Look up a document', parameters, defer_loading: true },
@@ -133,6 +138,7 @@ function voice() {
     instructions: 'You are the chat voice.',
     additional_instructions: 'Skills you can load: filing.',
     turnTimeInstruction: `Current date and time: ${requests.length}`,
+    dynamicToolContextMap: { web_search: `Conversation Date & Time: ${requests.length}` },
     model_parameters: {
       model: 'claude-sonnet-4-5',
       promptCache: true,
@@ -144,13 +150,18 @@ function voice() {
     toolDefinitions: definitions,
     toolRegistry: new Map(definitions.map((definition) => [definition.name, definition])),
     maxContextTokens: 100_000,
+    ...extra,
   };
 }
 
-async function turn(messages: BaseMessage[], calls: Call[]): Promise<void> {
+async function turn(
+  messages: BaseMessage[],
+  calls: Call[],
+  extra?: Record<string, unknown>,
+): Promise<void> {
   script = [...calls];
   const run = await createRun({
-    agents: [voice()],
+    agents: [voice(extra)],
     conversationId: 'c1',
     runId: `run-${requests.length}`,
     messages,
@@ -224,6 +235,53 @@ describe('the prompt cache prefix of a chat', () => {
       LOOKUP,
     ]);
     expect(afterSkill.tools.slice(0, -1)).toEqual(opening.tools);
+  });
+
+  it('keeps the tool a skill named listed on the next message', async () => {
+    skillBody = `Look things up with ${LOOKUP}.`;
+    await turn([first()], [{ name: 'skill', input: { skillName: 'filing' } }]);
+    /** The history as the next turn rebuilds it, the skill's body included. */
+    const { messages } = formatAgentMessages(
+      [
+        { role: 'user', content: '[Sent Monday, 10:00]\nfile the invoices' },
+        {
+          role: 'assistant',
+          content: [
+            {
+              type: 'tool_call',
+              tool_call: {
+                id: 'toolu_1',
+                name: 'skill',
+                args: { skillName: 'filing' },
+                output: 'Skill loaded.',
+              },
+            },
+            { type: 'text', text: 'Done.' },
+          ],
+        },
+        { role: 'user', content: '[Sent Monday, 10:02]\nand the receipts' },
+      ],
+      {},
+      undefined,
+      new Map([['filing', skillBody]]),
+    );
+    await turn(messages, []);
+
+    const [, afterSkill, nextMessage] = requests;
+    expect(nextMessage.tools.map(bare)).toEqual(afterSkill.tools.map(bare));
+    expect(prefixes(afterSkill, nextMessage)[1]).toBe(prefixes(afterSkill, nextMessage)[0]);
+  });
+
+  it('tells a self-spawned subagent the time', async () => {
+    await turn(
+      [first()],
+      [{ name: 'subagent', input: { description: 'sort them', subagent_type: 'self' } }],
+      { subagents: { enabled: true, allowSelf: true } },
+    );
+
+    const [parent, child] = requests;
+    expect(JSON.stringify(parent.system)).not.toContain('Current date and time');
+    expect(JSON.stringify(child.system)).toContain('Current date and time: 0');
   });
 
   it('holds on the message after a tool was found', async () => {

@@ -6,6 +6,7 @@ import {
   hasActivePiiPatterns,
   KnownEndpoints,
   EModelEndpoint,
+  Tools,
   ReasoningEffort,
   MAX_SUBAGENT_DEPTH,
   MAX_SUBAGENT_RUN_CONFIGS,
@@ -136,7 +137,11 @@ import { getDirectDispatcher, getProxyDispatcher } from '~/utils/proxy';
 import { getAzureCredentials, constructAzureURL } from '~/utils/azure';
 import { buildEffectiveToolApprovalPolicy } from '~/agents/hitl/allow';
 import { prepareQueuedCodeFileContext } from '~/files/code/queued';
-import { createDiscoveryRestore, keepDiscoveredTools } from '~/agents/discoveryRestore'; // TENANT-ONLY
+import {
+  keepDiscoveredTools,
+  createDiscoveryRestore,
+  toolsNamedByLoadedSkills,
+} from '~/agents/discoveryRestore'; // TENANT-ONLY
 import type { SubagentTools } from '~/agents/discoveryRestore'; // TENANT-ONLY
 import { TURN_TIME_NOTE } from '~/agents/currentDateTime'; // TENANT-ONLY
 import { describeDeferredTools } from '~/agents/deferredToolRoster'; // TENANT-ONLY
@@ -385,6 +390,25 @@ export function overrideDeferLoadingForDiscoveredTools(
     }
   }
   return overrideCount;
+}
+
+/**
+ * TENANT-ONLY: a self-spawned child runs on its parent's inputs, but its task carries no stamp, so its instructions say the time
+ * where the parent's say how to read the stamps.
+ */
+function dateSelfChild(parent: AgentInputs, turnTime = ''): void {
+  const self = parent.subagentConfigs?.find(
+    (config): config is SubagentConfig => 'self' in config && config.self === true,
+  );
+  if (self == null) {
+    return;
+  }
+  const inputs = self.agentInputs ?? parent;
+  self.agentInputs = {
+    ...inputs,
+    instructions: inputs.instructions?.replace(TURN_TIME_NOTE, turnTime),
+    additional_instructions: inputs.additional_instructions?.replace(TURN_TIME_NOTE, turnTime),
+  };
 }
 
 /** TENANT-ONLY: the definitions that load at once first, then the deferred ones, each group in its own order. */
@@ -2604,6 +2628,12 @@ export async function createRun({
       for (const name of extractDiscoveredToolsFromHistory(messages)) {
         discoveredTools.add(name);
       }
+      /** TENANT-ONLY: and what the skills loaded then named, so the tool list is the same as when they were loaded. */
+      for (const agent of agents) {
+        for (const name of toolsNamedByLoadedSkills(messages, agent.toolRegistry)) {
+          discoveredTools.add(name);
+        }
+      }
     }
     // Resume path: replay names captured at pause, since `messages` is empty (the
     // paused run's tool_search results live only in the checkpoint, not here).
@@ -2735,7 +2765,11 @@ export async function createRun({
         .trim();
 
     const toolInstructions = joinInstructionMap(agent.toolContextMap);
-    const dynamicToolInstructions = joinInstructionMap(agent.dynamicToolContextMap);
+    /** TENANT-ONLY: the built-in web search's context is the turn's date and time alone, which the person's message carries. */
+    const { [Tools.web_search]: _searchClock, ...clockless } = agent.dynamicToolContextMap ?? {};
+    const dynamicToolInstructions = joinInstructionMap(
+      turnsCarryTime && !isSubagent ? clockless : agent.dynamicToolContextMap,
+    );
 
     /**
      * TENANT-ONLY: the names of the tools behind `tool_search` (`deferredToolRoster.ts`), read before a later turn marks anything
@@ -3012,6 +3046,9 @@ export async function createRun({
       agentInput.subagentConfigs = subagentConfigs;
       /** Seed the SDK countdown that bounds nested delegation across isolated child graphs. */
       agentInput.maxSubagentDepth = MAX_SUBAGENT_DEPTH;
+      if (turnsCarryTime) {
+        dateSelfChild(agentInput, agent.turnTimeInstruction);
+      }
     }
     if (activeSubagentTasks != null) {
       agentInput.toolDefinitions = registerBackgroundTaskTool({
