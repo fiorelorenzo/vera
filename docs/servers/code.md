@@ -89,7 +89,9 @@ A run reports a bug, a missing feature, an improvement or a debt it met beside i
 - An open card of the team with a near title gets a comment and a relation instead of a second card.
 - A finding is asked about, whatever the policy says, when it belongs to a repository that is not the project's, when it rests only on a note or document in the repository, or past `perRun` (3) or `perDay` (10) cards filed without asking.
 - The new card takes the source card's team, project, milestone and `repo` label, a label named after its kind and one for its area when the team has them, a priority from its severity and, where the team estimates, an estimate. It is related to the source card, which is told in a comment what became of each finding. Nothing is pushed to the phone for a card filed without asking.
-- The question has two answers, file and discard; `title: …` files it under that title. A question nobody answers discards it.
+- The question has two answers, file and discard. A question nobody answers discards it.
+- A run reports at most 10 findings; more are refused.
+- A tracker that does not answer is asked again after 30 seconds, then twice as long each time, up to an hour; nothing is asked while its token is refused or its budget spent.
 - With `archiveDone`, a card waits while finished ones are archived to make room.
 
 ## Handoff

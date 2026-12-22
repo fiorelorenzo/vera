@@ -46,7 +46,7 @@ async function setup(t, { findings, open = [] } = {}) {
   service.board.enqueue({ installation: "lin", project: "app", delivery: "d1", card: { id: "c1", identifier: "APP-1", priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
   const claim = await service.board.assign({ runner: "laptop", capacity: 1 });
   const report = (over = {}) => service.findings.report(claim, { kind: "bug", severity: "high", basis: "ran", title: "Export drops the last row", observed: "o", needed: "n", doneWhen: "d", area: "web", ...over });
-  return { service, claim, report, created, down, tracker, questions };
+  return { service, claim, report, created, down, tracker, questions, clock };
 }
 const applied = async (service, tracker) => {
   await service.tick();
@@ -99,12 +99,22 @@ test("repo text, another repository and a spent limit are asked, never filed on 
 });
 
 test("a kind the project never files is only recorded, and a tracker that did not answer is tried again", async (t) => {
-  const { service, report, created, down, questions } = await setup(t, { findings: { improvement: "never" } });
+  const { service, report, created, down, questions, clock } = await setup(t, { findings: { improvement: "never" } });
   assert.match((await report({ kind: "improvement" })).say, /files no card/);
   assert.equal((await questions.list({})).gates.length, 0);
   down.create = 1;
   assert.match((await report({ title: "Login loops" })).say, /will be filed/);
   assert.equal(created.length, 0);
   await service.tick();
+  assert.equal(created.length, 0, "not on the very next tick");
+  clock.at += 30_000;
+  await service.tick();
   assert.equal(created.length, 1);
+});
+
+test("a run reports only so many findings, asked or not", async (t) => {
+  const { report, questions } = await setup(t);
+  for (let index = 0; index < 10; index++) await report({ kind: "feature", title: `Feature number${index}` });
+  assert.equal((await report({ kind: "feature", title: "One more" })).ok, false);
+  assert.equal((await questions.list({ status: "pending" })).gates.length, 10);
 });

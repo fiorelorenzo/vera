@@ -186,7 +186,7 @@ const STRINGS = {
     // What Vera Code asks and says while it delivers a finished card (`services/code/delivery.mjs`): the questions on the phone and the comments on the card.
     code: {
       findings: {
-        question: (card, kind, title, body) => `File this ${kind} found while working ${card}?\n\n${title}\n\n${body}\n\nTo file it under another title, answer "title: …".`,
+        question: (card, kind, title, body) => `File this ${kind} found while working ${card}?\n\n${title}\n\n${body}`,
         file: "File it",
         discard: "Discard",
         foundOn: (card, url) => `Found while working [${card}](${url}).`,
@@ -375,7 +375,7 @@ const STRINGS = {
     },
     code: {
       findings: {
-        question: (card, kind, title, body) => `Creo una scheda per questa segnalazione (${kind}) emersa lavorando a ${card}?\n\n${title}\n\n${body}\n\nPer crearla con un altro titolo, rispondi "title: …".`,
+        question: (card, kind, title, body) => `Creo una scheda per questa segnalazione (${kind}) emersa lavorando a ${card}?\n\n${title}\n\n${body}`,
         file: "Crea la scheda",
         discard: "Scarta",
         foundOn: (card, url) => `Emerso lavorando a [${card}](${url}).`,

@@ -12,6 +12,11 @@ export const BASES = ["ran", "code", "text"];
 /** How many cards are filed without asking, per run and per day of a project. */
 export const AUTO_PER_RUN = 3;
 export const AUTO_PER_DAY = 10;
+/** How many findings one run may report at all: each one past policy is a question on the owner's phone or a comment on a card. */
+export const PER_RUN = 10;
+/** A tracker that did not take a finding is asked again after this, then twice as long each time, up to the longest. */
+const RETRY_MS = 30_000;
+const MAX_RETRY_MS = 3600_000;
 /** Two titles this much alike, by their words, are one thing. */
 const SAME = 0.6;
 const KEPT_MS = 90 * 24 * 3600_000;
@@ -56,6 +61,10 @@ export function createFindings({ store, board, projects, installations, tracker,
   const comment = (about, body, card) => ({ about, kind: "comment", body, ...(card ? { card } : {}) });
 
   const autoFiled = (of) => Object.values(all()).filter((other) => other.auto && other.status !== "failed" && of(other)).length;
+
+  const later = (finding) => ({ tries: (finding.tries ?? 0) + 1, notBefore: now() + Math.min(MAX_RETRY_MS, RETRY_MS * 2 ** (finding.tries ?? 0)) });
+  /** Whether to leave a finding for now: it is waiting after a failure, or its tracker refused the token or its budget is spent. */
+  const waits = (finding) => finding.notBefore > now() || (finding.status !== "asking" && store.state.trackers[finding.installation]?.until > now());
 
   /** `[mode, why]`: what happens to a new finding, and what decided it. */
   function decide(project, finding) {
@@ -104,6 +113,7 @@ export function createFindings({ store, board, projects, installations, tracker,
     return cap ? (await archiveClosed({ store, installation: finding.installation, tracker: tracker(finding.installation), ...cap, now })) > 0 : false;
   }
 
+
   const STEPS = {
     /** An open card on the same thing gets a comment and a link instead of a second card. */
     async new(key, finding) {
@@ -137,18 +147,18 @@ export function createFindings({ store, board, projects, installations, tracker,
       }
       if (gate?.status === "pending") return;
       const answer = gate && gate.resolution !== EXPIRED_RESOLUTION ? gate.resolution.trim() : "";
-      // Anything but a yes, or a new title, leaves the tracker alone.
-      const title = /^title:\s*(\S.*)$/i.exec(answer)?.[1];
-      if (answer !== strings.findings.file && !title) {
+      // Anything but a yes leaves the tracker alone.
+      if (answer !== strings.findings.file) {
         record(key, { status: "discarded" }, [comment("said", strings.findings.discarded(finding.title))]);
         return;
       }
-      record(key, { status: "filing", ...(title ? { title: title.slice(0, 200) } : {}) });
+      record(key, { status: "filing" });
       return true;
     },
 
     async filing(key, finding) {
-      if (await full(finding)) return;
+      // Counting the workspace's cards reads all of them: not again until the archiving had time.
+      if (await full(finding)) return record(key, later(finding));
       const to = tracker(finding.installation);
       const source = await to.readSource(finding.card);
       const { id, identifier, url } = await to.createIssue(cardOf(finding, source));
@@ -162,10 +172,11 @@ export function createFindings({ store, board, projects, installations, tracker,
     busy.add(key);
     try {
       let finding = all()[key];
-      while (finding && !DONE.has(finding.status) && tracker(finding.installation) && (await STEPS[finding.status](key, finding))) finding = all()[key];
+      while (finding && !DONE.has(finding.status) && tracker(finding.installation) && !waits(finding) && (await STEPS[finding.status](key, finding))) finding = all()[key];
     } catch (error) {
       log({ level: "warn", msg: "finding not handled", finding: key, error: error.message });
       if (error.kind === "permanent") record(key, { status: "failed", error: error.message }, [comment("said", strings.findings.failed(all()[key].title, error.message))]);
+      else record(key, { ...later(all()[key]), ...(error.resetAt ? { notBefore: error.resetAt } : {}) });
     } finally {
       busy.delete(key);
     }
@@ -206,6 +217,7 @@ export function createFindings({ store, board, projects, installations, tracker,
       if (missing.length) return { ok: false, say: `Not taken. Give: ${missing.join(", ")}.` };
       const key = `finding/${card.installation}:${card.id}/${card.run}/${createHash("sha256").update([...words(finding.title)].sort().join(" ")).digest("hex").slice(0, 16)}`;
       if (!all()[key]) {
+        if (Object.values(all()).filter((other) => other.run === card.run && other.card === card.id).length >= PER_RUN) return { ok: false, say: `Not taken: a run reports at most ${PER_RUN} findings. Put the rest in your summary.` };
         const repo = text(input.repo, 200);
         const of = { ...finding, key, installation: card.installation, card: card.id, identifierOfSource: card.identifier ?? card.id, run: card.run, project: project.id, at: now(), outside: Boolean(repo) && !project.repos.some((r) => r.repo.toLowerCase() === repo.toLowerCase()) };
         const [mode, why] = decide(project, of);
