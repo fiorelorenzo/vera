@@ -332,7 +332,8 @@ export function createGateBroker({ dir = defaultGatesDir, now = Date.now } = {})
     const t = now();
     const { gates } = await list({});
     for (const g of gates) {
-      if (g.status === "pending" && t - Date.parse(g.createdAt) > pendingTtlMs) {
+      /** An artifact's record lasts as long as its artifact, which cancels it (`artifacts/records.mjs`). */
+      if (g.status === "pending" && g.form?.source !== "artifact" && t - Date.parse(g.createdAt) > pendingTtlMs) {
         try {
           await resolve({ gateId: g.id, resolution: EXPIRED_RESOLUTION, closed: "expired" });
           expired += 1;
