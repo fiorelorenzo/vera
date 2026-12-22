@@ -314,7 +314,7 @@ export default function MemoryBrowserView() {
             <div
               className={cn(
                 'flex items-center gap-x-6 gap-y-3',
-                compact ? '-mx-4 mt-3 shrink-0 gap-x-2 overflow-x-auto px-4 pb-1' : 'flex-wrap',
+                compact ? '-mx-4 mt-2 shrink-0 gap-x-2 overflow-x-auto px-4 py-1' : 'flex-wrap',
                 showTabs ? '' : 'mt-5',
               )}
             >

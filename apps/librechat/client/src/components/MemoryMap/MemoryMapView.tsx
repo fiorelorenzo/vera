@@ -491,9 +491,19 @@ export default function MemoryMapView({
         </p>
       </div>
       {open != null && docked ? (
-        <DetailPanel label={title} onClose={close} testId="memory-map-detail">
-          {panel}
-        </DetailPanel>
+        // The panel takes the row's height and scrolls inside it: it must not set it, or the map grows past the screen.
+        <div className="relative w-104 shrink-0 self-stretch">
+          <div className="absolute inset-0">
+            <DetailPanel
+              label={title}
+              onClose={close}
+              testId="memory-map-detail"
+              className="max-h-full"
+            >
+              {panel}
+            </DetailPanel>
+          </div>
+        </div>
       ) : null}
       {open != null && !docked ? (
         <Sheet label={title} onClose={close}>

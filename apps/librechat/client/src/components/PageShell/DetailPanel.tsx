@@ -29,12 +29,15 @@ export function DetailPanel({
   onClose,
   children,
   testId = 'detail-panel',
+  className,
 }: {
   /** What the panel shows, for the screen reader: the name of the row that is open. */
   label: string;
   onClose: () => void;
   children: ReactNode;
   testId?: string;
+  /** Where the panel sits asks for more than the dock gives, such as a height of its own. */
+  className?: string;
 }) {
   const localize = useLocalize();
   const docked = useMediaQuery(DETAIL_DOCKED_QUERY);
@@ -83,6 +86,7 @@ export function DetailPanel({
         docked
           ? 'border-border-medium sticky top-24 max-h-[calc(100dvh-8rem)] w-[26rem] shrink-0 self-start rounded-xl border'
           : 'fixed inset-0 z-40',
+        className,
       )}
     >
       <div className="border-border-light flex shrink-0 items-center justify-end border-b px-2">
