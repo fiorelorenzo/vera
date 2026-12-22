@@ -64,7 +64,7 @@ export default function SkillsPage({ skillId }: { skillId?: string }) {
     permissionType: PermissionTypes.SKILLS,
     permission: Permissions.CREATE,
   });
-  const { rows, library, unreachable, isLoading, isReading } = useSkillRows(search);
+  const { rows, showRules, library, unreachable, isLoading, isReading } = useSkillRows(search);
   const directory = useDirectory();
   const changes = useChanges(library.isSuccess);
   const usage = useSkillUsage(library.isSuccess);
@@ -144,7 +144,7 @@ export default function SkillsPage({ skillId }: { skillId?: string }) {
           id={pageTabPanelId('skills', tab)}
           className="flex min-w-0 flex-1 flex-col gap-4"
         >
-          {library.isSuccess || unreachable ? (
+          {showRules ? (
             <PinnedRules
               active={false}
               proposals={changes.openProposals.length}

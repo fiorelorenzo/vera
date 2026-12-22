@@ -8,6 +8,7 @@ import { HumanMessage } from '@librechat/agents/langchain/messages';
 import type { AddressInfo } from 'net';
 import { createTurnTimer } from '~/agents/turnTiming';
 import { createRun } from '~/agents/run';
+import { buildAbortedResponseMetadata } from '~/agents/usage';
 
 /** What the provider double answers next: a delegation, or text when the script is empty. */
 const script: Array<Record<string, unknown> | undefined> = [];
@@ -142,4 +143,20 @@ it('keeps a paused answer’s calls and records how long it waited', () => {
   expect(resumed.startedAt).toBe(1_000);
   expect(resumed.calls).toEqual(earlier.calls);
   expect(resumed.waits).toEqual([{ askedAt: 1_400, answeredAt: expect.any(Number) }]);
+});
+
+it('reports the calls as they go, for an answer stopped half way', () => {
+  const seen: number[] = [];
+  const timer = createTurnTimer({
+    startedAt: 1,
+    onChange: (timing) => seen.push(timing.calls.length),
+  });
+  const callback = timer.callback(false);
+  callback.handleChatModelStart(null, null, 'run-1');
+  callback.handleLLMNewToken('a', null, 'run-1');
+  callback.handleLLMNewToken('b', null, 'run-1');
+
+  expect(seen).toEqual([1, 1]);
+  const stopped = buildAbortedResponseMetadata({ turnTiming: JSON.stringify(timer.snapshot()) });
+  expect(stopped?.timing?.calls[0].firstTokenAt).toEqual(expect.any(Number));
 });

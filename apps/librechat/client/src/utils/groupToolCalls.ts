@@ -1,9 +1,4 @@
-import {
-  Constants,
-  ContentTypes,
-  PRESENT_CARD_TOOL_NAME,
-  ToolCallTypes,
-} from 'librechat-data-provider';
+import { Constants, ContentTypes, PRESENT_TOOL_NAME, ToolCallTypes } from 'librechat-data-provider';
 import { getActivityLabelText, getBatchActivityLabelPart } from '@librechat/chat';
 import type { TMessageContentParts, Agents } from 'librechat-data-provider';
 import type { PartWithIndex } from '~/components/Chat/Messages/Content/ParallelContent';
@@ -47,8 +42,14 @@ function isGroupableToolCall(part: TMessageContentParts): boolean {
   if (isStandardToolCall && toolCall.name?.startsWith(Constants.LC_TRANSFER_TO_)) {
     return false;
   }
-  /** A card a voice presented is the answer the person acts on: it never folds into a group's collapsed rows. */
-  if (isStandardToolCall && toolCall.name === PRESENT_CARD_TOOL_NAME) {
+  /**
+   * A surface a voice presented is the answer the person acts on: it never folds into a group's collapsed rows. Nor does the
+   * text of a saved call to the card tool it replaced.
+   */
+  if (
+    isStandardToolCall &&
+    (toolCall.name === PRESENT_TOOL_NAME || toolCall.name === 'present_card')
+  ) {
     return false;
   }
   return true;

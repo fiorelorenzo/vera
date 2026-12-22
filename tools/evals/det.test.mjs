@@ -360,20 +360,20 @@ const presentPause = (actionId) => ({
     payload: {
       type: "ask_user_question",
       questions: [
-        { id: "card", header: "Create the note?", question: "Body", kind: "present_card", options: [{ label: "Create it", value: "b1", effect: "call_tool" }, { label: "Not now", value: "b2", effect: "dismiss" }] },
-        { id: "f1", question: "A note" },
+        { id: "card", header: "Create the note?", question: "Body", kind: "present", options: [{ label: "Create it", value: "go" }, { label: "Not now", value: "no" }] },
+        { id: "form", question: "form" },
       ],
     },
   },
 });
 
-test("driveTurn presses the scripted button of a presented card, once, posting only the button id and a dash for each field", async () => {
+test("driveTurn presses the scripted button of a presented surface, once, posting only the button id and the scripted values", async () => {
   const head = fakeHead([presentPause("p1"), presentPause("p1"), finished]);
-  const scenario = { id: "s", voice: "chat", text: "[det:s] go", decisions: [], presses: ["Create it"], expect: { presented: [{ title: "Create the note?", buttons: ["call_tool", "dismiss"] }] } };
+  const scenario = { id: "s", voice: "chat", text: "[det:s] go", decisions: [], presses: [{ press: "Create it", values: { pick: ["b"] } }], expect: { presented: [{ title: "Create the note?", buttons: ["Create it", "Not now"] }] } };
   const out = await driveTurn(scenario, { ...head, ...seams });
   assert.equal(head.posts.length, 1);
-  assert.deepEqual(head.posts[0].body, { conversationId: "c1", actionId: "p1", agent_id: "agent-of-chat", endpoint: "agents", answers: { card: "b1", f1: "-" } });
-  assert.deepEqual(out.presented, [{ title: "Create the note?", buttons: ["call_tool", "dismiss"] }]);
+  assert.deepEqual(head.posts[0].body, { conversationId: "c1", actionId: "p1", agent_id: "agent-of-chat", endpoint: "agents", answers: { card: "go", form: '{"pick":["b"]}' } });
+  assert.deepEqual(out.presented, [{ title: "Create the note?", buttons: ["Create it", "Not now"] }]);
   assert.deepEqual(out.cards, [], "a presented card is not an approval card");
 });
 
@@ -389,7 +389,7 @@ test("presentedCardOf reads only a card's own batch", () => {
 });
 
 test("checkDet compares the presented cards, so a card that was shown when it should have been refused fails", () => {
-  const outcome = { ...OK, presented: [{ title: "Read the vault?", buttons: ["call_tool"] }] };
+  const outcome = { ...OK, presented: [{ title: "Read the vault?", buttons: ["Read it"] }] };
   assert.match(checkDet(outcome, RAN, { ...EXPECT, presented: [] })[0], /presented cards/);
   assert.deepEqual(checkDet({ ...OK, presented: [] }, RAN, { ...EXPECT, presented: [] }), []);
 });

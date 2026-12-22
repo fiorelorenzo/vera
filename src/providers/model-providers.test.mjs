@@ -478,7 +478,7 @@ test("no endpoint of a subscription provider fetches its own model list: each is
   assert.doesNotMatch(JSON.stringify(librechat), /"fetch":true/);
 });
 
-test("a voice that may ask and show cards is created with ask_user_question, which equips it with present_card; any other voice gets its mounted tools alone", () => {
+test("a voice that may ask and show cards is created with ask_user_question, which equips it with present; any other voice gets its mounted tools alone", () => {
   const mounted = ["create_note_mcp_double"];
   assert.deepEqual(agentToolKeys({ asks: true }, mounted), ["create_note_mcp_double", "ask_user_question"]);
   assert.deepEqual(agentToolKeys({ asks: false }, mounted), mounted);

@@ -1,3 +1,4 @@
+import type { Agents } from 'librechat-data-provider';
 import { logger } from '@librechat/data-schemas';
 import {
   ContentTypes,
@@ -718,8 +719,11 @@ function parseUsageEvents(value?: string | null): TTokenUsageEvent[] {
  * partial answer text on top (no overlap to cancel).
  */
 export function buildAbortedResponseMetadata(
-  job: { tokenUsage?: string | null; contextUsage?: string | null } | null | undefined,
-): { usage?: TResponseUsage; summaryUsedTokens?: number } | undefined {
+  job:
+    | { tokenUsage?: string | null; contextUsage?: string | null; turnTiming?: string | null }
+    | null
+    | undefined,
+): { usage?: TResponseUsage; summaryUsedTokens?: number; timing?: Agents.TurnTiming } | undefined {
   const events = parseUsageEvents(job?.tokenUsage);
   const usage = aggregateEmittedUsage(events);
 
@@ -736,7 +740,15 @@ export function buildAbortedResponseMetadata(
    *  marker and the client's partial-text addition has no overlap to cancel. */
   const summaryUsedTokens = computeSummaryUsedTokens(snapshot);
 
-  const metadata: { usage?: TResponseUsage; summaryUsedTokens?: number } = {};
+  const metadata: {
+    usage?: TResponseUsage;
+    summaryUsedTokens?: number;
+    timing?: Agents.TurnTiming;
+  } = {};
+  /** TENANT-ONLY: the calls timed until the answer was stopped. */
+  if (job?.turnTiming) {
+    metadata.timing = { ...(JSON.parse(job.turnTiming) as Agents.TurnTiming), endedAt: Date.now() };
+  }
   if (usage) {
     metadata.usage = usage;
   }

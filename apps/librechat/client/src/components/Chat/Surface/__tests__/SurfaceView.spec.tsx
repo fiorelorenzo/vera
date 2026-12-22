@@ -133,6 +133,7 @@ it('sends what was chosen and typed with the button that was pressed', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Prepare the draft' }));
   expect(onPress).toHaveBeenCalledWith({
     componentId: 'go',
+    label: 'Prepare the draft',
     action: { name: 'answer', context: {} },
     values: { homes: ['b'], when: ['later'] },
   });

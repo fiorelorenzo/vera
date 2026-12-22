@@ -313,11 +313,12 @@ voices:
         - drop_note
     keep: {}
     eager:
+      - list_listings_mcp_double
       - read_note_mcp_double
       - create_note_mcp_double
       - purge_notes_mcp_double
     ceiling: 20000
-    # This voice may put a card in the chat (`present_card`), which the `present-card-*` scenarios drive.
+    # This voice may show a surface in the chat (`present`), which the `present-*` scenarios drive.
     asks: true
     subagents:
       childVoices:

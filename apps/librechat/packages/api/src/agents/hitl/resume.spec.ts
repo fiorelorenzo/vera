@@ -929,30 +929,43 @@ describe('attachAskUserQuestionArgs (pause-time stamp)', () => {
   });
 });
 
-describe('a presented card rides the ask stamps', () => {
+describe('a presented surface rides the ask stamps', () => {
   const batch = {
     questions: [
       {
         id: 'card',
         header: 'Send it?',
         question: 'Body',
-        kind: 'present_card',
-        options: [{ label: 'Yes', value: 'b1', effect: 'reply' }],
+        kind: 'present',
+        options: [{ label: 'Yes', value: 'yes' }],
       },
     ],
   };
   const cardPart = (output?: string, id = 'tc-card') => ({
     type: 'tool_call',
-    tool_call: { id, name: 'present_card', args: '', ...(output != null && { output }) },
+    tool_call: { id, name: 'present', args: '', ...(output != null && { output }) },
   });
 
-  it('stamps the pause-time batch, effects included, onto the present_card part', () => {
+  it('takes what a long draft was filled with, and holds every other answer to the usual length', () => {
+    const payload = {
+      type: 'ask_user_question' as const,
+      questions: [...batch.questions, { id: 'form', question: 'form' }],
+    } as unknown as Agents.AskUserQuestionInterruptPayload;
+    const form = JSON.stringify({ body: 'x'.repeat(40_000) });
+    const answers = { card: 'yes', form };
+    expect(resolveAskUserQuestionResume(payload, { answers })).toEqual({
+      resumeValue: { answers },
+    });
+    expect(getBoundedAskUserAnswerValues(answers)).toContain(form);
+    expect(
+      resolveAskUserQuestionResume(payload, { answers: { card: 'y'.repeat(16_001), form } }),
+    ).toEqual({ status: 400, error: 'An answer exceeds the maximum length' });
+  });
+
+  it('stamps the pause-time batch, options included, onto the present part', () => {
     const next = attachAskUserQuestionArgs([cardPart()] as never, batch as never, 'tc-card');
     const stamped = (next[0] as { tool_call: { args: string } }).tool_call.args;
-    expect(JSON.parse(stamped).questions[0].options[0]).toMatchObject({
-      value: 'b1',
-      effect: 'reply',
-    });
+    expect(JSON.parse(stamped).questions[0].options[0]).toMatchObject({ value: 'yes' });
   });
 
   it('stamps the answer on the part a reload reads, and leaves another call with the same name alone', () => {
@@ -960,12 +973,12 @@ describe('a presented card rides the ask stamps', () => {
     const next = attachAskUserQuestionAnswers(content as never, [
       {
         request: batch as never,
-        output: JSON.stringify({ answers: { card: 'b1' } }),
+        output: JSON.stringify({ answers: { card: 'yes' } }),
         toolCallId: 'tc-card',
       },
     ]);
     const answered = (next[1] as { tool_call: { output: string } }).tool_call.output;
-    expect(JSON.parse(answered)).toEqual({ answers: { card: 'b1' } });
+    expect(JSON.parse(answered)).toEqual({ answers: { card: 'yes' } });
     expect((next[0] as { tool_call: { output: string } }).tool_call.output).toBe('earlier');
   });
 });

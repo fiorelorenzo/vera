@@ -402,6 +402,22 @@ describe('WorkspaceFilesView', () => {
     expect(screen.getByTestId('files-tree-folder-chat')).toHaveFocus();
   });
 
+  it('moves the stop to the current folder once a deep link has read it, and leaves chords alone', () => {
+    const chat = mockFolders.chat;
+    delete mockFolders.chat;
+    renderView('/files/chat/reports');
+    expect(screen.getByTestId('files-tree-root')).toHaveAttribute('tabindex', '0');
+
+    mockFolders.chat = chat;
+    fireEvent.click(screen.getByTestId('files-tree-toggle-research'));
+    const reports = screen.getByTestId('files-tree-folder-chat/reports');
+    expect(reports).toHaveAttribute('tabindex', '0');
+
+    act(() => reports.focus());
+    expect(fireEvent.keyDown(reports, { key: 'ArrowLeft', altKey: true })).toBe(true);
+    expect(reports).toHaveFocus();
+  });
+
   it('says a folder cut at the cap, and draws nothing under one now said empty', () => {
     mockFolders.chat = {
       ...mockFolders.chat,
