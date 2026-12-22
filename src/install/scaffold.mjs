@@ -224,9 +224,8 @@ export function buildTenant(answers) {
       providers: [{ id: PROVIDER_ID, kind: "anthropic", ...(baseUrl ? { baseURL: baseUrl } : {}), label: "Claude", models: [...new Set([chatModel, titlesModel])].map((id) => ({ id, label: id })) }],
       routing: { chat: `${PROVIDER_ID}/${chatModel}`, memoryAgent: `${PROVIDER_ID}/${titlesModel}` },
       titles: { language: "conversation" },
-      // The cheaper model translates and titles; research needs a provider with a native search tool, which an endpoint in front of the key may not carry.
+      // The cheaper model titles; research needs a provider with a native search tool, which an endpoint in front of the key may not carry.
       services: {
-        translation: { model: `${PROVIDER_ID}/${titlesModel}` },
         titles: { model: `${PROVIDER_ID}/${titlesModel}` },
         ...(baseUrl ? {} : { research: { model: `${PROVIDER_ID}/${chatModel}` } }),
       },

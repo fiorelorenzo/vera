@@ -352,7 +352,7 @@ export async function checkSkills(tenant, { clientsDir = installClientsDir(), fe
   if (!body.scope) return { name, status: "fail", reason: "the service has not written any agent scope yet" };
   if (body.scope.error) return { name, status: "fail", reason: `the last scope write failed: ${body.scope.error}` };
   if (body.scope.missing?.length) return { name, status: "fail", reason: `no agent document for voice(s) ${body.scope.missing.join(", ")}, so their skill scope is not written (stale agents.json? run \`veractl sync --write\`)` };
-  if (tenant.models.services.skills && !body.learner) return { name, status: "fail", reason: "the learner is not running" };
+  if (tenant.models.services.skills?.model && !body.learner) return { name, status: "fail", reason: "the learner is not running" };
   // Every person's library parses.
   const broken = body.libraries?.broken ?? [];
   if (broken.length) return { name, status: "fail", reason: `${broken.length} library skill(s) do not parse: ${broken.slice(0, 3).map((b) => `${b.key}/${b.name} (${b.error})`).join("; ")}${broken.length > 3 ? ` and ${broken.length - 3} more` : ""}` };

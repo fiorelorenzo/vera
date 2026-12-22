@@ -64,7 +64,24 @@ export const RETIRED_FIELDS = Object.freeze([
   ...assignmentToolEntries(),
 ]);
 
+/**
+ * Fields the product no longer reads and that a file may keep: the installer itself wrote them, so refusing one would stop an installation that
+ * updates. The loader takes them out before it validates.
+ */
+export const IGNORED_FIELDS = Object.freeze([
+  // The translation of a coding agent's reports (LOR-1655): coding left Vera, and nothing translates anything.
+  ["models", "services", "translation"],
+]);
+
 const isContainer = (value) => value !== null && typeof value === "object";
+
+/** Deletes every `IGNORED_FIELDS` path from a parsed tenant document, in place. */
+export function dropIgnored(doc) {
+  for (const path of IGNORED_FIELDS) {
+    const parent = path.slice(0, -1).reduce((node, key) => (isContainer(node) ? node[key] : undefined), doc);
+    if (isContainer(parent)) delete parent[path.at(-1)];
+  }
+}
 
 /** `roles[1].grants`: the dotted path with array steps in brackets. */
 export function retiredPathText(segments) {

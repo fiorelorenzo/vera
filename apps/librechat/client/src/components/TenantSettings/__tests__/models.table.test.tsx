@@ -188,8 +188,9 @@ describe('the model table', () => {
     expect(screen.getByTestId('model-default-claude/claude-opus-5').textContent).toBe(
       'Vera, Normal turns',
     );
+    // The cards and quick prompts with no model of their own are written by the title model.
     expect(screen.getByTestId('model-default-claude/claude-haiku-5').textContent).toBe(
-      'Conversation titles',
+      'Conversation titles, Quick prompts, Approval cards',
     );
     expect(screen.queryByText('Given to')).toBeNull();
     expect(screen.queryByTestId('model-given-claude/claude-old')).toBeNull();

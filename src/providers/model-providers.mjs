@@ -96,18 +96,23 @@ export const subscriptionProviders = (tenant) => tenant.models.providers.filter(
 export const providerOfKind = (tenant, kind) => tenant.models.providers.find((provider) => provider.kind === kind);
 
 /**
- * The internal services that run with no person at the keyboard and each have a model of their own, `models.services.<id>.model`
- * (a `<provider id>/<model id>` reference): `translation` (a worker's narration and final reports), `skills` (the learner's reflection
- * and review), `research` (the websearch service's search model), `titles` (conversation titles, rendered into the head), `quickPrompts` (each person's suggested first messages, written by a job of the head) and `cards` (the card composer: the title and wording of an approval card, written inside a person's turn).
+ * The jobs beside the voices and memory that call a model of their own, `models.services.<id>.model` (a `<provider id>/<model id>` reference):
+ * `skills` (the learner's reflection and review), `research` (the websearch service's search model), `titles` (conversation titles, rendered into
+ * the head), `quickPrompts` (each person's suggested first messages, written by a job of the head), `cards` (the card composer: the title and
+ * wording of an approval card, written inside a person's turn) and `summaries` (what a long conversation's older turns are condensed into). What
+ * each runs on when the file names none is `model-jobs.mjs`'s.
  */
-export const SERVICE_IDS = ["translation", "skills", "research", "titles", "quickPrompts", "cards"];
+export const SERVICE_IDS = ["skills", "research", "titles", "quickPrompts", "cards", "summaries"];
 
 /**
  * The services that hold subscription accounts like a person does (`service:<id>` in an account's holders). `titles` is not one: a
  * title is made inside a person's turn, so the person's own accounts pay for it. `memory` is a holder and not a `SERVICE_IDS` row: its model
  * is the memory role's (`models.routing.memoryAgent`), which Hindsight extracts with through the install's relay (`src/services/memory-gate/model-relay.mjs`).
  */
-export const ACCOUNT_SERVICE_IDS = ["translation", "skills", "research", "memory"];
+export const ACCOUNT_SERVICE_IDS = ["skills", "research", "memory"];
+
+/** Holders an earlier release wrote on an account or a key and no service answers to any more: read as not there, so the next save drops them. */
+export const RETIRED_HOLDERS = Object.freeze(["service:translation"]);
 
 /** The holder string of a service in an account's holders list (next to people's emails). */
 export const SERVICE_HOLDER_PREFIX = "service:";
@@ -141,21 +146,6 @@ export const NATIVE_SEARCH_KINDS = ["anthropic", "openai", "google", "subscripti
  * have not been measured with the voices' own function tools next to the search tool, and a wrong guess fails every message too.
  */
 export const hasNativeWebSearch = (provider) => provider.kind === "anthropic" || provider.kind === "openai" || provider.kind === "subscription";
-
-/**
- * The model that writes a person's quick prompts: `models.services.quickPrompts`, by default the title model
- * (`models.services.titles`); `undefined` when neither is set (no prompt is written, the tenant's fixed ones still show).
- */
-export const quickPromptsModelRef = (tenant) => serviceModelRef(tenant, "quickPrompts") ?? serviceModelRef(tenant, "titles");
-
-/**
- * The model that writes the title, note and button labels of an approval card: `models.services.cards`, by default the title model
- * (`models.services.titles`); `undefined` when neither is set (every approval is then drawn with the fixed wording).
- */
-export const cardsModelRef = (tenant) => serviceModelRef(tenant, "cards") ?? serviceModelRef(tenant, "titles");
-
-/** The model a dispatch narration is translated with: `models.services.translation`; `undefined` when none is set (the original text stands). */
-export const translationModelRef = (tenant) => serviceModelRef(tenant, "translation");
 
 /** The model the websearch service researches with: `models.services.research`; `undefined` when none is set (no voice is offered `web_search`). */
 export const researchModelRef = (tenant) => serviceModelRef(tenant, "research");

@@ -23,7 +23,7 @@ import { accountName, hasOthers, sortAccounts } from '../accounts/ops';
 import type { Account, AccountsAnswer } from '../accounts/types';
 import { Callout } from '../ui';
 import type { Staged } from '../ops';
-import type { CredentialRow, ModelCatalog, ModelTestRecord, Path } from '../types';
+import type { CredentialRow, ModelCatalog, ModelTestRecord, Path, ModelJob } from '../types';
 import { LimitBar } from '../usage/UsageWindows';
 import type { WindowReading } from '../usage/model';
 import { PlanAccountPanel, ProviderPanel } from './AccountPanel';
@@ -99,6 +99,7 @@ type RowProps = Pick<
   | 'config'
   | 'staged'
   | 'catalog'
+  | 'jobs'
   | 'credentials'
   | 'lang'
   | 'revision'
@@ -166,6 +167,7 @@ function PlanAccountRow({
             config={props.config}
             staged={props.staged}
             catalog={props.catalog}
+            jobs={props.jobs}
             lang={props.lang}
             canWrite={props.canWrite}
             canManage={props.canManage}
@@ -313,6 +315,7 @@ function EmptyPlanRow({
             config={props.config}
             staged={props.staged}
             catalog={props.catalog}
+            jobs={props.jobs}
             lang={props.lang}
             canWrite={props.canWrite}
             canManage={props.canManage}
@@ -435,6 +438,7 @@ function KeyRow({
             config={props.config}
             staged={props.staged}
             catalog={props.catalog}
+            jobs={props.jobs}
             lang={props.lang}
             canWrite={props.canWrite}
             canManage={props.canManage}
@@ -556,6 +560,8 @@ type Props = {
   staged: Staged;
   /** What each provider lists (`state.modelCatalog`): the models of an account's panel are drawn from it. */
   catalog: ModelCatalog | undefined;
+  /** What each job runs on where the file chooses no model (`state.modelJobs`). */
+  jobs?: readonly ModelJob[];
   credentials: CredentialRow[];
   modelTests: Record<string, ModelTestRecord> | undefined;
   lang: string;

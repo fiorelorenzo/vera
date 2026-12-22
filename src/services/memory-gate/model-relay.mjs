@@ -1,5 +1,5 @@
 // How the compose install's Hindsight spends a plan. Hindsight runs on its own bridge, where the host's loopback (the subscription proxy's only address) is not,
-// and a plan's accounts are given to a holder: the memory role is one (`service:memory`, Settings, Models and accounts), the way translation and the learner are. This is the
+// and a plan's accounts are given to a holder: the memory role is one (`service:memory`, Settings, Models and accounts), the way research and the learner are. This is the
 // part between them, a host service (the memory gate's process, which shares the host's network namespace, so it reaches the proxy's loopback) that listens on a Unix socket,
 // which the `hindsight-relay` service forwards a port of Hindsight's bridge to (no packet from the bridge to the host's own address, which a host firewall drops):
 //

@@ -500,7 +500,7 @@ may spend it: a `<who>` is the email of the verified session, `role:<name>` or `
 with no note is **unassigned**: administrators see and may remove it, no one else sees it, and no turn is ever routed to it. The prefix is
 never in an answer a browser can read, a log or the audit trail (`route` is the head's call alone and is not forwarded to a browser).
 
-**A service is a holder too.** An account's `g` may also hold `service:translation`, `service:skills`, `service:research` or `service:memory` (`ACCOUNT_SERVICE_IDS`; never
+**A service is a holder too.** An account's `g` may also hold `service:skills`, `service:research` or `service:memory` (`ACCOUNT_SERVICE_IDS`; never
 `service:titles`, and no other name; `memory` is the memory role Hindsight extracts with on the compose install, `docs/servers/hindsight.md`), next to people's emails and `role:<name>`: `PUT /v1/accounts/:id/access` takes them in `grants[]` (every model only: a service spends an account on the model it is set to), and the administrator's `GET` answers
 `serviceHolders[]`, the holders that are services, so the panel can offer them next to the people. Nobody's email matches a service holder, so it routes
 no person; the service itself reads the proxy's credential list with the management key and spends the accounts that name it with each account's own prefix
@@ -605,18 +605,24 @@ Each person's own WhatsApp and Telegram are added, linked and removed from the C
 
 ## Internal services: "Servizi interni"
 
-The Models and accounts area has a section of its own for the four services that run with no person at the keyboard (`translation`, `skills`,
-`research`, `titles`: `docs/tenants.md`, "`models`"). One row per service: its name and what it does, the **model** (picked from the same
-catalog as a voice's; `research` offers only the providers whose own search tool a service can call, `anthropic`, `openai`, `google` and `subscription`,
-with a line saying why the others are not), and **who pays**. The model is one change, `set models.services.<id>.model` (clearing the row is an `unset`
-of `models.services.<id>`, which turns the service off), judged by the same rules as every `models` edit: a service model is one a provider lists, and a
-provider or model a service still uses is not removed ("the translation model still uses claude/haiku, but ...").
+The Models and accounts area has a section of its own for the services (`skills`, `research`, `titles`, `quickPrompts`, `cards`: `docs/tenants.md`,
+"The model of every job"). One row per service: its name and what it does, the **model** (picked from the same catalog as a voice's; `research`
+offers only the providers whose own search tool a service can call, `anthropic`, `openai`, `google` and `subscription`, with a line saying why the
+others are not), and **who pays**. A row the file names no model for has "Vera's default" chosen, with the model it resolves to; picking that again
+after a choice is an `unset` of `models.services.<id>.model`. A voice's own page offers the same for `voices[].model`. A change is judged by the
+same rules as every `models` edit: a service model is one a provider lists, and a provider or model a job still names is not removed ("the learner
+model still uses claude/haiku, but ...").
+
+The state answers `modelJobs` to whoever may read the settings: one entry per job (each voice, each service, memory), with the `path` that names its
+model in the file, `chosen` (what the file names, absent when it names none), `fallback` (the default, `null` when no listed model can do the job),
+and, for a delegated voice, `direct` (what it answers with when talked to). It is computed by `src/providers/model-jobs.mjs`, the same code the
+loader uses.
 
 "Who pays" is read, not edited, on the row: for an API-key provider it says "the provider's key" and names the provider; for a `subscription` provider it
 lists the accounts whose holders include `service:<id>`, with the same "Manage" button as the accounts table (the panel lists the services next to the people
 and saves through `PUT /v1/accounts/:id/access`); a service whose model is on a plan with **no** account given to it carries a warning on its row and an item
-in "Una cosa richiede la tua attenzione", because its calls fail closed (translation posts the original text, the learner skips, research answers a tool
-error). `titles` shows "the person whose chat it is": a title is made inside that person's own turn, so no account is given to it.
+in "Una cosa richiede la tua attenzione", because its calls fail closed (the learner skips, research answers a tool error). `titles` shows "the person
+whose chat it is": a title is made inside that person's own turn, so no account is given to it.
 
 ## Backup
 

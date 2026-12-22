@@ -366,8 +366,8 @@ test("an administrator gives an account to a service next to people: `service:<i
   const r = await rig();
   try {
     const one = r.proxy.add({ provider: "claude", email: "one@example.com" });
-    assert.deepEqual(await r.accounts.give(OWNER, one, { grants: [ANN.email, "Service:Translation", "service:skills", "service:translation"] }), { id: one, name: null, grants: ["ann@example.com", "service:translation", "service:skills"].map((who) => ({ who, models: ["*"] })) });
-    assert.deepEqual(poolOfNote(r.proxy.credentials.get(one).note).holders, [ANN.email, "service:translation", "service:skills"]);
+    assert.deepEqual(await r.accounts.give(OWNER, one, { grants: [ANN.email, "Service:Research", "service:skills", "service:research", "service:translation"] }), { id: one, name: null, grants: ["ann@example.com", "service:research", "service:skills"].map((who) => ({ who, models: ["*"] })) });
+    assert.deepEqual(poolOfNote(r.proxy.credentials.get(one).note).holders, [ANN.email, "service:research", "service:skills"]);
     // The account stays with its prefix: the service reads the proxy's own list with it (core/service-subscription.mjs).
     assert.equal(r.proxy.prefixes.get(one), accountPrefixOf(one));
 
@@ -380,8 +380,8 @@ test("an administrator gives an account to a service next to people: `service:<i
     assert.deepEqual((await r.accounts.route(ANN, "claude")).accounts.map((a) => a.id), [one]);
     assert.deepEqual((await r.accounts.route(CAT, "claude")).accounts.map((a) => a.id), []);
     const listed = await r.accounts.list(OWNER);
-    assert.deepEqual(listed.accounts.find((a) => a.id === one).grants.map((g) => g.who), [ANN.email, "service:translation", "service:skills"]);
-    assert.deepEqual(listed.serviceHolders, ["service:translation", "service:skills", "service:research", "service:memory"]);
+    assert.deepEqual(listed.accounts.find((a) => a.id === one).grants.map((g) => g.who), [ANN.email, "service:research", "service:skills"]);
+    assert.deepEqual(listed.serviceHolders, ["service:skills", "service:research", "service:memory"]);
     assert.equal((await r.accounts.list(ANN)).serviceHolders, undefined, "a person who is not an administrator is told nothing about who holds what");
   } finally {
     await r.done();
