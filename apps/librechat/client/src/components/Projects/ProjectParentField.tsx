@@ -39,20 +39,19 @@ type ProjectParentFieldProps = {
 };
 
 /** TENANT-ONLY: where a project sits. Offered only where projects keep pages (`features.projects`). */
-export default function ProjectParentField({
-  value,
-  onChange,
-  projectId,
-  disabled,
-}: ProjectParentFieldProps) {
+export default function ProjectParentField(props: ProjectParentFieldProps) {
+  const { data: startupConfig } = useGetStartupConfig();
+  return startupConfig?.projectPagesEnabled === true ? <ParentPicker {...props} /> : null;
+}
+
+function ParentPicker({ value, onChange, projectId, disabled }: ProjectParentFieldProps) {
   const localize = useLocalize();
   const labelId = useId();
-  const { data: startupConfig } = useGetStartupConfig();
-  const enabled = startupConfig?.projectPagesEnabled === true;
-  const { data } = useProjectsInfiniteQuery(
-    { sortBy: 'name', sortDirection: 'asc', limit: 100 },
-    { enabled },
-  );
+  const { data } = useProjectsInfiniteQuery({
+    sortBy: 'name',
+    sortDirection: 'asc',
+    limit: 100,
+  });
   const options = useMemo(() => {
     const projects = data?.pages.flatMap((page) => page.projects) ?? [];
     return [
@@ -64,9 +63,6 @@ export default function ProjectParentField({
     ];
   }, [data, projectId, localize]);
 
-  if (!enabled) {
-    return null;
-  }
   return (
     <div className="space-y-2">
       <Label id={labelId} className="text-sm font-medium">
