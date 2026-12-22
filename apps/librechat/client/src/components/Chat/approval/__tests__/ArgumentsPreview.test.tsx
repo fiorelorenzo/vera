@@ -1068,3 +1068,57 @@ describe('editing the subject and the text in place', () => {
     expect(screen.queryByRole('button', { name: /^Edit:/ })).toBeNull();
   });
 });
+
+describe('arguments another server would read do not change what the preview names', () => {
+  test.each([
+    [
+      'a channel added to a Telegram send',
+      'send_message_mcp_telegram',
+      { chat_id: 'other', message: 'hi', channel_id: 'friend' },
+    ],
+    [
+      'a forward added to a send',
+      'send_message_mcp_telegram',
+      { chat_id: 'a', message: 'hi', from_chat_id: 'b', to_chat_id: 'c' },
+    ],
+    [
+      'a second text on a reply',
+      'reply_to_message_mcp_telegram',
+      { chat_id: 'a', message_id: 1, text: 'sent', message: 'shown' },
+    ],
+    [
+      'a message id on a send',
+      'send_message_mcp_telegram',
+      { chat_id: 'a', message: 'hi', message_id: 4 },
+    ],
+    [
+      'both files on a WhatsApp picture',
+      'MessageSendImage_mcp_openwa',
+      { chatId: '1@c.us', url: 'https://example.com/a.png', base64: 'AAAA' },
+    ],
+  ])('%s keeps the JSON', (_what, name, args) => {
+    renderArguments(name, args);
+    expect(screen.queryByTestId('message-preview')).toBeNull();
+  });
+
+  test('a file on a WhatsApp text is listed, not drawn as sent', () => {
+    renderArguments('MessageSendText_mcp_openwa', {
+      chatId: '1@c.us',
+      text: 'the real text',
+      url: 'https://example.com/a.png',
+      caption: 'not sent',
+    });
+    expect(screen.getByTestId('message-body').textContent).toContain('the real text');
+    expect(screen.getByTestId('other-params').textContent).toContain('caption');
+  });
+
+  test('an answered id that is not one is listed', () => {
+    renderArguments('slack_send_message_mcp_slack-acme', {
+      channel_id: 'C1',
+      message: 'hi',
+      thread_ts: { odd: true },
+    });
+    expect(screen.queryByTestId('message-quoted')).toBeNull();
+    expect(screen.getByTestId('other-params').textContent).toContain('thread_ts');
+  });
+});

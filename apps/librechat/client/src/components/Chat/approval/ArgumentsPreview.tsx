@@ -749,38 +749,55 @@ function parseEmail(args: Record<string, unknown>): EmailModel {
   };
 }
 
-/** The file a WhatsApp image or document send carries: by address, or inline. */
-function chatFile(args: Record<string, unknown>): AttachmentRow | undefined {
+/*
+ * Which argument is the recipient, the text and the message replied to is read from the TOOL'S name, never from which arguments
+ * happen to be there: a server ignores the ones it does not know, so a model could add another server's and have the preview name a
+ * recipient, or show a text, that is not what is sent.
+ */
+
+/** The argument a WhatsApp send carries its file in, when exactly one of the two is there. */
+function chatFile(args: Record<string, unknown>): { key: string; row: AttachmentRow } {
   const url = readString(args, 'url');
   const content = readString(args, 'base64');
   const filename = readString(args, 'filename');
   const mimeType = readString(args, 'mimetype');
   const shared = { mimeType: mimeType === undefined ? undefined : visible(mimeType) };
-  if (url !== undefined && url !== '') {
-    return { label: visible(filename ?? url), source: 'url', detail: visible(url), ...shared };
+  /** With both, which one the server sends is not ours to guess. */
+  if (url && !content) {
+    const row = { label: visible(filename ?? url), source: 'url' as const, detail: visible(url) };
+    return { key: 'url', row: { ...row, ...shared } };
   }
-  if (content !== undefined && content !== '') {
+  if (content && !url) {
     const kb = Math.max(1, Math.round((content.length * 3) / 4 / 1024));
-    return { label: visible(filename ?? ''), source: 'content', kb, ...shared };
+    const row = { label: visible(filename ?? ''), source: 'content' as const, kb };
+    return { key: 'base64', row: { ...row, ...shared } };
   }
-  return undefined;
+  throw new Unreadable('file');
 }
 
-function parseWhatsApp(args: Record<string, unknown>): ChatModel {
+/** The id a send answers or a forward names: a text or a number, and anything else is left to the list of other parameters. */
+function readId(args: Record<string, unknown>, key: string): string | undefined {
+  const value = args[key];
+  if (typeof value === 'number') return String(value);
+  return typeof value === 'string' && value !== '' ? value : undefined;
+}
+
+function parseWhatsApp(args: Record<string, unknown>, toolName: string): ChatModel {
+  const media = /^MessageSend(Image|Document)_/.test(toolName);
   const chatId = readString(args, 'chatId');
-  const file = chatFile(args);
-  const bodyKey = file === undefined ? 'text' : 'caption';
-  const text = readString(args, bodyKey) ?? (file === undefined ? undefined : '');
+  const file = media ? chatFile(args) : undefined;
+  const bodyKey = media ? 'caption' : 'text';
+  const text = readString(args, bodyKey) ?? (media ? '' : undefined);
   if (chatId === undefined || chatId.trim() === '' || text === undefined) {
     throw new Unreadable('whatsapp');
   }
-  const quotedMessageId = readString(args, 'quotedMessageId');
   const drawn = new Set(['chatId', bodyKey]);
   if (file !== undefined) {
-    for (const key of ['url', 'base64', 'filename', 'mimetype']) drawn.add(key);
+    for (const key of [file.key, 'filename', 'mimetype']) drawn.add(key);
   }
+  const quoted = readId(args, 'quotedMessageId');
   const notices: Notice[] = [];
-  if (quotedMessageId !== undefined && quotedMessageId !== '') {
+  if (quoted !== undefined) {
     notices.push({ key: 'com_ui_message_notice_quoted' });
     drawn.add('quotedMessageId');
   }
@@ -792,78 +809,119 @@ function parseWhatsApp(args: Record<string, unknown>): ChatModel {
     chatId: visible(chatId),
     chatType,
     number: chatType === 'contact' && jid !== null && /^\d+$/.test(jid[1]) ? jid[1] : undefined,
-    quotedMessageId: quotedMessageId ? visible(quotedMessageId) : undefined,
+    quotedMessageId: quoted === undefined ? undefined : visible(quoted),
     body: text,
     bodyKey,
-    attachments: file === undefined ? [] : [file],
+    attachments: file === undefined ? [] : [file.row],
     notices,
     others: otherParams(args, drawn),
   };
 }
 
-/** A chat or message id, which Telegram takes as a number or a name. */
-function readId(args: Record<string, unknown>, key: string): string | undefined {
-  const value = args[key];
-  return typeof value === 'number' ? String(value) : readString(args, key);
+interface ChatShape {
+  kind: 'telegram' | 'slack';
+  to: string;
+  /** Where the text is; a forward has none. */
+  text?: string;
+  /** The message it answers. */
+  reply?: string;
+  /** A forward's source chat and message. */
+  from?: string;
+  forwarded?: string;
 }
 
-/** Slack's sends name a `channel_id`; Telegram's a `chat_id`, or a source and a destination for a forward. */
-function parseChatMessage(args: Record<string, unknown>): ChatModel {
-  const channel = readString(args, 'channel_id');
-  const base = { chatType: 'other' as const, attachments: [] };
-  if (channel !== undefined) {
-    const message = readString(args, 'message');
-    if (channel === '' || message === undefined) throw new Unreadable('slack');
-    const thread = readString(args, 'thread_ts');
-    return {
-      ...base,
-      kind: 'slack',
-      chatId: visible(channel),
-      quotedMessageId: thread ? visible(thread) : undefined,
-      body: message,
-      bodyKey: 'message',
-      notices: [],
-      others: otherParams(args, new Set(['channel_id', 'message', 'thread_ts'])),
-    };
+const SLACK: ChatShape = { kind: 'slack', to: 'channel_id', text: 'message', reply: 'thread_ts' };
+const TELEGRAM_SEND: ChatShape = {
+  kind: 'telegram',
+  to: 'chat_id',
+  text: 'message',
+  reply: 'reply_to',
+};
+const TELEGRAM_REPLY: ChatShape = {
+  kind: 'telegram',
+  to: 'chat_id',
+  text: 'text',
+  reply: 'message_id',
+};
+const TELEGRAM_FORWARD: ChatShape = {
+  kind: 'telegram',
+  to: 'to_chat_id',
+  from: 'from_chat_id',
+  forwarded: 'message_id',
+};
+
+/** Every argument that names a recipient, a text or an answered message for some server. */
+const SHAPE_KEYS = [
+  'channel_id',
+  'thread_ts',
+  'chat_id',
+  'from_chat_id',
+  'to_chat_id',
+  'message',
+  'text',
+  'reply_to',
+  'message_id',
+];
+
+/**
+ * The shape of a tool's send. The head drops a server's name from the front of its tool's, so `send_message` is Telegram's or
+ * Slack's: only one naming a `channel_id` is read as Slack, and then one that also names Telegram's `chat_id` is read as neither.
+ */
+function chatShape(toolName: string, args: Record<string, unknown>): ChatShape {
+  if (/^(slack_(send|schedule)_message|schedule_message)_mcp_/.test(toolName)) return SLACK;
+  if (toolName.startsWith('reply_to_message_mcp_')) return TELEGRAM_REPLY;
+  if (toolName.startsWith('forward_message_mcp_')) return TELEGRAM_FORWARD;
+  return Object.prototype.hasOwnProperty.call(args, 'channel_id') ? SLACK : TELEGRAM_SEND;
+}
+
+function parseChatMessage(args: Record<string, unknown>, toolName: string): ChatModel {
+  const shape = chatShape(toolName, args);
+  const own = [shape.to, shape.text, shape.reply, shape.from, shape.forwarded];
+  if (
+    SHAPE_KEYS.some((key) => !own.includes(key) && Object.prototype.hasOwnProperty.call(args, key))
+  ) {
+    throw new Unreadable('shape');
   }
-  const source = readId(args, 'from_chat_id');
-  if (source !== undefined) {
-    const to = readId(args, 'to_chat_id');
-    const forwarded = args.message_id;
-    if (!to || forwarded === undefined) throw new Unreadable('forward');
-    return {
-      ...base,
-      kind: 'telegram',
-      chatId: visible(to),
-      body: '',
-      notices: [
-        {
-          key: 'com_ui_message_notice_forwarded',
-          values: { 0: formatValue(forwarded), 1: visible(source) },
-        },
-      ],
-      others: otherParams(args, new Set(['from_chat_id', 'to_chat_id', 'message_id'])),
-    };
+  const to = readId(args, shape.to);
+  if (to === undefined) throw new Unreadable(shape.to);
+  const drawn = new Set([shape.to]);
+  const notices: Notice[] = [];
+  let body = '';
+  if (shape.text !== undefined) {
+    const text = readString(args, shape.text);
+    if (text === undefined) throw new Unreadable(shape.text);
+    body = text;
+    drawn.add(shape.text);
   }
-  const chatId = readId(args, 'chat_id');
-  const bodyKey = typeof args.message === 'string' ? 'message' : 'text';
-  const text = readString(args, bodyKey);
-  if (!chatId || text === undefined) throw new Unreadable('telegram');
-  const replyKey = args.message_id === undefined ? 'reply_to' : 'message_id';
-  const reply = readId(args, replyKey);
+  if (shape.from !== undefined && shape.forwarded !== undefined) {
+    const source = readId(args, shape.from);
+    const forwarded = args[shape.forwarded];
+    if (source === undefined || forwarded === undefined) throw new Unreadable(shape.from);
+    notices.push({
+      key: 'com_ui_message_notice_forwarded',
+      values: { 0: formatValue(forwarded), 1: visible(source) },
+    });
+    drawn.add(shape.from).add(shape.forwarded);
+  }
+  const reply = shape.reply === undefined ? undefined : readId(args, shape.reply);
+  if (reply !== undefined) drawn.add(shape.reply as string);
   return {
-    ...base,
-    kind: 'telegram',
-    chatId: visible(chatId),
-    quotedMessageId: reply ? visible(reply) : undefined,
-    body: text,
-    bodyKey,
-    notices: [],
-    others: otherParams(args, new Set(['chat_id', bodyKey, replyKey])),
+    kind: shape.kind,
+    chatId: visible(to),
+    chatType: 'other',
+    quotedMessageId: reply === undefined ? undefined : visible(reply),
+    body,
+    bodyKey: shape.text,
+    attachments: [],
+    notices,
+    others: otherParams(args, drawn),
   };
 }
 
-const PARSERS: Record<MessageToolKind, (args: Record<string, unknown>) => MessageModel> = {
+const PARSERS: Record<
+  MessageToolKind,
+  (args: Record<string, unknown>, toolName: string) => MessageModel
+> = {
   email: parseEmail,
   whatsapp: parseWhatsApp,
   message: parseChatMessage,
@@ -873,10 +931,11 @@ const PARSERS: Record<MessageToolKind, (args: Record<string, unknown>) => Messag
 export function parseMessagePreview(
   kind: MessageToolKind,
   args: Record<string, unknown> | undefined,
+  toolName: string,
 ): MessageModel | null {
   if (args === undefined) return null;
   try {
-    return PARSERS[kind](args);
+    return PARSERS[kind](args, toolName);
   } catch (error) {
     if (error instanceof Unreadable) return null;
     throw error;
@@ -1939,9 +1998,9 @@ export const ArgumentsPreview = memo(function ArgumentsPreview({
   const model = useMemo(
     () =>
       !effective.invalid && isMessageKind(shown.kind)
-        ? parseMessagePreview(shown.kind, parseArguments(effective.arguments))
+        ? parseMessagePreview(shown.kind, parseArguments(effective.arguments), request.name)
         : null,
-    [effective, shown],
+    [effective, shown, request.name],
   );
   const longArgs = useMemo(() => {
     if (effective.invalid || model !== null || isMessageKind(shown.kind)) {

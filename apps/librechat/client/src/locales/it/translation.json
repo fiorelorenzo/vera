@@ -1133,6 +1133,7 @@
   "com_ui_approval_declined_note": "Hai risposto no a questa azione nella chat e hai aggiunto: \"{{0}}\". Non è stata eseguita.",
   "com_ui_approval_open_review": "Apri la revisione",
   "com_ui_approve": "Approva",
+  "com_ui_approve_edited": "Approva modificato",
   "com_ui_archive": "Archivia",
   "com_ui_archive_all_error": "Non è stato possibile archiviare le chat. Riprova.",
   "com_ui_archive_all_success": "Tutte le chat sono state archiviate.",

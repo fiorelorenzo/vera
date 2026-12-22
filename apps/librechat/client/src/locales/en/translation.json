@@ -39,6 +39,7 @@
   "com_tenant_settings_guests_when_ended": "Ended on {{date}}",
   "com_tenant_settings_guests_when_expired": "Ran out on {{date}}",
   "com_ui_agent_actions": "Agent actions",
+  "com_ui_approve_edited": "Approve edited",
   "com_ui_boot_failed": "The app could not load. Check the connection and try again.",
   "com_ui_chat_models_description": "The model each of these voices runs on when another voice hands it work in your chats.",
   "com_ui_chat_models_installation": "Installation default",

@@ -230,3 +230,23 @@ describe('resolveEffectiveArguments', () => {
     });
   });
 });
+
+describe('approving after an edit', () => {
+  const original = { to: 'a@example.test', body: 'old' };
+
+  test('runs the edited arguments, and the original ones when the text says the same', () => {
+    const edited = JSON.stringify({ ...original, body: 'new' });
+    expect(resolveEffectiveArguments(original, { active: 'approve', editText: edited })).toEqual({
+      arguments: { ...original, body: 'new' },
+      edited: true,
+      invalid: false,
+    });
+    const same = JSON.stringify(original, null, 2);
+    expect(resolveEffectiveArguments(original, { active: 'approve', editText: same }).edited).toBe(
+      false,
+    );
+    expect(resolveEffectiveArguments(original, { active: 'approve', editText: '{' }).invalid).toBe(
+      true,
+    );
+  });
+});
