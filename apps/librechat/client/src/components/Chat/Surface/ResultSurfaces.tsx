@@ -25,7 +25,7 @@ function ResultSurface({ document, toolCallId }: { document: unknown; toolCallId
     <SurfaceView
       document={document}
       testId="result-surface"
-      origin={localize('com_ui_surface_from', { 0: server })}
+      origin={localize('com_ui_surface_origin', { 0: server })}
       accepts={ACCEPTED}
       onPress={() => setDismissed(true)}
       pictures={{ call: toolCallId, pending: isSubmitting === true && isLatestMessage === true }}

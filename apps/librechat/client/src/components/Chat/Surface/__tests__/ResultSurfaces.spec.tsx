@@ -55,7 +55,7 @@ it('draws a server’s surface with no button that answers, and closes it on dis
       ]}
     />,
   );
-  expect(screen.getByText('com_ui_surface_from listings')).toBeTruthy();
+  expect(screen.getByText('com_ui_surface_origin listings')).toBeTruthy();
   expect(screen.getByText('Three listings')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'reply' })).toBeDisabled();
   fireEvent.click(screen.getByRole('button', { name: 'close' }));
