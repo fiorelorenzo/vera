@@ -592,7 +592,7 @@ export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headK
     if (Array.isArray(json)) throw new Refusal(400, "memory gate: a call of the gate's own tools goes alone, not in a batch", calls[0].id ?? null);
     const params = json.params;
     const rpcId = json.id ?? null;
-    const agent = takeAgent(params);
+    const agent = takeMeta(params, AGENT_META);
     const tags = tagsFor(caller, agent, params.name, voices, rpcId);
     const args = params.arguments;
     if (args && typeof args === "object") {

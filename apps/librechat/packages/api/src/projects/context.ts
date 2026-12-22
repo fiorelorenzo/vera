@@ -24,10 +24,8 @@ export type ConversationSnapshot = Partial<IConversation> & {
   tenantId?: string | null;
 };
 
-type ProjectSnapshot = Pick<
-  IChatProject,
-  'name' | 'instructions' | 'contextRevision' | 'file_ids'
-> & {
+type ProjectSnapshot = Pick<IChatProject, 'instructions' | 'contextRevision' | 'file_ids'> & {
+  name?: string;
   _id?: { toString(): string } | string;
   tenantId?: string | null;
 };
