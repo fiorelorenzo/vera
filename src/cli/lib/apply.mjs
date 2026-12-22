@@ -14,11 +14,13 @@
 //
 // The restart classes `live`, `service` and `rebuild` need nothing here: `live` nothing, `service` restarts units, which the
 // service does itself from an allowlist, and `rebuild` is a build (`deploy/overlay/build.mjs`) followed by `render`.
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { CliError } from "./errors.mjs";
 import { runSync } from "./sync.mjs";
 import { avatarDigests, avatarsChanged, avatarsPending, clearAvatarsPending } from "./avatars.mjs";
 import { defaultOutDir, runRender } from "./render.mjs";
-import { restartHead, runSyncRoles, runUp } from "./up.mjs";
+import { AGENTS_FILE, recreateForNewAgents, restartHead, runSyncRoles, runUp } from "./up.mjs";
 import { resolveTenant } from "./tenant-resolve.mjs";
 import { runDoctor, composeFileFor } from "./doctor.mjs";
 
@@ -70,9 +72,12 @@ export async function runApply({ repoRoot, tenant: tenantId, class: restartClass
     const pending = avatarsPending(stateDir);
     const avatars = pending || avatarsChanged(drawn, avatarDigests(tenantDir));
     if (avatars) log("a voice's picture changed: the sync uploads the pictures again");
+    const agentsFile = join(stateDir, AGENTS_FILE);
+    const agentsBefore = existsSync(agentsFile) ? readFileSync(agentsFile, "utf8") : null;
     const synced = (deps.sync ?? runSync)({ repoRoot, tenant: tenantId, write: true, record: false, avatars }, log);
     if (synced.exitCode !== 0) throw new CliError(`sync-agents.mjs exited ${synced.exitCode}`, { exitCode: 1 });
     if (pending) clearAvatarsPending(stateDir);
+    await recreateForNewAgents({ repoRoot, tenantId, compose, outDir: stateDir, before: agentsBefore }, log, { render: deps.render, up: deps.up });
     await restartHead({ repoRoot, tenantId, compose }, log, deps.restart);
   }
 

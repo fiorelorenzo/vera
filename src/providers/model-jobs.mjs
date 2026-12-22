@@ -149,6 +149,11 @@ export function modelJobs(doc) {
     ...HELPERS.map((helper) => ({
       id: helper.kind,
       kind: helper.kind,
+      // The row of the jobs table: a helper works behind a chat, and whoever's chat it is pays.
+      group: "behind",
+      name: `com_tenant_settings_services_name_${helper.kind}`,
+      help: `com_tenant_settings_services_help_${helper.kind}`,
+      pays: "person",
       path: ["models", "routing", helper.routing],
       chosen: routing[helper.routing],
       fallback: defaultRef(doc, chat, "fast"),

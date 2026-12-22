@@ -464,7 +464,12 @@ for (const voice of ORDERED_VOICES) {
     // The structural skill scope. `selected` with this voice's own ids, never the
     // default `all`: an empty list under `selected` is an empty catalog, not everyone's skills.
     // `skills` service keeps the same field in step between syncs, from the same helper.
-    ...(SKILL_SCOPE ? { skills_enabled: true, skills_scope: "selected", skills: SKILL_SCOPE[voice.helperOf ?? voice.id] ?? [] } : {}),
+    // The reading helper only reads: with skills off the head gives it no skill and none of the tools that write one (`create_file`, `edit_file`).
+    ...(voice.helperKind === "reading"
+      ? { skills_enabled: false, skills_scope: "selected", skills: [] }
+      : SKILL_SCOPE
+        ? { skills_enabled: true, skills_scope: "selected", skills: SKILL_SCOPE[voice.helperOf ?? voice.id] ?? [] }
+        : {}),
   };
   // Id from the config first (by voice id, then by label for a block written before the id
   // became the key), then the current label.
@@ -509,7 +514,11 @@ for (const voice of ORDERED_VOICES) {
   await shareWithMembers(agent, voice, H);
   synced.push({ ...voice, agentId: agent.id, avatar, promptBytes: instructions.length, toolCount: (agent.tools ?? []).length });
   rememberedAgents[voice.id] = agent.id;
-  if (voice.helperOf) helperAgents[voice.id] = agent.id;
+  // At once, so a sync that fails further on still knows the helper it made and does not make a second one.
+  if (voice.helperOf && helperAgents[voice.id] !== agent.id) {
+    helperAgents[voice.id] = agent.id;
+    writeFileSync(HELPERS_STATE, `${JSON.stringify(helperAgents, null, 2)}\n`);
+  }
   console.log(
     `${found ? "updated" : "created"} ${voice.label.padEnd(13)} ${agent.id}  ` +
       `${(agent.tools ?? []).length} tools, prompt ${Math.round(instructions.length / 4)} tokens` +

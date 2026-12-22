@@ -164,9 +164,11 @@ export async function runUp({ repoRoot, tenant: tenantId, compose: composeArg, d
   }
 
   if (avatars) log("a voice's picture changed: the sync uploads the pictures again");
+  const agentsBefore = readOrNull(join(outDir, AGENTS_FILE));
   const syncResult = runSync({ repoRoot, tenant: tenantId, write: true, record: false, avatars }, log);
   if (syncResult.exitCode !== 0) throw new CliError(`sync-agents.mjs exited ${syncResult.exitCode}`, { exitCode: 1 });
 
+  await recreateForNewAgents({ repoRoot, tenantId, compose, outDir, before: agentsBefore }, log);
   await restartHead({ repoRoot, tenantId, compose }, log);
 
   // The head's roles follow the tenant file on every update, not only when a role is changed in Settings: a release that adds a permission bit reaches the roles here.
@@ -179,6 +181,21 @@ export async function runUp({ repoRoot, tenant: tenantId, compose: composeArg, d
   // a doctor run before that reports the new unit as inactive and fails a change that is fine.
   if (!doctor) return { exitCode: 0 };
   return runDoctor({ repoRoot, tenant: tenantId, compose }, log);
+}
+
+/** The voice id -> agent id map the sync keeps beside the rendered config. */
+export const AGENTS_FILE = "agents.json";
+
+/**
+ * The head's environment names every agent the sync knows (`TENANT_VOICE_AGENTS`, `TENANT_HELPER_MODELS`), so after a sync that made or removed one
+ * the environment is rendered again and `up` recreates the head on it. `before` is the agent map as it was before the sync.
+ */
+export async function recreateForNewAgents({ repoRoot, tenantId, compose, outDir, before }, log = console.log, { render = runRender, up = composeUp } = {}) {
+  if (readOrNull(join(outDir, AGENTS_FILE)) === before) return;
+  log("the sync changed which agents there are: the head's environment is rendered again");
+  await render({ repoRoot, tenant: tenantId, target: "all", out: outDir }, log);
+  const result = up({ compose: composeFileFor({ repoRoot, compose }), outDir, log });
+  if (result.status !== 0) throw new CliError(`docker compose up failed (exit ${result.status})`, { exitCode: 1 });
 }
 
 /**
