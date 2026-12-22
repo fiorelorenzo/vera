@@ -81,6 +81,6 @@ describe('tool pictures kept as previews', () => {
     const shown = blocks.filter((part) => part.type === 'image_url');
     expect(shown.length).toBeGreaterThan(1);
     expect(shown.length).toBeLessThan(30);
-    expect(blocks.at(-1)?.text).toContain(`${30 - shown.length} more pictures`);
+    expect(blocks[blocks.length - 1].text).toContain(`${30 - shown.length} more pictures`);
   }, 120_000);
 });
