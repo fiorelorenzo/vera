@@ -1,8 +1,5 @@
 import { MAX_ROWS, MAX_TITLE_CHARS, cleanText, extractResultText, safeHttpsUrl } from './safe';
 
-/** `get_events` of workspace-mcp (gws-personal, gws-seaview), on whichever Google server is mounted. */
-export const CALENDAR_TOOL = /^get_events_mcp_gws(-.+)?$/;
-
 export interface CalendarEvent {
   title: string;
   allDay: boolean;

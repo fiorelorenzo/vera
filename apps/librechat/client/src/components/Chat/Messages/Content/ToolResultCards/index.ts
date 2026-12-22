@@ -1,21 +1,29 @@
-import { ContentTypes } from 'librechat-data-provider';
+import { ContentTypes, resultCardKind } from 'librechat-data-provider';
+import type { ResultCardKind } from 'librechat-data-provider';
 import type { TMessageContentParts } from 'librechat-data-provider';
-import { CALENDAR_TOOL, parseCalendarEvents } from './calendar';
+import { parseCalendarEvents } from './calendar';
 import type { CalendarCardData } from './calendar';
-import { LINEAR_TOOL, parseLinearIssues } from './linear';
+import { parseLinearIssues } from './linear';
 import type { LinearCardData } from './linear';
-import { STRIPE_TOOL, parseStripeList } from './stripe';
+import { parseStripeList } from './stripe';
 import type { StripeCardData } from './stripe';
 import { isRecord } from './safe';
 
 export type ToolResultCardData = LinearCardData | CalendarCardData | StripeCardData;
 
+/** One parser per card of the shared list (`librechat-data-provider`, `drawnTools.ts`), which also keeps their results whole. */
+export const RESULT_CARD_PARSERS: Record<
+  ResultCardKind,
+  (output: string) => ToolResultCardData | null
+> = {
+  linearIssues: parseLinearIssues,
+  calendarEvents: parseCalendarEvents,
+  stripeList: parseStripeList,
+};
+
 /** Whether a mounted tool name (`<tool>_mcp_<server>`) is one a card exists for. */
 export function hasToolResultCard(name: unknown): boolean {
-  return (
-    typeof name === 'string' &&
-    (LINEAR_TOOL.test(name) || CALENDAR_TOOL.test(name) || STRIPE_TOOL.test(name))
-  );
+  return resultCardKind(name) != null;
 }
 
 /**
@@ -24,19 +32,11 @@ export function hasToolResultCard(name: unknown): boolean {
  * and any output a parser does not recognise all yield `null`.
  */
 export function parseToolResultCard(name: unknown, output: unknown): ToolResultCardData | null {
-  if (typeof name !== 'string' || typeof output !== 'string' || output.length === 0) {
+  const kind = resultCardKind(name);
+  if (kind == null || typeof output !== 'string' || output.length === 0) {
     return null;
   }
-  if (LINEAR_TOOL.test(name)) {
-    return parseLinearIssues(output);
-  }
-  if (CALENDAR_TOOL.test(name)) {
-    return parseCalendarEvents(output);
-  }
-  if (STRIPE_TOOL.test(name)) {
-    return parseStripeList(output);
-  }
-  return null;
+  return RESULT_CARD_PARSERS[kind](output);
 }
 
 export interface ToolResultCardItem {

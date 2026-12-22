@@ -309,7 +309,7 @@ describe('previewToolCall', () => {
     const check = toolPart({ name: 'check_background_task', output }).tool_call;
     expect(previewToolCall(check, limits).output).toBe(output);
 
-    const other = toolPart({ name: 'list_issues_mcp_linear', output }).tool_call;
+    const other = toolPart({ name: 'get_thread_mcp_gws', output }).tool_call;
     const otherPreview = previewToolCall(other, limits);
     expect(otherPreview.outputTruncated).toBe(true);
     expect(otherPreview.output?.length).toBeLessThanOrEqual(limits.outputChars);
@@ -964,5 +964,50 @@ describe('findSubagentAttachmentCalls', () => {
       { toolCallId: 'outer', calls: [{ id: 'deep' }] },
     ]);
     expect(findSubagentAttachmentCalls(content, [])).toEqual([]);
+  });
+});
+
+describe('what a chat draws survives a reload', () => {
+  const stored = (name: string, fields: { args?: string; output?: string }) =>
+    previewToolCall(
+      { ...toolPart({ output: fields.output ?? 'ok' }).tool_call, name, ...fields },
+      limits,
+    );
+  const args = JSON.stringify({ components: [{ id: 'root', refs: 'x'.repeat(4_000) }] });
+  const output = JSON.stringify({ items: ['y'.repeat(4_000)] });
+
+  it.each(['present', 'present_card'])('keeps the arguments of %s whole', (name) => {
+    expect(stored(name, { args }).args).toBe(args);
+  });
+
+  it.each([
+    'list_issues_mcp_linear-acme',
+    'get_events_mcp_gws-acme',
+    'stripe_api_search_mcp_stripe-acme',
+  ])('keeps the result of %s whole', (name) => {
+    expect(stored(name, { output }).output).toBe(output);
+  });
+
+  it('keeps of a browser page what its card reads, and drops the page', () => {
+    const page = [
+      'Blocked: nothing',
+      ...Array.from({ length: 500 }, (_, i) => `uid=1_${i} link "row ${i}"`),
+      '## Pages',
+      '1: Home (https://example.com/) [selected]',
+      `frame: ${'a'.repeat(32)} page: 1`,
+    ].join('\n');
+    for (const whole of [page, JSON.stringify([{ type: 'text', text: page }])]) {
+      const preview = stored('take_snapshot_mcp_browser-acme', { output: whole });
+      const kept = preview.output ?? '';
+      expect(kept.startsWith('Blocked: ')).toBe(true);
+      expect(kept).toContain('## Pages\n1: Home (https://example.com/) [selected]');
+      expect(kept.endsWith(`frame: ${'a'.repeat(32)} page: 1`)).toBe(true);
+      expect(kept.length).toBeLessThan(limits.outputChars + 200);
+      expect(preview.outputTruncated).toBe(true);
+    }
+  });
+
+  it('still previews a long result no card reads', () => {
+    expect(stored('get_thread_mcp_gws-acme', { output }).outputTruncated).toBe(true);
   });
 });
