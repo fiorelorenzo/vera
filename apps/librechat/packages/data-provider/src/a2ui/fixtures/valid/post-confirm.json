@@ -1,0 +1,161 @@
+{
+  "title": "Draft: terrace flat, 6 slides",
+  "fallback": "A post draft with 6 slides for two channels, to go out today at 19:30.",
+  "messages": [
+    {
+      "version": "1.0",
+      "createSurface": {
+        "surfaceId": "s1",
+        "catalogId": "vera:catalog/v1",
+        "dataModel": {
+          "slides": [
+            {
+              "url": "https://example.com/slide-1.jpg",
+              "alt": "1 cover"
+            },
+            {
+              "url": "https://example.com/slide-2.jpg",
+              "alt": "2"
+            },
+            {
+              "url": "https://example.com/slide-3.jpg",
+              "alt": "3"
+            },
+            {
+              "url": "https://example.com/slide-4.jpg",
+              "alt": "4"
+            },
+            {
+              "url": "https://example.com/slide-5.jpg",
+              "alt": "5"
+            },
+            {
+              "url": "https://example.com/slide-6.jpg",
+              "alt": "6 floor plan"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "version": "1.0",
+      "updateComponents": {
+        "surfaceId": "s1",
+        "components": [
+          {
+            "id": "root",
+            "component": "Column",
+            "children": ["slides", "channels", "facts", "actions"]
+          },
+          {
+            "id": "slides",
+            "component": "vera.Gallery",
+            "children": {
+              "componentId": "slide",
+              "path": "/slides"
+            }
+          },
+          {
+            "id": "slide",
+            "component": "Image",
+            "url": {
+              "@path": "url"
+            },
+            "description": {
+              "@path": "alt"
+            }
+          },
+          {
+            "id": "channels",
+            "component": "Tabs",
+            "tabs": [
+              {
+                "title": "Feed and network",
+                "child": "feed"
+              },
+              {
+                "title": "Photo app",
+                "child": "photo"
+              }
+            ]
+          },
+          {
+            "id": "feed",
+            "component": "Text",
+            "text": "On Riverside Road we offer a ground-floor flat of 114 m² with two bathrooms."
+          },
+          {
+            "id": "photo",
+            "component": "Text",
+            "text": "Ground floor, 114 m², two bathrooms. Riverside Road."
+          },
+          {
+            "id": "facts",
+            "component": "vera.Facts",
+            "facts": [
+              {
+                "label": "Channels",
+                "value": "Feed, network, photo app"
+              },
+              {
+                "label": "When",
+                "value": "Today 19:30"
+              }
+            ]
+          },
+          {
+            "id": "actions",
+            "component": "Row",
+            "children": ["ok", "edit", "drop"]
+          },
+          {
+            "id": "ok",
+            "component": "Button",
+            "child": "ok_t",
+            "action": {
+              "event": {
+                "name": "answer"
+              }
+            },
+            "variant": "primary"
+          },
+          {
+            "id": "ok_t",
+            "component": "Text",
+            "text": "Approve and schedule"
+          },
+          {
+            "id": "edit",
+            "component": "Button",
+            "child": "edit_t",
+            "action": {
+              "event": {
+                "name": "answer"
+              }
+            }
+          },
+          {
+            "id": "edit_t",
+            "component": "Text",
+            "text": "Edit the text"
+          },
+          {
+            "id": "drop",
+            "component": "Button",
+            "child": "drop_t",
+            "action": {
+              "event": {
+                "name": "dismiss"
+              }
+            }
+          },
+          {
+            "id": "drop_t",
+            "component": "Text",
+            "text": "Discard"
+          }
+        ]
+      }
+    }
+  ]
+}

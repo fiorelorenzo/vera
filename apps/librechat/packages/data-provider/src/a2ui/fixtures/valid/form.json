@@ -1,0 +1,158 @@
+{
+  "title": "A visit",
+  "fallback": "Tell me who comes to the visit, the day and whether to send a reminder.",
+  "messages": [
+    {
+      "version": "1.0",
+      "createSurface": {
+        "surfaceId": "s1",
+        "catalogId": "vera:catalog/v1",
+        "dataModel": {
+          "when": "2026-12-24T10:00",
+          "steps": [
+            {
+              "n": 1,
+              "text": "Confirm the address."
+            },
+            {
+              "n": 2,
+              "text": "Send the floor plan."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "version": "1.0",
+      "updateComponents": {
+        "surfaceId": "s1",
+        "components": [
+          {
+            "id": "root",
+            "component": "Column",
+            "children": ["card", "list", "submit"]
+          },
+          {
+            "id": "card",
+            "component": "Card",
+            "child": "fields"
+          },
+          {
+            "id": "fields",
+            "component": "Column",
+            "children": ["who", "notes", "day", "remind", "extras"]
+          },
+          {
+            "id": "who",
+            "component": "TextField",
+            "label": "Name",
+            "value": "",
+            "placeholder": "Who is coming"
+          },
+          {
+            "id": "notes",
+            "component": "TextField",
+            "label": "Notes",
+            "value": "",
+            "variant": "longText"
+          },
+          {
+            "id": "day",
+            "component": "DateTimeInput",
+            "label": "Day and time",
+            "value": {
+              "@path": "/when"
+            },
+            "enableDate": true,
+            "enableTime": true,
+            "min": "2026-01-01"
+          },
+          {
+            "id": "remind",
+            "component": "CheckBox",
+            "label": "Send a reminder",
+            "value": true
+          },
+          {
+            "id": "extras",
+            "component": "ChoicePicker",
+            "label": "Bring",
+            "variant": "multipleSelection",
+            "value": [],
+            "options": [
+              {
+                "label": "Floor plan",
+                "value": "plan"
+              },
+              {
+                "label": "Energy certificate",
+                "value": "cert"
+              }
+            ]
+          },
+          {
+            "id": "list",
+            "component": "List",
+            "children": {
+              "componentId": "line",
+              "path": "/steps"
+            }
+          },
+          {
+            "id": "line",
+            "component": "Row",
+            "children": ["num", "step"]
+          },
+          {
+            "id": "num",
+            "component": "Text",
+            "text": {
+              "@path": "n"
+            },
+            "variant": "caption"
+          },
+          {
+            "id": "step",
+            "component": "Text",
+            "text": {
+              "@path": "text"
+            }
+          },
+          {
+            "id": "submit",
+            "component": "Button",
+            "child": "submit_t",
+            "action": {
+              "event": {
+                "name": "call_tool",
+                "context": {
+                  "tool": "create_event",
+                  "arguments": {
+                    "title": "Visit",
+                    "when": {
+                      "@path": "/when"
+                    }
+                  }
+                }
+              }
+            },
+            "variant": "primary"
+          },
+          {
+            "id": "submit_t",
+            "component": "Text",
+            "text": "Book the visit"
+          }
+        ]
+      }
+    },
+    {
+      "version": "1.0",
+      "updateDataModel": {
+        "surfaceId": "s1",
+        "path": "/steps/1/text",
+        "value": "Send the floor plan the day before."
+      }
+    }
+  ]
+}

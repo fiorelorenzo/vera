@@ -1,0 +1,133 @@
+{
+  "title": "Which listing for the next post?",
+  "fallback": "Two listings: Terrace flat, Riverside Road (250,000) and Garden flat, Elm Street (118,000).",
+  "messages": [
+    {
+      "version": "1.0",
+      "createSurface": {
+        "surfaceId": "s1",
+        "catalogId": "vera:catalog/v1",
+        "dataModel": {
+          "listing": ["a"],
+          "when": ["today"],
+          "listings": [
+            {
+              "id": "a",
+              "name": "Terrace flat, Riverside Road",
+              "summary": "Northfield · 250,000 € · 114 m² · listed 4 May",
+              "photo": "https://example.com/a.jpg"
+            },
+            {
+              "id": "b",
+              "name": "Garden flat, Elm Street",
+              "summary": "Lakeside · 118,000 € · a different audience",
+              "photo": "https://example.com/b.jpg"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "version": "1.0",
+      "updateComponents": {
+        "surfaceId": "s1",
+        "components": [
+          {
+            "id": "root",
+            "component": "Column",
+            "children": ["homes", "when", "actions"]
+          },
+          {
+            "id": "homes",
+            "component": "vera.Gallery",
+            "value": {
+              "@path": "/listing"
+            },
+            "children": {
+              "componentId": "home",
+              "path": "/listings"
+            }
+          },
+          {
+            "id": "home",
+            "component": "vera.ObjectPreview",
+            "title": {
+              "@path": "name"
+            },
+            "subtitle": {
+              "@path": "summary"
+            },
+            "value": {
+              "@path": "id"
+            },
+            "image": {
+              "@path": "photo"
+            },
+            "imageDescription": {
+              "@path": "name"
+            }
+          },
+          {
+            "id": "when",
+            "component": "ChoicePicker",
+            "label": "When",
+            "displayStyle": "chips",
+            "value": {
+              "@path": "/when"
+            },
+            "options": [
+              {
+                "label": "Today 19:30",
+                "value": "today"
+              },
+              {
+                "label": "Fri 25, 18:30",
+                "value": "fri"
+              },
+              {
+                "label": "Later",
+                "value": "later"
+              }
+            ]
+          },
+          {
+            "id": "actions",
+            "component": "Row",
+            "children": ["go", "more"]
+          },
+          {
+            "id": "go",
+            "component": "Button",
+            "child": "go_t",
+            "action": {
+              "event": {
+                "name": "answer"
+              }
+            },
+            "variant": "primary"
+          },
+          {
+            "id": "go_t",
+            "component": "Text",
+            "text": "Prepare the draft"
+          },
+          {
+            "id": "more",
+            "component": "Button",
+            "child": "more_t",
+            "action": {
+              "event": {
+                "name": "answer"
+              }
+            }
+          },
+          {
+            "id": "more_t",
+            "component": "Text",
+            "text": "Other candidates"
+          }
+        ]
+      }
+    }
+  ]
+}
