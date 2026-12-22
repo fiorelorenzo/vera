@@ -1,5 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import type { Page } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
 import { MOCK_ENDPOINTS, NEW_CHAT_PATH, getAccessToken, requestJson, sendMessage } from './helpers';
 import { expect, test } from './fixtures';
 
@@ -302,17 +302,25 @@ for (const viewport of VIEWPORTS) {
   });
 }
 
-test('a config that cannot be read ends the skeleton with a retry', async ({ page }) => {
-  test.setTimeout(60_000);
-  const config = /\/api\/config(\?.*)?$/;
-  await page.route(config, (route) => route.fulfill({ status: 500, json: {} }));
-  await page.goto(NEW_CHAT_PATH);
+const CONFIG = /\/api\/config(\?.*)?$/;
+const HEADS = [
+  { head: 'cannot be read', answer: (route: Route) => route.fulfill({ status: 500, json: {} }) },
+  /* No answer is no error: the deadline ends it, and only a reload asks again. */
+  { head: 'never answers', answer: () => undefined },
+];
 
-  const error = page.getByTestId('boot-error');
-  await expect(error).toBeVisible({ timeout: 30000 });
+for (const { head, answer } of HEADS) {
+  test(`a config that ${head} ends the skeleton with a retry`, async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.route(CONFIG, answer);
+    await page.goto(NEW_CHAT_PATH);
 
-  await page.unrouteAll({ behavior: 'ignoreErrors' });
-  await error.getByRole('button', { name: 'Retry' }).click();
-  await expect(page.getByRole('textbox', { name: 'Message input' })).toBeVisible();
-  await expect(error).toHaveCount(0);
-});
+    const error = page.getByTestId('boot-error');
+    await expect(error).toBeVisible({ timeout: 45_000 });
+
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await error.getByRole('button', { name: 'Retry' }).click();
+    await expect(page.getByRole('textbox', { name: 'Message input' })).toBeVisible();
+    await expect(error).toHaveCount(0);
+  });
+}
