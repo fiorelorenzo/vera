@@ -182,3 +182,30 @@ it('asks for a written address under the call whose result held the surface', as
     }),
   );
 });
+
+it('says not found for a preview of something the person cannot read, with no button', async () => {
+  mockResolve.mockResolvedValue({ values: {} });
+  const components = [
+    {
+      id: 'root',
+      component: 'vera.ObjectPreview',
+      title: { '@path': '/a/title' },
+      action: { event: { name: 'open', context: { url: { '@path': '/a/url' } } } },
+    },
+  ];
+  inConversation({
+    fallback: 'x',
+    messages: [
+      {
+        version: '1.0',
+        createSurface: {
+          surfaceId: 's',
+          metadata: { extensions: { vera_refs: { '/a': { artifact: 'someone-elses' } } } },
+          components,
+        },
+      },
+    ],
+  });
+  expect(await screen.findByText('com_ui_surface_not_found')).toBeInTheDocument();
+  expect(screen.queryByRole('button')).toBeNull();
+});
