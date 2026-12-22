@@ -113,7 +113,7 @@ connect/          the client a person's machine runs to stay in step with their 
                   (sources in `hooks/`, embedded in `vera.mjs` by `embed-hooks.mjs`), runs the browser door for the person's Vera browsers and writes the person's Vera
                   connectors into the agents on that machine under their Vera names; plain Node, no dependencies; served by the head at `/connect.sh` and
                   `/connect/vera.mjs` (docs/head/machines.md, "Machines: the client")
-runner/           the machine side of delegated work, not used by an installation yet: the pin of omp (`omp-pin.json`, `fetch-omp.mjs`), its RPC client (`rpc.mjs`), what a run's omp
+runner/           the machine side of delegated work, not used by an installation yet: the pin of omp (`omp-pin.json`, `fetch-omp.mjs`), its RPC client (`rpc.mjs`), the tools a run has that the runner executes (`host-tools.mjs`), what a run's omp
                   is started with (`launch.mjs`), what a run is allowed whatever its repository carries (`policy.mjs`, the gate extension `gate.mjs`), the start that reads it all back and
                   refuses (`run.mjs`) and the contract lane (`contract.test.mjs` with the recorded transcripts in `contract/transcripts/` and the fake omp that plays them back,
                   `hostile-repo.test.mjs`); plain Node, no dependency and no import from `src/`; image under `deploy/runner/`. The lane needs the pinned binary and runs where there is

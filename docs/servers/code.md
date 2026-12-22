@@ -67,6 +67,19 @@ Writes are paced (at most 3000 an hour for a workspace, bursts of 30). Only the 
 
 With `archiveDone`, the service counts the workspace's unarchived cards once an hour and, at `at` or more, archives the oldest finished or cancelled ones until `downTo` are left.
 
+## What a run can do
+
+A run holds no tracker token. It has four tools the runner executes (`runner/host-tools.mjs`), each carried to the service under the run's claim:
+
+| Tool | What happens |
+| --- | --- |
+| `ask_owner` | the question becomes a card in Vera, pushed to the phone, and is said on the tracker's card; the agent is told to end its turn |
+| `handoff_ready` | the handoff is checked (below); what is missing comes back to the run, and a pass ends the claim and posts the summary |
+| `tracker_read_card` | the run's own card: title, description, state and its last comments |
+| `tracker_link` | a link on the card, once per address |
+
+A run with a question out is stopped and holds no slot: the card waits, with no lease to lose. When the answer is there, only the runner that has the session is given the card again, with the same session and the answer as its next message; a runner that dies with a question out leaves the card waiting the same way. A runner removed for good gives the session up, and another starts afresh with the question and its answer. A question nobody answers before it expires (`gates.pendingTtlHours`) resumes the run saying so.
+
 ## Handoff
 
 A run that says it is done is checked before anything is merged, and goes back with one sentence for each thing missing:

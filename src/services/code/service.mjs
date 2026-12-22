@@ -6,6 +6,7 @@ import { RUNNER_OFFLINE_MS, createBoard } from "./board.mjs";
 import { createDelivery } from "./delivery.mjs";
 import { createHandoffGate } from "./handoff.mjs";
 import { createOutbox } from "./outbox.mjs";
+import { createRunTools } from "./run-tools.mjs";
 import { createStore } from "./store.mjs";
 
 const ARCHIVE_EVERY_MS = 3600_000;
@@ -23,6 +24,7 @@ export function createCodeService({ stateDir, installations, trackers, projects 
   const board = createBoard({ store, tracker, now, log });
   const outbox = createOutbox({ store, tracker, now, log });
   const delivery = createDelivery({ store, board, projects, github, gate: createHandoffGate({ github, artifactExists }), questions, strings, tracker, now, log });
+  const tools = createRunTools({ store, board, handoff: delivery.handoff, tracker, questions, strings, now });
   let archiveAt = 0;
   let checkAt = 0;
   /** What the last check of each installation's token said. */
@@ -49,6 +51,8 @@ export function createCodeService({ stateDir, installations, trackers, projects 
     store,
     board,
     handoff: delivery.handoff,
+    /** What a run asks while it works (`run-tools.mjs`); the runner calls it under its claim. */
+    tools,
     /** What the head's model route asks about a run's token: who the run is for, on which machine, and how its project pays. */
     runs: {
       /** With `model`, one call of the run is counted: `{ spent: true }` when it may make no more. */
@@ -90,6 +94,7 @@ export function createCodeService({ stateDir, installations, trackers, projects 
           checkAt = now() + ([...checked.values()].some((problem) => problem.problem === "unreachable") ? RECHECK_MS : TOKEN_CHECK_EVERY_MS);
         }
         board.expire();
+        await tools.collectAnswers();
         await delivery.advance();
         if (now() >= archiveAt) {
           archiveAt = now() + ARCHIVE_EVERY_MS;

@@ -1,7 +1,7 @@
 // The queue of delegated cards and the claims on them (docs/servers/code.md, "Claims"). A claim is a stored record with an epoch and a lease:
 // a runner heartbeats it, one that goes quiet past the lease is presumed lost and its card queued again, and the epoch refuses everything that
 // runner says afterwards. Everything a runner says is stored in the outbox in the same write that accepts it.
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { add } from "./outbox.mjs";
 
 export const HEARTBEAT_MS = 30_000;
@@ -23,6 +23,10 @@ const rank = (priority) => priority || 5;
 export function endCard(card, at) {
   delete card.claim;
   delete card.delivery;
+  delete card.ask;
+  delete card.pinned;
+  delete card.holder;
+  delete card.session;
   if (card.again) {
     Object.assign(card, card.again, { state: "queued" });
     delete card.again;
@@ -43,6 +47,16 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
     return card?.claim && card.claim.runner === runner && card.epoch === epoch && card.claim.until > now() ? card : null;
   };
 
+  /**
+   * A run waiting on the owner holds no claim and no slot: the card waits, or queues at once when the answer is already there, for the runner
+   * that has its session.
+   */
+  const stopForAnswer = (card) => {
+    card.pinned = card.claim.runner;
+    card.state = card.ask.answer === undefined ? "awaiting-owner" : "queued";
+    delete card.claim;
+  };
+
   /** Queues again the cards of runners whose lease ran out, and forgets the cards done a month ago. */
   function expire() {
     const at = now();
@@ -53,7 +67,8 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
         if (card.state === "done") delete state.cards[key];
         else {
           log({ level: "warn", msg: "lease ran out, card queued again", card: key, runner: card.claim.runner });
-          card.state = "queued";
+          if (card.ask) stopForAnswer(card);
+          else card.state = "queued";
           delete card.claim;
         }
       }
@@ -65,9 +80,17 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
   return {
     expire,
 
-    /** A runner removed on purpose is no longer missed. */
+    /** A runner removed on purpose is no longer missed, and a session only it held is given up: another runner starts the card afresh. */
     forget(runner) {
-      store.update((state) => delete state.runners[runner]);
+      store.update((state) => {
+        delete state.runners[runner];
+        for (const card of Object.values(state.cards)) {
+          if (card.holder !== runner) continue;
+          delete card.pinned;
+          delete card.holder;
+          delete card.session;
+        }
+      });
     },
 
     /**
@@ -105,7 +128,7 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
       seen(runner);
       expire();
       if (held(store.state, runner) >= capacity) return null;
-      const waiting = Object.entries(store.state.cards).filter(([, card]) => card.state === "queued" && !(card.notBefore > now())).sort(([, a], [, b]) => order(a, b));
+      const waiting = Object.entries(store.state.cards).filter(([, card]) => card.state === "queued" && !(card.notBefore > now()) && (card.pinned ?? runner) === runner).sort(([, a], [, b]) => order(a, b));
       for (const [key, { installation, id }] of waiting) {
         let fresh;
         try {
@@ -123,10 +146,16 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
             endCard(card, now());
             return null;
           }
+          // The runner that had the card has its session on disk and goes on in it; another one starts a new session.
+          const resume = card.holder === runner;
+          if (!resume) card.session = randomUUID();
+          card.holder = runner;
+          delete card.pinned;
           card.state = "claimed";
           card.epoch += 1;
           card.claim = { runner, until: now() + lease, tokens: [{ hash: hashOf(token), since: now() }], calls: {} };
-          return { key, runner, installation, id, project: card.project, branch: card.branch, epoch: card.epoch, run: card.run, sessionId: card.sessionId, token, leaseMs: lease };
+          const answer = card.ask?.answer === undefined ? undefined : { question: card.ask.question, answer: card.ask.answer };
+          return { key, runner, installation, id, project: card.project, branch: card.branch, epoch: card.epoch, run: card.run, sessionId: card.sessionId, session: card.session, resume, answer, token, leaseMs: lease };
         });
         if (claim) return claim;
       }
@@ -215,6 +244,37 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
         delete card.claim;
         return true;
       });
+    },
+
+    /** The run asked the owner: the question is the claim's until the run is told the answer. */
+    asked(claim, gate, question) {
+      if (!claimed(store.state, claim)) return false;
+      store.update((state) => (state.cards[claim.key].ask = { gate, question }));
+      return true;
+    },
+
+    /** The owner answered: a card waiting for it is queued for the runner that holds its session. */
+    answered(key, answer) {
+      store.update((state) => {
+        const card = state.cards[key];
+        if (!card?.ask) return;
+        card.ask.answer = answer;
+        if (card.state === "awaiting-owner") card.state = "queued";
+      });
+    },
+
+    /** The run's turn ended with its question out: the runner stops it. False: the claim is not the runner's, or nothing was asked. */
+    awaitOwner(claim) {
+      if (!claimed(store.state, claim)?.ask) return false;
+      store.update((state) => stopForAnswer(state.cards[claim.key]));
+      return true;
+    },
+
+    /** The run has the answer in its session. */
+    heard(claim) {
+      if (!claimed(store.state, claim)?.ask) return false;
+      store.update((state) => delete state.cards[claim.key].ask);
+      return true;
     },
 
     /** The card `claim` still holds, or null. */

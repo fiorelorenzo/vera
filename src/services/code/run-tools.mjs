@@ -1,0 +1,90 @@
+// What a run may ask of the service while it works (docs/servers/code.md, "What a run can do"): ask the owner, hand off, read its own card
+// and put a link on it. The runner calls these for its run's host tools, under the run's claim; the run itself holds no tracker token. Each
+// answers with the sentence the agent is given back.
+import { EXPIRED_RESOLUTION } from "../escalation/gate-store.mjs";
+import { add } from "./outbox.mjs";
+
+const MAX_OPTIONS = 6;
+const MAX_TEXT = 8000;
+
+const text = (value, max = MAX_TEXT) => (typeof value === "string" ? value.trim().slice(0, max) : "");
+const list = (value) => (Array.isArray(value) ? value.map((item) => text(item, 500)).filter(Boolean).slice(0, 20) : []);
+const gone = { ok: false, say: "This run no longer holds its card: stop working." };
+
+/**
+ * @param {object} deps
+ * @param {ReturnType<typeof import("./store.mjs").createStore>} deps.store
+ * @param {ReturnType<typeof import("./board.mjs").createBoard>} deps.board
+ * @param {ReturnType<typeof import("./delivery.mjs").createDelivery>["handoff"]} deps.handoff
+ * @param {(installation: string) => { describeCard: (id: string) => Promise<object> }} deps.tracker
+ * @param {Pick<ReturnType<typeof import("../escalation/gate-store.mjs").createGateBroker>, "create" | "list">} deps.questions
+ * @param {ReturnType<typeof import("../../render/chat-strings.mjs").chatStrings>["code"]} deps.strings
+ */
+export function createRunTools({ store, board, handoff, tracker, questions, strings, now = Date.now }) {
+  /** Says something on the card: in its agent session when it has one, else as a comment. */
+  const tell = (claim, event, body, type) => board.say(claim, event, claim.sessionId ? { kind: "activity", content: { type, body } } : { kind: "comment", body });
+
+  return {
+    async ask(claim, input) {
+      const card = board.holds(claim);
+      if (!card) return gone;
+      if (card.ask && card.ask.answer === undefined) return { ok: false, say: "Your question is already with the owner. End your turn." };
+      const question = text(input.question);
+      if (!question) return { ok: false, say: "Ask a question: `question` is empty." };
+      const context = text(input.context);
+      const body = `${strings.asks(card.identifier ?? card.id, question)}${context ? `\n\n${context}` : ""}`;
+      const { gateId } = await questions.create({ question: body, options: list(input.options).map((option) => option.slice(0, 200)).slice(0, MAX_OPTIONS) });
+      if (!board.asked(claim, gateId, question)) return gone;
+      tell(claim, `ask/${gateId}`, body, "elicitation");
+      return { ok: true, say: "Sent to the owner. End your turn now: the answer comes as your next message, maybe hours from now." };
+    },
+
+    /** What the owner has answered since the last look: a parked card is queued again (`board.answered`). */
+    async collectAnswers() {
+      const waiting = Object.entries(store.state.cards).filter(([, card]) => card.ask && card.ask.answer === undefined);
+      if (!waiting.length) return;
+      const { gates } = await questions.list({});
+      for (const [key, card] of waiting) {
+        const gate = gates.find((candidate) => candidate.id === card.ask.gate);
+        // A gate that is gone was answered or expired long ago and pruned.
+        if (gate && gate.status === "pending") continue;
+        board.answered(key, !gate || gate.resolution === EXPIRED_RESOLUTION ? strings.unanswered : gate.resolution);
+      }
+    },
+
+    /** `observed` is the runner's own (`handoff.mjs`); `input` is the agent's account of the work, which proves nothing. */
+    async handoff(claim, observed, input) {
+      if (!board.holds(claim)) return gone;
+      const summary = text(input.summary);
+      if (!summary) return { ok: false, say: "A handoff says what was done: `summary` is empty." };
+      const result = await handoff(claim, observed);
+      if (!result) return gone;
+      if (!result.ok) return { ok: false, say: `Not handed off yet. Do what is missing, then hand off again:\n${result.missing.map((line) => `- ${line}`).join("\n")}` };
+      const sections = [
+        [strings.validation, list(input.validation)],
+        [strings.risks, list(input.risks)],
+        [strings.followups, list(input.followups)],
+      ].filter(([, items]) => items.length);
+      store.update((state) => {
+        const card = state.cards[claim.key];
+        delete card.ask;
+        // The claim is over, so the outbox is written directly.
+        const body = [summary, ...sections.map(([title, items]) => `${title}\n${items.map((item) => `- ${item}`).join("\n")}`)].join("\n\n");
+        add(state, { key: `${claim.key}/${card.run}/handoff`, installation: card.installation, card: card.id, sessionId: card.sessionId, ...(card.sessionId ? { kind: "activity", content: { type: "response", body } } : { kind: "comment", body }) }, now());
+      });
+      return { ok: true, say: "Handed off. The service delivers it from here: end your turn." };
+    },
+
+    async card(claim) {
+      const card = board.holds(claim);
+      if (!card) return gone;
+      return { ok: true, say: JSON.stringify(await tracker(card.installation).describeCard(card.id)) };
+    },
+
+    async link(claim, input) {
+      const url = text(input.url, 2000);
+      if (!/^https:\/\//.test(url)) return { ok: false, say: "A link is an https address." };
+      return board.say(claim, `link/${url}`, { kind: "link", url, title: text(input.title, 200) || url }) ? { ok: true, say: "Linked on the card." } : gone;
+    },
+  };
+}
