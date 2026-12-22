@@ -1,0 +1,226 @@
+/**
+ * TENANT-ONLY. Never goes upstream: see docs/servers/projects.md, "Open work".
+ *
+ * The tracker projects a Vera project links, and their open work: read with the connector's own tools AS THE SIGNED-IN PERSON, on
+ * every request, and never stored. What a person sees is what their own connector answers; one whose role does not reach a link's
+ * connector, or who has not signed in to it, is told so for that link. A link is part of the project's record, so only a person
+ * changes it. Behind `requireJwtAuth`; answers 404 where the installation keeps no project pages.
+ */
+const express = require('express');
+const {
+  trackerKind,
+  findJiraProject,
+  readTrackerWork,
+  listLinearProjects,
+  MAX_TRACKER_LINKS,
+} = require('@librechat/api');
+const { logger, getTenantId } = require('@librechat/data-schemas');
+const { Constants } = require('librechat-data-provider');
+const { requireJwtAuth, configMiddleware } = require('~/server/middleware');
+const { projectsService } = require('~/server/services/projectPages');
+const { canReachConnector } = require('~/server/services/tenantAccess');
+const { approvalOf, connect, invokeTool } = require('~/server/services/tenantMcpCall');
+const { getMCPSetupData } = require('~/server/services/MCP');
+const { getMCPManager } = require('~/config');
+const db = require('~/models');
+
+const router = express.Router();
+
+const PROJECT_ID = /^[0-9a-f]{24}$/;
+const SERVER_NAME = /^[A-Za-z0-9 ._-]{1,100}$/;
+const LINK_ID = /^[A-Za-z0-9_-]{1,100}$/;
+const TIMEOUT_MS = 20_000;
+
+router.use((_req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  if (projectsService() == null) {
+    return res.status(404).json({ error: 'not found' });
+  }
+  return next();
+});
+router.use(requireJwtAuth, configMiddleware, express.json({ limit: '8kb' }));
+
+/** The tracker connectors this person reaches: `{ setup, trackers: Map<server, { kind, title }> }`. */
+async function trackersOf(req) {
+  const setup = await getMCPSetupData(req.user.id, {
+    role: req.user.role,
+    tenantId: getTenantId(),
+    appConfig: req.config,
+  });
+  const trackers = new Map();
+  for (const [server, config] of Object.entries(setup.mcpConfig ?? {})) {
+    const kind = trackerKind(config?.url);
+    if (kind && canReachConnector(req.user, server)) {
+      trackers.set(server, { kind, title: config.title || server });
+    }
+  }
+  return { setup, trackers };
+}
+
+/**
+ * The person's own connection to a tracker: the names of its tools and a `call` of one of its reads. A read an administrator denied
+ * is not made. Throws `{ state }` when the person cannot be connected.
+ */
+async function connectionOf(req, setup, server) {
+  const known = await getMCPManager().getServerToolFunctions(req.user.id, server);
+  /** The cached functions are named `<tool>_mcp_<server>`, the server's name normalised. */
+  let names = Object.keys(known ?? {}).map((name) => name.split(Constants.mcp_delimiter)[0]);
+  if (names.length === 0) {
+    const connection = await connect({ req, server, setup });
+    if (connection.state !== 'connected') {
+      throw Object.assign(new Error(connection.reason), { state: connection.state });
+    }
+    names = connection.tools.map((tool) => tool.name);
+  }
+  const decide = approvalOf(req.config?.endpoints?.agents?.toolApproval, server);
+  const config = setup.mcpConfig[server];
+  const call = async (tool, args) => {
+    if ((await decide(tool, args)) === 'deny') {
+      throw new Error(`${tool} is not allowed on ${server}`);
+    }
+    return invokeTool({
+      req: { user: req.user, config: req.config },
+      server,
+      config,
+      tool,
+      args,
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  };
+  return { tools: new Set(names), call };
+}
+
+const failure = (error) => (error?.state === 'needs_sign_in' ? 'needs_sign_in' : 'error');
+
+async function workOf(req, setup, trackers, link) {
+  const shown = {
+    server: link.server,
+    kind: link.kind,
+    id: link.id,
+    name: link.name,
+    url: link.url,
+  };
+  if (trackers.get(link.server)?.kind !== link.kind) {
+    return { ...shown, state: 'no_access' };
+  }
+  try {
+    const { tools, call } = await connectionOf(req, setup, link.server);
+    return { ...shown, state: 'ok', ...(await readTrackerWork(link, tools, call)) };
+  } catch (error) {
+    logger.warn(`[tenant/project-work] reading ${link.server} failed: ${error.message}`);
+    return { ...shown, state: failure(error) };
+  }
+}
+
+/** The project of `:projectId` as this person reaches it, or a 404 already sent. */
+async function projectOf(req, res) {
+  const { projectId } = req.params;
+  const project = PROJECT_ID.test(projectId)
+    ? await db.getChatProject(req.user.id, projectId)
+    : null;
+  if (!project) {
+    res.status(404).json({ error: 'not found' });
+  }
+  return project;
+}
+
+const handled = (handler) => async (req, res) => {
+  try {
+    await handler(req, res);
+  } catch (error) {
+    logger.error(`[tenant/project-work] ${error.message}`);
+    res.status(502).json({ error: 'the tracker could not be read', code: failure(error) });
+  }
+};
+
+router.get(
+  '/:projectId',
+  handled(async (req, res) => {
+    const project = await projectOf(req, res);
+    if (!project) {
+      return;
+    }
+    const { setup, trackers } = await trackersOf(req);
+    const links = await Promise.all(
+      (project.trackerLinks ?? []).map((link) => workOf(req, setup, trackers, link)),
+    );
+    res.json({
+      links,
+      connectors: [...trackers].map(([server, { kind, title }]) => ({ server, kind, title })),
+    });
+  }),
+);
+
+/** What can be linked on one Linear connector. */
+router.get(
+  '/:projectId/choices',
+  handled(async (req, res) => {
+    if (!(await projectOf(req, res))) {
+      return;
+    }
+    const server = String(req.query.server ?? '');
+    const { setup, trackers } = await trackersOf(req);
+    if (trackers.get(server)?.kind !== 'linear') {
+      return res.status(404).json({ error: 'not found' });
+    }
+    const { tools, call } = await connectionOf(req, setup, server);
+    res.json({ projects: await listLinearProjects(tools, call) });
+  }),
+);
+
+/** Links a tracker project the person's connector can read: its name is taken from the tracker, never from the request. */
+router.post(
+  '/:projectId/links',
+  handled(async (req, res) => {
+    const project = await projectOf(req, res);
+    if (!project) {
+      return;
+    }
+    const { server, id } = req.body ?? {};
+    if (!SERVER_NAME.test(server ?? '') || !LINK_ID.test(id ?? '')) {
+      return res.status(400).json({ error: 'server and id are needed' });
+    }
+    const { setup, trackers } = await trackersOf(req);
+    const kind = trackers.get(server)?.kind;
+    if (!kind) {
+      return res.status(404).json({ error: 'not found' });
+    }
+    const links = project.trackerLinks ?? [];
+    if (links.length >= MAX_TRACKER_LINKS) {
+      return res.status(400).json({ error: 'too many links' });
+    }
+    const { tools, call } = await connectionOf(req, setup, server);
+    const found =
+      kind === 'jira'
+        ? await findJiraProject(id.toUpperCase(), call)
+        : (await listLinearProjects(tools, call)).find((candidate) => candidate.id === id);
+    if (!found) {
+      return res.status(404).json({ error: 'the tracker has no such project', code: 'unknown' });
+    }
+    if (!links.some((link) => link.server === server && link.id === found.id)) {
+      await db.updateChatProject(req.user.id, req.params.projectId, {
+        trackerLinks: [...links, { server, kind, ...found }],
+      });
+    }
+    res.json({ linked: found.id });
+  }),
+);
+
+router.delete(
+  '/:projectId/links',
+  handled(async (req, res) => {
+    const project = await projectOf(req, res);
+    if (!project) {
+      return;
+    }
+    const { server, id } = req.query;
+    await db.updateChatProject(req.user.id, req.params.projectId, {
+      trackerLinks: (project.trackerLinks ?? []).filter(
+        (link) => link.server !== server || link.id !== id,
+      ),
+    });
+    res.json({ unlinked: true });
+  }),
+);
+
+module.exports = router;

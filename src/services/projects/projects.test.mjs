@@ -222,7 +222,7 @@ test("a project chat's block holds the brief, the first section of a long status
   const put = (id, path, content) => rest(ADA, "PUT", `/v1/projects/${id}/page`, { path, content });
   const block = async (who = ADA) => rest(who, "GET", `/v1/projects/${child}/context`);
 
-  assert.equal((await block()).body.block, "", "a project with no pages adds nothing");
+  assert.match((await block()).body.block, /tagged project:engagement, client:old/, "a project with no pages still names its memory tags");
   await put(parent, "brief.md", "The client sells garden tools.\n");
   await put(child, "brief.md", "A pilot for the buying team.\n");
   await put(child, "status.md", `## Now\nThe prototype reads the price list.\n${"Detail line.\n".repeat(4000)}## Next\nSECRET-LATER\n`);
@@ -300,6 +300,16 @@ test("a paired machine's agent works on all of its person's projects, under the 
   const [waiting] = (await rest(ADA, "GET", `/v1/projects/${PROJECT}/proposals`)).body.proposals;
   assert.equal((await rest(machine, "POST", `/v1/projects/${PROJECT}/proposals/${waiting.id}`, { accept: true })).status, 403);
   assert.equal((await tool(ADA, "list_projects")).isError, true, "neither a voice nor a machine");
+});
+
+test("with no memory the block names no tag, and it names where the open work is tracked", async (t) => {
+  const linked = record(PROJECT, "uAda", { name: "Engagement", trackerLinks: [{ server: "linear-acme", kind: "linear", name: "Acme rollout" }] });
+  const { rest, ADA } = await service(t, [linked, record("b".repeat(24), "uAda")], { memory: () => false });
+  const block = async (id) => (await rest(ADA, "GET", `/v1/projects/${id}/context`)).body.block;
+  assert.equal(await block("b".repeat(24)), "", "no memory, no pages, no link: nothing to say");
+  const text = await block(PROJECT);
+  assert.match(text, /Linear project "Acme rollout" \(connector linear-acme\)/);
+  assert.doesNotMatch(text, /tagged/);
 });
 
 test("the block names the tag the head gives the project's chats", () => {
