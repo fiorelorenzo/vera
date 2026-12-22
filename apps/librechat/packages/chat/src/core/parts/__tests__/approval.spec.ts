@@ -173,6 +173,13 @@ describe('messageKindForTool', () => {
     ['send_gmail_message_mcp_any-other-server', 'email'],
     ['MessageSendText_mcp_openwa', 'whatsapp'],
     ['MessageReply_mcp_openwa', 'whatsapp'],
+    ['MessageSendImage_mcp_openwa', 'whatsapp'],
+    ['MessageSendDocument_mcp_openwa', 'whatsapp'],
+    ['send_message_mcp_telegram', 'message'],
+    ['reply_to_message_mcp_telegram', 'message'],
+    ['forward_message_mcp_telegram', 'message'],
+    ['slack_send_message_mcp_slack-acme', 'message'],
+    ['slack_schedule_message_mcp_slack-acme', 'message'],
   ])('%s is a %s preview', (name, kind) => {
     expect(messageKindForTool(name)).toBe(kind);
     expect(buildApprovalPreview({ name, tool_call_id: 'call-1', arguments: {} }).kind).toBe(kind);
@@ -183,7 +190,8 @@ describe('messageKindForTool', () => {
     'send_gmail_message',
     'MessageForward_mcp_openwa',
     'MessageReact_mcp_openwa',
-    'MessageSendImage_mcp_openwa',
+    'send_reaction_mcp_telegram',
+    'slack_send_message_draft_mcp_slack-acme',
     'manage_event_mcp_gws-personal',
   ])('%s keeps the generic block', (name) => {
     expect(messageKindForTool(name)).toBeUndefined();

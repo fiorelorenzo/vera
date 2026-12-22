@@ -5,7 +5,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { Agents } from 'librechat-data-provider';
 import { ArgumentsPreview, htmlToText, parseRecipients } from '../ArgumentsPreview';
 import { PendingToolApprovalPanel } from '../Review';
-import ApprovalProvider from '../../Messages/Content/ApprovalContext';
+import ApprovalProvider, { useApprovalContext } from '../../Messages/Content/ApprovalContext';
 import { buildApprovalPreview } from '@librechat/chat';
 import { pendingApprovalActionFamily } from '@librechat/chat/react';
 import { ChatContext } from '~/Providers/ChatContext';
@@ -978,5 +978,93 @@ describe('long string arguments', () => {
     renderArguments(WIX, { siteId: 's1', code: 'return 1;' });
     expect(screen.queryByTestId('long-arguments')).toBeNull();
     expect(document.querySelector('pre')?.textContent).toContain('return 1;');
+  });
+});
+
+describe('editing the subject and the text in place', () => {
+  function Draft() {
+    const { getDecisionDraft } = useApprovalContext();
+    const draft = getDecisionDraft('action-1', 'call-1');
+    return <output data-testid="draft">{draft?.active === 'edit' ? draft.editText : ''}</output>;
+  }
+
+  const show = (name: string, args: Record<string, unknown>) => {
+    const request: Agents.ToolApprovalRequest = { name, tool_call_id: 'call-1', arguments: args };
+    return render(
+      <RecoilRoot>
+        <ApprovalProvider>
+          <ArgumentsPreview
+            request={request}
+            preview={buildApprovalPreview(request)}
+            actionId="action-1"
+            editable
+          />
+          <Draft />
+        </ApprovalProvider>
+      </RecoilRoot>,
+    );
+  };
+
+  const change = (field: string, value: string) => {
+    fireEvent.click(screen.getByRole('button', { name: `Edit: ${field}` }));
+    fireEvent.change(screen.getByRole('textbox', { name: field }), { target: { value } });
+  };
+
+  const sent = () => JSON.parse(screen.getByTestId('draft').textContent ?? '');
+
+  test.each([
+    ['a mail', GMAIL, plainMail, 'body', 'email'],
+    [
+      'a WhatsApp text',
+      'MessageSendText_mcp_openwa',
+      { sessionId: 's', chatId: '390000000000@c.us', text: 'old' },
+      'text',
+      'whatsapp',
+    ],
+    [
+      'the caption of a WhatsApp picture',
+      'MessageSendImage_mcp_openwa',
+      { sessionId: 's', chatId: '390000000000@c.us', url: 'https://example.com/a.png' },
+      'caption',
+      'whatsapp',
+    ],
+    [
+      'a Telegram message',
+      'send_message_mcp_telegram',
+      { chat_id: 42, message: 'old' },
+      'message',
+      'telegram',
+    ],
+    [
+      'a Telegram reply',
+      'reply_to_message_mcp_telegram',
+      { chat_id: 'team', message_id: 7, text: 'old' },
+      'text',
+      'telegram',
+    ],
+    [
+      'a Slack message',
+      'slack_send_message_mcp_slack-acme',
+      { channel_id: 'C123', message: 'old' },
+      'message',
+      'slack',
+    ],
+  ])('sends the edited text of %s, and nothing else changed', (_what, name, args, key, kind) => {
+    show(name, args);
+    expect(screen.getByTestId('message-preview')).toHaveAttribute('data-message-kind', kind);
+    change('Message', 'the new text');
+    expect(sent()).toEqual({ ...args, [key]: 'the new text' });
+  });
+
+  test('sends an edited subject', () => {
+    show(GMAIL, plainMail);
+    change('Subject', 'Revised numbers');
+    expect(sent()).toEqual({ ...plainMail, subject: 'Revised numbers' });
+  });
+
+  test('draws a forwarded Telegram message with no text to edit', () => {
+    show('forward_message_mcp_telegram', { from_chat_id: 'a', message_id: 3, to_chat_id: 'b' });
+    expect(screen.getByTestId('server-adds').textContent).toContain('Forwards message 3 from a');
+    expect(screen.queryByRole('button', { name: /^Edit:/ })).toBeNull();
   });
 });

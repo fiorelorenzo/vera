@@ -120,12 +120,15 @@ The gap: a voice's mount list and `deny` list only decided which tools the model
 
 ## The message preview in the approval panel
 
-A gated send is shown as a message preview, not as a JSON block with an escaped `to` string. It is a head React component keyed by the mounted tool name (`send_gmail_message_mcp_<any server>`, `MessageSendText_mcp_<server>`, `MessageReply_mcp_<server>`) and built only from the approval arguments: not an MCP Apps view, no iframe, no `ui://` resource behind it, nothing fetched (the head does draw a third-party server's `ui://` resources, "What the head renders of an MCP server's `ui://` resource"). The reasons are in `docs/decisions.md`.
+A gated send is shown as a message preview, not as a JSON block with an escaped `to` string. It is a head React component keyed by the mounted tool name (`send_gmail_message_mcp_<any server>`, WhatsApp's `MessageSendText`, `MessageReply`, `MessageSendImage` and `MessageSendDocument`, and Telegram's and Slack's `send_message`, `reply_to_message`, `forward_message` and `schedule_message`, told apart by their arguments: Slack names a `channel_id`) and built only from the approval arguments: not an MCP Apps view, no iframe, no `ui://` resource behind it, nothing fetched (the head does draw a third-party server's `ui://` resources, "What the head renders of an MCP server's `ui://` resource"). The reasons are in `docs/decisions.md`.
 
 - **It draws the object that will run.** The interrupt's arguments, or the parsed Edit text while
   Edit is the active decision (the resume route sends it as `updatedInput`). Invalid edit JSON
   hides the preview. The same rule now applies to the JSON block of every other tool: it used to
   keep showing the original arguments after an edit.
+- **Subject and text are edited in place** where the call's `allowed_decisions` include `edit`: the field writes the Edit draft (the
+  arguments with that one value changed), so it is the same approval with edited arguments as the card's Edit. A forwarded
+  Telegram message has no text to edit.
 - **Recipients are a ledger.** From, To, Cc, Bcc, Subject, Attachments, a count. Header strings
   are split into addr-specs; the address is the value, the display name is secondary and flagged
   when it holds an `@` or names another domain, and an invalid address, an unterminated quote or

@@ -435,7 +435,12 @@ export default function ToolApproval({
     >
       {descriptionNode}
       {inlineRequest != null && inlinePreview != null && (
-        <ArgumentsPreview request={inlineRequest} preview={inlinePreview} actionId={actionId} />
+        <ArgumentsPreview
+          request={inlineRequest}
+          preview={inlinePreview}
+          actionId={actionId}
+          editable={allowedDecisions.includes('edit')}
+        />
       )}
       {!argumentsShown && (
         <div
