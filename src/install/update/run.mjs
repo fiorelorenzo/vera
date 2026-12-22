@@ -22,7 +22,7 @@ import { retireAgents } from "./retire-agents.mjs";
 import { composeVolumes, dropBackups, finishInterrupted, labelVolumes } from "./volume-labels.mjs";
 import { ACTIVATOR_SERVICES } from "../lazy-services.mjs";
 import { DOOR_SERVICE, checkVerdict, drained, establishedOn, failureKeepsRelease, headImageServices, phaseOf, recoveryOps, replaceableServices, specAgents, stepsFor } from "./plan.mjs";
-import { updateRefusal } from "./release.mjs";
+import { installationPulls, updateRefusal } from "./release.mjs";
 import { appendLog, backupRunning, currentRecord, previousRecord, readJson, restoreSnapshot, snapshot, updatePaths, writeJson } from "./state.mjs";
 
 /** The longest one request to the browser broker waits for its answer (ms), under the five minutes after which the engine's `fetch` gives up on a silent connection. */
@@ -149,7 +149,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
     if (voice) write({ detail: `syncing the agents (${voice})` });
   };
   const cli = (argv) => ["node", "src/cli/bin/veractl.mjs", ...argv];
-  const imageEnv = (images) => ({ ...(images.services ? { VERA_SERVICES_IMAGE: images.services } : {}), ...(images.worker ? { VERA_WORKER_IMAGE: images.worker } : {}), ...(images.head ? { VERA_HEAD_IMAGE: images.head } : {}), ...(images.sandbox ? { VERA_SANDBOX_IMAGE_REF: images.sandbox } : {}), ...(images["sandbox-chrome"] ? { VERA_SANDBOX_CHROME_IMAGE_REF: images["sandbox-chrome"] } : {}) });
+  const imageEnv = (images) => ({ ...(images.services ? { VERA_SERVICES_IMAGE: images.services } : {}), ...(images.worker ? { VERA_WORKER_IMAGE: images.worker } : {}), ...(images.head ? { VERA_HEAD_IMAGE: images.head } : {}), ...(images.sandbox ? { VERA_SANDBOX_IMAGE_REF: images.sandbox } : {}), ...(images["sandbox-chrome"] ? { VERA_SANDBOX_CHROME_IMAGE_REF: images["sandbox-chrome"] } : {}), ...(images.runner ? { VERA_RUNNER_IMAGE_REF: images.runner } : {}), ...(images["runner-chrome"] ? { VERA_RUNNER_CHROME_IMAGE_REF: images["runner-chrome"] } : {}) });
 
   const renderWith = async (images, extraEnv = {}) => {
     const r = await runIn(images.services, cli(["render", "all", "--tenant", L.tenantId]), { ...imageEnv(images), ...extraEnv });
@@ -479,8 +479,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
 
     async pull() {
       for (const [kind, ref] of Object.entries(target.images)) {
-        // The Chrome variant of the sandbox is large: it is pulled only for an installation whose administrator turned it on (`sandbox.chrome`).
-        if (kind === "sandbox-chrome" && !tenantFile()?.sandbox?.chrome) continue;
+        if (!installationPulls(kind, { sandboxChrome: tenantFile()?.sandbox?.chrome === true })) continue;
         if ((await docker(["image", "inspect", ref])).code === 0) continue;
         say(`pulling ${kind}: ${ref}`);
         await must(["pull", ref], `pulling ${ref}`);

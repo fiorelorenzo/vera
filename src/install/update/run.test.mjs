@@ -1431,3 +1431,16 @@ test("a next head slow to build its first configuration is asked again, and one 
     }
   }
 });
+
+test("the second process pulls no run image either", async () => {
+  const w = world();
+  try {
+    const next = target("1.1.0");
+    next.images = { ...next.images, runner: `r/vera-runner@${digest("b")}`, "runner-chrome": `r/vera-runner-chrome@${digest("b")}` };
+    assert.equal((await runUpdate({ layout: w.L, plan: { id: "u-run", kind: "update", target: next, options: FAST }, io: w.io })).outcome, "done");
+    assert.deepEqual(w.calls.filter((line) => /^docker (pull|image inspect) .*vera-runner/.test(line)), []);
+    assert.equal(readJson(w.p.release).images.runner, next.images.runner, "and records it for the machines");
+  } finally {
+    w.cleanup();
+  }
+});

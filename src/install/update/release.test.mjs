@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { compareVersions, isDigestRef, newestVersion, releaseDockerfile, releaseFromLabels, releaseLabels, updateRefusal, validateRelease } from "./release.mjs";
+import { compareVersions, isDigestRef, newestVersion, releaseDockerfile, releaseFromLabels, releaseLabels, updateRefusal, validateRelease, installationPulls, KINDS } from "./release.mjs";
 
 const digest = (c) => `sha256:${c.repeat(64)}`;
 const images = (c) => ({
@@ -96,4 +96,9 @@ test("a release carries the sandbox image and its Chrome variant by digest, and 
   assert.equal(back.images["sandbox-chrome"], withSandbox.images["sandbox-chrome"]);
   assert.match(releaseDockerfile(withSandbox), /LABEL com\.vera\.release\.sandbox-chrome="ghcr\.io\/owner\/vera-sandbox-chrome@sha256:e{64}"/);
   assert.throws(() => validateRelease({ ...withSandbox, images: { ...withSandbox.images, sandbox: "ghcr.io/owner/vera-sandbox:1.0.0" } }), /sandbox image .* not pinned by digest/);
+});
+
+test("an installation never pulls the run images, and the sandbox's Chrome variant only when asked", () => {
+  assert.deepEqual(KINDS.filter((kind) => installationPulls(kind)), ["head", "services", "worker", "browser", "sandbox"]);
+  assert.deepEqual(KINDS.filter((kind) => installationPulls(kind, { sandboxChrome: true })).at(-1), "sandbox-chrome");
 });
