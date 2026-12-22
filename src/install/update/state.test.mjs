@@ -71,7 +71,8 @@ test("the door's file names one of the two heads, a render keeps where it points
     const text = readFileSync(switchPaths(dir).caddyfile, "utf8");
     assert.match(text, /reverse_proxy 127\.0\.0\.1:3082 \{/);
     assert.match(text, /header @probe X-Vera-Head 3082/);
-    assert.match(text, /trusted_proxies static 127\.0\.0\.1\/32/, "the ingress's forwarded headers are kept, not replaced by the loopback address");
+    assert.match(text, /trusted_proxies static 127\.0\.0\.1\/32/, "the ingress's forwarded headers are believed");
+    assert.match(text, /header_up X-Forwarded-For \{client_ip\}/, "the head is told one address, its client's");
     assert.match(text, /bind 127\.0\.0\.1/);
     writeFileSync(switchPaths(dir).active, "9999\n");
     assert.equal(readActive(dir), HEAD_PORT, "an unknown port falls back to the head's own");
