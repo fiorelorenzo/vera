@@ -10,24 +10,19 @@ import { cleanMemoryText } from '../MemoryBrowser/text';
 import type { MemoryItem } from '../MemoryBrowser/types';
 import { useMapMemory } from './useMemoryMap';
 import { themeLabel } from './types';
-import type { MemoryDetail } from './types';
 
 const ROW =
   'grid grid-cols-[5.5rem_minmax(0,1fr)] items-baseline gap-x-3 border-b border-border-light py-2.5 text-sm last:border-b-0';
 
 /**
- * One memory in the docked panel (the sheet's "Il ricordo"): its words, its kind, when it is about, where it came from, the people and things it
- * names (each a way to its own map) and the memories that share them. Rimuovi is the list's own: the same menu item, the same confirmation.
+ * One memory in the panel: its words, its kind, when it is about, its theme and where it came from. Rimuovi is the list's own: the same menu item,
+ * the same confirmation.
  */
 export default function MemoryDetailBody({
   id,
-  onOpenMemory,
-  onOpenEntity,
   onRemove,
 }: {
   id: string;
-  onOpenMemory: (id: string) => void;
-  onOpenEntity: (entity: { id: string; name: string }, detail: MemoryDetail) => void;
   onRemove: (item: MemoryItem) => void;
 }) {
   const localize = useLocalize();
@@ -122,58 +117,6 @@ export default function MemoryDetailBody({
             </li>
           ))}
         </ul>
-      ) : null}
-      {detail.entities.length > 0 ? (
-        <section aria-labelledby={`detail-entities-${id}`}>
-          <h3 id={`detail-entities-${id}`} className="mb-2 text-sm font-semibold">
-            {localize('com_memory_map_detail_entities')}
-          </h3>
-          <ul className="flex flex-wrap gap-2">
-            {detail.entities.map((entity) => (
-              <li key={entity.id}>
-                <button
-                  type="button"
-                  data-testid="memory-detail-entity"
-                  onClick={() => onOpenEntity(entity, detail)}
-                  className="border-border-medium bg-presentation duration-motion-fast hover:bg-surface-hover focus-visible:ring-text-primary inline-flex min-h-9 items-center rounded-lg border px-3 text-sm transition-colors focus-visible:ring-2 focus-visible:outline-none"
-                >
-                  {entity.name}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-      {detail.related.length > 0 ? (
-        <section aria-labelledby={`detail-related-${id}`}>
-          <h3 id={`detail-related-${id}`} className="mb-1 text-sm font-semibold">
-            {localize('com_memory_map_detail_related')}
-          </h3>
-          <ul className="divide-border-light flex flex-col divide-y">
-            {detail.related.map((one) => (
-              <li key={one.id}>
-                <button
-                  type="button"
-                  data-testid="memory-detail-related"
-                  onClick={() => onOpenMemory(one.id)}
-                  className="duration-motion-fast hover:bg-surface-hover focus-visible:ring-text-primary flex w-full flex-col items-start gap-1.5 py-3 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset"
-                >
-                  <span dir="auto" className="text-text-primary line-clamp-3 text-sm break-words">
-                    {cleanMemoryText(one.text)}
-                  </span>
-                  <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                    {one.type ? <TypeChip type={one.type} /> : null}
-                    {one.at ? (
-                      <time dateTime={one.at} className="text-text-secondary text-xs">
-                        {formatWhen(one.at, lang)}
-                      </time>
-                    ) : null}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
       ) : null}
     </article>
   );

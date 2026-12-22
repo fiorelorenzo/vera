@@ -1,546 +1,519 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { FocusEvent as ReactFocusEvent, KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { Maximize2, Minus, Plus } from 'lucide-react';
-import { useLocalize } from '~/hooks';
-import { motion } from '~/utils/motion';
-import { cn } from '~/utils';
+import { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useRef } from 'react';
+import type { KeyboardEvent, PointerEvent } from 'react';
+import {
+  between,
+  buildGrid,
+  cellAt,
+  circleBox,
+  eachIn,
+  fitAll,
+  frame,
+  nearest,
+  place,
+  projectAt,
+  toMap,
+  toScreen,
+  zoomAt,
+} from './camera';
+import type { Box, Camera, Grid, Size } from './camera';
 import { bezierEasing } from './easing';
-import { drawScene, hitTest, readPalette } from './draw';
-import type { DrawState, Palette } from './draw';
-import { centreCamera, fitCamera, neighbour, zoomCamera } from './layout';
-import type { Camera } from './layout';
-import type { Scene, SceneNode } from './scene';
+import type { Layout } from './payload';
+import { POINT, createRenderer } from './renderer';
+import type { Colours, Renderer, Rgb } from './renderer';
 
-/** How far from the fitted view the camera may go: a node is never smaller than a speck nor an island larger than the whole view. */
-const ZOOM_OUT = 0.5;
-const ZOOM_IN = 14;
-/** Zooming in past this many times the fitted view, on a node, goes into it; zooming out past `LEAVE_AT` goes up a level. */
-const ENTER_AT = 3.4;
-const LEAVE_AT = 0.56;
-/** Wheel clicks after a change of level are ignored for this long, so a trackpad's tail does not carry on through the next level. */
-const SETTLE_MS = 450;
-const BUTTON_STEP = 1.4;
-const KEY_PAN = 90;
-const DRAG_SLOP = 5;
-
-const controlClass = cn(
-  'inline-flex h-11 items-center justify-center gap-2 bg-surface-primary px-3 text-sm text-text-primary transition-colors duration-motion-fast',
-  'hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-text-primary',
-);
-
-type Animation = { start: number; scaleFrom: number };
-
-export type MapCanvasProps = {
-  scene: Scene;
-  /** Changes when the scene is another level or another subject: the camera is fitted again and the change is drawn. */
-  sceneKey: string;
-  label: string;
-  /** Which way the change of level goes, for the zoom that draws it; `null` is a change with none (the first view). */
-  direction: 'in' | 'out' | null;
-  selectedKey: string | null;
-  /** A node to bring to the middle and put the keyboard on (a search result), once per `nonce`. */
-  reveal: { key: string; nonce: number } | null;
-  reducedMotion: boolean;
-  onOpen: (node: SceneNode) => void;
-  onUp: (() => void) | null;
+export type MapHandle = {
+  /** Flies to the whole map. */
+  fit: () => void;
+  zoom: (factor: number) => void;
+  /** Flies to a theme's disc, or a project's cloud. */
+  flyToCircle: (x: number, y: number, r: number) => void;
+  /** Flies close to a point. */
+  flyToPoint: (index: number) => void;
 };
 
+type Props = {
+  layout: Layout;
+  /** Per point, one of `POINT`. */
+  states: Uint8Array;
+  /** The theme (index in the layout) whose links are drawn and whose points stand out, or -1. */
+  focusTheme: number;
+  /** The open point, or -1, and the points closest to it, each drawn joined to it. */
+  selected: number;
+  neighbours: number[];
+  /** The first words of points near the middle, drawn beside them when close. */
+  snippets: { index: number; text: string }[];
+  label: string;
+  keysHint: string;
+  reducedMotion: boolean;
+  projectName: (index: number) => string;
+  themeName: (index: number) => string;
+  onSelect: (index: number) => void;
+  onFocusTheme: (theme: number) => void;
+  /** The view came to rest: the disc in the middle (or -1) and the few points around it, when close enough to read them. */
+  onSettle: (middleCell: number, near: number[]) => void;
+  onUnsupported: () => void;
+};
+
+const FLIGHT_MS = 600;
+const NEAR_MAX = 24;
+/** Close enough to read words: no more than this many points in view. */
+const READABLE_POINTS = 500;
+
+/** A token's `r g b` triplet as the card reads it. */
+function rgb(style: CSSStyleDeclaration, name: string): Rgb {
+  const parts = style.getPropertyValue(name).trim().split(/\s+/).map(Number);
+  return [0, 1, 2].map((i) => (Number.isFinite(parts[i]) ? parts[i] / 255 : 0.5)) as Rgb;
+}
+
+const css = (triplet: string, alpha = 1) => `rgb(${triplet} / ${alpha})`;
+
 /**
- * The map: one canvas, drawn on demand (a frame is drawn only when something moved), with the camera, pointer, pinch, wheel and keyboard on it.
- * Arrow keys walk from node to node, Enter opens, plus and minus zoom, zero fits, Backspace goes up a level. Every node is also in the list the page
- * offers beside it, and the node the keyboard is on is spoken.
+ * The whole archive on one canvas: points and lines on WebGL, names on a second canvas above them. Drag pans, wheel, pinch and the keys zoom, a
+ * tap on a theme or project flies into it, a tap on a point opens it.
  */
-export default function MapCanvas({
-  scene,
-  sceneKey,
-  label,
-  direction,
-  selectedKey,
-  reveal,
-  reducedMotion,
-  onOpen,
-  onUp,
-}: MapCanvasProps) {
-  const localize = useLocalize();
-  const helpId = useId();
-  const hostRef = useRef<HTMLDivElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const camera = useRef<Camera>({ x: 0, y: 0, k: 1 });
-  const fitted = useRef<Camera>({ x: 0, y: 0, k: 1 });
-  const size = useRef({ width: 0, height: 0, ratio: 1 });
-  const moved = useRef(false);
-  const hover = useRef<string | null>(null);
-  const focus = useRef<string | null>(null);
-  const palette = useRef<Palette | null>(null);
-  const frame = useRef(0);
-  const animation = useRef<Animation | null>(null);
-  const changedAt = useRef(0);
-  const pointers = useRef(new Map<number, { x: number; y: number }>());
-  const drag = useRef<{ x: number; y: number; travelled: number } | null>(null);
-  const [tip, setTip] = useState<{ node: SceneNode; x: number; y: number } | null>(null);
-  const [spoken, setSpoken] = useState('');
-  const sceneRef = useRef(scene);
-  const selectedRef = useRef(selectedKey);
-  const callbacks = useRef({ onOpen, onUp });
-  callbacks.current = { onOpen, onUp };
-  const reduced = useRef(reducedMotion);
-  reduced.current = reducedMotion;
+const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, ref) {
+  const hintId = useId();
+  const host = useRef<HTMLDivElement>(null);
+  const glCanvas = useRef<HTMLCanvasElement>(null);
+  const textCanvas = useRef<HTMLCanvasElement>(null);
+  const latest = useRef(props);
+  latest.current = props;
+  const view = useRef({
+    camera: { x: 32768, y: 32768, k: 0.01 } as Camera,
+    size: { width: 0, height: 0 } as Size,
+    fitK: 0.01,
+    renderer: null as Renderer | null,
+    grid: null as Grid | null,
+    byCount: [] as number[],
+    colours: null as Colours | null,
+    ink: { text: '33 33 33', halo: '255 255 255', font: 'sans-serif' },
+    ease: (t: number) => t,
+    flight: null as { from: Camera; to: Camera; start: number } | null,
+    frame: 0,
+    settle: 0,
+    pointers: new Map<number, { x: number; y: number }>(),
+    press: null as { x: number; y: number; at: number; moved: boolean } | null,
+  });
 
-  /** The most weighty first: the order labels are tried in. */
-  const order = useMemo(
-    () =>
-      scene.nodes.map((_, at) => at).sort((a, b) => scene.nodes[b].weight - scene.nodes[a].weight),
-    [scene],
-  );
-  const orderRef = useRef(order);
+  const limits = (): [number, number] => [view.current.fitK * 0.8, view.current.fitK * 400];
 
-  const draw = useCallback((now: number) => {
-    const canvas = canvasRef.current;
+  const paintText = useCallback(() => {
+    const canvas = textCanvas.current;
     const ctx = canvas?.getContext('2d');
-    const current = palette.current;
-    if (canvas == null || ctx == null || current == null || size.current.width === 0) return false;
-    const { width, height, ratio } = size.current;
-    let view = camera.current;
-    let alpha = 1;
-    let running = false;
-    const active = animation.current;
-    if (active != null) {
-      const ease = bezierEasing(motion.panelEasing);
-      const progress = Math.min((now - active.start) / motion.enterMs, 1);
-      const eased = ease(progress);
-      view = zoomCamera(
-        camera.current,
-        width / 2,
-        height / 2,
-        active.scaleFrom + (1 - active.scaleFrom) * eased,
-        0,
-        Infinity,
-      );
-      alpha = eased;
-      running = progress < 1;
-      if (!running) animation.current = null;
-    }
+    if (!canvas || !ctx) return;
+    const { camera, size, fitK, ink, byCount } = view.current;
+    const { layout, selected, snippets, projectName, themeName, states } = latest.current;
+    const ratio = canvas.width / Math.max(1, size.width);
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    const state: DrawState = {
-      hover: hover.current,
-      focus: focus.current,
-      selected: selectedRef.current,
-      alpha,
+    ctx.clearRect(0, 0, size.width, size.height);
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = css(ink.halo, 0.85);
+    ctx.fillStyle = css(ink.text);
+    const placed: Box[] = [];
+    const write = (text: string, x: number, y: number, height: number) => {
+      if (x < 0 || y < 0 || x > size.width || y > size.height) return;
+      const width = ctx.measureText(text).width;
+      if (
+        !place(placed, { left: x - width / 2 - 4, top: y - height / 2, width: width + 8, height })
+      )
+        return;
+      ctx.strokeText(text, x, y);
+      ctx.fillText(text, x, y);
     };
-    drawScene(
-      ctx,
-      sceneRef.current,
-      { width, height, camera: view },
-      state,
-      current,
-      orderRef.current,
-    );
-    return running;
+    const zoom = camera.k / fitK;
+    if (zoom < 6) {
+      ctx.font = `600 14px ${ink.font}`;
+      layout.projects.forEach((project, i) => {
+        const name = projectName(i);
+        if (!name) return;
+        const [x, y] = toScreen(camera, size, project.x, project.y - project.r);
+        write(name, x, Math.max(12, y - 8), 20);
+      });
+    }
+    ctx.font = `500 12px ${ink.font}`;
+    let named = 0;
+    for (const i of byCount) {
+      if (named >= 60) break;
+      const [, theme, cx, cy, r] = layout.cells[i];
+      if (theme < 0 || r * camera.k < 26) continue;
+      const [x, y] = toScreen(camera, size, cx, cy);
+      const before = placed.length;
+      write(themeName(theme), x, y, 16);
+      named += placed.length - before;
+    }
+    ctx.font = `400 12px ${ink.font}`;
+    ctx.textAlign = 'left';
+    for (const { index, text } of snippets) {
+      if (index >= layout.count || states[index] === POINT.gone) continue;
+      const [x, y] = toScreen(camera, size, layout.xy[index * 2], layout.xy[index * 2 + 1]);
+      const words = text.split(/\s+/).slice(0, 6).join(' ');
+      const width = ctx.measureText(words).width;
+      if (x < 0 || y < 0 || x > size.width || y > size.height) continue;
+      if (!place(placed, { left: x + 8, top: y - 8, width, height: 16 })) continue;
+      ctx.strokeText(words, x + 8, y);
+      ctx.fillText(words, x + 8, y);
+    }
+    if (selected >= 0 && selected < layout.count) {
+      const [x, y] = toScreen(camera, size, layout.xy[selected * 2], layout.xy[selected * 2 + 1]);
+      ctx.beginPath();
+      ctx.arc(x, y, 9, 0, Math.PI * 2);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = css(ink.text);
+      ctx.stroke();
+    }
   }, []);
 
-  const schedule = useCallback(() => {
-    if (frame.current !== 0) return;
-    frame.current = requestAnimationFrame((now) => {
-      frame.current = 0;
-      if (draw(now)) schedule();
+  const draw = useCallback(() => {
+    const state = view.current;
+    state.frame = 0;
+    if (state.flight) {
+      const t = Math.min(1, (performance.now() - state.flight.start) / FLIGHT_MS);
+      state.camera = between(state.flight.from, state.flight.to, state.ease(t));
+      if (t >= 1) state.flight = null;
+      else state.frame = requestAnimationFrame(draw);
+    }
+    if (!state.renderer || !state.colours || state.size.width === 0) return;
+    const zoom = state.camera.k / state.fitK;
+    state.renderer.draw(state.camera, state.size, window.devicePixelRatio || 1, state.colours, {
+      pointSize: Math.min(14, Math.max(1.8, 1.8 * Math.sqrt(zoom))),
+      focus: latest.current.focusTheme,
     });
+    paintText();
+    window.clearTimeout(state.settle);
+    state.settle = window.setTimeout(report, 300);
+    // `report` reads only refs.
+  }, [paintText]);
+
+  const invalidate = useCallback(() => {
+    if (!view.current.frame) view.current.frame = requestAnimationFrame(draw);
   }, [draw]);
 
-  const refit = useCallback(() => {
-    const { width, height } = size.current;
-    if (width === 0) return;
-    fitted.current = fitCamera(sceneRef.current.bounds, width, height);
-    camera.current = fitted.current;
-  }, []);
+  /** What the middle of the view holds, once nothing moves. */
+  function report() {
+    const { camera, size, grid } = view.current;
+    const { layout, states, onSettle } = latest.current;
+    if (!grid || view.current.flight) return;
+    const [left, top] = toMap(camera, size, 0, 0);
+    const [right, bottom] = toMap(camera, size, size.width, size.height);
+    const inView: number[] = [];
+    let many = false;
+    eachIn(grid, [left, top, right, bottom], (p) => {
+      if (many || states[p] !== POINT.shown) return;
+      const x = layout.xy[p * 2];
+      const y = layout.xy[p * 2 + 1];
+      if (x < left || x > right || y < top || y > bottom) return;
+      inView.push(p);
+      many = inView.length > READABLE_POINTS;
+    });
+    const distance = (p: number) =>
+      (layout.xy[p * 2] - camera.x) ** 2 + (layout.xy[p * 2 + 1] - camera.y) ** 2;
+    const near = many ? [] : inView.sort((a, b) => distance(a) - distance(b)).slice(0, NEAR_MAX);
+    onSettle(cellAt(layout, camera.x, camera.y), near);
+  }
 
-  /** The palette is read again whenever the theme's class changes on the root, never per frame. */
-  useEffect(() => {
-    const read = () => {
-      if (hostRef.current) {
-        palette.current = readPalette(hostRef.current);
-        schedule();
+  const fly = useCallback(
+    (to: Camera) => {
+      const state = view.current;
+      if (latest.current.reducedMotion) {
+        state.flight = null;
+        state.camera = to;
+      } else {
+        state.flight = { from: state.camera, to, start: performance.now() };
       }
-    };
-    read();
-    const watcher = new MutationObserver(read);
-    watcher.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
-    return () => watcher.disconnect();
-  }, [schedule]);
-
-  useEffect(() => {
-    const host = hostRef.current;
-    const canvas = canvasRef.current;
-    if (host == null || canvas == null) return undefined;
-    const measure = () => {
-      const width = host.clientWidth;
-      const height = host.clientHeight;
-      const ratio = window.devicePixelRatio || 1;
-      const first = size.current.width === 0;
-      size.current = { width, height, ratio };
-      canvas.width = Math.max(1, Math.round(width * ratio));
-      canvas.height = Math.max(1, Math.round(height * ratio));
-      if (first || !moved.current) refit();
-      schedule();
-    };
-    measure();
-    const watcher = new ResizeObserver(measure);
-    watcher.observe(host);
-    return () => {
-      watcher.disconnect();
-      cancelAnimationFrame(frame.current);
-      frame.current = 0;
-    };
-  }, [refit, schedule]);
-
-  /** Another scene: fitted again, the keyboard back on the heaviest node (or the one open), and the change drawn as a zoom unless motion is reduced. */
-  useEffect(() => {
-    sceneRef.current = scene;
-    orderRef.current = order;
-    moved.current = false;
-    hover.current = null;
-    setTip(null);
-    focus.current = null;
-    refit();
-    changedAt.current = performance.now();
-    if (direction != null && !reduced.current) {
-      animation.current = {
-        start: performance.now(),
-        scaleFrom: direction === 'in' ? 0.72 : 1.35,
-      };
-    } else {
-      animation.current = null;
-    }
-    schedule();
-    // The scene is the whole input: the other values are read at the time it changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sceneKey, scene]);
-
-  useEffect(() => {
-    selectedRef.current = selectedKey;
-    schedule();
-  }, [selectedKey, schedule]);
-
-  /** A search result: that node to the middle, the keyboard on it. */
-  useEffect(() => {
-    if (reveal == null) return;
-    const node = sceneRef.current.nodes.find((one) => one.key === reveal.key);
-    const { width, height } = size.current;
-    if (node == null || width === 0) return;
-    focus.current = node.key;
-    camera.current = centreCamera(camera.current, node.x, node.y, width, height);
-    moved.current = true;
-    setSpoken(`${node.label}. ${node.detail}`);
-    schedule();
-    // `nonce` is what says a result was picked, again.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reveal?.nonce]);
-
-  const zoomAround = useCallback(
-    (px: number, py: number, factor: number) => {
-      const base = fitted.current.k;
-      camera.current = zoomCamera(camera.current, px, py, factor, base * ZOOM_OUT, base * ZOOM_IN);
-      moved.current = true;
-      schedule();
+      invalidate();
     },
-    [schedule],
+    [invalidate],
   );
 
-  /** Past the zoom that means "go in" (or out) the level changes, once, and the wheel then rests while it does. */
-  const crossesLevel = useCallback((px: number, py: number): boolean => {
-    if (performance.now() - changedAt.current < SETTLE_MS) return false;
-    const ratio = camera.current.k / fitted.current.k;
-    if (ratio >= ENTER_AT) {
-      const node = hitTest(sceneRef.current, camera.current, px, py);
-      if (node != null && node.kind !== 'memory' && node.kind !== 'centre') {
-        callbacks.current.onOpen(node);
-        return true;
-      }
-    } else if (ratio <= LEAVE_AT && callbacks.current.onUp != null) {
-      callbacks.current.onUp();
-      return true;
+  const zoomBy = useCallback(
+    (factor: number, sx?: number, sy?: number) => {
+      const state = view.current;
+      state.flight = null;
+      state.camera = zoomAt(
+        state.camera,
+        state.size,
+        sx ?? state.size.width / 2,
+        sy ?? state.size.height / 2,
+        factor,
+        limits(),
+      );
+      invalidate();
+    },
+    [invalidate],
+  );
+
+  const flyToCircle = useCallback(
+    (x: number, y: number, r: number) => fly(frame(circleBox(x, y, r), view.current.size, 1.15)),
+    [fly],
+  );
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      fit: () => fly(fitAll(latest.current.layout, view.current.size)),
+      zoom: (factor) => zoomBy(factor),
+      flyToCircle,
+      flyToPoint: (index) => {
+        const { layout } = latest.current;
+        fly({
+          x: layout.xy[index * 2],
+          y: layout.xy[index * 2 + 1],
+          k: Math.max(view.current.camera.k, view.current.fitK * 40),
+        });
+      },
+    }),
+    [fly, flyToCircle, zoomBy],
+  );
+
+  /** The card, the colours and the size: made once, read again when the theme or the box changes. */
+  useEffect(() => {
+    const element = host.current;
+    const canvas = glCanvas.current;
+    const text = textCanvas.current;
+    if (!element || !canvas || !text) return;
+    const state = view.current;
+    state.renderer = createRenderer(canvas);
+    if (!state.renderer) {
+      latest.current.onUnsupported();
+      return;
     }
-    return false;
-  }, []);
+    const readTheme = () => {
+      const style = getComputedStyle(element);
+      state.colours = {
+        series: Array.from({ length: 8 }, (_, i) => rgb(style, `--series-${i + 1}`)),
+        grey: rgb(style, '--text-tertiary'),
+        line: rgb(style, '--text-tertiary'),
+      };
+      state.ink = {
+        text: style.getPropertyValue('--text-primary').trim(),
+        halo: style.getPropertyValue('--surface-secondary').trim(),
+        font: style.fontFamily,
+      };
+      state.ease = bezierEasing(style.getPropertyValue('--motion-ease-standard').trim());
+      invalidate();
+    };
+    const resize = () => {
+      const { width, height } = element.getBoundingClientRect();
+      const ratio = window.devicePixelRatio || 1;
+      const first = state.size.width === 0;
+      state.size = { width, height };
+      for (const one of [canvas, text]) {
+        one.width = Math.round(width * ratio);
+        one.height = Math.round(height * ratio);
+      }
+      const whole = fitAll(latest.current.layout, state.size);
+      state.fitK = whole.k;
+      if (first) state.camera = whole;
+      invalidate();
+    };
+    const wheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const box = element.getBoundingClientRect();
+      zoomBy(Math.exp(-event.deltaY * 0.0015), event.clientX - box.left, event.clientY - box.top);
+    };
+    readTheme();
+    const watcher = new MutationObserver(readTheme);
+    watcher.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    const observer = new ResizeObserver(resize);
+    observer.observe(element);
+    element.addEventListener('wheel', wheel, { passive: false });
+    resize();
+    return () => {
+      watcher.disconnect();
+      observer.disconnect();
+      element.removeEventListener('wheel', wheel);
+      cancelAnimationFrame(state.frame);
+      window.clearTimeout(state.settle);
+      state.frame = 0;
+      state.renderer?.dispose();
+      state.renderer = null;
+    };
+  }, [invalidate, zoomBy]);
+
+  const { layout, states, selected, neighbours, focusTheme, snippets } = props;
 
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (canvas == null) return undefined;
-    const onWheel = (event: WheelEvent) => {
-      event.preventDefault();
-      if (performance.now() - changedAt.current < SETTLE_MS) return;
-      const rect = canvas.getBoundingClientRect();
-      const px = event.clientX - rect.left;
-      const py = event.clientY - rect.top;
-      const lines = event.deltaMode === 1 ? 16 : 1;
-      const speed = event.ctrlKey ? 0.01 : 0.0016;
-      zoomAround(px, py, Math.exp(-event.deltaY * lines * speed));
-      crossesLevel(px, py);
+    const state = view.current;
+    state.renderer?.load(layout);
+    state.grid = buildGrid(layout);
+    state.byCount = layout.cells
+      .map((_, i) => i)
+      .sort((a, b) => layout.cells[b][5] - layout.cells[a][5]);
+    state.fitK = fitAll(layout, state.size).k;
+    invalidate();
+  }, [layout, invalidate]);
+
+  useEffect(() => {
+    view.current.renderer?.states(states);
+    invalidate();
+  }, [layout, states, invalidate]);
+
+  /** Lines, under the points: from the open point to its closest, else the links of the theme in focus. */
+  useEffect(() => {
+    const values: number[] = [];
+    if (selected >= 0 && selected < layout.count) {
+      for (const other of neighbours) {
+        if (other >= layout.count) continue;
+        values.push(layout.xy[selected * 2], layout.xy[selected * 2 + 1]);
+        values.push(layout.xy[other * 2], layout.xy[other * 2 + 1]);
+      }
+    } else if (focusTheme >= 0) {
+      /** Each theme's heart: its biggest disc. */
+      const heart = new Map<number, number>();
+      layout.cells.forEach(([, theme, , , , count], i) => {
+        if (theme >= 0 && count > (layout.cells[heart.get(theme) ?? -1]?.[5] ?? 0))
+          heart.set(theme, i);
+      });
+      for (const [a, b] of layout.links) {
+        if (a !== focusTheme && b !== focusTheme) continue;
+        const from = layout.cells[heart.get(a) ?? -1];
+        const to = layout.cells[heart.get(b) ?? -1];
+        if (from && to) values.push(from[2], from[3], to[2], to[3]);
+      }
+    }
+    view.current.renderer?.segments(values);
+    invalidate();
+  }, [layout, selected, neighbours, focusTheme, invalidate]);
+
+  useEffect(() => invalidate(), [snippets, invalidate]);
+
+  /** A tap or Enter at a place of the view: into a theme or project while they are small on screen, else the point under it. */
+  const open = (sx: number, sy: number) => {
+    const { camera, size, fitK, grid } = view.current;
+    if (!grid) return;
+    const [x, y] = toMap(camera, size, sx, sy);
+    const point = nearest(layout, grid, x, y, 16 / camera.k, (p) => states[p] === POINT.shown);
+    const cell = cellAt(layout, x, y);
+    const short = Math.min(size.width, size.height);
+    const zoomed = camera.k / fitK > 3;
+    if (point >= 0 && zoomed) {
+      latest.current.onSelect(point);
+      return;
+    }
+    const project = projectAt(layout, x, y);
+    if (project >= 0 && layout.projects[project].r * camera.k < short * 0.35) {
+      const { x: px, y: py, r } = layout.projects[project];
+      latest.current.onFocusTheme(-1);
+      flyToCircle(px, py, r);
+    } else if (cell >= 0 && layout.cells[cell][4] * camera.k < short * 0.35) {
+      const [, theme, cx, cy, r] = layout.cells[cell];
+      latest.current.onFocusTheme(theme);
+      flyToCircle(cx, cy, r);
+    } else if (point >= 0) {
+      latest.current.onSelect(point);
+    }
+  };
+
+  const at = (event: PointerEvent) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    return { x: event.clientX - box.left, y: event.clientY - box.top };
+  };
+
+  const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    const state = view.current;
+    state.flight = null;
+    const point = at(event);
+    state.pointers.set(event.pointerId, point);
+    state.press =
+      state.pointers.size === 1 ? { ...point, at: event.timeStamp, moved: false } : null;
+  };
+
+  const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    const state = view.current;
+    const before = state.pointers.get(event.pointerId);
+    if (!before) return;
+    const now = at(event);
+    const others = [...state.pointers].filter(([id]) => id !== event.pointerId);
+    state.pointers.set(event.pointerId, now);
+    if (state.press && Math.hypot(now.x - state.press.x, now.y - state.press.y) > 8) {
+      state.press.moved = true;
+    }
+    let dx = now.x - before.x;
+    let dy = now.y - before.y;
+    if (others.length > 0) {
+      const [, other] = others[0];
+      const was = Math.hypot(before.x - other.x, before.y - other.y);
+      const is = Math.hypot(now.x - other.x, now.y - other.y);
+      if (was > 0) zoomBy(is / was, (now.x + other.x) / 2, (now.y + other.y) / 2);
+      // Two fingers move the map by the movement of their middle.
+      dx /= 2;
+      dy /= 2;
+    }
+    state.camera = {
+      ...state.camera,
+      x: state.camera.x - dx / state.camera.k,
+      y: state.camera.y - dy / state.camera.k,
     };
-    canvas.addEventListener('wheel', onWheel, { passive: false });
-    return () => canvas.removeEventListener('wheel', onWheel);
-  }, [zoomAround, crossesLevel]);
-
-  const local = (event: { clientX: number; clientY: number }) => {
-    const rect = canvasRef.current?.getBoundingClientRect();
-    return { x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0) };
+    invalidate();
   };
 
-  const onPointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
-    const at = local(event);
-    pointers.current.set(event.pointerId, at);
-    canvasRef.current?.setPointerCapture(event.pointerId);
-    drag.current = { x: at.x, y: at.y, travelled: 0 };
-  };
-
-  const onPointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
-    const at = local(event);
-    const known = pointers.current.get(event.pointerId);
-    if (known == null) {
-      const node = hitTest(sceneRef.current, camera.current, at.x, at.y);
-      const key = node?.key ?? null;
-      if (key !== hover.current) {
-        hover.current = key;
-        setTip(node ? { node, x: at.x, y: at.y } : null);
-        if (canvasRef.current) canvasRef.current.style.cursor = node ? 'pointer' : 'grab';
-        schedule();
-      }
-      return;
-    }
-    if (pointers.current.size >= 2) {
-      const [first, second] = [...pointers.current.values()];
-      const before = Math.hypot(first.x - second.x, first.y - second.y);
-      const midBefore = { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 };
-      pointers.current.set(event.pointerId, at);
-      const [a, b] = [...pointers.current.values()];
-      const after = Math.hypot(a.x - b.x, a.y - b.y);
-      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-      if (before > 0 && after > 0) {
-        zoomAround(mid.x, mid.y, after / before);
-      }
-      camera.current = {
-        ...camera.current,
-        x: camera.current.x + mid.x - midBefore.x,
-        y: camera.current.y + mid.y - midBefore.y,
-      };
-      if (drag.current) drag.current.travelled = DRAG_SLOP + 1;
-      schedule();
-      return;
-    }
-    const start = drag.current;
-    if (start == null) return;
-    const dx = at.x - known.x;
-    const dy = at.y - known.y;
-    start.travelled += Math.abs(dx) + Math.abs(dy);
-    pointers.current.set(event.pointerId, at);
-    if (start.travelled > DRAG_SLOP) {
-      camera.current = { ...camera.current, x: camera.current.x + dx, y: camera.current.y + dy };
-      moved.current = true;
-      if (hover.current != null) {
-        hover.current = null;
-        setTip(null);
-      }
-      schedule();
+  const onPointerUp = (event: PointerEvent<HTMLDivElement>) => {
+    const state = view.current;
+    if (!state.pointers.delete(event.pointerId)) return;
+    const press = state.press;
+    state.press = null;
+    if (event.type === 'pointerup' && press && !press.moved && event.timeStamp - press.at < 600) {
+      open(press.x, press.y);
     }
   };
 
-  const onPointerUp = (event: React.PointerEvent<HTMLCanvasElement>) => {
-    const at = local(event);
-    const start = drag.current;
-    const wasOne = pointers.current.size === 1;
-    pointers.current.delete(event.pointerId);
-    if (pointers.current.size === 0) drag.current = null;
-    if (start != null && wasOne && start.travelled <= DRAG_SLOP && event.type === 'pointerup') {
-      const node = hitTest(sceneRef.current, camera.current, at.x, at.y);
-      if (node != null) {
-        focus.current = node.key;
-        callbacks.current.onOpen(node);
-        schedule();
-      }
-    }
-  };
-
-  const onPointerLeave = () => {
-    if (hover.current != null && pointers.current.size === 0) {
-      hover.current = null;
-      setTip(null);
-      schedule();
-    }
-  };
-
-  const keepInView = (node: SceneNode) => {
-    const { width, height } = size.current;
-    const sx = camera.current.x + node.x * camera.current.k;
-    const sy = camera.current.y + node.y * camera.current.k;
-    const margin = 48;
-    if (sx < margin || sx > width - margin || sy < margin || sy > height - margin) {
-      camera.current = centreCamera(camera.current, node.x, node.y, width, height);
-      moved.current = true;
-    }
-  };
-
-  const moveFocus = (node: SceneNode | null) => {
-    if (node == null) return;
-    focus.current = node.key;
-    keepInView(node);
-    setSpoken(node.detail ? `${node.label}. ${node.detail}` : node.label);
-    schedule();
-  };
-
-  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    /** The zoom buttons inside have their own keys. */
-    if (event.target !== event.currentTarget) return;
-    const { nodes } = sceneRef.current;
-    const { width, height } = size.current;
-    const current = nodes.find((node) => node.key === focus.current) ?? null;
-    const arrows: Record<string, [number, number]> = {
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const state = view.current;
+    const pan: Record<string, [number, number]> = {
       ArrowLeft: [-1, 0],
       ArrowRight: [1, 0],
       ArrowUp: [0, -1],
       ArrowDown: [0, 1],
     };
-    if (Object.hasOwn(arrows, event.key)) {
-      event.preventDefault();
-      const [dx, dy] = arrows[event.key];
-      if (event.shiftKey) {
-        camera.current = {
-          ...camera.current,
-          x: camera.current.x - dx * KEY_PAN,
-          y: camera.current.y - dy * KEY_PAN,
-        };
-        moved.current = true;
-        schedule();
-      } else if (current == null) {
-        moveFocus(nodes[orderRef.current[0]] ?? null);
-      } else {
-        moveFocus(neighbour(nodes, current, dx, dy));
-      }
-    } else if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      const target = current ?? nodes[orderRef.current[0]];
-      if (target != null) {
-        focus.current = target.key;
-        callbacks.current.onOpen(target);
-      }
+    if (pan[event.key]) {
+      state.flight = null;
+      state.camera = {
+        ...state.camera,
+        x: state.camera.x + (pan[event.key][0] * 80) / state.camera.k,
+        y: state.camera.y + (pan[event.key][1] * 80) / state.camera.k,
+      };
+      invalidate();
     } else if (event.key === '+' || event.key === '=') {
-      event.preventDefault();
-      zoomAround(width / 2, height / 2, BUTTON_STEP);
-    } else if (event.key === '-' || event.key === '_') {
-      event.preventDefault();
-      zoomAround(width / 2, height / 2, 1 / BUTTON_STEP);
-    } else if (event.key === '0') {
-      event.preventDefault();
-      refit();
-      moved.current = false;
-      schedule();
-    } else if (event.key === 'Backspace' && callbacks.current.onUp != null) {
-      event.preventDefault();
-      callbacks.current.onUp();
+      zoomBy(1.5);
+    } else if (event.key === '-') {
+      zoomBy(1 / 1.5);
+    } else if (event.key === '0' || event.key === 'Backspace') {
+      latest.current.onFocusTheme(-1);
+      fly(fitAll(layout, state.size));
+    } else if (event.key === 'Enter') {
+      open(state.size.width / 2, state.size.height / 2);
+    } else {
+      return;
     }
+    event.preventDefault();
   };
-
-  const onFocus = (event: ReactFocusEvent<HTMLDivElement>) => {
-    if (event.target !== event.currentTarget) return;
-    if (focus.current == null) {
-      const first = sceneRef.current.nodes[orderRef.current[0]];
-      if (first != null) {
-        focus.current = first.key;
-        setSpoken(first.detail ? `${first.label}. ${first.detail}` : first.label);
-      }
-    }
-    schedule();
-  };
-
-  const onBlur = (event: ReactFocusEvent<HTMLDivElement>) => {
-    if (event.target !== event.currentTarget) return;
-    focus.current = null;
-    schedule();
-  };
-
-  const centre = () => ({ x: size.current.width / 2, y: size.current.height / 2 });
 
   return (
     <div
-      ref={hostRef}
+      ref={host}
       role="application"
-      aria-label={label}
-      aria-describedby={helpId}
+      aria-label={props.label}
+      aria-describedby={hintId}
       tabIndex={0}
-      data-testid="memory-map-host"
-      className="focus-visible:ring-text-primary relative h-full min-h-[22rem] w-full overflow-hidden rounded-xl focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset"
+      data-testid="memory-map-canvas"
+      className="focus-visible:ring-text-primary relative h-full w-full cursor-grab touch-none overflow-hidden rounded-xl select-none focus-visible:ring-2 focus-visible:outline-none active:cursor-grabbing"
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerUp}
       onKeyDown={onKeyDown}
-      onFocus={onFocus}
-      onBlur={onBlur}
     >
-      <canvas
-        ref={canvasRef}
-        aria-hidden="true"
-        data-testid="memory-map-canvas"
-        data-level={scene.level}
-        data-nodes={scene.nodes.length}
-        className="absolute inset-0 h-full w-full cursor-grab touch-none"
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={onPointerUp}
-        onPointerLeave={onPointerLeave}
-      />
-      <p id={helpId} className="sr-only">
-        {localize('com_memory_map_keys')}
-      </p>
-      <p role="status" aria-live="polite" className="sr-only" data-testid="memory-map-spoken">
-        {spoken}
-      </p>
-      {tip != null ? (
-        <div
-          aria-hidden="true"
-          data-testid="memory-map-tip"
-          className="border-border-medium bg-surface-primary text-text-primary pointer-events-none absolute z-10 max-w-64 rounded-lg border px-3 py-2 text-xs"
-          style={{
-            left: Math.min(tip.x + 14, Math.max(size.current.width - 260, 8)),
-            top: Math.min(tip.y + 14, Math.max(size.current.height - 80, 8)),
-          }}
-        >
-          <p className="font-semibold break-words">{tip.node.label}</p>
-          {tip.node.detail ? <p className="text-text-secondary mt-0.5">{tip.node.detail}</p> : null}
-        </div>
-      ) : null}
-      <div
-        role="group"
-        aria-label={localize('com_memory_map_zoom')}
-        className="divide-border-medium border-border-medium absolute right-3 bottom-3 flex divide-x overflow-hidden rounded-lg border"
-      >
-        <button
-          type="button"
-          className={controlClass}
-          aria-label={localize('com_memory_map_zoom_in')}
-          data-testid="memory-map-zoom-in"
-          onClick={() => zoomAround(centre().x, centre().y, BUTTON_STEP)}
-        >
-          <Plus className="size-4" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          className={controlClass}
-          aria-label={localize('com_memory_map_zoom_out')}
-          data-testid="memory-map-zoom-out"
-          onClick={() => zoomAround(centre().x, centre().y, 1 / BUTTON_STEP)}
-        >
-          <Minus className="size-4" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          className={controlClass}
-          data-testid="memory-map-fit"
-          onClick={() => {
-            refit();
-            moved.current = false;
-            schedule();
-          }}
-        >
-          <Maximize2 className="size-4" aria-hidden="true" />
-          {localize('com_memory_map_fit')}
-        </button>
-      </div>
+      <span id={hintId} className="sr-only">
+        {props.keysHint}
+      </span>
+      <canvas ref={glCanvas} className="absolute inset-0 h-full w-full" aria-hidden="true" />
+      <canvas ref={textCanvas} className="absolute inset-0 h-full w-full" aria-hidden="true" />
     </div>
   );
-}
+});
+
+export default MapCanvas;

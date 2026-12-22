@@ -81,12 +81,9 @@ async function snippet(target, id, signal) {
   return { id: card.id, text: text(card.text, SNIPPET_CHARS), type: card.type, at: card.at };
 }
 
-/**
- * The memory at `index` of the download `version` and the memories closest to it: `{ memory, neighbours }`, each neighbour with its own
- * index so that it can be opened in turn. A memory removed since the layout was made is left out.
- */
-async function readPoint(user, version, index) {
-  const response = await gate(`/points/${index}?v=${encodeURIComponent(version)}`, user);
+/** A JSON answer of the gate's map routes. */
+async function ask(path, user) {
+  const response = await gate(path, user);
   if (response.status === 409) {
     throw new MemoryLayoutError(409, 'MEMORY_MAP_STALE');
   }
@@ -96,7 +93,15 @@ async function readPoint(user, version, index) {
   if (!response.ok) {
     throw new MemoryUnavailableError(`memory gate answered ${response.status}`, response.status);
   }
-  const point = await response.json();
+  return response.json();
+}
+
+/**
+ * The memory at `index` of the download `version` and the memories closest to it: `{ memory, neighbours }`, each neighbour with its own
+ * index so that it can be opened in turn. A memory removed since the layout was made is left out.
+ */
+async function readPoint(user, version, index) {
+  const point = await ask(`/points/${index}?v=${encodeURIComponent(version)}`, user);
   const target = memoryTarget(user, 'mine');
   if (target == null) {
     throw new MemoryUnavailableError('no memory is configured');
@@ -114,4 +119,26 @@ async function readPoint(user, version, index) {
   return { memory, neighbours: near.filter(Boolean) };
 }
 
-module.exports = { MemoryLayoutError, readLayout, readPoint };
+/** The first words of the memories at `indices` of the download `version`, for the labels of the closest zoom. */
+async function readSnippets(user, version, indices) {
+  const found = await ask(`/points?v=${encodeURIComponent(version)}&i=${indices.join(',')}`, user);
+  const target = memoryTarget(user, 'mine');
+  if (target == null) {
+    throw new MemoryUnavailableError('no memory is configured');
+  }
+  const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  const points = await Promise.all(
+    found.points.map(async (one) => {
+      const item = await snippet(target, one.id, signal);
+      return item && { ...item, index: one.index };
+    }),
+  );
+  return { points: points.filter(Boolean) };
+}
+
+/** Where the memories of `ids` are on the map: `{ version, points: [{ id, index }] }`; one the layout does not hold is left out. */
+async function locatePoints(user, ids) {
+  return ask(`/locate?id=${ids.map(encodeURIComponent).join(',')}`, user);
+}
+
+module.exports = { MemoryLayoutError, readLayout, readPoint, readSnippets, locatePoints };

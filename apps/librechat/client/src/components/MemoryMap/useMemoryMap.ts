@@ -1,18 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { apiBaseUrl, request } from 'librechat-data-provider';
-import { windowStart } from '../MemoryBrowser/useMemoryBrowser';
-import type { MemoryWindow } from '../MemoryBrowser/types';
-import type {
-  EntityMemoriesAnswer,
-  MemoryDetail,
-  SearchAnswer,
-  ThemeEntitiesAnswer,
-  ThemesAnswer,
-} from './types';
+import { decodeLayout } from './payload';
+import type { Layout } from './payload';
+import type { MemoryDetail, PointAnswer, SearchAnswer, SnippetsAnswer } from './types';
 
 /** Own cache key: the list's invalidation (a removal, a cleanup) reaches the map too, since both start with `memory-browser`. */
 const MAP_KEY = ['memory-browser', 'map'] as const;
-const ROOT = `${apiBaseUrl()}/api/memory-browser/map`;
+export const MAP_ROOT = `${apiBaseUrl()}/api/memory-browser/map`;
 
 /** The reads fail like the list's: a server that failed may answer next time, a 400 or a 404 will not. */
 const retry = (count: number, error: unknown) => {
@@ -20,44 +14,47 @@ const retry = (count: number, error: unknown) => {
   return count < 1 && (status === undefined || status >= 500);
 };
 
-/** The window as the `from` day the server cuts by (`to` is today, so it is never sent); `all` is none. */
-function windowQuery(range: MemoryWindow): string {
-  const from = windowStart(range, new Date());
-  return from ? `?from=${from}` : '';
-}
-
-export function useMapThemes(enabled = true) {
-  return useQuery<ThemesAnswer>({
-    queryKey: [...MAP_KEY, 'themes'],
-    queryFn: () => request.get<ThemesAnswer>(`${ROOT}/themes`),
-    enabled,
-    staleTime: 60_000,
+/** The whole map: one download, which the browser keeps and revalidates by its version. */
+export function useMapLayout() {
+  return useQuery<{ layout: Layout; version: string }>({
+    queryKey: [...MAP_KEY, 'layout'],
+    queryFn: async () => {
+      const response = await request.getResponse<ArrayBuffer>(`${MAP_ROOT}/layout`, {
+        responseType: 'arraybuffer',
+      });
+      return {
+        layout: decodeLayout(response.data),
+        version: String(response.headers.etag ?? '').replaceAll('"', ''),
+      };
+    },
+    staleTime: 5 * 60_000,
+    structuralSharing: false,
     retry,
   });
 }
 
-export function useThemeEntities(themeId: string | null, range: MemoryWindow) {
-  return useQuery<ThemeEntitiesAnswer>({
-    queryKey: [...MAP_KEY, 'entities', themeId, range],
-    queryFn: () =>
-      request.get<ThemeEntitiesAnswer>(
-        `${ROOT}/themes/${encodeURIComponent(themeId ?? '')}/entities${windowQuery(range)}`,
-      ),
-    enabled: themeId != null,
-    staleTime: 60_000,
+/** The memory of a point of the layout `version`, with the memories closest to it. */
+export function useMapPoint(version: string, index: number | null) {
+  return useQuery<PointAnswer>({
+    queryKey: [...MAP_KEY, 'point', version, index],
+    queryFn: () => request.get<PointAnswer>(`${MAP_ROOT}/layout/points/${index}?v=${version}`),
+    enabled: index != null && version !== '',
+    staleTime: 30_000,
     retry,
   });
 }
 
-export function useEntityMemories(entityId: string | null, range: MemoryWindow) {
-  return useQuery<EntityMemoriesAnswer>({
-    queryKey: [...MAP_KEY, 'memories', entityId, range],
+/** The first words of a few points, for the labels of the closest zoom. */
+export function useMapSnippets(version: string, indices: number[]) {
+  return useQuery<SnippetsAnswer>({
+    queryKey: [...MAP_KEY, 'snippets', version, indices.join(',')],
     queryFn: () =>
-      request.get<EntityMemoriesAnswer>(
-        `${ROOT}/entities/${encodeURIComponent(entityId ?? '')}/memories${windowQuery(range)}`,
+      request.get<SnippetsAnswer>(
+        `${MAP_ROOT}/layout/snippets?v=${version}&i=${indices.join(',')}`,
       ),
-    enabled: entityId != null,
-    staleTime: 60_000,
+    enabled: indices.length > 0 && version !== '',
+    staleTime: 5 * 60_000,
+    keepPreviousData: true,
     retry,
   });
 }
@@ -65,7 +62,8 @@ export function useEntityMemories(entityId: string | null, range: MemoryWindow) 
 export function useMapMemory(id: string | null) {
   return useQuery<MemoryDetail>({
     queryKey: [...MAP_KEY, 'memory', id],
-    queryFn: () => request.get<MemoryDetail>(`${ROOT}/memories/${encodeURIComponent(id ?? '')}`),
+    queryFn: () =>
+      request.get<MemoryDetail>(`${MAP_ROOT}/memories/${encodeURIComponent(id ?? '')}`),
     enabled: id != null,
     staleTime: 30_000,
     retry,
@@ -78,7 +76,7 @@ export const MIN_SEARCH_CHARS = 2;
 export function useMapSearch(q: string) {
   return useQuery<SearchAnswer>({
     queryKey: [...MAP_KEY, 'search', q],
-    queryFn: () => request.get<SearchAnswer>(`${ROOT}/search?q=${encodeURIComponent(q)}`),
+    queryFn: () => request.get<SearchAnswer>(`${MAP_ROOT}/search?q=${encodeURIComponent(q)}`),
     enabled: q.length >= MIN_SEARCH_CHARS,
     staleTime: 30_000,
     keepPreviousData: true,
