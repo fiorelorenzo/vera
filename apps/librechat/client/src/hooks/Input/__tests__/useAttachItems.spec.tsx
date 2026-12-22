@@ -93,7 +93,7 @@ function accessContext(canUseFileSearch?: boolean): TAuthContext {
       name: 'Reader',
       avatar: '',
       role: 'reader',
-      provider: 'local',
+      provider: 'openid',
       createdAt: '2026-10-18T00:00:00Z',
       updatedAt: '2026-10-18T00:00:00Z',
     },
@@ -604,6 +604,17 @@ describe('useAttachItems', () => {
   });
 
   describe('SharePoint', () => {
+    it('is not offered to an account with its own password, which has no Entra sign-in', () => {
+      const local = accessContext(true);
+      expect(
+        renderEntries({
+          isUnifiedMode: true,
+          sharePointEnabled: true,
+          authContext: { ...local, user: local.user && { ...local.user, provider: 'local' } },
+        }),
+      ).toEqual(['local:unified']);
+    });
+
     it('mirrors every local destination when it is enabled', () => {
       expect(renderEntries({ ...allCapabilities, sharePointEnabled: true })).toEqual([
         'local:image',

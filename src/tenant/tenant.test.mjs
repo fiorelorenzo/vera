@@ -637,6 +637,15 @@ test("auth.kind oidc loads for each provider, with the fields of that provider",
   assert.equal(loadOidc(oidcExample({ provider: "generic", issuer: "https://idp.example.com/realms/acme" })).auth.issuer, "https://idp.example.com/realms/acme");
 });
 
+test("documents.sharepoint loads on an entra sign-in alone, and only for a sharepoint.com address", () => {
+  const entra = { provider: "entra", tenantId: "11111111-2222-3333-4444-555555555555" };
+  const load = (auth, url = "https://acme.sharepoint.com") => loadOidc({ ...oidcExample(auth), documents: { sharepoint: { url } } });
+  assert.equal(load(entra).documents.sharepoint.url, "https://acme.sharepoint.com");
+  assert.throws(() => load({}), /documents\.sharepoint: .*needs company sign-in with Microsoft Entra ID/);
+  assert.throws(() => loadOidc({ ...oidcExample(), auth: { kind: "email-only" }, documents: { sharepoint: { url: "https://acme.sharepoint.com" } } }), /needs company sign-in with Microsoft Entra ID/);
+  for (const url of ["http://acme.sharepoint.com", "https://acme.sharepoint.com/sites/x", "https://acme.example.com"]) assert.throws(() => load(entra, url), /documents\.sharepoint\.url/);
+});
+
 test("auth.joinPolicy defaults to roster, accepts domain, and refuses anything else", () => {
   assert.equal(loadOidc(oidcExample()).auth.joinPolicy, "roster");
   assert.equal(loadOidc(oidcExample({ joinPolicy: "domain" })).auth.joinPolicy, "domain");

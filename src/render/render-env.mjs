@@ -46,6 +46,9 @@ export const DEFAULT_TEMPLATE_PATH = resolve(HERE, "..", "..", "deploy", "compos
 
 const PLACEHOLDERS = /\{\{(\w+)\}\}/g;
 
+// `offline_access` is what makes Entra hand out a refresh token, which token reuse renews with.
+const ENTRA_SCOPE = "openid profile email offline_access";
+
 // Marks a block the template only wants under one condition: a `features` flag being on
 // (e.g. `budgetGuard`) or one of the synthetic flags `blockFlags` below computes from
 // `tenant.models.providers`/`tenant.auth.kind` (e.g. `endpointBedrock`,
@@ -149,6 +152,7 @@ function blockFlags(tenant) {
     oidcEmailClaim: tenant.auth.kind === "oidc" && Boolean(oidcEmailClaim(tenant.auth)),
     authEntra: tenant.auth.kind === "oidc" && tenant.auth.provider === "entra",
     oidcRequiredGroup: tenant.auth.kind === "oidc" && Boolean(tenant.auth.requiredGroup),
+    sharepoint: Boolean(tenant.documents?.sharepoint),
     // The account menu's Help/FAQ entry. A tenant-level value, not a `features`
     // boolean, but the same `{{#if}}` machinery: unset, the block (and its `HELP_AND_FAQ_URL`
     // line) is dropped and the fork's own `https://librechat.ai` default stands, which is
@@ -317,8 +321,9 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     openidIssuer: tenant.auth.kind === "oidc" ? oidcIssuer(tenant.auth) : "",
     openidButtonLabel: tenant.auth.kind === "oidc" ? oidcButtonLabel(tenant) : "",
     openidEmailClaim: tenant.auth.kind === "oidc" ? oidcEmailClaim(tenant.auth) : "",
-    openidScope: tenant.auth.kind === "oidc" && tenant.auth.provider === "entra" ? "openid profile email offline_access" : "openid profile email",
+    openidScope: tenant.auth.kind === "oidc" && tenant.auth.provider === "entra" ? ENTRA_SCOPE : "openid profile email",
     openidRequiredGroup: tenant.auth.kind === "oidc" ? (tenant.auth.requiredGroup ?? "") : "",
+    sharepointUrl: tenant.documents?.sharepoint?.url ?? "",
     anthropicModels: modelIdsOf(anthropicIdentityProvider(tenant)),
     anthropicBaseUrl: (anthropicIdentityProvider(tenant)?.baseURL ?? "").replace(/\/+$/, ""),
     bedrockAwsModels: modelIdsOf(providerOfKind(tenant, "bedrock")),
@@ -614,6 +619,14 @@ export function renderSecrets(tenant, { clientsDir = installClientsDir(), outDir
     }
     return `${CREDENTIAL_ENV_ALIASES[ref] ?? ref}=${value}`;
   });
+
+  // SharePoint's on-behalf-of exchange takes only a token whose audience is this app: the sign-in also asks for the app's own scope. It carries
+  // the client id, so it is written here, over `librechat.env`'s line (compose reads this file second).
+  if (tenant.documents?.sharepoint) {
+    const clientId = lines.find((line) => line.startsWith("OPENID_CLIENT_ID=")).slice("OPENID_CLIENT_ID=".length);
+    lines.push(`OPENID_SCOPE=${ENTRA_SCOPE} api://${clientId}/access_as_user`);
+    refs.push("OPENID_SCOPE");
+  }
 
   if (filesKey !== null) {
     for (const [ref, env] of [[filesKey.accessKeyId, FILES_ACCESS_KEY_ENV], [filesKey.secretAccessKey, FILES_SECRET_KEY_ENV]]) {

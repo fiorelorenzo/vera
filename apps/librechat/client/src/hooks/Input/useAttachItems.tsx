@@ -1,4 +1,4 @@
-import React, { useRef, useMemo, useState, useCallback } from 'react';
+import React, { useRef, useMemo, useState, useContext, useCallback } from 'react';
 import { SharePointIcon } from '@librechat/client';
 import { useRecoilState, useRecoilValue } from 'recoil';
 import {
@@ -40,6 +40,7 @@ import { useFileHandlingNoChatContext } from '~/hooks/Files';
 import { useGetStartupConfig } from '~/data-provider';
 import { getUploadToolAllowances } from '~/utils';
 import { ephemeralAgentByConvoId } from '~/store';
+import { AuthContext } from '~/hooks/AuthContext';
 import useLocalize from '~/hooks/useLocalize';
 
 type FileUploadType =
@@ -160,7 +161,11 @@ export default function useAttachItems({
   const ephemeralAgent = useRecoilValue(ephemeralAgentByConvoId(conversationId));
   const { agentsConfig } = useGetAgentsConfig();
   const { data: startupConfig } = useGetStartupConfig();
-  const sharePointEnabled = startupConfig?.sharePointFilePickerEnabled;
+  /* The picker acts with the person's own identity provider sign-in, which a password account
+     (a guest, the installation's sync account) does not have. */
+  const user = useContext(AuthContext)?.user;
+  const sharePointEnabled =
+    startupConfig?.sharePointFilePickerEnabled === true && user?.provider === 'openid';
 
   /** TODO: Ephemeral Agent Capabilities
    * Allow defining agent capabilities on a per-endpoint basis

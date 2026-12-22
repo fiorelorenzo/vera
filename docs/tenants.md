@@ -177,6 +177,10 @@ It requires the credentials `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` (the OAuth
 
 **LDAP.** Not offered. A customer would bring a directory the installation can reach, a bind account and a search base (`LDAP_URL`, `LDAP_USER_SEARCH_BASE` and the rest). With those set the head checks every password sign-in against the directory, local accounts included, so the sync account the installation works as could no longer sign in: Vera would first have to give it another way in, or a directory entry of its own. No customer has asked.
 
+### `documents`
+
+Unset by default. `documents.sharepoint.url` (`https://<company>.sharepoint.com`, no path) adds SharePoint and OneDrive files to the attach menu of people who sign in with Microsoft. It needs `auth.provider: entra` and permissions on the app registration: [sign-in.md](sign-in.md), "SharePoint files".
+
 ### `access` and `roles`
 
 ```yaml

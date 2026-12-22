@@ -519,6 +519,11 @@ credentials:
 #     # urlExpirySeconds: 600
 #     # types: { image: local }
 #     # credentials: { accessKeyId: FILES_S3_ACCESS_KEY_ID, secretAccessKey: FILES_S3_SECRET_ACCESS_KEY }
+# Optional. SharePoint and OneDrive files in the attach menu, for a company that signs in with Microsoft Entra ID (`auth.provider: entra`; refused otherwise). The
+# app registration needs permissions of its own first: docs/sign-in.md, "SharePoint files". Unset: off.
+# documents:
+#   sharepoint:
+#     url: https://example.sharepoint.com
 # Optional. The tenant's own roles: one entry per area, with the per-feature
 # capabilities its members hold, the admin-surface capabilities (the second axis,
 # `SystemCapabilities` grants; every admin route in LibreChat requires `access:admin` on
