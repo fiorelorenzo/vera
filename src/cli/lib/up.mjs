@@ -110,9 +110,12 @@ const HEAD_SERVICE = "api";
  * Whether `up -d` would make the head's container again, asked of compose itself: its dry run prints the line a real `up` would. The hashes cannot be compared by hand,
  * since `config --hash` never equals the container's label for a service with an `env_file` (measured on Compose 5.1.4), and a hash says nothing about a new image.
  */
-function headWouldBeRecreated(base, spawn) {
+function headWouldBeRecreated(base, spawn, log) {
   const dry = spawn("docker", [...base, "up", "--dry-run", "-d", "--no-deps", HEAD_SERVICE], { encoding: "utf8" });
-  if (dry.status !== 0) return false;
+  if (dry.status !== 0) {
+    log(`warning: docker compose up --dry-run failed (exit ${dry.status}): ${String(dry.stderr ?? "").trim().slice(0, 300)}; bringing the project up without asking whether the head would be recreated`);
+    return false;
+  }
   return new RegExp(`Container ${HEAD_CONTAINER}\\s+Recreate(\\s|$)`, "m").test(`${dry.stdout ?? ""}\n${dry.stderr ?? ""}`);
 }
 
@@ -126,7 +129,7 @@ function headWouldBeRecreated(base, spawn) {
 export async function upServices({ repoRoot, tenantId, compose, outDir }, log = console.log, deps = {}) {
   const { spawn = spawnSync, up = composeUp, restart = restartHead, waitServices = waitForServices } = deps;
   const base = composeProjectArgs(compose, outDir);
-  if (!headWouldBeRecreated(base, spawn)) return { status: up({ compose, outDir, log }).status, recreated: false };
+  if (!headWouldBeRecreated(base, spawn, log)) return { status: up({ compose, outDir, log }).status, recreated: false };
   log("the head's environment changed: the other services first, then the head is replaced");
   const first = up({ compose, outDir, log, except: [HEAD_SERVICE] });
   if (first.status !== 0) return { status: first.status, recreated: false };
