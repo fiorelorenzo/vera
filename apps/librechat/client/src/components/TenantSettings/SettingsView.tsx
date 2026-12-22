@@ -261,14 +261,14 @@ export default function SettingsView() {
   const enabled = startupConfig?.settingsEnabled === true;
   const state = useSettingsState(enabled);
   /**
-   * The team's skills are an area only where the skills service is configured, and the owner's Backup and Updates only where the
-   * service answers them (anyone else gets a 403).
+   * The team's skills are an area only where the skills service is configured, and Backup and Updates only where the service
+   * answers them: Backup to the owner, Updates to a person who holds `settings.write` (anyone else gets a 403).
    */
   const backups = useBackups(state.isSuccess);
   const updates = useUpdates(state.isSuccess);
   /**
-   * The installation's areas are offered to a person who holds `settings.read`, Backup and Updates to the owner alone. `/api/config` says
-   * both, so the rail is complete from its first frame; where it says nothing, the service's own answers decide.
+   * The installation's areas are offered to a person who holds `settings.read`, Backup to the owner and Updates to a person who holds
+   * `settings.write`. `/api/config` says so, so the rail is complete from its first frame; where it says nothing, the service's own answers decide.
    */
   const access = startupConfig?.settingsAccess;
   const refused = state.isError && (errorStatus(state.error) ?? 500) < 500;
@@ -277,7 +277,7 @@ export default function SettingsView() {
     (a) =>
       (a.id !== 'skills' || startupConfig?.teamSkillsEnabled === true) &&
       (a.id !== 'backup' || (access?.owner ?? backups.isSuccess)) &&
-      (a.id !== 'updates' || (access?.owner ?? (updates.isSuccess || updates.data !== undefined))),
+      (a.id !== 'updates' || (access?.write ?? (updates.isSuccess || updates.data !== undefined))),
   );
   const schema = useSettingsSchema(state.isSuccess);
   const tools = useSettingsTools(state.isSuccess);
@@ -312,7 +312,7 @@ export default function SettingsView() {
     if (startupFailed || denied || state.isError) return false;
     if (startupConfig === undefined) return true;
     if (id !== 'backup' && id !== 'updates') return false;
-    if (access?.owner !== undefined) return false;
+    if ((id === 'backup' ? access?.owner : access?.write) !== undefined) return false;
     if (!state.isSuccess) return true;
     const query = id === 'backup' ? backups : updates;
     return !query.isSuccess && !query.isError && query.data === undefined;

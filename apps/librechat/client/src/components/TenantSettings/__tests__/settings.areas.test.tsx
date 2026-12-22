@@ -293,7 +293,7 @@ describe('the rail before the Settings service has answered', () => {
   });
 
   it('is complete from what the startup config says, so no entry arrives later', () => {
-    mockStartup = { ...mockStartup, settingsAccess: { read: true, owner: true } };
+    mockStartup = { ...mockStartup, settingsAccess: { read: true, write: true, owner: true } };
     open('/settings?area=models');
     const names = areaNames();
     expect(names.some((name) => name.startsWith('Models'))).toBe(true);
@@ -306,6 +306,14 @@ describe('the rail before the Settings service has answered', () => {
     mockBackups = { isSuccess: true };
     open('/settings?area=models');
     expect(areaNames().some((name) => name.startsWith('Backup'))).toBe(false);
+  });
+
+  it('lists Updates, not Backup, for an administrator who is not the owner', () => {
+    mockStartup = { ...mockStartup, settingsAccess: { read: true, write: true, owner: false } };
+    open('/settings?area=updates');
+    const names = areaNames();
+    expect(names.some((name) => name.startsWith('Updates'))).toBe(true);
+    expect(names.some((name) => name.startsWith('Backup'))).toBe(false);
   });
 
   it('draws no administration group for a member', () => {
