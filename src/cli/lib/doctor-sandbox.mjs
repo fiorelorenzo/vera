@@ -2,7 +2,7 @@ import { callTool } from "./mcp-probe.mjs";
 import { serverProbeHeaders } from "./probe-headers.mjs";
 
 /** The libraries the sandbox image bakes (`deploy/sandbox/requirements.txt`, by the name each is imported under): a run that cannot import one of them is on the wrong image. */
-export const SANDBOX_LIBRARIES = ["pandas", "numpy", "requests", "openpyxl", "matplotlib", "xlsxwriter", "xlrd", "docx", "PIL", "pypdf", "pdfplumber"];
+export const SANDBOX_LIBRARIES = ["pandas", "numpy", "requests", "openpyxl", "matplotlib", "xlsxwriter", "xlrd", "docx", "PIL", "pypdf", "pdfplumber", "ocrmypdf"];
 const MARKER = "vera-doctor-sandbox-ok";
 const SCRIPT = `import ${SANDBOX_LIBRARIES.join(", ")}; print("${MARKER}")`;
 /** What the run may last on the service's side, and what doctor waits for the whole exchange (a container start, the run and its settling): it waits asynchronously, the event loop is free meanwhile. */
