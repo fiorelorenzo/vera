@@ -59,7 +59,8 @@ export function readFileMetadata(text: string): DriveFile | null {
   const owner = field(text, 'Owners');
   const modified = field(text, 'Modified');
   /** The last one: the answer's own link closes it, and a name with a line break cannot come after. */
-  const url = googleUrl([...text.matchAll(/^\s*View Link: (\S+)\s*$/gm)].at(-1)?.[1]);
+  const links = [...text.matchAll(/^\s*View Link: (\S+)\s*$/gm)];
+  const url = googleUrl(links[links.length - 1]?.[1]);
   return {
     name,
     mimeType,

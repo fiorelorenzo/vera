@@ -140,10 +140,12 @@ describe('what a voice may show', () => {
     const shown = { component: 'vera.ObjectPreview', title: { '@path': '/f/name' } };
     const typed = { component: 'TextField', label: 'Name', value: { '@path': '/f/name' } };
     expect(() => checkPresented(drive('gws-client', shown), voice)).not.toThrow();
-    expect(() => checkPresented(drive('gws-personal', shown), voice)).toThrow(
-      'not a Google server',
-    );
+    expect(() => checkPresented(drive('gws-personal', shown), voice)).toThrow('Drive tools');
     expect(() => checkPresented(drive('gws-client', typed), voice)).toThrow('reads a Drive');
+    const mail = new Set(['search_gmail_messages_mcp_gws-client']);
+    expect(() => checkPresented(drive('gws-client', shown), mail)).toThrow('Drive tools');
+    const picked = { component: 'vera.ObjectPreview', title: 'Row', value: { '@path': '/f/name' } };
+    expect(() => checkPresented(drive('gws-client', picked), voice)).toThrow('reads a Drive');
   });
 
   it('goes back to the model once, then is shown as its text', async () => {

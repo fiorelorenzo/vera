@@ -142,9 +142,14 @@ function refuseReadsOfReferences(presented: PresentedSurface, surface: SurfaceSt
     };
     const reads = (path: string): boolean => under(path, owned, listReads);
     const readsDrive = (path: string): boolean => under(path, drive, listReadsDrive);
-    if (inputOf(component) != null && bindingPaths(component).some(readsDrive)) {
+    /** A preview's `value` is what a choice made of it sends back. */
+    let sent: unknown = inputOf(component) == null ? undefined : component;
+    if (component.component === 'vera.ObjectPreview') {
+      sent = component.value;
+    }
+    if (bindingPaths(sent).some(readsDrive)) {
       throw new PresentError(
-        `The surface was not shown: "${component.id}" is an input that reads a Drive reference. Give it its own data.`,
+        `The surface was not shown: what "${component.id}" sends back reads a Drive reference. Give it its own data.`,
       );
     }
     const event = (component.action as { event?: Record<string, unknown> } | undefined)?.event;
@@ -242,12 +247,14 @@ export function checkPresented(
   for (const ref of read.surface.refs) {
     if (
       ref.kind === 'drive' &&
-      !held.some((name) =>
-        name.endsWith(`${Constants.mcp_delimiter}${normalizeServerName(ref.account ?? '')}`),
-      )
+      !held.some((name) => {
+        const suffix = `${Constants.mcp_delimiter}${normalizeServerName(ref.account ?? '')}`;
+        /** The server's mail tools alone do not open its Drive to the voice. */
+        return name.endsWith(suffix) && name.slice(0, -suffix.length).includes('drive');
+      })
     ) {
       throw new PresentError(
-        `The surface was not shown: a Drive reference names "${ref.account}", which is not a Google server whose tools you hold.`,
+        `The surface was not shown: a Drive reference names "${ref.account}", whose Drive tools you do not hold.`,
       );
     }
   }
