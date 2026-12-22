@@ -1282,6 +1282,20 @@ const CodeDeliverySchema = z
   .strict()
   .prefault({});
 
+// What happens to a bug or an idea a run finds beside its card, per kind. Unset, a high or blocking bug is filed and everything else is asked.
+const findingMode = z.enum(["auto", "ask", "never"]);
+const CodeFindingsSchema = z
+  .object({
+    bug: findingMode.optional(),
+    feature: findingMode.optional(),
+    improvement: findingMode.optional(),
+    debt: findingMode.optional(),
+    perRun: z.number().int().min(0).optional(),
+    perDay: z.number().int().min(0).optional(),
+  })
+  .strict()
+  .prefault({});
+
 // A tracker project Vera Code works: its repositories, the GitHub token the service reads and delivers with, and the proof a handoff needs.
 const CodeProjectSchema = z
   .object({
@@ -1299,6 +1313,7 @@ const CodeProjectSchema = z
     // False for a repository with no CI: a handoff then needs no check of GitHub to have reported.
     ci: z.boolean().default(true),
     delivery: CodeDeliverySchema,
+    findings: CodeFindingsSchema,
     // Who pays for a run's model calls: one provider of `models.providers`, and on a plan optionally one account. Unset, the delegator's own grants decide.
     pays: z.object({ provider: nonEmpty(), account: nonEmpty().optional() }).strict().optional(),
   })

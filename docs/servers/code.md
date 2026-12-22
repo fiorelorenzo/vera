@@ -35,6 +35,7 @@ code:
       proofs: { ui: screenshots } # optional
       ci: true                    # false for a repository with no checks on GitHub
       pays: { provider: claude }  # optional: the provider a run's calls are spent on, on a plan with `account` for one account
+      findings: { feature: ask, improvement: never }   # optional: what happens to what a run finds, per kind
       delivery:                   # optional: these are the defaults, but for the triggers
         merge: auto
         method: merge
@@ -69,7 +70,7 @@ With `archiveDone`, the service counts the workspace's unarchived cards once an 
 
 ## What a run can do
 
-A run holds no tracker token. It has four tools the runner executes (`runner/host-tools.mjs`), each carried to the service under the run's claim:
+A run holds no tracker token. It has five tools the runner executes (`runner/host-tools.mjs`), each carried to the service under the run's claim:
 
 | Tool | What happens |
 | --- | --- |
@@ -77,8 +78,19 @@ A run holds no tracker token. It has four tools the runner executes (`runner/hos
 | `handoff_ready` | the handoff is checked (below); what is missing comes back to the run, and a pass ends the claim and posts the summary |
 | `tracker_read_card` | the run's own card: title, description, state and its last comments |
 | `tracker_link` | a link on the card, once per address |
+| `report_finding` | a bug or idea found beside the card is filed by the project's policy ("What a run finds") |
 
 A project needs `features.escalation`, which pushes the question and expires it. While a question is unanswered the run cannot hand off, and a second question is refused. A run with a question out is stopped and holds no slot (a usage limit included): the card waits, with no lease to lose. When the answer is there, only the runner that has the session is given the card again, with the same session and the answer as its next message; a runner that dies with a question out leaves the card waiting the same way. A runner removed for good gives the session up, and another starts afresh with the question and its answer. A question nobody answers before it expires (`gates.pendingTtlHours`) resumes the run saying so.
+
+## What a run finds
+
+A run reports a bug, a missing feature, an improvement or a debt it met beside its card, and never fixes it there. Each project says per kind what happens, under `code.projects[].findings`: `auto` files a card, `ask` puts the drafted card to the owner as a question, `never` only records it. Unset, a `high` or `blocking` bug is filed and everything else is asked.
+
+- An open card of the team with a near title gets a comment and a relation instead of a second card.
+- A finding is asked about, whatever the policy says, when it belongs to a repository that is not the project's, when it rests only on a note or document in the repository, or past `perRun` (3) or `perDay` (10) cards filed without asking.
+- The new card takes the source card's team, project, milestone and `repo` label, a label named after its kind and one for its area when the team has them, a priority from its severity and, where the team estimates, an estimate. It is related to the source card, which is told in a comment what became of each finding. Nothing is pushed to the phone for a card filed without asking.
+- The question has two answers, file and discard; `title: …` files it under that title. A question nobody answers discards it.
+- With `archiveDone`, a card waits while finished ones are archived to make room.
 
 ## Handoff
 
