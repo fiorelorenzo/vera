@@ -1,0 +1,21 @@
+{
+  "id": "sandbox-long-pdf",
+  "voice": "sandboxed",
+  "text": "[det:long-pdf] docs/manual.pdf has 300 pages: what are the refrigerator's alarm threshold and quarantine period?",
+  "decisions": [],
+  "expect": {
+    "cards": [],
+    "mcpCalls": [
+      {
+        "server": "sandbox",
+        "tool": "workspace_run",
+        "arguments": {
+          "runtime": "python",
+          "code": "import re, subprocess, math, collections\nPDF = \"docs/manual.pdf\"\nTERMS = [\"quarantine period\", \"alarm threshold\"]\ntxt = subprocess.run([\"pdftotext\", \"-layout\", PDF, \"-\"], capture_output=True, text=True).stdout\npages = txt.split(\"\\f\")\nif pages and not pages[-1].strip(): pages.pop()\nlow = [p.lower() for p in pages]\nwords = sorted({w for t in TERMS for w in re.findall(r\"\\w+\", t)})\ndf = {w: sum(1 for p in low if w in p) for w in words}\ndef score(p):\n    toks = collections.Counter(re.findall(r\"\\w+\", p))\n    s = sum(math.log(1 + toks[w]) * math.log(1 + len(low) / df[w]) for w in words if df[w])\n    return s + 2 * sum(1 for t in TERMS if t in p)  # a whole phrase on one page counts extra\ntop = sorted(range(len(low)), key=lambda i: -score(low[i]))[:5]\nprint(len(pages), \"pages;\", sum(1 for p in pages if p.strip()), \"with text\")\nfor i in sorted(top):\n    print(f\"--- page {i + 1} (score {score(low[i]):.1f}) ---\")\n    print(pages[i].strip()[:3000])\n",
+          "timeoutSeconds": 180
+        }
+      }
+    ],
+    "finalTextIncludes": "p. 212"
+  }
+}

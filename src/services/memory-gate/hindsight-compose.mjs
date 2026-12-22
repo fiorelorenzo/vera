@@ -167,6 +167,7 @@ export function extractionTarget(tenant) {
   const ref = tenant.models.routing.memoryAgent;
   const parts = splitModelRef(ref);
   const provider = providerOfRef(tenant, ref);
+  if (ref === undefined) throw new Error("memory: no listed model can extract memories (Hindsight cannot call vertex, and speaks to Anthropic models only on bedrock). Add a model Hindsight can use to models.providers, or turn features.memory off");
   if (!parts || !provider) throw new Error(`memory: models.routing.memoryAgent "${ref}" names no model of a provider this tenant declares, and Hindsight needs one to extract memories with`);
   const fail = (why) => new Error(`memory: Hindsight extracts memories with the memory model (models.routing.memoryAgent: "${ref}"), which is on the ${provider.kind} provider "${provider.id}": ${why}. Choose a memory model on an anthropic, openai, google, openai-compatible, bedrock, or plan (subscription) provider`);
   switch (provider.kind) {

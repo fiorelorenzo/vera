@@ -61,6 +61,24 @@ export function BrowserSessionsProvider({
   );
 }
 
+function SessionCards({ sessions, streaming }: { sessions: BrowserSession[]; streaming: boolean }) {
+  /** With the live browser panel the profile is one line in the chat, and the panel holds the rest. */
+  const live = useContext(BrowserLiveContext);
+  return (
+    <>
+      {sessions.map((session) => (
+        <CardErrorBoundary key={session.server}>
+          {live != null ? (
+            <BrowserSessionLine session={session} />
+          ) : (
+            <BrowserSessionCard session={session} streaming={streaming} />
+          )}
+        </CardErrorBoundary>
+      ))}
+    </>
+  );
+}
+
 /**
  * The cards (or, with the live browser panel, the lines) of every browser session whose anchor call is one of `anchorIds`. A renderer of tool calls (a phase, a
  * group, a lone call) passes the ids of the calls it draws, outside its fold, and gets back the cards anchored in
@@ -69,28 +87,21 @@ export function BrowserSessionsProvider({
  */
 export function BrowserSessionCards({ anchorIds }: { anchorIds: readonly string[] }) {
   const value = useContext(BrowserSessionsContext);
-  /** With the live browser panel the profile is one line in the chat, and the panel holds the rest. */
-  const live = useContext(BrowserLiveContext);
   if (value == null || anchorIds.length === 0) {
     return null;
   }
-  const cards = value.sessions.filter(
+  const sessions = value.sessions.filter(
     (session) => session.anchorId != null && anchorIds.includes(session.anchorId),
   );
-  if (cards.length === 0) {
+  return <SessionCards sessions={sessions} streaming={value.streaming} />;
+}
+
+/** The card of one profile's session in this message, for a surface that embeds it (`vera.BrowserSession`). */
+export function BrowserSessionOfProfile({ profile }: { profile: string }) {
+  const value = useContext(BrowserSessionsContext);
+  if (value == null) {
     return null;
   }
-  return (
-    <>
-      {cards.map((session) => (
-        <CardErrorBoundary key={session.server}>
-          {live != null ? (
-            <BrowserSessionLine session={session} />
-          ) : (
-            <BrowserSessionCard session={session} streaming={value.streaming} />
-          )}
-        </CardErrorBoundary>
-      ))}
-    </>
-  );
+  const sessions = value.sessions.filter((session) => session.server === profile);
+  return <SessionCards sessions={sessions} streaming={value.streaming} />;
 }

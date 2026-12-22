@@ -1,0 +1,81 @@
+/**
+ * Data by reference (docs/decisions.md): a surface says where in its data model a tool result, an artifact, a file or a held call's
+ * arguments go, and the head resolves each for the signed-in person. A reference that person cannot read resolves to nothing. Pure.
+ */
+import { SURFACE_LIMITS } from './catalog';
+import { isObject, pointerSegments, writePointer } from './data';
+
+export type SurfaceRefKind = 'call' | 'artifact' | 'file' | 'heldCall';
+
+const REF_KINDS: readonly SurfaceRefKind[] = ['call', 'artifact', 'file', 'heldCall'];
+
+export interface SurfaceRef {
+  /** The data model pointer the value is written to. */
+  target: string;
+  kind: SurfaceRefKind;
+  /** A tool call id, an artifact slug or a file id. */
+  id: string;
+  /** A pointer into a tool result or a held call's arguments; the whole of it when absent. */
+  path?: string;
+}
+
+export interface SurfaceResolveRequest {
+  conversationId: string;
+  refs: SurfaceRef[];
+}
+
+export interface SurfaceResolveResponse {
+  /** The value of each target that resolved; a target that is not here resolved to nothing. */
+  values: Record<string, unknown>;
+}
+
+function readRef(target: string, value: unknown): SurfaceRef | null {
+  if (!isObject(value) || !pointerSegments(target)?.length) {
+    return null;
+  }
+  const kinds = REF_KINDS.filter((kind) => value[kind] !== undefined);
+  const [kind] = kinds;
+  const id = value[kind];
+  if (kinds.length !== 1 || typeof id !== 'string' || id === '' || id.length > SURFACE_LIMITS.id) {
+    return null;
+  }
+  if (Object.keys(value).some((key) => key !== kind && key !== 'path')) {
+    return null;
+  }
+  const path = value.path;
+  if (path === undefined) {
+    return { target, kind, id };
+  }
+  if (typeof path !== 'string' || pointerSegments(path) == null) {
+    return null;
+  }
+  return kind === 'call' || kind === 'heldCall' ? { target, kind, id, path } : null;
+}
+
+/** The references of a `{"/target": {"call": id, "path": "/x"}}` map, or null when any of them is not one. */
+export function readRefs(value: unknown): SurfaceRef[] | null {
+  if (!isObject(value)) {
+    return null;
+  }
+  const entries = Object.entries(value);
+  if (entries.length > SURFACE_LIMITS.refs) {
+    return null;
+  }
+  const refs = entries.map(([target, ref]) => readRef(target, ref));
+  return refs.every((ref) => ref != null) ? (refs as SurfaceRef[]) : null;
+}
+
+/** The data model with the resolved values written in. */
+export function withResolved(
+  data: unknown,
+  refs: readonly SurfaceRef[],
+  values: Readonly<Record<string, unknown>>,
+): unknown {
+  return refs.reduce(
+    (held, ref) =>
+      Object.prototype.hasOwnProperty.call(values, ref.target)
+        ? writePointer(held, ref.target, values[ref.target])
+        : held,
+    data,
+  );
+}

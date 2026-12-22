@@ -1,8 +1,8 @@
 import type { TranslationKeys } from '~/hooks';
-import { currentValue, pathKey, valueAt } from '../ops';
+import { currentValue } from '../ops';
 import type { Staged } from '../ops';
 import type { Account, AccountsAnswer } from '../accounts/types';
-import type { Path } from '../types';
+import type { ModelJob, Path } from '../types';
 import { SERVICE_IDS, isService } from './kinds';
 import type { Service, ServiceId } from './kinds';
 import { modelGroups, providersOf, splitRef } from './ops';
@@ -21,7 +21,7 @@ type Config = Record<string, any>;
  * The services that hold subscription accounts like a person does (`service:<id>` in an account's holders). `titles` is not one: a
  * title is made inside a person's turn, so that person pays for it.
  */
-export const ACCOUNT_SERVICE_IDS = ['translation', 'skills', 'research'] as const;
+export const ACCOUNT_SERVICE_IDS = ['skills', 'research'] as const;
 export type AccountServiceId = (typeof ACCOUNT_SERVICE_IDS)[number];
 
 /**
@@ -35,7 +35,6 @@ export const holdsAccounts = (id: ServiceId): id is AccountServiceId =>
   (ACCOUNT_SERVICE_IDS as readonly string[]).includes(id);
 
 export const SERVICE_NAME: Record<ServiceId, TranslationKeys> = {
-  translation: 'com_tenant_settings_services_name_translation',
   skills: 'com_tenant_settings_services_name_skills',
   research: 'com_tenant_settings_services_name_research',
   titles: 'com_tenant_settings_services_name_titles',
@@ -44,7 +43,6 @@ export const SERVICE_NAME: Record<ServiceId, TranslationKeys> = {
 };
 
 export const SERVICE_HELP: Record<ServiceId, TranslationKeys> = {
-  translation: 'com_tenant_settings_services_help_translation',
   skills: 'com_tenant_settings_services_help_skills',
   research: 'com_tenant_settings_services_help_research',
   titles: 'com_tenant_settings_services_help_titles',
@@ -52,9 +50,9 @@ export const SERVICE_HELP: Record<ServiceId, TranslationKeys> = {
   cards: 'com_tenant_settings_services_help_cards',
 };
 
-/** A service as a use of a model reads in a list ("Vera, the translation"). */
-export const SERVICE_USE: Record<ServiceId, TranslationKeys> = {
-  translation: 'com_tenant_settings_services_use_translation',
+/** A job beside the voices as a use of a model reads in a list ("Vera, the titles"). */
+export const SERVICE_USE: Record<ServiceId | 'summaries', TranslationKeys> = {
+  summaries: 'com_tenant_settings_services_use_summaries',
   skills: 'com_tenant_settings_services_use_skills',
   research: 'com_tenant_settings_services_use_research',
   titles: 'com_tenant_settings_services_use_titles',
@@ -64,7 +62,6 @@ export const SERVICE_USE: Record<ServiceId, TranslationKeys> = {
 
 /** A holder as a use reads in a name: the services by their names, and the memory role. */
 export const HOLDER_NAME: Record<HolderId, TranslationKeys> = {
-  translation: SERVICE_NAME.translation,
   skills: SERVICE_NAME.skills,
   research: SERVICE_NAME.research,
   memory: 'com_tenant_settings_services_name_memory',
@@ -107,7 +104,7 @@ export function splitHolders(holders: readonly string[]): {
 }
 
 /**
- * A holder as a person reads it: a service by its name, never `service:translation`; anyone else as the email they are. A `service:` string
+ * A holder as a person reads it: a service by its name, never `service:research`; anyone else as the email they are. A `service:` string
  * naming no service this version knows reads as itself, so it stays visible and removable.
  */
 export function holderName(holder: string, nameOf: (id: HolderId) => string): string {
@@ -117,43 +114,34 @@ export function holderName(holder: string, nameOf: (id: HolderId) => string): st
 
 // ---- the model of a service ---------------------------------------------------------------------------------------
 
-export const serviceEntryPath = (id: ServiceId): Path => ['models', 'services', id];
 export const serviceModelPath = (id: ServiceId): Path => ['models', 'services', id, 'model'];
 
-/** The model a service names now, staged edits read over the file; undefined when it has none (the service is off). */
+/** The model the file chooses for a service now, staged edits read over it; undefined when it chooses none. */
 export function serviceModel(config: Config, staged: Staged, id: ServiceId): string | undefined {
-  // A cleared service is staged as its whole entry taken away (an entry without a model is not valid), so that edit wins.
-  if (Object.hasOwn(staged.edits, pathKey(serviceEntryPath(id)))) return undefined;
   const value = currentValue(config, staged, serviceModelPath(id));
   return typeof value === 'string' && value !== '' ? value : undefined;
 }
 
-export type ServiceEdit = { path: Path; value: unknown };
+export const jobOf = (jobs: readonly ModelJob[] | undefined, id: string): ModelJob | undefined =>
+  jobs?.find((job) => job.id === id);
 
 /**
- * The edits that give a service a model (`ref`) or switch it off (`undefined`), to stage in order through the one `onChange`. A model is
- * `models.services.<id>.model`; an entry without one is not valid, so switching off takes the whole entry away (and a model chosen again
- * first drops that pending removal). Each edit is staged against the file, so choosing what the file already holds leaves nothing staged.
+ * What a service runs on while the file chooses no model for it: the title model being chosen, for the cards and quick prompts it writes,
+ * else Vera's default. Undefined when the job's feature is off, or no listed model can do it.
  */
-export function setServiceModel(
+export function defaultModel(
   config: Config,
   staged: Staged,
   id: ServiceId,
-  ref: string | undefined,
-): ServiceEdit[] {
-  const entry = serviceEntryPath(id);
-  const model = serviceModelPath(id);
-  const edits: ServiceEdit[] = [];
-  const removing = Object.hasOwn(staged.edits, pathKey(entry));
-  if (ref === undefined || ref === '') {
-    // Whatever model was staged goes back to the file's, then the entry is removed when the file has one.
-    edits.push({ path: model, value: valueAt(config, model) });
-    if (valueAt(config, entry) !== undefined) edits.push({ path: entry, value: undefined });
-    return edits;
+  jobs: readonly ModelJob[] | undefined,
+): string | undefined {
+  if (id === 'quickPrompts' || id === 'cards') {
+    const titles = serviceModel(config, staged, 'titles');
+    if (titles !== undefined) return titles;
   }
-  if (removing) edits.push({ path: entry, value: valueAt(config, entry) });
-  edits.push({ path: model, value: ref });
-  return edits;
+  const job = jobOf(jobs, id);
+  if (job === undefined || job.inactive !== undefined) return undefined;
+  return job.fallback ?? undefined;
 }
 
 // ---- which models a service may be given --------------------------------------------------------------------------
@@ -184,7 +172,7 @@ export const isCandidate = (
 
 /**
  * Who pays for a service's calls:
- * - `off`: it has no model, so it does not run;
+ * - `off`: it has no model (its feature is off, or no listed model can do it), so it does not run;
  * - `person`: titles, made inside a person's turn, are paid by the person whose chat it is, whatever the model;
  * - `key`: the model's provider's own key;
  * - `accounts`: the plan accounts given to this service (a model on a subscription provider);
@@ -216,11 +204,9 @@ export function payerOf(
   staged: Staged,
   id: ServiceId,
   accounts: AccountsAnswer | undefined,
+  jobs?: readonly ModelJob[],
 ): Payer {
-  // Quick prompts and approval cards with no model of their own are written by the title model, so that model's provider is who pays.
-  const ref =
-    serviceModel(config, staged, id) ??
-    (id === 'quickPrompts' || id === 'cards' ? serviceModel(config, staged, 'titles') : undefined);
+  const ref = serviceModel(config, staged, id) ?? defaultModel(config, staged, id, jobs);
   if (ref === undefined) return { kind: 'off' };
   if (id === 'titles') return { kind: 'person' };
   const parts = splitRef(ref);
@@ -250,8 +236,10 @@ export function payerOf(
 
 export type ServiceRow = {
   id: ServiceId;
-  /** The model it names now, staged edits included. */
+  /** The model the file chooses now, staged edits included. */
   ref: string | undefined;
+  /** What Vera picks while it chooses none; null when no listed model can do the job, undefined when the service listed no jobs. */
+  fallback: string | null | undefined;
   /** The models it may be given. */
   candidates: ModelGroup[];
   payer: Payer;
@@ -262,12 +250,14 @@ export function serviceRows(
   config: Config,
   staged: Staged,
   accounts: AccountsAnswer | undefined,
+  jobs?: readonly ModelJob[],
 ): ServiceRow[] {
   const catalog = modelGroups(providersOf(config));
   return SERVICE_IDS.map((id) => ({
     id,
     ref: serviceModel(config, staged, id),
+    fallback: defaultModel(config, staged, id, jobs) ?? jobOf(jobs, id)?.fallback,
     candidates: serviceCandidates(id, catalog),
-    payer: payerOf(config, staged, id, accounts),
+    payer: payerOf(config, staged, id, accounts, jobs),
   }));
 }

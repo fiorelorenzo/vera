@@ -12,6 +12,7 @@ import type {
   ModelCatalogUse,
   ModelTestRecord,
   CredentialRow,
+  ModelJob,
   Path,
 } from '../types';
 import { windowState } from '../usage/model';
@@ -19,7 +20,7 @@ import { rowState } from './catalogOps';
 import type { RowState } from './catalogOps';
 import { SERVICE_IDS, isKind } from './kinds';
 import type { Service, ServiceId } from './kinds';
-import { payerOf, serviceModel, serviceModelPath } from './services';
+import { defaultModel, jobOf, payerOf, serviceModel, serviceModelPath } from './services';
 import {
   keyChangedSinceTest,
   keyState,
@@ -88,17 +89,25 @@ export type Slot = {
   serviceId?: ServiceId;
   /** What it reads as: a voice by its name, a use by its plain name. */
   label: string;
-  /** The model it names now (staged edits read over it). */
+  /** The model it runs on now (staged edits read over it): the one chosen for it, else Vera's default. */
   ref: string | undefined;
+  /** Whether the file, or an edit waiting to be saved, chooses that model. */
+  chosen: boolean;
 };
 
 export type SlotWords = { chat: string; memory: string; services: Record<ServiceId, string> };
 
 /**
- * Every place a default model is chosen: each voice, the normal turn and memory always, and each internal service that has a model (one
- * with none is off, so there is nothing to read; the services table is where it is turned on).
+ * Every place a default model is chosen: each voice, the normal turn and memory always, and each internal service that runs (one with
+ * nothing to run on has nothing to read; the services table is where it is given a model).
  */
-export function slotsOf(config: Config, staged: Staged, lang: string, words: SlotWords): Slot[] {
+export function slotsOf(
+  config: Config,
+  staged: Staged,
+  lang: string,
+  words: SlotWords,
+  jobs?: readonly ModelJob[],
+): Slot[] {
   const read = (path: Path): string | undefined => {
     const value = currentValue(config, staged, path);
     return typeof value === 'string' && value !== '' ? value : undefined;
@@ -108,17 +117,24 @@ export function slotsOf(config: Config, staged: Staged, lang: string, words: Slo
     const label =
       textOf(currentValue(config, staged, ['voices', index, 'label']), lang) ||
       voiceLabel(voice, lang);
-    return { id: `voice:${String(voice.id)}`, path, kind: 'voice', label, ref: read(path) };
+    const id = `voice:${String(voice.id)}`;
+    const job = jobOf(jobs, id);
+    const picked = read(path);
+    const ref = picked ?? job?.direct ?? job?.fallback ?? undefined;
+    return { id, path, kind: 'voice', label, ref, chosen: picked !== undefined };
   });
   const uses: Array<['chat' | 'memory', Path]> = [
     ['chat', ['models', 'routing', 'chat']],
     ['memory', ['models', 'routing', 'memoryAgent']],
   ];
   for (const [kind, path] of uses) {
-    slots.push({ id: kind, path, kind, label: words[kind], ref: read(path) });
+    const picked = read(path);
+    const ref = picked ?? (kind === 'memory' ? jobOf(jobs, 'memory')?.fallback : null) ?? undefined;
+    slots.push({ id: kind, path, kind, label: words[kind], ref, chosen: picked !== undefined });
   }
   for (const id of SERVICE_IDS) {
-    const ref = serviceModel(config, staged, id);
+    const picked = serviceModel(config, staged, id);
+    const ref = picked ?? defaultModel(config, staged, id, jobs);
     if (ref === undefined) continue;
     slots.push({
       id: `service:${id}`,
@@ -127,6 +143,7 @@ export function slotsOf(config: Config, staged: Staged, lang: string, words: Slo
       serviceId: id,
       label: words.services[id],
       ref,
+      chosen: picked !== undefined,
     });
   }
   return slots;
@@ -260,6 +277,7 @@ export type AttentionInput = {
   modelTests: Record<string, ModelTestRecord> | undefined;
   catalog: ModelCatalog | undefined;
   accounts: AccountsAnswer | undefined;
+  jobs?: readonly ModelJob[];
   /** The thresholds a window is judged against: the installation's alerts. */
   alerts: readonly number[];
   words: {
@@ -423,7 +441,7 @@ export function attentionOf(input: AttentionInput): Attention[] {
   // A service whose model is on a plan and that no account is given to fails closed (translate keeps the text, the learner skips,
   // research answers an error): the same state as an account given to nobody, seen from the other side.
   for (const id of SERVICE_IDS) {
-    const payer = payerOf(input.config, input.staged, id, input.accounts);
+    const payer = payerOf(input.config, input.staged, id, input.accounts, input.jobs);
     if (payer.kind !== 'no_account') continue;
     items.push({
       id: `service:${id}:account`,

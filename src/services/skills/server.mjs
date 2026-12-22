@@ -65,7 +65,7 @@ const log = (event) => process.stdout.write(`${JSON.stringify({ at: new Date().t
 // The learner's model is the `skills` service's (`models.services.skills`), reached wherever that model sits (a key, a plan with the accounts
 // given to this service): no model set, no learner.
 const gateway = modelGatewayFor(tenant);
-const complete = tenant.models.services.skills ? (args) => gateway.complete({ ...args, service: "skills" }) : null;
+const complete = tenant.models.services.skills?.model ? (args) => gateway.complete({ ...args, service: "skills" }) : null;
 
 const mongo = createMongo();
 // The team skills' API, and the identity every chat tool acts as. The tenant file is read again for every request, so a

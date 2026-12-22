@@ -10,20 +10,14 @@ import type { TranslationKeys } from '~/hooks';
 import { cn, formatAgo } from '~/utils';
 import { ChoiceList } from '../Choices';
 import type { Staged } from '../ops';
-import type { ModelCatalog, ModelCatalogUse, Path } from '../types';
+import type { ModelCatalog, ModelCatalogUse, Path, ModelJob } from '../types';
 import { Callout, ENTER } from '../ui';
 import { problemText, useCatalogAction, useRefreshModels } from '../useTenantSettings';
 import { removalEdits, heldByLists, providerModels, readCodeKey, withEnabled } from './catalogOps';
 import type { RowState } from './catalogOps';
 import { Cell, Grid, GridRow } from './Grid';
 import { ModelPicker } from './ModelPicker';
-import {
-  SERVICE_NAME,
-  SERVICE_USE,
-  isCandidate,
-  serviceCandidates,
-  setServiceModel,
-} from './services';
+import { SERVICE_NAME, SERVICE_USE, isCandidate, serviceCandidates } from './services';
 import { modelGroups, providersOf } from './ops';
 import { MODEL_FILTERS, defaultsOf, filterCounts, matchesFilter, modelRows, slotsOf } from './pool';
 import type { ModelFilter, ModelRow, Slot } from './pool';
@@ -66,7 +60,7 @@ const ROUTING_WORDS = {
   memoryAgent: 'com_tenant_settings_models_use_memory',
 } as const satisfies Record<string, TranslationKeys>;
 
-/** What a catalog's list of uses reads as ("Vera, the translation"): the voices by name, the rest by what they are for. */
+/** What a catalog's list of uses reads as ("Vera, the titles"): the voices by name, the rest by what they are for. */
 export function useUseWords(): (uses: ModelCatalogUse[]) => string {
   const t = useLocalize();
   return (uses) =>
@@ -102,6 +96,8 @@ function OfferedPanel({
   const t = useLocalize();
   const groups = modelGroups(providersOf(config));
   const mine = defaultsOf(slots, row.ref);
+  /** A default of Vera's moves to another model by itself, so only a chosen one keeps a model on. */
+  const chosen = mine.filter((slot) => slot.chosen);
   const providers = providersOf(config);
   const stageable = row.providerIndex >= 0;
   const enabledCount = stageable
@@ -109,22 +105,18 @@ function OfferedPanel({
     : 0;
   const held = heldByLists(config, staged, row.providerId, row.id);
   const removable =
-    canWrite && stageable && mine.length === 0 && enabledCount > 1 && (!held || canManage);
+    canWrite && stageable && chosen.length === 0 && enabledCount > 1 && (!held || canManage);
   let why: string | null = null;
   if (!removable) {
-    if (mine.length > 0)
-      why = t('com_tenant_settings_pool_off_used', { names: mine.map((s) => s.label).join(', ') });
+    if (chosen.length > 0)
+      why = t('com_tenant_settings_pool_off_used', {
+        names: chosen.map((s) => s.label).join(', '),
+      });
     else if (enabledCount <= 1) why = t('com_tenant_settings_models_row_last');
     else if (held && !canManage) why = t('com_tenant_settings_models_roles_denied');
   }
   const slotGroupId = useId();
-  /** A service is changed by its own edits (switching it on drops a pending removal); the others are one value at a path. */
-  const stageSlot = (slot: Slot, ref: string) => {
-    if (slot.serviceId === undefined) return onChange(slot.path, ref);
-    for (const edit of setServiceModel(config, staged, slot.serviceId, ref)) {
-      onChange(edit.path, edit.value);
-    }
-  };
+  const stageSlot = (slot: Slot, ref: string) => onChange(slot.path, ref);
   /** Research needs a provider with a web search of its own, so some models cannot be its default. */
   const canTake = (slot: Slot) =>
     slot.serviceId === undefined || isCandidate(slot.serviceId, groups, row.ref);
@@ -145,7 +137,7 @@ function OfferedPanel({
                 key={slot.id}
                 type="button"
                 aria-pressed={on}
-                disabled={!canWrite || on || !canTake(slot)}
+                disabled={!canWrite || (on && slot.chosen) || !canTake(slot)}
                 onClick={() => stageSlot(slot, row.ref)}
                 className={cn(
                   'inline-flex min-h-11 items-center rounded-full border px-3 py-1 text-sm',
@@ -415,6 +407,8 @@ type Props = {
   config: Config;
   staged: Staged;
   catalog: ModelCatalog | undefined;
+  /** The jobs as the service lists them: what runs where the file chooses no model. */
+  jobs?: readonly ModelJob[];
   lang: string;
   canWrite: boolean;
   /** `users.manage`: the grants and role lists a model is named in. */
@@ -433,6 +427,7 @@ export function ModelsTable({
   config,
   staged,
   catalog,
+  jobs,
   lang,
   canWrite,
   canManage,
@@ -447,7 +442,6 @@ export function ModelsTable({
     chat: t('com_tenant_settings_pool_slot_chat'),
     memory: t('com_tenant_settings_pool_slot_memory'),
     services: {
-      translation: t(SERVICE_NAME.translation),
       skills: t(SERVICE_NAME.skills),
       research: t(SERVICE_NAME.research),
       titles: t(SERVICE_NAME.titles),
@@ -455,7 +449,7 @@ export function ModelsTable({
       cards: t(SERVICE_NAME.cards),
     },
   };
-  const slots = slotsOf(config, staged, lang, slotWords);
+  const slots = slotsOf(config, staged, lang, slotWords, jobs);
   const rows = modelRows(config, staged, catalog).filter((row) => row.providerId === providerId);
   const counts = filterCounts(rows);
   const shown = rows.filter((row) => matchesFilter(filter, row));
