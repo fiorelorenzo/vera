@@ -1369,12 +1369,19 @@ export const SERVER_FEATURE = {
   projects: "projects",
   artifacts: "artifacts",
   workspace: "workspace",
+  code: "code",
 };
 
 /** The `features` flag that gates `server`, or undefined: a memory server by its `memory` field, any other by its name. */
 /** `projects` is a likely name for somebody else's server too: only the one with this service's bearer is the product's. */
 export const isProjectsService = (server) => server.name === "projects" && server.auth?.ref === "PROJECTS_API_KEY";
-export const featureOf = (server) => (server.memory ? "memory" : server.name === "projects" && !isProjectsService(server) ? undefined : SERVER_FEATURE[server.name]);
+/** `code`, likewise: Vera Code's own service is the one with its bearer. */
+export const isCodeService = (server) => server.name === "code" && server.auth?.ref === "CODE_API_KEY";
+export const featureOf = (server) => {
+  if (server.memory) return "memory";
+  if ((server.name === "projects" && !isProjectsService(server)) || (server.name === "code" && !isCodeService(server))) return undefined;
+  return SERVER_FEATURE[server.name];
+};
 
 // Every `features` flag this schema accepts, in declaration order: the fixed list every command that reports or writes
 // one entry per flag (`doctor`'s per-feature skip lines; the install scaffold) walks, so a flag added to
@@ -1855,6 +1862,8 @@ function checkRoles(tenant, ctx) {
 // names what to change. Pages and artifacts are per person (their documents carry the user they were made for), so they
 // run like the rest.
 const SHARED_SERVICES = ["dispatch", "escalation", "skills", "watch", "pages", "projects", "artifacts", "workspace"];
+/** The two names a third party's server may carry too: only the product's own is shared. */
+const NAMED_BY_BEARER = { projects: isProjectsService, code: isCodeService };
 function checkAccess(tenant, ctx) {
   const issue = (path, message) => ctx.addIssue({ code: "custom", path, message });
   const voiceIds = new Set((tenant.voices ?? []).map((v) => v.id));
@@ -1870,7 +1879,7 @@ function checkAccess(tenant, ctx) {
   checkLists(["access", "member"], tenant.access.member, "access.member");
   for (const [index, role] of tenant.roles.entries()) checkLists(["roles", index], role, `role "${role.name}"`);
   for (const [index, server] of tenant.servers.entries()) {
-    if (server.owner && (server.memory || (server.name === "projects" ? isProjectsService(server) : SHARED_SERVICES.includes(server.name)))) {
+    if (server.owner && (server.memory || (NAMED_BY_BEARER[server.name]?.(server) ?? SHARED_SERVICES.includes(server.name)))) {
       issue(["servers", index, "owner"], `"${server.name}" is a service of the installation, not of one person: it cannot have an owner`);
     }
     if (isBrowserMount(server.name) && !server.owner) {
@@ -2644,6 +2653,13 @@ export const TenantSchema = z
       } else if (projects.auth.kind !== "header" || projects.auth.ref !== "PROJECTS_API_KEY" || projects.healthcheck?.tool !== "list_projects") {
         ctx.addIssue({ code: "custom", path: ["servers"], message: 'server "projects" must use header auth with ref PROJECTS_API_KEY and healthcheck tool list_projects, so doctor can prove it with a real call' });
       }
+    }
+    // The chat's `code_status` is Vera Code's own server, and optional: with no `code` server entry no voice has the tool.
+    const code = tenant.features.code && tenant.servers.find(isCodeService);
+    if (code) {
+      const port = tenant.code.port ?? DEFAULT_CODE_PORT;
+      if (!credentialRefs.has("CODE_API_KEY")) ctx.addIssue({ code: "custom", path: ["credentials"], message: 'the server "code" requires the credential "CODE_API_KEY" (the bearer token of its code_status tool)' });
+      if (loopbackServerPort(code) !== port || code.healthcheck?.tool !== "code_status") ctx.addIssue({ code: "custom", path: ["servers"], message: `server "code" must be streamable-http on http://127.0.0.1:${port}/mcp with healthcheck tool code_status, the code service's own address` });
     }
     // Vera Code: each tracker installation names a token of `credentials`, under an id of its own.
     if (tenant.features.code) {

@@ -1,0 +1,61 @@
+// What `code_status` answers: the cards delegated by one person, as they are now on the service's board, so that a chat says where the work stands from the service
+// and not from memory. Read only, and one person's alone: a card nobody's name is on is the owner's.
+
+/** The finished cards told: the latest ones, of the month the board keeps them. */
+const DONE_SHOWN = 10;
+
+const ORDER = ["waiting-for-you", "running", "delivering", "queued", "done"];
+
+function stateOf(card) {
+  if (card.state === "awaiting-owner" || (card.state === "delivering" && card.delivery?.question)) return "waiting-for-you";
+  return card.state === "claimed" ? "running" : card.state;
+}
+
+function told(card, at) {
+  const state = stateOf(card);
+  const runner = card.claim?.runner ?? card.pinned;
+  const unanswered = card.ask && card.ask.answer === undefined ? card.ask.question : undefined;
+  return {
+    card: card.identifier ?? card.id,
+    project: card.project,
+    state,
+    ...(runner ? { runner } : {}),
+    ...(unanswered ? { question: unanswered } : {}),
+    ...(card.delivery ? { delivery: card.delivery.step, pullRequest: card.delivery.url } : {}),
+    ...(state === "queued" && card.notBefore > at ? { heldUntil: new Date(card.notBefore).toISOString(), heldFor: "a usage limit" } : {}),
+    ...(state === "done" ? { finishedAt: new Date(card.doneAt).toISOString() } : {}),
+  };
+}
+
+/**
+ * @param {object} args
+ * @param {{ cards: object }} args.board - the board's state (`store.state`)
+ * @param {{ runners: object[], trackers: object[], error: string | null }} args.status - `service.status()`
+ * @param {string} args.email - who asks
+ * @param {string} [args.owner]
+ * @param {string} [args.project] - one project of `code.projects`
+ * @param {number} args.now
+ */
+export function overview({ board, status, email, owner, project, now }) {
+  const who = email.toLowerCase();
+  const mine = (person) => (person ?? owner)?.toLowerCase() === who;
+  const all = Object.values(board.cards)
+    .filter((card) => mine(card.person) && (!project || card.project === project))
+    .map((card) => told(card, now))
+    .sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || String(b.finishedAt ?? "").localeCompare(String(a.finishedAt ?? "")));
+  const done = all.filter((card) => card.state === "done");
+  const cards = [...all.filter((card) => card.state !== "done"), ...done.slice(0, DONE_SHOWN)];
+  const load = (runner) => cards.filter((card) => card.state === "running" && card.runner === runner).length;
+  const problems = [
+    ...(status.error ? [status.error] : []),
+    ...status.trackers.filter((tracker) => !tracker.ok).map((tracker) => `the tracker "${tracker.id}" is not answering (${tracker.problem})`),
+  ];
+  return {
+    counts: Object.fromEntries(ORDER.map((state) => [state, all.filter((card) => card.state === state).length]).filter(([, count]) => count)),
+    cards,
+    runners: status.runners
+      .filter((runner) => mine(runner.person) || cards.some((card) => card.runner === runner.id))
+      .map(({ id, online, seenAt, canRun, reason }) => ({ runner: id, online, seenAt, running: load(id), ...(canRun === false && reason ? { cannotRun: reason } : {}) })),
+    ...(problems.length ? { problems } : {}),
+  };
+}

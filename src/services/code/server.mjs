@@ -7,7 +7,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { chatStrings } from "../../render/chat-strings.mjs";
 import { clientsDir } from "../../tenant/install.mjs";
-import { DEFAULT_CODE_PORT, loadTenant } from "../../tenant/tenant.mjs";
+import { DEFAULT_CODE_PORT, isCodeService, loadTenant } from "../../tenant/tenant.mjs";
+import { serviceAccess } from "../../tenant/service-access.mjs";
 import { artifactsDirFor } from "../../tenant/artifacts-dir.mjs";
 import { createGateBroker } from "../escalation/gate-store.mjs";
 import { artifactExists } from "./artifacts.mjs";
@@ -15,7 +16,9 @@ import { createGitHub } from "./github.mjs";
 import { serveCode } from "./http.mjs";
 import { readCodeKey } from "./key.mjs";
 import { appOf, credentialReader } from "./linear-app.mjs";
+import { codeMcp } from "./mcp.mjs";
 import { createCodeService } from "./service.mjs";
+import { overview } from "./status.mjs";
 
 const TICK_MS = 2000;
 
@@ -55,7 +58,17 @@ setInterval(async () => {
   }
 }, TICK_MS).unref();
 
-const server = serveCode({ port, status: service.status, runs: service.runs, runners: service.runners, webhook: service.intake, key: () => readCodeKey(join(clientsDir(), tenant.id)), onListening: (addr) => log({ level: "info", msg: "code service listening", host: addr.address, port: addr.port }) });
+// The chat's `code_status`: only where the tenant lists the server, which gives it its bearer.
+const access = serviceAccess({ aud: "code" });
+const mcp = tenant.servers.some(isCodeService)
+  ? codeMcp({
+      token: credentialReader(tenant, "CODE_API_KEY"),
+      authorize: access.authorize,
+      overview: ({ email, project }) => overview({ board: service.store.state, status: service.status(), email, owner: tenant.access.owner, project, now: Date.now() }),
+    })
+  : undefined;
+
+const server = serveCode({ mcp,  port, status: service.status, runs: service.runs, runners: service.runners, webhook: service.intake, key: () => readCodeKey(join(clientsDir(), tenant.id)), onListening: (addr) => log({ level: "info", msg: "code service listening", host: addr.address, port: addr.port }) });
 
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, () => {

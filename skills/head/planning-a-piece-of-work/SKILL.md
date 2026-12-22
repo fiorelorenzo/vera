@@ -43,4 +43,4 @@ Filing a card starts no work. Delegating it, or asking for it to be worked, is t
 
 ## Where planned work stands
 
-"Where are we" is answered from a read made now, never from memory of this or an earlier chat: the project's cards from the tracker, grouped by state, with what waits for the person first, then what moved since they last asked, then what has not started.
+"Where are we" is answered from a read made now, never from memory of this or an earlier chat. Where `code_status` is in hand, call it first: it says which delegated cards wait for the person, which run or are being delivered, with their pull requests and runners. Then the project's cards from the tracker, grouped by state, with what waits for the person first, then what moved since they last asked, then what has not started.

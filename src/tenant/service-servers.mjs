@@ -4,7 +4,7 @@
 //
 //   dispatch                   the `browser.use` capability: what the service still answers is the browser handoffs (and it refuses a call the caller may not make)
 //   skills, artifacts          the section of the same name (`capabilities.mjs`, `SECTIONS`)
-//   watch, pages, workspace, escalation   nobody is kept out: each keeps one record per person, so a person only ever sees their own
+//   watch, pages, workspace, escalation, code   nobody is kept out: each keeps one record per person, so a person only ever sees their own
 //
 // A browser mount is not on the list either, and is not in this file: it names its owner (`servers[].owner`, required with several
 // users), and an owned server is that person's alone whatever any role lists (`canReachServer`, `scope.mjs`), so the list never
@@ -24,6 +24,7 @@ export const SERVICE_GATES = Object.freeze({
   workspace: Object.freeze({}),
   skills: Object.freeze({ section: "skills" }),
   artifacts: Object.freeze({ section: "artifacts" }),
+  code: Object.freeze({}),
 });
 
 /** Whether the server is one of the installation's memory mounts (`servers[].memory`), whatever its name. */

@@ -116,6 +116,26 @@ Writes are paced (at most 3000 an hour for a workspace, bursts of 30). Only the 
 
 With `archiveDone`, the service counts the workspace's unarchived cards once an hour and, at `at` or more, archives the oldest finished or cancelled ones until `downTo` are left.
 
+## Asking where the work stands
+
+A voice with the `code` server has one read-only tool, `code_status` (`POST /mcp` on the service's port, `src/services/code/mcp.mjs`): the delegated cards of the person asking, what waits for them first, then what runs, what is being delivered, what is queued and the last ten finished, with questions out, pull requests, the runners and their load, and a tracker that is not answering. A card with nobody's name on it is the owner's; nobody is told another person's cards. It is optional, and needs a server entry, its bearer and a voice that mounts it:
+
+```yaml
+servers:
+  - name: code
+    transport: { kind: streamable-http, url: http://127.0.0.1:8329/mcp }
+    auth: { kind: header, header: Authorization, ref: CODE_API_KEY, scheme: Bearer }
+    healthcheck: { tool: code_status, args: {} }
+    writeTools: []
+credentials:
+  CODE_API_KEY: code.token
+voices:
+  - id: chat
+    servers: [code]
+```
+
+The credential's file holds any long random value. Who is asking comes from the head's signed identity of each call, never from an argument.
+
 ## What a run can do
 
 A run holds no tracker token. It has five tools the runner executes (`runner/host-tools.mjs`), each carried to the service under the run's claim:
