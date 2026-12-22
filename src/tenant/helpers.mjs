@@ -131,3 +131,20 @@ export function withHelpers(tenant) {
   });
   return helpers.length === 0 ? tenant : { ...tenant, voices: [...voices, ...helpers] };
 }
+
+/**
+ * `tenant`, expanded by `withHelpers`, without the helpers `empty` names by id (those that came out with no tool) and with no trace of them in their
+ * voices: no delegation, no line in the prompt.
+ */
+export function withoutHelpers(tenant, empty) {
+  if (empty.size === 0) return tenant;
+  const voices = tenant.voices.flatMap((voice) => {
+    if (empty.has(voice.id)) return [];
+    if (!voice.helpers?.some((kind) => empty.has(`${voice.id}-${kind}`))) return [voice];
+    const { helpers, helperOnly, subagents, ...rest } = voice;
+    const kept = helpers.filter((kind) => !empty.has(`${voice.id}-${kind}`));
+    const childVoices = subagents.childVoices.filter((id) => !empty.has(id));
+    return [{ ...rest, ...(kept.length > 0 ? { helpers: kept } : {}), ...(childVoices.length > 0 ? { helperOnly, subagents: { ...subagents, childVoices } } : {}) }];
+  });
+  return { ...tenant, voices };
+}
