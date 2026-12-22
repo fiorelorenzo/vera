@@ -5,10 +5,12 @@ import {
   SURFACE_CATALOG,
   SURFACE_LIMITS,
   actionMessage,
+  displayText,
   readAction,
   readPointer,
   readSurface,
   reduceSurfaces,
+  surfaceFits,
   writePointer,
 } from './index';
 
@@ -54,6 +56,43 @@ describe('the card language', () => {
   it('refuses a document past the size cap', () => {
     const huge = 'a'.repeat(SURFACE_LIMITS.chars);
     expect(readSurface({ fallback: 'x', messages: [create([text('root', huge)])] }).ok).toBe(false);
+  });
+
+  it('cuts a string longer than a surface draws', () => {
+    expect(displayText('a'.repeat(SURFACE_LIMITS.text + 100))).toHaveLength(
+      SURFACE_LIMITS.text + 1,
+    );
+  });
+
+  it('refuses data a reference brought when it would draw too much', () => {
+    const read = readSurface({
+      fallback: 'x',
+      messages: [
+        {
+          version: '1.0',
+          createSurface: {
+            surfaceId: 's',
+            metadata: { extensions: { vera_refs: { '/rows': { call: 'toolu_1' } } } },
+            components: [
+              { id: 'root', component: 'Column', children: ['t', 't', 't', 't'] },
+              {
+                id: 't',
+                component: 'vera.Table',
+                columns: Array.from({ length: 12 }, (_, i) => ({ key: `c${i}`, label: 'C' })),
+                rows: { '@path': '/rows' },
+              },
+            ],
+          },
+        },
+      ],
+    });
+    if (!read.ok) {
+      throw new Error(read.error.message);
+    }
+    expect(surfaceFits(read.surface, { rows: Array.from({ length: 2 }, () => ({})) })).toBe(true);
+    expect(surfaceFits(read.surface, { rows: Array.from({ length: 100 }, () => ({})) })).toBe(
+      false,
+    );
   });
 
   it('applies updates to a surface it already holds', () => {

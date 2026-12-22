@@ -13,8 +13,10 @@ import {
   readAction,
   readSurface,
   resolveOpenTarget,
+  surfaceFits,
   surfaceValues,
   walkSurface,
+  withResolved,
   writePointer,
 } from 'librechat-data-provider';
 import type {
@@ -31,8 +33,9 @@ import type { SurfaceContextValue } from './context';
 import { CardErrorBoundary } from '~/components/Chat/Messages/Content/ToolResultCards/ToolResultCard';
 import { SurfaceContext } from './context';
 import { useLocalize } from '~/hooks';
+import { Node, visibleText } from './Node';
+import { accessibleLabel } from './layout';
 import { logger } from '~/utils';
-import { Node } from './Node';
 
 export interface SurfacePress {
   componentId: string;
@@ -44,6 +47,8 @@ export interface SurfacePress {
 export interface SurfaceViewProps {
   /** A `SurfaceDocument`, as stored: read and validated here. */
   document: unknown;
+  /** The values of the document's references, by target. A surface with references shows its fallback until it has them. */
+  resolved?: Readonly<Record<string, unknown>>;
   /** The card's state and tone; a surface that only shows is `plain`. */
   state?: CardState;
   tone?: CardTone;
@@ -61,10 +66,18 @@ export interface SurfaceViewProps {
 }
 
 export default function SurfaceView(props: SurfaceViewProps): ReactNode {
-  const { document, state = 'done', tone, testId = 'surface-card' } = props;
+  const { document, resolved, state = 'done', tone, testId = 'surface-card' } = props;
   const localize = useLocalize();
   const titleId = useId();
   const read = useMemo(() => readSurface(document), [document]);
+  /** The data model the surface starts from, or nothing while it cannot be drawn: refused, unresolved or grown past the caps. */
+  const drawn = useMemo(() => {
+    if (!read.ok || (read.surface.refs.length > 0 && resolved == null)) {
+      return null;
+    }
+    const data = withResolved(read.surface.data, read.surface.refs, resolved ?? {});
+    return surfaceFits(read.surface, data) ? { surface: read.surface, data } : null;
+  }, [read, resolved]);
 
   useEffect(() => {
     if (!read.ok) {
@@ -101,9 +114,9 @@ export default function SurfaceView(props: SurfaceViewProps): ReactNode {
         </h3>
         {props.chip != null && <span className="ms-auto shrink-0">{props.chip}</span>}
       </div>
-      {read.ok ? (
+      {drawn != null ? (
         <CardErrorBoundary>
-          <SurfaceBody {...props} surface={read.surface} />
+          <SurfaceBody {...props} surface={drawn.surface} initialData={drawn.data} />
         </CardErrorBoundary>
       ) : (
         fallback
@@ -113,23 +126,39 @@ export default function SurfaceView(props: SurfaceViewProps): ReactNode {
   );
 }
 
-/** The calls the surface's buttons ask for, written out, so a person sees what a press would ask the voice to do. */
-function Calls({ surface, data }: { surface: SurfaceState; data: unknown }): ReactNode {
-  const calls: Array<{ key: string; action: PressedAction }> = [];
-  walkSurface(surface.components, data, (component, scope) => {
+/**
+ * The calls the surface's buttons ask for, each under its button's name, so a person sees which press asks the voice for which call.
+ */
+function Calls({
+  surface,
+  data,
+  callId,
+}: {
+  surface: SurfaceState;
+  data: unknown;
+  callId: (key: string) => string;
+}): ReactNode {
+  const calls: Array<{ key: string; caption: string; action: PressedAction }> = [];
+  walkSurface(surface, data, (component, scope) => {
     const action = component.action === undefined ? null : readAction(component, data, scope);
-    if (action?.name === 'call_tool') {
-      calls.push({ key: inputKey(component.id, scope), action });
+    if (action?.name !== 'call_tool') {
+      return;
     }
+    const caption =
+      visibleText(surface, String(component.child), data, scope) ||
+      accessibleLabel(component, data, scope) ||
+      '';
+    calls.push({ key: inputKey(component.id, scope), caption, action });
   });
   if (calls.length === 0) {
     return null;
   }
   return (
     <div className="mt-3 flex flex-col gap-2 text-xs" data-testid="surface-calls">
-      {calls.map(({ key, action }) => (
-        <div key={key}>
+      {calls.map(({ key, caption, action }) => (
+        <div key={key} id={callId(key)}>
           <div className="text-text-primary font-medium [overflow-wrap:anywhere]">
+            {caption !== '' && `${caption}: `}
             {String(action.context.tool)}
           </div>
           <pre className="bg-surface-secondary text-text-secondary mt-1 overflow-x-auto rounded-md p-2 [overflow-wrap:anywhere] whitespace-pre-wrap">
@@ -143,15 +172,16 @@ function Calls({ surface, data }: { surface: SurfaceState; data: unknown }): Rea
 
 function SurfaceBody({
   surface,
+  initialData,
   accepts,
   onPress,
   locked = false,
   busy = false,
   pressedKey = null,
-}: SurfaceViewProps & { surface: SurfaceState }): ReactNode {
+}: SurfaceViewProps & { surface: SurfaceState; initialData: unknown }): ReactNode {
   const navigate = useNavigate();
   const idPrefix = useId();
-  const [data, setData] = useState<unknown>(surface.data);
+  const [data, setData] = useState<unknown>(initialData);
   const [local, setLocal] = useState<Record<string, InputValue>>({});
 
   const openTarget = (action: PressedAction) => resolveOpenTarget(action.context.url);
@@ -196,6 +226,10 @@ function SurfaceBody({
     setLocal((held) => ({ ...held, [input.key]: value }));
   };
 
+  const writesCalls = accepts?.includes('call_tool') === true;
+  /** A data key may hold a space, which would split the id a button points at. */
+  const blockId = (key: string) => `${idPrefix}-call-${key.replace(/\s/g, '_')}`;
+
   const context: SurfaceContextValue = {
     surface,
     data,
@@ -207,6 +241,7 @@ function SurfaceBody({
     setInput,
     pressable,
     press,
+    callId: (key) => (writesCalls ? blockId(key) : undefined),
   };
   const root = surface.components.get('root');
   /** The surface is a card already: a `Card` at its root draws its child and no second frame. */
@@ -216,7 +251,7 @@ function SurfaceBody({
       <div className="min-w-0">
         <Node id={start} scope="" />
       </div>
-      {accepts?.includes('call_tool') === true && <Calls surface={surface} data={data} />}
+      {writesCalls && <Calls surface={surface} data={data} callId={blockId} />}
     </SurfaceContext.Provider>
   );
 }

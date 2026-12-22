@@ -2,7 +2,7 @@ import React from 'react';
 import fs from 'fs';
 import path from 'path';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { SURFACE_CATALOG } from 'librechat-data-provider';
+import { SURFACE_CATALOG, SURFACE_LIMITS } from 'librechat-data-provider';
 import { SURFACE_RENDERERS } from '../renderers';
 import SurfaceView from '../SurfaceView';
 
@@ -46,8 +46,36 @@ it('has a renderer for every component of the catalog and no other', () => {
   expect(Object.keys(SURFACE_RENDERERS).sort()).toEqual(Object.keys(SURFACE_CATALOG).sort());
 });
 
+/** Invented tool results, as the head would resolve them for the embedded cards. */
+const RESULTS = {
+  '/linear': {
+    issues: [{ id: 'ENG-12', title: 'Draw the card language', statusType: 'started' }],
+    hasNextPage: false,
+  },
+  '/calendar': [
+    "Successfully retrieved 1 events from calendar 'primary' for sam@example.com:",
+    '- "Visit" (Starts: 2026-12-24T10:00:00+01:00, Ends: 2026-12-24T11:00:00+01:00) ID: a1 | Link: https://www.google.com/calendar/event?eid=a1',
+  ].join('\n'),
+  '/stripe': {
+    object: 'list',
+    has_more: false,
+    data: [
+      {
+        id: 'in_1Example',
+        object: 'invoice',
+        number: 'A-0001',
+        customer_name: 'Acme Ltd',
+        amount_due: 1200,
+        currency: 'eur',
+        status: 'paid',
+        created: 1766000000,
+      },
+    ],
+  },
+};
+
 it.each(names('valid'))('draws %s with no element that loads a remote address', (name) => {
-  const { container } = render(<SurfaceView document={fixture(name)} />);
+  const { container } = render(<SurfaceView document={fixture(name)} resolved={RESULTS} />);
   expect(screen.queryByTestId('surface-fallback')).not.toBeInTheDocument();
   expect(container.querySelector('img, iframe, video, audio, [src]')).toBeNull();
 });
@@ -144,9 +172,91 @@ it('switches tabs from the keyboard', () => {
   expect(screen.getByRole('tabpanel')).toHaveTextContent('Ground floor, 114 m²');
 });
 
-it('embeds the cards the head already draws', () => {
-  render(<SurfaceView document={fixture('valid/embedded-cards')} />);
+it('embeds the cards the head already draws, from the results their references point at', () => {
+  render(<SurfaceView document={fixture('valid/embedded-cards')} resolved={RESULTS} />);
   expect(screen.getByTestId('linear-card')).toBeInTheDocument();
   expect(screen.getByTestId('calendar-card')).toBeInTheDocument();
   expect(screen.getByTestId('stripe-card')).toBeInTheDocument();
+});
+
+it('draws the text fallback while a reference has no value', () => {
+  render(<SurfaceView document={fixture('valid/embedded-cards')} />);
+  expect(screen.getByTestId('surface-fallback')).toBeInTheDocument();
+  expect(screen.queryByTestId('stripe-card')).not.toBeInTheDocument();
+});
+
+const one = (components: unknown[]) => ({
+  fallback: 'x',
+  messages: [{ version: '1.0', createSurface: { surfaceId: 's', components } }],
+});
+
+it('names a button by the words on it, never by another label', () => {
+  render(
+    <SurfaceView
+      document={one([
+        {
+          id: 'root',
+          component: 'Button',
+          child: 't',
+          action: { event: { name: 'open', context: { url: 'https://example.com/a' } } },
+          '@accessibility': { label: 'Cancel' },
+        },
+        { id: 't', component: 'Text', text: 'Send [now](https://example.org)' },
+      ])}
+    />,
+  );
+  const button = screen.getByRole('button');
+  expect(button).toHaveAccessibleName(/^Send .*\(example\.com\)$/);
+  expect(screen.queryByRole('link')).not.toBeInTheDocument();
+});
+
+it('names a button with no words by its label and keeps the host of its link', () => {
+  render(
+    <SurfaceView
+      document={one([
+        {
+          id: 'root',
+          component: 'Button',
+          child: 'i',
+          action: { event: { name: 'open', context: { url: 'https://example.com/a' } } },
+          '@accessibility': { label: 'See the plan' },
+        },
+        { id: 'i', component: 'Divider' },
+      ])}
+    />,
+  );
+  expect(screen.getByRole('button')).toHaveAccessibleName('See the plan (example.com)');
+});
+
+it('draws only the first facts of a long list', () => {
+  const facts = Array.from({ length: 80 }, (_, i) => ({ label: `l${i}`, value: `v${i}` }));
+  render(<SurfaceView document={one([{ id: 'root', component: 'vera.Facts', facts }])} />);
+  expect(screen.getAllByRole('definition')).toHaveLength(SURFACE_LIMITS.facts);
+});
+
+it('says which button asks for which call', () => {
+  const call = (id: string, tool: string) => ({
+    id,
+    component: 'Button',
+    child: `${id}t`,
+    action: { event: { name: 'call_tool', context: { tool, arguments: {} } } },
+  });
+  render(
+    <SurfaceView
+      accepts={['call_tool']}
+      document={one([
+        { id: 'root', component: 'Row', children: ['a', 'b'] },
+        call('a', 'archive_thread'),
+        call('b', 'delete_thread'),
+        { id: 'at', component: 'Text', text: 'Keep it' },
+        { id: 'bt', component: 'Text', text: 'Drop it' },
+      ])}
+    />,
+  );
+  expect(screen.getByRole('button', { name: 'Keep it' })).toHaveAccessibleDescription(
+    /Keep it: archive_thread/,
+  );
+  expect(screen.getByRole('button', { name: 'Drop it' })).toHaveAccessibleDescription(
+    /Drop it: delete_thread/,
+  );
 });

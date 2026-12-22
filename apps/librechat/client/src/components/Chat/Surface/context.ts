@@ -22,9 +22,14 @@ export interface SurfaceContextValue {
   /** Whether this button can do anything here. */
   pressable: (component: SurfaceComponent, scope: string) => boolean;
   press: (component: SurfaceComponent, scope: string) => void;
+  /** The id of the block that writes out the call a button asks for, when the surface writes its calls out. */
+  callId: (key: string) => string | undefined;
 }
 
 export const SurfaceContext = createContext<SurfaceContextValue | null>(null);
+
+/** Under a button or a hidden component: text is plain words, with no link to focus or press. */
+export const InertContext = createContext(false);
 
 export function useSurface(): SurfaceContextValue {
   const value = useContext(SurfaceContext);

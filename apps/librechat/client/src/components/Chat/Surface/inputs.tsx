@@ -24,6 +24,7 @@ export function CheckBox(props: NodeProps): ReactNode {
   const { component, scope } = props;
   const { data, locked } = useSurface();
   const [, value, set] = useInput(props);
+  const label = resolveText(component.label, data, scope);
   return (
     <label className="text-text-primary flex min-h-9 items-center gap-2 text-sm">
       <input
@@ -31,12 +32,10 @@ export function CheckBox(props: NodeProps): ReactNode {
         className="accent-status-info size-4 shrink-0"
         checked={value === true}
         disabled={locked}
-        aria-label={accessibleLabel(component, data, scope)}
+        aria-label={label === '' ? accessibleLabel(component, data, scope) : undefined}
         onChange={(event) => set(event.target.checked)}
       />
-      <span className="min-w-0 [overflow-wrap:anywhere]">
-        {resolveText(component.label, data, scope)}
-      </span>
+      <span className="min-w-0 [overflow-wrap:anywhere]">{label}</span>
     </label>
   );
 }
@@ -67,16 +66,17 @@ export function TextField(props: NodeProps): ReactNode {
   const { data, locked } = useSurface();
   const [, value, set] = useInput(props);
   const id = useId();
+  const label = resolveText(component.label, data, scope);
   const shared = {
     id,
     value: String(value),
     disabled: locked,
     maxLength: 2000,
     placeholder: resolveText(component.placeholder, data, scope) || undefined,
-    'aria-label': accessibleLabel(component, data, scope),
+    'aria-label': label === '' ? accessibleLabel(component, data, scope) : undefined,
   };
   return (
-    <Field label={resolveText(component.label, data, scope)} htmlFor={id}>
+    <Field label={label} htmlFor={id}>
       {component.variant === 'longText' ? (
         <Textarea {...shared} rows={3} onChange={(event) => set(event.target.value)} />
       ) : (
@@ -95,6 +95,7 @@ export function DateTimeInput(props: NodeProps): ReactNode {
   const { data, locked } = useSurface();
   const [, value, set] = useInput(props);
   const id = useId();
+  const label = resolveText(component.label, data, scope);
   let type = 'date';
   if (component.enableTime === true) {
     type = component.enableDate === true ? 'datetime-local' : 'time';
@@ -107,7 +108,7 @@ export function DateTimeInput(props: NodeProps): ReactNode {
     return type === 'datetime-local' ? iso.slice(0, 16) : iso.slice(0, type === 'date' ? 10 : 5);
   };
   return (
-    <Field label={resolveText(component.label, data, scope)} htmlFor={id}>
+    <Field label={label} htmlFor={id}>
       <Input
         id={id}
         type={type}
@@ -115,7 +116,7 @@ export function DateTimeInput(props: NodeProps): ReactNode {
         min={cut(resolveText(component.min, data, scope))}
         max={cut(resolveText(component.max, data, scope))}
         disabled={locked}
-        aria-label={accessibleLabel(component, data, scope)}
+        aria-label={label === '' ? accessibleLabel(component, data, scope) : undefined}
         onChange={(event) => set(event.target.value)}
       />
     </Field>

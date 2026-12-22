@@ -74,7 +74,7 @@ export function inputValue(
 export function surfaceInputs(surface: SurfaceState, data: unknown): SurfaceInput[] {
   const inputs: SurfaceInput[] = [];
   const seen = new Set<string>();
-  walkSurface(surface.components, data, (component, scope) => {
+  walkSurface(surface, data, (component, scope) => {
     const input = inputOf(component, scope);
     if (input != null && !seen.has(input.key)) {
       seen.add(input.key);

@@ -2,7 +2,14 @@
 import { useContext, useId, useMemo } from 'react';
 import type { ReactNode } from 'react';
 import { Textarea } from '@librechat/client';
-import { childRefs, resolveList, resolveText, resolveValue } from 'librechat-data-provider';
+import {
+  SURFACE_LIMITS,
+  childRefs,
+  displayText,
+  resolveList,
+  resolveText,
+  resolveValue,
+} from 'librechat-data-provider';
 import type { NodeProps } from './context';
 import {
   parseCalendarEvents,
@@ -25,18 +32,17 @@ interface Fact {
   value: string;
 }
 
-/** The `{label, value}` rows a value holds; anything else in the list is left out. */
+/** The first `{label, value}` rows a value holds; anything else in the list is left out. */
 function factsOf(value: unknown): Fact[] {
   if (!Array.isArray(value)) {
     return [];
   }
-  return value.flatMap((item: { label?: unknown; value?: unknown } | null) => {
-    const label = typeof item?.label === 'string' ? item.label : '';
-    const held = item?.value;
-    return typeof held === 'string' || typeof held === 'number'
-      ? [{ label, value: String(held) }]
-      : [];
-  });
+  return value
+    .slice(0, SURFACE_LIMITS.facts)
+    .flatMap((item: { label?: unknown; value?: unknown } | null) => {
+      const held = displayText(item?.value);
+      return held === '' ? [] : [{ label: displayText(item?.label), value: held }];
+    });
 }
 
 function FactList({ facts }: { facts: Fact[] }): ReactNode {
@@ -62,6 +68,8 @@ export function Facts({ component, scope }: NodeProps): ReactNode {
 
 export function ObjectPreview({ component, scope }: NodeProps): ReactNode {
   const { data, locked } = useSurface();
+  const localize = useLocalize();
+  const titleId = useId();
   const choice = useContext(GalleryContext);
   const title = resolveText(component.title, data, scope);
   const subtitle = resolveText(component.subtitle, data, scope);
@@ -77,14 +85,18 @@ export function ObjectPreview({ component, scope }: NodeProps): ReactNode {
       className={large ? 'h-32 w-full' : 'h-12 w-16 shrink-0'}
     />
   );
+  const openLabel = localize('com_ui_surface_open');
   const open = component.action !== undefined && (
-    <ActionButton component={component} scope={scope}>
-      <OpenLabel />
+    <ActionButton component={component} scope={scope} caption={openLabel} describedBy={titleId}>
+      {openLabel}
     </ActionButton>
   );
   const body = (
     <span className="min-w-0 flex-1">
-      <span className="text-text-primary block text-sm font-semibold [overflow-wrap:anywhere]">
+      <span
+        id={titleId}
+        className="text-text-primary block text-sm font-semibold [overflow-wrap:anywhere]"
+      >
         {title}
       </span>
       {subtitle !== '' && (
@@ -137,11 +149,6 @@ export function ObjectPreview({ component, scope }: NodeProps): ReactNode {
   );
 }
 
-function OpenLabel(): ReactNode {
-  const localize = useLocalize();
-  return localize('com_ui_surface_open');
-}
-
 export function Gallery(props: NodeProps): ReactNode {
   const { component, scope } = props;
   return component.value === undefined ? (
@@ -158,7 +165,10 @@ function Tiles({ component, scope }: NodeProps): ReactNode {
   const pictures = items.every((item) => surface.components.get(item.id)?.component === 'Image');
   return (
     <ul
-      className={cn('min-w-0 gap-1', pictures ? 'grid max-w-sm grid-cols-3' : 'flex flex-col gap-2')}
+      className={cn(
+        'min-w-0 gap-1',
+        pictures ? 'grid max-w-sm grid-cols-3' : 'flex flex-col gap-2',
+      )}
       aria-label={resolveText(component.label, data, scope) || undefined}
     >
       {items.map((item) => (
@@ -222,7 +232,10 @@ export function MessageDraft(props: NodeProps): ReactNode {
   const channel = resolveText(component.channel, data, scope);
   const from = resolveText(component.from, data, scope);
   const subject = resolveText(component.subject, data, scope);
-  const attachments = resolveList(component.attachments, data, scope);
+  const attachments = resolveList(component.attachments, data, scope).slice(
+    0,
+    SURFACE_LIMITS.attachments,
+  );
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <p id={id} className="text-text-secondary text-xs [overflow-wrap:anywhere]">
@@ -307,7 +320,7 @@ export function Table({ component, scope }: NodeProps): ReactNode {
           </tr>
         </thead>
         <tbody className="[&>tr:last-child>td]:border-b-0">
-          {rows.slice(0, 100).map((row, index) => (
+          {rows.slice(0, SURFACE_LIMITS.rows).map((row, index) => (
             <tr key={index}>
               {columns.map((column) => (
                 <td

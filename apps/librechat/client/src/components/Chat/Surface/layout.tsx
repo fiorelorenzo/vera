@@ -1,5 +1,5 @@
 /** TENANT-ONLY. The components of the basic catalog that show and arrange: Text, Image, Row, Column, List, Card, Tabs, Divider, Button. */
-import { useId, useRef, useState } from 'react';
+import { useContext, useId, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { Button } from '@librechat/client';
 import { CardButton } from '@librechat/chat/components';
@@ -13,9 +13,9 @@ import {
 } from 'librechat-data-provider';
 import type { NodeProps } from './context';
 import CardNote from '~/components/Chat/ActionCard/CardNote';
-import { Children, Node } from './Node';
+import { Children, Node, visibleText } from './Node';
 import SurfaceImage from './SurfaceImage';
-import { useSurface } from './context';
+import { InertContext, useSurface } from './context';
 import { cn } from '~/utils';
 
 export function accessibleLabel(
@@ -29,14 +29,24 @@ export function accessibleLabel(
 
 export function Text({ component, scope }: NodeProps): ReactNode {
   const { data } = useSurface();
+  const inert = useContext(InertContext);
+  const text = resolveText(component.text, data, scope);
+  const caption = component.variant === 'caption';
+  if (inert) {
+    return (
+      <span
+        className={cn('min-w-0 [overflow-wrap:anywhere] whitespace-pre-wrap', caption && 'text-xs')}
+      >
+        {text}
+      </span>
+    );
+  }
   return (
     <CardNote
-      text={resolveText(component.text, data, scope)}
+      text={text}
       className={cn(
         'min-w-0',
-        component.variant === 'caption'
-          ? 'text-text-secondary text-xs [&_*]:text-inherit'
-          : 'text-text-primary text-sm',
+        caption ? 'text-text-secondary text-xs [&_*]:text-inherit' : 'text-text-primary text-sm',
       )}
     />
   );
@@ -200,41 +210,48 @@ export function Divider({ component }: NodeProps): ReactNode {
 
 const DESTRUCTIVE_ACTIONS: Record<string, true> = { decline: true, dismiss: true };
 
-/** A button of a surface: its caption, the host an outside link goes to, and nothing else it can say. */
+/**
+ * A button of a surface: what it shows, the host an outside link goes to, and nothing else it can say. It is named by the words on
+ * it; an `@accessibility` label names only a button that shows none, so a surface cannot show one thing and announce another.
+ */
 export function ActionButton({
   component,
   scope,
+  caption,
+  describedBy,
   children,
-}: NodeProps & { children: ReactNode }): ReactNode {
-  const { data, press, pressable, pressedKey, busy } = useSurface();
+}: NodeProps & { caption: string; describedBy?: string; children: ReactNode }): ReactNode {
+  const { data, press, pressable, pressedKey, busy, callId } = useSurface();
   const action = readAction(component, data, scope);
   if (action == null) {
     return null;
   }
   const target = action.name === 'open' ? resolveOpenTarget(action.context.url) : null;
-  const pressed = pressedKey === inputKey(component.id, scope);
+  const host = target?.kind === 'link' ? `(${target.host})` : undefined;
+  const key = inputKey(component.id, scope);
+  const pressed = pressedKey === key;
   let intent: CardButtonRole = component.variant === 'primary' ? 'primary' : 'secondary';
   if (component.variant !== 'primary' && action.name in DESTRUCTIVE_ACTIONS) {
     intent = 'decline';
   }
+  const label = caption === '' ? accessibleLabel(component, data, scope) : undefined;
   const shared = {
-    'aria-label': accessibleLabel(component, data, scope),
+    'aria-label': label && [label, host].filter(Boolean).join(' '),
+    'aria-describedby': action.name === 'call_tool' ? callId(key) : describedBy,
     'aria-pressed': pressed || undefined,
     disabled: !pressable(component, scope),
     onClick: () => press(component, scope),
   };
-  const caption = (
-    <>
+  const content = (
+    <InertContext.Provider value={true}>
       {children}
-      {target?.kind === 'link' && (
-        <span className="text-xs font-normal opacity-80">({target.host})</span>
-      )}
-    </>
+      {host != null && <span className="text-xs font-normal opacity-80">{host}</span>}
+    </InertContext.Provider>
   );
   if (component.variant === 'borderless') {
     return (
       <Button {...shared} type="button" variant="link" size="sm">
-        {caption}
+        {content}
       </Button>
     );
   }
@@ -245,20 +262,25 @@ export function ActionButton({
       loading={pressed && busy}
       className="min-h-9 max-w-full whitespace-normal"
     >
-      {caption}
+      {content}
     </CardButton>
   );
 }
 
 export function ButtonNode({ component, scope }: NodeProps): ReactNode {
   const { surface, data } = useSurface();
-  const child = surface.components.get(String(component.child));
+  const id = String(component.child);
+  const child = surface.components.get(id);
   return (
-    <ActionButton component={component} scope={scope}>
+    <ActionButton
+      component={component}
+      scope={scope}
+      caption={visibleText(surface, id, data, scope)}
+    >
       {child?.component === 'Text' ? (
         resolveText(child.text, data, scope)
       ) : (
-        <Node id={String(component.child)} scope={scope} />
+        <Node id={id} scope={scope} />
       )}
     </ActionButton>
   );

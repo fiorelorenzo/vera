@@ -122,10 +122,12 @@ export function resolveDeep(value: unknown, data: unknown, scope = '', depth = 0
   );
 }
 
-/** A value as words: strings and finite numbers, nothing else. */
+/** A value as words: strings and finite numbers, nothing else, cut at the longest string a surface draws. */
 export function displayText(value: unknown): string {
   if (typeof value === 'string') {
-    return value;
+    return value.length > SURFACE_LIMITS.text
+      ? `${value.slice(0, SURFACE_LIMITS.text)}\u2026`
+      : value;
   }
   if (typeof value === 'number' && Number.isFinite(value)) {
     return String(value);

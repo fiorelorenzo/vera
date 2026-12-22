@@ -24,6 +24,14 @@ export const SURFACE_LIMITS = {
   options: 50,
   columns: 12,
   rows: 100,
+  facts: 50,
+  attachments: 20,
+  refs: 16,
+  /** Characters drawn of any one string; the rest is cut. */
+  text: 8_000,
+  /** What one surface may draw altogether: components, rows times columns, facts, options, and their characters. */
+  drawn: 3_000,
+  drawnText: 48_000,
   fallback: 8_000,
   title: 80,
   id: 200,
@@ -209,6 +217,22 @@ export const SURFACE_CATALOG: Readonly<Record<string, ComponentSpec>> = {
   'vera.CalendarAgenda': { props: { result: 'value', ...weight }, required: ['result'] },
   'vera.StripeList': { props: { result: 'value', ...weight }, required: ['result'] },
   'vera.BrowserSession': { props: { profile: 'dynString', ...weight }, required: ['profile'] },
+};
+
+/** All that may sit under a Button or a hidden component: nothing a person can focus or press. */
+export const SURFACE_INERT: Readonly<Record<string, true>> = {
+  Text: true,
+  Image: true,
+  Row: true,
+  Column: true,
+  Divider: true,
+};
+
+/** The components that draw a tool's result. Only a reference to the call gives it to them: a surface cannot write one. */
+export const SURFACE_RESULTS: Readonly<Record<string, true>> = {
+  'vera.LinearIssues': true,
+  'vera.CalendarAgenda': true,
+  'vera.StripeList': true,
 };
 
 /** The components a person fills in; their values travel with an answer. */

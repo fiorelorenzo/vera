@@ -7,41 +7,19 @@
       "createSurface": {
         "surfaceId": "s1",
         "catalogId": "vera:catalog/v1",
-        "dataModel": {
-          "linear": {
-            "issues": [
-              {
-                "id": "ENG-12",
-                "title": "Draw the card language",
-                "url": "https://linear.app/acme/issue/ENG-12/draw",
-                "status": "In Progress",
-                "statusType": "started",
-                "priority": {
-                  "value": 2
-                },
-                "assignee": "Sam",
-                "labels": ["web"],
-                "updatedAt": "2026-12-20T10:00:00Z"
+        "metadata": {
+          "extensions": {
+            "vera_refs": {
+              "/linear": {
+                "call": "toolu_linear"
+              },
+              "/calendar": {
+                "call": "toolu_calendar"
+              },
+              "/stripe": {
+                "call": "toolu_stripe"
               }
-            ],
-            "hasNextPage": false
-          },
-          "calendar": "Successfully retrieved 2 events from calendar 'primary' for sam@example.com:\n- \"Visit at Riverside Road\" (Starts: 2026-12-24T10:00:00+01:00, Ends: 2026-12-24T11:00:00+01:00) ID: a1 | Link: https://www.google.com/calendar/event?eid=a1\n- \"Holiday\" (Starts: 2026-12-25, Ends: 2026-12-26) ID: a2 | Link: https://www.google.com/calendar/event?eid=a2",
-          "stripe": {
-            "object": "list",
-            "has_more": false,
-            "data": [
-              {
-                "id": "in_1Example",
-                "object": "invoice",
-                "number": "A-0001",
-                "customer_name": "Acme Ltd",
-                "amount_due": 1200,
-                "currency": "eur",
-                "status": "paid",
-                "created": 1766000000
-              }
-            ]
+            }
           }
         }
       }
