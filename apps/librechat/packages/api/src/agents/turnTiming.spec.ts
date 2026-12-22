@@ -6,7 +6,7 @@ import { createServer } from 'http';
 import { Providers } from '@librechat/agents';
 import { HumanMessage } from '@librechat/agents/langchain/messages';
 import type { AddressInfo } from 'net';
-import { createTurnTimer } from '~/agents/turnTiming';
+import { createTurnTimer, markTurnStartup } from '~/agents/turnTiming';
 import { createRun } from '~/agents/run';
 import { buildAbortedResponseMetadata } from '~/agents/usage';
 
@@ -143,6 +143,19 @@ it('keeps a paused answer’s calls and records how long it waited', () => {
   expect(resumed.startedAt).toBe(1_000);
   expect(resumed.calls).toEqual(earlier.calls);
   expect(resumed.waits).toEqual([{ askedAt: 1_400, answeredAt: expect.any(Number) }]);
+});
+
+it('keeps how long each step before the first call took, the first time it ends', () => {
+  jest.spyOn(Date, 'now').mockReturnValueOnce(1_400).mockReturnValueOnce(1_900);
+  const req: { turnStartedAt: number; turnStartup?: Record<string, number> } = {
+    turnStartedAt: 1_000,
+  };
+  markTurnStartup(req, 'history');
+  markTurnStartup(req, 'run');
+  markTurnStartup(req, 'history');
+
+  expect(req.turnStartup).toEqual({ history: 400, run: 900 });
+  jest.restoreAllMocks();
 });
 
 it('reports the calls as they go, for an answer stopped half way', () => {
