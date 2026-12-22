@@ -458,6 +458,8 @@ for (const voice of inSyncOrder()) {
   const body = {
     name: voice.label,
     description: voice.description,
+    // A voice's helper is delegated to, never picked: the head's agent lists leave this category out.
+    ...(voice.helperOf ? { category: "helper" } : {}),
     // The provider LibreChat expects for this voice's model (`models.providers`), the model id, and the parameters: the
     // window on every provider, `web_search` on an agent whose model searches the web itself (`agentModelFields`).
     ...agentModelFields(tenant, voice, { maxContextTokens: MAX_CONTEXT, maxOutputTokens: MAX_OUTPUT }),

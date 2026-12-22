@@ -106,7 +106,8 @@ export default function useMentions({
     {
       enabled: agentQueryEnabled && agentsReady,
       select: (res) => {
-        const { data } = res;
+        // TENANT-ONLY: a voice's helper is delegated to, never mentioned.
+        const data = res.data.filter((agent) => agent.category !== 'helper');
         return data.map(({ id, name, avatar }) => ({
           value: id,
           label: name ?? '',

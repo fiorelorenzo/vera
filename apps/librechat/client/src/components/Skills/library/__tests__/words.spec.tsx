@@ -38,6 +38,14 @@ describe('the machines a skill reaches', () => {
     );
   });
 
+  it('names once a machine reached by an earlier id and by its current one', () => {
+    const directory = directoryOf([{ id: 'homebase-2', name: 'homebase' }]);
+
+    expect(reachWords(translate, reach(['homebase', 'homebase-2']), directory)).toBe(
+      'Machine agents · only on homebase',
+    );
+  });
+
   it('tells two machines of one name apart', () => {
     const directory = directoryOf([
       { id: 'homebase', name: 'homebase', hostname: 'attic' },

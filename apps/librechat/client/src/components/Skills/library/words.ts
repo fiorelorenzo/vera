@@ -55,7 +55,8 @@ export function reachWords(localize: Localize, reach: Reach, directory: Director
   if (reach.agents && reach.machines !== null) {
     parts.push(
       localize('com_skills_to_only_on', {
-        names: [...new Set(reach.machines)].map((id) => directory.machineName(id)).join(', '),
+        // By name: an earlier id of a machine, gone from the list, reads as the name the connected one has.
+        names: [...new Set(reach.machines.map((id) => directory.machineName(id)))].join(', '),
       }),
     );
   }
