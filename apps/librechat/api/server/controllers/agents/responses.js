@@ -1208,6 +1208,7 @@ const executeResponse = async (envelope, { req, res }) => {
           signal: execution.signal,
           customHandlers: handlers,
           initialSessions,
+          projectId: req.chatProjectContext?.projectId, // TENANT-ONLY
           requestBody: mcpRequestBody,
           user: { ...createSafeUser(req.user), id: userId },
           traceContext: { endpoint: EModelEndpoint.agents },
@@ -1442,6 +1443,7 @@ const executeResponse = async (envelope, { req, res }) => {
           signal: execution.signal,
           customHandlers: handlers,
           initialSessions,
+          projectId: req.chatProjectContext?.projectId, // TENANT-ONLY
           requestBody: mcpRequestBody,
           user: { ...createSafeUser(req.user), id: userId },
           traceContext: { endpoint: EModelEndpoint.agents },

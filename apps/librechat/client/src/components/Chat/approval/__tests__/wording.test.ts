@@ -3,6 +3,7 @@ import en from '~/locales/en/translation.json';
 import {
   APPROVAL_DECLINED_FOR_MODEL,
   APPROVAL_UNREADABLE_CALL,
+  APPROVAL_SHARED_PAGE,
   approvalDeclinedReason,
 } from 'librechat-data-provider';
 import { approvalWording, declinedWording, fileApprovalWording } from '../wording';
@@ -26,6 +27,17 @@ describe('approvalWording', () => {
     expect(wording?.description).toContain('Memoria del team');
     expect(wording?.description).toContain('condiviso con tutti su questa installazione');
     expect(`${wording?.title} ${wording?.description}`).not.toMatch(/retain|_mcp_/);
+  });
+
+  test('a write to a shared project page says who reads it', () => {
+    const wording = approvalWording(
+      'write_project_page_mcp_projects',
+      servers,
+      english,
+      APPROVAL_SHARED_PAGE,
+    );
+    expect(wording?.title).toBe('Write to a shared project page');
+    expect(wording?.description).toContain('Everyone this project is shared with');
   });
 
   test('reads in English for an English UI', () => {
