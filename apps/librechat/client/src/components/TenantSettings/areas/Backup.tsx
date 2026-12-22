@@ -173,9 +173,10 @@ function Schedule({ data, staged, stage, lang }: Staging & { lang: string }) {
 function FilesKept({ config }: { config: AreaProps['state']['config'] | undefined }) {
   const localize = useLocalize();
   const files = config?.storage?.files as
-    | { kind?: string; bucket?: string; region?: string }
+    | { kind?: string; bucket?: string; region?: string; container?: string }
     | undefined;
   const inBucket = files?.kind === 's3';
+  const inContainer = files?.kind === 'azure-blob';
   return (
     <Block
       title={localize('com_tenant_settings_backup_files_title')}
@@ -190,11 +191,21 @@ function FilesKept({ config }: { config: AreaProps['state']['config'] | undefine
             })}
           </Callout>
         </div>
-      ) : (
+      ) : null}
+      {inContainer ? (
+        <div data-testid="backup-files-container">
+          <Callout tone="warn">
+            {localize('com_tenant_settings_backup_files_container', {
+              container: files?.container ?? 'files',
+            })}
+          </Callout>
+        </div>
+      ) : null}
+      {!inBucket && !inContainer ? (
         <p className="text-sm" data-testid="backup-files-host">
           {localize('com_tenant_settings_backup_files_host')}
         </p>
-      )}
+      ) : null}
     </Block>
   );
 }

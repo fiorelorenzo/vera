@@ -75,3 +75,13 @@ test("kind private needs a private address and the proxy's ranges, and no other 
   assert.throws(() => load((d) => { composeOn(d); d.deploy.ingress = { kind: "private" }; }), /needs address[\s\S]*needs trustedProxies/);
   assert.throws(() => load((d) => { composeOn(d); d.deploy.ingress = { kind: "acme", address: "10.0.1.5" }; }), /only used with kind "private"/);
 });
+
+test("storage.files kind azure-blob takes an account or a connection string, and no field of another store", () => {
+  const files = (value) => (d) => { composeOn(d); d.credentials.AZURE = "azure.secret"; d.storage = { files: value }; };
+  assert.equal(load(files({ kind: "azure-blob", account: "acmefiles" })).storage.files.kind, "azure-blob");
+  assert.equal(load(files({ kind: "azure-blob", connectionString: "AZURE" })).storage.files.connectionString, "AZURE");
+  assert.throws(() => load(files({ kind: "azure-blob" })), /needs account .* or connectionString/);
+  assert.throws(() => load(files({ kind: "azure-blob", account: "acmefiles", bucket: "x-y-z" })), /bucket does not go with kind: azure-blob/);
+  assert.throws(() => load(files({ kind: "azure-blob", connectionString: "NOPE" })), /not in credentials/);
+  assert.throws(() => load(files({ kind: "azure-blob", account: "acmefiles", types: { image: "s3" } })), /local or azure-blob/);
+});

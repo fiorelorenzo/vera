@@ -22,8 +22,23 @@ export function fileStorageOf(tenant) {
   };
 }
 
+/** The installation's Azure Blob file storage, or `null`. The container is private always: the head serves what is in it (`Files/Azure/tenantPrivate.js`). */
+export function azureStorageOf(tenant) {
+  const files = tenant.storage?.files;
+  if (files === undefined || files.kind !== "azure-blob") return null;
+  return {
+    account: files.account ?? "",
+    container: files.container ?? "files",
+    connectionString: files.connectionString ?? null,
+    // A voice's avatar is written into the head's static config and an avatar is small: they stay on the host, as with a bucket.
+    strategies: { default: "azure_blob", avatar: "local", ...Object.fromEntries(Object.entries(files.types ?? {}).map(([type, kind]) => [type, kind === "local" ? "local" : "azure_blob"])) },
+  };
+}
+
 /** The keys of `librechat.yaml` that choose the strategies: `fileStrategy` as well as `fileStrategies`, because the head refreshes a person's avatar only when `fileStrategy` itself is `s3`. */
 export function fileStrategyConfig(tenant) {
-  const storage = fileStorageOf(tenant);
-  return storage === null ? {} : { fileStrategy: "s3", fileStrategies: storage.strategies };
+  const s3 = fileStorageOf(tenant);
+  if (s3 !== null) return { fileStrategy: "s3", fileStrategies: s3.strategies };
+  const azure = azureStorageOf(tenant);
+  return azure === null ? {} : { fileStrategy: "azure_blob", fileStrategies: azure.strategies };
 }
