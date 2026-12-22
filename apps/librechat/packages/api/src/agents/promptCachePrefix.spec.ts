@@ -37,6 +37,8 @@ const LOOKUP = 'lookup_mcp_docs';
 /** What the provider double answers next: a tool call, or text when the script is empty. */
 let script: Call[] = [];
 const requests: Request[] = [];
+/** The double answers like a gateway that does not take deferred tools. */
+let refuseDeferred = false;
 let skillBody = 'File each invoice by month.';
 
 function events(call: Call | undefined, id: number): string {
@@ -78,6 +80,11 @@ const server = createServer((req, res) => {
   let body = '';
   req.on('data', (chunk) => (body += chunk));
   req.on('end', () => {
+    if (refuseDeferred && body.includes('"defer_loading"')) {
+      res.writeHead(400, { 'content-type': 'application/json' });
+      res.end('{"type":"error","error":{"type":"invalid_request_error","message":"no"}}');
+      return;
+    }
     requests.push(JSON.parse(body) as Request);
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     res.end(events(script.shift(), requests.length));
@@ -85,10 +92,16 @@ const server = createServer((req, res) => {
 });
 
 beforeAll(async () => {
+  /** The double stands for the subscription proxy: a `baseURL` of its own that takes deferred tools. */
+  const served = { providerKind: 'subscription' };
+  process.env.TENANT_MODEL_PROVIDERS = JSON.stringify({
+    anthropic: { 'claude-sonnet-4-5': served, 'claude-3-5-haiku-20241022': served },
+  });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
 });
 
 afterAll(async () => {
+  delete process.env.TENANT_MODEL_PROVIDERS;
   server.closeAllConnections();
   await new Promise((resolve) => server.close(resolve));
 });
@@ -96,6 +109,7 @@ afterAll(async () => {
 beforeEach(() => {
   requests.length = 0;
   script = [];
+  refuseDeferred = false;
   skillBody = 'File each invoice by month.';
 });
 
@@ -195,7 +209,8 @@ function relocate(request: Request) {
   }
   const system = request.system.map((block) => ({ role: 'system', content: [bare(block)] }));
   return {
-    tools: request.tools.map(bare),
+    /** A deferred tool is no part of what the provider caches. */
+    tools: request.tools.filter((tool) => tool.defer_loading !== true).map(bare),
     messages: [...messages.slice(0, at), ...system, ...messages.slice(at)],
     cachedMessages: at + system.length,
   };
@@ -209,6 +224,17 @@ function prefixes(earlier: Request, later: Request): [string, string] {
     JSON.stringify([request.tools, request.messages.slice(0, before.cachedMessages)]);
   return [span(before), span(after)];
 }
+
+/** The names a request lists as deferred. */
+const deferred = (request: Request) =>
+  request.tools.filter((tool) => tool.defer_loading === true).map((tool) => tool.name);
+
+/** The content of each tool result of a request. */
+const toolResults = (request: Request) =>
+  request.messages
+    .flatMap((message) => content(message.content))
+    .filter((block) => block.type === 'tool_result')
+    .map((block) => block.content);
 
 const first = () => new HumanMessage('[Sent Monday, 10:00]\nfile the invoices');
 const second = () => new HumanMessage('[Sent Monday, 10:02]\nand the receipts');
@@ -225,16 +251,36 @@ describe('the prompt cache prefix of a chat', () => {
     expect(prefixes(opening, nextMessage)[1]).toBe(prefixes(opening, nextMessage)[0]);
   });
 
-  it('keeps the tools already listed when a skill names a deferred one', async () => {
+  it('adds a tool a skill names as deferred and refers to it', async () => {
     skillBody = `Look things up with ${LOOKUP}.`;
     await turn([first()], [{ name: 'skill', input: { skillName: 'filing' } }]);
 
+    const [opening, afterSkill] = requests;
+    expect(deferred(opening)).toEqual(['deferred_placeholder']);
+    expect(deferred(afterSkill)).toEqual(['deferred_placeholder', LOOKUP]);
+    expect(relocate(afterSkill).tools).toEqual(relocate(opening).tools);
+    expect(toolResults(afterSkill)).toEqual([[{ type: 'tool_reference', tool_name: LOOKUP }]]);
+  });
+
+  it('appends the tool a skill names for a model without deferred loading', async () => {
+    skillBody = `Look things up with ${LOOKUP}.`;
+    await turn([first()], [{ name: 'skill', input: { skillName: 'filing' } }], {
+      model_parameters: { ...voice().model_parameters, model: 'claude-3-5-haiku-20241022' },
+    });
+
     const [opening, afterSkill] = requests.map(relocate);
-    expect(afterSkill.tools.map((tool) => tool.name)).toEqual([
-      ...opening.tools.map((tool) => tool.name),
-      LOOKUP,
-    ]);
+    expect(opening.tools.map((tool) => tool.name)).not.toContain(LOOKUP);
     expect(afterSkill.tools.slice(0, -1)).toEqual(opening.tools);
+    expect(afterSkill.tools[afterSkill.tools.length - 1].name).toBe(LOOKUP);
+  });
+
+  it('answers without deferred tools when the provider refuses them', async () => {
+    refuseDeferred = true;
+    await turn([first()], [{ name: 'tool_search', input: { query: 'docs' } }]);
+
+    const [, found] = requests;
+    expect(requests).toHaveLength(2);
+    expect(found.tools.map((tool) => tool.name)).toContain(LOOKUP);
   });
 
   it('keeps the tool a skill named listed on the next message', async () => {
@@ -269,6 +315,7 @@ describe('the prompt cache prefix of a chat', () => {
 
     const [, afterSkill, nextMessage] = requests;
     expect(nextMessage.tools.map(bare)).toEqual(afterSkill.tools.map(bare));
+    expect(deferred(nextMessage)).toContain(LOOKUP);
     expect(prefixes(afterSkill, nextMessage)[1]).toBe(prefixes(afterSkill, nextMessage)[0]);
   });
 
@@ -304,8 +351,12 @@ describe('the prompt cache prefix of a chat', () => {
       [],
     );
 
-    const [, found, nextMessage] = requests;
-    expect(found.tools.map((tool) => tool.name)).toContain(LOOKUP);
-    expect(prefixes(found, nextMessage)[1]).toBe(prefixes(found, nextMessage)[0]);
+    const [opening, found, nextMessage] = requests;
+    for (const request of [found, nextMessage]) {
+      expect(deferred(request)).toEqual(['deferred_placeholder', LOOKUP]);
+      expect(toolResults(request)).toEqual([[{ type: 'tool_reference', tool_name: LOOKUP }]]);
+    }
+    expect(prefixes(opening, found)[1]).toBe(prefixes(opening, found)[0]);
+    expect(prefixes(opening, nextMessage)[1]).toBe(prefixes(opening, nextMessage)[0]);
   });
 });
