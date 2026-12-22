@@ -4,7 +4,7 @@
 //   end_handoff()                       closes the handoff the voice opened, when the person writes in chat that they are done.
 //
 // They are not a second implementation of the handoff. The escalation service serves `/handoff/<profile>` (one profile fixed by the
-// URL, the person's signed identity checked against the tenant file, the one open handoff per box, the push, `HUMAN_HAS_CONTROL` while it
+// URL, the person's signed identity checked against the tenant file, the one open handoff per profile, the push, `HUMAN_HAS_CONTROL` while it
 // is open), and this module is its client: one JSON-RPC session over HTTP, the same two tools called by name. What it adds is only what
 // decides WHICH profile and WHO: the URL names the mount's own profile (the head's renderer builds it from the mount, `BROWSER_HANDOFF_URL`)
 // and the person is the signed-in user the head spawned this process for (`BROWSER_USER_ID`, `BROWSER_USER_EMAIL`), signed here with the
@@ -23,7 +23,7 @@ const REQUEST_HANDOFF = {
     + "Call it yourself as soon as you hit one; never tell them to log in on their own. Their devices get a notification that opens the live screen "
     + "inside the app (also in its browser panel); there is no link to pass on, so tell them the screen is waiting in the app. It always opens the "
     + "browser profile this connector drives, never another. Returns `granted` and a `deadline` (UTC). It closes when they tap \"I'm done\", when you "
-    + "call `end_handoff` after they say in chat they are done, or at `deadline`. One handoff at a time on the whole box, shared with agents: a second "
+    + "call `end_handoff` after they say in chat they are done, or at `deadline`. One handoff at a time on this profile, shared with agents: a second "
     + "is refused with the reason. Never use it for a decision you can make, or to ask permission to continue.",
   inputSchema: {
     type: "object",

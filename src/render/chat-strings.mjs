@@ -59,6 +59,7 @@ const STRINGS = {
       `Handoff on \`${profile}\` closed: ${resolution ?? "answered"}. ${assistantWaits ? "Write here to pick it up." : "Resuming."}`,
     // `byPerson`: the person's own "take control" in the browser panel. Nothing else asked for
     // that screen, so nothing is blocked, and `profile` is then the name the panel shows for it.
+    handoffStopped: (profile) => `Handoff on \`${profile}\` ended without an answer: its browser stopped or its screen was shut.`,
     handoffExpired: (profile, { byPerson = false } = {}) =>
       byPerson
         ? `Control of the ${profile} browser expired with no answer; the screen is closed.`
@@ -133,17 +134,18 @@ const STRINGS = {
       requiresReason: "requestHandoff requires a one-line reason: what it is for and what the person is expected to do",
       pageMustBeHttp: "requestHandoff: page must be an http(s) URL",
       unreachable: "escalation service unreachable, failing closed: a handoff with no reply path is a browser left open for nothing",
-      alreadyOpen: (profile, requestedBy, deadline, reason) => `a handoff is already open for ${profile} (requested by ${requestedBy}, expires ${deadline}): ${reason}`,
+      alreadyOpen: (profile, requestedBy, deadline, reason) => `this profile (${profile}) already has an open handoff (requested by ${requestedBy}, expires ${deadline}): ${reason}`,
       handoffFailed: (message) => `browser handoff failed (${message})`,
       gateFailed: (message) => `gate creation failed (${message}), handoff revoked rather than left open with no way to close it`,
       noneOpen: "no handoff is open",
+      noneOpenOn: (profile) => `no handoff is open on this profile (${profile})`,
+      severalOpen: (profiles) => `handoffs are open on several profiles (${profiles.join(", ")}): say which profile to close`,
       panelRequired: "a handoff is shown in the browser panel, which is off for this installation (features.browserPanel), so nothing was opened",
-      // Another person's handoff holds the one slot (several users): nothing of it is told.
-      slotBusy: "the browser handoff is in use right now, try again in a few minutes",
+      // Another person's handoff holds this profile (a profile two people may use): nothing of it is told.
+      slotBusy: "this profile is handed over right now, try again in a few minutes",
       // The reason a handoff started from the browser panel's "take control" shows on the phone and on the screen's gate.
       panelHandoffReason: "Taking control of this browser from the browser panel",
-      notAssistants: (requestedBy, deadline) => `the open handoff was requested by ${requestedBy}, not by Vera; it closes when it is answered or at ${deadline}`,
-      otherProfile: (profile) => `the open handoff is on another profile (${profile}); this one has none open`,
+      notAssistants: (profile, requestedBy, deadline) => `the handoff open on this profile (${profile}) was requested by ${requestedBy}, not by Vera; it closes when it is answered or at ${deadline}`,
       notRevoked: (message, deadline) => `the screen could not be closed (${message}); it is still open and expires at ${deadline}`,
     },
     // What the scheduled-chat notifier (`routine-notify/notify.mjs`) says and who it says
@@ -229,6 +231,7 @@ const STRINGS = {
     },
     handoffClosed: (profile, resolution, assistantWaits = false) =>
       `Handoff su \`${profile}\` chiuso: ${resolution ?? "risposto"}. ${assistantWaits ? "Scrivimi qui per riprendere." : "Riprendo."}`,
+    handoffStopped: (profile) => `Handoff su \`${profile}\` terminato senza risposta: il browser si è fermato o lo schermo si è chiuso.`,
     handoffExpired: (profile, { byPerson = false } = {}) =>
       byPerson
         ? `Il controllo del browser ${profile} è scaduto senza risposta; lo schermo è chiuso.`
@@ -292,15 +295,16 @@ const STRINGS = {
       requiresReason: "requestHandoff richiede un motivo in una riga: a cosa serve e cosa ci si aspetta dalla persona",
       pageMustBeHttp: "requestHandoff: page deve essere un URL http(s)",
       unreachable: "il servizio di escalation non risponde, si rifiuta per sicurezza: un handoff senza via di risposta è un browser lasciato aperto per niente",
-      alreadyOpen: (profile, requestedBy, deadline, reason) => `c'è già un handoff aperto per ${profile} (richiesto da ${requestedBy}, scade ${deadline}): ${reason}`,
+      alreadyOpen: (profile, requestedBy, deadline, reason) => `su questo profilo (${profile}) c'è già un handoff aperto (richiesto da ${requestedBy}, scade ${deadline}): ${reason}`,
       handoffFailed: (message) => `handoff del browser fallito (${message})`,
       gateFailed: (message) => `creazione del gate fallita (${message}), handoff revocato invece di lasciarlo aperto senza modo di chiuderlo`,
       noneOpen: "nessun handoff è aperto",
+      noneOpenOn: (profile) => `su questo profilo (${profile}) non c'è nessun handoff aperto`,
+      severalOpen: (profiles) => `ci sono handoff aperti su più profili (${profiles.join(", ")}): indica quale profilo chiudere`,
       panelRequired: "un handoff si mostra nel pannello del browser, che per questa installazione è spento (features.browserPanel): non ho aperto nulla",
-      slotBusy: "l'handoff del browser è in uso in questo momento, riprova tra qualche minuto",
+      slotBusy: "questo profilo è passato a qualcuno in questo momento, riprova tra qualche minuto",
       panelHandoffReason: "Prendo il controllo di questo browser dal pannello del browser",
-      notAssistants: (requestedBy, deadline) => `l'handoff aperto è stato richiesto da ${requestedBy}, non dall'assistente; si chiude quando riceve risposta o alle ${deadline}`,
-      otherProfile: (profile) => `l'handoff aperto è su un altro profilo (${profile}); su questo non ce n'è nessuno`,
+      notAssistants: (profile, requestedBy, deadline) => `l'handoff aperto su questo profilo (${profile}) è stato richiesto da ${requestedBy}, non dall'assistente; si chiude quando riceve risposta o alle ${deadline}`,
       notRevoked: (message, deadline) => `non è stato possibile chiudere lo schermo (${message}); è ancora aperto e scade alle ${deadline}`,
     },
     routine: {

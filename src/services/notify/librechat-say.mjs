@@ -28,10 +28,9 @@
 //   librechat-say.mjs --text-file -          # body from stdin
 //   librechat-say.mjs --probe                # is the channel reachable and configured
 //
-// With no --conversation the server picks the most recently updated conversation, which is
-// where he is actually looking. A note in a thread he cannot see is a note that did not arrive.
-// That fallback is for a person's own command line and the host's notices only: a dispatch run
-// (`say({ run })`) is never posted into a conversation that is not its own.
+// A note that names no conversation (or one that is gone) is never written into another one: it goes to every device of its
+// recipient as a notification titled with who sent it, and nothing else. There is no chat to hold it, so a note that reached
+// no device is an error the caller can retry.
 //
 // A note posted from inside a running turn (dispatch announces "task started" from the turn that
 // started it) is held by the head until that turn's answer is saved, so it lands after the answer
@@ -49,7 +48,8 @@ import { resolveCredentialPath } from "../../render/render-env.mjs";
 import { clientsDir } from "../../tenant/install.mjs";
 import { sendPush } from "./web-push.mjs";
 import { planPush, shouldEscalate, DEFAULT_MOBILE_DELAY_MS } from "./push-routing.mjs";
-import { chatTag, runTag, closePayload, cleanTags, isTag } from "../../shared/push-tags.mjs";
+import { randomUUID } from "node:crypto";
+import { chatTag, runTag, noteTag, NO_DEVICE, closePayload, cleanTags, isTag } from "../../shared/push-tags.mjs";
 import { appPath, isAppPath } from "../../shared/push-path.mjs";
 import { parseCloseRequest, drainCloseRequests, recordClosed, recordPending, takePending, readClosed, wasClosedSince } from "./push-close.mjs";
 
@@ -158,6 +158,13 @@ function tokenFor(tenant, userId) {
   }
 }
 
+/** Whether the head takes this sender's posts, asked without posting anything: an empty note is refused (400) only after the token is accepted. */
+export async function probe(deps = {}) {
+  const response = await fetch(ENDPOINT, { method: "POST", headers: { "content-type": "application/json", "x-tenant-token": tokenFor(routingTenant(deps), deps.userId) }, body: "{}" });
+  if (response.status !== 400) throw new Error(`the inbox answered ${response.status}`);
+  return response.status;
+}
+
 function parseArgs(argv) {
   const out = { json: false, probe: false };
   for (let i = 0; i < argv.length; i += 1) {
@@ -181,15 +188,12 @@ function parseArgs(argv) {
 
 /**
  * Everything a closed chat needs, in one call: the message, then a push to every browser that
- * subscribed. The two are independent on purpose: the message is durable in Mongo whether or
+ * subscribed (with no chat to write in, the push is the message). The two are independent on purpose: the message is durable in Mongo whether or
  * not a push lands, and a dead push endpoint must not look like a failed write.
  *
  * `run` is the identifier of the dispatch run speaking, when one is: its notification is then
- * tagged `run-<run>` instead of the conversation's, so its start, its notes and its end replace
- * one another. It is also sent to the head, which then never writes the run's note into a
- * conversation that is not the run's own: a run with no conversation (started from outside
- * the chat) keeps its notes in the tasks panel, and its push opens that panel (`/c/new?task=<run>`)
- * instead of a thread. The result then carries `inTasks: true` and no `conversationId`.
+ * tagged `run-<run>`, so its start, its notes and its end replace one another, and one with no
+ * conversation opens the tasks panel (`/c/new?task=<run>`).
  *
  * `preview` is the plain text a toast and a system notification show, for a caller whose message does not lead with what the person came for (a finished research run's note leads
  * with its heading and the question; its preview leads with the answer, `finish-notice.mjs`). Given none, it is the message reduced to plain text.
@@ -209,6 +213,26 @@ export async function say({ text, from, conversationId, run, push = true, userId
     INBOX_BODY_LIMIT_BYTES - Buffer.byteLength(JSON.stringify({ text: "", preview, ...envelope })),
     CUT_MARKER,
   );
+  /** The note as a notification of its own, for when there is no conversation to write it in. */
+  const notify = async () => {
+    const task = run && isTag(runTag(run)) ? run : null;
+    const outcome = push
+      ? await pushToEveryDevice({
+        from: from ?? fallbackTitle(),
+        path: appPath({ task }),
+        text: preview,
+        tag: task ? runTag(task) : noteTag(randomUUID()),
+      }, { ...pushDeps, tenant, userId })
+      : { sent: 0, reason: "the push was turned off" };
+    if (!outcome.sent) {
+      const error = new Error(`the note names no conversation and reached no device: ${outcome.reason ?? outcome.failed?.join(", ")}`);
+      /** Nobody has a device to send to, so asking again changes nothing: a caller with other notes behind this one can tell it from a failed send. */
+      if (!outcome.failed?.length) error.code = NO_DEVICE;
+      throw error;
+    }
+    return { notified: true, push: outcome };
+  };
+  if (!conversationId) return notify();
   const token = tokenFor(tenant, userId);
   const response = await fetch(ENDPOINT, {
     method: "POST",
@@ -216,9 +240,11 @@ export async function say({ text, from, conversationId, run, push = true, userId
     body: JSON.stringify({ text: body, preview, ...envelope }),
   });
   const payload = await response.text();
+  /** The conversation was deleted since: the note still arrives. */
+  if (response.status === 404) return notify();
   if (!response.ok) {
     /** The status is the useful half: 401 is a rotated or unrecognized token, 503 an
-     * unconfigured deployment, 404 a workspace with no conversation yet. */
+     * unconfigured deployment. */
     throw new Error(`inbox refused the message (${response.status}): ${payload.slice(0, 200)}`);
   }
   const result = JSON.parse(payload);
@@ -226,10 +252,8 @@ export async function say({ text, from, conversationId, run, push = true, userId
     try {
       result.push = await pushToSubscribers({
         from: from ?? fallbackTitle(),
-        ...(result.conversationId ? { conversationId: result.conversationId } : {}),
-        path: result.conversationId
-          ? appPath({ conversationId: result.conversationId })
-          : appPath({ task: run }),
+        conversationId: result.conversationId,
+        path: appPath({ conversationId: result.conversationId }),
         text: preview,
         /** One notification per conversation, the newest replacing the older (a run's own words:
          * one per run), so a handled one can be closed on every device by this name. */
@@ -528,7 +552,7 @@ async function main() {
   const args = parseArgs(process.argv.slice(2));
 
   if (args.probe) {
-    const result = await sayQuietly({ text: "channel probe", from: "probe" });
+    const result = await probe().then((status) => ({ ok: true, status }), (error) => ({ ok: false, error: String(error.message ?? error) }));
     console.log(JSON.stringify(result));
     process.exit(result.ok ? 0 : 1);
   }
@@ -540,7 +564,7 @@ async function main() {
       : fs.readFileSync(args.textFile, "utf8");
   }
   const result = await say({ text, from: args.from, conversationId: args.conversationId });
-  console.log(args.json ? JSON.stringify(result) : `${result.deferred ? "queued" : "posted"} ${result.messageId} into ${result.conversationId}`);
+  console.log(args.json ? JSON.stringify(result) : result.notified ? `notified ${result.push.sent} device(s): no conversation to post into` : `${result.deferred ? "queued" : "posted"} ${result.messageId} into ${result.conversationId}`);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

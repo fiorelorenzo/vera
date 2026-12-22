@@ -148,19 +148,19 @@ test("a close after a push goes to the devices that took it, and a recipient-nam
 test("say posts through the recipient's own sender token and pushes to the recipient's devices only", async () => {
   const sent = [];
   const deps = { tenant: team(), now: NOW, send: async (s) => { sent.push(s.endpoint); return ok; }, schedule() {} };
-  await say({ text: "hello", from: "run", userId: "uB" }, deps);
+  await say({ text: "hello", from: "run", userId: "uB", conversationId: "conv-1" }, deps);
   assert.deepEqual(posted, ["token-b"]);
   assert.deepEqual(sent.sort(), ["https://push/b-mac", "https://push/b-phone"]);
   posted = [];
-  await say({ text: "hello", from: "run", userId: "uA" }, deps);
+  await say({ text: "hello", from: "run", userId: "uA", conversationId: "conv-1" }, deps);
   assert.deepEqual(posted, ["token-a"]);
   posted = [];
-  await say({ text: "hello", from: "run" }, deps);
+  await say({ text: "hello", from: "run", conversationId: "conv-1" }, deps);
   assert.deepEqual(posted, ["token-a"], "no recipient is the owner");
 });
 
 test("say refuses a recipient with no inbox sender, naming the user, and never borrows another user's token", async () => {
-  await assert.rejects(say({ text: "hello", from: "run", userId: "uC" }, { tenant: team(), send: async () => ok, schedule() {} }), /no inbox sender for user uC/);
+  await assert.rejects(say({ text: "hello", from: "run", userId: "uC", conversationId: "conv-1" }, { tenant: team(), send: async () => ok, schedule() {} }), /no inbox sender for user uC/);
   assert.deepEqual(posted, []);
 });
 

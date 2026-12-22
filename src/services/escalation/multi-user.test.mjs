@@ -116,7 +116,7 @@ test("closing: each person's answered gates are closed on that person's devices"
 
 // --- a handoff is its opener's -----------------------------------------------------------------------------
 
-test("handoff: Alice's open handoff is Alice's gate, and Bob is told the slot is busy and nothing else, and cannot close it", async (t) => {
+test("handoff: Alice's open handoff is Alice's gate, and Bob's own profile is free while Alice's is held, and cannot close it", async (t) => {
   const handoffHome = mkdtempSync(join(tmpdir(), "handoff-multi-"));
   // Two browsers of the container harness, each answering at its own port with its own bearer: Alice's `personal` and Bob's `studio`.
   const personal = await startFakeFront({ profile: "personal" });
@@ -133,11 +133,12 @@ test("handoff: Alice's open handoff is Alice's gate, and Bob is told the slot is
     const alice = ${JSON.stringify(alice)};
     const bob = ${JSON.stringify(bob)};
     const first = await requestHandoff({ profile: "personal", reason: "Login", requestedBy: "vera", userId: alice.userId });
-    const busy = await requestHandoff({ profile: "studio", reason: "Mine", requestedBy: "vera", userId: bob.userId });
+    const own = await requestHandoff({ profile: "studio", reason: "Mine", requestedBy: "vera", userId: bob.userId });
+    const busy = await requestHandoff({ profile: "personal", reason: "Mine", requestedBy: "vera", userId: bob.userId });
     const again = await requestHandoff({ profile: "personal", reason: "Login again", requestedBy: "vera", userId: alice.userId });
     const byBob = await endHandoff({ caller: bob });
     const byAlice = await endHandoff({ caller: alice });
-    process.stdout.write(JSON.stringify({ granted: first.granted, gateId: first.gateId, deadline: first.deadline, busy, again, byBob, byAlice }));
+    process.stdout.write(JSON.stringify({ granted: first.granted, gateId: first.gateId, deadline: first.deadline, own, busy, again, byBob, byAlice }));
     process.exit(0);
   `;
   const out = await new Promise((resolve, reject) => {
@@ -155,13 +156,14 @@ test("handoff: Alice's open handoff is Alice's gate, and Bob is told the slot is
   assert.equal(result.granted, true, JSON.stringify(result));
   const stored = JSON.parse(readFileSync(join(handoffGates, `${result.gateId}.json`), "utf8"));
   assert.equal(stored.userId, USERS.alice.uid, "the handoff's gate is stamped with the person who asked");
+  assert.equal(result.own.granted, true, "Alice's handoff does not block Bob's profile");
   assert.equal(result.busy.granted, false);
   // The fixture's tenant speaks Italian: the words are the phrasebook's, whichever language it is.
   const words = escalationText("it");
   assert.equal(result.busy.reason, words.s.slotBusy);
   assert.doesNotMatch(result.busy.reason, /Login|personal|vera|expires|scade/, "nothing of Alice's handoff is told to Bob");
   assert.equal(result.again.reason, words.s.alreadyOpen("personal", "vera", result.deadline, "Login"), "its own person is told what they were told before");
-  assert.deepEqual(result.byBob, { closed: false, reason: words.s.noneOpen });
+  assert.deepEqual(result.byBob, { closed: true, profile: "studio" }, "Bob closes his own, the only one he can see");
   assert.equal(result.byAlice.closed, true);
 });
 

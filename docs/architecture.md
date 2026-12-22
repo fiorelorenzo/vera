@@ -73,7 +73,7 @@ graph TD
 | a person | the head | HTTPS through the proxy or the tunnel, to the door on 3080 |
 | the head | a voice's servers | MCP over streamable HTTP on loopback with a per-service bearer, or a `stdio` child of the head (the browser guard shim is one) |
 | the head | the person's identity, for a service | a signed header, `x-vera-identity`, made per request and verified by the service ([multi-user.md](multi-user.md)) |
-| a service | a person's chat | the head's inbox route, with a per-sender token (`inbox.senders`) |
+| a service | a person's chat | the head's inbox route, with a per-sender token (`inbox.senders`); a note that names no conversation is a push, written into none |
 | a service | a person's phone | Web Push, signed with the installation's VAPID key (`librechat-vapid.json`), mounted only into the services that push |
 | `workspace` | a sandbox run | one container per `workspace_run` call through `docker-guard-sandbox`, with no network interface; gone when the call ends |
 | `workspace` | `sandbox-egress` | `POST /ensure` on `control.sock` in `<root>/run/sockets/sandbox/`, before a run starts: the person's socket is made and their keys are read |

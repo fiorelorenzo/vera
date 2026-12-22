@@ -11,8 +11,8 @@
  * the words already exist. A worker's note has to reach Luca verbatim, at no cost, and with
  * the run's identity on it, so it is a write and a fan-out, not a generation.
  *
- * A sender with no target named, or a stale one (the handoff and usage notices, a person's own
- * command-line `say`), falls back to the most recently touched conversation.
+ * A post that names no conversation, or one that is gone, is refused: nothing is written into
+ * another one, and `librechat-say.mjs` sends the note to the person's devices instead.
  */
 const express = require('express');
 const fs = require('node:fs');
@@ -307,23 +307,11 @@ router.post('/inbox', express.json({ limit: '256kb' }), async (req, res) => {
     typeof req.body?.preview === 'string' ? req.body.preview.trim().slice(0, 600) : '';
 
   try {
-    let conversationId =
+    const conversationId =
       typeof req.body?.conversationId === 'string' ? req.body.conversationId : null;
-    let convo = conversationId ? await db.getConvo(userId, conversationId) : null;
-
-    if (!convo) {
-      /** No target named or a stale one: the most recently touched
-       * conversation is where he is actually looking, and a note in a thread he cannot see is a note
-       * that did not arrive. */
-      const page = await db.getConvosByCursor(userId, {
-        limit: 1,
-        sortBy: 'updatedAt',
-        sortDirection: 'desc',
-      });
-      convo = page?.conversations?.[0] ?? null;
-      conversationId = convo?.conversationId ?? null;
-    }
-    if (!convo || !conversationId) {
+    /** Only the conversation the note names: with none, or one that is gone, nothing is written
+     * anywhere else, and the sender notifies the person itself (`librechat-say.mjs`). */
+    if (!conversationId || !(await db.getConvo(userId, conversationId))) {
       return res.status(404).json({ error: 'no conversation to post into' });
     }
 

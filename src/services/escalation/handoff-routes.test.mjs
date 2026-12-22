@@ -75,18 +75,14 @@ test("/browser-gate/control refuses while a handoff is open, then until a fresh 
 
 test("/health lists open handoffs without any url or token", async (t) => {
   const s = await boot(t);
-  const dir = join(s.home, ".local/state/agent-handoff");
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(
-    join(dir, "current.json"),
-    JSON.stringify({
-      id: "22222222-2222-2222-2222-222222222222", profile: "personal", reason: "Login", requestedBy: "vera", status: "open",
+  for (const profile of ["personal", "studio"]) {
+    s.plant(profile, {
+      id: `id-${profile}`, profile, reason: "Login", requestedBy: "vera", status: "open",
       pid: process.pid, requestedAt: new Date().toISOString(), deadline: new Date(Date.now() + 60_000).toISOString(),
       url: `http://box:6190/h/22222222-2222-2222-2222-222222222222/${TOKEN}`, owner: { bootId: "b", start: "1" },
-    }),
-  );
+    });
+  }
   const h = await s.health();
-  assert.equal(h.openHandoffs.length, 1);
-  assert.equal(h.openHandoffs[0].profile, "personal");
+  assert.deepEqual(h.openHandoffs.map((o) => o.profile).sort(), ["personal", "studio"]);
   assert.doesNotMatch(JSON.stringify(h), new RegExp(TOKEN));
 });

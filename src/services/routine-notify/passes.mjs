@@ -5,6 +5,7 @@
 // (`say({ userId })` resolves the sender and its token from the tenant). A user without a sender is refused when the passes
 // are resolved, never skipped silently and never given another user's token.
 import { join } from "node:path";
+import { NO_DEVICE } from "../../shared/push-tags.mjs";
 
 /** A user id goes into a file name: the head's ids are hex object ids; anything that is not plainly safe is refused. */
 const FILE_SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -24,7 +25,18 @@ export function resolvePasses({ tenant, stateDir, userId = null }) {
   });
 }
 
-/** The sender of one pass: posts a message to `userId` alone, through that user's own sender. */
-export function sendFor({ say, strings, tenant, userId }) {
-  return ({ text, conversationId }) => say({ text, from: strings.from, conversationId, userId }, { tenant });
+/**
+ * The sender of one pass: posts a message to `userId` alone, through that user's own sender. A notice that belongs to no conversation and has no device to
+ * reach counts as handled: there is nowhere to put it, and the notices behind it must still go out.
+ */
+export function sendFor({ say, strings, tenant, userId, log = () => {} }) {
+  return async ({ text, conversationId }) => {
+    try {
+      return await say({ text, from: strings.from, conversationId, userId }, { tenant });
+    } catch (error) {
+      if (error?.code !== NO_DEVICE) throw error;
+      log({ level: "warn", msg: "notice dropped: no conversation and no device to notify", user: userId, error: String(error.message) });
+      return null;
+    }
+  };
 }

@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolvePasses, sendFor } from "./passes.mjs";
 import { tick } from "./tick.mjs";
+import { deliver } from "./notify.mjs";
 
 const A = "000000000000000000000001";
 const B = "000000000000000000000002";
@@ -55,4 +56,22 @@ test("two users: each pass reads its own runs and posts to its own user only, ea
   assert.deepEqual(readdirSync(dir).sort(), [`routine-notify.${A}.json`, `routine-notify.${B}.json`]);
   assert.notEqual(readFileSync(join(dir, `routine-notify.${A}.json`), "utf8"), readFileSync(join(dir, `routine-notify.${B}.json`), "utf8"), "each user's cursor and told set are their own");
   assert.equal(existsSync(join(dir, "routine-notify.json")), false);
+});
+
+test("a notice with nowhere to go does not hold back the ones after it; any other failure does", async () => {
+  const sent = [];
+  const logged = [];
+  let failure = Object.assign(new Error("reached no device"), { code: "no-device" });
+  const say = async ({ text, conversationId }) => {
+    if (!conversationId) throw failure;
+    sent.push(text);
+  };
+  const send = sendFor({ say, strings: { from: "Routines" }, tenant: team(), userId: A, log: (e) => logged.push(e) });
+  const plan = { recovered: [], messages: [{ text: "schedule switched off", apply: () => {} }, { text: "run finished", conversationId: "c1", apply: () => {} }] };
+  const state = { cursor: null, seen: [], lastOutcome: {}, disabled: [] };
+  assert.deepEqual(await deliver({ plan, state, send }).then(({ sent: n, failed }) => [n, failed]), [2, null]);
+  assert.deepEqual(sent, ["run finished"]);
+  assert.equal(logged.length, 1);
+  failure = new Error("inbox refused the message (500)");
+  assert.equal((await deliver({ plan, state, send })).failed, "inbox refused the message (500)");
 });

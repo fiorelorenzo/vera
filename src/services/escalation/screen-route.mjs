@@ -109,7 +109,11 @@ export function createScreenRoute({ tenant, keyRefusal, authorize, openHandoffOn
       if (closed.closed && fit) await fit.restore(profile);
       return closed.closed ? { status: 200, body: { ok: true, closed: true } } : refuse(409, "not-closed", closed.reason ?? "the handoff could not be closed");
     }
-    if (!record.gateId) return refuse(409, "no-gate", "this handoff has nothing to answer yet");
+    // No question yet (its setup never finished): the person ends it all the same.
+    if (!record.gateId) {
+      const closed = await endHandoff({ profile, requester: "owner", caller });
+      return closed.closed ? { status: 200, body: { ok: true, closed: true } } : refuse(409, "not-closed", closed.reason ?? "the handoff could not be closed");
+    }
     await answerGate(record);
     return { status: 200, body: { ok: true, closed: true } };
   }
