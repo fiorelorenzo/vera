@@ -4,6 +4,7 @@ import type { ErrorRendererProps } from './parts';
 import type { TranslationKeys } from '~/hooks';
 import { ProviderErrorCodes } from './parts';
 import ProviderError from './ProviderError';
+import QuestionLost from './QuestionLost';
 import UserKeyError from './UserKeyError';
 import BalanceError from './BalanceError';
 import ContextError from './ContextError';
@@ -71,6 +72,8 @@ export const errorCopy: Record<string, TranslationKeys> = {
 
 /** Codes whose copy depends on payload fields, deployment capabilities or the user's rights. */
 export const errorRenderers: Record<string, ComponentType<ErrorRendererProps>> = {
+  /** A code of the tenant head (`APPROVAL_QUESTION_LOST`). */
+  approval_question_lost: QuestionLost,
   [ErrorTypes.NO_USER_KEY]: UserKeyError,
   [ErrorTypes.EXPIRED_USER_KEY]: UserKeyError,
   [ErrorTypes.INVALID_USER_KEY]: UserKeyError,

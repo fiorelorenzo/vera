@@ -726,6 +726,8 @@ export namespace Agents {
     cardBinding?: ApprovalCardBinding;
     /** Server-only: the deferred tools each subagent had loaded at the pause, by execution id. */
     subagentTools?: Record<string, { agentId?: string; names: string[] }>;
+    /** Server-only: the definition id each subagent resumes under, by subagent type. */
+    subagentDefinitions?: Record<string, string>;
   }
 
   export interface CodeExecutionApprovalTargetBinding {

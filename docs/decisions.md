@@ -59,6 +59,8 @@ Refined on 2026-12-21 by the next decision: the installation still runs no agent
 
 **An answered question is never put again, and a repeated answer is never "expired".** The browser guard lets an answered-yes call through, refuses a spent one, and tells a second tool-use id for the same unanswered action to wait, so there is one card, one push and one audit row. The resume route acknowledges a repeat of a decision it already applied instead of answering 409.
 
+**A question waiting for an answer survives the head's restart, and a resumed subagent keeps the definition it paused with.** The waiting job is stored beside its checkpoint and whichever process gets the answer takes it; a record that cannot be restored is said in the chat with a way to run the step again (LOR-1611). Reason: eight releases were installed on 2026-12-21 and one replaced the head under a waiting approval; continuing with the prompt the run started with is better than dropping a call the owner approved.
+
 **A pause is asked only over a state that was saved, and the state keeps pictures as previews.** A run's state is stored at any size a run can read (split across documents), a save that fails is said in the chat in place of the question, and a tool's picture stays in the state as a preview while the full file stays where the chat stores it (LOR-1608, LOR-1609). Reason: on 2026-12-21 a refused save went unnoticed, the approval rewound a subagent and ran its tools again, and the state that caused it was 16.6 MB of pictures the job only had to move.
 
 ## Browsers
