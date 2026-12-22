@@ -1,7 +1,9 @@
 /**
  * A job paused for a person's answer, kept beside its checkpoint so any process can answer it
  * (LOR-1611): the head without Redis holds its jobs in memory, and an update replaces the process.
- * The record lives while the question waits: whoever takes it first answers, the others do not.
+ * Whoever takes the record first answers, the others do not. A taken record stays until it expires:
+ * it says the question was answered, so a later restart does not call it lost, and it is never
+ * offered again.
  */
 import { checkpointDatabase, checkpointModelCollectionName } from './database';
 import { buildIndexWithRetry } from '../utils';
@@ -24,17 +26,28 @@ export interface PausedJob {
   job: string;
   content?: string;
   runSteps?: string;
+  answered?: boolean;
 }
 
 export interface PausedJobRepository {
+  /** Writes the record of a new pause, unanswered. */
   save(paused: PausedJob): Promise<void>;
+  /** Rewrites the record of exactly this pause while it is unanswered; false otherwise. */
+  update(paused: PausedJob): Promise<boolean>;
+  /** The record of a question still waiting. */
   find(streamId: string): Promise<PausedJob | null>;
-  streamIds(userId: string, tenantId?: string): Promise<string[]>;
-  /** Removes the record of exactly this pause; false when another process already did. */
+  /** The streams with a question still waiting, all of them or one person's. */
+  streamIds(userId?: string, tenantId?: string): Promise<string[]>;
+  /** Whether the stream has a record, waiting or answered. */
+  has(streamId: string): Promise<boolean>;
+  /** Marks exactly this pause answered; false when another process already did. */
   take(streamId: string, createdAt: number, actionId: string): Promise<boolean>;
   remove(streamId: string): Promise<void>;
   /** Adds a part to the answer the pause left unfinished, and closes it. */
-  closeAnswer(paused: PausedJob, part: { type: 'error'; error: string }): Promise<void>;
+  closeAnswer(
+    paused: Pick<PausedJob, 'userId' | 'responseMessageId'>,
+    part: { type: 'error'; error: string },
+  ): Promise<void>;
 }
 
 export function createPausedJobRepository(): PausedJobRepository {
@@ -60,21 +73,49 @@ export function createPausedJobRepository(): PausedJobRepository {
     }
   }
 
+  const waiting = { answered: { $ne: true } };
+  const exactly = (streamId: string, createdAt: number, actionId: string) => ({
+    _id: streamId,
+    createdAt,
+    actionId,
+    ...waiting,
+  });
+
   return {
     async save(paused) {
       await ensureIndexes();
-      await collection().updateOne({ _id: paused.streamId }, { $set: paused }, { upsert: true });
+      await collection().updateOne(
+        { _id: paused.streamId },
+        { $set: { ...paused, answered: false } },
+        { upsert: true },
+      );
     },
-    find: (streamId) => collection().findOne({ _id: streamId }, { readPreference: 'primary' }),
+    async update(paused) {
+      const updated = await collection().updateOne(
+        exactly(paused.streamId, paused.createdAt, paused.actionId),
+        { $set: paused },
+      );
+      return updated.matchedCount === 1;
+    },
+    find: (streamId) =>
+      collection().findOne({ _id: streamId, ...waiting }, { readPreference: 'primary' }),
     async streamIds(userId, tenantId) {
       const rows = await collection()
-        .find({ userId, ...(tenantId ? { tenantId } : {}) }, { projection: { _id: 1 } })
+        .find(
+          { ...waiting, ...(userId ? { userId } : {}), ...(tenantId ? { tenantId } : {}) },
+          { projection: { _id: 1 } },
+        )
         .toArray();
       return rows.map((row) => row._id);
     },
+    async has(streamId) {
+      return (await collection().countDocuments({ _id: streamId }, { limit: 1 })) > 0;
+    },
     async take(streamId, createdAt, actionId) {
-      const taken = await collection().deleteOne({ _id: streamId, createdAt, actionId });
-      return taken.deletedCount === 1;
+      const taken = await collection().updateOne(exactly(streamId, createdAt, actionId), {
+        $set: { answered: true },
+      });
+      return taken.matchedCount === 1;
     },
     async remove(streamId) {
       await collection().deleteOne({ _id: streamId });

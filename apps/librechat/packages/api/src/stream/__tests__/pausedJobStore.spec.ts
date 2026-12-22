@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { createPausedJobRepository, PAUSED_JOBS_COLLECTION } from '@librechat/data-schemas';
+import { closeLostQuestion } from '../lostQuestion';
 import { PausedJobStore } from '../implementations/PausedJobStore';
 import { APPROVAL_QUESTION_LOST } from '~/agents/hitl/unsaved';
 
@@ -64,7 +65,6 @@ it('lets another process read the question and its answer so far, and only one a
   expect(await answer(second)).toBe(true);
   expect(await answer(first)).toBe(false);
   expect(await first.getJob(STREAM)).toBeNull();
-  expect(await records()).toBe(0);
 });
 
 it('forgets the record when a new turn replaces the waiting one', async () => {
@@ -98,4 +98,76 @@ it('closes the answer saying the question was lost when its record cannot be rea
     { type: 'error', error: expect.stringContaining(APPROVAL_QUESTION_LOST) },
   ]);
   expect(await createPausedJobRepository().find(STREAM)).toBeNull();
+});
+
+it('never offers an answered question again, whatever a process that still holds it saves', async () => {
+  const stale = await pausedProcess();
+  const answering = new PausedJobStore();
+  await answering.getJob(STREAM);
+  expect(await answer(answering)).toBe(true);
+
+  /** A card composed late, or a drain mark, on the process that asked. */
+  await stale.updateJob(STREAM, { pendingActionId: ACTION });
+  await stale.transitionStatus(STREAM, { from: 'requires_action', to: 'requires_action' });
+
+  expect(await createPausedJobRepository().find(STREAM)).toBeNull();
+  expect(await new PausedJobStore().getJob(STREAM)).toBeNull();
+});
+
+it('refuses an answer it cannot take from the database, and takes it when sent again', async () => {
+  const store = await pausedProcess();
+  const write = jest
+    .spyOn(mongoose.mongo.Collection.prototype, 'updateOne')
+    .mockRejectedValueOnce(new Error('connection lost'));
+
+  await expect(answer(store)).rejects.toMatchObject({ code: 'PAUSE_UNAVAILABLE' });
+  write.mockRestore();
+
+  expect((await store.getJob(STREAM))?.status).toBe('requires_action');
+  expect(await answer(store)).toBe(true);
+});
+
+it('shows the expiry sweep a waiting question no one has opened', async () => {
+  await pausedProcess();
+
+  const waiting = await new PausedJobStore().getRequiresActionJobs();
+
+  expect(waiting.map((job) => job.streamId)).toEqual([STREAM]);
+});
+
+describe('a question nothing holds', () => {
+  const unfinished = [{ messageId: 'answer-1', isCreatedByUser: false, unfinished: true }];
+  const close = () =>
+    closeLostQuestion({
+      userId: 'user-1',
+      conversationId: STREAM,
+      messages: unfinished.map((row) => ({ ...row, content: [] })),
+      checkpointer: async () => undefined,
+      hasJob: async () => false,
+    });
+  const waitingState = () =>
+    mongoose.connection
+      .db!.collection('agent_checkpoint_writes')
+      .insertOne({ thread_id: STREAM, channel: '__interrupt__' });
+
+  it('is said to be lost when only the saved state still waits on it', async () => {
+    await waitingState();
+
+    const [row] = await close();
+
+    expect(row.unfinished).toBe(false);
+    expect(row.content).toEqual([
+      { type: 'error', error: expect.stringContaining(APPROVAL_QUESTION_LOST) },
+    ]);
+  });
+
+  it('is not said lost when it was answered, nor when nothing was asked', async () => {
+    expect((await close())[0].unfinished).toBe(true);
+
+    await waitingState();
+    const store = await pausedProcess();
+    expect(await answer(store)).toBe(true);
+
+    expect((await close())[0].unfinished).toBe(true);
+  });
 });

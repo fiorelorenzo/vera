@@ -51,11 +51,11 @@ Specs: `subagentApprovalResume.e2e.spec.js` (over 15 MB, the save that fails, si
 
 The gap (21 December): an approval was waiting when an update replaced the head. Without Redis the head holds its jobs in memory, so the question went with the process and the chat stopped with no line about why.
 
-- **The waiting job is also stored.** `PausedJobStore` (`packages/api/src/stream/implementations/PausedJobStore.ts`, the in-memory store `createStreamServices` builds) writes a job to `agent_paused_jobs` when it pauses, with its answer so far and run steps. Any process reads it (status, active chats, resume); answering takes the record, so only one can. A turn that replaces it, a Stop or the expiry removes it, and a TTL index does after the deadline.
+- **The waiting job is also stored.** `PausedJobStore` (`packages/api/src/stream/implementations/PausedJobStore.ts`, the in-memory store `createStreamServices` builds) writes a job to `agent_paused_jobs` when it pauses, with its answer so far and run steps. Any process reads it (status, active chats, resume, the expiry sweep). Answering marks the record taken, so only one can, and a taken record is never written back; when the database cannot say, the answer is refused with a retry. A turn that replaces it removes it, and a TTL index does after the deadline.
 - **The child resumes under its old definition.** The SDK refuses to resume a subagent whose configured definition changed, and an update changes prompts. The pause stores each subagent's definition id (`pendingAction.subagentDefinitions`, server only) and the resumed run keeps it (`subagentPins.ts`). The tools the approval was given for are still checked.
-- **When it cannot be restored** (a record of a version this build does not read), the answer is closed with `com_error_approval_question_lost` and a button that asks for the step again.
+- **When nothing holds it** the chat says `com_error_approval_question_lost`, with a button that asks for the step again: a record of a version this build does not read, or an unfinished newest answer whose saved state still holds an interrupt while no job and no record exists (a question asked by an earlier release, one that could not be stored, one that expired while the head was away; `stream/lostQuestion.ts`, read on `GET /api/messages/:conversationId`).
 
-A question asked by a build older than this one has no record and is lost with its process. Specs: `pausedJobStore.spec.ts`, `subagentApprovalResume.e2e.spec.js` (the head replaced under a waiting approval), `QuestionLost.spec.tsx`.
+Specs: `pausedJobStore.spec.ts`, `subagentApprovalResume.e2e.spec.js` (the head replaced under a waiting approval), `QuestionLost.spec.tsx`.
 
 ### A subagent's call is answered where it can be seen
 

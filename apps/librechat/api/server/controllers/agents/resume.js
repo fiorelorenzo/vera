@@ -1785,6 +1785,16 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
       await releaseScheduleFence();
       await decrementPendingRequest(userId);
       logger.error('[ResumeAgentController] Failed to claim resume', getSafeErrorMetadata(err));
+      /** TENANT-ONLY: the stored question could not be read, so nothing changed: send it again (LOR-1611). */
+      if (err?.code === 'PAUSE_UNAVAILABLE') {
+        res.set('Retry-After', '1');
+        return sendGenerationJson(
+          res,
+          503,
+          { code: 'SERVER_NOT_READY' },
+          generationProtocolVersion,
+        );
+      }
       return sendGenerationJson(res, 500, { error: 'Failed to resume' }, generationProtocolVersion);
     }
     if (!claimed) {

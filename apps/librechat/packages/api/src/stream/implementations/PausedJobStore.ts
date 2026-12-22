@@ -16,6 +16,15 @@ const EXPIRY_GRACE_MS = 60 * 60 * 1000;
 /** An action with no deadline is kept this long. */
 const UNBOUNDED_PAUSE_MS = 30 * 24 * 60 * 60 * 1000;
 
+/** The database could not say whether this process may answer: nothing changed, the answer can be sent again. */
+export class PauseUnavailableError extends Error {
+  readonly code = 'PAUSE_UNAVAILABLE';
+  constructor(streamId: string, cause: unknown) {
+    super(`The waiting question of ${streamId} could not be read; try again`, { cause });
+    this.name = 'PauseUnavailableError';
+  }
+}
+
 export class PausedJobStore extends InMemoryJobStore {
   private repository?: PausedJobRepository;
   /** The streams whose waiting job here has a record. */
@@ -56,6 +65,18 @@ export class PausedJobStore extends InMemoryJobStore {
     return super.getActiveJobIdsByUser(...args);
   }
 
+  /** The expiry sweep reads these: every waiting question, opened in this process or not. */
+  override async getRequiresActionJobs(): Promise<SerializableJobData[]> {
+    try {
+      for (const streamId of await this.pauses.streamIds()) {
+        await this.load(streamId);
+      }
+    } catch (error) {
+      logger.warn('[PausedJobStore] Could not list paused jobs', error);
+    }
+    return super.getRequiresActionJobs();
+  }
+
   override async createJob(
     ...args: Parameters<InMemoryJobStore['createJob']>
   ): ReturnType<InMemoryJobStore['createJob']> {
@@ -91,7 +112,10 @@ export class PausedJobStore extends InMemoryJobStore {
     const claim = args.from === 'requires_action' && args.to !== 'requires_action';
     if (!claim || !this.stored.has(streamId)) {
       const transitioned = await super.transitionStatus(streamId, args);
-      if (transitioned && args.to === 'requires_action') await this.persist(streamId);
+      if (transitioned && args.to === 'requires_action') {
+        /** Only a new pause writes a new record; a later save never brings an answered one back. */
+        await this.persist(streamId, args.from === 'running');
+      }
       return transitioned;
     }
     if (this.claiming.has(streamId)) return false;
@@ -117,7 +141,8 @@ export class PausedJobStore extends InMemoryJobStore {
         transitioned = await super.transitionStatus(streamId, args);
         return transitioned;
       } finally {
-        if (!transitioned) await this.persist(streamId);
+        /** Taken here and not used: it is waiting again. */
+        if (!transitioned) await this.persist(streamId, true);
       }
     } finally {
       this.claiming.delete(streamId);
@@ -212,14 +237,15 @@ export class PausedJobStore extends InMemoryJobStore {
     this.stored.add(streamId);
   }
 
-  private async persist(streamId: string): Promise<void> {
+  private async persist(streamId: string, firstPause = false): Promise<void> {
     const job = await super.getJob(streamId);
     if (job?.status !== 'requires_action' || job.pendingActionId == null) return;
+    if (!firstPause && this.claiming.has(streamId)) return;
     try {
       const content = (await this.getContentParts(streamId))?.content;
       const steps = await this.getRunSteps(streamId);
       const expiresAt = job.pendingAction?.expiresAt;
-      await this.pauses.save({
+      const paused: PausedJob = {
         streamId,
         userId: job.userId,
         ...(job.tenantId != null && { tenantId: job.tenantId }),
@@ -233,7 +259,12 @@ export class PausedJobStore extends InMemoryJobStore {
         job: JSON.stringify(job),
         ...(content != null && content.length > 0 && { content: JSON.stringify(content) }),
         ...(steps.length > 0 && { runSteps: JSON.stringify(steps) }),
-      });
+      };
+      if (firstPause) {
+        await this.pauses.save(paused);
+      } else if (!(await this.pauses.update(paused))) {
+        return;
+      }
       this.stored.add(streamId);
     } catch (error) {
       logger.error(
@@ -243,13 +274,13 @@ export class PausedJobStore extends InMemoryJobStore {
     }
   }
 
-  /** Whether this process may answer. A database that cannot say does not block the answer. */
+  /** Whether this process may answer. A database that cannot say refuses, so no call runs twice. */
   private async take(job: SerializableJobData): Promise<boolean> {
     try {
       return await this.pauses.take(job.streamId, job.createdAt, job.pendingActionId as string);
     } catch (error) {
       logger.warn(`[PausedJobStore] Could not take the pause of ${job.streamId}`, error);
-      return true;
+      throw new PauseUnavailableError(job.streamId, error);
     }
   }
 
