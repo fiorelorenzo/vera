@@ -4,7 +4,7 @@
  */
 const path = require('path');
 require('module-alias')({ base: path.resolve(__dirname, '..', 'api') });
-const { HeadObjectCommand } = require('@aws-sdk/client-s3');
+const { HeadObjectCommand, DeleteObjectCommand } = require('@aws-sdk/client-s3');
 const { runAsSystem } = require('@librechat/data-schemas');
 const { FileSources } = require('librechat-data-provider');
 const { initializeS3, getStorageMetadata } = require('@librechat/api');
@@ -12,7 +12,7 @@ const connect = require('./connect');
 
 async function main() {
   await connect();
-  const { File, Message } = require('~/db/models');
+  const { File, Message, SkillFile, SharedLink } = require('~/db/models');
   const paths = require('~/config/paths');
   const { getAppConfig } = require('~/server/services/Config');
   const { getFileStrategy } = require('~/server/utils/getFileStrategy');
@@ -26,12 +26,17 @@ async function main() {
     migrateFiles({
       File,
       Message,
+      SkillFile,
+      SharedLink,
       directories: { images: paths.imageOutput, uploads: paths.uploads },
       targetOf: (file) =>
         getFileStrategy(appConfig, {
           isImage: String(file.type ?? '').startsWith('image/'),
           context: file.context,
         }),
+      remove: async (Key) => {
+        await s3.send(new DeleteObjectCommand({ Bucket: process.env.AWS_BUCKET_NAME, Key }));
+      },
       store: async ({ userId, basePath, fileName, buffer, tenantId }) => {
         const filepath = await saveBuffer({ userId, basePath, fileName, buffer, tenantId });
         return { filepath, ...getStorageMetadata({ filepath, source: FileSources.s3 }) };
