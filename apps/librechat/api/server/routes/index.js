@@ -61,6 +61,7 @@ const tenant = require('./tenant');
 const tenantBrowser = require('./tenantBrowser');
 /** TENANT-ONLY (see routes/tenantAsks.js). Must never reach a pr/* branch. */
 const tenantAsks = require('./tenantAsks');
+const tenantCode = require('./tenantCode');
 /** TENANT-ONLY (see routes/tenantScreen.js). Must never reach a pr/* branch. */
 const tenantScreen = require('./tenantScreen');
 /** TENANT-ONLY (see routes/tenantSettings.js). Must never reach a pr/* branch. */
@@ -107,6 +108,7 @@ module.exports = {
   tenant,
   tenantBrowser,
   tenantAsks,
+  tenantCode,
   tenantScreen,
   tenantSettings,
   tenantConnectorCheck,

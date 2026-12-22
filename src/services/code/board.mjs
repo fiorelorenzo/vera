@@ -35,6 +35,8 @@ export function endCard(card, at) {
     card.doneAt = at;
   }
 }
+/** A card as a person is told of it: what it does, with its id beside; the id alone where the tracker's title is not known. */
+export const cardName = ({ title, identifier, id }) => (title ? `"${title.length > 60 ? `${title.slice(0, 60)}…` : title}" (${identifier ?? id})` : (identifier ?? id));
 const hashOf = (token) => createHash("sha256").update(token).digest("hex");
 const order = (a, b) => rank(a.priority) - rank(b.priority) || a.createdAt.localeCompare(b.createdAt);
 
@@ -136,7 +138,7 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
      *
      * @param {{ installation: string, project?: string, delivery: string, sessionId?: string, person?: string, card: { id: string, identifier?: string, priority: number, createdAt: string, team?: string } }} event
      */
-    enqueue({ installation, project, delivery, sessionId, person, card: { id, identifier, priority, createdAt, team } }) {
+    enqueue({ installation, project, delivery, sessionId, person, card: { id, identifier, title, priority, createdAt, team } }) {
       const key = `${installation}:${id}`;
       return store.update((state) => {
         const known = state.cards[key];
@@ -150,7 +152,7 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
         }
         // One branch per card, the same for every run of it.
         const branch = `vera/${(identifier ?? id).toLowerCase()}`;
-        state.cards[key] = { installation, project, person, id, identifier, branch, team, priority, createdAt, sessionId, state: "queued", epoch: known?.epoch ?? 0, run: delivery, deliveries: [...(known?.deliveries ?? []), delivery] };
+        state.cards[key] = { installation, project, person, id, identifier, title, branch, team, priority, createdAt, sessionId, state: "queued", epoch: known?.epoch ?? 0, run: delivery, deliveries: [...(known?.deliveries ?? []), delivery] };
         return { key, queued: true };
       });
     },
@@ -168,6 +170,8 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
         const card = state.cards[key];
         delete card.again;
         if (card.state === "delivering") return "delivering";
+        // Its open question has nobody left to answer it (`run-tools.mjs`, `collectAnswers`).
+        if (card.ask && card.ask.answer === undefined) (state.withdrawn ??= []).push(card.ask.gate);
         endCard(card, now());
         return "cancelled";
       });
@@ -210,6 +214,7 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
           const resume = card.holder === runner;
           if (!resume) card.session = randomUUID();
           card.holder = runner;
+          card.title = fresh.title ?? card.title;
           delete card.pinned;
           card.state = "claimed";
           card.epoch += 1;

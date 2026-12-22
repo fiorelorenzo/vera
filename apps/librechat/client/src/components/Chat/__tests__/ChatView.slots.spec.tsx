@@ -7,6 +7,7 @@ import ChatView from '../ChatView';
 
 const mockScreenProps = jest.fn<void, [ChatScreenProps]>();
 
+jest.mock('../Asks/ChatQuestions', () => () => null);
 jest.mock('react-router-dom', () => ({
   ...jest.requireActual('react-router-dom'),
   useParams: () => ({ conversationId: 'convo-1' }),

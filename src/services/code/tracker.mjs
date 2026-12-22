@@ -1,6 +1,6 @@
 // What the code service needs of a tracker, whichever it is (`linear.mjs` is the one there is):
 //
-//   readCard(id)        -> { delegated, closed, canceled, priority, createdAt }: the card as it is now.
+//   readCard(id)        -> { title, delegated, closed, canceled, priority, createdAt }: the card as it is now.
 //   describeCard(id)    -> what a run reads of its card: title, description, state and comments.
 //   readSource(id)      -> what a card found on this one takes from it: team, project, milestone, labels (`findings.mjs`).
 //   searchIssues({ teamId, title }) -> the open cards those words find.

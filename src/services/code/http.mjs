@@ -44,7 +44,7 @@ async function readRaw(req, limit) {
  * `runs` answers what the head's routes ask under a run token (`POST /run-token`, `POST /run-token/limit`, `POST /run-lease`): the token is the credential,
  * so what is told about it is told to its holder alone. `mcp` is the chat's read-only tool (`mcp.mjs`). `webhook` is the tracker's (`linear-intake.mjs`), whose signature is its credential.
  */
-export function serveCode({ port, status, runs, runners, webhook, key, mcp, onListening = () => {} }) {
+export function serveCode({ port, status, runs, runners, head, webhook, key, mcp, onListening = () => {} }) {
   const server = createServer(async (req, res) => {
     if (req.url === WEBHOOK_PATH && webhook) {
       if (req.method !== "POST") return send(res, 405, { error: "only POST" });
@@ -82,6 +82,16 @@ export function serveCode({ port, status, runs, runners, webhook, key, mcp, onLi
         return send(res, ...(await runs.lease(body)));
       } catch (error) {
         return send(res, 502, { error: error.message });
+      }
+    }
+    if (req.method === "POST" && req.url.startsWith("/head/") && head) {
+      if (!fromHead(req, key?.())) return send(res, 401, { error: "not the head" });
+      const body = await readBody(req).catch(() => null);
+      if (!body) return send(res, 400, { error: "a JSON body is required" });
+      try {
+        return send(res, ...head.handle(req.url.slice("/head/".length), body));
+      } catch (error) {
+        return send(res, 500, { error: error.message });
       }
     }
     if (req.method === "POST" && req.url.startsWith("/runner/")) {

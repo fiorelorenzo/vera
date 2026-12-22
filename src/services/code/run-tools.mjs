@@ -55,6 +55,11 @@ export function createRunTools({ store, board, handoff, tracker, questions, stri
 
     /** What the owner has answered since the last look: a parked card is queued again (`board.answered`). */
     async collectAnswers() {
+      for (const gateId of store.state.withdrawn ?? []) {
+        // Answered or pruned in the meantime: there is nothing left to close either way.
+        await questions.resolve({ gateId, resolution: strings.withdrawn }).catch(() => {});
+        store.update((state) => (state.withdrawn = state.withdrawn.filter((each) => each !== gateId)));
+      }
       const waiting = Object.entries(store.state.cards).filter(([, card]) => card.ask && card.ask.answer === undefined);
       if (!waiting.length) return;
       const { gates } = await questions.list({});
