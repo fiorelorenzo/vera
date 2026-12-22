@@ -16,6 +16,7 @@ function storage(): CheckpointRepository {
     readWrites: jest.fn(async () => []),
     save: jest.fn(async () => {}),
     saveWrites: jest.fn(async () => {}),
+    hasInterrupt: jest.fn(async () => false),
     measureMetadata: jest.fn(() => 0),
     deleteThread: jest.fn(async () => {}),
     captureGeneration: jest.fn(async () => []),
