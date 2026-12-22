@@ -129,7 +129,25 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
 
   const dockerGid = env.DOCKER_GID ?? "0";
   /** A command in a container of `image`, with the installation's root and the engine's socket mounted at their own paths, as `install.sh` starts the installer. */
-  const runIn = (image, argv, extraEnv = {}) => docker(containerArgs({ root: L.root, image, gid: dockerGid, env: { ...(env.VERA_REGISTRY ? { VERA_REGISTRY: env.VERA_REGISTRY } : {}), ...extraEnv }, argv }));
+  const runIn = (image, argv, extraEnv = {}, o) => docker(containerArgs({ root: L.root, image, gid: dockerGid, env: { ...(env.VERA_REGISTRY ? { VERA_REGISTRY: env.VERA_REGISTRY } : {}), ...extraEnv }, argv }), o);
+
+  /** A part of a long step, said in the log when it starts and when it ends (with how long it took), and named in the status while it runs. */
+  async function phase(name, work) {
+    const began = io.now();
+    say(`${name}...`);
+    write({ detail: name });
+    const result = await work();
+    say(`${name}: done in ${Math.round((io.now() - began) / 1000)} s`);
+    return result;
+  }
+
+  /** The sync's own lines as they come: one for each server and each voice. The lists of tools a voice gained or lost, which are indented, are left out. */
+  const syncLine = (line) => {
+    if (!line.trim() || /^\s/.test(line)) return;
+    say(`sync: ${line}`);
+    const voice = /^([\w-]+): \d+ eager tools/.exec(line)?.[1];
+    if (voice) write({ detail: `syncing the agents (${voice})` });
+  };
   const cli = (argv) => ["node", "src/cli/bin/veractl.mjs", ...argv];
   const imageEnv = (images) => ({ ...(images.services ? { VERA_SERVICES_IMAGE: images.services } : {}), ...(images.worker ? { VERA_WORKER_IMAGE: images.worker } : {}), ...(images.head ? { VERA_HEAD_IMAGE: images.head } : {}), ...(images.sandbox ? { VERA_SANDBOX_IMAGE_REF: images.sandbox } : {}), ...(images["sandbox-chrome"] ? { VERA_SANDBOX_CHROME_IMAGE_REF: images["sandbox-chrome"] } : {}) });
 
@@ -636,26 +654,28 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
 
     async candidate() {
       state.candidate = true;
-      await composeMust(["head-next"], ["up", "-d", "--no-deps", "api-next"], "starting the next head");
-      await waitHealthy(NEXT_PORT, "the next head");
-      await probeHead(NEXT_PORT);
+      await phase("starting the next head", () => composeMust(["head-next"], ["up", "-d", "--no-deps", "api-next"], "starting the next head"));
+      await phase("waiting for the next head to answer", () => waitHealthy(NEXT_PORT, "the next head"));
+      await phase("reading the next head's page and configuration", () => probeHead(NEXT_PORT));
       // The agents (the voices, with the tools of the release) are synced through the next head; when that changes which agent a voice opens, it starts again (`specAgents`).
       const yaml = join(L.state, "librechat.yaml");
       const read = () => (existsSync(yaml) ? readFileSync(yaml, "utf8") : "");
       const was = read();
       // The tool schemas of a stdio server are read by running it inside a head (`tool-cost.mjs`): the next head, whose image carries the release's
       // servers. Read in the running head, a tool the release adds to a stdio server (a new shim flag) is missing and its voice cannot be priced.
-      const synced = await runIn(target.images.services, cli(["sync", "--tenant", L.tenantId, "--write"]), { ...imageEnv(target.images), LIBRECHAT_URL: `http://127.0.0.1:${NEXT_PORT}`, LIBRECHAT_CONTAINER: NEXT_CONTAINER });
+      const synced = await phase("syncing the agents", () => runIn(target.images.services, cli(["sync", "--tenant", L.tenantId, "--write"]), { ...imageEnv(target.images), LIBRECHAT_URL: `http://127.0.0.1:${NEXT_PORT}`, LIBRECHAT_CONTAINER: NEXT_CONTAINER }, { onLine: syncLine }));
       if (synced.code !== 0) throw new UpdateError(`the sync of the agents through the next head failed (exit ${synced.code}): ${tail(synced)}`);
       // The head's roles follow the tenant file on every update, through the next head: a release that adds or changes a permission bit (a capability
       // such as `sharing`) reaches the role documents here, not only when someone next changes a role in Settings (1.0.0-rc.53 shipped sharing off).
-      const roles = await runIn(target.images.services, ["node", "src/render/sync-roles.mjs", "--write"], { ...imageEnv(target.images), VERA_TENANT_DIR: L.tenantDir, LIBRECHAT_URL: `http://127.0.0.1:${NEXT_PORT}` });
+      const roles = await phase("syncing the roles", () => runIn(target.images.services, ["node", "src/render/sync-roles.mjs", "--write"], { ...imageEnv(target.images), VERA_TENANT_DIR: L.tenantDir, LIBRECHAT_URL: `http://127.0.0.1:${NEXT_PORT}` }));
       if (roles.code !== 0) throw new UpdateError(`the sync of the roles through the next head failed (exit ${roles.code}): ${tail(roles)}`);
       say(`the head's roles: ${(roles.stdout || "").trim().split("\n").at(-1) || "synced"}`);
       if (specAgents(read()) !== specAgents(was)) {
         say("the sync changed which agent a voice opens: the next head starts again");
-        await must(["restart", NEXT_CONTAINER], "restarting the next head");
-        await waitHealthy(NEXT_PORT, "the next head");
+        await phase("restarting the next head", async () => {
+          await must(["restart", NEXT_CONTAINER], "restarting the next head");
+          await waitHealthy(NEXT_PORT, "the next head");
+        });
       }
     },
 
@@ -675,7 +695,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
     async check() {
       const codes = [];
       for (let attempt = 1; attempt <= opts.doctorAttempts; attempt++) {
-        const r = await runIn(target.images.services, cli(["doctor", "--tenant", L.tenantId, "--compose", compose]), imageEnv(target.images));
+        const r = await phase(`doctor, attempt ${attempt} of ${opts.doctorAttempts}`, () => runIn(target.images.services, cli(["doctor", "--tenant", L.tenantId, "--compose", compose]), imageEnv(target.images)));
         codes.push(r.code);
         if (r.code === 0) break;
         say(`doctor failed (attempt ${attempt} of ${opts.doctorAttempts}): ${doctorWhy(r)}`);
@@ -815,10 +835,10 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
     for (const step of stepsFor({ kind: plan.kind, direct: state.direct })) {
       if (step === "resolve") continue;
       at = step;
-      write({ step, phase: phaseOf(step) });
+      write({ step, phase: phaseOf(step), detail: null });
       await steps[step]();
     }
-    write({ step: "finish", phase: "done", outcome: "done", message: null, agentsRunning: 0, finishedAt: finished() });
+    write({ step: "finish", phase: "done", detail: null, outcome: "done", message: null, agentsRunning: 0, finishedAt: finished() });
     say(`${plan.kind === "rollback" ? "rolled back" : "updated"} to ${target.version ?? "the earlier release"}`);
     return { outcome: "done", message: null };
   } catch (err) {
@@ -844,7 +864,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
       write({ outcome: "failed", message, finishedAt: finished() });
       return { outcome: "failed", message };
     }
-    write({ phase: "starting", step: "recovery", message: `going back: ${message}` });
+    write({ phase: "starting", step: "recovery", detail: null, message: `going back: ${message}` });
     say(`going back to ${before.version ?? "the release this came from"}: ${wanted.join(", ") || "nothing to undo"}`);
     try {
       for (const op of wanted) {

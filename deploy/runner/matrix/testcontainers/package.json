@@ -1,0 +1,8 @@
+{
+  "name": "matrix-testcontainers",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "testcontainers": "12.2.3"
+  }
+}

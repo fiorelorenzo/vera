@@ -186,6 +186,17 @@ const STRINGS = {
     // fixed vocabulary: the watched server's own words never reach a sentence.
     // What Vera Code asks and says while it delivers a finished card (`services/code/delivery.mjs`): the questions on the phone and the comments on the card.
     code: {
+      findings: {
+        question: (card, kind, title, body) => `File this ${kind} found while working ${card}?\n\n${title}\n\n${body}`,
+        file: "File it",
+        discard: "Discard",
+        foundOn: (card, url) => `Found while working [${card}](${url}).`,
+        seenAgain: (card, url) => `Seen again while working [${card}](${url}).`,
+        filed: (title, id, url) => `Found beside this card and filed as [${id}](${url}): ${title}`,
+        already: (title, id, url) => `Found beside this card, already open as [${id}](${url}): ${title}`,
+        discarded: (title) => `Found beside this card and not filed: ${title}`,
+        failed: (title, error) => `Found beside this card, but the card was refused (${error}): ${title}`,
+      },
       yes: "Yes",
       no: "No",
       question: {
@@ -195,6 +206,12 @@ const STRINGS = {
         workflows: (card, url) => `${url} changes workflows or actions, which could make its own checks pass, so it is not merged on its own. Merge it for ${card}?`,
         deploysBase: (card, url, workflow, base) => `Release ${url} to production for ${card}? ${workflow} deploys the head of ${base}, with everything else that is in it.`,
       },
+      asks: (card, question) => `${card}: ${question}`,
+      unanswered: "Nobody answered in time.",
+      failedRun: (reason) => `The run could not finish this card: ${reason}.`,
+      validation: "Checked:",
+      risks: "Risks:",
+      followups: "Left to do:",
       moved: "the pull request is no longer what passed the handoff: it has other commits or another base branch",
       cancelled: (url) => `The card was cancelled, so ${url} is not merged.`,
       projectGone: "Its project is no longer configured, so the delivery stops here.",
@@ -359,6 +376,17 @@ const STRINGS = {
       },
     },
     code: {
+      findings: {
+        question: (card, kind, title, body) => `Creo una scheda per questa segnalazione (${kind}) emersa lavorando a ${card}?\n\n${title}\n\n${body}`,
+        file: "Crea la scheda",
+        discard: "Scarta",
+        foundOn: (card, url) => `Emerso lavorando a [${card}](${url}).`,
+        seenAgain: (card, url) => `Visto di nuovo lavorando a [${card}](${url}).`,
+        filed: (title, id, url) => `Emerso accanto a questa scheda e creato come [${id}](${url}): ${title}`,
+        already: (title, id, url) => `Emerso accanto a questa scheda, già aperto come [${id}](${url}): ${title}`,
+        discarded: (title) => `Emerso accanto a questa scheda e non registrato: ${title}`,
+        failed: (title, error) => `Emerso accanto a questa scheda, ma la nuova scheda è stata rifiutata (${error}): ${title}`,
+      },
       yes: "Sì",
       no: "No",
       question: {
@@ -368,6 +396,12 @@ const STRINGS = {
         workflows: (card, url) => `${url} modifica workflow o action, che potrebbero far passare da soli i propri controlli, quindi non viene unita in automatico. La unisco per ${card}?`,
         deploysBase: (card, url, workflow, base) => `Rilascio ${url} in produzione per ${card}? ${workflow} distribuisce la testa di ${base}, con tutto il resto che contiene.`,
       },
+      asks: (card, question) => `${card}: ${question}`,
+      unanswered: "Nessuno ha risposto in tempo.",
+      failedRun: (reason) => `Il lavoro non è riuscito a finire questa scheda: ${reason}.`,
+      validation: "Verificato:",
+      risks: "Rischi:",
+      followups: "Da fare ancora:",
       moved: "la pull request non è più quella che ha superato i controlli: ha altri commit o un altro ramo di base",
       cancelled: (url) => `La scheda è stata annullata, quindi ${url} non viene unita.`,
       projectGone: "Il suo progetto non è più configurato, quindi la consegna si ferma qui.",

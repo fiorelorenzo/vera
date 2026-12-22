@@ -66,6 +66,7 @@ export interface IMachine {
   servicesChangedAt?: Date;
   rotationHash?: string;
   keyPending?: boolean;
+  rotatedAt?: Date;
   /** Taken off the person's lists; the row stays so its id is never another machine's. */
   removedAt?: Date;
   createdAt?: Date;

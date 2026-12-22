@@ -198,6 +198,7 @@ export function createGateBroker({ dir = defaultGatesDir, now = Date.now } = {})
     options: record.options,
     ...(record.form ? { form: record.form } : {}),
     createdAt: record.createdAt,
+    ...(answer?.answer ? { answer: answer.answer } : {}),
     status: answer ? "resolved" : "pending",
     resolution: answer?.resolution ?? null,
     ...(answer?.closed ? { closed: answer.closed } : {}),
@@ -216,8 +217,9 @@ export function createGateBroker({ dir = defaultGatesDir, now = Date.now } = {})
     }
     if (form !== null && form !== undefined) {
       // A plan and an ask carry what the panel draws; a lease's question carries which key is asked for, and for what, so the head's card can say it.
-      if (kind !== "plan" && kind !== "ask" && !(kind === "gate" && form !== null && typeof form === "object" && !Array.isArray(form) && ["lease", "ask"].includes(Object.keys(form).join()))) {
-        throw new Error("only a plan or an ask gate carries a form (and a lease's question its key, a machine's question its machine)");
+      const keys = form !== null && typeof form === "object" && !Array.isArray(form) ? Object.keys(form).sort().join() : "";
+      if (kind !== "plan" && kind !== "ask" && !(kind === "gate" && ["lease", "ask", "requestedSchema,source"].includes(keys))) {
+        throw new Error("only a plan or an ask gate carries a form (and a lease's question its key, a machine's question its machine, a question its schema)");
       }
       if (typeof form !== "object" || Array.isArray(form) || JSON.stringify(form).length > MAX_FORM) throw new Error("a gate's form is an object of at most 80000 characters");
     }
@@ -300,13 +302,13 @@ export function createGateBroker({ dir = defaultGatesDir, now = Date.now } = {})
   }
 
   /** @type {GateBroker["resolve"]} */
-  async function resolve({ gateId, resolution, closed = null } = {}) {
+  async function resolve({ gateId, resolution, answer = null, closed = null } = {}) {
     checkId(gateId);
     if (typeof resolution !== "string" || !resolution.trim()) throw new Error("a resolution is the option chosen or the reply typed, not empty");
     if (resolution.length > MAX_RESOLUTION) throw new Error("the resolution is too long");
     const d = dir();
     if (!readJson(join(d, `${gateId}.json`))) throw new Error(`gate ${gateId} not found`);
-    const landed = writeExclusive(join(d, `${gateId}.resolved.json`), JSON.stringify({ resolution, resolvedAt: new Date(now()).toISOString(), ...(closed ? { closed } : {}) }));
+    const landed = writeExclusive(join(d, `${gateId}.resolved.json`), JSON.stringify({ resolution, ...(answer ? { answer } : {}), resolvedAt: new Date(now()).toISOString(), ...(closed ? { closed } : {}) }));
     if (!landed) throw new AlreadyResolved(gateId);
     syncDir(d);
   }
@@ -330,7 +332,8 @@ export function createGateBroker({ dir = defaultGatesDir, now = Date.now } = {})
     const t = now();
     const { gates } = await list({});
     for (const g of gates) {
-      if (g.status === "pending" && t - Date.parse(g.createdAt) > pendingTtlMs) {
+      /** An artifact's record lasts as long as its artifact, which cancels it (`artifacts/records.mjs`). */
+      if (g.status === "pending" && g.form?.source !== "artifact" && t - Date.parse(g.createdAt) > pendingTtlMs) {
         try {
           await resolve({ gateId: g.id, resolution: EXPIRED_RESOLUTION, closed: "expired" });
           expired += 1;

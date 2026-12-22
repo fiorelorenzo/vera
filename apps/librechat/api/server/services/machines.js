@@ -56,7 +56,9 @@ const FLAGS = ['memory', 'skills', 'rules', 'connectors'];
 /** The hooks the `vera` client installs on a machine, by id, in the order a page lists them. The client's own session-start sync is not one of them. */
 const HOOK_IDS = ['reflect-gate', 'gmail-format-guard', 'ui-render-reminder'];
 /** The services of the relay that are no part of what a machine is sent, each switched per machine and on until switched off. */
-const DOOR_IDS = ['browser', 'secrets', 'models', 'ask', 'artifacts'];
+const DOOR_IDS = ['browser', 'secrets', 'models', 'ask', 'artifacts', 'code'];
+/** The doors that are off until the person switches them on: a runner takes work on their machine. */
+const OPT_IN_DOORS = new Set(['code']);
 /** Every service of a machine's profile, in the order a page lists them. */
 const SERVICE_IDS = [...FLAGS, ...DOOR_IDS];
 /** What a client reports of a hook for an agent. */
@@ -183,7 +185,12 @@ const hooksView = (machine) => {
 /** Whether each service of the profile is on for a machine, every id as a boolean. */
 const servicesView = (machine) => ({
   ...receivesView(machine.receives),
-  ...Object.fromEntries(DOOR_IDS.map((id) => [id, machine.doors?.[id] !== false])),
+  ...Object.fromEntries(
+    DOOR_IDS.map((id) => [
+      id,
+      OPT_IN_DOORS.has(id) ? machine.doors?.[id] === true : machine.doors?.[id] !== false,
+    ]),
+  ),
 });
 
 /** `{ <id>: boolean }` of known service ids with at least one entry, or null for anything else. */
@@ -403,21 +410,9 @@ async function setMachineServices(user, id, switches) {
 
 const ROTATION_TOKEN = /^vr_[a-f0-9]{64}$/;
 
-/** Keeps the hash of the token the machine made to collect its next key. The first token stands: a key alone cannot replace it. */
-async function setRotationToken(machine, token) {
-  if (typeof token !== 'string' || !ROTATION_TOKEN.test(token)) {
-    return false;
-  }
-  const { matchedCount } = await Machine.updateOne(
-    { _id: machine._id, $or: [{ rotationHash: null }, { rotationHash: sha256(token) }] },
-    { $set: { rotationHash: sha256(token) } },
-  );
-  return matchedCount === 1;
-}
-
 /**
- * Ends the machine's key at once; the machine collects a new one with its rotation token at its next sync. The machine's view,
- * `{ refused: 'CLIENT_TOO_OLD' }` when it never sent a token (rotating would only disconnect it), or null when there is no such machine.
+ * Ends the machine's key at once; the machine collects a new one with the rotation token it gave at pairing, at its next sync. The machine's
+ * view, `{ refused: 'PAIR_AGAIN' }` when it was paired without a token (rotating would only disconnect it), or null when there is no such machine.
  */
 async function rotateKey(user, id) {
   const live = { user: idOf(user), id, revokedAt: null };
@@ -426,18 +421,21 @@ async function rotateKey(user, id) {
     return null;
   }
   if (!machine.rotationHash) {
-    return { refused: 'CLIENT_TOO_OLD' };
+    return { refused: 'PAIR_AGAIN' };
   }
   const changed = await Machine.findOneAndUpdate(
     live,
     /** A hash no key has: every key is refused until the machine collects the next one. */
-    { $set: { keyHash: sha256(randomHex(32)), keyPending: true } },
+    { $set: { keyHash: sha256(randomHex(32)), keyPending: true, rotatedAt: new Date() } },
     { new: true },
   ).lean();
   return changed ? machineView(changed) : null;
 }
 
-/** The new key of the machine whose rotation is waiting and whose token this is, once; null otherwise. */
+/**
+ * A new key for the machine whose rotation is waiting and whose token this is, or null. The rotation waits until a key so given is first
+ * used (`authenticateKey`), so an answer lost on the way is asked again, and each ask ends the key of the one before.
+ */
 async function collectKey(token) {
   if (typeof token !== 'string' || !ROTATION_TOKEN.test(token)) {
     return null;
@@ -445,7 +443,7 @@ async function collectKey(token) {
   const key = `vm_${randomHex(32)}`;
   const machine = await Machine.findOneAndUpdate(
     { rotationHash: sha256(token), keyPending: true, revokedAt: null },
-    { $set: { keyHash: sha256(key), keyPrefix: key.slice(0, 11), keyPending: false } },
+    { $set: { keyHash: sha256(key), keyPrefix: key.slice(0, 11) } },
     { new: true },
   ).lean();
   return machine && (await userRecord(machine.user)) ? key : null;
@@ -703,7 +701,7 @@ async function decideRequest(user, requestId, decision) {
 }
 
 /** Makes the record of a machine with a key of its own, choosing a free id; the unique index decides a race between two ids. */
-async function insertMachine(pairing, key) {
+async function insertMachine(pairing, key, rotationToken) {
   const record = {
     user: pairing.user,
     name: pairing.name,
@@ -712,6 +710,9 @@ async function insertMachine(pairing, key) {
     agents: pairing.agents ?? [],
     receives: pairing.receives,
     keyHash: sha256(key),
+    ...(typeof rotationToken === 'string' && ROTATION_TOKEN.test(rotationToken)
+      ? { rotationHash: sha256(rotationToken) }
+      : {}),
     keyPrefix: key.slice(0, 11),
     lastSeenAt: null,
     lastSyncAt: null,
@@ -736,7 +737,7 @@ async function insertMachine(pairing, key) {
  * The machine's poll. `{ status: 'pending' | 'refused' | 'expired' }`, or, once and only once after the approval,
  * `{ status: 'approved', key, machineId }`. An unknown token, a collected one and one past its time all answer `expired`.
  */
-async function pollPairing(pollToken) {
+async function pollPairing(pollToken, rotationToken) {
   const now = new Date();
   const row = await MachinePairing.findOne({ pollTokenHash: sha256(pollToken) }).lean();
   if (!row) {
@@ -772,7 +773,7 @@ async function pollPairing(pollToken) {
   }
   const key = `vm_${randomHex(32)}`;
   try {
-    const machine = await insertMachine(claimed, key);
+    const machine = await insertMachine(claimed, key, rotationToken);
     await MachinePairing.updateOne({ _id: claimed._id }, { $set: { machineId: machine.id } });
     return {
       status: 'approved',
@@ -800,7 +801,8 @@ async function authenticateKey(key, { allowRevoked = false } = {}) {
   }
   const machine = await Machine.findOneAndUpdate(
     { keyHash: sha256(key), removedAt: null, ...(allowRevoked ? {} : { revokedAt: null }) },
-    { $set: { lastSeenAt: new Date() } },
+    /** The first use of a rotated key ends the rotation. */
+    { $set: { lastSeenAt: new Date(), keyPending: false } },
     { new: true },
   ).lean();
   if (!machine) {
@@ -830,10 +832,12 @@ async function revokeAllMachines(userId) {
  * or disconnecting the machine must end it. So must switching off the service that carries it: `door`, or all of `receives` it may go by.
  */
 async function machineExists(machine, { door, receives } = {}) {
+  /** `rotatedAt` moves with every rotation: what was opened with the key before is closed. */
   return (
     (await Machine.exists({
       _id: machine._id,
       revokedAt: null,
+      rotatedAt: machine.rotatedAt ?? null,
       ...(door ? { [`doors.${door}`]: { $ne: false } } : {}),
       ...(receives ? { $or: receives.map((flag) => ({ [`receives.${flag}`]: true })) } : {}),
     })) !== null
@@ -984,7 +988,6 @@ module.exports = {
   receivesView,
   parseHookSwitches,
   setMachineHooks,
-  setRotationToken,
   rotateKey,
   collectKey,
   recordCall,

@@ -28,11 +28,11 @@ import {
   chmodSync, closeSync, copyFileSync, existsSync, fchmodSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, readlinkSync, realpathSync,
   renameSync, rmSync, rmdirSync, statSync, symlinkSync, unlinkSync, writeFileSync, writeSync, fsyncSync,
 } from "node:fs";
-import { constants as osConstants, homedir, hostname, platform, release } from "node:os";
+import { constants as osConstants, freemem, homedir, hostname, platform, release } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const CLIENT_VERSION = "1.14.0";
+export const CLIENT_VERSION = "1.15.0";
 export const BLOCK_BEGIN = "<!-- vera:begin -->";
 export const BLOCK_END = "<!-- vera:end -->";
 const AGENT_NAMES = ["omp"];
@@ -50,6 +50,7 @@ const CLIENT_MAX_BYTES = 2 * 1024 * 1024;
 const DOOR_PORTS = [9300, 9399];
 const DOOR_HOST = "127.0.0.1";
 const DOOR_LABEL = "io.vera.browser-door";
+const RUNNER_LABEL = "io.vera.code";
 const DOOR_JSON_TIMEOUT_MS = 30000;
 const DOOR_RECONCILE_MS = 2000;
 const DOOR_UPDATE_CHECK_MS = 60000;
@@ -1454,7 +1455,6 @@ export async function fetchMachineSettings(ctx, config, { quiet = false, timeout
   const settings = { hooks: Object.fromEntries(HOOK_IDS.filter((id) => typeof hooks[id] === "boolean").map((id) => [id, hooks[id]])) };
   const receives = answer.json.receives;
   if (receives !== null && typeof receives === "object") settings.receives = { memory: receives.memory === true, skills: receives.skills === true, rules: receives.rules === true, connectors: receives.connectors === true };
-  if (answer.json.rotation === "unset") settings.rotationUnset = true;
   if (answer.json.hookSettings === null) settings.hookSettings = null;
   else if (normalizeHookSettings(answer.json.hookSettings)) settings.hookSettings = normalizeHookSettings(answer.json.hookSettings);
   return settings;
@@ -1696,13 +1696,13 @@ class RelayError extends Error {
   }
 }
 
-async function call(ctx, origin, path, { method = "GET", body, key, headers = {}, timeout = 30000 } = {}) {
+async function call(ctx, origin, path, { method = "GET", body, key, headers = {}, timeout = 30000, signal } = {}) {
   let response;
   try {
     response = await ctx.fetch(`${origin}/api/machines/remote${path}`, {
       method,
       redirect: "error",
-      signal: AbortSignal.timeout(timeout),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout),
       headers: { accept: "application/json", ...(body === undefined ? {} : { "content-type": "application/json" }), ...(key ? { authorization: `Bearer ${key}` } : {}), ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
@@ -1954,16 +1954,12 @@ async function collectKey(ctx, config) {
   return { config: next };
 }
 
-/** Makes this machine's rotation token and gives Vera its hash, so a rotated key can reach it. Tried again at the next sync if it fails. */
-async function registerRotation(ctx, config) {
-  const next = config.rotationToken ? config : { ...config, rotationToken: `vr_${randomBytes(32).toString("hex")}` };
-  if (next !== config) saveJson(ctx.paths.config, next);
-  try {
-    await call(ctx, next.origin, "/rotation-token", { method: "POST", key: next.key, body: { rotationToken: next.rotationToken }, timeout: 8000 });
-  } catch {
-    /* the next sync offers it again */
-  }
-  return next;
+/**
+ * Whether a refused key means the machine was removed: a rotated key is collected instead, wherever in a sync it is noticed, and the next
+ * sync runs on it. False also when Vera cannot say.
+ */
+async function removedInVera(ctx) {
+  return (await collectKey(ctx, loadConfig(ctx))).gone === true;
 }
 
 /**
@@ -2052,7 +2048,6 @@ async function syncLocked(ctx, { quiet = false, force = false }) {
     }
     if (settings?.unauthorized) settings = null;
   }
-  if (settings?.rotationUnset) current = await registerRotation(ctx, current);
   const config = syncProfile(ctx, current, settings?.receives, say);
   const { key } = config;
   const state = loadState(ctx);
@@ -2065,6 +2060,7 @@ async function syncLocked(ctx, { quiet = false, force = false }) {
     throw error;
   }
   if (answer.status === 401) {
+    if (!(await removedInVera(ctx))) return { changed: false, revision: state.revision ?? null, offline: true };
     await cleanUpAfterRevocation(ctx, config);
     say("This machine was disconnected in Vera. What this client had set up here is removed.");
     return { changed: false, revision: null, disconnected: true };
@@ -2099,6 +2095,7 @@ async function syncLocked(ctx, { quiet = false, force = false }) {
   }
   const connectors = await syncConnectors(ctx, config, { quiet, say });
   if (connectors.revoked) {
+    if (!(await removedInVera(ctx))) return { changed, revision, offline: true };
     await cleanUpAfterRevocation(ctx, config);
     say("This machine was disconnected in Vera. What this client had set up here is removed.");
     return { changed, revision, disconnected: true };
@@ -2117,6 +2114,7 @@ async function syncLocked(ctx, { quiet = false, force = false }) {
   try {
     const posted = await call(ctx, origin, "/status", { method: "POST", key, body: status, timeout: 10000 });
     if (posted.status === 401) {
+      if (!(await removedInVera(ctx))) return { changed, revision, offline: true };
       await cleanUpAfterRevocation(ctx, config);
       say("This machine was disconnected in Vera. What this client had set up here is removed.");
       return { changed, revision, disconnected: true };
@@ -2159,14 +2157,16 @@ async function pair(ctx, { origin, ticket, name, agents }) {
   return asked.json;
 }
 
+/** Waits for the person's yes. The rotation token goes with each poll, so the machine the approval makes is the one that holds it. */
 async function waitForApproval(ctx, origin, pollToken) {
+  const rotationToken = `vr_${randomBytes(32).toString("hex")}`;
   const started = ctx.now();
   let failures = 0;
   while (ctx.now() - started < POLL_LIMIT_MS) {
     await ctx.sleep(POLL_MS);
     let answer;
     try {
-      answer = await call(ctx, origin, "/pair/poll", { method: "POST", body: { pollToken }, timeout: 15000 });
+      answer = await call(ctx, origin, "/pair/poll", { method: "POST", body: { pollToken, rotationToken }, timeout: 15000 });
       failures = 0;
     } catch (error) {
       failures += 1;
@@ -2179,7 +2179,7 @@ async function waitForApproval(ctx, origin, pollToken) {
       continue;
     }
     const status = answer.json?.status;
-    if (status === "approved" && answer.json.key) return answer.json;
+    if (status === "approved" && answer.json.key) return { ...answer.json, rotationToken };
     if (status === "refused") throw new Error("The request was refused in Vera.");
     if (status === "expired" || (answer.status !== 200 && answer.status !== 429)) throw new Error("The request expired before it was approved. Make a new command in Vera.");
   }
@@ -2240,7 +2240,7 @@ async function connectLocked(ctx, { origin, ticket, name, force }) {
   manifest.origin = origin;
   manifest.machineId = approved.machineId;
   saveManifest(ctx, manifest);
-  saveJson(ctx.paths.config, { origin, machineId: approved.machineId, key: approved.key, receives, ...(folders ? { folders } : {}) });
+  saveJson(ctx.paths.config, { origin, machineId: approved.machineId, key: approved.key, rotationToken: approved.rotationToken, receives, ...(folders ? { folders } : {}) });
   ctx.out(`Approved. This machine is "${approved.machineId}".`);
   if (receives.skills || receives.rules || receives.connectors) await syncLocked(ctx, {});
   return installAll(ctx, agents, { force });
@@ -2367,6 +2367,225 @@ async function disconnectLocked(ctx, { local = false }) {
   }
   await disconnectLocal(ctx);
   ctx.out("Disconnected: everything this client set up on this machine is removed.");
+}
+
+// ===== the code runner =============================================================================================================
+
+// A runner takes the tracker cards a person delegated to Vera and has them worked on this machine. It is off unless asked twice: the person
+// switches "Code runner" on for this machine in Vera, and runs `vera code enable` here. It talks to the head's relay with this machine's key and
+// listens on nothing. Nothing in this client runs a card yet: a runner with no `execute` says so and is given none.
+
+export const MAX_RUNNER_CAPACITY = 16;
+/** A request for work is held by the head; this waits a little longer. */
+const POLL_TIMEOUT_MS = 45_000;
+export const HEARTBEAT_MS = 30_000;
+/** How long the runner waits after a head that is away, or a switch that is off. */
+const RETRY_MS = 30_000;
+const REFUSED_MS = 300_000;
+const NO_EXECUTOR = "this client has nothing that runs a card yet";
+
+function configured(ctx) {
+  const config = loadConfig(ctx);
+  if (!config) throw new Error("This machine is not connected. Run the command from Connections, Machines in Vera.");
+  return config;
+}
+
+/** One request of the runner: `{ status, json }`. */
+const runnerCall = (ctx, config, op, body, options) => call(ctx, config.origin, `/code/${op}`, { method: "POST", key: config.key, body, ...options });
+
+/** Why the head turns a runner away, or null. */
+function runnerRefusal({ status, json }) {
+  if (status === 200) return null;
+  if (json?.code === "NOT_RECEIVED") return 'Switch "Code runner" on for this machine in Vera (Connections, Machines, What it can reach) first.';
+  if (json?.code === "CODE_NOT_CONFIGURED" || status === 404) return "Vera Code is not on in this installation.";
+  if (status === 401) return "Vera no longer takes this machine's key: connect it again.";
+  return `Vera answered ${status}.`;
+}
+
+/** The runner as a user service of this person, next to the timer: up while they are logged in, started again when it ends. */
+function installRunner(ctx, manifest, notes) {
+  if (findEntry(manifest, "code:service") || findEntry(manifest, "code:launchd")) return;
+  const wrapper = ctx.paths.wrapper;
+  if (platform() === "darwin") {
+    const path = join(ctx.home, "Library", "LaunchAgents", `${RUNNER_LABEL}.plist`);
+    const text = `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict>\n<key>Label</key><string>${RUNNER_LABEL}</string>\n<key>ProgramArguments</key><array><string>${wrapper}</string><string>code</string><string>run</string></array>\n<key>RunAtLoad</key><true/>\n<key>KeepAlive</key><true/>\n</dict></plist>\n`;
+    const uid = String(process.getuid?.() ?? 501);
+    for (const made of ensureDir(dirname(path))) putEntry(manifest, { id: `dir:${made}`, agent: "code", kind: "dir", path: made });
+    writeFileAtomic(path, text, 0o644);
+    const loaded = ctx.run("launchctl", ["bootstrap", `gui/${uid}`, path]);
+    putEntry(manifest, { id: "code:launchd", agent: "code", kind: "file", path, sha256: sha256(text), undoBefore: [["launchctl", "bootout", `gui/${uid}/${RUNNER_LABEL}`]] });
+    if (loaded.status !== 0) notes.push("the runner's launchd agent was written but could not be loaded now; it loads at the next login");
+    return;
+  }
+  const works = platform() === "linux" && ctx.run("systemctl", ["--user", "show-environment"], { timeout: 3000 }).status === 0;
+  if (!works) {
+    notes.push("no systemd user session or launchd here, so the runner does not start by itself: run `vera code run`");
+    return;
+  }
+  const dir = join(ctx.home, ".config", "systemd", "user");
+  const service = join(dir, "vera-code.service");
+  const text = `[Unit]\nDescription=Vera code runner: works the cards delegated to Vera on this machine\n\n[Service]\nExecStart=${wrapper} code run\nRestart=always\nRestartSec=5\n\n[Install]\nWantedBy=default.target\n`;
+  for (const made of ensureDir(dir)) putEntry(manifest, { id: `dir:${made}`, agent: "code", kind: "dir", path: made });
+  writeFileAtomic(service, text, 0o644);
+  putEntry(manifest, { id: "code:service", agent: "code", kind: "file", path: service, sha256: sha256(text), undoBefore: [["systemctl", "--user", "disable", "--now", "vera-code.service"]], undoAfter: [["systemctl", "--user", "daemon-reload"]] });
+  ctx.run("systemctl", ["--user", "daemon-reload"]);
+  const enabled = ctx.run("systemctl", ["--user", "enable", "--now", "vera-code.service"]);
+  if (enabled.status !== 0) notes.push("the runner was written but could not be started now; `systemctl --user enable --now vera-code.service` starts it");
+}
+
+export async function codeEnable(ctx, { capacity = 1 } = {}) {
+  const wanted = Number(capacity);
+  if (!Number.isInteger(wanted) || wanted < 1 || wanted > MAX_RUNNER_CAPACITY) throw new Error(`--capacity is a number of cards from 1 to ${MAX_RUNNER_CAPACITY}.`);
+  await locked(ctx, async () => {
+    const config = configured(ctx);
+    // Asked of the head before anything is installed. A runner already here keeps what it holds.
+    const refusal = runnerRefusal(await runnerCall(ctx, config, "check", {}));
+    if (refusal) throw new Error(refusal);
+    saveJson(ctx.paths.config, { ...config, code: { capacity: wanted } });
+    const manifest = loadManifest(ctx);
+    const notes = [];
+    installRunner(ctx, manifest, notes);
+    saveManifest(ctx, manifest);
+    ctx.out(`This machine runs a Vera code runner for up to ${wanted} card(s) at once. It takes no card yet: ${NO_EXECUTOR}.`);
+    for (const note of notes) ctx.out(`Note: ${note}`);
+  });
+}
+
+export async function codeDisable(ctx) {
+  await locked(ctx, async () => {
+    const config = configured(ctx);
+    const manifest = loadManifest(ctx);
+    const mine = manifest.entries.filter((entry) => entry.agent === "code");
+    // The service goes first, so it cannot ask for work again, then the head is told to take back what it held.
+    for (const entry of [...mine].reverse()) for (const note of revertEntry(ctx, entry)) ctx.out(`Note: ${note}`);
+    manifest.entries = manifest.entries.filter((entry) => entry.agent !== "code");
+    saveManifest(ctx, manifest);
+    const { code: _gone, ...rest } = config;
+    saveJson(ctx.paths.config, rest);
+    try {
+      await runnerCall(ctx, config, "forget", {}, { timeout: 15000 });
+    } catch (error) {
+      ctx.out(`Note: Vera was not told (${error.message}); what this runner held goes back to the queue by itself.`);
+    }
+    ctx.out("The code runner is removed from this machine.");
+  });
+}
+
+function codeStatus(ctx) {
+  const config = configured(ctx);
+  if (!config.code) return ctx.out("No code runner on this machine. `vera code enable` adds one.");
+  const service = loadManifest(ctx).entries.some((entry) => entry.id === "code:service" || entry.id === "code:launchd");
+  ctx.out(`Code runner: up to ${config.code.capacity} card(s), ${service ? "running as a service" : "no service here (run `vera code run`)"}.`);
+}
+
+/** What the runner says of itself on each request for work. */
+function runnerReport(ctx, capacity, execute) {
+  const engine = ["docker", "podman"].find((name) => ctx.run(name, ["--version"], { timeout: 3000 }).status === 0);
+  return { capacity, canRun: Boolean(execute && engine), reason: execute ? (engine ? undefined : "no container engine (docker or podman)") : NO_EXECUTOR, freeMemoryMb: Math.round(freemem() / 1048576), platform: platform(), engine, version: CLIENT_VERSION };
+}
+
+/**
+ * The runner's loop, until `signal` aborts: it asks for work, keeps the claim of each card it is given alive while `execute` works it, and
+ * gives everything back when it stops. `execute(claim, api, signal)` works one card; `api(op, body)` asks the service under the claim.
+ */
+export async function runRunner(ctx, { signal, execute, heartbeatMs = HEARTBEAT_MS, retryMs = RETRY_MS, refusedMs = REFUSED_MS } = {}) {
+  const running = new Map();
+  const pause = (ms) => new Promise((resolve) => {
+    if (signal?.aborted) return resolve();
+    const timer = setTimeout(done, ms);
+    function done() {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    }
+    signal?.addEventListener("abort", done, { once: true });
+  });
+
+  function work(config, claim) {
+    const stop = new AbortController();
+    signal?.addEventListener("abort", () => stop.abort(), { once: true });
+    const api = async (op, body = {}) => {
+      const answer = await runnerCall(ctx, config, op, { ...body, claim });
+      // The card is no longer this runner's, or the runner no longer welcome: nothing more is done with it.
+      if ([401, 403, 409].includes(answer.status)) stop.abort();
+      return answer;
+    };
+    const beat = setInterval(async () => {
+      const answer = await api("heartbeat").catch(() => null);
+      if (answer?.json?.token) claim.token = answer.json.token;
+    }, heartbeatMs);
+    const done = (async () => {
+      try {
+        await execute(claim, api, stop.signal);
+      } catch (error) {
+        ctx.err(`vera: the card ${claim.identifier ?? claim.id} stopped: ${error.message}`);
+        if (!stop.signal.aborted) await api("give-back").catch(() => {});
+      } finally {
+        clearInterval(beat);
+        running.delete(claim.key);
+      }
+    })();
+    running.set(claim.key, done);
+  }
+
+  let config = configured(ctx);
+  let said = null;
+  while (!signal?.aborted) {
+    config = configured(ctx);
+    const capacity = config.code?.capacity;
+    if (!capacity) break;
+    let answer;
+    try {
+      // At capacity the request still goes, so the runner is seen; the service gives no more than the capacity.
+      answer = await runnerCall(ctx, config, "poll", { report: runnerReport(ctx, capacity, execute) }, { timeout: POLL_TIMEOUT_MS, signal });
+    } catch (error) {
+      if (signal?.aborted) break;
+      ctx.err(`vera: ${error.message}`);
+      await pause(retryMs);
+      continue;
+    }
+    const refusal = runnerRefusal(answer);
+    if (refusal) {
+      if (refusal !== said) ctx.err(`vera: ${refusal}`);
+      said = refusal;
+      await pause(answer.status === 502 ? retryMs : refusedMs);
+      continue;
+    }
+    said = null;
+    const claim = answer.json?.claim;
+    if (claim && execute) work(config, claim);
+    // A head that answered at once with nothing is not asked again at once.
+    else await pause(1000);
+  }
+  await Promise.all(running.values());
+  try {
+    await runnerCall(ctx, config, "stop", {}, { timeout: 15000 });
+  } catch (error) {
+    ctx.err(`vera: Vera was not told this runner stopped (${error.message}); what it held goes back to the queue by itself.`);
+  }
+}
+
+async function codeRun(ctx) {
+  const stop = new AbortController();
+  for (const name of ["SIGTERM", "SIGINT"]) process.once(name, () => stop.abort());
+  // A newer client on disk: end, and the service starts that one.
+  const fingerprint = () => (lstatOrNull(ctx.paths.script)?.isFile() ? sha256(readFileSync(ctx.paths.script)) : null);
+  const started = fingerprint();
+  const watch = setInterval(() => started !== null && fingerprint() !== started && stop.abort(), DOOR_UPDATE_CHECK_MS);
+  watch.unref();
+  await runRunner(ctx, { signal: stop.signal });
+}
+
+async function codeCommand(ctx, [sub], flags) {
+  if (sub === "enable") await codeEnable(ctx, { capacity: flags.capacity ?? 1 });
+  else if (sub === "disable") await codeDisable(ctx);
+  else if (sub === "status") codeStatus(ctx);
+  else if (sub === "run") await codeRun(ctx);
+  else {
+    ctx.out(HELP);
+    return sub === undefined || sub === "help" ? 0 : 2;
+  }
+  return 0;
 }
 
 // ===== the browser door ============================================================================================================
@@ -3285,7 +3504,7 @@ function parseArgs(argv) {
     if (arg.startsWith("--")) {
       const at = arg.indexOf("=");
       const [name, inline] = at === -1 ? [arg.slice(2), undefined] : [arg.slice(2, at), arg.slice(at + 1)];
-      const takes = ["origin", "ticket", "name", "page", "timeout-min", "end", "note", "type", "path", "option", "context", "expires-min", "wait", "class", "link", "title", "slug", "project"].includes(name);
+      const takes = ["origin", "ticket", "name", "page", "timeout-min", "end", "note", "type", "path", "option", "context", "expires-min", "wait", "class", "link", "title", "slug", "project", "capacity"].includes(name);
       flags[name] = takes ? (inline ?? argv[(i += 1)]) : true;
     } else rest.push(arg);
   }
@@ -3319,6 +3538,9 @@ const HELP = `vera ${CLIENT_VERSION}
                                                                   and in the git checkouts below it (never into your user files)
   vera folders remove <client> <path>                             undo that
   vera folders list                                               the folders mapped on this machine
+  vera code enable [--capacity <n>]                               run a code runner on this machine (switch it on in Vera first)
+  vera code disable                                               remove it
+  vera code status                                                what is set up here
   vera secret list                                                the keys Vera grants this machine (names only)
   vera secret get <name> [--show]                                 a key's value on standard output; refused on a terminal unless --show
   vera secret run <name>... -- <command>                          run a command with the keys in its environment (LINEAR_VORTEX for linear-vortex;
@@ -3345,6 +3567,7 @@ export async function main(argv, ctx = makeContext()) {
     else if (command === "artifact") return await artifactCommand(ctx, rest.slice(1), { title: flags.title, slug: flags.slug, project: flags.project, html: flags.html === true });
     else if (command === "browser") return await browserCommand(ctx, rest.slice(1), flags);
     else if (command === "folders") return await foldersCommand(ctx, rest.slice(1));
+    else if (command === "code") return await codeCommand(ctx, rest.slice(1), flags);
     else if (command === "secret") return await secretCommand(ctx, rest.slice(1), flags, after);
     else if (command === "env") return await envCommand(ctx, rest.slice(1), flags, after);
     else if (command === "disconnect") await disconnect(ctx, { local: flags.local === true });

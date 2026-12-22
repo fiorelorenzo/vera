@@ -1,12 +1,17 @@
 // The push of a chat paused on a question: one per pause, none for a call the browser gate already pushed, closed when answered.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createGateBroker } from "./gate-store.mjs";
+import { answerOf } from "../../shared/question.mjs";
 
 const { createChatPauseRoute } = await import("./chat-pause-route.mjs");
 
 const CALLER = { userId: "user-1" };
 
-function harness({ announced = () => false, locale = "en" } = {}) {
+function harness({ announced = () => false, locale = "en", broker = undefined } = {}) {
   const pushes = [];
   const closes = [];
   const route = createChatPauseRoute({
@@ -15,6 +20,7 @@ function harness({ announced = () => false, locale = "en" } = {}) {
     announced,
     from: () => "Aria",
     locale: () => locale,
+    gates: () => broker,
   });
   return { route, pushes, closes };
 }
@@ -65,4 +71,29 @@ test("a request that names no chat, no call or no person sends nothing", async (
   await settled();
 
   assert.deepEqual(pushes, []);
+});
+
+test("a model's question is kept as a record and resolved with the answer the chat resumed with", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "chat-pause-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const broker = createGateBroker({ dir: () => dir });
+  const { route } = harness({ broker });
+  const requestedSchema = { type: "object", properties: { day: { type: "string", title: "Which day?" } } };
+  const report = { ...pause(), kind: "question", requestedSchema };
+  await route.asked(report, CALLER);
+  await route.asked(report, CALLER);
+  const [open, ...more] = (await broker.list({})).gates;
+  assert.equal(more.length, 0);
+  assert.deepEqual([open.kind, open.silent, open.question, open.userId], ["ask", true, "Which day?", "user-1"]);
+  await route.answered({ ...report, answer: { action: "accept", content: { day: "Tuesday" } } }, CALLER);
+  const [closed] = (await broker.list({})).gates;
+  assert.deepEqual(answerOf(closed), { action: "accept", content: { day: "Tuesday" } });
+});
+
+test("a record that cannot be written still pushes the question", async () => {
+  const { route, pushes } = harness({ broker: { list: async () => Promise.reject(new Error("disk full")) } });
+  const out = await route.asked({ ...pause(), kind: "question", requestedSchema: { type: "object", properties: {} } }, CALLER);
+  assert.deepEqual(out, { ok: true, pushed: true });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(pushes.length, 1);
 });

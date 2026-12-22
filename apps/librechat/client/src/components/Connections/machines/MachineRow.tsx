@@ -465,7 +465,7 @@ function RenameDialog({ machine, onClose }: { machine: Machine; onClose: () => v
 function RotateDialog({ machine, onClose }: { machine: Machine; onClose: () => void }) {
   const localize = useLocalize();
   const rotate = useRotateKey();
-  const tooOld = failureOf(rotate.error).code === 'CLIENT_TOO_OLD';
+  const pairAgain = failureOf(rotate.error).code === 'PAIR_AGAIN';
   return (
     <StepDialog
       open
@@ -498,7 +498,7 @@ function RotateDialog({ machine, onClose }: { machine: Machine; onClose: () => v
       <p className="text-text-secondary text-sm">{localize('com_machines_rotate_help')}</p>
       {rotate.isError ? (
         <p role="alert" className="text-status-error text-sm">
-          {localize(tooOld ? 'com_machines_rotate_old' : 'com_machines_rotate_failed')}
+          {localize(pairAgain ? 'com_machines_rotate_pair' : 'com_machines_rotate_failed')}
         </p>
       ) : null}
     </StepDialog>

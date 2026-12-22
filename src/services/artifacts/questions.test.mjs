@@ -11,6 +11,9 @@ import { IDENTITY_KEY_FILE_ENV } from "../../secrets/identity-key.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
 import { createArtifactStore } from "./store.mjs";
 import { createArtifactsServer } from "./http.mjs";
+import { createQuestionRecords } from "./records.mjs";
+import { createGateBroker } from "../escalation/gate-store.mjs";
+import { answerOf } from "../../shared/question.mjs";
 
 const BEARER = "b".repeat(40);
 const KEY = "k".repeat(64);
@@ -260,4 +263,28 @@ test("an artifact with only optional questions is complete with no required coun
   await s.rest(null, "POST", "/artifacts", body("only-optional", { questions: [{ text: "Thoughts?", optional: true }] }));
   const one = await (await s.rest(null, "GET", "/artifacts/only-optional")).json();
   assert.deepEqual([one.total, one.optionalTotal, one.complete, one.allAnswered], [0, 1, true, false]);
+});
+
+test("an artifact's questions are one record: resolved with the answers sent, cancelled when the artifact goes", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "artifact-records-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const gates = createGateBroker({ dir: () => join(root, "gates"), now: () => Date.parse("2026-01-01T00:00:00Z") });
+  const store = createArtifactStore({ dir: join(root, "artifacts"), records: createQuestionRecords({ gates }) });
+  const questions = [{ id: "pick", text: "Which?", options: ["A", "B"] }, { id: "why", text: "Why?", optional: true }];
+  await store.publish({ slug: "one", title: "One", project: "p", html: "<p>x</p>", questions, thumbnail: false });
+  const [open] = (await gates.list({})).gates;
+  assert.deepEqual(open.form.requestedSchema.properties.pick.enum, ["A", "B"]);
+  assert.deepEqual(open.form.requestedSchema.required, ["pick"]);
+  await createGateBroker({ dir: () => join(root, "gates") }).prune();
+  assert.equal((await gates.list({})).gates[0].status, "pending", "it does not expire while its artifact stands");
+
+  await store.answer("one", { pick: "A" });
+  await store.answer("one", { pick: "B" });
+  await store.markPosted("one", {});
+  assert.deepEqual(answerOf((await gates.list({})).gates[0]), { action: "accept", content: { pick: "B" } });
+
+  await store.publish({ slug: "two", title: "Two", project: "p", html: "<p>x</p>", questions, thumbnail: false });
+  await store.close("two");
+  const two = (await gates.list({})).gates.find((gate) => gate.form.slug === "two");
+  assert.deepEqual(answerOf(two), { action: "cancel" });
 });

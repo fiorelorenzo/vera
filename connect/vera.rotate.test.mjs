@@ -17,7 +17,7 @@ test("a rotated key is collected at the next sync, replaced wherever it was writ
   const machine = () => JSON.parse(read(".config/vera/machine.json"));
   try {
     await connect(ctx, { origin: relay.origin, ticket: TICKET, force: true });
-    assert.equal(relay.state.rotationToken, machine().rotationToken, "registered at the first sync");
+    assert.equal(relay.state.rotationToken, machine().rotationToken, "given at pairing");
 
     const next = `vm_${"e".repeat(64)}`;
     relay.state.keys = new Set([next]);
@@ -29,6 +29,29 @@ test("a rotated key is collected at the next sync, replaced wherever it was writ
 
     await disconnect(ctx, {});
     assert.deepEqual(snapshot(t.home), before);
+  } finally {
+    await relay.close();
+    t.cleanup();
+  }
+});
+
+test("a key rotated in the middle of a sync is collected, not taken for a removal", async () => {
+  const t = tempHome();
+  const relay = await fakeRelay();
+  put(t.home, ".omp/agent/config.yml", "theme:\n  dark: titanium\n");
+  const ctx = makeTestContext({ home: t.home, bin: t.bin, run: makeRun() });
+  const machine = () => JSON.parse(readFileSync(join(t.home, ".config/vera/machine.json"), "utf8"));
+  try {
+    await connect(ctx, { origin: relay.origin, ticket: TICKET, force: true });
+    const next = `vm_${"e".repeat(64)}`;
+    relay.state.keys = new Set([next]);
+    relay.state.rotatedKey = next;
+    // The settings cannot be read, so the refusal is first seen on a later call.
+    relay.state.settingsAnswer = { status: 500, body: {} };
+    const real = ctx.fetch;
+    ctx.fetch = (url, init) => (String(url).endsWith("/settings") ? Promise.reject(new Error("timed out")) : real(url, init));
+    await sync(ctx, {});
+    assert.equal(machine().key, next);
   } finally {
     await relay.close();
     t.cleanup();

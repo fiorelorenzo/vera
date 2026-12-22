@@ -20,12 +20,12 @@ const {
  * Everything a person's machine calls on the head's own origin, with no session, under `/api/machines/remote`:
  *
  *   POST /pair        { ticket, hostname, os, agents } ask to be connected: answers { code, pollToken }
- *   POST /pair/poll   { pollToken } pending, refused, expired, or, once, { key, machineId, base }
- *   POST /rotation-token { rotationToken } the token the machine made to collect a rotated key; the first one stands (a key)
- *   POST /rotate      { rotationToken } after the person rotated the key: { key }, once
+ *   POST /pair/poll   { pollToken, rotationToken? } pending, refused, expired, or, once, { key, machineId, base }
+ *   POST /rotate      { rotationToken } after the person rotated the key: { key }, until a key so given is used
  *   POST /status      { clientVersion, lastSyncAt, agents, skills, revision, hooks } or { disconnected: true } (a key; a revoked one only for the last)
  *   GET  /settings    { receives, hooks: { <hook id>: boolean }, hookSettings } what the machine is to be sent, which of the product's hooks are on for it, and the person's hook settings (null when none), applied by the client at every sync (a key)
  *   POST /settings/adopt  { hookSettings } a machine's own hooks.json, stored only when the person has no hook settings: { adopted } (a key)
+ *   code/<op>                     the runner of a machine, to Vera Code, on a switch that is off until turned on (a key, `codeRunner.js`)
  *   models/anthropic|openai/...   a Vera Code run's model calls (a run token, `codeModels.js`)
  *   memory/mcp/ and memory/v1/default/banks/...   to the memory gate, as the head, for the person's bank (a key)
  *   skills/v1/library/...                          to the skills service, as the person and as this machine's agent (a key)
@@ -218,7 +218,7 @@ router.post(
       return send(res, 400, { code: 'INVALID_POLL_TOKEN' });
     }
     try {
-      const answer = await machines.pollPairing(pollToken);
+      const answer = await machines.pollPairing(pollToken, req.body?.rotationToken);
       return res.json(answer.key ? { ...answer, base: baseOf(req) } : answer);
     } catch (error) {
       logger.error(`[machines] could not answer a pairing poll: ${error.message}`);
@@ -237,30 +237,6 @@ router.post('/rotate', pollAddressLimiter, jsonBody, bodyError, async (req, res)
     return send(res, 500, { code: 'MACHINES_UNAVAILABLE' });
   }
 });
-
-router.post(
-  '/rotation-token',
-  async (req, res, next) => {
-    const found = await authenticate(req, res);
-    if (!found) {
-      return undefined;
-    }
-    req.found = found;
-    return next();
-  },
-  jsonBody,
-  bodyError,
-  async (req, res) => {
-    try {
-      return (await machines.setRotationToken(req.found.machine, req.body?.rotationToken))
-        ? send(res, 200, { ok: true })
-        : send(res, 409, { code: 'TOKEN_REFUSED' });
-    } catch (error) {
-      logger.error(`[machines] could not keep a rotation token: ${error.message}`);
-      return send(res, 500, { code: 'MACHINES_UNAVAILABLE' });
-    }
-  },
-);
 
 // ----- the relay: a machine key is the credential ------------------------------------------------------------------------------------
 
@@ -306,7 +282,8 @@ async function lookupKey(header, options) {
     return { status: 401, code: 'MACHINE_KEY_INVALID' };
   }
   /** A service of the profile the person switched off for this machine. */
-  if (options?.door && found.machine.doors?.[options.door] === false) {
+  const state = options?.door ? found.machine.doors?.[options.door] : undefined;
+  if (options?.door && (options.optIn ? state !== true : state === false)) {
     return { status: 403, code: 'NOT_RECEIVED', needs: options.door };
   }
   return { found };
@@ -343,6 +320,7 @@ router.post('/status', jsonBody, bodyError, async (req, res) => {
     const saved = await machines.recordStatus(req.machine, req.body ?? {});
     if (saved && req.body?.disconnected === true) {
       await withdrawAsks(req.personOfMachine, req.machine.id);
+      await require('./codeRunner').forgetRunner(req.personOfMachine, req.machine.id);
     }
     return saved ? send(res, 200, { ok: true }) : send(res, 400, { code: 'INVALID_STATUS' });
   } catch (error) {
@@ -363,6 +341,8 @@ const BROWSER_PATH = new RegExp(
 );
 const BROWSER_DOOR = { door: 'browser' };
 const SECRETS_DOOR = { door: 'secrets' };
+/** A runner takes work on the machine, so it is off until the person switches it on. */
+const CODE_DOOR = { door: 'code', optIn: true };
 const BROWSER_METHODS = new Set(['GET', 'PUT', 'POST']);
 const BROWSER_TIMEOUT_MS = 30_000;
 const BROWSER_MAX_BYTES = 8 * 1024 * 1024;
@@ -1162,7 +1142,6 @@ router.get('/settings', async (req, res) => {
     const stored = await machines.getHookSettings(found.user);
     return send(res, 200, {
       receives: machines.receivesView(found.machine.receives),
-      rotation: found.machine.rotationHash ? 'set' : 'unset',
       hooks: machines.hooksView(found.machine),
       hookSettings: stored ? { gmail: stored.gmail } : null,
     });
@@ -1413,6 +1392,26 @@ router.use('/connectors', async (req, res) => {
     return send(res, 502, { code: 'CONNECTORS_UNAVAILABLE' });
   }
 });
+
+/** What the runner of a machine asks of Vera Code (`codeRunner.js`). */
+router.post(
+  '/code/:op',
+  async (req, res, next) => {
+    /** The key and the switch are checked before a body is read. */
+    const found = await authenticate(req, res, CODE_DOOR);
+    if (!found) {
+      return undefined;
+    }
+    const hidden = machines.hiddenSection(found.user, 'connectors');
+    if (hidden) {
+      return send(res, 403, { code: 'SECTION_NOT_GRANTED', section: hidden });
+    }
+    res.locals.found = found;
+    return next();
+  },
+  express.json({ limit: '256kb' }),
+  (req, res) => require('./codeRunner').relayRunner(req, res, res.locals.found),
+);
 
 /** A Vera Code run's model calls, on its run token and no machine key. Loaded at the first call: it reaches the model clients, which this router does not. */
 router.use('/models', (req, res, next) => require('./codeModels')(req, res, next));

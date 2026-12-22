@@ -69,12 +69,15 @@ export const machineSchema: Schema<IMachineDocument> = new Schema<IMachineDocume
       models: Boolean,
       ask: Boolean,
       artifacts: Boolean,
+      code: Boolean,
     },
     servicesChangedAt: { type: Date },
     /** SHA-256 of the machine's rotation token, which alone collects the key a rotation makes. */
     rotationHash: { type: String },
     /** A rotation was asked and the machine has not collected its new key: the old one is refused already. */
     keyPending: { type: Boolean },
+    /** When the key was last rotated: a stream opened before it is closed. */
+    rotatedAt: { type: Date },
     /** Taken off the person's lists: the row stays so its id is never another machine's. */
     removedAt: { type: Date },
     /** When the person last changed a switch: the client has not applied it until it syncs after this. */
