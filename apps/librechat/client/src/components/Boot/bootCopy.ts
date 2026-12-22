@@ -11,6 +11,11 @@ import { QUICK_PROMPTS_KEY } from '~/data-provider/QuickPrompts';
 import type { QuickPromptsAnswer } from '~/data-provider/QuickPrompts';
 
 export const BOOT_COPY_KEY = 'boot-copy';
+/**
+ * When a restored read was last answered: as old as can be, so it is read again, and not 0, which React Query takes for
+ * never answered and calls `loading` while it reads again (the screen would wait, and draw its spinners).
+ */
+export const COPIED_AT = 1;
 
 type BootCopy = { user: string; build: string; entries: Array<[QueryKey, unknown]> };
 
@@ -43,6 +48,9 @@ export function isKept(key: QueryKey): boolean {
     /* One voice by id, as the model chip and the greeting read it. Only the fields of `VOICE_FIELDS` are written. */
     case QueryKeys.agent:
       return key.length === 2;
+    /* Until it is in, the microphone is drawn off. */
+    case QueryKeys.customConfigSpeech:
+      return key.length === 1;
     case 'tenant-accounts':
       return key[1] === 'next';
     case QueryKeys.agents: {
@@ -127,7 +135,7 @@ export function restoreBootCopy(queryClient: QueryClient, user: string): void {
     }
     for (const [key, data] of stored.entries) {
       if (queryClient.getQueryData(key) === undefined) {
-        queryClient.setQueryData(key, data, { updatedAt: 0 });
+        queryClient.setQueryData(key, data, { updatedAt: COPIED_AT });
         restored = true;
       }
     }

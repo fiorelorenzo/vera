@@ -22,7 +22,7 @@ let mockStartupQuery: {
   refetch: jest.Mock;
 } = {
   data: mockConfig,
-  dataUpdatedAt: 1,
+  dataUpdatedAt: 1000,
   isError: false,
   refetch: mockRefetchStartup,
 };
@@ -147,7 +147,7 @@ beforeEach(() => {
   mockRefetchEndpoints.mockReset();
   mockStartupQuery = {
     data: mockConfig,
-    dataUpdatedAt: 1,
+    dataUpdatedAt: 1000,
     isError: false,
     refetch: mockRefetchStartup,
   };
@@ -312,7 +312,7 @@ it('renders a cold new-chat composer while configuration and endpoint metadata a
   act(() => {
     mockStartupQuery = {
       data: mockConfig,
-      dataUpdatedAt: 1,
+      dataUpdatedAt: 1000,
       isError: false,
       refetch: mockRefetchStartup,
     };
@@ -369,7 +369,7 @@ it('keeps the pane mounted and defers resume until its record, before configurat
   act(() => {
     mockStartupQuery = {
       data: mockConfig,
-      dataUpdatedAt: 1,
+      dataUpdatedAt: 1000,
       isError: false,
       refetch: mockRefetchStartup,
     };
@@ -423,7 +423,7 @@ it.each([
   mockConversation = null;
   mockHasSetConversation.current = false;
   mockDefaultSpec = { name: 'old-voice', preset: { agent_id: 'agent_old' } };
-  mockStartupQuery = { ...mockStartupQuery, data: {}, dataUpdatedAt: 0 };
+  mockStartupQuery = { ...mockStartupQuery, data: {}, dataUpdatedAt: 1 };
   const composer = document.createElement('textarea');
   composer.id = mainTextareaId;
   document.body.appendChild(composer);
@@ -432,7 +432,7 @@ it.each([
 
   act(() => {
     mockDefaultSpec = { name: 'new-voice', preset: { agent_id: 'agent_new' } };
-    mockStartupQuery = { ...mockStartupQuery, data: {}, dataUpdatedAt: 2 };
+    mockStartupQuery = { ...mockStartupQuery, data: {}, dataUpdatedAt: 1000 };
     mockSetConversation();
   });
   composer.remove();
