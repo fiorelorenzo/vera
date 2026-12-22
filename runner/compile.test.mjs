@@ -16,7 +16,7 @@ test("a project's values win over the installation's, a card type's model over b
   assert.deepEqual([run.advisorModel, run.reviewers.map((r) => [r.name, r.reviewMode])], ["claude/opus", [["vera-reviewer", "agent-end"]]]);
   assert.deepEqual(run.settings, { compaction: { thresholdPercent: 60 }, retry: { maxRetries: 3 } });
   assert.deepEqual([run.maxCostUsd, run.wallClockMs], [2, 90 * 60_000]);
-  assert.deepEqual(compileRun({ defaults }).reviewers, []);
+  assert.deepEqual(compileRun({ defaults: { ...defaults, settings: null } }).reviewers, [], "an empty `settings:` of a YAML file");
   const chains = { "anthropic/claude-sonnet-4.5": ["openai/gpt-5.5"] };
   const layered = compileRun({ defaults: { ...defaults, settings: { retry: { maxRetries: 3 } } }, project: { settings: { "retry.fallbackChains": chains, "retry.maxRetries": 1 } } });
   assert.deepEqual(layered.settings, { retry: { maxRetries: 1, fallbackChains: chains } }, "a record's own dotted keys are not split");

@@ -59,8 +59,8 @@ function problemsOf(agent) {
 }
 
 /** A layer's settings as the nested overlay omp reads: a dotted name of a setting is split, what it is set to stays as written (a record's keys hold dots of their own). */
-const nested = (settings = {}) =>
-  Object.entries(settings).reduce((out, [key, value]) => merge(out, key.split(".").reduceRight((inner, part) => ({ [part]: inner }), value)), {});
+const nested = (settings) =>
+  Object.entries(settings ?? {}).reduce((out, [key, value]) => merge(out, key.split(".").reduceRight((inner, part) => ({ [part]: inner }), value)), {});
 
 /**
  * `{ models, reviewers, advisorModel, settings, maxCostUsd, wallClockMs }` for `startRun`.
