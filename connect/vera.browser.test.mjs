@@ -321,6 +321,14 @@ test("handoff exits 2 with the head's own words when the handoff is refused, and
   });
 });
 
+test("a handoff whose answer is lost is looked up before it is called a failure", async () => {
+  await withDoor(async ({ head, ctx, out }) => {
+    head.state.handoffUnanswered = true;
+    assert.equal(await main(["browser", "handoff", "main", "Sign in"], ctx), 0);
+    assert.match(out.join("\n"), /Handoff on main ended/);
+  });
+});
+
 test("handoff exits 2 for a browser that is not the person's", async () => {
   await withDoor(async ({ head, ctx, err }) => {
     assert.equal(await main(["browser", "handoff", "someone-elses", "Sign in"], ctx), 2);

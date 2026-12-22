@@ -6,6 +6,7 @@ import {
   SURFACE_LIMITS,
   childRefs,
   displayText,
+  referenceOf,
   resolveList,
   resolveText,
   resolveValue,
@@ -67,11 +68,14 @@ export function Facts({ component, scope }: NodeProps): ReactNode {
 }
 
 export function ObjectPreview({ component, scope }: NodeProps): ReactNode {
-  const { data, locked } = useSurface();
+  const { data, locked, surface } = useSurface();
   const localize = useLocalize();
   const titleId = useId();
   const choice = useContext(GalleryContext);
-  const title = resolveText(component.title, data, scope);
+  const held = resolveText(component.title, data, scope);
+  /** A reference the person cannot read, or that names nothing, leaves the title empty: say so, never a blank row. */
+  const missing = held === '' && referenceOf(component.title, scope, surface.refs) != null;
+  const title = missing ? localize('com_ui_surface_not_found') : held;
   const subtitle = resolveText(component.subtitle, data, scope);
   const facts = factsOf(resolveValue(component.facts, data, scope));
   const value = resolveText(component.value, data, scope);
@@ -88,7 +92,7 @@ export function ObjectPreview({ component, scope }: NodeProps): ReactNode {
     />
   );
   const openLabel = localize('com_ui_surface_open');
-  const open = component.action !== undefined && (
+  const open = !missing && component.action !== undefined && (
     <ActionButton component={component} scope={scope} caption={openLabel} describedBy={titleId}>
       {openLabel}
     </ActionButton>

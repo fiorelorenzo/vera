@@ -33,6 +33,8 @@ import { credentialOf } from "../../providers/model-providers.mjs";
 import { bedrockCredentialsDir } from "../../secrets/bedrock-credentials.mjs";
 import { createCleanupRunner, TICK_MS } from "./cleanup-runner.mjs";
 import { createDigest } from "./digest.mjs";
+import { createMarks } from "../memory-map/marks.mjs";
+import { createMapStore } from "../memory-map/map.mjs";
 import { memoryModel } from "./memory-model.mjs";
 import { createPauseStore, defaultPauseDir } from "./pause.mjs";
 import { createLibraryClient } from "./library-client.mjs";
@@ -65,7 +67,10 @@ const library = tenant.features.skills && tenant.skills && tenant.credentials.SK
   ? createLibraryClient({ url: `http://127.0.0.1:${tenant.skills.port}`, token: () => credentialReader(loadTenant(tenantDir()))("SKILLS_API_KEY"), personKeyOf: (bank) => personKeyOfBank(loadTenant(tenantDir()), bank) })
   : null;
 const cleanupDir = process.env.MEMORY_CLEANUP_DIR ?? join(homedir(), ".local", "state", "vera", tenant.id, "memory-cleanup");
+// What the map service looks at: the banks written to or cleaned.
+const marks = createMarks(join(cleanupDir, "marks"));
 const cleanup = createCleanupRunner({
+  marks,
   hindsightUrl,
   hindsightKey,
   dir: cleanupDir,
@@ -89,6 +94,8 @@ const gate = await startGate({
     load: () => loadTenant(tenantDir()),
   }),
   themes: cleanup.themes,
+  marks,
+  maps: createMapStore(join(cleanupDir, "map")),
   conflicts: cleanup.conflicts,
   pauses,
   cleanup,

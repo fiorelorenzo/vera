@@ -40,6 +40,7 @@ export const GROUPS = [
   { id: "skills", label: { en: "Skills", it: "Competenze" }, help: { en: "What Vera learns, where it is stored, and which of the product's own skills it loads.", it: "Cosa l'assistente impara, dove viene salvato e quali competenze del prodotto carica." } },
   { id: "memory", label: { en: "Memory and retention", it: "Memoria e conservazione" }, help: { en: "How long conversations are kept, and how the memory's archives are cleaned.", it: "Per quanto tempo si conservano le conversazioni e come si puliscono gli archivi della memoria." } },
   { id: "artifacts", label: { en: "Artifacts", it: "Artefatti" }, help: { en: "The sketches, options and diagrams Vera publishes for you to open.", it: "Gli schizzi, le opzioni e i diagrammi che l'assistente pubblica e che puoi aprire." } },
+  { id: "code", label: { en: "Vera Code", it: "Vera Code" }, help: { en: "Work delegated tracker cards on your own machines.", it: "Lavora le schede delegate dal tracker sulle tue macchine." } },
   { id: "deploy", label: { en: "Deployment", it: "Installazione" }, help: { en: "Where and how this installation runs.", it: "Dove e come gira questa installazione." } },
 ];
 
@@ -61,11 +62,13 @@ const SERVICE = {
   watch: "watch",
   pages: "pages",
   workspace: "workspace",
+  code: "code",
   routineNotify: "routine-notify",
   selfMonitor: "self-monitor",
   budgetGuard: "budget-guard",
   settings: "settings",
   websearch: "websearch",
+  code: "code",
 };
 
 /** `f(en label, it label, en help or null (the schema's `.describe()` text), it help, extra)`. */
@@ -398,6 +401,7 @@ export const FIELDS = {
   "features.browserPanel": f("Browser panel", "Pannello del browser", "A collapsible panel with the signed-in person's own browser profiles, their tabs, a live picture and history. Needs the browser and questions, and either a single-owner head or several users with an owner on every browser.", "Un pannello comprimibile con i profili del browser della persona che ha effettuato l'accesso, le schede, un'immagine dal vivo e la cronologia. Richiede il browser e le domande, e una testa con un solo titolare oppure più persone con un proprietario su ogni browser.", { services: [SERVICE.live] }),
   "features.quickPrompts": f("Quick prompts", "Suggerimenti rapidi", "A few suggested first messages under the greeting of a new chat, written for each person from their own conversations, open runs, schedules and memory by a background job. A tap fills the composer and never sends.", "Pochi primi messaggi suggeriti sotto il saluto di una nuova chat, scritti per ogni persona dalle sue conversazioni, attività aperte, pianificazioni e memoria da un lavoro in background. Un tocco riempie il campo di scrittura e non invia mai."),
   "features.face": f("Face of the root voice", "Volto della voce principale", "The root voice's animated face (the mark with two eyes, drawn from the palette, with expressions that follow what it is doing), standing in for its mark. On by default. Off, the head draws the mark and offers no face to anyone. Each person can also turn it off for themselves.", "Il volto animato della voce principale (il segno con due occhi, disegnato dalla tavolozza, con espressioni che seguono quello che fa), al posto del suo segno. Attivo per impostazione predefinita. Se è spento, la testa disegna il segno e non offre il volto a nessuno. Ogni persona può anche spegnerlo per sé.", { restart: "render" }),
+  "features.code": f("Vera Code", "Vera Code", "The service that takes the tracker cards delegated to Vera and has them worked on your own machines. It holds the tracker's token, the claims and the queue. Off, the installation has no trace of it.", "Il servizio che prende le schede del tracker delegate a Vera e le fa lavorare sulle tue macchine. Tiene il token del tracker, le prese in carico e la coda. Se è spento, l'installazione non ne ha traccia.", { services: [SERVICE.code] }),
   "features.selfMonitor": f("Installation check", "Controllo dell'installazione", "The installation checks itself every minute (every container, the way in, the connectors that have a key) and pushes the owner once when something stops working and once when it works again, in the check's own words. Settings shows the last result.", "L'installazione si controlla da sola ogni minuto (ogni container, l'accesso, i connettori che hanno una chiave) e avvisa il titolare una volta quando qualcosa smette di funzionare e una volta quando torna a funzionare, con le parole del controllo. Le Impostazioni mostrano l'ultimo risultato.", { services: [SERVICE.selfMonitor] }),
   "features.settings": f("Settings area", "Area Impostazioni", "The Settings area in the head, where an administrator changes features, voices, connectors, credentials, roles and the look, with a history and an undo. Needs its key credential and its service.", "L'area Impostazioni nella testa, dove un amministratore cambia funzioni, voci, connettori, credenziali, ruoli e aspetto, con cronologia e annullamento. Richiede la credenziale della sua chiave e il suo servizio.", { restart: "render", services: [SERVICE.settings] }),
   "features.subscriptionProxy": f("Claude and ChatGPT plans", "Piani Claude e ChatGPT", "Each person signs in to their own Claude or ChatGPT subscription from Settings, and a `subscription` provider spends only the plan of the person whose turn it is. Runs the subscription proxy, a container with no API key. A `subscription` provider needs it.", "Ogni persona accede dalle Impostazioni al proprio abbonamento Claude o ChatGPT, e un provider `subscription` usa solo il piano della persona di cui è il turno. Avvia il proxy degli abbonamenti, un container senza chiave API. Un provider `subscription` lo richiede."),
@@ -500,6 +504,12 @@ export const FIELDS = {
   "storage.files.credentials.secretAccessKey": f("Secret access key", "Chiave di accesso segreta", "The name, in the credentials, of the bucket user's secret.", "Il nome, tra le credenziali, del segreto dell'utente del bucket."),
 
   // ---- artifacts ------------------------------------------------------------------------------
+  code: f("Vera Code", "Vera Code", "Vera Code's settings. Used only with the feature on; each has a default.", "Le impostazioni di Vera Code. Usate solo con la funzione attiva; ognuna ha un valore predefinito.", { group: "code", restart: "service", services: [SERVICE.code] }),
+  "code.port": f("Port", "Porta", "The loopback port the code service listens on.", "La porta di loopback su cui ascolta il servizio di Vera Code."),
+  "code.installations": f("Trackers", "Tracker", "The workspaces the Vera agent is installed in.", "Gli spazi di lavoro in cui è installato l'agente Vera."),
+  "code.installations[].id": f("Id", "Id", "A short name of this installation, used by its projects.", "Un nome breve di questa installazione, usato dai suoi progetti."),
+  "code.installations[].tracker": f("Tracker", "Tracker", "Which tracker it is.", "Di quale tracker si tratta."),
+  "code.installations[].credential": f("Token", "Token", "The name, in `credentials`, of the tracker's token.", "Il nome, in `credentials`, del token del tracker."),
   artifacts: f("Artifacts", "Artefatti", "The Artifacts page's settings. Used only with the feature on; each has a default.", "Le impostazioni della pagina degli artefatti. Usate solo con la funzione attiva; ognuna ha un valore predefinito.", { group: "artifacts", restart: "render", services: [SERVICE.artifacts, SERVICE.escalation] }),
   "artifacts.dir": f("Folder", "Cartella", "Where published artifacts live on the host, one directory each. Unset, a folder under the user's state directory.", "Dove stanno sull'host gli artefatti pubblicati, una cartella ciascuno. Se non è impostata, una cartella nella cartella di stato dell'utente."),
   "artifacts.retentionDays": f("Days kept", "Giorni di conservazione", "How many days an artifact stays open before it is deleted.", "Per quanti giorni un artefatto resta aperto prima di essere cancellato."),

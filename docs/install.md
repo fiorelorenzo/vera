@@ -388,7 +388,7 @@ One Compose service per service of the product, behind a Compose profile of the 
 | `workspace`, `docker-guard-sandbox` | every person's files and the code a voice runs on them, and the only Docker that service may call: one container of the sandbox image per run (`docs/servers/workspace.md`) |
 | `sandbox-egress` | the way out of a run: one proxy per person on a Unix socket, public addresses only, which adds the keys a person's sandbox holds to the requests to their hosts; it listens on no port (`docs/servers/workspace.md`, "Network") |
 | `settings`, `docker-guard-settings`, `secrets-broker` | the Settings area's apply path and the only Docker it may call; the one reader of a machine key's value |
-| `memory-gate`, `hindsight`, `hindsight-relay` | the memory gate, Hindsight behind it, and the model relay for a plan |
+| `memory-gate`, `hindsight`, `hindsight-relay`, `memory-map` | the memory gate, Hindsight behind it, the model relay for a plan, and the layout of the memory map |
 | `budget-guard` | the scheduled reading of every limit window (it never stops anything) |
 | `self-monitor`, `docker-guard-monitor` | the installation's own check and the read-only Docker it asks which containers run |
 | `activator`, `docker-guard-lazy` | the address of every request-only service (`websearch`, `pages`, `artifacts`, `browser-live`, `workspace` with `sandbox-egress` and `docker-guard-sandbox`): it starts one on its first request and stops it after an idle period, and the only Docker it may call (below) |

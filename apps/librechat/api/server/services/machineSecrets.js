@@ -12,6 +12,7 @@
  */
 const { logger } = require('@librechat/data-schemas');
 const { identityHeaders } = require('~/server/services/tenantIdentity');
+const { fetchAgain } = require('~/server/services/relayPipe');
 
 const AUDIENCE = 'settings';
 const SETTINGS_TIMEOUT_MS = 10_000;
@@ -32,6 +33,8 @@ const unavailable = { status: 502, body: { code: 'SECRETS_UNAVAILABLE' } };
  * status that carries the answer (a 201 for a new name is a success too).
  */
 async function ask(user, path, init = {}) {
+  /** A read and a short lease may be asked twice when the connection is cut before any answer; a write may not. */
+  const call = init.again || (init.method ?? 'GET') === 'GET' ? fetchAgain : fetch;
   const target = settingsTarget();
   if (target === null || target.key === '') {
     return { status: 404, body: { code: 'SECRETS_NOT_CONFIGURED' } };
@@ -42,7 +45,7 @@ async function ask(user, path, init = {}) {
     return { status: 503, body: { code: 'SECRETS_UNAVAILABLE' } };
   }
   try {
-    const answer = await fetch(`${target.base}${path}`, {
+    const answer = await call(`${target.base}${path}`, {
       method: init.method ?? 'GET',
       headers: {
         authorization: `Bearer ${target.key}`,
@@ -95,6 +98,7 @@ async function listFor(user, machine) {
 async function read(user, machine, name) {
   const answer = await ask(user, `/v1/secrets/${encodeURIComponent(name)}/read`, {
     method: 'POST',
+    again: true,
     body: { machineId: machine.id, owner: String(user.email ?? '').toLowerCase() },
   });
   if (answer.status === 200 && typeof answer.body.value !== 'string') {
@@ -107,6 +111,7 @@ async function read(user, machine, name) {
 async function lease(user, machine, name, fields) {
   const answer = await ask(user, `/v1/machine/secrets/${encodeURIComponent(name)}/lease`, {
     method: 'POST',
+    again: true,
     body: { ...fields, machineId: machine.id, owner: String(user.email ?? '').toLowerCase() },
   });
   if (

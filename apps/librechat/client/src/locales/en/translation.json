@@ -613,6 +613,7 @@
   "com_ui_surface_card": "Card",
   "com_ui_surface_choose": "Choose",
   "com_ui_surface_from": "from: {{0}}",
+  "com_ui_surface_not_found": "Not found",
   "com_ui_surface_open": "Open",
   "com_ui_surface_origin": "From {{0}}",
   "com_ui_surface_picture": "Picture",

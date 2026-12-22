@@ -61,6 +61,7 @@ graph TD
 | `skills`, `watch`, `pages`, `artifacts`, `routine-notify`, `websearch` | the learning loop, URL and price watches, saved documents, published artifacts, notices of scheduled chats, web search and page reading |
 | `workspace` | every person's files, one folder per voice, behind the `workspace_*` tools on loopback (the head signs the voice into each call); `features.workspace` |
 | `budget-guard`, `self-monitor` | scheduled jobs: limit windows and the installation's own check |
+| `code` | Vera Code's service, the one holder of the trackers' tokens, the claims and the queue of delegated cards ([servers/code.md](servers/code.md)); `features.code` |
 
 **Docker** is named in a few places only: `src/browsers` (browser containers), `src/services/workspace` (the sandbox run, through its guard) and `src/install` (the installer, the guards and the update); a new call into it belongs there, never in a caller. That keeps the rest of the code neutral about how a browser or a script is run.
 
@@ -157,7 +158,7 @@ A fresh machine loses all of this unless it is restored. The paths below are on 
 | the Hindsight volume `vera_hindsight-data` | every archive of the installation's memory | irrecoverable: memory starts empty |
 | browser profile volumes (`vera-browser-<id>--<profile>--profile`, `--workspace`) | Chrome's cookies and logins of every browser | logins are lost (each needs a cookie export or a sign-in again); a made profile ceases to exist |
 | `admin/.config/vera/librechat-vapid.json`, `push/` | the push key pair and the phones' subscriptions | a new key pair makes every phone subscribe again |
-| `home/.local/state/` | the gate store, watches, pages, scheduled-chat notices, the secrets broker's ledger of leases | ephemeral by design: at worst a question already answered is asked again |
+| `home/.local/state/` | the gate store, watches, pages, scheduled-chat notices, the secrets broker's ledger of leases, Vera Code's claims and queue (`vera/<id>/code/`) | ephemeral by design: at worst a question already answered is asked again |
 
 ### What a backup carries
 
@@ -177,7 +178,7 @@ A fresh machine loses all of this unless it is restored. The paths below are on 
 | artifacts, the skills working copy, `push/`, `librechat-vapid.json` | artifacts and learned skills; push subscriptions and the key pair |
 | `workspace/` of the data directory (only with `features.workspace`) | every person's workspace files, trash included |
 | the head's files (`uploads`, `images`, `gws`, `subscription-proxy`) | uploads; the Google and subscription accounts must be signed in again |
-| `home/.local/state/`, except `agent-pickup` (broker ledger and audit chain, gate store, watches, pages, notices) | watches and pages; the broker's leases end and its audit chain starts over |
+| `home/.local/state/`, except `agent-pickup` (broker ledger and audit chain, gate store, watches, pages, notices, Vera Code's claims and queue) | watches and pages; which run holds which delegated card and what it still owes the tracker; the broker's leases end and its audit chain starts over |
 | `proxy-data` | re-issued on start; a fresh ACME account counts against the certificate authority's limits |
 
 Not in a copy, because each can be made again: the images, the search index and caches. Not in a copy either, because the coding work that wrote them is gone: the run records and worktrees of earlier releases (`home/.local/state/agent-pickup`), their repository clones (`home/projects`) and the sealed GitHub App records (`settings/github`); `veractl coding-data` exports the run records and removes the three ([cli.md](cli.md#coding-data)). A restore of an older copy that carries them reads past them. The update state (`<state>/update/`, `head-switch/`) is not in a copy either: a restored installation has no update history and runs what `install.env` names until the next update. The pull token for the registry (`credentials/<id>/registry-login`) is in the credentials, and has to be given again if the registry has revoked it.

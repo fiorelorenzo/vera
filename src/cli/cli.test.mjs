@@ -576,11 +576,11 @@ test("planFeatureChecks: every feature false reports twenty skipped lines, pure,
     features: { escalation: false, browser: false, memory: false, inboxPush: false, budgetGuard: false, meilisearch: false, skills: false, routineNotify: false, watch: false, pages: false, artifacts: false, browserPanel: false },
   };
   const result = planFeatureChecks(tenant);
-  assert.equal(result.length, 20);
+  assert.equal(result.length, 21);
   assert.ok(result.every((r) => r.status === "skipped" && r.reason === "feature disabled"));
   assert.deepEqual(
     result.map((r) => r.name).sort(),
-    ["artifacts", "browser", "browserHelper", "browserPanel", "budgetGuard", "escalation", "face", "inboxPush", "meilisearch", "memory", "pages", "quickPrompts", "readingHelper", "routineNotify", "selfMonitor", "settings", "skills", "subscriptionProxy", "watch", "workspace"],
+    ["artifacts", "browser", "browserHelper", "browserPanel", "budgetGuard", "code", "escalation", "face", "inboxPush", "meilisearch", "memory", "pages", "quickPrompts", "readingHelper", "routineNotify", "selfMonitor", "settings", "skills", "subscriptionProxy", "watch", "workspace"],
   );
 });
 
@@ -589,7 +589,7 @@ test("planFeatureChecks: an enabled feature produces no line", () => {
     features: { escalation: true, browser: false, memory: false, inboxPush: false, budgetGuard: false, meilisearch: false, skills: false, routineNotify: false, watch: false, pages: false, artifacts: false, browserPanel: false },
   };
   const result = planFeatureChecks(tenant);
-  assert.equal(result.length, 19);
+  assert.equal(result.length, 20);
   assert.ok(!result.some((r) => r.name === "escalation"));
 });
 
