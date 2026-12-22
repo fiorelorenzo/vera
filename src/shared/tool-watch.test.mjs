@@ -31,6 +31,15 @@ test("the first look takes what is listed as known", () => {
   assert.equal(needsLooking(entry), false);
 });
 
+test("a rule that already matches nothing at the first look is named until somebody looks, and holds nothing", () => {
+  const first = observe(undefined, server(), [], names("get_issue", "create_issue", "RemoveIssue"));
+  assert.deepEqual(first.quiet.map((q) => q.rule), ["delete_*", "merge_diff"]);
+  assert.equal(first.hold, false);
+  assert.deepEqual(first.unclassified, []);
+  assert.equal(needsLooking(observe(first, server(), [], names("get_issue", "create_issue"))), true);
+  assert.equal(needsLooking(observe(seen(first), server(), [], names("get_issue", "create_issue"))), false);
+});
+
 test("a rename that only changes how the names are written holds nothing, and the reads that stopped matching are named", () => {
   const entry = observe(observe(undefined, server(), [], BEFORE), server(), [], RENAMED);
   assert.deepEqual(entry.quiet.map((q) => q.rule), ["get_*", "list_*"]);

@@ -223,6 +223,7 @@ export default function Connectors(p: AreaProps) {
 
       <ChangedTools
         changes={p.state.toolWatch ?? {}}
+        canDismiss={p.canWrite}
         titleOf={(name) => {
           const server = servers.find((each) => String(each.name) === name);
           return server ? serverTitle(server, p.lang) : name;

@@ -43,7 +43,7 @@ import { catalog as shippedCatalog } from "./connector-catalog/index.mjs";
 import { isDatabaseServer } from "./connector-catalog/database.mjs";
 import { MAX_TOOLS, classifyTools, createDiscover } from "./connector-discover.mjs";
 import { checkProblem, openConnectorChecks, openConnectorPending } from "./connector-checks.mjs";
-import { markSeen, needsLooking, readWatch } from "../../shared/tool-watch.mjs";
+import { changesOf, markSeen, readWatch } from "../../shared/tool-watch.mjs";
 import { createLogos } from "../../render/logos.mjs";
 import { svgProblem } from "../../render/brand/svg-safety.mjs";
 import { canReachServer } from "../../tenant/scope.mjs";
@@ -184,33 +184,24 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
         // The last check of each connector: when, whether it passed, how many tools it listed and how many of them ask first.
         connectorChecks: connectorChecks.read(connectors),
         // What each connector changed since somebody last looked: the rules that match nothing and the tools nobody sorted (`shared/tool-watch.mjs`).
-        toolWatch: changedTools(cur.tenant),
+        toolWatch: changesOf(stateDir, (cur.tenant.servers ?? []).filter((server) => !isPersonal(server)).map((server) => server.name)),
         // The servers that are the installation's own services or a person's browser: not connectors, so a role's picker leaves them out.
         ownServices: (cur.tenant.servers ?? []).filter((server) => isOwnService(server) || isPersonal(server)).map((server) => server.name),
       };
     });
   }
 
-  /** The connectors with something to look at, those of one person left out: theirs are theirs. */
-  function changedTools(tenant) {
-    const { servers } = readWatch(stateDir);
-    return Object.fromEntries(
-      (tenant.servers ?? [])
-        .filter((server) => !isPersonal(server) && Object.hasOwn(servers, server.name) && needsLooking(servers[server.name]))
-        .map((server) => [server.name, { quiet: servers[server.name].quiet.map(({ rule }) => rule), tools: servers[server.name].unclassified }]),
-    );
-  }
-
   /**
    * Somebody looked at what a connector changed (`POST /v1/connectors/<name>/seen`): the tools it lists now are known and the rules that match nothing are
-   * not waited for, so the unsorted ones stop asking. Needs what adding or testing a connector needs; the connector of one person is its owner's alone.
+   * not waited for, so the unsorted ones stop asking. Looking removes cards for everyone who uses a shared connector, so it needs `settings.write`; the
+   * connector of one person is its owner's alone.
    */
   async function markToolsSeen(caller, name) {
     const action = "connector.tools_seen";
     const cur = await current();
     const server = (cur.tenant?.servers ?? []).find((each) => each.name === name);
     if (server && isPersonal(server)) savedConnector(caller, cur, name, action);
-    else needAny(caller, cur.tenant, [CAPABILITY.write, CAPABILITY.addSupported, CAPABILITY.addCustom], action);
+    else need(caller, cur.tenant, CAPABILITY.write, action);
     const before = readWatch(stateDir).servers;
     const entry = server && Object.hasOwn(before, name) ? markSeen(stateDir, name) : undefined;
     if (entry === undefined) throw new ChangeError("there is nothing to look at for a connector of that name", { code: "not_found", status: 404 });
@@ -611,7 +602,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
   const logos = createLogos({ ...(resolveHost ? { resolveHost } : {}), ...(connectorTransport ? { transport: connectorTransport } : {}) });
   const browsers = createBrowsers({ file: join(scratchDir, "browser-profiles.json"), audit, tenantNow: async () => (await current()).tenant, can, adapterFor: browserProfilesFor, current, change, challengeCounts, logos, log: (line) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...line })}\n`) });
   // What a person sees of the connectors and browsers that are theirs, and the one change they make to them (`connections.mjs`).
-  const connections = createConnections({ current, can, change, undo, head: () => store.head(), credentials, connectorChecks, jobs, browsers, record: recordConnectorCheck, audit, history: () => store.history({ limit: 500 }) });
+  const connections = createConnections({ current, can, change, undo, head: () => store.head(), toolWatch: (names) => changesOf(stateDir, names), credentials, connectorChecks, jobs, browsers, record: recordConnectorCheck, audit, history: () => store.history({ limit: 500 }) });
   // The connectors a connected machine of a person receives, asked by the head's relay (`machine-connectors.mjs`).
   const machineConnectors = createMachineConnectors({ current });
   const secrets = createSecrets({ current, can, audit, credentials, change, stateFile: join(scratchDir, "secret-reads.json"), broker, reindex: async () => { const { tenant } = await current(); if (tenant) reconcileIndex({ tenant, env, settingsDir: scratchDir }); }, env });

@@ -4,9 +4,10 @@
 // `readCalls` or `askCalls` rule, and a voice's `keep`, `deny` and `eager`. Its maker can rename those tools at any time. At each sync and self
 // check the rules are compared with the tools the server lists now:
 //
-//   - a rule that matched when somebody last looked and matches nothing now is QUIET;
+//   - a rule that matched when somebody last looked and matches nothing now is QUIET, and so is one that asks or refuses and matched nothing the
+//     first time it was compared, until somebody looks;
 //   - a tool that was not there then, that no rule names and that does not both declare and call itself a read, is UNSORTED;
-//   - a quiet rule that asked puts the server on HOLD: every tool nobody sorted asks, old or new.
+//   - a quiet rule that asked, and used to match, puts the server on HOLD: every tool nobody sorted asks, old or new.
 //
 // The state is one file, `<state>/tool-watch/tool-watch.json`, read by the head at each call (`apps/librechat/packages/api/src/agents/hitl/watch.ts`),
 // so a tool added or renamed asks at its first call, before any pass has seen it. It only ever tightens. Somebody looking (Settings, Connectors)
@@ -108,9 +109,13 @@ export function observe(previous, server, voices, tools) {
   };
   const current = new Set(rules.filter(matches).map((rule) => rule.id));
   const matched = rules.filter((rule) => current.has(rule.id) || previous?.matched?.includes(rule.id)).map((rule) => rule.id);
-  const quiet = rules.filter((rule) => matched.includes(rule.id) && !current.has(rule.id));
+  const gone = rules.filter((rule) => matched.includes(rule.id) && !current.has(rule.id));
+  // A rule compared for the first time that already matches nothing: named until somebody looks, but it holds nothing, since a pattern written
+  // ahead of any tool (`merge_*` on a server with none) is common and was never a guard that stopped working.
+  const unmatched = rules.filter((rule) => (rule.asks || rule.list === "approval.deny") && !current.has(rule.id) && (!previous?.checked?.includes(rule.id) || previous.unmatched?.includes(rule.id))).map((rule) => rule.id);
+  const quiet = rules.filter((rule) => gone.includes(rule) || unmatched.includes(rule.id));
   // A gated server already asks for every tool no rule names, so nothing of it needs holding.
-  const hold = !server.gateUnclassified && quiet.some((rule) => rule.asks);
+  const hold = !server.gateUnclassified && gone.some((rule) => rule.asks);
   const ask = [...server.approval.ask, ...server.approval.deny, ...server.writeTools, ...(server.askCalls ?? []).map((rule) => rule.tool)];
   const read = [...server.readTools, ...(server.readCalls ?? []).map((rule) => rule.tool)];
   const readRegexes = read.map(toolPatternToRegex);
@@ -127,6 +132,8 @@ export function observe(previous, server, voices, tools) {
     known,
     reads,
     matched,
+    unmatched,
+    checked: rules.map((rule) => rule.id),
     quiet: quiet.map(({ list, rule, asks }) => ({ list, rule, asks })),
     hold,
     unclassified: [...new Set(unsorted)].sort(),
@@ -137,7 +144,7 @@ export function observe(previous, server, voices, tools) {
 /** The entry after somebody looked: what is listed is known, and a rule that matches nothing is not waited for any more. */
 export function seen(entry) {
   const quiet = new Set(entry.quiet.map(({ list, rule }) => `${list}:${rule}`));
-  return { ...entry, known: [...new Set(entry.present.map(toolWords))].sort(), matched: entry.matched.filter((id) => !quiet.has(id)), quiet: [], hold: false, unclassified: [] };
+  return { ...entry, known: [...new Set(entry.present.map(toolWords))].sort(), matched: entry.matched.filter((id) => !quiet.has(id)), unmatched: [], quiet: [], hold: false, unclassified: [] };
 }
 
 /** Whether there is something to look at. */
@@ -176,10 +183,20 @@ export function markSeen(stateDir, name) {
 const SHOWN = 5;
 const some = (names) => (names.length > SHOWN ? `${names.slice(0, SHOWN).join(", ")} and ${names.length - SHOWN} more` : names.join(", "));
 
+/** What there is to look at on the named connectors, as Settings shows it. */
+export function changesOf(stateDir, names) {
+  const { servers } = readWatch(stateDir);
+  return Object.fromEntries(
+    names
+      .filter((name) => Object.hasOwn(servers, name) && needsLooking(servers[name]))
+      .map((name) => [name, { quiet: servers[name].quiet.map(({ rule }) => rule), tools: servers[name].unclassified }]),
+  );
+}
+
 /** One sentence of what there is to look at, for the sync's output and the self check. */
 export function summaryOf(entry) {
   const parts = [];
-  if (entry.quiet.length > 0) parts.push(`rules that match no tool any more: ${some(entry.quiet.map(({ list, rule }) => `${rule} (${list})`))}`);
-  if (entry.unclassified.length > 0) parts.push(`tools nobody sorted, which ask until somebody looks in Settings, Connectors: ${some(entry.unclassified)}`);
+  if (entry.quiet.length > 0) parts.push(`rules that match no tool: ${some(entry.quiet.map(({ list, rule }) => `${rule} (${list})`))}`);
+  if (entry.unclassified.length > 0) parts.push(`tools nobody sorted, which ask until somebody looks: ${some(entry.unclassified)}`);
   return parts.join("; ");
 }

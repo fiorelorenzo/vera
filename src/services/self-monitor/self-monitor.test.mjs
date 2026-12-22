@@ -294,7 +294,7 @@ test("a connector that renames its tools is told once, until somebody looks", as
     const told = await pass(1);
     assert.equal(told.length, 1);
     assert.equal(told[0].path, "/settings?area=connectors");
-    assert.match(told[0].text, /^The tools of tracker changed: rules that match no tool any more: delete_\* /);
+    assert.match(told[0].text, /^The tools of tracker changed: rules that match no tool: delete_\* /);
     assert.deepEqual(await pass(2), []);
     markSeen(dir, "tracker");
     assert.deepEqual(await pass(3), []);

@@ -19,17 +19,21 @@ jest.mock('~/hooks', () => {
   };
 });
 
-const draw = (changes: React.ComponentProps<typeof ChangedTools>['changes']) =>
+const draw = (changes: React.ComponentProps<typeof ChangedTools>['changes'], canDismiss = true) =>
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ChangedTools changes={changes} titleOf={(name) => `Connector ${name}`} />
+      <ChangedTools
+        changes={changes}
+        canDismiss={canDismiss}
+        titleOf={(name) => `Connector ${name}`}
+      />
     </QueryClientProvider>,
   );
 
 describe('the tools a connector changed', () => {
   it('names the quiet rules and the new tools, and says somebody looked to the service', async () => {
     draw({ tracker: { quiet: ['delete_*'], tools: ['RemoveIssue'] } });
-    expect(screen.getByText('Rules that match no tool any more: delete_*')).toBeTruthy();
+    expect(screen.getByText('Rules that match no tool: delete_*')).toBeTruthy();
     expect(screen.getByText('Tools nobody has sorted: RemoveIssue')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'I have looked' }));
     await waitFor(() =>
@@ -38,6 +42,11 @@ describe('the tools a connector changed', () => {
         {},
       ),
     );
+  });
+
+  it('offers no button to a reader who may not take the cards away', () => {
+    draw({ tracker: { quiet: [], tools: ['RemoveIssue'] } }, false);
+    expect(screen.queryByRole('button')).toBeNull();
   });
 
   it('draws nothing while no connector changed', () => {

@@ -14,14 +14,17 @@ export type ToolChange = {
 
 /**
  * What a connector's maker changed under its rules, over the Connectors list: the rules that match nothing, the new names to
- * sort, and the button that says somebody has looked, after which they stop asking. Absent while no connector changed.
+ * sort, and the button that says somebody has looked, after which they stop asking. Absent while no connector changed. Looking
+ * takes the cards away for everyone who uses the connector, so only someone who `canDismiss` it is offered the button.
  */
 export function ChangedTools({
   changes,
   titleOf,
+  canDismiss,
 }: {
   changes: Record<string, ToolChange>;
   titleOf: (server: string) => string;
+  canDismiss: boolean;
 }) {
   const t = useLocalize();
   const client = useQueryClient();
@@ -68,15 +71,17 @@ export function ChangedTools({
                 </p>
               ) : null}
             </div>
-            <Button
-              type="button"
-              variant="outline"
-              className="min-h-11"
-              disabled={seen.isLoading}
-              onClick={() => seen.mutate(server)}
-            >
-              {t('com_tenant_settings_tools_changed_seen')}
-            </Button>
+            {canDismiss ? (
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11"
+                disabled={seen.isLoading}
+                onClick={() => seen.mutate(server)}
+              >
+                {t('com_tenant_settings_tools_changed_seen')}
+              </Button>
+            ) : null}
           </li>
         ))}
       </ul>
