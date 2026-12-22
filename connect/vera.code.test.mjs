@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { existsSync, readFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { platform } from "node:os";
 import { join } from "node:path";
-import { codeDisable, codeEnable, loadConfig, main, runRunner } from "./vera.mjs";
+import { codeDisable, codeEnable, loadConfig, main, runRunner, runnerCode } from "./vera.mjs";
 import { KEY, makeRun, makeTestContext, put, tempHome } from "./testkit.mjs";
 
 /** A head that answers the runner's relay: `answers` by operation, `requests` as they came. */
@@ -123,4 +123,37 @@ test("a card that is no longer the runner's is dropped, and a runner with nothin
   assert.deepEqual([report.canRun, /nothing that runs a card/.test(report.reason)], [false, true]);
   idle.abort();
   await shipped;
+});
+
+test("the runner is taken out of the run image once, the image pulled when it is not here", async (t) => {
+  const { ctx } = await setup(t);
+  const log = join(ctx.home, "engine.log");
+  const engine = join(ctx.home, "engine");
+  // A double of the engine: no image is here, and `cp` writes what the image carries.
+  writeFileSync(engine, `#!${process.execPath}\nconst fs = require("node:fs"); const args = process.argv.slice(2); fs.appendFileSync(${JSON.stringify(log)}, args.join(" ") + "\\n"); if (args[0] === "image") process.exit(1); if (args[0] === "create") console.log("c1"); if (args[0] === "cp") { fs.mkdirSync(args[2]); fs.writeFileSync(args[2] + "/executor.mjs", "export const executeCard = 1;\\n"); }\n`);
+  chmodSync(engine, 0o755);
+  const dir = await runnerCode(ctx, engine, "r/vera-runner@sha256:1");
+  assert.equal(await runnerCode(ctx, engine, "r/vera-runner@sha256:1"), dir);
+  assert.ok(existsSync(join(dir, "executor.mjs")));
+  const asked = readFileSync(log, "utf8").trim().split("\n").map((line) => line.split(" ")[0]);
+  assert.deepEqual(asked, ["image", "pull", "create", "cp", "rm"]);
+});
+
+test("a card whose run keeps breaking is given back, then failed with what broke it", async (t) => {
+  const { head, ctx, ops } = await setup(t);
+  await codeEnable(ctx);
+  for (let i = 0; i < 3; i += 1) head.state.claims.push({ key: "lin:c1", id: "c1", epoch: i + 1 });
+  const stop = new AbortController();
+  const running = runRunner(ctx, {
+    signal: stop.signal,
+    retryMs: 10,
+    execute: async () => {
+      throw new Error("no such image");
+    },
+  });
+  await until(() => ops().includes("failed"));
+  stop.abort();
+  await running;
+  assert.equal(ops().filter((op) => op === "give-back").length, 2);
+  assert.equal(head.state.requests.find((request) => request.op === "failed").body.reason, "no such image");
 });

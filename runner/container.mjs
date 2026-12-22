@@ -105,6 +105,16 @@ export function createRunContainer({ engine = "docker", image, id, runDir, workt
     tmpDir,
     command,
 
+    /** The image's own omp, with nothing of a run in reach, unpacks its native addon into the natives directory, which every run only reads. */
+    async unpack() {
+      const run = command({ command: IMAGE_OMP, args: ["config", "list"], env: { HOME: "/home/node", PI_NATIVES_DIR: nativesDir }, cwd: "/home/node" }, { interactive: false, mounted: bind(nativesDir), network: "none" });
+      try {
+        await promisify(execFile)(run.command, run.args, { env: run.env, cwd: run.cwd, timeout: 120_000 });
+      } finally {
+        await run.cleanup();
+      }
+    },
+
     /** Removes every container of this run: the ones started here and the ones a runner killed before this one left. */
     async reap() {
       const { stdout } = await promisify(execFile)(engine, ["ps", "--all", "--quiet", "--filter", `label=${label}`], { env: client });
