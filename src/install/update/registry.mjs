@@ -36,12 +36,14 @@ export function parseChallenge(header) {
 }
 
 /**
- * @param {{ registry: string, user?: string, token?: string, fetch?: typeof fetch, insecure?: boolean }} options
+ * @param {{ registry: string, user?: string, token?: string, login?: () => Promise<{ user: string, token: string } | null>, fetch?: typeof fetch, insecure?: boolean }} options
+ *   `login` is asked at the first request that needs one, instead of a `user` and `token` given now.
  */
-export function createRegistry({ registry, user, token, fetch: fetchImpl = fetch, insecure = false }) {
+export function createRegistry({ registry, user, token, login = async () => (user && token ? { user, token } : null), fetch: fetchImpl = fetch, insecure = false }) {
   const { host, path } = parseRegistry(registry);
   const scheme = insecure || LOOPBACK.test(host) ? "http" : "https";
-  const basic = user && token ? `Basic ${Buffer.from(`${user}:${token}`).toString("base64")}` : null;
+  let asked;
+  const basicHeader = () => (asked ??= login().then((got) => (got ? `Basic ${Buffer.from(`${got.user}:${got.token}`).toString("base64")}` : null)));
   /** Bearer tokens by the challenge that asked for them. */
   const tokens = new Map();
   const repoPath = (name) => (path ? `${path}/${name}` : name);
@@ -53,6 +55,7 @@ export function createRegistry({ registry, user, token, fetch: fetchImpl = fetch
     const url = new URL(challenge.realm);
     if (challenge.service) url.searchParams.set("service", challenge.service);
     if (challenge.scope) url.searchParams.set("scope", challenge.scope);
+    const basic = await basicHeader();
     const res = await fetchImpl(url, { headers: basic ? { authorization: basic } : {}, signal: timeout() });
     if (res.status === 401 || res.status === 403) throw new RegistryError(`the registry refused the login${basic ? "" : " (none is set: a private registry needs a user and a token that may read packages)"}`, { status: res.status, code: "login" });
     if (!res.ok) throw new RegistryError(`the registry's token service answered ${res.status}`, { status: res.status });
@@ -72,6 +75,7 @@ export function createRegistry({ registry, user, token, fetch: fetchImpl = fetch
     if (!challenge) return res;
     await res.arrayBuffer().catch(() => {});
     if (challenge.scheme === "basic") {
+      const basic = await basicHeader();
       if (!basic) throw new RegistryError("the registry wants a login and none is set (a private registry needs a user and a token that may read packages)", { status: 401, code: "login" });
       return fetchImpl(url, { headers: { ...headers, authorization: basic }, signal: timeout() });
     }
