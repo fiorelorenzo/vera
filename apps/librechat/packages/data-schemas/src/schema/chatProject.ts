@@ -47,6 +47,11 @@ const chatProjectSchema: Schema<IChatProjectDocument> = new Schema<IChatProjectD
     voice: {
       type: String,
     },
+    /** TENANT-ONLY: older memory tags that belong to the project (`methods/chatProjectMemory.ts`). */
+    memoryTags: {
+      type: [String],
+      default: undefined,
+    },
     conversationCount: {
       type: Number,
       default: 0,

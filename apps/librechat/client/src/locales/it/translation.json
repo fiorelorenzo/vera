@@ -2552,6 +2552,8 @@
   "com_ui_project_updated_by": "Aggiornata da {{who}} · {{when}}",
   "com_ui_project_you": "te",
   "com_ui_project_you_alone": "Tu",
+  "com_ui_project_memory_tags": "Etichette di memoria del progetto",
+  "com_ui_project_memory_tags_help": "Etichette già usate, come client:acme",
   "com_ui_project_name": "Nome progetto",
   "com_ui_project_name_placeholder": "Nuovo progetto",
   "com_ui_project_parent": "Dentro",

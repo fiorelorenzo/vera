@@ -16,6 +16,7 @@ import logger from '~/config/winston';
 export type ChatProjectSortBy = 'name' | 'createdAt' | 'lastConversationAt';
 export type ChatProjectSortDirection = 'asc' | 'desc';
 import { assertChatProjectParent, oneMoveAtATime } from './chatProjectParent';
+import { cleanMemoryTags, projectMemoryTag } from './chatProjectMemory';
 
 export type CreateChatProjectInput = {
   name: string;
@@ -25,6 +26,8 @@ export type CreateChatProjectInput = {
   parentProjectId?: string | null;
   /** TENANT-ONLY: the voice the project is bound to; `null` leaves it to the chat voice alone. */
   voice?: string | null;
+  /** TENANT-ONLY: older memory tags that belong to the project. */
+  memoryTags?: string[];
 };
 
 /** `modelOverride`: a `<provider id>/<model id>` reference to set, `null` to clear. */
@@ -508,7 +511,13 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     const update: Partial<
       Pick<
         IChatProject,
-        'name' | 'description' | 'instructions' | 'modelOverride' | 'parentProjectId' | 'voice'
+        | 'name'
+        | 'description'
+        | 'instructions'
+        | 'modelOverride'
+        | 'parentProjectId'
+        | 'voice'
+        | 'memoryTags'
       >
     > = {};
     const unset: Record<string, 1> = {};
@@ -535,6 +544,22 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
       }
     }
 
+    if (input.memoryTags !== undefined) {
+      update.memoryTags = cleanMemoryTags(input.memoryTags);
+    }
+    if (update.name !== undefined) {
+      /** A renamed project keeps what its old name tagged. */
+      const before = await getChatProject(user, projectId);
+      if (
+        before &&
+        projectMemoryTag(before.name, projectId) !== projectMemoryTag(update.name, projectId)
+      ) {
+        update.memoryTags = cleanMemoryTags([
+          projectMemoryTag(before.name, projectId),
+          ...(update.memoryTags ?? before.memoryTags ?? []),
+        ]);
+      }
+    }
     if (input.voice === null) {
       unset.voice = 1;
     } else if (typeof input.voice === 'string' && input.voice !== '') {

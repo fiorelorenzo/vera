@@ -5,14 +5,14 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { createRequire } from "node:module";
-import { cpSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
 import { IDENTITY_KEY_FILE_ENV } from "../../secrets/identity-key.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
 import { serveMcp } from "../skills/mcp-http.mjs";
-import { BLOCK_CHARS } from "./context.mjs";
+import { BLOCK_CHARS, memoryTag } from "./context.mjs";
 import { installationFrame } from "./frame.mjs";
 import { createHttp } from "./http.mjs";
 import { createProjects } from "./projects.mjs";
@@ -217,7 +217,7 @@ test("a linked, oversized or badly named file of the installation's frame is lef
 test("a project chat's block holds the brief, the first section of a long status, the parent's brief and an index, under its cap", async (t) => {
   const parent = "d".repeat(24);
   const child = "e".repeat(24);
-  const records = [record(parent, "uAda"), record(child, "uAda", { parentId: parent, voice: "acme", instructions: "Be brief.", name: "Engagement" })];
+  const records = [record(parent, "uAda"), record(child, "uAda", { parentId: parent, voice: "acme", instructions: "Be brief.", name: "Engagement", memoryTags: ["client:old"] })];
   const { rest, ADA, identity } = await service(t, records);
   const put = (id, path, content) => rest(ADA, "PUT", `/v1/projects/${id}/page`, { path, content });
   const block = async (who = ADA) => rest(who, "GET", `/v1/projects/${child}/context`);
@@ -235,6 +235,7 @@ test("a project chat's block holds the brief, the first section of a long status
   assert.doesNotMatch(first, /SECRET-LATER/);
   assert.ok(first.indexOf("2026-02-10-demo") < first.indexOf("2026-01-05-kickoff"), "the newest note comes first");
   assert.equal((await block()).body.block, first, "the same pages give the same block on the next turn");
+  assert.match(first, /tagged project:engagement, client:old/);
   // Only an agent that holds the project tools is told about them.
   assert.doesNotMatch(first, /read_project_page/);
   assert.match((await rest(ADA, "GET", `/v1/projects/${child}/context?tools=1`)).body.block, /read_project_page/);
@@ -299,4 +300,12 @@ test("a paired machine's agent works on all of its person's projects, under the 
   const [waiting] = (await rest(ADA, "GET", `/v1/projects/${PROJECT}/proposals`)).body.proposals;
   assert.equal((await rest(machine, "POST", `/v1/projects/${PROJECT}/proposals/${waiting.id}`, { accept: true })).status, 403);
   assert.equal((await tool(ADA, "list_projects")).isError, true, "neither a voice nor a machine");
+});
+
+test("the block names the tag the head gives the project's chats", () => {
+  // The head's function, from its TypeScript source: the fork's packages are not built where this suite runs.
+  const source = readFileSync(new URL("../../../apps/librechat/packages/data-schemas/src/methods/chatProjectMemory.ts", import.meta.url), "utf8");
+  const body = /export function projectMemoryTag\([^)]*\): string \{\n([\s\S]*?)\n\}/.exec(source)[1];
+  const head = new Function("name", "projectId", body);
+  for (const name of ["Ufficio Acquisti: fase 2!", "界", "  --Acme--  ", "x".repeat(80)]) assert.equal(memoryTag({ name, id: "0123456789abcdef01234567" }), head(name, "0123456789abcdef01234567"), name);
 });

@@ -10,17 +10,22 @@ export type AgentMCPToolInvoker = (
 
 /** Own the tool identity across construction, runtime overrides, and invocation retries. */
 export function createAgentMCPTool<
-  T extends { agentId?: string; projectId?: string; requestBody?: RequestBody },
+  T extends {
+    agentId?: string;
+    projectId?: string;
+    projectTag?: string;
+    requestBody?: RequestBody;
+  },
   R,
 >(input: T, construct: (bound: T & { invokeTool: AgentMCPToolInvoker }) => R): R {
-  const { agentId, projectId } = input;
+  const { agentId, projectId, projectTag } = input;
   return construct({
     ...input,
-    requestBody: withMCPAgentContext(input.requestBody, agentId, projectId),
+    requestBody: withMCPAgentContext(input.requestBody, agentId, projectId, projectTag),
     invokeTool: (manager, invocation) =>
       manager.callTool({
         ...invocation,
-        requestBody: withMCPAgentContext(invocation.requestBody, agentId, projectId),
+        requestBody: withMCPAgentContext(invocation.requestBody, agentId, projectId, projectTag),
       }),
   });
 }

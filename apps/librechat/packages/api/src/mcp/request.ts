@@ -11,11 +11,13 @@ export function withMCPAgentContext(
   body: RequestBody | undefined,
   agentId?: string,
   projectId?: string,
+  projectTag?: string,
 ): RequestBody {
   return {
     ...body,
     /** TENANT-ONLY: the chat's project as the head resolved it, never what the browser sent. */
     projectId,
+    projectTag,
     agentId: agentId && /^agent_[A-Za-z0-9_-]+$/.test(agentId) ? agentId : undefined,
   };
 }

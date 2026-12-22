@@ -13,6 +13,7 @@ import { useUpdateProjectMutation, useGetStartupConfig } from '~/data-provider';
 import { NotificationSeverity } from '~/common';
 import ProjectParentField from './ProjectParentField';
 import ProjectVoiceField from './ProjectVoiceField';
+import ProjectMemoryField, { tagsOf } from './ProjectMemoryField';
 import ProjectModelField from '~/components/Chat/Input/ModelChoice/ProjectModelField';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
@@ -64,6 +65,8 @@ export default function ProjectEditor({
     project.parentProjectId ?? null,
   );
   const [voice, setVoice] = useState<string | null>(project.voice ?? null);
+  const savedTags = (project.memoryTags ?? []).join(', ');
+  const [memoryTags, setMemoryTags] = useState(savedTags);
   const ownSavingRef = useRef(false);
   const isSavingRef = savingRef ?? ownSavingRef;
   const nameInputRef = useRef<HTMLInputElement | null>(null);
@@ -148,9 +151,10 @@ export default function ProjectEditor({
     const modelChanged = modelOverride !== (project.modelOverride ?? null);
     const moved = parentProjectId !== (project.parentProjectId ?? null);
     const rebound = voice !== (project.voice ?? null);
+    const retagged = memoryTags !== savedTags;
     const isOnlyModelChanged =
       trimmedName === project.name && trimmedDescription === (project.description ?? '').trim();
-    const isUnchanged = isOnlyModelChanged && !modelChanged && !moved && !rebound;
+    const isUnchanged = isOnlyModelChanged && !modelChanged && !moved && !rebound && !retagged;
     const failureKey = (error: unknown) => {
       if (isModelRefusal(error)) {
         return 'com_ui_model_override_refused';
@@ -171,6 +175,7 @@ export default function ProjectEditor({
         ...(modelChanged ? { modelOverride } : {}),
         ...(moved ? { parentProjectId } : {}),
         ...(rebound ? { voice } : {}),
+        ...(retagged ? { memoryTags: tagsOf(memoryTags) } : {}),
       },
       {
         onSuccess: () => {
@@ -281,6 +286,9 @@ export default function ProjectEditor({
         ) : null}
         {!isWorkspace ? (
           <ProjectVoiceField value={voice} onChange={setVoice} disabled={isBusy} />
+        ) : null}
+        {!isWorkspace ? (
+          <ProjectMemoryField value={memoryTags} onChange={setMemoryTags} disabled={isBusy} />
         ) : null}
         {!isWorkspace ? (
           <ProjectModelField value={modelOverride} onChange={setModelOverride} disabled={isBusy} />
