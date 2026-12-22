@@ -83,7 +83,9 @@ function sanitizeImportedMessage(message) {
     ...(attachments && {
       attachments: attachments.filter(
         (attachment) =>
-          attachment?.type !== Tools.ui_resources && attachment?.type !== Tools.structured_content,
+          attachment?.type !== Tools.ui_resources &&
+          attachment?.type !== Tools.structured_content &&
+          attachment?.type !== Tools.a2ui,
       ),
     }),
   };

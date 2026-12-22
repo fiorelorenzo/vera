@@ -139,7 +139,7 @@ test("the loader writes the defaults in, and the head is told which faster model
   assert.match(env, /^TENANT_DELEGATED_MODELS='\{"acme":"claude\/claude-sonnet-5","studio":"claude\/claude-sonnet-5"\}'$/m);
 
   const chosen = unset((doc) => { for (const voice of doc.voices) voice.model = "claude/claude-opus-5"; });
-  assert.doesNotMatch(renderEnv(chosen), /TENANT_DELEGATED_MODELS/);
+  assert.match(renderEnv(chosen), /^TENANT_DELEGATED_MODELS='\{"acme":"claude\/claude-opus-5","studio":"claude\/claude-opus-5"\}'$/m, "a voice the file gives a model still runs delegated work on it, and a person may choose another");
 });
 
 test("the head is told what summarises a long conversation only when the file names a model for it", () => {

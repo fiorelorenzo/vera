@@ -247,7 +247,14 @@ function messageType(message) {
   return message.role || message.type || '';
 }
 
+/** The model's copy of each message of the person starts with the time it was sent (LOR-1617): not their words. */
+const SENT_LINE = /^\[Sent [^\]\n]*\]\s*/;
+
 function getContentText(content) {
+  return getRawContentText(content).replace(SENT_LINE, '');
+}
+
+function getRawContentText(content) {
   if (typeof content === 'string') {
     return content;
   }

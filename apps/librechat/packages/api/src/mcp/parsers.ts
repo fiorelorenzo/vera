@@ -9,6 +9,7 @@ import {
   resolveMCPUIResourceMimeType,
 } from 'librechat-data-provider';
 import type { UIResource, TMCPAppsPolicy } from 'librechat-data-provider';
+import { isSurfaceResource, readResultSurface, resultText } from './surface';
 import type * as t from './types';
 
 export const DEFAULT_MCP_IMAGE_DATA_MAX_BYTES: number = 10 * 1024 * 1024;
@@ -321,12 +322,18 @@ function readStructuredContent(result: t.MCPToolCallResponse): Record<string, un
   return value as Record<string, unknown>;
 }
 
-function withStructuredContent(artifacts: t.Artifacts, result: t.MCPToolCallResponse): t.Artifacts {
+/** What a result carries beside its text for the head alone: its structured content and a surface. */
+function withResultData(artifacts: t.Artifacts, result: t.MCPToolCallResponse): t.Artifacts {
   const data = readStructuredContent(result);
-  if (!data) {
+  const surface = readResultSurface(result);
+  if (!data && !surface) {
     return artifacts;
   }
-  return { ...artifacts, [Tools.structured_content]: { data } };
+  return {
+    ...artifacts,
+    ...(data && { [Tools.structured_content]: { data } }),
+    ...(surface && { [Tools.a2ui]: { data: surface } }),
+  };
 }
 
 function isUiResource(
@@ -386,10 +393,11 @@ export function formatToolContent(
 
   const content = result?.content ?? [];
   if (!content.length && !hasSyntheticApp) {
-    return ['(No response)', withStructuredContent(undefined, result)];
+    return ['(No response)', withResultData(undefined, result)];
   }
 
   const imageUrls: t.FormattedContent[] = [];
+  const hasWords = resultText(result) !== '';
   const uiResources: UIResource[] = [];
   let placementMarkerCount = 0;
   // Assistants submits only this string; keep its bounded conversion independent from host UI data.
@@ -430,6 +438,10 @@ export function formatToolContent(
     },
 
     resource: (item) => {
+      /** A surface is for the person: the model reads the result's own words, and the list only when there are none. */
+      if (isRecognizedProvider && isSurfaceResource(item) && hasWords) {
+        return;
+      }
       const isDeclaredEcho = hasSyntheticApp && item.resource.uri === metadata?.resourceUri;
       const resourceText: string[] = [];
       const inlineText =
@@ -630,5 +642,5 @@ UI Resource Markers Available:
   }
 
   const text = currentTextBlock || (artifacts !== undefined ? '' : '(No response)');
-  return [text, withStructuredContent(artifacts, result)];
+  return [text, withResultData(artifacts, result)];
 }

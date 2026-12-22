@@ -166,7 +166,8 @@ async function share(page: Page, conversationId: string): Promise<string> {
     path: `/api/share/${conversationId}`,
     token,
     method: 'POST',
-    body: {},
+    /* Files are left out of a link unless asked for (LOR-1471). */
+    body: { snapshotFiles: true },
   });
   if (!shareId) {
     throw new Error('Expected the share response to include a shareId');

@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/fork.md.
  *
- * The reads behind the composer's account and cost chip: the conversation's cost from the ledger and the plan account the
+ * The reads behind the composer's model and chat chips: the conversation's cost from the ledger and the plan account the
  * person's next turn will be served by. Both are the head's own routes and both are asked again when a turn ends, since a turn is what
  * moves them. Nothing is decided here: the cost is the Usage API's figure for this conversation (`docs/usage.md`) and the account is the
  * pool's own pick (`GET /api/tenant/accounts/next`, docs/servers/subscription-proxy.md).

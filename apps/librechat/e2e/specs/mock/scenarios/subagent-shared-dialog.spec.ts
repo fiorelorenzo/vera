@@ -12,6 +12,7 @@ import {
   getAccessToken,
   sendMessageAndWaitForCompletion,
 } from '../helpers';
+import { shareWithColleague } from '../share.helpers';
 
 const RESULT_MARKER = 'E2E_SUBAGENT_RESULT:';
 const CARD = '[data-subagent-tool-call^="call_e2e_subagent_"]';
@@ -79,20 +80,19 @@ test('a shared link opens a child run in the read-only dialog and reads no priva
     const conversationId = new URL(page.url()).pathname.split('/').pop();
     await expect(page.locator(CARD)).toHaveCount(1, { timeout: 30_000 });
 
-    const shared = await page.request.post(`/api/share/${conversationId}`, {
-      headers: { Authorization: `Bearer ${token}` },
-      data: {},
-    });
-    expect(shared.ok()).toBeTruthy();
-    const { shareId } = (await shared.json()) as { shareId?: string };
-    expect(shareId).toBeTruthy();
-
-    /** The reader takes the project's device and color scheme, but not its login. */
-    const reader = await browser.newContext({ baseURL, viewport, isMobile, hasTouch, colorScheme });
+    /* The reader takes the project's device and color scheme, and is a colleague the link is granted to (LOR-1471). */
+    const { shareId, reader, readerToken } = await shareWithColleague(
+      page,
+      browser,
+      conversationId as string,
+      { baseURL, viewport, isMobile, hasTouch, colorScheme },
+    );
     try {
       const readerPage = await reader.newPage();
       const result = `E2E subagent streamed result ${label}`;
-      const payload = await readerPage.request.get(`/api/share/${shareId}`);
+      const payload = await readerPage.request.get(`/api/share/${shareId}`, {
+        headers: { Authorization: `Bearer ${readerToken}` },
+      });
       expect(payload.ok()).toBeTruthy();
       const shared = (await payload.json()) as { messages?: Array<{ conversationId?: string }> };
       /** What the dialog shows is already in the payload the share route returns to any reader. */

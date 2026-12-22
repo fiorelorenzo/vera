@@ -21,6 +21,7 @@ import {
  * is the case `(hover: hover)` answers "yes" for while a finger still cannot hover, and every
  * reveal-on-hover control has to be visible and tappable without it.
  */
+/* While booting the app is invisible, not transparent, so these actions wait for it (LOR-1719). */
 test.use({
   hasTouch: false,
   isMobile: false,

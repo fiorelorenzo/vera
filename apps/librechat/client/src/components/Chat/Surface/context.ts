@@ -7,12 +7,21 @@ import type {
   SurfaceState,
 } from 'librechat-data-provider';
 
+export interface SurfacePictures {
+  /** The tool call whose result holds the surface. */
+  call: string;
+  /** The turn is still running, so the head has not stored the result yet: a picture waits. */
+  pending: boolean;
+}
+
 export interface SurfaceContextValue {
   surface: SurfaceState;
   data: unknown;
   local: Readonly<Record<string, InputValue>>;
   /** The conversation the surface is drawn in, which is what its pictures are asked for. */
   conversationId: string | undefined;
+  /** The call a surface came back from, which its written addresses are asked for under; see `SurfaceViewProps`. */
+  pictures: SurfacePictures | undefined;
   /** A prefix for the ids and input names of this surface, unique on the page. */
   idPrefix: string;
   /** Nothing can be changed or pressed any more: the card was decided. */

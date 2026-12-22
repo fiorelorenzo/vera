@@ -87,7 +87,8 @@ test.describe('message row', () => {
         path: `/api/share/${conversationId}`,
         token,
         method: 'POST',
-        body: {},
+        /* Files are left out of a link unless asked for (LOR-1471). */
+        body: { snapshotFiles: true },
       });
       if (!share.shareId) {
         throw new Error('Expected the share response to include a shareId');

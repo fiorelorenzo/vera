@@ -5,6 +5,7 @@ import {
   selectMockEndpoint,
   sendMessageAndWaitForCompletion,
 } from '../helpers';
+import { shareWithColleague } from '../share.helpers';
 
 /**
  * A shared conversation renders the artifacts pane through its own host
@@ -49,32 +50,18 @@ test('a shared link can undock its artifacts pane @scenario:a-shared-link-can-un
     throw new Error(`Could not parse conversation id from ${page.url()}`);
   }
 
-  await page.getByRole('button', { name: 'Chat options' }).click();
-  await page.getByTestId('share-conversation-menu-item').click();
-  const shareDialog = page.getByRole('dialog', { name: 'Share link to chat' });
-  await expect(shareDialog).toBeVisible();
-
-  const [shareResponse] = await Promise.all([
-    page.waitForResponse(
-      (res) =>
-        res.request().method() === 'POST' &&
-        res.url().includes(`/api/share/${conversationId}`) &&
-        res.status() === 200,
-      { timeout: 30000 },
-    ),
-    page.getByRole('button', { name: 'Create a shared link' }).click(),
-  ]);
-  expect(shareResponse.ok()).toBeTruthy();
-
-  /** The share URL is rendered into a read-only <input>, so read its value. */
-  const sharedLinkInput = page.getByTestId('shared-link-url');
-  await expect(sharedLinkInput).toHaveValue(/\/share\//);
-  const sharedLinkUrl = (await sharedLinkInput.inputValue()).trim();
-
-  const readerContext = await browser.newContext({ viewport: READER_VIEWPORT });
+  const { shareId, reader: readerContext } = await shareWithColleague(
+    page,
+    browser,
+    conversationId,
+    {
+      baseURL,
+      viewport: READER_VIEWPORT,
+    },
+  );
   try {
     const reader = await readerContext.newPage();
-    await reader.goto(new URL(sharedLinkUrl, baseURL).toString(), { timeout: 20000 });
+    await reader.goto(`/share/${shareId}`, { timeout: 20000 });
 
     const panel = reader.getByRole('region', { name: HTML_ARTIFACT });
     await expect(panel).toBeVisible({ timeout: 20000 });

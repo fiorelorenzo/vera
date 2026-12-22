@@ -11,5 +11,5 @@ export const createRoutes = ({ workspace, authorize, authorizeFiles, tenant, max
     createSaveHandler({ workspace, authorize, tenant, ...(maxBytes ? { maxBytes } : {}) }),
     createPutHandler({ workspace, authorize, tenant, ...(maxBytes ? { maxBytes } : {}) }),
     createFileRoutes({ workspace, authorize }),
-    createPersonRoutes({ workspace, authorize: authorizeFiles, tenant }),
+    createPersonRoutes({ workspace, authorize: authorizeFiles, tenant, ...(maxBytes ? { maxBytes } : {}) }),
   );
