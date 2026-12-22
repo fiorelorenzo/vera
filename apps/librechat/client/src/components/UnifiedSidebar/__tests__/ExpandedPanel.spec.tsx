@@ -144,12 +144,9 @@ function renderPanel({
 }
 
 describe('ExpandedPanel', () => {
-  it('holds a still placeholder, no mark, while the account button loads', () => {
+  it('draws the account button with the rail, not after it', () => {
     renderPanel({ expanded: false });
-    const placeholder = screen.getByTestId('account-placeholder');
-    expect(placeholder.querySelector('svg')).toBeNull();
-    expect(placeholder.className).not.toMatch(/animate-/);
-    expect(document.querySelector('[role="status"][aria-busy="true"]')).toBeNull();
+    expect(screen.getByTestId('account-settings')).toBeInTheDocument();
   });
 
   beforeEach(() => {

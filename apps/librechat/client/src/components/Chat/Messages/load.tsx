@@ -1,4 +1,4 @@
-import { lazy } from 'react';
+import { lazy, useState } from 'react';
 import { loadScreenMessages } from '@librechat/chat/components';
 import type { ChatScreenMessagesProps } from '@librechat/chat/components';
 import type { ComponentType, ReactElement } from 'react';
@@ -7,6 +7,7 @@ import { importWithRecovery } from '~/lib/assets/lazy';
 type MessagesModule = { default: ComponentType<ChatScreenMessagesProps> };
 
 let pending: Promise<MessagesModule> | null = null;
+let loaded: MessagesModule['default'] | null = null;
 
 /**
  * Loads the package message list together with the app's hosts, once. A routed
@@ -17,17 +18,31 @@ let pending: Promise<MessagesModule> | null = null;
 export function preloadMessages(): Promise<MessagesModule> {
   pending ??= importWithRecovery(() =>
     Promise.all([loadScreenMessages(), import('./hosts')]).then(([list]) => list),
-  ).catch((error: unknown) => {
-    pending = null;
-    throw error;
-  });
+  )
+    .then((list) => {
+      loaded = list.default;
+      return list;
+    })
+    .catch((error: unknown) => {
+      pending = null;
+      throw error;
+    });
   return pending;
 }
 
 /** `preloadMessages` already recovers from a stale chunk, so this is a plain `lazy`. */
 const Messages = lazy(preloadMessages);
 
+/**
+ * Code that is already here is drawn at once: `lazy` suspends on its first render even then, and React holds its fallback
+ * for a moment. Chosen once per mount, so the list is not remounted when the code arrives.
+ */
+function List(props: ChatScreenMessagesProps) {
+  const [Drawn] = useState<ComponentType<ChatScreenMessagesProps>>(() => loaded ?? Messages);
+  return <Drawn {...props} />;
+}
+
 /** The chat screen's message list, drawn once its code has loaded. */
 export function renderMessages(props: ChatScreenMessagesProps): ReactElement {
-  return <Messages {...props} />;
+  return <List {...props} />;
 }

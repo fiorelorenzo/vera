@@ -1,9 +1,10 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useRecoilValue } from 'recoil';
 import { useLocation } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { SystemRoles, isSystemRoleName } from 'librechat-data-provider';
 import { useGetEndpointsQuery, useGetRole, useGetStartupConfig } from '~/data-provider';
+import { preloadMessages } from '~/components/Chat/Messages/load';
 import { useAuthContext } from '~/hooks';
 import { BOOT_DEADLINE_MS, BOOT_SETTLE_MS, SETTLE_CAP_MS, useElapsed } from './timing';
 import useFirstBatch from './useFirstBatch';
@@ -15,6 +16,22 @@ import store from '~/store';
 export function BootWaiting() {
   const failed = useElapsed(BOOT_DEADLINE_MS, true);
   return <BootScreen failed={failed} />;
+}
+
+/** Whether the message list's code is in, for a route that draws one: without it the list would follow the screen. */
+function useListCode(routeId: string | null): boolean {
+  const needed = routeId != null && routeId !== 'new' && routeId !== 'search';
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    if (needed) {
+      /* A load that failed is drawn too: the list says so and tries again. */
+      preloadMessages().then(
+        () => setSettled(true),
+        () => setSettled(true),
+      );
+    }
+  }, [needed]);
+  return !needed || settled;
 }
 
 /**
@@ -46,7 +63,8 @@ export default function BootGate({ onReady }: { onReady: () => void }) {
   const drawable =
     config.data != null && endpoints.data != null && rolesReady && batch.voicesReady && chatReady;
 
-  const settled = useElapsed(BOOT_SETTLE_MS, drawable && !batch.pending);
+  const listIn = useListCode(routeId);
+  const settled = useElapsed(BOOT_SETTLE_MS, drawable && !batch.pending && listIn);
   const capped = useElapsed(SETTLE_CAP_MS, drawable);
   const overdue = useElapsed(BOOT_DEADLINE_MS, !drawable);
   /* A new chat drawn from the last load's copy is already the screen, unless its quick prompts were not kept and would

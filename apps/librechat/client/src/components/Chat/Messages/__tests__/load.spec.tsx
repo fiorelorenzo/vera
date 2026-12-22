@@ -23,6 +23,8 @@ function PackageList({ messages, slots }: ListProps) {
 function loadModule(): typeof import('../load') {
   let module: typeof import('../load') | undefined;
   jest.isolateModules(() => {
+    /* The loader's component calls a hook: it has to be of the React that renders it. */
+    jest.doMock('react', () => React);
     module = jest.requireActual<typeof import('../load')>('../load');
   });
   return module as typeof import('../load');
@@ -45,6 +47,21 @@ describe('message list loader', () => {
 
     expect(screen.getByRole('status')).toBeInTheDocument();
     expect(await screen.findByText('null package defaults')).toBeInTheDocument();
+  });
+
+  it('draws a list whose code is already here at once, with no fallback', async () => {
+    mockLoadScreenMessages.mockResolvedValue({ default: PackageList });
+    const { preloadMessages, renderMessages } = loadModule();
+    await preloadMessages();
+
+    render(
+      <Suspense fallback={<p role="status" />}>
+        {renderMessages({ messagesTree: null, messages: null })}
+      </Suspense>,
+    );
+
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getByText('null package defaults')).toBeInTheDocument();
   });
 
   it('loads the list once for every caller', async () => {

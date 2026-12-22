@@ -1,8 +1,9 @@
 /**
  * TENANT-ONLY. What the first screen is drawn from, kept on this device so a reload draws the app at
- * once and reads it again behind it: the config, the roles, the endpoints, the voices and the fixed
- * quick prompts. Never a chat's title or messages, nor a prompt written from them. One person and one
- * build at a time; signing out removes it, in every tab.
+ * once and reads it again behind it: the config, the roles, the endpoints, the voices, the voice a chat
+ * was set up with, the plan account the next turn uses and the quick prompts. Never a chat's title or
+ * messages, nor the words of a prompt written from them: of those only how many there are, so their
+ * room is held. One person and one build at a time; signing out removes it, in every tab.
  */
 import { PermissionBits, QueryKeys } from 'librechat-data-provider';
 import type { QueryClient, QueryKey } from '@tanstack/react-query';
@@ -39,6 +40,11 @@ export function isKept(key: QueryKey): boolean {
       return key.length === 1;
     case QueryKeys.roles:
       return key.length === 2;
+    /* One voice by id, as the model chip and the greeting read it; never its expanded form, which carries instructions. */
+    case QueryKeys.agent:
+      return key.length === 2;
+    case 'tenant-accounts':
+      return key[1] === 'next';
     case QueryKeys.agents: {
       const params = key[1] as Record<string, unknown> | undefined;
       return params?.requiredPermission === PermissionBits.VIEW && Object.keys(params).length === 1;
@@ -50,14 +56,18 @@ export function isKept(key: QueryKey): boolean {
 
 /**
  * A prompt written for the person (`source`) is made of what their chats say, and names one: such a
- * set stays off the device, whole, since half a set would be drawn and then replaced. Only the
- * tenant's fixed prompts are kept.
+ * set is kept without its words, as that many blank prompts, which the screen draws as empty cards of
+ * the same size until the head answers.
  */
-function isPersonal(key: QueryKey, data: unknown): boolean {
+function kept(key: QueryKey, data: unknown): unknown {
   if (key[0] !== QUICK_PROMPTS_KEY[0]) {
-    return false;
+    return data;
   }
-  return (data as QuickPromptsAnswer).prompts.some((prompt) => prompt.source != null);
+  const answer = data as QuickPromptsAnswer;
+  if (!answer.prompts.some((prompt) => prompt.source != null)) {
+    return answer;
+  }
+  return { ...answer, prompts: answer.prompts.map(() => ({ text: '', source: null })) };
 }
 
 /**
@@ -107,13 +117,8 @@ function write(queryClient: QueryClient, user: string): void {
   const entries = queryClient
     .getQueryCache()
     .getAll()
-    .filter(
-      (query) =>
-        isKept(query.queryKey) &&
-        query.state.data !== undefined &&
-        !isPersonal(query.queryKey, query.state.data),
-    )
-    .map((query): [QueryKey, unknown] => [query.queryKey, query.state.data]);
+    .filter((query) => isKept(query.queryKey) && query.state.data !== undefined)
+    .map((query): [QueryKey, unknown] => [query.queryKey, kept(query.queryKey, query.state.data)]);
   try {
     localStorage.setItem(BOOT_COPY_KEY, JSON.stringify({ user, build: build(), entries }));
   } catch {
