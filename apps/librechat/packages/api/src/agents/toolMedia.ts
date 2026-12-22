@@ -16,13 +16,23 @@ import type { ToolExecuteBatchRequest, ToolExecuteResult, EventHandler } from '@
 
 /**
  * The most characters of data URL the pictures of one tool result keep in the run, all together.
- * The SDK keeps a result's picture blocks within half of its cap for a tool result (400,000
- * characters at most, about 228,000 on a 200,000 token window) and replaces the rest with
- * "omitted oversized atomic tool-content blocks", so several pictures share it. One picture under
+ * The SDK keeps a result's picture blocks within half of the agent's cap for a tool result (a share
+ * of its context window, 400,000 characters at most) and replaces the rest with "omitted oversized
+ * atomic tool-content blocks", so a smaller window takes a smaller budget (LOR-1660). One picture under
  * it, `workspace_view_image`'s output included (80 KB of bytes, about 110,000 characters), passes
  * byte for byte. Six results of one picture stay under 1 MB of saved state.
  */
 export const TOOL_PREVIEW_MAX_CHARS: number = 112_000;
+
+/** The room of a picture block beside its data URL, as the SDK counts it. */
+const BLOCK_CHARS = 200;
+
+/** The smallest share at which a preview can still be read; with more pictures than fit at it, the later ones are left out and said. */
+const READABLE_CHARS = 16_000;
+
+/** What the pictures of one result may take for an agent whose cap for a tool result is `limit` characters. */
+export const pictureBudget = (limit: number | undefined): number =>
+  limit == null ? TOOL_PREVIEW_MAX_CHARS : Math.min(TOOL_PREVIEW_MAX_CHARS, Math.floor(limit / 2));
 
 /**
  * Longest side and JPEG quality, tried in order until the picture fits. Small text stays readable
@@ -95,10 +105,23 @@ async function preview(
   }
 }
 
-/** The blocks with their pictures brought within the budget they share; every picture stays. */
-async function shareBudget(blocks: unknown[], pictures: ImageBlock[]): Promise<unknown[]> {
+/** How many of `count` pictures stay readable within `budget`, at least one. */
+const readable = (count: number, budget: number): number =>
+  Math.max(1, Math.min(count, Math.floor(budget / (READABLE_CHARS + BLOCK_CHARS))));
+
+/**
+ * The blocks with their pictures brought within the budget they share. Every picture stays while each can be read; past
+ * that the first ones do, and one line says how many are missing.
+ */
+async function shareBudget(
+  blocks: unknown[],
+  all: ImageBlock[],
+  budget: number,
+): Promise<unknown[]> {
   const previews = new Map<unknown, unknown>();
-  let remaining = TOOL_PREVIEW_MAX_CHARS;
+  const pictures = all.slice(0, readable(all.length, budget));
+  const omitted = new Set<unknown>(all.slice(pictures.length));
+  let remaining = budget - pictures.length * BLOCK_CHARS;
   let left = pictures.length;
   /** Smallest first, so what a small picture does not use goes to the others. One at a time:
    *  each decode holds the whole picture in memory. */
@@ -111,10 +134,22 @@ async function shareBudget(blocks: unknown[], pictures: ImageBlock[]): Promise<u
     remaining -= 'image_url' in kept ? kept.image_url.url.length : 0;
     left--;
   }
-  return blocks.map((block) => previews.get(block) ?? block);
+  const shown = blocks
+    .filter((block) => !omitted.has(block))
+    .map((block) => previews.get(block) ?? block);
+  if (omitted.size > 0) {
+    shown.push({
+      type: 'text',
+      text: `(${omitted.size} more pictures of this result are not shown: only the first ${pictures.length} fit what this model can take. Ask for the others a few at a time.)`,
+    });
+  }
+  return shown;
 }
 
-async function compactResult(result: ToolExecuteResult): Promise<ToolExecuteResult> {
+async function compactResult(
+  result: ToolExecuteResult,
+  budget: number,
+): Promise<ToolExecuteResult> {
   const artifact = result.artifact as MediaArtifact | null | undefined;
   if (artifact == null || typeof artifact !== 'object') {
     return result;
@@ -122,36 +157,46 @@ async function compactResult(result: ToolExecuteResult): Promise<ToolExecuteResu
   const content = Array.isArray(artifact.content) ? artifact.content : [];
   const pictures = content.filter(isPicture);
   const chars = pictures.reduce((total, block) => total + block.image_url.url.length, 0);
-  const large = chars > TOOL_PREVIEW_MAX_CHARS;
+  const large = chars + pictures.length * BLOCK_CHARS > budget;
   /** The originals of a resized picture only feed the stored attachment, which has them by now. */
   if (!large && artifact.imageAttachments == null) {
     return result;
   }
   const { imageAttachments: _originals, ...kept } = artifact;
   if (large) {
-    kept.content = await shareBudget(content, pictures);
+    kept.content = await shareBudget(content, pictures, budget);
   }
   return { ...result, artifact: kept };
 }
 
 /** The results with every large picture of their artifacts replaced by its preview. */
-export async function compactToolMedia(results: ToolExecuteResult[]): Promise<ToolExecuteResult[]> {
+export async function compactToolMedia(
+  results: ToolExecuteResult[],
+  limit?: number,
+): Promise<ToolExecuteResult[]> {
+  const budget = pictureBudget(limit);
   const compacted: ToolExecuteResult[] = [];
   for (const result of results) {
-    compacted.push(await compactResult(result));
+    compacted.push(await compactResult(result, budget));
   }
   return compacted;
 }
 
-/** The tool-execute handler, its results compacted before they reach the run's state. */
-export function keepToolMediaByPreview(handler: EventHandler): EventHandler {
+/**
+ * The tool-execute handler, its results compacted before they reach the run's state. `limitOf` answers the calling agent's
+ * cap for a tool result, in characters.
+ */
+export function keepToolMediaByPreview(
+  handler: EventHandler,
+  limitOf?: (agentId: string | undefined) => number | undefined,
+): EventHandler {
   return {
     handle: (event, data, metadata, graph) => {
       const batch = data as ToolExecuteBatchRequest;
       const request: ToolExecuteBatchRequest = {
         ...batch,
         resolve: (results) => {
-          compactToolMedia(results).then(batch.resolve, batch.reject);
+          compactToolMedia(results, limitOf?.(batch.agentId)).then(batch.resolve, batch.reject);
         },
       };
       return handler.handle(event, request as typeof data, metadata, graph);

@@ -1,5 +1,6 @@
 import sharp from 'sharp';
 import { randomBytes } from 'crypto';
+import { calculateMaxToolResultChars } from '@librechat/agents';
 import type { ToolExecuteResult } from '@librechat/agents';
 import { compactToolMedia, TOOL_PREVIEW_MAX_CHARS } from './toolMedia';
 
@@ -58,4 +59,28 @@ describe('tool pictures kept as previews', () => {
     /** The caller's own artifact, which the attachment callback holds, is untouched. */
     expect(urlsOf(result)[0]).toBe(large);
   }, 60_000);
+
+  /** A 200,000 token window with 64,000 reserved for the answer leaves 136,000 for the run. */
+  it('fits every picture within half the cap the SDK gives a smaller window', async () => {
+    const limit = calculateMaxToolResultChars(136_000);
+    const large = await picture(800, 600, 95);
+
+    const [kept] = await compactToolMedia([resultOf([large, large, large, large])], limit);
+
+    expect(urlsOf(kept)).toHaveLength(4);
+    const blocks = (kept.artifact as { content: unknown[] }).content;
+    expect(JSON.stringify(blocks).length).toBeLessThanOrEqual(Math.floor(limit / 2));
+  }, 60_000);
+
+  it('keeps the first pictures readable and says how many it left out', async () => {
+    const large = await picture(800, 600, 95);
+
+    const [kept] = await compactToolMedia([resultOf(Array.from({ length: 30 }, () => large))]);
+
+    const blocks = (kept.artifact as { content: Array<{ type: string; text?: string }> }).content;
+    const shown = blocks.filter((part) => part.type === 'image_url');
+    expect(shown.length).toBeGreaterThan(1);
+    expect(shown.length).toBeLessThan(30);
+    expect(blocks.at(-1)?.text).toContain(`${30 - shown.length} more pictures`);
+  }, 120_000);
 });
