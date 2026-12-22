@@ -25,11 +25,21 @@ code:
       tracker: linear
       credential: LINEAR_TOKEN   # the name in `credentials`, never the value
       archiveDone: { at: 240, downTo: 220 }   # optional, for a plan with a cap on unarchived cards
+  projects:
+    - id: app
+      installation: personal-linear
+      repos:
+        - { repo: example/app, branch: main }
+      credential: GITHUB_TOKEN_APP
+      checks: [pnpm test]        # optional: run on the last commit of a handoff
+      proofs: { ui: screenshots } # optional
+      ci: true                    # false for a repository with no checks on GitHub
 credentials:
   LINEAR_TOKEN: linear.token
+  GITHUB_TOKEN_APP: github-app.token
 ```
 
-The service is given a copy of the tokens its installations name and no other credential.
+The service is given a copy of the tokens its installations and projects name and no other credential.
 
 ## State
 
@@ -50,3 +60,15 @@ Writes are paced (at most 3000 an hour for a workspace, bursts of 30). Only the 
 ## Archiving
 
 With `archiveDone`, the service counts the workspace's unarchived cards once an hour and, at `at` or more, archives the oldest finished or cancelled ones until `downTo` are left.
+
+## Handoff
+
+A run that says it is done is checked before anything is merged, and goes back with one sentence for each thing missing:
+
+- the branch is on GitHub at the commit the run is at, with an open pull request to the project's base branch from the same repository;
+- the pull request is not a draft, no review asks for changes and every review thread is resolved;
+- every check and status of the last commit passed (skipped and neutral count), at least one reported (unless the project says `ci: false`), and every check the base branch requires is among them;
+- each of the project's `checks` passed on that commit, and, where the project asks for `proofs`, a screenshot of that commit exists as an artifact;
+- the run's plan has no open item.
+
+GitHub's side is read with the project's token, which needs to read the repository's contents, pull requests, checks and statuses. A pull request that touches `.github/workflows/**` or `.github/actions/**` could have made its own checks pass: the gate notes it, and such a change is never merged without a yes. `proofs: { ui: screenshots }` needs `features.artifacts`. The rest comes from the runner, which observes it: nothing the agent writes counts, and a fact that was not reported is missing.

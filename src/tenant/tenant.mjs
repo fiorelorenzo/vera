@@ -1252,10 +1252,29 @@ const CodeInstallationSchema = z
       .optional(),
   })
   .strict();
+// A tracker project Vera Code works: its repositories, the GitHub token the service reads and delivers with, and the proof a handoff needs.
+const CodeProjectSchema = z
+  .object({
+    id: codeId(),
+    // The id of the entry of `code.installations` its cards come from.
+    installation: nonEmpty(),
+    repos: z
+      .array(z.object({ repo: z.string().regex(/^[\w.-]+\/[\w.-]+$/, "a GitHub repository is `owner/name`"), branch: nonEmpty().default("main") }).strict())
+      .min(1),
+    // The name, in `credentials`, of the GitHub token of those repositories.
+    credential: nonEmpty(),
+    // The project's own checks, each a command that must pass on the last commit of a handoff.
+    checks: z.array(nonEmpty()).default([]),
+    proofs: z.object({ ui: z.literal("screenshots").optional() }).strict().prefault({}),
+    // False for a repository with no CI: a handoff then needs no check of GitHub to have reported.
+    ci: z.boolean().default(true),
+  })
+  .strict();
 const CodeSchema = z
   .object({
     port: z.number().int().min(1024).max(65535).default(DEFAULT_CODE_PORT),
     installations: z.array(CodeInstallationSchema).default([]),
+    projects: z.array(CodeProjectSchema).default([]),
   })
   .strict();
 
@@ -2552,6 +2571,15 @@ export const TenantSchema = z
         if (ids.has(installation.id)) ctx.addIssue({ code: "custom", path: ["code", "installations", index, "id"], message: `two installations are both "${installation.id}"` });
         ids.add(installation.id);
         if (!credentialRefs.has(installation.credential)) ctx.addIssue({ code: "custom", path: ["code", "installations", index, "credential"], message: `installation "${installation.id}" names the credential "${installation.credential}", which \`credentials\` does not have` });
+      });
+      const projects = new Set();
+      tenant.code.projects.forEach((project, index) => {
+        const at = (key) => ["code", "projects", index, key];
+        if (projects.has(project.id)) ctx.addIssue({ code: "custom", path: at("id"), message: `two projects are both "${project.id}"` });
+        projects.add(project.id);
+        if (!ids.has(project.installation)) ctx.addIssue({ code: "custom", path: at("installation"), message: `project "${project.id}" names the installation "${project.installation}", which \`code.installations\` does not have` });
+        if (project.proofs.ui && !tenant.features.artifacts) ctx.addIssue({ code: "custom", path: at("proofs"), message: `project "${project.id}" asks for screenshots, which are artifacts: turn on features.artifacts` });
+        if (!credentialRefs.has(project.credential)) ctx.addIssue({ code: "custom", path: at("credential"), message: `project "${project.id}" names the credential "${project.credential}", which \`credentials\` does not have` });
       });
     }
     // The artifacts service. Its own block, like the two above.
