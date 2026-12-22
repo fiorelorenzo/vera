@@ -3,11 +3,9 @@
 // Usage: node server.mjs [--port 8329]
 //
 // State is files under `VERA_STATE_DIR` (default `~/.local/state/vera/code`), which the installation's backup carries.
-import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { chatStrings } from "../../render/chat-strings.mjs";
-import { resolveCredentialPath } from "../../render/render-env.mjs";
 import { clientsDir } from "../../tenant/install.mjs";
 import { DEFAULT_CODE_PORT, loadTenant } from "../../tenant/tenant.mjs";
 import { artifactsDirFor } from "../../tenant/artifacts-dir.mjs";
@@ -16,7 +14,7 @@ import { artifactExists } from "./artifacts.mjs";
 import { createGitHub } from "./github.mjs";
 import { serveCode } from "./http.mjs";
 import { readCodeKey } from "./key.mjs";
-import { createLinear } from "./linear.mjs";
+import { appOf, credentialReader } from "./linear-app.mjs";
 import { createCodeService } from "./service.mjs";
 
 const TICK_MS = 2000;
@@ -28,13 +26,9 @@ const stateDir = process.env.VERA_STATE_DIR ?? join(homedir(), ".local", "state"
 const log = (event) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...event })}\n`);
 if (!process.env.VERA_TENANT_DIR) throw new Error("code: VERA_TENANT_DIR is not set");
 const tenant = loadTenant(process.env.VERA_TENANT_DIR);
-/** Reads a credential of the tenant from the copy this service was given, on each call. */
-const tokenOf = (credential) => {
-  const file = resolveCredentialPath(clientsDir(), tenant, tenant.credentials[credential]);
-  return () => readFileSync(file, "utf8").trim();
-};
-const trackers = new Map(tenant.code.installations.map(({ id, credential }) => [id, createLinear({ token: tokenOf(credential) })]));
-const githubs = new Map(tenant.code.projects.map(({ id, credential }) => [id, createGitHub({ token: tokenOf(credential) })]));
+const trackers = new Map(tenant.code.installations.map((installation) => [installation.id, appOf(tenant, installation, stateDir).tracker]));
+const webhookSecrets = new Map(tenant.code.installations.map(({ id, app }) => [id, credentialReader(tenant, app.webhookSecret)]));
+const githubs = new Map(tenant.code.projects.map(({ id, credential }) => [id, createGitHub({ token: credentialReader(tenant, credential) })]));
 const service = createCodeService({
   stateDir,
   owner: tenant.access.owner,
@@ -45,6 +39,7 @@ const service = createCodeService({
   questions: createGateBroker(),
   strings: chatStrings(tenant.locale.default).code,
   artifactExists: artifactExists(artifactsDirFor(tenant)),
+  webhookSecret: (id) => webhookSecrets.get(id)(),
   log,
 });
 let ticking = false;
@@ -60,7 +55,7 @@ setInterval(async () => {
   }
 }, TICK_MS).unref();
 
-const server = serveCode({ port, status: service.status, runs: service.runs, runners: service.runners, key: () => readCodeKey(join(clientsDir(), tenant.id)), onListening: (addr) => log({ level: "info", msg: "code service listening", host: addr.address, port: addr.port }) });
+const server = serveCode({ port, status: service.status, runs: service.runs, runners: service.runners, webhook: service.intake, key: () => readCodeKey(join(clientsDir(), tenant.id)), onListening: (addr) => log({ level: "info", msg: "code service listening", host: addr.address, port: addr.port }) });
 
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, () => {

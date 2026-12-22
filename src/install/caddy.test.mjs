@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { renderCaddyfile } from "./caddy.mjs";
+import { renderTunnelConfig } from "./tunnel.mjs";
+import { routesDigest } from "./render-compose.mjs";
 
 const tenant = (over = {}) => ({ domain: "vera.example.test", servers: [], deploy: { ingress: { kind: "acme" } }, ...over });
 
@@ -34,6 +36,31 @@ test("an oauth-user server brings the authorization server's fixed paths, proxie
   assert.match(withGws, /reverse_proxy 127\.0\.0\.1:8780/);
   assert.ok(withGws.indexOf("@gws") < withGws.indexOf("127.0.0.1:3080"));
   assert.doesNotMatch(renderCaddyfile(tenant()), /8780/);
+});
+
+test("Vera Code's webhook is the one path that reaches its service, as a small POST, through the proxy and through the tunnel", () => {
+  const code = { features: { code: true }, code: { port: 8329, installations: [{ id: "lin" }] } };
+  const proxy = renderCaddyfile(tenant(code));
+  assert.match(proxy, /handle \/hooks\/linear \{\n\t\t@other not method POST\n\t\trespond @other 405\n\t\trequest_body \{\n\t\t\tmax_size 1MB\n\t\t\}\n\t\trewrite \* \/hooks\/linear\n\t\treverse_proxy 127\.0\.0\.1:8329\n\t\}/);
+  assert.equal(proxy.match(/8329/g).length, 1);
+  const tunnel = renderTunnelConfig(tenant({ ...code, deploy: { ingress: { kind: "tunnel", tunnelId: "t" } } }));
+  assert.match(tunnel, /hostname: vera\.example\.test\n    path: \^\/hooks\/linear\$\n    service: http:\/\/127\.0\.0\.1:8329\n  - hostname: vera\.example\.test\n    service: http:\/\/127\.0\.0\.1:3080/);
+  // With no tracker installed, or the module off, neither mentions the service.
+  for (const off of [{ ...code, features: { code: false } }, { features: { code: true }, code: { port: 8329, installations: [] } }]) {
+    assert.doesNotMatch(renderCaddyfile(tenant(off)), /8329/);
+    assert.doesNotMatch(renderTunnelConfig(tenant({ ...off, deploy: { ingress: { kind: "tunnel", tunnelId: "t" } } })), /8329/);
+  }
+});
+
+test("the public door's container is started again when its routes change, and a tunnel whose routes are Cloudflare's carries no digest", () => {
+  const code = { features: { code: true }, code: { port: 8329, installations: [{ id: "lin" }] } };
+  for (const ingress of [{ kind: "acme" }, { kind: "tunnel", tunnelId: "t", tunnelCredentialsRef: "TUNNEL" }]) {
+    const off = routesDigest(tenant({ deploy: { ingress } }));
+    const on = routesDigest(tenant({ ...code, deploy: { ingress } }));
+    assert.equal(off.variable, on.variable);
+    assert.notEqual(off.digest, on.digest);
+  }
+  assert.equal(routesDigest(tenant({ deploy: { ingress: { kind: "tunnel", tunnelTokenRef: "TOKEN" } } })), null);
 });
 
 test("kinds that run no proxy are refused; no address is ever bound by name", () => {
