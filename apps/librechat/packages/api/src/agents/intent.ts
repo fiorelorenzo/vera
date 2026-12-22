@@ -41,7 +41,7 @@ import {
 } from './selection';
 import { SET_MEMORY_TOOL_NAME, DELETE_MEMORY_TOOL_NAME } from './memory';
 import { ASK_USER_QUESTION_TOOL_NAME } from './hitl/askUserQuestionTool';
-import { PRESENT_CARD_TOOL_NAME } from './hitl/presentCard';
+import { PRESENT_TOOL_NAME } from './hitl/present';
 import { CREATE_FILE_TOOL_NAME, EDIT_FILE_TOOL_NAME } from './tools';
 
 /** Argument carrying the model-authored label for a tool call. */
@@ -81,7 +81,7 @@ export const NATIVE_INTENT_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
 const EXCLUDED_INTENT_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
   String(Constants.CHECK_BACKGROUND_TASK),
   ASK_USER_QUESTION_TOOL_NAME,
-  PRESENT_CARD_TOOL_NAME,
+  PRESENT_TOOL_NAME,
 ]);
 
 /** Whether a tool may carry an intent label. */

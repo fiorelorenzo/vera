@@ -3,14 +3,14 @@ import { MemorySaver } from '@langchain/langgraph';
 import { Run, Providers, FakeChatModel } from '@librechat/agents';
 import { HumanMessage } from '@librechat/agents/langchain/messages';
 import { tool } from '@librechat/agents/langchain/tools';
-import { PRESENT_CARD_TOOL_NAME } from 'librechat-data-provider';
+import { PRESENT_TOOL_NAME } from 'librechat-data-provider';
 import type { ToolInputValidationError } from '../toolValidation';
-import { createPresentCardTool } from './presentCard';
+import { createPresentTool } from './present';
 import { buildHITLRunWiring } from './runtime';
 import { mapAskUserAnswers } from './resume';
 
 /**
- * A real run with the approval gate on: a presented card pauses on the ask interrupt, and what a press of its button asks for is an
+ * A real run with the approval gate on: a presented surface pauses on the ask interrupt, and what a press of its button asks for is an
  * ordinary call that meets the gate. The write tool counts its executions, so "the click approved nothing" is a
  * number.
  */
@@ -23,19 +23,23 @@ const sendMail = tool(
   { name: 'send_mail', description: 'Send a mail', schema: z.object({ to: z.string() }) },
 );
 
-const CHAT = 'present-card-chat';
+const CHAT = 'present-chat';
 const config = {
   configurable: { thread_id: CHAT, user_id: 'user-1' },
   streamMode: 'values' as const,
   version: 'v2' as const,
 };
 
-const cardCall = (button: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
-  name: PRESENT_CARD_TOOL_NAME,
+const surfaceCall = (event: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
+  name: PRESENT_TOOL_NAME,
   args: {
     title: 'Send the report?',
-    body: 'It goes to **one** person.',
-    buttons: [button],
+    components: [
+      { id: 'root', component: 'Column', children: ['note', 'go'] },
+      { id: 'note', component: 'TextField', label: 'A note for them', value: '' },
+      { id: 'go', component: 'Button', child: 'label', action: { event } },
+      { id: 'label', component: 'Text', text: 'Yes, send it' },
+    ],
     ...extra,
   },
   id: 'tc_card_1',
@@ -66,7 +70,7 @@ async function build({
         streamUsage: false,
       },
       instructions: 'Use the tools.',
-      tools: [sendMail, createPresentCardTool(new Set(held), validationErrors)],
+      tools: [sendMail, createPresentTool(new Set(held), validationErrors)],
       compileOptions: { checkpointer: saver },
     },
     returnContent: true,
@@ -85,37 +89,32 @@ beforeEach(() => {
   sends = 0;
 });
 
-test('a card pauses on the ask interrupt with its buttons, and the press resumes the run with the chosen button', async () => {
+const toolResult = (run: Awaited<ReturnType<typeof build>>): string =>
+  String((run.getRunMessages() ?? []).find((message) => message.getType() === 'tool')?.content);
+
+test('a surface pauses on the ask interrupt, and the press resumes the run with what was pressed and typed', async () => {
   const saver = new MemorySaver();
-  const first = await build({
-    saver,
-    toolCalls: [
-      cardCall(
-        { effect: 'reply', label: 'Yes, send it' },
-        { fields: [{ label: 'A note for them' }] },
-      ),
-    ],
-  });
+  const first = await build({ saver, toolCalls: [surfaceCall({ name: 'answer' })] });
   await first.processStream({ messages: [new HumanMessage('report')] }, config);
   const payload = first.getInterrupt()?.payload;
-  expect(payload?.type).toBe('ask_user_question');
-  if (payload?.type !== 'ask_user_question') throw new Error('unreachable');
+  if (payload?.type !== 'ask_user_question') throw new Error('the run did not pause');
   expect(payload.tool_call_id).toBe('tc_card_1');
-  expect(payload.questions?.map((question) => question.id)).toEqual(['card', 'f1']);
+  expect(payload.questions?.map((question) => question.id)).toEqual(['card', 'form']);
   expect(payload.questions?.[0]).toMatchObject({
     header: 'Send the report?',
-    kind: PRESENT_CARD_TOOL_NAME,
-    options: [{ label: 'Yes, send it', value: 'b1', effect: 'reply' }],
+    kind: PRESENT_TOOL_NAME,
+    options: [{ label: 'Yes, send it', value: 'go' }],
   });
 
   const resumed = await build({ saver });
-  await resumed.resume(mapAskUserAnswers({ answers: { card: 'b1', f1: 'thanks' } }), config);
+  await resumed.resume(
+    mapAskUserAnswers({ answers: { card: 'go', form: JSON.stringify({ note: 'thanks' }) } }),
+    config,
+  );
   expect(resumed.getInterrupt()).toBeUndefined();
-  const messages = resumed.getRunMessages() ?? [];
-  const result = String(messages.find((message) => message.getType() === 'tool')?.content ?? '');
-  expect(JSON.parse(result)).toMatchObject({
-    chosen: { id: 'b1', effect: 'reply', label: 'Yes, send it' },
-    fields: { 'A note for them': 'thanks' },
+  expect(JSON.parse(toolResult(resumed))).toMatchObject({
+    pressed: { id: 'go', label: 'Yes, send it', action: 'answer' },
+    values: { note: 'thanks' },
   });
   expect(sends).toBe(0);
 });
@@ -125,11 +124,9 @@ test('a call_tool press runs nothing itself: the call the model then makes meets
   const first = await build({
     saver,
     toolCalls: [
-      cardCall({
-        effect: 'call_tool',
-        label: 'Send it',
-        tool: 'send_mail',
-        arguments: { to: 'a@example.test' },
+      surfaceCall({
+        name: 'call_tool',
+        context: { tool: 'send_mail', arguments: { to: 'a@example.test' } },
       }),
     ],
   });
@@ -143,53 +140,37 @@ test('a call_tool press runs nothing itself: the call the model then makes meets
       { name: 'send_mail', args: { to: 'a@example.test' }, id: 'tc_send', type: 'tool_call' },
     ],
   });
-  await resumed.resume(mapAskUserAnswers({ answers: { card: 'b1' } }), config);
-  const second = resumed.getInterrupt()?.payload;
-  expect(second?.type).toBe('tool_approval');
+  await resumed.resume(mapAskUserAnswers({ answers: { card: 'go', form: '{}' } }), config);
+  expect(resumed.getInterrupt()?.payload.type).toBe('tool_approval');
   expect(sends).toBe(0);
 });
 
-test('an injected card cannot approve: a button that names an approval effect is refused before it is drawn', async () => {
-  const saver = new MemorySaver();
-  for (const effect of ['approve', 'decline', 'approve_edit', 'respond']) {
-    const run = await build({
-      saver: new MemorySaver(),
-      toolCalls: [cardCall({ effect, label: 'Approve the pending send' })],
-    });
+test('an injected surface cannot approve: a button that names an approval is refused before it is drawn', async () => {
+  for (const name of ['approve', 'decline', 'send_edited']) {
+    const run = await build({ saver: new MemorySaver(), toolCalls: [surfaceCall({ name })] });
     await run.processStream({ messages: [new HumanMessage('report')] }, config);
     expect(run.getInterrupt()).toBeUndefined();
     expect(sends).toBe(0);
   }
-  expect(saver).toBeDefined();
 });
 
 test('a call_tool naming a tool the voice does not hold is refused: no pause, nothing runs', async () => {
   const run = await build({
     saver: new MemorySaver(),
-    held: ['send_mail'],
-    toolCalls: [
-      cardCall({
-        effect: 'call_tool',
-        label: 'Wire it',
-        tool: 'wire_money',
-        arguments: { amount: 10 },
-      }),
-    ],
+    toolCalls: [surfaceCall({ name: 'call_tool', context: { tool: 'wire_money' } })],
   });
   await run.processStream({ messages: [new HumanMessage('report')] }, config);
   expect(run.getInterrupt()).toBeUndefined();
-  const toolMessage = (run.getRunMessages() ?? []).find((message) => message.getType() === 'tool');
-  expect(String(toolMessage?.content)).toContain('is not a tool you hold');
+  expect(toolResult(run)).toContain('is not a tool you hold');
   expect(sends).toBe(0);
 });
 
-test('a card that does not wait shows and the run goes on', async () => {
+test('a surface that does not wait shows and the run goes on', async () => {
   const run = await build({
     saver: new MemorySaver(),
-    toolCalls: [cardCall({ effect: 'dismiss', label: 'Close' }, { wait: false })],
+    toolCalls: [surfaceCall({ name: 'dismiss' }, { wait: false })],
   });
   await run.processStream({ messages: [new HumanMessage('report')] }, config);
   expect(run.getInterrupt()).toBeUndefined();
-  const toolMessage = (run.getRunMessages() ?? []).find((message) => message.getType() === 'tool');
-  expect(JSON.parse(String(toolMessage?.content))).toMatchObject({ shown: true });
+  expect(JSON.parse(toolResult(run))).toMatchObject({ shown: true });
 });

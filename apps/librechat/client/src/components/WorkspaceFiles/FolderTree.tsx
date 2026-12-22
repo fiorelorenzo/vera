@@ -35,6 +35,12 @@ function Node({
   const localize = useLocalize();
   const isOpen = expanded.has(path);
   const selected = current === path;
+  /* A deep link reads its folders one level at a time: the tab stop goes to the current folder when its row arrives. */
+  useEffect(() => {
+    if (selected) {
+      onStop(path);
+    }
+  }, [selected, path, onStop]);
   const { data } = useFolder(path, isOpen && !empty);
   /* A folder its parent now calls empty draws nothing, whatever its own listing still holds. */
   const entries = empty ? [] : (data?.entries ?? []);
@@ -143,6 +149,10 @@ function Node({
 
 /** Moves focus through the rows with the arrows: up and down, Home and End, right to open a folder, left to close it or go to its parent. */
 function onTreeKey(event: KeyboardEvent<HTMLElement>, onToggle: (path: string) => void): void {
+  /* A chord is the browser's: Alt and Left is Back. */
+  if (event.altKey || event.ctrlKey || event.metaKey) {
+    return;
+  }
   const row = (event.target as HTMLElement).closest<HTMLElement>('[data-tree-item]');
   if (row == null) {
     return;

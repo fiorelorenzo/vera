@@ -57,6 +57,11 @@ function show(path = '/skills/rules', lang = 'en') {
 }
 
 const writes = (method: string) => world.calls.filter((call) => call.method === method);
+/** The text is read formatted; Edit opens its editor. */
+const edit = async (name: string) => {
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+  return screen.getByRole('textbox', { name });
+};
 const tab = (name: string | RegExp) => screen.getByRole('tab', { name });
 
 describe('the always-on rules in the Skills page', () => {
@@ -207,17 +212,21 @@ describe('the always-on rules in the Skills page', () => {
     show();
     await screen.findByRole('tablist');
     await waitFor(() => expect(tab('Rules')).toHaveAttribute('aria-selected', 'true'));
-    expect(await screen.findByRole('textbox', { name: 'Rules' })).toHaveValue(
-      'Never push to main.\nAsk before deploying.\n',
+    expect(await screen.findByRole('region', { name: 'Rules' })).toHaveTextContent(
+      'Never push to main. Ask before deploying.',
     );
     fireEvent.click(tab('Proposals'));
     expect(screen.getByText(/No proposal is waiting/)).toBeInTheDocument();
   });
 
-  it('is an editor for each file: Save is off until the text changes, then writes that file', async () => {
+  it('reads each file formatted, and Edit opens its editor: Save is off until the text changes', async () => {
     world.proposals = [];
     show('/skills/rules?tab=profile');
-    const editor = await screen.findByRole('textbox', { name: 'Who you are' });
+    expect(await screen.findByRole('region', { name: 'Who you are' })).toHaveTextContent(
+      'I am a fractional CTO.',
+    );
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    const editor = await edit('Who you are');
     expect(editor).toHaveValue('I am a fractional CTO.\n');
     const save = screen.getByRole('button', { name: 'Save' });
     expect(save).toBeDisabled();
@@ -233,7 +242,11 @@ describe('the always-on rules in the Skills page', () => {
     });
     expect(await screen.findByText('Saved.')).toBeInTheDocument();
     expect(world.rules.files.profile).toBe('I am a fractional CTO in Milan.\n');
-    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Edit' })).toHaveFocus();
+    await edit('Who you are');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('button', { name: 'Edit' })).toHaveFocus();
     expect(screen.getByText(/Saving changes the next answer of every voice/)).toBeInTheDocument();
   });
 
@@ -245,7 +258,7 @@ describe('the always-on rules in the Skills page', () => {
       problems: ['it contains an email address'],
     };
     show('/skills/rules?tab=writing');
-    const editor = await screen.findByRole('textbox', { name: 'How to write' });
+    const editor = await edit('How to write');
     fireEvent.change(editor, { target: { value: 'Write short, always.\n' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -297,7 +310,7 @@ describe('the always-on rules in the Skills page', () => {
       }),
     ];
     show('/skills/rules?tab=machine%3Adevbox');
-    const editor = await screen.findByRole('textbox', { name: 'Notes of devbox' });
+    const editor = await edit('Notes of devbox');
     expect(editor).toHaveValue('Only 4 GB of memory here.\n');
     expect(screen.getByText(/What the agents on devbox read in every session/)).toBeInTheDocument();
     expect(world.calls.map((call) => call.url)).toContain(
@@ -326,13 +339,13 @@ describe('the always-on rules in the Skills page', () => {
     show();
     await screen.findByRole('tablist');
     fireEvent.click(tab('How to write'));
-    expect(await screen.findByRole('textbox', { name: 'How to write' })).toHaveValue(
-      'Write short.\n',
+    expect(await screen.findByRole('region', { name: 'How to write' })).toHaveTextContent(
+      'Write short.',
     );
     expect(tab('How to write')).toHaveAttribute('aria-selected', 'true');
     fireEvent.keyDown(tab('How to write'), { key: 'ArrowRight' });
     expect(tab('devbox')).toHaveAttribute('aria-selected', 'true');
-    expect(await screen.findByRole('textbox', { name: 'Notes of devbox' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Notes of devbox' })).toBeInTheDocument();
   });
 
   it('only reads for a role that does not write the library: no Save, no Apply, no Refuse', async () => {
@@ -341,8 +354,9 @@ describe('the always-on rules in the Skills page', () => {
     const card = await screen.findByRole('article', { name: 'Proposal for Rules' });
     expect(within(card).queryByRole('button')).not.toBeInTheDocument();
     fireEvent.click(tab('Rules'));
-    const editor = await screen.findByRole('textbox', { name: 'Rules' });
-    expect(editor).toHaveAttribute('readonly');
+    expect(await screen.findByRole('region', { name: 'Rules' })).toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
     expect(screen.getByText(/Your role reads these texts/)).toBeInTheDocument();
   });

@@ -1,108 +1,61 @@
-import { useState, useMemo, useEffect } from 'react';
-import { useRecoilValue } from 'recoil';
+import { useState } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
-import type { TSkillListResponse } from 'librechat-data-provider';
-import { useLocalize, useDebounce, useNavScrolling } from '~/hooks';
+import { useLocalize, useDebounce } from '~/hooks';
 import { PanelContent, ListLoading } from '~/components/ui';
-import { useSkillsInfiniteQuery } from '~/data-provider';
 import SkillListPanel from '../lists/SkillList';
 import FilterSkills from './FilterSkills';
+import RulesEntry from './RulesEntry';
 import { cn } from '~/utils';
-import store from '~/store';
-// TENANT-ONLY: everything that reaches the person, by origin and by destination, and the pinned always-on rules.
-import { Chips } from '../library/Chips';
-import { PinnedRules } from '../library/PinnedRules';
+// TENANT-ONLY: everything that reaches the person, in one section per origin, under the always-on rules.
+import { SELECT } from '~/components/TenantSettings/ui';
 import { useDirectory } from '../library/directory';
 import { LibraryNotice } from '../library/LibraryNotice';
-import { useLibraryState, useProposals } from '../library/api';
-import {
-  ORIGINS,
-  RULES_PATH,
-  originOf,
-  originRank,
-  personOf,
-  reachOf,
-  reaches,
-} from '../library/model';
-import type { Destination, OriginFilter } from '../library/model';
-
-/** A first page that fills a tall panel, so opening it does not immediately fetch a second one to fill the gap. */
-const PAGE_SIZE = 50;
+import { useSkillRows } from '../library/useSkillRows';
+import { ORIGINS, RULES_PATH, reaches } from '../library/model';
+import type { Destination, OriginKey } from '../library/model';
 
 interface SkillsSidePanelProps {
   className?: string;
 }
 
-/**
- * Skills sidebar panel.
- * Header: filter input + create menu, matching the other side panels.
- */
+const CAPTION = 'text-text-secondary flex items-baseline gap-1 pt-0.5 ps-3 text-xs font-normal';
 
+/**
+ * Skills sidebar panel: captioned sections that are always open, "Always on" with the rules first, then one per origin. The captions and
+ * the rules entry are drawn on the first frame; counts and rows fill in, so nothing moves to make room for what arrives.
+ */
 export default function SkillsSidePanel({ className }: SkillsSidePanelProps) {
   const localize = useLocalize();
   const { skillId: activeSkillId } = useParams();
-  const [searchTerm, setSearchTerm] = useState('');
-  const debouncedSearch = useDebounce(searchTerm, 250);
-
-  const listQuery = useSkillsInfiniteQuery({
-    search: debouncedSearch || undefined,
-    limit: PAGE_SIZE,
-  });
-
-  const pages = useMemo(() => listQuery.data?.pages ?? [], [listQuery.data]);
-  const loaded = useMemo(() => pages.flatMap((page) => page.skills), [pages]);
-  const [chosenOrigin, setOrigin] = useState<OriginFilter>('all');
-  const [chosenDestination, setDestination] = useState<Destination>('everywhere');
   const location = useLocation();
-  const { state, library } = useLibraryState();
-  const unreachable = state === 'unreachable';
-  // With no answer from the skills service there is nothing to filter on: the filters are off and show everything.
-  const origin = unreachable ? 'all' : chosenOrigin;
-  const destination = unreachable ? 'everywhere' : chosenDestination;
+  const [searchTerm, setSearchTerm] = useState('');
+  const search = useDebounce(searchTerm, 250);
+  const [chosenDestination, setDestination] = useState<Destination>('everywhere');
+  const { rows, state, showRules, library, unreachable, isLoading, isError, isReading } =
+    useSkillRows(search);
   const directory = useDirectory();
-  const proposals = useProposals('open', library.isSuccess);
-  // The library's word on each skill of the person's own: its origin and who gets it.
-  const entries = useMemo(
-    () => new Map((library.data?.skills ?? []).map((entry) => [entry.name, entry])),
-    [library.data],
-  );
-  const filtering = origin !== 'all' || destination !== 'everywhere';
-  // Yours first, then your agents', learned, external, the team's and the product's; the order inside each stays.
-  const rows = useMemo(
-    () =>
-      loaded
-        .map((skill) => {
-          const entry = personOf(skill) !== undefined ? entries.get(skill.name) : undefined;
-          return { skill, origin: originOf(skill, entry), reach: reachOf(skill, entry) };
-        })
-        .filter((row) => origin === 'all' || row.origin.key === origin)
-        .filter((row) => reaches(row.reach, destination))
-        .sort((a, b) => (unreachable ? 0 : originRank(a.origin) - originRank(b.origin))),
-    [loaded, entries, origin, destination, unreachable],
-  );
+  // With no answer from the skills service there is nothing to filter on: the filter is off and shows everything.
+  const destination = unreachable ? 'everywhere' : chosenDestination;
+  // Where a skill comes from is the library's word: until it has spoken, no row is put in a section it might leave.
+  const read = !isLoading && state !== 'loading';
+  const shown = read ? rows.filter((row) => reaches(row.reach, destination)) : [];
+  const counted = read && !isReading && !isError;
+  const filtering = search !== '' || destination !== 'everywhere';
 
-  const lastPage = pages[pages.length - 1];
-  const nextCursor = lastPage?.has_more === true ? lastPage.after : null;
-
-  // A filter works over the loaded rows, so it keeps loading pages until the list is whole.
-  const { fetchNextPage, isFetchingNextPage } = listQuery;
-  useEffect(() => {
-    if (filtering && nextCursor != null && !isFetchingNextPage) {
-      void fetchNextPage();
-    }
-  }, [filtering, nextCursor, isFetchingNextPage, fetchNextPage]);
-
-  /** A collapsed sidebar keeps this panel mounted, so stop draining pages into it */
-  const sidebarExpanded = useRecoilValue(store.sidebarExpanded);
-
-  const { containerRef } = useNavScrolling<TSkillListResponse>({
-    nextCursor,
-    isFetchingNext: listQuery.isFetchingNextPage,
-    fetchNextPage: listQuery.fetchNextPage,
-    enabled: sidebarExpanded,
-  });
-
-  const emptyText = filtering ? localize('com_skills_filter_none') : undefined;
+  const section = (key: OriginKey) => {
+    const inSection = shown.filter((row) => row.origin.key === key);
+    return (
+      <section key={key} aria-labelledby={`skills-section-${key}`} className="mt-2">
+        <h3 id={`skills-section-${key}`} className={CAPTION}>
+          {localize(`com_skills_filter_origin_${key}` as const)}
+          {counted ? <span className="text-text-tertiary"> · {inSection.length}</span> : null}
+        </h3>
+        {inSection.length > 0 ? (
+          <SkillListPanel rows={inSection} activeSkillId={activeSkillId} />
+        ) : null}
+      </section>
+    );
+  };
 
   return (
     <div
@@ -112,54 +65,64 @@ export default function SkillsSidePanel({ className }: SkillsSidePanelProps) {
       )}
     >
       <FilterSkills searchTerm={searchTerm} onSearchChange={(e) => setSearchTerm(e.target.value)} />
-      <div className="flex shrink-0 flex-col gap-1.5 px-3 pb-2">
-        <Chips
-          label={localize('com_skills_filter_origin_label')}
-          value={origin}
-          onChange={setOrigin}
-          disabled={unreachable}
-          options={[
-            { value: 'all', label: localize('com_skills_filter_origin_all') },
-            ...ORIGINS.map((key) => ({
-              value: key,
-              label: localize(`com_skills_filter_origin_${key}` as const),
-            })),
-          ]}
-        />
-        <Chips
-          label={localize('com_skills_filter_dest_label')}
+      <div className="shrink-0 px-3 pb-2">
+        <select
+          aria-label={localize('com_skills_filter_dest_label')}
+          className={SELECT}
           value={destination}
-          onChange={setDestination}
           disabled={unreachable}
-          options={[
-            { value: 'everywhere', label: localize('com_skills_filter_dest_everywhere') },
-            { value: 'voices', label: localize('com_skills_filter_dest_voices') },
-            { value: 'agents', label: localize('com_skills_filter_dest_agents') },
-            ...directory.machines.map((machine) => ({
-              value: `machine:${machine.id}` as const,
-              label: machine.name,
-            })),
-          ]}
-        />
+          onChange={(event) => setDestination(event.target.value as Destination)}
+        >
+          <option value="everywhere">{localize('com_skills_filter_dest_everywhere')}</option>
+          <option value="voices">{localize('com_skills_filter_dest_voices')}</option>
+          <option value="agents">{localize('com_skills_filter_dest_agents')}</option>
+          {directory.machines.map((machine) => (
+            <option key={machine.id} value={`machine:${machine.id}`}>
+              {machine.name}
+            </option>
+          ))}
+        </select>
       </div>
-      {library.isSuccess || unreachable ? (
-        <div className="flex shrink-0 flex-col gap-2 px-3 pb-2">
-          {unreachable ? (
-            <LibraryNotice onRetry={() => void library.refetch()} busy={library.isFetching} />
-          ) : null}
-          <PinnedRules
-            active={location.pathname === RULES_PATH}
-            proposals={proposals.data?.proposals.length ?? 0}
-            unreachable={unreachable}
-          />
-        </div>
-      ) : null}
 
       {/* Only the list scrolls */}
-      <PanelContent ref={containerRef} isLoading={listQuery.isLoading} className="px-3 pb-3">
-        <SkillListPanel rows={rows} activeSkillId={activeSkillId} emptyText={emptyText} />
-        {/* Appending the next page, so the loaded rows stay put */}
-        {listQuery.isFetchingNextPage && <ListLoading />}
+      {/* Never the list's own flag: the loader would take the captions' place. */}
+      <PanelContent isLoading={false} className="px-3 pb-3">
+        {unreachable ? (
+          <div className="mb-2">
+            <LibraryNotice onRetry={() => void library.refetch()} busy={library.isFetching} />
+          </div>
+        ) : null}
+        {showRules ? (
+          <section aria-labelledby="skills-section-always">
+            <h3 id="skills-section-always" className={CAPTION}>
+              {localize('com_skills_section_always')}
+            </h3>
+            <RulesEntry
+              active={location.pathname === RULES_PATH}
+              ready={library.isSuccess}
+              unreachable={unreachable}
+            />
+          </section>
+        ) : null}
+        {isError ? (
+          <p role="alert" className="text-status-error px-3 py-2 text-xs">
+            {localize('com_ui_skills_load_error')}
+          </p>
+        ) : null}
+        {/* With the service down nothing says where a skill comes from: one plain list, in the head's order. */}
+        {unreachable ? (
+          <div className="mt-2">
+            <SkillListPanel rows={shown} activeSkillId={activeSkillId} />
+          </div>
+        ) : (
+          ORIGINS.map(section)
+        )}
+        {counted && filtering && shown.length === 0 ? (
+          <p className="text-text-secondary px-3 py-4 text-center text-xs">
+            {localize('com_skills_filter_none')}
+          </p>
+        ) : null}
+        {!read ? <ListLoading /> : null}
       </PanelContent>
     </div>
   );

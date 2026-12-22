@@ -18,8 +18,9 @@
 //             `"size": { "width", "height" }` for a picture. The double tells the head's request to the model apart by what it carried
 //             (`serve.mjs`: a `[double:document]` or `[double:picture]` line appended to the user message), so a fixture can answer
 //             from the file only when the file reached the model
-//   presses   optional, one button label per card the voice presents (`present_card`), in order: the driver answers each paused card by
-//             pressing the button with that label, posting the button's id as the person's answer, which is all a click carries
+//   presses   optional, one entry per surface the voice presents (`present`), in order: the label of the button to press, or
+//             `{ "press": "<label>", "values": { "<input id>": <value> } }` for what the person filled in first. The driver posts the
+//             button's id and those values, which is all a press carries
 //   expect    { cards, mcpCalls, finalTextIncludes }, every key required, and optionally `composed` and `presented`
 //     cards              the cards raised, in order: `[{ tools: [name], subagent: bool }]`
 //     mcpCalls           the `tools/call`s the MCP doubles executed, exactly, in order:
@@ -31,8 +32,8 @@
 //     composed           optional, one entry per card: `{ title, buttons: [effect, ...] }` the composed card must carry once the composer has
 //                        answered (the card is on screen before that, so the driver waits for it; the card composer's words and the effects
 //                        code gave its buttons), or `null` for a card drawn with today's wording
-//     presented          optional, one entry per card the voice presented: `{ title, buttons: [effect, ...] }` as the paused card showed it; `[]`
-//                        when the voice's card was refused and nothing was shown. Goes with "presses" (one label per entry)
+//     presented          optional, one entry per surface the voice presented: `{ title, buttons: [label, ...] }` as the pause carried it; `[]`
+//                        when nothing paused. Goes with "presses" (one per entry)
 //     shownFirst         optional, true: the pause was on screen with its card still composing before the composer answered (the card is
 //                        drawn at once from the call, `status: "composing"`); the scenario's composer fixture holds its answer back
 //     finalTextIncludes  a substring of the final reply
@@ -85,11 +86,12 @@ export function loadDetScenario(path) {
       if (entry !== null && (typeof entry?.title !== "string" || !Array.isArray(entry.buttons) || !entry.buttons.every((effect) => typeof effect === "string"))) bad('a "composed" entry is null or { "title": string, "buttons": [effect, ...] }');
     }
   }
-  if (raw.presses !== undefined && (!Array.isArray(raw.presses) || !raw.presses.every((label) => typeof label === "string" && label))) bad('"presses" must be an array of button labels');
+  const isPress = (press) => (typeof press === "string" ? press !== "" : typeof press?.press === "string" && typeof press.values === "object");
+  if (raw.presses !== undefined && (!Array.isArray(raw.presses) || !raw.presses.every(isPress))) bad('"presses" must be an array of button labels, or { "press", "values" }');
   if (expect.presented !== undefined) {
     if (!Array.isArray(expect.presented) || expect.presented.length !== (raw.presses ?? []).length) bad('"expect.presented" must have one entry per "presses" label');
     for (const entry of expect.presented) {
-      if (typeof entry?.title !== "string" || !Array.isArray(entry.buttons) || !entry.buttons.every((effect) => typeof effect === "string")) bad('a "presented" entry is { "title": string, "buttons": [effect, ...] }');
+      if (typeof entry?.title !== "string" || !Array.isArray(entry.buttons) || !entry.buttons.every((label) => typeof label === "string")) bad('a "presented" entry is { "title": string, "buttons": [label, ...] }');
     }
   } else if (raw.presses !== undefined && raw.presses.length > 0) bad('"presses" goes with "expect.presented"');
   if (expect.shownFirst !== undefined && (expect.shownFirst !== true || expect.composed === undefined)) bad('"expect.shownFirst" must be true, and goes with "expect.composed"');
@@ -164,11 +166,12 @@ export async function driveTurn(scenario, { client, transcript, base, fetchFn = 
     if (composing) shownFirst = true;
     const presentedCard = pending?.payload?.type === "ask_user_question" ? presentedCardOf(pending.payload.questions) : null;
     if (pending && pending.actionId !== answered && presentedCard) {
-      presented.push({ title: presentedCard.title, buttons: presentedCard.buttons.map((b) => b.effect) });
-      const label = scenario.presses[presented.length - 1];
+      presented.push({ title: presentedCard.title, buttons: presentedCard.buttons.map((b) => b.label) });
+      const scripted = scenario.presses[presented.length - 1];
+      const label = scripted?.press ?? scripted;
       const button = presentedCard.buttons.find((b) => b.label === label);
-      if (!button) throw new Error(`${scenario.id}: presented card ${presented.length} has no button "${label ?? "(none scripted)"}" (${presentedCard.buttons.map((b) => b.label).join(", ")})`);
-      const answers = { card: button.id, ...Object.fromEntries(pending.payload.questions.slice(1).map((q) => [q.id, "-"])) };
+      if (!button) throw new Error(`${scenario.id}: presented surface ${presented.length} has no button "${label ?? "(none scripted)"}" (${presentedCard.buttons.map((b) => b.label).join(", ")})`);
+      const answers = { card: button.id, ...(presentedCard.hasForm && { form: JSON.stringify(scripted?.values ?? {}) }) };
       const resume = await fetchFn(`${base}/api/agents/chat/resume`, {
         method: "POST",
         headers: { ...headers, "content-type": "application/json" },
@@ -212,11 +215,11 @@ async function attachFile({ file, as = "upload", size }, { client, agentId }) {
   return client.uploadFile({ agentId, name: file, type: ATTACH_TYPES[extname(file)], bytes: readFileSync(join(DET_FILES_ROOT, file)), asText: as === "text", size });
 }
 
-/** The card a `present_card` pause draws, from the paused batch's own questions: its title and its buttons (id, effect, label); null for any other question. */
+/** The surface a `present` pause carries, from the paused batch's own questions: its title, its buttons (id, label) and whether it asks for values; null for any other question. */
 export function presentedCardOf(questions) {
-  const choice = Array.isArray(questions) ? questions.find((q) => q?.id === "card" && q.kind === "present_card") : null;
+  const choice = Array.isArray(questions) ? questions.find((q) => q?.id === "card" && q.kind === "present") : null;
   if (!choice || !Array.isArray(choice.options)) return null;
-  return { title: choice.header ?? "", buttons: choice.options.map((o) => ({ id: o.value, effect: o.effect, label: o.label })) };
+  return { title: choice.header ?? "", buttons: choice.options.map((o) => ({ id: o.value, label: o.label })), hasForm: questions.some((q) => q.id === "form") };
 }
 
 /** The card and button a scripted decision presses: `approve` is the card's approve button, `reject` its decline. A scenario that asks for

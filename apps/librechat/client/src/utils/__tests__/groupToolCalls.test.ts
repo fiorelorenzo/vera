@@ -327,15 +327,15 @@ it('does not move a post-label thought into the next tool batch as streaming con
   expect(grouped[0]).toMatchObject({ type: 'tool-group', parts: [{ idx: 0 }, { idx: 2 }] });
 });
 
-describe('a card a voice presented', () => {
-  const card = (): TMessageContentParts =>
+describe('a surface a voice presented', () => {
+  const card = (name: string): TMessageContentParts =>
     ({
       type: ContentTypes.TOOL_CALL,
-      [ContentTypes.TOOL_CALL]: { id: 'c1', name: 'present_card', args: '{}', output: '{}' },
+      [ContentTypes.TOOL_CALL]: { id: 'c1', name, args: '{}', output: '{}' },
     }) as unknown as TMessageContentParts;
 
-  it('stays a part of its own between two tool calls instead of folding into the group', () => {
-    const grouped = groupSequentialToolCalls(withIndex([toolCall('a'), card(), toolCall('b')]));
+  it.each(['present', 'present_card'])('keeps a %s call a part of its own', (name) => {
+    const grouped = groupSequentialToolCalls(withIndex([toolCall('a'), card(name), toolCall('b')]));
     expect(grouped.map((group) => group.type)).toEqual(['single', 'single', 'single']);
     expect(grouped[1]).toMatchObject({ type: 'single', part: { idx: 1 } });
   });
