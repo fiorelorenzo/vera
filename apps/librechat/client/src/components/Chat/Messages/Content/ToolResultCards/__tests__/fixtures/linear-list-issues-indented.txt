@@ -1,0 +1,28 @@
+generatedFilter: {"and":[{"assignee":{"or":[{"isMe":{"eq":true}}]}}]}
+page:
+ offset: 0
+ count: 2
+ hasMore: true
+issues:
+ -
+  id: 00000000-0000-4000-8000-000000000012
+  updatedAt: 2026-11-01T10:00:00.000Z
+  title: Say which language wins: the demo voice
+  identifier: DEM-12
+  status: In Progress
+  priority: High
+  assignee:
+   id: 00000000-0000-4000-8000-0000000000aa
+   name: Ada Example
+  labels:
+   -
+    id: 00000000-0000-4000-8000-0000000000b1
+    name: type › fix
+   -
+    id: 00000000-0000-4000-8000-0000000000b2
+    name: area:tenant
+ -
+  id: 00000000-0000-4000-8000-000000000013
+  title: Keep the demo files
+  identifier: DEM-13
+  status: In Review
