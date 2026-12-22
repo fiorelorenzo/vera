@@ -11,7 +11,7 @@ import {
  * the chat on the tenant's start voice and moves focus to the composer. The picker is drawn
  * before that, and a pick made in the gap was thrown away with the menu it came from (a click
  * that fell in it waited out a whole test timeout on an option that had gone, PR #478,
- * `hover-buttons`). The picker offers nothing until the chat exists, so there is nothing to lose.
+ * `hover-buttons`). Nothing can be picked until the chat exists, so there is nothing to lose.
  */
 test.describe('model picker while a new chat is set up', () => {
   test('stays shut until the chat is set up, then picks and keeps the pick @scenario:model-picker-waits-for-the-new-chat', async ({
@@ -23,9 +23,10 @@ test.describe('model picker while a new chat is set up', () => {
       await route.continue();
     });
     await page.goto(NEW_CHAT_PATH, { timeout: 10000 });
+    /* Until the role is in, the whole app is behind its loading screen (LOR-1623): there is no picker to press. */
     const trigger = modelSelectorTrigger(page);
-    await expect(trigger).toBeDisabled();
-    await expect(trigger).toHaveText('Select a model');
+    await expect(page.getByTestId('boot-screen')).toBeVisible();
+    await expect(trigger).toHaveCount(0);
 
     roles.resolve();
     await expect(trigger).toBeEnabled();
