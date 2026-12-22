@@ -45,15 +45,11 @@ function envMap(name) {
   return entry.value;
 }
 
-/** `TENANT_HELPER_MODELS`: each helper agent's voice model; an empty map when absent or not a JSON object. */
-function helperModels() {
-  try {
-    const json = JSON.parse(process.env.TENANT_HELPER_MODELS || '{}');
-    return json !== null && typeof json === 'object' ? json : {};
-  } catch {
-    return {};
-  }
-}
+/** `TENANT_DELEGATED_MODELS`: the model of delegated work per delegated voice. */
+const delegatedModels = () => envMap('TENANT_DELEGATED_MODELS');
+
+/** `TENANT_HELPER_MODELS`: each helper agent's voice model. */
+const helperModels = () => envMap('TENANT_HELPER_MODELS');
 
 /** What was already asked for a request: its `user` object lives as long as it. */
 const asked = new WeakMap();
