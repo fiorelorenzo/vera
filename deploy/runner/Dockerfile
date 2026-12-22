@@ -5,7 +5,8 @@
 #   docker build -t vera-code-runner -f deploy/runner/Dockerfile .
 #
 # What is pinned: omp by version and by the sha256 of each architecture's binary (`runner/omp-pin.json` carries the same values; `deploy/pins/manifest.json` moves them
-# together, from the release's signed checksum list), the base image by digest, pnpm by version. The Debian packages float with the base image's own repository.
+# together, from the release's signed checksum list, with the sha256 of its licence), the base image by digest, pnpm by version and integrity. The Debian packages float
+# with the base image's own repository.
 # Nothing in the image holds a secret: a run is given a token of its own, and takes keys from the secrets broker with `vera-lease`.
 ARG NODE_IMAGE=node:26-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818
 
@@ -13,6 +14,7 @@ FROM ${NODE_IMAGE} AS omp
 ARG OMP_VERSION=19.8.6
 ARG OMP_SHA256_AMD64=db61442cb892ff15771242432255121a56adc16f8204dbe0f4fd8dc042e36d14
 ARG OMP_SHA256_ARM64=f10129bb10f23627e532d045ea83163c5e6d02ed6d9c2579377f43488cc2f1db
+ARG OMP_LICENSE_SHA256=16c45f9d667442781f03fa198914cc39abcaa48ec5ed8f644643e554ca2fbf63
 ARG TARGETARCH
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && rm -rf /var/lib/apt/lists/*
 RUN set -eu; \
@@ -23,17 +25,29 @@ RUN set -eu; \
     esac; \
     curl -fsSL -o /omp "https://github.com/can1357/oh-my-pi/releases/download/v${OMP_VERSION}/${asset}"; \
     echo "${sum}  /omp" | sha256sum -c -; \
-    chmod 0555 /omp
+    chmod 0555 /omp; \
+    curl -fsSL -o /LICENSE "https://github.com/can1357/oh-my-pi/releases/download/v${OMP_VERSION}/LICENSE"; \
+    echo "${OMP_LICENSE_SHA256}  /LICENSE" | sha256sum -c -
 
 FROM ${NODE_IMAGE} AS runner
 ARG PNPM_VERSION=9.15.9
+ARG PNPM_INTEGRITY=sha512-aARhQYk8ZvrQHAeSMRKOmvuJ74fiaR1p5NQO7iKJiClf1GghgbrlW1hBjDolO95lpQXsfF+UA+zlzDzTfc8lMQ==
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl git jq openssh-client unzip xz-utils \
     && rm -rf /var/lib/apt/lists/* \
-    && npm install -g --no-audit --no-fund "pnpm@${PNPM_VERSION}" \
-    && npm cache clean --force
-# Root owns the binary and nothing may write it: a run cannot update or replace omp.
+    && mkdir /tmp/pnpm \
+    && cd /tmp/pnpm \
+    && npm pack --silent "pnpm@${PNPM_VERSION}" > /dev/null \
+    && node -e 'const [file, want] = process.argv.slice(1); const got = "sha512-" + require("crypto").createHash("sha512").update(require("fs").readFileSync(file)).digest("base64"); if (got !== want) { console.error(file + " is " + got + ", not " + want); process.exit(1) }' "pnpm-${PNPM_VERSION}.tgz" "${PNPM_INTEGRITY}" \
+    && npm install -g --no-audit --no-fund "./pnpm-${PNPM_VERSION}.tgz" \
+    && cd / \
+    && npm cache clean --force \
+    && rm -rf /tmp/pnpm
+# Root owns the binary and nothing may write it: a run cannot update or replace omp. omp is MIT: its notice goes where it goes. The gate is the extension a run's omp
+# loads; from the image, a run cannot change it.
 COPY --from=omp /omp /opt/vera/omp/omp
+COPY --from=omp /LICENSE /opt/vera/omp/LICENSE
+COPY --chmod=0444 runner/gate.mjs /opt/vera/gate.mjs
 COPY deploy/lease/vera-lease /usr/local/bin/vera-lease
 COPY deploy/lease/docker-credential-vera-lease /usr/local/bin/docker-credential-vera-lease
 RUN chmod 0755 /usr/local/bin/vera-lease /usr/local/bin/docker-credential-vera-lease

@@ -56,6 +56,7 @@
         { "file": "deploy/sandbox/Dockerfile", "pattern": "^ARG PNPM_VERSION=(?<version>\\S+)$" },
         { "file": "deploy/runner/Dockerfile", "pattern": "^ARG PNPM_VERSION=(?<version>\\S+)$" },
         { "file": "deploy/install/Dockerfile", "pattern": "^ARG PNPM_INTEGRITY=(?<integrity>sha512-[A-Za-z0-9+/=]+)$" },
+        { "file": "deploy/runner/Dockerfile", "pattern": "^ARG PNPM_INTEGRITY=(?<integrity>sha512-[A-Za-z0-9+/=]+)$" },
         { "file": "deploy/install/Dockerfile", "pattern": "pnpm (?<version>[0-9.]+) itself" }
       ]
     },
@@ -250,7 +251,8 @@
         "linuxX64": { "asset": "omp-linux-x64" },
         "linuxArm64": { "asset": "omp-linux-arm64" },
         "darwinArm64": { "asset": "omp-darwin-arm64" },
-        "darwinX64": { "asset": "omp-darwin-x64" }
+        "darwinX64": { "asset": "omp-darwin-x64" },
+        "license": { "asset": "LICENSE" }
       },
       "changelog": "https://github.com/can1357/oh-my-pi/compare/v{from}...v{version}",
       "notes": "omp ships about 1.3 releases a day: it is bumped when a Vera release is prepared, never per omp release. The contract lane (`runner/contract.test.mjs`) runs on this pull request; where it fails, read the changelog for the RPC frames and commands, `--no-ui`, `set_host_tools`, `open_session`, `prompt_result`, `session_settled`, `set_event_filter`, `--config` precedence, the settings `runner/launch.mjs` writes and the hosts omp calls at start, then record again (`node runner/contract/record.mjs <omp>`) and commit the diff.",
@@ -262,7 +264,8 @@
         { "file": "runner/omp-pin.json", "pattern": "\"darwin-x64\": \"(?<darwinX64>[0-9a-f]{64})\"" },
         { "file": "deploy/runner/Dockerfile", "pattern": "^ARG OMP_VERSION=(?<version>\\S+)$" },
         { "file": "deploy/runner/Dockerfile", "pattern": "^ARG OMP_SHA256_AMD64=(?<linuxX64>[0-9a-f]{64})$" },
-        { "file": "deploy/runner/Dockerfile", "pattern": "^ARG OMP_SHA256_ARM64=(?<linuxArm64>[0-9a-f]{64})$" }
+        { "file": "deploy/runner/Dockerfile", "pattern": "^ARG OMP_SHA256_ARM64=(?<linuxArm64>[0-9a-f]{64})$" },
+        { "file": "deploy/runner/Dockerfile", "pattern": "^ARG OMP_LICENSE_SHA256=(?<license>[0-9a-f]{64})$" }
       ]
     },
     "gitleaks": {

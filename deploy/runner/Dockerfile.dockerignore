@@ -1,3 +1,4 @@
-# The context of this image is the repo root, and these two files are all it copies.
+# The context of this image is the repo root, and these are all it copies.
 *
 !deploy/lease
+!runner/gate.mjs
