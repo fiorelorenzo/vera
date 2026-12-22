@@ -35,6 +35,7 @@ const {
   getConversationWriteContext,
   savePrivateTextMessage,
   stampPrivateTextMessage,
+  markTurnStartup,
   deferPrivateTextStart,
   requirePrivateTextPersistence,
   rejectPrivateTextAdmission,
@@ -594,6 +595,7 @@ class BaseClient {
       responseMessageId,
     } = await this.setMessageOptions(opts);
     this.options.startupTelemetry?.mark('history_loaded');
+    markTurnStartup(this.options.req ?? {}, 'history'); // TENANT-ONLY
 
     const userMessage = stampPrivateTextMessage(
       this.options.req,
@@ -893,6 +895,7 @@ class BaseClient {
     );
     this.assertBuiltModelBoundContent(payload);
     this.options.startupTelemetry?.mark('messages_built');
+    markTurnStartup(this.options.req ?? {}, 'messages'); // TENANT-ONLY
 
     /** A compaction anchor is the persisted leaf, whose own count must stay. */
     if (tokenCountMap && tokenCountMap[userMessage.messageId] && opts.isCompaction !== true) {

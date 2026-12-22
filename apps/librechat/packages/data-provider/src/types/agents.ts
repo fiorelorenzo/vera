@@ -750,6 +750,8 @@ export namespace Agents {
   export interface TurnTiming {
     startedAt: number;
     endedAt?: number;
+    /** Milliseconds from the send to the end of each step before the first model call. */
+    startup?: Record<string, number>;
     calls: ModelCallTiming[];
     waits: ApprovalWait[];
   }
