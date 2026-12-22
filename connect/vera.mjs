@@ -2379,8 +2379,8 @@ export async function codeEnable(ctx, { capacity = 1 } = {}) {
   if (!Number.isInteger(wanted) || wanted < 1 || wanted > MAX_RUNNER_CAPACITY) throw new Error(`--capacity is a number of cards from 1 to ${MAX_RUNNER_CAPACITY}.`);
   await locked(ctx, async () => {
     const config = configured(ctx);
-    // Asked of the head before anything is installed: nothing to stop, so the answer only says whether a runner is welcome.
-    const refusal = runnerRefusal(await runnerCall(ctx, config, "stop", {}));
+    // Asked of the head before anything is installed. A runner already here keeps what it holds.
+    const refusal = runnerRefusal(await runnerCall(ctx, config, "check", {}));
     if (refusal) throw new Error(refusal);
     saveJson(ctx.paths.config, { ...config, code: { capacity: wanted } });
     const manifest = loadManifest(ctx);
@@ -2447,8 +2447,8 @@ export async function runRunner(ctx, { signal, execute, heartbeatMs = HEARTBEAT_
     signal?.addEventListener("abort", () => stop.abort(), { once: true });
     const api = async (op, body = {}) => {
       const answer = await runnerCall(ctx, config, op, { ...body, claim });
-      // The card is no longer this runner's: nothing more is done with it.
-      if (answer.status === 409) stop.abort();
+      // The card is no longer this runner's, or the runner no longer welcome: nothing more is done with it.
+      if ([401, 403, 409].includes(answer.status)) stop.abort();
       return answer;
     };
     const beat = setInterval(async () => {

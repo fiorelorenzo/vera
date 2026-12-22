@@ -52,17 +52,19 @@ const until = async (what) => {
 test("a runner is installed only where the head's switch is on, and removed whole", { skip: platform() !== "linux" && platform() !== "darwin" }, async (t) => {
   const { head, ctx, calls, ops } = await setup(t);
   const unit = platform() === "darwin" ? "Library/LaunchAgents/io.vera.code.plist" : ".config/systemd/user/vera-code.service";
-  head.state.answers.stop = { status: 403, body: { code: "NOT_RECEIVED", needs: "code" } };
+  head.state.answers.check = { status: 403, body: { code: "NOT_RECEIVED", needs: "code" } };
   await assert.rejects(codeEnable(ctx), /Switch "Code runner" on/);
   assert.equal(existsSync(join(ctx.home, unit)), false);
   assert.equal(loadConfig(ctx).code, undefined);
 
-  delete head.state.answers.stop;
+  delete head.state.answers.check;
   await assert.rejects(codeEnable(ctx, { capacity: "0" }), /1 to 16/);
   await codeEnable(ctx, { capacity: "3" });
   assert.match(readFileSync(join(ctx.home, unit), "utf8"), /code(<\/string><string>| )run/);
   assert.deepEqual(loadConfig(ctx).code, { capacity: 3 });
   assert.equal(await main(["code", "status"], ctx), 0);
+  await codeEnable(ctx, { capacity: "3" });
+  assert.equal(ops().includes("stop"), false, "enabling again takes nothing back from a running runner");
   await codeDisable(ctx);
   assert.equal(existsSync(join(ctx.home, unit)), false);
   assert.equal(loadConfig(ctx).code, undefined);
@@ -102,12 +104,16 @@ test("a card that is no longer the runner's is dropped, and a runner with nothin
   await codeEnable(ctx);
   head.state.claims.push({ key: "lin:c1", id: "c1", epoch: 1 });
   head.state.answers.heartbeat = { status: 409, body: {} };
-  const stop = new AbortController();
-  let dropped = false;
-  const running = runRunner(ctx, { signal: stop.signal, heartbeatMs: 20, execute: async (_claim, _api, signal) => new Promise((resolve) => signal.addEventListener("abort", () => resolve((dropped = true)))) });
-  await until(() => dropped);
-  stop.abort();
-  await running;
+  for (const status of [409, 403, 401]) {
+    head.state.claims.push({ key: "lin:c1", id: "c1", epoch: 1 });
+    head.state.answers.heartbeat = { status, body: {} };
+    const stop = new AbortController();
+    let dropped = false;
+    const running = runRunner(ctx, { signal: stop.signal, heartbeatMs: 20, execute: async (_claim, _api, signal) => new Promise((resolve) => signal.addEventListener("abort", () => resolve((dropped = true)))) });
+    await until(() => dropped);
+    stop.abort();
+    await running;
+  }
 
   head.state.requests.length = 0;
   const idle = new AbortController();

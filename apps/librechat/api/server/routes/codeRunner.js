@@ -7,6 +7,7 @@
 const { logger } = require('@librechat/data-schemas');
 
 const OPS = new Set([
+  'check',
   'poll',
   'heartbeat',
   'token',

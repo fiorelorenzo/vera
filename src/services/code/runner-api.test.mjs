@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chatStrings } from "../../render/chat-strings.mjs";
@@ -13,13 +13,13 @@ import { fakeTracker } from "./tracker.fixture.mjs";
 
 const KEY = "head-key-".repeat(4);
 
-async function setup(t) {
+async function setup(t, { pollMs = 60 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "code-runners-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const tracker = fakeTracker();
   const questions = createGateBroker({ dir: () => join(dir, "gates") });
   const service = createCodeService({ stateDir: dir, installations: [{ id: "lin" }], trackers: new Map([["lin", tracker]]), owner: "ada@example.com", questions, strings: chatStrings("en").code });
-  const runners = createRunnerApi({ board: service.board, tools: service.tools, owner: "ada@example.com", pollMs: 60, stepMs: 20 });
+  const runners = createRunnerApi({ board: service.board, tools: service.tools, owner: "ada@example.com", pollMs, stepMs: 20 });
   const delegate = (id, person) => service.board.enqueue({ installation: "lin", delivery: id, person, card: { id, priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
   const ask = async (op, body, who = { runner: "u1/laptop", person: "ada@example.com" }) => (await runners.handle(op, { ...body, ...who }))[1];
   const report = { capacity: 2, canRun: true, freeMemoryMb: 4000, platform: "linux" };
@@ -84,7 +84,8 @@ test("a run that fails for good says why on its card and is not queued again", a
 });
 
 test("the routes of a runner take the head's key and nothing else, and a caller that left is given no card", async (t) => {
-  const { service, runners, delegate, report } = await setup(t);
+  // Held long enough that the request is still open when its caller has left and a card arrives.
+  const { service, runners, delegate, report } = await setup(t, { pollMs: 1000 });
   const server = serveCode({ port: 0, status: service.status, runs: service.runs, runners, key: () => KEY });
   await once(server, "listening");
   t.after(() => server.close());
@@ -96,11 +97,22 @@ test("the routes of a runner take the head's key and nothing else, and a caller 
   assert.deepEqual(await (await call(`Bearer ${KEY}`)).json(), { claim: null });
   const gone = new AbortController();
   const left = call(`Bearer ${KEY}`, { signal: gone.signal }).catch(() => "left");
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await new Promise((resolve) => setTimeout(resolve, 100));
   gone.abort();
   assert.equal(await left, "left");
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await new Promise((resolve) => setTimeout(resolve, 100));
   delegate("c");
-  await new Promise((resolve) => setTimeout(resolve, 80));
+  await new Promise((resolve) => setTimeout(resolve, 100));
   assert.equal(service.store.state.cards["lin:c"].state, "queued");
+});
+
+test("a state an earlier version wrote, with no runners and no reports, is served", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "code-old-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, "board.json"), JSON.stringify({ version: 1, cards: {}, outbox: [], sent: {}, failures: [], trackers: {} }));
+  const service = createCodeService({ stateDir: dir, installations: [], trackers: new Map(), questions: createGateBroker({ dir: () => join(dir, "gates") }), strings: chatStrings("en").code });
+  const runners = createRunnerApi({ board: service.board, tools: service.tools, pollMs: 0 });
+  const who = { runner: "u1/laptop", person: "ada@example.com" };
+  assert.deepEqual(await runners.handle("poll", { report: { capacity: 1, canRun: true }, ...who }), [200, { claim: null }]);
+  assert.deepEqual(await runners.handle("stop", who), [200, {}]);
 });

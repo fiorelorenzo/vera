@@ -42,6 +42,8 @@ export function createRunnerApi({ board, tools, owner, pollMs = POLL_MS, stepMs 
   };
 
   const OPS = {
+    /** Whether a runner is welcome, asked before one is installed: nothing changes. */
+    check: () => [200, {}],
     /** The next card for this runner, held open until there is one or the wait is over. */
     async poll({ runner, person, report }, signal) {
       const about = reportOf(report);
