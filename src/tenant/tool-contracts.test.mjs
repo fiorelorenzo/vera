@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { contractOf, contractProblems, installationSkillTexts, rememberContracts } from "./tool-contracts.mjs";
+import { contractOf, contractProblems, installationSkillTexts, rememberContracts, reportToolContracts } from "./tool-contracts.mjs";
 
 const schema = (args, required = [], results = null) => ({
   inputSchema: { type: "object", properties: Object.fromEntries(args.map((a) => [a, { type: "string" }])), required },
@@ -26,6 +26,7 @@ test("prose that writes a real argument wrongly next to the tool is named, and t
   const memory = now({ ...SITE, send_file_mcp_mail: schema(["sourceDocUrls", "to"]) });
   assert.deepEqual(problems("- `CallSiteAPI` with a `sourceDocUrls` list, one per page", memory), ["1 CallSiteAPI: it takes `sourceDocUrl`, not `sourceDocUrls`"]);
   assert.deepEqual(problems("- `CallSiteAPI`: method, url, `reason`\n- `send_file` takes `sourceDocUrls`", memory), []);
+  assert.deepEqual(problems("`CallSiteAPI` answers `{ siteId, name }` and a `source_doc_url`; 2CallSiteAPI is no tool", memory), [], "what a tool answers is no argument");
   assert.deepEqual(problems("Put what `CallSiteAPI` found into `send_file`'s `sourceDocUrls`.", memory), []);
 });
 
@@ -73,4 +74,29 @@ test("every skill a voice gets is read with its references: the product's, the t
   const where = installationSkillTexts({ productDir: join(root, "product"), skillsDir: join(root, "skills") }).map((t) => t.where);
   assert.deepEqual(where, ["product skill head/one", "team skill/two", "library skill k1/three", "library skill k1/three/references/more.md"]);
   assert.equal(installationSkillTexts({ productDir: join(root, "product"), skillsDir: null }).length, 1);
+});
+
+test("the report names prompts and shared skills, only counts a person's own, and survives a broken state file and a broken skills directory", () => {
+  const root = mkdtempSync(join(tmpdir(), "contracts-"));
+  const skill = (dir, name) => {
+    mkdirSync(join(root, dir, name), { recursive: true });
+    writeFileSync(join(root, dir, name, "SKILL.md"), `---\nname: ${name}\ndescription: x\nmetadata:\n  voices: [chat]\n---\n\n\`CallSiteAPI { nothing }\`\n`);
+  };
+  skill("product/head", "ours");
+  skill("skills/people/k1/skills", "private-matter");
+  const stateFile = join(root, "tool-contracts.json");
+  writeFileSync(stateFile, '{"tools": {"trunc');
+  const run = (extra = {}) => {
+    const lines = [];
+    reportToolContracts({ tools: tools(SITE), servers: ["site"], prompts: [{ where: "prompt of chat", text: "`CallSiteAPI { method, url, reason }`" }], productDir: join(root, "product"), skillsDir: join(root, "skills"), stateFile, write: true, warn: (l) => lines.push(l), log: (l) => lines.push(l), ...extra });
+    return lines.join("\n");
+  };
+  const said = run();
+  assert.match(said, /product skill head\/ours, line 8: describes CallSiteAPI/);
+  assert.match(said, /2 line\(s\) of people's own library skills/);
+  assert.doesNotMatch(said, /private-matter|k1/);
+  assert.equal(JSON.parse(readFileSync(stateFile, "utf8")).problems.filter((p) => p.where.includes("private-matter")).length, 2);
+  symlinkSync(join(root, "nowhere"), join(root, "skills", "people", "k1", "skills", "dangling"));
+  assert.match(run(), /were not checked against the tools|2 line\(s\)/);
+  assert.doesNotThrow(() => run({ stateFile: join(root, "no", "such", "dir.json") }));
 });

@@ -8,8 +8,9 @@
 //   retired   something this installation saw on the tool before and the server has since dropped (an argument, a field of the declared result, the whole tool), or a result the product itself
 //             changed (`CHANGED_RESULTS`), described next to the tool's name.
 //
-// It reports, and never stops a sync: the texts are people's own, and a wrong line in one is no reason to leave a tenant on yesterday's agents.
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+// It reports, and never stops a sync: a wrong line in a text is no reason to leave a tenant on yesterday's agents. The report names prompts and the product's and team's skills; a person's
+// library is theirs alone and a sync's output is read by whoever may read Settings, so of those it says a number and leaves the list in a file only the host's operator reads.
+import { existsSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readSkillScopes } from "./skills-scope.mjs";
 
@@ -31,7 +32,7 @@ const properties = (schema) => (schema && typeof schema === "object" && schema.p
  */
 export function contractOf(tool) {
   const input = tool.inputSchema ?? {};
-  const open = Boolean(input.additionalProperties) || Boolean(input.anyOf || input.oneOf || input.allOf);
+  const open = Boolean(input.additionalProperties) || Boolean(input.anyOf || input.oneOf || input.allOf) || (properties(input).length === 0 && input.additionalProperties !== false);
   return { args: properties(input).sort(), required: Array.isArray(input.required) ? [...input.required].sort() : [], results: properties(tool.outputSchema).sort(), open };
 }
 
@@ -77,7 +78,8 @@ function paragraphs(text) {
 
 const escaped = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const word = (name) => new RegExp(`(?<![A-Za-z0-9_])${escaped(name)}(?![A-Za-z0-9_])`);
-const near = (name) => name.toLowerCase().replace(/_/g, "").replace(/s$/, "");
+// One is the other's plural. A difference of case or underscores alone is left alone: `messageId` beside a tool that takes `message_id` is usually a field of its answer.
+const near = (a, b) => a === `${b}s` || b === `${a}s`;
 
 /** The top-level names of an argument list written after a tool's name, and whether the list is written in full (no ellipsis, no optional mark). Null when it is not a list of names. */
 export function writtenArguments(list) {
@@ -115,9 +117,9 @@ export function writtenArguments(list) {
   return names.length ? { names, full } : null;
 }
 
-/** The balanced `{...}` or `(...)` that follows position `at`, without its brackets; null when what follows is not one. */
+/** The balanced `{...}` or `(...)` that follows position `at` in the same code span, without its brackets; null when there is none (after a closing backtick it is what the tool answers). */
 function listAfter(text, at) {
-  const lead = /^(?:`?\s?)([{(])/.exec(text.slice(at));
+  const lead = /^\s?([{(])/.exec(text.slice(at));
   if (!lead) return null;
   const start = at + lead[0].length;
   let depth = 1;
@@ -157,6 +159,8 @@ export function contractProblems({ where, text }, memory) {
     // An argument of any tool this paragraph names is that tool's, not a mistake about another one.
     const spoken = new Set(named.flatMap(({ same }) => same.flatMap((t) => (t.gone ? [] : [...t.args, ...t.results]))));
     for (const { name, same } of named) {
+      const at = word(name).exec(p.text);
+      if (!at) continue; // part of a longer word (`2find_files`)
       const live = same.filter((t) => !t.gone);
       if (live.length === 0) {
         say(name, "the tool is gone from its server");
@@ -164,7 +168,6 @@ export function contractProblems({ where, text }, memory) {
       }
       // The same name on two servers (two mailboxes, two browsers) is described rightly when any of them is what the text says.
       const every = (test) => live.every(test);
-      const at = word(name).exec(p.text);
       const list = listAfter(p.text, at.index + name.length);
       const written = list ? writtenArguments(list.body) : null;
       // `tool (a remark)` is prose: a parenthesis counts as a call only when it assigns something.
@@ -178,8 +181,8 @@ export function contractProblems({ where, text }, memory) {
         if (every((t) => t.lostArgs?.includes(id))) say(name, `it no longer takes \`${id}\``);
         else if (every((t) => t.lostResults?.includes(id))) say(name, `its result no longer has \`${id}\``);
         else {
-          const meant = live.map((t) => t.args.find((arg) => near(arg) === near(id))).find(Boolean);
-          if (meant && every((t) => !t.open && t.args.some((arg) => near(arg) === near(id)))) say(name, `it takes \`${meant}\`, not \`${id}\``);
+          const meant = live.map((t) => t.args.find((arg) => near(arg, id))).find(Boolean);
+          if (meant && every((t) => !t.open && t.args.some((arg) => near(arg, id)))) say(name, `it takes \`${meant}\`, not \`${id}\``);
         }
       }
       for (const change of CHANGED_RESULTS) {
@@ -214,5 +217,39 @@ export function installationSkillTexts({ productDir, skillsDir }) {
   const product = ["shared", "head"].flatMap((tree) => skillTexts(join(productDir, tree), `product skill ${tree}`));
   if (!skillsDir) return product;
   const people = join(skillsDir, "people");
-  return [...product, ...skillTexts(join(skillsDir, "team"), "team skill"), ...directories(people).flatMap((key) => voiceSkillTexts(join(people, key, "skills"), `library skill ${key}`))];
+  return [...product, ...skillTexts(join(skillsDir, "team"), "team skill"), ...directories(people).flatMap((key) => voiceSkillTexts(join(people, key, "skills"), `library skill ${key}`).map((t) => ({ ...t, person: key })))];
+}
+
+const readJson = (file) => {
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    return {}; // none yet, or a broken one: what tools had before is forgotten, and the current schemas are compared all the same
+  }
+};
+const replaceFile = (file, value) => {
+  writeFileSync(`${file}.new`, `${JSON.stringify(value)}\n`, { mode: 0o600 });
+  renameSync(`${file}.new`, file);
+};
+
+/**
+ * The whole check of a sync, which reads the texts, says what it found through `warn` and `log`, and with `write` keeps the contracts for the next one. It never throws.
+ * @param {{ tools: Record<string, { server: string, contract: object }>, servers: string[], prompts: { where: string, text: string }[], productDir: string, skillsDir: string|null, stateFile: string, write: boolean, warn?: (line: string) => void, log?: (line: string) => void }} options
+ */
+export function reportToolContracts({ tools, servers, prompts, productDir, skillsDir, stateFile, write, warn = console.warn, log = console.log }) {
+  try {
+    const contracts = rememberContracts(readJson(stateFile), tools, new Set(Object.values(tools).map((t) => t.server)), new Set(servers));
+    const skills = installationSkillTexts({ productDir, skillsDir });
+    // One surface section is in every voice's prompt, so the same problem is said once, for the first voice that has it.
+    const said = new Set();
+    const inPrompts = prompts.flatMap((source) => contractProblems(source, contracts)).filter((p) => !said.has(`${p.tool} ${p.problem}`) && said.add(`${p.tool} ${p.problem}`));
+    const shared = [...inPrompts, ...skills.filter((s) => !s.person).flatMap((source) => contractProblems(source, contracts))];
+    const personal = skills.filter((s) => s.person).flatMap((source) => contractProblems(source, contracts));
+    for (const p of shared) warn(`warning: ${p.where}, line ${p.line}: describes ${p.tool} as it no longer is: ${p.problem}`);
+    if (write) replaceFile(stateFile, { ...contracts, problems: [...shared, ...personal] });
+    if (personal.length) warn(`warning: ${personal.length} line(s) of people's own library skills describe a tool as it no longer is${write ? `, listed under "problems" in ${stateFile}` : ""}`);
+    log(`tool contracts: ${prompts.length} prompts and ${skills.length} skill files checked against ${Object.keys(tools).length} tools, ${shared.length + personal.length} to correct`);
+  } catch (err) {
+    warn(`warning: the skills and prompts were not checked against the tools: ${err.message}`);
+  }
 }

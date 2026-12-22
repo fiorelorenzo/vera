@@ -436,7 +436,9 @@ voice (`src/tenant/tool-contracts.mjs`). It names the file, the line and what is
 - a result this product changed. No schema says that, so **the change that alters what a tool answers adds a line to `CHANGED_RESULTS`** in
   that file, with the words an old text uses for it.
 
-It only warns: a wrong line in someone's skill is no reason to keep an installation on its last agents. A dry run (`sync` without
+It only warns: a wrong line in someone's skill is no reason to keep an installation on its last agents. Of a
+person's own library it says only how many lines, because a sync's output is read by whoever may read Settings; the list is under `problems` in
+`tool-contracts.json`, for the host's operator. A dry run (`sync` without
 `--write`) prints the same list.
 
 ### One lint

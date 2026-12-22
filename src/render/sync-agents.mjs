@@ -52,7 +52,7 @@ import { ALL_TOOLS_PIN, isOpenEnded, isOthersConnector, isPinnedPersonal } from 
 import { BROWSER_UA, headSession, headSessionFile } from "../tenant/head-session.mjs";
 import { toolsOf as listTools } from "../tenant/head-tools.mjs";
 import { liveServers } from "../tenant/assignment-tools.mjs";
-import { contractProblems, installationSkillTexts, rememberContracts } from "../tenant/tool-contracts.mjs";
+import { reportToolContracts } from "../tenant/tool-contracts.mjs";
 
 // The tenant this run syncs: `VERA_TENANT_DIR` (what `veractl sync` sets), else
 // `VERA_TENANT` under the tenants root. A second tenant is a second directory there, not a
@@ -85,8 +85,6 @@ const COMPOSE_ARGS = ["compose", "-f", join(dirname(fileURLToPath(import.meta.ur
 // Lives next to the config, in the state dir, never in a repo.
 const AGENTS_STATE = process.env.VERA_AGENTS_STATE ?? join(dirname(CONFIG), "agents.json");
 const rememberedAgents = existsSync(AGENTS_STATE) ? JSON.parse(readFileSync(AGENTS_STATE, "utf8")) : {};
-// What each tool took and answered at the last sync, so a text that still describes something a server has dropped is named (`tool-contracts.mjs`).
-const CONTRACTS_STATE = join(dirname(CONFIG), "tool-contracts.json");
 const CREDS = librechatLoginFile(tenant.id);
 
 const MAX_CONTEXT = Number(process.env.VERA_MAX_CONTEXT ?? tenant.models.defaults.maxContextTokens);
@@ -510,32 +508,15 @@ for (const voice of ORDERED_VOICES) {
 }
 
 // The skills and prompts that describe a tool as it no longer is, named and nothing else: the sync goes on (`tool-contracts.mjs`).
-{
-  const contracts = rememberContracts(
-    existsSync(CONTRACTS_STATE) ? JSON.parse(readFileSync(CONTRACTS_STATE, "utf8")) : {},
-    COSTS,
-    new Set(Object.values(COSTS).map((t) => t.server)),
-    new Set(tenant.servers.map((s) => s.name)),
-  );
-  const skills = installationSkillTexts({
-    productDir: join(dirname(fileURLToPath(import.meta.url)), "..", "..", "skills"),
-    skillsDir: tenant.features.skills ? skillsDirFor(tenant, skillsHomeFor()) : null,
-  });
-  // One surface section is in every voice's prompt, so the same problem is said once, for the first voice that has it.
-  const said = new Set();
-  let count = 0;
-  for (const source of [...promptTexts, ...skills]) {
-    for (const p of contractProblems(source, contracts)) {
-      const id = source.where.startsWith("prompt of ") ? `${p.tool} ${p.problem}` : null;
-      if (id && said.has(id)) continue;
-      if (id) said.add(id);
-      count++;
-      console.warn(`warning: ${p.where}, line ${p.line}: describes ${p.tool} as it no longer is: ${p.problem}`);
-    }
-  }
-  console.log(`tool contracts: ${promptTexts.length} prompts and ${skills.length} skill files checked against ${Object.keys(COSTS).length} tools, ${count} to correct`);
-  if (WRITE) writeFileSync(CONTRACTS_STATE, `${JSON.stringify(contracts)}\n`);
-}
+reportToolContracts({
+  tools: COSTS,
+  servers: tenant.servers.map((s) => s.name),
+  prompts: promptTexts,
+  productDir: join(dirname(fileURLToPath(import.meta.url)), "..", "..", "skills"),
+  skillsDir: tenant.features.skills ? skillsDirFor(tenant, skillsHomeFor()) : null,
+  stateFile: join(dirname(CONFIG), "tool-contracts.json"),
+  write: WRITE,
+});
 
 if (RECORD) {
   writeFileSync(MEASUREMENTS_PATH, `${JSON.stringify(measuredNow, null, 2)}\n`);
