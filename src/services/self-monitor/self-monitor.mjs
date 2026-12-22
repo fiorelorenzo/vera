@@ -11,6 +11,9 @@
 // never told about (it healed before the second failure was pushed) is not announced as a recovery. A push that did not reach anyone's devices is not remembered as sent
 // and is tried again on the next pass. Several checks that change in one pass are one push, not one each.
 //
+// And the rules of the connectors (`shared/tool-watch.mjs`): a connector whose maker renamed or added tools is told once, until somebody looks. It lists the
+// ones it can reach by itself as often as it calls them; the others are compared at a sync, and both write the same file.
+//
 // The push is the one the budget guard uses (`pushToEveryDevice`, `src/services/notify/librechat-say.mjs`): to every device of the owner, a path of the head that opens the
 // Features area of Settings, where the last result is shown. It never goes through the chat: the head is one of the things that may be down.
 //
@@ -20,7 +23,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { dirname, join } from "node:path";
 import { chatStrings } from "../../render/chat-strings.mjs";
 import { clientsDir as installClientsDir, installEnvFile } from "../../tenant/install.mjs";
-import { healthPath } from "../../shared/push-path.mjs";
+import { connectorsPath, healthPath } from "../../shared/push-path.mjs";
 import { healthTag } from "../../shared/push-tags.mjs";
 import { ownerUserIdOf } from "../../tenant/scope.mjs";
 import { defaultPs, guardedPs, judgeComposeServices, checkIngress } from "../../install/doctor-compose.mjs";
@@ -31,6 +34,10 @@ import { CliError } from "../../cli/lib/errors.mjs";
 import { composeFileFor, checkServer, checkTunnel } from "../../cli/lib/doctor.mjs";
 import { defaultOutDir } from "../../cli/lib/render.mjs";
 import { resolveTenant } from "../../cli/lib/tenant-resolve.mjs";
+import { listTools } from "../../cli/lib/mcp-probe.mjs";
+import { serverProbeHeaders } from "../../cli/lib/probe-headers.mjs";
+import { liveServers } from "../../tenant/assignment-tools.mjs";
+import { isListable, needsLooking, readWatch, summaryOf, updateWatch } from "../../shared/tool-watch.mjs";
 
 /** A check is broken after this many failed passes in a row. */
 export const FAIL_AFTER = 2;
@@ -68,12 +75,13 @@ export function step(state, results, { now, ran, failAfter = FAIL_AFTER, recover
     seen.add(result.name);
     const entry = checks[result.name] ?? { group: result.group, status: "ok", last: "pass", reason: null, fails: 0, passes: 0, since: now, told: false, owes: null };
     entry.group = result.group;
+    if (result.detail !== undefined) entry.detail = result.detail;
     if (result.status === "fail") {
       entry.last = "fail";
       entry.reason = result.reason ?? "failed";
       entry.fails += 1;
       entry.passes = 0;
-      if (entry.status === "ok" && entry.fails >= failAfter) {
+      if (entry.status === "ok" && entry.fails >= (result.failAfter ?? failAfter)) {
         entry.status = "broken";
         entry.since = now;
         entry.told = false;
@@ -87,7 +95,8 @@ export function step(state, results, { now, ran, failAfter = FAIL_AFTER, recover
         entry.status = "ok";
         entry.since = now;
         // Told it broke: tell it is back. Never told: it healed before anyone heard, so there is nothing to take back.
-        entry.owes = entry.told ? "up" : null;
+        // A connector somebody has looked at is no news to them.
+        entry.owes = entry.told && result.group !== "tools" ? "up" : null;
       }
       // A part that is still broken keeps the sentence it broke with until it has passed twice: the panel says why while it is not trusted yet.
       if (entry.status === "ok") entry.reason = null;
@@ -102,7 +111,7 @@ export function step(state, results, { now, ran, failAfter = FAIL_AFTER, recover
 export function owed(state) {
   return Object.entries(state.checks)
     .filter(([, entry]) => entry.owes)
-    .map(([name, entry]) => ({ name, kind: entry.owes, reason: entry.reason, since: entry.since }));
+    .map(([name, entry]) => ({ name, kind: entry.owes, reason: entry.reason, since: entry.since, ...(entry.detail === undefined ? {} : { detail: entry.detail }) }));
 }
 
 /** Marks what was told: a break is remembered as told (so its recovery is owed), a recovery clears the check's record of having told. */
@@ -125,9 +134,15 @@ export function settle(state, covers) {
  * @returns {{ payload: { from: string, text: string, path: string, tag: string }, covers: { name: string, kind: string }[] }[]}
  */
 export function messagesFor(events, { words, persona, now }) {
-  const out = [];
+  // A connector whose tools changed is a message of its own, which opens the Connectors area.
+  const out = events
+    .filter((event) => event.detail !== undefined && event.kind === "down")
+    .map(({ name, kind, detail }) => ({
+      payload: { from: words.title(persona), text: words.tools(detail.connector, String(detail.summary).replace(/[.\s]+$/, "")), path: connectorsPath(), tag: healthTag(name) },
+      covers: [{ name, kind }],
+    }));
   for (const kind of ["down", "up"]) {
-    const list = events.filter((event) => event.kind === kind);
+    const list = events.filter((event) => event.kind === kind && event.detail === undefined);
     if (list.length === 0) continue;
     let text;
     if (list.length === 1) {
@@ -175,7 +190,7 @@ const DOCKER = "docker";
  *
  * @returns {Promise<{ results: object[], ran: string[], serversRan: boolean }>}
  */
-export async function collectChecks({ tenant, where, ps, ingress, server, serversDue, lazy = async () => undefined, code = () => checkCode(tenant) }) {
+export async function collectChecks({ tenant, where, ps, ingress, server, serversDue, lazy = async () => undefined, code = () => checkCode(tenant), tools = async () => [] }) {
   const results = [];
   const ran = ["ingress"];
   const seen = await ps();
@@ -199,7 +214,35 @@ export async function collectChecks({ tenant, where, ps, ingress, server, server
     ran.push("servers");
     for (const entry of probedServers(tenant)) results.push({ ...(await server(entry)), name: entry.name, group: "servers" });
   }
+  // Read every pass, so what a sync found is told within a minute; the tools themselves are listed when the connectors are called.
+  ran.push("tools");
+  for (const row of await tools(serversDue)) results.push({ ...row, group: "tools" });
   return { results, ran, serversRan: serversDue };
+}
+
+/**
+ * One check per connector the watch has seen: broken while there is something nobody has looked at. When `due`, the connectors that can be listed
+ * from here are listed and compared first; one that does not answer is judged on what was last seen of it.
+ *
+ * @param {{ tenant: object, stateDir: string, clientsDir: string, due: boolean, list?: typeof listTools }} args
+ */
+export async function watchRows({ tenant, stateDir, clientsDir, due, list = listTools }) {
+  const listed = {};
+  if (due) {
+    await Promise.all(liveServers(tenant).filter(isListable).map(async (server) => {
+      const prepared = serverProbeHeaders({ server, tenant, clientsDir });
+      if (prepared.error) return;
+      const answer = await list({ url: server.transport.url, headers: prepared.headers });
+      if (answer.ok) listed[server.name] = answer.tools.map((tool) => ({ name: tool.name, readOnly: tool.annotations?.readOnlyHint === true }));
+    }));
+  }
+  const { servers } = due ? updateWatch({ stateDir, tenant, listed }) : readWatch(stateDir);
+  return Object.entries(servers).map(([name, entry]) => {
+    const row = { name: `${name} tools`, failAfter: 1 };
+    if (!needsLooking(entry)) return { ...row, status: "pass" };
+    const summary = summaryOf(entry);
+    return { ...row, status: "fail", reason: summary, detail: { connector: name, summary } };
+  });
 }
 
 /**
@@ -228,7 +271,9 @@ export async function runSelfMonitor({ repoRoot, tenant: tenantId, compose: comp
 
   let state = readState(dir);
   const serversDue = state.serversAt === null || at.getTime() - Date.parse(state.serversAt) >= SERVERS_EVERY_MS;
-  const { results, ran, serversRan } = await collectChecks({ tenant, where, ps, ingress, server, serversDue, lazy, code: deps.code });
+  // The watch's file is beside the check's own folder, in the state directory.
+  const tools = deps.tools ?? ((due) => watchRows({ tenant, stateDir: dirname(dir), clientsDir, due }));
+  const { results, ran, serversRan } = await collectChecks({ tenant, where, ps, ingress, server, serversDue, lazy, code: deps.code, tools });
   state = step(state, results, { now, ran });
   if (serversRan) state = { ...state, serversAt: now };
 

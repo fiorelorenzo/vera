@@ -1495,6 +1495,11 @@ export type TToolApprovalReadCall = z.infer<typeof toolApprovalReadCallSchema>;
 export const toolApprovalPolicySchema = z
   .object({
     enabled: z.boolean().optional(),
+    /**
+     * A file, on the head's own disk, of the connector tools nobody has looked at: each of them asks.
+     * Written by the installation, read per call (`packages/api/src/agents/hitl/watch.ts`).
+     */
+    watch: z.string().max(4096).optional(),
     mode: toolApprovalModeSchema.optional(),
     /** Enable after all replicas support agent-scoped approval modes and grants. */
     agentModes: z.boolean().optional(),

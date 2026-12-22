@@ -26,6 +26,7 @@ import {
 import { ConnectWizard } from '~/components/TenantSettings/connectors/ConnectWizard';
 import { CustomWizard } from '~/components/TenantSettings/connectors/CustomWizard';
 import { ConnectorRow } from '~/components/TenantSettings/connectors/ConnectorRow';
+import { ChangedTools } from '~/components/TenantSettings/connectors/ChangedTools';
 import { LinkAccountDialog } from '~/components/TenantSettings/linked/LinkAccountDialog';
 import { RemoveAccountDialog } from '~/components/TenantSettings/linked/RemoveAccountDialog';
 import { useLinkedAccounts } from '~/components/TenantSettings/useLinkedAccounts';
@@ -298,6 +299,18 @@ function ConnectionsBody({ state, lang, onJob }: BodyProps) {
             icon={Plug}
             title={localize('com_connections_nothing_title')}
             description={localize('com_connections_nothing')}
+          />
+        ) : null}
+
+        {tab === 'connectors' ? (
+          // Their own connectors, so theirs to look at.
+          <ChangedTools
+            changes={state.toolWatch ?? {}}
+            canDismiss
+            titleOf={(name) => {
+              const server = servers.find((each) => String(each.name) === name);
+              return server ? serverTitle(server, lang) : name;
+            }}
           />
         ) : null}
 

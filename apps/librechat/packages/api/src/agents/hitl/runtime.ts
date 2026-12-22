@@ -12,6 +12,7 @@ import type { ToolHolder } from './unknownTool';
 import { createRunToolCatalog, createUnknownToolHook } from './unknownTool';
 import { buildToolApprovalHooks } from './hooks';
 import { createAskCallsHook, createReadCallsHook } from './readCalls';
+import { createToolWatchHook } from './watch';
 import { EDIT_FILE_TOOL_NAME } from '../tools';
 import { normalizeEditArgs } from '../edits';
 
@@ -139,6 +140,11 @@ export function buildHITLRunWiring(
     registry.register('PreToolUse', {
       hooks: [createAskCallsHook(() => activePolicy, guardedTools)],
     });
+  }
+
+  // A tool of a watched connector that nobody has looked at asks (`watch.ts`).
+  if (policy.watch) {
+    registry.register('PreToolUse', { hooks: [createToolWatchHook(() => activePolicy)] });
   }
 
   const toolCatalog = toolHolders != null ? createRunToolCatalog(toolHolders) : undefined;
