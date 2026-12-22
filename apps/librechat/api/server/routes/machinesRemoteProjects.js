@@ -11,8 +11,6 @@ const mongoose = require('mongoose');
 const { logger, isSharedChatProject } = require('@librechat/data-schemas');
 const { identityHeaders } = require('~/server/services/tenantIdentity');
 const machines = require('~/server/services/machines');
-const { projectsService } = require('~/server/services/projectPages');
-const db = require('~/models');
 
 const PROJECT_ID = /^[0-9a-f]{24}$/;
 const MAX_NAME = 100;
@@ -41,6 +39,8 @@ function createMachineProjects(authenticate) {
       res.status(403).json({ code: 'SECTION_NOT_GRANTED', section: hidden });
       return null;
     }
+    /** Loaded at the first call, as the relay loads its other services: it pulls in the head's agent layer. */
+    const { projectsService } = require('~/server/services/projectPages');
     const service = projectsService();
     if (!service) {
       res.status(404).json({ code: 'PROJECTS_NOT_CONFIGURED' });
@@ -83,6 +83,7 @@ function createMachineProjects(authenticate) {
 
   /** The person's own project of exactly that name, or a new one with these instructions: an existing one's are never touched. */
   async function projectNamed(userId, name, instructions) {
+    const db = require('~/models');
     const { projects } = await db.listChatProjects(userId, { search: name, limit: 100 });
     const own = projects.find((project) => !project.access && project.name === name);
     if (own) {
@@ -136,6 +137,7 @@ function createMachineProjects(authenticate) {
     handled(async (req, res) => {
       const { opened } = req;
       const { id } = req.params;
+      const db = require('~/models');
       const { path, base } = req.query;
       const project = PROJECT_ID.test(id) ? await db.getChatProject(opened.userId, id) : null;
       if (!project || project.access || typeof path !== 'string') {
