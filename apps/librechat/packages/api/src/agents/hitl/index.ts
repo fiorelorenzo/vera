@@ -21,3 +21,5 @@ export * from './context';
 export * from './card';
 export * from './approvalSummary';
 export * from './unsaved';
+export * from './toolWords';
+export * from './watch';

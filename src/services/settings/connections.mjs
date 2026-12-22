@@ -1,7 +1,7 @@
 // The Connections page's half of the Settings service. What a signed-in person sees of the connectors and browsers that are theirs,
 // and the one change they make to them, without holding `settings.read` or `settings.write`.
 //
-//   GET  /v1/connections          their own connectors, the installation's connectors they sign in to with their own account, their own browsers, and
+//   GET  /v1/connections          their own connectors (and what changed on them, `toolWatch`), the installation's connectors they sign in to with their own account, their own browsers, and
 //                                 the part of the configuration the wizards need to address them (index-aligned with the real one, see `viewOf`)
 //   POST /v1/connections/changes  add, edit or remove their own connectors and choose the voices that use each (`planOps`): the service stamps the owner and
 //                                 mounts or unmounts the connector on the voices the person may use; the change goes through the same pipeline as any other
@@ -126,7 +126,7 @@ export function planOps(cur, request, email) {
  *   history: () => Promise<Array<{ personal?: boolean, author?: { email?: string } }>>,
  * }} options
  */
-export function createConnections({ current, can, change, undo, head, credentials, connectorChecks, jobs, browsers, record, audit, history }) {
+export function createConnections({ current, can, change, undo, head, toolWatch = () => ({}), credentials, connectorChecks, jobs, browsers, record, audit, history }) {
   const notLoading = () => refuse("the current configuration does not load, so nobody can be checked against it; the operator can undo the last change with `veractl config undo`", "broken", 409);
 
   /**
@@ -156,6 +156,8 @@ export function createConnections({ current, can, change, undo, head, credential
       },
       credentials: credentials.list(cur.tenant, cur.config).filter((row) => refs.has(row.ref)).map((row) => ({ ...row, usedBy: row.usedBy.filter((use) => mine.includes(use.replace(/^server /, ""))) })),
       connectorChecks: connectorChecks.read(mine),
+      // What changed on their own connectors since they last looked (`shared/tool-watch.mjs`).
+      toolWatch: toolWatch(mine),
       jobs: [],
       capabilities: Object.values(CAPABILITY).filter((capability) => can(cur.tenant, email, capability)),
       ownServices: [],

@@ -82,6 +82,7 @@ test("holdsTool: a tool is held while any voice that mounts the connector holds 
   assert.equal(holdsTool(linear, "list_issues"), true);
   assert.equal(holdsTool(linear, "delete_issue"), false, "both voices deny it");
   assert.equal(holdsTool(linear, "create_issue"), true, "the chat voice does not deny it");
+  assert.equal(holdsTool(linear, "DeleteIssue"), false, "a denied tool stays denied when its maker writes the name another way");
   const keeping = { name: "mail", voices: [{ deny: ["a"], keep: ["a_mcp_mail"] }] };
   assert.equal(holdsTool(keeping, "a"), true, "the allowlist names tool keys");
   assert.equal(holdsTool(keeping, "b"), false);

@@ -6,6 +6,7 @@ import type {
   TToolApprovalReadCall,
   TToolApprovalReadCallCondition,
 } from 'librechat-data-provider';
+import { matchesToolWords } from './toolWords';
 
 /** Longest argument value a rule reads: a longer one is not a call anybody listed as a read. */
 const MAX_VALUE_LENGTH = 4096;
@@ -163,7 +164,9 @@ export function askCallRules(
   toolName: string,
 ): TToolApprovalReadCall[] {
   return Array.isArray(policy?.askCalls)
-    ? policy.askCalls.filter((rule) => rule.tool === toolName)
+    ? policy.askCalls.filter(
+        (rule) => rule.tool === toolName || matchesToolWords(rule.tool, toolName),
+      )
     : [];
 }
 

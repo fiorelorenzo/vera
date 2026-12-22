@@ -24,6 +24,7 @@ const {
   isReadCall,
   mapToolApprovalPolicy,
   readCallRules,
+  toolWatchAsks,
   withCallRuleAllows,
   normalizeServerName,
   prepareMCPAuthorizationMutation,
@@ -61,23 +62,26 @@ const REASONS = Object.freeze({
  * What `endpoints.agents.toolApproval` does with a tool of this server, asked of the SDK's own policy hook with the name the
  * agent sees. Without an enabled policy nothing is known to run freely, so nothing does. A tool the policy lists in `readCalls` is free only
  * for a call whose `args` are one of its reads, so it asks when asked about without arguments; a tool it lists in `askCalls` is free
- * unless `args` match one of its rules, and asks when asked about without arguments, which no rule can be evaluated on.
+ * unless `args` match one of its rules, and asks when asked about without arguments, which no rule can be evaluated on. A rule that
+ * asks or refuses also covers a renamed tool, and a tool nobody has looked at since its connector changed asks, as in a chat.
  * @returns {(tool: string, args?: unknown) => Promise<'allow' | 'ask' | 'deny'>}
  */
 function approvalOf(policy, server) {
-  const config = isHITLEnabled(policy)
-    ? (mapToolApprovalPolicy(withCallRuleAllows(policy)) ?? {})
-    : null;
-  if (config == null) {
+  if (!isHITLEnabled(policy)) {
     return async () => 'ask';
   }
-  const hook = createToolPolicyHook(config);
+  const ruled = withCallRuleAllows(policy);
   const suffix = `${Constants.mcp_delimiter}${normalizeServerName(server)}`;
   return async (tool, args) => {
     const toolName = `${tool}${suffix}`;
+    /** Mapped per name: an entry that matches by the words of the name is one the SDK cannot see by itself. */
+    const hook = createToolPolicyHook(mapToolApprovalPolicy(ruled, toolName) ?? {});
     const { decision } = await hook({ toolName });
     if (decision !== 'allow') {
       return decision;
+    }
+    if (toolWatchAsks(policy, toolName)) {
+      return 'ask';
     }
     const reads = readCallRules(policy, toolName);
     const asks = askCallRules(policy, toolName);

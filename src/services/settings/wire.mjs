@@ -36,7 +36,7 @@ export async function wireSettings({ tenant, tenantDir, can, env = process.env, 
   const audit = openAudit({ file: join(state, "audit.jsonl"), keyFile: env.VERA_AUDIT_KEY_FILE || join(configHome(env), "audit", `${tenant.id}.key`) });
   const runner = executor ?? executorFor({ tenantId: tenant.id, env });
   const jobs = createJobs({ dir: join(state, "jobs"), executor: runner, rebuild: tenant.settings.rebuild });
-  const settings = createSettings({ tenantId: tenant.id, tenantDir, store, audit, jobs, executor: runner, scratchDir: state, can, env, resolveHost, browserProfilesFor, connectorCatalog: catalog, challengeCounts: () => challengeCounts(defaultChallengeFile()) });
+  const settings = createSettings({ tenantId: tenant.id, tenantDir, store, audit, jobs, executor: runner, scratchDir: state, stateDir: stateRoot, can, env, resolveHost, browserProfilesFor, connectorCatalog: catalog, challengeCounts: () => challengeCounts(defaultChallengeFile()) });
   // The accounts a person signs in to (the subscription proxy's): the tenant file is read fresh, like the settings core does.
   const accounts = createAccounts({
     audit,
