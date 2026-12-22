@@ -3,6 +3,7 @@
 // repeated: a restart half way finishes the delivery and merges, tags or dispatches nothing twice.
 import { endCard } from "./board.mjs";
 import { add } from "./outbox.mjs";
+import { TrackerError } from "./tracker.mjs";
 
 const STEPS = ["merge", "preview", "production"];
 const RETRY_MS = 60_000;
@@ -13,7 +14,7 @@ const LOOK_MS = 60_000;
  * A refusal GitHub will repeat, as opposed to an outage, a spent limit, a token somebody can renew (401) or a base branch that moved between
  * the check and the merge (two merges close together, which this service can cause itself).
  */
-const isFinal = (error) => error.status >= 400 && error.status < 500 && error.status !== 401 && error.status !== 429 && !/rate limit|base branch was modified/i.test(error.message);
+const isFinal = (error) => error.kind === "permanent" || (error.status >= 400 && error.status < 500 && error.status !== 401 && error.status !== 429 && !/rate limit|base branch was modified/i.test(error.message));
 
 /**
  * @param {object} deps
@@ -52,7 +53,11 @@ export function createDelivery({ store, board, projects, github, gate, questions
       say,
     );
   const stop = (key, say) => record(key, (_delivery, card) => endCard(card, now()), say);
-  const cancelled = async (card) => (await tracker(card.installation).readCard(card.id)).canceled;
+  const cancelled = async (card) => {
+    const of = tracker(card.installation);
+    if (!of) throw new TrackerError("permanent", `the tracker installation ${card.installation} is no longer configured`);
+    return (await of.readCard(card.id)).canceled;
+  };
   /** Ends a delivery whose card was cancelled before its merge, and takes its question off the phone. */
   async function abandon(key, delivery) {
     if (delivery.question) await questions.resolve({ gateId: delivery.question, resolution: strings.no }).catch(() => {});
@@ -141,7 +146,11 @@ export function createDelivery({ store, board, projects, github, gate, questions
       next(key, step, { about: step, body });
     } catch (error) {
       log({ level: "warn", msg: "delivery step failed", card: key, step, error: error.message });
-      if (isFinal(error)) stop(key, { about: step, body: strings.failed[step](error.message) });
+      if (isFinal(error)) {
+        const { question } = store.state.cards[key].delivery;
+        if (question) await questions.resolve({ gateId: question, resolution: strings.no }).catch(() => {});
+        stop(key, { about: step, body: strings.failed[step](error.message) });
+      }
       else record(key, (stored) => (stored.notBefore = now() + RETRY_MS));
     }
   }

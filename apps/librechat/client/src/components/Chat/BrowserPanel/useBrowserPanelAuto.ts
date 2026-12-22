@@ -11,11 +11,14 @@
  *     choice: the person's own persisted open or closed stays what they last chose.
  *   - A person who closes the panel while a turn runs is obeyed until the next turn: nothing reopens it, an approval waits
  *     in the chat and the header's browser button turns amber instead.
+ *   - It never takes the slot from a subagent's thread: the header's button says the browser is in use.
  *   - On a phone nothing rises by itself: a strip above the composer says a browser is in use, and a tap opens the sheet.
  */
 import { useContext, useEffect, useRef } from 'react';
 import { Constants } from 'librechat-data-provider';
 import { useRecoilState, useRecoilValue, useSetRecoilState } from 'recoil';
+import { useAtomValue } from 'jotai';
+import { activeSubagentPanel } from '@librechat/chat/react';
 import { useActivity } from '~/hooks/Activity';
 import { useOptionalRightPanel } from '~/components/RightPanel/RightPanelContext';
 import store from '~/store';
@@ -35,6 +38,8 @@ export default function useBrowserPanelAuto(): void {
   const [strip, setStrip] = useRecoilState(store.browserStrip);
 
   const available = live != null;
+  /** A subagent's thread the person is reading holds the slot: the header's browser button says what the browser is doing. */
+  const reading = useAtomValue(activeSubagentPanel)?.host === 'conversation';
   const open = panel === 'browser';
   /** The turn the person closed the panel in, while it ran; nothing opens it again until the next turn. */
   const held = useRef<number | null>(null);
@@ -96,8 +101,8 @@ export default function useBrowserPanelAuto(): void {
     if (!available) {
       return;
     }
-    // The person closed it during this turn: the browser button says so instead.
-    if (held.current === state.turn) {
+    // The person closed it during this turn, or is reading a subagent: the browser button says so instead.
+    if (held.current === state.turn || (reading && mode !== 'sheet')) {
       return;
     }
     if (mode === 'sheet') {
