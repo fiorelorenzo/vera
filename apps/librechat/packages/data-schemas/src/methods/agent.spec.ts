@@ -29,6 +29,7 @@ import type {
 } from '..';
 import {
   createAgentMethods,
+  MAX_AGENT_VERSIONS,
   AGENT_OWNER_CONTACT_RESOLVED_FIELD,
   EDGE_CLEANUP_BATCH,
   EDGE_CLEANUP_MAX_SWEEPS,
@@ -2742,6 +2743,32 @@ describe('Agent Methods', () => {
 
       expect(updatedAgent!.versions![1]._id).toBeUndefined();
       expect((updatedAgent!.versions![1] as VersionEntry).__v).toBeUndefined();
+    });
+
+    test('keeps the newest versions only, and trims a history written before the limit', async () => {
+      const { agentId } = await (async () => {
+        const id = `agent_${uuidv4()}`;
+        await createBasicAgent({ id, name: 'v0' });
+        return { agentId: id };
+      })();
+      const stored = await mongoose.models.Agent.findOne({ id: agentId }).lean<IAgent>();
+      const old = Array.from({ length: 40 }, (_, i) => ({
+        ...stored!.versions![0],
+        name: `old ${i}`,
+      }));
+      await mongoose.models.Agent.collection.updateOne(
+        { id: agentId },
+        { $set: { versions: old } },
+      );
+
+      const updated = await updateAgent({ id: agentId }, { name: 'v1' });
+      expect(updated!.versions).toHaveLength(MAX_AGENT_VERSIONS);
+      expect(updated!.versions!.at(-1)!.name).toBe('v1');
+      expect(updated!.versions![0].name).toBe(`old ${40 - MAX_AGENT_VERSIONS + 1}`);
+
+      const again = await updateAgent({ id: agentId }, { name: 'v2' });
+      expect(again!.versions).toHaveLength(MAX_AGENT_VERSIONS);
+      expect(again!.versions!.slice(-2).map((v) => v.name)).toEqual(['v1', 'v2']);
     });
 
     test('should not recursively include previous versions', async () => {
