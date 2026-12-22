@@ -182,11 +182,14 @@ export function composeProfileLines(tenant, { home, tenantDir, clientsDir, env, 
   // was given is a label of the container (compose.yml), so an account added or a client file replaced from the Settings area makes the next `up` start it again on them.
   if (hostedOf(tenant, "google-workspace").length) lines.push(`VERA_GWS_ACCOUNTS_DIGEST=${gwsAccountsDigest(tenant, { clientsDir })}`);
   if (hostedOf(tenant, "telegram").length) lines.push(`VERA_TELEGRAM_GATE_DIGEST=${telegramGateDigest(tenant)}`);
-  for (const name of INPUT_SERVICES) lines.push(`${inputsVarOf(name)}=${serviceInputsDigest(name, tenant, { clientsDir })}`);
+  // Vera Code leaves no trace in an installation that does not have it on, not even this line.
+  for (const name of INPUT_SERVICES) if (name !== "code" || tenant.features.code) lines.push(`${inputsVarOf(name)}=${serviceInputsDigest(name, tenant, { clientsDir })}`);
   const profiles = [...profilesFor(tenant, values), "head-switch"];
   // The subscription proxy is a third party's container with no `SERVICES` row: `COMPOSE_PROFILES` gets its profile from `features.subscriptionProxy`
   // (`src/cli/lib/render.mjs`), not from here, and its port is what compose.yml interpolates.
   if (tenant.features.subscriptionProxy) lines.push(`VERA_SUBSCRIPTION_PROXY_PORT=${subscriptionProxyPort(env)}`);
+  // What compose.yml's healthcheck of the code service asks.
+  if (tenant.features.code) lines.push(`VERA_CODE_PORT=${values.ports.code}`);
   // The services that get a credentials directory of their own: every one that runs from the services image.
   const services = profiles.filter((n) => !["proxy", "tunnel", "settings", "hindsight", "head-switch", HINDSIGHT_LOOPBACK.profile, HINDSIGHT_RELAY_SERVICE.profile].includes(n));
   // The hosted Google accounts' container is not one of `SERVICES`, but it is given its own copy of the OAuth client files like one.

@@ -1214,6 +1214,27 @@ services:
       - ${VERA_MEMORY_SOCKETS:-/nonexistent}:${VERA_MEMORY_SOCKETS:-/nonexistent}:ro
       - ${VERA_SANDBOX_SOCKETS:-/nonexistent}:${VERA_SANDBOX_SOCKETS:-/nonexistent}:ro
 
+  # Vera Code's service (src/services/code, docs/servers/code.md): the one holder of the trackers' tokens, the claims and the queue of delegated cards. Loopback only (it shares the
+  # host's network and binds 127.0.0.1). Its state is under the services' home, which the backup carries.
+  code:
+    <<: *service
+    container_name: vera-code
+    labels:
+      com.vera.inputs: ${VERA_INPUTS_CODE:-none}
+    profiles: [code]
+    command: ["node", "src/install/run-service.mjs", "code"]
+    volumes:
+      - *svc-home
+      - *tenant-mount
+      - ${VERA_STATE:-/nonexistent}/svc/code/credentials:/run/vera/credentials:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:${VERA_CODE_PORT:-8329}/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+
   # The secrets broker (`src/services/secrets-broker`): the one process that opens the value of a machine key and hands it out as a short-lived lease to a run, a paired machine or a
   # sandbox job that holds a grant. It holds the vault key and the credentials READ-ONLY (never the state directory, never a socket of the agents), the tenant read-only to read the grants
   # from, its own directory under the services' home (the ledger of leases and its audit chain) and the service key the Settings service and dispatch present. It listens on the host's

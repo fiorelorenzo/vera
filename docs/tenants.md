@@ -386,6 +386,7 @@ One switch per optional part. A flag turns on a Compose service, a server mount,
 | `browserPanel` | `browser-live`: the head's panel of every browser profile, its tabs and live picture | `browser`, `escalation` |
 | `settings` | `settings`: the Settings area's host side | the credential `SETTINGS_API_KEY`; someone holding `settings.*` |
 | `subscriptionProxy` | `subscription-proxy`: each person's Claude or ChatGPT plan | required by any `subscription` provider |
+| `code` | `code`: Vera Code, which takes the tracker cards delegated to Vera ([servers/code.md](servers/code.md)) | a `code.installations` entry per tracker, each naming a token of `credentials`; with none the service is idle |
 | `selfMonitor` | `self-monitor`: tells the owner when a part stops working | `access.ownerUserId`, to tell anyone |
 | `quickPrompts` | none: a background job in the head that writes suggested first messages | `models.services.quickPrompts`, or the title model |
 | `face` | none: the root voice's animated face, drawn from the palette | on by default; off, the head draws the mark |

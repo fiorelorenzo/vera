@@ -104,6 +104,8 @@ export const SERVICES = {
   // The gate between every agent and Hindsight. It reads the real key and the head's key from the credentials it is given, never from its command line.
   "memory-gate": { image: "services", script: "src/services/memory-gate/server.mjs", args: (v) => ["--port", String(v.ports.memoryGate)], push: true },
   "budget-guard": { image: "services", script: "src/services/budget-guard/budget-guard.mjs", push: true },
+  // Vera Code's service (docs/servers/code.md): loopback only, its claims and queue under the services' home.
+  code: { image: "services", script: "src/services/code/server.mjs", args: (v) => ["--port", String(v.ports.code)], env: (v, home) => ({ VERA_STATE_DIR: `${home}/.local/state/vera/${v.tenant}/code`, ...TMP(v, home) }) },
   // The installation's own check, once a minute. It asks the daemon for the project's containers through a read-only guard of its own (compose.yml), judges them with `doctor`'s
   // rules, probes the connectors that declare a healthcheck, and pushes the owner through the push directory and key the other pushers hold. It runs no coding agent.
   "self-monitor": { image: "services", script: "src/cli/bin/veractl.mjs", args: (v) => ["self-monitor", "--tenant", v.tenant], push: true },
@@ -193,6 +195,8 @@ export const SERVICE_CREDENTIALS = {
   settings: () => [],
   // Not a credential of the tenant: the broker's service key is a file of the state directory (`broker.key`, made by `render`) and the keys' values are read from the whole credentials folder (compose.yml mounts it read-only).
   "secrets-broker": () => [],
+  // The tokens of the trackers Vera Code is installed in, and nothing else.
+  code: (t) => t.code.installations.map((installation) => installation.credential),
   // None: it asks the broker for a key as the person's sandbox, with the broker's service key, and never holds a value for longer than one request.
   "sandbox-egress": () => [],
   // None: it forwards bytes and asks the guard to start and stop containers.
