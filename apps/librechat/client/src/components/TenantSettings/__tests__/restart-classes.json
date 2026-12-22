@@ -16,6 +16,14 @@
     },
     {
       "path": [
+        "voices",
+        0,
+        "pictures"
+      ],
+      "restart": "render"
+    },
+    {
+      "path": [
         "containerBrowser",
         "headed"
       ],
@@ -328,6 +336,55 @@
           }
         }
       },
+      "voices": {
+        "x-vera": {
+          "restart": "sync"
+        },
+        "items": {
+          "properties": {
+            "pictures": {
+              "x-vera": {
+                "restart": "render"
+              }
+            },
+            "label": {
+              "x-vera": {
+                "restart": "sync"
+              }
+            },
+            "model": {
+              "x-vera": {
+                "restart": "render"
+              }
+            },
+            "avatar": {
+              "x-vera": {
+                "restart": "sync"
+              }
+            },
+            "owner": {
+              "x-vera": {
+                "restart": "render"
+              }
+            },
+            "client": {
+              "x-vera": {
+                "restart": "live"
+              }
+            },
+            "servers": {
+              "x-vera": {
+                "restart": "sync"
+              }
+            },
+            "describeIntent": {
+              "x-vera": {
+                "restart": "render"
+              }
+            }
+          }
+        }
+      },
       "containerBrowser": {
         "x-vera": {
           "restart": "render"
@@ -432,50 +489,6 @@
           "timezone": {
             "x-vera": {
               "restart": "render"
-            }
-          }
-        }
-      },
-      "voices": {
-        "x-vera": {
-          "restart": "sync"
-        },
-        "items": {
-          "properties": {
-            "label": {
-              "x-vera": {
-                "restart": "sync"
-              }
-            },
-            "model": {
-              "x-vera": {
-                "restart": "render"
-              }
-            },
-            "avatar": {
-              "x-vera": {
-                "restart": "sync"
-              }
-            },
-            "owner": {
-              "x-vera": {
-                "restart": "render"
-              }
-            },
-            "client": {
-              "x-vera": {
-                "restart": "live"
-              }
-            },
-            "servers": {
-              "x-vera": {
-                "restart": "sync"
-              }
-            },
-            "describeIntent": {
-              "x-vera": {
-                "restart": "render"
-              }
             }
           }
         }

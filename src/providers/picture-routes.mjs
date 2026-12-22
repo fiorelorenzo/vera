@@ -44,5 +44,13 @@ export function pictureRoutes(tenant) {
   return order.flatMap((kind) => tenant.models.providers.filter((provider) => provider.kind === kind).flatMap((provider) => routeOf(tenant, provider) ?? []));
 }
 
+/** What Settings shows of the routes: which provider, in what order, and the credential a key route spends. */
+export const pictureRoutesView = (tenant) =>
+  pictureRoutes(tenant).map(({ kind, providerId, label, model }) => {
+    const provider = tenant.models.providers.find((each) => each.id === providerId);
+    const credential = kind === "subscription" ? null : credentialOf(provider);
+    return { kind, providerId, label, model, ...(credential ? { credential } : {}) };
+  });
+
 /** Whether any voice of `tenant` is switched on to make pictures: without one the head is told no route at all. */
 export const anyVoiceMakesPictures = (tenant) => tenant.voices.some((voice) => voice.pictures === true);

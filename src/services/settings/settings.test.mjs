@@ -876,3 +876,30 @@ test("the OAuth client of company sign-in is replaced, never deleted from Settin
   await rejects(s.settings.change(ADMIN, { credentials: [{ ref: "OIDC_CLIENT_SECRET", action: "remove" }] }), { status: 422, match: /replace its value, it is not deleted from here/ });
   await rejects(s.settings.change(ADMIN, { ops: [{ op: "unset", path: ["credentials", "OIDC_CLIENT_SECRET"] }], credentials: [{ ref: "OIDC_CLIENT_SECRET", action: "remove" }] }), { status: 422, match: /OIDC_CLIENT_SECRET/ });
 });
+
+test("a voice's pictures are turned on from Settings, with the routes it would use and a re-render; a reader cannot", async (t) => {
+  const s = await makeSettings({
+    tenantText: (text) => {
+      const doc = parseYaml(text);
+      doc.models.providers.push({ id: "key", kind: "openai", label: "OpenAI", models: [{ id: "gpt-5", label: "GPT-5" }] });
+      doc.credentials.OPENAI_API_KEY = "openai.key";
+      return stringifyYaml(doc);
+    },
+  });
+  t.after(s.cleanup);
+  const before = await s.settings.state(ADMIN);
+  assert.deepEqual(before.pictureRoutes, [{ kind: "openai", providerId: "key", label: "OpenAI", model: "gpt-image-2", credential: "OPENAI_API_KEY" }]);
+  const change = { ops: [{ op: "set", path: ["voices", 0, "pictures"], value: true }], expectedRevision: before.revision };
+  await rejects(s.settings.change(READER, change), { status: 403 });
+  const result = await s.settings.change(ADMIN, change);
+  assert.equal(result.restart, "render");
+  assert.equal((await s.settings.state(ADMIN)).config.voices[0].pictures, true);
+});
+
+test("a voice's pictures cannot be turned on where no provider makes one", async (t) => {
+  const s = await makeSettings();
+  t.after(s.cleanup);
+  const before = await s.settings.state(ADMIN);
+  assert.deepEqual(before.pictureRoutes, []);
+  await rejects(s.settings.change(ADMIN, { ops: [{ op: "set", path: ["voices", 0, "pictures"], value: true }], expectedRevision: before.revision }), { match: /no provider of this tenant can make pictures/ });
+});

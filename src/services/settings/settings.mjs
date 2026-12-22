@@ -14,6 +14,7 @@
 //      the folder to what it was;
 //   8. the plan the restart class calls for is queued as a job, and the answer carries the job to poll.
 import { modelJobs } from "../../providers/model-jobs.mjs";
+import { pictureRoutesView } from "../../providers/picture-routes.mjs";
 import { cp, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
@@ -178,6 +179,8 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
         modelCatalog: catalog.view(cur.tenant),
         // Every job that calls a model, where the file names it and what Vera picks when it names none.
         modelJobs: modelJobs(cur.config),
+        // Where a voice with `pictures: true` would make one, in the order the head tries them, with the credential each key route spends.
+        pictureRoutes: pictureRoutesView(cur.tenant),
         jobs: jobs.list(5).map(({ id, status, message, summary, createdAt, finishedAt, restart }) => ({ id, status, message, summary, createdAt, finishedAt, restart })),
         capabilities: Object.values(CAPABILITY).filter((c) => can(cur.tenant, caller.email, c)),
         // The last check of each connector: when, whether it passed, how many tools it listed and how many of them ask first.

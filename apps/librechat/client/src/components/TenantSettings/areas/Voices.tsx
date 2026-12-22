@@ -16,6 +16,7 @@ import { connectorLogo, isHeadConnector, nodeAt, serverTitle, textOf, voiceLabel
 import { AreaIntro, Block, Callout, Checklist, Disclosure, ENTER, card } from '../ui';
 import { VoiceModelControl } from '../models/Defaults';
 import { AgentsChoice, agentsModeOf } from '../voices/AgentsChoice';
+import { PicturesRow } from '../voices/PicturesRow';
 import type { AreaProps } from './types';
 
 const ADVANCED = ['softDefault', 'ceiling', 'describeIntent'] as const;
@@ -140,6 +141,7 @@ function VoiceEditor({ index, p, onBack }: { index: number; p: AreaProps; onBack
               onChange={p.onChange}
             />
           </div>
+          <PicturesRow index={index} p={p} />
         </div>
       </Block>
 
