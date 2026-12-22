@@ -61,16 +61,26 @@ const { isArtifactsConfigured } = require('~/server/services/publishedArtifacts'
 const { isWorkspaceFilesConfigured } = require('~/server/services/workspaceFiles');
 const { isQuickPromptsEnabled } = require('~/server/services/quickPrompts/config');
 const { getTenantFace } = require('~/server/services/tenantFace');
+const { isGuest } = require('~/server/services/guestRole');
 
 const router = express.Router();
 
-/** Product patch: `TENANT_VOICE_AGENTS`, the voice each agent is, or nothing when it cannot be read. */
-function projectVoices() {
+/**
+ * Product patch: the voice each of `specs`'s agents is (`TENANT_VOICE_AGENTS`), or nothing when it cannot be read. `specs` is the
+ * person's own filtered list, so nobody is told of a voice they may not use.
+ */
+function projectVoices(specs) {
+  let voiceOf;
   try {
-    return JSON.parse(process.env.TENANT_VOICE_AGENTS || '{}');
+    voiceOf = JSON.parse(process.env.TENANT_VOICE_AGENTS || '{}');
   } catch {
     return {};
   }
+  return Object.fromEntries(
+    (specs ?? [])
+      .map((spec) => [spec.preset?.agent_id, voiceOf[spec.preset?.agent_id]])
+      .filter(([agentId, voice]) => agentId && voice),
+  );
 }
 
 /** Product patch: read the deployment's texts once at boot, so a malformed `TENANT_TEXTS` is
@@ -226,8 +236,6 @@ function buildPostLoginPayload(appConfig) {
      * and projects can nest. */
     projectPagesEnabled:
       (process.env.TENANT_PROJECTS_URL ?? '') !== '' && (process.env.PROJECTS_API_KEY ?? '') !== '',
-    /** Product patch: which voice each agent is, so a project can be bound to one (only with the projects service). */
-    ...((process.env.TENANT_PROJECTS_URL ?? '') !== '' && { projectVoices: projectVoices() }),
     sharedLinksEnabled,
     publicSharedLinksEnabled,
     openidReuseTokens,
@@ -505,6 +513,11 @@ router.get('/', async function (req, res) {
         ? { sharedLinksAdminRoleName: adminRoleName() }
         : {}),
     };
+
+    /** TENANT-ONLY: which voice each of this person's agents is, so a project can be bound to one. A guest binds none. */
+    if (payload.projectPagesEnabled && !isGuest(req.user)) {
+      payload.projectVoices = projectVoices(payload.modelSpecs?.list);
+    }
 
     /** TENANT-ONLY: the root voice's face (its palette entry and the lines the tenant wrote for it), when the tenant has it on. */
     const face = getTenantFace();

@@ -272,6 +272,7 @@ test("a client voice keeps its own project's pages, is refused another's, and ch
   assert.equal(await brief(), "", "nothing changes before the person says so");
   const [waiting] = (await rest(ADA, "GET", `/v1/projects/${PROJECT}/proposals`)).body.proposals;
   assert.deepEqual([waiting.reason, waiting.actor.voice], ["Said in the kick-off.", "acme"]);
+  assert.equal((await rest(acme, "POST", `/v1/projects/${PROJECT}/proposals/${waiting.id}`, { accept: true })).status, 403, "a voice cannot say yes for the person");
   assert.equal((await rest(ADA, "POST", `/v1/projects/${PROJECT}/proposals/${waiting.id}`, { accept: true })).status, 200);
   assert.equal(await brief(), "# Brief\nThe buying team.\n");
   assert.equal((await history("brief.md"))[0].author, "ada@example.com");
