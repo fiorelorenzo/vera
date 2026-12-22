@@ -83,7 +83,8 @@ function createRequest(service) {
   if (def.mem_limit) host.Memory = bytes(def.mem_limit);
   if (def.shm_size) host.ShmSize = bytes(def.shm_size);
   if (def.group_add) host.GroupAdd = def.group_add.map(String);
-  const network = def.network_mode ?? (def.networks ? `${PROJECT}_${Object.keys(def.networks)[0]}` : "default");
+  // Compose names another service's namespace by that container's id.
+  const network = def.network_mode?.startsWith("service:") ? `container:${"a".repeat(64)}` : def.network_mode ?? (def.networks ? `${PROJECT}_${Object.keys(def.networks)[0]}` : "default");
   host.NetworkMode = network;
   const exposed = {};
   for (const port of def.ports ?? []) {

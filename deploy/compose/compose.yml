@@ -891,6 +891,34 @@ services:
     pids_limit: 1024
     mem_limit: 3g
 
+  # The map of each memory archive (`src/services/memory-map/`, docs/servers/hindsight.md, "The map layout"). Hindsight's vectors are only in its bundled Postgres, on the loopback of its own
+  # container, so this one shares Hindsight's network namespace; it reads the database read-only, is given no credential and no memory text, and writes only its layout files. It groups by the
+  # memory cleanup's catalogue of themes, mounted read-only. Runs wherever Hindsight does.
+  memory-map:
+    image: ${VERA_SERVICES_IMAGE:-vera-services:latest}
+    container_name: vera-memory-map
+    restart: ${COMPOSE_RESTART_POLICY:-unless-stopped}
+    profiles: [hindsight]
+    network_mode: service:hindsight
+    depends_on: [hindsight]
+    init: true
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp"]
+    working_dir: /opt/vera
+    command: ["node", "src/services/memory-map/server.mjs"]
+    environment:
+      MEMORY_MAP_DIR: /run/vera/memory-map
+      MEMORY_THEMES_DIR: /run/vera/memory-themes
+    volumes:
+      - ${VERA_SVC_HOME:-/nonexistent}/.local/state/vera/${VERA_TENANT_ID:-vera}/memory-cleanup/themes:/run/vera/memory-themes:ro
+      - ${VERA_SVC_HOME:-/nonexistent}/.local/state/vera/${VERA_TENANT_ID:-vera}/memory-cleanup/map:/run/vera/memory-map
+    pids_limit: 64
+    # A whole run of 75,000 memories peaks at 350 MB (docs/decisions.md).
+    mem_limit: 1g
+
   # Where Hindsight reaches a plan. The memory gate's process (the host's network, so the subscription proxy's loopback is its own) serves the memory role's model relay on a
   # Unix socket in the memory directory; this container, a neighbour of Hindsight on the bridge at a fixed address, is given that directory and answers on port 8334 for it
   # (`src/install/socket-forward.mjs`, bytes both ways and nothing else). Hindsight is a third party's image and holds no mount and no route to the host: a packet from the bridge to the

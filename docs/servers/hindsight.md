@@ -4,12 +4,13 @@ The memory layer keeps what the assistant learns about a person, in Hindsight (`
 
 ## Where it runs
 
-`features.memory` runs two containers of `deploy/compose/compose.yml`, plus two optional ones:
+`features.memory` runs three containers of `deploy/compose/compose.yml`, plus two optional ones:
 
 | Compose service | Container | What | Address |
 | --- | --- | --- | --- |
 | `hindsight` (profile `hindsight`) | `vera-hindsight` | Hindsight itself: the full image (its own Postgres, the ONNX embedding model `EMBEDDINGS`, no cross-encoder), `shm_size: 1g`, `mem_limit: 3g`, data in the volume `vera_hindsight-data` | `172.30.6.10:8888` on the `vera-memory` bridge, published nowhere; no UI (`HINDSIGHT_ENABLE_CP=false`) |
 | `memory-gate` (profile `memory-gate`) | `vera-memory-gate` | `src/services/memory-gate/` on the host network | `127.0.0.1:8333`, plus Unix sockets (below) |
+| `memory-map` (profile `hindsight`) | `vera-memory-map` | `src/services/memory-map/`, in Hindsight's network namespace (`network_mode: service:hindsight`), `mem_limit: 1g` ("The map layout" below) | listens nowhere |
 | `hindsight-relay` (only when the memory model is on a plan) | `vera-hindsight-relay` | forwards Hindsight's model calls to the gate's relay socket | `172.30.6.12:8334` on the memory bridge |
 | `hindsight-loopback` (only with `memory.loopbackPorts`) | `vera-hindsight-loopback` | publishes Hindsight's API and UI on the host's loopback | `127.0.0.1:<api>` and `127.0.0.1:<ui>` |
 
@@ -228,6 +229,18 @@ Hindsight builds observations from facts with its model. With its defaults, most
 
 These settings act on what Hindsight consolidates from now on; the merge step above is what reaches the observations already there, through the facts they rest on.
 
+## The map layout
+
+`src/services/memory-map/` keeps, per archive, where every memory sits on the memory map: the input of the map page, holding no memory text.
+
+**Why it reads Hindsight's database.** Hindsight's API and exports leave the embeddings out; they are only in its bundled Postgres, which answers on the loopback of its own container. So the service shares that container's network namespace and signs in with the account pg0 makes (`database.mjs`), read only (`default_transaction_read_only`). Its queries name a memory's id, bank, type, tags, dates and vector, never its text, context or entities. It is given no credential of the installation. If Hindsight's container is restarted the service loses its network and, after ten failed passes, exits for Docker to start it again in the new one.
+
+**What it writes.** `<cleanup dir>/map/<bank>.layout.json` (0600): per memory its id, disc, position, type, day and eight nearest neighbours, and the discs (a project and a theme of it) and clouds (a project) it sits in. The themes are the cleanup's (`themes/`, mounted read-only); a memory of no theme is in its project's own disc, and one without a `project:` tag is in the cloud with no name.
+
+**When.** Every two minutes it looks at each bank. After a cleanup (the catalogue changed) it lays the whole archive out again, starting from the last positions, so the picture stays where a person left it; a theme that did not change does not move inside. In between, only what came and went: a new memory is put among its nearest neighbours, which Hindsight's own vector index names, and takes their theme until the cleanup gives it one; a removed one is dropped. A bank with no memories left loses its file. It runs at the lowest priority (`nice` 19).
+
+**The layout itself** (`layout.mjs`, no library; docs/decisions.md): a project is a cloud, each theme in it a disc, the big ones at its heart and the small ones around them, and inside a disc the memories that mean the same are together (exact nearest neighbours over the theme, then neighbours attracting and random others repelling). The same archive gives the same picture.
+
 ## Upgrading the image
 
 A bump is a new tag and the digest of its multi-arch index (`docker buildx imagetools inspect ghcr.io/vectorize-io/hindsight:<tag>`; the full image, never `-slim`, never `latest`) in `HINDSIGHT_IMAGE`, in `services.hindsight.image` and in `DOCKER_GUARD_IMAGES` of `compose.yml`. Before it, run `veractl backup`: the migration runs on start and starting the old image again does not undo it. An update that moves the image copies the `hindsight-data` volume aside first and puts it back if that update is undone; a later `veractl rollback` across it is refused (it names the release it cannot go back past), and going back is the backup restored. Check each bump against:
@@ -236,6 +249,7 @@ A bump is a new tag and the digest of its multi-arch index (`docker buildx image
 - **What the image carries.** The image has no `curl`: the container's healthcheck and the `path Hindsight -> its model relay` doctor row use the image's own python (`python3 -m hindsight_api.http_probe`). The start script gives the API and Postgres up to 60 s to stop cleanly, so the service sets `stop_grace_period: 75s`.
 - **The REST and MCP surface** the gate, the head's memory page and the cleanup call: every route and tool they use must still answer with the fields they read. New routes that bring a bank in or send it out, copy it or re-point its name are among the gate's refused ones (`refusedRest`). The read tools of the page tools are listed in `HINDSIGHT_READ_TOOLS` (`src/tenant/tenant.mjs`).
 - **The model calls.** After the upgrade make one reflect and one retain through the real model path and read `docker logs vera-hindsight`; that is the only way to see how extraction behaves against the real proxy or key. For a Bedrock memory model also read the new image's Anthropic provider (`/app/api/hindsight_api/engine/providers/anthropic_llm.py`): the relay answers whole messages at `/v1/messages` only, so a call that streams, or uses another path (the Message Batches API), must be handled in `model-relay.mjs` before the image is bumped.
+- **The map's queries.** `memory-map` reads the `memory_units` table (`id`, `bank_id`, `fact_type`, `tags`, `mentioned_at`, `created_at`, `updated_at`, `embedding`) with pg0's account and a clear-text password over the loopback; a new image must still have all of it, or its log says `memory map cannot read the archive`.
 - **The data.** Restore a `pg_dump -Fc` of the live database into a throwaway container of the old image on a volume of its own, start the new image on that volume with a memory model that cannot be reached (a dead address and a placeholder key, so no plan or key is spent), compare counts, and call the gate and the head's routes against both before removing the throwaway container and volume.
 
 ## Checking it

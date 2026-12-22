@@ -724,7 +724,8 @@ export function checkProjectCreate(policy, name, body) {
   for (const cap of host.CapAdd ?? []) if (!allowedCaps.includes(String(cap).replace(/^CAP_/, ""))) return `capability ${cap} is refused`;
   for (const opt of host.SecurityOpt ?? []) if (!/^no-new-privileges(:true)?$/.test(opt)) return `security option ${opt} is refused`;
   const net = host.NetworkMode;
-  if (!["", "host", "default", "bridge", "none", undefined, null].includes(net) && !p.network.test(net)) return `network ${JSON.stringify(net)} is not one of this project's`;
+  // `container:<id>` is what compose sends for `network_mode: service:<name>` (the memory map in Hindsight's namespace): no wider than `host`, allowed above.
+  if (!["", "host", "default", "bridge", "none", undefined, null].includes(net) && !/^container:[0-9a-f]{64}$/.test(net) && !p.network.test(net)) return `network ${JSON.stringify(net)} is not one of this project's`;
   const log = host.LogConfig;
   if (log !== undefined && log !== null && (!objectOrNull(log) || !["", "json-file", "local"].includes(log.Type ?? "") || !zero(log.Config ?? {}))) return "a log driver other than json-file or local, or with options, is refused";
   for (const bind of host.Binds ?? []) {

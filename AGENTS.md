@@ -88,6 +88,7 @@ src/
     browser-live/   the live reader behind the head's browser panel (`features.browserPanel`, off by default)
     memory-gate/    the memory gate (`gate.mjs`, the model relay Hindsight reaches its model through) and Hindsight's compose and banks
                     (`hindsight-compose.mjs`, `banks.mjs`, docs/servers/hindsight.md)
+    memory-map/     the layout of the whole memory map, per archive (no memory text), read from Hindsight's database from inside its network namespace (docs/servers/hindsight.md, "The map layout")
     secrets-broker/ the one reader of a machine key's value, which it hands out only as a lease bound to a paired machine or a sandbox job, bounded in time and revocable
                     (`features.settings`; docs/servers/secrets-broker.md); a job uses one through `vera-lease` (`deploy/lease`, in the sandbox image)
     settings/       the Settings service (`features.settings`): the git-backed history of a tenant's configuration, the validated, capability-checked, audited
