@@ -65,7 +65,7 @@ describe('boot copy', () => {
     expect(stored).not.toContain('the numbers');
   });
 
-  it('keeps none of a set of prompts written from the person’s chats', () => {
+  it('keeps of prompts written from the person’s chats only how many there are', () => {
     const client = new QueryClient();
     const stop = keepBootCopy(client, 'user-a');
 
@@ -78,8 +78,52 @@ describe('boot copy', () => {
     });
     stop();
 
-    expect(localStorage.getItem(BOOT_COPY_KEY) ?? '').not.toContain('Carry on');
-    expect(localStorage.getItem(BOOT_COPY_KEY) ?? '').not.toContain('Plan my week');
+    const stored = localStorage.getItem(BOOT_COPY_KEY) ?? '';
+    expect(stored).not.toContain('Plan my week');
+    expect(stored).not.toContain('Quarterly figures');
+    expect(stored).not.toContain('c1');
+
+    const next = new QueryClient();
+    restoreBootCopy(next, 'user-a');
+    expect(next.getQueryData(prompts)).toMatchObject({
+      prompts: [
+        { text: '', source: null },
+        { text: '', source: null },
+      ],
+    });
+  });
+
+  it('keeps of a saved voice the basic view alone', () => {
+    const client = new QueryClient();
+    const stop = keepBootCopy(client, 'user-a');
+
+    /* What the editor's save writes under the key the chat reads. */
+    client.setQueryData([QueryKeys.agent, 'agent_b'], {
+      id: 'agent_b',
+      model: 'kept-model',
+      instructions: 'secret words',
+      model_parameters: { effort: 'high', additionalModelRequestFields: 'secret fields' },
+      tools: ['secret_tool'],
+    });
+    stop();
+
+    const stored = localStorage.getItem(BOOT_COPY_KEY) ?? '';
+    expect(stored).toContain('kept-model');
+    expect(stored).toContain('high');
+    expect(stored).not.toContain('secret');
+  });
+
+  it('keeps the chat’s voice by id and never its expanded form', () => {
+    const client = new QueryClient();
+    const stop = keepBootCopy(client, 'user-a');
+
+    client.setQueryData([QueryKeys.agent, 'agent_a'], { id: 'agent_a', model: 'm' });
+    client.setQueryData([QueryKeys.agent, 'agent_a', 'expanded'], { instructions: 'secret' });
+    stop();
+
+    const stored = localStorage.getItem(BOOT_COPY_KEY) ?? '';
+    expect(stored).toContain('agent_a');
+    expect(stored).not.toContain('secret');
   });
 
   it('stays gone once another tab has signed out, whatever this one still reads', () => {

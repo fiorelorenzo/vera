@@ -192,7 +192,7 @@ function watchPaint(stock: string[]) {
 }
 
 /** The stock test config, narrowed to a product's: one voice, no selector, no Preset, its own footer. */
-async function productHead(page: Page, agentId: string) {
+async function productHead(page: Page, agentId: string, extra: object = {}) {
   await page.route(/\/api\/config(\?.*)?$/, async (route) => {
     const response = await route.fetch();
     const config = await response.json();
@@ -201,6 +201,7 @@ async function productHead(page: Page, agentId: string) {
       response,
       json: {
         ...config,
+        ...extra,
         customFooter: 'Homebase',
         voicePicker: false,
         interface: {
@@ -337,6 +338,62 @@ test('a reload draws the new chat from this device before the head answers', asy
     await expect(page.getByRole('main').getByText(VOICE, { exact: true })).toBeVisible();
 
     await page.unrouteAll({ behavior: 'ignoreErrors' });
+  } finally {
+    await removeVoice(page, agentId);
+  }
+});
+
+/* The chip reads the chat's voice by id and the account's button was split off: both used to follow the rest. */
+test('a reload draws the model chip and the account button in its first frame', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const agentId = await createVoice(page);
+  try {
+    /* A head that offers a choice of model, so the composer has the chip. */
+    const { label, model } = MOCK_ENDPOINTS[0];
+    await productHead(page, agentId, {
+      modelChoices: [
+        {
+          id: label,
+          providerId: label,
+          label,
+          kind: 'api',
+          models: [{ id: model, label: model, ref: `${label}/${model}`, endpoint: label }],
+        },
+      ],
+    });
+    await dropBootCopy(page);
+    await page.goto(NEW_CHAT_PATH);
+    await expect(page.getByTestId('model-chip-button')).toBeVisible({ timeout: 30_000 });
+    await page.waitForFunction(
+      (id) => (localStorage.getItem('boot-copy') ?? '').includes(`"agent","${id}"`),
+      agentId,
+    );
+
+    await page.addInitScript(() => {
+      const look = () => {
+        const app = document.querySelector('[data-testid="nav-user"], textarea');
+        if (app != null && getComputedStyle(app).visibility === 'visible') {
+          const seen = ['model-chip-button', 'nav-user'].filter(
+            (id) => document.querySelector(`[data-testid="${id}"]`) != null,
+          );
+          Object.assign(window, { __firstFrame: seen });
+          return;
+        }
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+    /* The voice never answers again: what the chip is drawn from is what the device kept. */
+    await page.route(`**/api/agents/${agentId}`, () => undefined);
+    await page.reload();
+
+    await expect
+      .poll(() => page.evaluate(() => (window as { __firstFrame?: string[] }).__firstFrame), {
+        timeout: 30_000,
+      })
+      .toEqual(['model-chip-button', 'nav-user']);
   } finally {
     await removeVoice(page, agentId);
   }

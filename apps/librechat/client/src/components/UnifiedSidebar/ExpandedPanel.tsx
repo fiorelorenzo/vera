@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, Suspense } from 'react';
+import { memo, useCallback, useEffect } from 'react';
 import { SquarePen } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
 import { Sidebar, Button, TooltipAnchor, pxToRem } from '@librechat/client';
@@ -8,17 +8,14 @@ import { useActivePanel, resolveActivePanel, DEFAULT_PANEL } from '~/Providers';
 import { CLOSE_SIDEBAR_ID } from '~/components/Chat/Menus/OpenSidebar';
 import useDirection, { inlineSide } from '~/hooks/Nav/useDirection';
 import useNewChat from '~/hooks/Conversations/useNewChat';
-import { lazyWithRecovery } from '~/lib/assets/lazy';
+/* Not split off: the account's picture would paint after the rest of the screen (components/Boot). */
+import AccountSettings from '~/components/Nav/AccountSettings';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 import { COLLAPSED_WIDTH } from './constants';
 import { groupLinks } from './groupLinks';
 import { railLabelKey } from './railLabels';
 import { isPageRoute } from './pageRoutes';
-import store from '~/store';
-import { StillPlaceholder } from '~/components/Loading';
-
-const AccountSettings = lazyWithRecovery(() => import('~/components/Nav/AccountSettings'));
 
 const NewChatButton = memo(function NewChatButton({
   setActive,
@@ -282,13 +279,7 @@ function ExpandedPanel({
       </div>
 
       <div className="mt-auto flex justify-center">
-        <Suspense
-          fallback={
-            <StillPlaceholder testId="account-placeholder" className="size-9 rounded-full" />
-          }
-        >
-          <AccountSettings collapsed />
-        </Suspense>
+        <AccountSettings collapsed />
       </div>
     </div>
   );
