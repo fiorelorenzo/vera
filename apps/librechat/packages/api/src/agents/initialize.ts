@@ -125,7 +125,7 @@ import {
   hydrateChatProjectContextResources,
 } from '../projects/context';
 import { assertChatProjectInstructions, ChatProjectResourcesChangedError } from '../projects/turn';
-import { getProjectPages } from '../projects/pages';
+import { getProjectPages, isProjectTool, loadProjectTools } from '../projects/pages';
 import { extractAgentContent, extractSkillContent } from '../protection/adapters/submissions';
 import { selectCodeFileGenerations, planCodeSnapshotMounts } from '~/files/code/destinations';
 import { createConfiguredContentInspector, inspectContent } from '../protection/runtime';
@@ -1258,7 +1258,9 @@ export async function initializeAgent(
       projectId: runtime.chatProjectContext.projectId,
       user,
       agentId: agent.id,
+      tools: agent.tools?.some(isProjectTool) === true,
     });
+    agent.tool_options = loadProjectTools(agent.tools, agent.tool_options);
     const context = { ...runtime.chatProjectContext, pages };
     if (context.instructions.trim() || pages) {
       assertChatProjectInstructions({ context, filters: appConfig?.filters });

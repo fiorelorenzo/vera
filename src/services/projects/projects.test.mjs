@@ -16,6 +16,7 @@ import { BLOCK_CHARS } from "./context.mjs";
 import { installationFrame } from "./frame.mjs";
 import { createHttp } from "./http.mjs";
 import { createProjects } from "./projects.mjs";
+import { createProposals } from "./proposals.mjs";
 import { createStore } from "./store.mjs";
 import { createTools } from "./tools.mjs";
 
@@ -90,7 +91,7 @@ async function service(t, records = RECORDS, extra = {}) {
   process.env[IDENTITY_KEY_FILE_ENV] = join(dir, "identity.key");
   const access = serviceAccess({ aud: "projects", tenant: TENANT, tenantId: "t" });
   const store = createStore({ root: join(dir, "repos") });
-  const projects = createProjects({ store, records: { list: async (userId) => records.filter((r) => r.userId === userId) }, ...extra });
+  const projects = createProjects({ store, records: { list: async (userId) => records.filter((r) => r.userId === userId) }, proposals: createProposals({ root: join(dir, "proposals") }), ...extra });
   const tools = createTools({ projects, authorize: access.authorize });
   const server = serveMcp({ port: 0, token: TOKEN, serverName: "projects", tools: tools.definitions, call: tools.call, http: createHttp({ projects, authorize: access.authorize, fileBytes: 1024 }) });
   await once(server, "listening");
@@ -229,9 +230,51 @@ test("a project chat's block holds the brief, the first section of a long status
   assert.doesNotMatch(first, /SECRET-LATER/);
   assert.ok(first.indexOf("2026-02-10-demo") < first.indexOf("2026-01-05-kickoff"), "the newest note comes first");
   assert.equal((await block()).body.block, first, "the same pages give the same block on the next turn");
+  // Only an agent that holds the project tools is told about them.
+  assert.doesNotMatch(first, /read_project_page/);
+  assert.match((await rest(ADA, "GET", `/v1/projects/${child}/context?tools=1`)).body.block, /read_project_page/);
 
   assert.equal((await block(identity("uAda", "ada@example.com", { voice: "acme" }))).body.block, first);
   assert.equal((await block(identity("uAda", "ada@example.com", { voice: "globex" }))).status, 404, "another voice's project");
   // A chat the person filed in a project bound to no voice carries its pages, whichever voice it talks to.
   assert.equal((await rest(identity("uAda", "ada@example.com", { voice: "globex" }), "GET", `/v1/projects/${parent}/context`)).status, 200);
+});
+
+test("a client voice keeps its own project's pages, is refused another's, and changes a brief only with the person's yes", async (t) => {
+  const { tool, rest, identity, ADA } = await service(t);
+  const acme = identity("uAda", "ada@example.com", { voice: "acme", project: PROJECT });
+  const other = "b".repeat(24);
+  const call = async (name, args, who = acme) => {
+    const answer = await tool(who, name, args);
+    return answer.isError ? { error: answer.text } : JSON.parse(answer.text);
+  };
+  const history = async (path) => (await rest(ADA, "GET", `/v1/projects/${PROJECT}/history?path=${encodeURIComponent(path)}`)).body.changes;
+
+  const note = await call("add_project_note", { title: "Kick-off: prices!", content: "They send the list on Monday.", date: "2026-03-02" });
+  assert.equal(note.path, "notes/2026-03-02-kick-off-prices.md");
+  assert.equal((await call("add_project_note", { title: "Kick-off prices", content: "Again.", date: "2026-03-02" })).path, "notes/2026-03-02-kick-off-prices-2.md");
+  assert.equal((await history(note.path))[0].author, "acme for ada@example.com");
+  assert.deepEqual((await call("search_project_pages", { query: "monday LIST" })).matches.map((m) => m.path), [note.path]);
+
+  await call("write_project_page", { path: "status.md", content: "## Now\nWaiting.\n" });
+  assert.match((await call("write_project_page", { path: "status.md", content: "blind" })).error, /already exists/);
+  await call("write_project_page", { path: "status.md", find: "Waiting.", replace: "Testing $1." });
+  assert.equal((await call("read_project_page", { path: "status.md" })).text, "## Now\nTesting $1.\n");
+
+  assert.match((await call("read_project_page", { project: other, path: "status.md" })).error, /no such project/);
+  assert.match((await call("write_project_page", { project: other, path: "people.md", content: "x" })).error, /that chat's project/);
+  assert.match((await call("write_project_page", { project: other, path: "people.md", content: "x" }, identity("uAda", "ada@example.com", { voice: "acme" }))).error, /no such project/);
+  assert.match((await call("add_project_note", { title: "t", content: "c" }, identity("uAda", "ada@example.com", { voice: "chat" }))).error, /name one/);
+
+  assert.match((await call("write_project_page", { path: "brief.md", content: "x" })).error, /propose_brief_change/);
+  await call("propose_brief_change", { content: "# Brief\nThe buying team.\n", reason: "Said in the kick-off." });
+  const brief = async () => (await rest(ADA, "GET", `/v1/projects/${PROJECT}/brief`)).body.brief;
+  assert.equal(await brief(), "", "nothing changes before the person says so");
+  const [waiting] = (await rest(ADA, "GET", `/v1/projects/${PROJECT}/proposals`)).body.proposals;
+  assert.deepEqual([waiting.reason, waiting.actor.voice], ["Said in the kick-off.", "acme"]);
+  assert.equal((await rest(acme, "POST", `/v1/projects/${PROJECT}/proposals/${waiting.id}`, { accept: true })).status, 403, "a voice cannot say yes for the person");
+  assert.equal((await rest(ADA, "POST", `/v1/projects/${PROJECT}/proposals/${waiting.id}`, { accept: true })).status, 200);
+  assert.equal(await brief(), "# Brief\nThe buying team.\n");
+  assert.equal((await history("brief.md"))[0].author, "ada@example.com");
+  assert.deepEqual((await rest(ADA, "GET", `/v1/projects/${PROJECT}/proposals`)).body.proposals, []);
 });

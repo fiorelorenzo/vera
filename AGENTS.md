@@ -114,7 +114,7 @@ connect/          the client a person's machine runs to stay in step with their 
                   (sources in `hooks/`, embedded in `vera.mjs` by `embed-hooks.mjs`), runs the browser door for the person's Vera browsers and writes the person's Vera
                   connectors into the agents on that machine under their Vera names; plain Node, no dependencies; served by the head at `/connect.sh` and
                   `/connect/vera.mjs` (docs/head/machines.md, "Machines: the client")
-runner/           the machine side of delegated work, not used by an installation yet: the pin of omp (`omp-pin.json`, `fetch-omp.mjs`), its RPC client (`rpc.mjs`), the tools a run has that the runner executes (`host-tools.mjs`), one claim run to its end with its restarts and limits (`card-run.mjs`), a card's clone and when it may be removed (`checkout.mjs`), what a run's omp
+runner/           the machine side of delegated work, not used by an installation yet: the pin of omp (`omp-pin.json`, `fetch-omp.mjs`), its RPC client (`rpc.mjs`), the tools a run has that the runner executes (`host-tools.mjs`), one claim run to its end with its restarts and limits (`card-run.mjs`), the run's container, which omp and every git of a checkout the run wrote go through (`container.mjs`; the real engine's test is `container-run.test.mjs`, on `VERA_TEST_RUNNER_IMAGE`), a card's clone and when it may be removed (`checkout.mjs`), what a run's omp
                   is started with (`launch.mjs`), what Vera's settings say of a run compiled for it (`compile.mjs`, which refuses a key it does not know or one Vera sets itself; `schema.mjs`, the pinned omp's own settings and models), what a run is allowed whatever its repository carries (`policy.mjs`, the gate extension `gate.mjs`), the start that reads it all back and
                   refuses (`run.mjs`) and the contract lane (`contract.test.mjs` with the recorded transcripts in `contract/transcripts/` and the fake omp that plays them back,
                   `hostile-repo.test.mjs`); plain Node, no dependency and no import from `src/`; image under `deploy/runner/`. The lane needs the pinned binary and runs where there is
@@ -432,7 +432,7 @@ classified is a write; that renders `mode: default` plus an `allow` list rather 
 
 **The no-open-port rule.** The public door is the installation's proxy (or its `cloudflared` container, which dials out), and nothing else of the project is published beyond loopback: the head's own port is on
 `127.0.0.1` behind the `head-switch`, Mongo on `127.0.0.1:27018`. A host firewall stays default-deny incoming and nothing in this project needs an allow rule: a bind on `0.0.0.0` walks straight past the
-firewall and is never how a new service here gets reached. Outside access goes through the proxy or a tunnel that dials out.
+firewall and is never how a new service here gets reached. Outside access goes through the proxy or a tunnel that dials out. The one path that reaches a service past the head is Vera Code's webhook (`/hooks/linear`, signed, `docs/servers/code.md`).
 
 **The tool budget and the eager ceiling.** Three accountings exist and every wrong number
 anywhere in this project's history came from mixing them: `chars / 4` (nothing, 2.2x low),

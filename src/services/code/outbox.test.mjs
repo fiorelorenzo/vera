@@ -36,6 +36,22 @@ test("an answer lost after the tracker took the write posts nothing twice", asyn
   assert.match(idOf("a"), /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
 });
 
+test("an urgent write goes ahead of other cards', after its own card's, also when it is added while they are being sent", async (t) => {
+  const { tracker, outbox, owe, bodies } = setup(t);
+  owe("batch-1", { card: "old" });
+  owe("batch-2", { card: "older" });
+  const write = tracker.write.bind(tracker);
+  tracker.write = async (entry) => {
+    if (entry.body === "batch-1") {
+      owe("earlier", { card: "new" });
+      owe("first-thought", { card: "new", urgent: true });
+    }
+    return write(entry);
+  };
+  await outbox.flush();
+  assert.deepEqual(bodies(), ["batch-1", "earlier", "first-thought", "batch-2"]);
+});
+
 test("a card's writes keep their order: one that waits holds back its card and no other", async (t) => {
   const { clock, tracker, outbox, owe, bodies } = setup(t);
   owe("a1");

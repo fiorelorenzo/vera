@@ -90,6 +90,17 @@ export function telegramGateDigest(tenant) {
 }
 
 /**
+ * The digest of what the public door routes: the proxy's Caddyfile, or a locally managed tunnel's table. Both are bind-mounted files, which compose does not
+ * look at, so the container carries this as a label and is started again when a route is added or removed. Null when the door reads no rendered file.
+ */
+export function routesDigest(tenant) {
+  const ingress = tenant.deploy?.ingress;
+  const kind = ingress?.kind ?? "acme";
+  const text = kind === "acme" || kind === "internal" ? renderCaddyfile(tenant) : kind === "tunnel" && ingress.tunnelCredentialsRef ? renderTunnelConfig(tenant) : null;
+  return text === null ? null : { variable: kind === "tunnel" ? "VERA_TUNNEL_DIGEST" : "VERA_PROXY_DIGEST", digest: createHash("sha256").update(text).digest("hex").slice(0, 16) };
+}
+
+/**
  * The image sandbox runs execute in (`VERA_SANDBOX_IMAGE`): the tenant's own (`sandbox.image`), else the release's, the Chrome variant when `sandbox.chrome` asks for it. The release's is what an
  * update names in the environment of its render (`VERA_SANDBOX_IMAGE_REF`, `VERA_SANDBOX_CHROME_IMAGE_REF`, as the installer's), else what the installation's release record holds. Empty when the
  * release names none: a run is then refused and says so.
@@ -183,6 +194,8 @@ export function composeProfileLines(tenant, { home, tenantDir, clientsDir, env, 
   // was given is a label of the container (compose.yml), so an account added or a client file replaced from the Settings area makes the next `up` start it again on them.
   if (hostedOf(tenant, "google-workspace").length) lines.push(`VERA_GWS_ACCOUNTS_DIGEST=${gwsAccountsDigest(tenant, { clientsDir })}`);
   if (hostedOf(tenant, "telegram").length) lines.push(`VERA_TELEGRAM_GATE_DIGEST=${telegramGateDigest(tenant)}`);
+  const routes = routesDigest(tenant);
+  if (routes) lines.push(`${routes.variable}=${routes.digest}`);
   // Vera Code leaves no trace in an installation that does not have it on, not even this line.
   for (const name of INPUT_SERVICES) if ((name !== "code" || tenant.features.code) && (name !== "projects" || tenant.features.projects)) lines.push(`${inputsVarOf(name)}=${serviceInputsDigest(name, tenant, { clientsDir })}`);
   const profiles = [...profilesFor(tenant, values), "head-switch"];

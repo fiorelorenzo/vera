@@ -124,6 +124,17 @@ const parentRefusal = (res: Response, error: unknown): Response | null =>
         .json({ error: error.message, code: `PROJECT_PARENT_${error.reason.toUpperCase()}` })
     : null;
 
+/** TENANT-ONLY: a voice id, `null` to unbind, `undefined` when not sent, `false` when it is neither. */
+const INVALID_VOICE = 'voice must be a voice id or null';
+const parseVoice = (value: unknown): string | null | undefined | false => {
+  if (value === undefined || value === null) {
+    return value;
+  }
+  return typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(value)
+    ? value
+    : false;
+};
+
 const instructionValidationError = (
   value: unknown,
   maxInstructionsLength: number = MAX_CHAT_PROJECT_INSTRUCTIONS_LENGTH,
@@ -163,10 +174,16 @@ const createProjectInput = (
     return { error: INVALID_PARENT };
   }
 
+  const voice = parseVoice(req.body?.voice);
+  if (voice === false) {
+    return { error: INVALID_VOICE };
+  }
+
   return {
     input: {
       name,
       description,
+      ...(voice && { voice }),
       ...(req.body?.instructions !== undefined && { instructions: req.body.instructions }),
       ...(parentProjectId && { parentProjectId }),
     },
@@ -327,6 +344,13 @@ export function createProjectHandlers(
     }
     if (parentProjectId !== undefined) {
       input.parentProjectId = parentProjectId;
+    }
+    const voice = parseVoice(req.body?.voice);
+    if (voice === false) {
+      return res.status(400).json({ error: INVALID_VOICE });
+    }
+    if (voice !== undefined) {
+      input.voice = voice;
     }
     const modelOverride: unknown = req.body?.modelOverride;
     if (modelOverride !== undefined) {

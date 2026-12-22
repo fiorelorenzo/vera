@@ -2032,7 +2032,7 @@ Please follow these instructions when using tools from the respective MCP server
             : undefined;
 
         const requestTool = () =>
-          withTenantCall({ agentId }, async () => {
+          withTenantCall({ agentId, projectId: requestBody?.projectId }, async () => {
             /**
              * TENANT-ONLY: a browser mount started with `--workspace-tools` (a stdio server, so not in `tenantMeta`) is handed the workspace identity the head signs for this call
              * (the person, and the voice of `agentId`), so its file tools save into that voice's folder as that person. Only that server gets it (`workspaceIdentityMeta`).

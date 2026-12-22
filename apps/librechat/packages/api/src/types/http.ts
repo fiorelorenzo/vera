@@ -19,6 +19,8 @@ import type { BranchLinks } from '../messages/history';
 export type RequestBody = {
   /** Server-assigned MCP tool owner; overwrite browser input at tool construction and invocation. */
   agentId?: string;
+  /** TENANT-ONLY: the chat's project, server-assigned the same way. */
+  projectId?: string;
   messageId?: string;
   fileTokenLimit?: number;
   conversationId?: string;

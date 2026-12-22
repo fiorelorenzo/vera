@@ -17,14 +17,14 @@ function projectsService(env = process.env) {
   return url !== '' && token !== '' ? { url, token } : null;
 }
 
-async function fetchProjectPages({ projectId, user, agentId }) {
+async function fetchProjectPages({ projectId, user, agentId, tools }) {
   const service = projectsService();
   const identity = identityHeaders(user, { aud: 'projects', voice: voiceOfAgent(agentId) });
   if (!service || Object.keys(identity).length === 0) {
     return '';
   }
   const response = await fetch(
-    `${service.url}/v1/projects/${encodeURIComponent(projectId)}/context`,
+    `${service.url}/v1/projects/${encodeURIComponent(projectId)}/context${tools ? '?tools=1' : ''}`,
     {
       headers: { authorization: `Bearer ${service.token}`, ...identity },
       signal: AbortSignal.timeout(TIMEOUT_MS),

@@ -108,15 +108,18 @@ export class OmpRpcClient extends EventEmitter {
   #decoder = new FrameDecoder();
   #timeouts;
   #nextId = 1;
+  #cleanup;
   #readyWaiters = [];
   #stderr = "";
 
   /**
    * omp is started in a process group of its own with exactly `env` and nothing of this process's environment, so no provider key of the machine reaches a run.
-   * @param {{ command: string, args?: string[], cwd?: string, env: Record<string, string>, timeouts?: Record<string, number> }} options
+   * @param {{ command: string, args?: string[], cwd?: string, env: Record<string, string>, timeouts?: Record<string, number>, cleanup?: () => Promise<void> }} options
+   *   `cleanup` removes what outlives the process (its container), once it is gone.
    */
-  constructor({ command, args = [], cwd, env, timeouts = {} }) {
+  constructor({ command, args = [], cwd, env, timeouts = {}, cleanup }) {
     super();
+    this.#cleanup = cleanup;
     this.#timeouts = { ...DEFAULT_TIMEOUTS, ...timeouts };
     this.readyFrame = null;
     this.exited = false;
@@ -242,6 +245,7 @@ export class OmpRpcClient extends EventEmitter {
     clearTimeout(term);
     clearTimeout(kill);
     this.#signal("SIGKILL");
+    await this.#cleanup?.();
     return exit;
   }
 

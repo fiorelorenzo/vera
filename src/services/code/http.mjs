@@ -1,7 +1,8 @@
 // The HTTP server of Vera Code's service (docs/servers/code.md). It binds the loopback and nothing else: what reaches it from
-// outside comes through the installation's own proxy.
+// outside comes through the installation's own proxy, which passes on the webhook's one path alone.
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
+import { MAX_BODY_BYTES, WEBHOOK_PATH } from "./linear-intake.mjs";
 
 const send = (res, status, body) => {
   res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
@@ -27,12 +28,37 @@ async function readBody(req, limit = 4096) {
   }
 }
 
+/** The bytes of a request up to `limit`, or null. */
+async function readRaw(req, limit) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > limit) return null;
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
 /**
  * `runs` answers what the head's model route asks of a run token (`POST /run-token`, `POST /run-token/limit`): the token is the credential,
- * so what is told about it is told to its holder alone.
+ * so what is told about it is told to its holder alone. `webhook` is the tracker's (`linear-intake.mjs`), whose signature is its credential.
  */
-export function serveCode({ port, status, runs, runners, key, onListening = () => {} }) {
+export function serveCode({ port, status, runs, runners, webhook, key, onListening = () => {} }) {
   const server = createServer(async (req, res) => {
+    if (req.url === WEBHOOK_PATH && webhook) {
+      if (req.method !== "POST") return send(res, 405, { error: "only POST" });
+      const raw = await readRaw(req, MAX_BODY_BYTES).catch(() => null);
+      if (!raw) return send(res, 413, { error: "too large" });
+      try {
+        send(res, ...webhook.receive(req.headers, raw));
+      } catch (error) {
+        // Not written down: the tracker sends it again.
+        return send(res, 500, { error: error.message });
+      }
+      // Answered: now do it, without waiting for the next tick.
+      return void webhook.process().catch(() => {});
+    }
     if (req.method === "GET" && req.url === "/health") return send(res, 200, { status: "ok" });
     if (req.method === "GET" && req.url === "/status") return send(res, 200, status());
     if (req.method === "POST" && (req.url === "/run-token" || req.url === "/run-token/limit")) {

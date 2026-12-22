@@ -43,6 +43,10 @@ const chatProjectSchema: Schema<IChatProjectDocument> = new Schema<IChatProjectD
     parentProjectId: {
       type: String,
     },
+    /** TENANT-ONLY: the voice the project is bound to: the one, beside the chat voice, that reaches its pages. */
+    voice: {
+      type: String,
+    },
     conversationCount: {
       type: Number,
       default: 0,

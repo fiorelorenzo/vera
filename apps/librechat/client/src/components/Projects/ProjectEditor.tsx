@@ -12,6 +12,7 @@ import type { TChatProject } from 'librechat-data-provider';
 import { useUpdateProjectMutation, useGetStartupConfig } from '~/data-provider';
 import { NotificationSeverity } from '~/common';
 import ProjectParentField from './ProjectParentField';
+import ProjectVoiceField from './ProjectVoiceField';
 import ProjectModelField from '~/components/Chat/Input/ModelChoice/ProjectModelField';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
@@ -62,6 +63,7 @@ export default function ProjectEditor({
   const [parentProjectId, setParentProjectId] = useState<string | null>(
     project.parentProjectId ?? null,
   );
+  const [voice, setVoice] = useState<string | null>(project.voice ?? null);
   const ownSavingRef = useRef(false);
   const isSavingRef = savingRef ?? ownSavingRef;
   const nameInputRef = useRef<HTMLInputElement | null>(null);
@@ -145,9 +147,10 @@ export default function ProjectEditor({
 
     const modelChanged = modelOverride !== (project.modelOverride ?? null);
     const moved = parentProjectId !== (project.parentProjectId ?? null);
+    const rebound = voice !== (project.voice ?? null);
     const isOnlyModelChanged =
       trimmedName === project.name && trimmedDescription === (project.description ?? '').trim();
-    const isUnchanged = isOnlyModelChanged && !modelChanged && !moved;
+    const isUnchanged = isOnlyModelChanged && !modelChanged && !moved && !rebound;
     const failureKey = (error: unknown) => {
       if (isModelRefusal(error)) {
         return 'com_ui_model_override_refused';
@@ -167,6 +170,7 @@ export default function ProjectEditor({
         description: trimmedDescription,
         ...(modelChanged ? { modelOverride } : {}),
         ...(moved ? { parentProjectId } : {}),
+        ...(rebound ? { voice } : {}),
       },
       {
         onSuccess: () => {
@@ -274,6 +278,9 @@ export default function ProjectEditor({
             onChange={setParentProjectId}
             disabled={isBusy}
           />
+        ) : null}
+        {!isWorkspace ? (
+          <ProjectVoiceField value={voice} onChange={setVoice} disabled={isBusy} />
         ) : null}
         {!isWorkspace ? (
           <ProjectModelField value={modelOverride} onChange={setModelOverride} disabled={isBusy} />

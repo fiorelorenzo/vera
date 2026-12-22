@@ -4,7 +4,7 @@
 //   GET    /v1/projects
 //   GET    /v1/projects/<id>/brief          its brief and the one of the project it sits under
 //                                           `<id>` = `frame` is the person's own frame for new projects
-//   GET    /v1/projects/<id>/context        the block a chat of the project carries, within the reach of the identity's voice
+//   GET    /v1/projects/<id>/context?tools=1 the block a chat of the project carries, within the reach of the identity's voice
 //   GET    /v1/projects/<id>/pages
 //   GET    /v1/projects/<id>/page?path=       the page as text (`text: null` for a document that is not text)
 //   PUT    /v1/projects/<id>/page             { path, content, base }
@@ -13,11 +13,13 @@
 //   PUT    /v1/projects/<id>/file?path=&base= a document's bytes, as the request body
 //   GET    /v1/projects/<id>/history?path=&limit=
 //   POST   /v1/projects/<id>/undo             { commit }
+//   GET    /v1/projects/<id>/proposals        what voices proposed and waits for the person
+//   POST   /v1/projects/<id>/proposals/<pid>  { accept }
 import { textOf } from "./projects.mjs";
 import { ProjectError } from "./store.mjs";
 
 const STATUS = { not_found: 404, conflict: 409, invalid: 400, too_large: 413 };
-const PROJECT = /^\/v1\/projects\/([A-Za-z0-9_-]{1,80})\/(pages|page|file|history|undo|brief|context)$/;
+const PROJECT = /^\/v1\/projects\/([A-Za-z0-9_-]{1,80})\/(pages|page|file|history|undo|brief|context|proposals|proposals\/[0-9a-f]{16})$/;
 /** A JSON body carries one page of at most 1 MiB, escaped. */
 const MAX_JSON_BYTES = 4 * 1024 * 1024;
 
@@ -73,13 +75,23 @@ export function createHttp({ projects, authorize, fileBytes, log = () => {} }) {
     if (!match) return false;
     const [, id, what] = match;
     const path = url.searchParams.get("path") ?? undefined;
+    if (what.startsWith("proposals/")) {
+      if (req.method !== "POST") return false;
+      // The yes is a person's: a call made through a voice cannot give it, whatever it holds.
+      if (caller.voice) return send(res, 403, { error: "only the person accepts or discards a proposal" });
+      const body = await jsonBody(req);
+      if (typeof body.accept !== "boolean") throw new ProjectError("invalid", "accept is true or false");
+      return send(res, 200, await projects.decide(caller, id, what.slice("proposals/".length), body.accept, person(caller)));
+    }
     switch (`${req.method} ${what}`) {
       case "GET pages": {
         const { project, pages } = await projects.pages(caller, id);
         return send(res, 200, { project: listed(project), pages });
       }
       case "GET context":
-        return send(res, 200, { block: await projects.context(caller, id) });
+        return send(res, 200, { block: await projects.context(caller, id, { tools: url.searchParams.get("tools") === "1" }) });
+      case "GET proposals":
+        return send(res, 200, { proposals: await projects.pending(caller, id) });
       case "GET brief":
         return send(res, 200, await projects.brief(caller, id));
       case "GET page": {
