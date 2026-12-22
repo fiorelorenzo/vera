@@ -204,13 +204,15 @@ describe('messageKindForTool', () => {
 describe('resolveEffectiveArguments', () => {
   const original = { to: 'a@x.test' };
 
-  test('uses the interrupt arguments unless Edit is the active decision', () => {
+  /** Approve sends an edit too (the last block of this file), so it is only the original while the text still says the same. */
+  test('uses the interrupt arguments with no draft, or an approval of the unchanged text', () => {
     expect(resolveEffectiveArguments(original, undefined)).toEqual({
       arguments: original,
       edited: false,
       invalid: false,
     });
-    expect(resolveEffectiveArguments(original, { active: 'approve', editText: '{}' })).toEqual({
+    const unchanged = JSON.stringify(original, null, 2);
+    expect(resolveEffectiveArguments(original, { active: 'approve', editText: unchanged })).toEqual({
       arguments: original,
       edited: false,
       invalid: false,
