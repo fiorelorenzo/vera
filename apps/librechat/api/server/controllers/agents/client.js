@@ -152,6 +152,7 @@ const {
   filterMalformedContentParts,
   countFormattedMessageTokens,
   stampTurnTimes,
+  placePickedSkills,
   prependFileContext,
   prependQuotes,
   applyAttachmentOnlyText,
@@ -5085,6 +5086,13 @@ class AgentClient extends BaseClient {
        *  `buildMessages` drops them from each prompt copy before counting it,
        *  so the formatter's summary scan cannot take a failed round's prefix as
        *  the history boundary and every count describes what is sent. */
+      /** TENANT-ONLY: a skill the person picked earlier goes back before their message, where it was on that turn. */
+      const placed = placePickedSkills({
+        payload,
+        indexTokenCountMap: this.indexTokenCountMap,
+        skills: skillPrimeResult?.skills,
+        countTokens: (entry) => countFormattedMessageTokens(entry, this.getEncoding()),
+      });
       let {
         messages: initialMessages,
         indexTokenCountMap,
@@ -5092,8 +5100,8 @@ class AgentClient extends BaseClient {
         boundaryTokenAdjustment,
         compactionSemanticIndexSnapshot,
       } = formatAgentMessages(
-        payload,
-        this.indexTokenCountMap,
+        placed.payload,
+        placed.indexTokenCountMap,
         toolSet,
         skillPrimeResult?.skills,
         formatOptions,
