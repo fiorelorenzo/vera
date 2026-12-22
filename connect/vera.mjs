@@ -32,7 +32,7 @@ import { constants as osConstants, homedir, hostname, platform, release } from "
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const CLIENT_VERSION = "1.13.0";
+export const CLIENT_VERSION = "1.14.0";
 export const BLOCK_BEGIN = "<!-- vera:begin -->";
 export const BLOCK_END = "<!-- vera:end -->";
 const AGENT_NAMES = ["omp"];

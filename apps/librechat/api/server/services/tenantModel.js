@@ -502,4 +502,5 @@ module.exports = {
   withoutModelOverride,
   parametersFor,
   languageOf,
+  speaksAnthropic,
 };

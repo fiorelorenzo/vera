@@ -56,7 +56,13 @@ export interface IMachine {
   hooksChangedAt?: Date;
   hookStates?: IMachineHookState[];
   /** The relay's services switched off for this machine; absent is on. */
-  doors?: { browser?: boolean; secrets?: boolean; ask?: boolean; artifacts?: boolean };
+  doors?: {
+    browser?: boolean;
+    secrets?: boolean;
+    models?: boolean;
+    ask?: boolean;
+    artifacts?: boolean;
+  };
   servicesChangedAt?: Date;
   rotationHash?: string;
   keyPending?: boolean;
