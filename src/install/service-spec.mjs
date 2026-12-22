@@ -262,6 +262,7 @@ export const TENANT_INPUTS = {
   "docker-guard-settings": ["containerBrowser"],
   // The caps a run is held to (`workspace.jobs`) and the image (`sandbox`) are read once, when the service and its guard start.
   workspace: ["workspace", "sandbox"],
+  code: ["code"],
   "docker-guard-sandbox": ["workspace", "sandbox"],
   // The installation's own names (`domain`, `domainAliases`), which no run reaches, are read once, when it starts.
   "sandbox-egress": ["domain", "domainAliases"],
