@@ -2,12 +2,12 @@
 // asked, or the run is refused: omp replaces a value it does not accept with its default without a word (an unknown approval mode reads back as `yolo`), and a repository
 // is configuration omp reads by itself.
 import { execFile, execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual, promisify } from "node:util";
-import { GATE_COMMAND, GATE_ENV } from "./gate.mjs";
+import { GATE_COMMAND, GATE_ENV, realPath } from "./gate.mjs";
 import { launchSpec } from "./launch.mjs";
 import { PINNED_TOOLS, runSettings, watchdogYml } from "./policy.mjs";
 import { OmpRpcClient } from "./rpc.mjs";
@@ -44,26 +44,23 @@ const IMPORT_DEPTH = 5;
 
 /**
  * What the repository's instruction files would put into the prompt from outside the worktree: omp reads `AGENTS.md` and `CLAUDE.md`, and expands every `@path` in them
- * into the file's content with no tool call, links followed. One sentence for each such file; none when everything they bring is the repository's own.
+ * into the file's content with no tool call, links followed. One sentence for each import that does not lead inside the worktree, whether or not there is a file there now:
+ * the run itself writes files (its `models.yml`, with the model key) before omp reads the instructions. An import inside a code block or inline code, which omp leaves
+ * alone, counts too: a run refused without need is cheaper than a file missed.
  */
 export function outsideImports(worktree, home) {
-  const root = realpathSync(worktree);
+  const root = realPath(worktree);
   const found = [];
   const depths = new Map();
   const visit = (path, from, depth) => {
-    let real;
-    try {
-      real = realpathSync(path);
-    } catch {
-      return; // nothing there: omp leaves the text as it is
-    }
+    const real = realPath(path);
     if (real !== root && !real.startsWith(`${root}${sep}`)) {
       found.push(`${from} ${real}, outside the worktree`);
       return;
     }
     // omp resolves a file's imports from the folder of the name it was read under, not of the file a link leads to: the same file read from two folders is two readings.
     const reading = `${dirname(path)}\0${real}`;
-    if (depth > IMPORT_DEPTH || (depths.get(reading) ?? Infinity) <= depth || !statSync(real).isFile()) return;
+    if (depth > IMPORT_DEPTH || (depths.get(reading) ?? Infinity) <= depth || !statSync(real, { throwIfNoEntry: false })?.isFile()) return;
     depths.set(reading, depth);
     for (const [, written] of readFileSync(real, "utf8").matchAll(IMPORT)) {
       const target = written.replace(IMPORT_TAIL, "").replaceAll("\\ ", " ");

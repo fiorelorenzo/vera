@@ -90,10 +90,16 @@ test("an instructions file that imports from outside the worktree, directly or t
   writeFileSync(join(root, "outside.txt"), "not the repository's\n");
   git(repo, "init", "-q", "-b", "card/1");
   writeFileSync(join(repo, "docs", "rules.md"), "See @../../outside.txt for the rest.\n");
-  writeFileSync(join(repo, "AGENTS.md"), "Read @docs/rules.md first. Types come from @types/node, and @~/.config/mine.md is mine.\n");
+  writeFileSync(join(repo, "AGENTS.md"), "Read @docs/rules.md first. Types come from @types/node and `@/lib` is an alias.\n");
   assert.match(outsideImports(repo, home).join("\n"), /docs\/rules\.md reads .*outside\.txt/);
-  writeFileSync(join(repo, "docs", "rules.md"), "Nothing else.\n");
+  writeFileSync(join(repo, "docs", "rules.md"), "Nothing else, and @missing.md is not written yet.\n");
   assert.deepEqual(outsideImports(repo, home), []);
+  // Nothing is there now, and the run writes its own files there before omp reads the instructions.
+  for (const [written, leads] of [["@~/.omp/agent/models.yml", /run\/home\/\.omp\/agent\/models\.yml/], ["@../run/home/.omp/agent/mcp.json", /run\/home\/\.omp\/agent\/mcp\.json/], ["@/run/secrets/token", /\/run\/secrets\/token/], ["@../later.txt", /later\.txt/]]) {
+    writeFileSync(join(repo, "AGENTS.md"), `Read ${written} first.\n`);
+    assert.match(outsideImports(repo, home).join("\n"), leads, written);
+  }
+  writeFileSync(join(repo, "AGENTS.md"), "Read @docs/rules.md first.\n");
   writeFileSync(join(repo, "docs", "CLAUDE.md"), "@/proc/self/environ\n");
   symlinkSync(join(root, "outside.txt"), join(repo, "docs", "AGENTS.md"));
   const found = outsideImports(repo, home).join("\n");

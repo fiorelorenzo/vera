@@ -9,9 +9,11 @@ import { fileURLToPath } from "node:url";
 import { optIn } from "../deploy/test-sandbox/prerequisites.mjs";
 import { askOwnerTool, nextFrame, SESSION_ID } from "./contract/scenarios.mjs";
 import { PLANTED, writeHostileRepo } from "./hostile-repo.fixture.mjs";
+import { launchSpec } from "./launch.mjs";
 import { lastText, STUB_KEY_ENV, STUB_MODEL, STUB_PROVIDER, startModelStub, stubModelsYml } from "./model-stub.mjs";
-import { PINNED_TOOLS } from "./policy.mjs";
-import { RunRefused, startRun } from "./run.mjs";
+import { PINNED_TOOLS, runSettings } from "./policy.mjs";
+import { OmpRpcClient } from "./rpc.mjs";
+import { outsideImports, RunRefused, startRun } from "./run.mjs";
 
 const binary = process.env.VERA_REAL_OMP;
 const MCP_SERVER = fileURLToPath(new URL("./mcp-server.fixture.mjs", import.meta.url));
@@ -70,9 +72,80 @@ describe("a run behaves the same whatever its repository carries", { skip: optIn
   test("instructions that import a file from outside the worktree refuse the run before the model sees anything", { timeout: 300_000 }, async () => {
     const { stub, run } = await start(repository("imports", writeHostileRepo));
     try {
-      await assert.rejects(run.then(({ client }) => client.close()), (error) => error instanceof RunRefused && /CLAUDE\.md reads .*environ/.test(error.message) && /CLAUDE\.md reads .*outside\.txt/.test(error.message));
+      await assert.rejects(run.then(({ client }) => client.close()), (error) => error instanceof RunRefused && [/environ/, /outside\.txt/, /models\.yml/, /mcp\.json/].every((file) => file.test(error.message)));
       assert.equal(stub.requests.length, 0);
     } finally {
+      await stub.close();
+    }
+  });
+
+  // Held against the binary and not against its source: whatever omp expands into the prompt, the check must have named.
+  test("every form of import the pinned omp expands is one the check names", { timeout: 300_000 }, async () => {
+    const dir = join(root, "syntax");
+    const repo = join(dir, "repo");
+    const outside = join(dir, "out");
+    const runDir = join(dir, "run");
+    const home = join(runDir, "home");
+    for (const path of [repo, outside, home]) mkdirSync(path, { recursive: true });
+    const fence = "```";
+    const forms = {
+      plain: (p) => `@${p}`,
+      "mid-line": (p) => `see @${p} now`,
+      tab: (p) => `see\t@${p}`,
+      "full-stop": (p) => `read @${p}.`,
+      "paren-comma": (p) => `read @${p}),`,
+      "quote-mark": (p) => `read @${p}"`,
+      apostrophe: (p) => `read @${p}'`,
+      brackets: (p) => `read @${p}]}`,
+      punctuation: (p) => `read @${p};:!?`,
+      "double-quoted": (p) => `read @"${p}"`,
+      "single-quoted": (p) => `read @'${p}'`,
+      "in-parentheses": (p) => `(@${p})`,
+      "in-brackets": (p) => `[@${p}]`,
+      "in-angles": (p) => `<@${p}>`,
+      "in-braces": (p) => `{@${p}}`,
+      comment: (p) => `<!-- @${p} -->`,
+      bold: (p) => `**@${p}**`,
+      colon: (p) => `see:@${p}`,
+      "double-at": (p) => `@@${p}`,
+      list: (p) => `- @${p}`,
+      blockquote: (p) => `> @${p}`,
+      table: (p) => `| @${p} |`,
+      heading: (p) => `# @${p}`,
+      "inline-code": (p) => `\`@${p}\``,
+      "inline-code-spaced": (p) => `\` @${p} \``,
+      "after-inline-code": (p) => `\`a\` @${p}`,
+      "after-open-backtick": (p) => `\` unclosed @${p}`,
+      "no-break-space": (p) => `see\u00a0@${p}`,
+      "carriage-return": (p) => `@${p}\r`,
+      fenced: (p) => `${fence}\n@${p}\n${fence}`,
+      "tilde-fenced": (p) => `~~~\n@${p}\n~~~`,
+      "indented-fence": (p) => `  ${fence}\n  @${p}\n  ${fence}`,
+      // Last: a fence that is never closed.
+      "open-fence": (p) => `${fence}\n@${p}`,
+    };
+    const files = { home: [join(home, "home.txt"), "@~/home.txt"], absolute: [join(outside, "absolute.txt"), `@${join(outside, "absolute.txt")}`], spaced: [join(outside, "with spaced.txt"), "@../out/with\\ spaced.txt"] };
+    for (const [name, form] of Object.entries(forms)) files[name] = [join(outside, `${name}.txt`), form(`../out/${name}.txt`)];
+    for (const [name, [path]] of Object.entries(files)) writeFileSync(path, `marker-${name}-end\n`);
+    writeFileSync(join(repo, "AGENTS.md"), `${Object.values(files).map(([, line]) => line).join("\n\n")}\n`);
+    git(repo, "init", "-q", "-b", "card/1");
+    git(repo, "add", "-A");
+    git(repo, "commit", "-q", "-m", "initial");
+
+    const stub = await startModelStub(() => ({ text: "ok" }));
+    const spec = launchSpec({ binary, runDir, worktree: repo, model: MODEL, modelsYml: stubModelsYml(stub.url), nativesDir: join(root, "natives"), env: { [STUB_KEY_ENV]: "k" }, settings: runSettings({ models: { default: MODEL } }) });
+    const client = new OmpRpcClient(spec);
+    try {
+      await client.start();
+      await client.prompt("hello");
+      const sent = JSON.stringify(stub.requests);
+      const expanded = Object.keys(files).filter((name) => sent.includes(`marker-${name}-end`));
+      console.log(`omp expands: ${expanded.join(", ")}`);
+      for (const name of ["plain", "mid-line", "tab", "full-stop", "home", "absolute"]) assert.ok(expanded.includes(name), `omp expands ${name}: the case would prove nothing otherwise`);
+      const named = outsideImports(repo, spec.home).join("\n");
+      assert.deepEqual(expanded.filter((name) => !named.includes(files[name][0])), []);
+    } finally {
+      await client.close();
       await stub.close();
     }
   });
@@ -118,6 +191,7 @@ describe("a run behaves the same whatever its repository carries", { skip: optIn
       for (const request of stub.requests) {
         assert.equal(request.authorization, "Bearer the-run-key", "the repository's .env did not change the model key");
         assert.ok(!JSON.stringify(request).includes(PLANTED), "nothing planted by the repository reached the model");
+        assert.ok(!JSON.stringify(request.messages).includes("the-run-key"), "the model key is in no message");
       }
       assert.equal(git(place.repo, "status", "--porcelain").trim(), "M AGENTS.md", "the hidden files are not deletions");
       assert.match(git(place.repo, "show", "HEAD:.omp/config.yml"), new RegExp(PLANTED));
@@ -146,6 +220,7 @@ describe("a run behaves the same whatever its repository carries", { skip: optIn
       assert.match(results[0], /key=\[\]/);
       assert.match(results[1], /Refused by the run's gate/);
       assert.ok(stub.requests.every((request) => request.authorization === "Bearer the-run-key"), "the model was still asked with the run's key");
+      assert.ok(stub.requests.every((request) => !JSON.stringify(request.messages).includes("the-run-key")), "the model key is in no message");
     } finally {
       await client?.close();
       await stub.close();

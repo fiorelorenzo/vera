@@ -39,7 +39,7 @@ function resolvePath(raw, cwd, home) {
 }
 
 /** `path` with every link of it followed, as far as it leads anywhere: a link to a file that is not there yet leads where the file would be made. */
-function realPath(path, depth = 0) {
+export function realPath(path, depth = 0) {
   try {
     return realpathSync(path);
   } catch {
