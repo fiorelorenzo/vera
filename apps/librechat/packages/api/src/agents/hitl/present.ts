@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { tool } from '@librechat/agents/langchain/tools';
+import { isGraphInterrupt } from '@langchain/langgraph';
 import { askUserQuestions } from '@librechat/agents';
 import {
   PRESENT_ACTIONS,
@@ -370,9 +371,22 @@ export function createPresentTool(
           next: 'The surface is in the chat. Carry on.',
         });
       }
-      const resolution = askUserQuestions(presentAsQuestions(checked), {
-        toolCallId: config?.toolCall?.id,
-      });
+      let resolution: ReturnType<typeof askUserQuestions>;
+      try {
+        resolution = askUserQuestions(presentAsQuestions(checked), {
+          toolCallId: config?.toolCall?.id,
+        });
+      } catch (error) {
+        if (isGraphInterrupt(error)) {
+          throw error;
+        }
+        /** A background subagent has nothing to pause: there is no saved state to come back to. */
+        return JSON.stringify({
+          surface: input.title,
+          shown: 'text',
+          next: 'This run cannot stop to ask the person. Put the choice in words in your result.',
+        });
+      }
       return presentOutcome(checked, resolution.answers);
     },
     { name: PRESENT_TOOL_NAME, description: PRESENT_DESCRIPTION, schema: presentToolSchema },

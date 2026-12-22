@@ -133,6 +133,12 @@ describe('what a voice may show', () => {
     expect(() => checkPresented(input, held)).toThrow(/unknown component "Video"/);
   });
 
+  it('tells the model to put the choice in words where nothing can pause, instead of failing', async () => {
+    const tool = createPresentTool(held);
+    const waiting = surface([row('go'), ...button('go', 'answer')]);
+    await expect(tool.invoke(waiting)).resolves.toContain('cannot stop to ask');
+  });
+
   it('goes back to the model once, then is shown as its text', async () => {
     const tool = createPresentTool(held);
     const bad = surface([{ id: 'root', component: 'Video' }]);

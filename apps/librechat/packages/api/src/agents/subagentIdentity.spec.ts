@@ -1,5 +1,5 @@
 import type { SubagentIdentity, SubagentUpdateEvent } from 'librechat-data-provider';
-import { captureSubagentIdentity } from './subagentIdentity';
+import { askingSubagentName, captureSubagentIdentity } from './subagentIdentity';
 
 const event = (overrides: Partial<SubagentUpdateEvent> = {}): SubagentUpdateEvent => ({
   runId: 'parent',
@@ -38,5 +38,26 @@ describe('captureSubagentIdentity', () => {
     captureSubagentIdentity(target, event({ subagentKind: undefined }));
     captureSubagentIdentity(target, event({ subagentAgentId: '' }));
     expect(target.subagentIdentity).toBeUndefined();
+  });
+});
+
+describe('who asked', () => {
+  const aggregators = new Map([
+    [
+      'toolu_parent',
+      {
+        contentParts: [undefined, { tool_call: { id: 'toolu_child_ask' } }],
+        subagentIdentity: { subagentKind: 'agent' as const, subagentAgentId: 'agent_homes' },
+      },
+    ],
+  ]);
+  const agents = [{ id: 'agent_homes', name: 'Homes' }];
+
+  it('is the subagent that made the call', () => {
+    expect(askingSubagentName(aggregators, 'toolu_child_ask', agents)).toBe('Homes');
+  });
+
+  it('is nobody when the call is the parent’s own', () => {
+    expect(askingSubagentName(aggregators, 'toolu_own', agents)).toBeUndefined();
   });
 });

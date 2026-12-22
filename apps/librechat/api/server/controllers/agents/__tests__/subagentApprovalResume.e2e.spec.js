@@ -132,6 +132,20 @@ let childConfigId = CHILD_CONFIG_ID;
 /** The context window of the run's agents. */
 let contextTokens = 100_000;
 
+/** Whether the voice and its subagent may ask, and how many subagents the voice starts in its one step. */
+let asking = false;
+let spawns = 1;
+const askDefinitions = () =>
+  asking
+    ? [
+        {
+          name: 'ask_user_question',
+          description: 'Ask',
+          parameters: { type: 'object', properties: {} },
+        },
+      ]
+    : [];
+
 /** The host-side executor. Only reached for calls the approval hook let through. */
 const toolExecuteHandler = {
   handle: (_event, data) => {
@@ -184,14 +198,12 @@ class ScriptedModel extends FakeChatModel {
     let toolCalls = [];
     if (this.role === 'parent' && toolResults === 0) {
       text = '';
-      toolCalls = [
-        {
-          name: 'subagent',
-          args: { description: TASK, subagent_type: CHILD_AGENT_ID },
-          id: PARENT_CALL_ID,
-          type: 'tool_call',
-        },
-      ];
+      toolCalls = Array.from({ length: spawns }, (_, at) => ({
+        name: 'subagent',
+        args: { description: at === 0 ? TASK : `${TASK} again`, subagent_type: CHILD_AGENT_ID },
+        id: at === 0 ? PARENT_CALL_ID : `${PARENT_CALL_ID}_${at}`,
+        type: 'tool_call',
+      }));
     } else if (this.role === 'child') {
       childModelInputs.push(messages.map((m) => ({ type: m._getType(), content: m.content })));
       ({ text, toolCalls } = childScript(toolResults));
@@ -226,7 +238,7 @@ const childAgent = () => ({
   id: CHILD_AGENT_ID,
   name: 'Worker',
   instructions: 'You are the worker.',
-  toolDefinitions: [guardedToolDefinition, readToolDefinition],
+  toolDefinitions: [guardedToolDefinition, readToolDefinition, ...askDefinitions()],
 });
 
 const parentAgent = () => ({
@@ -234,6 +246,7 @@ const parentAgent = () => ({
   id: PARENT_AGENT_ID,
   name: 'Parent',
   instructions: 'You are the parent.',
+  toolDefinitions: askDefinitions(),
   subagents: { enabled: true, allowSelf: false, agent_ids: [CHILD_AGENT_ID] },
   lazySubagentConfigs: [
     {
@@ -333,6 +346,8 @@ beforeEach(() => {
   contextTokens = 100_000;
   childConfigId = CHILD_CONFIG_ID;
   subagentUpdateHandler = null;
+  asking = false;
+  spawns = 1;
   mockSavedMessages.clear();
   jest.clearAllMocks();
 });
@@ -497,6 +512,98 @@ describe('subagent tool approval resume (full wiring)', () => {
         .collection('agent_checkpoint_writes')
         .countDocuments({ thread_id: { $regex: '^subagent:' } });
     await waitFor(async () => (await childRows()) === 0 && (await childWrites()) === 0);
+  });
+
+  /** A subagent's question pauses the run it is part of, and its answer is that call's result. */
+  test.each([
+    ['one subagent', 1],
+    ['two subagents at once, asked one after the other', 2],
+  ])('the question of %s is answered in the parent run', async (_what, count) => {
+    asking = true;
+    spawns = count;
+    childScript = (toolResults) => {
+      if (toolResults > 0) {
+        return { text: 'Done.', toolCalls: [] };
+      }
+      const id = `tc_ask_${childModelInputs.length}`;
+      const args = { questions: [{ id: 'which', question: 'Which one?' }] };
+      return { text: '', toolCalls: [{ name: 'ask_user_question', args, id, type: 'tool_call' }] };
+    };
+    const conversationId = `e2e-subagent-ask-${count}-${Date.now()}`;
+    const responseMessageId = `resp-subagent-ask-${count}`;
+    const job = await GenerationJobManager.createJob(conversationId, USER_ID, conversationId, {
+      initialMetadata: { generationProtocolVersion: 2 },
+    });
+    const configFor = () =>
+      runConfig(conversationId, job.metadata.checkpointNamespace, responseMessageId, job.createdAt);
+    const client = {
+      contentParts: [],
+      artifactPromises: [],
+      conversationId,
+      responseMessageId,
+      pendingApproval: null,
+      lastPendingAction: null,
+      resumes: 0,
+      async resumeCompletion({ resumeValue, abortController }) {
+        const resumed = await buildRun(conversationId, responseMessageId);
+        await resumed.resume(resumeValue, {
+          ...configFor(),
+          signal: (abortController ?? new AbortController()).signal,
+        });
+        const next = resumed.getInterrupt?.();
+        this.lastPendingAction = next?.payload
+          ? await pauseJobOn(conversationId, responseMessageId, next)
+          : null;
+        this.resumes += 1;
+        return resumed;
+      },
+    };
+    const app = mountResumeRoute(client);
+
+    const run = await buildRun(conversationId, responseMessageId);
+    await run.processStream({ messages: [new HumanMessage('delegate')] }, configFor());
+    const first = run.getInterrupt();
+    await GenerationJobManager.updateMetadata(conversationId, {
+      endpoint: 'agents',
+      agent_id: 'agent-e2e',
+      responseMessageId,
+    });
+    let action = await pauseJobOn(conversationId, responseMessageId, first);
+
+    const asked = [];
+    for (let turn = 1; turn <= count; turn++) {
+      expect(action.payload.type).toBe('ask_user_question');
+      asked.push(action.payload.tool_call_id);
+      /** A head started again answers from what was saved, not from what it held. */
+      __resetCheckpointerForTests();
+      const before = client.resumes;
+      const response = await request(app)
+        .post('/api/agents/chat/resume')
+        .send({
+          conversationId,
+          actionId: action.actionId,
+          agent_id: 'agent-e2e',
+          endpoint: 'agents',
+          answers: { which: `answer ${turn}` },
+        });
+      expect(response.status).toBe(200);
+      await waitFor(() => client.resumes > before);
+      action = client.lastPendingAction;
+    }
+
+    expect(action).toBeNull();
+    expect(new Set(asked).size).toBe(count);
+    const answered = childModelInputs
+      .filter((input) => toolResultCount(input) === 1)
+      .map((input) => String(input.find((message) => message.type === 'tool').content));
+    expect(answered.map((content) => /answer \d/.exec(content)[0]).sort()).toEqual(
+      ['answer 1', 'answer 2'].slice(0, count),
+    );
+    /** Each child was started once and continued, never restarted from its task. */
+    expect(childModelInputs.map(toolResultCount).sort()).toEqual([
+      ...Array(count).fill(0),
+      ...Array(count).fill(1),
+    ]);
   });
 
   test('the saved message keeps every step of the child: before the pause, the approved call, after the resume', async () => {

@@ -30,6 +30,10 @@ All `TENANT-ONLY`. One frame, six states and one loader draw every question the 
 - **Edits to `packages/chat`** a merge must keep: the `card/` directory and its exports in `components.ts`; `Question.tsx` and `Questions.tsx` draw the thread card with `CardFrame` and take `promptId` (the id the active question's text carries, which names the frame).
 - **Specs.** `packages/chat/src/components/card/__tests__/Frame.spec.tsx`, `parts/ask/__tests__/Question.spec.tsx` ("on the action card"), `Chat/Asks/__tests__/Asks.spec.tsx` (the password in no log, storage or page, a gate answered once), `ActionCard/__tests__/ComposedApprovalCard.spec.tsx` ("the browser band").
 
+## Questions inside a subagent
+
+A subagent of a run that can wait keeps `ask_user_question` and `present` (`run.ts`, `childrenMayAsk`): only under a voice that has the tool itself, never for a caller with no resume surface, and not in a scheduled run that cannot hold the pause (`subagentsMayAsk` in `client.js`). Its interrupt is the parent's pause, answered in the parent's thread, where the card carries the subagent's name (`askingSubagentName`, the pause's `from`). Two subagents asking at once are asked one after the other. A background subagent has nothing to pause: the SDK takes the ask tool off it, and `present` there answers that it cannot stop. Spec: `subagentApprovalResume.e2e.spec.js`.
+
 ## Approvals inside a subagent
 
 Approving a gated tool called by a subagent resumes the child where it stopped. Without the fix, each Approve restarted the child from its task message and asked again, so the gated call never ran.
