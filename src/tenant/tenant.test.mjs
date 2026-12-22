@@ -490,7 +490,7 @@ test("a bedrock credential needs the Settings service (the broker), a name the h
   }
   assert.equal(loadExample((t) => withBedrockCredential(t, "CONN_AWS_PROD")).models.providers[0].credential, "CONN_AWS_PROD");
   // Nor one a server or a sender already uses.
-  assert.throws(() => loadExample((t) => { withBedrockCredential(t, "BEDROCK_AWS"); t.servers[0].auth = { kind: "header", header: "Authorization", scheme: "Bearer", ref: "BEDROCK_AWS" }; }), /shares the credential "BEDROCK_AWS" with a server, a sender or a worker/);
+  assert.throws(() => loadExample((t) => { withBedrockCredential(t, "BEDROCK_AWS"); t.servers[0].auth = { kind: "header", header: "Authorization", scheme: "Bearer", ref: "BEDROCK_AWS" }; }), /shares the credential "BEDROCK_AWS" with a server or a sender/);
   assert.throws(
     () => loadExample((t) => { const claude = t.models.providers[0]; withBedrockCredential(t, "ANTHROPIC_API_KEY"); t.models.providers.push(claude); }),
     /shares the credential "ANTHROPIC_API_KEY" with another provider/,
