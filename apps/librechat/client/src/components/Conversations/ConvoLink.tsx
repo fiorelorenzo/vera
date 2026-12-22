@@ -11,6 +11,8 @@ interface ConvoLinkProps {
   isUnseen: boolean;
   /** The avatar's ring is decorative, so the label carries the running state. */
   isGenerating?: boolean;
+  /** The running chat is paused for the person. */
+  isWaiting?: boolean;
   title: string | null;
   onRename: () => void;
   isSmallScreen: boolean;
@@ -45,6 +47,7 @@ const ConvoLink: React.FC<ConvoLinkProps> = ({
   isSharedBadgeVisible,
   isUnseen,
   isGenerating = false,
+  isWaiting = false,
   title,
   onRename,
   isSmallScreen,
@@ -174,7 +177,9 @@ const ConvoLink: React.FC<ConvoLinkProps> = ({
           : localize('com_ui_conversation_label', {
               title: title || localize('com_ui_untitled'),
             })) +
-        (isGenerating ? `, ${localize('com_ui_generating')}` : '') +
+        (isGenerating
+          ? `, ${localize(isWaiting ? 'com_face_line_waiting' : 'com_ui_generating')}`
+          : '') +
         (isUnseen && !isGenerating ? `, ${localize('com_ui_unread')}` : '')
       }
     >

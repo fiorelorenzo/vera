@@ -38,6 +38,8 @@ interface ConversationProps {
   retainView: () => void;
   toggleNav: (afterSlide?: () => void) => void;
   isGenerating?: boolean;
+  /** The running chat is paused for the person. */
+  isWaiting?: boolean;
   /** Sidebar rows double as drag sources for filing the chat into a project;
    *  other surfaces leave this off. */
   draggable?: boolean;
@@ -56,6 +58,7 @@ function Conversation({
   retainView,
   toggleNav,
   isGenerating = false,
+  isWaiting = false,
   draggable = false,
   onRenamingChange,
   keyShortcuts,
@@ -428,6 +431,7 @@ function Conversation({
           isSharedBadgeVisible={isSharedBadgeVisible}
           isUnseen={isUnseen}
           isGenerating={isGenerating}
+          isWaiting={isWaiting}
           title={title}
           onRename={handleRename}
           isSmallScreen={isSmallScreen}

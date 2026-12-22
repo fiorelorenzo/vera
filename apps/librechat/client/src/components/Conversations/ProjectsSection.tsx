@@ -131,6 +131,7 @@ const ProjectChatsInline = memo(function ProjectChatsInline({
           retainView={noop}
           toggleNav={toggleNav}
           isGenerating={activeJobIds.has(convo.conversationId ?? '')}
+          isWaiting={activeJobsData?.waitingJobIds?.includes(convo.conversationId ?? '')}
           draggable
         />
       ))}

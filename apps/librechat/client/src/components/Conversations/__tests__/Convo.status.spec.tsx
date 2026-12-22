@@ -77,7 +77,9 @@ const conversation = {
   title: 'Tool Approval UI',
 } as TConversation;
 
-const renderRow = (props: { isGenerating?: boolean; convo?: TConversation } = {}) =>
+const renderRow = (
+  props: { isGenerating?: boolean; isWaiting?: boolean; convo?: TConversation } = {},
+) =>
   render(
     <QueryClientProvider client={new QueryClient()}>
       <DndProvider backend={HTML5Backend}>
@@ -86,6 +88,7 @@ const renderRow = (props: { isGenerating?: boolean; convo?: TConversation } = {}
           retainView={jest.fn()}
           toggleNav={jest.fn()}
           isGenerating={props.isGenerating}
+          isWaiting={props.isWaiting}
           showProjectBadge
         />
       </DndProvider>
@@ -112,6 +115,11 @@ describe('Conversation row status', () => {
        could not be renamed or archived from the list. */
     fireEvent.contextMenu(screen.getByTestId('convo-item'));
     expect(screen.getByTestId('convo-options')).toBeInTheDocument();
+  });
+
+  it('names a running chat that is paused for the person as waiting', () => {
+    renderRow({ isGenerating: true, isWaiting: true });
+    expect(rowButton()).toHaveAccessibleName('com_ui_conversation_label, com_face_line_waiting');
   });
 
   it('draws no icon and no empty slot on an idle row, at the running row height', () => {

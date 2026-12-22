@@ -7,9 +7,7 @@
  */
 import { useEffect, useState } from 'react';
 import { useRecoilValue } from 'recoil';
-import { useQuery } from '@tanstack/react-query';
-import { QueryKeys, dataService } from 'librechat-data-provider';
-import type { ActiveJobsResponse } from '~/data-provider';
+import useIsWaitingChat from '~/data-provider/SSE/useIsWaitingChat';
 import { LOADING_LATE_MS } from '~/components/Loading';
 import { cn } from '~/utils';
 import { useWorkingRowSlot } from '~/components/Chat/Messages/ui/WorkingRowSlot';
@@ -43,21 +41,14 @@ interface LiveFaceProps {
   className?: string;
 }
 
-/** Waiting for the person, or working. It only reads the list: the sidebar's own query polls it. */
+/** Waiting for the person, or working. */
 function ListedFace({ palette, conversationId, className }: LiveFaceProps) {
-  const { data: waiting } = useQuery<ActiveJobsResponse, unknown, boolean>(
-    [QueryKeys.activeJobs],
-    () => dataService.getActiveJobs(),
-    {
-      enabled: false,
-      select: (data) => data.waitingJobIds?.includes(conversationId ?? '') === true,
-    },
-  );
+  const waiting = useIsWaitingChat(conversationId);
   return (
     <Face
       palette={palette}
       shape="disc"
-      expression={waiting === true ? 'waiting' : 'working'}
+      expression={waiting ? 'waiting' : 'working'}
       className={className}
     />
   );

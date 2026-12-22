@@ -794,6 +794,9 @@ const PinnedSection = ({
                         retainView={noop}
                         toggleNav={toggleNav}
                         isGenerating={activeJobIds.has(convo.conversationId ?? '')}
+                        isWaiting={activeJobsData?.waitingJobIds?.includes(
+                          convo.conversationId ?? '',
+                        )}
                         keyShortcuts={orderLoaded ? REORDER_SHORTCUTS : undefined}
                         onRenamingChange={(renaming) => setRowRenaming(entry.key, renaming)}
                       />
