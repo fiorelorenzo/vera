@@ -464,6 +464,36 @@ describe('GateAsk', () => {
   });
 });
 
+describe('GateAsk, a drafted card', () => {
+  const drafted = gate({
+    options: ['File it', 'Discard'],
+    requestedSchema: {
+      properties: {
+        answer: { enum: ['File it', 'Discard'] },
+        title: { title: 'Title', maxLength: 200, default: 'Export drops a row' },
+        description: { title: 'Description', maxLength: 6000, default: 'Observed.' },
+      },
+    },
+  });
+
+  it('is filed as it is, or with what the person changed', async () => {
+    const onAnswer = jest.fn().mockResolvedValue(undefined);
+    render(<GateAsk ask={drafted} onAnswer={onAnswer} />);
+    expect(screen.queryByTestId('ask-gate-field-title')).toBeNull();
+    fireEvent.click(screen.getByTestId('ask-gate-edit'));
+    const title = screen.getByTestId('ask-gate-field-title') as HTMLInputElement;
+    expect(title.value).toBe('Export drops a row');
+    fireEvent.input(title, { target: { value: 'Export drops the last row' } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('ask-gate-option-0'));
+    });
+    expect(onAnswer).toHaveBeenCalledWith(drafted.id, {
+      action: 'accept',
+      content: { answer: 'File it', title: 'Export drops the last row' },
+    });
+  });
+});
+
 describe('GateAsk, a lease’s question', () => {
   const lease = (over: Partial<GateAskModel> = {}) =>
     gate({

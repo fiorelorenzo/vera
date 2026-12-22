@@ -195,6 +195,9 @@ const STRINGS = {
       findings: {
         question: (card, kind, title, body) => `File this ${kind} found while working ${card}?\n\n${title}\n\n${body}`,
         file: "File it",
+        titleField: "Title",
+        bodyField: "Description",
+        notice: (id, title, card) => `Filed ${id} while working ${card}: ${title}`,
         discard: "Discard",
         foundOn: (card, url) => `Found while working [${card}](${url}).`,
         seenAgain: (card, url) => `Seen again while working [${card}](${url}).`,
@@ -404,6 +407,9 @@ const STRINGS = {
       findings: {
         question: (card, kind, title, body) => `Creo una scheda per questa segnalazione (${kind}) emersa lavorando a ${card}?\n\n${title}\n\n${body}`,
         file: "Crea la scheda",
+        titleField: "Titolo",
+        bodyField: "Descrizione",
+        notice: (id, title, card) => `Creata ${id} lavorando a ${card}: ${title}`,
         discard: "Scarta",
         foundOn: (card, url) => `Emerso lavorando a [${card}](${url}).`,
         seenAgain: (card, url) => `Visto di nuovo lavorando a [${card}](${url}).`,

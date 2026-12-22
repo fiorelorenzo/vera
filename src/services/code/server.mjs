@@ -11,6 +11,7 @@ import { DEFAULT_CODE_PORT, isCodeService, loadTenant } from "../../tenant/tenan
 import { serviceAccess } from "../../tenant/service-access.mjs";
 import { artifactsDirFor } from "../../tenant/artifacts-dir.mjs";
 import { createGateBroker } from "../escalation/gate-store.mjs";
+import { leaveNotice } from "../escalation/notices.mjs";
 import { artifactExists } from "./artifacts.mjs";
 import { createGitHub } from "./github.mjs";
 import { createGitHubApp } from "./github-app.mjs";
@@ -36,6 +37,7 @@ const githubs = new Map(tenant.code.projects.map(({ id, credential }) => [id, cr
 // What runs work GitHub with: never one of the credentials above.
 const { githubApp } = tenant.code;
 const app = githubApp ? createGitHubApp({ appId: githubApp.appId, privateKey: credentialReader(tenant, githubApp.privateKey) }) : null;
+const questions = createGateBroker();
 const service = createCodeService({
   stateDir,
   owner: tenant.access.owner,
@@ -47,7 +49,8 @@ const service = createCodeService({
   agent: tenant.code.agent,
   // The tenant's own image, else the release's (`compose.env`).
   images: { plain: tenant.code.image ?? process.env.VERA_RUNNER_IMAGE, chrome: tenant.code.imageChrome ?? process.env.VERA_RUNNER_CHROME_IMAGE },
-  questions: createGateBroker(),
+  questions,
+  notify: (text) => leaveNotice(questions.dir(), { text }),
   strings: chatStrings(tenant.locale.default).code,
   artifactExists: artifactExists(artifactsDirFor(tenant)),
   webhookSecret: (id) => webhookSecrets.get(id)(),
