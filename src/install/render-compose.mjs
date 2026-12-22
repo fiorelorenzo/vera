@@ -3,13 +3,14 @@
 //   compose.env   the interpolation variables the service block of `deploy/compose/compose.yml` reads: where the
 //                 box's home, the tenant and the credentials are, which images run, the Docker group, and the
 //                 compose profiles (one per enabled service, plus the ingress) that decide what starts
-//   caddy/Caddyfile   the proxy's configuration, for ingress kinds `acme` and `internal`
+//   caddy/Caddyfile   the proxy's configuration, for ingress kinds `acme`, `internal` and `private`
 //   tunnel.env    the tunnel token as the `TUNNEL_TOKEN` variable cloudflared reads, or a locally managed tunnel's credentials as `TUNNEL_CRED_CONTENTS` (0600), for kind `tunnel`
 //   tunnel/config.yml  a locally managed tunnel's routes, for the tenant's hostnames
 //   hindsight.env Hindsight's own configuration (its API key and the tenant's memory model with that provider's key, 0600), for a tenant with memory
 //
 // The pure parts (`composeProfileLines`, `profilesFor`) are tested on their own; `renderComposeProfile` is the one
 // function that writes.
+import { embeddingIsLocal } from "../services/memory-gate/embedding-model.mjs";
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -31,7 +32,7 @@ import { ALLOW_MOVE, settleStamp } from "./update/reembed.mjs";
  * The image variables are in it for a second reason: `install.env` is read into a CLI process once, at its start, and an update rewrites that file in the middle of its run, so
  * a process that kept the old release's image names would have compose leave every service on it.
  */
-export const COMPOSE_OWNED = ["VERA_DB_AUTH_MODE", "VERA_DB_URI", "VERA_DB_USER", "VERA_DB_PASSWORD", "VERA_SERVICES_IMAGE", "VERA_PROXY_IMAGE", "VERA_TUNNEL_IMAGE", "VERA_SANDBOX_IMAGE", MEMORY_SOCKETS_ENV, SANDBOX_SOCKETS_ENV];
+export const COMPOSE_OWNED = ["VERA_DB_AUTH_MODE", "VERA_DB_URI", "VERA_DB_USER", "VERA_DB_PASSWORD", "VERA_SERVICES_IMAGE", "VERA_PROXY_IMAGE", "VERA_TUNNEL_IMAGE", "VERA_SANDBOX_IMAGE", "VERA_RUNNER_IMAGE", "VERA_RUNNER_CHROME_IMAGE", MEMORY_SOCKETS_ENV, SANDBOX_SOCKETS_ENV];
 export function withoutOwned(env) {
   const out = { ...env };
   for (const name of COMPOSE_OWNED) delete out[name];
@@ -96,7 +97,7 @@ export function telegramGateDigest(tenant) {
 export function routesDigest(tenant) {
   const ingress = tenant.deploy?.ingress;
   const kind = ingress?.kind ?? "acme";
-  const text = kind === "acme" || kind === "internal" ? renderCaddyfile(tenant) : kind === "tunnel" && ingress.tunnelCredentialsRef ? renderTunnelConfig(tenant) : null;
+  const text = PROXY_KINDS.includes(kind) ? renderCaddyfile(tenant) : kind === "tunnel" && ingress.tunnelCredentialsRef ? renderTunnelConfig(tenant) : null;
   return text === null ? null : { variable: kind === "tunnel" ? "VERA_TUNNEL_DIGEST" : "VERA_PROXY_DIGEST", digest: createHash("sha256").update(text).digest("hex").slice(0, 16) };
 }
 
@@ -112,6 +113,18 @@ export function sandboxImageOf(tenant, { env, outDir }) {
   if (named) return named;
   return (outDir ? currentRecord({ state: outDir, installEnv: {} }).images?.[chrome ? "sandbox-chrome" : "sandbox"] : null) ?? "";
 }
+
+/**
+ * The run images the code service names to a runner (`VERA_RUNNER_IMAGE`, `VERA_RUNNER_CHROME_IMAGE`), from the release as `sandboxImageOf` reads the sandbox's. Only the paired machines pull
+ * them. A tenant's own (`code.image`) is read by the service itself.
+ */
+export function runnerImageLines({ env, outDir }) {
+  const record = outDir ? currentRecord({ state: outDir, installEnv: {} }).images : null;
+  return [["VERA_RUNNER_IMAGE", env.VERA_RUNNER_IMAGE_REF ?? record?.runner], ["VERA_RUNNER_CHROME_IMAGE", env.VERA_RUNNER_CHROME_IMAGE_REF ?? record?.["runner-chrome"]]].flatMap(([name, ref]) => (ref ? [`${name}=${ref}`] : []));
+}
+
+/** The access kinds served by the project's own proxy. */
+const PROXY_KINDS = ["acme", "internal", "private"];
 
 /** The images an install runs when `install.env` names none. A box that installed from a registry names the exact tags. */
 export const DEFAULT_IMAGES = {
@@ -138,7 +151,7 @@ export function profilesFor(tenant, values) {
   // The opt-in publication of that Hindsight on the host's loopback.
   if (loopbackPortsOf(tenant) && profiles.includes("hindsight")) profiles.push(HINDSIGHT_LOOPBACK.profile);
   const kind = tenant.deploy.ingress?.kind ?? "acme";
-  if (kind === "acme" || kind === "internal") profiles.push("proxy");
+  if (PROXY_KINDS.includes(kind)) profiles.push("proxy");
   if (kind === "tunnel") profiles.push("tunnel");
   return profiles;
 }
@@ -182,6 +195,7 @@ export function composeProfileLines(tenant, { home, tenantDir, clientsDir, env, 
   }
   const sandboxImage = tenant.features.workspace ? sandboxImageOf(tenant, { env, outDir }) : "";
   if (sandboxImage) lines.push(`VERA_SANDBOX_IMAGE=${sandboxImage}`);
+  if (tenant.features.code) lines.push(...runnerImageLines({ env, outDir }));
   lines.push(...mongoAuthLines(tenant, { clientsDir, outDir, data }));
   const loopback = loopbackPortsOf(tenant);
   if (loopback) lines.push(`VERA_HINDSIGHT_LOOPBACK_API=${loopback.api}`, `VERA_HINDSIGHT_LOOPBACK_UI=${loopback.ui}`);
@@ -308,7 +322,7 @@ export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirn
   // The door the head is reached at. A render keeps the head the switch points at (an update may have moved it to the next head) and never moves it.
   if (!preflight) writeSwitch(outDir);
   const kind = tenant.deploy.ingress?.kind ?? "acme";
-  if (kind === "acme" || kind === "internal") {
+  if (PROXY_KINDS.includes(kind)) {
     const path = caddyfilePath(outDir);
     mkdirSync(join(outDir, "caddy"), { recursive: true });
     writeFileSync(path, renderCaddyfile(tenant));
@@ -366,7 +380,7 @@ export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirn
     };
     const path = hindsightEnvPath(outDir);
     mkdirSync(outDir, { recursive: true });
-    const next = hindsightEnv(tenant, { read });
+    const next = hindsightEnv(tenant, { read, offlineModel: embeddingIsLocal(outDir) });
     // Which model the vectors in the volume belong to is written down before the file can change it, and a render that would configure another one is refused (the update's own is not).
     settleStamp({ state: outDir, previousEnv: existsSync(path) ? readFileSync(path, "utf8") : null, nextEnv: next, allowMove: process.env[ALLOW_MOVE] === "1" });
     writeFileSync(path, next, { mode: 0o600 });

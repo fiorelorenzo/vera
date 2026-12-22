@@ -30,6 +30,7 @@
 #                       `node deploy/install/release.mjs publish`), and the installation records it as the version it runs. Needs a registry
 #   --source <dir>      build the images from this checkout instead of pulling them
 #   --head-image <ref>  the base image the head is built from (default: $VERA_HEAD_IMAGE)
+#   --embedding-model <dir>  (an installer option) memory's embedding model from local files, for a host with no internet (docs/install.md)
 #
 # A private registry (a GHCR package is private until its owner publishes it): set VERA_REGISTRY_USER and VERA_REGISTRY_TOKEN
 # (a token that may read packages); the script logs in with the token on stdin before it pulls. The head's base image is pulled
@@ -101,6 +102,7 @@ if [ -n "$REGISTRY" ] && [ -n "${VERA_REGISTRY_USER:-}" ] && [ -n "${VERA_REGIST
 fi
 
 SERVICES_IMAGE="vera-services:$VERSION"
+PRELOADED=""
 BROWSER_REF=""
 SANDBOX_REF=""
 SANDBOX_CHROME_REF=""
@@ -154,6 +156,7 @@ elif [ -z "$REGISTRY" ]; then
   docker image inspect "$SERVICES_IMAGE" >/dev/null 2>&1 \
     || die "no registry and no $SERVICES_IMAGE here: pass --registry <prefix> (or set VERA_REGISTRY), --source <checkout> to build it, or docker load it first"
   echo "using $SERVICES_IMAGE, already on this machine"
+  PRELOADED=1
 else
   REGISTRY="${REGISTRY%/}"
   echo "pulling $REGISTRY/vera-services:$VERSION ..."
@@ -202,6 +205,13 @@ while [ "$count" -gt 0 ]; do
       dir="$(cd "$(dirname "$arg")" && pwd)"
       MOUNTS="$MOUNTS -v $dir:$dir"
       set -- "$@" "$dir/$(basename "$arg")" ;;
+    --embedding-model)
+      # A directory of the host. The installer reads it at a path of its own (mounted at its own path it could sit under a directory the container's user may not
+      # enter, such as /root), and is told the host's path too, which is what the engine copies it from.
+      [ -d "$arg" ] || die "$prev: $arg is not a directory"
+      dir="$(cd "$arg" && pwd)"
+      MOUNTS="$MOUNTS -v $dir:/run/install-model:ro -e VERA_EMBEDDING_MODEL_HOST_DIR=$dir"
+      set -- "$@" /run/install-model ;;
     --out)
       # A bucket (`s3://...`) is the installer's to reach: nothing of this machine is mounted for it.
       case "$arg" in s3://*) set -- "$@" "$arg"; prev="$arg"; count=$((count - 1)); continue ;; esac
@@ -248,7 +258,7 @@ docker run --rm $TTY --network host $DOCKER_CONFIG_MOUNT --user 1000:1000 --grou
   -v "$ROOT:$ROOT" -v /var/run/docker.sock:/var/run/docker.sock $MOUNTS \
   -e HOME="$ROOT/admin" -e VERA_SVC_HOME="$ROOT/home" -e VERA_ROOT="$ROOT" -e VERA_REPO_ROOT="$ROOT/product" \
   -e VERA_SERVICES_IMAGE="$SERVICES_IMAGE" \
-  -e DOCKER_GID="$DOCKER_GID" ${DOCKER_ROOT_FREE_KB:+-e VERA_DOCKER_ROOT_FREE_KB="$DOCKER_ROOT_FREE_KB"} ${REGISTRY:+-e VERA_REGISTRY="$REGISTRY"} ${HEAD_IMAGE:+-e VERA_HEAD_IMAGE="$HEAD_IMAGE"} \
+  -e DOCKER_GID="$DOCKER_GID" ${DOCKER_ROOT_FREE_KB:+-e VERA_DOCKER_ROOT_FREE_KB="$DOCKER_ROOT_FREE_KB"} ${REGISTRY:+-e VERA_REGISTRY="$REGISTRY"} ${PRELOADED:+-e VERA_IMAGES_PRELOADED="$PRELOADED"} ${HEAD_IMAGE:+-e VERA_HEAD_IMAGE="$HEAD_IMAGE"} \
   ${RELEASE:+-e VERA_RELEASE_VERSION="$RELEASE"} ${BROWSER_REF:+-e VERA_BROWSER_IMAGE_REF="$BROWSER_REF"} \
   ${SANDBOX_REF:+-e VERA_SANDBOX_IMAGE_REF="$SANDBOX_REF"} ${SANDBOX_CHROME_REF:+-e VERA_SANDBOX_CHROME_IMAGE_REF="$SANDBOX_CHROME_REF"} \
   ${RUNNER_REF:+-e VERA_RUNNER_IMAGE_REF="$RUNNER_REF"} ${RUNNER_CHROME_REF:+-e VERA_RUNNER_CHROME_IMAGE_REF="$RUNNER_CHROME_REF"} $PASS \

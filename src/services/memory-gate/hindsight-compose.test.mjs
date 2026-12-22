@@ -71,6 +71,9 @@ test("hindsight.env: the embeddings are a small multilingual ONNX model pinned b
   assert.equal(env.HF_HOME, HF_HOME);
   assert.ok(HF_HOME.startsWith("/home/hindsight/.pg0/"), "inside the one volume the service mounts, so a recreated container finds the model and a backup carries it");
   assert.equal(env.HINDSIGHT_API_RERANKER_PROVIDER, "rrf");
+  const offline = linesOf(hindsightEnv(tenant(), { read, offlineModel: true }));
+  assert.equal(offline.HF_HUB_OFFLINE, "1", "without it Hindsight does not start with no network, the model in the volume or not");
+  assert.equal(embeddingOf(hindsightEnv(tenant(), { read, offlineModel: true })), embeddingOf(hindsightEnv(tenant(), { read })), "the same model: nothing is re-embedded");
   assert.equal(env.HINDSIGHT_API_RERANKER_MAX_CANDIDATES, undefined, "a cap on what a cross-encoder scores means nothing without one");
   assert.deepEqual(Object.keys(env).filter((k) => /EMBEDDINGS|RERANKER|^HF_/.test(k)).sort(), ["HF_HOME", "HINDSIGHT_API_EMBEDDINGS_ONNX_DIMENSIONS", "HINDSIGHT_API_EMBEDDINGS_ONNX_FILE", "HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_ID", "HINDSIGHT_API_EMBEDDINGS_PROVIDER", "HINDSIGHT_API_RERANKER_PROVIDER"]);
   assert.equal(EMBEDDINGS.dimension, 384);

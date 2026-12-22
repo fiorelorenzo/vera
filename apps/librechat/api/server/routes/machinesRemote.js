@@ -27,6 +27,7 @@ const {
  *   POST /settings/adopt  { hookSettings } a machine's own hooks.json, stored only when the person has no hook settings: { adopted } (a key)
  *   code/<op>                     the runner of a machine, to Vera Code, on a switch that is off until turned on (a key, `codeRunner.js`)
  *   models/anthropic|openai/...   a Vera Code run's model calls (a run token, `codeModels.js`)
+ *   run/secrets|leases...         the key a Vera Code run leases to push, as `vera-lease` asks for it (a run token, `codeLease.js`)
  *   memory/mcp/ and memory/v1/default/banks/...   to the memory gate, as the head, for the person's bank (a key)
  *   skills/v1/library/...                          to the skills service, as the person and as this machine's agent (a key)
  *   skills/bundle                                  this machine's whole view of the library in one answer, with an ETag (a key)
@@ -1476,6 +1477,9 @@ router.post(
 
 /** A Vera Code run's model calls, on its run token and no machine key. Loaded at the first call: it reaches the model clients, which this router does not. */
 router.use('/models', (req, res, next) => require('./codeModels')(req, res, next));
+
+/** The key a Vera Code run leases to push, under its run token (`codeLease.js`). */
+router.use('/run', (req, res, next) => require('./codeLease')(req, res, next));
 
 router.use(async (req, res) => {
   /** The path comes first: a path that is not relayed is a 404 whoever asks and whatever they hold. */

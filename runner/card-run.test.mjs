@@ -15,7 +15,7 @@ function setup(t) {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const clients = [];
   /** A runner's life with one claim: `plan` is what omp does on each prompt. */
-  const run = (plan, { claim = {}, ...options } = {}) => {
+  const run = (plan, { claim = {}, stale, ...options } = {}) => {
     writeFileSync(join(dir, "plan.json"), JSON.stringify(plan));
     const service = { ask: async () => ({ ok: true, say: "sent" }), handoff: async () => ({ ok: true, say: "handed off" }) };
     const tools = hostTools({ service, observe: async () => ({}) });
@@ -25,7 +25,7 @@ function setup(t) {
       await client.start();
       const session = await client.openSession(dir, "s");
       await client.setHostTools(tools.tools);
-      return { client, session };
+      return { client, session, stale: stale?.shift() };
     };
     return runCard({ start, claim: { session: "s1", ...claim }, brief: "Do the card.", tools, stateFile: join(dir, "run.json"), closeGraceMs: 200, abortGraceMs: 200, ...options });
   };
@@ -62,6 +62,18 @@ test("a runner killed half way goes on in the next life, and a session that was 
   rmSync(join(dir, "session"));
   assert.deepEqual(await run(["handoff"]), { status: "failed", reason: "session-lost" });
   assert.equal(prompts().length, 2);
+});
+
+test("a process whose key is running out is replaced on the same session, and that is no broken one", async (t) => {
+  const { dir, run, prompts, gone } = setup(t);
+  let renew;
+  const running = run(["hang", "crash", "crash", "handoff"], { stale: [new Promise((resolve) => (renew = resolve))] });
+  while (!existsSync(join(dir, "prompts.jsonl"))) await new Promise((resolve) => setTimeout(resolve, 10));
+  renew();
+  // Two crashes are still allowed after the renewal.
+  assert.deepEqual(await running, { status: "handed-off" });
+  assert.deepEqual(prompts(), ["Do the card.", CONTINUE_PROMPT, CONTINUE_PROMPT, CONTINUE_PROMPT]);
+  assert.ok(gone());
 });
 
 test("a question parks the run, and its answer is the next message of the same session", async (t) => {

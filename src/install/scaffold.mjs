@@ -11,8 +11,9 @@
 import { stringify } from "yaml";
 import { ARTIFACTS_CREDENTIAL, ARTIFACTS_WRITE_TOOLS, FEATURE_KEYS, OIDC_CREDENTIAL_REFS, OIDC_PROVIDERS, OIDC_SESSION_SECRET_REF, WORKSPACE_CREDENTIAL } from "../tenant/tenant.mjs";
 import { MEMORY_GATE_PORT } from "../services/memory-gate/gate-key.mjs";
+import { isPrivateAddress, isProxyRange } from "../tenant/compose-profile.mjs";
 
-export const INGRESS_KINDS = ["acme", "internal", "tunnel", "none"];
+export const INGRESS_KINDS = ["acme", "internal", "tunnel", "private", "none"];
 export const FEATURE_PRESETS = ["minimal", "standard", "full"];
 
 /** The user id every inbox sender carries until the first admin exists and the install learns theirs. */
@@ -30,10 +31,11 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
  * @property {string} [persona] - Vera's name.
  * @property {string} domain - the hostname the head is served on.
  * @property {string} [locale] - BCP 47, one of the languages the head ships.
- * @property {{ kind: "acme"|"internal"|"tunnel"|"none", email?: string }} [ingress]
+ * @property {{ kind: "acme"|"internal"|"tunnel"|"private"|"none", email?: string, address?: string, port?: number, trustedProxies?: string[] }} [ingress]
  * @property {string} [anthropicBaseUrl] - an Anthropic-compatible endpoint in front of the model (a proxy, a test double); the key itself is a credential, never an answer stored here.
  * @property {"minimal"|"standard"|"full"} [features]
  * @property {false} [memory] - `false`: the preset with memory off (no Hindsight, no memory gate); omitted, the preset decides.
+ * @property {boolean} [offline] - the host reaches no internet: what only the internet can answer is not checked.
  * @property {string[]} [browserEgress] - hosts the chat voice's browser may reach (only with `full`); empty means none until the admin lists some.
  * @property {{ kind: "oidc", provider: "google"|"entra"|"generic", issuer?: string, tenantId?: string, allowedDomains: string[], joinPolicy?: "domain"|"roster", label?: string }} [auth] - company sign-in; omitted, `email-only` (the first admin gets a password).
  * @property {string} [chatModel] - the model id of the chat voice (default claude-opus-5).
@@ -51,6 +53,12 @@ export function checkAnswers(a) {
   if (!INGRESS_KINDS.includes(ingress.kind)) problems.push(`the access kind "${ingress.kind}" is not one of ${INGRESS_KINDS.join(", ")}`);
   if (ingress.email !== undefined && !EMAIL.test(ingress.email)) problems.push(`the certificate contact "${ingress.email}" is not an email address`);
   if (ingress.email !== undefined && ingress.kind !== "acme") problems.push(`a certificate contact only makes sense with access kind acme (it is ${ingress.kind})`);
+  if (ingress.kind === "private") {
+    if (!isPrivateAddress(ingress.address ?? "")) problems.push(`access kind private needs a private address of this machine to listen on (--listen-address), not "${ingress.address ?? ""}"`);
+    if (!ingress.trustedProxies?.length) problems.push("access kind private needs the load balancer's address ranges (--trusted-proxy, repeatable)");
+    for (const range of ingress.trustedProxies ?? []) if (!isProxyRange(range)) problems.push(`the trusted proxy "${range}" is not a range such as 10.0.0.0/24`);
+    if (ingress.port !== undefined && !(Number.isInteger(ingress.port) && ingress.port > 0 && ingress.port < 65536)) problems.push(`the port "${ingress.port}" is not a port`);
+  } else if (ingress.address !== undefined || ingress.port !== undefined || ingress.trustedProxies !== undefined) problems.push(`--listen-address, --listen-port and --trusted-proxy only make sense with access kind private (it is ${ingress.kind})`);
   if (a.anthropicBaseUrl !== undefined) {
     try {
       if (!["http:", "https:"].includes(new URL(a.anthropicBaseUrl).protocol)) throw new Error();
@@ -178,7 +186,8 @@ export function buildTenant(answers) {
   // Reading the web: always on (the websearch service has no flag), the one server every voice may mount.
   // The healthcheck is a real call that needs no model and no search provider: reading one page (`web_search` would run omp, which a
   // fresh install has no key for until the person gives one).
-  mount(header("websearch", PORTS.websearch, { timeout: 600000, healthcheck: { tool: "web_fetch", args: { url: "https://example.com/" } } }));
+  // A host with no internet (`answers.offline`) has no page to read: the check would fail every `doctor`, so it is left out.
+  mount(header("websearch", PORTS.websearch, { timeout: 600000, ...(answers.offline ? {} : { healthcheck: { tool: "web_fetch", args: { url: "https://example.com/" } } }) }));
   if (features.settings) need("SETTINGS_API_KEY");
   // The handoff tools (`request_handoff`, `end_handoff`, `list_browser_profiles`): the escalation service's own server, reached with the head's key, so no credential is named.
   if (features.escalation) mount(header("escalation", PORTS.escalation, { auth: { kind: "none" } }));
@@ -309,6 +318,7 @@ function ingressBlock(ingress, credentials, need) {
   const block = { kind: ingress.kind };
   if (ingress.kind === "acme" && ingress.email) block.email = ingress.email;
   if (ingress.kind === "tunnel") { need("TUNNEL_TOKEN"); block.tunnelTokenRef = "TUNNEL_TOKEN"; }
+  if (ingress.kind === "private") Object.assign(block, { address: ingress.address, ...(ingress.port === undefined ? {} : { port: ingress.port }), trustedProxies: ingress.trustedProxies });
   return block;
 }
 

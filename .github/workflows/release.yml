@@ -126,6 +126,8 @@ jobs:
           file: ${{ matrix.file }}
           target: ${{ matrix.target }}
           platforms: linux/${{ matrix.arch }}
+          # The head carries `/app/mcp`, so that a host with no internet builds its own from it (`apps/librechat/Dockerfile`, `mcp-pins`).
+          build-contexts: ${{ matrix.image == 'librechat' && 'mcp-pins=deploy/overlay/mcp' || '' }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ matrix.image == 'librechat' && needs.prepare.outputs.tree || github.sha }}

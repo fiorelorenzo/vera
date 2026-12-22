@@ -11,8 +11,10 @@ import { DEFAULT_CODE_PORT, isCodeService, loadTenant } from "../../tenant/tenan
 import { serviceAccess } from "../../tenant/service-access.mjs";
 import { artifactsDirFor } from "../../tenant/artifacts-dir.mjs";
 import { createGateBroker } from "../escalation/gate-store.mjs";
+import { leaveNotice } from "../escalation/notices.mjs";
 import { artifactExists } from "./artifacts.mjs";
 import { createGitHub } from "./github.mjs";
+import { createGitHubApp } from "./github-app.mjs";
 import { serveCode } from "./http.mjs";
 import { readCodeKey } from "./key.mjs";
 import { appOf, credentialReader } from "./linear-app.mjs";
@@ -32,6 +34,10 @@ const tenant = loadTenant(process.env.VERA_TENANT_DIR);
 const trackers = new Map(tenant.code.installations.map((installation) => [installation.id, appOf(tenant, installation, stateDir).tracker]));
 const webhookSecrets = new Map(tenant.code.installations.map(({ id, app }) => [id, credentialReader(tenant, app.webhookSecret)]));
 const githubs = new Map(tenant.code.projects.map(({ id, credential }) => [id, createGitHub({ token: credentialReader(tenant, credential) })]));
+// What runs work GitHub with: never one of the credentials above.
+const { githubApp } = tenant.code;
+const app = githubApp ? createGitHubApp({ appId: githubApp.appId, privateKey: credentialReader(tenant, githubApp.privateKey) }) : null;
+const questions = createGateBroker();
 const service = createCodeService({
   stateDir,
   owner: tenant.access.owner,
@@ -39,7 +45,12 @@ const service = createCodeService({
   trackers,
   projects: tenant.code.projects,
   github: (project) => githubs.get(project.id),
-  questions: createGateBroker(),
+  app,
+  agent: tenant.code.agent,
+  // The tenant's own image, else the release's (`compose.env`).
+  images: { plain: tenant.code.image ?? process.env.VERA_RUNNER_IMAGE, chrome: tenant.code.imageChrome ?? process.env.VERA_RUNNER_CHROME_IMAGE },
+  questions,
+  notify: (text) => leaveNotice(questions.dir(), { text }),
   strings: chatStrings(tenant.locale.default).code,
   artifactExists: artifactExists(artifactsDirFor(tenant)),
   webhookSecret: (id) => webhookSecrets.get(id)(),
@@ -63,6 +74,7 @@ const access = serviceAccess({ aud: "code" });
 const mcp = tenant.servers.some(isCodeService)
   ? codeMcp({
       token: credentialReader(tenant, "CODE_API_KEY"),
+      strings: chatStrings(tenant.locale.default).code.surface,
       authorize: access.authorize,
       overview: ({ email, project }) => overview({ board: service.store.state, status: service.status(), email, owner: tenant.access.owner, project, now: Date.now() }),
     })

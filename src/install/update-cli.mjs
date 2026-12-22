@@ -16,7 +16,7 @@ import { realExec } from "./cli.mjs";
 import { tenantsUnder } from "./backup/context.mjs";
 import { containerArgs } from "./update/container.mjs";
 import { installSettings, installationInfo, isNewer, newestOf, registryOf } from "./update/info.mjs";
-import { REGISTRY_LOGIN, readRegistryLogin, withDockerLogin } from "./update/login.mjs";
+import { REGISTRY_LOGIN, pullLogin, readRegistryLogin, withDockerLogin } from "./update/login.mjs";
 import { writeSecretFile } from "./secrets.mjs";
 import { DEFAULTS, UpdateError, runUpdate } from "./update/run.mjs";
 import { installationPulls, updateRefusal, validateRelease } from "./update/release.mjs";
@@ -201,7 +201,8 @@ export async function runStart(kind, opts, { env, log, io = realIo(log) }) {
   const kept = readRegistryLogin(L.credentialDir);
   if (given && (kept?.user !== given.user || kept?.token !== given.token)) writeSecretFile(join(L.credentialDir, REGISTRY_LOGIN), `user: ${given.user}\ntoken: ${given.token}`);
   try {
-    await withDockerLogin({ registry: installEnv.VERA_REGISTRY, login: given ?? kept, exec: io.exec }, async (dockerEnv) => {
+    const login = await pullLogin({ registry: installEnv.VERA_REGISTRY, credentialDir: L.credentialDir, env });
+    await withDockerLogin({ registry: installEnv.VERA_REGISTRY, login, exec: io.exec }, async (dockerEnv) => {
       for (const [name, ref] of Object.entries(target.images)) {
         if (!installationPulls(name, { sandboxChrome })) continue;
         if ((await io.exec("docker", ["image", "inspect", ref])).code === 0) continue;

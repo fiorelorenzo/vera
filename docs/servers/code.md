@@ -118,7 +118,9 @@ With `archiveDone`, the service counts the workspace's unarchived cards once an 
 
 ## Asking where the work stands
 
-A voice with the `code` server has one read-only tool, `code_status` (`POST /mcp` on the service's port, `src/services/code/mcp.mjs`): the delegated cards of the person asking, what waits for them first, then what runs, what is being delivered, what is queued and the last ten finished, with questions out, pull requests, the runners and their load, and a tracker that is not answering. A card with nobody's name on it is the owner's; nobody is told another person's cards. It is optional, and needs a server entry, its bearer and a voice that mounts it:
+A voice with the `code` server has two read-only tools (`POST /mcp` on the service's port, `src/services/code/mcp.mjs`). `code_status`: the delegated cards of the person asking, what waits for them first, then what runs, what is being delivered, what is queued and the last ten finished, with questions out, pull requests, the runners and their load, and a tracker that is not answering. A card with nobody's name on it is the owner's; nobody is told another person's cards. `code_run`, with a card's identifier, is one of those cards alone.
+
+Each is also drawn under its call as a card of Vera's card language (`surfaces.mjs`): the counts, the cards in a table, what a run asks, the runners; for one run, its state, runner, delivery step and pull request. These cards only show, with a button that opens the pull request; they are what was true when asked. It is optional, and needs a server entry, its bearer and a voice that mounts it:
 
 ```yaml
 servers:
@@ -152,11 +154,11 @@ A project needs `features.escalation`, which pushes the question and expires it.
 
 ## What a run finds
 
-A run reports a bug, a missing feature, an improvement or a debt it met beside its card, and never fixes it there. Each project says per kind what happens, under `code.projects[].findings`: `auto` files a card, `ask` puts the drafted card to the owner as a question, `never` only records it. Unset, a `high` or `blocking` bug is filed and everything else is asked.
+A run reports a bug, a missing feature, an improvement or a debt it met beside its card, and never fixes it there. Each project says per kind what happens, under `code.projects[].findings`: `auto` files a card, `ask` puts the drafted card to the owner as a question, whose title and description they may change before filing, `never` only records it. Unset, a `high` or `blocking` bug is filed and everything else is asked.
 
 - An open card of the team with a near title gets a comment and a relation instead of a second card.
 - A finding is asked about, whatever the policy says, when it belongs to a repository that is not the project's, when it rests only on a note or document in the repository, or past `perRun` (3) or `perDay` (10) cards filed without asking.
-- The new card takes the source card's team, project, milestone and `repo` label, a label named after its kind and one for its area when the team has them, a priority from its severity and, where the team estimates, an estimate. It is related to the source card, which is told in a comment what became of each finding. Nothing is pushed to the phone for a card filed without asking.
+- The new card takes the source card's team, project, milestone and `repo` label, a label named after its kind and one for its area when the team has them, a priority from its severity and, where the team estimates, an estimate. It is related to the source card, which is told in a comment what became of each finding. A card filed without asking is told with a push, through a notice the code service leaves beside the gates and the escalation service sends.
 - The question has two answers, file and discard. A question nobody answers discards it.
 - A run reports at most 10 findings; more are refused.
 - A tracker that does not answer is asked again after 30 seconds, then twice as long each time, up to an hour; nothing is asked while its token is refused or its budget spent.
@@ -200,7 +202,7 @@ The runner listens on nothing. It talks to the head, `/api/machines/remote/code/
 
 In a run's container (`runner/container.mjs`), omp and every git that reads a checkout the run wrote are started in the runner image, with only the run's directory, the checkout and the natives directory mounted, at the same paths. The natives directory is read-only, since every run of the machine loads from it, and so is the checkout when the runner only reads it. The engine's environment files stay in a directory the run cannot write, a runner started again removes the containers of the run it left, and a link the run planted where the runner writes is removed rather than followed.
 
-Running a card from the client (its configuration, the lease for the push, the image) is not there yet: a runner says it cannot run one and is given none.
+For each card the client takes the runner out of the job's run image (`/opt/vera/runner`, into `~/.local/share/vera/runner/`), pulling the image by its digest when the machine does not have it (with the machine's own registry login where the registry is private). That runner clones the repository under `~/.local/share/vera/code/`, runs the card in its container, runs the project's checks, each on a fresh clone of the commit in a container of its own (a check installs what it needs), and hands off. The clone is removed once all of it is on the remote; `vera code disable` leaves the clones. A run that breaks, or ends on something that may pass (the head or a provider away, GitHub not answering), gives its card back; after five times on a machine, with the waits doubling, the card fails with what broke it. A runner that hears nothing for a whole lease ends the run, and one that starts removes the run containers left behind. A project with `proofs.ui` is refused at the claim: a run publishes no screenshots yet.
 
 ## When something stops
 
@@ -220,6 +222,39 @@ A repository is untrusted. The pinned omp is held to that by `runner/hostile-rep
 
 - the run's shell can reach the run's own `models.yml`, which holds its model key, by a command the gate cannot read (`find … -name models.yml -exec cat {} +`). The key is the run's own token: it spends only that run's calls and dies with its claim;
 - the instruction files loaded into a run are bounded: past 96 KiB a file is named for the agent to read instead.
+
+## What a run is given
+
+With its claim a runner asks for the job (`job`): the card as the agent's brief, the project's first repository and base branch, the card's branch, the project's checks, the agent's settings (`code.agent`, and `code.projects[].agent` over it; the runner compiles them and refuses a key it does not know) and the run image. The image is the release's `vera-runner`, `vera-runner-chrome` for a project with `chrome: true`, or `code.image` and `code.imageChrome`. `nestedContainers: true` gives the run the wider posture of docs/servers/run-container.md.
+
+A model is written `anthropic/<id>` or `openai/<id>`: the protocol its calls take through the relay below.
+
+```yaml
+code:
+  agent:
+    models: { roles: { default: anthropic/claude-sonnet-5 } }
+    limits: { maxCostUsd: 5, wallClockMin: 60 }
+```
+
+Runs have a GitHub identity of their own, a GitHub App you create and install on the projects' repositories with **Contents** and **Pull requests** read and write (no Actions, no Workflows):
+
+```yaml
+code:
+  githubApp: { appId: 123456, privateKey: GITHUB_APP_KEY }
+credentials:
+  GITHUB_APP_KEY: github-app.pem
+```
+
+Only the code service is given that key. A run holds no token when it starts: the runner leases `git-read` to clone, and git asks `vera-lease` for `git-push` when it needs it, which reaches the head as `/api/machines/remote/run/...` with the run's token. Each read mints a new token of the App for the one repository, which GitHub ends after an hour, and is written in the service's log; no read is answered once the claim is over. A token already read lives out its hour.
+
+The project's `credential`, which checks, merges and releases, is another identity and never reaches a run; the tenant file refuses one that is the App's key. What keeps a run from doing the service's work is the repository's rulesets, which must stop the App on:
+
+- the base branch, and a branch whose push delivers to preview or production: a ruleset that **restricts updates**, with the App in no bypass list (the delivery identity is the one that bypasses it). A required approval is not enough: the App can approve a pull request somebody else opened;
+- the tags that deliver: a tag ruleset that **restricts creation and updates**, covering the whole pattern (`refs/tags/v*` for `tag:v{date}`), and any other tag that starts a workflow of yours.
+
+A claim whose base, delivering branch or delivering tag no such ruleset covers is not run: the card says which. Classic branch protection is not read, and whether the App is a bypass actor cannot be seen from the service.
+
+**Contents** write also lets the App send `repository_dispatch` events: a workflow of the repository that runs on one, and does something a run must not, has to check who sent it or go.
 
 ## Model calls
 

@@ -41,6 +41,8 @@ export enum ResourceType {
   SKILL = 'skill',
   SHARED_LINK = 'sharedLink',
   SLACK_BOT = 'slackBot',
+  /** Product patch: a chat project with its pages, shared by its owner to read or edit. */
+  PROJECT = 'project',
 }
 
 /**
@@ -83,6 +85,8 @@ export enum AccessRoleIds {
   SKILL_OWNER = 'skill_owner',
   SHARED_LINK_VIEWER = 'sharedLink_viewer',
   SHARED_LINK_OWNER = 'sharedLink_owner',
+  PROJECT_VIEWER = 'project_viewer',
+  PROJECT_EDITOR = 'project_editor',
 }
 
 // ===== ZOD SCHEMAS =====

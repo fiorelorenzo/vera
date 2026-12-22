@@ -35,8 +35,13 @@ COPY --chown=node:node build/legal/ /app/client/dist/legal/
 COPY --chown=node:node build/browser-guard/ /app/browser-guard/
 # The client a person's machine downloads to connect, `vera.mjs` and `connect.sh` of `connect`, which the head serves at `/connect/vera.mjs` and `/connect.sh`.
 COPY --chown=node:node build/connect/ /app/connect/
-COPY --chown=node:node mcp/package.json mcp/package-lock.json /app/mcp/
-RUN cd /app/mcp && npm ci --omit=dev --ignore-scripts --no-audit --no-fund && npm cache clean --force
+# A released base carries these packages already (the fork's Dockerfile, `mcp-pins`): they are installed here only when it does not, or when its lockfile is another, so a
+# host with no internet builds its head from the loaded base.
+COPY --chown=node:node mcp/package.json mcp/package-lock.json /tmp/mcp-pins/
+RUN if [ ! -d /app/mcp/node_modules ] || ! cmp -s /tmp/mcp-pins/package-lock.json /app/mcp/package-lock.json; then \
+        mkdir -p /app/mcp && cp /tmp/mcp-pins/package.json /tmp/mcp-pins/package-lock.json /app/mcp/ && cd /app/mcp \
+        && npm ci --omit=dev --ignore-scripts --no-audit --no-fund && npm cache clean --force; \
+    fi && rm -rf /tmp/mcp-pins
 COPY --chown=node:node mcp/postgres-connection.mjs mcp/postgres-launch.mjs /app/mcp/
 
 # The packages the tenant's `npx` servers run (`build/npx-packages.json`, written by `stage.mjs` from the tenant file, which names each at an exact version), fetched into the

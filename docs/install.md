@@ -18,7 +18,7 @@ ANTHROPIC_API_KEY=sk-ant-... ./deploy/install/install.sh --registry ghcr.io/<own
 - The product images, from one of three places:
   - **a registry** (`--registry <prefix>` or `VERA_REGISTRY`), either a published release (`--release <version>`) or the `vera-services` image by tag (`--version`, default `latest`) with the head's base image named by `--head-image`;
   - **a checkout** (`--source <dir>`): the installer builds `vera-services` from it, and the head's base image comes from `node deploy/fork/base-image.mjs`, which builds it from `apps/librechat`;
-  - **the machine itself**: with neither a registry nor `--source`, the images must already be on the machine (`docker load`, for an air-gapped one).
+  - **the machine itself**: with neither a registry nor `--source`, the images must already be on the machine (`docker load`, for [a host with no internet](#a-host-with-no-internet)).
 - A model: an Anthropic API key, and optionally the address of an endpoint that speaks the Anthropic Messages API in front of it. Other providers, and each person's own Claude or ChatGPT plan, are added from Settings afterwards ([Model access](#model-access)).
 
 **Preflight.** Before it pulls or builds anything the installer reports the host and warns, never refuses: the architecture the engine reports (the images are published for amd64 and arm64), its memory against the features the install will run (about 4 GiB for the head, its database and `minimal`, 8 with memory, 2 more for a browser and 2 for sandbox runs, so 12 for `full`; a host that reports at least 90% of that is the size meant), the disk free under `--root` (5 GiB to start) and where Docker keeps its images and volumes (about 14 GiB for `minimal`, 21 with memory, 27 for `full`, from the images' sizes at a release plus a margin; `install.sh` reads that one on the host), and whether the registry, each model endpoint of the tenant and `huggingface.co` (the embedding model, with memory) answer. A host that reports less, or that cannot reach one of them, gets a line starting `preflight warning:` naming what depends on it, and the same lines come again in the summary the installer ends with. The estimates are guidance, not measured limits: a trial on a smaller host is a choice the installer leaves to you.
@@ -32,7 +32,8 @@ The installer asks for what the command line left out. Everything it asks it als
 | Option | Meaning | Default |
 | --- | --- | --- |
 | `--domain` | the hostname the head is served on | asked |
-| `--ingress` | `acme`, `internal`, `tunnel` or `none` | `acme` |
+| `--ingress` | `acme`, `internal`, `tunnel`, `private` or `none` | `acme` |
+| `--listen-address`, `--listen-port`, `--trusted-proxy` | with `--ingress private`: the address and port to listen on, and the load balancer's ranges (repeatable) | port 80 |
 | `--acme-email` | contact of the certificate account | none |
 | `--tunnel-token-file` | file with the Cloudflare tunnel token (`tunnel`) | `$TUNNEL_TOKEN` |
 | `--anthropic-api-key-file` | file with the API key | `$ANTHROPIC_API_KEY` |
@@ -78,7 +79,7 @@ Skills (the learning loop pushes to a git repository of your own) are left to Se
 6. Builds, or pulls, the browser image when the tenant has a browser.
 7. Renders and starts the head and its database alone.
 8. Creates the first admin with the head's own `create-user` script (the password on stdin) and proves it signs in as an `ADMIN` through the HTTP API a browser uses. The admin's id becomes the user the services post to. With `--auth oidc` there is no password admin: the installer makes the syncs' own account instead and the owner signs in through the provider, then `veractl auth bind-owner` binds them ([sign-in.md](sign-in.md)).
-9. With memory: starts Hindsight and the memory gate, waits for Hindsight's first start (minutes: it migrates its database and downloads its embedding model, 118 MB from huggingface.co, once, into its volume) and makes the installation's two archives.
+9. With memory: starts Hindsight and the memory gate, waits for Hindsight's first start (minutes: it migrates its database and downloads its embedding model, 118 MB from huggingface.co, once, into its volume, unless `--embedding-model` brought it ([A host with no internet](#a-host-with-no-internet))) and makes the installation's two archives.
 10. Runs `veractl up`: render again, `docker compose up -d` for every service the features enable, agent sync, restart the head, the head's roles converged onto the tenant file (`sync-roles.mjs --write`, which an update runs too, through its next head: step 7 of "Updating"), `doctor`. It fails if `doctor` does. The door (`head-switch`) is brought up by itself, as a render from Settings does too: made when missing, never recreated unless its own configuration changed. Compose also recreates a container whose recorded image digest differs from the one the Compose that runs now computes, and the Settings service runs the services image's Compose, not the host's that made the door; that recreate would stop 3080 and the Settings guard refuses it.
 
 It is idempotent. A second run keeps the tenant, every credential and the admin, and brings the project to what `tenant.yaml` says. It builds the head again when `--head-image` names another base than the one the head was built on, and fills in a credential left as a marker once it is given a value. If the first admin already exists, the run says so and leaves the account as it is. To move to a new product version use `install.sh update` ([Updating](#updating-rolling-back-and-the-version)), which keeps the head answering.
@@ -126,6 +127,46 @@ VERA_REGISTRY_USER=<github login> VERA_REGISTRY_TOKEN="$(cat ~/pull-token)" \
 
 `install.sh` logs in with the token on stdin into a temporary Docker config directory, hands that directory read-only to the installer so it can pull the head and browser images too, and removes it when it ends; nothing is written to your own `~/.docker`. The installer keeps the pair as the credential `registry-login` (0600, readable only by the installer and the Settings service) so that `veractl update` and the Settings area can pull the next release without being given it again. A token that expires stops the next update at its pull, before anything runs: give a new one to `install.sh update` and it replaces the old.
 
+## A host with no internet
+
+The host needs the images and, with memory, one file set nothing else can bring it: Hindsight's embedding model, which it otherwise downloads from huggingface.co on its first start.
+
+1. On a machine with internet, save the images of the release (`docker save`) and download the model's files:
+
+   ```sh
+   rev=614241f622f53c4eeff9890bdc4f31cfecc418b3
+   for f in config.json tokenizer.json tokenizer_config.json special_tokens_map.json sentencepiece.bpe.model onnx/model_qint8_avx512_vnni.onnx; do
+     curl -fL --create-dirs -o "e5/$f" "https://huggingface.co/intfloat/multilingual-e5-small/resolve/$rev/$f"
+   done
+   ```
+
+2. Carry both to the host and `docker load` the images. The compose file names Caddy and Hindsight by tag and digest: save each **by its tag** (`docker tag <name>@sha256:... <name>:<tag>` first when you pulled it by digest), and load it into Docker's containerd image store (the default of a new Docker 29 engine), which is what keeps the digest across `docker load`. Besides `vera-services` and the head's base you need the images `compose.yml` names for what you turn on (MongoDB, Caddy, Hindsight) and `vera-browser` for a browser.
+3. Install with no registry and name the directory: `./install.sh --embedding-model ./e5 ...`.
+
+The installer checks every file against the checksum the release pins and stops before writing anything if one is missing or different. It copies them into Hindsight's volume and renders `HF_HUB_OFFLINE`, so Hindsight reads them and asks no network. The model is the one a connected installation downloads, so a backup moves between the two with nothing re-embedded. A restore keeps the volume's model. A release that moves the embedding model cannot fetch the new one here: its update stops at the re-embed, and the running release stays.
+
+With the images loaded and no internet, the installer writes the web search server with no healthcheck, which would read a public page. Sandbox runs need a release's sandbox image, so `--features full` from loaded images fails `doctor` on `sandbox-run`; use `standard`.
+
+The models that answer the chat and write memories are still called over the network: give the installation an endpoint it can reach (`--anthropic-base-url`, or a provider added in Settings).
+### A client's own registry, such as ECR
+
+A client that pulls only from its own registry gets a copy of each release, with every image at the digest that was published:
+
+```sh
+node deploy/install/release.mjs mirror --registry ghcr.io/<owner> --to <account>.dkr.ecr.<region>.amazonaws.com/vera --version 1.4.0
+```
+
+It runs from a checkout on a machine with `docker` logged in to both registries, copies registry to registry (`docker buildx imagetools`), checks that each copy has the release's digest, and publishes `vera-release:1.4.0` naming the copies. ECR makes no repository on a push: create `<path>/vera-release`, `<path>/librechat`, `<path>/vera-services`, `<path>/vera-browser`, `<path>/vera-sandbox`, `<path>/vera-sandbox-chrome` and, when the release names them, `<path>/vera-runner`, `<path>/vera-runner-chrome` and `<path>/vera-worker` first.
+
+An ECR token lasts 12 hours, so on an ECR registry `update`, `version --check` and Settings ask for a new one at each pull, with the EC2 instance role of the host (IMDSv2, `ecr:GetAuthorizationToken` and the read actions `ecr:BatchGetImage`, `ecr:GetDownloadUrlForLayer`, `ecr:ListImages` on those repositories). Nothing is configured: the registry's address says it is ECR. The first install still logs in with a token, since `install.sh` pulls before any of the product is on the host:
+
+```sh
+VERA_REGISTRY_USER=AWS VERA_REGISTRY_TOKEN="$(aws ecr get-login-password --region <region>)" \
+  ./deploy/install/install.sh --registry <account>.dkr.ecr.<region>.amazonaws.com/vera --release 1.4.0 ...
+```
+
+An installation made before this release runs its first update with the old code and the stored, ended token: give that one update `VERA_REGISTRY_USER=AWS` and a fresh `VERA_REGISTRY_TOKEN`. A login given in the environment still wins over the role, and a host with no role keeps to the login it was given. Other registries keep the stored login: no credential helper is run.
+
 ## Public access
 
 | `deploy.ingress.kind` | What runs | What you do |
@@ -133,7 +174,21 @@ VERA_REGISTRY_USER=<github login> VERA_REGISTRY_TOKEN="$(cat ~/pull-token)" \
 | `acme` | `proxy` (Caddy) asks Let's Encrypt for `domain` | point the name at the machine; open 80 and 443 |
 | `internal` | `proxy` signs a certificate with its own authority | install its CA on the clients: `docker cp vera-proxy:/data/caddy/pki/authorities/local/root.crt .` |
 | `tunnel` | `tunnel` (cloudflared) dials out | create the tunnel and give the installer its token; see below |
+| `private` | `proxy` answers plain HTTP on one private address | put a load balancer with the certificate in front; see below |
 | `none` | nothing | the head is on `127.0.0.1:3080`; bring your own proxy |
+
+Behind a load balancer, such as an ALB with an ACM certificate, or on a private network:
+
+```yaml
+deploy:
+  ingress:
+    kind: private
+    address: 10.0.1.5            # this machine's private address; never a public one, never 0.0.0.0
+    port: 80                     # optional
+    trustedProxies: [10.0.0.0/24, 10.0.2.0/24]   # the balancer's subnets
+```
+
+The proxy listens on that address and port only; everything else of the installation stays on loopback. It answers the listed ranges (and the machine itself, which `doctor` asks from) and refuses anyone else with 403, takes the client's address from their `X-Forwarded-For` and no one else's, and keeps the security headers and the upload ceiling. The balancer must answer on `https://<domain>` and forward to that port; `/health` is its health check. The hop from the balancer to the machine is not encrypted: keep it inside the private network, and limit the security group to the balancer.
 
 A `tunnel` runs one of two ways, and the tenant file names one:
 
@@ -166,7 +221,7 @@ The head and the services reach models the way `models.providers` says ([tenants
 
 `features.memory` starts two containers of the project together: `memory-gate`, the gate every agent reaches memory through ([servers/hindsight.md](servers/hindsight.md)), and `hindsight`.
 
-- **The service.** The full Hindsight image (its own Postgres, and a small multilingual ONNX embedding model, `intfloat/multilingual-e5-small` int8, that it downloads once into its volume; no cross-encoder, `rrf` ranking), so the only calls it makes outside are the memory model and that one download; pinned by tag and digest in `compose.yml`. Its data, database and the downloaded model included, is the named volume `vera_hindsight-data`; `veractl backup` carries it, a copy of the credentials alone does not. It publishes no port: it sits on its own bridge (`vera-memory`, `172.30.6.0/24`) at `172.30.6.10`.
+- **The service.** The full Hindsight image (its own Postgres, and a small multilingual ONNX embedding model, `intfloat/multilingual-e5-small` int8, that it downloads once into its volume, or takes from local files ([A host with no internet](#a-host-with-no-internet)); no cross-encoder, `rrf` ranking), so the only calls it makes outside are the memory model and that one download; pinned by tag and digest in `compose.yml`. Its data, database and the downloaded model included, is the named volume `vera_hindsight-data`; `veractl backup` carries it, a copy of the credentials alone does not. It publishes no port: it sits on its own bridge (`vera-memory`, `172.30.6.0/24`) at `172.30.6.10`.
 - **Its model.** Hindsight extracts what a retain keeps with a model: the tenant's memory model, `models.routing.memoryAgent`, paid with that provider's key (`anthropic`, `openai`, `google` or `openai-compatible`). `veractl render` opens the key from the vault and writes it, with Hindsight's own key, to `<state>/hindsight.env` (0600). A `vertex` memory model is refused by the render, since Hindsight cannot sign its requests, and memory then needs a model on another provider. A key still to be given in Settings does not stop Hindsight from starting: a retain says why it failed.
 - **A plan as its model.** A memory model on a `subscription` provider needs `features.subscriptionProxy`. The proxy answers on the host's loopback, which Hindsight's bridge does not have, so Hindsight calls a model relay instead: the memory gate listens on a Unix socket, `<root>/run/sockets/memory/model-relay.sock`, and a small container, `hindsight-relay`, on Hindsight's bridge at `172.30.6.12` forwards port 8334 to it. The account that pays is the one given to the memory role in Settings, Models and accounts ("Memory"); with none given a retain fails and says so.
 - **Bedrock as its model.** A memory model on a `bedrock` provider (an Anthropic one: an id such as `eu.anthropic.claude-haiku-4-5-20251001-v1:0`) goes through the same relay, so memory on a Bedrock-only installation keeps its text with AWS. Hindsight still speaks Anthropic Messages, to `172.30.6.12:8334` with its own key, and the memory gate signs each call for Bedrock (InvokeModel) with the short-lived credentials the secrets broker keeps for the provider's `aws` credential, or with the instance role when the provider names none (`docs/tenants.md`, "models.providers"). `hindsight.env` holds no AWS variable and Hindsight's container is given none of the broker's files: the gate's container is the one that reads them. Changing the memory model onto Bedrock needs `veractl up` (the gate starts its relay from the memory model and its provider, and only a change of those restarts it).

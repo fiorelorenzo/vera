@@ -92,7 +92,7 @@ async function connectionOf(req, setup, server) {
 
 const failure = (error) => (error?.state === 'needs_sign_in' ? 'needs_sign_in' : 'error');
 
-async function workOf(req, setup, trackers, link) {
+async function workOf(req, setup, trackers, link, member) {
   const shown = {
     server: link.server,
     kind: link.kind,
@@ -100,26 +100,58 @@ async function workOf(req, setup, trackers, link) {
     name: link.name,
     url: link.url,
   };
+  /** A member is told a link's name only once their own connector has answered for it. */
+  const unread = member ? { server: link.server, kind: link.kind } : shown;
   if (trackers.get(link.server)?.kind !== link.kind) {
-    return { ...shown, state: 'no_access' };
+    return { ...unread, state: 'no_access' };
   }
   try {
     const { tools, call } = await connectionOf(req, setup, link.server);
+    /** Linear answers an id of another workspace with an empty list, so a member's connector must list the project itself. */
+    if (member && link.kind === 'linear') {
+      const known = await listLinearProjects(tools, call);
+      if (!known.some((project) => project.id === link.id)) {
+        return { ...unread, state: 'no_access' };
+      }
+    }
     return { ...shown, state: 'ok', ...(await readTrackerWork(link, tools, call)) };
   } catch (error) {
     logger.warn(`[tenant/project-work] reading ${link.server} failed: ${error.message}`);
-    return { ...shown, state: failure(error) };
+    return { ...unread, state: failure(error) };
   }
 }
 
-/** The project of `:projectId` as this person reaches it, or a 404 already sent. */
-async function projectOf(req, res) {
+/** One change of a project's links at a time: each is made from the list as the one before left it. */
+const saving = new Map();
+async function changeLinks(req, change) {
+  const { projectId } = req.params;
+  const save = async () => {
+    const { trackerLinks = [] } = (await db.getChatProject(req.user.id, projectId)) ?? {};
+    await db.updateChatProject(req.user.id, projectId, { trackerLinks: change(trackerLinks) });
+  };
+  const run = (saving.get(projectId) ?? Promise.resolve()).then(save, save);
+  saving.set(projectId, run);
+  try {
+    await run;
+  } finally {
+    if (saving.get(projectId) === run) {
+      saving.delete(projectId);
+    }
+  }
+}
+
+/**
+ * The project of `:projectId` as this person reaches it, or a 404 already sent. Its links are its owner's alone to change
+ * (`own`); whoever it is shared with reads them with their own connectors.
+ */
+async function projectOf(req, res, { own = false } = {}) {
   const { projectId } = req.params;
   const project = PROJECT_ID.test(projectId)
     ? await db.getChatProject(req.user.id, projectId)
     : null;
-  if (!project) {
+  if (!project || (own && project.access)) {
     res.status(404).json({ error: 'not found' });
+    return null;
   }
   return project;
 }
@@ -141,12 +173,20 @@ router.get(
       return;
     }
     const { setup, trackers } = await trackersOf(req);
+    /** A member's copy of the record holds no link: they are read from the owner's, and shown by what the member reaches. */
+    const record = project.access
+      ? await db.getChatProject(project.user, req.params.projectId)
+      : project;
     const links = await Promise.all(
-      (project.trackerLinks ?? []).map((link) => workOf(req, setup, trackers, link)),
+      (record?.trackerLinks ?? []).map((link) =>
+        workOf(req, setup, trackers, link, project.access != null),
+      ),
     );
     res.json({
       links,
-      connectors: [...trackers].map(([server, { kind, title }]) => ({ server, kind, title })),
+      connectors: project.access
+        ? []
+        : [...trackers].map(([server, { kind, title }]) => ({ server, kind, title })),
     });
   }),
 );
@@ -155,7 +195,7 @@ router.get(
 router.get(
   '/:projectId/choices',
   handled(async (req, res) => {
-    if (!(await projectOf(req, res))) {
+    if (!(await projectOf(req, res, { own: true }))) {
       return;
     }
     const server = String(req.query.server ?? '');
@@ -172,7 +212,7 @@ router.get(
 router.post(
   '/:projectId/links',
   handled(async (req, res) => {
-    const project = await projectOf(req, res);
+    const project = await projectOf(req, res, { own: true });
     if (!project) {
       return;
     }
@@ -197,11 +237,10 @@ router.post(
     if (!found) {
       return res.status(404).json({ error: 'the tracker has no such project', code: 'unknown' });
     }
-    if (!links.some((link) => link.server === server && link.id === found.id)) {
-      await db.updateChatProject(req.user.id, req.params.projectId, {
-        trackerLinks: [...links, { server, kind, ...found }],
-      });
-    }
+    await changeLinks(req, (current) => [
+      ...current.filter((link) => link.server !== server || link.id !== found.id),
+      { server, kind, ...found },
+    ]);
     res.json({ linked: found.id });
   }),
 );
@@ -209,16 +248,14 @@ router.post(
 router.delete(
   '/:projectId/links',
   handled(async (req, res) => {
-    const project = await projectOf(req, res);
+    const project = await projectOf(req, res, { own: true });
     if (!project) {
       return;
     }
     const { server, id } = req.query;
-    await db.updateChatProject(req.user.id, req.params.projectId, {
-      trackerLinks: (project.trackerLinks ?? []).filter(
-        (link) => link.server !== server || link.id !== id,
-      ),
-    });
+    await changeLinks(req, (current) =>
+      current.filter((link) => link.server !== server || link.id !== id),
+    );
     res.json({ unlinked: true });
   }),
 );

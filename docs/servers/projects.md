@@ -18,7 +18,7 @@ With the flag off the installation has no container, variable or credential of i
 
 The record of a project (name, description, instructions, the voice it is bound to, the project it sits under) is the head's own chat project, where only a person changes it. The service reads it from the head's database to decide what a caller reaches and writes nothing there. The content is the repository.
 
-The person comes from the signed identity and from nowhere else, so another person's project answers "no such project", as one that never existed does. A call through a client voice reaches only the projects bound to that voice; the `chat` voice and the project page reach all of the person's. A tool call must name its voice, which the head signs from the agent that makes it: one that names none is refused.
+The person comes from the signed identity and from nowhere else, so a project that is neither theirs nor shared with them answers "no such project", as one that never existed does. A shared project (`docs/multi-user.md`, "Shared projects") is read, and with edit changed, by the same calls; a change by a reader is refused (403), and its pages start from its owner's frame. A call through a client voice reaches only the projects bound to that voice; the `chat` voice and the project page reach all of the person's. A tool call must name its voice, which the head signs from the agent that makes it: one that names none is refused.
 
 ## Nesting and the starting pages
 
@@ -36,10 +36,14 @@ The archive stays one per person and recall stays unfiltered. What a project cha
 
 ## The voices' tools
 
-On `/mcp`, mounted like any server (`voices[].servers`): `list_projects`, `list_project_pages`, `read_project_page`, `search_project_pages` (a plain scan of the text pages, no index), `write_project_page`, `add_project_note` and `propose_brief_change`. None needs an approval card: every write is a commit in the person's history and can be undone. A voice never writes `brief.md`: it proposes a whole new brief with the reason, and it changes only when the person accepts it on the project page, under their name; a brief changed in between is not written over.
+On `/mcp`, mounted like any server (`voices[].servers`): `list_projects`, `list_project_pages`, `read_project_page`, `search_project_pages` (a plain scan of the text pages, no index), `write_project_page`, `add_project_note` and `propose_brief_change`. None needs an approval card in a project of one person, since every write is a commit in their history and can be undone; in a shared one the three writes ask (below). A voice never writes `brief.md`: it proposes a whole new brief with the reason, and it changes only when the person accepts it on the project page, under their name; a brief changed in between is not written over.
 
 The person, the voice and the project of the chat come from the head's signed identity, never from an argument. In a project chat the tools act on that project: a read may name another one the voice reaches, a write may not. A client voice reaches the projects bound to it (the project's Voice field) and the project of its chat when that one is bound to none; the chat voice reaches all of the person's. In a project chat the voice's project tools are loaded from the first turn; elsewhere they wait behind tool search unless the voice lists them as eager. An agent of a paired machine has no voice: the identity names the machine instead, it reaches every project of its person, and what it writes carries the machine's name. A call that names neither is refused.
 
+
+## Writes to a shared project
+
+A voice may use the person's own memory and mail, and a shared page is read by others. So in a project shared with anyone, `write_project_page`, `add_project_note` and `propose_brief_change` stop on an approval card that shows the text; in a project nobody else reads they run as before. The head decides it (`api/server/services/projectPageApproval.js`, a tool-approval hook, so no policy entry can switch it off), for the owner's chats and a member's alike; a run with nobody to ask, a scheduled chat included, does not write. A paired machine's agent cannot be asked, so the service refuses its writes in a shared project; in the person's own unshared ones they run as before.
 
 ## Open work
 
