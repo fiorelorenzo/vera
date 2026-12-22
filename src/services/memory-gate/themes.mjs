@@ -15,12 +15,6 @@
 //     `mergeGroupSize`; it answers which are the same subject and the canonical name of each such group. The older theme keeps its id, the others' ids are kept as redirects
 //     (`merged`) so a client holding one still finds the theme, their names become aliases. A pair the model judged distinct is not asked again until one of the two has
 //     grown by half. Two themes whose names are the same once normalised are merged without asking;
-//   - each entity also gets a kind (person, organisation, place, project or other), read by the memory model from its name and the two newest memories that name it, `kindBatch`
-//     (150) entities a question, most named first: Hindsight keeps no type for an entity, so the catalogue is where the map's shapes come from. What the model has not judged yet is `other`.
-//     A catalogue that has not been backfilled at the current labelling version (`KINDS_VERSION`, kept in the catalogue as `kindsVersion`) has every eligible entity labelled, up to
-//     `kindsBackfillMax` a run, `kindConcurrency` questions at a time, the catalogue saved after each answer: a run that is cut short continues where it stopped, and the labels
-//     of an earlier version stay on the map until the entity is judged again. The catalogue is marked backfilled only when no eligible entity is left unlabelled; from then on
-//     a run labels only the new entities, at most `kindsPerRun`. A failed question ends the labelling of that run (the rest waits for the next) and fails nothing else;
 //   - a memory goes to the theme most of its entities vote for (a rare entity weighs more than a common one); an observation with no entity of its own takes those of the memories
 //     it was derived from; a memory no theme takes is counted as unthemed, and the memory map shows those as one group.
 // Two themes are linked when memories of one name entities of the other: the link's weight is how many different entities (hubs left out) are named across the two.
@@ -56,15 +50,6 @@ export const THEME_LIMITS = Object.freeze({
   mergeGroupSize: 6,
   mergeMinLink: 3,
   mergeMinShare: 0.3,
-  /** Entities the memory model labels with a kind in one run once the catalogue is backfilled, most named first, and how many in one question. */
-  kindsPerRun: 1500,
-  kindBatch: 150,
-  /** Questions about kinds in flight at once. */
-  kindConcurrency: 3,
-  /** Entities one run labels while the catalogue is not backfilled at `KINDS_VERSION`: a safety cap, the rest waits for the next run. */
-  kindsBackfillMax: 40_000,
-  /** A question of `kindBatch` entities answers with several thousand tokens, so it waits longer than the other steps' questions. */
-  kindModelTimeoutMs: 300_000,
   /** A link between two themes needs this many shared entities to be kept, and the catalogue keeps at most `maxThemeLinks` of them, the strongest first. */
   minThemeLink: 2,
   maxThemeLinks: 400,
@@ -173,16 +158,7 @@ export function buildGraph(memories, limits = THEME_LIMITS) {
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------
 // The catalogue
 
-/** What an entity is, as the map draws it: one shape each. `other` is also what an entity the model has not judged yet is. */
-export const ENTITY_KINDS = Object.freeze(["person", "organisation", "place", "project", "other"]);
-
-/**
- * The labelling version of the kind step: the prompt and what it is shown. A catalogue whose `kindsVersion` is lower has every eligible entity labelled again (the backfill),
- * so a change to how entities are labelled bumps this number.
- */
-export const KINDS_VERSION = 2;
-
-const newCatalogue = (bank) => ({ version: 1, bank, seq: 0, updatedAt: null, themes: {}, merged: {}, entities: {}, kinds: {}, kindsVersion: 0, links: [], ignored: {}, distinct: {}, unthemed: { memories: 0, entities: 0 }, lastRun: null });
+const newCatalogue = (bank) => ({ version: 1, bank, seq: 0, updatedAt: null, themes: {}, merged: {}, entities: {}, links: [], ignored: {}, distinct: {}, unthemed: { memories: 0, entities: 0 }, lastRun: null });
 
 const bySeq = (a, b) => a.seq - b.seq;
 const sortedThemes = (cat) => Object.values(cat.themes).sort(bySeq);
@@ -485,40 +461,6 @@ export const THEME_MERGE_TOOL = Object.freeze({
   },
 });
 
-export const KIND_TOOL = Object.freeze({
-  name: "record_entity_kinds",
-  description: "Record, for every numbered entity, what kind of thing it is.",
-  input_schema: {
-    type: "object",
-    properties: {
-      kinds: {
-        type: "array",
-        items: {
-          type: "object",
-          properties: {
-            entity: { type: "string", description: "The entity's number, for example E1." },
-            kind: { type: "string", enum: [...ENTITY_KINDS], description: "What it is." },
-          },
-          required: ["entity", "kind"],
-        },
-      },
-    },
-    required: ["kinds"],
-  },
-});
-
-const KIND_SYSTEM = [
-  "You label the people and things a personal assistant remembers, so that a map can draw each kind with its own shape.",
-  "You are given numbered entities, each with how many memories name it and the newest two that do. For each say what it is:",
-  "person (a human being named as an individual, even by a first name alone),",
-  "organisation (a company, a team, a school, a public body, a brand that acts as one; a company the memories name as a client, supplier, employer or counterpart is one even when the memory is about its website, account or invoices; so is a brand that sells a service people sign in to, such as an online platform or a SaaS),",
-  "place (a city, a country, an address, a building, a venue),",
-  "project (a product, an app, a repository, an initiative or a piece of work that the person or their team builds or runs),",
-  "or other (a programming language, a database, a library, a protocol, a file format, a technology, a concept, an event, a date, a document, an object, anything that is none of the four).",
-  "Judge by what the memories say the entity is, not by how its name looks. When unsure answer other.",
-  `Answer only by calling ${KIND_TOOL.name}, with one entry for every entity.`,
-].join(" ");
-
 const PLACE_SYSTEM = [
   "You keep the catalogue of themes of a personal assistant's long-term memory. A theme is a subject a person would browse: a client, a project, a product, a person, a place, a recurring activity.",
   "You are given numbered groups of entities that occur together in the memories, each with a few of its memories, and the existing themes closest to them.",
@@ -559,46 +501,6 @@ export function placementRequest(numbered, shown, stats, graph) {
     })
     .join("\n");
   return { system: PLACE_SYSTEM, messages: [{ role: "user", content: `Existing themes:\n${themes}\n\nGroups:\n${groups}` }], tools: [PLACE_TOOL], toolChoice: PLACE_TOOL.name, maxTokens: 3000 };
-}
-
-/** Output tokens one entity's entry takes, and the margin on top, so that a full batch never truncates. */
-const KIND_TOKENS_PER_ENTITY = 25;
-const KIND_TOKENS_MARGIN = 400;
-/** How many memories of an entity the model reads, and how long each is. */
-const KIND_MEMORIES = 2;
-const KIND_MEMORY_CHARS = 140;
-
-/** The rows of an entity that are newest first, at most `KIND_MEMORIES` of them (a tie goes to the earlier row). */
-function newestRows(entity, graph) {
-  const top = [];
-  for (const ri of entity.rows) {
-    const at = graph.rows[ri].at ?? 0;
-    let place = top.length;
-    while (place > 0 && (graph.rows[top[place - 1]].at ?? 0) < at) place -= 1;
-    if (place < KIND_MEMORIES) top.splice(place, 0, ri);
-    if (top.length > KIND_MEMORIES) top.pop();
-  }
-  return top;
-}
-
-/** The request for one batch of entities to label: `numbered` is `[{ label, entity }]` with `entity` an entry of the graph's entities. */
-export function kindsRequest(numbered, graph) {
-  const lines = numbered
-    .map(({ label, entity }) => `${label}: ${graph.display(entity.key)} (${entity.n}); memories: ${newestRows(entity, graph).map((ri) => `"${clip(graph.rows[ri].text, KIND_MEMORY_CHARS)}"`).join(" | ")}`)
-    .join("\n");
-  return { system: KIND_SYSTEM, messages: [{ role: "user", content: `Entities:\n${lines}` }], tools: [KIND_TOOL], toolChoice: KIND_TOOL.name, maxTokens: numbered.length * KIND_TOKENS_PER_ENTITY + KIND_TOKENS_MARGIN };
-}
-
-/** The kinds of an answer that pass the checks: only labels of the batch, each once; a kind the model made up is `other`. Returns `Map<label, kind>`. */
-export function checkKinds(labels, input) {
-  const known = new Set(labels);
-  const out = new Map();
-  for (const one of Array.isArray(input?.kinds) ? input.kinds : []) {
-    const label = String(one?.entity ?? "");
-    if (!known.has(label) || out.has(label)) continue;
-    out.set(label, ENTITY_KINDS.includes(one?.kind) ? one.kind : "other");
-  }
-  return out;
 }
 
 /** The request for one set of themes that look alike. */
@@ -727,7 +629,7 @@ export async function mapThemes({ bank, memories, callModel, store, now = Date.n
   const cat = store.read(bank) ?? newCatalogue(bank);
   const graph = buildGraph(memories, limits);
   const when = () => new Date(now()).toISOString();
-  const counts = { themes: 0, themesCreated: 0, themesMerged: 0, themesRenamed: 0, themesDropped: 0, themeEntities: 0, themeMemories: 0, memoriesUnthemed: 0, themesPending: 0, themeModelCalls: 0, kindsAssigned: 0, kindsPending: 0, kindModelCalls: 0, kindsBackfill: false };
+  const counts = { themes: 0, themesCreated: 0, themesMerged: 0, themesRenamed: 0, themesDropped: 0, themeEntities: 0, themeMemories: 0, memoriesUnthemed: 0, themesPending: 0, themeModelCalls: 0 };
   const failures = [];
   const ask = async (request) => {
     counts.themeModelCalls += 1;
@@ -837,63 +739,6 @@ export async function mapThemes({ bank, memories, callModel, store, now = Date.n
     save();
   }
 
-  // What each entity is, `kindBatch` entities a question, most named first. A catalogue not backfilled at `KINDS_VERSION` labels every eligible entity (up to `kindsBackfillMax`),
-  // the labels of the earlier version kept aside until the entity is judged again so the map keeps its shapes; afterwards only the new ones, `kindsPerRun` a run.
-  const backfilling = (cat.kindsVersion ?? 0) < KINDS_VERSION;
-  counts.kindsBackfill = backfilling;
-  if (backfilling && cat.kindsPass !== KINDS_VERSION) {
-    if (Object.keys(cat.kinds).length > 0) cat.kindsStale = cat.kinds;
-    cat.kinds = {};
-    cat.kindsPass = KINDS_VERSION;
-  }
-  const unkinded = [...graph.ents.values()]
-    .filter((e) => !(e.key in cat.kinds) && !cat.ignored[e.key] && !graph.hub(e.key))
-    .sort((a, b) => b.n - a.n || a.key.localeCompare(b.key));
-  const toKind = unkinded.slice(0, backfilling ? limits.kindsBackfillMax : limits.kindsPerRun);
-  counts.kindsPending = unkinded.length - toKind.length;
-  const batches = [];
-  for (let i = 0; i < toKind.length; i += limits.kindBatch) batches.push(toKind.slice(i, i + limits.kindBatch));
-  let nextBatch = 0;
-  let stopped = false;
-  const labelBatches = async () => {
-    while (!stopped && nextBatch < batches.length) {
-      const batch = batches[nextBatch++];
-      const numbered = batch.map((entity, n) => ({ label: `E${n + 1}`, entity }));
-      let answer;
-      try {
-        counts.kindModelCalls += 1;
-        answer = await callModel({ ...kindsRequest(numbered, graph), timeoutMs: limits.kindModelTimeoutMs });
-      } catch (err) {
-        failures.push(`model: ${err.message}`);
-        counts.kindsPending += batch.length;
-        stopped = true;
-        return;
-      }
-      const kinds = checkKinds(numbered.map((n) => n.label), toolInput(answer, KIND_TOOL.name));
-      for (const { label, entity } of numbered) {
-        const kind = kinds.get(label);
-        if (kind) {
-          cat.kinds[entity.key] = kind;
-          counts.kindsAssigned += 1;
-        } else {
-          counts.kindsPending += 1;
-        }
-      }
-      // Saved after each answer: a run that is cut short continues from here.
-      save();
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limits.kindConcurrency, batches.length) }, labelBatches));
-  for (; nextBatch < batches.length; nextBatch += 1) counts.kindsPending += batches[nextBatch].length;
-  if (backfilling && counts.kindsPending === 0) {
-    // Nothing eligible is left: a label of the earlier version stays only for an entity that is not asked about (a hub, an ignored one, one no longer listed).
-    cat.kinds = { ...cat.kindsStale, ...cat.kinds };
-    cat.kindsVersion = KINDS_VERSION;
-    delete cat.kindsStale;
-    delete cat.kindsPass;
-    save();
-  }
-
   const { rowTheme, stats } = derive(cat, graph);
   cat.links = themeLinks(cat, graph, rowTheme, stats, limits);
   const iso = (ms) => (ms === null ? null : new Date(ms).toISOString());
@@ -901,10 +746,8 @@ export async function mapThemes({ bank, memories, callModel, store, now = Date.n
     const s = stats.get(theme.id);
     Object.assign(theme, { entities: s.entities, memories: s.memories, firstSeen: iso(s.firstSeen), lastSeen: iso(s.lastSeen), top: s.top.map(graph.display) });
   }
-  const members = { bank, updatedAt: when(), entities: {}, kinds: {}, memories: {} };
+  const members = { bank, updatedAt: when(), entities: {}, memories: {} };
   for (const e of graph.ents.values()) {
-    const kind = cat.kinds[e.key] ?? cat.kindsStale?.[e.key];
-    if (kind) for (const raw of e.variants.keys()) members.kinds[raw] = kind;
     const id = cat.entities[e.key];
     if (!id || !(id in cat.themes)) continue;
     for (const raw of e.variants.keys()) members.entities[raw] = id;
@@ -985,7 +828,9 @@ export function createThemeStore(dir) {
     read(bank) {
       const file = readJson(`${safe(bank)}.json`);
       if (!file || file.version !== 1 || typeof file.themes !== "object") return null;
-      return { ...newCatalogue(bank), ...file };
+      // A catalogue written while entities were also labelled with a kind still reads; the labels are dropped at its next write.
+      const { kinds: _kinds, kindsVersion: _version, kindsStale: _stale, kindsPass: _pass, ...kept } = file;
+      return { ...newCatalogue(bank), ...kept };
     },
     write(bank, cat) {
       writeJson(`${safe(bank)}.json`, cat);
@@ -1011,7 +856,7 @@ export function createThemeStore(dir) {
       }
     },
     members(bank) {
-      return readJson(`${safe(bank)}.members.json`) ?? { bank, updatedAt: null, entities: {}, kinds: {}, memories: {} };
+      return readJson(`${safe(bank)}.members.json`) ?? { bank, updatedAt: null, entities: {}, memories: {} };
     },
   };
 }
