@@ -723,7 +723,8 @@ const initializeClientWithProvider = async ({
   const primaryAgent = await scheduledAgent({
     req,
     agent: modelChoice.agent,
-    chosen: modelChoice.applied != null,
+    voiceAgent: storedPrimaryAgent,
+    chosen: modelChoice.applied != null || modelChoice.keptOwn,
     getScheduleById: db.getScheduleById,
   });
 

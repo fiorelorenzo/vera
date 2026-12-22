@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { peerDisabledInkClasses } from '@librechat/client';
 import { useLocalize } from '~/hooks';
 import type { TranslationKeys } from '~/hooks';
 import { CHIP, CHIP_BODY } from './ModelPicker';
@@ -60,7 +61,7 @@ export function EffortPicker({
         {choices.map(([level, words]) => (
           <label
             key={level}
-            className={cn(CHIP, disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer')}
+            className={cn(CHIP, disabled ? 'cursor-not-allowed' : 'cursor-pointer')}
           >
             <input
               type="radio"
@@ -71,7 +72,9 @@ export function EffortPicker({
               className="peer sr-only"
               onChange={() => onChange(level === unset ? undefined : level)}
             />
-            <span className={cn(CHIP_BODY, 'border-border-light')}>{words}</span>
+            <span className={cn(CHIP_BODY, 'border-border-light', peerDisabledInkClasses)}>
+              {words}
+            </span>
           </label>
         ))}
       </div>

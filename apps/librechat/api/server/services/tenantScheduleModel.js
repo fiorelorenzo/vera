@@ -8,11 +8,14 @@
  */
 const { logger } = require('@librechat/data-schemas');
 const { isScheduleFireRequest } = require('@librechat/api');
-const { applyModelOverride, refOfAgent, resolveRef } = require('./tenantModel');
+const {
+  EFFORT_KEYS,
+  effortModels,
+  applyModelOverride,
+  refOfAgent,
+  resolveRef,
+} = require('./tenantModel');
 const { onModel, planServes } = require('./tenantDelegatedModel');
-
-/** The model parameters an effort sets, whichever provider's. */
-const EFFORT_KEYS = ['effort', 'reasoning_effort', 'thinkingLevel'];
 
 function scheduleJob() {
   try {
@@ -24,8 +27,8 @@ function scheduleJob() {
 }
 
 /** `agent` with `level` as its effort, where the model it runs on has the setting. */
-function withEffort(agent, level, efforts) {
-  const settings = efforts?.[refOfAgent(agent)];
+function withEffort(agent, level) {
+  const settings = effortModels()[refOfAgent(agent)];
   if (level == null || settings == null) {
     return agent;
   }
@@ -41,12 +44,14 @@ function withEffort(agent, level, efforts) {
  * @param {object} params
  * @param {import('express').Request} params.req
  * @param {object} params.agent the agent after the turn's model choice
+ * @param {object} params.voiceAgent the voice's stored agent, before it
  * @param {boolean} params.chosen whether the conversation or its project already chose the model
  * @param {(id: string, userId: string) => Promise<{ modelOverride?: string | null, effort?: string | null } | null>} params.getScheduleById
  */
-async function scheduledAgent({ req, agent, chosen, getScheduleById }) {
-  const scheduleId = req.body?.scheduleId;
-  if (typeof scheduleId !== 'string' || !isScheduleFireRequest(req)) {
+async function scheduledAgent({ req, agent, voiceAgent, chosen, getScheduleById }) {
+  /** A fired run names its schedule; one resumed after a pause has it from its job. */
+  const scheduleId = isScheduleFireRequest(req) ? req.body?.scheduleId : req.resumedScheduleId;
+  if (typeof scheduleId !== 'string') {
     return agent;
   }
   let schedule = null;
@@ -57,10 +62,11 @@ async function scheduledAgent({ req, agent, chosen, getScheduleById }) {
   }
   const job = scheduleJob();
   let run = agent;
+  const named = schedule?.modelOverride;
   const own = await applyModelOverride({
     user: req.user,
-    agent,
-    candidates: [{ source: 'schedule', ref: schedule?.modelOverride }],
+    agent: voiceAgent,
+    candidates: [{ source: 'schedule', ref: named }],
     req,
   });
   if (own.applied != null) {
@@ -68,6 +74,9 @@ async function scheduledAgent({ req, agent, chosen, getScheduleById }) {
     if (own.applied.account != null) {
       req.user.subscriptionAccount = own.applied.account;
     }
+  } else if (named?.split('#')[0] === refOfAgent(voiceAgent)) {
+    /** The voice's own model, chosen by name. */
+    run = voiceAgent;
   } else if (!chosen) {
     const target = resolveRef(job.model);
     if (
@@ -77,7 +86,7 @@ async function scheduledAgent({ req, agent, chosen, getScheduleById }) {
       run = onModel(agent, target);
     }
   }
-  return withEffort(run, schedule?.effort ?? job.effort, job.efforts);
+  return withEffort(run, schedule?.effort ?? job.effort);
 }
 
 module.exports = { scheduledAgent };
