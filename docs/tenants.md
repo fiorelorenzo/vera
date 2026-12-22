@@ -259,6 +259,18 @@ The chat's provider is the one of the voice a new conversation opens on (`softDe
 
 A voice whose model is on `anthropic`, `openai` or a plan searches the web with its model's own tool and needs no server. A role that lists `connectors` must list `websearch` for its people to have either.
 
+**Claude on Bedrock.** A Claude model on a `bedrock` provider takes these parameters, on a voice's own model and on a model a person picks for a project or a conversation; every other Bedrock model has them removed.
+
+| Parameter | On the wire (Converse) | Note |
+| --- | --- | --- |
+| `thinking`, `thinkingBudget` | `additionalModelRequestFields.thinking` | adaptive from the 4.6 models on, with no budget |
+| `effort` | `additionalModelRequestFields.output_config.effort` | the 4.6 models on; a voice's `effort` |
+| `promptCache`, `promptCacheTtl` | `cachePoint` blocks in `tools`, `system` and `messages` | on unless set to false, with a 1 hour lifetime unless set to `5m` |
+| `topK` | `additionalModelRequestFields.top_k` | removed for the models that take no sampling parameters (Sonnet 5 and Opus 4.7 on) |
+| `web_search` | not sent | no search tool on Bedrock here; the `websearch` server's `web_search` covers it |
+
+AWS only caches a prefix above the model's minimum (512 to 4,096 tokens), and reports what it read in the response, which the usage ledger counts as cache reads.
+
 **EU residency.** `models.residency: eu` declares that prompts must stay in the EU, and the loader refuses the file, with a sentence naming the provider, when any provider could send them out:
 
 | Provider | Refused when |
