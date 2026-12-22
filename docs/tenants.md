@@ -150,6 +150,7 @@ Legal text may use `{{retentionDays}}`, filled from `retention.conversationsDays
 
 ```yaml
 auth: { kind: email-only }                                    # accounts are made by an administrator's link
+auth: { kind: email-only, passkeys: true }                    # and each person may add a passkey
 auth: { kind: oidc, provider: google, allowedDomains: [example.com] }   # company sign-in
 ```
 
@@ -166,6 +167,14 @@ auth: { kind: oidc, provider: google, allowedDomains: [example.com] }   # compan
 | `emailClaim` | the claim the account's email is read from, and the only one: a login whose token lacks it is refused. Unset, the head's own order (`email`, `preferred_username`, `upn`) |
 
 It requires the credentials `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` (the OAuth client made at the provider, with exactly one redirect URI, `https://<domain>/oauth/openid/callback`) and `OPENID_SESSION_SECRET` (the key the head signs its sign-in session with; the installer makes it and `veractl render` makes it when its file is missing); a tenant missing one fails to load naming it. The old `auth.kind: google-sso` and its `allowedDomain`, `GOOGLE_OIDC_CLIENT_ID` and `GOOGLE_OIDC_CLIENT_SECRET` are gone and a file naming one fails to load saying what to write instead. `veractl doctor` checks the three credentials are set, fetches the provider's discovery document, requires its issuer to be the configured one and reports the redirect address the client must list (the fetch is skipped offline). Its `openid-accounts` row fails, naming them, while a password account other than the sync account is left in the head (`veractl up` stops on it too): the password route is open to every account that has a password. Company sign-in also renders `ALLOW_EMAIL_LOGIN_OVERRIDE`, so the installation's own sync account, which has a password, can sign in while the form is hidden.
+
+#### Passkeys, SAML and LDAP
+
+**Passkeys** (`auth: { kind: email-only, passkeys: true }`). The customer brings nothing but people with a device that holds passkeys. Vera renders `ALLOW_PASSKEY_LOGIN=true`; a person adds one in their account settings, confirming with their password, and then signs in with it. They are for accounts with a password of their own, never for a company provider's, which keeps sign-in and offboarding at the provider. A passkey is bound to `domain` for life, so `veractl render` (and with it `up` and every apply from Settings) refuses a new domain while any passkey is stored, and also when the head cannot be asked; turning passkeys off does not remove the stored ones or lift the refusal.
+
+**SAML.** Not offered. A customer would bring the identity provider's entry point, issuer and signing certificate; Vera would have to render them (`SAML_ENTRY_POINT`, `SAML_ISSUER`, `SAML_CERT`, `SAML_SESSION_SECRET`), with the join policy, the accounts and the proof that company sign-in has. The head hides SAML whenever OpenID Connect is configured, and every provider asked for so far speaks OpenID Connect.
+
+**LDAP.** Not offered. A customer would bring a directory the installation can reach, a bind account and a search base (`LDAP_URL`, `LDAP_USER_SEARCH_BASE` and the rest). With those set the head checks every password sign-in against the directory, local accounts included, so the sync account the installation works as could no longer sign in: Vera would first have to give it another way in, or a directory entry of its own. No customer has asked.
 
 ### `access` and `roles`
 

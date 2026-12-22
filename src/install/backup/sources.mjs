@@ -205,7 +205,9 @@ export async function installPlan(ctx, { docker, visible }) {
 
 /** The files of the admin's state directory a restore needs: what `render` does not write again. */
 export function adminStatePaths(stateDir) {
-  const wanted = ["agents.json", "helper-agents.json", "browser-gate.key", "broker.key", "sandbox-egress.key", "sandbox-jobs.key", "settings", "pages", "watch", "skills"];
+  const wanted = ["agents.json", "helper-agents.json", "browser-gate.key", "broker.key", "sandbox-egress.key", "sandbox-jobs.key", "settings", "pages", "watch", "skills",
+    // The domain passkeys were made on (`passkey-domain.mjs`): without it a restore onto another domain passes the render's refusal.
+    "passkeys-domain"];
   const found = existsSync(stateDir) ? readdirSync(stateDir).filter((n) => /^routine-notify.*\.json$/.test(n)) : [];
   return [...wanted, ...found];
 }

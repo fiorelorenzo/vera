@@ -246,7 +246,7 @@ const OidcAuthSchema = z
   })
   .strict();
 
-const AuthSchema = z.discriminatedUnion("kind", [z.object({ kind: z.literal("email-only") }).strict(), OidcAuthSchema]);
+const AuthSchema = z.discriminatedUnion("kind", [z.object({ kind: z.literal("email-only"), passkeys: z.boolean().optional() }).strict(), OidcAuthSchema]);
 
 /** The issuer a head asks for the provider's discovery document: Google's, the directory's, or the one given. */
 export function oidcIssuer(auth) {

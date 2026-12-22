@@ -1,6 +1,7 @@
 const express = require('express');
+const { SystemRoles } = require('librechat-data-provider');
 const { logger } = require('@librechat/data-schemas');
-const { User } = require('~/db/models');
+const { User, Passkey } = require('~/db/models');
 const { requireJwtAuth } = require('~/server/middleware');
 const { can } = require('~/server/services/tenantAccess');
 const { personOf } = require('~/server/services/tenantAvatars');
@@ -15,6 +16,9 @@ const { countMemories, isMemoryBrowserConfigured } = require('~/server/services/
  *   GET /profiles       `settings.read`   { people: { "<lowercase email>": { name: string | null, avatar: string | null } } }
  *                       from the `User` model (500 people at most); `avatar` only when it is an `https://` address or a path of the
  *                       head's own `/images/`, otherwise null
+ *   GET /passkeys       an administrator  { count: number }
+ *                       how many passkeys are stored, for the host's refusal to change the domain under them
+ *                       (`src/install/passkey-domain.mjs`)
  *   GET /memory-counts  `users.manage`    { available: boolean, counts: { "<lowercase email>": number | null } }
  *                       how many memories are in each person's own bank, never any content: one `limit=0` read of each bank, four at
  *                       a time and 8 seconds in all; a person whose count did not arrive is null, `available: false` when this
@@ -42,6 +46,19 @@ const listUsers = (fields) =>
     .sort({ email: 1 })
     .limit(MAX_PEOPLE)
     .lean();
+
+router.get('/passkeys', async (req, res) => {
+  /* The host asks as its sync account, an administrator of the head that no role of the tenant file lists. */
+  if (req.user.role !== SystemRoles.ADMIN && !can(req.user, 'users.manage')) {
+    return forbidden(res);
+  }
+  try {
+    return res.json({ count: await Passkey.countDocuments({}) });
+  } catch (error) {
+    logger.error(`[tenant-people] passkeys: ${error.message}`);
+    return res.status(500).json({ code: 'PEOPLE_UNAVAILABLE' });
+  }
+});
 
 router.get('/profiles', async (req, res) => {
   if (!can(req.user, 'settings.read')) {
