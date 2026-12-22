@@ -1986,7 +1986,12 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
         pendingAction,
         decisions: req.body.decisions,
       });
-      void notifyPauseAnswered({ user: req.user, conversationId, pendingAction });
+      void notifyPauseAnswered({
+        user: req.user,
+        conversationId,
+        pendingAction,
+        resumeValue: mapped.resumeValue,
+      });
 
       /**
        * An interrupt steer enqueued just before the pause survives durably with

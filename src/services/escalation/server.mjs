@@ -109,6 +109,7 @@ const chatPause = createChatPauseRoute({
   announced: browserGate.announced,
   from: tenantPushTitle,
   locale: tenantLocale,
+  gates: () => gateBroker,
   log: (line) => log(line),
 });
 const secretStore = createSecretStore({ audit: decisionLog, log, holds: brokerPins });
