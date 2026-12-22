@@ -77,8 +77,8 @@ export function createHttp({ projects, authorize, fileBytes, log = () => {} }) {
     const path = url.searchParams.get("path") ?? undefined;
     if (what.startsWith("proposals/")) {
       if (req.method !== "POST") return false;
-      // The yes is a person's: a call made through a voice cannot give it, whatever it holds.
-      if (caller.voice) return send(res, 403, { error: "only the person accepts or discards a proposal" });
+      // The yes is a person's: a call made through a voice or a machine cannot give it, whatever it holds.
+      if (caller.voice || caller.machine) return send(res, 403, { error: "only the person accepts or discards a proposal" });
       const body = await jsonBody(req);
       if (typeof body.accept !== "boolean") throw new ProjectError("invalid", "accept is true or false");
       return send(res, 200, await projects.decide(caller, id, what.slice("proposals/".length), body.accept, person(caller)));

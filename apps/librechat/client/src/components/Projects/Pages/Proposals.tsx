@@ -40,7 +40,9 @@ export default function Proposals({ projectId }: { projectId: string }) {
           <p className="text-text-primary font-semibold">
             {localize('com_ui_project_proposal_for', {
               page: pageTitle(proposal.path, localize),
-              who: proposal.actor.voice ? voiceName(proposal.actor.voice) : '',
+              who: proposal.actor.voice
+                ? voiceName(proposal.actor.voice)
+                : (proposal.actor.machine ?? ''),
             })}
           </p>
           <p className="text-text-secondary mt-1 wrap-anywhere">{proposal.reason}</p>

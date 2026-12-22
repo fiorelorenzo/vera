@@ -1,4 +1,4 @@
-// What a caller may reach and do. A caller is `{ userId, email, voice? }` from the head's signed identity and nothing else
+// What a caller may reach and do. A caller is `{ userId, email, voice?, machine? }` from the head's signed identity and nothing else
 // (`../../tenant/service-access.mjs`). Every operation starts from the projects that person can read (`records`), narrowed to the
 // voice's own for a call through a client voice, so a project outside that reach answers as one that does not exist.
 import { composeBlock, firstLine } from "./context.mjs";
@@ -12,7 +12,7 @@ export const CHAT_VOICE = "chat";
 
 /**
  * A call through a voice reaches what is bound to that voice, and the project of the chat it is made from when that one is bound to
- * none (the person filed the chat there); the chat voice and the project page (no voice) reach all of the person's.
+ * none (the person filed the chat there); the chat voice, the person's own machines and the project page (no voice) reach all of the person's.
  */
 const inReach = (caller, project) => !caller.voice || caller.voice === CHAT_VOICE || project.voice === caller.voice || (project.voice === null && project.id === caller.project);
 
@@ -45,9 +45,9 @@ export function createProjects({ store, records, frame = () => ({}), proposals }
     return (await records.list(caller.userId)).filter((project) => inReach(caller, project));
   }
 
-  /** The record of a project the caller reaches, or `not_found`. The person's frame is theirs alone and no voice's. */
+  /** The record of a project the caller reaches, or `not_found`. The person's frame is theirs alone, no voice's and no machine's. */
   async function open(caller, id) {
-    if (id === FRAME && !caller.voice) return { id: `${FRAME}-${caller.userId}`, name: FRAME, description: "", instructions: "", parentId: null, voice: null, userId: caller.userId };
+    if (id === FRAME && !caller.voice && !caller.machine) return { id: `${FRAME}-${caller.userId}`, name: FRAME, description: "", instructions: "", parentId: null, voice: null, userId: caller.userId };
     const project = (await reachable(caller)).find((candidate) => candidate.id === id);
     if (!project) throw new ProjectError("not_found", "no such project");
     return project;

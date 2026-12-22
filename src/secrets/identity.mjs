@@ -37,19 +37,20 @@ const b64 = (value) => Buffer.from(value).toString("base64url");
 const mac = (key, text) => createHmac("sha256", key).update(text).digest();
 
 /** The identity claims of a signed-in person, validated and normalised; throws on anything the verifier would refuse. */
-function claimsOf({ uid, email, aud, voice, project }, now, ttlSec) {
+function claimsOf({ uid, email, aud, voice, project, machine }, now, ttlSec) {
   if (typeof uid !== "string" || !UID.test(uid)) throw new Error("an identity needs a uid of 1 to 64 letters, digits and . _ : -");
   if (typeof email !== "string" || !EMAIL.test(email.trim())) throw new Error("an identity needs an email address");
   if (!Number.isInteger(ttlSec) || ttlSec < 1 || ttlSec > MAX_TTL_SEC) throw new Error(`an identity lives 1 to ${MAX_TTL_SEC} seconds`);
   if (voice !== undefined && (typeof voice !== "string" || !VOICE.test(voice))) throw new Error("an identity's voice is 1 to 64 letters, digits and . _ -, starting with a letter or digit");
   if (project !== undefined && (typeof project !== "string" || !PROJECT.test(project))) throw new Error("an identity's project is a project id");
+  if (machine !== undefined && (typeof machine !== "string" || !VOICE.test(machine))) throw new Error("an identity's machine is a paired machine's id");
   const iat = Math.floor(now / 1000);
-  return { uid, email: email.trim().toLowerCase(), iat, exp: iat + ttlSec, ...(aud ? { aud: String(aud) } : {}), ...(voice ? { voice } : {}), ...(project ? { project } : {}) };
+  return { uid, email: email.trim().toLowerCase(), iat, exp: iat + ttlSec, ...(aud ? { aud: String(aud) } : {}), ...(voice ? { voice } : {}), ...(project ? { project } : {}), ...(machine ? { machine } : {}) };
 }
 
 /**
  * The header value for one signed-in person. `key` is the shared secret (`identity-key.mjs`).
- * @param {{ uid: string, email: string, aud?: string, voice?: string, project?: string }} who `voice`: the voice the call is made through, when there is one (the workspace service scopes a call to that voice's folder); `project`: the project of the chat that makes it
+ * @param {{ uid: string, email: string, aud?: string, voice?: string, project?: string, machine?: string }} who `voice`: the voice the call is made through, when there is one (the workspace service scopes a call to that voice's folder); `project`: the project of the chat that makes it; `machine`: the paired machine of the person whose agent makes it
  * @param {string} key
  * @param {{ now?: number, ttlSec?: number }} [opts] `now` in milliseconds
  */
@@ -89,6 +90,7 @@ export function verifyIdentity(value, key, { now = Date.now(), aud } = {}) {
   if (seconds > exp) return { ok: false, reason: "identity expired" };
   if (claims.voice !== undefined && (typeof claims.voice !== "string" || !VOICE.test(claims.voice))) return { ok: false, reason: "malformed identity" };
   if (claims.project !== undefined && (typeof claims.project !== "string" || !PROJECT.test(claims.project))) return { ok: false, reason: "malformed identity" };
+  if (claims.machine !== undefined && (typeof claims.machine !== "string" || !VOICE.test(claims.machine))) return { ok: false, reason: "malformed identity" };
   if (aud !== undefined && claims.aud !== aud) return { ok: false, reason: "identity for another service" };
-  return { ok: true, identity: { userId: uid, email: email.toLowerCase(), exp, ...(claims.aud ? { aud: claims.aud } : {}), ...(claims.voice ? { voice: claims.voice } : {}), ...(claims.project ? { project: claims.project } : {}) } };
+  return { ok: true, identity: { userId: uid, email: email.toLowerCase(), exp, ...(claims.aud ? { aud: claims.aud } : {}), ...(claims.voice ? { voice: claims.voice } : {}), ...(claims.project ? { project: claims.project } : {}), ...(claims.machine ? { machine: claims.machine } : {}) } };
 }

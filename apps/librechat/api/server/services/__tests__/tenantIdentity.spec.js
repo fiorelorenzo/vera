@@ -65,6 +65,23 @@ describe('tenantIdentity', () => {
     }
   });
 
+  it('names the paired machine to the projects service only', () => {
+    process.env.VERA_IDENTITY_KEY = KEY;
+    const claims = (aud) => {
+      const value = fillIdentity(`{{VERA_IDENTITY:${aud}}}`, user, {
+        now: NOW,
+        machineId: 'attic',
+      });
+      return JSON.parse(Buffer.from(value.split('.')[1], 'base64url').toString());
+    };
+    try {
+      expect(claims('projects')).toMatchObject({ aud: 'projects', machine: 'attic' });
+      expect(claims('workspace')).not.toHaveProperty('machine');
+    } finally {
+      delete process.env.VERA_IDENTITY_KEY;
+    }
+  });
+
   it('signs nothing without a key, an id or an email', () => {
     expect(signIdentity(user, { now: NOW, key: null })).toBeNull();
     expect(signIdentity({ id: user.id }, { now: NOW, key: KEY })).toBeNull();

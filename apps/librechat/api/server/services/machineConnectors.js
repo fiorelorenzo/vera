@@ -19,7 +19,7 @@
  * coding agent's own permission prompt confirms what it is about to do.
  */
 const { logger, getTenantId } = require('@librechat/data-schemas');
-const { getAppConfigOptionsFromUser } = require('@librechat/api');
+const { getAppConfigOptionsFromUser, withTenantCall } = require('@librechat/api');
 const { getAppConfig } = require('~/server/services/Config');
 const { getMCPSetupData } = require('~/server/services/MCP');
 const { fetchAgain } = require('~/server/services/relayPipe');
@@ -235,14 +235,16 @@ async function toolsCall({ id, params, user, machine, entry, context }) {
   const signal = AbortSignal.timeout(CALL_TIMEOUT_MS);
   let raw;
   try {
-    raw = await invokeTool({
-      req: context.req,
-      server: entry.name,
-      config,
-      tool,
-      args: args ?? {},
-      signal,
-    });
+    raw = await withTenantCall({ machineId: machine.id }, () =>
+      invokeTool({
+        req: context.req,
+        server: entry.name,
+        config,
+        tool,
+        args: args ?? {},
+        signal,
+      }),
+    );
   } catch (error) {
     const timedOut =
       signal.aborted || error?.name === 'TimeoutError' || error?.name === 'AbortError';

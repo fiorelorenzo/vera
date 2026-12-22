@@ -35,7 +35,7 @@ export function createTools({ projects, authorize, now = () => new Date() }) {
     if (!named) throw new ProjectError("invalid", "this chat is in no project: name one with `project` (list_projects)");
     return named;
   };
-  const actorOf = (caller, ctx) => ({ kind: "voice", voice: caller.voice, email: caller.email, ...(ctx?.conversationId ? { chat: ctx.conversationId } : {}) });
+  const actorOf = (caller, ctx) => ({ ...(caller.voice ? { kind: "voice", voice: caller.voice } : { kind: "machine", machine: caller.machine }), email: caller.email, ...(ctx?.conversationId ? { chat: ctx.conversationId } : {}) });
   /** A page a voice may write: text, and not the brief. */
   const writable = (path) => {
     if (path.toLowerCase() === BRIEF) throw new ProjectError("invalid", "the brief changes only when the person accepts: use propose_brief_change");
@@ -135,8 +135,8 @@ export function createTools({ projects, authorize, now = () => new Date() }) {
     if (unknown.length) return fail(`unknown argument(s) for ${name}: ${unknown.slice(0, 8).map(echo).join(", ")}`);
     const who = authorize(ctx?.headers ?? {});
     if (!who.ok) return fail(who.reason);
-    // A tool call is a voice's: one that names none is refused, never read as the person with every project (that is `/v1` alone).
-    if (!who.caller.voice) return fail("this identity names no voice: a tool call must carry the voice it is made through");
+    // A tool call is a voice's or a paired machine's: one that names neither is refused, never read as the person with every project (that is `/v1` alone).
+    if (!who.caller.voice && !who.caller.machine) return fail("this identity names no voice and no machine: a tool call must carry the one it is made through");
     try {
       return await tool.run(args, who.caller, ctx);
     } catch (error) {
