@@ -20,6 +20,9 @@ import {
   surfaceInputs,
   visibleText,
   walkSurface,
+  inputOf,
+  Constants,
+  normalizeServerName,
 } from 'librechat-data-provider';
 import type { PresentedSurface, SurfaceState } from 'librechat-data-provider';
 import type { DynamicStructuredTool } from '@librechat/agents/langchain/tools';
@@ -43,7 +46,7 @@ const PRESENT_DESCRIPTION = [
   'ChoicePicker{label,options:[{label,value}],value:[]}; DateTimeInput{value,enableDate,enableTime};',
   'vera.ObjectPreview{title,subtitle,image,facts,value}; vera.Gallery{children,value} (value makes it a choice);',
   'vera.MessageDraft{channel,to,subject,body,editable}; vera.Table{columns:[{key,label}],rows}; vera.Facts{facts:[{label,value}]}.',
-  'Values may be {"@path":"/x"} into `data`. To show what a tool returned, do not retype it: `refs` {"/x":{call:<tool call id>,path:"/items"}}; or {artifact:<slug>} (title, url), {workspace:"folder/file"} (name, url), {file:<id>} (name only).',
+  'Values may be {"@path":"/x"} into `data`. To show what a tool returned, do not retype it: `refs` {"/x":{call:<tool call id>,path:"/items"}}; or {artifact:<slug>} (title, url), {workspace:"folder/file"} (name, url), {file:<id>} (name only), {drive:<Drive file id>,account:<its Google server>} (name; a preview on it shows owner, date, size, first rows or headings, and Open in Drive).',
   'A Button that answers or calls cannot read a top-level key that `refs` fills.',
   'Event names: answer, dismiss, open{url} (app path or https), call_tool{tool,arguments} (asks you to make that call; approves nothing).',
 ].join(' ');
@@ -111,23 +114,45 @@ function bindingPaths(value: unknown): string[] {
  * with references it has no inputs either.
  */
 function refuseReadsOfReferences(presented: PresentedSurface, surface: SurfaceState): void {
-  const owned = new Set(surface.refs.map((ref) => pointerSegments(ref.target)?.[0]));
+  const keys = (refs: SurfaceState['refs']) =>
+    new Set(refs.map((ref) => pointerSegments(ref.target)?.[0]));
+  const owned = keys(surface.refs);
+  /** What a Drive reference holds is read through the person's own account: no input may carry any of it back. */
+  const drive = keys(surface.refs.filter((ref) => ref.kind === 'drive'));
   if (owned.size === 0) {
     return;
   }
   let sends = false;
-  const walk = (id: string, inList: boolean, listReads: boolean, button?: string) => {
+  const walk = (
+    id: string,
+    inList: boolean,
+    listReads: boolean,
+    listReadsDrive: boolean,
+    button?: string,
+  ) => {
     const component = surface.components.get(id);
     if (component == null) {
       return;
     }
-    const reads = (path: string): boolean => {
+    const under = (path: string, over: typeof owned, list: boolean): boolean => {
       if (inList && !path.startsWith('/')) {
-        return listReads;
+        return list;
       }
       const segments = pointerSegments(absolutePointer(path, ''));
-      return segments != null && (segments.length === 0 || owned.has(segments[0]));
+      return over.size > 0 && segments != null && (segments.length === 0 || over.has(segments[0]));
     };
+    const reads = (path: string): boolean => under(path, owned, listReads);
+    const readsDrive = (path: string): boolean => under(path, drive, listReadsDrive);
+    /** A preview's `value` is what a choice made of it sends back. */
+    let sent: unknown = inputOf(component) == null ? undefined : component;
+    if (component.component === 'vera.ObjectPreview') {
+      sent = component.value;
+    }
+    if (bindingPaths(sent).some(readsDrive)) {
+      throw new PresentError(
+        `The surface was not shown: what "${component.id}" sends back reads a Drive reference. Give it its own data.`,
+      );
+    }
     const event = (component.action as { event?: Record<string, unknown> } | undefined)?.event;
     const sending = event != null && event.name !== 'open';
     sends ||= sending && event.name !== 'dismiss';
@@ -147,14 +172,20 @@ function refuseReadsOfReferences(presented: PresentedSurface, surface: SurfaceSt
       if (within != null && list) {
         refuse();
       }
-      walk(String(children.componentId), true, listReads || list, within);
+      walk(
+        String(children.componentId),
+        true,
+        listReads || list,
+        listReadsDrive || readsDrive(String(children.path)),
+        within,
+      );
       return;
     }
     for (const child of childIds(component)) {
-      walk(child, inList, listReads, within);
+      walk(child, inList, listReads, listReadsDrive, within);
     }
   };
-  walk('root', false, false);
+  walk('root', false, false, false);
   if (!presented.wait && sends && surfaceInputs(surface, surface.data).length > 0) {
     throw new PresentError(
       'The surface was not shown: it has references and inputs and does not wait. Make it wait.',
@@ -211,6 +242,21 @@ export function checkPresented(
     }
     if (JSON.stringify(context.arguments ?? {}).length > L.argsJson) {
       refuse(`has arguments longer than ${L.argsJson} characters`);
+    }
+  }
+  const held = [...heldToolNames];
+  for (const ref of read.surface.refs) {
+    if (
+      ref.kind === 'drive' &&
+      !held.some((name) => {
+        const suffix = `${Constants.mcp_delimiter}${normalizeServerName(ref.account ?? '')}`;
+        /** The server's mail tools alone do not open its Drive to the voice. */
+        return name.endsWith(suffix) && name.slice(0, -suffix.length).includes('drive');
+      })
+    ) {
+      throw new PresentError(
+        `The surface was not shown: a Drive reference names "${ref.account}", whose Drive tools you do not hold.`,
+      );
     }
   }
   refuseReadsOfReferences(presented, read.surface);

@@ -420,6 +420,8 @@ export type TChatProject = {
   lastConversationId?: string | null;
   /** Product patch: the project's default model, a `<provider id>/<model id>` reference. */
   modelOverride?: string | null;
+  /** Product patch: the project this one sits under. */
+  parentProjectId?: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -428,6 +430,8 @@ export type TCreateChatProjectRequest = {
   name: string;
   description?: string;
   instructions?: string;
+  /** Product patch: the project this one sits under; `null` moves it to the top. */
+  parentProjectId?: string | null;
 };
 
 export type TUpdateChatProjectRequest = Partial<TCreateChatProjectRequest> & {

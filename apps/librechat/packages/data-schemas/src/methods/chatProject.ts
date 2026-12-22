@@ -15,11 +15,14 @@ import logger from '~/config/winston';
 
 export type ChatProjectSortBy = 'name' | 'createdAt' | 'lastConversationAt';
 export type ChatProjectSortDirection = 'asc' | 'desc';
+import { assertChatProjectParent } from './chatProjectParent';
 
 export type CreateChatProjectInput = {
   name: string;
   description?: string | null;
   instructions?: string;
+  /** TENANT-ONLY: the project this one sits under; `null` moves it to the top. */
+  parentProjectId?: string | null;
 };
 
 /** `modelOverride`: a `<provider id>/<model id>` reference to set, `null` to clear. */
@@ -158,6 +161,7 @@ function sanitizeProjectInput(
     name: input.name.trim().slice(0, MAX_CHAT_PROJECT_NAME_LENGTH),
     description: input.description?.trim().slice(0, maxDescriptionLength) ?? '',
     instructions: validateProjectInstructions(input.instructions, limits),
+    ...(input.parentProjectId ? { parentProjectId: input.parentProjectId } : {}),
   };
 }
 
@@ -397,6 +401,9 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     if (!sanitized.name) {
       throw new Error('Project name is required');
     }
+    if (sanitized.parentProjectId) {
+      await assertChatProjectParent(ChatProject, user, sanitized.parentProjectId);
+    }
 
     const project = await ChatProject.create({
       ...sanitized,
@@ -458,6 +465,7 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
           description: 1,
           user: 1,
           tenantId: 1,
+          parentProjectId: 1,
           conversationCount: 1,
           lastConversationAt: 1,
           lastConversationId: 1,
@@ -494,7 +502,10 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
 
     const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
     const update: Partial<
-      Pick<IChatProject, 'name' | 'description' | 'instructions' | 'modelOverride'>
+      Pick<
+        IChatProject,
+        'name' | 'description' | 'instructions' | 'modelOverride' | 'parentProjectId'
+      >
     > = {};
     const unset: Record<string, 1> = {};
     const { maxDescriptionLength } = resolveChatProjectLimits(limits);
@@ -518,6 +529,13 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
       } else {
         unset.modelOverride = 1;
       }
+    }
+
+    if (input.parentProjectId === null) {
+      unset.parentProjectId = 1;
+    } else if (typeof input.parentProjectId === 'string') {
+      await assertChatProjectParent(ChatProject, user, input.parentProjectId, projectId);
+      update.parentProjectId = input.parentProjectId;
     }
 
     const ownerFilter = { _id: new mongoose.Types.ObjectId(projectId), user };
@@ -701,10 +719,20 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
     const Conversation = mongoose.models.Conversation as Model<IConversation>;
     const projectFilter = { _id: new mongoose.Types.ObjectId(projectId), user };
-    const project = await ChatProject.findOne(projectFilter).select('_id').lean<IChatProject>();
+    const project = await ChatProject.findOne(projectFilter)
+      .select('_id parentProjectId')
+      .lean<IChatProject>();
     if (!project) {
       return { deletedCount: 0, modifiedCount: 0 };
     }
+
+    /** TENANT-ONLY: its sub-projects move up to where it sat, keeping their pages and chats. */
+    await ChatProject.updateMany(
+      { user, parentProjectId: projectId },
+      project.parentProjectId
+        ? { $set: { parentProjectId: project.parentProjectId } }
+        : { $unset: { parentProjectId: '' } },
+    );
 
     const conversationResult = await Conversation.updateMany(
       { user, chatProjectId: projectId },
