@@ -10,22 +10,22 @@
         "dataModel": {
           "cards": [
             {
-              "card": "APP-2",
+              "card": "\"Pick the accent colour\" (APP-2)",
               "state": "Waiting for you",
               "project": "app",
-              "runner": "u1/laptop"
+              "runner": "laptop"
             },
             {
-              "card": "APP-3",
+              "card": "\"Export drops the last row\" (APP-3)",
               "state": "Being delivered",
               "project": "app",
               "runner": ""
             },
             {
-              "card": "APP-1",
+              "card": "\"Settings scroll sideways on a phone\" (APP-1)",
               "state": "Running",
               "project": "app",
-              "runner": "u1/laptop"
+              "runner": "laptop"
             }
           ]
         }
@@ -39,14 +39,7 @@
           {
             "id": "root",
             "component": "Column",
-            "children": [
-              "counts",
-              "asks0",
-              "cards",
-              "open",
-              "runners",
-              "problems"
-            ]
+            "children": ["counts", "asks0", "cards", "open", "runners", "problems"]
           },
           {
             "id": "counts",
@@ -69,7 +62,7 @@
           {
             "id": "asks0",
             "component": "Text",
-            "text": "APP-2 asks: Which colour?"
+            "text": "\"Pick the accent colour\" (APP-2) asks: Which colour?"
           },
           {
             "id": "cards",
@@ -99,9 +92,7 @@
           {
             "id": "open",
             "component": "Row",
-            "children": [
-              "open0"
-            ]
+            "children": ["open0"]
           },
           {
             "id": "open0",
@@ -119,7 +110,7 @@
           {
             "id": "open0_words",
             "component": "Text",
-            "text": "Pull request of APP-3"
+            "text": "Pull request of \"Export drops the last row\" (APP-3)"
           },
           {
             "id": "runners",
@@ -138,7 +129,7 @@
           {
             "id": "problems",
             "component": "Text",
-            "text": "the tracker \"lin\" is not answering (auth)"
+            "text": "Vera can no longer sign in to the tracker \"lin\", so no card is picked up. Check the client id and secret of its app."
           }
         ]
       }

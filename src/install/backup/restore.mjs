@@ -17,6 +17,7 @@
 import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { openArchive, readEntry } from "./format.mjs";
+import { s3Access, s3Bucket } from "./s3.mjs";
 import { ContextError, installContext, HINDSIGHT_CONTAINER, MONGO_CONTAINER, BROWSER_OWNER_LABEL, BROWSER_TENANT_LABEL } from "./context.mjs";
 import { resetArgs, restoreArgs } from "./hindsight-db.mjs";
 import { HF_HOME } from "../../services/memory-gate/hindsight-compose.mjs";
@@ -36,9 +37,18 @@ const PHASE_A = new Set(["history:tenant", "tree:tenant", "tree:config", "tree:c
 const INSTALLER_ACCOUNTS = 2;
 const GIT_IDENTITY = { GIT_AUTHOR_NAME: "Vera Restore", GIT_AUTHOR_EMAIL: "restore@vera.invalid", GIT_COMMITTER_NAME: "Vera Restore", GIT_COMMITTER_EMAIL: "restore@vera.invalid" };
 
+/**
+ * Lists one object of the bucket the copy names, at the store the copy names (the environment's `AWS_ENDPOINT_URL_S3` and `AWS_REGION` are where the COPY is read
+ * from, which may be another store), with the environment's keys or the host's instance role.
+ */
+export async function checkBucket(storage, { env = process.env, fetch: fetchImpl } = {}) {
+  const { credentials } = s3Access({ env, ...(fetchImpl ? { fetch: fetchImpl } : {}) });
+  await s3Bucket({ bucket: storage.bucket, region: storage.region, endpoint: storage.endpoint, forcePathStyle: storage.forcePathStyle, credentials, fetch: fetchImpl }).list("", { max: 1 });
+}
+
 /** Reads the archive end to end and returns its manifest; throws an `ArchiveError` (wrong secret, damaged, incomplete) or a `ManifestError`. */
 export async function verifyArchive({ open, secret }) {
-  const reader = openArchive(open(), secret);
+  const reader = openArchive(await open(), secret);
   let manifest = null;
   const metas = [];
   let bytes = 0;
@@ -173,6 +183,17 @@ export async function restoreBackup({ open, secret, stateDir, docker, deps, forc
   if (dumped && dumped.hindsightImage !== ctx.hindsightImage) {
     throw new RestoreError(`the memory in this backup was dumped from ${dumped.hindsightImage ?? "a Hindsight the backup does not name"} and this release runs ${ctx.hindsightImage ?? "no Hindsight"}, which would migrate a new database to another schema than the dump's. Restore it onto the release it was taken under (install that release, restore, then update)`);
   }
+  // Files in a bucket are not in the copy: the bucket has to be there, and answer, before anything here is changed.
+  if (manifest.storage) {
+    const { bucket, region, endpoint } = manifest.storage;
+    log(`the files of this installation are not in the backup: they are in the bucket ${bucket} (${endpoint ?? `AWS, ${region}`}), which must still hold what it held on ${manifest.createdAt}`);
+    try {
+      await (deps.checkBucket ?? checkBucket)(manifest.storage);
+    } catch (err) {
+      throw new RestoreError(`${err.message}. Give this restore access to the bucket (AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, or the host's instance role) and try again: nothing was changed`);
+    }
+    log(`the bucket ${bucket} answers`);
+  }
   if (dryRun) {
     log(`[dry-run] would stop the installation, replace ${manifest.entries.map((e) => `${e.kind}:${e.key}`).join(", ")}, then start it again`);
     return { manifest, applied: [], skipped: [], bytes, dryRun: true };
@@ -190,7 +211,7 @@ export async function restoreBackup({ open, secret, stateDir, docker, deps, forc
   const applied = [];
   const skipped = [];
   const state = { ctx, rendered: false, historyImported: false };
-  const reader = openArchive(open(), secret);
+  const reader = openArchive(await open(), secret);
   let first = true;
   for await (const entry of reader.entries()) {
     if (first) {

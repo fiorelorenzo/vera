@@ -177,7 +177,7 @@ An installation made before this release runs its first update with the old code
 | `private` | `proxy` answers plain HTTP on one private address | put a load balancer with the certificate in front; see below |
 | `none` | nothing | the head is on `127.0.0.1:3080`; bring your own proxy |
 
-Behind a load balancer, such as an ALB with an ACM certificate, or on a private network:
+Behind a load balancer, such as an ALB with an ACM certificate. It is for a balancer, or another reverse proxy of yours, that holds the certificate, not for people's devices to reach directly: list its addresses and nobody else's, since whoever is in a listed range can claim any client address.
 
 ```yaml
 deploy:
@@ -185,7 +185,7 @@ deploy:
     kind: private
     address: 10.0.1.5            # this machine's private address; never a public one, never 0.0.0.0
     port: 80                     # optional
-    trustedProxies: [10.0.0.0/24, 10.0.2.0/24]   # the balancer's subnets
+    trustedProxies: [10.0.0.0/24, 10.0.2.0/24]   # the balancer's subnets, and nobody else's
 ```
 
 The proxy listens on that address and port only; everything else of the installation stays on loopback. It answers the listed ranges (and the machine itself, which `doctor` asks from) and refuses anyone else with 403, takes the client's address from their `X-Forwarded-For` and no one else's, and keeps the security headers and the upload ceiling. The balancer must answer on `https://<domain>` and forward to that port; `/health` is its health check. The hop from the balancer to the machine is not encrypted: keep it inside the private network, and limit the security group to the balancer.
@@ -210,6 +210,8 @@ credentials:
 ```
 
 For a remotely managed tunnel, create the tunnel and a public hostname pointing at `http://127.0.0.1:3080`. For a locally managed one, put the credentials file at `<clients dir>/<tenant>/cloudflared-tunnel.json` (0600); `veractl render` writes the routing table itself, `<state>/tunnel/config.yml`, with one rule per hostname of the tenant (`domain`, then `domainAliases`) to the head and a 404 for any other name. The credentials are in `tunnel.env`, not in that file, and a credentials file that is not this tunnel's stops the render. A second connector for the same tunnel id shares traffic with the first, so stop an older one before this one starts.
+
+Whichever the kind, the head is told one client address, the one the proxy in front saw, so its limits on sign-ins and messages and its bans count per client. A proxy of your own (`none`) has to add the client's address at the end of `X-Forwarded-For`.
 
 The proxy sets security headers, an upload ceiling and long timeouts for a streamed answer, and the authorization server's fixed paths for a tenant with an `oauth-user` server (`src/install/caddy.mjs`).
 
@@ -269,7 +271,14 @@ VERA_BACKUP_PASSPHRASE=... ./deploy/install/install.sh backup --out /mnt/offsite
 | the workspace | every person's files, trash included (only with `features.workspace`) |
 | the rest | saved artifacts, the skills working copy, push subscriptions, the agent id map, the escalation gate store the services' working state (watches, pages, scheduled-chat notices) and every project's pages |
 
-With `storage.files.kind: s3` the uploads and pictures are in the installation's bucket and **not in the copy** (the `images` and `uploads` folders it carries are then nearly empty): protect the bucket with its own versioning or replication ([servers/file-storage.md](servers/file-storage.md)). It does not hold the images (the product's: `install.sh` gets them), the search index (the head rebuilds it), caches, a made profile's Chrome cache, or the update history. Nor does it hold what the coding work of earlier releases left on disk (the run records and worktrees in `home/.local/state/agent-pickup`, the clones in `home/projects`, the sealed GitHub App records in `settings/github`): a copy made before this was dropped carries the first and the last, and a restore of it reads past them. `install.sh coding-data` lists what is left, writes the run records to an archive and removes all three after you confirm. The proxy's certificates are carried, so a restored `acme` ingress does not ask the certificate authority again. [architecture.md](architecture.md#what-a-backup-carries) lists what is lost for good without each part.
+**A bucket as the destination.** `--out s3://<bucket>/<prefix>` (and the same text in the Settings area's Backup folder) uploads the copy to a bucket, on AWS or any S3-compatible store, as a signed multipart upload: what leaves the machine is the encrypted archive, never the key, and a copy that fails halfway is never listed as one. The bucket is reached with `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, else the keys of the tenant's `storage.files.credentials`, else the host's instance role (`s3:PutObject`, `GetObject`, `ListBucket`, `DeleteObject`, `AbortMultipartUpload`); `AWS_REGION` and `AWS_ENDPOINT_URL_S3` name another region or store, else `storage.files` does. `restore s3://<bucket>/<prefix>/<file>` reads it back; a fresh installation has nothing of the old one, so give the restore the same `AWS_*` variables (`install.sh` passes them on) or run it on a host with the role. Keep it in another bucket than the files: a copy beside them is lost with them. Copies are written and pruned with the keys or role the installation also uses for its files, so whoever takes over the head could delete them: give the copies' bucket versioning or object lock, and an identity of its own where you can (Settings takes no separate keys yet). Pruning only ever removes this installation's own copies, so two installations can share a prefix. A restore checks the files' bucket at the store the copy names, whatever `AWS_ENDPOINT_URL_S3` says for reading the copy.
+
+```sh
+AWS_ENDPOINT_URL_S3=https://minio.example.com AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=... \
+  ./deploy/install/install.sh backup --out s3://vera-copies/prod --key-file ~/keys/vera.key
+```
+
+With `storage.files.kind: s3` the uploads and pictures are in the installation's bucket and **not in the copy** (the `images` and `uploads` folders it carries are then nearly empty): protect the bucket with its own versioning or replication ([servers/file-storage.md](servers/file-storage.md)). The copy records which bucket that is, and a restore says what it must still hold and refuses, before anything changes, when the bucket does not answer. It does not hold the images (the product's: `install.sh` gets them), the search index (the head rebuilds it), caches, a made profile's Chrome cache, or the update history. Nor does it hold what the coding work of earlier releases left on disk (the run records and worktrees in `home/.local/state/agent-pickup`, the clones in `home/projects`, the sealed GitHub App records in `settings/github`): a copy made before this was dropped carries the first and the last, and a restore of it reads past them. `install.sh coding-data` lists what is left, writes the run records to an archive and removes all three after you confirm. The proxy's certificates are carried, so a restored `acme` ingress does not ask the certificate authority again. [architecture.md](architecture.md#what-a-backup-carries) lists what is lost for good without each part.
 
 **While it runs**, nothing is stopped or restarted: the head, Hindsight, OpenWA, Telegram and every browser profile keep answering, and a running browser profile stays running and a stopped one stays stopped. Each part is read in the way that is as consistent as that allows, and what is not fully consistent is said here:
 

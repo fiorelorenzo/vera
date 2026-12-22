@@ -14,6 +14,7 @@ import {
   StripeList,
   Table,
 } from './vera';
+import { CodeRun } from './CodeRun';
 
 export const SURFACE_RENDERERS: Record<string, ComponentType<NodeProps>> = {
   Text,
@@ -38,4 +39,5 @@ export const SURFACE_RENDERERS: Record<string, ComponentType<NodeProps>> = {
   'vera.CalendarAgenda': CalendarAgenda,
   'vera.StripeList': StripeList,
   'vera.BrowserSession': BrowserSession,
+  'vera.CodeRun': CodeRun,
 };

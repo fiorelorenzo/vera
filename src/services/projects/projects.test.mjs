@@ -16,6 +16,7 @@ import { BLOCK_CHARS, memoryTag } from "./context.mjs";
 import { installationFrame } from "./frame.mjs";
 import { createHttp } from "./http.mjs";
 import { createProjects } from "./projects.mjs";
+import { createPass } from "./pass.mjs";
 import { createProposals } from "./proposals.mjs";
 import { createStore } from "./store.mjs";
 import { createTools } from "./tools.mjs";
@@ -318,4 +319,83 @@ test("the block names the tag the head gives the project's chats", () => {
   const body = /export function projectMemoryTag\([^)]*\): string \{\n([\s\S]*?)\n\}/.exec(source)[1];
   const head = new Function("name", "projectId", body);
   for (const name of ["Ufficio Acquisti: fase 2!", "界", "  --Acme--  ", "x".repeat(80)]) assert.equal(memoryTag({ name, id: "0123456789abcdef01234567" }), head(name, "0123456789abcdef01234567"), name);
+});
+
+test("a decision stated in a chat is proposed with its sentence to that chat's person, and accepting it adds a dated entry that can be undone", async (t) => {
+  const records = [record(PROJECT, "uAda", { access: "owner" })];
+  const dir = tempDir(t);
+  const store = createStore({ root: join(dir, "repos") });
+  const proposals = createProposals({ root: join(dir, "proposals") });
+  const projects = createProjects({ store, records: { list: async () => records }, proposals });
+  const at = new Date("2026-01-05T10:00:00Z");
+  const data = {
+    conversations: [{ conversationId: "c1", chatProjectId: PROJECT, user: "uAda", updatedAt: at }],
+    messages: [
+      { conversationId: "c1", createdAt: at, isCreatedByUser: true, text: "We decided to ship the pilot on Friday.\nAsk Grace." },
+      { conversationId: "c1", createdAt: at, isCreatedByUser: false, content: [{ type: "tool_call", tool_call: { output: "SECRET from a mail" } }, { type: "text", text: "Noted." }] },
+    ],
+  };
+  const cursor = (rows) => ({ sort: () => cursor(rows), toArray: async () => rows });
+  const mongo = { db: async () => ({ collection: (name) => ({ find: () => cursor(data[name]) }) }) };
+  const asked = [];
+  const complete = async (args) => {
+    asked.push(args.messages[0].content);
+    return { content: [{ type: "text", text: JSON.stringify([{ page: "decisions.md", entry: "The pilot ships on Friday", quote: "We decided to ship the pilot on Friday." }, { page: "decisions.md", entry: "Made up", quote: "nobody said this sentence" }, { page: "brief.md", entry: "x", quote: "Ask Grace." }]) }] };
+  };
+  const pass = createPass({ mongo, records: { list: async () => records }, store, proposals, complete, statePath: join(dir, "pass.json"), now: () => new Date("2026-01-05T11:00:00Z") });
+
+  assert.deepEqual(await pass.tick(), { added: 1 });
+  assert.doesNotMatch(asked[0], /SECRET/);
+  assert.deepEqual(await pass.tick(), { added: 0 }, "a chat read once is not read again");
+  assert.equal(asked.length, 1);
+
+  const ada = { userId: "uAda", email: "ada@example.com" };
+  const [waiting] = await projects.pending(ada, PROJECT);
+  assert.equal(waiting.quote, "We decided to ship the pilot on Friday.");
+  records[0] = { ...records[0], access: "editor" };
+  assert.deepEqual(await projects.pending({ userId: "uGrace", email: "grace@example.com" }, PROJECT), [], "another member does not see it");
+  await assert.rejects(projects.decide({ userId: "uGrace", email: "grace@example.com" }, PROJECT, waiting.id, true, { kind: "person", email: "grace@example.com" }), /no such proposal/);
+
+  const done = await projects.decide(ada, PROJECT, waiting.id, true, { kind: "person", email: ada.email });
+  assert.match(String((await projects.read(ada, PROJECT, "decisions.md")).content), /- 2026-01-05: The pilot ships on Friday/);
+  await projects.undo(ada, PROJECT, done.commit, { kind: "person", email: ada.email });
+  await assert.rejects(projects.read(ada, PROJECT, "decisions.md"));
+});
+
+test("the pass reads only new messages of a chat that comes back, and gives up on one the model fails on", async (t) => {
+  const records = [record(PROJECT, "uAda", { access: "owner" })];
+  const dir = tempDir(t);
+  const store = createStore({ root: join(dir, "repos") });
+  const proposals = createProposals({ root: join(dir, "proposals") });
+  let clock = new Date("2026-01-05T11:00:00Z");
+  const chat = { conversationId: "c1", chatProjectId: PROJECT, user: "uAda", updatedAt: new Date("2026-01-05T10:00:00Z") };
+  const messages = [{ createdAt: chat.updatedAt, isCreatedByUser: true, text: "The first thing said." }];
+  const filters = [];
+  const cursor = (rows) => ({ sort: () => cursor(rows), toArray: async () => rows });
+  const mongo = { db: async () => ({ collection: (name) => ({ find: (filter) => (filters.push(filter), cursor(name === "messages" ? messages : [chat])) }) }) };
+  const asked = [];
+  let broken = false;
+  const complete = async (args) => {
+    asked.push(args.messages[0].content);
+    if (broken) throw new Error("no answer");
+    return { content: [{ type: "text", text: "[]" }] };
+  };
+  const pass = createPass({ mongo, records: { list: async () => records }, store, proposals, complete, statePath: join(dir, "pass.json"), now: () => clock });
+  await pass.tick();
+  assert.deepEqual(filters[0].$or, [{ expiredAt: null }, { expiredAt: { $gt: clock } }], "a chat retention will delete later is read");
+
+  clock = new Date("2026-01-09T11:00:00Z");
+  chat.updatedAt = new Date("2026-01-09T10:00:00Z");
+  messages.push({ createdAt: chat.updatedAt, isCreatedByUser: true, text: "Said days later." });
+  await pass.tick();
+  assert.doesNotMatch(asked[1], /The first thing said/);
+
+  broken = true;
+  chat.updatedAt = new Date("2026-01-09T10:30:00Z");
+  messages.push({ createdAt: chat.updatedAt, isCreatedByUser: true, text: "And then this." });
+  for (let n = 0; n < 8; n += 1) {
+    await pass.tick();
+    clock = new Date(clock.getTime() + 2 * 3_600_000);
+  }
+  assert.equal(asked.length, 5, "three tries, then left alone");
 });

@@ -23,7 +23,8 @@ const PROJECT = /^\/v1\/projects\/([A-Za-z0-9_-]{1,80})\/(pages|page|file|histor
 /** A JSON body carries one page of at most 1 MiB, escaped. */
 const MAX_JSON_BYTES = 4 * 1024 * 1024;
 
-export const person = (caller) => ({ kind: "person", email: caller.email });
+/** Who a write through this API is by: the person, or the machine their identity names (a folder import). */
+export const person = (caller) => (caller.machine ? { kind: "machine", machine: caller.machine, email: caller.email } : { kind: "person", email: caller.email });
 
 export function readBody(req, limit) {
   return new Promise((resolve, reject) => {

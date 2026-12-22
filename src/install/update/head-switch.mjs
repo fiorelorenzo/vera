@@ -26,7 +26,11 @@ export const switchPaths = (stateDir) => ({ dir: join(stateDir, "head-switch"), 
 
 /**
  * The Caddyfile that forwards the door to `port`. A request that carries `X-Vera-Probe` gets the head's port back in `X-Vera-Head`, which is how an
- * update proves the switch moved (a caller that does not ask never sees it). The X-Forwarded-* headers of a proxy in front (the ingress, loopback) are kept, not rewritten.
+ * update proves the switch moved (a caller that does not ask never sees it). The X-Forwarded-* headers of a proxy in front (the ingress, loopback) are kept, not rewritten,
+ * except `X-Forwarded-For`, which the head is given as one address: the head trusts one hop, and the door is that hop. Left alone, Caddy appends its own peer, so the head read
+ * `127.0.0.1` for everyone and its limits on sign-ins and messages and its bans were shared by all (LOR-1738). The one address is the last one of the list that is not this
+ * machine's (`trusted_proxies_strict`, read from the right: what a client wrote itself stands further left), which every proxy in front puts there: the project's own,
+ * Cloudflare's through the tunnel, an operator's. A request that names none came from this machine and is `127.0.0.1`.
  */
 export function renderSwitchCaddyfile({ port }) {
   if (![HEAD_PORT, NEXT_PORT].includes(port)) throw new Error(`head-switch: ${port} is not one of the two head ports (${HEAD_PORT}, ${NEXT_PORT})`);
@@ -42,6 +46,7 @@ export function renderSwitchCaddyfile({ port }) {
     "\t\t\tidle 1h",
     "\t\t}",
     "\t\ttrusted_proxies static 127.0.0.1/32 ::1/128",
+    "\t\ttrusted_proxies_strict",
     "\t}",
     "}",
     "",
@@ -54,6 +59,7 @@ export function renderSwitchCaddyfile({ port }) {
     `\treverse_proxy 127.0.0.1:${port} {`,
     // Server-sent events and the realtime socket: flush every write, hold the connection open.
     "\t\tflush_interval -1",
+    "\t\theader_up X-Forwarded-For {client_ip}",
     // A reload closes the sockets of a stream that was upgraded (a WebSocket) at once by default; they are let alone until the head they are on is stopped, which is when they end.
     "\t\tstream_close_delay 1h",
     "\t\ttransport http {",

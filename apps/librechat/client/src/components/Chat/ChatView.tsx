@@ -21,6 +21,7 @@ import { useChatSettings } from '~/Providers/ChatSettingsContext';
 import ApprovalProvider from './Messages/Content/ApprovalContext';
 import { preloadMessages, renderMessages } from './Messages/load';
 import BrowserStrip from './BrowserPanel/BrowserStrip';
+import ChatQuestions from './Asks/ChatQuestions';
 import ProjectBadge from '~/components/Projects/ProjectBadge';
 import { OwnerTextProvider } from './Messages/PrivateText';
 import { TargetContext } from '~/Providers/TargetContext';
@@ -192,6 +193,7 @@ function ChatViewPane({
                             renderComposer={({ isLanding, footerBelow, project, placeholder }) => (
                               /* Typing a first message is the cue that the list is next. */
                               <div className="contents" onFocusCapture={warmMessages}>
+                                <ChatQuestions />
                                 <BrowserStrip />
                                 <ChatForm
                                   index={index}

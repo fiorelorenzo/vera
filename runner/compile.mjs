@@ -20,6 +20,9 @@ const SHAPE = {
 };
 export const ROLES = ["default", "smol", "slow", "plan", "task", "commit", "advisor"];
 const CADENCE = { turn: "turn", end: "agent-end" };
+/** Each role and limit as a sentence names it. */
+const ROLE_NAMES = { default: "the main model", smol: "the model for small jobs", slow: "the model for hard jobs", plan: "the planning model", task: "the subagents' model", commit: "the commit message model", advisor: "the reviewer's model" };
+const LIMIT_NAMES = { maxCostUsd: "The most spent on one card", wallClockMin: "The longest a run may last, in minutes," };
 export const REVIEWER = "vera-reviewer";
 
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -37,24 +40,25 @@ const pinnedBy = (key) => PINNED.find((pinned) => key === pinned || key.startsWi
 
 function problemsOf(agent) {
   const problems = [];
+  const no = (difference, sentence) => problems.push([difference, sentence]);
   const unknown = (object, keys, at) => {
-    for (const key of Object.keys(object)) if (!keys.includes(key)) problems.push(`${at}${key} is not a setting of a run`);
+    for (const key of Object.keys(object)) if (!keys.includes(key)) no(`${at}${key} is not a setting of a run`, `A run has no setting called "${key}".`);
   };
   unknown(agent, Object.keys(SHAPE), "");
   for (const [section, keys] of Object.entries(SHAPE)) if (keys && agent[section]) unknown(agent[section], keys, `${section}.`);
   const { roles = {}, byCardType = {} } = agent.models ?? {};
   for (const [at, set] of [["models.roles", roles], ...Object.entries(byCardType).map(([type, set]) => [`models.byCardType.${type}`, set])]) {
     for (const [role, model] of Object.entries(set)) {
-      if (!ROLES.includes(role)) problems.push(`${at}.${role} is not a role`);
-      else if (typeof model !== "string" || !model.includes("/")) problems.push(`${at}.${role} is ${JSON.stringify(model)}, not provider/model`);
+      if (!ROLES.includes(role)) no(`${at}.${role} is not a role`, `A run has no role called "${role}" to give a model to.`);
+      else if (typeof model !== "string" || !model.includes("/")) no(`${at}.${role} is ${JSON.stringify(model)}, not provider/model`, `Write ${ROLE_NAMES[role]} as provider/model, for example anthropic/claude-sonnet-5.`);
     }
   }
   const { cadence, enabled, instructions } = agent.advisor ?? {};
-  if (enabled !== undefined && typeof enabled !== "boolean") problems.push(`advisor.enabled is ${JSON.stringify(enabled)}, not a boolean`);
-  if (instructions !== undefined && typeof instructions !== "string") problems.push(`advisor.instructions is ${JSON.stringify(instructions)}, not a string`);
-  if (cadence !== undefined && !(cadence in CADENCE)) problems.push(`advisor.cadence is ${JSON.stringify(cadence)}, not ${Object.keys(CADENCE).join(" or ")}`);
-  for (const [key, value] of Object.entries(agent.limits ?? {})) if (!(typeof value === "number" && value > 0)) problems.push(`limits.${key} is ${JSON.stringify(value)}, not a positive number`);
-  for (const key of leaves(agent.settings ?? {})) if (pinnedBy(key)) problems.push(`${key} is set by Vera and cannot be changed`);
+  if (enabled !== undefined && typeof enabled !== "boolean") no(`advisor.enabled is ${JSON.stringify(enabled)}, not a boolean`, "The reviewer is either on or off.");
+  if (instructions !== undefined && typeof instructions !== "string") no(`advisor.instructions is ${JSON.stringify(instructions)}, not a string`, "The reviewer's instructions have to be text.");
+  if (cadence !== undefined && !(cadence in CADENCE)) no(`advisor.cadence is ${JSON.stringify(cadence)}, not ${Object.keys(CADENCE).join(" or ")}`, "The reviewer reads either every turn or the end of the run.");
+  for (const [key, value] of Object.entries(agent.limits ?? {})) if (!(typeof value === "number" && value > 0)) no(`limits.${key} is ${JSON.stringify(value)}, not a positive number`, `${LIMIT_NAMES[key] ?? `The limit "${key}"`} has to be a number above zero.`);
+  for (const key of leaves(agent.settings ?? {})) if (pinnedBy(key)) no(`${key} is set by Vera and cannot be changed`, `Vera sets "${key}" itself, so it cannot be changed here.`);
   return problems;
 }
 
@@ -73,12 +77,12 @@ export function compileRun({ defaults = {}, project = {}, cardType }) {
   const agent = merge({ ...defaults, settings: nested(defaults.settings) }, { ...project, settings: nested(project.settings) });
   const problems = problemsOf(agent);
   const models = { ...agent.models?.roles, ...agent.models?.byCardType?.[cardType] };
-  if (!models.default) problems.push("models.roles.default is not set");
+  if (!models.default) problems.push(["models.roles.default is not set", "Choose the main model of the runs."]);
   const { advisor: advisorModel, ...roles } = models;
   const reviewing = agent.advisor?.enabled === true;
   // omp picks the strongest model it can for a reviewer nobody named.
-  if (reviewing && !advisorModel) problems.push("models.roles.advisor is not set, and the advisor is on");
-  if (problems.length) throw new RunRefused(problems);
+  if (reviewing && !advisorModel) problems.push(["models.roles.advisor is not set, and the advisor is on", "Choose the reviewer's model, or turn the reviewer off."]);
+  if (problems.length) throw new RunRefused(problems.map(([difference]) => difference), problems.map(([, sentence]) => sentence));
   const { maxCostUsd, wallClockMin } = agent.limits ?? {};
   return {
     models: roles,

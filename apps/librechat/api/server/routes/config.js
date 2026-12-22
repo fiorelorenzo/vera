@@ -221,6 +221,8 @@ function buildPostLoginPayload(appConfig) {
     /** Product patch: this deployment has the escalation service behind it, so the head lists and answers the person's
      * open questions (a password request, a gate no run's panel answers) in cards and polls `/api/tenant/asks`. */
     escalationEnabled: process.env.TENANT_ESCALATION_ENABLED === 'true',
+    /** TENANT-ONLY. Vera Code is on: its cards are asked for (`routes/tenantCode.js`). */
+    codeEnabled: Boolean(process.env.TENANT_CODE_URL && process.env.CODE_SERVICE_KEY),
     /** Product patch: this deployment has the live browser service, so the page draws the browser panel (a right-hand
      * column or a sheet) and its header button, and reads `/api/tenant/browser/stream`; off, the per-profile card stays. */
     browserPanelEnabled: process.env.TENANT_BROWSER_PANEL === 'true',

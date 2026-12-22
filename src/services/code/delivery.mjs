@@ -1,6 +1,7 @@
 // What happens to a card whose handoff passed (docs/servers/code.md, "Delivery"): merge, preview and production, each `auto`, `ask` or `never`
 // as the project says, done by the service with the project's token. Every step is written down before the next, and every action can be
 // repeated: a restart half way finishes the delivery and merges, tags or dispatches nothing twice.
+import { cardName } from "./board.mjs";
 import { endCard } from "./board.mjs";
 import { add } from "./outbox.mjs";
 import { TrackerError } from "./tracker.mjs";
@@ -124,7 +125,7 @@ export function createDelivery({ store, board, projects, github, gate, questions
     if (mode === "never") return step === "merge" ? stop(key, { about: "merge", body: strings.leftToMerge(delivery.url) }) : next(key, step);
     try {
       if (mode === "ask") {
-        const name = card.identifier ?? card.id;
+        const name = cardName(card);
         let question = strings.question[step](name, delivery.url);
         if (risky) question = strings.question.workflows(name, delivery.url);
         else if (step === "production" && kind === "workflow") question = strings.question.deploysBase(name, delivery.url, target, delivery.base);

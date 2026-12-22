@@ -2,6 +2,8 @@
 // its own home, while the owner may name any directory of the machine) is written through a throwaway container that mounts it, as uid 1000, the
 // user every service of the project runs as, so a directory that user cannot write is refused with the one command that fixes it.
 //
+// A destination `s3://bucket/prefix` is a bucket instead (`s3.mjs`), with the same four operations.
+//
 // A copy is written under `<name>.part` and renamed to `<name>` only when it is whole, so a directory never holds an archive that is not one, and
 // pruning only ever touches names this product makes (`ARCHIVE_NAME`).
 import { accessSync, constants, createWriteStream, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
@@ -9,9 +11,13 @@ import { basename, isAbsolute, join, normalize, resolve, sep } from "node:path";
 import { PassThrough } from "node:stream";
 import { targetArgs } from "./helper.mjs";
 import { ARCHIVE_NAME } from "./manifest.mjs";
+import { badS3Destination, isS3Url, s3Access, s3Destination } from "./s3.mjs";
 
 /** Directories a copy is never written to, whoever asks: the machine's own system directories and the engine's. */
 const FORBIDDEN = ["/", "/bin", "/boot", "/dev", "/etc", "/lib", "/lib64", "/proc", "/root", "/run", "/sbin", "/sys", "/usr", "/var/lib", "/var/run"];
+
+/** Why `dir` is neither a directory nor a bucket a copy may go to, or null. */
+export const badDestination = (dir, options) => (isS3Url(dir) ? badS3Destination(dir) : badBackupDir(dir, options));
 
 /** Why `dir` is not a directory a copy may go to, or null. `keepOut` lists directories that hold the installation's secrets (a copy and its key never sit together). */
 export function badBackupDir(dir, { keepOut = [] } = {}) {
@@ -38,9 +44,10 @@ const canWrite = (dir) => {
 };
 
 /**
- * @param {{ dir: string, docker: ReturnType<import("./docker.mjs").createDocker>, image?: string, directUnder?: string[] }} where
+ * @param {{ dir: string, docker: ReturnType<import("./docker.mjs").createDocker>, image?: string, directUnder?: string[], s3?: object }} where `s3` is how a bucket destination is reached (`s3Access`).
  */
-export function backupDirectory({ dir, docker, image, directUnder }) {
+export function backupDirectory({ dir, docker, image, directUnder, s3 }) {
+  if (isS3Url(dir)) return s3Destination({ url: dir, access: s3 ?? s3Access() });
   // A service whose own filesystem is partly a tmpfs or a layer that is gone with the container must not write "directly" to a path that merely looks writable:
   // `directUnder` names the directories that are bind mounts of the machine's own (its home); anything else goes through a container that mounts the real path.
   const mayWriteDirectly = directUnder === undefined || directUnder.some((d) => resolve(dir) === resolve(d) || resolve(dir).startsWith(`${resolve(d)}${sep}`));
