@@ -40,6 +40,8 @@ export interface PictureDeps {
   fetch?: typeof fetch;
   env?: NodeJS.ProcessEnv;
   accounts?: SubscriptionRoutes;
+  /** Whether the person is one of a route's `grants`; without it a granted key is spent by nobody. */
+  maySpend?: (grants: readonly string[]) => boolean;
   /** The Vertex access token and project of the installation's service key. */
   vertexAccess?: (keyFile: string) => Promise<{ token: string; project: string }>;
 }
@@ -295,11 +297,15 @@ export async function generatePicture({
     fetch: deps.fetch ?? fetch,
     env: deps.env ?? process.env,
     accounts: deps.accounts ?? accountPrefixes,
+    maySpend: deps.maySpend ?? (() => false),
     vertexAccess: deps.vertexAccess ?? googleAccess,
   };
   const closed: string[] = [];
   for (const route of routes) {
     try {
+      if (route.grants != null && !given.maySpend(route.grants)) {
+        throw new RouteUnavailable('its key is not granted to this person');
+      }
       const made = await onRoute(route, request, person, given, signal);
       return { ...made, route, quality: request.quality };
     } catch (error) {

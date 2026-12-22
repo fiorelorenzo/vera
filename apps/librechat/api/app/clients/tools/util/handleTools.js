@@ -72,6 +72,7 @@ const { getMCPRequestContext } = require('~/server/services/MCPRequestContext');
 const { createOpenIDSessionTokenProvider } = require('~/server/services/OpenIDSessionRefresh');
 const { createFileSearchTool, primeFiles: primeSearchFiles } = require('./fileSearch');
 const { primeFiles: primeCodeFiles } = require('~/server/services/Files/Code/process');
+const { holdsGrant } = require('~/server/services/tenantAccess');
 const { loadAuthValues } = require('~/server/services/Tools/credentials');
 const { getMCPServerTools, checkCapability } = require('~/server/services/Config');
 const { getMCPServersRegistry } = require('~/config');
@@ -437,7 +438,11 @@ const loadTools = async ({
       continue;
     } else if (tool === PICTURE_TOOL_NAME) {
       /** TENANT-ONLY: a picture is made for the signed-in person, on the installation's routes. */
-      requestedTools[tool] = async () => createPictureTool({ user: options.req?.user });
+      requestedTools[tool] = async () =>
+        createPictureTool({
+          user: options.req?.user,
+          maySpend: (whos) => holdsGrant(options.req?.user, whos),
+        });
       continue;
     } else if (tool === SET_MEMORY_TOOL_NAME || tool === DELETE_MEMORY_TOOL_NAME) {
       requestedTools[tool] = () =>

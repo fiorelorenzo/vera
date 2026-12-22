@@ -55,6 +55,7 @@ const {
   authorizeAgentRestore,
   applySdkAgentBindingWrite,
   getSdkAgentWriteErrorStatus,
+  PICTURE_TOOL_NAME,
 } = require('@librechat/api');
 const {
   Time,
@@ -100,7 +101,7 @@ const { attachOwnerContacts } = require('~/server/services/Agents/ownerContact')
 const { instructionsPromptAccess } = require('~/server/services/Agents/instructionsPrompt');
 const { getMCPServersRegistry } = require('~/config');
 const { getLogStores } = require('~/cache');
-const { canUseLearnedSkills } = require('~/server/services/tenantAccess');
+const { can, canUseLearnedSkills } = require('~/server/services/tenantAccess');
 const { ownSkillIds } = require('~/server/services/Skills/personal');
 const db = require('~/models');
 
@@ -110,6 +111,12 @@ const systemTools = {
   [Tools.web_search]: true,
   [Tools.memory]: true,
 };
+
+/**
+ * TENANT-ONLY: the picture tool spends the installation's providers, so only a person who may change a voice's switch
+ * (`settings.write`, the sync included) puts it on an agent. It is not in the tool cache, so the builder never lists it.
+ */
+const mayHoldPictures = (user) => can(user, 'settings.write');
 
 const MAX_SEARCH_LEN = 100;
 const escapeRegex = (str = '') => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -584,6 +591,13 @@ const filterAuthorizedTools = async ({
   for (const tool of tools) {
     const isActionToolName = typeof tool === 'string' && isActionTool(tool);
     const isMCPTool = tool?.includes(Constants.mcp_delimiter) && !isActionToolName;
+
+    if (tool === PICTURE_TOOL_NAME) {
+      if (mayHoldPictures(user)) {
+        filteredTools.push(tool);
+      }
+      continue;
+    }
 
     if (!isMCPTool) {
       if (availableTools[tool] || systemTools[tool] || isActionToolName) {
@@ -1332,6 +1346,9 @@ const updateAgentHandler = async (req, res) => {
     const hasToolUpdate = updateData.tools !== undefined;
     const editingOwnAgent = existingAgent.author?.toString() === req.user.id;
     const existingTools = existingAgent.tools ?? [];
+    if (hasToolUpdate && !existingTools.includes(PICTURE_TOOL_NAME) && !mayHoldPictures(req.user)) {
+      updateData.tools = updateData.tools.filter((t) => t !== PICTURE_TOOL_NAME);
+    }
     const effectiveTools = (hasToolUpdate ? updateData.tools : existingAgent.tools) ?? [];
     const requestedMCPTools = effectiveTools.filter(isMCPTool);
     const existingMCPTools = existingTools.filter(isMCPTool);

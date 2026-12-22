@@ -3,10 +3,9 @@
 // deployment), Vertex, a Gemini key. Under EU residency only the last kinds can exist at all (`residency.mjs`), and Vertex goes
 // first. Pure: no I/O, no credential: a route names the environment variable that holds its key, never the key.
 
+import { ALL_MODELS } from "./model-grants.mjs";
+import { providerGrants } from "./model-access.mjs";
 import { credentialOf } from "./model-providers.mjs";
-
-/** The head's own tool a voice with `pictures: true` holds. */
-export const PICTURE_TOOL_KEY = "generate_picture";
 
 /** The picture model a route asks for where its provider names no `pictureModel`. An OpenAI-compatible endpoint has no default. */
 export const DEFAULT_PICTURE_MODELS = {
@@ -27,10 +26,22 @@ function pictureModelOf(provider) {
   return takesPictureModel(provider) ? (provider.pictureModel ?? DEFAULT_PICTURE_MODELS[provider.kind]) : undefined;
 }
 
+/**
+ * Who a provider's `grants` let spend its key on `model`, as `who`s (an email, `role:<name>`), the role model lists included;
+ * `undefined` for a provider that declares none. A plan has no grants here: its people are given on each account.
+ */
+function grantedTo(tenant, provider, model) {
+  if (provider.grants === undefined) return undefined;
+  return providerGrants(tenant, provider)
+    .filter((grant) => grant.models.includes(ALL_MODELS) || grant.models.includes(model))
+    .map((grant) => grant.who);
+}
+
 function routeOf(tenant, provider) {
   const model = pictureModelOf(provider);
   if (model === undefined) return undefined;
-  const base = { kind: provider.kind, providerId: provider.id, label: provider.label, model };
+  const grants = grantedTo(tenant, provider, model);
+  const base = { kind: provider.kind, providerId: provider.id, label: provider.label, model, ...(grants ? { grants } : {}) };
   if (provider.kind === "subscription") return { ...base, endpoint: provider.id };
   if (provider.kind === "openai") return { ...base, baseURL: "https://api.openai.com/v1", keyEnv: "OPENAI_API_KEY" };
   if (provider.kind === "openai-compatible") return { ...base, baseURL: provider.baseURL, keyEnv: credentialOf(provider) };

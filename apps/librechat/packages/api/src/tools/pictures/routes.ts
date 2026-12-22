@@ -22,6 +22,8 @@ export interface PictureRoute {
   keyEnv?: string;
   /** `vertex`: `eu` or `global`. */
   location?: string;
+  /** Who may spend this route's key, when its provider declares `grants`: emails and `role:<name>`; administrators always may. */
+  grants?: string[];
 }
 
 const KINDS: Readonly<Record<PictureRouteKind, true>> = {
