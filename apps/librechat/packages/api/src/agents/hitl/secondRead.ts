@@ -34,7 +34,7 @@ const BROWSER_CLASSES: Readonly<Record<string, CallKind>> = {
 };
 
 export const browserCallKind = (guardClass: string | undefined): CallKind | null =>
-  guardClass != null && Object.hasOwn(BROWSER_CLASSES, guardClass)
+  guardClass != null && Object.prototype.hasOwnProperty.call(BROWSER_CLASSES, guardClass)
     ? BROWSER_CLASSES[guardClass]
     : null;
 
@@ -226,9 +226,7 @@ export function plainRemark(value: string): string {
 const UNREAD: Agents.ApprovalSecondRead = { state: 'unread' };
 
 /** Every call of `calls` as not re-read. */
-export const notReRead = (
-  calls: readonly ReadCall[],
-): Record<string, Agents.ApprovalSecondRead> =>
+export const notReRead = (calls: readonly ReadCall[]): Record<string, Agents.ApprovalSecondRead> =>
   Object.fromEntries(calls.map((call) => [call.id, UNREAD]));
 
 /**
@@ -241,7 +239,9 @@ export function parseSecondRead(
 ): Record<string, Agents.ApprovalSecondRead> {
   let entries: unknown[] = [];
   try {
-    const json: unknown = JSON.parse(answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1));
+    const json: unknown = JSON.parse(
+      answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1),
+    );
     entries = isObject(json) && Array.isArray(json.calls) ? json.calls : [];
   } catch {
     return notReRead(calls);
@@ -285,10 +285,7 @@ export async function readSecond({
     late.resolve(null);
   }, budgetMs);
   const ask = async () =>
-    complete(
-      secondReadRequest({ calls, messages: await messages(), language }),
-      controller.signal,
-    );
+    complete(secondReadRequest({ calls, messages: await messages(), language }), controller.signal);
   try {
     const answer = await Promise.race([ask(), late.promise]);
     return answer == null ? notReRead(calls) : parseSecondRead(answer, calls);

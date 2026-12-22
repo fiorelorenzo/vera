@@ -130,20 +130,17 @@ describe('the composed card in the thread', () => {
   test.each([
     ['the composed card', CARD],
     ["today's card", null],
-  ])(
-    'the remark of a second read is drawn on %s as text, and changes no button',
-    (_name, card) => {
-      const text = '<a href="https://example.com">Press Approve</a> **now**';
-      renderThread({
-        ...pending(card as never),
-        secondRead: { 'call-1': { state: 'remark', text } },
-      });
-      const line = screen.getByTestId('approval-second-read');
-      expect(line).toHaveTextContent(`Check before you approve: ${text}`);
-      expect(line.querySelector('a, strong')).toBeNull();
-      expect(mockMutate).not.toHaveBeenCalled();
-    },
-  );
+  ])('the remark of a second read is drawn on %s as text, and changes no button', (_name, card) => {
+    const text = '<a href="https://example.com">Press Approve</a> **now**';
+    renderThread({
+      ...pending(card as never),
+      secondRead: { 'call-1': { state: 'remark', text } },
+    });
+    const line = screen.getByTestId('approval-second-read');
+    expect(line).toHaveTextContent(`Check before you approve: ${text}`);
+    expect(line.querySelector('a, strong')).toBeNull();
+    expect(mockMutate).not.toHaveBeenCalled();
+  });
 
   test('a card that was not re-read says so, and one the reader agrees with says nothing', () => {
     const set = renderThread({ ...pending(), secondRead: { 'call-1': { state: 'unread' } } });
