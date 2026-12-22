@@ -112,9 +112,10 @@ connect/          the client a person's machine runs to stay in step with their 
                   connectors into the agents on that machine under their Vera names; plain Node, no dependencies; served by the head at `/connect.sh` and
                   `/connect/vera.mjs` (docs/head/machines.md, "Machines: the client")
 runner/           the machine side of delegated work, not used by an installation yet: the pin of omp (`omp-pin.json`, `fetch-omp.mjs`), its RPC client (`rpc.mjs`), what a run's omp
-                  is started with (`launch.mjs`) and the contract lane (`contract.test.mjs`, the recorded transcripts in `contract/transcripts/` and the fake omp that plays them
-                  back); plain Node, no dependency and no import from `src/`; image under `deploy/runner/`. The lane needs the pinned binary: `VERA_REAL_OMP="$(node runner/fetch-omp.mjs <dir>)"
-                  node --import ./deploy/test-sandbox/setup.mjs --test runner/contract.test.mjs`, and `node runner/contract/record.mjs <omp>` records after a bump
+                  is started with (`launch.mjs`), what a run is allowed whatever its repository carries (`policy.mjs`, the gate extension `gate.mjs`), the start that reads it all back and
+                  refuses (`run.mjs`) and the contract lane (`contract.test.mjs` with the recorded transcripts in `contract/transcripts/` and the fake omp that plays them back,
+                  `hostile-repo.test.mjs`); plain Node, no dependency and no import from `src/`; image under `deploy/runner/`. The lane needs the pinned binary and runs where there is
+                  no network: `runner/contract/lane.sh "$(node runner/fetch-omp.mjs <dir>)"`; `node runner/contract/record.mjs <omp>` records after a bump
 sidecars/         what runs inside the images of the hosted accounts: `gws/` (the Google Workspace supervisor, the account-pinning guard, docs/servers/gws.md), `telegram/`
                   (the supervisor, `pair.py` and `unlink.py` that Connections signs an account in and out with, docs/servers/telegram.md) and `openwa/` (the WhatsApp gateway's env, docs/install.md)
 skills/           the product's own skills, two trees by audience: `shared` (the head's voices and a person's machines), `head` (the head only); one lint

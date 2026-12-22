@@ -1,6 +1,6 @@
 // Runs one scenario and returns its transcript: against a real omp (a loopback model stub behind it, and a proxy that records and refuses everything else it asks for), or
 // against the fake omp replaying a transcript.
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -52,13 +52,15 @@ export async function runScenario(name, target, { scenario = SCENARIOS[name] } =
   const stub = target.binary ? await startModelStub(scenario.reply) : null;
   const proxy = target.binary ? await startSinkProxy() : null;
   const sessionDir = join(dir, "sessions");
+  const worktree = join(dir, "work");
+  mkdirSync(worktree);
   const start = (launch) => {
     if (!target.binary) return { command: process.execPath, args: [FAKE, target.fake, String(launch)], env: {}, cwd: dir };
     return launchSpec({
       binary: target.binary,
       nativesDir: target.nativesDir,
       runDir: dir,
-      cwd: dir,
+      worktree,
       model: `${STUB_PROVIDER}/${STUB_MODEL}`,
       modelsYml: stubModelsYml(stub.url),
       maxCostUsd: scenario.maxCostUsd,
