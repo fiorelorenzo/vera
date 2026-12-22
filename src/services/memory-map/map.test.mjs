@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, readdirSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createArchiveDatabase, DIMENSIONS } from "./database.mjs";
 import { NEIGHBOURS } from "./layout.mjs";
-import { createMapStore, createWatch, updateLayouts } from "./map.mjs";
+import { createMapStore, createWatch, updateLayout, updateLayouts } from "./map.mjs";
 import { connectPostgres } from "./pg.mjs";
 import { gunzipSync } from "node:zlib";
 import { startGate } from "../memory-gate/gate.mjs";
@@ -200,6 +200,25 @@ test("the download draws every point with its project and theme names, and a poi
   assert.ok(found.neighbours.length > 0 && found.neighbours.every((n) => state.ids[n.index] === n.id && n.index !== 7));
   assert.equal(store.point("ada", "older", 7), "stale");
   assert.equal(store.point("ada", state.version, 60), null);
+});
+
+test("a state with no download, or one of another version, is written again without a whole run", async () => {
+  const { store, database, themes } = setup();
+  await updateLayout({ bank: "ada", database, store, themes });
+  const whole = database.calls();
+  const good = store.read("ada").version;
+  // A service from before the download kept the state alone; a stop between the two writes leaves an older one.
+  const { version: _, ...old } = store.read("ada");
+  writeFileSync(join(store.dir, "ada.layout.json"), JSON.stringify(old));
+  rmSync(join(store.dir, "ada.map.gz"));
+  assert.equal(await updateLayout({ bank: "ada", database, store, themes }), "written");
+  assert.equal(store.read("ada").version, good);
+  assert.equal(versionOf(store.download("ada")), good);
+  writeFileSync(join(store.dir, "ada.map.gz"), "older");
+  assert.equal(await updateLayout({ bank: "ada", database, store, themes }), "written");
+  assert.equal(versionOf(store.download("ada")), good);
+  assert.equal(await updateLayout({ bank: "ada", database, store, themes }), "none");
+  assert.equal(database.calls(), whole);
 });
 
 test("the gate serves a bank's download to the head's key, once per version", async (t) => {

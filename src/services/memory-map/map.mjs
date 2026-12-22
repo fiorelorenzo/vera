@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { NEIGHBOURS, computeLayout } from "./layout.mjs";
-import { encodeMap } from "./payload.mjs";
+import { encodeMap, versionOf } from "./payload.mjs";
 
 /** Above this many new memories at once, a whole run is cheaper than asking the index for each. */
 const PLACE_MAX = 2000;
@@ -193,7 +193,7 @@ async function place({ bank, database, members, state, added, gone }) {
 }
 
 /**
- * Brings the layout of one bank up to date and says what it did: "whole", "placed" or "none".
+ * Brings the layout of one bank up to date and says what it did: "whole", "placed", "written" (the download only) or "none".
  *
  * @param {object} args
  * @param {string} args.bank
@@ -212,8 +212,13 @@ export async function updateLayout({ bank, database, store, themes, now = Date.n
     const known = new Set(previous.ids);
     const added = ids.filter((id) => !known.has(id));
     const gone = new Set(previous.ids.filter((id) => !present.has(id)));
-    if (!added.length && !gone.size) return "none";
-    if (added.length <= PLACE_MAX) {
+    if (!added.length && !gone.size) {
+      // A state from before there was a download, or a stop between the two writes: written again from what is kept.
+      const download = store.download(bank);
+      if (download && previous.version === versionOf(download)) return "none";
+      next = previous;
+      did = "written";
+    } else if (added.length <= PLACE_MAX) {
       next = await place({ bank, database, members, state: previous, added, gone });
       did = "placed";
     }
