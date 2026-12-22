@@ -35,6 +35,8 @@ export type ApprovalPreviewRenderProps = {
   request: Agents.ToolApprovalRequest;
   preview: ReturnType<typeof buildApprovalPreview>;
   actionId: string;
+  /** The policy lets the person send this call with edited arguments. */
+  editable?: boolean;
 };
 
 /**
@@ -63,6 +65,7 @@ const KIND_LABELS: Record<ReturnType<typeof buildApprovalPreview>['kind'], strin
   generic: 'com_ui_proposed_arguments',
   email: 'com_ui_message_preview',
   whatsapp: 'com_ui_message_preview',
+  message: 'com_ui_message_preview',
 };
 
 function previewTitle(
@@ -82,6 +85,7 @@ function previewTitle(
   }
   if (preview.kind === 'email') return localize('com_ui_review_send_email');
   if (preview.kind === 'whatsapp') return localize('com_ui_review_send_whatsapp');
+  if (preview.kind === 'message') return localize('com_ui_review_send_message');
   return preview.toolName;
 }
 
@@ -240,7 +244,12 @@ export const PendingToolApprovalPanel: MemoExoticComponent<
                 <p className="text-text-secondary text-xs">{localize(KIND_LABELS[preview.kind])}</p>
               </div>
               {renderPreview != null ? (
-                renderPreview({ request, preview, actionId: pendingAction.actionId })
+                renderPreview({
+                  request,
+                  preview,
+                  actionId: pendingAction.actionId,
+                  editable: config?.allowed_decisions.includes('edit') === true,
+                })
               ) : (
                 <>
                   <pre className="border-border-light bg-surface-tertiary text-text-primary max-h-52 overflow-auto rounded-lg border p-3 font-mono text-xs break-words whitespace-pre-wrap">

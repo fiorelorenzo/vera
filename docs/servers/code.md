@@ -1,6 +1,6 @@
 # Vera Code
 
-Vera Code works the tracker cards a person delegates to Vera, on that person's own machines (`docs/decisions.md`, "Vera Code will work delegated tracker cards"). This page is its service: the one holder of a tracker's token, of the claims and of the queue. It does not take cards yet: the tracker's webhook and the runner are still to come.
+Vera Code works the tracker cards a person delegates to Vera, on that person's own machines (`docs/decisions.md`, "Vera Code will work delegated tracker cards"). This page is its service: the one holder of a tracker's token, of the claims and of the queue. It does not take cards yet: the tracker's webhook and the runner are still to come. What it keeps them in (the claims, the queue, the writes owed to the tracker) is below.
 
 ## Where it runs
 
@@ -10,7 +10,7 @@ Vera Code works the tracker cards a person delegates to Vera, on that person's o
 | Code | `src/services/code/` |
 | Port | 8329 on `127.0.0.1` (`code.port`) |
 | State | `VERA_STATE_DIR` under the services' home (`.local/state/vera/<tenant>/code/`), carried by the installation's backup |
-| Health | `GET /health`, which the container's healthcheck and so `veractl doctor` read |
+| Health | `GET /health`, which the container's healthcheck and so `veractl doctor` read; `GET /status` for its trackers and runners |
 
 With the flag off the compose project has no profile, no variable and no container of it, and it is given no credential.
 
@@ -24,8 +24,82 @@ code:
     - id: personal-linear
       tracker: linear
       credential: LINEAR_TOKEN   # the name in `credentials`, never the value
+      archiveDone: { at: 240, downTo: 220 }   # optional, for a plan with a cap on unarchived cards
+  projects:
+    - id: app
+      installation: personal-linear
+      repos:
+        - { repo: example/app, branch: main }
+      credential: GITHUB_TOKEN_APP
+      checks: [pnpm test]        # optional: run on the last commit of a handoff
+      proofs: { ui: screenshots } # optional
+      ci: true                    # false for a repository with no checks on GitHub
+      delivery:                   # optional: these are the defaults, but for the triggers
+        merge: auto
+        method: merge
+        preview: { trigger: branch:preview, mode: auto }
+        production: { trigger: workflow:deploy.yml, mode: ask }
 credentials:
   LINEAR_TOKEN: linear.token
+  GITHUB_TOKEN_APP: github-app.token
 ```
 
-The service is given a copy of the tokens its installations name and no other credential.
+The service is given a copy of the tokens its installations and projects name and no other credential.
+
+## State
+
+One file, `board.json`, replaced atomically: the cards and their claims, the writes owed to the tracker, the keys already sent and the writes the tracker refused. A change that touches two of these is one rename, so a crash leaves all of it or none.
+
+## Claims
+
+A delegation is queued once: the event that said it is remembered, and a replay starts nothing. A runner with room is given the next card by priority (none last) and then age, after the service reads it again: a card closed or taken back while it waited is dropped.
+
+A claim carries an epoch and a lease of three heartbeats (30 s each, so 90 s; never under a minute). A runner that lets it run out is presumed lost: the card is queued again, the next claim has a higher epoch, and the old runner's heartbeats, messages and release are refused. A restart of the service changes nothing: the claims are on disk.
+
+## Tracker writes
+
+Everything a run says is stored before the runner is answered, and leaves in order within its card. Each write has a key (the card, the delegation and the runner's name for the event); the tracker creates the comment or activity under an id derived from that key, and a write that was already tried is looked up before it is sent again, so a lost answer or a restart posts nothing twice.
+
+Writes are paced (at most 3000 an hour for a workspace, bursts of 30). Only the latest unsent ephemeral activity of a card is kept. A spent request budget (until Linear's reset) or a refused token (retried each minute) stops the workspace's writes and keeps them; a network failure is retried with a growing delay up to five minutes; a write the tracker refuses for good is dropped and recorded.
+
+## Archiving
+
+With `archiveDone`, the service counts the workspace's unarchived cards once an hour and, at `at` or more, archives the oldest finished or cancelled ones until `downTo` are left.
+
+## Handoff
+
+A run that says it is done is checked before anything is merged, and goes back with one sentence for each thing missing:
+
+- the branch is on GitHub at the commit the run is at, with an open pull request to the project's base branch from the same repository;
+- the pull request is not a draft, no review asks for changes and every review thread is resolved;
+- every check and status of the last commit passed (skipped and neutral count), at least one reported (unless the project says `ci: false`), and every check the base branch requires is among them;
+- each of the project's `checks` passed on that commit, and, where the project asks for `proofs`, a screenshot of that commit exists as an artifact;
+- the run's plan has no open item.
+
+GitHub's side is read with the project's token, which needs to read the repository's contents, pull requests, checks and statuses. A pull request that touches `.github/workflows/**` or `.github/actions/**` could have made its own checks pass: the gate notes it, and such a change is never merged without a yes. `proofs: { ui: screenshots }` needs `features.artifacts`. The rest comes from the runner, which observes it: nothing the agent writes counts, and a fact that was not reported is missing.
+
+## Delivery
+
+A handoff that passes ends the run's claim, and the service delivers with the project's token, a step at a time: **merge**, **preview**, **production**. Each is `auto`, `ask` or `never`; merge and preview default to `auto`, production to `ask`.
+
+| Trigger | Preview | Production | What the service does |
+| --- | --- | --- | --- |
+| `none` (default) | yes | yes | nothing: there is no such step, or the repository does it by itself on merge |
+| `pr` | yes | | nothing: the pull request has its own preview |
+| `branch:<name>` | yes | yes | moves the branch to the merged commit, fast-forward only |
+| `workflow:<file>` | yes | yes | dispatches the workflow on the base branch |
+| `tag:<pattern>` | | yes | tags the merged commit; `{sha}` and `{date}` are filled in |
+
+Only what passed the handoff is delivered: a pull request with other commits or another base, merged or not, ends the delivery, and GitHub refuses a merge whose head moved. A pull request that changes `.github/workflows/**` or `.github/actions/**` is asked about even with `merge: auto`, saying why. A card cancelled in the tracker before the merge stops it, and a card delegated again during a delivery is queued when the delivery ends. A `workflow:` production step deploys the head of the base branch, and its question says so. An `ask` is a question in Vera (yes or no), pushed like any other, so any project that may merge needs `features.escalation`; a question nobody answers before it expires counts as no. Each outcome is a comment on the card. A refusal from GitHub ends the delivery with its reason; an outage, an expired token or a base branch that moved under the merge is retried. `never` for merge stops there and leaves the pull request to you.
+
+## When something stops
+
+`veractl doctor` and the installation's own check (`features.selfMonitor`, which pushes the owner when a row fails twice) add, beside the container's row:
+
+| Row | Fails when | What to do |
+| --- | --- | --- |
+| `code` | the service does not answer, its work is failing or its state cannot be written | `docker logs vera-code` |
+| `code tracker <id>` | the tracker refuses the token or cannot be reached (checked every two minutes; an unreachable one is checked again after thirty seconds and fails the row the second time) | put a new token in the credential the row names and run `veractl up` |
+| `code runner <id>` | the runner has not asked for work or heartbeated for three minutes | check that the machine is on and its runner service is running |
+
+A runner removed on purpose is forgotten, and no longer missed. The webhook has no row yet: there is no receiver to report on.

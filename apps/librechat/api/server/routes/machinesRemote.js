@@ -21,7 +21,7 @@ const {
  *   POST /pair        { ticket, hostname, os, agents } ask to be connected: answers { code, pollToken }
  *   POST /pair/poll   { pollToken } pending, refused, expired, or, once, { key, machineId, base }
  *   POST /status      { clientVersion, lastSyncAt, agents, skills, revision, hooks } or { disconnected: true } (a key; a revoked one only for the last)
- *   GET  /settings    { hooks: { <hook id>: boolean }, hookSettings } which of the product's hooks are on for this machine, and the person's hook settings (null when none), applied by the client at every sync (a key)
+ *   GET  /settings    { receives, hooks: { <hook id>: boolean }, hookSettings } what the machine is to be sent, which of the product's hooks are on for it, and the person's hook settings (null when none), applied by the client at every sync (a key)
  *   POST /settings/adopt  { hookSettings } a machine's own hooks.json, stored only when the person has no hook settings: { adopted } (a key)
  *   memory/mcp/ and memory/v1/default/banks/...   to the memory gate, as the head, for the person's bank (a key)
  *   skills/v1/library/...                          to the skills service, as the person and as this machine's agent (a key)
@@ -260,14 +260,24 @@ async function lookupKey(header, options) {
     logger.error(`[machines] could not look a key up: ${error.message}`);
     return { status: 500, code: 'MACHINES_UNAVAILABLE' };
   }
-  return found ? { found } : { status: 401, code: 'MACHINE_KEY_INVALID' };
+  if (!found) {
+    return { status: 401, code: 'MACHINE_KEY_INVALID' };
+  }
+  /** A service of the profile the person switched off for this machine. */
+  if (options?.door && found.machine.doors?.[options.door] === false) {
+    return { status: 403, code: 'NOT_RECEIVED', needs: options.door };
+  }
+  return { found };
 }
 
 /** The machine and person a request's key names, answering 401 itself when it names none. */
 async function authenticate(req, res, options) {
   const looked = await lookupKey(req.headers.authorization, options);
   if (!looked.found) {
-    send(res, looked.status, { code: looked.code });
+    send(res, looked.status, {
+      code: looked.code,
+      ...(looked.needs ? { needs: looked.needs } : {}),
+    });
     return null;
   }
   return looked.found;
@@ -305,6 +315,8 @@ const TARGET_ID = '[A-Za-z0-9_-]{1,64}';
 const BROWSER_PATH = new RegExp(
   `^/(${BROWSER_PROFILE})/(json(?:/(?:version|list|new|(?:close|activate)/${TARGET_ID}))?|devtools/(?:browser|page)/${TARGET_ID})$`,
 );
+const BROWSER_DOOR = { door: 'browser' };
+const SECRETS_DOOR = { door: 'secrets' };
 const BROWSER_METHODS = new Set(['GET', 'PUT', 'POST']);
 const BROWSER_TIMEOUT_MS = 30_000;
 const BROWSER_MAX_BYTES = 8 * 1024 * 1024;
@@ -660,7 +672,7 @@ router.all(HANDOFF_ROUTE, jsonBody, bodyError, async (req, res) => {
   if (!HANDOFF_METHODS.has(req.method)) {
     return send(res, 404, { code: 'NOT_FOUND' });
   }
-  const found = await authenticate(req, res);
+  const found = await authenticate(req, res, BROWSER_DOOR);
   if (!found) {
     return undefined;
   }
@@ -719,7 +731,7 @@ router.use('/browser', async (req, res) => {
   ) {
     return send(res, 404, { code: 'NOT_FOUND' });
   }
-  const found = await authenticate(req, res);
+  const found = await authenticate(req, res, BROWSER_DOOR);
   if (!found) {
     return undefined;
   }
@@ -768,7 +780,7 @@ async function browserUpgrade(req, socket, head) {
   if (target === null || !target.socket || req.method !== 'GET') {
     return refuseUpgrade(socket, 404, 'Not Found');
   }
-  const looked = await lookupKey(req.headers.authorization);
+  const looked = await lookupKey(req.headers.authorization, BROWSER_DOOR);
   if (!looked.found) {
     return refuseUpgrade(socket, looked.status, 'Unauthorized');
   }
@@ -822,7 +834,7 @@ async function browserUpgrade(req, socket, head) {
       upstreamSocket.write(head);
     }
     joinSockets(socket, upstreamSocket, async () => {
-      const standing = await machines.machineExists(machine);
+      const standing = await machines.machineExists(machine, BROWSER_DOOR);
       return standing && browserRefusal(user) === null;
     });
   });
@@ -898,6 +910,7 @@ router.get('/settings', async (req, res) => {
   try {
     const stored = await machines.getHookSettings(found.user);
     return send(res, 200, {
+      receives: machines.receivesView(found.machine.receives),
       hooks: machines.hooksView(found.machine),
       hookSettings: stored ? { gmail: stored.gmail } : null,
     });
@@ -951,7 +964,7 @@ const sendSecret = (res, answer) => {
 };
 
 router.get('/secrets', async (req, res) => {
-  const found = await authenticate(req, res);
+  const found = await authenticate(req, res, SECRETS_DOOR);
   if (!found) {
     return undefined;
   }
@@ -973,7 +986,7 @@ router.get('/secrets/:name', async (req, res) => {
   if (!SECRET_NAME_ROUTE.test(req.params.name)) {
     return send(res, 404, { code: 'NOT_FOUND' });
   }
-  const found = await authenticate(req, res);
+  const found = await authenticate(req, res, SECRETS_DOOR);
   if (!found) {
     return undefined;
   }
@@ -992,7 +1005,7 @@ router.post(
       return send(res, 404, { code: 'NOT_FOUND' });
     }
     /** The key is checked before a body is read, so a refused machine's body is never parsed. */
-    const found = await authenticate(req, res);
+    const found = await authenticate(req, res, SECRETS_DOOR);
     if (!found) {
       return undefined;
     }
@@ -1023,6 +1036,7 @@ router.post(
     }
   },
 );
+/** Giving a lease back stays open with the keys switched off: it only ends one. */
 router.delete('/secrets/leases/:id', async (req, res) => {
   if (!LEASE_ID_ROUTE.test(req.params.id)) {
     return send(res, 404, { code: 'NOT_FOUND' });
@@ -1055,7 +1069,7 @@ router.put(
       return send(res, 404, { code: 'NOT_FOUND' });
     }
     /** The key is checked before a body is read, so a refused machine's body is never parsed. */
-    const found = await authenticate(req, res);
+    const found = await authenticate(req, res, SECRETS_DOOR);
     if (!found) {
       return undefined;
     }
@@ -1174,7 +1188,8 @@ router.use(async (req, res) => {
   const watch = {
     everyMs: options.recheckMs,
     alive: async () =>
-      (await machines.machineExists(machine)) && !machines.hiddenSection(user, target.needs),
+      (await machines.machineExists(machine, { receives: [target.needs].flat() })) &&
+      !machines.hiddenSection(user, target.needs),
   };
   if (target.to === 'memory') {
     return relayMemory(req, res, { machine, user, target, watch });

@@ -22,6 +22,10 @@ export const SKILL_ORIGINS = [
 export type SkillOrigin = (typeof SKILL_ORIGINS)[number];
 export type SkillCounts = Record<SkillOrigin, number>;
 
+/** The services of a machine's profile, each switched per machine: what it is sent, then the doors of the relay it may use. */
+export const SERVICE_IDS = [...FLAGS, 'browser', 'secrets'] as const;
+export type ServiceId = (typeof SERVICE_IDS)[number];
+
 /** The hooks the `vera` client installs on a machine, by the id the head switches them with, in the order they are listed. */
 export const HOOK_IDS = ['reflect-gate', 'gmail-format-guard', 'ui-render-reminder'] as const;
 export type HookId = (typeof HOOK_IDS)[number];
@@ -55,6 +59,9 @@ export type Machine = {
   hookStates: HookReport[];
   /** When the person last changed a switch; the machine has not applied it until it syncs after this. */
   hooksChangedAt: string | null;
+  /** Whether each service of the profile is on; absent from a head that does not send it. */
+  services?: Record<ServiceId, boolean>;
+  servicesChangedAt?: string | null;
 };
 
 /** The hooks' settings the person keeps in Vera for all of their machines (`GET /api/machines/hook-settings`). */
@@ -141,8 +148,16 @@ export function machineState(machine: Machine, now: number = Date.now()): Machin
 
 /** Whether a switch the person changed has not reached the machine: it applies it at its next sync, which is after the change. */
 export function hooksWaiting(machine: Pick<Machine, 'hooksChangedAt' | 'lastSyncAt'>): boolean {
-  if (!machine.hooksChangedAt) return false;
-  const changed = Date.parse(machine.hooksChangedAt);
+  return changedSinceSync(machine.hooksChangedAt, machine);
+}
+
+/** Whether a change made at `at` is newer than the machine's last sync. */
+export function changedSinceSync(
+  at: string | null | undefined,
+  machine: Pick<Machine, 'lastSyncAt'>,
+): boolean {
+  if (!at) return false;
+  const changed = Date.parse(at);
   const synced = machine.lastSyncAt ? Date.parse(machine.lastSyncAt) : Number.NaN;
   return Number.isNaN(synced) || changed > synced;
 }

@@ -294,11 +294,13 @@ function parametersFor(target, parameters) {
   const next = { ...parameters };
   const searches = NATIVE_WEB_SEARCH_KINDS.includes(target.providerKind);
   /** How hard a model thinks is set in its own provider's words and values: said again for the target, or not at all. */
-  const level = effortLevelOf(next);
+  /** `medium` and `high` of Claude's `effort` are no job's level (`quick` and `deep` never send them there) and every thinking Claude takes them. */
+  const kept = speaksAnthropic(target) && ['medium', 'high'].includes(next.effort);
+  const said = kept ? { effort: next.effort } : effortModels()[target.ref]?.[effortLevelOf(next)];
   for (const key of EFFORT_KEYS) {
     delete next[key];
   }
-  Object.assign(next, effortModels()[target.ref]?.[level]);
+  Object.assign(next, said);
   if (speaksAnthropic(target)) {
     return { ...next, web_search: searches };
   }
