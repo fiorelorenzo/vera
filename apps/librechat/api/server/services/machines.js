@@ -56,7 +56,7 @@ const FLAGS = ['memory', 'skills', 'rules', 'connectors'];
 /** The hooks the `vera` client installs on a machine, by id, in the order a page lists them. The client's own session-start sync is not one of them. */
 const HOOK_IDS = ['reflect-gate', 'gmail-format-guard', 'ui-render-reminder'];
 /** The services of the relay that are no part of what a machine is sent, each switched per machine and on until switched off. */
-const DOOR_IDS = ['browser', 'secrets'];
+const DOOR_IDS = ['browser', 'secrets', 'models'];
 /** Every service of a machine's profile, in the order a page lists them. */
 const SERVICE_IDS = [...FLAGS, ...DOOR_IDS];
 /** What a client reports of a hook for an agent. */
