@@ -13,6 +13,7 @@ jest.mock('~/utils', () => ({
 }));
 
 import useSpeechSettingsInit from '../useSpeechSettingsInit';
+import { COPIED_AT } from '~/components/Boot/bootCopy';
 import store from '~/store';
 
 const wrapper = ({ children }: { children: React.ReactNode }) => (
@@ -35,6 +36,27 @@ describe('useSpeechSettingsInit', () => {
       data: { sttExternal: true, ttsExternal: true },
       isFetched: true,
     });
+  });
+
+  it('changes nothing the person saved on the word of a kept copy, and applies the answer that follows', async () => {
+    localStorage.setItem('engineTTS', JSON.stringify('external'));
+    mockUseGetCustomConfigSpeechQuery.mockReturnValue({
+      data: { ttsExternal: false, textToSpeech: false },
+      dataUpdatedAt: COPIED_AT,
+      isFetched: true,
+    });
+    const { result, rerender } = renderHook(() => useSpeechSettingsHarness(), { wrapper });
+    await waitFor(() => expect(result.current.speechSettingsInitialized).toBe(true));
+    expect(result.current.engineTTS).toBe('external');
+    expect(localStorage.getItem('textToSpeech')).toBeNull();
+
+    mockUseGetCustomConfigSpeechQuery.mockReturnValue({
+      data: { ttsExternal: false },
+      dataUpdatedAt: Date.now(),
+      isFetched: true,
+    });
+    rerender();
+    await waitFor(() => expect(result.current.engineTTS).toBe('browser'));
   });
 
   it.each(['openai', 'azureOpenAI'])(
