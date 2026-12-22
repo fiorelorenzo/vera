@@ -17,12 +17,14 @@ import { useLocalize } from '~/hooks';
 /**
  * The body of one approval card in the composer panel.
  *
- * For the send tools (Gmail send, WhatsApp text and reply) it draws the message that is about to
+ * For the send tools (Gmail, WhatsApp text and media, Telegram, Slack) it draws the message that is about to
  * leave, from the exact object that will run: the arguments of the interrupt, or the parsed Edit
  * text while Edit is the active decision. Everything is a React text node built from that object.
  * Nothing is fetched, nothing is rendered as HTML, and anything the server adds at send time is
  * listed as such rather than guessed at. Every other tool, and every message whose arguments
- * cannot be read, keeps the JSON block.
+ * cannot be read, keeps the JSON block. Where the policy allows an edit, the subject and the text are changed in place in the
+ * preview: that writes the call's Edit draft, so what is sent is the arguments with those two fields changed, which the server
+ * checks like any edit.
  *
  * What it draws by default is bounded, because a model carrying injected text can send thousands
  * of recipients or a subject of tens of thousands of characters, and the decision buttons sit
@@ -125,28 +127,36 @@ export interface EmailModel {
   toFromServer: boolean;
   recipientCount: number;
   subject: string;
+  /** The subject as the argument holds it, for its input. */
+  rawSubject: string;
   attachments: AttachmentRow[];
   body: string;
   bodyFormat: 'plain' | 'html';
+  subjectKey: string;
+  bodyKey: string;
   notices: Notice[];
   others: OtherParam[];
   /** Keys the server ignores because the message is a forward. */
   ignoredWhenForwarding: OtherParam[];
 }
 
-export interface WhatsAppModel {
-  kind: 'whatsapp';
+/** A message to one chat: WhatsApp, Telegram or Slack. */
+export interface ChatModel {
+  kind: 'whatsapp' | 'telegram' | 'slack';
   chatId: string;
   chatType: 'contact' | 'group' | 'other';
   /** Digits of a contact JID's user part. */
   number?: string;
   quotedMessageId?: string;
   body: string;
+  /** The argument the text is in, when it can be changed; a forwarded message has none. */
+  bodyKey?: string;
+  attachments: AttachmentRow[];
   notices: Notice[];
   others: OtherParam[];
 }
 
-export type MessageModel = EmailModel | WhatsAppModel;
+export type MessageModel = EmailModel | ChatModel;
 
 /* ----------------------------------------------------------------------------------------- *
  * Header strings: split into mailboxes, keep the real address, flag a misleading name.
@@ -727,51 +737,205 @@ function parseEmail(args: Record<string, unknown>): EmailModel {
     toFromServer,
     recipientCount: to.length + cc.length + bcc.length,
     subject: visible(subject),
+    rawSubject: subject,
     attachments,
     body: rawBody,
     bodyFormat,
+    subjectKey: 'subject',
+    bodyKey: 'body',
     notices,
     others: otherParams(args, drawn),
     ignoredWhenForwarding,
   };
 }
 
-function parseWhatsApp(args: Record<string, unknown>): WhatsAppModel {
+/*
+ * Which argument is the recipient, the text and the message replied to is read from the TOOL'S name, never from which arguments
+ * happen to be there: a server ignores the ones it does not know, so a model could add another server's and have the preview name a
+ * recipient, or show a text, that is not what is sent.
+ */
+
+/** The argument a WhatsApp send carries its file in, when exactly one of the two is there. */
+function chatFile(args: Record<string, unknown>): { key: string; row: AttachmentRow } {
+  const url = readString(args, 'url');
+  const content = readString(args, 'base64');
+  const filename = readString(args, 'filename');
+  const mimeType = readString(args, 'mimetype');
+  const shared = { mimeType: mimeType === undefined ? undefined : visible(mimeType) };
+  /** With both, which one the server sends is not ours to guess. */
+  if (url && !content) {
+    const row = { label: visible(filename ?? url), source: 'url' as const, detail: visible(url) };
+    return { key: 'url', row: { ...row, ...shared } };
+  }
+  if (content && !url) {
+    const kb = Math.max(1, Math.round((content.length * 3) / 4 / 1024));
+    const row = { label: visible(filename ?? ''), source: 'content' as const, kb };
+    return { key: 'base64', row: { ...row, ...shared } };
+  }
+  throw new Unreadable('file');
+}
+
+/** The id a send answers or a forward names: a text or a number, and anything else is left to the list of other parameters. */
+function readId(args: Record<string, unknown>, key: string): string | undefined {
+  const value = args[key];
+  if (typeof value === 'number') return String(value);
+  return typeof value === 'string' && value !== '' ? value : undefined;
+}
+
+function parseWhatsApp(args: Record<string, unknown>, toolName: string): ChatModel {
+  const media = /^MessageSend(Image|Document)_/.test(toolName);
   const chatId = readString(args, 'chatId');
-  const text = readString(args, 'text');
+  const file = media ? chatFile(args) : undefined;
+  const bodyKey = media ? 'caption' : 'text';
+  const text = readString(args, bodyKey) ?? (media ? '' : undefined);
   if (chatId === undefined || chatId.trim() === '' || text === undefined) {
     throw new Unreadable('whatsapp');
   }
-  const quotedMessageId = readString(args, 'quotedMessageId');
-  const drawn = new Set(['chatId', 'text']);
+  const drawn = new Set(['chatId', bodyKey]);
+  if (file !== undefined) {
+    for (const key of [file.key, 'filename', 'mimetype']) drawn.add(key);
+  }
+  const quoted = readId(args, 'quotedMessageId');
   const notices: Notice[] = [];
-  if (quotedMessageId !== undefined && quotedMessageId !== '') {
+  if (quoted !== undefined) {
     notices.push({ key: 'com_ui_message_notice_quoted' });
     drawn.add('quotedMessageId');
   }
   const jid = /^([^@]*)@(c\.us|s\.whatsapp\.net|g\.us)$/.exec(chatId.trim());
-  let chatType: WhatsAppModel['chatType'] = 'other';
+  let chatType: ChatModel['chatType'] = 'other';
   if (jid !== null) chatType = jid[2] === 'g.us' ? 'group' : 'contact';
   return {
     kind: 'whatsapp',
     chatId: visible(chatId),
     chatType,
     number: chatType === 'contact' && jid !== null && /^\d+$/.test(jid[1]) ? jid[1] : undefined,
-    quotedMessageId: quotedMessageId ? visible(quotedMessageId) : undefined,
+    quotedMessageId: quoted === undefined ? undefined : visible(quoted),
     body: text,
+    bodyKey,
+    attachments: file === undefined ? [] : [file.row],
     notices,
     others: otherParams(args, drawn),
   };
 }
 
+interface ChatShape {
+  kind: 'telegram' | 'slack';
+  to: string;
+  /** Where the text is; a forward has none. */
+  text?: string;
+  /** The message it answers. */
+  reply?: string;
+  /** A forward's source chat and message. */
+  from?: string;
+  forwarded?: string;
+}
+
+const SLACK: ChatShape = { kind: 'slack', to: 'channel_id', text: 'message', reply: 'thread_ts' };
+const TELEGRAM_SEND: ChatShape = {
+  kind: 'telegram',
+  to: 'chat_id',
+  text: 'message',
+  reply: 'reply_to',
+};
+const TELEGRAM_REPLY: ChatShape = {
+  kind: 'telegram',
+  to: 'chat_id',
+  text: 'text',
+  reply: 'message_id',
+};
+const TELEGRAM_FORWARD: ChatShape = {
+  kind: 'telegram',
+  to: 'to_chat_id',
+  from: 'from_chat_id',
+  forwarded: 'message_id',
+};
+
+/** Every argument that names a recipient, a text or an answered message for some server. */
+const SHAPE_KEYS = [
+  'channel_id',
+  'thread_ts',
+  'chat_id',
+  'from_chat_id',
+  'to_chat_id',
+  'message',
+  'text',
+  'reply_to',
+  'message_id',
+];
+
+/**
+ * The shape of a tool's send. The head drops a server's name from the front of its tool's, so `send_message` is Telegram's or
+ * Slack's: only one naming a `channel_id` is read as Slack, and then one that also names Telegram's `chat_id` is read as neither.
+ */
+function chatShape(toolName: string, args: Record<string, unknown>): ChatShape {
+  if (/^(slack_(send|schedule)_message|schedule_message)_mcp_/.test(toolName)) return SLACK;
+  if (toolName.startsWith('reply_to_message_mcp_')) return TELEGRAM_REPLY;
+  if (toolName.startsWith('forward_message_mcp_')) return TELEGRAM_FORWARD;
+  return Object.prototype.hasOwnProperty.call(args, 'channel_id') ? SLACK : TELEGRAM_SEND;
+}
+
+function parseChatMessage(args: Record<string, unknown>, toolName: string): ChatModel {
+  const shape = chatShape(toolName, args);
+  const own = [shape.to, shape.text, shape.reply, shape.from, shape.forwarded];
+  if (
+    SHAPE_KEYS.some((key) => !own.includes(key) && Object.prototype.hasOwnProperty.call(args, key))
+  ) {
+    throw new Unreadable('shape');
+  }
+  const to = readId(args, shape.to);
+  if (to === undefined) throw new Unreadable(shape.to);
+  const drawn = new Set([shape.to]);
+  const notices: Notice[] = [];
+  let body = '';
+  if (shape.text !== undefined) {
+    const text = readString(args, shape.text);
+    if (text === undefined) throw new Unreadable(shape.text);
+    body = text;
+    drawn.add(shape.text);
+  }
+  if (shape.from !== undefined && shape.forwarded !== undefined) {
+    const source = readId(args, shape.from);
+    const forwarded = args[shape.forwarded];
+    if (source === undefined || forwarded === undefined) throw new Unreadable(shape.from);
+    notices.push({
+      key: 'com_ui_message_notice_forwarded',
+      values: { 0: formatValue(forwarded), 1: visible(source) },
+    });
+    drawn.add(shape.from).add(shape.forwarded);
+  }
+  const reply = shape.reply === undefined ? undefined : readId(args, shape.reply);
+  if (reply !== undefined) drawn.add(shape.reply as string);
+  return {
+    kind: shape.kind,
+    chatId: visible(to),
+    chatType: 'other',
+    quotedMessageId: reply === undefined ? undefined : visible(reply),
+    body,
+    bodyKey: shape.text,
+    attachments: [],
+    notices,
+    others: otherParams(args, drawn),
+  };
+}
+
+const PARSERS: Record<
+  MessageToolKind,
+  (args: Record<string, unknown>, toolName: string) => MessageModel
+> = {
+  email: parseEmail,
+  whatsapp: parseWhatsApp,
+  message: parseChatMessage,
+};
+
 /** Null when the arguments are not the shape the preview knows: the caller shows the JSON. */
 export function parseMessagePreview(
   kind: MessageToolKind,
   args: Record<string, unknown> | undefined,
+  toolName: string,
 ): MessageModel | null {
   if (args === undefined) return null;
   try {
-    return kind === 'email' ? parseEmail(args) : parseWhatsApp(args);
+    return PARSERS[kind](args, toolName);
   } catch (error) {
     if (error instanceof Unreadable) return null;
     throw error;
@@ -1249,7 +1413,47 @@ function Notices({ notices, localize }: { notices: Notice[]; localize: Localize 
   );
 }
 
-function BodyWell({ body, html, localize }: { body: string; html: boolean; localize: Localize }) {
+const FIELD_CLASS =
+  'border-border-light bg-surface-primary text-text-primary focus-visible:ring-ring-primary w-full rounded-md border p-2 text-sm focus-visible:ring-2 focus-visible:outline-none';
+
+/** The control that turns a drawn field into its input and back. */
+function EditToggle({
+  editing,
+  field,
+  onToggle,
+  localize,
+}: {
+  editing: boolean;
+  field: string;
+  onToggle: () => void;
+  localize: Localize;
+}) {
+  const action = localize(editing ? 'com_ui_message_edit_done' : 'com_ui_message_edit');
+  return (
+    <button
+      type="button"
+      className={BUTTON_CLASS}
+      aria-label={`${action}: ${field}`}
+      onClick={onToggle}
+    >
+      {action}
+    </button>
+  );
+}
+
+function BodyWell({
+  body,
+  html,
+  localize,
+  onChange,
+}: {
+  body: string;
+  html: boolean;
+  localize: Localize;
+  /** Given where the text can be changed before it is sent. */
+  onChange?: (value: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
   const { text, cut } = useMemo(() => cutBody(body), [body]);
   const [showSource, setShowSource] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -1275,10 +1479,50 @@ function BodyWell({ body, html, localize }: { body: string; html: boolean; local
     return () => observer.disconnect();
   }, [shown, expanded]);
 
+  let content: React.ReactNode;
+  if (editing && onChange != null) {
+    content = (
+      <textarea
+        rows={8}
+        className={FIELD_CLASS}
+        aria-label={localize('com_ui_message_body')}
+        value={body}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    );
+  } else if (shown.trim() === '') {
+    content = (
+      <p className="text-text-secondary text-sm italic">{localize('com_ui_message_no_text')}</p>
+    );
+  } else {
+    content = (
+      <div
+        id={wellId}
+        ref={wellRef}
+        data-testid="message-body-text"
+        className={`text-text-primary text-sm leading-6 [overflow-wrap:anywhere] whitespace-pre-wrap ${
+          asSource ? 'font-mono text-xs leading-5' : ''
+        } ${expanded ? '' : 'max-h-36 overflow-hidden'}`}
+      >
+        {shown}
+      </div>
+    );
+  }
+
   return (
     <div className="border-border-light border-t px-3 py-2" data-testid="message-body">
       <div className="flex items-center justify-between gap-2">
         <p className="text-text-secondary text-xs">{localize('com_ui_message_body')}</p>
+        {onChange != null && (
+          <span className="ms-auto">
+            <EditToggle
+              editing={editing}
+              field={localize('com_ui_message_body')}
+              onToggle={() => setEditing((current) => !current)}
+              localize={localize}
+            />
+          </span>
+        )}
         {html && rendition !== null && (
           <button
             type="button"
@@ -1290,21 +1534,8 @@ function BodyWell({ body, html, localize }: { body: string; html: boolean; local
           </button>
         )}
       </div>
-      {shown.trim() === '' ? (
-        <p className="text-text-secondary text-sm italic">{localize('com_ui_message_no_text')}</p>
-      ) : (
-        <div
-          id={wellId}
-          ref={wellRef}
-          data-testid="message-body-text"
-          className={`text-text-primary text-sm leading-6 [overflow-wrap:anywhere] whitespace-pre-wrap ${
-            asSource ? 'font-mono text-xs leading-5' : ''
-          } ${expanded ? '' : 'max-h-36 overflow-hidden'}`}
-        >
-          {shown}
-        </div>
-      )}
-      {(overflows || expanded) && (
+      {content}
+      {!editing && (overflows || expanded) && (
         <button
           type="button"
           className={BUTTON_CLASS}
@@ -1500,7 +1731,67 @@ function recipientCountLabel(count: number, localize: Localize): string {
   return localize('com_ui_message_recipient', { count });
 }
 
-function EmailLedger({ model, localize }: { model: EmailModel; localize: Localize }) {
+function SubjectRow({
+  model,
+  localize,
+  onChange,
+}: {
+  model: EmailModel;
+  localize: Localize;
+  onChange?: (value: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const label = localize('com_ui_message_subject');
+  let drawn: React.ReactNode;
+  if (editing && onChange != null) {
+    drawn = (
+      <input
+        className={FIELD_CLASS}
+        aria-label={label}
+        value={model.rawSubject}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    );
+  } else if (model.subject.trim() === '') {
+    drawn = (
+      <span className="text-text-secondary text-sm italic">
+        {localize('com_ui_message_no_subject')}
+      </span>
+    );
+  } else {
+    drawn = (
+      <ClampedText
+        text={model.subject}
+        limit={COLLAPSED_SUBJECT_CHARS}
+        localize={localize}
+        className="text-text-primary block leading-5 font-medium [overflow-wrap:anywhere]"
+      />
+    );
+  }
+  return (
+    <Row label={label} testId="message-subject">
+      {drawn}
+      {onChange != null && (
+        <EditToggle
+          editing={editing}
+          field={label}
+          onToggle={() => setEditing((current) => !current)}
+          localize={localize}
+        />
+      )}
+    </Row>
+  );
+}
+
+function EmailLedger({
+  model,
+  localize,
+  onEdit,
+}: {
+  model: EmailModel;
+  localize: Localize;
+  onEdit?: (key: string, value: string) => void;
+}) {
   const count = model.recipientCount;
   return (
     <>
@@ -1545,20 +1836,11 @@ function EmailLedger({ model, localize }: { model: EmailModel; localize: Localiz
             testId="message-bcc"
           />
         )}
-        <Row label={localize('com_ui_message_subject')} testId="message-subject">
-          {model.subject.trim() === '' ? (
-            <span className="text-text-secondary text-sm italic">
-              {localize('com_ui_message_no_subject')}
-            </span>
-          ) : (
-            <ClampedText
-              text={model.subject}
-              limit={COLLAPSED_SUBJECT_CHARS}
-              localize={localize}
-              className="text-text-primary block leading-5 font-medium [overflow-wrap:anywhere]"
-            />
-          )}
-        </Row>
+        <SubjectRow
+          model={model}
+          localize={localize}
+          onChange={onEdit && ((value) => onEdit(model.subjectKey, value))}
+        />
         {model.attachments.length > 0 && (
           <AttachmentRows rows={model.attachments} localize={localize} />
         )}
@@ -1575,15 +1857,19 @@ function EmailLedger({ model, localize }: { model: EmailModel; localize: Localiz
   );
 }
 
-function WhatsAppLedger({ model, localize }: { model: WhatsAppModel; localize: Localize }) {
-  let type = localize('com_ui_message_wa_unknown');
-  if (model.chatType === 'group') type = localize('com_ui_message_wa_group');
+function chatTypeLabel(model: ChatModel, localize: Localize): string {
+  if (model.kind === 'telegram') return localize('com_ui_message_telegram_chat');
+  if (model.kind === 'slack') return localize('com_ui_message_slack_channel');
+  if (model.chatType === 'group') return localize('com_ui_message_wa_group');
   if (model.chatType === 'contact') {
-    type =
-      model.number === undefined
-        ? localize('com_ui_message_wa_contact')
-        : localize('com_ui_message_wa_contact_number', { 0: model.number });
+    return model.number === undefined
+      ? localize('com_ui_message_wa_contact')
+      : localize('com_ui_message_wa_contact_number', { 0: model.number });
   }
+  return localize('com_ui_message_wa_unknown');
+}
+
+function ChatLedger({ model, localize }: { model: ChatModel; localize: Localize }) {
   return (
     <dl className="px-3" data-testid="message-ledger">
       <Row label={localize('com_ui_message_to')} testId="message-to">
@@ -1593,10 +1879,12 @@ function WhatsAppLedger({ model, localize }: { model: WhatsAppModel; localize: L
           localize={localize}
           className="text-text-primary block leading-5 font-medium [overflow-wrap:anywhere]"
         />
-        <span className="text-text-secondary block text-xs">{type}</span>
-        <span className="text-text-secondary block text-xs">
-          {localize('com_ui_message_wa_no_name')}
-        </span>
+        <span className="text-text-secondary block text-xs">{chatTypeLabel(model, localize)}</span>
+        {model.kind === 'whatsapp' && (
+          <span className="text-text-secondary block text-xs">
+            {localize('com_ui_message_wa_no_name')}
+          </span>
+        )}
       </Row>
       {model.quotedMessageId !== undefined && (
         <Row label={localize('com_ui_message_replying_to')} testId="message-quoted">
@@ -1608,6 +1896,9 @@ function WhatsAppLedger({ model, localize }: { model: WhatsAppModel; localize: L
           />
         </Row>
       )}
+      {model.attachments.length > 0 && (
+        <AttachmentRows rows={model.attachments} localize={localize} />
+      )}
     </dl>
   );
 }
@@ -1616,10 +1907,13 @@ export const MessagePreview = memo(function MessagePreview({
   model,
   raw,
   rawTruncated,
+  onEdit,
 }: {
   model: MessageModel;
   raw: string;
   rawTruncated: boolean;
+  /** Changes one text argument of the call that will run; absent where nothing can be edited. */
+  onEdit?: (key: string, value: string) => void;
 }) {
   const localize = useLocalize();
   return (
@@ -1630,15 +1924,20 @@ export const MessagePreview = memo(function MessagePreview({
       data-message-kind={model.kind}
     >
       {model.kind === 'email' ? (
-        <EmailLedger model={model} localize={localize} />
+        <EmailLedger model={model} localize={localize} onEdit={onEdit} />
       ) : (
-        <WhatsAppLedger model={model} localize={localize} />
+        <ChatLedger model={model} localize={localize} />
       )}
       <Notices notices={model.notices} localize={localize} />
       <BodyWell
         body={model.body}
         html={model.kind === 'email' && model.bodyFormat === 'html'}
         localize={localize}
+        onChange={
+          onEdit && model.bodyKey !== undefined
+            ? (value) => onEdit(model.bodyKey as string, value)
+            : undefined
+        }
       />
       <OtherParams
         params={model.others}
@@ -1660,6 +1959,9 @@ export const MessagePreview = memo(function MessagePreview({
   );
 });
 
+const isMessageKind = (kind: ApprovalPreview['kind']): kind is MessageToolKind =>
+  kind === 'email' || kind === 'whatsapp' || kind === 'message';
+
 /**
  * What one approval card shows of its proposed arguments. It follows the edit text while Edit is
  * the active decision, so the block is always the object Continue would run; invalid edit JSON
@@ -1669,13 +1971,16 @@ export const ArgumentsPreview = memo(function ArgumentsPreview({
   request,
   preview,
   actionId,
+  editable = false,
 }: {
   request: Agents.ToolApprovalRequest;
   preview: ApprovalPreview;
   actionId: string;
+  /** The policy lets this call be sent with edited arguments. */
+  editable?: boolean;
 }) {
   const localize = useLocalize();
-  const { getDecisionDraft } = useApprovalContext();
+  const { getDecisionDraft, setDecisionDraft, getStatus } = useApprovalContext();
   const draft = getDecisionDraft(actionId, request.tool_call_id);
   const active = draft?.active ?? null;
   const editText = draft?.editText ?? '';
@@ -1692,18 +1997,13 @@ export const ArgumentsPreview = memo(function ArgumentsPreview({
   );
   const model = useMemo(
     () =>
-      !effective.invalid && (shown.kind === 'email' || shown.kind === 'whatsapp')
-        ? parseMessagePreview(shown.kind, parseArguments(effective.arguments))
+      !effective.invalid && isMessageKind(shown.kind)
+        ? parseMessagePreview(shown.kind, parseArguments(effective.arguments), request.name)
         : null,
-    [effective, shown],
+    [effective, shown, request.name],
   );
   const longArgs = useMemo(() => {
-    if (
-      effective.invalid ||
-      model !== null ||
-      shown.kind === 'email' ||
-      shown.kind === 'whatsapp'
-    ) {
+    if (effective.invalid || model !== null || isMessageKind(shown.kind)) {
       return null;
     }
     const args = parseArguments(effective.arguments);
@@ -1718,6 +2018,20 @@ export const ArgumentsPreview = memo(function ArgumentsPreview({
     for (const key of longArgs.keys) stripped[key] = placeholder;
     return buildApprovalPreview({ ...request, arguments: stripped });
   }, [longArgs, shown, request, localize]);
+  const status = getStatus(actionId);
+  const locked = status === 'submitting' || status === 'submitted' || status === 'expired';
+  /** An edit in the preview is the card's own Edit decision, over the arguments as they stand now. */
+  const onEdit = (key: string, value: string) => {
+    const args = parseArguments(effective.arguments);
+    if (args === undefined) return;
+    setDecisionDraft(actionId, request.tool_call_id, {
+      responseText: '',
+      reason: '',
+      ...draft,
+      active: 'edit',
+      editText: JSON.stringify({ ...args, [key]: value }, null, 2),
+    });
+  };
   if (effective.invalid) {
     return (
       <p className="text-text-secondary text-xs" data-testid="preview-hidden">
@@ -1736,7 +2050,12 @@ export const ArgumentsPreview = memo(function ArgumentsPreview({
         <WorkspaceFileRows files={request.files} localize={localize} />
       )}
       {model !== null ? (
-        <MessagePreview model={model} raw={shown.body} rawTruncated={shown.truncated} />
+        <MessagePreview
+          model={model}
+          raw={shown.body}
+          rawTruncated={shown.truncated}
+          onEdit={editable && !locked ? onEdit : undefined}
+        />
       ) : (
         <>
           {(shown.kind === 'email' || shown.kind === 'whatsapp') && (

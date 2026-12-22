@@ -2,7 +2,8 @@
 //
 // What it checks is what `veractl doctor` checks on the compose profile, as the same functions: every container the tenant's features enable is running and not
 // unhealthy (`judgeComposeServices`), the way in answers (`checkIngress`), and the connectors that declare a healthcheck answer a real call (`checkServer`, which
-// is the check that sees a key that expired). The containers come from the daemon through a read-only guard's socket (`VERA_DOCKER_SOCKET`,
+// is the check that sees a key that expired), and, with Vera Code, whether each of its trackers answers its token and each runner its
+// heartbeat (`checkCode`). The containers come from the daemon through a read-only guard's socket (`VERA_DOCKER_SOCKET`,
 // `docker-guard.mjs` `monitor` mode) in a container, and from `docker compose ps` on a host.
 //
 // What it does with it. A check that FAILS TWICE IN A ROW is broken: the owner is pushed once, in the check's own words. A broken check that PASSES TWICE IN A ROW is
@@ -23,6 +24,7 @@ import { healthPath } from "../../shared/push-path.mjs";
 import { healthTag } from "../../shared/push-tags.mjs";
 import { ownerUserIdOf } from "../../tenant/scope.mjs";
 import { defaultPs, guardedPs, judgeComposeServices, checkIngress } from "../../install/doctor-compose.mjs";
+import { checkCode } from "../../install/doctor-code.mjs";
 import { readActivatorStatus } from "../../install/lazy-services.mjs";
 import { probedServers } from "../../install/service-spec.mjs";
 import { CliError } from "../../cli/lib/errors.mjs";
@@ -173,7 +175,7 @@ const DOCKER = "docker";
  *
  * @returns {Promise<{ results: object[], ran: string[], serversRan: boolean }>}
  */
-export async function collectChecks({ tenant, where, ps, ingress, server, serversDue, lazy = async () => undefined }) {
+export async function collectChecks({ tenant, where, ps, ingress, server, serversDue, lazy = async () => undefined, code = () => checkCode(tenant) }) {
   const results = [];
   const ran = ["ingress"];
   const seen = await ps();
@@ -188,6 +190,11 @@ export async function collectChecks({ tenant, where, ps, ingress, server, server
   ran.push("docker");
   const door = await ingress();
   results.push({ ...door, name: tenant.domain, group: "ingress" });
+  // Vera Code's trackers and runners; with the feature off it has none, and what it had is forgotten.
+  const rows = await code();
+  // A service that does not answer says nothing about its trackers and runners: they are kept as they were, not forgotten and then announced again.
+  if (!(rows.length === 1 && rows[0].status === "fail")) ran.push("code");
+  for (const row of rows) results.push({ ...row, group: "code" });
   if (serversDue) {
     ran.push("servers");
     for (const entry of probedServers(tenant)) results.push({ ...(await server(entry)), name: entry.name, group: "servers" });
@@ -197,7 +204,7 @@ export async function collectChecks({ tenant, where, ps, ingress, server, server
 
 /**
  * @param {{ repoRoot: string, tenant: string, compose?: string, json?: boolean, env?: NodeJS.ProcessEnv, deps?: object }} args
- *   `deps` are the test seams: `now` (a Date), `ps`, `ingress`, `server`, `push`, `stateDir`, `log`, `resolved` (a `{ tenant, tenantDir }`).
+ *   `deps` are the test seams: `now` (a Date), `ps`, `ingress`, `server`, `code`, `push`, `stateDir`, `log`, `resolved` (a `{ tenant, tenantDir }`).
  */
 export async function runSelfMonitor({ repoRoot, tenant: tenantId, compose: composeArg, json = false, env = process.env, deps = {} }, out = console.log) {
   const { tenant, tenantDir } = deps.resolved ?? resolveTenant(tenantId);
@@ -221,7 +228,7 @@ export async function runSelfMonitor({ repoRoot, tenant: tenantId, compose: comp
 
   let state = readState(dir);
   const serversDue = state.serversAt === null || at.getTime() - Date.parse(state.serversAt) >= SERVERS_EVERY_MS;
-  const { results, ran, serversRan } = await collectChecks({ tenant, where, ps, ingress, server, serversDue, lazy });
+  const { results, ran, serversRan } = await collectChecks({ tenant, where, ps, ingress, server, serversDue, lazy, code: deps.code });
   state = step(state, results, { now, ran });
   if (serversRan) state = { ...state, serversAt: now };
 
