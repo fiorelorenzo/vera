@@ -16,6 +16,15 @@ export interface IChatProject {
   voice?: string;
   /** TENANT-ONLY: older memory tags that belong to the project. */
   memoryTags?: string[];
+  /** TENANT-ONLY: the tracker projects whose open work the project shows. */
+  trackerLinks?: Array<{
+    server: string;
+    kind: 'linear' | 'jira';
+    id: string;
+    name: string;
+    url?: string;
+    site?: string;
+  }>;
   conversationCount: number;
   lastConversationAt?: Date | null;
   lastConversationId?: string | null;

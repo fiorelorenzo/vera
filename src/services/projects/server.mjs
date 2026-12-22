@@ -51,7 +51,7 @@ function tenant() {
   return last;
 }
 const frame = () => installationFrame({ dir: join(tenantDir(), "projects", "frame"), language: tenant()?.locale?.default, log });
-const projects = createProjects({ store, records, frame, proposals: createProposals({ root: join(stateDir, "proposals") }) });
+const projects = createProjects({ store, records, frame, proposals: createProposals({ root: join(stateDir, "proposals") }), memory: () => tenant()?.features.memory !== false });
 // A write a restart cut off leaves a lock, or changes staged for the next commit: put every repository back before serving.
 await store.recover();
 const tools = createTools({ projects, authorize: access.authorize });

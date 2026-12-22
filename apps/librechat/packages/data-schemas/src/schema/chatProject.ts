@@ -52,6 +52,21 @@ const chatProjectSchema: Schema<IChatProjectDocument> = new Schema<IChatProjectD
       type: [String],
       default: undefined,
     },
+    /** TENANT-ONLY: the tracker projects whose open work the project shows (`@librechat/api`, `projects/work.ts`). */
+    trackerLinks: {
+      type: [
+        {
+          _id: false,
+          server: { type: String, required: true },
+          kind: { type: String, required: true },
+          id: { type: String, required: true },
+          name: { type: String, required: true },
+          url: { type: String },
+          site: { type: String },
+        },
+      ],
+      default: undefined,
+    },
     conversationCount: {
       type: Number,
       default: 0,

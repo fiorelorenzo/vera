@@ -424,6 +424,13 @@ test("a gate with no voices leaves a call's agent out and adds no voice's tags",
   assert.ok(!JSON.stringify(seen[0].body).includes(AGENT_META));
 });
 
+test("an edit of a memory made in a project chat does not add the project's tag to it", async () => {
+  await throughVoiceGate(async () => {
+    await call("/mcp/sam/", { body: { ...rpcAs("agent_acme", "update_memory", {}), params: { name: "update_memory", arguments: { memory_id: "m1", tags: ["lesson"] }, _meta: { [AGENT_META]: "agent_acme", "vera/projectTag": "project:buying" } } } });
+    assert.deepEqual(seen[0].body.params.arguments.tags, ["lesson", "client:acme"]);
+  });
+});
+
 test("what a project chat retains carries the project's tag, set by the head's call alone", async () => {
   await throughVoiceGate(async () => {
     const inProject = (args, tag) => ({ ...rpcAs("agent_acme", "retain", args), params: { name: "retain", arguments: args, _meta: { [AGENT_META]: "agent_acme", "vera/projectTag": tag } } });

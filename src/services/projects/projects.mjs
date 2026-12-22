@@ -39,8 +39,9 @@ const READS_AT_ONCE = 8;
  * @param {{ list(userId: string): Promise<Array<object>> }} deps.records
  * @param {() => Record<string, string | Buffer>} [deps.frame]  the installation's frame
  * @param {ReturnType<import("./proposals.mjs").createProposals>} [deps.proposals]
+ * @param {() => boolean} [deps.memory]  whether the installation keeps a memory, whose tags a chat's block then names
  */
-export function createProjects({ store, records, frame = () => ({}), proposals }) {
+export function createProjects({ store, records, frame = () => ({}), proposals, memory = () => true }) {
   async function reachable(caller) {
     return (await records.list(caller.userId)).filter((project) => inReach(caller, project));
   }
@@ -119,6 +120,7 @@ export function createProjects({ store, records, frame = () => ({}), proposals }
       parent,
       pages: await linesOf(project.id, files),
       tools,
+      memory: memory(),
     });
   }
 

@@ -154,6 +154,12 @@ function tagsFor(caller, agent, name, voices, rpcId) {
   return union(caller.tags, own);
 }
 
+/** The tags of a write made in a project's chat: the caller's own, and the project's tag the head named (`PROJECT_META`), which is taken out of the call. */
+function withProject(params, own) {
+  const project = takeMeta(params, PROJECT_META);
+  return project !== undefined && PROJECT_TAG.test(project) ? union(own, [project]) : own;
+}
+
 /**
  * Refuses a destructive or foreign-bank tool call in an MCP body and tags the writes in it; returns the body to forward. The tags are the caller's and, for the
  * head, those of the voice it says is calling (`voices(agent)`: the tags, or null for an agent that is not a voice of a tenant that has client voices, whose writes
@@ -169,9 +175,8 @@ function guardMcp(json, bank, caller, voices, recalls, sources) {
     const params = message.params;
     const name = params?.name;
     const agent = takeMeta(params, AGENT_META);
-    const project = takeMeta(params, PROJECT_META);
     const own = tagsFor(caller, agent, name, voices, message.id ?? null);
-    const tags = project !== undefined && PROJECT_TAG.test(project) ? union(own, [project]) : own;
+    const tags = withProject(params, own);
     if (DENIED_TOOLS.has(name)) throw new Refusal(403, `memory gate: ${name} is not available through the gate`, message.id ?? null);
     const args = params?.arguments;
     if (args && typeof args === "object") {
@@ -179,7 +184,8 @@ function guardMcp(json, bank, caller, voices, recalls, sources) {
         if (key in args && args[key] !== bank) throw new Refusal(403, "memory gate: a tool call may not name another bank", message.id ?? null);
       }
       if (TAGGED_TOOLS.has(name) && tags.length > 0) args.tags = union(Array.isArray(args.tags) ? args.tags : [], tags);
-      else if (name === "update_memory" && tags.length > 0 && Array.isArray(args.tags)) args.tags = union(args.tags, tags);
+      // An edit of an old memory is not something the project's chat retained: it gets no project tag.
+      else if (name === "update_memory" && own.length > 0 && Array.isArray(args.tags)) args.tags = union(args.tags, own);
       else if (name === "recall") {
         if (!("prefer_observations" in args)) args.prefer_observations = true;
         args.budget ??= DEFAULT_RECALL_BUDGET;
@@ -593,7 +599,7 @@ export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headK
     const params = json.params;
     const rpcId = json.id ?? null;
     const agent = takeMeta(params, AGENT_META);
-    const tags = tagsFor(caller, agent, params.name, voices, rpcId);
+    const tags = withProject(params, tagsFor(caller, agent, params.name, voices, rpcId));
     const args = params.arguments;
     if (args && typeof args === "object") {
       for (const key of ["bank_id", "bank"]) {
