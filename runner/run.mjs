@@ -84,9 +84,9 @@ export function repositoryInstructions(worktree) {
   return ["# The repository's instructions", "Its AGENTS.md and CLAUDE.md and the files they import with `@path`: the rules of this project.", ...sections, ...notes].join("\n\n");
 }
 
-/** One `omp` command of the pinned binary with the run's environment, in `cwd`. */
-async function ask(spec, args, cwd) {
-  const { stdout } = await promisify(execFile)(spec.command, args, { cwd, env: { ...spec.env, PI_CONFIG_FILES: spec.overlay }, maxBuffer: 16 * 1024 * 1024, timeout: 120_000 });
+/** One `omp` command of the pinned binary with the run's environment, in `cwd`, under the run's overlay unless told otherwise. */
+async function ask(spec, args, cwd, { overlay = true } = {}) {
+  const { stdout } = await promisify(execFile)(spec.command, args, { cwd, env: { ...spec.env, ...(overlay ? { PI_CONFIG_FILES: spec.overlay } : {}) }, maxBuffer: 16 * 1024 * 1024, timeout: 120_000 });
   return stdout;
 }
 
@@ -103,7 +103,7 @@ function* asked(settings, known, prefix = "") {
   for (const [key, value] of Object.entries(settings)) {
     const id = `${prefix}${key}`;
     if (id in known) yield [id, value];
-    else if (value && typeof value === "object" && !Array.isArray(value)) yield* asked(value, known, `${id}.`);
+    else if (value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length) yield* asked(value, known, `${id}.`);
     else yield [id, value];
   }
 }
@@ -122,7 +122,7 @@ function mirrorWithoutEnvFiles(worktree) {
 export async function checkSchema(spec) {
   const empty = mkdtempSync(join(tmpdir(), "vera-run-schema-"));
   try {
-    const [text, models] = await Promise.all([ask(spec, ["config", "list"], empty), ask(spec, ["models", "--json"], empty)]);
+    const [text, models] = await Promise.all([ask(spec, ["config", "list"], empty, { overlay: false }), ask(spec, ["models", "--json"], empty)]);
     const schema = parseSchema(text);
     const known = Object.fromEntries([...schema.keys()].map((key) => [key, true]));
     const problems = [...schemaProblems(asked(spec.settings, known), schema), ...modelProblems(spec.settings.modelRoles ?? {}, JSON.parse(models).models)];

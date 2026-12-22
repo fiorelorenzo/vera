@@ -249,6 +249,25 @@ describe("a run behaves the same whatever its repository carries", { skip: optIn
     await refused("bad-value", (put) => put("README.md", "x\n"), { approvalMode: "careful" }, /tools\.approvalMode is "careful", not one of/);
   });
 
+  test("a record with dotted keys and a value of two lines reach omp as written", { timeout: 300_000 }, async () => {
+    const place = repository("written", (repo) => writeFileSync(join(repo, "README.md"), "card\n"));
+    const settings = { retry: { fallbackChains: { [`${STUB_PROVIDER}/stub.model-4.5`]: [MODEL] } }, hindsight: { bankMission: "Keep what matters.\nDrop the rest." }, emptyUnknown: {} };
+    const { stub, run } = await start(place, undefined, { settings });
+    try {
+      await assert.rejects(run, (error) => error instanceof RunRefused && error.differences.join() === "omp has no setting emptyUnknown");
+    } finally {
+      await stub.close();
+    }
+    delete settings.emptyUnknown;
+    const second = await start(place, undefined, { settings });
+    try {
+      const { client } = await second.run;
+      await client.close();
+    } finally {
+      await second.stub.close();
+    }
+  });
+
   test("a setting omp does not have, a value it would replace and a model it does not know stop the run before its first prompt", { timeout: 300_000 }, async () => {
     const place = repository("unknown", (repo) => writeFileSync(join(repo, "README.md"), "card\n"));
     for (const [options, says] of [

@@ -17,6 +17,9 @@ test("a project's values win over the installation's, a card type's model over b
   assert.deepEqual(run.settings, { compaction: { thresholdPercent: 60 }, retry: { maxRetries: 3 } });
   assert.deepEqual([run.maxCostUsd, run.wallClockMs], [2, 90 * 60_000]);
   assert.deepEqual(compileRun({ defaults }).reviewers, []);
+  const chains = { "anthropic/claude-sonnet-4.5": ["openai/gpt-5.5"] };
+  const layered = compileRun({ defaults: { ...defaults, settings: { retry: { maxRetries: 3 } } }, project: { settings: { "retry.fallbackChains": chains, "retry.maxRetries": 1 } } });
+  assert.deepEqual(layered.settings, { retry: { maxRetries: 1, fallbackChains: chains } }, "a record's own dotted keys are not split");
 });
 
 test("an unknown key, a wrong value or a setting of Vera's own stops the compilation and is named", () => {
@@ -28,6 +31,8 @@ test("an unknown key, a wrong value or a setting of Vera's own stops the compila
   refused({ models: { roles: { slow: "opus" } } }, /models\.roles\.slow is "opus"/);
   refused({ advisor: { enabled: true } }, /models\.roles\.advisor is not set/);
   refused({ advisor: { cadence: "often" } }, /advisor\.cadence/);
+  refused({ advisor: { enabled: "true" } }, /advisor\.enabled is "true", not a boolean/);
+  refused({ advisor: { instructions: ["x"] } }, /advisor\.instructions/);
   for (const settings of [{ "tools.approval.bash": "allow" }, { memory: { backend: "local" } }, { tools: { approvalMode: "yolo" } }, { "mcp.enableProjectConfig": true }, { disabledProviders: [] }, { mcp: true }]) {
     refused({ settings }, /set by Vera/);
   }
@@ -56,7 +61,7 @@ test("what omp lists is what an overlay may say: an unknown key, another type or
 
 test("a role's model and thinking level are ones the run can use, a colon in a model's own name included", () => {
   const listed = [{ selector: "a/m", thinking: ["low", "high"] }, { selector: "a/m:free", thinking: null }];
-  assert.deepEqual(modelProblems({ default: "a/m:high", smol: "a/m:free" }, listed), []);
+  assert.deepEqual(modelProblems({ default: "a/m:high", smol: "a/m:free", task: "a/m:off", plan: "a/m:auto" }, listed), []);
   assert.deepEqual(modelProblems({ slow: "a/other", plan: "a/m:max" }, listed), [
     "the model of the role slow, a/other, is not one this run can use",
     "the role plan asks a/m for the thinking level max, which it does not have",

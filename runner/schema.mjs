@@ -45,7 +45,8 @@ export function modelProblems(roles, listed) {
     const { model, level } = splitSelector(selector, known);
     const found = known.get(model);
     if (!found) problems.push(`the model of the role ${role}, ${model}, is not one this run can use`);
-    else if (level !== undefined && !(found.thinking ?? []).includes(level)) problems.push(`the role ${role} asks ${model} for the thinking level ${level}, which it does not have`);
+    // `off` and `auto` are omp's own words for any model: no model lists them.
+    else if (level !== undefined && level !== "off" && level !== "auto" && !(found.thinking ?? []).includes(level)) problems.push(`the role ${role} asks ${model} for the thinking level ${level}, which it does not have`);
   }
   return problems;
 }

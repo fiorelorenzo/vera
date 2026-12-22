@@ -49,21 +49,18 @@ function problemsOf(agent) {
       else if (typeof model !== "string" || !model.includes("/")) problems.push(`${at}.${role} is ${JSON.stringify(model)}, not provider/model`);
     }
   }
-  const { cadence } = agent.advisor ?? {};
+  const { cadence, enabled, instructions } = agent.advisor ?? {};
+  if (enabled !== undefined && typeof enabled !== "boolean") problems.push(`advisor.enabled is ${JSON.stringify(enabled)}, not a boolean`);
+  if (instructions !== undefined && typeof instructions !== "string") problems.push(`advisor.instructions is ${JSON.stringify(instructions)}, not a string`);
   if (cadence !== undefined && !(cadence in CADENCE)) problems.push(`advisor.cadence is ${JSON.stringify(cadence)}, not ${Object.keys(CADENCE).join(" or ")}`);
   for (const [key, value] of Object.entries(agent.limits ?? {})) if (!(typeof value === "number" && value > 0)) problems.push(`limits.${key} is ${JSON.stringify(value)}, not a positive number`);
   for (const key of leaves(agent.settings ?? {})) if (pinnedBy(key)) problems.push(`${key} is set by Vera and cannot be changed`);
   return problems;
 }
 
-/** `{ "a.b": 1 }` and `{ a: { b: 1 } }` both as the nested overlay omp reads. */
-function nested(settings) {
-  let out = {};
-  for (const [key, value] of Object.entries(settings)) {
-    out = merge(out, key.split(".").reduceRight((inner, part) => ({ [part]: inner }), isRecord(value) ? nested(value) : value));
-  }
-  return out;
-}
+/** A layer's settings as the nested overlay omp reads: a dotted name of a setting is split, what it is set to stays as written (a record's keys hold dots of their own). */
+const nested = (settings = {}) =>
+  Object.entries(settings).reduce((out, [key, value]) => merge(out, key.split(".").reduceRight((inner, part) => ({ [part]: inner }), value)), {});
 
 /**
  * `{ models, reviewers, advisorModel, settings, maxCostUsd, wallClockMs }` for `startRun`.
@@ -72,8 +69,8 @@ function nested(settings) {
  * @throws {RunRefused} naming each key that is unknown, wrong or Vera's own.
  */
 export function compileRun({ defaults = {}, project = {}, cardType }) {
-  const agent = merge(defaults, project);
-  agent.settings = nested(agent.settings ?? {});
+  // Each layer's names are split before they meet, so a dotted name in one and a nested one in the other are the same setting.
+  const agent = merge({ ...defaults, settings: nested(defaults.settings) }, { ...project, settings: nested(project.settings) });
   const problems = problemsOf(agent);
   const models = { ...agent.models?.roles, ...agent.models?.byCardType?.[cardType] };
   if (!models.default) problems.push("models.roles.default is not set");
