@@ -5,6 +5,8 @@
   "com_machines_service_artifacts_help": "Publish pages for you to open, and read the ones you can.",
   "com_machines_service_ask": "Questions and notifications",
   "com_machines_service_ask_help": "Ask you a question or notify you on your phone, and read your answer.",
+  "com_machines_service_code": "Code runner",
+  "com_machines_service_code_help": "Take the tracker cards delegated to Vera and work them on this machine. Also run `vera code enable` on it.",
   "com_machines_service_browser": "Browser",
   "com_machines_service_browser_help": "Drive your browser profiles and ask you to take one over.",
   "com_machines_service_connectors_help": "The connectors you have in Vera, served to the machine's agents.",

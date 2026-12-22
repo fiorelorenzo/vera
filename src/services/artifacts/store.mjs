@@ -225,7 +225,7 @@ async function readRegular(file, max) {
  * @param {() => number} [opts.now]
  * @param {{ owns: (record: { userId?: string }, caller: object) => boolean, stamp: (caller: object) => object }} opts.access who owns what (`serviceAccess`)
  */
-export function createArtifactStore({ dir, retentionDays = 14, maxBytes = 32 * 1024 * 1024, thumbnail = null, now = Date.now, access }) {
+export function createArtifactStore({ dir, retentionDays = 14, maxBytes = 32 * 1024 * 1024, thumbnail = null, now = Date.now, access, records = null }) {
   if (!path.isAbsolute(dir)) throw new Error("the artifacts directory must be an absolute path");
   let chain = Promise.resolve();
   /** One mutation at a time. A failed one does not poison the chain. */
@@ -484,6 +484,7 @@ export function createArtifactStore({ dir, retentionDays = 14, maxBytes = 32 * 1
         await fs.rename(stage, final);
         staged = false;
         if (old) await fs.rm(old, { recursive: true, force: true });
+        await records?.open(slug, questions, caller === undefined ? null : access.stamp(caller).userId);
         const drawn = await fs.lstat(path.join(final, "thumb.png")).then(() => true, () => false);
         return { slug, createdAt, expiresAt, warnings, thumbnail: drawn, toAnswer: questions.filter((q) => !q.optional).length };
       });
@@ -499,6 +500,7 @@ export function createArtifactStore({ dir, retentionDays = 14, maxBytes = 32 * 1
       if (!found) throw fail(404, "not_found", `no such artifact: ${slug}`);
       if (found.role !== "owner") throw fail(403, "read_only", `${slug} is shared with you to read: only the person it belongs to can close it`);
       await fs.rm(await dirOf(slug), { recursive: true });
+      await records?.settle(slug, { action: "cancel" });
       return { slug, closed: true };
     });
   }
@@ -610,12 +612,18 @@ export function createArtifactStore({ dir, retentionDays = 14, maxBytes = 32 * 1
    */
   function markPosted(slug, { messageId } = {}, caller) {
     if (messageId !== undefined && (typeof messageId !== "string" || !/^[A-Za-z0-9._-]{1,64}$/.test(messageId))) throw fail(400, "invalid_field", "messageId must be 1 to 64 characters of letters, digits, dot, dash or underscore");
-    return mutate(slug, caller, "mark its answers as posted", (manifest) => {
+    let sent = null;
+    const marked = mutate(slug, caller, "mark its answers as posted", (manifest) => {
       const questions = questionsOf(manifest.questions);
       if (questions.length === 0 || !questions.filter((q) => !q.optional).every((q) => q.answer)) throw fail(409, "not_complete", "every required question must be answered first");
       if (Number.isFinite(Date.parse(manifest.posted?.at))) return false;
       manifest.posted = { at: isoSeconds(now()), ...(messageId ? { messageId } : {}) };
+      sent = Object.fromEntries(questions.filter((q) => q.answer).map((q) => [q.id, q.answer.value]));
       return true;
+    });
+    return marked.then(async (result) => {
+      if (sent !== null) await records?.settle(slug, { action: "accept", content: sent });
+      return result;
     });
   }
 
@@ -675,7 +683,10 @@ export function createArtifactStore({ dir, retentionDays = 14, maxBytes = 32 * 1
         if (caller !== undefined && !access.owns(m, caller)) continue;
         const due = m.legacyExpiry ? Date.parse(m.createdAt) < cutoff : m.expiresAt !== null && Date.parse(m.expiresAt) <= now();
         if (due) {
-          if (!dryRun) await fs.rm(path.join(dir, m.slug), { recursive: true, force: true });
+          if (!dryRun) {
+            await fs.rm(path.join(dir, m.slug), { recursive: true, force: true });
+            await records?.settle(m.slug, { action: "cancel" });
+          }
           removed.push(m.slug);
         } else kept += 1;
       }

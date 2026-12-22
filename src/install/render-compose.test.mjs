@@ -651,7 +651,7 @@ test("a workspace with no Settings service still has the sandbox egress and jobs
   }
 });
 
-test("Vera Code is in the project only with its flag: a profile, its port and its tracker's token; off, the render has no trace of it", () => {
+test("Vera Code is in the project only with its flag: a profile, its port, the head's key and its tracker's token; off, the render has no trace of it", () => {
   const block = (t) => {
     t.credentials.LINEAR_TOKEN = "linear.token";
     t.code = { port: 18329, installations: [{ id: "personal", tracker: "linear", credential: "LINEAR_TOKEN" }] };
@@ -661,7 +661,7 @@ test("Vera Code is in the project only with its flag: a profile, its port and it
   const lines = (tenant) => composeProfileLines(tenant, { home: "/h", tenantDir: "/t", clientsDir: "/c", env: {}, values: valuesOf(tenant) }).lines;
   assert.ok(profilesFor(on, valuesOf(on)).includes("code"));
   assert.ok(lines(on).includes("VERA_CODE_PORT=18329"));
-  assert.deepEqual(credentialFilesOf("code", on), ["linear.token"]);
+  assert.deepEqual(credentialFilesOf("code", on), ["code-service.key", "linear.token"]);
   assert.deepEqual(serviceSpec("code", valuesOf(on), WHERE).command.slice(-2), ["--port", "18329"]);
   assert.ok(!profilesFor(off, valuesOf(off)).includes("code"));
   assert.deepEqual(lines(off).filter((line) => /CODE|=code\b|,code\b/.test(line)), []);

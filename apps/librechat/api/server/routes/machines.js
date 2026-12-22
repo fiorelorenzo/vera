@@ -200,6 +200,9 @@ router.patch('/:id/services', async (req, res) => {
     if (changed?.refused) {
       return res.status(403).json({ code: 'SECTION_NOT_GRANTED', section: changed.refused });
     }
+    if (changed && switches.code === false) {
+      await require('./codeRunner').forgetRunner(req.user, req.params.id);
+    }
     if (changed && switches.ask === false) {
       await withdrawAsks(req.user, req.params.id);
     }
@@ -219,6 +222,7 @@ router.delete('/:id', async (req, res) => {
       return res.status(404).json({ code: 'MACHINE_NOT_FOUND' });
     }
     await withdrawAsks(req.user, req.params.id);
+    await require('./codeRunner').forgetRunner(req.user, req.params.id);
     return res.status(204).end();
   } catch (error) {
     logger.error(`[machines] could not remove a machine: ${error.message}`);

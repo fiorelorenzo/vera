@@ -2,3 +2,4 @@
 *
 !deploy/lease
 !runner/gate.mjs
+!deploy/runner

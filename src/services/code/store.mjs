@@ -5,7 +5,7 @@
 import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
-const empty = () => ({ version: 1, cards: {}, outbox: [], sent: {}, failures: [], trackers: {}, runners: {} });
+const empty = () => ({ version: 1, cards: {}, outbox: [], sent: {}, failures: [], trackers: {}, runners: {}, reports: {} });
 
 export function createStore(path) {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
@@ -13,7 +13,8 @@ export function createStore(path) {
   const tmp = `${path}.tmp`;
   const load = () => {
     try {
-      return JSON.parse(readFileSync(path, "utf8"));
+      // A file an earlier version wrote has none of the parts added since.
+      return { ...empty(), ...JSON.parse(readFileSync(path, "utf8")) };
     } catch (error) {
       if (error.code === "ENOENT") return empty();
       throw new Error(`cannot read the code service's state at ${path}: ${error.message}`);

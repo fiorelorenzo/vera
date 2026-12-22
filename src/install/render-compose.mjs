@@ -38,6 +38,7 @@ export function withoutOwned(env) {
   return out;
 }
 import { credentialAad, loadVaultKey, readCredential, vaultRingDir, writeFileAtomic } from "../secrets/vault.mjs";
+import { ensureCodeKey } from "../services/code/key.mjs";
 import { ensureBrokerKey, ensureSandboxEgressKey, ensureSandboxJobsKey } from "../secrets/broker-key.mjs";
 
 /**
@@ -274,6 +275,8 @@ export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirn
     // The sandbox egress service asks the broker for a person's injected keys with a key of its own (`sandbox-egress.key`, never the service key), which the broker is mounted with too: a file for
     // each mount to name wherever either runs, or compose would make a directory of it as root.
     // The workspace service mints and ends the token of a run that names keys with another (`sandbox-jobs.key`): the broker is mounted with it too.
+    // The code service is given its copy of the key the head presents.
+    if (tenant.features.code) ensureCodeKey(join(clientsDir, tenant.id));
     if (tenant.features.workspace || tenant.features.settings) {
       ensureSandboxEgressKey(outDir);
       ensureSandboxJobsKey(outDir);

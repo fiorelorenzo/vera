@@ -78,7 +78,7 @@ function world({ current = "1.0.0", doctor = [0], layoutDoor = true, health = {}
       const ok = up.has(Number(u.port)) && (health[u.port] ?? 200) === 200;
       return new Response("ok", { status: ok ? 200 : 503 });
     },
-    exec: async (cmd, args) => {
+    exec: async (cmd, args, o) => {
       const line = `${cmd} ${args.join(" ")}`;
       calls.push(line);
       const out = (stdout = "", code = 0) => ({ code, stdout, stderr: "" });
@@ -116,7 +116,7 @@ function world({ current = "1.0.0", doctor = [0], layoutDoor = true, health = {}
       if (args[0] === "run" && args.includes("build.mjs")) return out();
       if (args[0] === "run" && args.includes("render")) return out();
       if (args[0] === "run" && args.includes("src/render/sync-roles.mjs")) return out(rolesCode === 0 ? "applied 2 changes across 2 roles\n" : "", rolesCode);
-      if (args[0] === "run" && args.includes("sync")) { onSync?.(join(L.state, "librechat.yaml")); return out(); }
+      if (args[0] === "run" && args.includes("sync")) { onSync?.(join(L.state, "librechat.yaml"), o?.onLine); return out(); }
       if (args[0] === "compose" && args.includes("api-next") && args.includes("up")) { if (candidateUp) up.add(3082); return out(); }
       if (args[0] === "compose" && args.includes("stop") && args.at(-1) === "api") { here.directHead = false; return out(); }
       if (args[0] === "compose" && args.includes("up") && args.at(-1) === "head-switch") { here.door = true; return out(); }
@@ -134,6 +134,31 @@ function world({ current = "1.0.0", doctor = [0], layoutDoor = true, health = {}
 const target = (version, c = "b") => ({ version, images: images(c) });
 const indexOfCall = (calls, re, from = 0) => calls.findIndex((c, i) => i >= from && re.test(c));
 const FAST = { doctorPauseSeconds: 0, healthSeconds: 10, drainSeconds: 30 };
+
+test("the candidate step says what it is doing, each phase with its time and the sync voice by voice", async () => {
+  const statuses = [];
+  let w;
+  const onSync = (_yaml, line) => {
+    line("memory: 4 of 9 mounted");
+    line("  + recall_mcp_memory");
+    line("acme: 12 eager tools, 3,000 of 9,000 budget tokens (33%)");
+    statuses.push(readJson(w.p.status).detail);
+  };
+  w = world({ onSync });
+  try {
+    await runUpdate({ layout: w.L, plan: { id: "u-phases", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
+    const log = readFileSync(w.p.log, "utf8");
+    for (const name of ["starting the next head", "waiting for the next head to answer", "reading the next head's page and configuration", "syncing the agents", "syncing the roles", "doctor, attempt 1 of"]) {
+      assert.match(log, new RegExp(`${name}.*: done in \\d+ s`), name);
+    }
+    assert.match(log, /sync: acme: 12 eager tools/);
+    assert.doesNotMatch(log, /recall_mcp_memory/);
+    assert.deepEqual(statuses, ["syncing the agents (acme)"]);
+    assert.equal(readJson(w.p.status).detail, null);
+  } finally {
+    w.cleanup();
+  }
+});
 
 test("an update moves the door to the next head before the running head's container is touched, and back only after the replaced one answers", async () => {
   const w = world();
