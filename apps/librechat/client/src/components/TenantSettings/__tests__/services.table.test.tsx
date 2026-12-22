@@ -150,11 +150,11 @@ describe('the services table', () => {
     expect(within(picker).getByRole('radio', { name: 'Haiku' })).toBeChecked();
     expect(within(picker).getByRole('radio', { name: 'Llama' })).toBeTruthy();
     expect(
-      within(picker).getByRole('radio', { name: "Vera's default: Claude: Haiku" }),
+      within(picker).getByRole('radio', { name: "Vera's default: Haiku (Claude)" }),
     ).not.toBeChecked();
     const skills = within(row('skills')).getByRole('radiogroup', { name: 'Learned skills' });
     expect(
-      within(skills).getByRole('radio', { name: "Vera's default: Claude: Opus" }),
+      within(skills).getByRole('radio', { name: "Vera's default: Opus (Claude)" }),
     ).toBeChecked();
   });
 
@@ -165,7 +165,7 @@ describe('the services table', () => {
     expect(onChange).toHaveBeenCalledWith(['models', 'services', 'skills', 'model'], 'claude/opus');
     onChange.mockClear();
     fireEvent.click(
-      within(row('titles')).getByRole('radio', { name: "Vera's default: Claude: Haiku" }),
+      within(row('titles')).getByRole('radio', { name: "Vera's default: Haiku (Claude)" }),
     );
     expect(onChange).toHaveBeenLastCalledWith(['models', 'services', 'titles', 'model'], undefined);
   });
@@ -185,7 +185,7 @@ describe('the services table', () => {
     const back = stage(EMPTY_STAGED, config, ['models', 'services', 'titles', 'model'], undefined);
     setup({ staged: back });
     expect(
-      within(row('titles')).getByRole('radio', { name: "Vera's default: Claude: Haiku" }),
+      within(row('titles')).getByRole('radio', { name: "Vera's default: Haiku (Claude)" }),
     ).toBeChecked();
   });
 
@@ -212,7 +212,7 @@ describe('the services table', () => {
     setup({ canWrite: false });
     expect(within(row('skills')).getByRole('radio', { name: 'Opus' })).toBeDisabled();
     expect(
-      within(row('skills')).getByRole('radio', { name: "Vera's default: Claude: Opus" }),
+      within(row('skills')).getByRole('radio', { name: "Vera's default: Opus (Claude)" }),
     ).toBeDisabled();
   });
 

@@ -8,7 +8,7 @@ import type { Staged } from '../ops';
 import type { ModelJob, Path } from '../types';
 import { CONTROL, card } from '../ui';
 import { ModelPicker } from './ModelPicker';
-import { modelGroups, parseLimit, providersOf, refLabel } from './ops';
+import { parseLimit, providersOf, refLabel, splitRef } from './ops';
 
 type Config = Record<string, any>;
 
@@ -27,9 +27,15 @@ export function useDefaultLabel(config: Config): (ref: string | null | undefined
   return (ref) => {
     if (ref === null) return t('com_tenant_settings_models_default_none');
     if (ref === undefined) return t('com_tenant_settings_models_default');
-    const several = modelGroups(providersOf(config)).length > 1;
+    const providers = providersOf(config);
+    const name = refLabel(config, ref, false);
+    /** With more than one provider the same model can come from two, so the provider is said too. */
+    const provider =
+      providers.length > 1
+        ? providers.find((entry) => entry.id === splitRef(ref)?.providerId)
+        : undefined;
     return t('com_tenant_settings_models_default_model', {
-      model: refLabel(config, ref, several),
+      model: provider ? `${name} (${provider.label})` : name,
     });
   };
 }
