@@ -1,6 +1,10 @@
 {
   "com_error_agent_state_not_saved": "I had to ask you something before going on, but I could not save the state of this run, so I did not ask. The waiting step did not run. Ask me to carry on, or ask an administrator if it keeps happening.",
   "com_error_approval_question_lost": "The question I was waiting on was lost when the service restarted. Nothing was approved and the waiting step did not run.",
+  "com_machines_service_artifacts": "Artifacts",
+  "com_machines_service_artifacts_help": "Publish pages for you to open, and read the ones you can.",
+  "com_machines_service_ask": "Questions and notifications",
+  "com_machines_service_ask_help": "Ask you a question or notify you on your phone, and read your answer.",
   "com_machines_service_browser": "Browser",
   "com_machines_service_browser_help": "Drive your browser profiles and ask you to take one over.",
   "com_machines_service_connectors_help": "The connectors you have in Vera, served to the machine's agents.",
@@ -5155,6 +5159,7 @@
   "com_ui_ask_gate_field": "Your answer",
   "com_ui_ask_gate_send": "Send",
   "com_ui_ask_gate_answered": "Answered: {{0}}",
+  "com_ui_ask_gate_from": "From {{0}}",
   "com_ui_ask_gate_expired": "This question is closed: it expired or was cancelled. Nothing was sent.",
   "com_ui_ask_gate_error_answered": "This question was already answered. Nothing was sent.",
   "com_ui_ask_gate_error_invalid": "That answer cannot be used. Pick one of the buttons or write something.",
