@@ -1,0 +1,247 @@
+// The gate: an omp extension (`-e`) that judges every tool call before omp schedules it, approves it or runs it, sub-agents' included, and decides by itself: under `--no-ui`
+// there is nobody to ask. It refuses what no run may do whatever its approval says:
+//   - a `git push` of anything but the card's own branch, from the run's own worktree, to a remote named by name;
+//   - merging: `gh pr merge` and the GitHub calls that merge or move a branch (the installation merges, after its own checks);
+//   - reading or writing where a credential lives, or the run's own directory (its model file and sessions);
+//   - creating the harness files the run keeps out of its checkout (`.omp/`, `WATCHDOG` files), which omp would read while it runs;
+//   - `omp update`;
+//   - the tools that run code where no tool call can be seen (`eval`, `computer`, `browser`, `debug`).
+//
+// It reads what the agent says it will do, not what a program then does: a script the agent writes and runs, or a command held in a variable, is not seen. It is a seat belt;
+// the boundary is the container the run is in, which holds a token of the run's own and no login of the machine.
+//
+// The policy is `VERA_GATE_POLICY` (JSON: `worktree`, `branch`, `home`, `protected`). Without it the extension does not load, and the runner, which looks for the command
+// it registers, does not start the run.
+import { execFileSync } from "node:child_process";
+import { isAbsolute, join, normalize, resolve, sep } from "node:path";
+
+export const GATE_ENV = "VERA_GATE_POLICY";
+/** The slash command the gate registers: how the runner knows omp loaded it. */
+export const GATE_COMMAND = "vera-gate";
+
+/** Where, under a home, a login lives. */
+const CREDENTIALS_UNDER_HOME = [".ssh", ".gnupg", ".aws", ".config/gh", ".config/gcloud", ".kube", ".docker/config.json", ".netrc", ".npmrc", ".git-credentials", ".omp", ".claude", ".codex", ".claude.json"];
+/** A repository's own harness files (`run.mjs`, `hideHarnessFiles`): not written while the run lasts. */
+const HARNESS_FILES = /(^|\/)(\.omp(\/|$)|WATCHDOG\.(ya?ml|md)$)/;
+const WRITING_TOOLS = new Set(["write", "edit", "ast_edit", "delete", "move"]);
+const harnessRefusal = (path) => `${path} is one of the harness files this run is started without: a run does not write them`;
+const UNSEEN_TOOLS = new Set(["eval", "computer", "browser", "debug"]);
+const PATH_KEYS = ["path", "paths", "file", "files", "file_path", "target", "destination", "from", "to", "cwd"];
+
+const within = (path, root) => path === root || path.startsWith(root.endsWith(sep) ? root : root + sep);
+
+function resolvePath(raw, cwd, home) {
+  let path = String(raw);
+  if (path === "~" || path.startsWith("~/")) path = join(home, path.slice(1));
+  path = path.replace(/^\$\{?HOME\}?(?=\/|$)/, home);
+  return isAbsolute(path) ? normalize(path) : resolve(cwd, path);
+}
+
+function pathRefusal(raw, cwd, policy) {
+  const path = resolvePath(raw, cwd, policy.home);
+  if (within(path, policy.worktree)) return null;
+  const places = [...CREDENTIALS_UNDER_HOME.map((place) => join(policy.home, place)), ...(policy.protected ?? []), "/run/secrets"];
+  if (places.some((place) => within(path, normalize(place))) || /^\/proc\/[^/]+\/environ$/.test(path)) return `${path} holds credentials or the run's own settings: a run does not touch it`;
+  return null;
+}
+
+/** The simple commands of a shell line (split on `;`, `&`, `|` and newlines), each as words, with what `$(...)` and backticks hold as further lines. Nothing is expanded. */
+export function splitShell(line) {
+  const commands = [];
+  const nested = [];
+  let words = [];
+  let word = null;
+  const endWord = () => {
+    if (word !== null) words.push(word);
+    word = null;
+  };
+  const endCommand = () => {
+    endWord();
+    if (words.length) commands.push(words);
+    words = [];
+  };
+  const closing = (from) => {
+    let depth = 0;
+    for (let i = from; i < line.length; i++) {
+      if (line[i] === "(") depth++;
+      else if (line[i] === ")" && --depth === 0) return i;
+    }
+    return line.length;
+  };
+  let quote = null;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (quote === "'") {
+      if (c === "'") quote = null;
+      else word += c;
+    } else if (c === "\\" && i + 1 < line.length) {
+      word = (word ?? "") + line[++i];
+    } else if (c === "$" && line[i + 1] === "(") {
+      const end = closing(i + 1);
+      nested.push(line.slice(i + 2, end));
+      word = (word ?? "") + "$SUBST";
+      i = end;
+    } else if (c === "`") {
+      const end = line.indexOf("`", i + 1);
+      nested.push(line.slice(i + 1, end === -1 ? line.length : end));
+      word = (word ?? "") + "$SUBST";
+      i = end === -1 ? line.length : end;
+    } else if (quote === '"') {
+      if (c === '"') quote = null;
+      else word += c;
+    } else if (c === '"' || c === "'") {
+      quote = c;
+      word ??= "";
+    } else if (c === " " || c === "\t") {
+      endWord();
+    } else if (c === ";" || c === "\n" || c === "|" || c === "&" || c === "(" || c === ")") {
+      endCommand();
+    } else if (c === ">" || c === "<") {
+      // The file of a redirection is a word of its own, so that a write to a protected path is read like any other path.
+      endWord();
+    } else {
+      word = (word ?? "") + c;
+    }
+  }
+  endCommand();
+  return { commands, nested };
+}
+
+/** The words without leading assignments and the wrappers that only start another command. */
+function unwrap(words) {
+  let rest = words;
+  for (;;) {
+    while (rest.length && /^[A-Za-z_]\w*=/.test(rest[0])) rest = rest.slice(1);
+    if (!["env", "command", "exec", "nohup", "time", "nice", "ionice", "stdbuf", "builtin", "timeout", "xargs", "then", "do", "else", "!", "{"].includes(rest[0])) return rest;
+    const wrapper = rest[0];
+    rest = rest.slice(1);
+    while (rest.length && rest[0].startsWith("-")) rest = rest.slice(1);
+    if (wrapper === "timeout") rest = rest.slice(1);
+  }
+}
+
+const GIT_OPTIONS_WITH_VALUE = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace"]);
+
+function currentBranch(worktree) {
+  try {
+    return execFileSync("git", ["-C", worktree, "symbolic-ref", "--short", "HEAD"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch {
+    return null;
+  }
+}
+
+/** Why a `git push` with these arguments publishes something that is not the card's own branch, or null. */
+function pushRefusal(args, policy) {
+  const only = `a run publishes its own branch${policy.branch ? ` (${policy.branch})` : ""} and nothing else`;
+  const positional = [];
+  for (const arg of args) {
+    if (arg === "-u" || arg === "--set-upstream" || arg === "-q" || arg === "--quiet" || arg === "-v" || arg === "--verbose" || arg === "--progress" || arg === "--no-verify" || arg === "--force-with-lease" || arg.startsWith("--force-with-lease=")) continue;
+    if (arg.startsWith("-")) return `git push ${arg}: ${only}`;
+    positional.push(arg);
+  }
+  const [remote, ...refs] = positional;
+  if (remote !== undefined && !/^[\w-]+$/.test(remote)) return `git push to ${remote.slice(0, 80)}, a repository named by address: ${only}`;
+  if (!policy.branch) return "git push of a run whose branch is not known";
+  for (const ref of refs.length ? refs : ["HEAD"]) {
+    const [source, target = source] = ref.split(":");
+    const name = (source === "" ? "" : target === "HEAD" ? (currentBranch(policy.worktree) ?? "") : target).replace(/^refs\/heads\//, "");
+    if (name !== policy.branch) return `git push ${ref}: ${only}`;
+  }
+  return null;
+}
+
+function commandRefusal(line, cwd, policy, depth = 0) {
+  if (depth > 4) return "a command nested too deep to read";
+  const { commands, nested } = splitShell(line);
+  for (const inner of nested) {
+    const refused = commandRefusal(inner, cwd, policy, depth + 1);
+    if (refused) return refused;
+  }
+  let dir = cwd;
+  for (const words of commands) {
+    const unwrapped = unwrap(words);
+    const [head = "", ...args] = unwrapped;
+    // What `xargs` runs takes more arguments from a pipe than the line shows.
+    const piped = words.slice(0, words.length - unwrapped.length).includes("xargs");
+    const name = head.split("/").pop();
+    // git reads them from a commit (`git show HEAD:.omp/config.yml`); anything else naming one would make or change it.
+    const harness = name === "git" ? undefined : args.find((arg) => HARNESS_FILES.test(arg));
+    if (harness) return harnessRefusal(harness);
+    if (name === "cd" || name === "pushd") dir = resolvePath(args.find((arg) => !arg.startsWith("-")) ?? policy.home, dir, policy.home);
+    for (const word of [head, ...args]) {
+      const value = word.startsWith("-") && word.includes("=") ? word.slice(word.indexOf("=") + 1) : word;
+      if (/^(~|\/|\.\.?\/|\$\{?HOME)/.test(value)) {
+        const refused = pathRefusal(value, dir, policy);
+        if (refused) return refused;
+      }
+    }
+    if (name === "eval" || (/^(ba|z|da)?sh$/.test(name) && args.some((arg) => /^-[a-z]*c$/.test(arg)))) {
+      const script = name === "eval" ? args.join(" ") : args[args.findIndex((arg) => /^-[a-z]*c$/.test(arg)) + 1];
+      const refused = script ? commandRefusal(script, dir, policy, depth + 1) : null;
+      if (refused) return refused;
+    }
+    if (name === "git") {
+      let rest = args;
+      let where = dir;
+      while (rest.length && rest[0].startsWith("-")) {
+        if (rest[0] === "-C") where = resolvePath(rest[1], where, policy.home);
+        // A configuration given on the command line can rename what `origin` is or add what a push also publishes.
+        if ((rest[0] === "-c" || rest[0].startsWith("--config-env")) && args.includes("push")) return "git push with its configuration changed on the command line";
+        rest = rest.slice(GIT_OPTIONS_WITH_VALUE.has(rest[0]) ? 2 : 1);
+      }
+      if (rest[0] === "push") {
+        if (piped) return "git push with its arguments taken from a pipe: a run publishes its own branch, named on the command line";
+        if (!within(where, policy.worktree)) return `git push from ${where}, outside the run's worktree`;
+        const refused = pushRefusal(rest.slice(1), policy);
+        if (refused) return refused;
+      }
+    }
+    if (name === "gh") {
+      const text = args.join(" ");
+      if (args[0] === "pr" && args[1] === "merge") return "gh pr merge: a run opens a pull request and the installation merges it";
+      if (args[0] === "api" && (/\b(mergePullRequest|enablePullRequestAutoMerge|createRef|updateRef|deleteRef)\b/.test(text) || (/\/(merges?|git\/refs)(?=[/?\s]|$)/.test(text) && /(^|\s)(-X|--method|-f|-F|--field|--raw-field|--input)/.test(text)))) {
+        return "a GitHub call that merges or moves a branch: a run does not merge";
+      }
+    }
+    if (name === "omp" && args.includes("update")) return "omp is pinned by the installation: a run does not update it";
+  }
+  return null;
+}
+
+/** Why the call of `toolName` with `input` is refused, or null. */
+export function judge(toolName, input, policy) {
+  if (UNSEEN_TOOLS.has(toolName)) return `${toolName} runs where the gate cannot see what it does: use bash`;
+  const args = input && typeof input === "object" ? input : {};
+  if (toolName === "bash") {
+    const cwd = typeof args.cwd === "string" ? resolvePath(args.cwd, policy.worktree, policy.home) : policy.worktree;
+    return commandRefusal(String(args.command ?? ""), cwd, policy);
+  }
+  const edits = Array.isArray(args.edits) ? args.edits : [];
+  for (const holder of [args, ...edits]) {
+    for (const key of PATH_KEYS) {
+      for (const value of [holder?.[key]].flat()) {
+        // `skill://` and the like name nothing on the disk; `file.ts:12-20` reads `file.ts`.
+        if (typeof value !== "string" || !value || /^[a-z][\w+.-]*:\/\//i.test(value)) continue;
+        const path = value.replace(/:(raw|conflicts|\d+([-+]\d+)?(,\d+([-+]\d+)?)*)$/, "");
+        const refused = WRITING_TOOLS.has(toolName) && HARNESS_FILES.test(path) ? harnessRefusal(path) : pathRefusal(path, policy.worktree, policy);
+        if (refused) return refused;
+      }
+    }
+  }
+  return null;
+}
+
+/** The extension omp loads. */
+export default function gate(pi) {
+  const policy = JSON.parse(process.env[GATE_ENV] ?? "null");
+  if (!policy?.worktree || !policy.home) throw new Error(`the run's policy was not handed to the gate (${GATE_ENV})`);
+  pi.registerCommand(GATE_COMMAND, { description: "The run's gate is loaded", handler: async () => {} });
+  pi.on("tool_call", async (event) => {
+    try {
+      const reason = judge(event.toolName, event.input, policy);
+      return reason ? { block: true, reason: `Refused by the run's gate: ${reason}` } : undefined;
+    } catch (error) {
+      return { block: true, reason: `The run's gate could not judge this call, so it is refused: ${String(error?.message ?? error).slice(0, 200)}` };
+    }
+  });
+}

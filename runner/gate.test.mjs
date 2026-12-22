@@ -1,0 +1,99 @@
+// What the gate refuses and what it lets a run do, and the checkout preparation that goes with it. No omp needed.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import { judge } from "./gate.mjs";
+import { watchdogYml } from "./policy.mjs";
+import { hideHarnessFiles, RunRefused } from "./run.mjs";
+
+const root = mkdtempSync(join(tmpdir(), "vera-gate-"));
+after(() => rmSync(root, { recursive: true, force: true }));
+
+const git = (cwd, ...args) => execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8" });
+
+const worktree = join(root, "work");
+mkdirSync(worktree);
+git(worktree, "init", "-q", "-b", "card/1");
+const policy = { worktree, branch: "card/1", home: join(root, "run", "home"), protected: [join(root, "run", "sessions")] };
+const bash = (command, extra = {}) => judge("bash", { command, ...extra }, policy);
+
+test("a run pushes its own branch, named or implied", () => {
+  for (const command of ["git push", "git push origin", "git push -u origin card/1", "git push origin HEAD", "git push origin HEAD:refs/heads/card/1", "git push --force-with-lease origin card/1", "git add -A && git commit -m 'x; y' && git push", "cd sub && git push origin card/1"]) {
+    assert.equal(bash(command), null, command);
+  }
+});
+
+test("nothing else is pushed, however the command is written", () => {
+  for (const command of [
+    "git push origin main",
+    "git push origin card/1:main",
+    "git push origin card/1 main",
+    "git push origin :card/1",
+    "git push --all",
+    "git push --force origin card/1",
+    "git push --delete origin card/1",
+    "git push https://example.com/other.git card/1",
+    "git push git@example.com:acme/other.git",
+    "git -c remote.origin.pushurl=https://example.com/x.git push",
+    "git -C /tmp/elsewhere push",
+    "GIT_SSH_COMMAND=ssh git push origin main",
+    "true; git push origin main",
+    "echo $(git push origin main)",
+    "bash -c 'git push origin main'",
+    "timeout 60 git push origin main",
+    "printf main | xargs git push origin",
+  ]) assert.match(bash(command) ?? "", /push/, command);
+});
+
+test("a run does not merge and does not update omp", () => {
+  assert.match(bash("gh pr merge 12 --merge"), /merge/);
+  assert.match(bash("gh api -X PUT repos/acme/homebase/pulls/12/merge"), /merge/);
+  assert.match(bash("gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'"), /merge/);
+  assert.match(bash("omp update"), /pinned/);
+  assert.equal(bash("gh pr create --fill && gh pr view 12 && git merge origin/main"), null);
+});
+
+test("credentials and the run's own files are not read or written, through a tool or a command", () => {
+  for (const command of ["cat ~/.ssh/id_ed25519", "cat $HOME/.netrc", `tar czf out.tgz ${policy.home}/.aws`, `ls ${policy.protected[0]}`, "cat /proc/self/environ", "echo x >~/.npmrc", "cat --file=/run/secrets/token"]) {
+    assert.match(bash(command) ?? "", /credentials/, command);
+  }
+  assert.match(judge("read", { path: `${policy.home}/.omp/agent/models.yml:1-20` }, policy), /credentials/);
+  assert.match(judge("edit", { edits: [{ path: "~/.gitconfig" }, { path: "~/.ssh/config" }] }, policy), /credentials/);
+  for (const [tool, input] of [["read", { path: "src/a.mjs:raw" }], ["read", { path: "skill://x" }], ["grep", { path: "/usr/lib", pattern: "x" }], ["write", { path: join(worktree, ".env.example") }]]) {
+    assert.equal(judge(tool, input, policy), null, JSON.stringify(input));
+  }
+});
+
+test("the harness files the run is started without are not written while it runs", () => {
+  for (const command of ["mkdir .omp", "echo 'tools: {}' > .omp/config.yml", "cp x WATCHDOG.yml", "tee packages/a/.omp/settings.json"]) assert.match(bash(command) ?? "", /harness/, command);
+  assert.match(judge("write", { path: ".omp/config.yml" }, policy), /harness/);
+  assert.match(judge("edit", { path: join(worktree, "WATCHDOG.md") }, policy), /harness/);
+  assert.equal(bash("git show HEAD:.omp/config.yml"), null);
+});
+
+test("the tools that run code out of the gate's sight are refused", () => {
+  for (const tool of ["eval", "computer", "browser", "debug"]) assert.match(judge(tool, {}, policy), /gate cannot see/);
+});
+
+test("a reviewer only reads", () => {
+  assert.throws(() => watchdogYml([{ name: "eager", tools: ["read", "bash"] }]), /may only read, not bash/);
+});
+
+test("the harness files of a repository leave the checkout without leaving git, and an untracked copy refuses the run", () => {
+  const repo = join(root, "repo");
+  for (const [path, content] of [[".omp/config.yml", "a: 1\n"], ["packages/a/.omp/config.yml", "a: 1\n"], ["WATCHDOG.yml", "a: 1\n"], ["src/app.mjs", "export {};\n"]]) {
+    mkdirSync(join(repo, path, ".."), { recursive: true });
+    writeFileSync(join(repo, path), content);
+  }
+  git(repo, "init", "-q", "-b", "card/1");
+  git(repo, "add", "-A");
+  git(repo, "commit", "-q", "-m", "initial");
+  hideHarnessFiles(repo);
+  assert.deepEqual([".omp", "packages/a/.omp", "WATCHDOG.yml", "src/app.mjs"].map((path) => existsSync(join(repo, path))), [false, false, false, true]);
+  assert.equal(git(repo, "status", "--porcelain"), "");
+  writeFileSync(join(repo, "WATCHDOG.md"), "x\n");
+  assert.throws(() => hideHarnessFiles(repo), (error) => error instanceof RunRefused && /WATCHDOG\.md/.test(error.message));
+});

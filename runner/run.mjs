@@ -1,0 +1,160 @@
+// Starts a run's omp: prepares the checkout, writes what the run is allowed, and reads it all back before anything is prompted. What omp says it runs with must be what was
+// asked, or the run is refused: omp replaces a value it does not accept with its default without a word (an unknown approval mode reads back as `yolo`), and a repository
+// is configuration omp reads by itself.
+import { execFile, execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual, promisify } from "node:util";
+import { GATE_COMMAND, GATE_ENV } from "./gate.mjs";
+import { launchSpec } from "./launch.mjs";
+import { PINNED_TOOLS, runSettings, watchdogYml } from "./policy.mjs";
+import { OmpRpcClient } from "./rpc.mjs";
+
+const GATE = fileURLToPath(new URL("./gate.mjs", import.meta.url));
+
+/** The run is not started: `differences` says what omp would have run with that nobody asked for. */
+export class RunRefused extends Error {
+  constructor(differences) {
+    super(`the run is refused: ${differences.join("; ")}`);
+    this.name = "RunRefused";
+    this.differences = differences;
+  }
+}
+
+/** Files of a repository that omp reads with no setting to stop it, at any depth. */
+const HIDDEN = [".omp/", "WATCHDOG.yml", "WATCHDOG.yaml", "WATCHDOG.md"];
+
+/**
+ * Keeps those files out of the checkout with git's sparse checkout: they are not deleted (git sees a clean tree and a commit carries them unchanged), they are only not on
+ * the disk. The gate refuses to create them while the run lasts. A copy git does not track is a reason to refuse the run.
+ */
+export function hideHarnessFiles(worktree) {
+  execFileSync("git", ["-C", worktree, "sparse-checkout", "set", "--no-cone", "/*", ...HIDDEN.map((path) => `!${path}`)], { stdio: ["ignore", "ignore", "pipe"] });
+  const left = HIDDEN.map((path) => path.replace(/\/$/, "")).filter((path) => existsSync(join(worktree, path)));
+  if (left.length) throw new RunRefused(left.map((path) => `${path} is in the worktree and git does not track it`));
+}
+
+/** Every setting omp would run with in `cwd`, as `omp config list` reads it: the project layer of `cwd`, then the run's overlay. */
+async function effectiveSettings(spec, cwd) {
+  const { stdout } = await promisify(execFile)(spec.command, ["config", "list", "--json"], { cwd, env: { ...spec.env, PI_CONFIG_FILES: spec.overlay }, maxBuffer: 16 * 1024 * 1024, timeout: 120_000 });
+  return JSON.parse(stdout);
+}
+
+/** `null` in an overlay unsets an entry, which is the same as its absence. */
+const unset = (value) => (value && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).filter(([, v]) => v !== null)) : value ?? undefined);
+
+/** The dotted settings of the nested overlay, and the keys omp has no setting for. */
+function* asked(settings, known, prefix = "") {
+  for (const [key, value] of Object.entries(settings)) {
+    const id = `${prefix}${key}`;
+    if (id in known) yield [id, value];
+    else if (value && typeof value === "object" && !Array.isArray(value)) yield* asked(value, known, `${id}.`);
+    else yield [id, value];
+  }
+}
+
+/**
+ * The worktree as the run's omp sees it. `omp config list` has no `--cwd`: started inside a repository it loads that repository's `.env`, which the run's process, started
+ * elsewhere, does not. So it is read in a directory that links to every entry of the worktree but those files.
+ */
+function mirrorWithoutEnvFiles(worktree) {
+  const mirror = mkdtempSync(join(tmpdir(), "vera-run-mirror-"));
+  for (const name of readdirSync(worktree)) if (!/^\.env(\.|$)/.test(name)) symlinkSync(join(worktree, name), join(mirror, name));
+  return mirror;
+}
+
+/**
+ * Throws unless every setting of the overlay is what omp reads, and nothing of the worktree changes any of omp's settings: what the worktree reads must be what an empty
+ * directory reads.
+ */
+export async function checkSettings(spec) {
+  const empty = mkdtempSync(join(tmpdir(), "vera-run-empty-"));
+  const mirror = mirrorWithoutEnvFiles(spec.worktree);
+  try {
+    const [pinned, here] = await Promise.all([effectiveSettings(spec, empty), effectiveSettings(spec, mirror)]);
+    const differences = [];
+    for (const [id, value] of asked(spec.settings, pinned)) {
+      if (!(id in pinned)) differences.push(`omp has no setting ${id}`);
+      else if (!isDeepStrictEqual(unset(pinned[id].value), unset(value))) differences.push(`${id} is ${JSON.stringify(pinned[id].value)}, asked ${JSON.stringify(value)}`);
+    }
+    for (const id of Object.keys(here)) {
+      if (!isDeepStrictEqual(unset(here[id].value), unset(pinned[id]?.value))) differences.push(`the repository changes ${id}`);
+    }
+    if (differences.length) throw new RunRefused(differences);
+  } finally {
+    rmSync(empty, { recursive: true, force: true });
+    // Links: removing the mirror removes nothing of the worktree.
+    rmSync(mirror, { recursive: true, force: true });
+  }
+}
+
+/** What the started process says about itself against what was asked. */
+function stateDifferences(state, commands, { model, reviewers, hostTools }) {
+  const differences = [];
+  const running = `${state.model?.provider}/${state.model?.id}`;
+  if (running !== model) differences.push(`the model is ${running}, asked ${model}`);
+  const tools = (state.dumpTools ?? []).map((tool) => tool.name ?? tool).sort();
+  const wanted = [...PINNED_TOOLS, ...hostTools.map((tool) => tool.name)].sort();
+  if (!isDeepStrictEqual(tools, wanted)) differences.push(`the tools are ${tools.join(", ")}, asked ${wanted.join(", ")}`);
+  const advisors = (state.advisors ?? []).map((advisor) => advisor.name).sort();
+  const names = reviewers.map((reviewer) => reviewer.name).sort();
+  if (state.advisorEnabled !== names.length > 0 || !isDeepStrictEqual(advisors, names)) differences.push(`the reviewers are ${advisors.join(", ") || "none"}, asked ${names.join(", ") || "none"}`);
+  if (!commands.includes(GATE_COMMAND)) differences.push("the gate is not loaded");
+  return differences;
+}
+
+/**
+ * A run's omp, started, its session open, ready for the first prompt: `{ client, session, spec }`.
+ *
+ *   binary, runDir, nativesDir, maxCostUsd, env   as `launchSpec` takes them
+ *   worktree, branch                              the card's checkout (a git worktree) and its own branch
+ *   sessionId                                     the run's session; the same id with the same `runDir` continues it
+ *   models, modelsYml, approvalMode, reviewers, advisorModel   see `policy.mjs`
+ *   mcpServers                                    the run's MCP servers (`mcp.json` entries); the repository's are never among them
+ *   hostTools                                     tools the runner executes (`rpc.mjs`, `setHostTools`)
+ *   gate                                          the gate's path as omp sees it (in an image, where the image puts it)
+ *   prepare                                       what keeps the repository's harness files out of the checkout
+ */
+export async function startRun({ binary, runDir, worktree, branch, sessionId, models, modelsYml, approvalMode, reviewers = [], advisorModel, mcpServers = {}, hostTools = [], maxCostUsd, nativesDir, env = {}, gate = GATE, prepare = hideHarnessFiles }) {
+  prepare(worktree);
+  const agentDir = join(runDir, "home", ".omp", "agent");
+  mkdirSync(agentDir, { recursive: true });
+  writeFileSync(join(agentDir, "mcp.json"), `${JSON.stringify({ mcpServers }, null, 2)}\n`);
+  if (reviewers.length) writeFileSync(join(agentDir, "WATCHDOG.yml"), watchdogYml(reviewers));
+  else rmSync(join(agentDir, "WATCHDOG.yml"), { force: true });
+  const names = Object.keys(mcpServers);
+  const spec = launchSpec({
+    binary,
+    runDir,
+    worktree,
+    model: models.default,
+    modelsYml,
+    maxCostUsd,
+    nativesDir,
+    env,
+    settings: runSettings({ models, approvalMode, reviewers, advisorModel }),
+    args: [
+      "--approval-mode", approvalMode ?? "yolo",
+      "--no-extensions", "-e", gate,
+      // No server of a name nobody gave is loaded, whatever source it comes from.
+      "--only-mcp", names.length ? names.join(",") : "vera-none",
+    ],
+  });
+  spec.env[GATE_ENV] = JSON.stringify({ worktree, branch, home: spec.home, protected: [agentDir, spec.sessionDir, spec.overlay] });
+  await checkSettings(spec);
+  const client = new OmpRpcClient(spec);
+  try {
+    await client.start();
+    const session = await client.openSession(spec.sessionDir, sessionId);
+    await client.setEventFilter();
+    await client.setHostTools(hostTools);
+    const differences = stateDifferences(await client.getState(), await client.getCommandNames(), { model: models.default, reviewers, hostTools });
+    if (differences.length) throw new RunRefused(differences);
+    return { client, session, spec };
+  } catch (error) {
+    await client.close();
+    throw error;
+  }
+}

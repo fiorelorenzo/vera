@@ -27,7 +27,9 @@ const STDERR_KEEP = 4000;
 /** Deadlines in ms. A turn (`prompt_result`) has none: it is as long as the work is, and the caller aborts it. */
 const DEFAULT_TIMEOUTS = {
   ready: 120_000, negotiate_protocol: 30_000, open_session: 120_000, set_event_filter: 30_000, set_host_tools: 30_000,
-  get_state: 30_000, get_session_stats: 30_000, prompt: 60_000, abort: 30_000, steer: 30_000, follow_up: 30_000,
+  get_state: 30_000, get_session_stats: 30_000, get_available_commands: 30_000, prompt: 60_000, abort: 30_000, steer: 30_000, follow_up: 30_000,
+  // How long after omp exited its output is still read, for a process it left holding the pipe.
+  drain: 5000,
 };
 
 /** A failed command, or the process going away under one. */
@@ -114,7 +116,15 @@ export class OmpRpcClient extends EventEmitter {
     this.#child = spawn(command, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"], detached: true });
     this.pid = this.#child.pid ?? null;
     this.#child.on("error", (error) => this.#onGone(`could not start omp: ${error.message}`, { code: null, signal: null }));
-    this.#child.on("exit", (code, signal) => this.#onGone(`omp exited (${signal ?? `code ${code}`})${this.#stderr ? `: ${this.#stderr.trim().slice(-400)}` : ""}`, { code, signal }));
+    // `close` and not `exit`: the process is gone once what it last said has been read. A process omp left behind can hold the pipe open, so it is waited for only so long.
+    this.#child.on("close", (code, signal) => this.#onGone(`omp exited (${signal ?? `code ${code}`})${this.#stderr ? `: ${this.#stderr.trim().slice(-400)}` : ""}`, { code, signal }));
+    this.#child.on("exit", () => {
+      const timer = setTimeout(() => {
+        this.#child.stdout.destroy();
+        this.#child.stderr.destroy();
+      }, this.#timeouts.drain);
+      this.#child.once("close", () => clearTimeout(timer));
+    });
     // A broken pipe on stdin (omp died between our write and its read) is the exit's business.
     this.#child.stdin.on("error", () => {});
     this.#lines(this.#child.stdout, (line) => this.#onLine(line));
@@ -165,6 +175,12 @@ export class OmpRpcClient extends EventEmitter {
 
   getSessionStats() {
     return this.#request("get_session_stats");
+  }
+
+  /** The names of the slash commands the process has, its extensions' included. */
+  async getCommandNames() {
+    const { commands } = await this.#request("get_available_commands");
+    return commands.map((command) => command.name);
   }
 
   /**
