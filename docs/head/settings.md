@@ -199,8 +199,8 @@ panel offered add/edit/remove to the ADMIN role only (it is no longer drawn at a
   (`accessOf(user).kind === 'admin'`). Specs: `routes/__tests__/tenantUsage.spec.js`,
   `packages/api/src/agents/ledger.spec.ts`, `packages/data-schemas/src/methods/ledger.spec.ts`.
 - **Conversation cost**: `GET /api/tenant/usage/conversation/:id` is `aggregateUsage` with a `conversationId` and the same
-  `shape()` as the grouped route. The composer chip is `Chat/Input/SpendChip/` (`spendModel.ts`
-  the pure rules, `useSpend.ts` the reads, `SpendChip.tsx`, `UsageRings.tsx` the concentric rings), mounted in `ChatForm.tsx` after the model chip. Specs: `Chat/Input/SpendChip/__tests__/*`,
+  `shape()` as the grouped route. The composer's chips read `Chat/Input/SpendChip/` (`spendModel.ts`
+  the pure rules, `useSpend.ts` the reads, `CostTable.tsx`, `UsageRings.tsx` the concentric rings): the rings in the model chip, the cost in the context gauge's chip. Specs: `Chat/Input/SpendChip/__tests__/*`, `ModelChoice/__tests__/ModelChip.spec.tsx`, `TokenUsage/index.spec.tsx`,
   `TenantSettings/__tests__/usage.panel.test.tsx`.
 - **Ledger on**: `src/render/render-librechat.mjs` writes `transactions: { enabled: true }` for every tenant.
 

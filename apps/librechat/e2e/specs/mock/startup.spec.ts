@@ -13,7 +13,11 @@ import {
   selectMockEndpoint,
 } from './helpers';
 
-function holdCatalogs(page: Page, selectedEndpoint?: string) {
+function holdCatalogs(
+  page: Page,
+  selectedEndpoint?: string,
+  pattern = /\/api\/(models|agents)(\?|$)/,
+) {
   let release!: () => void;
   let released = false;
   const held = new Promise<void>((resolve) => {
@@ -22,7 +26,7 @@ function holdCatalogs(page: Page, selectedEndpoint?: string) {
       resolve();
     };
   });
-  const install = page.route(/\/api\/(models|agents)(\?|$)/, async (route) => {
+  const install = page.route(pattern, async (route) => {
     const url = new URL(route.request().url());
     if (
       selectedEndpoint &&
@@ -194,7 +198,8 @@ for (const interaction of ['pointer', 'keyboard']) {
     await page.goto(`${NEW_CHAT_PATH}?spec=e2e-soft-default`);
     await expect(trigger(page)).toContainText('E2E Soft Default');
     await expect(composer(page)).toBeEditable();
-    expect([...catalogs]).toEqual([]);
+    /* The voices are read with the first screen (LOR-1623); every other catalog still waits. */
+    expect([...catalogs]).toEqual(['agents']);
 
     if (interaction === 'keyboard') {
       await trigger(page).focus();
@@ -214,7 +219,8 @@ for (const interaction of ['pointer', 'keyboard']) {
 test('selecting a model waits for its catalog and closes the picker before composer tools', async ({
   page,
 }) => {
-  const catalogs = holdCatalogs(page);
+  /* The model lists alone: a held voices list keeps the boot screen up to its cap (LOR-1623). */
+  const catalogs = holdCatalogs(page, undefined, /\/api\/models(\?|$)/);
   await catalogs.install;
   try {
     await page.goto(`${NEW_CHAT_PATH}?spec=e2e-soft-default`);

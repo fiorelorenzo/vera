@@ -21,6 +21,14 @@ jest.mock('~/data-provider', () => ({
   useSetConversationModelOverrideMutation: () => ({ mutate: mockMutate, isLoading: mockLoading }),
 }));
 
+jest.mock('react-i18next', () => ({ useTranslation: () => ({ i18n: { language: 'en' } }) }));
+jest.mock('../SpendChip/useSpend', () => ({
+  useNextAccount: () => ({ account: null, isLoading: false, alerts: [0.8, 0.95], tightest: null }),
+}));
+jest.mock('~/components/TenantSettings/usage/useUsage', () => ({
+  useUsageWindows: () => ({ data: undefined }),
+}));
+
 const groups: TModelChoiceGroup[] = [
   {
     id: 'omp',

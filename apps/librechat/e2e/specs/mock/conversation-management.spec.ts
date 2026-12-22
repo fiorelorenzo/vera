@@ -246,11 +246,10 @@ test.describe('conversation management', () => {
     await sendAndExpectReply(page, uniqueLabel('portal-context'));
     await page.getByRole('button', { name: 'Chat options' }).click();
     await page.getByTestId('share-conversation-menu-item').click();
-    const dialog = page.getByRole('dialog', { name: 'Share link to chat' });
+    /* Chats are shared with people of the installation (LOR-1471): the dialog's field is the people search. */
+    const dialog = page.getByTestId('chat-share-dialog');
     await expect(dialog).toBeVisible();
-    await dialog.getByRole('button', { name: 'Create a shared link' }).click();
-    const input = dialog.getByTestId('shared-link-url');
-    await expect(input).toHaveValue(/\/share\//);
+    const input = dialog.getByPlaceholder('Find a person or a role');
     const nativeMenuAllowed = await input.evaluate((element) =>
       element.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })),
     );

@@ -8,6 +8,7 @@ import {
   selectMockEndpoint,
   sendMessageAndWaitForCompletion,
 } from '../helpers';
+import { shareWithColleague } from '../share.helpers';
 
 /**
  * Under a right-to-left interface the split views mirror: the panel that sits at the
@@ -148,18 +149,19 @@ test('a shared link mirrors its artifacts pane under RTL and its separator follo
   await sendMessageAndWaitForCompletion(page, 'E2E_HTML_ARTIFACT_REPLY', { timeout: 60_000 });
   await expect(page).toHaveURL(/\/c\/(?!new)[0-9a-fA-F-]{36}$/);
 
-  await page.getByRole('button', { name: 'Chat options' }).click();
-  await page.getByTestId('share-conversation-menu-item').click();
-  await expect(page.getByRole('dialog', { name: 'Share link to chat' })).toBeVisible();
-  await page.getByRole('button', { name: 'Create a shared link' }).click();
-  const sharedLinkInput = page.getByTestId('shared-link-url');
-  await expect(sharedLinkInput).toHaveValue(/\/share\//);
-  const sharedLinkUrl = (await sharedLinkInput.inputValue()).trim();
-
-  const readerContext = await browser.newContext({ viewport: VIEWPORT });
+  const conversationId = new URL(page.url()).pathname.split('/').pop() as string;
+  const { shareId, reader: readerContext } = await shareWithColleague(
+    page,
+    browser,
+    conversationId,
+    {
+      baseURL,
+      viewport: VIEWPORT,
+    },
+  );
   try {
     const reader = await readerContext.newPage();
-    await reader.goto(new URL(sharedLinkUrl, baseURL).toString(), { timeout: 20_000 });
+    await reader.goto(`/share/${shareId}`, { timeout: 20_000 });
     const content = reader.locator('#share-content');
     const artifacts = reader.locator('#share-artifacts');
     await expect(artifacts).toBeVisible({ timeout: 20_000 });

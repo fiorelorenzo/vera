@@ -106,6 +106,7 @@ jest.mock('~/data-provider', () => ({
    *  unassigned list from an empty account; these specs carry no projects. */
   useProjectsInfiniteQuery: () => mockUseProjectsInfiniteQuery(),
   useTitleGeneration: () => mockUseTitleGeneration(),
+  useActiveJobs: () => ({ isFetched: true }),
   useGetEndpointsQuery: () => ({ data: {}, isLoading: false }),
   useGetStartupConfig: () => ({ data: { modelSpecs: { list: [] } } }),
   useGetConversationTags: () => mockUseGetConversationTags(),

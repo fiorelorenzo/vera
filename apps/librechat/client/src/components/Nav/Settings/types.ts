@@ -38,6 +38,7 @@ export type SectionId =
   | 'connections'
   | 'billing'
   | 'planAccounts'
+  | 'chatModels'
   | 'github'
   | 'suggestions'
   | 'myUsage'
@@ -67,6 +68,8 @@ export interface SettingsContextValue {
   adminPanelURL: string;
   /** Product patch: a `subscription` provider is set up for this person's role, so the Account tab carries their plan accounts. */
   planAccountsEnabled: boolean;
+  /** Product patch: there is a delegated voice the person may talk to and a model they were granted, so the Account tab offers the choice. */
+  chatModelsEnabled: boolean;
   /** Product patch: the tenant turned quick prompts on, so the Account tab offers "Clear suggestions". */
   quickPromptsEnabled: boolean;
   /** The head lets people share a chat by link: without it the list of shared links would always be empty. */
@@ -183,6 +186,7 @@ export const TABS: TabMeta[] = [
       { id: 'connections', labelKey: 'com_ui_settings_section_connections' },
       { id: 'billing', labelKey: 'com_ui_settings_section_billing' },
       { id: 'planAccounts', labelKey: 'com_ui_accounts_title' },
+      { id: 'chatModels', labelKey: 'com_ui_chat_models_title' },
       { id: 'codeExecution', labelKey: 'com_ui_settings_section_code_execution' },
       { id: 'suggestions', labelKey: 'com_ui_quick_prompts_section' },
       { id: 'myUsage', labelKey: 'com_ui_usage_my_title' },

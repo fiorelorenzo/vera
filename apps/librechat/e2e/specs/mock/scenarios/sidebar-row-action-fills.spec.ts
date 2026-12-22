@@ -11,6 +11,7 @@ import { backgroundColor, borderRadius, chatsListRow, isTransparent } from './pi
  * test itself was allowed 60. Configured once for the file instead, with room
  * for the first test of a run, which also pays the app's cold start against a
  * database that may be a network hop away. */
+/* While booting the app is invisible, not transparent, so these actions wait for it (LOR-1719). */
 test.describe.configure({ timeout: 120_000 });
 
 /**

@@ -16,6 +16,7 @@ import ProgressText from '~/components/Chat/Messages/Content/ProgressText';
 import { useMCPServerNames } from '~/hooks/MCP';
 import { ToolIcon, OutputRenderer } from '../ToolOutput';
 import { MCPAppViews } from '~/components/MCPUIResource';
+import ResultSurfaces from '~/components/Chat/Surface/ResultSurfaces';
 import BackgroundTaskCard from '../BackgroundTaskCard';
 import useToolCallState from './useToolCallState';
 import { AttachmentGroup } from './Attachment';
@@ -232,6 +233,7 @@ export default function BackgroundTaskCall({
       {!hideAttachments && attachments && attachments.length > 0 && (
         <>
           <AttachmentGroup attachments={attachments} />
+          <ResultSurfaces attachments={attachments} />
           <MCPAppViews attachments={attachments} />
         </>
       )}

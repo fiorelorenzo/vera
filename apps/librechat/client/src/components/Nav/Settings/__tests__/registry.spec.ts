@@ -29,6 +29,7 @@ const settingsContext: SettingsContextValue = {
   langfuseConnectionAccess: false,
   adminPanelURL: '',
   planAccountsEnabled: false,
+  chatModelsEnabled: false,
   quickPromptsEnabled: false,
   sharedLinksEnabled: true,
   sttAvailable: true,
