@@ -155,7 +155,7 @@ describe('a Claude voice on Bedrock', () => {
           new HumanMessage('And what was the answer?'),
         ],
       },
-      { configurable: { thread_id: 't1' }, version: 'v2', streamMode: 'values' },
+      { configurable: { thread_id: 't1' }, version: 'v2' },
     );
     return usage;
   }
