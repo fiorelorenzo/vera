@@ -23,7 +23,7 @@
 //   POST   /v1/connections/checks/:name  { ok, tools?, asks?, code?, reason?, call? } the last check of a connector, as the head's check route posts it: recorded for whoever manages it, accepted and not recorded for a person who only signs in to it
 //   GET    /v1/connections/jobs/:id      the apply job of the caller's own change, without the output of its steps
 //   GET    /v1/connections/browsers      the caller's own browser profiles (an administrator's too), without `settings.read`
-//   GET    /v1/machine/connectors        the connectors the caller's connected machines receive: the servers they reach and one of their voices mounts, with those voices (and the client each works for) and what each says of the connector's tools; needs no capability (the head's relay asks it)
+//   GET    /v1/machine/connectors?machineId=  the connectors the caller's machine receives: the servers they reach and one of their voices mounts, with those voices (and the client each works for) and what each says of the connector's tools; needs no capability (the head's relay asks it)
 //   GET    /v1/machine/secrets?machineId=  the keys the caller's machine may read: [{ name, kind, note, path }], never a value; needs no capability, the grant on each key is the rule (the head's relay asks it)
 //   GET    /v1/secrets                   the keys machines may read: name, note, kind, path, owner, what holds the value, the machines granted, whether a value is set and when it was last read; never a value; needs settings.read
 //   PUT    /v1/secrets/:name             { value, machineId?, note?, kind?, path? } seals a value (201 for a new name, which the caller owns and which is granted to `machineId`); needs secrets.write
@@ -256,7 +256,7 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
         if (req.method === "POST" && seg.length === 3 && seg[2] === "retry" && ID.test(seg[1])) return send(200, await settings.retry(caller, seg[1]));
       }
       // What a connected machine of the person receives of the installation's connectors (`machine-connectors.mjs`).
-      if (req.method === "GET" && seg[0] === "machine" && seg.length === 2 && seg[1] === "connectors") return send(200, await settings.machineConnectors.list(caller));
+      if (req.method === "GET" && seg[0] === "machine" && seg.length === 2 && seg[1] === "connectors") return send(200, await settings.machineConnectors.list(caller, url.searchParams.get("machineId")));
       // The keys a connected machine reads (`secrets.mjs`). The grant on each key decides a read; a name is plain text in the path, never a value.
       if (req.method === "GET" && seg[0] === "machine" && seg.length === 2 && seg[1] === "secrets") return send(200, await settings.secrets.listFor(caller, url.searchParams.get("machineId")));
       if (seg[0] === "secrets") {

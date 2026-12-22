@@ -98,3 +98,16 @@ test("the service lists nothing while the configuration does not load", async ()
   assert.deepEqual(await createMachineConnectors({ current: async () => ({ tenant: null }) }).list({ email: "owner@example.com" }), { connectors: [] });
   assert.deepEqual(names(await createMachineConnectors({ current: async () => ({ tenant }) }).list({ email: "ben@example.com" })), ["linear-homebase", "mail-homebase"]);
 });
+
+test("a connector's machine scope keeps it off a machine, and the web search is off every machine unless the file says so", () => {
+  const tenant = {
+    access: { roles: { member: { connectors: ["*"] } }, defaultRole: "member" },
+    voices: [{ id: "chat", label: "Chat", servers: ["listed", "nowhere", "everywhere", "websearch"] }],
+    servers: [{ name: "listed", machines: ["ada@example.com/laptop"] }, { name: "nowhere", machines: "none" }, { name: "everywhere" }, { name: "websearch" }],
+  };
+  const names = (machine) => machineConnectors(tenant, { email: "ada@example.com" }, machine).connectors.map((connector) => connector.name);
+  assert.deepEqual(names("laptop"), ["listed", "everywhere"]);
+  assert.deepEqual(names("desktop"), ["everywhere"]);
+  tenant.servers[3].machines = "all";
+  assert.deepEqual(names("desktop"), ["everywhere", "websearch"]);
+});

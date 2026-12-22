@@ -2,10 +2,10 @@
 // (`apps/librechat/api/server/routes/machinesRemote.js`, `/connectors`) asks this for the signed identity of the machine's person and
 // answers from it, on every call, so a connector taken away or a role changed takes effect at once.
 //
-//   GET /v1/machine/connectors   { connectors: [{ name, voices: [{ id, label, client, deny, keep }] }] }
+//   GET /v1/machine/connectors?machineId=   { connectors: [{ name, voices: [{ id, label, client, deny, keep }] }] }
 //
 // A connector here is any server of the tenant file that is not one of the installation's own services (`isOwnService`: dispatch, skills,
-// the memory mounts, a browser mount...: those keep their own doors on a machine), that the person reaches (`canReachServer`: a personal
+// the memory mounts, a browser mount...: those keep their own doors on a machine), that the machine is in the scope of (`servers[].machines`), that the person reaches (`canReachServer`: a personal
 // connector is its owner's alone, a shared one is the roles' `connectors`), and that at least one voice the person may use mounts. `voices`
 // are those voices. `client` is the client a voice works for (`clientOfVoice`), or null for a voice that is the person's own: the client
 // writes a connector mounted on a voice of the person's own for the whole machine, and one mounted only on a client's voices into the
@@ -47,18 +47,29 @@ const voiceHolds = (voice, name, tool) => (voice.keep !== null ? voice.keep.incl
 /** Whether a tool of the connector is held by at least one of the voices that mount it: the rule for what the relay lists and lets through. */
 export const holdsTool = (connector, tool) => connector.voices.some((voice) => voiceHolds(voice, connector.name, tool));
 
+/** The web search is off a machine unless the file says otherwise: a coding agent brings its own. */
+const scopeOf = (server) => server.machines ?? (server.name === "websearch" ? "none" : "all");
+
+/** Whether the connector goes to the machine `machineId` of `email`. A call that names no machine is given only what every machine gets. */
+function onMachine(server, email, machineId) {
+  const scope = scopeOf(server);
+  if (!Array.isArray(scope)) return scope === "all";
+  return machineId !== null && scope.some((entry) => entry.slice(0, entry.indexOf("/")).toLowerCase() === email && entry.slice(entry.indexOf("/") + 1) === machineId);
+}
+
 /**
- * The connectors `caller` (`{ email }`) has, in the tenant file's order.
+ * The connectors the machine `machineId` of `caller` (`{ email }`) has, in the tenant file's order.
  * @param {object} tenant the loaded tenant
  * @param {{ email?: string }} caller
+ * @param {string | null} [machineId]
  * @returns {{ connectors: Array<{ name: string, voices: Array<{ id: string, label: string, client: string | null, deny: string[], keep: string[] | null }> }> }}
  */
-export function machineConnectors(tenant, caller) {
+export function machineConnectors(tenant, caller, machineId = null) {
   const email = normalizeEmail(caller?.email);
   const voices = array(tenant?.voices).filter((voice) => voice?.id && canUseVoice(tenant, email, voice.id));
   const connectors = [];
   for (const server of array(tenant?.servers)) {
-    if (!server?.name || isOwnService(server) || isMemoryServer(server) || !canReachServer(tenant, { email }, server.name)) continue;
+    if (!server?.name || isOwnService(server) || isMemoryServer(server) || !canReachServer(tenant, { email }, server.name) || !onMachine(server, email, machineId)) continue;
     const mounting = voices
       .filter((voice) => array(voice.servers).includes(server.name))
       .map((voice) => ({
@@ -79,9 +90,9 @@ export function machineConnectors(tenant, caller) {
 export function createMachineConnectors({ current }) {
   return {
     /** The connectors of the signed-in person; none while the configuration does not load (nobody can be checked against it). */
-    async list(caller) {
+    async list(caller, machineId = null) {
       const { tenant } = await current();
-      return tenant === null ? { connectors: [] } : machineConnectors(tenant, caller);
+      return tenant === null ? { connectors: [] } : machineConnectors(tenant, caller, machineId);
     },
   };
 }
