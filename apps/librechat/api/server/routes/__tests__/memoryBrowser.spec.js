@@ -444,6 +444,8 @@ describe('the memory view is read only', () => {
       'get /map/themes/:id/entities',
       'get /map/entities/:id/memories',
       'get /map/memories/:id',
+      'get /map/layout',
+      'get /map/layout/points/:index',
       'get /map/search',
       'post /items/:id/remove',
       'post /items/:id/restore',

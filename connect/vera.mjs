@@ -2608,7 +2608,19 @@ export async function browserHandoff(ctx, { profile, reason, page, timeoutMin, e
     return 0;
   }
 
-  const asked = await call(ctx, config.origin, path, { method: "POST", key: config.key, body: { reason, ...(page === undefined ? {} : { page }), ...(minutes === undefined ? {} : { timeoutMin: minutes }) }, timeout: 60000 });
+  let asked;
+  try {
+    // Longer than the head gives the escalation service, which starts the profile's browser before it answers.
+    asked = await call(ctx, config.origin, path, { method: "POST", key: config.key, body: { reason, ...(page === undefined ? {} : { page }), ...(minutes === undefined ? {} : { timeoutMin: minutes }) }, timeout: 110000 });
+  } catch (error) {
+    asked = { status: 0, json: null, error };
+  }
+  // No answer says nothing about the handoff: it may be open and on the person's phone, so look before saying it failed.
+  if (asked.status === 0 || asked.status >= 500) {
+    const status = await call(ctx, config.origin, path, { key: config.key, timeout: 15000 }).catch(() => null);
+    if (status?.status === 200 && status.json?.open === true && status.json.heldBy === "machine") asked = { status: 200, json: { granted: true, deadline: status.json.deadline } };
+    else if (asked.error) throw asked.error;
+  }
   const refusal = handoffRefusal(asked, profile);
   if (refusal) {
     ctx.err(`handoff refused: ${refusal}`);
