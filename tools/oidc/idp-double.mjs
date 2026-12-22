@@ -51,6 +51,7 @@ export async function startIdpDouble({ clientId, clientSecret, redirectUris, ide
   const jwk = { ...publicKey.export({ format: "jwk" }), use: "sig", alg: "RS256", kid: b64(randomBytes(6)) };
   const codes = new Map();
   const tokens = new Map();
+  const refreshTokens = new Map();
   let base = issuer; // known once the server listens when the caller did not pick it
   let prefix = "";
 
@@ -97,6 +98,13 @@ export async function startIdpDouble({ clientId, clientSecret, redirectUris, ide
   async function token(req, res) {
     const form = await readForm(req);
     if (!clientAuthorized(req, form)) return json(res, 401, { error: "invalid_client" }, { "www-authenticate": "Basic" });
+    if (form.get("grant_type") === "refresh_token") {
+      const identity = refreshTokens.get(form.get("refresh_token") ?? "");
+      // Like Entra, a refresh token that was used stays good: using it is not revoking it.
+      // `disabled`, set on an identity while the double runs, is the account being suspended at the provider.
+      if (!identity || identity.disabled) return json(res, 400, { error: "invalid_grant" });
+      return issue(res, identity);
+    }
     if (form.get("grant_type") !== "authorization_code") return json(res, 400, { error: "unsupported_grant_type" });
     const issued = codes.get(form.get("code") ?? "");
     codes.delete(form.get("code") ?? ""); // a code is used once, whatever came of it
@@ -106,11 +114,18 @@ export async function startIdpDouble({ clientId, clientSecret, redirectUris, ide
       const expected = issued.method === "S256" ? createHash("sha256").update(verifier).digest("base64url") : verifier;
       if (!sameSecret(expected, issued.challenge)) return json(res, 400, { error: "invalid_grant", error_description: "PKCE verifier mismatch" });
     }
+    if (issued.identity.disabled) return json(res, 400, { error: "invalid_grant" });
+    return issue(res, issued.identity, issued.nonce);
+  }
+
+  function issue(res, identity, nonce) {
     const iat = Math.floor(now() / 1000);
     const accessToken = b64(randomBytes(24));
-    tokens.set(accessToken, { identity: issued.identity, expires: now() + TOKEN_TTL_S * 1000 });
-    const idToken = sign({ ...claimsOf(issued.identity), iss: base, aud: clientId, iat, exp: iat + TOKEN_TTL_S, ...(issued.nonce ? { nonce: issued.nonce } : {}) });
-    return json(res, 200, { access_token: accessToken, token_type: "Bearer", expires_in: TOKEN_TTL_S, id_token: idToken, scope: "openid profile email" });
+    const refreshToken = b64(randomBytes(24));
+    tokens.set(accessToken, { identity, expires: now() + TOKEN_TTL_S * 1000 });
+    refreshTokens.set(refreshToken, identity);
+    const idToken = sign({ ...claimsOf(identity), iss: base, aud: clientId, iat, exp: iat + TOKEN_TTL_S, ...(nonce ? { nonce } : {}) });
+    return json(res, 200, { access_token: accessToken, refresh_token: refreshToken, token_type: "Bearer", expires_in: TOKEN_TTL_S, id_token: idToken, scope: "openid profile email offline_access" });
   }
 
   function userinfo(req, res) {
@@ -134,12 +149,12 @@ export async function startIdpDouble({ clientId, clientSecret, redirectUris, ide
             userinfo_endpoint: `${base}/userinfo`,
             jwks_uri: `${base}/jwks`,
             response_types_supported: ["code"],
-            grant_types_supported: ["authorization_code"],
+            grant_types_supported: ["authorization_code", "refresh_token"],
             subject_types_supported: ["public"],
             id_token_signing_alg_values_supported: ["RS256"],
             token_endpoint_auth_methods_supported: ["client_secret_basic", "client_secret_post"],
             code_challenge_methods_supported: ["S256"],
-            scopes_supported: ["openid", "profile", "email"],
+            scopes_supported: ["openid", "profile", "email", "offline_access"],
             claims_supported: ["sub", "email", "email_verified", "name"],
             authorization_response_iss_parameter_supported: true,
           });

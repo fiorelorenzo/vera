@@ -24,6 +24,7 @@ import {
   RedisUseCases,
 } from './redisTelemetry';
 import { ConfigMemoryStore } from './config';
+import { MongoSessionStore } from './mongoSessionStore';
 import { cacheConfig } from './cacheConfig';
 import { violationFile } from './keyvFiles';
 
@@ -178,8 +179,15 @@ export const violationCache = (
  * @param ttl - Time to live for session entries.
  * @returns Session store instance.
  */
-export const sessionCache = (namespace: string, ttl?: number): MemoryStore | ConnectRedis => {
+export const sessionCache = (
+  namespace: string,
+  ttl?: number,
+): MemoryStore | ConnectRedis | MongoSessionStore => {
   namespace = namespace.endsWith(':') ? namespace : `${namespace}:`;
+  /* TENANT-ONLY: sessions that survive a restart without a Redis (`mongoSessionStore.ts`). */
+  if (!cacheConfig.USE_REDIS && process.env.SESSION_STORE === 'mongo') {
+    return new MongoSessionStore(namespace, ttl);
+  }
   if (!cacheConfig.USE_REDIS) {
     const MemoryStore = createMemoryStore(session);
     return new MemoryStore({ ttl, checkPeriod: Time.ONE_DAY });

@@ -7,6 +7,23 @@ import { OIDC_CREDENTIAL_REFS, OIDC_SESSION_SECRET_REF, oidcIssuer } from "../..
 import { UNSET_VALUE } from "../../install/secrets.mjs";
 
 /**
+ * Whether Entra still takes the client secret, asked with a client-credentials grant (no person, no permission needed). Only Entra's own
+ * "this client or secret is not right" (`invalid_client`) says no: any other answer says nothing about the secret.
+ */
+async function entraSecretHolds(tenant, tokenEndpoint, fetchFn, { clientsDir, env }) {
+  const read = (ref) => readCredential(resolveCredentialPath(clientsDir, tenant, tenant.credentials[ref]), { aad: credentialAad(tenant.id, ref), env }).trim();
+  const [clientId, clientSecret] = OIDC_CREDENTIAL_REFS.map(read);
+  const res = await fetchFn(tokenEndpoint, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "client_credentials", client_id: clientId, client_secret: clientSecret, scope: "https://graph.microsoft.com/.default" }).toString(),
+  });
+  if (res.ok) return true;
+  const body = await res.json().catch(() => ({}));
+  return body.error !== "invalid_client";
+}
+
+/**
  * `auth.kind: oidc` only: the three credentials the head signs in with are there (the client id, the client secret and the session secret: without the last the head
  * does not configure OpenID at all, which is a login page with no button), then the provider's own discovery document is fetched and its issuer must be the one the
  * tenant names (the head refuses a provider whose document says another). The reason carries the redirect address the OAuth client must list, so a client made with another
@@ -39,6 +56,9 @@ export async function checkOpenIdConfig(tenant, fetchFn = fetch, { clientsDir = 
     if (!config.authorization_endpoint) return { name: "openid", status: "skipped", reason: "discovery document has no authorization_endpoint" };
     if (typeof config.issuer === "string" && config.issuer.replace(/\/+$/, "") !== issuer.replace(/\/+$/, "")) {
       return { name: "openid", status: "fail", reason: `the provider's discovery document names the issuer ${config.issuer}, not ${issuer}: the head refuses it; set auth.issuer (or tenantId) to what the provider says` };
+    }
+    if (tenant.auth.provider === "entra" && config.token_endpoint && !(await entraSecretHolds(tenant, config.token_endpoint, fetchFn, { clientsDir, env }))) {
+      return { name: "openid", status: "fail", reason: "Microsoft Entra refuses the client secret: it is wrong or has expired. Make a new one under Certificates and secrets and set it in Settings" };
     }
     return { name: "openid", status: "pass", reason: `${config.authorization_endpoint}; the OAuth client must list the redirect address ${redirect}` };
   } catch (err) {

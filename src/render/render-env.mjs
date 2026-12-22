@@ -146,7 +146,9 @@ function blockFlags(tenant) {
     endpointOpenai: providerOfKind(tenant, "openai") !== undefined,
     endpointGoogle: providerOfKind(tenant, "google") !== undefined,
     authOidc: tenant.auth.kind === "oidc",
-    oidcEmailClaim: tenant.auth.kind === "oidc" && Boolean(tenant.auth.emailClaim),
+    oidcEmailClaim: tenant.auth.kind === "oidc" && Boolean(oidcEmailClaim(tenant.auth)),
+    authEntra: tenant.auth.kind === "oidc" && tenant.auth.provider === "entra",
+    oidcRequiredGroup: tenant.auth.kind === "oidc" && Boolean(tenant.auth.requiredGroup),
     // The account menu's Help/FAQ entry. A tenant-level value, not a `features`
     // boolean, but the same `{{#if}}` machinery: unset, the block (and its `HELP_AND_FAQ_URL`
     // line) is dropped and the fork's own `https://librechat.ai` default stands, which is
@@ -312,7 +314,9 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     // Only read inside the `authOidc` block.
     openidIssuer: tenant.auth.kind === "oidc" ? oidcIssuer(tenant.auth) : "",
     openidButtonLabel: tenant.auth.kind === "oidc" ? oidcButtonLabel(tenant) : "",
-    openidEmailClaim: tenant.auth.kind === "oidc" ? (tenant.auth.emailClaim ?? "") : "",
+    openidEmailClaim: tenant.auth.kind === "oidc" ? oidcEmailClaim(tenant.auth) : "",
+    openidScope: tenant.auth.kind === "oidc" && tenant.auth.provider === "entra" ? "openid profile email offline_access" : "openid profile email",
+    openidRequiredGroup: tenant.auth.kind === "oidc" ? (tenant.auth.requiredGroup ?? "") : "",
     anthropicModels: modelIdsOf(anthropicIdentityProvider(tenant)),
     anthropicBaseUrl: (anthropicIdentityProvider(tenant)?.baseURL ?? "").replace(/\/+$/, ""),
     bedrockAwsModels: modelIdsOf(providerOfKind(tenant, "bedrock")),
@@ -406,6 +410,9 @@ function substitute(content, values) {
     return values[key];
   });
 }
+
+// Entra's preset reads the `email` claim unless the tenant names another: its sign-in name need not be a mailbox a roster lists.
+const oidcEmailClaim = (auth) => auth.emailClaim ?? (auth.provider === "entra" ? "email" : "");
 
 /**
  * Renders `librechat.env` for `tenant`. Returns the rendered text; never writes a file and

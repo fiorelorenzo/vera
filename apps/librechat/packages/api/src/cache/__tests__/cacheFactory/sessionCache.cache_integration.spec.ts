@@ -1,5 +1,5 @@
-import type { MemoryStore, SessionData } from 'express-session';
-import type { RedisStore as ConnectRedis } from 'connect-redis';
+import type { SessionData } from 'express-session';
+import type { sessionCache } from '../../cacheFactory';
 import { closeRedisClients } from '../redisClients.helper';
 
 interface TestSessionData {
@@ -9,7 +9,7 @@ interface TestSessionData {
   userId?: string;
 }
 
-type CacheSessionStore = MemoryStore | ConnectRedis;
+type CacheSessionStore = ReturnType<typeof sessionCache>;
 
 describe('sessionCache', () => {
   let originalEnv: NodeJS.ProcessEnv;

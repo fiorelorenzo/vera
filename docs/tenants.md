@@ -161,6 +161,7 @@ auth: { kind: oidc, provider: google, allowedDomains: [example.com] }   # compan
 | `provider` | `google`, `entra` (Microsoft Entra ID) or `generic` (any OpenID Connect provider: Okta, Keycloak, Authentik) |
 | `issuer` | `generic` only: the provider's https address, the one its discovery document is under |
 | `tenantId` | `entra` only: the directory (tenant) id, a GUID (not a domain: Entra's discovery document names the GUID as its issuer) |
+| `requiredGroup` | `entra` only: the object id of a group a person must belong to ([sign-in.md](sign-in.md)) |
 | `allowedDomains` | at least one email domain; the owner's domain must be one |
 | `joinPolicy` | `roster` (the default) or `domain`: under `roster` only an address a role lists (or the owner, or an invited one) may sign in; under `domain` every address of `allowedDomains` may, as `access.member` ([sign-in.md](sign-in.md), "Who may join") |
 | `label` | the button's text, in the head's default language; unset, "Sign in with Google" (the provider's name) in that language |

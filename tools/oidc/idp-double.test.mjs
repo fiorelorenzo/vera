@@ -86,3 +86,19 @@ test("PKCE: a request that carried a challenge needs the verifier", async () => 
   assert.equal((await exchange((await authorize(request)).back.searchParams.get("code"))).status, 400);
   assert.equal((await exchange((await authorize(request)).back.searchParams.get("code"), { verifier })).status, 200);
 });
+
+test("a refresh token is renewed, as often as Entra would, and not at all for an account disabled at the provider", async () => {
+  const refresh = (token) => fetch(metadata.token_endpoint, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: token, client_id: "client-1", client_secret: SECRET }) });
+  const { back } = await authorize();
+  const first = await (await exchange(back.searchParams.get("code"))).json();
+  const second = await refresh(first.refresh_token);
+  assert.equal(second.status, 200);
+  const renewed = await second.json();
+  assert.equal((await refresh(first.refresh_token)).status, 200, "a used token is not revoked");
+  IDENTITIES.ada.disabled = true;
+  try {
+    assert.equal((await refresh(renewed.refresh_token)).status, 400);
+  } finally {
+    delete IDENTITIES.ada.disabled;
+  }
+});

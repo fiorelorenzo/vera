@@ -1260,3 +1260,19 @@ test("runDoctor reports the pages service and server row only for a tenant that 
   assert.ok(!off.servers.some((srv) => srv.name === "pages"));
   assert.ok(off.features.some((f) => f.name === "pages" && f.status === "skipped"));
 });
+
+test("checkOpenIdConfig: for Entra, fails when the provider refuses the client secret, and only then", async () => {
+  const clientsDir = oidcClientsDir();
+  try {
+    const tenant = oidcTenant({ provider: "entra", tenantId: "11111111-2222-3333-4444-555555555555" });
+    const issuer = "https://login.microsoftonline.com/11111111-2222-3333-4444-555555555555/v2.0";
+    const ask = (token) => checkOpenIdConfig(tenant, async (url) => (String(url).endsWith("/token") ? token : { ok: true, status: 200, json: async () => ({ issuer, authorization_endpoint: `${issuer}/authorize`, token_endpoint: `${issuer}/token` }) }), { clientsDir });
+    const refused = await ask({ ok: false, status: 401, json: async () => ({ error: "invalid_client" }) });
+    assert.equal(refused.status, "fail");
+    assert.match(refused.reason, /refuses the client secret/);
+    assert.equal((await ask({ ok: true, status: 200, json: async () => ({}) })).status, "pass");
+    assert.equal((await ask({ ok: false, status: 400, json: async () => ({ error: "invalid_scope" }) })).status, "pass");
+  } finally {
+    rmSync(clientsDir, { recursive: true, force: true });
+  }
+});
