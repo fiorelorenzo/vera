@@ -834,6 +834,61 @@ const ARTIFACTS_DOOR = { door: 'artifacts' };
 const ARTIFACT_SLUG = /^[a-z0-9][a-z0-9-]{1,62}$/;
 /** A publish carries its files as base64: the service takes 32 MiB of them (`ARTIFACTS_MAX_BYTES`). */
 const ARTIFACTS_MAX_BODY_BYTES = 46_000_000;
+const PUBLISH_TIMEOUT_MS = 120_000;
+
+/** Publishes one machine may make in an hour: each new one is a push to the person. */
+const PUBLISHES_PER_HOUR = 20;
+const publishedAt = new Map();
+/** Whether `machine` may publish once more, counting this time. In memory: a restart forgets it. */
+function mayPublish(machine) {
+  const key = String(machine._id);
+  const now = Date.now();
+  const recent = (publishedAt.get(key) ?? []).filter((at) => at > now - 60 * 60 * 1000);
+  if (recent.length >= PUBLISHES_PER_HOUR) {
+    return false;
+  }
+  publishedAt.set(key, [...recent, now]);
+  return true;
+}
+const artifactBody = express.json({ limit: ARTIFACTS_MAX_BODY_BYTES });
+
+/**
+ * A machine's publish, rebuilt before it is passed on: it is bound to no chat (an answer to its questions writes into none), it
+ * replaces nothing, and who published it and whether it pushes are the head's to say, from the key and the machine's profile.
+ */
+async function publishArtifact(req, res, { machine, url, headers }) {
+  const read = await new Promise((resolve) => {
+    artifactBody(req, res, (error) => resolve({ error }));
+  });
+  if (read.error || req.body === null || typeof req.body !== 'object' || Array.isArray(req.body)) {
+    const tooLarge = read.error?.type === 'entity.too.large';
+    return send(res, tooLarge ? 413 : 400, { code: tooLarge ? 'BODY_TOO_LARGE' : 'INVALID_BODY' });
+  }
+  if (!mayPublish(machine)) {
+    return send(res, 429, {
+      code: 'TOO_MANY',
+      reason: `this machine has published ${PUBLISHES_PER_HOUR} artifacts in the last hour`,
+    });
+  }
+  const { conversationId: _c, replace: _r, by: _b, machine: _m, ...page } = req.body;
+  try {
+    const answer = await fetch(url, {
+      method: 'POST',
+      headers: { ...headers, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        ...page,
+        by: `machine:${machine.id}`,
+        machine: { name: machine.name, push: machine.doors?.ask !== false },
+      }),
+      redirect: 'error',
+      signal: AbortSignal.timeout(PUBLISH_TIMEOUT_MS),
+    });
+    return send(res, answer.status, await answer.json());
+  } catch (error) {
+    logger.error(`[machines] the artifacts service did not answer a publish: ${error.message}`);
+    return send(res, 502, { code: 'ARTIFACTS_UNAVAILABLE' });
+  }
+}
 
 async function relayArtifacts(req, res) {
   const { slug } = req.params;
@@ -855,16 +910,19 @@ async function relayArtifacts(req, res) {
     logger.error('[machines] the artifacts identity cannot be signed (VERA_IDENTITY_KEY)');
     return send(res, 503, { code: 'ARTIFACTS_UNAVAILABLE' });
   }
+  const headers = { authorization: `Bearer ${key}`, ...identity };
+  if (req.method === 'POST') {
+    return publishArtifact(req, res, { machine, url: new URL('/artifacts', service), headers });
+  }
   const html = slug !== undefined && req.query.html === '1' ? '?html=1' : '';
   return pipeToUpstream({
     req,
     res,
     origin: service,
     path: `/artifacts${slug === undefined ? '' : `/${slug}`}${html}`,
-    headers: { ...callerHeaders(req.headers), authorization: `Bearer ${key}`, ...identity },
+    headers: { ...callerHeaders(req.headers), ...headers },
     tag: 'machines-remote',
     unavailableCode: 'ARTIFACTS_UNAVAILABLE',
-    maxBytes: ARTIFACTS_MAX_BODY_BYTES,
     watch: {
       everyMs: options.recheckMs,
       alive: () => machines.machineExists(machine, ARTIFACTS_DOOR),

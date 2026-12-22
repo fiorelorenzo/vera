@@ -1,9 +1,8 @@
 // A connected machine's coding agent tells its person something: one push to their devices.
 //
 // The head's machine relay calls `/head/notify/machine` as the machine's person, after the machine's key was checked. Nothing is asked
-// and nothing is kept. The words open with the machine's name, so they cannot pass for the assistant's own, and a tap opens a page of the
-// app, never an address elsewhere (`push-path.mjs`).
-import { isAppPath } from "../../shared/push-path.mjs";
+// and nothing is kept. The words open with the machine's name, so they cannot pass for the assistant's own, and a tap opens an artifact or a chat of
+// the app and nothing else.
 import { machineRequester } from "./machine-handoff.mjs";
 
 /** `progress` replaces the machine's previous progress on the phone; `done` and `problem` each stay. */
@@ -11,6 +10,8 @@ export const CLASSES = Object.freeze(["progress", "done", "problem"]);
 export const MAX_TITLE = 200;
 export const MAX_PER_HOUR = 30;
 const HOUR_MS = 60 * 60 * 1000;
+/** The pages a machine's tap may open: an artifact or a chat, never with a query, which can type and send a message as the person. */
+const LINK = /^\/(?:artifacts\/[a-z0-9][a-z0-9-]{1,62}|c\/[A-Za-z0-9-]{1,64})$/;
 const MACHINE_NAME = 60;
 
 const refuse = (status, code, reason) => ({ status, body: { ok: false, code, reason } });
@@ -34,7 +35,7 @@ export function createMachineNotify({ push, from, fromMachine, now = Date.now })
     if (!caller.userId) return refuse(403, "forbidden", "this account has no user to tell");
     if (typeof title !== "string" || !title.trim() || title.trim().length > MAX_TITLE) return refuse(400, "invalid", `title is one line of up to ${MAX_TITLE} characters`);
     if (!CLASSES.includes(kind)) return refuse(400, "invalid", `class is one of ${CLASSES.join(", ")}`);
-    if (link !== undefined && !isAppPath(link)) return refuse(400, "invalid", "link is a path of the app, such as /artifacts/<id>");
+    if (link !== undefined && (typeof link !== "string" || !LINK.test(link))) return refuse(400, "invalid", "link is /artifacts/<id> or /c/<conversation id>, with nothing after it");
     const key = `${caller.userId}/${machine}`;
     const at = now();
     const recent = (sentAt.get(key) ?? []).filter((sent) => sent > at - HOUR_MS);

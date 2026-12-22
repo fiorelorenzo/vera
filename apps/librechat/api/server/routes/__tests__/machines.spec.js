@@ -1247,6 +1247,35 @@ describe('a machine publishing and telling', () => {
     });
   });
 
+  it('publishes a page bound to no chat, as the machine, saying whether it may push', async () => {
+    const real = global.fetch;
+    const seen = jest
+      .fn()
+      .mockResolvedValue({ status: 201, json: async () => ({ slug: 'report' }) });
+    global.fetch = seen;
+    process.env.TENANT_ARTIFACTS_URL = 'http://127.0.0.1:1';
+    process.env.ARTIFACTS_API_KEY = 'k';
+    const { auth, machineId } = await connected();
+    await request(app)
+      .patch(`/api/machines/${machineId}/services`)
+      .set(asUser(ADA))
+      .send({ services: { ask: false } });
+    const answer = await request(app)
+      .post('/api/machines/remote/artifacts')
+      .set(auth)
+      .send({ slug: 'report', conversationId: 'c1', replace: true, by: 'Vera', html: '<p>' });
+    expect(answer.status).toBe(201);
+    expect(JSON.parse(seen.mock.calls[0][1].body)).toEqual({
+      slug: 'report',
+      html: '<p>',
+      by: `machine:${machineId}`,
+      machine: { name: 'Work laptop', push: false },
+    });
+    delete process.env.TENANT_ARTIFACTS_URL;
+    delete process.env.ARTIFACTS_API_KEY;
+    global.fetch = real;
+  });
+
   it('refuses artifacts for a machine whose profile has them off, and anything but reading and publishing', async () => {
     const { auth, machineId } = await connected();
     await request(app)

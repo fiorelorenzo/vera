@@ -21,7 +21,7 @@ test("a notification reaches its person alone, opens with the machine's name and
 
 test("an address elsewhere, an unknown class and a flood are refused", async () => {
   const { send, pushes, clock } = setup();
-  for (const bad of [{ link: "https://example.com" }, { link: "//example.com" }, { class: "urgent" }, { title: " " }]) {
+  for (const bad of [{ link: "https://example.com" }, { link: "//example.com" }, { link: "/c/new?prompt=send&submit=true" }, { link: "/settings?area=usage" }, { link: "/artifacts/report?x=1" }, { class: "urgent" }, { title: " " }]) {
     assert.equal((await send({ machine: "laptop", title: "x", ...bad }, ADA)).status, 400);
   }
   const burst = await Promise.all(Array.from({ length: MAX_PER_HOUR + 3 }, () => send({ machine: "laptop", title: "x" }, ADA)));

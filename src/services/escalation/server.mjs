@@ -848,7 +848,7 @@ if (tenantFeature("artifacts")) {
     ownerUserId: () => ownerUserIdOf(currentTenant()),
     text: () => {
       const strings = chatStrings(tenantLocale()).artifact;
-      return { from: strings.from(tenantPushTitle()), body: strings.body };
+      return { from: strings.from(tenantPushTitle()), body: strings.body, fromMachine: (name) => tenantText().s.fromMachine(name) };
     },
     log,
   });
