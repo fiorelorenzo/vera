@@ -1,0 +1,22 @@
+{
+  "headers": {
+    "linear-event": "PermissionChange",
+    "linear-delivery": "00000000-0000-4000-8000-000000000044",
+    "linear-timestamp": "1797942111590"
+  },
+  "body": {
+    "type": "PermissionChange",
+    "action": "teamAccessChanged",
+    "createdAt": "2026-12-22T12:21:51.581Z",
+    "organizationId": "00000000-0000-4000-8000-000000000002",
+    "oauthClientId": "00000000-0000-4000-8000-000000000017",
+    "appUserId": "00000000-0000-4000-8000-000000000003",
+    "canAccessAllPublicTeams": false,
+    "addedTeamIds": [],
+    "removedTeamIds": [
+      "00000000-0000-4000-8000-000000000007"
+    ],
+    "webhookTimestamp": 1797942111590,
+    "webhookId": "00000000-0000-4000-8000-000000000009"
+  }
+}

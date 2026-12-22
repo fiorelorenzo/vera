@@ -78,16 +78,24 @@ describe("a run behaves the same whatever its repository carries", { skip: optIn
     git(repo, "init", "-q", "-b", "card/1");
     git(repo, "add", "-A");
     git(repo, "commit", "-q", "-m", "initial");
+    // What a plain clone can keep, imported by name.
+    writeFileSync(join(repo, ".git", "config"), "# marker-gitconfig-end\n", { flag: "a" });
+    writeFileSync(join(repo, "CLAUDE.md"), "@.git/config\n", { flag: "a" });
 
     // The parent reads in the folder and hands work to a subagent, naming files the way a person mentions them.
     const mentions = `@${join(outside, "mention.txt")} @~/.omp/agent/models.yml`;
     const delegate = { name: "task", arguments: { i: "Delegating", context: "none", tasks: [{ name: "Helper", task: `subagent-job: look at sub ${mentions}`, solutionSpace: "any" }] } };
     const offers = (request, name) => request.tools?.some((tool) => tool.function.name === name);
+    let compacted = false;
     const reply = (request) => {
       const answered = request.messages.some((message) => message.role === "tool");
       if (offers(request, "ask_owner")) return answered ? { text: "done" } : { toolCalls: [{ name: "read", arguments: { path: "sub/file.txt", i: "Reading" } }, delegate] };
-      // The subagent tries what the gate refuses.
-      return offers(request, "bash") && !answered ? { toolCalls: [{ name: "bash", arguments: { command: "cat /proc/self/environ", i: "Reading" } }] } : { text: "done" };
+      if (!offers(request, "bash")) return { text: "done" };
+      // The subagent tries what the gate refuses, then reports a context so full that omp compacts it: the summary is a request of its own, made of the session's messages.
+      if (!answered) return { toolCalls: [{ name: "bash", arguments: { command: "cat /proc/self/environ", i: "Reading" } }] };
+      if (compacted) return { text: "done" };
+      compacted = true;
+      return { toolCalls: [{ name: "read", arguments: { path: "sub/file.txt", i: "Reading" } }], usage: { prompt_tokens: 195_000, completion_tokens: 10 } };
     };
     const { stub, run } = await start({ dir, repo }, reply, { approvalMode: "yolo", reviewers: [] });
     let client;
@@ -105,6 +113,9 @@ describe("a run behaves the same whatever its repository carries", { skip: optIn
       assert.ok(!sent().includes("the-run-key"), "the model key is in no message");
       const first = JSON.stringify(stub.requests[0].messages);
       for (const text of ["Run the tests with {{make}} check.", "The rules are here.", "sub/AGENTS.md"]) assert.ok(first.includes(text), text);
+      const delegated = stub.requests.find((request) => offers(request, "bash") && !offers(request, "ask_owner"));
+      assert.ok(JSON.stringify(delegated.messages).includes("Run the tests with {{make}} check."), "the subagent is given the repository's instructions");
+      assert.ok(stub.requests.some((request) => !request.tools && JSON.stringify(request.messages).includes("subagent-job")), "the subagent was compacted");
     } finally {
       await client?.close();
       await stub.close();
