@@ -2636,7 +2636,7 @@ export async function browserHandoff(ctx, { profile, reason, page, timeoutMin, e
       continue;
     }
     failures = 0;
-    // Still ours while a machine holds it; another holder on the profile means ours is over (the slot is one at a time).
+    // Still ours while a machine holds it; another holder on the profile means ours is over (a profile holds one handoff).
     if (status.json.open && status.json.heldBy === "machine") continue;
     // After its deadline the head no longer shows it open, so an end at or past the deadline is an expiry. Both times are the head's own.
     const deadline = Date.parse(asked.json.deadline ?? "");
