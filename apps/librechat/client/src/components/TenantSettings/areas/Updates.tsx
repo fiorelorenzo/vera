@@ -246,7 +246,7 @@ export default function Updates({ lang }: AreaProps) {
               <span>{localize(stepKey(update.kind, update.phase), { to: update.to })}</span>
             </div>
             {update.detail ? (
-              <p className="text-text-secondary mt-1 break-words text-sm">{update.detail}</p>
+              <p className="text-text-secondary mt-1 text-sm break-words">{update.detail}</p>
             ) : null}
             {update.phase === 'agents' ? (
               <p className="mt-2">
