@@ -1,5 +1,10 @@
 const { AccessRoleIds, PrincipalType, ResourceType } = require('librechat-data-provider');
-const { rosterSearch, createGuardSharedLinkAccess, isOwnerServing } = require('../tenantChatShare');
+const {
+  rosterSearch,
+  createGuardSharedLinkAccess,
+  isOwnerServing,
+  honoursPublicGrant,
+} = require('../tenantChatShare');
 const access = require('../tenantAccess');
 
 const TENANT = {
@@ -140,7 +145,14 @@ describe('rosterSearch', () => {
 });
 
 describe('guardSharedLinkAccess', () => {
-  const guard = createGuardSharedLinkAccess({ findUsers: findAccounts });
+  let link;
+  beforeEach(() => {
+    link = { expiredAt: new Date(Date.now() + 86400000) };
+  });
+  const guard = createGuardSharedLinkAccess({
+    findUsers: findAccounts,
+    findLink: async () => link,
+  });
   const run = async (who, body, resourceType = ResourceType.SHARED_LINK) => {
     const req = { user: who, params: { resourceType, resourceId: 'link-1' }, body };
     const res = { status: jest.fn(() => res), json: jest.fn(() => res) };
@@ -230,6 +242,30 @@ describe('guardSharedLinkAccess', () => {
       expect((await run(ann, body)).next).toHaveBeenCalled();
       const asOwner = { ...body, publicAccessRoleId: AccessRoleIds.SHARED_LINK_OWNER };
       expect((await run(ann, asOwner)).res.status).toHaveBeenCalledWith(400);
+    });
+
+    it('is not granted to a link with no expiry ahead of it', async () => {
+      process.env.ALLOW_SHARED_LINKS_PUBLIC = 'true';
+      process.env.TENANT_ACCESS = JSON.stringify(granted);
+      for (const stored of [{}, { expiredAt: new Date(Date.now() - 1000) }, null]) {
+        link = stored;
+        const { res, next } = await run(ann, body);
+        expect(next).not.toHaveBeenCalled();
+        expect(res.json).toHaveBeenCalledWith({ error: 'Bad Request', code: 'NO_EXPIRY' });
+      }
+    });
+
+    it('stops counting when the switch goes off or the owner loses the right', async () => {
+      const findOwner = async () => ann;
+      const counts = () => honoursPublicGrant(ann.id, { findOwner });
+      process.env.TENANT_ACCESS = JSON.stringify(granted);
+      process.env.ALLOW_SHARED_LINKS_PUBLIC = 'true';
+      expect(await counts()).toBe(true);
+      process.env.ALLOW_SHARED_LINKS_PUBLIC = 'false';
+      expect(await counts()).toBe(false);
+      process.env.ALLOW_SHARED_LINKS_PUBLIC = 'true';
+      process.env.TENANT_ACCESS = JSON.stringify(TENANT);
+      expect(await counts()).toBe(false);
     });
 
     it('knows an address an outsider cannot reach', () => {

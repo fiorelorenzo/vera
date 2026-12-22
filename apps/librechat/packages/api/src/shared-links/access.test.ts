@@ -668,3 +668,38 @@ describe('canAccessSharedLink', () => {
     });
   });
 });
+it('counts a public grant only while it is honoured, and opens to direct grants alone otherwise', async () => {
+  process.env.ALLOW_SHARED_LINKS_PUBLIC = 'true';
+  let honoured = true;
+  const gated = createSharedLinkAccessMiddleware({
+    mongoose,
+    aclService,
+    honoursPublicGrant: async () => honoured,
+  });
+  const link = await createTestLink();
+  await grantPublicViewer(link._id);
+  const colleague = new Types.ObjectId();
+  await grantUserViewer(link._id, colleague);
+  const stranger = new Types.ObjectId();
+  const view = async (uid?: Types.ObjectId) => {
+    mockGetUserPrincipals.mockResolvedValue([
+      { principalType: PrincipalType.USER, principalId: uid },
+      { principalType: PrincipalType.PUBLIC },
+    ]);
+    const res = createRes();
+    const next = jest.fn();
+    await gated(
+      createReq({
+        params: { shareId: link.shareId },
+        user: uid ? { id: uid.toString(), _id: uid, role: 'USER' } : undefined,
+      }),
+      res,
+      next as unknown as NextFunction,
+    );
+    return next.mock.calls.length === 1 ? 200 : res._status;
+  };
+
+  expect([await view(), await view(stranger), await view(colleague)]).toEqual([200, 200, 200]);
+  honoured = false;
+  expect([await view(), await view(stranger), await view(colleague)]).toEqual([401, 404, 200]);
+});

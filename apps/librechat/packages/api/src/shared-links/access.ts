@@ -22,6 +22,11 @@ export interface SharedLinkAccessDeps {
    * owner's access ended, or whose owner no longer holds the grant to share, answers 404 as a link that does not exist. Omitted: always served.
    */
   isOwnerServing?: (ownerId: string | undefined) => Promise<boolean>;
+  /**
+   * Product patch: whether a public grant on a link of this owner still counts (the installation's switch and the owner's own
+   * right to share publicly, asked at every view). When it does not, only the direct grants open the link.
+   */
+  honoursPublicGrant?: (ownerId: string | undefined) => Promise<boolean>;
 }
 
 function isAutoMigrateEnabled(): boolean {
@@ -112,8 +117,12 @@ export function createSharedLinkAccessMiddleware(deps: SharedLinkAccessDeps) {
       }
 
       const publicGranted = await hasPublicViewPermission(resourceId);
+      const honoured =
+        !publicGranted ||
+        deps.honoursPublicGrant == null ||
+        (await deps.honoursPublicGrant(rawShare.user));
 
-      if (publicGranted) {
+      if (publicGranted && honoured) {
         if (isEnabled(process.env.ALLOW_SHARED_LINKS_PUBLIC)) {
           continueRequest();
           return;
@@ -148,6 +157,7 @@ export function createSharedLinkAccessMiddleware(deps: SharedLinkAccessDeps) {
         resourceType: ResourceType.SHARED_LINK,
         resourceId,
         requiredPermission: PermissionBits.VIEW,
+        directOnly: !honoured,
       });
 
       if (!hasAccess) {

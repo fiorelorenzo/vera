@@ -232,9 +232,10 @@ export default function ChatShare({
     /* Not while a save runs: the link made halfway would otherwise empty the list before it is written. */
     if (open && !busy) {
       setChosen(held.map((p) => ({ ...p })));
-      setAnyone(heldPublic);
+      /* A person who lost the right saves the link back to private. */
+      setAnyone(heldPublic && mayBePublic);
     }
-  }, [held, heldPublic, open, busy]);
+  }, [held, heldPublic, mayBePublic, open, busy]);
   useEffect(() => {
     if (open) {
       setFiles(share?.success === true && share.snapshotFiles === true);

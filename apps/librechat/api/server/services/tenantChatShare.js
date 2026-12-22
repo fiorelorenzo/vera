@@ -128,10 +128,11 @@ function rosterSearch(search, { findUsers }) {
  * The express middleware for `PUT /api/permissions/:resourceType/:resourceId`: for a shared link, the asker holds `sharing` and every principal
  * they grant is a person of the roster whose access has not ended (never the sync account), or a head role of the tenant file, with the viewer's access; a public
  * grant takes `canSharePublicly`, read only. Any other resource passes. `findUsers` is `db.findUsers`.
- * @param {{ findUsers: (filter: object, fields: string) => Promise<Array<{ _id: unknown }>>, claimGuests?: (args: { inviter: object, ids: string[], kind: string }) => Promise<boolean> }} deps
+ * A public grant also takes a link that still has an expiry ahead of it.
+ * @param {{ findUsers: (filter: object, fields: string) => Promise<Array<{ _id: unknown }>>, findLink: (id: string) => Promise<{ expiredAt?: unknown } | null>, claimGuests?: (args: { inviter: object, ids: string[], kind: string }) => Promise<boolean> }} deps
  *   `claimGuests` says whether every id is one of the asker's own active guests (`tenantGuests.js`): the one other kind of person a chat is shared with.
  */
-function createGuardSharedLinkAccess({ findUsers, claimGuests = async () => false }) {
+function createGuardSharedLinkAccess({ findUsers, findLink, claimGuests = async () => false }) {
   return async function guardSharedLinkAccess(req, res, next) {
     if (req.params.resourceType !== ResourceType.SHARED_LINK || !tenantActive()) {
       return next();
@@ -152,6 +153,10 @@ function createGuardSharedLinkAccess({ findUsers, claimGuests = async () => fals
       }
       if (req.body.publicAccessRoleId !== AccessRoleIds.SHARED_LINK_VIEWER) {
         return refuse('A public link is read only');
+      }
+      const link = await findLink(req.params.resourceId);
+      if (!(new Date(link?.expiredAt ?? 0).getTime() > Date.now())) {
+        return res.status(400).json({ error: 'Bad Request', code: 'NO_EXPIRY' });
       }
     }
     const updated = Array.isArray(req.body?.updated) ? req.body.updated : [];
@@ -200,6 +205,7 @@ function createGuardSharedLinkAccess({ findUsers, claimGuests = async () => fals
 
 const guardSharedLinkAccess = createGuardSharedLinkAccess({
   findUsers: (...args) => require('~/models').findUsers(...args),
+  findLink: (id) => require('~/models').findSharedLinkById(id),
   claimGuests: (args) => require('./tenantGuests').defaultGuests().claimForShare(args),
 });
 
@@ -218,7 +224,25 @@ async function isOwnerServing(ownerId, { findOwner }) {
   return owner != null && !isAccessEnded(owner) && canShareChats(owner);
 }
 
+/**
+ * Whether a public grant on a link of this owner still counts, asked at every view: the installation's switch is on and the owner may
+ * still share publicly (`canSharePublicly`). Without the tenant layer the head's own rules decide alone.
+ * @param {string | undefined} ownerId
+ * @param {{ findOwner: (id: string) => Promise<{ email?: string } | null> }} deps
+ */
+async function honoursPublicGrant(ownerId, { findOwner }) {
+  if (!tenantActive()) {
+    return true;
+  }
+  if (!publicLinksAllowed() || !ownerId) {
+    return false;
+  }
+  const owner = await findOwner(ownerId);
+  return owner != null && canSharePublicly(owner);
+}
+
 module.exports = {
+  honoursPublicGrant,
   rosterSearch,
   guardSharedLinkAccess,
   createGuardSharedLinkAccess,

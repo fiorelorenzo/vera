@@ -33,7 +33,13 @@ const {
   tenantStorage,
   createChatExpirationDate,
 } = require('@librechat/data-schemas');
-const { FileSources, PermissionTypes, Permissions } = require('librechat-data-provider');
+const {
+  FileSources,
+  Permissions,
+  ResourceType,
+  PermissionBits,
+  PermissionTypes,
+} = require('librechat-data-provider');
 const {
   getFiles,
   updateFile,
@@ -58,7 +64,12 @@ const optionalShareFileAuth = require('~/server/middleware/optionalShareFileAuth
 const optionalJwtAuth = require('~/server/middleware/optionalJwtAuth');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
 const { getHeldCapabilities } = require('~/server/middleware/roles/capabilities');
-const { tenantActive, requireSharing, shareExpiryDays } = require('~/server/services/tenantAccess');
+const {
+  tenantActive,
+  requireSharing,
+  shareExpiryDays,
+  canSharePublicly,
+} = require('~/server/services/tenantAccess');
 const configMiddleware = require('~/server/middleware/config/app');
 const { getAppConfig } = require('~/server/services/Config/app');
 const router = express.Router();
@@ -744,6 +755,22 @@ router.patch(
 
       let expiredAt;
       const existing = await findOwnedSharedLink(req.user.id, req.params.shareId);
+      /* TENANT-ONLY: updating a public link renews its expiry, so it takes what making it public takes. */
+      if (
+        existing?._id &&
+        tenantActive() &&
+        !canSharePublicly(req.user) &&
+        /* Required here: the service's own imports reach the caches, which the route does not otherwise load. */
+        (await require('~/server/services/PermissionService').hasPublicPermission({
+          resourceType: ResourceType.SHARED_LINK,
+          resourceId: existing._id,
+          requiredPermissions: PermissionBits.VIEW,
+        }))
+      ) {
+        return res
+          .status(403)
+          .json({ code: 'CAPABILITY_NOT_GRANTED', capability: 'sharing.public' });
+      }
       if (existing?.conversationId) {
         expiredAt = await resolveSharedLinkExpiration(req, existing.conversationId);
       }
