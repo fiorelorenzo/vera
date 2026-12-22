@@ -17,7 +17,7 @@ const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 const { HumanMessage } = require('@langchain/core/messages');
 const { Constants } = require('librechat-data-provider');
-const { FakeChatModel, GraphEvents } = require('@librechat/agents');
+const { FakeChatModel, GraphEvents, InMemorySubagentTaskStore } = require('@librechat/agents');
 
 const mockLogger = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() };
 
@@ -135,6 +135,7 @@ let contextTokens = 100_000;
 /** Whether the voice and its subagent may ask, and how many subagents the voice starts in its one step. */
 let asking = false;
 let spawns = 1;
+let background = false;
 const askDefinitions = () =>
   asking
     ? [
@@ -203,10 +204,13 @@ class ScriptedModel extends FakeChatModel {
         args: { description: at === 0 ? TASK : `${TASK} again`, subagent_type: CHILD_AGENT_ID },
         id: at === 0 ? PARENT_CALL_ID : `${PARENT_CALL_ID}_${at}`,
         type: 'tool_call',
+        ...(background && {
+          args: { description: TASK, subagent_type: CHILD_AGENT_ID, run_in_background: true },
+        }),
       }));
     } else if (this.role === 'child') {
       childModelInputs.push(messages.map((m) => ({ type: m._getType(), content: m.content })));
-      ({ text, toolCalls } = childScript(toolResults));
+      ({ text, toolCalls } = childScript(toolResults, messages));
     }
     const inner = new FakeChatModel({ responses: [text], toolCalls });
     yield* inner._streamResponseChunks(messages, options, runManager);
@@ -355,6 +359,7 @@ beforeEach(() => {
   subagentUpdateHandler = null;
   asking = false;
   spawns = 1;
+  background = false;
   mockSavedMessages.clear();
   jest.clearAllMocks();
 });
@@ -521,6 +526,47 @@ describe('subagent tool approval resume (full wiring)', () => {
     await waitFor(async () => (await childRows()) === 0 && (await childWrites()) === 0);
   });
 
+  /** A background child's saver dies with it: a pause there would end its task with an error. */
+  test('a background subagent that presents something to choose is told to say it in words', async () => {
+    asking = true;
+    background = true;
+    childScript = (toolResults) =>
+      toolResults > 0
+        ? { text: 'Done.', toolCalls: [] }
+        : {
+            text: '',
+            toolCalls: [
+              {
+                name: 'present',
+                args: {
+                  title: 'Which one?',
+                  components: [{ id: 'root', component: 'Text', text: 'Two are free.' }],
+                  questions: [{ label: 'Day', options: ['Tuesday', 'Thursday'] }],
+                },
+                id: 'tc_present',
+                type: 'tool_call',
+              },
+            ],
+          };
+    const conversationId = `e2e-subagent-background-${Date.now()}`;
+    const job = await GenerationJobManager.createJob(conversationId, USER_ID, conversationId, {
+      initialMetadata: { generationProtocolVersion: 2 },
+    });
+    const run = await buildRun(conversationId, 'resp-background', {
+      subagentTasks: { store: new InMemorySubagentTaskStore(), scopeId: conversationId },
+    });
+    await run.processStream(
+      { messages: [new HumanMessage('delegate')] },
+      runConfig(conversationId, job.metadata.checkpointNamespace, 'resp-background', job.createdAt),
+    );
+    expect(run.getInterrupt()).toBeUndefined();
+    await waitFor(() => childModelInputs.some((input) => toolResultCount(input) === 1));
+    const told = childModelInputs.find((input) => toolResultCount(input) === 1);
+    expect(String(told.find((message) => message.type === 'tool').content)).toContain(
+      'cannot stop to ask',
+    );
+  });
+
   /** A subagent's question pauses the run it is part of, and its answer is that call's result. */
   test.each([
     ['one subagent', 1],
@@ -528,12 +574,15 @@ describe('subagent tool approval resume (full wiring)', () => {
   ])('the question of %s is answered in the parent run', async (_what, count) => {
     asking = true;
     spawns = count;
-    childScript = (toolResults) => {
+    /** Each child asks its own question, told apart by the task it was given. */
+    const questionOf = (messages) =>
+      messages.some((m) => String(m.content).includes(`${TASK} again`)) ? 'Second?' : 'First?';
+    childScript = (toolResults, messages) => {
       if (toolResults > 0) {
         return { text: 'Done.', toolCalls: [] };
       }
       const id = `tc_ask_${childModelInputs.length}`;
-      const args = { questions: [{ id: 'which', question: 'Which one?' }] };
+      const args = { questions: [{ id: 'which', question: questionOf(messages) }] };
       return { text: '', toolCalls: [{ name: 'ask_user_question', args, id, type: 'tool_call' }] };
     };
     const conversationId = `e2e-subagent-ask-${count}-${Date.now()}`;
@@ -591,7 +640,7 @@ describe('subagent tool approval resume (full wiring)', () => {
           actionId: action.actionId,
           agent_id: 'agent-e2e',
           endpoint: 'agents',
-          answers: { which: `answer ${turn}` },
+          answers: { which: `for ${action.payload.question.question}` },
         });
       expect(response.status).toBe(200);
       await waitFor(() => client.resumes > before);
@@ -600,12 +649,14 @@ describe('subagent tool approval resume (full wiring)', () => {
 
     expect(action).toBeNull();
     expect(new Set(asked).size).toBe(count);
-    const answered = childModelInputs
-      .filter((input) => toolResultCount(input) === 1)
-      .map((input) => String(input.find((message) => message.type === 'tool').content));
-    expect(answered.map((content) => /answer \d/.exec(content)[0]).sort()).toEqual(
-      ['answer 1', 'answer 2'].slice(0, count),
-    );
+    const answered = childModelInputs.filter((input) => toolResultCount(input) === 1);
+    expect(answered).toHaveLength(count);
+    /** The child that asked a question is the one that got its answer. */
+    for (const input of answered) {
+      expect(String(input.find((message) => message.type === 'tool').content)).toContain(
+        `for ${questionOf(input)}`,
+      );
+    }
     /** Each child was started once and continued, never restarted from its task. */
     expect(childModelInputs.map(toolResultCount).sort()).toEqual([
       ...Array(count).fill(0),

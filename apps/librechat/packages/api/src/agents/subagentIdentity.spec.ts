@@ -57,6 +57,20 @@ describe('who asked', () => {
     expect(askingSubagentName(aggregators, 'toolu_child_ask', agents)).toBe('Homes');
   });
 
+  it('is the one still waiting, when a provider used the same call id before', () => {
+    const reused = new Map([
+      ...aggregators,
+      [
+        'toolu_earlier',
+        {
+          contentParts: [{ tool_call: { id: 'toolu_child_ask', output: 'answered' } }],
+          subagentIdentity: { subagentKind: 'agent' as const, subagentAgentId: 'agent_other' },
+        },
+      ],
+    ]);
+    expect(askingSubagentName(reused, 'toolu_child_ask', agents)).toBe('Homes');
+  });
+
   it('is nobody when the call is the parent’s own', () => {
     expect(askingSubagentName(aggregators, 'toolu_own', agents)).toBeUndefined();
   });

@@ -136,7 +136,15 @@ describe('what a voice may show', () => {
   it('tells the model to put the choice in words where nothing can pause, instead of failing', async () => {
     const tool = createPresentTool(held);
     const waiting = surface([row('go'), ...button('go', 'answer')]);
-    await expect(tool.invoke(waiting)).resolves.toContain('cannot stop to ask');
+    const background = { configurable: { run_id: 'run-1:subagent-task:t1' } };
+    await expect(tool.invoke(waiting, background)).resolves.toContain('cannot stop to ask');
+  });
+
+  it('tells a subagent where a surface that only shows went', async () => {
+    const child = { configurable: { executionContext: { depth: 1 } } };
+    await expect(
+      createPresentTool(held).invoke(surface([text('root', 'Done')]), child),
+    ).resolves.toContain('not in the person');
   });
 
   it('goes back to the model once, then is shown as its text', async () => {
