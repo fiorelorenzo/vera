@@ -318,8 +318,6 @@ voices:
       - create_note_mcp_double
       - purge_notes_mcp_double
     ceiling: 20000
-    # This voice may show a surface in the chat (`present`), which the `present-*` scenarios drive.
-    asks: true
     subagents:
       childVoices:
         - helper
@@ -478,7 +476,6 @@ voices:
       - correct_memory_mcp_memories
       - create_note_mcp_double
     ceiling: 20000
-    asks: true
 
   # A voice a company uses to find its documents: Drive's search and read are eager, as `docs/decisions.md` has it.
   - id: archive
