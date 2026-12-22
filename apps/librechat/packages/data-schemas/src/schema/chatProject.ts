@@ -39,6 +39,10 @@ const chatProjectSchema: Schema<IChatProjectDocument> = new Schema<IChatProjectD
       required: true,
       index: true,
     },
+    /** TENANT-ONLY: the project this one sits under (`methods/chatProjectParent.ts`). */
+    parentProjectId: {
+      type: String,
+    },
     conversationCount: {
       type: Number,
       default: 0,

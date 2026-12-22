@@ -212,7 +212,7 @@ VERA_BACKUP_PASSPHRASE=... ./deploy/install/install.sh backup --out /mnt/offsite
 | the tenant | its directory and its git history (the Settings area's history and undo), and the Settings state: the audit trail, the jobs, the record of browser profiles |
 | browser profiles | every profile volume of the tenant's browsers, made ones included, cookies and logins with them, copied as they are |
 | the workspace | every person's files, trash included (only with `features.workspace`) |
-| the rest | saved artifacts, the skills working copy, push subscriptions, the agent id map, the escalation gate store and the services' working state (watches, pages, scheduled-chat notices) |
+| the rest | saved artifacts, the skills working copy, push subscriptions, the agent id map, the escalation gate store the services' working state (watches, pages, scheduled-chat notices) and every project's pages |
 
 With `storage.files.kind: s3` the uploads and pictures are in the installation's bucket and **not in the copy** (the `images` and `uploads` folders it carries are then nearly empty): protect the bucket with its own versioning or replication ([servers/file-storage.md](servers/file-storage.md)). It does not hold the images (the product's: `install.sh` gets them), the search index (the head rebuilds it), caches, a made profile's Chrome cache, or the update history. Nor does it hold what the coding work of earlier releases left on disk (the run records and worktrees in `home/.local/state/agent-pickup`, the clones in `home/projects`, the sealed GitHub App records in `settings/github`): a copy made before this was dropped carries the first and the last, and a restore of it reads past them. `install.sh coding-data` lists what is left, writes the run records to an archive and removes all three after you confirm. The proxy's certificates are carried, so a restored `acme` ingress does not ask the certificate authority again. [architecture.md](architecture.md#what-a-backup-carries) lists what is lost for good without each part.
 
@@ -385,6 +385,7 @@ One Compose service per service of the product, behind a Compose profile of the 
 | `browser-broker`, `docker-guard`, `browser-live` | starts a Chrome container per voice and the only Docker it may call; the live reader behind the head's browser panel |
 | `websearch` | page reading, and a search for a voice whose model cannot search the web itself |
 | `skills`, `watch`, `pages`, `routine-notify`, `artifacts` | the learning loop, URL and price watches, saved documents, notices of scheduled chats, the artifacts service |
+| `projects` | the pages of each project (`features.projects`, `docs/servers/projects.md`) |
 | `workspace`, `docker-guard-sandbox` | every person's files and the code a voice runs on them, and the only Docker that service may call: one container of the sandbox image per run (`docs/servers/workspace.md`) |
 | `sandbox-egress` | the way out of a run: one proxy per person on a Unix socket, public addresses only, which adds the keys a person's sandbox holds to the requests to their hosts; it listens on no port (`docs/servers/workspace.md`, "Network") |
 | `settings`, `docker-guard-settings`, `secrets-broker` | the Settings area's apply path and the only Docker it may call; the one reader of a machine key's value |
