@@ -23,7 +23,7 @@ const {
   accountPrefixes,
   countTokens,
 } = require('@librechat/api');
-const { resolveRef } = require('~/server/services/tenantModel');
+const { effortModels, resolveRef } = require('~/server/services/tenantModel');
 const { getAppConfig } = require('~/server/services/Config/app');
 const db = require('~/models');
 
@@ -76,10 +76,10 @@ function usageOf(response) {
 
 /**
  * One completion for `user`.
- * @param {{ system: string, user: string, model: string, context?: string, signal?: AbortSignal, maxOutputTokens?: number,
+ * @param {{ system: string, user: string, model: string, context?: string, signal?: AbortSignal, quick?: boolean, maxOutputTokens?: number,
  *   ledger?: { conversationId?: string, messageId?: string, agentId?: string, projectId?: string } }} request `model` is a reference,
  * `<provider id>/<model id>`; `context` names the ledger row (`quick-prompts` by default) and the service in a refusal; `signal`
- * stops the call early (the approval card composer's budget), on top of the 60 second ceiling; `maxOutputTokens` raises the
+ * stops the call early (the approval card composer's budget), on top of the 60 second ceiling; `quick` has it think as little as it can; `maxOutputTokens` raises the
  * ceiling of a long answer; `ledger` files the row under a turn
  * @param {{ _id?: unknown, id?: string, email?: string, role?: string }} person
  * @param {Function} [routes] the accounts a person may spend (the Settings service's route), injectable for a spec
@@ -118,7 +118,11 @@ async function completeForPerson(request, person, routes = accountPrefixes) {
   const options = await providerConfig.getOptions({
     req,
     endpoint: target.endpoint,
-    model_parameters: { model: target.modelId },
+    /* `quick`: the least thinking this model offers, for a call a person waits for. Nothing for a model with no such setting. */
+    model_parameters: {
+      model: target.modelId,
+      ...(request.quick === true ? effortModels()[request.model]?.quick : {}),
+    },
     db: { getUserKey: db.getUserKey, getUserKeyValues: db.getUserKeyValues },
   });
   const provider = options.provider ?? providerConfig.overrideProvider;

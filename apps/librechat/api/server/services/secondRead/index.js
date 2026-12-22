@@ -98,6 +98,7 @@ async function secondReadFor({
           ...request,
           model,
           context: 'second-read',
+          quick: true,
           signal,
           ledger: { conversationId, messageId, agentId: voice?.id, projectId },
         },
@@ -107,7 +108,9 @@ async function secondReadFor({
       return answer.text;
     },
   });
-  logger.info(`[secondRead] ${calls.length} call(s) before a card in ${Date.now() - started} ms`);
+  logger.info(
+    `[secondRead] ${calls.length} call(s) before a card in ${Date.now() - started} ms, ${Object.keys(read).length} with a line`,
+  );
   return Object.keys(read).length > 0 ? read : undefined;
 }
 
