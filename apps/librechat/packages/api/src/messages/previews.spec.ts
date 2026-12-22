@@ -984,12 +984,23 @@ describe('what a chat draws survives a reload', () => {
     expect(stored(name, { args }).args).toBe(args);
   });
 
+  it('keeps a calendar result whole: its card reads lines of text', () => {
+    expect(stored('get_events_mcp_gws-acme', { output }).output).toBe(output);
+  });
+
   it.each([
-    'list_issues_mcp_linear-acme',
-    'get_events_mcp_gws-acme',
-    'stripe_api_search_mcp_stripe-acme',
-  ])('keeps the result of %s whole', (name) => {
-    expect(stored(name, { output }).output).toBe(output);
+    ['list_issues_mcp_linear-acme', 'issues', 'title'],
+    ['stripe_api_search_mcp_stripe-acme', 'data', 'description'],
+  ])('keeps of %s every item and what its card reads, and cuts the rest', (name, list, read) => {
+    const items = Array.from({ length: 30 }, (_, i) => ({
+      [read]: `item ${i} ${'r'.repeat(200)}`,
+      body: 'b'.repeat(900),
+    }));
+    const preview = stored(name, { output: JSON.stringify({ [list]: items }) });
+    const sent = JSON.parse(preview.output ?? '')[list] as Array<Record<string, string>>;
+    expect(sent.map((item) => item[read])).toEqual(items.map((item) => item[read]));
+    expect(sent.every((item) => item.body.length < 10)).toBe(true);
+    expect(preview.outputTruncated).toBe(true);
   });
 
   it('keeps of a browser page what its card reads, and drops the page', () => {
