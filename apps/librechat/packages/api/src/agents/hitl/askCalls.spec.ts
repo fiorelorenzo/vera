@@ -211,6 +211,9 @@ describe('askCalls: a tool that runs free except for some calls', () => {
       expect((await decide(batch([get('a')], remove))).decision).toBe('ask');
       expect((await decide(batch([get('a')], { more: [remove] }))).decision).toBe('ask');
       expect((await decide({ ...get('a'), requests: [remove] })).decision).toBe('ask');
+      expect((await decide(batch([get('a')], { request: remove }))).decision).toBe('ask');
+      const odd = { more: [{ Method: 'DELETE' }] };
+      expect((await decide(batch([get('a')], odd))).decision).toBe('ask');
     });
 
     test.each([

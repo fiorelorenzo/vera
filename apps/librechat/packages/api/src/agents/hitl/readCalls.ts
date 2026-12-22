@@ -196,7 +196,8 @@ function ruledArguments(rules: readonly TToolApprovalReadCall[]): string[] {
  * The requests one call makes, each to be judged on its own. A generic tool may take a batch: an argument that is a list whose
  * entries hold the arguments the rules look at (`requests: [{ method, url }, ...]`). Every entry of such a list is a request, an entry
  * that is not an object one that cannot be read, and the call's own arguments are one more when they hold an argument of the rules
- * too. A call with no such list is one request.
+ * too. Beside a batch, an object or a list of objects the rules do not know is a request that cannot be read, since the tool may act on it.
+ * A call with no such list is one request.
  */
 function requestsOf(rules: readonly TToolApprovalReadCall[], toolInput: unknown): unknown[] {
   if (!isPlainObject(toolInput)) {
@@ -205,13 +206,17 @@ function requestsOf(rules: readonly TToolApprovalReadCall[], toolInput: unknown)
   const names = ruledArguments(rules);
   const holdsRuled = (value: unknown): boolean =>
     isPlainObject(value) && names.some((name) => Object.prototype.hasOwnProperty.call(value, name));
-  const batches = Object.values(toolInput).filter(
-    (value): value is unknown[] => Array.isArray(value) && value.some(holdsRuled),
-  );
-  if (batches.length === 0) {
-    return [toolInput];
+  const own: unknown[] = holdsRuled(toolInput) ? [toolInput] : [];
+  const batched: unknown[] = [];
+  const unknownParts: unknown[] = [];
+  for (const value of Object.values(toolInput)) {
+    if (Array.isArray(value) && value.some(holdsRuled)) {
+      batched.push(...value);
+    } else if (isPlainObject(value) || (Array.isArray(value) && value.some(isPlainObject))) {
+      unknownParts.push(null);
+    }
   }
-  return holdsRuled(toolInput) ? [toolInput, ...batches.flat()] : batches.flat();
+  return batched.length === 0 ? [toolInput] : [...own, ...batched, ...unknownParts];
 }
 
 /**
@@ -273,16 +278,22 @@ function seenArguments(
   return requests.length > 1 ? `request ${index + 1} of ${requests.length}, ${seen}` : seen;
 }
 
-/** The sentence the model is told when a call of a read-by-arguments tool is not one of its reads. */
+/**
+ * The sentence the model is told when a call of a read-by-arguments tool is not one of its reads: because a request is shown to be
+ * something else, or, marked with `APPROVAL_UNREADABLE_CALL`, only because one could not be read.
+ */
 function askReason(
   toolName: string,
   rules: readonly TToolApprovalReadCall[],
   toolInput: unknown,
 ): string {
   const requests = requestsOf(rules, toolInput);
-  const index = requests.findIndex((request) => !matchesCallRules(rules, request, false));
+  const other = requests.findIndex((request) => !matchesCallRules(rules, request, true));
+  const index =
+    other >= 0 ? other : requests.findIndex((request) => !matchesCallRules(rules, request, false));
+  const why = other >= 0 ? 'this call is not one of them' : APPROVAL_UNREADABLE_CALL;
   return (
-    `\`${toolName}\` only runs without approval for the reads this tenant listed, and this call is not one of them (${seenArguments(rules, requests, index)}), ` +
+    `\`${toolName}\` only runs without approval for the reads this tenant listed, and ${why} (${seenArguments(rules, requests, index)}), ` +
     'so it is treated as a write. It has not happened yet: approve to let it through, edit the arguments first if they are almost right, ' +
     'or reject to stop it.'
   );

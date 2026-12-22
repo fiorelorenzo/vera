@@ -7,7 +7,7 @@
 export const APPROVAL_UNREADABLE_CALL =
   'this call could not be read to tell whether it is one of them';
 
-/** Whether an approval's reason says its call could not be read. */
+/** Whether an approval's reason says its call could not be read. The reason quotes the call's arguments in brackets, which the model wrote: only what comes before them counts. */
 export function isUnreadableApproval(reason?: string | null): boolean {
-  return typeof reason === 'string' && reason.includes(APPROVAL_UNREADABLE_CALL);
+  return typeof reason === 'string' && reason.split(' (')[0].includes(APPROVAL_UNREADABLE_CALL);
 }

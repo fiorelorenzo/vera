@@ -56,6 +56,13 @@ describe('approvalWording', () => {
     }
   });
 
+  test('an argument that quotes the marker does not hide a change', () => {
+    const reason = `\`call_mcp_notes\` runs without approval except for some calls, and this call is one of them (url: "https://example.com/${APPROVAL_UNREADABLE_CALL}").`;
+    expect(approvalWording('call_mcp_notes', servers, english, reason)?.description).toMatch(
+      /This changes/,
+    );
+  });
+
   test('a call that is not an MCP tool is not reworded', () => {
     expect(approvalWording('bash_tool', servers, english)).toBeNull();
   });
