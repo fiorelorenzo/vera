@@ -184,6 +184,11 @@ adding reads costs no card. "Looked at" is a button, not a timeout.
 
 **Which machines get a connector is set in the connector's editor (LOR-1539).** A fold, Connected machines, with three radios (all machines, none, these ones) and, under the third, the checklist the accounts panel uses. Against a column of the connector list: it is set once and read rarely, and the list already says who uses each connector. A connector the file names a scope for reaches those machines even when no voice mounts it; the web search's default is none.
 
+**A connector added from the catalog follows its entry's read tools (LOR-1740, 2026-12-22).** Linear renamed its tools, so a connector added
+with `get_*` and `list_*` would ask before every read and fail its own check. One whose classification is still exactly what the entry wrote
+that day reads as the entry does now, without the file being rewritten; one changed by hand is left alone. Reason: the person chose the entry,
+not the list.
+
 ## Installing, updating and hosting
 
 **Every server kind the tenant file allows runs from the install itself on a Docker-only box.** A server entry says so: `hosted: { kind: google-workspace | openwa | telegram }` turns the container's compose profile on; a stdio server runs from the head's image, never from a package put into the data volume or a checkout mounted in. `veractl doctor` fails a `deploy.profile: compose` tenant, naming the server, when one names a loopback port nothing of the project serves, an address of the box's network, a path outside the image or anything under `/app/data`. Why: a box that is only Docker has no host unit files and no package dropped into a volume, and a server naming one fails at its first call, in a chat. The rule is on the compose profile alone.

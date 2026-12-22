@@ -379,6 +379,10 @@ describe('POST /api/tenant/connectors/:server/check', () => {
       mode: 'default',
       allow: ['ListProjects_mcp_linear', 'list_projects_mcp_linear'],
     };
+    mockCallTool.mockImplementation(async ({ resultObserver }) => {
+      resultObserver(rawResult('[]'));
+      return ['[]', undefined];
+    });
     const made = await post({
       tool: 'ListProjects',
       arguments: { view: { type: 'All' } },
