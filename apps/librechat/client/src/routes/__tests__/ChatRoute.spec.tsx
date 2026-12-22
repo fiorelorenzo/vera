@@ -15,8 +15,13 @@ const mockConfig = {};
 const mockRefetchStartup = jest.fn();
 const mockRefetchEndpoints = jest.fn();
 let mockDefaultSpec: { name: string; preset: object } | undefined;
-let mockStartupQuery = {
-  data: mockConfig as object | undefined,
+let mockStartupQuery: {
+  data: object | undefined;
+  dataUpdatedAt?: number;
+  isError: boolean;
+  refetch: jest.Mock;
+} = {
+  data: mockConfig,
   dataUpdatedAt: 1,
   isError: false,
   refetch: mockRefetchStartup,
