@@ -6,7 +6,7 @@ import axios from 'axios';
 import type { AxiosRequestConfig } from 'axios';
 import { applySSRFSafeAgentIfDirect } from '../auth';
 
-export const SURFACE_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+export const SURFACE_IMAGE_MAX_BYTES: number = 5 * 1024 * 1024;
 const TIMEOUT_MS = 10_000;
 const MAX_REDIRECTS = 3;
 

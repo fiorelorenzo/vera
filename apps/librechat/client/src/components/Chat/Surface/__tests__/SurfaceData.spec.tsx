@@ -1,10 +1,22 @@
 import React from 'react';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { dataService } from 'librechat-data-provider';
 import { ChatContext } from '~/Providers/ChatContext';
 import SurfaceView from '../SurfaceView';
 
+const mockResolve = jest.fn();
+const mockImage = jest.fn();
+jest.mock('librechat-data-provider', () => {
+  const actual = jest.requireActual('librechat-data-provider');
+  return {
+    ...actual,
+    dataService: {
+      ...actual.dataService,
+      resolveSurfaceRefs: (...args: unknown[]) => mockResolve(...args),
+      getSurfaceImage: (...args: unknown[]) => mockImage(...args),
+    },
+  };
+});
 jest.mock('react-router-dom', () => ({
   ...jest.requireActual('react-router-dom'),
   useNavigate: () => jest.fn(),
@@ -58,33 +70,33 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
-  jest.restoreAllMocks();
+  jest.clearAllMocks();
 });
 
 it('shows the values the head resolved, with the picture fetched through it', async () => {
-  const resolve = jest.spyOn(dataService, 'resolveSurfaceRefs').mockResolvedValue({
+  mockResolve.mockResolvedValue({
     values: { '/listing': { name: 'Terrace flat', photo: 'https://example.com/a.png' } },
   });
-  const image = jest.spyOn(dataService, 'getSurfaceImage').mockResolvedValue(new Blob(['x']));
+  mockImage.mockResolvedValue(new Blob(['x']));
   inConversation();
   expect(await screen.findByText('Terrace flat')).toBeInTheDocument();
   await waitFor(() =>
     expect(screen.getByRole('img', { name: 'The front' })).toHaveAttribute('src', 'blob:picture'),
   );
-  expect(resolve).toHaveBeenCalledWith({
+  expect(mockResolve).toHaveBeenCalledWith({
     conversationId: 'convo-1',
     refs: [{ target: '/listing', kind: 'call', id: 'toolu_1' }],
   });
-  expect(image).toHaveBeenCalledWith('convo-1', 'https://example.com/a.png');
+  expect(mockImage).toHaveBeenCalledWith('convo-1', 'https://example.com/a.png');
 });
 
 it('draws nothing where the head gives no value or no picture', async () => {
-  jest.spyOn(dataService, 'resolveSurfaceRefs').mockResolvedValue({
+  mockResolve.mockResolvedValue({
     values: { '/listing': { photo: 'https://example.com/page.html' } },
   });
-  const image = jest.spyOn(dataService, 'getSurfaceImage').mockRejectedValue(new Error('404'));
+  mockImage.mockRejectedValue(new Error('404'));
   const { container } = inConversation();
-  await waitFor(() => expect(image).toHaveBeenCalled());
+  await waitFor(() => expect(mockImage).toHaveBeenCalled());
   await waitFor(() => expect(container.querySelector('img, [role="img"], [aria-busy]')).toBeNull());
   expect(screen.queryByText('Terrace flat')).not.toBeInTheDocument();
 });
