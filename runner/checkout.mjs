@@ -10,8 +10,8 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 
 /** git with no configuration of the machine or of anybody, no hook and no prompt. */
-export async function hostGit(args, { cwd } = {}) {
-  const env = { PATH: process.env.PATH, HOME: "/nonexistent", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0" };
+export async function hostGit(args, { cwd, env: given = {} } = {}) {
+  const env = { PATH: process.env.PATH, HOME: "/nonexistent", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0", ...given };
   const { stdout } = await promisify(execFile)("git", ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", ...args], { cwd, env, maxBuffer: 16 * 1024 * 1024 });
   return stdout.trim();
 }
