@@ -77,13 +77,13 @@ const TENANT = { access: { owner: "ada@example.com", ownerUserId: "uAda", member
 const record = (id, userId, extra = {}) => ({ id, userId, name: id.slice(0, 4), description: "", instructions: "", parentId: null, voice: null, ...extra });
 const RECORDS = [record(PROJECT, "uAda", { voice: "acme" }), record("b".repeat(24), "uAda", { voice: "globex" }), record("c".repeat(24), "uGrace")];
 
-async function service(t, records = RECORDS) {
+async function service(t, records = RECORDS, extra = {}) {
   const dir = tempDir(t);
   writeFileSync(join(dir, "identity.key"), `${KEY}\n`);
   process.env[IDENTITY_KEY_FILE_ENV] = join(dir, "identity.key");
   const access = serviceAccess({ aud: "projects", tenant: TENANT, tenantId: "t" });
   const store = createStore({ root: join(dir, "repos") });
-  const projects = createProjects({ store, records: { list: async (userId) => records.filter((r) => r.userId === userId) }, tenant: () => TENANT });
+  const projects = createProjects({ store, records: { list: async (userId) => records.filter((r) => r.userId === userId) }, tenant: () => TENANT, ...extra });
   const tools = createTools({ projects, authorize: access.authorize });
   const server = serveMcp({ port: 0, token: TOKEN, serverName: "projects", tools: tools.definitions, call: tools.call, http: createHttp({ projects, authorize: access.authorize, fileBytes: 1024 }) });
   await once(server, "listening");
@@ -139,4 +139,26 @@ test("the tool lists the person's projects, and a client voice only those bound 
   assert.deepEqual(await ids(identity("uAda", "ada@example.com", { voice: "chat" })), [PROJECT, "b".repeat(24)]);
   assert.deepEqual(await ids(identity("uAda", "ada@example.com", { voice: "acme" })), [PROJECT]);
   assert.equal((await tool({}, "list_projects")).isError, true);
+});
+
+test("a new project starts from the person's frame, else the installation's, and a sub-project reads its parent's brief", async (t) => {
+  const parent = "d".repeat(24);
+  const child = "e".repeat(24);
+  const records = [record(parent, "uAda"), record(child, "uAda", { parentId: parent, voice: "acme" }), record("c".repeat(24), "uGrace")];
+  const { rest, ADA, GRACE } = await service(t, records, { frame: () => ({ "brief.md": "# Brief\n", "status.md": "## Now\n" }) });
+  const paths = async (who, id) => (await rest(who, "GET", `/v1/projects/${id}/pages`)).body.pages.map((p) => p.path);
+
+  assert.deepEqual(await paths(ADA, parent), ["brief.md", "status.md"]);
+
+  // Grace changes her frame: her new projects start from it, Ada's do not.
+  const mine = await rest(GRACE, "PUT", "/v1/projects/frame/page", { path: "journal.md", content: "# Journal\n" });
+  assert.equal(mine.status, 200);
+  assert.deepEqual(await paths(GRACE, "c".repeat(24)), ["brief.md", "journal.md", "status.md"]);
+
+  const base = (await rest(ADA, "GET", `/v1/projects/${parent}/page?path=brief.md`)).body.version;
+  await rest(ADA, "PUT", `/v1/projects/${parent}/page`, { path: "brief.md", content: "# The client\n", base });
+  await paths(ADA, child);
+  const brief = (await rest(ADA, "GET", `/v1/projects/${child}/brief`)).body;
+  assert.equal(brief.brief, "# Brief\n");
+  assert.deepEqual([brief.parent.id, brief.parent.brief], [parent, "# The client\n"]);
 });

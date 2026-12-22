@@ -2,6 +2,8 @@
 // the signed identity of each request; a write here is the person's.
 //
 //   GET    /v1/projects
+//   GET    /v1/projects/<id>/brief          its brief and the one of the project it sits under
+//                                           `<id>` = `frame` is the person's own frame for new projects
 //   GET    /v1/projects/<id>/pages
 //   GET    /v1/projects/<id>/page?path=       the page as text (`text: null` for a document that is not text)
 //   PUT    /v1/projects/<id>/page             { path, content, base }
@@ -14,7 +16,7 @@ import { textOf } from "./projects.mjs";
 import { ProjectError } from "./store.mjs";
 
 const STATUS = { not_found: 404, conflict: 409, invalid: 400, too_large: 413 };
-const PROJECT = /^\/v1\/projects\/([A-Za-z0-9_-]{1,80})\/(pages|page|file|history|undo)$/;
+const PROJECT = /^\/v1\/projects\/([A-Za-z0-9_-]{1,80})\/(pages|page|file|history|undo|brief)$/;
 /** A JSON body carries one page of at most 1 MiB, escaped. */
 const MAX_JSON_BYTES = 4 * 1024 * 1024;
 
@@ -75,6 +77,8 @@ export function createHttp({ projects, authorize, fileBytes, log = () => {} }) {
         const { project, pages } = await projects.pages(caller, id);
         return send(res, 200, { project: listed(project), pages });
       }
+      case "GET brief":
+        return send(res, 200, await projects.brief(caller, id));
       case "GET page": {
         const { content, ...page } = await projects.read(caller, id, path);
         return send(res, 200, { ...page, text: textOf(content) });

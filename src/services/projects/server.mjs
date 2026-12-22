@@ -11,6 +11,7 @@ import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { loadTenant } from "../../tenant/tenant.mjs";
+import { installationFrame } from "./frame.mjs";
 import { serverTokenFile, tenantDir } from "../../tenant/tenant-dir.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
 import { serveMcp } from "../skills/mcp-http.mjs";
@@ -49,7 +50,8 @@ mkdirSync(join(stateDir, "repos"), { recursive: true, mode: 0o700 });
 const access = serviceAccess({ aud: "projects", tenant });
 const records = createRecords();
 const store = createStore({ root: join(stateDir, "repos") });
-const projects = createProjects({ store, records, tenant });
+const frame = () => installationFrame({ dir: join(tenantDir(), "projects", "frame"), language: tenant()?.locale?.default });
+const projects = createProjects({ store, records, tenant, frame });
 const tools = createTools({ projects, authorize: access.authorize });
 
 const server = serveMcp({
