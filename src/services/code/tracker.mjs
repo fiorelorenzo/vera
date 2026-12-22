@@ -1,4 +1,4 @@
-// What the code service needs of a tracker, whichever it is (`linear.mjs` is the one there is):
+// What the code service needs of a tracker, whichever it is (`linear.mjs`, `github-issues.mjs`):
 //
 //   readCard(id)        -> { title, delegated, closed, canceled, priority, createdAt }: the card as it is now.
 //   describeCard(id)    -> what a run reads of its card: title, description, state and comments.
@@ -10,6 +10,7 @@
 //   exists(entry)       -> whether the object a `comment` or `activity` entry creates is already there.
 //   check()             resolves when the token still works.
 //   unarchived()        -> { total, closed: [{ id, closedAt }] }: the cards the plan counts, and which of them are finished.
+//   closesOnMerge       true where a merged pull request finishes no card by itself, so the delivery writes `state` when it merged.
 //
 // Each throws a `TrackerError` whose `kind` says what the outbox does about it.
 

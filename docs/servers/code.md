@@ -80,7 +80,7 @@ The first prints the authorization page (`actor=app`; scopes `read,write,app:ass
 
 ## Delegation
 
-Linear's webhook is the one path of this service that the installation's proxy or tunnel passes on: `POST /hooks/linear`, of at most 1 MB. A remotely managed tunnel (`deploy.ingress.tunnelTokenRef`) has its routes in Cloudflare: add the path there, to `http://127.0.0.1:<code.port>`.
+A tracker's webhook is the one path of this service that the installation's proxy or tunnel passes on (one per kind of tracker installed, GitHub's below). Linear's: `POST /hooks/linear`, of at most 1 MB. A remotely managed tunnel (`deploy.ingress.tunnelTokenRef`) has its routes in Cloudflare: add the path there, to `http://127.0.0.1:<code.port>`.
 
 The proxy and a locally managed tunnel are started again by `veractl up` when their routes change. A delivery is refused unless an installation's signing secret signed it and it was sent in the last 60 seconds. One already seen (by its `Linear-Delivery`, which a retry keeps, or by the very bytes that were signed, since that id is not signed; kept seven days) is answered and dropped. What it asks is written down, answered with 200, and only then done, so a restart loses nothing; what fails because Linear did not answer is tried again, in order for its card.
 
@@ -95,6 +95,44 @@ The proxy and a locally managed tunnel are started again by `veractl up` when th
 | A reply in the session | a note that replies are not read here yet: a question is answered in Vera |
 
 What the service says is a `thought`, which leaves the session at work, only where the card is in hand; everywhere else it is a `response`, which closes it. It is written ahead of whatever else waits for the tracker.
+
+## Issues of GitHub
+
+A repository tracked in its own issues is an installation with `tracker: github`, through a GitHub App of the owner's:
+
+```yaml
+code:
+  installations:
+    - id: issues
+      tracker: github
+      app:
+        appId: 123456                         # the App's id, not a credential
+        privateKey: GITHUB_ISSUES_APP_KEY
+        webhookSecret: GITHUB_ISSUES_WEBHOOK_SECRET
+      delegators:                             # required: GitHub says a login, not who it is in Vera
+        - { login: octocat, person: owner@example.com }
+  projects:
+    - id: app
+      installation: issues                    # no `team`: a repository has one project
+      repos: [{ repo: example/app, branch: main }]
+      credential: GITHUB_TOKEN_APP
+```
+
+The App has the repository permission Issues (read and write), subscribes to the `Issues` event, and sends its webhook to `https://<domain>/hooks/github`, the second path the proxy or tunnel passes on. It is installed on the repositories the projects name.
+
+| What happens | What the service does |
+| --- | --- |
+| A listed person adds the label `vera` | the issue is queued, and one comment of the App says where it stands; each thing the run says rewrites it |
+| Somebody else adds it | the comment refuses; nothing is queued |
+| The label is taken off, the issue closed or transferred | the run is cancelled |
+| Somebody who is not listed edits the title or body | the run is stopped and the comment says so; a listed person's edit is what the next run reads |
+| The pull request is merged by the delivery | the issue is closed |
+
+A run reads the title and body as the delegation had them, and only the comments of listed people and of the repository's owner, members and collaborators: on a public repository anybody can write the rest. On a public repository a finding is asked before anything of it is published, unless the project sets `findings.<kind>: auto`. In Linear, the comments of guests and of people a sync brought in do not reach a run either.
+
+An issue is named `app#12`, its branch `vera/app-12`. A run's findings become issues with the repository's labels (`bug`, or `enhancement` for a feature or an improvement), linked to the source by a comment, never with the label that delegates. What the App wrote is recognised only in comments and issues the App itself posted.
+
+Questions are answered in Vera, not in the issue: a comment is not read yet.
 
 ## State
 

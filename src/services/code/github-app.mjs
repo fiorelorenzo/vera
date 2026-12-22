@@ -52,6 +52,13 @@ export function createGitHubApp({ appId, privateKey, fetch: send = fetch, url = 
     /** What a run pushes its branch and opens its pull request with: no actions, no workflows. */
     pushToken: (repo) => token(repo, { contents: "write", pull_requests: "write" }),
     readToken: (repo) => token(repo, { contents: "read" }),
+    /** What the service reads and writes a repository's issues with (`github-issues.mjs`). */
+    issueToken: (repo) => token(repo, { issues: "write", metadata: "read" }),
+    /** The App's own id and slug: its posts are told apart by them. */
+    async itself() {
+      const { id, slug } = await call("GET", "/app", appToken());
+      return { id, slug };
+    },
 
     /**
      * Whether a ruleset keeps the App from writing `branch`: one that restricts updates. A required approval does not: the App can give one to a

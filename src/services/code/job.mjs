@@ -82,7 +82,8 @@ export function createJobs({ board, projects, agent = {}, images = {}, tracker, 
       if (open) return typeof open === "string" ? { ok: false, reason: open } : { ok: false, ...open };
       const [first] = project.repos;
       const repo = { name: first.repo, url: `https://${HOST}/${first.repo}.git`, base: first.branch };
-      const told = await tracker(card.installation).describeCard(card.id);
+      // Where anybody can edit a card, the words are the delegation's (`github-intake.mjs`).
+      const told = { ...(await tracker(card.installation).describeCard(card.id)), ...card.words };
       return {
         ok: true,
         job: {

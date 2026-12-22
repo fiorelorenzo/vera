@@ -138,23 +138,30 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
      *
      * @param {{ installation: string, project?: string, delivery: string, sessionId?: string, person?: string, card: { id: string, identifier?: string, priority: number, createdAt: string, team?: string } }} event
      */
-    enqueue({ installation, project, delivery, sessionId, person, card: { id, identifier, title, priority, createdAt, team } }) {
+    enqueue({ installation, project, delivery, sessionId, person, card: { id, identifier, title, words, priority, createdAt, team } }) {
       const key = `${installation}:${id}`;
       return store.update((state) => {
         const known = state.cards[key];
         if (known?.deliveries.includes(delivery)) return { key, queued: false };
         if (known && known.state !== "done") {
           known.deliveries.push(delivery);
+          if (words) known.words = words;
           // A card being delivered has no run to hand the new session to: the delegation waits for the delivery to end.
           if (known.state === "delivering") known.again = { run: delivery, sessionId: sessionId ?? known.sessionId, person: person ?? known.person };
           else known.sessionId = sessionId ?? known.sessionId;
           return { key, queued: false };
         }
         // One branch per card, the same for every run of it.
-        const branch = `vera/${(identifier ?? id).toLowerCase()}`;
-        state.cards[key] = { installation, project, person, id, identifier, title, branch, team, priority, createdAt, sessionId, state: "queued", epoch: known?.epoch ?? 0, run: delivery, deliveries: [...(known?.deliveries ?? []), delivery] };
+        // An issue of GitHub is `repo#12`, and a `#` in a branch is trouble in every address.
+        const branch = `vera/${(identifier ?? id).toLowerCase().replace(/[^a-z0-9._-]+/g, "-")}`;
+        state.cards[key] = { installation, project, person, id, identifier, title: words?.title ?? title, words, branch, team, priority, createdAt, sessionId, state: "queued", epoch: known?.epoch ?? 0, run: delivery, deliveries: [...(known?.deliveries ?? []), delivery] };
         return { key, queued: true };
       });
+    },
+
+    /** Who may delegate the card changed its title or body: the next run reads them so. */
+    reword(key, words) {
+      store.update((state) => Object.assign(state.cards[key], { words, title: words.title }));
     },
 
     /**
@@ -214,7 +221,7 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
           const resume = card.holder === runner;
           if (!resume) card.session = randomUUID();
           card.holder = runner;
-          card.title = fresh.title ?? card.title;
+          card.title = card.words?.title ?? fresh.title ?? card.title;
           delete card.pinned;
           card.state = "claimed";
           card.epoch += 1;

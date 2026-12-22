@@ -32,7 +32,7 @@ export function renderTunnelConfig(tenant) {
   const webhook = codeWebhook(tenant);
   for (const hostname of tunnelHostnames(tenant)) {
     // The first rule that matches wins: the one path, then everything else of the hostname.
-    if (webhook) lines.push(`  - hostname: ${hostname}`, `    path: ^${webhook.path}$`, `    service: http://127.0.0.1:${webhook.port}`);
+    for (const path of webhook?.paths ?? []) lines.push(`  - hostname: ${hostname}`, `    path: ^${path}$`, `    service: http://127.0.0.1:${webhook.port}`);
     lines.push(`  - hostname: ${hostname}`, `    service: ${HEAD}`);
   }
   lines.push("  - service: http_status:404", "");
