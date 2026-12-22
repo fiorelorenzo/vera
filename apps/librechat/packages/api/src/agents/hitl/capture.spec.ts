@@ -104,6 +104,9 @@ it('retains only aliases for tools actually offered conversation-wide approval',
   });
   expect(action.toolApprovalAliases).toEqual([aliases[0]]);
   expect(toClientPendingAction(action)).not.toHaveProperty('toolApprovalAliases');
+  /** The answer's times so far are the server's to keep until the run resumes. */
+  action.timing = { startedAt: 1, calls: [{ sentAt: 2 }], waits: [] };
+  expect(toClientPendingAction(action)).not.toHaveProperty('timing');
 });
 
 it('copies canonical participant identities and removes them from every client projection', () => {

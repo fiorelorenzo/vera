@@ -7,11 +7,14 @@
  * marked as discovered: the agent saw them listed, was never given their schemas, and told its parent it only had its eager tools. A model
  * that calls `skill` and `tool_search` in the same step hits it every time, and a subagent is no exception.
  *
- * The SDK's own marking is out of the host's reach (a child graph's agent context is not handed to a handler), but the registry each agent
- * was built with is: the SDK takes a definition's `defer_loading` from its registry entry on every model step, which is also how a discovered
- * tool is restored across turns (`overrideDeferLoadingForDiscoveredTools`). So when a batch holds a successful `tool_search` AND an
- * injected message, the names the search returned are restored in that agent's own registry before the batch resolves. A batch with
- * no injected message is left to the SDK, whose marking keeps a discovered tool behind the prompt-cache breakpoint of the tool list.
+ * So when a batch holds a successful `tool_search` AND an injected message, the host loads the names the search returned before the batch
+ * resolves. A top-level agent's context is on the run's graph, so they are marked discovered there; a child graph's agent context is not
+ * handed to a handler, but the registry each agent was built with is, and the SDK takes a definition's `defer_loading` from it on every
+ * model step. A batch with no injected message is left to the SDK.
+ *
+ * Wherever a discovered tool can stay deferred it does (LOR-1617): the SDK lists such a tool after the tool list's prompt-cache
+ * breakpoint, so the tools before it are still read from the cache, on the turn it is found and, through `keepDiscoveredTools`, on the
+ * later ones.
  *
  * The same registry loads a tool the model called without ever being shown its schema (LOR-1386). The host runs any tool the agent mounts
  * by name, so a name read in a `tool_search` result, in a skill, or in the history of a child resumed after an approval (the child's
@@ -22,7 +25,7 @@
  *
  * A skill names the tools it runs through (LOR-1413: `run_mcp_workspace`, `write_mcp_workspace`), and a voice that follows it calls them at its
  * first step, before any `tool_search` showed their arguments. So when a batch's `skill` call loads a body, the deferred tools of that agent
- * the body names by their exact key, or by their name alone in a code span when only one of its deferred tools has it, are loaded in the agent's registry the same way, before the batch resolves, for the primary agent and for a
+ * the body names by their exact key, or by their name alone in a code span when only one of its MCP tools has it, are loaded in the agent's registry the same way, before the batch resolves, for the primary agent and for a
  * subagent. Only a tool the agent holds as deferred counts, a whole key delimited by anything but a letter, digit, `_` or `-`; no more than
  * `MAX_SKILL_LOADED_TOOLS` of them per skill, in the order the body names them.
  *
@@ -33,6 +36,7 @@
  */
 import { logger } from '@librechat/data-schemas';
 import { Constants } from '@librechat/agents';
+import type { BaseMessage } from '@librechat/agents/langchain/messages';
 import { Constants as mcpConstants } from 'librechat-data-provider';
 import type {
   ToolExecuteBatchRequest,
@@ -63,7 +67,36 @@ export interface SubagentLoadedTools {
 /** By subagent execution id. */
 export type SubagentTools = Record<string, SubagentLoadedTools>;
 
+/** The part of the SDK's graph that holds what each top-level agent has discovered. */
+export interface DiscoveryGraph {
+  agentContexts?: Map<string, { markToolsAsDiscovered: (toolNames: string[]) => boolean }>;
+  resetValues?: (keepContent?: boolean, checkpointScope?: string) => void;
+}
+
+/**
+ * Keeps the tools earlier turns (or the paused run) discovered bound on the top-level agents. The SDK is told them when the graph
+ * is built and forgets them when the run starts (`resetValues`), so they are marked again after it. A discovered tool stays
+ * deferred: the SDK lists it after the tool list's cache breakpoint, where it was when it was found.
+ */
+export function keepDiscoveredTools(graph: DiscoveryGraph | undefined, names: string[]): void {
+  const reset = graph?.resetValues;
+  if (graph?.agentContexts == null || reset == null || names.length === 0) {
+    return;
+  }
+  graph.resetValues = (keepContent, checkpointScope) => {
+    reset.call(graph, keepContent, checkpointScope);
+    for (const context of graph.agentContexts?.values() ?? []) {
+      context.markToolsAsDiscovered(names);
+    }
+  };
+}
+
 export interface DiscoveryRestore {
+  /**
+   * Hands over the run's graph once it exists: a top-level agent's tools are then marked discovered when they load, which keeps the
+   * cached part of the tool list as it was. A subagent's graph is out of reach, so its registry entry stops being deferred.
+   */
+  attach: (graph: DiscoveryGraph | undefined) => void;
   /**
    * The tool-execute handler, restoring what a batch's `tool_search` found when an injected message would hide it, and loading a deferred
    * tool a call named before its schema was shown. A run no agent of which can hold a deferred tool (none has one, and no subagent
@@ -85,40 +118,41 @@ export const MAX_SKILL_LOADED_TOOLS = 12;
  */
 const TOOL_KEY_CANDIDATE = /`([A-Za-z0-9_-]+)`|[A-Za-z0-9_-]+/g;
 
-/** The text a skill's loaded messages carry. */
-function skillText(result: ToolExecuteResult): string {
-  return (result.injectedMessages ?? [])
-    .map((message) =>
-      typeof message.content === 'string'
-        ? message.content
-        : message.content
-            .map((part) => (part as { text?: unknown }).text)
-            .filter((text): text is string => typeof text === 'string')
-            .join('\n'),
-    )
-    .join('\n');
+/** The text of a message's content, a string or its text parts. */
+function textOf(content: string | readonly unknown[]): string {
+  return typeof content === 'string'
+    ? content
+    : content
+        .map((part) => (part as { text?: unknown }).text)
+        .filter((text): text is string => typeof text === 'string')
+        .join('\n');
 }
 
-/** The keys of the deferred MCP tools by their name without the server, for the names only one of them has. */
-function deferredKeysByToolName(registry: LCToolRegistry): Map<string, string> {
+/** The text a skill's loaded messages carry. */
+function skillText(result: ToolExecuteResult): string {
+  return (result.injectedMessages ?? []).map((message) => textOf(message.content)).join('\n');
+}
+
+/** The registry's MCP tools by their name without the server; a name two of them share maps to nothing. */
+function mcpKeysByToolName(registry: LCToolRegistry): Map<string, string | null> {
   const keys = new Map<string, string | null>();
-  for (const [key, entry] of registry) {
+  for (const key of registry.keys()) {
     const server = key.indexOf(mcpConstants.mcp_delimiter);
-    if (server > 0 && isDeferredDirectTool(entry)) {
+    if (server > 0) {
       const name = key.slice(0, server);
       keys.set(name, keys.has(name) ? null : key);
     }
   }
-  return new Map([...keys].filter((pair): pair is [string, string] => pair[1] != null));
+  return keys;
 }
 
 /**
  * The deferred tools of the registry a text names, in the order it names them, at most `MAX_SKILL_LOADED_TOOLS`: by their exact key,
- * or, in a code span, by the name alone when only one of the agent's deferred tools has it.
+ * or, in a code span, by the name alone when only one of the agent's MCP tools has it and that one is deferred.
  */
 function deferredToolsNamedIn(text: string, registry: LCToolRegistry): string[] {
   const named = new Set<string>();
-  const byName = deferredKeysByToolName(registry);
+  const byName = mcpKeysByToolName(registry);
   for (const [candidate, quoted] of text.matchAll(TOOL_KEY_CANDIDATE)) {
     if (named.size >= MAX_SKILL_LOADED_TOOLS) {
       break;
@@ -128,12 +162,31 @@ function deferredToolsNamedIn(text: string, registry: LCToolRegistry): string[] 
       named.add(key);
     } else if (quoted != null && !registry.has(quoted)) {
       const only = byName.get(quoted);
-      if (only != null) {
+      if (only != null && isDeferredDirectTool(registry.get(only))) {
         named.add(only);
       }
     }
   }
   return [...named];
+}
+
+/**
+ * The deferred tools of the registry that the skills loaded in earlier turns named: the history rebuilds what a `skill` call loaded
+ * as a message marked `source: 'skill'` (a skill the person picked carries a `trigger` and loads none), and these are the tools
+ * that call loaded when it ran.
+ */
+export function toolsNamedByLoadedSkills(
+  messages: readonly BaseMessage[],
+  registry: LCToolRegistry | undefined,
+): string[] {
+  if (registry == null) {
+    return [];
+  }
+  return messages.flatMap(({ additional_kwargs: marks, content }) =>
+    marks?.source === 'skill' && marks.trigger == null
+      ? deferredToolsNamedIn(textOf(content), registry)
+      : [],
+  );
 }
 
 /** Loads the named deferred tools in the registry; returns the ones that were still deferred. */
@@ -290,6 +343,33 @@ export function createDiscoveryRestore(
   /** What skills loaded in the registries of the run's top-level agents, which a pause stores. */
   const loadedByTopLevel = new Set<string>();
 
+  let graph: DiscoveryGraph | undefined;
+
+  /**
+   * Loads the named deferred tools for the agent the batch belongs to; returns the ones that were not loaded yet. A top-level agent's
+   * are marked discovered; without its context (a subagent) the registry entry stops being deferred.
+   */
+  const load = (
+    data: ToolExecuteBatchRequest,
+    registry: LCToolRegistry,
+    names: readonly string[],
+  ): string[] => {
+    const topLevel = (data.executionContext?.ancestry.length ?? 0) === 0;
+    const context =
+      topLevel && data.agentId != null ? graph?.agentContexts?.get(data.agentId) : undefined;
+    if (context == null) {
+      return loadInRegistry(registry, names);
+    }
+    const callable = new Set(data.callerCapabilityProjection?.directToolNames);
+    const fresh = names.filter(
+      (name) => isDeferredDirectTool(registry.get(name)) && !callable.has(name),
+    );
+    if (fresh.length > 0) {
+      context.markToolsAsDiscovered(fresh);
+    }
+    return fresh;
+  };
+
   /** Loads what each successful `skill` call of the batch names, in the registry of the agent that called it. */
   const loadSkillNamedTools = (
     data: ToolExecuteBatchRequest,
@@ -307,9 +387,7 @@ export function createDiscoveryRestore(
     }
     const loaded = results
       .filter((result) => skillCallIds.has(result.toolCallId) && result.status === 'success')
-      .flatMap((result) =>
-        loadInRegistry(registry, deferredToolsNamedIn(skillText(result), registry)),
-      );
+      .flatMap((result) => load(data, registry, deferredToolsNamedIn(skillText(result), registry)));
     if (loaded.length === 0) {
       return;
     }
@@ -340,14 +418,7 @@ export function createDiscoveryRestore(
     if (registry == null) {
       return;
     }
-    const restored: string[] = [];
-    for (const name of names) {
-      const entry = registry.get(name);
-      if (entry?.defer_loading === true) {
-        registry.set(name, { ...entry, defer_loading: false });
-        restored.push(name);
-      }
-    }
+    const restored = load(data, registry, names);
     if (restored.length > 0) {
       logger.debug(
         `[discoveryRestore] Restored ${restored.length} discovered tool(s) the batch's injected message would have hidden | Agent: ${data.agentId ?? 'unknown'}`,
@@ -368,12 +439,11 @@ export function createDiscoveryRestore(
     }
     const callableNames = new Set(callable);
     for (const call of data.toolCalls) {
-      const entry = registry.get(call.name);
-      if (isDeferredDirectTool(entry) && !callableNames.has(call.name)) {
-        registry.set(call.name, { ...entry, defer_loading: false });
+      if (isDeferredDirectTool(registry.get(call.name)) && !callableNames.has(call.name)) {
         unloaded.set(call.id, call.name);
       }
     }
+    load(data, registry, [...new Set(unloaded.values())]);
     rememberExecution(data, [...unloaded.values()]);
     if (unloaded.size > 0) {
       logger.debug(
@@ -456,5 +526,8 @@ export function createDiscoveryRestore(
           { ...(agentId != null && { agentId }), names: [...names] },
         ]),
       ),
+    attach: (runGraph) => {
+      graph = runGraph;
+    },
   };
 }

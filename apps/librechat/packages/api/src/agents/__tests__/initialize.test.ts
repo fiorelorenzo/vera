@@ -1295,9 +1295,7 @@ describe('initializeAgent: ChatProject context', () => {
       db,
     );
 
-    expect(result.additional_instructions).toMatch(
-      /^Auxiliary Agent guidance\.\n\nCurrent date and time: /,
-    );
+    expect(result.additional_instructions).toBe('Auxiliary Agent guidance.');
     expect(result.additional_instructions).not.toContain('Project guidance');
     expect(result.tool_resources).toBeUndefined();
   });
@@ -2222,8 +2220,10 @@ describe('initializeAgent — stable and dynamic instruction fields', () => {
 
     expect(result.instructions).toBeUndefined();
     expect(result.additional_instructions).toBe(
-      'Today is 2026-08-31 (Monday). The turn began at 2026-08-31 06:20:00 +00:00 (Monday) (2026-08-31T06:20:00.000Z).' +
-        '\n\nCurrent date and time: Monday 31 August 2026, 06:20 (UTC, UTC+00:00)',
+      'Today is 2026-08-31 (Monday). The turn began at 2026-08-31 06:20:00 +00:00 (Monday) (2026-08-31T06:20:00.000Z).',
+    );
+    expect(result.turnTimeInstruction).toBe(
+      'Current date and time: Monday 31 August 2026, 06:20 (UTC, UTC+00:00)',
     );
   });
 
@@ -2248,8 +2248,10 @@ describe('initializeAgent — stable and dynamic instruction fields', () => {
 
     expect(result.instructions).toBeUndefined();
     expect(result.additional_instructions).toBe(
-      'It is currently 2024-01-15 13:30:00 -05:00 (Monday).' +
-        '\n\nCurrent date and time: Monday 15 January 2024, 13:30 (America/New_York, UTC-05:00)',
+      'It is currently 2024-01-15 13:30:00 -05:00 (Monday).',
+    );
+    expect(result.turnTimeInstruction).toBe(
+      'Current date and time: Monday 15 January 2024, 13:30 (America/New_York, UTC-05:00)',
     );
   });
 
@@ -2289,10 +2291,10 @@ describe('initializeAgent — stable and dynamic instruction fields', () => {
       clock.mockReturnValue(new Date('2026-07-01T10:05:00.000Z').getTime());
       const second = await run(true);
 
-      expect(first.additional_instructions).toBe(
+      expect(first.turnTimeInstruction).toBe(
         'Current date and time: Saturday 19 December 2026, 18:43 (Europe/Rome, UTC+01:00)',
       );
-      expect(second.additional_instructions).toBe(
+      expect(second.turnTimeInstruction).toBe(
         'Current date and time: Wednesday 1 July 2026, 12:05 (Europe/Rome, UTC+02:00)',
       );
     });
@@ -2303,10 +2305,10 @@ describe('initializeAgent — stable and dynamic instruction fields', () => {
       const withBrowserZone = await run(false, { timezone: 'Asia/Tokyo' });
       const withNoZone = await run(false);
 
-      expect(withBrowserZone.additional_instructions).toBe(
+      expect(withBrowserZone.turnTimeInstruction).toBe(
         'Current date and time: Sunday 20 December 2026, 02:43 (Asia/Tokyo, UTC+09:00)',
       );
-      expect(withNoZone.additional_instructions).toBe(
+      expect(withNoZone.turnTimeInstruction).toBe(
         'Current date and time: Saturday 19 December 2026, 17:43 (UTC, UTC+00:00)',
       );
     });
@@ -2331,7 +2333,7 @@ describe('initializeAgent — stable and dynamic instruction fields', () => {
     );
 
     expect(result.instructions).toBe('You are helping Test User.');
-    expect(result.additional_instructions).toMatch(/^Current date and time: /);
+    expect(result.turnTimeInstruction).toMatch(/^Current date and time: /);
   });
 
   it('appends generated artifact guidance without replacing existing dynamic instructions', async () => {
@@ -2357,9 +2359,7 @@ describe('initializeAgent — stable and dynamic instruction fields', () => {
       db,
     );
 
-    expect(result.additional_instructions).toMatch(
-      /^Existing dynamic\n\nCurrent date and time: .+\n\nArtifact guidance$/,
-    );
+    expect(result.additional_instructions).toBe('Existing dynamic\n\nArtifact guidance');
   });
 });
 

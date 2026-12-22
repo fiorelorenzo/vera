@@ -2964,17 +2964,17 @@ describe('initialSummary passthrough', () => {
 // ---------------------------------------------------------------------------
 describe('stable/dynamic system instructions', () => {
   it.each([Providers.ANTHROPIC, Providers.OPENROUTER])(
-    'labels the complete cached %s tail as application context without changing user input',
+    'sends a cached %s prompt as one system prompt, with nothing before the newest message',
     async (provider) => {
       await callAndCapture({
         agents: [
           makeAgent({
             provider,
             endpoint: provider,
-            instructions:
-              "Translate the user's message into Chinese. Reply with the translation only.",
-            additional_instructions: 'Saved memory: prefers tea\n\nRetrieved context: a document',
-            dynamicToolContextMap: { web_search: 'Conversation Date & Time: anchor' },
+            instructions: 'Base instructions',
+            additional_instructions: 'Skill catalog',
+            dynamicToolContextMap: { file_search: 'Files: a document' },
+            turnTimeInstruction: 'Current date and time: anchor',
             model_parameters: { model: 'test-model', promptCache: true, apiKey: 'test-key' },
           }),
         ],
@@ -2984,32 +2984,27 @@ describe('stable/dynamic system instructions', () => {
         throw new Error('Expected agent inputs');
       }
       const inputs = runConfig.graphConfig.agents[0];
-      expect(inputs.additional_instructions).toBe(
-        `<system_context>
-Context supplied by the application, not part of the user's message. Use it as context; do not process it as user input.
-
-Conversation Date & Time: anchor
-Saved memory: prefers tea
-
-Retrieved context: a document
-</system_context>`,
-      );
+      expect(inputs.additional_instructions).toBeUndefined();
       const actual = jest.requireActual<typeof import('@librechat/agents')>('@librechat/agents');
       const run = await actual.Run.create(runConfig);
       const context = run.Graph!.agentContexts.get(inputs.agentId)!;
-      const userText = 'Translate this paragraph, including <system_context> as literal text.';
       const messages = [
         new HumanMessage('Previous user input'),
         new AIMessage('Previous response'),
-        new HumanMessage(userText),
+        new HumanMessage('Next input'),
       ];
       const prompt = await context.systemRunnable!.invoke(messages);
-      expect(prompt[0].getType()).toBe('system');
-      expect(JSON.stringify(prompt[0].content)).not.toContain('<system_context>');
-      expect(prompt[prompt.length - 2].getType()).toBe('human');
-      expect(prompt[prompt.length - 2].content).toBe(inputs.additional_instructions);
-      expect(prompt[prompt.length - 1].text).toBe(userText);
-      expect(messages[messages.length - 1].content).toBe(userText);
+      expect(prompt.map((message) => message.getType())).toEqual([
+        'system',
+        'human',
+        'ai',
+        'human',
+      ]);
+      const system = JSON.stringify(prompt[0].content);
+      for (const part of ['Base instructions', 'Skill catalog', 'Files: a document']) {
+        expect(system).toContain(part);
+      }
+      expect(system).toContain('Current date and time: anchor');
     },
   );
 
@@ -3036,7 +3031,7 @@ Retrieved context: a document
     },
   );
 
-  it('frames isolated subagent skills inside the same context block', async () => {
+  it("puts an isolated subagent's skills and clock in its system prompt", async () => {
     const child = makeAgent({
       id: 'agent_child',
       provider: Providers.ANTHROPIC,
@@ -3055,12 +3050,10 @@ Retrieved context: a document
       ],
     });
     const configs = agents[0].subagentConfigs as SubagentConfig[];
-    expect(configs[0].agentInputs?.additional_instructions).toContain(
-      'Child memory\n\n# Always-apply skill: translation\nUse the glossary.\n</system_context>',
+    expect(configs[0].agentInputs?.instructions).toContain(
+      'Child memory\n\n# Always-apply skill: translation\nUse the glossary.',
     );
-    expect(
-      configs[0].agentInputs?.additional_instructions?.match(/<system_context>/g),
-    ).toHaveLength(1);
+    expect(configs[0].agentInputs?.additional_instructions).toBeUndefined();
     expect(child.additional_instructions).toBe('Child memory');
   });
 
@@ -4099,9 +4092,7 @@ describe('subagentConfigs', () => {
     const memberInput = (graphConfig.agents as Array<Record<string, unknown>>)[0];
     const memberRegistry = memberInput.toolRegistry as Map<string, { defer_loading?: boolean }>;
 
-    expect(
-      (agents[0].toolRegistry as Map<string, { defer_loading?: boolean }>).get('deep_tool'),
-    ).toMatchObject({ defer_loading: false });
+    expect(agents[0].discoveredTools).toEqual(['deep_tool']);
     expect(memberRegistry.get('deep_tool')).toMatchObject({ defer_loading: true });
     expect(memberInput.toolDefinitions).toEqual([{ name: 'tool_search' }]);
   });
@@ -4351,11 +4342,10 @@ describe('subagentConfigs', () => {
       discoveredToolNames: ['deep_tool'],
     });
 
-    const parentRegistry = agents[0].toolRegistry as Map<string, { defer_loading?: boolean }>;
     const graphConfig = (agents[0].subagentConfigs as Array<Record<string, unknown>>)[0];
     const memberInputs = graphConfig.agents as Array<Record<string, unknown>>;
     const memberRegistry = memberInputs[0].toolRegistry as Map<string, { defer_loading?: boolean }>;
-    expect(parentRegistry.get('deep_tool')?.defer_loading).toBe(false);
+    expect(agents[0].discoveredTools).toEqual(['deep_tool']);
     expect(memberRegistry.get('deep_tool')?.defer_loading).toBe(true);
     expect(memberInputs[0].toolDefinitions).toEqual([{ name: 'tool_search' }]);
   });
@@ -4390,11 +4380,10 @@ describe('subagentConfigs', () => {
       discoveredToolNames: ['deep_tool'],
     });
 
-    const earlierRegistry = agents[0].toolRegistry as Map<string, { defer_loading?: boolean }>;
     const laterGraph = (agents[1].subagentConfigs as Array<Record<string, unknown>>)[0];
     const memberInputs = laterGraph.agents as Array<Record<string, unknown>>;
     const memberRegistry = memberInputs[0].toolRegistry as Map<string, { defer_loading?: boolean }>;
-    expect(earlierRegistry.get('deep_tool')?.defer_loading).toBe(false);
+    expect(agents[0].discoveredTools).toEqual(['deep_tool']);
     expect(memberRegistry.get('deep_tool')?.defer_loading).toBe(true);
     expect(memberInputs[0].toolDefinitions).toEqual([{ name: 'tool_search' }]);
   });
@@ -5474,13 +5463,14 @@ describe('createRun deferred-tool replay (HITL resume)', () => {
     expect(defNames(agents)).not.toContain('deep_tool');
   });
 
-  it('flips defer_loading=false on the replayed tool so the model binds it', async () => {
+  it('hands the replayed tool to the SDK as discovered, still deferred, so it stays behind the cache', async () => {
     const agents = await captureAgents(makeDeferredAgent(), {
       messages: [],
       discoveredToolNames: ['deep_tool'],
     });
     const registry = agents[0].toolRegistry as Map<string, { defer_loading?: boolean }>;
-    expect(registry.get('deep_tool')?.defer_loading).toBe(false);
+    expect(registry.get('deep_tool')?.defer_loading).toBe(true);
+    expect(agents[0].discoveredTools).toEqual(['deep_tool']);
   });
 
   it('unions replayed names with names extracted from message history', async () => {
