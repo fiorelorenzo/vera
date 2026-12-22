@@ -28,8 +28,8 @@ const ON_REQUEST = Object.freeze({ include_source_facts: ["source_facts", "sourc
 /** The parts of the answer this call asked for by name. */
 export const askedFor = (args) => Object.entries(ON_REQUEST).flatMap(([flag, keys]) => (args?.[flag] === true ? keys : []));
 
-/** The tags that say whose a memory is: a voice must know a client's fact from another's. The rest are for searching. */
-const TELLING_TAG = /^(client|project):/;
+/** The tags a reader acts on: whose a memory is (a client's fact must be told from another's) and `lesson`, which marks a rule to follow unprompted. The rest are for searching. */
+const TELLING_TAG = /^(client|project|role):|^lesson$/;
 
 const day = (value) => (typeof value === "string" && /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : null);
 

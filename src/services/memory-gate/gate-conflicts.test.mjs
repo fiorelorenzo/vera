@@ -228,7 +228,7 @@ test("a recall answers with each memory's text, id, day, whose it is and its con
   bank.set("m-1", { ...unit("m-1", "The client publishes on Friday"), ...full });
   const answer = await mcp(rpc("recall", { query: "posts" }));
   const payload = JSON.parse(answer.json.result.content[0].text);
-  assert.deepEqual(payload, { results: [{ id: "m-1", text: "The client publishes on Friday", date: "2026-11-02", saved: "2026-11-05", tags: ["client:acme"] }] });
+  assert.deepEqual(payload, { results: [{ id: "m-1", text: "The client publishes on Friday", date: "2026-11-02", saved: "2026-11-05", tags: ["client:acme", "lesson"] }] });
   assert.deepEqual(answer.json.result.structuredContent, payload, "both forms of the answer");
   const asked = JSON.parse((await mcp(rpc("recall", { query: "posts", include_entities: true }))).json.result.content[0].text);
   assert.deepEqual(asked.results[0].entities, ["Acme", "Blog"], "what a call asks for by name stays");
