@@ -131,6 +131,26 @@ describe('the text writer', () => {
     ]);
   });
 
+  it('does not take the surface being drawn, already on the answer, for one the person read', async () => {
+    const args = {
+      components: [{ id: 'root', component: 'vera.MessageDraft', body: 'first draft' }],
+    };
+    const writer = build({
+      history: async () => [
+        {
+          content: [
+            {
+              type: 'tool_call',
+              tool_call: { id: 'call-1', name: 'present', args: JSON.stringify(args) },
+            },
+          ],
+        },
+      ],
+    });
+    const written = await writer.write(call('present', args));
+    expect(textSlots('present', written!).map((slot) => slot.text)).toEqual(['FIRST DRAFT']);
+  });
+
   it('writes prose typed into a page, and not a search or a form field', async () => {
     const post = 'we are glad to say that the new office opens on the first of march this year';
     const writer = build();

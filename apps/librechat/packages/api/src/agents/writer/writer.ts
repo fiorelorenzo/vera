@@ -213,7 +213,7 @@ export function createTextWriter({
     ) {
       return null;
     }
-    const texts = conversationTexts(await history());
+    const texts = conversationTexts(await history(), toolUseId);
     /** A surface drawn in this run is read before its answer reaches the history. */
     texts.drafts.push(...[...records.values()].flatMap((record) => Object.values(record.fields)));
     const fields: Record<string, string> = {};

@@ -218,8 +218,14 @@ function presentedDrafts(call: Record<string, unknown>): string[] {
   return draftSlots(parsed(call.args)).map((slot) => slot.text);
 }
 
-/** The person's words, the prose answers and the drafts shown, in the order of the conversation. */
-export function conversationTexts(messages: readonly StoredMessage[]): ConversationTexts {
+/**
+ * The person's words, the prose answers and the drafts shown, in the order of the conversation. `current` is the call being written:
+ * the answer in progress already records it, and the person has not read it yet.
+ */
+export function conversationTexts(
+  messages: readonly StoredMessage[],
+  current?: string,
+): ConversationTexts {
   const texts: ConversationTexts = { person: [], answers: [], drafts: [] };
   for (const message of messages) {
     const own = message.isCreatedByUser === true;
@@ -238,7 +244,7 @@ export function conversationTexts(messages: readonly StoredMessage[]): Conversat
         continue;
       }
       const call = part.type === 'tool_call' && isObject(part.tool_call) ? part.tool_call : null;
-      if (call == null || typeof call.name !== 'string') {
+      if (call == null || typeof call.name !== 'string' || (current && call.id === current)) {
         continue;
       }
       if (call.name === PRESENT_TOOL_NAME) {
