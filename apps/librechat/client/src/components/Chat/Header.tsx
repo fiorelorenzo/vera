@@ -43,7 +43,7 @@ function Header({
   routePending?: boolean;
 }) {
   const { data: startupConfig } = useGetStartupConfig();
-  const navVisible = useRecoilValue(store.sidebarExpanded);
+  const navVisible = useRecoilValue(store.sidebarShown);
   const isSubmitting = useIsSubmitting(0);
   const isSmallScreen = useDrawerViewport();
   const [hasShownMobileMenu, setHasShownMobileMenu] = useState(false);

@@ -26,6 +26,8 @@ export function identityServers(tenant) {
     else if (server.name === "escalation") out[server.name] = "escalation";
     else if (server.name === "watch") out[server.name] = "watch";
     else if (server.name === "pages") out[server.name] = "pages";
+    // Not by name alone: a third party's server called `projects` is never handed a signed identity.
+    else if (server.name === "projects" && server.auth?.ref === "PROJECTS_API_KEY") out[server.name] = "projects";
     else if (server.name === "artifacts") out[server.name] = "artifacts";
     else if (server.name === "skills") out[server.name] = "skills";
     else if (server.name === "workspace") out[server.name] = "workspace";
@@ -70,6 +72,9 @@ export function accessForHead(tenant) {
     // The installation's own services, with what decides who reaches each (`service-servers.mjs`); a role's `connectors`
     // list does not.
     serviceServers: serviceGates(tenant.servers),
+    googleServers: tenant.servers
+      .filter((server) => server.hosted?.kind === "google-workspace" || server.auth?.kind === "oauth-user")
+      .map((server) => server.name),
     serverOwners: Object.fromEntries(tenant.servers.filter((server) => server.owner).map((server) => [server.name, normalizeEmail(server.owner)])),
     // A voice with an owner is that person's alone, an administrator included; the head applies it where `canUseVoice` is asked.
     voiceOwners: Object.fromEntries((tenant.voices ?? []).filter((voice) => voice.owner).map((voice) => [voice.id, normalizeEmail(voice.owner)])),

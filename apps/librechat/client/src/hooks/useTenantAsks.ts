@@ -69,6 +69,8 @@ export interface GateAsk extends AskBase {
   run: string | null;
   /** Present when the question is about leasing a key. */
   lease?: LeaseFacts;
+  /** The connected machine that asked, by name; absent for a question of the assistant's own. */
+  from?: string;
 }
 
 export type TenantAsk = PasswordAsk | GateAsk;

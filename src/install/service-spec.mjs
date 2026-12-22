@@ -58,6 +58,13 @@ export const SERVICES = {
     args: () => ["--port", String(backendPortOf("pages"))],
     env: (v, home) => ({ PAGES_TOKEN_FILE: v.pagesTokenFile, VERA_STATE_DIR: `${home}/.local/state/vera/${v.tenant}/pages`, ...TMP(v, home) }),
   },
+  // The pages of each project (docs/servers/projects.md): the repositories live under the services' home, so the backup carries them; a project's record is read from the head's database.
+  projects: {
+    image: "services",
+    script: "src/services/projects/server.mjs",
+    args: (v) => ["--port", String(v.ports.projects)],
+    env: (v, home) => ({ PROJECTS_TOKEN_FILE: v.projectsTokenFile, VERA_STATE_DIR: `${home}/.local/state/vera/${v.tenant}/projects`, ...mongoEnv(v), ...TMP(v, home) }),
+  },
   // A file area per person (docs/servers/workspace.md). The directory is the data directory's `workspace` folder, mounted at the path `VERA_WORKSPACE_DIR` names (compose.yml); a run of its `workspace_run` tool
   // starts a container through `docker-guard-sandbox`.
   workspace: {
@@ -186,6 +193,7 @@ export const SERVICE_CREDENTIALS = {
   skills: (t) => ["SKILLS_API_KEY", "MONGO_PASSWORD", ...modelRefs(t), ...providerRefs(t, "skills"), ...planFiles(t, "skills")],
   watch: (t) => ["WATCH_API_KEY", ...inboxRefs(t)],
   pages: () => ["PAGES_API_KEY"],
+  projects: () => ["PROJECTS_API_KEY", "MONGO_PASSWORD"],
   workspace: () => ["WORKSPACE_API_KEY"],
   "routine-notify": (t) => [...inboxRefs(t), "MONGO_PASSWORD"],
   // The operator key (`artifacts-operator.token`, beside the bearer key's file, docs/servers/artifacts.md) is no declared credential, so it is a file by name: the service is given its own

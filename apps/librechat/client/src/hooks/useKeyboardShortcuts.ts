@@ -503,7 +503,7 @@ export function useShortcutActions(): ShortcutAction[] {
   const routeConvoId = routeMatch?.params.conversationId ?? null;
   const conversation = useRecoilValue(store.conversationByIndex(0));
   const isSubmitting = useIsSubmitting(0);
-  const sidebarExpanded = useRecoilValue(store.sidebarExpanded);
+  const sidebarExpanded = useRecoilValue(store.sidebarShown);
   const { setSidebarOpen, toggleSidebar } = useSidebarToggle();
   const setShowShortcutsDialog = useSetRecoilState(store.showShortcutsDialog);
   const setShowFilesDialog = useSetAtom(showFilesDialogAtom);

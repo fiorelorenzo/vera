@@ -337,7 +337,7 @@ A personal server must be `scope: user` and mount one bank, not a multi-bank end
 
 Every file a hosted server names is a name under the credential root, never a path. A tenant with no `hosted` server starts none of these containers ([install.md](install.md#servers-the-install-hosts)).
 
-**Rules that tie servers to the rest.** A server named `escalation`, `browser`, `skills`, `watch`, `pages`, `workspace` or `artifacts`, or a memory server, is the face of a feature: a voice that mounts it while the feature is off fails to load, naming the voice, the server and the feature. `watch`, `pages`, `workspace` and `artifacts` must be `streamable-http` on `http://127.0.0.1:<port>/mcp` (the only address the service binds), with header auth on `WATCH_API_KEY`, `PAGES_API_KEY`, `WORKSPACE_API_KEY` or `ARTIFACTS_API_KEY` and the healthcheck tool `watch_list`, `page_list`, `workspace_list` or `list_artifacts`, and `workspace` and `artifacts` must list their write tools (`delete` for `workspace`; `close_artifact` for `artifacts`) in `writeTools`. `watch` and `pages` may list theirs (`create`, `delete`; `page_create`, `page_edit`, `page_delete`, `page_restore`) or leave them out: asking first is the tenant's choice.
+**Rules that tie servers to the rest.** A server named `escalation`, `browser`, `skills`, `watch`, `pages`, `projects`, `workspace` or `artifacts`, or a memory server, is the face of a feature: a voice that mounts it while the feature is off fails to load, naming the voice, the server and the feature. `watch`, `pages`, `projects`, `workspace` and `artifacts` must be `streamable-http` on `http://127.0.0.1:<port>/mcp` (the only address the service binds), with header auth on `WATCH_API_KEY`, `PAGES_API_KEY`, `PROJECTS_API_KEY`, `WORKSPACE_API_KEY` or `ARTIFACTS_API_KEY` and the healthcheck tool `watch_list`, `page_list`, `list_projects`, `workspace_list` or `list_artifacts`, and `workspace` and `artifacts` must list their write tools (`delete` for `workspace`; `close_artifact` for `artifacts`) in `writeTools`. `watch` and `pages` may list theirs (`create`, `delete`; `page_create`, `page_edit`, `page_delete`, `page_restore`) or leave them out: asking first is the tenant's choice.
 
 ### `voices`
 
@@ -381,6 +381,7 @@ One switch per optional part. A flag turns on a Compose service, a server mount,
 | `routineNotify` | `routine-notify`: tells each person what their scheduled chats did | `inbox.senders` (one distinct user without several people) |
 | `watch` | `watch`: URL and price watches that push one alert per change | the credential `WATCH_API_KEY`, the `watch` server, an inbox sender per person |
 | `pages` | `pages`: saved drafts and documents with version-checked writes | the credential `PAGES_API_KEY`, the `pages` server |
+| `projects` | `projects`: a folder of pages for each project ([servers/projects.md](servers/projects.md)) | the credential `PROJECTS_API_KEY`, the `projects` server |
 | `workspace` | `workspace`: a file area per person, a folder per voice | the credential `WORKSPACE_API_KEY`, the `workspace` server |
 | `artifacts` | `artifacts`: the Artifacts page and its service | the credential `ARTIFACTS_API_KEY`, the `artifacts` server |
 | `browserPanel` | `browser-live`: the head's panel of every browser profile, its tabs and live picture | `browser`, `escalation` |

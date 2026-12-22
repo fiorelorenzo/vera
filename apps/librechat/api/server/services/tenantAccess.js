@@ -294,6 +294,11 @@ function canReachConnector(user, serverName) {
   return allows(accessOf(user).connectors, String(serverName));
 }
 
+/** Whether `serverName` is a Google Workspace server of this installation, by what the tenant file declares of it. */
+function isGoogleServer(serverName) {
+  return tenantAccess()?.googleServers?.includes(serverName) === true;
+}
+
 /** Whether `user` passes the gate of an installation service: the capability and the section it names, if any. */
 function passesGate(user, gate) {
   if (typeof gate?.capability === 'string' && !can(user, gate.capability)) {
@@ -625,6 +630,7 @@ module.exports = {
   canUseVoice,
   canPickVoice,
   canReachConnector,
+  isGoogleServer,
   reachableServers,
   settingsAccess,
   SECTIONS,

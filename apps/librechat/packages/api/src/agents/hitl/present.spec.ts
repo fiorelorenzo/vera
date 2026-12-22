@@ -133,6 +133,21 @@ describe('what a voice may show', () => {
     expect(() => checkPresented(input, held)).toThrow(/unknown component "Video"/);
   });
 
+  it('reads a Drive file only through a server whose tools the voice holds, and into no input', () => {
+    const voice = new Set(['get_drive_file_content_mcp_gws-client']);
+    const drive = (account: string, field: object) =>
+      surface([{ id: 'root', ...field }], { refs: { '/f': { drive: 'f1', account } } });
+    const shown = { component: 'vera.ObjectPreview', title: { '@path': '/f/name' } };
+    const typed = { component: 'TextField', label: 'Name', value: { '@path': '/f/name' } };
+    expect(() => checkPresented(drive('gws-client', shown), voice)).not.toThrow();
+    expect(() => checkPresented(drive('gws-personal', shown), voice)).toThrow('Drive tools');
+    expect(() => checkPresented(drive('gws-client', typed), voice)).toThrow('reads a Drive');
+    const mail = new Set(['search_gmail_messages_mcp_gws-client']);
+    expect(() => checkPresented(drive('gws-client', shown), mail)).toThrow('Drive tools');
+    const picked = { component: 'vera.ObjectPreview', title: 'Row', value: { '@path': '/f/name' } };
+    expect(() => checkPresented(drive('gws-client', picked), voice)).toThrow('reads a Drive');
+  });
+
   it('tells the model to put the choice in words where nothing can pause, instead of failing', async () => {
     const tool = createPresentTool(held);
     const waiting = surface([row('go'), ...button('go', 'answer')]);

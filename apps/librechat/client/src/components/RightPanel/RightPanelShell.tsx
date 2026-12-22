@@ -2,16 +2,15 @@
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The frame of every right panel: a header with the title and a close, a
- * body, and one way to open, close and resize that matches the left conversations column. Beside the chat it is a
- * column that opens by width on the sidebar's own easing and duration (`UnifiedSidebar/constants`), with a drag handle
- * on its left edge that is the sidebar's, mirrored; arrow keys move it, Home and End go to the ends, a double click
- * resets it, and the width is kept per panel. On a desktop too narrow for a column it is a drawer over the chat's right
- * edge, and under 768px a bottom sheet with a grab handle that drags down to close. Every motion is behind
- * `prefers-reduced-motion`.
+ * body, and one way to open, close and resize that matches the left conversations column. From 768px up it is a
+ * column beside the chat that opens by width on the sidebar's own easing and duration (`UnifiedSidebar/constants`),
+ * never a drawer, with a drag handle on its left edge; arrow keys move it, Home and End go to the ends, a double click
+ * resets it, and the width is kept per panel. Under 768px it is a bottom sheet whose grab handle moves it between half,
+ * tall and full height (`useSheetHeight`) and drags it closed. Escape closes it and focus goes back to what opened it. Every motion is behind `prefers-reduced-motion`.
  *
  * It draws only the frame: the host decides which panel is in it, and the panel's body is its child.
  */
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type {
   KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent,
@@ -19,11 +18,13 @@ import type {
 } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
-import { useMediaQuery } from '@librechat/client';
+import { useFocusTrap, useMediaQuery } from '@librechat/client';
 import { EASING, TRANSITION_MS } from '~/components/UnifiedSidebar/constants';
 import { cn } from '~/utils';
 import { lastInputWasKeyboard } from './lastInput';
+import { SHEET_CSS, SHEET_HEIGHTS, useSheetHeight } from './useSheetHeight';
 import { useRightPanel } from './RightPanelContext';
+import { useLocalize } from '~/hooks';
 import {
   PANEL_DEFAULT_WIDTH,
   PANEL_MIN_WIDTH,
@@ -36,10 +37,6 @@ import type { RightPanelId } from './rightPanelModel';
 /** The screen view takes the keyboard (Escape goes to the remote page, not to the panel) while focus is inside it. */
 const keepsEscape = (target: EventTarget | null) =>
   target instanceof Element && target.closest('[data-screen-focus]') != null;
-
-/** How far a sheet must be pulled down, or how fast, before it lets go. */
-const DISMISS_DISTANCE = 96;
-const DISMISS_VELOCITY = 0.6;
 
 export const CLOSE_CLASS =
   'grid size-9 shrink-0 place-items-center rounded-md text-text-secondary hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary motion-safe:transition-colors';
@@ -54,60 +51,34 @@ export interface RightPanelShellProps {
   onClose: () => void;
   /** Where focus goes back to when it closes: the element that opened it. */
   returnFocusId?: string;
+  /** Changes when what the slot shows is switched, so focus goes back to what switched it. */
+  openedBy?: unknown;
   /** The label of the close control. */
   closeLabel: string;
   /** The label of the resize handle. */
   resizeLabel: string;
   /** Something small at the right of the title (a count, a state). */
   headerExtra?: ReactNode;
-  /** A sheet that is only as tall as its content (a short list), not most of the screen (a picture). */
-  fit?: boolean;
+  /** The body draws its own header and close: the frame draws none. */
+  bare?: boolean;
   children: ReactNode;
 }
 
-function useSheetDrag(onClose: () => void, enabled: boolean) {
-  const [offset, setOffset] = useState(0);
-  const [dragging, setDragging] = useState(false);
-  const start = useRef<{ y: number; at: number; pointer: number } | null>(null);
-
-  const onPointerDown = (event: ReactPointerEvent<HTMLElement>) => {
-    if (!enabled || event.button !== 0) {
-      return;
+/** Whether a browser's screen is under the person's control inside `node`: the sheet then takes the full height. */
+function useScreenView(node: HTMLElement | null): boolean {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (node == null) {
+      setShown(false);
+      return undefined;
     }
-    event.currentTarget.setPointerCapture(event.pointerId);
-    start.current = { y: event.clientY, at: event.timeStamp, pointer: event.pointerId };
-    setDragging(true);
-  };
-  const onPointerMove = (event: ReactPointerEvent<HTMLElement>) => {
-    if (start.current == null) {
-      return;
-    }
-    setOffset(Math.max(0, event.clientY - start.current.y));
-  };
-  const end = (event: ReactPointerEvent<HTMLElement>, cancelled: boolean) => {
-    const from = start.current;
-    if (from == null) {
-      return;
-    }
-    start.current = null;
-    setDragging(false);
-    const distance = Math.max(0, event.clientY - from.y);
-    const velocity = distance / Math.max(1, event.timeStamp - from.at);
-    setOffset(0);
-    if (!cancelled && (distance > DISMISS_DISTANCE || velocity > DISMISS_VELOCITY)) {
-      onClose();
-    }
-  };
-  return {
-    offset,
-    dragging,
-    handlers: {
-      onPointerDown,
-      onPointerMove,
-      onPointerUp: (event: ReactPointerEvent<HTMLElement>) => end(event, false),
-      onPointerCancel: (event: ReactPointerEvent<HTMLElement>) => end(event, true),
-    },
-  };
+    const read = () => setShown(node.querySelector('[data-screen-view]') != null);
+    const observer = new MutationObserver(read);
+    observer.observe(node, { childList: true, subtree: true });
+    read();
+    return () => observer.disconnect();
+  }, [node]);
+  return shown;
 }
 
 export default function RightPanelShell({
@@ -117,15 +88,17 @@ export default function RightPanelShell({
   open,
   onClose,
   returnFocusId,
+  openedBy,
   closeLabel,
   resizeLabel,
   headerExtra,
-  fit = false,
+  bare = false,
   children,
 }: RightPanelShellProps) {
   const { mode, rowWidth, width: widthOf, setWidth } = useRightPanel();
   const reduced = useMediaQuery('(prefers-reduced-motion: reduce)');
   const titleId = useId();
+  const localize = useLocalize();
   const frameRef = useRef<HTMLElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const [dragWidth, setDragWidth] = useState<number | null>(null);
@@ -135,10 +108,24 @@ export default function RightPanelShell({
   const stored = clampWidth(widthOf(panel), max);
   const width = dragWidth ?? stored;
   const motion = reduced ? 'none' : `${TRANSITION_MS}ms ${EASING}`;
-  const sheet = useSheetDrag(onClose, mode === 'sheet');
+
+  /* What had focus when the panel opened, read before the body takes it for itself. */
+  const opener = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const active = document.activeElement;
+    if (
+      open &&
+      active instanceof HTMLElement &&
+      active !== document.body &&
+      !frameRef.current?.contains(active)
+    ) {
+      opener.current = active;
+    }
+  }, [open, panel, openedBy]);
 
   const focusBack = useCallback(() => {
-    const target = returnFocusId != null ? document.getElementById(returnFocusId) : null;
+    const fallback = returnFocusId != null ? document.getElementById(returnFocusId) : null;
+    const target = opener.current?.isConnected ? opener.current : fallback;
     // A toggle button that a pointer closed the panel from is not refocused: it would show a ring and its tooltip for a focus
     // the person never moved there. A field is, and so is everything after a key.
     if (target != null && (!(target instanceof HTMLButtonElement) || lastInputWasKeyboard())) {
@@ -150,6 +137,39 @@ export default function RightPanelShell({
     onClose();
     focusBack();
   }, [onClose, focusBack]);
+
+  /* The portal attaches the sheet after the first render, so what waits for the node waits for this. */
+  const [content, setContent] = useState<HTMLDivElement | null>(null);
+  const attachSheet = useCallback((node: HTMLDivElement | null) => {
+    contentRef.current = node;
+    frameRef.current = node;
+    setContent(node);
+  }, []);
+  const covering = useScreenView(content);
+  const sheet = useSheetHeight({
+    enabled: mode === 'sheet',
+    open,
+    sheet: contentRef,
+    covering,
+    onClose: close,
+  });
+  /* Over the whole chat or most of it, the sheet holds the focus; at half the chat above it stays live. */
+  const live = sheet.height === 'half' && !covering;
+  const modal = mode === 'sheet' && open && !live && content != null;
+  /* A change of height must not move the focus off the handle that made it: note where it is before the trap takes it. */
+  const held = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const active = document.activeElement;
+    held.current =
+      active instanceof HTMLElement && contentRef.current?.contains(active) ? active : null;
+  }, [modal]);
+  useFocusTrap(contentRef, modal);
+  /* Otherwise focus lands on the frame: the handle or the close button would start out ringed. */
+  useEffect(() => {
+    if (modal) {
+      (held.current ?? contentRef.current)?.focus();
+    }
+  }, [modal]);
 
   const onHandleDown = (event: ReactPointerEvent<HTMLElement>) => {
     if (event.button !== 0 || frameRef.current == null) {
@@ -197,7 +217,7 @@ export default function RightPanelShell({
     return () => window.removeEventListener('blur', cancel);
   }, []);
 
-  const handle = mode !== 'sheet' && (
+  const handle = mode === 'column' && (
     <div
       role="separator"
       aria-orientation="vertical"
@@ -209,9 +229,9 @@ export default function RightPanelShell({
       data-testid="right-panel-handle"
       data-dragging={dragWidth != null ? 'true' : 'false'}
       className={cn(
-        'hover:bg-border-medium active:bg-border-heavy absolute top-0 left-0 z-10 h-full w-1 cursor-col-resize touch-none transition-colors',
-        'focus-visible:bg-border-heavy focus-visible:ring-ring-primary focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset',
-        dragWidth != null && 'bg-border-heavy',
+        /* The line is 4px; what a finger can hit is 24px. */
+        'group absolute top-0 left-0 z-20 flex h-full w-2 cursor-col-resize touch-none pointer-coarse:w-6',
+        'focus-visible:outline-none',
       )}
       onPointerDown={onHandleDown}
       onPointerMove={onHandleMove}
@@ -219,7 +239,16 @@ export default function RightPanelShell({
       onPointerCancel={onHandleUp}
       onKeyDown={onHandleKey}
       onDoubleClick={() => setWidth(panel, clampWidth(PANEL_DEFAULT_WIDTH[panel], max))}
-    />
+    >
+      <span
+        aria-hidden="true"
+        className={cn(
+          'group-hover:bg-border-medium group-active:bg-border-heavy h-full w-1 transition-colors',
+          'group-focus-visible:bg-border-heavy',
+          dragWidth != null && 'bg-border-heavy',
+        )}
+      />
+    </div>
   );
 
   const header = (heading: ReactNode) => (
@@ -277,7 +306,8 @@ export default function RightPanelShell({
           className="border-border-light flex h-full flex-col border-l"
           style={{ width, ...bodyStyle }}
         >
-          {header(<h2 className="min-w-0 flex-1 truncate text-base font-semibold">{title}</h2>)}
+          {!bare &&
+            header(<h2 className="min-w-0 flex-1 truncate text-base font-semibold">{title}</h2>)}
           <div
             key={panel}
             className="motion-safe:animate-in motion-safe:fade-in flex min-h-0 flex-1 flex-col motion-safe:duration-200"
@@ -290,25 +320,23 @@ export default function RightPanelShell({
     );
   }
 
-  const drawer = mode === 'drawer';
-  const offscreen = drawer ? 'translateX(100%)' : 'translateY(100%)';
-  let transform = offscreen;
-  if (open) {
-    transform = !drawer && sheet.offset > 0 ? `translateY(${sheet.offset}px)` : 'none';
-  }
+  const hidden = !open || sheet.typing;
   return (
-    <DialogPrimitive.Root open onOpenChange={(next) => !next && close()}>
+    <DialogPrimitive.Root open modal={false} onOpenChange={(next) => !next && close()}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay
-          className="bg-surface-overlay/50 fixed inset-0 z-[130]"
-          style={{ opacity: open ? 1 : 0, transition: reduced ? 'none' : `opacity ${motion}` }}
-        />
+        {live ? null : (
+          <div
+            data-testid="right-panel-overlay"
+            aria-hidden="true"
+            className="bg-surface-overlay/50 fixed inset-0 z-[130]"
+            style={{ opacity: open ? 1 : 0, transition: reduced ? 'none' : `opacity ${motion}` }}
+            onClick={close}
+          />
+        )}
         <DialogPrimitive.Content
-          ref={(node) => {
-            contentRef.current = node;
-            frameRef.current = node;
-          }}
+          ref={attachSheet}
           id={panelId}
+          aria-modal={modal || undefined}
           aria-describedby={undefined}
           aria-labelledby={titleId}
           tabIndex={-1}
@@ -317,7 +345,8 @@ export default function RightPanelShell({
               event.preventDefault();
             }
           }}
-          // Focus lands on the frame, not on its first control: the close button would start out ringed.
+          /* A tap or focus outside is the chat's own (at half it is live); the overlay closes on its click. */
+          onInteractOutside={(event) => event.preventDefault()}
           onOpenAutoFocus={(event) => {
             event.preventDefault();
             contentRef.current?.focus();
@@ -326,43 +355,53 @@ export default function RightPanelShell({
             event.preventDefault();
             focusBack();
           }}
-          data-testid={drawer ? 'right-panel-drawer' : 'right-panel-sheet'}
+          data-testid="right-panel-sheet"
           data-panel={panel}
           data-state={open ? 'open' : 'closed'}
+          data-height={sheet.height}
           className={cn(
             'border-border-light bg-surface-dialog text-text-primary fixed z-[140] flex flex-col overflow-hidden shadow-lg focus-visible:!outline-none',
             'high-contrast:border high-contrast:border-solid high-contrast:border-border-medium',
-            drawer
-              ? 'inset-y-0 right-0 border-l'
-              : cn(
-                  'rounded-t-theme-surface inset-x-0 bottom-0 border-t',
-                  fit ? 'max-h-[86dvh]' : 'h-[86dvh]',
-                  // Taking control of a browser: the screen is the whole point, so the sheet takes the full height.
-                  'has-[[data-screen-view]]:h-[var(--app-height,100dvh)] has-[[data-screen-view]]:rounded-t-none',
-                ),
+            'rounded-t-theme-surface inset-x-0 bottom-0 border-t',
+            // Taking control of a browser: the screen is the whole point, so the sheet takes the full height.
+            'has-[[data-screen-view]]:!h-[var(--app-height,100dvh)] has-[[data-screen-view]]:rounded-t-none',
           )}
           style={{
-            ...(drawer ? { width: `min(${width}px, 100vw)` } : {}),
-            transform,
-            transition: reduced || sheet.dragging ? 'none' : `transform ${motion}`,
+            height: sheet.dragged ?? SHEET_CSS[sheet.height],
+            transform: hidden ? 'translateY(100%)' : 'none',
+            visibility: sheet.typing ? 'hidden' : undefined,
+            transition:
+              reduced || sheet.dragged != null ? 'none' : `transform ${motion}, height ${motion}`,
           }}
         >
-          {!drawer && (
-            <div
-              {...sheet.handlers}
-              data-testid="right-panel-grab"
-              className="grid h-6 shrink-0 cursor-grab touch-none place-items-center active:cursor-grabbing"
-            >
-              <span aria-hidden="true" className="bg-border-heavy h-1 w-9 rounded-full" />
-            </div>
-          )}
-          {header(
-            <DialogPrimitive.Title
-              id={titleId}
-              className="text-text-primary min-w-0 flex-1 truncate text-base font-semibold"
-            >
+          <div
+            {...sheet.handlers}
+            role="slider"
+            aria-orientation="vertical"
+            aria-label={resizeLabel}
+            aria-valuemin={1}
+            aria-valuemax={SHEET_HEIGHTS.length}
+            aria-valuenow={SHEET_HEIGHTS.indexOf(sheet.height) + 1}
+            aria-valuetext={localize(`com_ui_sheet_height_${sheet.height}` as const)}
+            tabIndex={0}
+            data-testid="right-panel-grab"
+            className="focus-visible:ring-ring-primary grid h-6 shrink-0 cursor-grab touch-none place-items-center focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset active:cursor-grabbing"
+          >
+            <span aria-hidden="true" className="bg-border-heavy h-1 w-9 rounded-full" />
+          </div>
+          {bare ? (
+            <DialogPrimitive.Title id={titleId} className="sr-only">
               {title}
-            </DialogPrimitive.Title>,
+            </DialogPrimitive.Title>
+          ) : (
+            header(
+              <DialogPrimitive.Title
+                id={titleId}
+                className="text-text-primary min-w-0 flex-1 truncate text-base font-semibold"
+              >
+                {title}
+              </DialogPrimitive.Title>,
+            )
           )}
           <div
             key={panel}
@@ -371,7 +410,6 @@ export default function RightPanelShell({
           >
             {children}
           </div>
-          {drawer && handle}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>

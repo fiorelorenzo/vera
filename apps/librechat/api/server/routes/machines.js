@@ -3,6 +3,7 @@ const { logger } = require('@librechat/data-schemas');
 const { requireJwtAuth } = require('~/server/middleware');
 const { requireSection } = require('~/server/services/tenantAccess');
 const machines = require('~/server/services/machines');
+const { withdrawAsks } = require('~/server/services/machineAsks');
 
 /**
  * TENANT-ONLY. Never goes upstream: see docs/head/machines.md ("Machines: pairing and the relay").
@@ -202,6 +203,9 @@ router.patch('/:id/services', async (req, res) => {
     if (changed && switches.code === false) {
       await require('./codeRunner').forgetRunner(req.user, req.params.id);
     }
+    if (changed && switches.ask === false) {
+      await withdrawAsks(req.user, req.params.id);
+    }
     return changed ? res.json(changed) : res.status(404).json({ code: 'MACHINE_NOT_FOUND' });
   } catch (error) {
     logger.error(`[machines] could not switch a machine's services: ${error.message}`);
@@ -214,11 +218,12 @@ router.delete('/:id', async (req, res) => {
     return res.status(404).json({ code: 'MACHINE_NOT_FOUND' });
   }
   try {
-    const removed = await machines.removeMachine(req.user, req.params.id);
-    if (removed) {
-      await require('./codeRunner').forgetRunner(req.user, req.params.id);
+    if (!(await machines.removeMachine(req.user, req.params.id))) {
+      return res.status(404).json({ code: 'MACHINE_NOT_FOUND' });
     }
-    return removed ? res.status(204).end() : res.status(404).json({ code: 'MACHINE_NOT_FOUND' });
+    await withdrawAsks(req.user, req.params.id);
+    await require('./codeRunner').forgetRunner(req.user, req.params.id);
+    return res.status(204).end();
   } catch (error) {
     logger.error(`[machines] could not remove a machine: ${error.message}`);
     return res.status(500).json({ code: 'MACHINES_UNAVAILABLE' });

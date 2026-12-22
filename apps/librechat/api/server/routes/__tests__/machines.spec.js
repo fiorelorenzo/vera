@@ -1189,6 +1189,106 @@ describe("a machine's profile", () => {
   });
 });
 
+describe("a machine's question", () => {
+  const ASK = '/api/machines/remote/ask';
+  const escalation = require('~/server/services/TenantEscalationClient');
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it('goes on as the machine and its person, with nothing of the body but the question', async () => {
+    const asked = jest
+      .spyOn(escalation, 'machineAsk')
+      .mockResolvedValue({ status: 200, body: { ok: true, id: 'gate-1', deadline: 'later' } });
+    const { auth, machineId } = await connected();
+    const answer = await request(app)
+      .post(ASK)
+      .set(auth)
+      .send({ question: 'Ship it?', machine: 'other', userId: 'someone' });
+    expect(answer.body).toEqual({ id: 'gate-1', deadline: 'later' });
+    expect(asked).toHaveBeenCalledWith(expect.objectContaining({ id: ADA.id }), {
+      question: 'Ship it?',
+      machine: machineId,
+      name: 'Work laptop',
+    });
+  });
+
+  it('is refused for a machine whose profile has questions off', async () => {
+    const asked = jest.spyOn(escalation, 'machineAsk');
+    const { auth, machineId } = await connected();
+    await request(app)
+      .patch(`/api/machines/${machineId}/services`)
+      .set(asUser(ADA))
+      .send({ services: { ask: false } });
+    const answer = await request(app).post(ASK).set(auth).send({ question: 'Ship it?' });
+    expect(answer.body).toEqual({ code: 'NOT_RECEIVED', needs: 'ask' });
+    expect(asked).not.toHaveBeenCalled();
+  });
+});
+
+describe('a machine publishing and telling', () => {
+  const escalation = require('~/server/services/TenantEscalationClient');
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it('notifies as the machine and its person', async () => {
+    const told = jest
+      .spyOn(escalation, 'machineNotify')
+      .mockResolvedValue({ status: 200, body: { ok: true, sent: 1 } });
+    const { auth, machineId } = await connected();
+    const answer = await request(app)
+      .post('/api/machines/remote/notify')
+      .set(auth)
+      .send({ title: 'Done', userId: 'someone' });
+    expect(answer.body).toEqual({ sent: 1 });
+    expect(told).toHaveBeenCalledWith(expect.objectContaining({ id: ADA.id }), {
+      title: 'Done',
+      machine: machineId,
+      name: 'Work laptop',
+    });
+  });
+
+  it('publishes a page bound to no chat, as the machine, saying whether it may push', async () => {
+    const real = global.fetch;
+    const seen = jest
+      .fn()
+      .mockResolvedValue({ status: 201, json: async () => ({ slug: 'report' }) });
+    global.fetch = seen;
+    process.env.TENANT_ARTIFACTS_URL = 'http://127.0.0.1:1';
+    process.env.ARTIFACTS_API_KEY = 'k';
+    const { auth, machineId } = await connected();
+    await request(app)
+      .patch(`/api/machines/${machineId}/services`)
+      .set(asUser(ADA))
+      .send({ services: { ask: false } });
+    const answer = await request(app)
+      .post('/api/machines/remote/artifacts')
+      .set(auth)
+      .send({ slug: 'report', conversationId: 'c1', replace: true, by: 'Vera', html: '<p>' });
+    expect(answer.status).toBe(201);
+    expect(JSON.parse(seen.mock.calls[0][1].body)).toEqual({
+      slug: 'report',
+      html: '<p>',
+      by: `machine:${machineId}`,
+      machine: { name: 'Work laptop', push: false },
+    });
+    delete process.env.TENANT_ARTIFACTS_URL;
+    delete process.env.ARTIFACTS_API_KEY;
+    global.fetch = real;
+  });
+
+  it('refuses artifacts for a machine whose profile has them off, and anything but reading and publishing', async () => {
+    const { auth, machineId } = await connected();
+    await request(app)
+      .patch(`/api/machines/${machineId}/services`)
+      .set(asUser(ADA))
+      .send({ services: { artifacts: false } });
+    const list = await request(app).get('/api/machines/remote/artifacts').set(auth);
+    expect(list.body).toEqual({ code: 'NOT_RECEIVED', needs: 'artifacts' });
+    const remove = await request(app).delete('/api/machines/remote/artifacts/report').set(auth);
+    expect(remove.status).toBe(404);
+  });
+});
+
 describe('disconnecting, and what the page shows of a machine', () => {
   it('revokes the key and keeps the row, marked revoked, until it is removed by a second delete', async () => {
     const { auth, machineId } = await connected();
