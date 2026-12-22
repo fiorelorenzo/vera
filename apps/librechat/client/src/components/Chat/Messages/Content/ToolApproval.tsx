@@ -309,6 +309,7 @@ export default function ToolApproval({
   }, [
     active,
     allowAlways,
+    args,
     editText,
     responseText,
     reason,

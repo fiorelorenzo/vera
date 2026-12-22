@@ -212,11 +212,13 @@ describe('resolveEffectiveArguments', () => {
       invalid: false,
     });
     const unchanged = JSON.stringify(original, null, 2);
-    expect(resolveEffectiveArguments(original, { active: 'approve', editText: unchanged })).toEqual({
-      arguments: original,
-      edited: false,
-      invalid: false,
-    });
+    expect(resolveEffectiveArguments(original, { active: 'approve', editText: unchanged })).toEqual(
+      {
+        arguments: original,
+        edited: false,
+        invalid: false,
+      },
+    );
   });
 
   test('uses the parsed edit text when Edit is active and a JSON object', () => {
