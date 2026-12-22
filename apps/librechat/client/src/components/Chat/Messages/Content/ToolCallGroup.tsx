@@ -47,6 +47,7 @@ import { collectToolResultCards } from './ToolResultCards';
 import { BrowserSessionCards } from './ToolResultCards/BrowserSessions';
 import { browserCallIds } from './ToolResultCards/browserSessions';
 import { MCPAppViews } from '~/components/MCPUIResource';
+import ResultSurfaces from '~/components/Chat/Surface/ResultSurfaces';
 import { cn, hasPendingAuthInPart } from '~/utils';
 import { HeaderActionSlotContext } from './slot';
 import { StackedToolIcons } from './ToolOutput';
@@ -800,6 +801,7 @@ export default function ToolCallGroup({
             <>
               <SearchVerticals attachments={hoistedAttachments} />
               <AttachmentGroup attachments={hoistedAttachments} />
+              <ResultSurfaces attachments={hoistedAttachments} />
               <MCPAppViews attachments={hoistedAttachments} />
             </>
           )}

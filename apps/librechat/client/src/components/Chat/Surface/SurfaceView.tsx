@@ -35,7 +35,7 @@ import type {
 } from 'librechat-data-provider';
 import { CardFrame } from '@librechat/chat/components';
 import type { CardState, CardTone } from '@librechat/chat/components';
-import type { SurfaceContextValue } from './context';
+import type { SurfaceContextValue, SurfacePictures } from './context';
 import { CardErrorBoundary } from '~/components/Chat/Messages/Content/ToolResultCards/ToolResultCard';
 import { SurfaceContext } from './context';
 import { useLocalize } from '~/hooks';
@@ -70,6 +70,10 @@ export interface SurfaceViewProps {
   onPress?: (press: SurfacePress) => void;
   locked?: boolean;
   busy?: boolean;
+  /** Who the surface is from, written by the head above everything the document draws. */
+  origin?: string;
+  /** For a surface a tool result carried: its written `https` addresses are asked for under that call, so `imageHosts` applies. */
+  pictures?: SurfacePictures;
   pressedKey?: string | null;
   /** Drawn at the end of the header: the state chip. */
   chip?: ReactNode;
@@ -151,6 +155,7 @@ function SurfaceCard(props: CardProps): ReactNode {
       labelledBy={titleId}
       testId={testId}
     >
+      {props.origin != null && <p className="text-text-secondary mb-1 text-xs">{props.origin}</p>}
       <div className={title !== '' || props.chip != null ? 'mb-2 flex items-start gap-2' : ''}>
         <h3
           id={titleId}
@@ -240,6 +245,7 @@ function SurfaceBody({
   busy = false,
   pressedKey = null,
   conversationId,
+  pictures,
 }: CardProps & { surface: SurfaceState; initialData: unknown }): ReactNode {
   const navigate = useNavigate();
   const idPrefix = useId();
@@ -304,6 +310,7 @@ function SurfaceBody({
     data,
     local,
     conversationId,
+    pictures,
     idPrefix,
     locked,
     busy,

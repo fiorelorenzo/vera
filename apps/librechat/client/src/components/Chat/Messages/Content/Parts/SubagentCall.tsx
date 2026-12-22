@@ -10,6 +10,7 @@ import { useMessageContext } from '~/Providers/MessageContext';
 import { useShareContext } from '~/Providers/ShareContext';
 import MessageIcon from '~/components/Share/MessageIcon';
 import { MCPAppViews } from '~/components/MCPUIResource';
+import ResultSurfaces from '~/components/Chat/Surface/ResultSurfaces';
 import { useMCPServerNames } from '~/hooks/MCP';
 import { useLocalize } from '~/hooks';
 import { toolStepSentence } from '~/utils/toolSteps';
@@ -21,6 +22,7 @@ const renderAgentIcon = (agent: Agent | undefined) => (
 const renderAttachments: SubagentCallContext['renderAttachments'] = (attachments) => (
   <>
     <AttachmentGroup attachments={attachments} />
+    <ResultSurfaces attachments={attachments} />
     <MCPAppViews attachments={attachments} />
   </>
 );

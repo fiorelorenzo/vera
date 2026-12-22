@@ -147,6 +147,7 @@ const TOOL_ATTACHMENT_KEYS = [
   Tools.web_search,
   Tools.ui_resources,
   Tools.structured_content,
+  Tools.a2ui,
   Tools.memory,
 ];
 const DISPLAY_ATTACHMENT_FIELDS = [
