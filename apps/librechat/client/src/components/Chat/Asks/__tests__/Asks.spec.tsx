@@ -343,7 +343,7 @@ describe('SecretAsk', () => {
 });
 
 describe('GateAsk', () => {
-  it('sends an option by position, shows the chosen one while sending, and says what was answered', async () => {
+  it('sends the option as the schema’s answer, shows the chosen one while sending, and says what was answered', async () => {
     jest.useFakeTimers();
     let release: () => void = () => undefined;
     const onAnswer = jest.fn(() => new Promise<void>((resolve) => (release = resolve)));
@@ -354,7 +354,10 @@ describe('GateAsk', () => {
     fireEvent.click(screen.getByTestId('ask-gate-option-1'));
     fireEvent.click(screen.getByTestId('ask-gate-option-0'));
     expect(onAnswer).toHaveBeenCalledTimes(1);
-    expect(onAnswer).toHaveBeenCalledWith(ask.id, { optionIndex: 1 });
+    expect(onAnswer).toHaveBeenCalledWith(ask.id, {
+      action: 'accept',
+      content: { answer: 'Personal' },
+    });
     expect((screen.getByTestId('ask-gate-option-0') as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByRole('heading').textContent).toBe('A question is waiting for you');
     await act(async () => release());
@@ -379,7 +382,10 @@ describe('GateAsk', () => {
     await act(async () => {
       fireEvent.submit(screen.getByTestId('ask-gate-input').closest('form') as HTMLFormElement);
     });
-    expect(onAnswer).toHaveBeenCalledWith(ask.id, { text: 'the second one' });
+    expect(onAnswer).toHaveBeenCalledWith(ask.id, {
+      action: 'accept',
+      content: { answer: 'the second one' },
+    });
   });
 
   it('answers once: the chosen button carries the V, the others are off, and nothing is left to press after', async () => {
@@ -395,7 +401,10 @@ describe('GateAsk', () => {
     fireEvent.click(screen.getByTestId('ask-gate-option-0'));
     fireEvent.click(screen.getByTestId('ask-gate-option-1'));
     expect(onAnswer).toHaveBeenCalledTimes(1);
-    expect(onAnswer).toHaveBeenCalledWith(ask.id, { optionIndex: 2 });
+    expect(onAnswer).toHaveBeenCalledWith(ask.id, {
+      action: 'accept',
+      content: { answer: 'Neither' },
+    });
     await act(async () => release());
     expect(screen.queryByTestId('ask-gate-option-0')).toBeNull();
     expect(screen.queryByTestId('ask-gate-option-2')).toBeNull();
@@ -492,12 +501,17 @@ describe('GateAsk, a lease’s question', () => {
     );
   });
 
-  it('answers by the option’s position, so the longer yes is the second option whatever it is called', async () => {
+  it('answers with the service’s own words for the option, not the translated ones', async () => {
     const onAnswer = jest.fn().mockResolvedValue(undefined);
     const ask = lease();
     render(<GateAsk ask={ask} onAnswer={onAnswer} />);
     fireEvent.click(screen.getByTestId('ask-gate-option-1'));
-    await waitFor(() => expect(onAnswer).toHaveBeenCalledWith(ask.id, { optionIndex: 1 }));
+    await waitFor(() =>
+      expect(onAnswer).toHaveBeenCalledWith(ask.id, {
+        action: 'accept',
+        content: { answer: ask.options[1] },
+      }),
+    );
     expect(screen.getByTestId('ask-gate-closed').textContent).toBe('Answered: Allow for 30 days');
   });
 

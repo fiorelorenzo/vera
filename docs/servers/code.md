@@ -176,6 +176,13 @@ Running a card (the container, the agent, the push) is not in the client yet: a 
 
 A runner removed on purpose is forgotten, and no longer missed. The webhook has no row of its own: a delivery that does not arrive leaves no trace to judge.
 
+## What a repository cannot do, and what it still can
+
+A repository is untrusted. The pinned omp is held to that by `runner/hostile-repo.test.mjs`; what is left open:
+
+- the run's shell can reach the run's own `models.yml`, which holds its model key, by a command the gate cannot read (`find … -name models.yml -exec cat {} +`). The key is the run's own token: it spends only that run's calls and dies with its claim;
+- the instruction files loaded into a run are bounded: past 96 KiB a file is named for the agent to read instead.
+
 ## Model calls
 
 A run has no login and no key. With its claim it is given a token, and its model calls go to the head's machine relay, `/api/machines/remote/models/anthropic/v1/messages` or `.../openai/v1/responses`, with the token where a provider key would go. The head asks the service whose run it is, and then:

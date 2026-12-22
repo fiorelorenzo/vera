@@ -19,6 +19,20 @@ export class ChatProjectParentError extends Error {
 
 type Link = Pick<IChatProject, '_id' | 'parentProjectId'>;
 
+const moving = new Map<string, Promise<unknown>>();
+
+/** One move at a time per person: two checks of the same tree could each pass and together close a loop. */
+export function oneMoveAtATime<T>(user: string, move: () => Promise<T>): Promise<T> {
+  const run = (moving.get(user) ?? Promise.resolve()).then(move, move);
+  const settled = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  moving.set(user, settled);
+  void settled.then(() => moving.get(user) === settled && moving.delete(user));
+  return run;
+}
+
 /** Refuses `parentId` as the parent of `projectId` (absent for a project being created). */
 export async function assertChatProjectParent(
   ChatProject: Model<IChatProjectDocument>,
