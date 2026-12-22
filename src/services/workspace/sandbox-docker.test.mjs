@@ -113,6 +113,28 @@ describe("a run in a real container, through the real guard", { skip: SKIP }, ()
     assert.equal(zip.stdout.trim(), "1");
   });
 
+  test("the OCR skill's own script turns a two-page Italian scan into text, page by page, and leaves a copy whose text can be read", async () => {
+    const scan = [
+      "from PIL import Image, ImageDraw, ImageFont, ImageOps",
+      "import os",
+      "font = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', 30)",
+      "def page(text):",
+      "    image = Image.new('L', (1240, 1754), 255)",
+      "    ImageDraw.Draw(image).multiline_text((120, 200), text, font=font, fill=20, spacing=18)",
+      "    return image.rotate(1.2, fillcolor=255)",
+      "os.makedirs('docs', exist_ok=True)",
+      "one, two = page('Il canone mensile è di 1.250,00 euro\\nperché così è stato deliberato.'), page('Allegato B: elenco dei beni\\nImporto totale: 4.380,50 euro')",
+      "one.save('docs/name.pdf', save_all=True, append_images=[two], resolution=150)",
+    ].join("\n");
+    assert.equal((await run(CHAT, "python", scan)).exitCode, 0);
+    const skill = readFileSync(new URL("../../../skills/head/reading-a-scan-with-ocr/SKILL.md", import.meta.url), "utf8");
+    const out = await run(CHAT, "python", /```python\n([\s\S]*?)```/.exec(skill)[1]);
+    assert.equal(out.exitCode, 0, out.stdout + out.stderr);
+    assert.match(out.stdout, /^tesseract, ita\+eng: 2 pages, 2 with text, copy in docs\/name-text\.pdf$/m);
+    assert.match(out.stdout, /--- page 1 ---[\s\S]*Il canone mensile è di 1\.250,00[\s\S]*perché così è stato deliberato\.[\s\S]*--- page 2 ---/);
+    assert.match(out.stdout, /--- page 2 ---[\s\S]*Importo totale: 4\.380,50 euro/);
+  });
+
   test("an exit code and the end of a long output come back bounded", async () => {
     const failed = await run(CHAT, "shell", "echo problem >&2; exit 3");
     assert.deepEqual([failed.exitCode, failed.stderr.trim()], [3, "problem"]);
