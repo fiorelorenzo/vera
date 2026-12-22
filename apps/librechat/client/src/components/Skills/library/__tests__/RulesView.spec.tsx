@@ -212,8 +212,8 @@ describe('the always-on rules in the Skills page', () => {
     show();
     await screen.findByRole('tablist');
     await waitFor(() => expect(tab('Rules')).toHaveAttribute('aria-selected', 'true'));
-    expect(await screen.findByRole('textbox', { name: 'Rules' })).toHaveValue(
-      'Never push to main.\nAsk before deploying.\n',
+    expect(await screen.findByRole('region', { name: 'Rules' })).toHaveTextContent(
+      'Never push to main. Ask before deploying.',
     );
     fireEvent.click(tab('Proposals'));
     expect(screen.getByText(/No proposal is waiting/)).toBeInTheDocument();

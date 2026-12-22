@@ -7,6 +7,9 @@ import { problemText } from '~/components/TenantSettings/useTenantSettings';
 import type { Directory } from './directory';
 import { HistoryList } from './HistoryList';
 import { useHistory, useSaveText } from './api';
+/** The editor takes focus as it opens, since the person just asked for it. */
+const focusOnOpen = (node: HTMLTextAreaElement | null) => node?.focus();
+
 /** How many of a text's changes are listed. */
 const HISTORY_ROWS = 10;
 
@@ -71,7 +74,7 @@ export function TextEditor({
           <textarea
             id={id}
             value={value}
-            autoFocus
+            ref={focusOnOpen}
             spellCheck={false}
             onChange={(event) => {
               setSaved(false);
