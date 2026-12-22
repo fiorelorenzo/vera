@@ -147,6 +147,7 @@ function applyAskUserQuestion(
       question: payload.question,
       ...(payload.questions != null && { questions: payload.questions }),
       ...(payload.tool_call_id != null && { tool_call_id: payload.tool_call_id }),
+      ...(payload.from != null && { from: payload.from }),
     },
   } as unknown as TMessageContentParts;
 

@@ -8,20 +8,15 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual, promisify } from "node:util";
 import { GATE_COMMAND, GATE_ENV, realPath } from "./gate.mjs";
-import { launchSpec } from "./launch.mjs";
+import { launchSpec, mergeSettings } from "./launch.mjs";
 import { PINNED_TOOLS, runSettings, watchdogYml } from "./policy.mjs";
+import { RunRefused } from "./refused.mjs";
 import { OmpRpcClient } from "./rpc.mjs";
+import { modelProblems, parseSchema, schemaProblems, splitSelector } from "./schema.mjs";
 
 const GATE = fileURLToPath(new URL("./gate.mjs", import.meta.url));
 
-/** The run is not started: `differences` says what omp would have run with that nobody asked for. */
-export class RunRefused extends Error {
-  constructor(differences) {
-    super(`the run is refused: ${differences.join("; ")}`);
-    this.name = "RunRefused";
-    this.differences = differences;
-  }
-}
+export { RunRefused };
 
 /** Files of a repository that omp reads with no setting to stop it, at any depth. */
 const HIDDEN = [".omp/", "WATCHDOG.yml", "WATCHDOG.yaml", "WATCHDOG.md"];
@@ -89,10 +84,15 @@ export function repositoryInstructions(worktree) {
   return ["# The repository's instructions", "Its AGENTS.md and CLAUDE.md and the files they import with `@path`: the rules of this project.", ...sections, ...notes].join("\n\n");
 }
 
+/** One `omp` command of the pinned binary with the run's environment, in `cwd`, under the run's overlay unless told otherwise. */
+async function ask(spec, args, cwd, { overlay = true } = {}) {
+  const { stdout } = await promisify(execFile)(spec.command, args, { cwd, env: { ...spec.env, ...(overlay ? { PI_CONFIG_FILES: spec.overlay } : {}) }, maxBuffer: 16 * 1024 * 1024, timeout: 120_000 });
+  return stdout;
+}
+
 /** Every setting omp would run with in `cwd`, as `omp config list` reads it: the project layer of `cwd`, then the run's overlay. */
 async function effectiveSettings(spec, cwd) {
-  const { stdout } = await promisify(execFile)(spec.command, ["config", "list", "--json"], { cwd, env: { ...spec.env, PI_CONFIG_FILES: spec.overlay }, maxBuffer: 16 * 1024 * 1024, timeout: 120_000 });
-  return JSON.parse(stdout);
+  return JSON.parse(await ask(spec, ["config", "list", "--json"], cwd));
 }
 
 /** `null` in an overlay unsets an entry, which is the same as its absence. */
@@ -103,7 +103,7 @@ function* asked(settings, known, prefix = "") {
   for (const [key, value] of Object.entries(settings)) {
     const id = `${prefix}${key}`;
     if (id in known) yield [id, value];
-    else if (value && typeof value === "object" && !Array.isArray(value)) yield* asked(value, known, `${id}.`);
+    else if (value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length) yield* asked(value, known, `${id}.`);
     else yield [id, value];
   }
 }
@@ -116,6 +116,20 @@ function mirrorWithoutEnvFiles(worktree) {
   const mirror = mkdtempSync(join(tmpdir(), "vera-run-mirror-"));
   for (const name of readdirSync(worktree)) if (!/^\.env(\.|$)/.test(name)) symlinkSync(join(worktree, name), join(mirror, name));
   return mirror;
+}
+
+/** Throws unless the pinned omp has every setting of the overlay and takes its value, and can use the model of every role. */
+export async function checkSchema(spec) {
+  const empty = mkdtempSync(join(tmpdir(), "vera-run-schema-"));
+  try {
+    const [text, models] = await Promise.all([ask(spec, ["config", "list"], empty, { overlay: false }), ask(spec, ["models", "--json"], empty)]);
+    const schema = parseSchema(text);
+    const known = Object.fromEntries([...schema.keys()].map((key) => [key, true]));
+    const problems = [...schemaProblems(asked(spec.settings, known), schema), ...modelProblems(spec.settings.modelRoles ?? {}, JSON.parse(models).models)];
+    if (problems.length) throw new RunRefused(problems);
+  } finally {
+    rmSync(empty, { recursive: true, force: true });
+  }
 }
 
 /**
@@ -147,7 +161,8 @@ export async function checkSettings(spec) {
 function stateDifferences(state, commands, { model, reviewers, hostTools }) {
   const differences = [];
   const running = `${state.model?.provider}/${state.model?.id}`;
-  if (running !== model) differences.push(`the model is ${running}, asked ${model}`);
+  // A thinking level asked with the model is not part of its name.
+  if (splitSelector(model, new Set([running])).model !== running) differences.push(`the model is ${running}, asked ${model}`);
   const tools = (state.dumpTools ?? []).map((tool) => tool.name ?? tool).sort();
   const wanted = [...PINNED_TOOLS, ...hostTools.map((tool) => tool.name)].sort();
   if (!isDeepStrictEqual(tools, wanted)) differences.push(`the tools are ${tools.join(", ")}, asked ${wanted.join(", ")}`);
@@ -170,10 +185,11 @@ function stateDifferences(state, commands, { model, reviewers, hostTools }) {
  *                                                 (`find / -name models.yml -exec cat {} +`), which the key being the run's own, revocable token bounds
  *   mcpServers                                    the run's MCP servers (`mcp.json` entries); the repository's are never among them
  *   hostTools                                     tools the runner executes (`rpc.mjs`, `setHostTools`)
+ *   settings                                      further settings, from `compile.mjs`
  *   gate                                          the gate's path as omp sees it (in an image, where the image puts it)
  *   prepare                                       what keeps the repository's harness files out of the checkout
  */
-export async function startRun({ binary, runDir, worktree, branch, sessionId, models, modelsYml, modelKeys = {}, approvalMode, reviewers = [], advisorModel, mcpServers = {}, hostTools = [], maxCostUsd, nativesDir, env = {}, gate = GATE, prepare = hideHarnessFiles }) {
+export async function startRun({ binary, runDir, worktree, branch, sessionId, models, modelsYml, modelKeys = {}, approvalMode, reviewers = [], advisorModel, mcpServers = {}, hostTools = [], settings = {}, maxCostUsd, nativesDir, env = {}, gate = GATE, prepare = hideHarnessFiles }) {
   prepare(worktree);
   const agentDir = join(runDir, "home", ".omp", "agent");
   mkdirSync(agentDir, { recursive: true });
@@ -191,7 +207,8 @@ export async function startRun({ binary, runDir, worktree, branch, sessionId, mo
     maxCostUsd,
     nativesDir,
     env,
-    settings: runSettings({ models, approvalMode, reviewers, advisorModel }),
+    // Vera's own settings win: `compile.mjs` refuses one that names them.
+    settings: mergeSettings(settings, runSettings({ models, approvalMode, reviewers, advisorModel })),
     args: [
       "--approval-mode", approvalMode ?? "yolo",
       "--no-extensions", "-e", gate,
@@ -200,6 +217,7 @@ export async function startRun({ binary, runDir, worktree, branch, sessionId, mo
     ],
   });
   spec.env[GATE_ENV] = JSON.stringify({ worktree, branch, home: spec.home, protected: [agentDir, spec.sessionDir, spec.overlay] });
+  await checkSchema(spec);
   await checkSettings(spec);
   const client = new OmpRpcClient(spec);
   try {

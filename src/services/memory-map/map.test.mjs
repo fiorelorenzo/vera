@@ -235,6 +235,10 @@ test("the gate serves a bank's download to the head's key, once per version", as
   const version = first.headers.get("etag").slice(1, -1);
   assert.equal((await (await get(`/map/ada/points/0?v=${version}`)).json()).id, store.read("ada").ids[0]);
   assert.equal((await get("/map/ada/points/0?v=old")).status, 409);
+  const two = await (await get(`/map/ada/points?v=${version}&i=1,2,999`)).json();
+  assert.deepEqual(two.points.map((p) => p.index), [1, 2]);
+  const at = await (await get(`/map/ada/locate?id=${two.points[1].id},nothing`)).json();
+  assert.deepEqual(at, { version, points: [{ id: two.points[1].id, index: 2 }] });
   assert.equal((await get("/map/nobody")).status, 404);
   assert.equal((await fetch(`http://127.0.0.1:${gate.port}/map/ada`)).status, 401);
 });

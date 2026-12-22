@@ -262,6 +262,28 @@ function modelLabelsOf() {
   return labels;
 }
 
+/** The model parameters an effort sets, one per provider's own name for it. */
+const EFFORT_KEYS = ['effort', 'reasoning_effort', 'thinkingLevel'];
+
+/** The level the stored parameters ask for, `quick` or `deep`, else undefined. */
+function effortLevelOf(parameters) {
+  const value = EFFORT_KEYS.map((key) => parameters[key]).find(Boolean);
+  if (value === 'low' || value === 'minimal') {
+    return 'quick';
+  }
+  return value === 'high' || value === 'xhigh' || value === 'max' ? 'deep' : undefined;
+}
+
+/** `TENANT_EFFORT_MODELS`: for each model that has the setting, what `quick` and `deep` send to it. */
+function effortModels() {
+  try {
+    const models = JSON.parse(process.env.TENANT_EFFORT_MODELS || '{}');
+    return models !== null && typeof models === 'object' ? models : {};
+  } catch {
+    return {};
+  }
+}
+
 /**
  * The agent's parameters for the model it now runs on: the voice's own, with the Anthropic-only ones kept on an Anthropic agent and
  * dropped on any other, and `web_search` set by what the model's provider can do, as `agentModelFields` does for a stored voice.
@@ -271,11 +293,21 @@ function modelLabelsOf() {
 function parametersFor(target, parameters) {
   const next = { ...parameters };
   const searches = NATIVE_WEB_SEARCH_KINDS.includes(target.providerKind);
+  /** How hard a model thinks is set in its own provider's words and values: said again for the target, or not at all. */
+  /** `medium` and `high` of Claude's `effort` are no job's level (`quick` and `deep` never send them there) and every thinking Claude takes them. */
+  const kept = speaksAnthropic(target) && ['medium', 'high'].includes(next.effort);
+  const said = kept ? { effort: next.effort } : effortModels()[target.ref]?.[effortLevelOf(next)];
+  for (const key of EFFORT_KEYS) {
+    delete next[key];
+  }
+  Object.assign(next, said);
   if (speaksAnthropic(target)) {
     return { ...next, web_search: searches };
   }
   for (const key of ANTHROPIC_ONLY) {
-    delete next[key];
+    if (!EFFORT_KEYS.includes(key)) {
+      delete next[key];
+    }
   }
   return searches ? { ...next, web_search: true } : next;
 }
@@ -440,10 +472,24 @@ async function resolveTurnModel({
       model: result.agent.model,
     };
   }
-  return { agent: result.agent, note: result.note, origin: result.origin, applied, persist };
+  /** The voice's own model chosen by name applies nothing, and is a choice all the same. */
+  const own = refOfAgent(storedAgent);
+  const keptOwn =
+    applied == null &&
+    [turnRef, conversationRef, projectRef].some((ref) => ref?.split('#')[0] === own);
+  return {
+    agent: result.agent,
+    note: result.note,
+    origin: result.origin,
+    applied,
+    keptOwn,
+    persist,
+  };
 }
 
 module.exports = {
+  EFFORT_KEYS,
+  effortModels,
   resolveTurnModel,
   resolveRef,
   refOfAgent,

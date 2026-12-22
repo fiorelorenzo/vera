@@ -1,8 +1,9 @@
-// The helpers a voice hands work to on a model of their own: `browser`, with its browsers' tools only, and `reading`, with the tools the tenant
-// file classifies as reads only. Each is a delegated voice derived here, so everything that syncs a voice and everything the head does for a
+// The helpers a voice hands work to on a model of their own: `browser`, with its browsers' tools only, and `reading`, with the tools known to
+// only read (the tenant file's classification, else the connector catalog's). Each is a delegated voice derived here, so everything that syncs a voice and everything the head does for a
 // delegated one applies to it as it stands. Only the sync reads the expanded tenant: the picker, Settings and the tenant file never hold a helper.
 import { isBrowserMount } from "../../guard/gated-tools.mjs";
 import { textIn } from "../render/tenant-text.mjs";
+import { ENTRIES } from "../services/settings/connector-catalog/entries.mjs";
 
 const MCP_JOIN = "_mcp_";
 /** What the browser helper mounts beside its voice's browser mounts, when the voice does. */
@@ -12,15 +13,36 @@ const NOT_FILE_TOOLS = new Set(["workspace_run_mcp_workspace", "workspace_import
 /** Web research already runs on a model of its own. */
 const NOT_READING = new Set(["websearch"]);
 
-/** A server whose tools the tenant file tells apart: only there is a tool known to only read. */
-const classifiesReads = (server) => server?.gateUnclassified === true && (server.readTools?.length ?? 0) > 0 && !NOT_READING.has(server.name);
+const sameAddress = (a, b) => typeof a === "string" && typeof b === "string" && a.replace(/\/+$/, "") === b.replace(/\/+$/, "");
+
+/**
+ * The catalog's connector `server` is, by what it connects to and never by its name: the hosted kind it declares (or that another mount of the
+ * same address declares), or the vendor's address.
+ */
+function catalogEntry(server, tenant) {
+  const url = server.transport?.url;
+  const kind = server.hosted?.kind ?? (tenant.servers ?? []).find((other) => other.hosted !== undefined && sameAddress(other.transport?.url, url))?.hosted.kind;
+  return ENTRIES.find((entry) => (kind === undefined ? sameAddress(entry.url, url) : entry.auth.hosted === kind));
+}
+
+/**
+ * The names and globs of `server`'s tools that only read: the tenant file's own where it classifies the server, else the catalog's for a connector
+ * it knows. None for a memory server (recall is the voice's own to do) and for web research (which already runs on a model of its own).
+ */
+function readsOf(server, tenant) {
+  if (server === undefined || server.memory !== undefined || NOT_READING.has(server.name)) return [];
+  if (server.gateUnclassified === true) return server.readTools ?? [];
+  return catalogEntry(server, tenant)?.readTools ?? [];
+}
+
+const serverNamed = (tenant, name) => (tenant.servers ?? []).find((server) => server.name === name);
 
 const glob = (pattern) => new RegExp(`^${pattern.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`);
 
-/** Whether the tenant file classifies `tool` of `server` as a read: named in `readTools`, and in no list that writes, asks or refuses. */
-function isRead(server, tool) {
+/** Whether `tool` of `server` only reads: among its reads, and in no list that writes, asks or refuses. */
+function isRead(server, tool, tenant) {
   const named = (list) => (list ?? []).some((pattern) => glob(pattern).test(tool));
-  return classifiesReads(server) && named(server.readTools) && !named(server.writeTools) && !named(server.approval?.ask) && !named(server.approval?.deny);
+  return named(readsOf(server, tenant)) && !named(server.writeTools) && !named(server.approval?.ask) && !named(server.approval?.deny);
 }
 
 /** One entry per kind of helper: the switch, the routed model, and what of a voice's servers it takes. */
@@ -39,7 +61,7 @@ export const HELPERS = [
     kind: "reading",
     feature: "readingHelper",
     routing: "readingAgent",
-    servers: (voice, tenant) => voice.servers.filter((name) => classifiesReads((tenant.servers ?? []).find((server) => server.name === name))),
+    servers: (voice, tenant) => voice.servers.filter((name) => readsOf(serverNamed(tenant, name), tenant).length > 0),
     description: (name) => `Reading and gathering for ${name}: it searches and reads mail, documents and records, never writes, and answers with the facts asked for and where each comes from.`,
   },
 ];
@@ -56,8 +78,8 @@ export function helperTools(tenant, voice, keys) {
   if (voice.helperKind !== "reading") return keys;
   return keys.filter((key) => {
     const at = key.lastIndexOf(MCP_JOIN);
-    const server = tenant.servers.find((entry) => entry.name === key.slice(at + MCP_JOIN.length));
-    return at > 0 && isRead(server, key.slice(0, at));
+    const server = serverNamed(tenant, key.slice(at + MCP_JOIN.length));
+    return at > 0 && server !== undefined && isRead(server, key.slice(0, at), tenant);
   });
 }
 
@@ -87,6 +109,7 @@ export function withHelpers(tenant) {
         label: `${name} · ${kind.kind}`,
         description: kind.description(name),
         model,
+        effort: tenant.models?.efforts?.[kind.kind],
         delegatedModel: undefined,
         softDefault: undefined,
         subagents: undefined,

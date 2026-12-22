@@ -48,3 +48,33 @@ test("the switches turn helpers off", () => {
   const off = tenant({ features: { browserHelper: false, readingHelper: false } });
   assert.equal(withHelpers(off), off);
 });
+
+const hosted = (name, port, kind) => ({ name, transport: { kind: "streamable-http", url: `http://127.0.0.1:${port}/mcp` }, ...(kind ? { hosted: { kind } } : {}) });
+const remote = (name, url) => ({ name, transport: { kind: "streamable-http", url } });
+
+test("a mount with no classification of its own reads what the catalog says of its kind or address, never of its name", () => {
+  const servers = [
+    hosted("google-me", 8771, "google-workspace"),
+    hosted("google-me-drive", 8771),
+    remote("tracker", "https://mcp.linear.app/mcp"),
+    remote("payments", "https://mcp.stripe.com/"),
+    remote("linear", "https://example.com/mcp"),
+  ];
+  const own = tenant({ servers, voices: [voice("ops", { servers: servers.map((s) => s.name) })] });
+  const reading = withHelpers(own).voices.find((v) => v.helperKind === "reading");
+  assert.deepEqual(reading.servers, ["google-me", "google-me-drive", "tracker", "payments"]);
+  const keys = ["search_gmail_messages_mcp_google-me", "send_gmail_message_mcp_google-me", "get_issue_mcp_tracker", "create_issue_mcp_tracker", "list_issues_mcp_linear"];
+  assert.deepEqual(helperTools(own, reading, keys), ["search_gmail_messages_mcp_google-me", "get_issue_mcp_tracker"]);
+});
+
+test("a memory server never counts, and a voice with nothing else to read gets no reading helper", () => {
+  const memory = { name: "team-memory", memory: "group", gateUnclassified: true, readTools: ["recall"], transport: { kind: "streamable-http", url: "http://127.0.0.1:8333/mcp/t/" } };
+  const only = tenant({ servers: [memory], voices: [voice("ops", { servers: ["team-memory"] })] });
+  assert.equal(withHelpers(only), only);
+});
+
+test("a server the tenant file classifies keeps its own reads over the catalog's", () => {
+  const strict = { ...remote("tracker", "https://mcp.linear.app/mcp"), gateUnclassified: true, readTools: [] };
+  const own = tenant({ servers: [strict], voices: [voice("ops", { servers: ["tracker"] })] });
+  assert.equal(withHelpers(own), own);
+});
