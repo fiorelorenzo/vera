@@ -34,6 +34,7 @@ import { bedrockCredentialsDir } from "../../secrets/bedrock-credentials.mjs";
 import { createCleanupRunner, TICK_MS } from "./cleanup-runner.mjs";
 import { createDigest } from "./digest.mjs";
 import { createMarks } from "../memory-map/marks.mjs";
+import { createMapStore } from "../memory-map/map.mjs";
 import { memoryModel } from "./memory-model.mjs";
 import { createPauseStore, defaultPauseDir } from "./pause.mjs";
 import { createLibraryClient } from "./library-client.mjs";
@@ -94,6 +95,7 @@ const gate = await startGate({
   }),
   themes: cleanup.themes,
   marks,
+  maps: createMapStore(join(cleanupDir, "map")),
   conflicts: cleanup.conflicts,
   pauses,
   cleanup,

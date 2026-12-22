@@ -1,9 +1,10 @@
 // The kept layout of each archive (`<dir>/<bank>.layout.json`) and what brings it up to date: a whole run after each memory cleanup (its themes changed), and in between only what
 // came and went, each new memory put among its nearest neighbours. A run starts from the last one, so the picture stays where a person left it.
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { NEIGHBOURS, computeLayout } from "./layout.mjs";
+import { encodeMap, versionOf } from "./payload.mjs";
 
 /** Above this many new memories at once, a whole run is cheaper than asking the index for each. */
 const PLACE_MAX = 2000;
@@ -11,6 +12,7 @@ const PLACE_MAX = 2000;
 const DRIFT = 0.2;
 const DRIFT_MIN = 500;
 const SUFFIX = ".layout.json";
+const DOWNLOAD = ".map.gz";
 
 const safe = (bank) => encodeURIComponent(bank);
 
@@ -22,24 +24,55 @@ function jitter(id) {
   return [Math.cos(angle) * distance, Math.sin(angle) * distance];
 }
 
-/** The layout files of the archives under `dir`. No file holds a memory's text. */
+/** The layout files of the archives under `dir`: per bank the state (`.layout.json`) and its download (`.map.gz`, `payload.mjs`). No file holds a memory's text. */
 export function createMapStore(dir) {
-  const file = (bank) => join(dir, `${safe(bank)}${SUFFIX}`);
+  const file = (bank, suffix = SUFFIX) => join(dir, `${safe(bank)}${suffix}`);
+  const put = (path, data) => {
+    writeFileSync(`${path}.tmp`, data, { mode: 0o600 });
+    renameSync(`${path}.tmp`, path);
+  };
+  /** bank -> the state last parsed for `point`, so that a tap does not parse the whole archive again. */
+  const parsed = new Map();
+  const read = (bank) => {
+    try {
+      const state = JSON.parse(readFileSync(file(bank), "utf8"));
+      return state.format === 1 ? state : null;
+    } catch {
+      return null;
+    }
+  };
   return {
     dir,
-    read(bank) {
+    read,
+    write(bank, state, payload) {
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
+      put(file(bank, DOWNLOAD), payload);
+      put(file(bank), JSON.stringify(state));
+    },
+    /** The download of a bank, or null when it has none. */
+    download(bank) {
       try {
-        const state = JSON.parse(readFileSync(file(bank), "utf8"));
-        return state.format === 1 ? state : null;
+        return readFileSync(file(bank, DOWNLOAD));
       } catch {
         return null;
       }
     },
-    write(bank, state) {
-      mkdirSync(dir, { recursive: true, mode: 0o700 });
-      const tmp = `${file(bank)}.tmp`;
-      writeFileSync(tmp, JSON.stringify(state), { mode: 0o600 });
-      renameSync(tmp, file(bank));
+    /** The memory at `index` of the download `version`, and its neighbours; `"stale"` when the layout has moved on, null when there is none. */
+    point(bank, version, index) {
+      let at = 0;
+      try {
+        at = statSync(file(bank)).mtimeMs;
+      } catch {
+        return null;
+      }
+      let kept = parsed.get(bank);
+      if (kept?.at !== at) parsed.set(bank, (kept = { at, state: read(bank) }));
+      const state = kept.state;
+      if (!state) return null;
+      if (state.version !== version) return "stale";
+      if (index >= state.ids.length) return null;
+      const near = state.neighbours.slice(index * NEIGHBOURS, (index + 1) * NEIGHBOURS).filter((j) => j >= 0);
+      return { id: state.ids[index], neighbours: near.map((j) => ({ index: j, id: state.ids[j] })) };
     },
     banks() {
       try {
@@ -50,6 +83,8 @@ export function createMapStore(dir) {
     },
     remove(bank) {
       rmSync(file(bank), { force: true });
+      rmSync(file(bank, DOWNLOAD), { force: true });
+      parsed.delete(bank);
     },
   };
 }
@@ -158,13 +193,13 @@ async function place({ bank, database, members, state, added, gone }) {
 }
 
 /**
- * Brings the layout of one bank up to date and says what it did: "whole", "placed" or "none".
+ * Brings the layout of one bank up to date and says what it did: "whole", "placed", "written" (the download only) or "none".
  *
  * @param {object} args
  * @param {string} args.bank
  * @param {ReturnType<typeof import("./database.mjs").createArchiveDatabase>} args.database
  * @param {ReturnType<typeof createMapStore>} args.store
- * @param {{ members: (bank: string) => { updatedAt: string|null, memories: Record<string, string> } }} args.themes - the cleanup's catalogue (`createThemeStore`).
+ * @param {Pick<ReturnType<typeof import("../memory-gate/themes.mjs").createThemeStore>, "members"|"catalogue">} args.themes - the cleanup's catalogue.
  */
 export async function updateLayout({ bank, database, store, themes, now = Date.now }) {
   const members = themes.members(bank);
@@ -177,14 +212,20 @@ export async function updateLayout({ bank, database, store, themes, now = Date.n
     const known = new Set(previous.ids);
     const added = ids.filter((id) => !known.has(id));
     const gone = new Set(previous.ids.filter((id) => !present.has(id)));
-    if (!added.length && !gone.size) return "none";
-    if (added.length <= PLACE_MAX) {
+    if (!added.length && !gone.size) {
+      // A state from before there was a download, or a stop between the two writes: written again from what is kept.
+      const download = store.download(bank);
+      if (download && previous.version === versionOf(download)) return "none";
+      next = previous;
+      did = "written";
+    } else if (added.length <= PLACE_MAX) {
       next = await place({ bank, database, members, state: previous, added, gone });
       did = "placed";
     }
   }
   next ??= await wholeRun({ bank, database, members, previous });
-  store.write(bank, { ...next, format: 1, bank, catalogueAt: members.updatedAt, updatedAt: new Date(now()).toISOString() });
+  const { state, payload } = encodeMap({ ...next, format: 1, bank, catalogueAt: members.updatedAt, updatedAt: new Date(now()).toISOString() }, themes.catalogue(bank));
+  store.write(bank, state, payload);
   return did;
 }
 
