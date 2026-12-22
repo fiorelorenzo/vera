@@ -18,7 +18,8 @@ export const COLUMNS = {
   /** The models of one provider (an account's Manage panel): the model, its state, what it is the default of, and the actions. */
   models: 'md:grid-cols-[minmax(0,1.5fr)_minmax(0,1.2fr)_minmax(0,1.3fr)_11rem]',
   agents: 'md:grid-cols-[minmax(0,1.3fr)_minmax(0,1.5fr)_minmax(0,1.3fr)_12rem]',
-  services: 'md:grid-cols-[minmax(0,1.1fr)_minmax(0,2fr)_minmax(0,1.4fr)_12rem]',
+  /** Every job that calls a model: the job, the model it is on, who pays, and the actions. */
+  jobs: 'md:grid-cols-[minmax(0,1.4fr)_minmax(0,1.3fr)_minmax(0,1.2fr)_11rem]',
   /** Connectors and the linked accounts above them share it, so their columns start at the same x. */
   connectors:
     'md:grid-cols-[minmax(12rem,2fr)_minmax(8rem,1fr)_minmax(3rem,0.5fr)_minmax(6rem,0.9fr)_minmax(9.25rem,1.2fr)]',

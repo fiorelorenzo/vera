@@ -85,3 +85,19 @@ export function createTurnTimer({
         : { ...timing, calls: [...timing.calls], waits: [...timing.waits] },
   };
 }
+
+/**
+ * How long after the turn was sent a step of the wait before the first model call ended (LOR-1704): the voices and their tools
+ * ready (`initialized`), the history read (`history`), the context built (`messages`) and the run built (`run`). The first time
+ * a step is marked holds.
+ */
+export function markTurnStartup(
+  req: { turnStartedAt?: number; turnStartup?: Record<string, number> },
+  step: 'initialized' | 'history' | 'messages' | 'run',
+): void {
+  if (req.turnStartedAt == null) {
+    return;
+  }
+  req.turnStartup ??= {};
+  req.turnStartup[step] ??= Date.now() - req.turnStartedAt;
+}
