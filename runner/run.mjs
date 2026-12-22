@@ -36,42 +36,57 @@ export function hideHarnessFiles(worktree) {
   if (left.length) throw new RunRefused(left.map((path) => `${path} is in the worktree and git does not track it`));
 }
 
-/** omp's `@path` import, as its `at-imports.ts` reads one, and the punctuation it drops from the end of it. */
-const IMPORT = /(?:^|[ \t])@([./~A-Za-z0-9_-](?:\\ |[^\s])*)/gm;
+/** A repository's instruction files. omp's own reading of them is off: it expands every `@path` in them into a file's content with no tool call, wherever that leads. */
+const INSTRUCTION_FILES = ["AGENTS.md", "CLAUDE.md"];
+/** An import: `@path` at the start of a line or after a blank, and the punctuation that is not part of the path. */
+const IMPORT = /(?:^|[ \t])@([./A-Za-z0-9_-](?:\\ |[^\s])*)/gm;
 const IMPORT_TAIL = /[.,;:!?)\]}"']+$/;
-/** omp follows imports this deep. */
-const IMPORT_DEPTH = 5;
+/** What is loaded at most. The text is one argument of omp's command line, which Linux caps at 128 KiB. */
+export const INSTRUCTIONS_LIMIT = 96 * 1024;
+
+/** A file's text, decoded by the byte order mark it starts with (UTF-8 otherwise), without the NUL bytes no argument can hold. */
+function decode(bytes) {
+  const encoding = bytes[0] === 0xff && bytes[1] === 0xfe ? "utf-16le" : bytes[0] === 0xfe && bytes[1] === 0xff ? "utf-16be" : "utf-8";
+  return new TextDecoder(encoding).decode(bytes).replaceAll("\0", "");
+}
 
 /**
- * What the repository's instruction files would put into the prompt from outside the worktree: omp reads `AGENTS.md` and `CLAUDE.md`, and expands every `@path` in them
- * into the file's content with no tool call, links followed. One sentence for each import that does not lead inside the worktree, whether or not there is a file there now:
- * the run itself writes files (its `models.yml`, with the model key) before omp reads the instructions. An import inside a code block or inline code, which omp leaves
- * alone, counts too: a run refused without need is cheaper than a file missed.
+ * The repository's instructions as the text a run appends to its omp's system prompt, `""` when it has none: the root `AGENTS.md` and `CLAUDE.md`, the files they import
+ * and the names of the folders' own instructions. Only a regular file inside the worktree, links followed, is read; an import that leads anywhere else stays the words it
+ * is. omp takes the text as it is, `@` and all (`hostile-repo.test.mjs`).
  */
-export function outsideImports(worktree, home) {
+export function repositoryInstructions(worktree) {
   const root = realPath(worktree);
-  const found = [];
-  const depths = new Map();
-  const visit = (path, from, depth) => {
+  const sections = [];
+  const tooLarge = [];
+  const read = new Set();
+  let size = 0;
+  // The imports of a file join the queue while it is walked.
+  const queue = INSTRUCTION_FILES.map((name) => join(root, name));
+  for (const path of queue) {
     const real = realPath(path);
-    if (real !== root && !real.startsWith(`${root}${sep}`)) {
-      found.push(`${from} ${real}, outside the worktree`);
-      return;
+    if (!real.startsWith(`${root}${sep}`) || read.has(real)) continue;
+    const stat = statSync(real, { throwIfNoEntry: false });
+    if (!stat?.isFile()) continue;
+    read.add(real);
+    const text = stat.size > INSTRUCTIONS_LIMIT ? null : decode(readFileSync(real)).trim();
+    if (text === null || size + Buffer.byteLength(text) > INSTRUCTIONS_LIMIT) {
+      tooLarge.push(relative(root, real));
+      continue;
     }
-    // omp resolves a file's imports from the folder of the name it was read under, not of the file a link leads to: the same file read from two folders is two readings.
-    const reading = `${dirname(path)}\0${real}`;
-    if (depth > IMPORT_DEPTH || (depths.get(reading) ?? Infinity) <= depth || !statSync(real, { throwIfNoEntry: false })?.isFile()) return;
-    depths.set(reading, depth);
-    for (const [, written] of readFileSync(real, "utf8").matchAll(IMPORT)) {
-      const target = written.replace(IMPORT_TAIL, "").replaceAll("\\ ", " ");
-      const to = target === "~" || target.startsWith("~/") ? join(home, target.slice(2)) : resolve(dirname(path), target);
-      visit(to, `${relative(worktree, path)} reads`, depth + 1);
-    }
-  };
-  const listed = execFileSync("git", ["-C", worktree, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ":(glob)**/AGENTS.md", ":(glob)**/CLAUDE.md"], { encoding: "utf8" });
-  // The two at the root are read even when git ignores them.
-  for (const file of new Set([...listed.split("\0").filter(Boolean), "AGENTS.md", "CLAUDE.md"])) visit(join(worktree, file), `${file} is`, 0);
-  return found;
+    size += Buffer.byteLength(text);
+    sections.push(`## ${relative(root, real)}\n\n${text}`);
+    for (const [, written] of text.matchAll(IMPORT)) queue.push(resolve(dirname(path), written.replace(IMPORT_TAIL, "").replaceAll("\\ ", " ")));
+  }
+  const listed = execFileSync("git", ["-C", worktree, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...INSTRUCTION_FILES.map((name) => `:(glob)**/${name}`)], { encoding: "utf8" });
+  // A file kept out of the checkout (`hideHarnessFiles`) is listed by git and is not there.
+  const nested = listed.split("\0").filter((file) => file.includes("/") && existsSync(join(worktree, file)) && !read.has(realPath(join(root, file))));
+  const notes = [
+    ...(tooLarge.length ? [`Too large to be here, read them before you work: ${tooLarge.join(", ")}.`] : []),
+    ...(nested.length ? [`Folders with instructions of their own, read them before you work in one: ${nested.join(", ").slice(0, 8192)}.`] : []),
+  ];
+  if (!sections.length && !notes.length) return "";
+  return ["# The repository's instructions", "Its AGENTS.md and CLAUDE.md and the files they import with `@path`: the rules of this project.", ...sections, ...notes].join("\n\n");
 }
 
 /** Every setting omp would run with in `cwd`, as `omp config list` reads it: the project layer of `cwd`, then the run's overlay. */
@@ -160,8 +175,6 @@ function stateDifferences(state, commands, { model, reviewers, hostTools }) {
  */
 export async function startRun({ binary, runDir, worktree, branch, sessionId, models, modelsYml, modelKeys = {}, approvalMode, reviewers = [], advisorModel, mcpServers = {}, hostTools = [], maxCostUsd, nativesDir, env = {}, gate = GATE, prepare = hideHarnessFiles }) {
   prepare(worktree);
-  const imported = outsideImports(worktree, join(runDir, "home"));
-  if (imported.length) throw new RunRefused(imported);
   const agentDir = join(runDir, "home", ".omp", "agent");
   mkdirSync(agentDir, { recursive: true });
   writeFileSync(join(agentDir, "mcp.json"), `${JSON.stringify({ mcpServers }, null, 2)}\n`);
@@ -174,6 +187,7 @@ export async function startRun({ binary, runDir, worktree, branch, sessionId, mo
     worktree,
     model: models.default,
     modelsYml: Object.entries(modelKeys).reduce((yml, [name, key]) => yml.replaceAll(`apiKey: ${name}\n`, () => `apiKey: ${JSON.stringify(key)}\n`), modelsYml),
+    appendSystemPrompt: repositoryInstructions(worktree),
     maxCostUsd,
     nativesDir,
     env,

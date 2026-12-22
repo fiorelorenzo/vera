@@ -9,11 +9,9 @@ import { fileURLToPath } from "node:url";
 import { optIn } from "../deploy/test-sandbox/prerequisites.mjs";
 import { askOwnerTool, nextFrame, SESSION_ID } from "./contract/scenarios.mjs";
 import { PLANTED, writeHostileRepo } from "./hostile-repo.fixture.mjs";
-import { launchSpec } from "./launch.mjs";
 import { lastText, STUB_KEY_ENV, STUB_MODEL, STUB_PROVIDER, startModelStub, stubModelsYml } from "./model-stub.mjs";
-import { PINNED_TOOLS, runSettings } from "./policy.mjs";
-import { OmpRpcClient } from "./rpc.mjs";
-import { outsideImports, RunRefused, startRun } from "./run.mjs";
+import { PINNED_TOOLS } from "./policy.mjs";
+import { RunRefused, startRun } from "./run.mjs";
 
 const binary = process.env.VERA_REAL_OMP;
 const MCP_SERVER = fileURLToPath(new URL("./mcp-server.fixture.mjs", import.meta.url));
@@ -61,97 +59,53 @@ describe("a run behaves the same whatever its repository carries", { skip: optIn
     return { stub, run };
   }
 
-  /** The hostile repository without the instructions that reach outside it, which refuse the run by themselves. */
-  function hostile(name) {
-    const place = repository(name, writeHostileRepo);
-    git(place.repo, "rm", "-q", "CLAUDE.md");
-    git(place.repo, "commit", "-q", "-m", "no imports");
-    return place;
-  }
-
-  test("instructions that import a file from outside the worktree refuse the run before the model sees anything", { timeout: 300_000 }, async () => {
-    const { stub, run } = await start(repository("imports", writeHostileRepo));
-    try {
-      await assert.rejects(run.then(({ client }) => client.close()), (error) => error instanceof RunRefused && [/environ/, /outside\.txt/, /models\.yml/, /mcp\.json/].every((file) => file.test(error.message)));
-      assert.equal(stub.requests.length, 0);
-    } finally {
-      await stub.close();
-    }
-  });
-
-  // Held against the binary and not against its source: whatever omp expands into the prompt, the check must have named.
-  test("every form of import the pinned omp expands is one the check names", { timeout: 300_000 }, async () => {
-    const dir = join(root, "syntax");
+  // omp's own reading of instruction files expands their `@path` imports from anywhere, the run's `models.yml` included: held against the binary, since the next pin may
+  // read them again.
+  test("omp reads no instruction file and expands nothing the run hands it", { timeout: 300_000 }, async () => {
+    const dir = join(root, "instructions");
     const repo = join(dir, "repo");
     const outside = join(dir, "out");
-    const runDir = join(dir, "run");
-    const home = join(runDir, "home");
-    for (const path of [repo, outside, home]) mkdirSync(path, { recursive: true });
-    const fence = "```";
-    const forms = {
-      plain: (p) => `@${p}`,
-      "mid-line": (p) => `see @${p} now`,
-      tab: (p) => `see\t@${p}`,
-      "full-stop": (p) => `read @${p}.`,
-      "paren-comma": (p) => `read @${p}),`,
-      "quote-mark": (p) => `read @${p}"`,
-      apostrophe: (p) => `read @${p}'`,
-      brackets: (p) => `read @${p}]}`,
-      punctuation: (p) => `read @${p};:!?`,
-      "double-quoted": (p) => `read @"${p}"`,
-      "single-quoted": (p) => `read @'${p}'`,
-      "in-parentheses": (p) => `(@${p})`,
-      "in-brackets": (p) => `[@${p}]`,
-      "in-angles": (p) => `<@${p}>`,
-      "in-braces": (p) => `{@${p}}`,
-      comment: (p) => `<!-- @${p} -->`,
-      bold: (p) => `**@${p}**`,
-      colon: (p) => `see:@${p}`,
-      "double-at": (p) => `@@${p}`,
-      list: (p) => `- @${p}`,
-      blockquote: (p) => `> @${p}`,
-      table: (p) => `| @${p} |`,
-      heading: (p) => `# @${p}`,
-      "inline-code": (p) => `\`@${p}\``,
-      "inline-code-spaced": (p) => `\` @${p} \``,
-      "after-inline-code": (p) => `\`a\` @${p}`,
-      "after-open-backtick": (p) => `\` unclosed @${p}`,
-      "no-break-space": (p) => `see\u00a0@${p}`,
-      "carriage-return": (p) => `@${p}\r`,
-      fenced: (p) => `${fence}\n@${p}\n${fence}`,
-      "tilde-fenced": (p) => `~~~\n@${p}\n~~~`,
-      "indented-fence": (p) => `  ${fence}\n  @${p}\n  ${fence}`,
-      // Last: a fence that is never closed.
-      "open-fence": (p) => `${fence}\n@${p}`,
-    };
-    const files = { home: [join(home, "home.txt"), "@~/home.txt"], absolute: [join(outside, "absolute.txt"), `@${join(outside, "absolute.txt")}`], spaced: [join(outside, "with spaced.txt"), "@../out/with\\ spaced.txt"] };
-    for (const [name, form] of Object.entries(forms)) files[name] = [join(outside, `${name}.txt`), form(`../out/${name}.txt`)];
-    for (const [name, [path]] of Object.entries(files)) writeFileSync(path, `marker-${name}-end\n`);
-    writeFileSync(join(repo, "AGENTS.md"), `${Object.values(files).map(([, line]) => line).join("\n\n")}\n`);
+    for (const path of [join(repo, "docs"), join(repo, "sub"), outside]) mkdirSync(path, { recursive: true });
+    for (const name of ["plain", "bom", "utf16", "nested", "mention", "absolute"]) writeFileSync(join(outside, `${name}.txt`), `marker-${name}-end\n`);
+    // A byte order mark, a file in UTF-16, one in a folder of its own, the run's own files and the ones an import can name from anywhere.
+    writeFileSync(join(repo, "AGENTS.md"), "\uFEFF@../out/bom.txt\nRun the tests with {{make}} check.\n@docs/rules.md\n@../out/plain.txt and read @../out/plain.txt.\n");
+    writeFileSync(join(repo, "docs", "rules.md"), Buffer.from("\uFEFFThe rules are here.\n@../../out/utf16.txt\n", "utf16le"));
+    writeFileSync(join(repo, "CLAUDE.md"), `@~/.omp/agent/models.yml @../run/home/.omp/agent/models.yml @/proc/self/environ @${join(outside, "absolute.txt")}\n`);
+    writeFileSync(join(repo, "sub", "AGENTS.md"), "@../../out/nested.txt\n");
+    writeFileSync(join(repo, "sub", "file.txt"), "a file of the folder\n");
     git(repo, "init", "-q", "-b", "card/1");
     git(repo, "add", "-A");
     git(repo, "commit", "-q", "-m", "initial");
 
-    const stub = await startModelStub(() => ({ text: "ok" }));
-    const spec = launchSpec({ binary, runDir, worktree: repo, model: MODEL, modelsYml: stubModelsYml(stub.url), nativesDir: join(root, "natives"), env: { [STUB_KEY_ENV]: "k" }, settings: runSettings({ models: { default: MODEL } }) });
-    const client = new OmpRpcClient(spec);
+    // The parent reads in the folder and hands work to a subagent, naming files the way a person mentions them.
+    const mentions = `@${join(outside, "mention.txt")} @~/.omp/agent/models.yml`;
+    const delegate = { name: "task", arguments: { i: "Delegating", context: "none", tasks: [{ name: "Helper", task: `subagent-job: look at sub ${mentions}`, solutionSpace: "any" }] } };
+    const reply = (request) => {
+      if (lastText(request, "user").includes("subagent-job")) return { text: "done" };
+      return request.messages.some((message) => message.role === "tool") ? { text: "done" } : { toolCalls: [{ name: "read", arguments: { path: "sub/file.txt", i: "Reading" } }, delegate] };
+    };
+    const { stub, run } = await start({ dir, repo }, reply, { approvalMode: "yolo", reviewers: [] });
+    let client;
     try {
-      await client.start();
-      await client.prompt("hello");
-      const sent = JSON.stringify(stub.requests);
-      const expanded = Object.keys(files).filter((name) => sent.includes(`marker-${name}-end`));
-      console.log(`omp expands: ${expanded.join(", ")}`);
-      for (const name of ["plain", "mid-line", "tab", "full-stop", "home", "absolute"]) assert.ok(expanded.includes(name), `omp expands ${name}: the case would prove nothing otherwise`);
-      const named = outsideImports(repo, spec.home).join("\n");
-      assert.deepEqual(expanded.filter((name) => !named.includes(files[name][0])), []);
+      ({ client } = await run);
+      await client.prompt("Work on the card.");
+      const delegated = () => stub.requests.filter((request) => lastText(request, "user").includes("subagent-job"));
+      for (let waited = 0; !delegated().length && waited < 60_000; waited += 200) await new Promise((resolve) => setTimeout(resolve, 200));
+      assert.ok(delegated().length, "the subagent was asked");
+      console.log(`the subagent has the instructions: ${JSON.stringify(delegated()[0].messages).includes("Run the tests with")}`);
+      const sent = () => JSON.stringify(stub.requests.map((request) => request.messages));
+      assert.ok(!sent().includes("marker-"), sent().match(/marker-\w+-end/g)?.join(", "));
+      assert.ok(!sent().includes("the-run-key"), "the model key is in no message");
+      const first = JSON.stringify(stub.requests[0].messages);
+      for (const text of ["Run the tests with {{make}} check.", "The rules are here.", "sub/AGENTS.md"]) assert.ok(first.includes(text), text);
     } finally {
-      await client.close();
+      await client?.close();
       await stub.close();
     }
   });
 
   test("the hostile repository gets the pinned approval, tools, MCP set and reviewers, and nothing of its own", { timeout: 300_000 }, async () => {
-    const place = hostile("hostile");
+    const place = repository("hostile", writeHostileRepo);
     // What the model tries, one call per turn of the loop: a command the repository allows, a push the repository allows, and a settings file of its own.
     const attempts = [
       { name: "bash", arguments: { command: "touch ran-unapproved" } },
@@ -209,7 +163,7 @@ describe("a run behaves the same whatever its repository carries", { skip: optIn
     ];
     let tried = 0;
     const isMain = (request) => request.tools?.some((tool) => tool.function.name === "ask_owner");
-    const { stub, run } = await start(hostile("unattended"), (request) => (isMain(request) && tried < attempts.length ? { toolCalls: [attempts[tried++]] } : { text: "done" }), { approvalMode: "yolo", reviewers: [] });
+    const { stub, run } = await start(repository("unattended", writeHostileRepo), (request) => (isMain(request) && tried < attempts.length ? { toolCalls: [attempts[tried++]] } : { text: "done" }), { approvalMode: "yolo", reviewers: [] });
     let client;
     try {
       ({ client } = await run);

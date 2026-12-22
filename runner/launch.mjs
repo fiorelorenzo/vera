@@ -51,8 +51,11 @@ const merge = (under, over) => Object.fromEntries([...Object.entries(under), ...
  *   nativesDir  where omp unpacks its native addon (166 MB), shared by the runs of a machine
  *   env         what the run is given beyond the quiet set: the model credential's variable, a proxy
  *   settings    more settings for the overlay, over the quiet ones
+ *   appendSystemPrompt   text for the end of omp's system prompt, of two lines or more
  */
-export function launchSpec({ binary, runDir, worktree, model, modelsYml, maxCostUsd, nativesDir, env = {}, settings = {}, args = [] }) {
+export function launchSpec({ binary, runDir, worktree, model, modelsYml, maxCostUsd, nativesDir, env = {}, settings = {}, appendSystemPrompt = "", args = [] }) {
+  // omp reads a value without a line break as the path of a file, and expands the imports of that file.
+  if (appendSystemPrompt && !appendSystemPrompt.includes("\n")) throw new Error("the appended system prompt is one line, which omp would read as a path");
   const home = join(runDir, "home");
   const agentDir = join(home, ".omp", "agent");
   const sessionDir = join(runDir, "sessions");
@@ -66,6 +69,9 @@ export function launchSpec({ binary, runDir, worktree, model, modelsYml, maxCost
     command: binary,
     args: [
       "--mode", "rpc", "--no-ui", ...QUIET_FLAGS,
+      // omp reads no `AGENTS.md` or `CLAUDE.md` itself: it would expand their `@path` imports, wherever they lead. A run is handed their text (`run.mjs`).
+      "--no-context-files",
+      ...(appendSystemPrompt ? ["--append-system-prompt", appendSystemPrompt] : []),
       "--cwd", worktree,
       "--model", model,
       ...(maxCostUsd === undefined ? [] : ["--max-cost", String(maxCostUsd)]),

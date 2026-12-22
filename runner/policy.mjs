@@ -4,6 +4,7 @@
 //   - omp starts outside the worktree (`launch.mjs`, `--cwd`), so a `.env` of the repository is not loaded into its environment;
 //   - `.omp/` and the `WATCHDOG` files are kept out of the checkout (`run.mjs`, `hideHarnessFiles`), because omp's own source, which the run's MCP servers and reviewers
 //     need, reads their project half, and no setting closes the reviewer roster;
+//   - omp reads no instruction file (`--no-context-files`): it would expand their `@path` imports from anywhere. The run reads them itself, inside the worktree only;
 //   - every other source of another tool's configuration is disabled, project MCP and LSP configuration are off, and extension discovery is off with the gate as the one
 //     extension loaded;
 //   - the settings are read back and the run is refused when one differs (`run.mjs`).
@@ -14,8 +15,8 @@ export const PINNED_TOOLS = Object.freeze(["read", "bash", "edit", "glob", "grep
 /** Model catalogs omp would fetch with no account, and its maker's own service. */
 export const UNUSED_MODEL_PROVIDERS = Object.freeze(["alibaba-coding-plan", "charm-hyper", "commandcode", "kilo", "venice", "zenmux", "stencil"]);
 
-/** Where omp looks for other tools' configuration. `agents-md` and `claude-md` stay: a repository's own instructions are context the agent reads. */
-const FOREIGN_SOURCES = ["claude", "claude-plugins", "codex", "cursor", "gemini", "opencode", "cline", "windsurf", "vscode", "github", "agents", "mcp-json", "ssh-json", "ssh-config", "omp-plugins", "agent-plugins", "skillshare"];
+/** Where omp looks for other tools' configuration and for instruction files, `agents-md` and `claude-md`: a run is handed a repository's instructions as text (`run.mjs`). */
+const FOREIGN_SOURCES = ["agents-md", "claude-md", "claude", "claude-plugins", "codex", "cursor", "gemini", "opencode", "cline", "windsurf", "vscode", "github", "agents", "mcp-json", "ssh-json", "ssh-config", "omp-plugins", "agent-plugins", "skillshare"];
 
 /**
  * The overlay of a run, over the quiet settings. `models` is `{ default, smol?, slow?, task?, ... }` (`provider/model`), `approvalMode` one of omp's, `reviewers` the

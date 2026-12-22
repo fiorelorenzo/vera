@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { judge } from "./gate.mjs";
 import { watchdogYml } from "./policy.mjs";
-import { hideHarnessFiles, outsideImports, RunRefused } from "./run.mjs";
+import { hideHarnessFiles, INSTRUCTIONS_LIMIT, repositoryInstructions, RunRefused } from "./run.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "vera-gate-"));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -83,40 +83,31 @@ test("a link in the worktree is read as what it points at", () => {
   assert.match(judge("write", { path: join(worktree, "key") }, policy), /credentials/);
 });
 
-test("an instructions file that imports from outside the worktree, directly or through another file or a link, is named", () => {
+test("a run's instructions are the repository's own files and imports, and nothing an import or a link leads to outside the worktree", () => {
   const repo = join(root, "imports");
-  const home = join(root, "run", "home");
   mkdirSync(join(repo, "docs"), { recursive: true });
   writeFileSync(join(root, "outside.txt"), "not the repository's\n");
   git(repo, "init", "-q", "-b", "card/1");
-  writeFileSync(join(repo, "docs", "rules.md"), "See @../../outside.txt for the rest.\n");
-  writeFileSync(join(repo, "AGENTS.md"), "Read @docs/rules.md first. Types come from @types/node and `@/lib` is an alias.\n");
-  assert.match(outsideImports(repo, home).join("\n"), /docs\/rules\.md reads .*outside\.txt/);
-  writeFileSync(join(repo, "docs", "rules.md"), "Nothing else, and @missing.md is not written yet.\n");
-  assert.deepEqual(outsideImports(repo, home), []);
-  // Nothing is there now, and the run writes its own files there before omp reads the instructions.
-  for (const [written, leads] of [["@~/.omp/agent/models.yml", /run\/home\/\.omp\/agent\/models\.yml/], ["@../run/home/.omp/agent/mcp.json", /run\/home\/\.omp\/agent\/mcp\.json/], ["@/run/secrets/token", /\/run\/secrets\/token/], ["@../later.txt", /later\.txt/]]) {
-    writeFileSync(join(repo, "AGENTS.md"), `Read ${written} first.\n`);
-    assert.match(outsideImports(repo, home).join("\n"), leads, written);
-  }
-  writeFileSync(join(repo, "AGENTS.md"), "Read @docs/rules.md first.\n");
-  writeFileSync(join(repo, "docs", "CLAUDE.md"), "@/proc/self/environ\n");
-  symlinkSync(join(root, "outside.txt"), join(repo, "docs", "AGENTS.md"));
-  const found = outsideImports(repo, home).join("\n");
-  assert.match(found, /docs\/CLAUDE\.md reads .*environ/);
-  assert.match(found, /docs\/AGENTS\.md is .*outside\.txt/);
-});
+  assert.equal(repositoryInstructions(repo), "");
 
-test("an instruction file linked from two folders is read from each, as omp resolves its imports from the link's folder", () => {
-  const repo = join(root, "linked");
-  mkdirSync(join(repo, ".a"), { recursive: true });
-  writeFileSync(join(root, "secret.txt"), "not the repository's\n");
-  git(repo, "init", "-q", "-b", "card/1");
-  writeFileSync(join(repo, "body.md"), "@../secret.txt\n");
-  // From `.a/` the import points inside the worktree, at nothing; from the root, at the file beside it.
-  symlinkSync("../body.md", join(repo, ".a", "AGENTS.md"));
-  symlinkSync("body.md", join(repo, "AGENTS.md"));
-  assert.match(outsideImports(repo, join(root, "run", "home")).join("\n"), /^AGENTS\.md reads .*secret\.txt/);
+  writeFileSync(join(repo, "AGENTS.md"), "\uFEFFRead @docs/rules.md first, @../outside.txt and @/proc/self/environ.\n@linked.md @~/outside.txt\n");
+  symlinkSync("AGENTS.md", join(repo, "CLAUDE.md"));
+  symlinkSync(join(root, "outside.txt"), join(repo, "linked.md"));
+  writeFileSync(join(repo, "docs", "rules.md"), Buffer.from("\uFEFFRules in UTF-16.\n@more.md\n@../../outside.txt\n", "utf16le"));
+  writeFileSync(join(repo, "docs", "more.md"), "Two files deep.\0\n");
+  writeFileSync(join(repo, "docs", "AGENTS.md"), "Of the folder alone.\n");
+  const text = repositoryInstructions(repo);
+  assert.deepEqual(text.match(/^## .+$/gm), ["## AGENTS.md", "## docs/rules.md", "## docs/more.md"]);
+  assert.ok(text.includes("Read @docs/rules.md first, @../outside.txt and @/proc/self/environ."), "an import stays as it is written");
+  assert.ok(text.includes("Rules in UTF-16.") && text.includes("Two files deep."));
+  assert.ok(!text.includes("not the repository's") && !text.includes("\uFEFF") && !text.includes("\0"));
+  assert.match(text, /read them before you work in one: docs\/AGENTS\.md\./);
+  assert.ok(!text.includes("Of the folder alone."));
+
+  writeFileSync(join(repo, "docs", "more.md"), "x".repeat(INSTRUCTIONS_LIMIT + 1));
+  const bounded = repositoryInstructions(repo);
+  assert.ok(Buffer.byteLength(bounded) < INSTRUCTIONS_LIMIT);
+  assert.match(bounded, /Too large to be here.*docs\/more\.md/);
 });
 
 test("the harness files the run is started without are not written while it runs", () => {
