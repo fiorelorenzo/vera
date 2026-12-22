@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseEnvFile } from "../install.mjs";
 import { createRegistry } from "./registry.mjs";
-import { readRegistryLogin } from "./login.mjs";
+import { pullLogin } from "./login.mjs";
 import { compareVersions } from "./release.mjs";
 import { currentRecord, previousRecord, readJson, updatePaths } from "./state.mjs";
 
@@ -27,14 +27,13 @@ export function installationInfo({ state, installEnv }) {
 }
 
 /**
- * A registry client from an installation's settings and credentials (the login the installer kept, else the one in the environment).
+ * A registry client from an installation's settings and credentials (the login of `pullLogin`).
  * @returns {ReturnType<typeof createRegistry> | null} null when the installation names no registry
  */
 export function registryOf({ installEnv, credentialDir, env = process.env, fetch: fetchImpl = fetch }) {
   const registry = installEnv.VERA_REGISTRY;
   if (!registry) return null;
-  const login = env.VERA_REGISTRY_USER && env.VERA_REGISTRY_TOKEN ? { user: env.VERA_REGISTRY_USER, token: env.VERA_REGISTRY_TOKEN } : readRegistryLogin(credentialDir);
-  return createRegistry({ registry, user: login?.user, token: login?.token, fetch: fetchImpl, insecure: env.VERA_REGISTRY_INSECURE === "1" });
+  return createRegistry({ registry, login: () => pullLogin({ registry, credentialDir, env, fetch: fetchImpl }), fetch: fetchImpl, insecure: env.VERA_REGISTRY_INSECURE === "1" });
 }
 
 /** The newest release published, as `{ version, digest, release }`, or `{ error }` in words when the registry could not be asked. */

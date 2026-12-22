@@ -30,9 +30,9 @@ import {
 } from "node:fs";
 import { constants as osConstants, freemem, homedir, hostname, platform, release } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-export const CLIENT_VERSION = "1.16.0";
+export const CLIENT_VERSION = "1.17.0";
 export const BLOCK_BEGIN = "<!-- vera:begin -->";
 export const BLOCK_END = "<!-- vera:end -->";
 const AGENT_NAMES = ["omp"];
@@ -2312,7 +2312,7 @@ export async function disconnectLocal(ctx, { keepClient = false } = {}) {
   };
   for (const entry of [...manifest.entries].reverse()) if (entry.kind !== "dir") undo(entry);
   for (const entry of readdirSafe(ctx.paths.clientHome)) {
-    if (entry.startsWith("tree.") || entry.startsWith("current")) removeTree(join(ctx.paths.clientHome, entry));
+    if (entry === "runner" || entry.startsWith("tree.") || entry.startsWith("current")) removeTree(join(ctx.paths.clientHome, entry));
   }
   for (const path of [ctx.paths.manifest, ctx.paths.state, ctx.paths.config, ctx.paths.doorToken]) rmSync(path, { force: true });
   if (!keepClient) {
@@ -2373,7 +2373,8 @@ async function disconnectLocked(ctx, { local = false }) {
 
 // A runner takes the tracker cards a person delegated to Vera and has them worked on this machine. It is off unless asked twice: the person
 // switches "Code runner" on for this machine in Vera, and runs `vera code enable` here. It talks to the head's relay with this machine's key and
-// listens on nothing. Nothing in this client runs a card yet: a runner with no `execute` says so and is given none.
+// listens on nothing. A card is run by the runner the run image carries (`/opt/vera/runner`), which this client takes out of the image the card's
+// job names: a runner and its image are of one release.
 
 export const MAX_RUNNER_CAPACITY = 16;
 /** A request for work is held by the head; this waits a little longer. */
@@ -2383,6 +2384,10 @@ export const HEARTBEAT_MS = 30_000;
 const RETRY_MS = 30_000;
 const REFUSED_MS = 300_000;
 const NO_EXECUTOR = "this client has nothing that runs a card yet";
+/** A card whose run broke this often on this machine is given up, with what broke it: with the waits doubling, after some minutes of trying. */
+const BROKEN_MAX = 5;
+/** A claim is this long without a heartbeat before the service gives the card away (`board.mjs`); a claim says its own. */
+const CLAIM_LEASE_MS = 90_000;
 
 function configured(ctx) {
   const config = loadConfig(ctx);
@@ -2446,7 +2451,8 @@ export async function codeEnable(ctx, { capacity = 1 } = {}) {
     const notes = [];
     installRunner(ctx, manifest, notes);
     saveManifest(ctx, manifest);
-    ctx.out(`This machine runs a Vera code runner for up to ${wanted} card(s) at once. It takes no card yet: ${NO_EXECUTOR}.`);
+    ctx.out(`This machine runs a Vera code runner for up to ${wanted} card(s) at once.`);
+    if (!engineOf(ctx)) ctx.out("Note: it takes no card until a container engine (docker or podman) answers on this machine.");
     for (const note of notes) ctx.out(`Note: ${note}`);
   });
 }
@@ -2460,6 +2466,8 @@ export async function codeDisable(ctx) {
     for (const entry of [...mine].reverse()) for (const note of revertEntry(ctx, entry)) ctx.out(`Note: ${note}`);
     manifest.entries = manifest.entries.filter((entry) => entry.agent !== "code");
     saveManifest(ctx, manifest);
+    // The cards' clones stay where they are (`code/`): they may hold work that is not pushed.
+    removeTree(join(ctx.paths.clientHome, "runner"));
     const { code: _gone, ...rest } = config;
     saveJson(ctx.paths.config, rest);
     try {
@@ -2478,10 +2486,84 @@ function codeStatus(ctx) {
   ctx.out(`Code runner: up to ${config.code.capacity} card(s), ${service ? "running as a service" : "no service here (run `vera code run`)"}.`);
 }
 
+const engineOf = (ctx) => ["docker", "podman"].find((name) => ctx.run(name, ["--version"], { timeout: 3000 }).status === 0);
+
 /** What the runner says of itself on each request for work. */
 function runnerReport(ctx, capacity, execute) {
-  const engine = ["docker", "podman"].find((name) => ctx.run(name, ["--version"], { timeout: 3000 }).status === 0);
-  return { capacity, canRun: Boolean(execute && engine), reason: execute ? (engine ? undefined : "no container engine (docker or podman)") : NO_EXECUTOR, freeMemoryMb: Math.round(freemem() / 1048576), platform: platform(), engine, version: CLIENT_VERSION };
+  const engine = engineOf(ctx);
+  return { capacity, canRun: Boolean(execute && engine), reason: engine ? (execute ? undefined : NO_EXECUTOR) : "no container engine (docker or podman)", freeMemoryMb: Math.round(freemem() / 1048576), platform: platform(), engine, version: CLIENT_VERSION };
+}
+
+/** One command of the container engine, run to its end without holding the runner's loop. */
+function engineRun(ctx, engine, args, timeout) {
+  return new Promise((resolve) => {
+    const child = ctx.spawn(engine, args, { stdio: ["ignore", "pipe", "pipe"], env: ctx.env });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk) => (stdout += chunk));
+    child.stderr.on("data", (chunk) => (stderr = (stderr + chunk).slice(-2000)));
+    const timer = setTimeout(() => child.kill("SIGKILL"), timeout);
+    const done = (status) => {
+      clearTimeout(timer);
+      resolve({ status, stdout, stderr });
+    };
+    child.on("error", (error) => {
+      stderr = error.message;
+      done(127);
+    });
+    child.on("close", (code) => done(code ?? 1));
+  });
+}
+
+/** Removes what a runner that was killed left running: every container labelled as a run's (`runner/container.mjs`). */
+export async function removeRunContainers(ctx, engine) {
+  const { stdout } = await engineRun(ctx, engine, ["ps", "--all", "--quiet", "--filter", "label=vera.run"], 30_000);
+  const left = stdout.split("\n").filter(Boolean);
+  if (left.length) await engineRun(ctx, engine, ["rm", "--force", ...left], 60_000);
+}
+
+/** The directory of the runner the image carries, taken out of it once; the image is pulled by the digest the installation names. */
+export async function runnerCode(ctx, engine, image) {
+  const dir = join(ctx.paths.clientHome, "runner", sha256(image).slice(0, 16));
+  if (existsSync(join(dir, "executor.mjs"))) return dir;
+  const must = async (args, timeout) => {
+    const result = await engineRun(ctx, engine, args, timeout);
+    if (result.status !== 0) throw new Error(`${engine} ${args[0]} of the run image failed: ${result.stderr.trim().split("\n").pop()}`);
+    return result.stdout.trim();
+  };
+  if ((await engineRun(ctx, engine, ["image", "inspect", image], 30_000)).status !== 0) await must(["pull", image], 30 * 60_000);
+  const container = await must(["create", image], 60_000);
+  // Two cards on a new image take it out side by side, each into a directory of its own; the first to finish is kept.
+  const partial = `${dir}.${randomBytes(4).toString("hex")}.partial`;
+  try {
+    ensureDir(dirname(dir), 0o700);
+    await must(["cp", `${container}:/opt/vera/runner`, partial], 120_000);
+    try {
+      renameSync(partial, dir);
+    } catch (error) {
+      if (!existsSync(join(dir, "executor.mjs"))) throw error;
+    }
+  } finally {
+    removeTree(partial);
+    await engineRun(ctx, engine, ["rm", "--force", container], 60_000);
+  }
+  return dir;
+}
+
+/** Works one claimed card: the job from Vera, the runner out of its image, and that runner for the rest. */
+function cardExecutor(ctx, engine) {
+  return async (claim, api, signal) => {
+    const answer = await api("job");
+    if (answer.status !== 200) throw new Error(`Vera answered ${answer.status} for the card's job`);
+    // What may pass (GitHub did not answer) gives the card back, counted like a run that broke.
+    if (!answer.json.ok && answer.json.retry) throw new Error(answer.json.reason);
+    if (!answer.json.ok) return api("failed", { reason: answer.json.reason });
+    const { job } = answer.json;
+    const dir = await runnerCode(ctx, engine, job.image);
+    const { executeCard } = await import(pathToFileURL(join(dir, "executor.mjs")).href);
+    const result = await executeCard({ job, claim, api, signal, engine, origin: configured(ctx).origin, root: join(ctx.paths.clientHome, "code"), log: (line) => ctx.err(`vera: ${line}`) });
+    ctx.out(`vera: the card ${claim.identifier ?? claim.id}: ${result.status}${result.reason ? ` (${result.reason})` : ""}`);
+  };
 }
 
 /**
@@ -2490,6 +2572,9 @@ function runnerReport(ctx, capacity, execute) {
  */
 export async function runRunner(ctx, { signal, execute, heartbeatMs = HEARTBEAT_MS, retryMs = RETRY_MS, refusedMs = REFUSED_MS } = {}) {
   const running = new Map();
+  /** How often each card's run broke here, and until when no work is asked for after one did. */
+  const broken = new Map();
+  let cooling = 0;
   const pause = (ms) => new Promise((resolve) => {
     if (signal?.aborted) return resolve();
     const timer = setTimeout(done, ms);
@@ -2504,28 +2589,46 @@ export async function runRunner(ctx, { signal, execute, heartbeatMs = HEARTBEAT_
   function work(config, claim) {
     const stop = new AbortController();
     signal?.addEventListener("abort", () => stop.abort(), { once: true });
+    // The same card again (the head was away past the lease): the run that had it ends before another touches its checkout and containers.
+    const prior = running.get(claim.key);
+    prior?.stop.abort();
     const api = async (op, body = {}) => {
       const answer = await runnerCall(ctx, config, op, { ...body, claim });
       // The card is no longer this runner's, or the runner no longer welcome: nothing more is done with it.
       if ([401, 403, 409].includes(answer.status)) stop.abort();
       return answer;
     };
+    let heard = Date.now();
     const beat = setInterval(async () => {
       const answer = await api("heartbeat").catch(() => null);
-      if (answer?.json?.token) claim.token = answer.json.token;
+      if (answer?.status === 200) {
+        heard = Date.now();
+        if (answer.json?.token) claim.token = answer.json.token;
+      } else if (Date.now() - heard >= (claim.leaseMs ?? CLAIM_LEASE_MS)) {
+        // Out of reach for a whole lease: the card is somebody else's by now, or will be.
+        stop.abort();
+      }
     }, heartbeatMs);
-    const done = (async () => {
+    const entry = { stop };
+    entry.done = (async () => {
       try {
+        await prior?.done;
+        if (stop.signal.aborted) return;
         await execute(claim, api, stop.signal);
+        broken.delete(claim.key);
       } catch (error) {
         ctx.err(`vera: the card ${claim.identifier ?? claim.id} stopped: ${error.message}`);
-        if (!stop.signal.aborted) await api("give-back").catch(() => {});
+        if (stop.signal.aborted) return;
+        const times = (broken.get(claim.key) ?? 0) + 1;
+        broken.set(claim.key, times);
+        cooling = Date.now() + retryMs * 2 ** (times - 1);
+        await (times < BROKEN_MAX ? api("give-back") : api("failed", { reason: error.message })).catch(() => {});
       } finally {
         clearInterval(beat);
-        running.delete(claim.key);
+        if (running.get(claim.key) === entry) running.delete(claim.key);
       }
     })();
-    running.set(claim.key, done);
+    running.set(claim.key, entry);
   }
 
   let config = configured(ctx);
@@ -2534,6 +2637,10 @@ export async function runRunner(ctx, { signal, execute, heartbeatMs = HEARTBEAT_
     config = configured(ctx);
     const capacity = config.code?.capacity;
     if (!capacity) break;
+    if (Date.now() < cooling) {
+      await pause(cooling - Date.now());
+      continue;
+    }
     let answer;
     try {
       // At capacity the request still goes, so the runner is seen; the service gives no more than the capacity.
@@ -2557,7 +2664,7 @@ export async function runRunner(ctx, { signal, execute, heartbeatMs = HEARTBEAT_
     // A head that answered at once with nothing is not asked again at once.
     else await pause(1000);
   }
-  await Promise.all(running.values());
+  await Promise.all([...running.values()].map((entry) => entry.done));
   try {
     await runnerCall(ctx, config, "stop", {}, { timeout: 15000 });
   } catch (error) {
@@ -2573,7 +2680,9 @@ async function codeRun(ctx) {
   const started = fingerprint();
   const watch = setInterval(() => started !== null && fingerprint() !== started && stop.abort(), DOOR_UPDATE_CHECK_MS);
   watch.unref();
-  await runRunner(ctx, { signal: stop.signal });
+  const engine = engineOf(ctx);
+  if (engine) await removeRunContainers(ctx, engine);
+  await runRunner(ctx, { signal: stop.signal, execute: engine ? cardExecutor(ctx, engine) : undefined });
 }
 
 async function codeCommand(ctx, [sub], flags) {
