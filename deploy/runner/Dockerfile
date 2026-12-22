@@ -56,6 +56,8 @@ RUN apt-get update \
 COPY --from=omp /omp /opt/vera/omp/omp
 COPY --from=omp /LICENSE /opt/vera/omp/LICENSE
 COPY --chmod=0444 runner/gate.mjs /opt/vera/gate.mjs
+# The runner of the same release, which a paired machine's client takes out of the image it is told to run cards in (`runner/executor.mjs`).
+COPY runner /opt/vera/runner
 COPY deploy/lease/vera-lease /usr/local/bin/vera-lease
 COPY deploy/lease/docker-credential-vera-lease /usr/local/bin/docker-credential-vera-lease
 RUN chmod 0755 /usr/local/bin/vera-lease /usr/local/bin/docker-credential-vera-lease

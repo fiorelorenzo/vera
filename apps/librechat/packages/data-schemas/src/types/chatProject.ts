@@ -17,6 +17,8 @@ export interface IChatProject {
   /** TENANT-ONLY: older memory tags that belong to the project. */
   memoryTags?: string[];
   /** TENANT-ONLY: the tracker projects whose open work the project shows. */
+  /** TENANT-ONLY: set on a read of a project shared with the reader, never stored. */
+  access?: 'editor' | 'viewer';
   trackerLinks?: Array<{
     server: string;
     kind: 'linear' | 'jira';

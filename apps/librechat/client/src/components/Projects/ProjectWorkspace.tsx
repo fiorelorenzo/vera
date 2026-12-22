@@ -3,7 +3,17 @@ import { useRecoilValue } from 'recoil';
 import * as Ariakit from '@ariakit/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useDefaultLayout } from 'react-resizable-panels';
-import { Constants, QueryKeys } from 'librechat-data-provider';
+import {
+  Constants,
+  QueryKeys,
+  Permissions,
+  ResourceType,
+  PermissionTypes,
+} from 'librechat-data-provider';
+import {
+  useGetResourcePermissionsQuery,
+  useUpdateResourcePermissionsMutation,
+} from 'librechat-data-provider/react-query';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -16,6 +26,7 @@ import {
   Pencil,
   Plus,
   Trash2,
+  UserX,
 } from 'lucide-react';
 import {
   Button,
@@ -33,7 +44,9 @@ import {
   useProjectQuery,
 } from '~/data-provider';
 import ProjectInstructionsDialog from './ProjectInstructionsDialog';
-import { useElementSize, useLocalize, useNewConvo } from '~/hooks';
+import { useElementSize, useHasAccess, useLocalize, useNewConvo } from '~/hooks';
+import { GenericGrantAccessDialog } from '~/components/Sharing';
+import { cn } from '~/utils';
 import useDocumentDirection from '~/hooks/useDocumentDirection';
 import { Loading } from '~/components/Loading';
 import { PAGE_LEADING, usePagePhone } from '~/components/PageShell';
@@ -102,6 +115,24 @@ export default function ProjectWorkspace() {
   const conversation = useRecoilValue(store.conversationByIndex(0));
   const { newConversation } = useNewConvo();
   const activeProjectId = project?._id;
+  /** TENANT-ONLY: a project shared with the person, whose record is its owner's alone. */
+  const shared = project?.access;
+  const maySharePermission = useHasAccess({
+    permissionType: PermissionTypes.SHARED_LINKS,
+    permission: Permissions.CREATE,
+  });
+  /** An owner who lost the grant to share has no dialog, and must still be able to take a project back. */
+  const { data: grants } = useGetResourcePermissionsQuery(ResourceType.PROJECT, projectId, {
+    enabled: project != null && !shared && !maySharePermission,
+    retry: false,
+  });
+  const revoke = useUpdateResourcePermissionsMutation();
+  const stopSharing = () =>
+    revoke.mutate({
+      resourceType: ResourceType.PROJECT,
+      resourceId: projectId,
+      data: { updated: [], removed: grants?.principals ?? [] },
+    });
   const isSmallScreen = usePagePhone();
 
   /** Panel sizes are a workspace-wide preference, so they persist per browser
@@ -226,7 +257,7 @@ export default function ProjectWorkspace() {
     );
   }
 
-  const detailsHeader = isEditOpen ? (
+  const ownHeader = isEditOpen ? (
     <ProjectEditor
       key={project._id}
       project={project}
@@ -268,6 +299,27 @@ export default function ProjectWorkspace() {
         <span className="sr-only">, {localize('com_ui_project_edit_description')}</span>
       </Button>
     </div>
+  );
+
+  /** A shared project's name and description are read, not buttons that edit them. */
+  const detailsHeader = shared ? (
+    <div className="min-w-0">
+      <div className="flex min-w-0 items-center gap-4">
+        <span className="bg-surface-secondary text-text-secondary flex size-10 shrink-0 items-center justify-center rounded-xl">
+          <Folder className="size-5" aria-hidden="true" />
+        </span>
+        <h1 className="min-w-0 flex-1 text-xl font-semibold tracking-tight wrap-anywhere">
+          {project.name}
+        </h1>
+      </div>
+      {project.description ? (
+        <p className="text-text-secondary mt-2 text-sm leading-relaxed wrap-anywhere">
+          {project.description}
+        </p>
+      ) : null}
+    </div>
+  ) : (
+    ownHeader
   );
 
   const instructionsSection = (
@@ -416,7 +468,7 @@ export default function ProjectWorkspace() {
                 <PagesPanel
                   key={project._id}
                   projectId={project._id}
-                  onInstructions={() => setIsInstructionsOpen(true)}
+                  onInstructions={shared ? undefined : () => setIsInstructionsOpen(true)}
                 />
               </div>
               {filesSection != null && <div className="h-56 shrink-0">{filesSection}</div>}
@@ -471,7 +523,7 @@ export default function ProjectWorkspace() {
         {pagesOn ? <Proposals projectId={project._id} /> : null}
         {pagesOn ? (
           <div className="max-h-[55%] shrink-0 overflow-y-auto">
-            <Work projectId={project._id} />
+            <Work projectId={project._id} readOnly={shared != null} />
           </div>
         ) : null}
         <div className="min-h-0 flex-1">{chatsSection}</div>
@@ -506,6 +558,13 @@ export default function ProjectWorkspace() {
             <Plus className="size-4" aria-hidden="true" />
             <span className="hidden sm:inline">{localize('com_ui_new_chat')}</span>
           </Button>
+          {pagesOn && !shared && maySharePermission ? (
+            <GenericGrantAccessDialog
+              resourceDbId={project._id}
+              resourceName={project.name}
+              resourceType={ResourceType.PROJECT}
+            />
+          ) : null}
           <DropdownPopup
             portal={true}
             focusLoop={true}
@@ -516,13 +575,22 @@ export default function ProjectWorkspace() {
             trigger={
               <Ariakit.MenuButton
                 aria-label={localize('com_ui_project_options')}
-                className="aria-expanded:bg-surface-hover shrink-0"
+                className={cn('aria-expanded:bg-surface-hover shrink-0', shared && 'hidden')}
                 render={<Button type="button" variant="outline" size="icon" />}
               >
                 <MoreHorizontal className="size-5" aria-hidden="true" />
               </Ariakit.MenuButton>
             }
             items={[
+              ...(!maySharePermission && (grants?.principals.length ?? 0) > 0
+                ? [
+                    {
+                      label: localize('com_ui_project_stop_sharing'),
+                      icon: <UserX className="text-text-secondary size-4" aria-hidden="true" />,
+                      onClick: stopSharing,
+                    },
+                  ]
+                : []),
               {
                 label: localize('com_ui_delete_project_action'),
                 icon: <Trash2 className="text-text-secondary size-4" aria-hidden="true" />,
@@ -569,12 +637,13 @@ export default function ProjectWorkspace() {
                     key={project._id}
                     projectId={project._id}
                     stacked
-                    onInstructions={() => setIsInstructionsOpen(true)}
+                    onInstructions={shared ? undefined : () => setIsInstructionsOpen(true)}
                   />
                 }
                 work={
                   <Work
                     projectId={project._id}
+                    readOnly={shared != null}
                     empty={
                       <p className="text-text-secondary text-sm">
                         {localize('com_ui_project_work_no_tracker')}

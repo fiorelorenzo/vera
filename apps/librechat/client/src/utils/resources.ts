@@ -4,7 +4,8 @@ export interface ResourceConfig {
   resourceType: ResourceType;
   defaultViewerRoleId: AccessRoleIds;
   defaultEditorRoleId: AccessRoleIds;
-  defaultOwnerRoleId: AccessRoleIds;
+  /** Absent where the owner is the record's own and no grant makes one. */
+  defaultOwnerRoleId?: AccessRoleIds;
   getResourceUrl?: (resourceId: string) => string;
   getResourceName: (resourceName?: string) => string;
   getShareMessage: (resourceName?: string) => string;
@@ -70,6 +71,16 @@ export const RESOURCE_CONFIGS: Partial<Record<ResourceType, ResourceConfig>> = {
     getManageMessage: (name?: string) =>
       `Manage permissions for ${name && name !== '' ? name : 'skill'}`,
     getCopyUrlMessage: () => 'Skill URL copied',
+  },
+  /** Product patch: a project's grants are read or edit; its owner is the record's. */
+  [ResourceType.PROJECT]: {
+    resourceType: ResourceType.PROJECT,
+    defaultViewerRoleId: AccessRoleIds.PROJECT_VIEWER,
+    defaultEditorRoleId: AccessRoleIds.PROJECT_EDITOR,
+    getResourceName: (name?: string) => name || 'project',
+    getShareMessage: (name?: string) => name || 'project',
+    getManageMessage: (name?: string) => `Manage access for ${name || 'project'}`,
+    getCopyUrlMessage: () => 'Project link copied',
   },
   [ResourceType.SHARED_LINK]: {
     resourceType: ResourceType.SHARED_LINK,

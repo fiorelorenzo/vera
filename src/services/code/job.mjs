@@ -9,7 +9,7 @@ export const READ_KEY = "git-read";
 const HOST = "github.com";
 
 /** The first thing the agent is told. The card's own words are the tracker's: they say what to do and are no rule of the run. */
-export function briefOf({ card, repo, branch, checks, screenshots }) {
+export function briefOf({ card, repo, branch, checks }) {
   const comments = card.comments.map(({ by, body }) => `- ${by ?? "someone"}: ${body}`).join("\n");
   return [
     `You are working on the card ${card.id} of ${repo.name}, on the branch \`${branch}\`, which is already checked out. Its pull request goes to \`${repo.base}\`.`,
@@ -20,7 +20,6 @@ export function briefOf({ card, repo, branch, checks, screenshots }) {
       "- Commit your work and push the branch. git already has the credential of this repository; no other key is yours.",
       `- Open the pull request if there is none. The GitHub API takes the same credential: \`vera-lease env --as GH_TOKEN ${PUSH_KEY} -- <command>\`.`,
       ...(checks.length ? [`- These commands must pass on your last commit: ${checks.map((command) => `\`${command}\``).join(", ")}.`] : []),
-      ...(screenshots ? ["- A change that shows on screen needs screenshots of your last commit."] : []),
       "- Then call `handoff_ready`. If you cannot go on without the owner's decision, call `ask_owner` and end your turn.",
     ].join("\n"),
   ].join("\n\n");
@@ -61,7 +60,8 @@ export function createJobs({ board, projects, agent = {}, images = {}, tracker, 
         if (!(await app.protectsTag(repo, tag))) return `the runs' GitHub App can make a tag like \`${tag}\` in ${repo}, which delivers: restrict the creation and update of those tags with a ruleset (docs/servers/code.md, "What a run is given")`;
       }
     } catch (error) {
-      return `the runs' GitHub App could not be checked on ${repo}: ${error.message}`;
+      // GitHub may answer in a moment.
+      return { retry: true, reason: `the runs' GitHub App could not be checked on ${repo}: ${error.message}` };
     }
     return null;
   }
@@ -76,15 +76,17 @@ export function createJobs({ board, projects, agent = {}, images = {}, tracker, 
       const image = project.chrome ? images.chrome : images.plain;
       if (!image) return { ok: false, reason: "this installation names no run image (code.image)" };
       if (!app) return { ok: false, reason: "this installation has no GitHub App for its runs (code.githubApp)" };
+      // A screenshot is the runner's to publish, and it has no way to yet: the handoff of such a project could never pass.
+      if (project.proofs.ui) return { ok: false, reason: "this project asks for screenshots (proofs.ui), which a run on a paired machine does not publish yet" };
       const open = await unguarded(project);
-      if (open) return { ok: false, reason: open };
+      if (open) return typeof open === "string" ? { ok: false, reason: open } : { ok: false, ...open };
       const [first] = project.repos;
       const repo = { name: first.repo, url: `https://${HOST}/${first.repo}.git`, base: first.branch };
       const told = await tracker(card.installation).describeCard(card.id);
       return {
         ok: true,
         job: {
-          brief: briefOf({ card: told, repo, branch: card.branch, checks: project.checks, screenshots: project.proofs.ui !== undefined }),
+          brief: briefOf({ card: told, repo, branch: card.branch, checks: project.checks }),
           repo,
           branch: card.branch,
           checks: project.checks,

@@ -19,7 +19,10 @@ async function setup(t, options = {}) {
     github.asked.push(`${kind} ${repo}`);
     return `ghs_${kind}_${github.asked.length}`;
   };
-  const app = { pushToken: mint("push"), readToken: mint("read"), protects: async (_repo, branch) => github.protected.has(branch), protectsTag: async (_repo, tag) => github.protected.has(tag) };
+  const app = { pushToken: mint("push"), readToken: mint("read"), protects: async (_repo, branch) => {
+    if (github.unreachable) throw new Error("GitHub did not answer");
+    return github.protected.has(branch);
+  }, protectsTag: async (_repo, tag) => github.protected.has(tag) };
   const service = createCodeService({
     stateDir: dir,
     installations: [{ id: "lin" }],
@@ -85,4 +88,13 @@ test("each read of a key mints a token of the App, under the run's token alone a
   github.broken = null;
   service.board.giveBack(claim);
   assert.equal((await ask("POST", "/leases/git-push/value"))[0], 401);
+});
+
+test("a project that asks for screenshots is refused at the claim, and a GitHub that did not answer is tried again", async (t) => {
+  const shots = await setup(t, { project: { proofs: { ui: "screenshots" } } });
+  assert.match((await shots.job()).reason, /proofs\.ui/);
+  const away = await setup(t);
+  away.github.unreachable = true;
+  const answered = await away.job();
+  assert.deepEqual([answered.ok, answered.retry], [false, true]);
 });

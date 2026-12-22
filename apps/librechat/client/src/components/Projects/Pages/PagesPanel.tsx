@@ -49,6 +49,7 @@ export default function PagesPanel({
   }
 
   const paths = data.pages.map((page) => page.path);
+  const readOnly = data.project?.access === 'viewer';
   /** Stacked, the tree and the page take each other's place, so nothing is open until a page is picked. */
   const first =
     stacked && !treeHidden
@@ -76,7 +77,7 @@ export default function PagesPanel({
   };
 
   if (treeHidden && open != null) {
-    return <PageView key={open} projectId={projectId} path={open} />;
+    return <PageView key={open} projectId={projectId} path={open} readOnly={readOnly} />;
   }
 
   if (stacked && open != null) {
@@ -92,7 +93,7 @@ export default function PagesPanel({
           <ArrowLeft className="size-4 rtl:-scale-x-100" aria-hidden="true" />
           {localize('com_ui_project_pages')}
         </Button>
-        <PageView key={open} projectId={projectId} path={open} />
+        <PageView key={open} projectId={projectId} path={open} readOnly={readOnly} />
       </div>
     );
   }
@@ -155,12 +156,13 @@ export default function PagesPanel({
             {localize('com_ui_project_instructions')}
           </button>
         ) : null}
-        {newPath == null ? (
+        {!readOnly && newPath == null ? (
           <Button type="button" variant="ghost" size="sm" onClick={() => setNewPath('')}>
             <FilePlus2 className="size-4" aria-hidden="true" />
             {localize('com_ui_project_new_page')}
           </Button>
-        ) : (
+        ) : null}
+        {!readOnly && newPath != null ? (
           <form
             className="flex flex-col gap-1"
             onSubmit={(event) => {
@@ -179,12 +181,12 @@ export default function PagesPanel({
               onKeyDown={(event) => event.key === 'Escape' && setNewPath(null)}
             />
           </form>
-        )}
+        ) : null}
       </nav>
       {stacked ? null : (
         <div className="min-w-0 flex-1 overflow-y-auto pe-3">
           {open != null ? (
-            <PageView key={open} projectId={projectId} path={open} />
+            <PageView key={open} projectId={projectId} path={open} readOnly={readOnly} />
           ) : (
             <p className="text-text-secondary text-sm">{localize('com_ui_project_no_pages')}</p>
           )}

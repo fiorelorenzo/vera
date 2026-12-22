@@ -74,6 +74,7 @@ const access = serviceAccess({ aud: "code" });
 const mcp = tenant.servers.some(isCodeService)
   ? codeMcp({
       token: credentialReader(tenant, "CODE_API_KEY"),
+      strings: chatStrings(tenant.locale.default).code.surface,
       authorize: access.authorize,
       overview: ({ email, project }) => overview({ board: service.store.state, status: service.status(), email, owner: tenant.access.owner, project, now: Date.now() }),
     })

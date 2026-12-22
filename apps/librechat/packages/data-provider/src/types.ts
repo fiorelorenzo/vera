@@ -426,6 +426,8 @@ export type TChatProject = {
   voice?: string | null;
   /** Product patch: older memory tags that belong to the project. */
   memoryTags?: string[];
+  /** Product patch: set on a project shared with the reader; absent on their own. */
+  access?: 'editor' | 'viewer';
   createdAt: string;
   updatedAt: string;
 };

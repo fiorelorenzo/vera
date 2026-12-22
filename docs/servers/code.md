@@ -118,7 +118,9 @@ With `archiveDone`, the service counts the workspace's unarchived cards once an 
 
 ## Asking where the work stands
 
-A voice with the `code` server has one read-only tool, `code_status` (`POST /mcp` on the service's port, `src/services/code/mcp.mjs`): the delegated cards of the person asking, what waits for them first, then what runs, what is being delivered, what is queued and the last ten finished, with questions out, pull requests, the runners and their load, and a tracker that is not answering. A card with nobody's name on it is the owner's; nobody is told another person's cards. It is optional, and needs a server entry, its bearer and a voice that mounts it:
+A voice with the `code` server has two read-only tools (`POST /mcp` on the service's port, `src/services/code/mcp.mjs`). `code_status`: the delegated cards of the person asking, what waits for them first, then what runs, what is being delivered, what is queued and the last ten finished, with questions out, pull requests, the runners and their load, and a tracker that is not answering. A card with nobody's name on it is the owner's; nobody is told another person's cards. `code_run`, with a card's identifier, is one of those cards alone.
+
+Each is also drawn under its call as a card of Vera's card language (`surfaces.mjs`): the counts, the cards in a table, what a run asks, the runners; for one run, its state, runner, delivery step and pull request. These cards only show, with a button that opens the pull request; they are what was true when asked. It is optional, and needs a server entry, its bearer and a voice that mounts it:
 
 ```yaml
 servers:
@@ -200,7 +202,7 @@ The runner listens on nothing. It talks to the head, `/api/machines/remote/code/
 
 In a run's container (`runner/container.mjs`), omp and every git that reads a checkout the run wrote are started in the runner image, with only the run's directory, the checkout and the natives directory mounted, at the same paths. The natives directory is read-only, since every run of the machine loads from it, and so is the checkout when the runner only reads it. The engine's environment files stay in a directory the run cannot write, a runner started again removes the containers of the run it left, and a link the run planted where the runner writes is removed rather than followed.
 
-Running a card from the client (its configuration, the lease for the push, the image) is not there yet: a runner says it cannot run one and is given none.
+For each card the client takes the runner out of the job's run image (`/opt/vera/runner`, into `~/.local/share/vera/runner/`), pulling the image by its digest when the machine does not have it (with the machine's own registry login where the registry is private). That runner clones the repository under `~/.local/share/vera/code/`, runs the card in its container, runs the project's checks, each on a fresh clone of the commit in a container of its own (a check installs what it needs), and hands off. The clone is removed once all of it is on the remote; `vera code disable` leaves the clones. A run that breaks, or ends on something that may pass (the head or a provider away, GitHub not answering), gives its card back; after five times on a machine, with the waits doubling, the card fails with what broke it. A runner that hears nothing for a whole lease ends the run, and one that starts removes the run containers left behind. A project with `proofs.ui` is refused at the claim: a run publishes no screenshots yet.
 
 ## When something stops
 
