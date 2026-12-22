@@ -1179,7 +1179,7 @@ take, so their take-control on that profile is attached to it (`requestHandoff` 
 deadline, and makes no second record, browser handoff or gate) and answering it from the screen resolves the gate its asker waits on. Anybody else's handoff on that profile
 still refuses, and the refusal names who holds it (`alreadyOpen`: the requester and the deadline); another person's is "busy" and nothing more. A handoff on another profile is no obstacle.
 
-**Several handoffs at once.** Every profile that waits for the person is marked on its chip and named in a banner above the panel. What the head
+**Several handoffs at once.** Every profile that waits for the person is marked on its chip and named in a banner under the chips. What the head
 brings forward by itself never replaces the screen on show; a tapped push or banner opens its profile without ending the other, and going back to a
 taken profile reconnects with a fresh ticket. A held profile has an "End the handoff" button that closes it without opening its screen.
 
