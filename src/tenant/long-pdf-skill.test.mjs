@@ -27,15 +27,22 @@ function pdf(lines) {
   return out + `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF\n`;
 }
 
+// The eval scenario's model is scripted and its sandbox is a double, so what it sends is run here for real.
+const scenario = JSON.parse(readFileSync(new URL("../../tools/evals/scenarios-det/sandbox-long-pdf.json", import.meta.url), "utf8"));
+const TERMS = '["quarantine period", "alarm threshold"]';
+
+test("the eval scenario sends the skill's own script, with the question's words and its file", () => {
+  assert.equal(scenario.expect.mcpCalls[0].arguments.code, script.replace('["term one", "term two"]', TERMS).replace("docs/name.pdf", "docs/manual.pdf"));
+});
+
 test("the skill's ranking script puts page 212 of 300 first for a question only it answers", { skip: needsBinary("pdftotext") || needsBinary("python3") }, () => {
   const dir = mkdtempSync(join(tmpdir(), "long-pdf-"));
   try {
     const lines = Array.from({ length: 300 }, (_, i) => `Section ${i + 1} general operating notes and the usual schedule of the facility`);
     lines[211] = "Section 212 the refrigerator alarm threshold is 8 degrees and the quarantine period is 14 days";
     mkdirSync(join(dir, "docs"));
-    writeFileSync(join(dir, "docs/name.pdf"), pdf(lines));
-    const edited = script.replace('["term one", "term two"]', '["quarantine period", "alarm threshold"]');
-    const r = spawnSync("python3", ["-c", edited], { cwd: dir, encoding: "utf8" });
+    writeFileSync(join(dir, "docs/manual.pdf"), pdf(lines));
+    const r = spawnSync("python3", ["-c", scenario.expect.mcpCalls[0].arguments.code], { cwd: dir, encoding: "utf8" });
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /^300 pages; 300 with text/);
     assert.match(r.stdout, /--- page 212 /);

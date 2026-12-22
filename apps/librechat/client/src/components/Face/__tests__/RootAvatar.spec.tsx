@@ -1,6 +1,7 @@
 import React from 'react';
 import { RecoilRoot } from 'recoil';
 import { act, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import '@testing-library/jest-dom';
 import type { TFaceConfig } from 'librechat-data-provider';
 import { URLIcon } from '~/components/Endpoints/URLIcon';
@@ -233,12 +234,21 @@ describe('a working answer with nothing to show yet', () => {
     expect(await screen.findByTestId('face')).toHaveAttribute('data-expression', 'idle');
   }, 60_000);
 
+  const runningRow = (
+    <QueryClientProvider client={new QueryClient()}>
+      <URLIcon iconURL={ROOT_ICON} altName="Vera" liveFace faceWorking faceConversationId="c1" />
+    </QueryClientProvider>
+  );
+
   it("wears the working expression on a running row's face even before the activity store says so", async () => {
-    renderIn(
-      <URLIcon iconURL={ROOT_ICON} altName="Vera" liveFace faceWorking faceConversationId="c1" />,
-    );
-    expect(await screen.findByTestId('face')).toHaveAttribute('data-expression', 'thinking');
+    renderIn(runningRow);
+    expect(await screen.findByTestId('face')).toHaveAttribute('data-expression', 'working');
     expect(screen.queryByTestId('mark')).not.toBeInTheDocument();
+  }, 60_000);
+
+  it('keeps the activity expression on the running row of the open chat', async () => {
+    renderIn(runningRow, inConversation('agent_root'));
+    expect(await screen.findByTestId('face')).toHaveAttribute('data-expression', 'thinking');
   }, 60_000);
 
   it('leaves an idle row on the resting face', async () => {

@@ -60,7 +60,10 @@ export default function EndpointIcon({
   const hasCustomIcon =
     isImageURL(convoIconURL) || (convoIconURL !== '' && convoIconURL !== originalEndpoint);
 
-  const iconURL = hasCustomIcon ? convoIconURL : entityAvatar || convoIconURL;
+  /* A voice's chat draws the avatar the voice has now: the address stored with the chat is the one
+     it had when the chat was saved, which an avatar uploaded again no longer answers. */
+  const storedIconURL = hasCustomIcon ? convoIconURL : entityAvatar || convoIconURL;
+  const iconURL = agentAvatar && isImageURL(storedIconURL) ? agentAvatar : storedIconURL;
 
   if (isImageURL(iconURL)) {
     return (

@@ -1,5 +1,4 @@
 import React, { memo, useState } from 'react';
-import { AlertCircle } from 'lucide-react';
 import { pxToRem, ProviderIcon } from '@librechat/client';
 import type { ProviderId } from 'librechat-data-provider';
 import RunningLoader from '~/components/Endpoints/RunningLoader';
@@ -33,10 +32,12 @@ export const URLIcon = memo(
     /** The conversation is running: the live face wears the at-work expression. */
     faceWorking?: boolean;
   }) => {
-    const [imageError, setImageError] = useState(false);
+    /* The address that failed, not a flag: a new address gets its own try. */
+    const [failedURL, setFailedURL] = useState<string>();
+    const imageError = failedURL === iconURL;
 
     const handleImageError = () => {
-      setImageError(true);
+      setFailedURL(iconURL);
     };
 
     if (liveFace && faceWorking && (imageError || !iconURL)) {
@@ -51,14 +52,6 @@ export const URLIcon = memo(
           <div className={className}>
             <ProviderIcon provider={provider} size={numericSize} className="h-full w-full" />
           </div>
-          {imageError && iconURL && (
-            <div
-              className="bg-status-error-strong absolute inset-e-0 top-0 flex items-center justify-center rounded-full"
-              style={{ width: pxToRem(14), height: pxToRem(14) }}
-            >
-              <AlertCircle className="text-text-on-status size-2.5" aria-hidden="true" />
-            </div>
-          )}
         </div>
       );
     }

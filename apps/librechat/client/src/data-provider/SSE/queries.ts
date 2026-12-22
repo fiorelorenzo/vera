@@ -41,6 +41,8 @@ export const genTitleQueryKey = (conversationId: string) => ['genTitle', convers
 /** Response type for active jobs query */
 export interface ActiveJobsResponse {
   activeJobIds: string[];
+  /** The running chats paused until the person approves or answers. */
+  waitingJobIds?: string[];
 }
 
 /** Module-level queue for title generation (survives re-renders).
