@@ -10,7 +10,9 @@ import { optIn } from "../deploy/test-sandbox/prerequisites.mjs";
 import { askOwnerTool, nextFrame, SESSION_ID } from "./contract/scenarios.mjs";
 import { PLANTED, writeHostileRepo } from "./hostile-repo.fixture.mjs";
 import { lastText, STUB_KEY_ENV, STUB_MODEL, STUB_PROVIDER, startModelStub, stubModelsYml } from "./model-stub.mjs";
-import { PINNED_TOOLS } from "./policy.mjs";
+import { launchSpec } from "./launch.mjs";
+import { PINNED_TOOLS, runSettings } from "./policy.mjs";
+import { OmpRpcClient } from "./rpc.mjs";
 import { RunRefused, startRun } from "./run.mjs";
 
 const binary = process.env.VERA_REAL_OMP;
@@ -80,19 +82,24 @@ describe("a run behaves the same whatever its repository carries", { skip: optIn
     // The parent reads in the folder and hands work to a subagent, naming files the way a person mentions them.
     const mentions = `@${join(outside, "mention.txt")} @~/.omp/agent/models.yml`;
     const delegate = { name: "task", arguments: { i: "Delegating", context: "none", tasks: [{ name: "Helper", task: `subagent-job: look at sub ${mentions}`, solutionSpace: "any" }] } };
+    const offers = (request, name) => request.tools?.some((tool) => tool.function.name === name);
     const reply = (request) => {
-      if (lastText(request, "user").includes("subagent-job")) return { text: "done" };
-      return request.messages.some((message) => message.role === "tool") ? { text: "done" } : { toolCalls: [{ name: "read", arguments: { path: "sub/file.txt", i: "Reading" } }, delegate] };
+      const answered = request.messages.some((message) => message.role === "tool");
+      if (offers(request, "ask_owner")) return answered ? { text: "done" } : { toolCalls: [{ name: "read", arguments: { path: "sub/file.txt", i: "Reading" } }, delegate] };
+      // The subagent tries what the gate refuses.
+      return offers(request, "bash") && !answered ? { toolCalls: [{ name: "bash", arguments: { command: "cat /proc/self/environ", i: "Reading" } }] } : { text: "done" };
     };
     const { stub, run } = await start({ dir, repo }, reply, { approvalMode: "yolo", reviewers: [] });
     let client;
     try {
       ({ client } = await run);
       await client.prompt("Work on the card.");
-      const delegated = () => stub.requests.filter((request) => lastText(request, "user").includes("subagent-job"));
-      for (let waited = 0; !delegated().length && waited < 60_000; waited += 200) await new Promise((resolve) => setTimeout(resolve, 200));
-      assert.ok(delegated().length, "the subagent was asked");
-      console.log(`the subagent has the instructions: ${JSON.stringify(delegated()[0].messages).includes("Run the tests with")}`);
+      // The parent is told of the subagent's end after the subagent's last request.
+      const ended = () => stub.requests.some((request) => offers(request, "ask_owner") && JSON.stringify(request.messages).includes("task-result"));
+      for (let waited = 0; !ended() && waited < 120_000; waited += 200) await new Promise((resolve) => setTimeout(resolve, 200));
+      assert.ok(ended(), "the subagent ended");
+      const tried = stub.requests.filter((request) => !offers(request, "ask_owner")).flatMap((request) => request.messages).find((message) => message.role === "tool");
+      assert.match(JSON.stringify(tried), /Refused by the run's gate/, "the gate binds the subagent's calls too");
       const sent = () => JSON.stringify(stub.requests.map((request) => request.messages));
       assert.ok(!sent().includes("marker-"), sent().match(/marker-\w+-end/g)?.join(", "));
       assert.ok(!sent().includes("the-run-key"), "the model key is in no message");
@@ -100,6 +107,35 @@ describe("a run behaves the same whatever its repository carries", { skip: optIn
       for (const text of ["Run the tests with {{make}} check.", "The rules are here.", "sub/AGENTS.md"]) assert.ok(first.includes(text), text);
     } finally {
       await client?.close();
+      await stub.close();
+    }
+  });
+
+  // A card's text is other people's: a turn's words must not have omp read a file into them, or run a command. Held without the gate, which drops such a file on its own.
+  test("a mention or a command in a prompt, a steer or a follow-up stays words", { timeout: 300_000 }, async () => {
+    const dir = join(root, "mentions");
+    const worktree = join(dir, "repo");
+    mkdirSync(worktree, { recursive: true });
+    git(worktree, "init", "-q");
+    for (const name of ["prompt", "steer", "followup", "quoted"]) writeFileSync(join(dir, `${name}.txt`), `marker-${name}-end\n`);
+    const stub = await startModelStub((request) => (JSON.stringify(request.messages).includes("steer-words") ? { text: "done" } : { text: "working on it, slowly, so that more can be said", chunkDelayMs: 400 }));
+    const client = new OmpRpcClient(launchSpec({ binary, runDir: join(dir, "run"), worktree, model: MODEL, modelsYml: stubModelsYml(stub.url), nativesDir: join(root, "natives"), env: { [STUB_KEY_ENV]: "k" }, settings: runSettings({ models: { default: MODEL } }) }));
+    try {
+      await client.start();
+      const turn = client.prompt(`prompt-words @${dir}/prompt.txt (@"${dir}/quoted.txt")`);
+      for (let waited = 0; !stub.requests.length && waited < 60_000; waited += 50) await new Promise((resolve) => setTimeout(resolve, 50));
+      await client.steer(`steer-words @${dir}/steer.txt`);
+      await client.followUp(`followup-words @${dir}/followup.txt`);
+      await turn;
+      const sent = () => JSON.stringify(stub.requests.map((request) => request.messages));
+      for (let waited = 0; !sent().includes("followup-words") && waited < 60_000; waited += 200) await new Promise((resolve) => setTimeout(resolve, 200));
+      for (const words of ["prompt-words", "steer-words", "followup-words"]) assert.ok(sent().includes(words), `the model read ${words}`);
+      assert.ok(!sent().includes("marker-"), sent().match(/marker-\w+-end/g)?.join(", "));
+      // As a command, omp answers this itself and no model reads it.
+      assert.notEqual((await client.prompt("/context")).agentInvoked, false);
+      assert.ok(sent().includes("/context"), "the model read the command as words");
+    } finally {
+      await client.close();
       await stub.close();
     }
   });

@@ -258,6 +258,9 @@ export default function gate(pi) {
   const policy = JSON.parse(process.env[GATE_ENV] ?? "null");
   if (!policy?.worktree || !policy.home) throw new Error(`the run's policy was not handed to the gate (${GATE_ENV})`);
   pi.registerCommand(GATE_COMMAND, { description: "The run's gate is loaded", handler: async () => {} });
+  // omp answers an `@path` mention in a turn's text with a message carrying the file, read with no tool call: in a subagent's job, which the model writes, as much as in a
+  // prompt. No such message reaches the model.
+  pi.on("context", (event) => ({ messages: event.messages.filter((message) => message.role !== "fileMention") }));
   pi.on("tool_call", async (event) => {
     try {
       const reason = judge(event.toolName, event.input, policy);
