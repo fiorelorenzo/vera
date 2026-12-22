@@ -10,6 +10,7 @@ import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { loadTenant } from "../tenant/tenant.mjs";
 import { renderEnv } from "../render/render-env.mjs";
 import { renderLibrechat } from "../render/render-librechat.mjs";
+import { extractionTarget } from "../services/memory-gate/hindsight-compose.mjs";
 import { modelJobs } from "./model-jobs.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -84,6 +85,17 @@ test("an EU installation on Bedrock resolves every job to its own listed models;
   assert.equal(models.research, null);
   for (const [job, ref] of Object.entries(models)) if (job !== "research") assert.ok(listedIn(doc).has(ref), `${job}: ${ref}`);
   assert.equal(models["voice:posts"], "bedrock/eu.anthropic.claude-sonnet-4-5-20250929-v1:0");
+});
+
+test("a Vertex-only installation with Hindsight gets no memory model, since Hindsight cannot call one; the head's own memory agent gets one", () => {
+  const vertex = provider("vertex", "vertex", ["claude-sonnet-5"], { region: "eu" });
+  const memory = (features) => resolved({ ...installation([vertex]), features }).memory;
+  assert.equal(memory({ memory: true }), null);
+  assert.equal(memory({}), "vertex/claude-sonnet-5");
+  assert.throws(
+    () => extractionTarget(unset((doc) => { doc.models.providers = [{ ...vertex, label: "Vertex", models: [{ id: "claude-sonnet-5", label: "Sonnet" }] }]; doc.credentials.GOOGLE_SERVICE_KEY_FILE = "gcp.json"; doc.features.memory = true; })),
+    /memory: no listed model can extract memories \(Hindsight cannot call vertex/,
+  );
 });
 
 /** The homebase fixture naming no model at all, with `mutate` applied, loaded through the real loader. */

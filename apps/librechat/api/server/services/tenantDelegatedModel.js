@@ -7,9 +7,11 @@
  * the rendered `modelSpecs` (the spec's `name` is the voice id). The stored agent is never touched: this is a per-run copy, made where a
  * subagent's record is read, so its description, its pricing and its run all see one model.
  *
- * It is the installation's choice, like a voice's own model, so it needs no listing in the person's role. The one exception: a person
- * whose accounts and keys hold the voice's own model and not the faster one keeps the voice's own, so delegation never stops working for them.
+ * It is the installation's choice, like a voice's own model, so it needs no listing in the person's role. On a plan it has to be a model
+ * the person's turn could be routed to (`planServes`): where it is not, the voice keeps its own, and so does a title whose model is the
+ * installation's choice (`titleModelFor`), so neither stops working for them.
  */
+const { accountPrefixes } = require('@librechat/api');
 const { fetchChoices } = require('./tenantChoices');
 const { resolveRef, refOfAgent, parametersFor, mayPick } = require('./tenantModel');
 
@@ -31,15 +33,69 @@ function delegatedModels() {
   return parsed.value;
 }
 
-/** What each request's person may pick, asked once however many subagents the run describes: a request's `user` object lives as long as it. */
+/** What was already asked for a request: its `user` object lives as long as it. */
 const asked = new WeakMap();
-function choicesOf(user) {
-  let groups = asked.get(user);
-  if (groups === undefined) {
-    groups = fetchChoices(user);
-    asked.set(user, groups);
+function once(user, key, ask) {
+  let answers = asked.get(user);
+  if (answers === undefined) {
+    answers = new Map();
+    asked.set(user, answers);
   }
-  return groups;
+  let answer = answers.get(key);
+  if (answer === undefined) {
+    answer = ask();
+    answers.set(key, answer);
+  }
+  return answer;
+}
+
+/**
+ * Whether a call of `user`'s turn on the plan model `target` would find an account, decided the way routing decides it: the Settings
+ * service's route for that model, with the account the person picked for this turn. A picked account of that plan provider has to hold the
+ * model itself, since routing passes over a picked account that does not and spends another.
+ * @param {{ id?: string, _id?: unknown, email?: string, subscriptionAccount?: string } | null | undefined} user
+ * @param {{ ref: string, providerId: string, modelId: string, service?: string }} target
+ */
+async function planServes(user, target) {
+  if (user == null) {
+    return false;
+  }
+  const account = user.subscriptionAccount;
+  if (account != null) {
+    const groups = await once(user, 'choices', () => fetchChoices(user));
+    const picked = groups?.some(
+      (group) => group?.providerId === target.providerId && group.accountId === account,
+    );
+    if (picked && !(await mayPick(user, `${target.ref}#${account}`, groups))) {
+      return false;
+    }
+  }
+  const prefixes = await once(user, `route ${target.ref}`, () =>
+    accountPrefixes({
+      service: target.service ?? '',
+      model: target.modelId,
+      uid: String(user.id ?? user._id ?? ''),
+      email: String(user.email ?? ''),
+      ...(account != null ? { account } : {}),
+    }).catch(() => null),
+  );
+  return prefixes != null && prefixes.length > 0;
+}
+
+/**
+ * The model `user`'s title is written with on `endpoint`: `model`, the configured title model, unless it is on a plan their turn could
+ * not be routed to, then `own`, the conversation's.
+ * @returns {Promise<string>}
+ */
+async function titleModelFor({ user, endpoint, model, own }) {
+  if (model === own) {
+    return model;
+  }
+  const target = resolveRef(refOfAgent({ provider: endpoint, model }));
+  if (target?.providerKind !== 'subscription' || (await planServes(user, target))) {
+    return model;
+  }
+  return own;
 }
 
 /** The reference a delegated run of `agentId` goes to, or null when the agent is no voice or its voice has none. */
@@ -61,14 +117,8 @@ async function delegatedAgent({ user, appConfig, agent }) {
   if (target == null || (agent.provider === target.endpoint && agent.model === target.modelId)) {
     return agent;
   }
-  if (target.providerKind === 'subscription' && user != null) {
-    const groups = await choicesOf(user);
-    if (
-      (await mayPick(user, refOfAgent(agent), groups)) &&
-      !(await mayPick(user, target.ref, groups))
-    ) {
-      return agent;
-    }
+  if (target.providerKind === 'subscription' && !(await planServes(user, target))) {
+    return agent;
   }
   return {
     ...agent,
@@ -78,4 +128,4 @@ async function delegatedAgent({ user, appConfig, agent }) {
   };
 }
 
-module.exports = { delegatedAgent, delegatedRefOf };
+module.exports = { delegatedAgent, delegatedRefOf, titleModelFor };

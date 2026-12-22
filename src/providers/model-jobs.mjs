@@ -135,13 +135,15 @@ export function modelJobs(doc) {
   const following = titles === undefined ? {} : { follows: "titles" };
   const capable = (fits) => defaultRef(doc, chat, "capable", fits);
   const searches = (doc?.servers ?? []).some((server) => server?.name === "websearch");
+  // Hindsight is the memory with `features.memory`, and it cannot call every provider; the head's own memory agent can.
+  const remembers = doc?.features?.memory === true ? canRemember : undefined;
   jobs.push(
     service("titles", cheap),
     service("cards", titles ?? cheap, following),
     service("quickPrompts", titles ?? cheap, following),
     service("research", capable(canSearch), searches ? {} : { inactive: "research" }),
     service("skills", capable(canCall), doc?.features?.skills ? {} : { inactive: "skills" }),
-    { id: "memory", kind: "memory", path: ["models", "routing", "memoryAgent"], chosen: routing.memoryAgent, fallback: capable(canRemember) ?? cheap },
+    { id: "memory", kind: "memory", path: ["models", "routing", "memoryAgent"], chosen: routing.memoryAgent, fallback: capable(remembers) },
     service("summaries", chatRef, { follows: "conversation" }),
   );
   return jobs;
