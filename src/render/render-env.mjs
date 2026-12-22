@@ -342,6 +342,7 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     groupMemoryUrl: groupMemoryBank(tenant)?.url ?? "",
     // Only read inside the `artifacts` block, which only renders with `features.artifacts`.
     shareExpiryDays: String(tenant.sharing?.expiryDays ?? 30),
+    sharePublicLinks: String(tenant.sharing?.publicLinks === true),
     guestDays: String(tenant.sharing?.guestDays ?? 30),
     guestMaxDays: String(tenant.sharing?.guestMaxDays ?? 90),
     guestsPerPerson: String(tenant.sharing?.guestsPerPerson ?? 10),

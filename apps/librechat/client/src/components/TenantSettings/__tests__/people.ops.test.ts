@@ -117,6 +117,7 @@ describe('capabilities', () => {
       'secrets.write',
       'sharing',
       'sharing.guests',
+      'sharing.public',
     ]);
     expect(CAPABILITIES.map((c) => capKey(c))).toEqual([
       'com_tenant_settings_cap_settings_read',
@@ -131,6 +132,7 @@ describe('capabilities', () => {
       'com_tenant_settings_cap_secrets_write',
       'com_tenant_settings_cap_sharing',
       'com_tenant_settings_cap_sharing_guests',
+      'com_tenant_settings_cap_sharing_public',
     ]);
     expect(capKey('users.manage', '_help')).toBe('com_tenant_settings_cap_users_manage_help');
   });

@@ -145,6 +145,7 @@ export const CAPABILITIES = [
   'secrets.write',
   'sharing',
   'sharing.guests',
+  'sharing.public',
 ] as const;
 
 /**
@@ -207,6 +208,10 @@ const CAPABILITY_KEYS = {
   'sharing.guests': [
     'com_tenant_settings_cap_sharing_guests',
     'com_tenant_settings_cap_sharing_guests_help',
+  ],
+  'sharing.public': [
+    'com_tenant_settings_cap_sharing_public',
+    'com_tenant_settings_cap_sharing_public_help',
   ],
 } as const satisfies Record<Capability, readonly [TranslationKeys, TranslationKeys]>;
 

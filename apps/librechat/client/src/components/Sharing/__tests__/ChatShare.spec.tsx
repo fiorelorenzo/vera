@@ -17,6 +17,7 @@ type Share = {
 
 let mockShare: Share;
 let mockPrincipals: TPrincipal[];
+let mockPublic = false;
 let mockMessages: unknown[];
 let mockStartup: Record<string, unknown>;
 const mockCreate = jest.fn();
@@ -47,7 +48,7 @@ jest.mock('~/hooks', () => ({
     options == null ? key : `${key} ${JSON.stringify(options)}`,
   useAuthContext: () => ({ user: { id: 'owner-id' } }),
   useResourcePermissionState: () => ({
-    permissionsData: { principals: mockPrincipals },
+    permissionsData: { principals: mockPrincipals, public: mockPublic },
     updatePermissionsMutation: { mutateAsync: mockPermissions },
     isLoadingPermissions: false,
   }),
@@ -121,6 +122,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockShare = { success: false, shareId: null };
   mockPrincipals = [];
+  mockPublic = false;
   mockMessages = MESSAGES;
   mockStartup = { sharedLinksSnapshotFilesEnabled: true, sharedLinksExpiryDays: 30 };
   mockCreate.mockResolvedValue({ _id: 'link-1', shareId: 'share-1' });
@@ -130,6 +132,27 @@ beforeEach(() => {
 });
 
 describe('ChatShare', () => {
+  it('offers no public link where the installation or the role does not allow one', () => {
+    renderDialog();
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+  });
+
+  it('opens a link to anyone with nobody picked, and says when outsiders cannot reach the address', async () => {
+    mockStartup = { ...mockStartup, sharedLinksPublic: true, sharedLinksInternalAddress: true };
+    renderDialog();
+    expect(screen.queryByTestId('chat-share-internal')).toBeNull();
+    fireEvent.click(screen.getByLabelText('com_chat_share_access_public'));
+    expect(screen.getByTestId('chat-share-internal')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('chat-share-save'));
+    await waitFor(() => expect(mockPermissions).toHaveBeenCalled());
+    expect(mockPermissions.mock.calls[0][0].data).toEqual({
+      updated: [],
+      removed: [],
+      public: true,
+      publicAccessRoleId: AccessRoleIds.SHARED_LINK_VIEWER,
+    });
+  });
+
   it('makes the link and shares it read only with the person picked, files left out and nothing public', async () => {
     renderDialog();
     const share = screen.getByTestId('chat-share-save');

@@ -140,6 +140,8 @@ jest.mock('librechat-data-provider', () => {
       CREATE: 'CREATE',
       SHARE_PUBLIC: 'SHARE_PUBLIC',
     },
+    ResourceType: { SHARED_LINK: 'sharedLink' },
+    PermissionBits: { VIEW: 1 },
     RetentionMode,
     isAllDataRetention: (mode) => mode === RetentionMode.ALL || mode === RetentionMode.EPHEMERAL,
     isForcedTemporaryRetention: (mode) => mode === RetentionMode.EPHEMERAL,
@@ -2172,6 +2174,11 @@ describe('share-scoped file routes', () => {
  * TENANT-ONLY: with the tenant layer active (`TENANT_ACCESS`) making or changing a link is the `sharing` capability of the person's role,
  * a link lives the installation's days, carries files only when asked for them, and is never public from the start.
  */
+const mockHasPublicPermission = jest.fn();
+jest.mock('~/server/services/PermissionService', () => ({
+  hasPublicPermission: (...args) => mockHasPublicPermission(...args),
+}));
+
 describe('share routes with the tenant layer', () => {
   const DAY_MS = 24 * 60 * 60 * 1000;
   const access = {
@@ -2208,6 +2215,17 @@ describe('share routes with the tenant layer', () => {
         process.env[key] = value;
       }
     }
+  });
+
+  it('lets nobody renew a public link without the right to share publicly', async () => {
+    findOwnedSharedLink.mockResolvedValue({ _id: 'link-123', conversationId: 'convo-123' });
+    mockHasPublicPermission.mockResolvedValue(true);
+    const response = await request(buildApp({ user: ann }))
+      .patch('/api/share/share-123')
+      .send({});
+    expect(response.status).toBe(403);
+    expect(response.body).toEqual({ code: 'CAPABILITY_NOT_GRANTED', capability: 'sharing.public' });
+    expect(updateSharedLink).not.toHaveBeenCalled();
   });
 
   it('refuses a person whose role does not hold sharing, and makes nothing', async () => {

@@ -86,6 +86,7 @@ nothing.
 | `connectors.add_supported` | add a connector the catalog lists: the catalog, its logos and the test of an entry; not an edit of anything that exists, not a connector by address |
 | `connectors.add_custom` | add a connector by its address: the probe, the default proposal and the test of an address, and classify the tools of one just added; likewise |
 | `browsers.add` | make a new, empty browser profile: `POST /v1/browsers`, and `canCreate` in the list |
+| `sharing.public` | open a shared chat to anyone with the link: the Settings service asks nothing of it, the head does |
 | `sharing` | share one's own chats with colleagues: the Settings service asks nothing of it, the head does (`docs/multi-user.md`, "Chats shared with colleagues") |
 
 `settings.write` holds the three additions and `browser.use` holds `browsers.add` (`IMPLIED`, `src/tenant/capabilities.mjs`), so what a role could do

@@ -992,12 +992,15 @@ export class AccessControlService {
     resourceType,
     resourceId,
     requiredPermission,
+    directOnly = false,
   }: {
     userId: string;
     role?: string | null;
     resourceType: ResourceType;
     resourceId: string | Types.ObjectId;
     requiredPermission: number;
+    /** Product patch: leave the public grant out of the question. */
+    directOnly?: boolean;
   }): Promise<boolean> {
     try {
       if (typeof requiredPermission !== 'number' || requiredPermission < 1) {
@@ -1007,7 +1010,10 @@ export class AccessControlService {
       this.validateResourceType(resourceType);
 
       // Get all principals for the user (user + groups + public)
-      const principals = await this._dbMethods.getUserPrincipals({ userId, role });
+      const found = await this._dbMethods.getUserPrincipals({ userId, role });
+      const principals = directOnly
+        ? found.filter((principal) => principal.principalType !== PrincipalType.PUBLIC)
+        : found;
 
       if (principals.length === 0) {
         return false;

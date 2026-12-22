@@ -39,6 +39,7 @@ const CAPABILITIES = Object.freeze([
   'secrets.write',
   'sharing',
   'sharing.guests',
+  'sharing.public',
 ]);
 /** What a grant holds besides itself (`IMPLIED` in `src/tenant/capabilities.mjs`). */
 const IMPLIED = Object.freeze({
@@ -432,6 +433,48 @@ function canShareChats(user) {
   return !tenantActive() || can(user, 'sharing');
 }
 
+/** Whether the installation lets a link be opened to anyone (`sharing.publicLinks`, rendered as `ALLOW_SHARED_LINKS_PUBLIC`). */
+function publicLinksAllowed() {
+  return process.env.ALLOW_SHARED_LINKS_PUBLIC === 'true';
+}
+
+/** Whether `user` may open a chat of theirs to anyone with the link: the installation's switch, `sharing` and `sharing.public`. */
+function canSharePublicly(user) {
+  return publicLinksAllowed() && can(user, 'sharing') && can(user, 'sharing.public');
+}
+
+/**
+ * Whether the head's address is one somebody outside the installation's network cannot reach: a loopback, private or tailnet
+ * address, a name with no dot, or one under a name no public DNS serves.
+ * @param {string | undefined} url
+ */
+function isInternalAddress(url) {
+  let host;
+  try {
+    host = new URL(url ?? '').hostname.toLowerCase().replace(/^\[|\]$|\.$/g, '');
+  } catch {
+    return false;
+  }
+  if (host.includes(':')) {
+    return host === '::1' || /^f[cd]|^fe80/.test(host);
+  }
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(host)) {
+    const [a, b] = host.split('.').map(Number);
+    return (
+      a === 10 ||
+      a === 127 ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 169 && b === 254) ||
+      (a === 100 && b >= 64 && b <= 127)
+    );
+  }
+  return (
+    !host.includes('.') ||
+    /\.(local|localhost|internal|intranet|lan|home\.arpa|ts\.net)$/.test(host)
+  );
+}
+
 /**
  * Express middleware for a route that makes or changes a shared link (behind the session auth): 403 for a person whose role does
  * not hold `sharing`, with the capability named. The role's SHARED_LINKS bits are written from the same capability by the role sync,
@@ -644,6 +687,9 @@ module.exports = {
   requireSkillCreate,
   canShareChats,
   requireSharing,
+  publicLinksAllowed,
+  canSharePublicly,
+  isInternalAddress,
   shareExpiryDays,
   sharableRoleNames,
   adminRoleName,

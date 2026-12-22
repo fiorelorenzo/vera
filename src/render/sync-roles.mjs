@@ -153,9 +153,9 @@ export function planMember(tenant, existing) {
  * The step that converges the head's ADMIN document on the bits that follow a capability (`adminPermissions`). The document is seeded from `interface`
  * at the head's first start and is otherwise left to the head, so only those bits are written. Pure; exported for tests.
  */
-export function planAdmin(existing) {
+export function planAdmin(existing, tenant) {
   if (!existing) return [];
-  const permissions = adminPermissions();
+  const permissions = adminPermissions(tenant);
   return permissionsMatch(existing.permissions, permissions) ? [] : [{ action: "patch-permissions", role: "ADMIN", permissions }];
 }
 
@@ -282,7 +282,7 @@ export async function buildPlan(tenant, base, token, selfEmail = null) {
     }
   }
   steps.push(...planMember(tenant, await readRole(base, token, "USER")));
-  steps.push(...planAdmin(await readRole(base, token, "ADMIN")));
+  steps.push(...planAdmin(await readRole(base, token, "ADMIN"), tenant));
   return { steps, warnings };
 }
 
