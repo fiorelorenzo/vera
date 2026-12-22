@@ -1,0 +1,253 @@
+/**
+ * TENANT-ONLY (LOR-1617). What the prompt cache sees: two consecutive requests of a chat and the one after a skill load or a
+ * `tool_search`, sent by a real run to a provider double and rearranged the way the subscription proxy does it (the system prompt
+ * moves after the leading user messages). The request up to and including the system prompt has to be byte for byte the same.
+ */
+import { createServer } from 'http';
+import { Providers, GraphEvents, ToolSearchToolDefinition } from '@librechat/agents';
+import { AIMessage, HumanMessage, ToolMessage } from '@librechat/agents/langchain/messages';
+import type { ToolExecuteBatchRequest, ToolExecuteResult, LCTool } from '@librechat/agents';
+import type { BaseMessage } from '@librechat/agents/langchain/messages';
+import type { AddressInfo } from 'net';
+import { createRun } from '~/agents/run';
+
+interface Block {
+  cache_control?: unknown;
+  [key: string]: unknown;
+}
+
+interface Request {
+  system: Block[];
+  tools: Block[];
+  messages: Array<{ role: string; content: string | Block[] }>;
+}
+
+interface Call {
+  name: string;
+  input: Record<string, unknown>;
+}
+
+const LOOKUP = 'lookup_mcp_docs';
+
+/** What the provider double answers next: a tool call, or text when the script is empty. */
+let script: Call[] = [];
+const requests: Request[] = [];
+let skillBody = 'File each invoice by month.';
+
+function events(call: Call | undefined, id: number): string {
+  const block = call
+    ? { type: 'tool_use', id: `toolu_${id}`, name: call.name, input: {} }
+    : { type: 'text', text: '' };
+  const delta = call
+    ? { type: 'input_json_delta', partial_json: JSON.stringify(call.input) }
+    : { type: 'text_delta', text: 'Done.' };
+  return [
+    {
+      type: 'message_start',
+      message: {
+        id: `msg_${id}`,
+        type: 'message',
+        role: 'assistant',
+        model: 'claude-sonnet-4-5',
+        content: [],
+        stop_reason: null,
+        stop_sequence: null,
+        usage: { input_tokens: 1, output_tokens: 1 },
+      },
+    },
+    { type: 'content_block_start', index: 0, content_block: block },
+    { type: 'content_block_delta', index: 0, delta },
+    { type: 'content_block_stop', index: 0 },
+    {
+      type: 'message_delta',
+      delta: { stop_reason: call ? 'tool_use' : 'end_turn', stop_sequence: null },
+      usage: { output_tokens: 1 },
+    },
+    { type: 'message_stop' },
+  ]
+    .map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
+    .join('');
+}
+
+const server = createServer((req, res) => {
+  let body = '';
+  req.on('data', (chunk) => (body += chunk));
+  req.on('end', () => {
+    requests.push(JSON.parse(body) as Request);
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.end(events(script.shift(), requests.length));
+  });
+});
+
+beforeAll(async () => {
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+});
+
+afterAll(async () => {
+  server.closeAllConnections();
+  await new Promise((resolve) => server.close(resolve));
+});
+
+beforeEach(() => {
+  requests.length = 0;
+  script = [];
+  skillBody = 'File each invoice by month.';
+});
+
+const handler = {
+  handle: (_event: string, data: unknown) => {
+    const batch = data as ToolExecuteBatchRequest;
+    batch.resolve(
+      batch.toolCalls.map((call): ToolExecuteResult => {
+        if (call.name === 'tool_search') {
+          return {
+            toolCallId: call.id,
+            status: 'success',
+            content: JSON.stringify({ found: 1, tools: [{ name: LOOKUP }] }),
+            artifact: { tool_references: [{ tool_name: LOOKUP }] },
+          };
+        }
+        return {
+          toolCallId: call.id,
+          status: 'success',
+          content: 'Skill loaded.',
+          injectedMessages: [{ role: 'user', content: skillBody, isMeta: true }],
+        };
+      }),
+    );
+  },
+};
+
+/** A chat voice with one tool behind `tool_search`, listed first so that loading it can move the others. */
+function voice() {
+  const parameters = { type: 'object', properties: {} } as const;
+  const definitions: LCTool[] = [
+    { name: LOOKUP, description: 'Look up a document', parameters, defer_loading: true },
+    { name: 'skill', description: 'Load a skill', parameters },
+    { ...ToolSearchToolDefinition },
+  ];
+  return {
+    id: 'agent_chat',
+    provider: Providers.ANTHROPIC,
+    endpoint: Providers.ANTHROPIC,
+    instructions: 'You are the chat voice.',
+    additional_instructions: 'Skills you can load: filing.',
+    turnTimeInstruction: `Current date and time: ${requests.length}`,
+    model_parameters: {
+      model: 'claude-sonnet-4-5',
+      promptCache: true,
+      apiKey: 'test-key',
+      anthropicApiUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    },
+    tools: [],
+    hasDeferredTools: true,
+    toolDefinitions: definitions,
+    toolRegistry: new Map(definitions.map((definition) => [definition.name, definition])),
+    maxContextTokens: 100_000,
+  };
+}
+
+async function turn(messages: BaseMessage[], calls: Call[]): Promise<void> {
+  script = [...calls];
+  const run = await createRun({
+    agents: [voice()],
+    conversationId: 'c1',
+    runId: `run-${requests.length}`,
+    messages,
+    signal: new AbortController().signal,
+    user: { id: 'user-1' },
+    requestBody: { conversationId: 'c1' },
+    tokenCounter: (message: unknown) => String(message ?? '').length,
+    indexTokenCountMap: {},
+    customHandlers: { [GraphEvents.ON_TOOL_EXECUTE]: handler },
+    turnsCarryTime: true,
+  } as never);
+  await run.processStream({ messages }, {
+    runName: 'AgentRun',
+    configurable: { thread_id: `c1-${requests.length}`, user_id: 'user-1' },
+    streamMode: 'values',
+    version: 'v2',
+  } as never);
+}
+
+/** As the provider reads a block: cache markers are not content, and a string is one text block. */
+const bare = ({ cache_control: _marker, ...block }: Block): Block => block;
+const content = (value: string | Block[]): Block[] =>
+  typeof value === 'string' ? [{ type: 'text', text: value }] : value.map(bare);
+
+/** The proxy's rule: the caller's system blocks go after the run of user messages that opens the history. */
+function relocate(request: Request) {
+  const messages = request.messages.map((m) => ({ role: m.role, content: content(m.content) }));
+  let at = messages.findIndex((m) => m.role === 'user') + 1;
+  while (messages[at]?.role === 'user') {
+    at += 1;
+  }
+  const system = request.system.map((block) => ({ role: 'system', content: [bare(block)] }));
+  return {
+    tools: request.tools.map(bare),
+    messages: [...messages.slice(0, at), ...system, ...messages.slice(at)],
+    cachedMessages: at + system.length,
+  };
+}
+
+/** The bytes up to and including the system prompt of `earlier`, and the same span of `later`. */
+function prefixes(earlier: Request, later: Request): [string, string] {
+  const before = relocate(earlier);
+  const after = relocate(later);
+  const span = (request: ReturnType<typeof relocate>) =>
+    JSON.stringify([request.tools, request.messages.slice(0, before.cachedMessages)]);
+  return [span(before), span(after)];
+}
+
+const first = () => new HumanMessage('[Sent Monday, 10:00]\nfile the invoices');
+const second = () => new HumanMessage('[Sent Monday, 10:02]\nand the receipts');
+
+describe('the prompt cache prefix of a chat', () => {
+  it('holds after a skill load and on the second message', async () => {
+    await turn([first()], [{ name: 'skill', input: { skillName: 'filing' } }]);
+    await turn([first(), new AIMessage('Done.'), second()], []);
+
+    const [opening, afterSkill, nextMessage] = requests;
+    expect(requests).toHaveLength(3);
+    expect(JSON.stringify(afterSkill.messages)).toContain(skillBody);
+    expect(prefixes(opening, afterSkill)[1]).toBe(prefixes(opening, afterSkill)[0]);
+    expect(prefixes(opening, nextMessage)[1]).toBe(prefixes(opening, nextMessage)[0]);
+  });
+
+  it('keeps the tools already listed when a skill names a deferred one', async () => {
+    skillBody = `Look things up with ${LOOKUP}.`;
+    await turn([first()], [{ name: 'skill', input: { skillName: 'filing' } }]);
+
+    const [opening, afterSkill] = requests.map(relocate);
+    expect(afterSkill.tools.map((tool) => tool.name)).toEqual([
+      ...opening.tools.map((tool) => tool.name),
+      LOOKUP,
+    ]);
+    expect(afterSkill.tools.slice(0, -1)).toEqual(opening.tools);
+  });
+
+  it('holds on the message after a tool was found', async () => {
+    await turn([first()], [{ name: 'tool_search', input: { query: 'docs' } }]);
+    await turn(
+      [
+        first(),
+        new AIMessage({
+          content: '',
+          tool_calls: [{ id: 'toolu_1', name: 'tool_search', args: { query: 'docs' } }],
+        }),
+        new ToolMessage({
+          name: 'tool_search',
+          tool_call_id: 'toolu_1',
+          content: JSON.stringify({ found: 1, tools: [{ name: LOOKUP }] }),
+        }),
+        new AIMessage('Done.'),
+        second(),
+      ],
+      [],
+    );
+
+    const [, found, nextMessage] = requests;
+    expect(found.tools.map((tool) => tool.name)).toContain(LOOKUP);
+    expect(prefixes(found, nextMessage)[1]).toBe(prefixes(found, nextMessage)[0]);
+  });
+});

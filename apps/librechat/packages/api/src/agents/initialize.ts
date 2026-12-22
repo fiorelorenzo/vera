@@ -769,6 +769,8 @@ function resolveProviderToolConflicts({
  * Extended agent type with additional fields needed after initialization
  */
 export type InitializedAgent = Agent & {
+  /** TENANT-ONLY: the line with the turn's date and time (`currentDateTime.ts`). */
+  turnTimeInstruction?: string;
   /** Request-resolved Azure identity for self-summarization; never persisted on the agent. */
   azureOptions?: InitializeResultBase['azureOptions'];
   tools: GenericTool[];
@@ -2664,10 +2666,10 @@ export async function initializeAgent(
     }
   }
 
-  /** Every voice, a subagent run included, is told the time in the owner's zone; computed per turn, never stored. */
-  appendAdditionalInstructions(
-    agent,
-    currentDateTimeInstruction(runtime.turnStartedAt, runtime.requestBody.timezone),
+  /** TENANT-ONLY: the time in the owner's zone, computed per turn, never stored; `createRun` decides where it goes. */
+  const turnTimeInstruction = currentDateTimeInstruction(
+    runtime.turnStartedAt,
+    runtime.requestBody.timezone,
   );
 
   const repositoryInstructionBlock = repositoryInstructionSource
@@ -2925,6 +2927,7 @@ export async function initializeAgent(
 
   const initializedAgent: InitializedAgent = {
     ...agent,
+    turnTimeInstruction,
     azureOptions: options.azureOptions,
     resendFiles,
     imageDetail,
