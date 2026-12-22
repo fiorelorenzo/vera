@@ -12,6 +12,7 @@ import { Callout, ENTER } from '../ui';
 import { ManageButton } from './AccountsTable';
 import { useDefaultLabel, useModelName } from './Defaults';
 import { GivenChips } from './GivenTo';
+import { EffortPicker, EFFORT_WORDS } from './EffortPicker';
 import { Cell, Grid, GridRow } from './Grid';
 import { JobAccounts, accountLabel } from './JobAccounts';
 import { JOB_GROUPS, jobRows } from './jobs';
@@ -120,7 +121,8 @@ function JobLine({
     tag = chosen
       ? t('com_tenant_settings_jobs_tag_staged')
       : t('com_tenant_settings_jobs_tag_staged_default');
-  } else if (chosen) tag = t('com_tenant_settings_jobs_tag_chosen');
+  } else if (row.effort?.staged) tag = t('com_tenant_settings_jobs_tag_staged');
+  else if (chosen) tag = t('com_tenant_settings_jobs_tag_chosen');
   else if (followed) tag = t('com_tenant_settings_jobs_tag_follows', { name: followed });
 
   const holder = job.holder;
@@ -150,6 +152,14 @@ function JobLine({
         />
         {job.note ? (
           <p className="text-text-secondary text-xs">{t(job.note as TranslationKeys)}</p>
+        ) : null}
+        {row.effort ? (
+          <EffortPicker
+            name={name}
+            value={row.effort.value}
+            disabled={!canWrite}
+            onChange={(next) => row.effort && onChange(row.effort.path, next)}
+          />
         ) : null}
       </div>
     );
@@ -185,6 +195,13 @@ function JobLine({
         {job.direct && chosen === undefined ? (
           <p className="text-text-secondary text-xs">
             {t('com_tenant_settings_jobs_direct', { model: modelName(job.direct) })}
+          </p>
+        ) : null}
+        {row.effort?.value ? (
+          <p className="text-text-secondary text-xs">
+            {t('com_tenant_settings_jobs_effort_value', {
+              effort: t(EFFORT_WORDS[row.effort.value] ?? 'com_tenant_settings_jobs_effort_normal'),
+            })}
           </p>
         ) : null}
         <span

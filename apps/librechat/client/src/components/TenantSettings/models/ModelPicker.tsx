@@ -11,6 +11,15 @@ type Config = Record<string, any>;
 const FOCUS =
   'peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:-outline-offset-2 peer-focus-visible:outline-text-primary';
 
+/** A choice drawn as a chip over a hidden radio: its label and its body. */
+export const CHIP = 'relative flex';
+export const CHIP_BODY = cn(
+  'flex min-h-11 items-center gap-2 rounded-lg border bg-transparent px-3 py-1.5 text-sm',
+  'hover:bg-surface-hover peer-checked:border-text-primary peer-checked:bg-surface-tertiary',
+  'motion-safe:transition-colors motion-safe:duration-150',
+  FOCUS,
+);
+
 /**
  * Which model, picked from every model the providers serve and never typed: a radio group (arrow keys move the choice) of chips, the
  * models of each provider under that provider's name. A value no provider lists any more (a model removed behind it) stays visible as
@@ -58,7 +67,7 @@ export function ModelPicker({
     <label
       key={key}
       title={tip}
-      className={cn('relative flex', disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer')}
+      className={cn(CHIP, disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer')}
     >
       <input
         type="radio"
@@ -70,13 +79,7 @@ export function ModelPicker({
         onChange={pick}
       />
       <span
-        className={cn(
-          'flex min-h-11 items-center gap-2 rounded-lg border bg-transparent px-3 py-1.5 text-sm',
-          stale ? 'border-status-warning-border' : 'border-border-light',
-          'hover:bg-surface-hover peer-checked:border-text-primary peer-checked:bg-surface-tertiary',
-          'motion-safe:transition-colors motion-safe:duration-150',
-          FOCUS,
-        )}
+        className={cn(CHIP_BODY, stale ? 'border-status-warning-border' : 'border-border-light')}
       >
         {providerId ? (
           <span aria-hidden="true" className="inline-flex shrink-0">
