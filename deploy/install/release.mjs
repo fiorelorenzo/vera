@@ -8,6 +8,7 @@
 // release that removes what an earlier one added (docs/install.md, "Migrations only add"). `--source` is the repository the images belong to (`https://github.com/<owner>/<repo>`): the release image carries it as `org.opencontainers.image.source`, which links a GHCR package to the repository. Needs `docker` logged in to the registry with a token that may write packages.
 import { spawn } from "node:child_process";
 import { parseArgs } from "node:util";
+import { mirrorRelease } from "../../src/install/update/mirror.mjs";
 import { publishRelease } from "../../src/install/update/publish.mjs";
 
 function exec(cmd, args, { input } = {}) {
@@ -25,10 +26,21 @@ function exec(cmd, args, { input } = {}) {
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { registry: { type: "string", default: process.env.VERA_REGISTRY }, version: { type: "string" }, head: { type: "string" }, services: { type: "string" }, worker: { type: "string" }, browser: { type: "string" }, sandbox: { type: "string" }, "sandbox-chrome": { type: "string" }, runner: { type: "string" }, "runner-chrome": { type: "string" }, from: { type: "string" }, source: { type: "string" } },
+  options: { to: { type: "string" }, registry: { type: "string", default: process.env.VERA_REGISTRY }, version: { type: "string" }, head: { type: "string" }, services: { type: "string" }, worker: { type: "string" }, browser: { type: "string" }, sandbox: { type: "string" }, "sandbox-chrome": { type: "string" }, runner: { type: "string" }, "runner-chrome": { type: "string" }, from: { type: "string" }, source: { type: "string" } },
 });
+if (positionals[0] === "mirror" && values.version && values.registry && values.to) {
+  try {
+    const { digest, ref } = await mirrorRelease({ from: values.registry, to: values.to, version: values.version, exec, log: (l) => console.log(l) });
+    console.log(`mirrored ${ref}@${digest}`);
+    process.exit(0);
+  } catch (err) {
+    console.error(`release: ${err.message}`);
+    process.exit(1);
+  }
+}
 if (positionals[0] !== "publish" || !values.version || !values.registry) {
   console.error("usage: node deploy/install/release.mjs publish --registry <prefix> --version <1.4.0> --head <image> --services <image> [--browser <image>] [--sandbox <image>] [--sandbox-chrome <image>] [--runner <image>] [--runner-chrome <image>] [--from <version>] [--source <repository url>]");
+  console.error("       node deploy/install/release.mjs mirror --registry <from prefix> --to <prefix> --version <1.4.0>   (copy a release, digests kept: docs/install.md)");
   process.exit(2);
 }
 try {
