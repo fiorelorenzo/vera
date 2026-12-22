@@ -40,7 +40,7 @@ export function placePickedSkills<T extends PayloadEntry>({
   indexTokenCountMap: Record<number, number | undefined>;
   skills: ReadonlyMap<string, string> | undefined;
   countTokens: (entry: PayloadEntry) => number;
-}): { payload: Array<T | PayloadEntry>; indexTokenCountMap: Record<number, number | undefined> } {
+}): { payload: ReadonlyArray<T | PayloadEntry>; indexTokenCountMap: Record<number, number | undefined> } {
   const before = new Map<number, string[]>();
   const answers = new Map<number, T>();
   payload.forEach((entry, index) => {
@@ -67,7 +67,7 @@ export function placePickedSkills<T extends PayloadEntry>({
     }
   });
   if (before.size === 0) {
-    return { payload: [...payload], indexTokenCountMap };
+    return { payload, indexTokenCountMap };
   }
 
   const placed: Array<T | PayloadEntry> = [];
