@@ -13,6 +13,7 @@ import { GWS_IMAGE, HOSTED_PROFILES, OPENWA_IMAGE, OPENWA_PORT, TELEGRAM_IMAGE, 
 import { SCHEDULES } from "./schedule.mjs";
 import { backendPortOf, lazyTargets } from "./lazy-services.mjs";
 import { HINDSIGHT_LOOPBACK } from "../services/memory-gate/hindsight-compose.mjs";
+import { isListable } from "../shared/tool-watch.mjs";
 
 /**
  * @typedef {Object} ServiceDef
@@ -213,7 +214,8 @@ export const SERVICE_CREDENTIALS = {
   // None: it forwards bytes and asks the guard to start and stop containers.
   activator: () => [],
   // The header keys of the servers it probes with a real call (`doctor`'s server check, `probedServers`).
-  "self-monitor": (t) => probedServers(t).map((server) => server.auth.ref),
+  // And of the connectors whose tools it lists against their rules (`shared/tool-watch.mjs`).
+  "self-monitor": (t) => [...new Set([...probedServers(t), ...t.servers.filter(isListable)].map((server) => server.auth.ref))],
   "gws-accounts": googleClientFiles,
   // With a memory model on a plan the gate's process also runs the relay Hindsight reaches the proxy through (`src/services/memory-gate/model-relay.mjs`): it reads which accounts are given to the memory role and calls the proxy.
   // The cleanup's merge step spends the same accounts; a memory model on an API key is not given to the gate, and the step is skipped with that reason.

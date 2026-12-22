@@ -1,0 +1,16 @@
+[
+  { "pattern": "delete_*", "name": "delete_issue", "matches": true },
+  { "pattern": "delete_*", "name": "DeleteIssue", "matches": true },
+  { "pattern": "delete_*", "name": "deleteIssue", "matches": true },
+  { "pattern": "delete_*", "name": "delete-issue", "matches": true },
+  { "pattern": "delete_*", "name": "DeletedIssues", "matches": false },
+  { "pattern": "delete_*", "name": "deleted_issues", "matches": false },
+  { "pattern": "delete_*", "name": "delete", "matches": false },
+  { "pattern": "delete_*", "name": "list_deleted", "matches": false },
+  { "pattern": "merge_diff", "name": "MergeDiff", "matches": true },
+  { "pattern": "merge_diff", "name": "MergeDiffThread", "matches": false },
+  { "pattern": "*_comment", "name": "SaveComment", "matches": true },
+  { "pattern": "CallWixSiteAPI", "name": "call_wix_site_api", "matches": true },
+  { "pattern": "send_*", "name": "SendHTMLEmail", "matches": true },
+  { "pattern": "share_*", "name": "Shares", "matches": false }
+]

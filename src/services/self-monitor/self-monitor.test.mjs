@@ -1,11 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { composeTenant } from "../../install/fixture.mjs";
 import { chatStrings } from "../../render/chat-strings.mjs";
-import { emptyState, messagesFor, owed, readState, runSelfMonitor, settle, step } from "./self-monitor.mjs";
+import { markSeen } from "../../shared/tool-watch.mjs";
+import { emptyState, messagesFor, owed, readState, runSelfMonitor, settle, step, watchRows } from "./self-monitor.mjs";
 
 const T = (n) => new Date(Date.UTC(2026, 10, 1, 10, n)).toISOString();
 const result = (name, ok, reason = "container is exited") => ({ name, group: "containers", status: ok ? "pass" : "fail", ...(ok ? {} : { reason }) });
@@ -266,5 +267,39 @@ test("a service that always runs is broken when it is stopped, whatever the acti
     assert.equal(h.pushed[0].payload.text, "vera-escalation is not working: container is exited.");
   } finally {
     h.done();
+  }
+});
+
+// Done-when of the watch: a double that renames its tools between two passes; the owner is told once, and somebody looking ends it without a second push.
+test("a connector that renames its tools is told once, until somebody looks", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "self-monitor-tools-"));
+  try {
+    const clientsDir = join(dir, "clients");
+    mkdirSync(join(clientsDir, "homebase"), { recursive: true });
+    writeFileSync(join(clientsDir, "homebase", "tracker"), "made-up-key\n");
+    const tracker = { name: "tracker", owner: undefined, approval: { ask: ["delete_*"], deny: [] }, writeTools: [], readTools: [], gateUnclassified: false, auth: { kind: "header", ref: "TRACKER_API_KEY", header: "authorization", scheme: "Bearer" }, transport: { kind: "streamable-http", url: "https://mcp.example.com/mcp" } };
+    const tenant = { id: "homebase", servers: [tracker], voices: [], credentials: { TRACKER_API_KEY: "tracker" } };
+    let listed = ["delete_issue", "create_issue"];
+    const rows = () => watchRows({ tenant, stateDir: dir, clientsDir, due: true, list: async () => ({ ok: true, tools: listed.map((name) => ({ name })) }) });
+    const words = chatStrings("en").health;
+    let state = emptyState();
+    const pass = async (minute) => {
+      state = step(state, (await rows()).map((row) => ({ ...row, group: "tools" })), { now: T(minute), ran: ["tools"] });
+      const messages = messagesFor(owed(state), { words, persona: "Vera", now: 1 });
+      for (const message of messages) state = settle(state, message.covers);
+      return messages.map((message) => message.payload);
+    };
+    assert.deepEqual(await pass(0), []);
+    listed = ["remove_issue", "create_issue"];
+    const told = await pass(1);
+    assert.equal(told.length, 1);
+    assert.equal(told[0].path, "/settings?area=connectors");
+    assert.match(told[0].text, /^The tools of tracker changed: rules that match no tool any more: delete_\* /);
+    assert.deepEqual(await pass(2), []);
+    markSeen(dir, "tracker");
+    assert.deepEqual(await pass(3), []);
+    assert.deepEqual(await pass(4), [], "somebody who looked is not told that it is well");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -24,6 +24,7 @@ import { CustomWizard } from '../connectors/CustomWizard';
 import { ConnectorEditor } from '../connectors/ConnectorEditor';
 import { ConnectorRow, failureOf } from '../connectors/ConnectorRow';
 import { ConnectorStrip } from '../connectors/ConnectorStrip';
+import { ChangedTools } from '../connectors/ChangedTools';
 import { attentionOf } from '../connectors/attention';
 import { Fold } from '../connectors/Fold';
 import { RemoveConnectorDialog } from '../connectors/RemoveConnectorDialog';
@@ -220,6 +221,13 @@ export default function Connectors(p: AreaProps) {
         </Callout>
       ) : null}
 
+      <ChangedTools
+        changes={p.state.toolWatch ?? {}}
+        titleOf={(name) => {
+          const server = servers.find((each) => String(each.name) === name);
+          return server ? serverTitle(server, p.lang) : name;
+        }}
+      />
       <ConnectorStrip items={attention} onFinish={reopen} />
       <LinkedAccountsBlock
         answer={linked.data}

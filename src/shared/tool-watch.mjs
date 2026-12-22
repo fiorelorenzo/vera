@@ -1,0 +1,185 @@
+// The watch on the rules of a tenant's connectors (`docs/write-approval-gate.md`, "When a connector changes its tools").
+//
+// A rule is a name or pattern written for the tools a server lists: `approval.ask`, `approval.deny`, `writeTools`, `readTools`, the tool of a
+// `readCalls` or `askCalls` rule, and a voice's `keep`, `deny` and `eager`. Its maker can rename those tools at any time. At each sync and self
+// check the rules are compared with the tools the server lists now:
+//
+//   - a rule that matched when somebody last looked and matches nothing now is QUIET;
+//   - a tool that was not there then, that no rule names and that does not both declare and call itself a read, is UNSORTED;
+//   - a quiet rule that asked puts the server on HOLD: every tool nobody sorted asks, old or new.
+//
+// The state is one file, `<state>/tool-watch/tool-watch.json`, read by the head at each call (`apps/librechat/packages/api/src/agents/hitl/watch.ts`),
+// so a tool added or renamed asks at its first call, before any pass has seen it. It only ever tightens. Somebody looking (Settings, Connectors)
+// takes what is listed now as known.
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { isBrowserMount } from "../../guard/gated-tools.mjs";
+import { isRetiredServer, liveServers } from "../tenant/assignment-tools.mjs";
+import { featureOf } from "../tenant/tenant.mjs";
+import { matchesAsking, toolPatternToRegex, toolWords } from "./tool-pattern.mjs";
+
+/** Where the head reads the file, inside its container (`deploy/compose/compose.yml`, `api`). */
+export const HEAD_WATCH_FILE = "/app/tool-watch/tool-watch.json";
+export const WATCH_FILE = "tool-watch.json";
+export const watchFile = (stateDir) => join(stateDir, "tool-watch", WATCH_FILE);
+
+/** First words of a tool that only reads. A name is believed only together with the server's own `readOnlyHint`. */
+const READ_VERBS = new Set(["get", "list", "search", "read", "find", "fetch", "retrieve", "view", "describe", "count", "show", "lookup"]);
+
+/** A connector: a server somebody else makes. The installation's own services and browsers change with the product, not under it. */
+export const isWatchedServer = (server) => featureOf(server) === undefined && !isRetiredServer(server) && !isBrowserMount(server.name);
+
+/** Whether the server has a rule that asks. */
+export const hasAskingRules = (server) => server.approval.ask.length > 0 || server.writeTools.length > 0 || (server.askCalls ?? []).length > 0;
+
+/** A connector the self check can list by itself, with its key from the tenant: the others are compared at a sync, through the head. */
+export const isListable = (server) => isWatchedServer(server) && server.auth?.kind === "header" && server.transport?.kind === "streamable-http" && !/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])[:/]/.test(server.transport.url);
+
+/** `empty()` is the state of an installation nothing was observed on yet. */
+export const emptyWatch = () => ({ version: 1, servers: {} });
+
+/** @returns {{ version: 1, servers: Record<string, object> }} */
+export function readWatch(stateDir) {
+  try {
+    const data = JSON.parse(readFileSync(watchFile(stateDir), "utf8"));
+    return data?.version === 1 && data.servers ? data : emptyWatch();
+  } catch {
+    return emptyWatch();
+  }
+}
+
+/** Written whole and renamed into place, and only when it changed: the head parses it again only then. */
+export function writeWatch(stateDir, state) {
+  const file = watchFile(stateDir);
+  const text = `${JSON.stringify(state, null, 2)}\n`;
+  try {
+    if (readFileSync(file, "utf8") === text) return;
+  } catch {
+    // No file yet.
+  }
+  mkdirSync(dirname(file), { recursive: true, mode: 0o755 });
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, text, { mode: 0o644 });
+  renameSync(tmp, file);
+}
+
+/** A tool's name without its server's own name in front, which the head takes off (`<server>_get_issue` is `get_issue` there). */
+function short(name, server) {
+  const words = toolWords(server);
+  return toolWords(name).startsWith(`${words}_`) ? name.replace(new RegExp(`^${server.replace(/[^A-Za-z0-9]+/g, "[^A-Za-z0-9]*")}[^A-Za-z0-9]*`, "i"), "") : name;
+}
+
+/** Every name and pattern the tenant file writes for one server's tools, with which of them ask and which match by words. */
+export function rulesOf(server, voices = []) {
+  const suffix = `_mcp_${server.name}`;
+  const bare = (key) => (key.endsWith(suffix) ? key.slice(0, -suffix.length) : null);
+  const rules = [
+    ...server.approval.ask.map((rule) => ({ list: "approval.ask", rule, asks: true, byWords: true })),
+    ...server.writeTools.map((rule) => ({ list: "writeTools", rule, asks: true, byWords: true })),
+    ...(server.askCalls ?? []).map(({ tool }) => ({ list: "askCalls", rule: tool, asks: true, byWords: true })),
+    ...server.approval.deny.map((rule) => ({ list: "approval.deny", rule, asks: false, byWords: true })),
+    ...server.readTools.map((rule) => ({ list: "readTools", rule, asks: false, byWords: false })),
+    ...(server.readCalls ?? []).map(({ tool }) => ({ list: "readCalls", rule: tool, asks: false, byWords: false })),
+  ];
+  for (const voice of voices) {
+    for (const rule of voice.deny?.[server.name] ?? []) rules.push({ list: "deny", rule, asks: false, byWords: true });
+    for (const key of voice.keep?.[server.name] ?? []) if (bare(key)) rules.push({ list: "keep", rule: bare(key), asks: false, byWords: false });
+    for (const key of voice.eager ?? []) if (bare(key)) rules.push({ list: "eager", rule: bare(key), asks: false, byWords: false });
+  }
+  const seen = new Map(rules.map((rule) => [`${rule.list}:${rule.rule}`, { ...rule, id: `${rule.list}:${rule.rule}` }]));
+  return [...seen.values()];
+}
+
+/**
+ * What one look at a server's tools says, after `previous` (undefined the first time: what is listed then is what somebody set the rules
+ * for). `tools` is the whole list the server answers, never empty.
+ *
+ * @param {object|undefined} previous
+ * @param {object} server a server of the tenant file
+ * @param {object[]} voices the tenant's voices
+ * @param {{ name: string, readOnly?: boolean }[]} tools
+ */
+export function observe(previous, server, voices, tools) {
+  const listed = tools.map((tool) => ({ name: tool.name, short: short(tool.name, server.name), readOnly: tool.readOnly }));
+  const rules = rulesOf(server, voices);
+  const matches = (rule) => {
+    const test = rule.byWords ? (name) => matchesAsking(rule.rule, name) : ((regex) => (name) => regex.test(name))(toolPatternToRegex(rule.rule));
+    return listed.some((tool) => test(tool.name) || test(tool.short));
+  };
+  const current = new Set(rules.filter(matches).map((rule) => rule.id));
+  const matched = rules.filter((rule) => current.has(rule.id) || previous?.matched?.includes(rule.id)).map((rule) => rule.id);
+  const quiet = rules.filter((rule) => matched.includes(rule.id) && !current.has(rule.id));
+  // A gated server already asks for every tool no rule names, so nothing of it needs holding.
+  const hold = !server.gateUnclassified && quiet.some((rule) => rule.asks);
+  const ask = [...server.approval.ask, ...server.approval.deny, ...server.writeTools, ...(server.askCalls ?? []).map((rule) => rule.tool)];
+  const read = [...server.readTools, ...(server.readCalls ?? []).map((rule) => rule.tool)];
+  const readRegexes = read.map(toolPatternToRegex);
+  const sorted = (tool) => [tool.name, tool.short].some((name) => ask.some((pattern) => matchesAsking(pattern, name)) || readRegexes.some((regex) => regex.test(name)));
+  // A list without annotations (the head's) says nothing about reads, so one accepted from the server's own list stays accepted.
+  const reads = [...new Set(listed.filter((tool) => READ_VERBS.has(toolWords(tool.short).split("_")[0]) && (tool.readOnly === true || (tool.readOnly === undefined && previous?.reads?.includes(toolWords(tool.short))))).map((tool) => toolWords(tool.short)))].sort();
+  const present = [...new Set(listed.map((tool) => tool.short))].sort();
+  const known = previous?.known ?? [...new Set(present.map(toolWords))].sort();
+  const unsorted = server.gateUnclassified
+    ? []
+    : listed.filter((tool) => !sorted(tool) && !reads.includes(toolWords(tool.short)) && (hold || !known.includes(toolWords(tool.short)))).map((tool) => tool.short);
+  return {
+    present,
+    known,
+    reads,
+    matched,
+    quiet: quiet.map(({ list, rule, asks }) => ({ list, rule, asks })),
+    hold,
+    unclassified: [...new Set(unsorted)].sort(),
+    classified: { ask, read },
+  };
+}
+
+/** The entry after somebody looked: what is listed is known, and a rule that matches nothing is not waited for any more. */
+export function seen(entry) {
+  const quiet = new Set(entry.quiet.map(({ list, rule }) => `${list}:${rule}`));
+  return { ...entry, known: [...new Set(entry.present.map(toolWords))].sort(), matched: entry.matched.filter((id) => !quiet.has(id)), quiet: [], hold: false, unclassified: [] };
+}
+
+/** Whether there is something to look at. */
+export const needsLooking = (entry) => entry.quiet.length > 0 || entry.unclassified.length > 0;
+
+/**
+ * Folds the tools of the servers that were listed into the file and returns the new state. A connector the tenant no longer has is
+ * forgotten; one that was not listed this time is left as it was.
+ *
+ * @param {{ stateDir: string, tenant: object, listed: Record<string, { name: string, readOnly?: boolean }[]> }} args
+ */
+export function updateWatch({ stateDir, tenant, listed }) {
+  const before = readWatch(stateDir);
+  const servers = {};
+  for (const server of liveServers(tenant)) {
+    if (!isWatchedServer(server)) continue;
+    const previous = before.servers[server.name];
+    const tools = listed[server.name];
+    if (tools?.length) servers[server.name] = observe(previous, server, tenant.voices ?? [], tools);
+    else if (previous) servers[server.name] = previous;
+  }
+  const state = { version: 1, servers };
+  writeWatch(stateDir, state);
+  return state;
+}
+
+/** Marks one connector as looked at. Returns the entry, or undefined when nothing was ever observed of it. */
+export function markSeen(stateDir, name) {
+  const state = readWatch(stateDir);
+  if (!Object.hasOwn(state.servers, name)) return undefined;
+  state.servers[name] = seen(state.servers[name]);
+  writeWatch(stateDir, state);
+  return state.servers[name];
+}
+
+const SHOWN = 5;
+const some = (names) => (names.length > SHOWN ? `${names.slice(0, SHOWN).join(", ")} and ${names.length - SHOWN} more` : names.join(", "));
+
+/** One sentence of what there is to look at, for the sync's output and the self check. */
+export function summaryOf(entry) {
+  const parts = [];
+  if (entry.quiet.length > 0) parts.push(`rules that match no tool any more: ${some(entry.quiet.map(({ list, rule }) => `${rule} (${list})`))}`);
+  if (entry.unclassified.length > 0) parts.push(`tools nobody sorted, which ask until somebody looks in Settings, Connectors: ${some(entry.unclassified)}`);
+  return parts.join("; ");
+}

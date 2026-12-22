@@ -71,6 +71,12 @@ Refined on 2026-12-21 by the next decision: the installation still runs no agent
 
 **A pause is asked only over a state that was saved, and the state keeps pictures as previews.** A run's state is stored at any size a run can read (split across documents), a save that fails is said in the chat in place of the question, and a tool's picture stays in the state as a preview while the full file stays where the chat stores it (LOR-1608, LOR-1609). Reason: on 2026-12-21 a refused save went unnoticed, the approval rewound a subagent and ran its tools again, and the state that caused it was 16.6 MB of pictures the job only had to move.
 
+**A rule that goes quiet is a defect the installation notices (LOR-1739, 2026-12-22).** A connector's maker renamed every tool of its server and
+`delete_*` matched nothing while `*` still allowed everything. Asking rules now match by words, not by spelling, and only asking ones: a grant
+matched loosely would widen on somebody else's rename. What is new and unsorted on a connector with an asking rule asks until somebody looks,
+because a warning nobody reads and a green check let deletions run; a read that both says and calls itself one is let through, so that a maker
+adding reads costs no card. "Looked at" is a button, not a timeout.
+
 ## Browsers
 
 **Browser profiles show in a right panel beside the chat, not a card in the thread.** The panel lists a chip for every profile the person may use (marked off when its port does not answer), the chosen profile's tabs (thumbnail, title, address, a badge), one picture of the chosen tab with its age, and that tab's navigation history. In the chat the card collapses to one line per profile per turn that opens the panel on that profile and tab; a gated click's Yes/No stays in the chat as an approval card and also shows in the panel. Why: a card was only as fresh as the last tool call and drew one profile at a time; the panel is a place to leave open and take over from.

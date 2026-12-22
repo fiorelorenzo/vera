@@ -40,6 +40,7 @@ const STRINGS = {
     health: {
       title: (persona) => `${persona} · installation check`,
       down: (what, reason) => `${what} is not working: ${reason}.`,
+      tools: (connector, detail) => `The tools of ${connector} changed: ${detail}. Look in Settings, Connectors.`,
       downMany: (count) => `${count} parts of the installation are not working:`,
       up: (what) => `${what} is working again.`,
       upMany: (count) => `${count} parts of the installation are working again:`,
@@ -307,6 +308,7 @@ const STRINGS = {
     health: {
       title: (persona) => `${persona} · controllo dell'installazione`,
       down: (what, reason) => `${what} non funziona: ${reason}.`,
+      tools: (connector, detail) => `Gli strumenti di ${connector} sono cambiati: ${detail}. Guarda in Impostazioni, Connettori.`,
       downMany: (count) => `${count} parti dell'installazione non funzionano:`,
       up: (what) => `${what} funziona di nuovo.`,
       upMany: (count) => `${count} parti dell'installazione funzionano di nuovo:`,

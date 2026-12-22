@@ -93,6 +93,7 @@ const ROUTES = [
   ['GET', /^\/connectors\/catalog$/],
   ['POST', /^\/connectors\/discover$/],
   ['POST', new RegExp(`^/connectors/${SERVER}/classify$`)],
+  ['POST', new RegExp(`^/connectors/${SERVER}/seen$`)],
   ['POST', /^\/models\/refresh$/],
   ['POST', /^\/models\/plan$/],
   ['POST', /^\/models\/catalog$/],

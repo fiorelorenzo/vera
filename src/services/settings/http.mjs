@@ -55,6 +55,7 @@
 //   POST   /v1/connectors/discover       { url, key?, header?, scheme? } what is at the address: { ok, host, checks, auth, server, tools, proposal, logo }; needs connectors.add_custom
 //   POST   /v1/connectors/proposal       { tools: [{ name, readOnly }] } what each tool would do by default: { proposal: { [name]: "free" | "asks" } }; needs connectors.add_custom
 //   POST   /v1/connectors/:name/classify { readTools, expectedRevision } sets which tools of a custom connector just added run freely, once; a change like any other
+//   POST   /v1/connectors/:name/seen     somebody looked at the tools a connector changed: they are known from now on, and stop asking
 //   POST   /v1/connectors/:name/check    { ok, tools?, asks?, code?, reason?, call? } records the last check of a connector (the head's own check route posts it)
 //   POST   /v1/models/test               { provider, model? } or { kind, baseURL?, model, key } one tiny completion to a provider (a saved one with its stored key, or a draft with the key typed) and the models it lists
 //   POST   /v1/models/refresh            { provider? } reads the model list of every provider that has one (or of one) now: per provider ok, how many it listed, the model ids new and gone, and the catalog
@@ -321,6 +322,7 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
       if (req.method === "POST" && seg[0] === "connectors" && seg[1] === "proposal" && seg.length === 2) return send(200, await settings.proposeTools(caller, await readJson(req)));
       if (req.method === "POST" && seg[0] === "connectors" && seg.length === 3 && seg[2] === "classify" && SERVER_NAME.test(seg[1])) return send(200, await settings.classifyConnector(caller, seg[1], await readJson(req)));
       if (req.method === "POST" && seg[0] === "connectors" && seg.length === 3 && seg[2] === "check" && SERVER_NAME.test(seg[1])) return send(200, await settings.recordConnectorCheck(caller, seg[1], await readJson(req)));
+      if (req.method === "POST" && seg[0] === "connectors" && seg.length === 3 && seg[2] === "seen" && SERVER_NAME.test(seg[1])) return send(200, await settings.markToolsSeen(caller, seg[1]));
       if (req.method === "POST" && seg[0] === "models" && seg[1] === "test" && seg.length === 2) return send(200, await settings.testModel(caller, await readJson(req)));
       if (req.method === "POST" && seg[0] === "models" && seg[1] === "refresh" && seg.length === 2) return send(200, await settings.refreshModels(caller, await readJson(req)));
       if (req.method === "POST" && seg[0] === "models" && seg[1] === "plan" && seg.length === 2) return send(200, await settings.listPlanModels(caller, await readJson(req)));
