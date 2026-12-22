@@ -87,7 +87,13 @@ export function installEnvText(existing, given) {
 }
 
 /** The install.env keys an installer run takes from its own environment. */
-export const INSTALL_ENV_KEYS = ["VERA_SVC_HOME", "VERA_SERVICES_IMAGE", "VERA_PROXY_IMAGE", "VERA_TUNNEL_IMAGE", "VERA_REGISTRY", "VERA_HEAD_IMAGE", "DOCKER_GID"];
+/** The browser image of an installation that names none. */
+const BROWSER_IMAGE = "vera-browser:158.0.8127.36-mcp1.10.1";
+
+/** The name a `docker load`ed sandbox image goes by, with no release to name it by digest: `vera-sandbox` with the tag of the services image. */
+export const sandboxTagFor = (services) => `vera-sandbox:${/^[^@]*:([\w.-]+)$/.exec(services ?? "")?.[1] ?? "latest"}`;
+
+export const INSTALL_ENV_KEYS = ["VERA_SVC_HOME", "VERA_SERVICES_IMAGE", "VERA_PROXY_IMAGE", "VERA_TUNNEL_IMAGE", "VERA_REGISTRY", "VERA_HEAD_IMAGE", "VERA_LOADED_SANDBOX_IMAGE", "DOCKER_GID"];
 
 export function parseEnvFile(text) {
   const out = {};
@@ -160,6 +166,19 @@ export async function runInstall({ parsed, opts, io }) {
   const known = existsSync(tenantFile) ? parseYaml(readFileSync(tenantFile, "utf8")) : null;
   const features = known?.features ?? { ...presetFeatures(parsed.answers.features ?? "standard"), ...(parsed.answers.memory === false ? { memory: false } : {}) };
   if (modelDir && !features.memory) throw new Error("install: --embedding-model is memory's model, and this installation has memory off");
+  // An install from `docker load`ed images has nothing to fetch from: every image of the product it lacks is named here, before anything is written.
+  const loadedSandbox = opts.env.VERA_IMAGES_PRELOADED === "1" && !opts.env.VERA_SANDBOX_IMAGE_REF && features.workspace && !known?.sandbox?.image ? sandboxTagFor(opts.env.VERA_SERVICES_IMAGE) : null;
+  if (opts.env.VERA_IMAGES_PRELOADED === "1") {
+    const headRef = parsed.headImage ?? opts.env.VERA_HEAD_IMAGE;
+    const wanted = [
+      ...(headRef && !existsSync(join(L.state, "image")) ? [headRef] : []),
+      ...(features.browser && !opts.env.VERA_BROWSER_IMAGE_REF ? [known?.containerBrowser?.image ?? BROWSER_IMAGE] : []),
+      ...(loadedSandbox ? [loadedSandbox] : []),
+    ];
+    const missing = [];
+    for (const image of wanted) if ((await io.exec("docker", ["image", "inspect", image])).code !== 0) missing.push(image);
+    if (missing.length > 0) throw new Error(`install: ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} not on this machine: docker load ${missing.length === 1 ? "it" : "them"} first (docs/install.md, "A host with no internet"), or turn off what needs ${missing.length === 1 ? "it" : "them"} with --features standard`);
+  }
 
   // 1. directories and the product copy ------------------------------------------------------------
   for (const dir of [L.home, L.svcHome, L.configHome, L.tenantsRoot, L.state, join(L.home, ".cache", "tmp"), join(L.svcHome, ".cache", "tmp")]) mkdirSync(dir, { recursive: true });
@@ -170,8 +189,9 @@ export async function runInstall({ parsed, opts, io }) {
 
   // 2. install.env ---------------------------------------------------------------------------------
   const existingEnv = existsSync(L.installEnv) ? parseEnvFile(readFileSync(L.installEnv, "utf8")) : {};
-  writeFileSync(L.installEnv, installEnvText(existingEnv, Object.fromEntries(INSTALL_ENV_KEYS.map((k) => [k, opts.env[k]]))));
-  const installEnv = { ...existingEnv, ...Object.fromEntries(INSTALL_ENV_KEYS.filter((k) => opts.env[k]).map((k) => [k, opts.env[k]])) };
+  const given = { ...opts.env, ...(loadedSandbox ? { VERA_LOADED_SANDBOX_IMAGE: loadedSandbox } : {}) };
+  writeFileSync(L.installEnv, installEnvText(existingEnv, Object.fromEntries(INSTALL_ENV_KEYS.map((k) => [k, given[k]]))));
+  const installEnv = { ...existingEnv, ...Object.fromEntries(INSTALL_ENV_KEYS.filter((k) => given[k]).map((k) => [k, given[k]])) };
   log(`wrote ${L.installEnv}`);
 
   // 2b. the host -----------------------------------------------------------------------------------
@@ -254,7 +274,7 @@ export async function runInstall({ parsed, opts, io }) {
   // rebuilt). From a registry the tag is pulled every time and points at what the registry holds now; from a checkout the image is built every time, which costs
   // seconds when nothing changed. `VERA_BROWSER_IMAGE_REF` (a digest reference, set by `install.sh` when it installs a release) is what the tag is pointed at, by digest.
   if (tenant.containerBrowser) {
-    const image = tenant.containerBrowser.image ?? "vera-browser:158.0.8127.36-mcp1.10.1";
+    const image = tenant.containerBrowser.image ?? BROWSER_IMAGE;
     const registry = installEnv.VERA_REGISTRY;
     const pinned = opts.env.VERA_BROWSER_IMAGE_REF;
     const source = pinned || (registry ? `${registry}/${image}` : null);
