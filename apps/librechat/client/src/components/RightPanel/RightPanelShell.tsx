@@ -129,11 +129,18 @@ export default function RightPanelShell({
   });
   /* Taller than half, the sheet covers the chat and holds the focus; at half the chat above it stays live. */
   const modal = mode === 'sheet' && open && sheet.height !== 'half';
+  /* A change of height must not move the focus off the handle that made it: note where it is before the trap takes it. */
+  const held = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const active = document.activeElement;
+    held.current =
+      active instanceof HTMLElement && contentRef.current?.contains(active) ? active : null;
+  }, [modal]);
   useFocusTrap(contentRef, modal);
-  /* Focus lands on the frame, not on its first control: the handle or the close button would start out ringed. */
+  /* Otherwise focus lands on the frame: the handle or the close button would start out ringed. */
   useEffect(() => {
     if (modal) {
-      contentRef.current?.focus();
+      (held.current ?? contentRef.current)?.focus();
     }
   }, [modal]);
 

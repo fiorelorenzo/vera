@@ -344,7 +344,9 @@ describe('how it sits', () => {
     expect(screen.queryByTestId('right-panel-overlay')).toBeNull();
     expect(document.documentElement.style.getPropertyValue('--panel-sheet-inset')).toBe('50dvh');
 
+    grab.focus();
     fireEvent.keyDown(grab, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(grab);
     fireEvent.keyDown(grab, { key: 'ArrowUp' });
     expect(sheet.getAttribute('data-height')).toBe('full');
     expect(grab.getAttribute('aria-valuetext')).toBe('Full height');
