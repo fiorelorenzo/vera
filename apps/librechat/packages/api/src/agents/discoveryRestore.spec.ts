@@ -6,7 +6,12 @@ import type {
   AgentInputs,
   LCTool,
 } from '@librechat/agents';
-import { createDiscoveryRestore, MAX_SKILL_LOADED_TOOLS } from './discoveryRestore';
+import { HumanMessage } from '@librechat/agents/langchain/messages';
+import {
+  createDiscoveryRestore,
+  toolsNamedByLoadedSkills,
+  MAX_SKILL_LOADED_TOOLS,
+} from './discoveryRestore';
 import type { SubagentTools } from './discoveryRestore';
 
 const CREATE = 'create_drive_file_mcp_drive';
@@ -209,6 +214,45 @@ describe('a deferred tool a loaded skill names', () => {
     expect(toolRegistry.get(RUN)?.defer_loading).toBe(true);
     expect(toolRegistry.get('click_mcp_browser')).toEqual({ name: 'click_mcp_browser' });
     expect(restore.loadedByTopLevelSkills()).toEqual([]);
+  });
+
+  it('loads a tool a code span names without its server, when only one tool has that name', () => {
+    const search = 'search_files_mcp_drive';
+    const toolRegistry = registryOf(RUN, search, 'read_mcp_workspace', 'read_mcp_drive', CREATE);
+    /** Eager already, so a `create_drive_file` in a skill may well mean this one. */
+    toolRegistry.set('create_drive_file_mcp_other', { name: 'create_drive_file_mcp_other' });
+    const inputs = { agentId: 'agent_voice', toolRegistry } as unknown as AgentInputs;
+    loadSkill(
+      createDiscoveryRestore([inputs]).wrap(
+        skillHost(
+          'Then `search_files`, `read` the sheet, `create_drive_file` and write the run down.',
+        ),
+      ),
+    );
+
+    expect(toolRegistry.get(search)?.defer_loading).toBe(false);
+    /** Two tools are called `read`, and `run` in a sentence is a word. */
+    expect(toolRegistry.get('read_mcp_workspace')?.defer_loading).toBe(true);
+    expect(toolRegistry.get('read_mcp_drive')?.defer_loading).toBe(true);
+    expect(toolRegistry.get(RUN)?.defer_loading).toBe(true);
+    expect(toolRegistry.get(CREATE)?.defer_loading).toBe(true);
+  });
+
+  it('recovers from the history what a loaded skill named by its short name', () => {
+    const search = 'search_files_mcp_drive';
+    const loaded = (content: string, marks: Record<string, unknown> = {}) =>
+      new HumanMessage({
+        content,
+        additional_kwargs: { source: 'skill', isMeta: true, ...marks },
+      });
+    const history = [
+      loaded('Look with `search_files`.'),
+      /** A skill the person picked loaded no tool when it ran, and their own words are not a skill. */
+      loaded(`Then \`${WRITE}\`.`, { trigger: 'manual' }),
+      new HumanMessage(`use ${RUN}`),
+    ];
+
+    expect(toolsNamedByLoadedSkills(history, registryOf(RUN, WRITE, search))).toEqual([search]);
   });
 
   it('does not load a tool only code can call, or anything for a failed skill', () => {
