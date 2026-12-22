@@ -17,6 +17,8 @@ import AgentError from './AgentError';
  * (`SUBSCRIPTION_ACCOUNT_CODE`, packages/api/src/utils/subscriptionPrefix.ts): a code of the tenant head, not of LibreChat.
  */
 const SUBSCRIPTION_ACCOUNT_MISSING = 'subscription_account_missing';
+/** The same file's `SUBSCRIPTION_AWAY_CODE`: the services that serve the subscriptions did not come back in time. */
+const SUBSCRIPTION_SERVICE_AWAY = 'subscription_service_away';
 
 /**
  * The `type` of the payload a scheduled run stores when it stopped because it could not wait for an approval
@@ -48,6 +50,7 @@ export const errorCopy: Record<string, TranslationKeys> = {
   [ErrorTypes.STREAM_EXPIRED]: 'com_error_stream_expired',
   [ErrorTypes.MODEL_NOT_FOUND]: 'com_error_model_not_found',
   [SUBSCRIPTION_ACCOUNT_MISSING]: 'com_error_subscription_account_missing',
+  [SUBSCRIPTION_SERVICE_AWAY]: 'com_error_subscription_service_away',
   [SCHEDULED_RUN_CANNOT_PAUSE]: 'com_error_scheduled_run_cannot_pause',
   [AGENT_STATE_NOT_SAVED]: 'com_error_agent_state_not_saved',
   [ErrorTypes.MODEL_RATE_LIMIT]: 'com_error_model_rate_limit',
