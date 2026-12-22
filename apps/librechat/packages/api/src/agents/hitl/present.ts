@@ -10,6 +10,7 @@ import {
   absolutePointer,
   applyValues,
   isBinding,
+  pointerSegments,
   presentSurface,
   readAction,
   readSurface,
@@ -88,15 +89,95 @@ export interface CheckedSurface extends PresentedSurface {
   surface: SurfaceState;
 }
 
-function bindsUnder(value: unknown, targets: readonly string[]): boolean {
+const overlaps = (pointer: string, target: string): boolean => {
+  const read = pointerSegments(pointer.startsWith('/') ? pointer : `/${pointer}`) ?? [];
+  const held = pointerSegments(target) ?? [];
+  return read.every((segment, at) => at >= held.length || segment === held[at]);
+};
+
+/**
+ * Whether a binding can read what a reference fills: the place itself, something in it, or a parent of it. A relative binding in a
+ * template whose list is referenced reads it too, whatever item it is checked as.
+ */
+function readsReference(path: string, scope: string, targets: readonly string[]): boolean {
+  const list = scope.slice(0, scope.lastIndexOf('/'));
+  const pointers = [absolutePointer(path, scope)];
+  if (scope !== '' && !path.startsWith('/')) {
+    pointers.push(list);
+  }
+  return targets.some((target) => pointers.some((pointer) => overlaps(pointer, target)));
+}
+
+/** The same, for every binding anywhere inside a value. */
+function bindsReference(value: unknown, scope: string, targets: readonly string[]): boolean {
   if (isBinding(value)) {
-    const pointer = absolutePointer(value['@path'], '');
-    return targets.some((target) => pointer === target || pointer.startsWith(`${target}/`));
+    return readsReference(value['@path'], scope, targets);
   }
   if (value == null || typeof value !== 'object') {
     return false;
   }
-  return Object.values(value).some((item) => bindsUnder(item, targets));
+  return Object.values(value).some((item) => bindsReference(item, scope, targets));
+}
+
+/** Whether the words a button is called by (`visibleText`) come from a reference. */
+function labelReadsReference(
+  surface: SurfaceState,
+  id: string,
+  scope: string,
+  targets: readonly string[],
+): boolean {
+  const component = surface.components.get(id);
+  if (component?.component === 'Text') {
+    return bindsReference(component.text, scope, targets);
+  }
+  const children = component?.children;
+  if (Array.isArray(children)) {
+    return children.some((child) => labelReadsReference(surface, String(child), scope, targets));
+  }
+  if (children == null || typeof children !== 'object') {
+    return false;
+  }
+  const { componentId, path } = children as { componentId: string; path: string };
+  const list = absolutePointer(path, scope);
+  return (
+    readsReference(path, scope, targets) ||
+    labelReadsReference(surface, componentId, `${list === '/' ? '' : list}/0`, targets)
+  );
+}
+
+/**
+ * The head draws a surface with its references filled in and the tool reads it without them, so whatever a press tells the model
+ * (its arguments, its context, the button's words) must not depend on one: the person would confirm something the model never reads.
+ * A surface that does not wait sends its press as the person's own message, so nothing filled in from a reference goes there either.
+ */
+function refuseReadsOfReferences(presented: PresentedSurface, surface: SurfaceState): void {
+  const targets = surface.refs.map((ref) => ref.target);
+  if (targets.length === 0) {
+    return;
+  }
+  let sends = false;
+  walkSurface(surface, surface.data, (component, scope) => {
+    const event = (component.action as { event?: Record<string, unknown> } | undefined)?.event;
+    if (event == null || event.name === 'open') {
+      return;
+    }
+    sends ||= event.name !== 'dismiss';
+    const accessibility = component['@accessibility'] as { label?: unknown } | undefined;
+    if (
+      bindsReference([event.context, event.userMessage, accessibility?.label], scope, targets) ||
+      labelReadsReference(surface, String(component.child), scope, targets)
+    ) {
+      throw new PresentError(
+        `The surface was not shown: "${component.id}" takes its words or its arguments from a reference. ` +
+          'Write them, or bind them to `data` or an input that no reference fills.',
+      );
+    }
+  });
+  if (!presented.wait && sends && surfaceInputs(surface, surface.data).length > 0) {
+    throw new PresentError(
+      'The surface was not shown: it has references and inputs and does not wait. Make it wait.',
+    );
+  }
 }
 
 /**
@@ -117,7 +198,6 @@ export function checkPresented(
       `The surface was not shown: ${error?.message} (at ${error?.path || '/'}).`,
     );
   }
-  const targets = read.surface.refs.map((ref) => ref.target);
   for (const component of read.surface.components.values()) {
     const event = (component.action as { event?: Record<string, unknown> } | undefined)?.event;
     if (event == null) {
@@ -128,6 +208,10 @@ export function checkPresented(
     };
     if (!(PRESENT_ACTIONS as readonly unknown[]).includes(event.name)) {
       refuse(`has an action a surface cannot have; use ${PRESENT_ACTIONS.join(', ')}`);
+    }
+    /** A preview draws its button with the word Open, so that is all it may do. */
+    if (component.component === 'vera.ObjectPreview' && event.name !== 'open') {
+      refuse('is a preview, whose button says Open; put a Button beside it for anything else');
     }
     const context = (event.context ?? {}) as Record<string, unknown>;
     if (
@@ -146,10 +230,8 @@ export function checkPresented(
     if (JSON.stringify(context.arguments ?? {}).length > L.argsJson) {
       refuse(`has arguments longer than ${L.argsJson} characters`);
     }
-    if (bindsUnder(context.arguments, targets)) {
-      refuse('binds its arguments to a reference; write them, or bind them to `data` or an input');
-    }
   }
+  refuseReadsOfReferences(presented, read.surface);
   return { ...presented, surface: read.surface };
 }
 

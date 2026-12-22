@@ -89,7 +89,7 @@ beforeEach(() => {
   sends = 0;
 });
 
-const toolResult = (run: Run): string =>
+const toolResult = (run: Awaited<ReturnType<typeof build>>): string =>
   String((run.getRunMessages() ?? []).find((message) => message.getType() === 'tool')?.content);
 
 test('a surface pauses on the ask interrupt, and the press resumes the run with what was pressed and typed', async () => {

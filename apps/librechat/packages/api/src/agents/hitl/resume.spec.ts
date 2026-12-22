@@ -946,6 +946,22 @@ describe('a presented surface rides the ask stamps', () => {
     tool_call: { id, name: 'present', args: '', ...(output != null && { output }) },
   });
 
+  it('takes what a long draft was filled with, and holds every other answer to the usual length', () => {
+    const payload = {
+      type: 'ask_user_question' as const,
+      questions: [...batch.questions, { id: 'form', question: 'form' }],
+    } as unknown as Agents.AskUserQuestionInterruptPayload;
+    const form = JSON.stringify({ body: 'x'.repeat(40_000) });
+    const answers = { card: 'yes', form };
+    expect(resolveAskUserQuestionResume(payload, { answers })).toEqual({
+      resumeValue: { answers },
+    });
+    expect(getBoundedAskUserAnswerValues(answers)).toContain(form);
+    expect(
+      resolveAskUserQuestionResume(payload, { answers: { card: 'y'.repeat(16_001), form } }),
+    ).toEqual({ status: 400, error: 'An answer exceeds the maximum length' });
+  });
+
   it('stamps the pause-time batch, options included, onto the present part', () => {
     const next = attachAskUserQuestionArgs([cardPart()] as never, batch as never, 'tc-card');
     const stamped = (next[0] as { tool_call: { args: string } }).tool_call.args;

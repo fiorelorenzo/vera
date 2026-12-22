@@ -48,6 +48,52 @@ describe('what a voice may show', () => {
     expect(() => checkPresented(input, held)).toThrow(/reference/);
   });
 
+  it.each([
+    [
+      'a relative binding in a referenced list',
+      [
+        { id: 'root', component: 'List', children: { componentId: 'go', path: '/items' } },
+        ...button('go', 'answer', { id: { '@path': 'id' } }),
+      ],
+      { '/items': { call: 'toolu_1' } },
+    ],
+    [
+      'a parent of the referenced place',
+      [row('go'), ...button('go', 'answer', { all: { '@path': '/m' } })],
+      { '/m/to': { call: 'toolu_1' } },
+    ],
+    [
+      'a label taken from a reference',
+      [
+        row('go'),
+        { id: 'go', component: 'Button', child: 'got', action: { event: { name: 'answer' } } },
+        { id: 'got', component: 'Text', text: { '@path': '/name' } },
+      ],
+      { '/name': { call: 'toolu_1' } },
+    ],
+  ])('never lets a press tell the model %s', (_what, components, refs) => {
+    expect(() => checkPresented(surface(components, { refs }), held)).toThrow(/reference/);
+  });
+
+  it('opens a link a reference holds, since the model is told nothing of it', () => {
+    const input = surface([row('go'), ...button('go', 'open', { url: { '@path': '/link' } })], {
+      refs: { '/link': { call: 'toolu_1' } },
+    });
+    expect(() => checkPresented(input, held)).not.toThrow();
+  });
+
+  it('gives a preview no button but Open', () => {
+    const input = surface([
+      {
+        id: 'root',
+        component: 'vera.ObjectPreview',
+        title: 'A',
+        action: { event: { name: 'answer' } },
+      },
+    ]);
+    expect(() => checkPresented(input, held)).toThrow(/Open/);
+  });
+
   it('says where a surface outside the catalog is wrong', () => {
     const input = surface([{ id: 'root', component: 'Video', url: 'https://example.com/v' }]);
     expect(() => checkPresented(input, held)).toThrow(/unknown component "Video"/);
