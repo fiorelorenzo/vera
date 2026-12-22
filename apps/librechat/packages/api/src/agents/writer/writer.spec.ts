@@ -97,6 +97,49 @@ describe('the text writer', () => {
   ];
   const mail = (body: string) => ({ to: 'sam@example.com', subject: 'Friday at five', body });
 
+  it.each([
+    [
+      'in a blockquote with a bold word',
+      'Ecco la bozza:\n\n> Ciao Marco,\n> arrivo **alle cinque** con i documenti.\n\nLa mando?',
+      'Ciao Marco,\narrivo alle cinque con i documenti.',
+    ],
+    ['of two words', 'Risposta:\n\n_Ok, arrivo_', 'Ok, arrivo'],
+    [
+      'with a sign-off added at the send',
+      'Ti propongo: "Ciao Marco, arrivo alle cinque con i documenti."',
+      'Ciao Marco, arrivo alle cinque con i documenti.\n\nLorenzo',
+    ],
+  ])('writes nothing when "ok, mandala" answers a draft %s', async (_how, shown, body) => {
+    const { requests, complete } = scribe();
+    const writer = build({
+      complete,
+      history: async () => [
+        person('rispondi a Marco'),
+        { content: [{ type: 'text', text: shown }] },
+        person('ok, mandala'),
+      ],
+    });
+    await expect(
+      writer.write(call(MAIL, { to: 'marco@example.com', subject: 'Appuntamento', body })),
+    ).resolves.toBeNull();
+    expect(requests).toHaveLength(0);
+  });
+
+  it('still writes a draft the answered prose did not show', async () => {
+    const { requests, complete } = scribe();
+    const writer = build({
+      complete,
+      history: async () => [
+        { content: [{ type: 'text', text: 'Marco chiede a che ora arrivi.' }] },
+        person('digli alle cinque'),
+      ],
+    });
+    await writer.write(
+      call(MAIL, { to: 'marco@example.com', body: 'Ciao Marco, arrivo alle cinque.' }),
+    );
+    expect(requests).toHaveLength(1);
+  });
+
   it('sends a draft the person approved exactly as it stood, their edits included', async () => {
     const { requests, complete } = scribe();
     const writer = build({ complete, history: onSurface });

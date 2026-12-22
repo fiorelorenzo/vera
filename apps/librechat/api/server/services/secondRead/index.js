@@ -7,7 +7,12 @@
  */
 const { logger } = require('@librechat/data-schemas');
 const { callsToRead, readSecond, cardLanguage } = require('@librechat/api');
-const { jobSetting, refOfRun, usableBy } = require('~/server/services/tenantJobModel');
+const {
+  candidatesFor,
+  jobSetting,
+  refOfRun,
+  usableBy,
+} = require('~/server/services/tenantJobModel');
 const { branchOf } = require('~/server/services/textWriter');
 const db = require('~/models');
 
@@ -16,14 +21,14 @@ const completeForPerson = (...args) =>
   require('~/server/services/quickPrompts/model').completeForPerson(...args);
 
 /**
- * The model that re-reads for this person: the job's own, else the strongest listed one they may use, never the one that made the
- * call. Null where they may use no other.
+ * The model that re-reads for this person: the job's own, else the strongest one of their chat's provider they may use, never a
+ * model that made the call, which is the voice's or, for a call of a subagent or a helper, its own. Null where they may use no other.
  */
-async function readerFor({ user, voice, setting }) {
-  const made = refOfRun(voice);
+async function readerFor({ user, voice, caller, setting }) {
+  const made = new Set([refOfRun(voice), refOfRun(caller ?? voice)]);
   const usable = usableBy(user, voice);
-  for (const ref of new Set([setting.model, ...setting.ranked])) {
-    if (ref !== made && (await usable(ref))) {
+  for (const ref of candidatesFor(voice, setting)) {
+    if (!made.has(ref) && (await usable(ref))) {
       return ref;
     }
   }
@@ -37,6 +42,7 @@ async function readerFor({ user, voice, setting }) {
  * @param {object} params.payload the interrupt's
  * @param {object} params.user the verified session's user
  * @param {object} params.voice the initialized agent of the turn
+ * @param {object} [params.caller] the subagent that made the calls, where one did
  * @param {string} params.conversationId
  * @param {string} params.messageId the answer's
  * @param {string[]} params.leaves the message the answer replies to, then that one's parent
@@ -50,6 +56,7 @@ async function secondReadFor({
   payload,
   user,
   voice,
+  caller,
   conversationId,
   messageId,
   leaves,
@@ -82,7 +89,7 @@ async function secondReadFor({
       return [...branchOf(stored ?? [], leaves), ...turn()];
     },
     complete: async (request, signal) => {
-      const model = await readerFor({ user, voice, setting });
+      const model = await readerFor({ user, voice, caller, setting });
       if (model == null) {
         throw new Error('this person may use no other model to re-read with');
       }

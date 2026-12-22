@@ -206,16 +206,19 @@ const ENTITIES: Readonly<Record<string, string>> = {
 };
 
 /**
- * The words of a text, whatever carries them: markup, layout, quote shapes and punctuation aside, each between single spaces, so one
- * text is inside another exactly when its words are.
+ * The words of a text, whatever carries them: markup (HTML or Markdown), layout, quote shapes and punctuation aside, each between
+ * single spaces, so one text is inside another exactly when its words are.
  */
 export const wordsOf = (text: string): string => {
   const plain = plainQuotes(
     text
       .replace(/<\/?[A-Za-z!][^>]*>/g, ' ')
-      .replace(/&(amp|lt|gt|quot|apos|nbsp|#39);/g, (_entity, name: string) => ENTITIES[name]),
+      .replace(/&(amp|lt|gt|quot|apos|nbsp|#39);/g, (_entity, name: string) => ENTITIES[name])
+      /** A list's marker, a quote's and a link's target are how a draft is shown, not what it says. */
+      .replace(/^[ \t]*(?:>[ \t]*)*(?:(?:[-+]|\d+\.)[ \t]+)?/gm, '')
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1'),
   )
-    .replace(/["()[\]:;,.!?…«»]+|\s+/g, ' ')
+    .replace(/["()[\]:;,.!?…«»*_#`~|>]+|\s+/g, ' ')
     .replace(/ +/g, ' ')
     .trim();
   return plain === '' ? '' : ` ${plain} `;
@@ -235,6 +238,28 @@ export interface ConversationTexts {
   answers: string[];
   /** Drafts shown on a surface or a card, exactly as they stood (with the person's edits). */
   drafts: ShownText[];
+  /** The prose the person was answering when they last wrote: what "ok, send it" is about. */
+  replied: string;
+}
+
+/**
+ * Whether an answer showed a text: the lines of it found there hold most of its words. A sign-off added at the send, or the
+ * Markdown the draft was shown in, leaves it shown; a short text has to be there whole.
+ */
+export function showsDraft(answer: string, text: string): boolean {
+  const shownWords = wordsOf(answer);
+  let total = 0;
+  let found = 0;
+  for (const line of text.split(/\n|<br\s*\/?>|<\/(?:p|div|li|h\d)>/i)) {
+    const words = wordsOf(line);
+    if (words === '') {
+      continue;
+    }
+    const count = words.trim().split(' ').length;
+    total += count;
+    found += shownWords.includes(words) ? count : 0;
+  }
+  return found * 2 > total;
 }
 
 export interface StoredMessage {
@@ -306,11 +331,25 @@ export function conversationTexts(
   messages: readonly StoredMessage[],
   current?: string,
 ): ConversationTexts {
-  const texts: ConversationTexts = { person: [], answers: [], drafts: [] };
+  const texts: ConversationTexts = { person: [], answers: [], drafts: [], replied: '' };
+  /** The prose since the person last wrote. */
+  let since: string[] = [];
+  const add = (text: string, own: boolean) => {
+    if (!own) {
+      since.push(text);
+      texts.answers.push(text);
+      return;
+    }
+    if (since.length > 0) {
+      texts.replied = since.join('\n');
+      since = [];
+    }
+    texts.person.push(text);
+  };
   for (const message of messages) {
     const own = message.isCreatedByUser === true;
     if (isText(message.text)) {
-      (own ? texts.person : texts.answers).push(message.text);
+      add(message.text, own);
     }
     for (const part of message.content ?? []) {
       if (!isObject(part)) {
@@ -319,7 +358,7 @@ export function conversationTexts(
       if (part.type === 'text') {
         const text = textOfPart(part);
         if (isText(text)) {
-          (own ? texts.person : texts.answers).push(text);
+          add(text, own);
         }
         continue;
       }
@@ -331,7 +370,7 @@ export function conversationTexts(
         texts.drafts.push(...presentedDrafts(call));
       } else if (call.name === ASK_USER_QUESTION_TOOL_NAME) {
         if (isText(call.output) && !call.output.startsWith('Error')) {
-          texts.person.push(call.output);
+          add(call.output, true);
         }
       } else if (isText(call.output) && readOnCard(call.output)) {
         texts.drafts.push(...shown(textSlots(call.name, parsed(call.args))));

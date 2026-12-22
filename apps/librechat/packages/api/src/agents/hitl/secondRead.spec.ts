@@ -75,6 +75,12 @@ describe('which calls are re-read', () => {
       'payment',
     ],
     ['ExecuteWixAPI_mcp_wix', { code: 'await items.removeItem(1)' }, 'deletion'],
+    ['stripe_api_write_mcp_stripe', { stripe_api_operation_id: 'PostRefunds' }, 'payment'],
+    ['stripe_api_write_mcp_stripe', { stripe_api_operation_id: 'PostPayouts' }, 'payment'],
+    ['stripe_api_write_mcp_stripe', { stripe_api_operation_id: 'PostTransfers' }, 'payment'],
+    ['stripe_api_write_mcp_stripe', { stripe_api_operation_id: 'PostCharges' }, 'payment'],
+    ['update_drive_file_mcp_google', { file_id: 'f1', trashed: true }, 'deletion'],
+    ['modify_gmail_message_labels_mcp_google', { add_label_ids: ['TRASH'] }, 'deletion'],
   ])('%s %o is a %s', (name, args, kind) => {
     expect(callKind(name, args)).toBe(kind);
   });
@@ -86,6 +92,9 @@ describe('which calls are re-read', () => {
     ['manage_event_mcp_calendar', { action: 'create' }],
     ['click_mcp_browser', { uid: '1_2' }],
     ['publish_artifact', {}],
+    ['update_drive_file_mcp_google', { file_id: 'f1', trashed: false }],
+    ['modify_gmail_message_labels_mcp_google', { remove_label_ids: ['TRASH'] }],
+    ['stripe_api_read_mcp_stripe', { stripe_api_operation_id: 'GetRefunds' }],
   ])('%s is not', (name, args) => {
     expect(callKind(name, args)).toBeNull();
   });
@@ -116,6 +125,26 @@ describe('the second read', () => {
         { id: 'del-1', kind: 'deletion', arguments: { recordId: '7f9c' } },
       ],
     });
+  });
+
+  it('takes the latest answer by the time it came, wherever the conversation holds it', () => {
+    const timed = (output: string, toolDispatchedAt: number) => ({
+      type: 'tool_call',
+      tool_call: { name: 'read_mcp_files', output, toolDispatchedAt },
+    });
+    const { user } = secondReadRequest({
+      calls,
+      /** A subagent's steps are handed after the voice's, although it read first. */
+      messages: [
+        { content: [timed('the voice, later', 200)] },
+        { content: [timed('the subagent', 100)] },
+      ],
+      language: 'en',
+    });
+    expect(JSON.parse(user).read.map((entry: { answer: string }) => entry.answer)).toEqual([
+      'the subagent',
+      'the voice, later',
+    ]);
   });
 
   it('says nothing where the reader agrees, and its remark where a call does not add up', async () => {

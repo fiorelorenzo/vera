@@ -52,4 +52,17 @@ function usableBy(user, voice) {
   };
 }
 
-module.exports = { jobSetting, refOfRun, usableBy };
+/**
+ * The references to try for a job in a turn of `voice`, in order: the job's own, the installation's choice, then the listed models of
+ * the chat's provider, strongest first. A person who may not have the job's model never has their words sent to a provider their
+ * chat does not already use.
+ */
+function candidatesFor(voice, setting) {
+  const chat = resolveRef(refOfRun(voice))?.providerId;
+  return new Set([
+    setting.model,
+    ...setting.ranked.filter((ref) => resolveRef(ref)?.providerId === chat),
+  ]);
+}
+
+module.exports = { candidatesFor, jobSetting, refOfRun, usableBy };

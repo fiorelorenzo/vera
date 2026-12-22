@@ -2453,6 +2453,7 @@ export async function createRun({
   recordScheduledMCPDenial,
   onToolCallSettled,
   textWriter,
+  onAgent,
   toolApprovalAllows,
   toolInputValidationErrors,
   sessionStartSource,
@@ -2636,6 +2637,8 @@ export async function createRun({
   }) => void | Promise<void>;
   /** TENANT-ONLY: writes the texts that leave in the person's name (docs/head/approvals.md, "Text in your name"). */
   textWriter?: TextWriter;
+  /** TENANT-ONLY: told each agent of the run, and each subagent as it is resolved, with the model it runs on. */
+  onAgent?: (agent: SubagentTreeNode) => void;
   /** Plugin-hook SessionStart lifecycle source: 'startup' (default) or 'resume' on HITL-rebuild paths. */
   sessionStartSource?: string;
   /** Request-scoped tool input failures consumed by the completion handler. */
@@ -3312,10 +3315,13 @@ export async function createRun({
     agents,
     textWriter,
   );
-  if (textWriter != null) {
-    for (const agent of collectReachableAgents<SubagentTreeNode>(agents as SubagentTreeNode[])) {
-      textWriter.addAgent(agent);
-    }
+  /** TENANT-ONLY */
+  const tellAgent = (agent: SubagentTreeNode) => {
+    textWriter?.addAgent(agent);
+    onAgent?.(agent);
+  };
+  if (textWriter != null || onAgent != null) {
+    collectReachableAgents<SubagentTreeNode>(agents as SubagentTreeNode[]).forEach(tellAgent);
   }
   approvalWiring?.hooks.register('PostToolUse', { hooks: [agentApprovalSession.rememberHook] });
   approvalWiring?.hooks.register('PostToolBatch', {
@@ -3351,7 +3357,7 @@ export async function createRun({
       )
     : undefined;
   registerResolvedMCPToolAliases = (resolvedAgent) => {
-    textWriter?.addAgent(resolvedAgent);
+    tellAgent(resolvedAgent);
     approvalWiring?.addResolvedAgent(resolvedAgent);
     agentApprovalSession.addAgent(resolvedAgent);
     scheduledPolicy?.registerAgent(resolvedAgent);

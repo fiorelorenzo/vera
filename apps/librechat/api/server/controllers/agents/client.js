@@ -458,6 +458,14 @@ function askNoter(client) {
   };
 }
 
+/** TENANT-ONLY: the agents of the runs, subagents resolved on demand included, to know which model made a paused call. */
+function agentNoter(client) {
+  return (agent) => {
+    client.runAgents ??= new Map();
+    client.runAgents.set(agent.id, agent);
+  };
+}
+
 /**
  * TENANT-ONLY: what a second model made of the payments and deletions of a pause, before its card is published
  * (docs/write-approval-gate.md, "A second read of payments and deletions"). What a subagent read is in its own steps.
@@ -467,6 +475,7 @@ function readPause(client, payload) {
     payload,
     user: client.options.req?.user,
     voice: client.options.agent,
+    caller: client.runAgents?.get(payload?.subagent?.agent_id),
     conversationId: client.conversationId,
     messageId: client.responseMessageId,
     leaves: [client.parentMessageId, client.options.req?.body?.parentMessageId],
@@ -5500,6 +5509,7 @@ class AgentClient extends BaseClient {
           ),
           turnTimer: this.turnTimer, // TENANT-ONLY
           textWriter: buildTextWriter(this), // TENANT-ONLY
+          onAgent: agentNoter(this), // TENANT-ONLY
           agents,
           // Conversation-stable identity for the e2e run hook; a resumed run
           // carries no messages, so history cannot identify the conversation.
@@ -6343,6 +6353,7 @@ class AgentClient extends BaseClient {
         ),
         turnTimer: this.turnTimer, // TENANT-ONLY
         textWriter: buildTextWriter(this, writing), // TENANT-ONLY
+        onAgent: agentNoter(this), // TENANT-ONLY
         agents,
         conversationId: this.conversationId,
         isTemporary: isTemporaryTurn(this.options.req),

@@ -40,9 +40,12 @@ export const browserCallKind = (guardClass: string | undefined): CallKind | null
 
 const BROWSER_SERVER = /^browser(?:-[A-Za-z0-9_-]{1,40})?$/;
 const DELETION = /^(delete|deletes|remove|destroy|destructive|trash|purge|erase|wipe|truncate)$/;
+/** Plurals too: an operation id names a collection (`PostRefunds`, `PostPayouts`). */
 const PAYMENT =
-  /^(pay|payment|payments|charge|refund|transfer|payout|purchase|buy|checkout|subscribe|subscription|subscriptions)$/;
+  /^(pay|payments?|charges?|refunds?|transfers?|payouts?|purchases?|buy|checkout|subscribe|subscriptions?)$/;
 const READ_VERB = /^(get|list|search|read|fetch|find|query|retrieve|view)$/;
+/** Arguments that add labels to a message: adding Gmail's `TRASH` deletes it. */
+const ADDS_LABELS = /add.*label|labels?_?to_?add/i;
 /** An argument that says what a general tool is about to do. */
 const VERB_KEY = /^(action|operation|method|op)$|operation_?id$/i;
 const URL_KEY = /^(url|uri|path|endpoint)$/i;
@@ -80,11 +83,19 @@ export function callKind(toolName: string, args: unknown): CallKind | null {
     return named;
   }
   for (const [key, value] of Object.entries(argumentsObject(args))) {
+    /** A Drive file is deleted by an update that trashes it. */
+    if (key === 'trashed' && (value === true || value === 'true')) {
+      return 'deletion';
+    }
+    if (ADDS_LABELS.test(key) && [value].flat().some((label) => label === 'TRASH')) {
+      return 'deletion';
+    }
     if (typeof value !== 'string') {
       continue;
     }
     if (VERB_KEY.test(key)) {
-      const kind = kindOfWords(words(value));
+      const said = words(value);
+      const kind = READ_VERB.test(said[0] ?? '') ? null : kindOfWords(said);
       if (kind != null) {
         return kind;
       }
@@ -141,13 +152,21 @@ export function callsToRead(
 const clip = (value: string, max: number): string =>
   value.length > max ? `${value.slice(0, max)}…` : value;
 
-/** The person's words, and what tools answered, newest last. `messages` may nest a subagent's parts in its call. */
+/** When a call ended, as the head timed it; 0 for one it did not time. */
+const endedAt = (call: Record<string, unknown>): number =>
+  (typeof call.toolDispatchedAt === 'number' ? call.toolDispatchedAt : 0) +
+  (typeof call.toolExecutionDurationMs === 'number' ? call.toolExecutionDurationMs : 0);
+
+/**
+ * The person's words, and what tools answered, newest last by the time they answered (a subagent's steps are held apart from the
+ * voice's). `messages` may nest a subagent's parts in its call.
+ */
 export function whatWasRead(messages: readonly StoredMessage[]): {
   person: string[];
   read: Array<{ tool: string; answer: string }>;
 } {
   const person: string[] = [];
-  const read: Array<{ tool: string; answer: string }> = [];
+  const read: Array<{ tool: string; answer: string; at: number }> = [];
   const walk = (parts: readonly unknown[]) => {
     for (const part of parts) {
       if (!isObject(part) || part.type !== 'tool_call' || !isObject(part.tool_call)) {
@@ -163,7 +182,7 @@ export function whatWasRead(messages: readonly StoredMessage[]): {
       if (call.name === ASK_USER_QUESTION_TOOL_NAME) {
         person.push(call.output);
       } else {
-        read.push({ tool: call.name, answer: call.output });
+        read.push({ tool: call.name, answer: call.output, at: endedAt(call) });
       }
     }
   };
@@ -173,7 +192,9 @@ export function whatWasRead(messages: readonly StoredMessage[]): {
     }
     walk(message.content ?? []);
   }
-  return { person, read };
+  /** A stable sort: untimed answers stay where the conversation has them, before every timed one. */
+  read.sort((a, b) => a.at - b.at);
+  return { person, read: read.map(({ tool, answer }) => ({ tool, answer })) };
 }
 
 const LANGUAGE: Readonly<Record<string, string>> = { it: 'Italian', en: 'English' };
