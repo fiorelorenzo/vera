@@ -3,7 +3,7 @@
 //   compose.env   the interpolation variables the service block of `deploy/compose/compose.yml` reads: where the
 //                 box's home, the tenant and the credentials are, which images run, the Docker group, and the
 //                 compose profiles (one per enabled service, plus the ingress) that decide what starts
-//   caddy/Caddyfile   the proxy's configuration, for ingress kinds `acme` and `internal`
+//   caddy/Caddyfile   the proxy's configuration, for ingress kinds `acme`, `internal` and `private`
 //   tunnel.env    the tunnel token as the `TUNNEL_TOKEN` variable cloudflared reads, or a locally managed tunnel's credentials as `TUNNEL_CRED_CONTENTS` (0600), for kind `tunnel`
 //   tunnel/config.yml  a locally managed tunnel's routes, for the tenant's hostnames
 //   hindsight.env Hindsight's own configuration (its API key and the tenant's memory model with that provider's key, 0600), for a tenant with memory
@@ -97,7 +97,7 @@ export function telegramGateDigest(tenant) {
 export function routesDigest(tenant) {
   const ingress = tenant.deploy?.ingress;
   const kind = ingress?.kind ?? "acme";
-  const text = kind === "acme" || kind === "internal" ? renderCaddyfile(tenant) : kind === "tunnel" && ingress.tunnelCredentialsRef ? renderTunnelConfig(tenant) : null;
+  const text = PROXY_KINDS.includes(kind) ? renderCaddyfile(tenant) : kind === "tunnel" && ingress.tunnelCredentialsRef ? renderTunnelConfig(tenant) : null;
   return text === null ? null : { variable: kind === "tunnel" ? "VERA_TUNNEL_DIGEST" : "VERA_PROXY_DIGEST", digest: createHash("sha256").update(text).digest("hex").slice(0, 16) };
 }
 
@@ -122,6 +122,9 @@ export function runnerImageLines({ env, outDir }) {
   const record = outDir ? currentRecord({ state: outDir, installEnv: {} }).images : null;
   return [["VERA_RUNNER_IMAGE", env.VERA_RUNNER_IMAGE_REF ?? record?.runner], ["VERA_RUNNER_CHROME_IMAGE", env.VERA_RUNNER_CHROME_IMAGE_REF ?? record?.["runner-chrome"]]].flatMap(([name, ref]) => (ref ? [`${name}=${ref}`] : []));
 }
+
+/** The access kinds served by the project's own proxy. */
+const PROXY_KINDS = ["acme", "internal", "private"];
 
 /** The images an install runs when `install.env` names none. A box that installed from a registry names the exact tags. */
 export const DEFAULT_IMAGES = {
@@ -148,7 +151,7 @@ export function profilesFor(tenant, values) {
   // The opt-in publication of that Hindsight on the host's loopback.
   if (loopbackPortsOf(tenant) && profiles.includes("hindsight")) profiles.push(HINDSIGHT_LOOPBACK.profile);
   const kind = tenant.deploy.ingress?.kind ?? "acme";
-  if (kind === "acme" || kind === "internal") profiles.push("proxy");
+  if (PROXY_KINDS.includes(kind)) profiles.push("proxy");
   if (kind === "tunnel") profiles.push("tunnel");
   return profiles;
 }
@@ -319,7 +322,7 @@ export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirn
   // The door the head is reached at. A render keeps the head the switch points at (an update may have moved it to the next head) and never moves it.
   if (!preflight) writeSwitch(outDir);
   const kind = tenant.deploy.ingress?.kind ?? "acme";
-  if (kind === "acme" || kind === "internal") {
+  if (PROXY_KINDS.includes(kind)) {
     const path = caddyfilePath(outDir);
     mkdirSync(join(outDir, "caddy"), { recursive: true });
     writeFileSync(path, renderCaddyfile(tenant));

@@ -93,3 +93,12 @@ test("doctor: a request-only service that is stopped passes while the activator 
   assert.ok(expectedServices(tenant, where).includes("activator") && expectedServices(tenant, where).includes("docker-guard-lazy"));
   assert.equal(rows({ activator: { state: "exited", health: null } }, idle)["vera-activator"].reason, "container is exited");
 });
+
+test("ingress: kind private asks the proxy on the private address it listens on", async () => {
+  const tenant = composeTenant({ features: "minimal", ingress: { kind: "private", address: "10.0.1.5", port: 8080, trustedProxies: ["10.0.0.0/24"] } });
+  const asked = [];
+  const ok = await checkIngress(tenant, { privateFn: async (url) => { asked.push(url); return 200; }, publicFn: async () => assert.fail("no public name") });
+  assert.equal(ok.status, "pass");
+  assert.deepEqual(asked, ["http://10.0.1.5:8080/health"]);
+  assert.equal((await checkIngress(tenant, { privateFn: async () => 0, publicFn: async () => {} })).status, "fail");
+});
