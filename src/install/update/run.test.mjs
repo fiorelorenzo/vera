@@ -1386,3 +1386,23 @@ test("a rollback is refused, with nothing changed, while an update stopped putti
     w.cleanup();
   }
 });
+
+test("a next head slow to build its first configuration is asked again, and one that never gives it undoes the update naming the path", async () => {
+  for (const [slow, outcome] of [[4, "done"], [Infinity, "rolled-back"]]) {
+    const w = world({});
+    try {
+      let asked = 0;
+      const fetch = w.io.fetch;
+      w.io.fetch = async (url, init) => {
+        if (String(url) === "http://127.0.0.1:3082/api/config" && (asked += 1) <= slow) throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+        return fetch(url, init);
+      };
+      const result = await runUpdate({ layout: w.L, plan: { id: "s1", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
+      assert.equal(result.outcome, outcome);
+      if (outcome === "done") assert.ok(asked > 4, "asked until it answered");
+      else assert.match(JSON.stringify(readJson(w.p.status)), /the head on 3082 did not answer \(.*timeout\) to \/api\/config/);
+    } finally {
+      w.cleanup();
+    }
+  }
+});
