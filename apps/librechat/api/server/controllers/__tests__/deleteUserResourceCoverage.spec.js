@@ -20,6 +20,8 @@ const HANDLED_RESOURCE_TYPES = {
   [ResourceType.MCPSERVER]: 'deleteUserMCPServers',
   [ResourceType.SKILL]: 'deleteUserSkills',
   [ResourceType.SHARED_LINK]: 'deleteAllSharedLinksWithCleanup',
+  // Its grants go with the record (`methods/chatProject.ts`).
+  [ResourceType.PROJECT]: 'deleteUserChatProjects',
 };
 
 /**
