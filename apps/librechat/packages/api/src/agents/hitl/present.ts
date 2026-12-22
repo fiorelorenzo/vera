@@ -9,6 +9,7 @@ import {
   PRESENT_TOOL_NAME,
   absolutePointer,
   applyValues,
+  childIds,
   isBinding,
   pointerSegments,
   presentSurface,
@@ -42,6 +43,7 @@ const PRESENT_DESCRIPTION = [
   'vera.ObjectPreview{title,subtitle,image,facts,value}; vera.Gallery{children,value} (value makes it a choice);',
   'vera.MessageDraft{channel,to,subject,body,editable}; vera.Table{columns:[{key,label}],rows}; vera.Facts{facts:[{label,value}]}.',
   'Values may be {"@path":"/x"} into `data`. To show what a tool returned, do not retype it: `refs` {"/x":{call:<tool call id>,path:"/items"}}.',
+  'A Button that answers or calls cannot read a top-level key that `refs` fills.',
   'Event names: answer, dismiss, open{url} (app path or https), call_tool{tool,arguments} (asks you to make that call; approves nothing).',
 ].join(' ');
 
@@ -89,90 +91,69 @@ export interface CheckedSurface extends PresentedSurface {
   surface: SurfaceState;
 }
 
-const overlaps = (pointer: string, target: string): boolean => {
-  const read = pointerSegments(pointer.startsWith('/') ? pointer : `/${pointer}`) ?? [];
-  const held = pointerSegments(target) ?? [];
-  return read.every((segment, at) => at >= held.length || segment === held[at]);
-};
-
-/**
- * Whether a binding can read what a reference fills: the place itself, something in it, or a parent of it. A relative binding in a
- * template whose list is referenced reads it too, whatever item it is checked as.
- */
-function readsReference(path: string, scope: string, targets: readonly string[]): boolean {
-  const list = scope.slice(0, scope.lastIndexOf('/'));
-  const pointers = [absolutePointer(path, scope)];
-  if (scope !== '' && !path.startsWith('/')) {
-    pointers.push(list);
-  }
-  return targets.some((target) => pointers.some((pointer) => overlaps(pointer, target)));
-}
-
-/** The same, for every binding anywhere inside a value. */
-function bindsReference(value: unknown, scope: string, targets: readonly string[]): boolean {
+/** Every binding path anywhere inside a value. */
+function bindingPaths(value: unknown): string[] {
   if (isBinding(value)) {
-    return readsReference(value['@path'], scope, targets);
+    return [value['@path']];
   }
-  if (value == null || typeof value !== 'object') {
-    return false;
-  }
-  return Object.values(value).some((item) => bindsReference(item, scope, targets));
-}
-
-/** Whether the words a button is called by (`visibleText`) come from a reference. */
-function labelReadsReference(
-  surface: SurfaceState,
-  id: string,
-  scope: string,
-  targets: readonly string[],
-): boolean {
-  const component = surface.components.get(id);
-  if (component?.component === 'Text') {
-    return bindsReference(component.text, scope, targets);
-  }
-  const children = component?.children;
-  if (Array.isArray(children)) {
-    return children.some((child) => labelReadsReference(surface, String(child), scope, targets));
-  }
-  if (children == null || typeof children !== 'object') {
-    return false;
-  }
-  const { componentId, path } = children as { componentId: string; path: string };
-  const list = absolutePointer(path, scope);
-  return (
-    readsReference(path, scope, targets) ||
-    labelReadsReference(surface, componentId, `${list === '/' ? '' : list}/0`, targets)
-  );
+  return value == null || typeof value !== 'object'
+    ? []
+    : Object.values(value).flatMap(bindingPaths);
 }
 
 /**
- * The head draws a surface with its references filled in and the tool reads it without them, so whatever a press tells the model
- * (its arguments, its context, the button's words) must not depend on one: the person would confirm something the model never reads.
- * A surface that does not wait sends its press as the person's own message, so nothing filled in from a reference goes there either.
+ * The head draws a surface with its references filled in and the tool reads it without them, so whatever a press tells the model, or
+ * shows the person on the button, must not come from one: they would confirm something the model never reads. The rule is coarse on
+ * purpose, with no index or nesting to get around: a reference owns the whole top-level key of the data model it sits under, and a
+ * button that sends may read neither an owned key nor the root. A relative path reads under the list it is in, so it is refused when
+ * any list around it is over an owned key or the root. A surface that does not wait sends its press as the person's own message, so
+ * with references it has no inputs either.
  */
 function refuseReadsOfReferences(presented: PresentedSurface, surface: SurfaceState): void {
-  const targets = surface.refs.map((ref) => ref.target);
-  if (targets.length === 0) {
+  const owned = new Set(surface.refs.map((ref) => pointerSegments(ref.target)?.[0]));
+  if (owned.size === 0) {
     return;
   }
   let sends = false;
-  walkSurface(surface, surface.data, (component, scope) => {
-    const event = (component.action as { event?: Record<string, unknown> } | undefined)?.event;
-    if (event == null || event.name === 'open') {
+  const walk = (id: string, inList: boolean, listReads: boolean, button?: string) => {
+    const component = surface.components.get(id);
+    if (component == null) {
       return;
     }
-    sends ||= event.name !== 'dismiss';
-    const accessibility = component['@accessibility'] as { label?: unknown } | undefined;
-    if (
-      bindsReference([event.context, event.userMessage, accessibility?.label], scope, targets) ||
-      labelReadsReference(surface, String(component.child), scope, targets)
-    ) {
+    const reads = (path: string): boolean => {
+      if (inList && !path.startsWith('/')) {
+        return listReads;
+      }
+      const segments = pointerSegments(absolutePointer(path, ''));
+      return segments != null && (segments.length === 0 || owned.has(segments[0]));
+    };
+    const event = (component.action as { event?: Record<string, unknown> } | undefined)?.event;
+    const sending = event != null && event.name !== 'open';
+    sends ||= sending && event.name !== 'dismiss';
+    const within = button ?? (sending ? component.id : undefined);
+    const refuse = () => {
       throw new PresentError(
-        `The surface was not shown: "${component.id}" takes its words or its arguments from a reference. ` +
-          'Write them, or bind them to `data` or an input that no reference fills.',
+        `The surface was not shown: "${within}" reads a top-level key of the data model that a reference fills. ` +
+          "Put referenced data and the button's own values under different top-level keys, or write them in the button.",
       );
+    };
+    if (within != null && bindingPaths(component).some(reads)) {
+      refuse();
     }
-  });
+    const children = component.children as { componentId?: string; path?: string } | undefined;
+    if (children != null && !Array.isArray(children)) {
+      const list = reads(String(children.path));
+      if (within != null && list) {
+        refuse();
+      }
+      walk(String(children.componentId), true, listReads || list, within);
+      return;
+    }
+    for (const child of childIds(component)) {
+      walk(child, inList, listReads, within);
+    }
+  };
+  walk('root', false, false);
   if (!presented.wait && sends && surfaceInputs(surface, surface.data).length > 0) {
     throw new PresentError(
       'The surface was not shown: it has references and inputs and does not wait. Make it wait.',

@@ -71,6 +71,40 @@ describe('what a voice may show', () => {
       ],
       { '/name': { call: 'toolu_1' } },
     ],
+    [
+      'a list index spelled another way',
+      [
+        row('go'),
+        ...button('go', 'call_tool', {
+          tool: 'send_mail',
+          arguments: { to: { '@path': '/list/0/to' } },
+        }),
+      ],
+      { '/list/00/to': { call: 'toolu_1' } },
+    ],
+    [
+      'an item of a list inside a list',
+      [
+        { id: 'root', component: 'List', children: { componentId: 'inner', path: '/a' } },
+        { id: 'inner', component: 'List', children: { componentId: 'go', path: 'b' } },
+        ...button('go', 'answer', { id: { '@path': 'id' } }),
+      ],
+      { '/a/1': { call: 'toolu_1' } },
+    ],
+    [
+      'the description of a picture on the button',
+      [
+        row('go'),
+        { id: 'go', component: 'Button', child: 'pic', action: { event: { name: 'answer' } } },
+        {
+          id: 'pic',
+          component: 'Image',
+          url: 'https://example.com/a.png',
+          description: { '@path': '/what' },
+        },
+      ],
+      { '/what': { call: 'toolu_1' } },
+    ],
   ])('never lets a press tell the model %s', (_what, components, refs) => {
     expect(() => checkPresented(surface(components, { refs }), held)).toThrow(/reference/);
   });
