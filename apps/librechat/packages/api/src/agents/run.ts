@@ -1,7 +1,14 @@
 import { randomUUID } from 'crypto';
 import { logger } from '@librechat/data-schemas';
 import { ensureHandler } from '@langchain/core/callbacks/manager';
-import { Run, Providers, Constants, GraphEvents, HookRegistry } from '@librechat/agents';
+import {
+  Run,
+  Providers,
+  Constants,
+  GraphEvents,
+  HookRegistry,
+  calculateMaxToolResultChars,
+} from '@librechat/agents';
 import {
   hasActivePiiPatterns,
   KnownEndpoints,
@@ -2722,6 +2729,8 @@ export async function createRun({
   }
 
   const preparedCodeFileAgents = new WeakSet(codeFileAgents.values());
+  /** TENANT-ONLY: each agent's cap for a tool result, which its tools' pictures are sized to (`toolMedia.ts`). */
+  const toolResultLimits = new Map<string, number>();
   const buildAgentInput = (agent: RunAgent, opts: { isSubagent?: boolean } = {}): AgentInputs => {
     if (agent.id !== agents[0]?.id && agent.sdk_runtime != null) {
       throw new SdkAgentRuntimeError('sdk_runtime_composition_unsupported');
@@ -2984,6 +2993,11 @@ export async function createRun({
       summarization.reserveRatio,
       agent.baseContextTokens,
       agent.maxContextTokens,
+    );
+
+    toolResultLimits.set(
+      agent.id,
+      agent.maxToolResultChars ?? calculateMaxToolResultChars(effectiveMaxContextTokens),
     );
 
     const summarizationViable =
@@ -3502,7 +3516,9 @@ export async function createRun({
   /** TENANT-ONLY: a tool's pictures enter the run state as previews (`toolMedia.ts`, LOR-1609). */
   const toolHandler =
     hostToolHandler != null
-      ? discoveryRestore?.wrap(keepToolMediaByPreview(hostToolHandler))
+      ? discoveryRestore?.wrap(
+          keepToolMediaByPreview(hostToolHandler, (id) => toolResultLimits.get(id ?? '')),
+        )
       : undefined;
   let runHandlers = customHandlers;
   if (toolHandler != null) {
