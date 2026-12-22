@@ -75,6 +75,10 @@ describe("a surface in an MCP server's tool result", () => {
       ],
     ],
     [
+      'draws a delegated run and is not Vera Code',
+      [words, resource(messages({ id: 'root', component: 'vera.CodeRun', card: 'APP-1' }))],
+    ],
+    [
       'binds to a reference',
       [
         words,

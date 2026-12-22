@@ -63,7 +63,12 @@ router.post(
 );
 router.post(
   '/digest',
-  ask('digest', (req) => (typeof req.body?.on === 'boolean' ? { on: req.body.on } : null)),
+  ask('digest', (req) => {
+    const { on, zone } = req.body ?? {};
+    return typeof on === 'boolean'
+      ? { on, ...(typeof zone === 'string' ? { zone: zone.slice(0, 64) } : {}) }
+      : null;
+  }),
 );
 
 module.exports = router;

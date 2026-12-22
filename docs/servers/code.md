@@ -127,7 +127,7 @@ A voice with the `code` server reads the delegated cards of the person asking, a
 | `code_ticket` | one delegated card as the tracker has it: title, state, description, a button to the tracker |
 | `code_plan` | a plan of new cards beside a delegated one: its table, and one question (create or drop). Nothing is written to the tracker until the answer is yes |
 
-The live card asks the head (`/api/tenant/code/runs/<card>`), which asks the service in the signed-in person's name; it follows the run while it is on screen. Stop names the delegation on screen: a run that changed since is left alone and the card says so. A card filed by a run without asking is a ticket card above the composer for a week, with a switch to be told once a day instead of each time. A run's questions, a drafted card and a plan are answered from the same place, or from the phone.
+A card is named by what it does, with its id beside. The live card asks the head (`/api/tenant/code/runs/<card>`), which asks the service in the signed-in person's name; it follows the run while it is on screen. Stop names the delegation on screen: a run that changed since is left alone and the card says so. A card filed by a run without asking is a ticket card above the composer for a week, with a switch to be told at six in the evening, on your own clock, instead of each time; the push goes to the devices of the person whose card it is. A run's questions, a drafted card and a plan are answered from the same place, or from the phone.
 
 It is optional, and needs a server entry, its bearer and a voice that mounts it:
 

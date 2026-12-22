@@ -10,13 +10,13 @@ import { AuthContext } from '~/hooks/AuthContext';
 
 export interface CodeRunView {
   card: string;
+  title?: string;
   project?: string;
   state: 'waiting-for-you' | 'running' | 'delivering' | 'queued' | 'done';
   runner?: string;
   runAsks?: string;
   delivery?: string;
   pullRequest?: string;
-  heldUntil?: string;
   finishedAt?: string;
   /** The delegation this view is of, which a stop names. */
   run: string;
@@ -119,6 +119,10 @@ export function useFiledCards() {
     filed: query.data?.filed ?? [],
     digest: query.data?.digest ?? false,
     dismiss: (id: string) => change(`/filed/${encodeURIComponent(id)}/dismiss`, {}),
-    setDigest: (on: boolean) => change('/digest', { on }),
+    setDigest: (on: boolean) =>
+      change('/digest', {
+        on,
+        zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      }),
   };
 }

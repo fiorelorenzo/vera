@@ -50,17 +50,24 @@ export function resultText(result: t.MCPToolCallResponse): string {
  * A server's surface only shows. A field nothing reads invites a person to type a code or a password into it, and the browser card
  * reaches into the person's own session, so neither is taken from a server.
  */
-const onlyShows = (surface: SurfaceState): boolean =>
+const onlyShows = (surface: SurfaceState, serverName?: string): boolean =>
   surface.refs.length === 0 &&
   [...surface.components.values()].every(
-    (component) => component.component !== 'vera.BrowserSession' && inputOf(component) == null,
+    (component) =>
+      component.component !== 'vera.BrowserSession' &&
+      // It draws a run of the person's with a button that stops it: Vera Code's own server alone.
+      (component.component !== 'vera.CodeRun' || serverName === 'code') &&
+      inputOf(component) == null,
   );
 
 /**
  * The document to draw under the call, or undefined when the result carries no surface. A surface the validator refuses keeps its
  * text and no messages, so the head draws the text alone.
  */
-export function readResultSurface(result: t.MCPToolCallResponse): SurfaceDocument | undefined {
+export function readResultSurface(
+  result: t.MCPToolCallResponse,
+  serverName?: string,
+): SurfaceDocument | undefined {
   const meta = (result as { _meta?: Record<string, unknown> })?._meta?.[A2UI_META_KEY] as
     | { messages?: unknown; title?: unknown }
     | undefined;
@@ -75,7 +82,7 @@ export function readResultSurface(result: t.MCPToolCallResponse): SurfaceDocumen
     ...(typeof meta?.title === 'string' && { title: meta.title.slice(0, SURFACE_LIMITS.title) }),
   };
   const read = readSurface(document);
-  if (read.ok && onlyShows(read.surface)) {
+  if (read.ok && onlyShows(read.surface, serverName)) {
     return document;
   }
   return document.fallback === '' ? undefined : { ...document, messages: [] };

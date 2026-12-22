@@ -29,11 +29,7 @@
           {
             "id": "root",
             "component": "Column",
-            "children": [
-              "title",
-              "cards",
-              "note"
-            ]
+            "children": ["title", "cards", "note"]
           },
           {
             "id": "title",

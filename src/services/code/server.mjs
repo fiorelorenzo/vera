@@ -9,6 +9,8 @@ import { chatStrings } from "../../render/chat-strings.mjs";
 import { clientsDir } from "../../tenant/install.mjs";
 import { DEFAULT_CODE_PORT, isCodeService, loadTenant } from "../../tenant/tenant.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
+import { normalizeEmail } from "../../tenant/capabilities.mjs";
+import { userIdOfEmail } from "../../tenant/scope.mjs";
 import { artifactsDirFor } from "../../tenant/artifacts-dir.mjs";
 import { createGateBroker } from "../escalation/gate-store.mjs";
 import { leaveNotice } from "../escalation/notices.mjs";
@@ -50,7 +52,13 @@ const service = createCodeService({
   // The tenant's own image, else the release's (`compose.env`).
   images: { plain: tenant.code.image ?? process.env.VERA_RUNNER_IMAGE, chrome: tenant.code.imageChrome ?? process.env.VERA_RUNNER_CHROME_IMAGE },
   questions,
-  notify: (text) => leaveNotice(questions.dir(), { text }),
+  // To the devices of the person it is for. A person the installation knows no user of is told nothing: never the owner in their place.
+  notify: (text, person) => {
+    const userId = person ? userIdOfEmail(tenant, person) : null;
+    if (person && !userId && normalizeEmail(person) !== normalizeEmail(tenant.access.owner)) return;
+    leaveNotice(questions.dir(), { ...(userId ? { userId } : {}), text });
+  },
+  zone: tenant.locale.timezone,
   strings: chatStrings(tenant.locale.default).code,
   artifactExists: artifactExists(artifactsDirFor(tenant)),
   webhookSecret: (id) => webhookSecrets.get(id)(),
@@ -79,7 +87,7 @@ const mcp = tenant.servers.some(isCodeService)
       ticket: service.ticket,
       propose: service.propose,
       authorize: access.authorize,
-      overview: ({ email, project }) => overview({ board: service.store.state, status: service.status(), email, owner: tenant.access.owner, project, now: Date.now() }),
+      overview: ({ email, project }) => overview({ trackerDown: chatStrings(tenant.locale.default).code.surface.trackerDown, board: service.store.state, status: service.status(), email, owner: tenant.access.owner, project, now: Date.now() }),
     })
   : undefined;
 

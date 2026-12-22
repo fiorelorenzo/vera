@@ -2,7 +2,7 @@
  * TENANT-ONLY. `vera.CodeRun`: a delegated card's run, read from Vera Code's service while it is on screen. The surface names the card; all of
  * what is shown comes from the service for the person looking. Stopping names the run on screen, and a run that has changed since is left alone.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { CardActions, CardButton, CardChip, CardFacts } from '@librechat/chat/components';
 import type { CardState } from '@librechat/chat/components';
@@ -52,6 +52,7 @@ export function CodeRun({ component, scope }: NodeProps): ReactNode {
   const { run, failed, loading, stop } = useCodeRun(card, visible);
   const [outcome, setOutcome] = useState<'stopped' | 'stale' | 'failed' | null>(null);
   const [busy, setBusy] = useState(false);
+  const titleId = useId();
 
   const press = async (seen: string) => {
     setBusy(true);
@@ -64,10 +65,9 @@ export function CodeRun({ component, scope }: NodeProps): ReactNode {
           ['com_ui_code_fact_project', run.project],
           ['com_ui_code_fact_runner', run.runner?.slice(run.runner.lastIndexOf('/') + 1)],
           ['com_ui_code_fact_delivery', run.delivery],
-          ['com_ui_code_fact_held', run.heldUntil && when(run.heldUntil)],
           ['com_ui_code_fact_finished', run.finishedAt && when(run.finishedAt)],
         ] as const
-      ).flatMap(([label, value]) => (value ? [{ label: localize(label), value }] : []))
+      ).flatMap(([label, value]) => (value ? [{ key: label, label: localize(label), value }] : []))
     : [];
   const note: TranslationKeys | null =
     (outcome === 'stale' && 'com_ui_code_stale') ||
@@ -80,8 +80,14 @@ export function CodeRun({ component, scope }: NodeProps): ReactNode {
   return (
     <div ref={ref} className="flex flex-col gap-2" data-testid="code-run">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-text-primary text-base font-semibold [overflow-wrap:anywhere]">
-          {card}
+        <span
+          id={titleId}
+          className="text-text-primary text-base font-semibold [overflow-wrap:anywhere]"
+        >
+          {run?.title ?? card}
+          {run?.title != null && (
+            <span className="text-text-secondary ml-2 text-xs font-normal">{card}</span>
+          )}
         </span>
         {run ? (
           <CardChip state={STATE[run.state].chip} label={localize(STATE[run.state].key)} />
@@ -98,7 +104,7 @@ export function CodeRun({ component, scope }: NodeProps): ReactNode {
         </p>
       ) : null}
       {run && (run.canStop || run.pullRequest?.startsWith('https://')) ? (
-        <CardActions>
+        <CardActions labelledBy={titleId}>
           {run.pullRequest?.startsWith('https://') ? (
             <CardButton
               intent="secondary"

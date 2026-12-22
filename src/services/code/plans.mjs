@@ -11,15 +11,22 @@ const MAX_RETRY_MS = 3600_000;
 
 const text = (value, max) => (typeof value === "string" ? value.trim().slice(0, max) : "");
 
+/** Every card of a plan, each title short enough that the question shows them all. */
+function listed(cards) {
+  const room = Math.floor(3400 / cards.length);
+  return cards.map(({ title }) => `- ${title.length > room ? `${title.slice(0, room)}…` : title}`).join("\n");
+}
+
 /**
  * @param {object} deps
  * @param {ReturnType<typeof import("./store.mjs").createStore>} deps.store
  * @param {(installation: string) => object} deps.tracker - `readSource` and `createIssue`.
  * @param {Pick<ReturnType<typeof import("../escalation/gate-store.mjs").createGateBroker>, "create" | "list">} deps.questions
  * @param {ReturnType<typeof import("../../render/chat-strings.mjs").chatStrings>["code"]} deps.strings
+ * @param {(text: string, email: string) => void} [deps.notify] - tells the person of a plan that could not be created.
  * @param {string} [deps.owner]
  */
-export function createPlans({ store, tracker, questions, strings, owner, now = Date.now, log = () => {} }) {
+export function createPlans({ store, tracker, questions, strings, notify = () => {}, owner, now = Date.now, log = () => {} }) {
   const all = () => store.state.plans ?? {};
   const busy = new Set();
   const change = (id, fields) => store.update((state) => Object.assign(state.plans[id], fields));
@@ -64,7 +71,7 @@ export function createPlans({ store, tracker, questions, strings, owner, now = D
       const cards = (Array.isArray(input.cards) ? input.cards : []).map((card) => ({ title: text(card?.title, 200), description: text(card?.description, 4000) })).filter((card) => card.title);
       if (!title || !cards.length || cards.length > MAX_PLAN_CARDS) return { ok: false, say: `A plan has a title and from 1 to ${MAX_PLAN_CARDS} cards, each with a title.` };
       const options = [strings.plan.create, strings.plan.drop];
-      const { gateId } = await questions.create({ question: strings.plan.question(title, cards.map((card) => `- ${card.title}`).join("\n")), options, ...(caller.userId ? { userId: caller.userId } : {}) });
+      const { gateId } = await questions.create({ question: strings.plan.question(title, listed(cards)), options, ...(caller.userId ? { userId: caller.userId } : {}) });
       const plan = { gate: gateId, installation: found.installation, beside: found.id, title, cards, person: who, at: now(), status: "asking" };
       store.update((state) => {
         state.plans ??= {};
@@ -93,7 +100,11 @@ export function createPlans({ store, tracker, questions, strings, owner, now = D
           await create(id, all()[id]);
         } catch (error) {
           log({ level: "warn", msg: "plan not created", plan: id, error: error.message });
-          if (error.kind === "permanent") change(id, { status: "failed", error: error.message });
+          if (error.kind === "permanent") {
+            const { title, person, cards, created } = all()[id];
+            change(id, { status: "failed", error: error.message });
+            notify(strings.plan.failed(title, Object.keys(created ?? {}).length, cards.length, error.message), person);
+          }
           else {
             const tries = (all()[id].tries ?? 0) + 1;
             change(id, { tries, notBefore: error.resetAt ?? now() + Math.min(MAX_RETRY_MS, 30_000 * 2 ** tries) });

@@ -11,7 +11,8 @@ const SHOWN = 3;
 export default function FiledCards(): ReactNode {
   const localize = useLocalize();
   const { filed, digest, dismiss, setDigest } = useFiledCards();
-  if (filed.length === 0) {
+  // The switch stays while it is on, so a day with no card left on screen can still turn it off.
+  if (filed.length === 0 && !digest) {
     return null;
   }
   return (
@@ -21,9 +22,11 @@ export default function FiledCards(): ReactNode {
           <CardHeader
             titleId={`filed-${card.id}`}
             leading={<SquareCheck aria-hidden="true" className="text-text-secondary size-4" />}
-            title={localize('com_ui_code_filed', { 0: card.id })}
+            title={card.title}
           />
-          <p className="text-text-primary mt-2 text-sm [overflow-wrap:anywhere]">{card.title}</p>
+          <p className="text-text-secondary mt-1 text-xs">
+            {localize('com_ui_code_filed', { 0: card.id })}
+          </p>
           <CardActions labelledBy={`filed-${card.id}`}>
             {card.url.startsWith('https://') ? (
               <CardButton

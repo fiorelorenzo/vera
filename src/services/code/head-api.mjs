@@ -31,7 +31,7 @@ export function createHeadApi({ store, board, filed, strings, owner, now = Date.
     },
     filed: ({ email }) => [200, filed.of(email)],
     dismiss: ({ email, id }) => (filed.dismiss(email, id), [200, filed.of(email)]),
-    digest: ({ email, on }) => (filed.digest(email, on), [200, filed.of(email)]),
+    digest: ({ email, on, zone }) => (filed.digest(email, on, zone), [200, filed.of(email)]),
   };
 
   return {

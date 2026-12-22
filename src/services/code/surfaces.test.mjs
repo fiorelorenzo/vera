@@ -9,15 +9,15 @@ import { planSurface, runSurface, statusSurface, ticketSurface } from "./surface
 const fixture = new URL("../../../apps/librechat/packages/data-provider/src/a2ui/fixtures/valid/", import.meta.url);
 const strings = chatStrings("en").code.surface;
 const cards = [
-  { card: "APP-2", project: "app", state: "waiting-for-you", runner: "u1/laptop", runAsks: "Which colour?" },
-  { card: "APP-3", project: "app", state: "delivering", delivery: "merge", pullRequest: "https://github.com/example/app/pull/3" },
-  { card: "APP-1", project: "app", state: "running", runner: "u1/laptop" },
+  { card: "APP-2", title: "Pick the accent colour", project: "app", state: "waiting-for-you", runner: "u1/laptop", runAsks: "Which colour?" },
+  { card: "APP-3", title: "Export drops the last row", project: "app", state: "delivering", delivery: "merge", pullRequest: "https://github.com/example/app/pull/3" },
+  { card: "APP-1", title: "Settings scroll sideways on a phone", project: "app", state: "running", runner: "u1/laptop" },
 ];
 const told = {
   counts: { "waiting-for-you": 1, running: 1, delivering: 1 },
   cards,
   runners: [{ runner: "u1/laptop", online: true, running: 2 }, { runner: "u1/desktop", online: false, running: 0 }],
-  problems: ['the tracker "lin" is not answering (auth)'],
+  problems: [strings.trackerDown("lin", "auth")],
 };
 
 for (const [name, fallback, surface] of [

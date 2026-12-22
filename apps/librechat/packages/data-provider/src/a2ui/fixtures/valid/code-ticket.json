@@ -17,17 +17,13 @@
           {
             "id": "root",
             "component": "Column",
-            "children": [
-              "card",
-              "body",
-              "open"
-            ]
+            "children": ["card", "body", "open"]
           },
           {
             "id": "card",
             "component": "vera.ObjectPreview",
-            "title": "APP-1 Export drops the last row",
-            "subtitle": "In Progress"
+            "title": "Export drops the last row",
+            "subtitle": "APP-1, In Progress"
           },
           {
             "id": "body",

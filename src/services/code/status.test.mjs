@@ -5,6 +5,7 @@ import { codeMcp } from "./mcp.mjs";
 import { chatStrings } from "../../render/chat-strings.mjs";
 import { find, overview } from "./status.mjs";
 
+const trackerDown = chatStrings("en").code.surface.trackerDown;
 const NOW = Date.parse("2026-01-10T12:00:00Z");
 const board = {
   cards: {
@@ -24,7 +25,7 @@ const status = {
     { id: "bos-box", online: true, seenAt: "x", person: "bo@example.com" },
   ],
 };
-const ask = (email, project) => overview({ board, status, email, owner: "owner@example.com", project, now: NOW });
+const ask = (email, project) => overview({ trackerDown, board, status, email, owner: "owner@example.com", project, now: NOW });
 
 test("a person is told their own cards, what waits for them first, and only their runners", () => {
   const told = ask("Ada@example.com");
@@ -39,7 +40,7 @@ test("a person is told their own cards, what waits for them first, and only thei
 
 test("a claimed card with a question out waits for the person, and its long question is cut", () => {
   const asking = { cards: { a: { person: "ada@example.com", identifier: "APP-1", state: "claimed", claim: { runner: "box" }, ask: { question: "x".repeat(900) } } } };
-  const told = overview({ board: asking, status, email: "ada@example.com", now: NOW });
+  const told = overview({ trackerDown, board: asking, status, email: "ada@example.com", now: NOW });
   assert.equal(told.cards[0].state, "waiting-for-you");
   assert.equal(told.cards[0].runAsks.length, 500);
   assert.equal(told.runners[0].running, 1);

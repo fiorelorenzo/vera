@@ -102,7 +102,7 @@ describe('the cards filed for a person', () => {
     await act(async () => {
       fireEvent.click(screen.getByTestId('filed-digest'));
     });
-    expect(posted).toEqual([['/api/tenant/code/digest', '{"on":true}']]);
+    expect(posted).toEqual([['/api/tenant/code/digest', expect.stringContaining('"on":true')]]);
     await waitFor(() =>
       expect((screen.getByTestId('filed-digest') as HTMLInputElement).checked).toBe(true),
     );

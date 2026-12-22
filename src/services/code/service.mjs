@@ -27,7 +27,7 @@ const RECHECK_MS = 30_000;
  *   `trackers` holds one adapter per installation id (`tracker.mjs`); `github`, `questions` (the gate store) and `strings` are what delivery needs.
  *   `webhookSecret` gives the signing secret of an installation's webhook.
  */
-export function createCodeService({ stateDir, installations, trackers, owner, projects = [], github, questions, strings, artifactExists, webhookSecret, agent, images, app, notify, now = Date.now, log = () => {} }) {
+export function createCodeService({ stateDir, installations, trackers, owner, projects = [], github, questions, strings, artifactExists, webhookSecret, agent, images, app, notify, zone, now = Date.now, log = () => {} }) {
   const store = createStore(join(stateDir, "board.json"));
   const tracker = (id) => trackers.get(id);
   const board = createBoard({ store, tracker, now, log });
@@ -36,8 +36,8 @@ export function createCodeService({ stateDir, installations, trackers, owner, pr
   const tools = createRunTools({ store, board, handoff: delivery.handoff, tracker, questions, strings, now });
   const intake = createLinearIntake({ store, board, tracker, secretOf: webhookSecret, installations, projects, owner, strings: strings?.intake, flush: () => outbox.flush(), now, log });
   const findings = createFindings({ store, board, projects, installations, tracker, questions, strings, filed: (card) => filed.add(card), now, log });
-  const filed = createFiled({ store, strings, notify, owner, now });
-  const plans = createPlans({ store, tracker, questions, strings, owner, now, log });
+  const filed = createFiled({ store, strings, notify, owner, zone, now });
+  const plans = createPlans({ store, tracker, questions, strings, notify, owner, now, log });
   const jobs = createJobs({ board, projects, agent, images, tracker, app, log });
   let archiveAt = 0;
   let checkAt = 0;

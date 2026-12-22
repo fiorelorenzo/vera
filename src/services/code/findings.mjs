@@ -1,6 +1,7 @@
 // The bugs and ideas a run finds beside its card (docs/servers/code.md, "What a run finds"). The run only reports them: the service decides by
 // the project's policy (`code.projects[].findings`), looks for an open card on the same thing, and files through the tracker adapter. Every
 // finding is kept in the state with what became of it and why.
+import { cardName } from "./board.mjs";
 import { createHash } from "node:crypto";
 import { EXPIRED_RESOLUTION } from "../escalation/gate-store.mjs";
 import { archiveClosed } from "./archive.mjs";
@@ -142,7 +143,7 @@ export function createFindings({ store, board, projects, installations, tracker,
     },
 
     async asking(key, finding) {
-      const question = strings.findings.question(finding.identifierOfSource, finding.kind, finding.title, `${finding.observed}\n\n${finding.needed}\n\n${finding.doneWhen}`);
+      const question = strings.findings.question(finding.sourceName ?? finding.identifierOfSource, finding.kind, finding.title, `${finding.observed}\n\n${finding.needed}\n\n${finding.doneWhen}`);
       const { gates } = await questions.list({});
       const gate = finding.gate ? gates.find((g) => g.id === finding.gate) : gates.find((g) => g.question === question && Date.parse(g.createdAt) >= finding.at);
       if (!gate && !finding.gate) {
@@ -183,7 +184,7 @@ export function createFindings({ store, board, projects, installations, tracker,
       const { id, identifier, url } = await to.createIssue(cardOf(finding, source));
       record(key, { status: "filed", identifier, url }, [{ about: "relate", kind: "relate", other: id }, comment("said", strings.findings.filed(finding.title, identifier, url))]);
       // A card the person was asked about needs no telling.
-      if (finding.auto) filed({ person: finding.person, identifier, title: finding.title, url, source: source.identifier });
+      if (finding.auto) filed({ person: finding.person, identifier, title: finding.title, url, source: finding.sourceName ?? source.identifier });
     },
   };
 
@@ -240,7 +241,7 @@ export function createFindings({ store, board, projects, installations, tracker,
       if (!all()[key]) {
         if (Object.values(all()).filter((other) => other.run === card.run && other.card === card.id).length >= PER_RUN) return { ok: false, say: `Not taken: a run reports at most ${PER_RUN} findings. Put the rest in your summary.` };
         const repo = text(input.repo, 200);
-        const of = { ...finding, key, installation: card.installation, card: card.id, identifierOfSource: card.identifier ?? card.id, person: card.person, run: card.run, project: project.id, at: now(), outside: Boolean(repo) && !project.repos.some((r) => r.repo.toLowerCase() === repo.toLowerCase()) };
+        const of = { ...finding, key, installation: card.installation, card: card.id, identifierOfSource: card.identifier ?? card.id, sourceName: cardName(card), person: card.person, run: card.run, project: project.id, at: now(), outside: Boolean(repo) && !project.repos.some((r) => r.repo.toLowerCase() === repo.toLowerCase()) };
         const [mode, why] = decide(project, of);
         store.update((state) => {
           state.findings ??= {};

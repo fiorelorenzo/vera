@@ -145,7 +145,7 @@ export function createLinearIntake({ store, board, tracker, secretOf, installati
     // A mention on a card already in hand leaves the run in the session it has.
     const held = store.state.cards[key];
     if (event.mention && held && held.state !== "done") return answer(kindIn(sessionId), strings.already);
-    const { queued } = board.enqueue({ installation: installation.id, project: project.id, delivery: event.id, sessionId, person, card: { id: cardId, identifier: event.identifier, priority: card.priority, createdAt: card.createdAt, team: event.teamId } });
+    const { queued } = board.enqueue({ installation: installation.id, project: project.id, delivery: event.id, sessionId, person, card: { id: cardId, identifier: event.identifier, title: card.title, priority: card.priority, createdAt: card.createdAt, team: event.teamId } });
     return answer(kindIn(sessionId), queued ? strings.queued : strings.already);
   }
 
