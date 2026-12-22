@@ -7,6 +7,8 @@ import type { AxiosRequestConfig } from 'axios';
 import { applySSRFSafeAgentIfDirect } from '../auth';
 
 export const SURFACE_IMAGE_MAX_BYTES: number = 5 * 1024 * 1024;
+/** A small file can decode into gigabytes: past this many pixels the header alone refuses it. */
+export const SURFACE_IMAGE_MAX_PIXELS: number = 40_000_000;
 const TIMEOUT_MS = 10_000;
 const MAX_REDIRECTS = 3;
 
@@ -34,6 +36,61 @@ export function sniffImage(data: Buffer): SurfaceImage['type'] | null {
     return 'image/webp';
   }
   return head.slice(4) === 'ftypavif' ? 'image/avif' : null;
+}
+
+/** Width times height as the header states them, or null when it states none. */
+export function imagePixels(data: Buffer, type: SurfaceImage['type']): number | null {
+  if (type === 'image/png') {
+    return data.length >= 24 && data.toString('latin1', 12, 16) === 'IHDR'
+      ? data.readUInt32BE(16) * data.readUInt32BE(20)
+      : null;
+  }
+  if (type === 'image/gif') {
+    return data.readUInt16LE(6) * data.readUInt16LE(8);
+  }
+  if (type === 'image/webp') {
+    const chunk = data.toString('latin1', 12, 16);
+    if (chunk === 'VP8 ' && data.length >= 30) {
+      return (data.readUInt16LE(26) & 0x3fff) * (data.readUInt16LE(28) & 0x3fff);
+    }
+    if (chunk === 'VP8L' && data.length >= 25) {
+      const bits = data.readUInt32LE(21);
+      return ((bits & 0x3fff) + 1) * (((bits >>> 14) & 0x3fff) + 1);
+    }
+    return chunk === 'VP8X' && data.length >= 30
+      ? (data.readUIntLE(24, 3) + 1) * (data.readUIntLE(27, 3) + 1)
+      : null;
+  }
+  if (type === 'image/avif') {
+    let largest: number | null = null;
+    for (let at = data.indexOf('ispe'); at >= 0; at = data.indexOf('ispe', at + 4)) {
+      if (at + 16 <= data.length) {
+        largest = Math.max(largest ?? 0, data.readUInt32BE(at + 8) * data.readUInt32BE(at + 12));
+      }
+    }
+    return largest;
+  }
+  /** JPEG: the first start-of-frame marker. */
+  let at = 2;
+  while (at + 9 <= data.length) {
+    if (data[at] !== 0xff) {
+      return null;
+    }
+    const marker = data[at + 1];
+    if (marker === 0xff) {
+      at += 1;
+      continue;
+    }
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd9)) {
+      at += 2;
+      continue;
+    }
+    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+      return data.readUInt16BE(at + 5) * data.readUInt16BE(at + 7);
+    }
+    at += 2 + data.readUInt16BE(at + 2);
+  }
+  return null;
 }
 
 export async function fetchSurfaceImage(
@@ -68,7 +125,10 @@ export async function fetchSurfaceImage(
     }
     const data = Buffer.from(response.data);
     const type = data.length <= SURFACE_IMAGE_MAX_BYTES ? sniffImage(data) : null;
-    return type == null ? null : { type, data };
+    const pixels = type == null ? null : imagePixels(data, type);
+    return type == null || pixels == null || pixels > SURFACE_IMAGE_MAX_PIXELS
+      ? null
+      : { type, data };
   }
   return null;
 }

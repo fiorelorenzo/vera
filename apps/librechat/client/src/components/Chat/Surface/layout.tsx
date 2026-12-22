@@ -65,7 +65,8 @@ export function Image({ component, scope }: NodeProps): ReactNode {
   const { data } = useSurface();
   return (
     <SurfaceImage
-      url={resolveText(component.url, data, scope)}
+      source={component.url}
+      scope={scope}
       alt={resolveText(component.description, data, scope)}
       className={IMAGE_CLASS[String(component.variant ?? 'mediumFeature')]}
     />

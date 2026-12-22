@@ -335,6 +335,16 @@ const BaseOptionsSchema = z.object({
    */
   fileLinkTools: z.array(z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/)).optional(),
   /**
+   * Product patch: the hosts whose pictures the head fetches by itself when a surface binds one to a result of this server
+   * (`api/server/routes/surfaces.js`): exact hosts, or `*.suffix`. A picture anywhere else, and one from a server with none, is
+   * fetched only when the person presses for it. An operator's declaration: a user's own server cannot set it.
+   */
+  imageHosts: z
+    .array(
+      z.string().regex(/^(\*\.)?([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]*[a-z0-9])?$/),
+    )
+    .optional(),
+  /**
    * Product patch: arguments of this server's tools that take a file of the calling voice's workspace
    * folder. The model writes `{ "workspace_path": "<path>" }` there; right before the call leaves, the head
    * puts in the file's bytes in the argument's `shape` (`api/server/services/mcpWorkspaceFiles.js`), and the
@@ -669,6 +679,7 @@ const omitServerManagedFields = <T extends z.ZodObject<z.ZodRawShape>>(schema: T
     fileLinks: true,
     fileLinkOrigin: true,
     fileLinkTools: true,
+    imageHosts: true,
     fileRefs: true,
     sequential: true,
     inlineFiles: true,

@@ -1,7 +1,15 @@
 import axios from 'axios';
 import { fetchSurfaceImage } from './image';
 
-const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.alloc(16)]);
+const png = (width: number, height: number): Buffer => {
+  const data = Buffer.alloc(33);
+  data.writeUInt32BE(0x89504e47, 0);
+  data.write('IHDR', 12, 'latin1');
+  data.writeUInt32BE(width, 16);
+  data.writeUInt32BE(height, 20);
+  return data;
+};
+const PNG = png(640, 480);
 const SVG = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>');
 
 const answer = (data: Buffer, status = 200, headers: Record<string, string> = {}) => ({
@@ -21,6 +29,11 @@ describe('the picture proxy', () => {
     await expect(fetchSurfaceImage('https://example.com/a')).resolves.toMatchObject({
       type: 'image/png',
     });
+  });
+
+  it('refuses a picture whose header says more pixels than a screen needs', async () => {
+    get.mockResolvedValue(answer(png(20_000, 20_000)));
+    await expect(fetchSurfaceImage('https://example.com/a')).resolves.toBeNull();
   });
 
   it('refuses what is not a picture, whatever the server calls it', async () => {

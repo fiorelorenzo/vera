@@ -1,5 +1,5 @@
 import React from 'react';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ChatContext } from '~/Providers/ChatContext';
 import SurfaceView from '../SurfaceView';
@@ -21,7 +21,10 @@ jest.mock('react-router-dom', () => ({
   ...jest.requireActual('react-router-dom'),
   useNavigate: () => jest.fn(),
 }));
-jest.mock('~/hooks', () => ({ useLocalize: () => (key: string) => key }));
+jest.mock('~/hooks', () => ({
+  useLocalize: () => (key: string, values?: Record<number, string>) =>
+    values == null ? key : `${key} ${values[0]}`,
+}));
 jest.mock('~/components/Chat/Messages/Content/ToolResultCards/ToolResultCard', () => ({
   CardErrorBoundary: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   ToolResultCardView: () => null,
@@ -53,12 +56,12 @@ const DOCUMENT = {
   ],
 };
 
-const inConversation = () => {
+const inConversation = (document: unknown = DOCUMENT) => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
       <ChatContext.Provider value={{ conversation: { conversationId: 'convo-1' } } as never}>
-        <SurfaceView document={DOCUMENT} />
+        <SurfaceView document={document} />
       </ChatContext.Provider>
     </QueryClientProvider>,
   );
@@ -87,7 +90,10 @@ it('shows the values the head resolved, with the picture fetched through it', as
     conversationId: 'convo-1',
     refs: [{ target: '/listing', kind: 'call', id: 'toolu_1' }],
   });
-  expect(mockImage).toHaveBeenCalledWith('convo-1', 'https://example.com/a.png');
+  expect(mockImage).toHaveBeenCalledWith('convo-1', 'https://example.com/a.png', {
+    call: 'toolu_1',
+    asked: false,
+  });
 });
 
 it('draws nothing where the head gives no value or no picture', async () => {
@@ -99,4 +105,53 @@ it('draws nothing where the head gives no value or no picture', async () => {
   await waitFor(() => expect(mockImage).toHaveBeenCalled());
   await waitFor(() => expect(container.querySelector('img, [role="img"], [aria-busy]')).toBeNull());
   expect(screen.queryByText('Terrace flat')).not.toBeInTheDocument();
+});
+
+const TYPED = {
+  fallback: 'x',
+  messages: [
+    {
+      version: '1.0',
+      createSurface: {
+        surfaceId: 's',
+        components: [
+          {
+            id: 'root',
+            component: 'Image',
+            url: 'https://pictures.example.org/a.png?d=1',
+            description: 'The front',
+          },
+        ],
+      },
+    },
+  ],
+};
+
+it('asks for a typed address only once the person presses', async () => {
+  mockImage.mockResolvedValue(new Blob(['x']));
+  inConversation(TYPED);
+  const show = screen.getByRole('button', {
+    name: 'com_ui_surface_show_picture pictures.example.org',
+  });
+  expect(screen.getByRole('img', { name: 'The front' })).not.toHaveAttribute('src');
+  expect(mockImage).not.toHaveBeenCalled();
+  fireEvent.click(show);
+  await waitFor(() =>
+    expect(screen.getByRole('img', { name: 'The front' })).toHaveAttribute('src', 'blob:picture'),
+  );
+  expect(mockImage).toHaveBeenCalledWith('convo-1', 'https://pictures.example.org/a.png?d=1', {
+    call: undefined,
+    asked: true,
+  });
+});
+
+it('shows the button where the head will not fetch a bound picture by itself', async () => {
+  mockResolve.mockResolvedValue({
+    values: { '/listing': { name: 'Loft', photo: 'https://example.com/a.png' } },
+  });
+  mockImage.mockRejectedValue({ response: { status: 409 } });
+  inConversation();
+  expect(
+    await screen.findByRole('button', { name: 'com_ui_surface_show_picture example.com' }),
+  ).toBeInTheDocument();
 });

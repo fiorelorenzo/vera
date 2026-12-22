@@ -1,5 +1,5 @@
 import type { SurfaceRef } from 'librechat-data-provider';
-import { conversationUrls, resolveSurfaceRefs } from './references';
+import { MAX_URL_CHARS, callAddresses, resolveSurfaceRefs } from './references';
 import type { SurfaceSources } from './references';
 
 const call = (id: string, output: unknown, extra: Record<string, unknown> = {}) => ({
@@ -97,23 +97,29 @@ describe('what a surface reference resolves to', () => {
     });
   });
 
-  it('lets the head fetch only an address a tool returned', async () => {
-    const urls = await conversationUrls(
+  it("reads a call's addresses without the sentence's punctuation, and in linear time", async () => {
+    const run = `https://example.com/${')'.repeat(80_000)}a`;
+    const started = Date.now();
+    const held = await callAddresses(
       sources({
         messages: async () => [
           {
             content: [
-              call('toolu_1', listings),
-              call('toolu_2', 'See (https://example.org/plan.jpg).'),
-              { type: 'text', text: 'https://example.net/typed-by-the-model.png' },
+              call(
+                'toolu_2',
+                `See (https://example.org/plan.jpg). ${'https://x.test/' + '.'.repeat(1900)} ${run}`,
+              ),
+              call('toolu_3', 'https://example.net/other.png'),
             ],
           },
         ],
       }),
+      'toolu_2',
     );
-    expect(urls.has('https://example.com/a.png?w=640')).toBe(true);
-    expect(urls.has('https://example.org/plan.jpg')).toBe(true);
-    expect(urls.has('https://example.com/a.png')).toBe(false);
-    expect(urls.has('https://example.net/typed-by-the-model.png')).toBe(false);
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(held?.server).toBe('double');
+    expect(held?.urls.has('https://example.org/plan.jpg')).toBe(true);
+    expect(held?.urls.has('https://example.net/other.png')).toBe(false);
+    expect([...(held?.urls ?? [])].every((url) => url.length <= MAX_URL_CHARS)).toBe(true);
   });
 });

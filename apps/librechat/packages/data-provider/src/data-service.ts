@@ -2264,9 +2264,18 @@ export function resolveSurfaceRefs(body: SurfaceResolveRequest): Promise<Surface
   return request.post(endpoints.surfaceResolve(), body);
 }
 
-export async function getSurfaceImage(conversationId: string, url: string): Promise<Blob> {
-  const response = await request.getResponse<Blob>(endpoints.surfaceImage(conversationId, url), {
-    responseType: 'blob',
-  });
+/**
+ * A surface's remote picture through the head: `call` is the tool call it is bound to, `asked` says the person pressed for it. The
+ * head answers 409 for one it only fetches on a press.
+ */
+export async function getSurfaceImage(
+  conversationId: string,
+  url: string,
+  how: { call?: string; asked?: boolean } = {},
+): Promise<Blob> {
+  const response = await request.getResponse<Blob>(
+    endpoints.surfaceImage(conversationId, url, how),
+    { responseType: 'blob' },
+  );
   return response.data;
 }

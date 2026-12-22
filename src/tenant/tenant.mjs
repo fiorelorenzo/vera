@@ -894,6 +894,12 @@ const ServerSchema = z
     // only in the result of one of them: the same address inside a document, a mail or a search hit is shown as written and never fetched, so text somebody else
     // wrote cannot make the head store a file as the person who reads it. Required beside `fileLinkOrigin`; on a server with none, unset means every tool's result.
     fileLinkTools: z.array(z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/)).default([]),
+    // The hosts whose pictures the head fetches by itself for a card that binds one to a result of this server (`docs/tenants.md`): exact hosts or
+    // `*.suffix`. Any other picture is fetched only when the person presses for it. Never the workspace's or the web search's: what they return is
+    // whatever a run or a page wrote.
+    imageHosts: z
+      .array(z.string().regex(/^(\*\.)?([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]*[a-z0-9])?$/, "is not a host (example.com) or a suffix (*.example.com)"))
+      .default([]),
     // Arguments of this server's tools that take a file of the calling voice's workspace folder (`FileRefSchema`): the model writes
     // `{ "workspace_path": "<path>" }` there and the head swaps in the bytes right before the call leaves, read as the person from that
     // voice's folder only, up to 25 MiB (`docs/servers/workspace.md`). Needs `features.workspace`. A model never holds the bytes: the
@@ -1022,6 +1028,13 @@ const ServerSchema = z
         ctx.addIssue({ code: "custom", path: ["fileRefs"], message: `server "${server.name}" declares fileRefs for "${ref.tool}" argument "${ref.argument}" twice` });
       }
       refPairs.add(pair);
+    }
+    if (server.imageHosts.length > 0 && (server.name === "workspace" || server.name === "websearch")) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["imageHosts"],
+        message: `server "${server.name}" cannot declare imageHosts: what it returns is whatever a run or a web page wrote, so no address in it is fetched without a press`,
+      });
     }
     if (server.fileLinks.length > 0 && server.transport.kind !== "streamable-http") {
       ctx.addIssue({

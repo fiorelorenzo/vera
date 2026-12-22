@@ -738,5 +738,14 @@ export const resetToolApprovalGrants = (): string => `${BASE_URL}/api/agents/too
 
 /** A surface's references and remote pictures (the card language), resolved for the signed-in person. */
 export const surfaceResolve = () => `${BASE_URL}/api/surfaces/resolve`;
-export const surfaceImage = (conversationId: string, url: string) =>
-  `${BASE_URL}/api/surfaces/image?${new URLSearchParams({ conversationId, url }).toString()}`;
+export const surfaceImage = (
+  conversationId: string,
+  url: string,
+  { call, asked }: { call?: string; asked?: boolean } = {},
+) =>
+  `${BASE_URL}/api/surfaces/image?${new URLSearchParams({
+    conversationId,
+    url,
+    ...(call != null && { call }),
+    ...(asked === true && { asked: '1' }),
+  }).toString()}`;

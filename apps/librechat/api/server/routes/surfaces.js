@@ -7,11 +7,13 @@ const express = require('express');
 const { logger } = require('@librechat/data-schemas');
 const { readRefs } = require('librechat-data-provider');
 const {
-  conversationUrls,
+  createPersonLimit,
+  createPictureRule,
   fetchSurfaceImage,
   resolveSurfaceRefs,
   GenerationJobManager,
 } = require('@librechat/api');
+const { getMCPServersRegistry } = require('~/config');
 const { requireJwtAuth } = require('~/server/middleware');
 const { canSee } = require('~/server/services/tenantAccess');
 const { readManifest } = require('~/server/services/publishedArtifacts');
@@ -20,6 +22,16 @@ const db = require('~/models');
 const router = express.Router();
 
 const ID = /^[A-Za-z0-9_-]{1,100}$/;
+const MAX_URL_CHARS = 2000;
+
+const loadsByItself = createPictureRule();
+const takePlace = createPersonLimit();
+
+/** The hosts an operator listed for a server; a server a person added themselves lists none. */
+async function imageHostsOf(server, userId) {
+  const config = await getMCPServersRegistry().getServerConfig(server, userId);
+  return config == null || config.source === 'user' ? undefined : config.imageHosts;
+}
 
 /** The person's own view of one conversation: its stored messages, the running turn, the held calls, their files and artifacts. */
 function sourcesFor(req, conversationId) {
@@ -107,15 +119,43 @@ router.post('/resolve', requireJwtAuth, async (req, res) => {
   }
 });
 
+/**
+ * A remote picture. One bound to the result of a connector that lists its host is fetched as the page asks; any other only when the
+ * person pressed for it (`asked`), so nothing a model or a page wrote is called without a person's click.
+ */
 router.get('/image', requireJwtAuth, async (req, res) => {
-  const { conversationId, url } = req.query;
+  const { conversationId, url, call, asked } = req.query;
   const notFound = () => res.status(404).json({ code: 'NOT_FOUND' });
-  if (typeof conversationId !== 'string' || !ID.test(conversationId) || typeof url !== 'string') {
+  if (
+    typeof conversationId !== 'string' ||
+    !ID.test(conversationId) ||
+    typeof url !== 'string' ||
+    url.length > MAX_URL_CHARS
+  ) {
     return notFound();
   }
+  const release = await takePlace(req.user.id);
+  if (release == null) {
+    res.set('Retry-After', '5');
+    return res.status(429).json({ code: 'TOO_MANY' });
+  }
   try {
-    const known = await conversationUrls(sourcesFor(req, conversationId));
-    const image = known.has(url) ? await fetchSurfaceImage(url) : null;
+    const allowed =
+      asked === '1' ||
+      (typeof call === 'string' &&
+        call.length <= 200 &&
+        (await loadsByItself({
+          userId: req.user.id,
+          conversationId,
+          callId: call,
+          url,
+          sources: sourcesFor(req, conversationId),
+          imageHosts: (server) => imageHostsOf(server, req.user.id),
+        })));
+    if (!allowed) {
+      return res.status(409).json({ code: 'ASK_FIRST' });
+    }
+    const image = await fetchSurfaceImage(url);
     if (image == null) {
       return notFound();
     }
@@ -130,6 +170,8 @@ router.get('/image', requireJwtAuth, async (req, res) => {
   } catch (error) {
     logger.warn(`[surfaces] could not fetch a picture: ${error.message}`);
     return notFound();
+  } finally {
+    release();
   }
 });
 

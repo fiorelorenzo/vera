@@ -3,7 +3,7 @@
  * already scoped to that person by the caller; anything it does not give back resolves to nothing, never to an error that would say
  * whether it exists.
  */
-import { ContentTypes, isSafeKey, readPointer } from 'librechat-data-provider';
+import { Constants, ContentTypes, isSafeKey, readPointer } from 'librechat-data-provider';
 import type { SurfaceRef } from 'librechat-data-provider';
 
 export interface SurfaceMessage {
@@ -39,6 +39,8 @@ function parsed(output: string): unknown {
 
 interface ToolResult {
   id: string;
+  /** The mounted tool's name, where the part carries it. */
+  name?: string;
   value: unknown;
 }
 
@@ -57,7 +59,11 @@ function resultOfPart(part: unknown): ToolResult | null {
   ) {
     return null;
   }
-  return { id: call.id, value: parsed(call.output) };
+  return {
+    id: call.id,
+    ...(typeof call.name === 'string' && { name: call.name }),
+    value: parsed(call.output),
+  };
 }
 
 /** Attachments that carry a tool's own data beside its text: structured content, and a surface the server returned. */
@@ -71,15 +77,21 @@ function attachmentData(attachment: unknown): ToolResult | null {
 
 async function contentOf(sources: SurfaceSources): Promise<{
   results: Map<string, unknown>;
-  extras: unknown[];
+  names: Map<string, string>;
+  /** What each call returned beside its text. */
+  extras: Map<string, unknown[]>;
 }> {
   const [messages, live] = await Promise.all([sources.messages(), sources.liveContent()]);
   const results = new Map<string, unknown>();
-  const extras: unknown[] = [];
+  const names = new Map<string, string>();
+  const extras = new Map<string, unknown[]>();
   const take = (part: unknown) => {
     const result = resultOfPart(part);
     if (result != null) {
       results.set(result.id, result.value);
+      if (result.name != null) {
+        names.set(result.id, result.name);
+      }
     }
   };
   for (const message of messages) {
@@ -94,7 +106,7 @@ async function contentOf(sources: SurfaceSources): Promise<{
       if (data == null) {
         continue;
       }
-      extras.push(data.value);
+      extras.set(data.id, [...(extras.get(data.id) ?? []), data.value]);
       /** The structured content stands in only where the call's text is not data itself. */
       if (typeof results.get(data.id) === 'string') {
         results.set(data.id, data.value);
@@ -102,7 +114,7 @@ async function contentOf(sources: SurfaceSources): Promise<{
     }
   }
   live.forEach(take);
-  return { results, extras };
+  return { results, names, extras };
 }
 
 function within(value: unknown): unknown {
@@ -141,6 +153,19 @@ export async function resolveSurfaceRefs(
 }
 
 const URL_PATTERN = /https:\/\/[^\s"'<>\\`|]+/g;
+/** A longer run is not an address anybody fetches. */
+export const MAX_URL_CHARS = 2_000;
+const TRAILING: Readonly<Record<string, true>> = {
+  ')': true,
+  ']': true,
+  '.': true,
+  ',': true,
+  ';': true,
+  ':': true,
+  '!': true,
+  '?': true,
+  '}': true,
+};
 
 function collect(value: unknown, into: Set<string>, depth: number): void {
   if (depth > MAX_WALK_DEPTH) {
@@ -148,8 +173,16 @@ function collect(value: unknown, into: Set<string>, depth: number): void {
   }
   if (typeof value === 'string') {
     for (const match of value.match(URL_PATTERN) ?? []) {
+      if (match.length > MAX_URL_CHARS) {
+        continue;
+      }
       into.add(match);
-      into.add(match.replace(/[)\].,;:!?}]+$/, ''));
+      /** The punctuation a sentence puts after an address: a loop from the end, linear in any text. */
+      let end = match.length;
+      while (end > 0 && TRAILING[match[end - 1]] === true) {
+        end -= 1;
+      }
+      into.add(match.slice(0, end));
     }
     return;
   }
@@ -163,15 +196,26 @@ function collect(value: unknown, into: Set<string>, depth: number): void {
   }
 }
 
-/**
- * The addresses a tool of this conversation returned. The head fetches a picture only from one of them, so a model, or a page it
- * read, cannot write an address of its own and have the head call it with whatever it put in it.
- */
-export async function conversationUrls(sources: SurfaceSources): Promise<Set<string>> {
-  const { results, extras } = await contentOf(sources);
+export interface CallAddresses {
+  /** The server of the call's tool; null for a tool of the head's own. */
+  server: string | null;
+  urls: ReadonlySet<string>;
+}
+
+/** The addresses one tool call of the conversation returned, and the server it asked; null when the person has no such call. */
+export async function callAddresses(
+  sources: SurfaceSources,
+  callId: string,
+): Promise<CallAddresses | null> {
+  const { results, names, extras } = await contentOf(sources);
+  if (!results.has(callId)) {
+    return null;
+  }
   const urls = new Set<string>();
-  for (const value of [...results.values(), ...extras]) {
+  for (const value of [results.get(callId), ...(extras.get(callId) ?? [])]) {
     collect(value, urls, 0);
   }
-  return urls;
+  const name = names.get(callId) ?? '';
+  const at = name.lastIndexOf(Constants.mcp_delimiter);
+  return { server: at < 0 ? null : name.slice(at + Constants.mcp_delimiter.length), urls };
 }

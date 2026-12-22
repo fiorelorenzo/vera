@@ -11,7 +11,7 @@ const mockStored = {
           tool_call: {
             id: 'toolu_1',
             name: 'list_mcp_double',
-            output: JSON.stringify({ price: '1,000 €' }),
+            output: JSON.stringify({ price: '1,000 €', photo: 'https://images.example.com/a.png' }),
           },
         },
       ],
@@ -35,6 +35,13 @@ jest.mock('~/server/services/publishedArtifacts', () => ({ readManifest: async (
 jest.mock('@librechat/api', () => ({
   ...jest.requireActual('@librechat/api'),
   GenerationJobManager: { getJob: async () => undefined },
+  fetchSurfaceImage: (...args) => mockFetch(...args),
+}));
+const mockFetch = jest.fn(async () => ({ type: 'image/png', data: Buffer.from('png') }));
+jest.mock('~/config', () => ({
+  getMCPServersRegistry: () => ({
+    getServerConfig: async () => ({ source: 'yaml', imageHosts: ['images.example.com'] }),
+  }),
 }));
 
 const app = express();
@@ -72,10 +79,28 @@ describe('/api/surfaces', () => {
     expect(response.status).toBe(400);
   });
 
-  it('fetches no picture from an address the conversation does not hold', async () => {
-    const response = await request(app)
+  const picture = (query) =>
+    request(app)
       .get('/api/surfaces/image')
-      .query({ conversationId: 'convo-1', url: 'https://example.com/typed.png' });
-    expect(response.status).toBe(404);
+      .query({ conversationId: 'convo-1', url: 'https://images.example.com/a.png', ...query });
+
+  it("fetches by itself only a picture bound to a listed connector's result", async () => {
+    mockFetch.mockClear();
+    expect((await picture({ call: 'toolu_1' })).status).toBe(200);
+    for (const query of [
+      {},
+      { call: 'toolu_of_someone_else' },
+      { call: 'toolu_1', url: 'https://images.example.com/typed.png?d=secret' },
+    ]) {
+      const refused = await picture(query);
+      expect(refused.status).toBe(409);
+      expect(refused.body).toEqual({ code: 'ASK_FIRST' });
+    }
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('fetches another address once the person pressed for it', async () => {
+    const response = await picture({ url: 'https://elsewhere.example.org/b.png', asked: '1' });
+    expect(response.status).toBe(200);
   });
 });

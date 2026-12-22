@@ -30,7 +30,7 @@ export interface SurfaceContextValue {
 
 export const SurfaceContext = createContext<SurfaceContextValue | null>(null);
 
-/** Under a button or a hidden component: text is plain words, with no link to focus or press. */
+/** Under a button or a hidden component: text is plain words, and nothing there can be focused or pressed. */
 export const InertContext = createContext(false);
 
 export function useSurface(): SurfaceContextValue {
