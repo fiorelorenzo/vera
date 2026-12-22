@@ -361,3 +361,41 @@ test("a decision stated in a chat is proposed with its sentence to that chat's p
   await projects.undo(ada, PROJECT, done.commit, { kind: "person", email: ada.email });
   await assert.rejects(projects.read(ada, PROJECT, "decisions.md"));
 });
+
+test("the pass reads only new messages of a chat that comes back, and gives up on one the model fails on", async (t) => {
+  const records = [record(PROJECT, "uAda", { access: "owner" })];
+  const dir = tempDir(t);
+  const store = createStore({ root: join(dir, "repos") });
+  const proposals = createProposals({ root: join(dir, "proposals") });
+  let clock = new Date("2026-01-05T11:00:00Z");
+  const chat = { conversationId: "c1", chatProjectId: PROJECT, user: "uAda", updatedAt: new Date("2026-01-05T10:00:00Z") };
+  const messages = [{ createdAt: chat.updatedAt, isCreatedByUser: true, text: "The first thing said." }];
+  const filters = [];
+  const cursor = (rows) => ({ sort: () => cursor(rows), toArray: async () => rows });
+  const mongo = { db: async () => ({ collection: (name) => ({ find: (filter) => (filters.push(filter), cursor(name === "messages" ? messages : [chat])) }) }) };
+  const asked = [];
+  let broken = false;
+  const complete = async (args) => {
+    asked.push(args.messages[0].content);
+    if (broken) throw new Error("no answer");
+    return { content: [{ type: "text", text: "[]" }] };
+  };
+  const pass = createPass({ mongo, records: { list: async () => records }, store, proposals, complete, statePath: join(dir, "pass.json"), now: () => clock });
+  await pass.tick();
+  assert.deepEqual(filters[0].$or, [{ expiredAt: null }, { expiredAt: { $gt: clock } }], "a chat retention will delete later is read");
+
+  clock = new Date("2026-01-09T11:00:00Z");
+  chat.updatedAt = new Date("2026-01-09T10:00:00Z");
+  messages.push({ createdAt: chat.updatedAt, isCreatedByUser: true, text: "Said days later." });
+  await pass.tick();
+  assert.doesNotMatch(asked[1], /The first thing said/);
+
+  broken = true;
+  chat.updatedAt = new Date("2026-01-09T10:30:00Z");
+  messages.push({ createdAt: chat.updatedAt, isCreatedByUser: true, text: "And then this." });
+  for (let n = 0; n < 8; n += 1) {
+    await pass.tick();
+    clock = new Date(clock.getTime() + 2 * 3_600_000);
+  }
+  assert.equal(asked.length, 5, "three tries, then left alone");
+});

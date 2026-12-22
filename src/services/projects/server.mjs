@@ -66,6 +66,8 @@ if (current?.models?.services?.skills?.model) {
   const gateway = modelGatewayFor(current);
   const pass = createPass({ mongo, records, store, proposals, complete: (args) => gateway.complete(args), statePath: join(stateDir, "pass.json"), log });
   setInterval(() => pass.tick().catch((error) => log({ level: "error", msg: "project pass failed", error: String(error.message) })), PASS_DEFAULTS.tickSeconds * 1000).unref();
+} else {
+  log({ level: "warn", msg: "no learner model is set (models.services.skills.model): quiet project chats are not read and no page updates are proposed" });
 }
 const tools = createTools({ projects, authorize: access.authorize });
 

@@ -29,7 +29,9 @@ export function createProposals({ root, now = () => new Date() }) {
           ? entry.kind === "entry" && entry.path === proposal.path && entry.for === proposal.for && entry.entry === proposal.entry
           : entry.kind !== "entry" && entry.path === proposal.path && entry.actor.voice === proposal.actor.voice && entry.actor.machine === proposal.actor.machine;
       const kept = list(id).filter((entry) => !same(entry));
-      if (kept.length >= MAX_PENDING) throw new ProjectError("too_large", `${MAX_PENDING} proposals are already waiting for this project: the person decides those first`);
+      // Entries from chats are counted per person, so one member's queue never costs another theirs.
+      const counted = kept.filter((entry) => (proposal.kind === "entry" ? entry.kind === "entry" && entry.for === proposal.for : entry.kind !== "entry"));
+      if (counted.length >= MAX_PENDING) throw new ProjectError("too_large", `${MAX_PENDING} proposals are already waiting for this project: the person decides those first`);
       const entry = { id: randomBytes(8).toString("hex"), at: now().toISOString(), ...proposal };
       save(id, [...kept, entry]);
       return entry;

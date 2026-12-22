@@ -5,6 +5,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { textOf } from "./projects.mjs";
+import { MAX_PENDING } from "./proposals.mjs";
 
 export const PASS_DEFAULTS = Object.freeze({ idleMinutes: 15, lookbackHours: 48, maxPerDay: 24, tickSeconds: 120 });
 
@@ -16,6 +17,9 @@ const QUOTE_CHARS = 500;
 const CHAT_CHARS = 30_000;
 const PAGE_CHARS = 3_000;
 const MODEL_TIMEOUT_MS = 120_000;
+/** A chat the model fails on is tried this many times, half an hour further apart each, then left until it has something new. */
+const MAX_TRIES = 3;
+const RETRY_MS = 30 * 60_000;
 
 const SYSTEM = `You keep the pages of a project up to date from one of its chats. Answer with a JSON array and nothing else, of at most ${MAX_ENTRIES} entries: {"page": one of ${JSON.stringify(PASS_PAGES)}, "entry": one line that says it for someone who did not read the chat, "quote": the sentence of the chat it comes from, copied exactly}.
 Propose only what the chat states as settled or true: a decision taken, a person or contact, a change of where the work stands, a term. Not questions, plans being weighed, or what the pages already say. An empty array when there is nothing.
@@ -77,18 +81,18 @@ export function createPass({ mongo, records, store, proposals, complete, statePa
     return out.join("\n\n");
   }
 
-  /** One quiet chat: the new messages since the last pass over it. */
-  async function read(db, chat, seen) {
+  /** One quiet chat: the messages inside the window that no pass has read. */
+  async function read(db, chat, seen, since) {
     const userId = String(chat.user);
     const project = (await records.list(userId)).find((candidate) => candidate.id === String(chat.chatProjectId));
     if (!project || project.access === "viewer") return null;
     const messages = await db
       .collection("messages")
-      .find({ conversationId: chat.conversationId }, { projection: { text: 1, content: 1, isCreatedByUser: 1, createdAt: 1, error: 1 } })
+      .find({ conversationId: chat.conversationId, user: userId }, { projection: { text: 1, content: 1, isCreatedByUser: 1, createdAt: 1, error: 1 } })
       .sort({ createdAt: 1 })
       .toArray();
     const said = messages
-      .filter((message) => !message.error && (!seen?.upTo || message.createdAt > new Date(seen.upTo)))
+      .filter((message) => !message.error && message.createdAt >= since && (!seen?.upTo || message.createdAt > new Date(seen.upTo)))
       .map((message) => ({ who: message.isCreatedByUser ? "Person" : "Assistant", at: message.createdAt, text: saidIn(message) }))
       .filter((message) => message.text);
     if (!said.some((message) => message.who === "Person")) return null;
@@ -130,7 +134,8 @@ export function createPass({ mongo, records, store, proposals, complete, statePa
       const chats = await db
         .collection("conversations")
         .find(
-          { chatProjectId: { $ne: null }, updatedAt: { $gte: since, $lte: new Date(now().getTime() - cfg.idleMinutes * 60_000) }, isTemporary: { $ne: true }, expiredAt: null },
+          // Where retention covers every chat, each has a date to expire on: only one already past is out.
+          { chatProjectId: { $ne: null }, updatedAt: { $gte: since, $lte: new Date(now().getTime() - cfg.idleMinutes * 60_000) }, isTemporary: { $ne: true }, $or: [{ expiredAt: null }, { expiredAt: { $gt: now() } }] },
           { projection: { conversationId: 1, chatProjectId: 1, user: 1, updatedAt: 1 } },
         )
         .sort({ updatedAt: 1 })
@@ -139,15 +144,23 @@ export function createPass({ mongo, records, store, proposals, complete, statePa
         const at = chat.updatedAt.toISOString();
         const seen = state.done[chat.conversationId];
         if (seen?.updatedAt === at) continue;
-        const work = await read(db, chat, seen);
+        const failed = seen?.failed?.at === at ? seen.failed : null;
+        if (failed && (failed.tries >= MAX_TRIES || now().getTime() < failed.retryAt)) continue;
+        const work = await read(db, chat, seen, since);
         if (work) {
+          // A person with too many entries waiting: the chat stays unread, at no cost, until some are decided.
+          const waiting = proposals.list(work.project.id).filter((proposal) => proposal.for === work.userId).length;
+          if (waiting > MAX_PENDING - MAX_ENTRIES) continue;
           if (state.count >= cfg.maxPerDay) break;
           state.count += 1;
           try {
             added += await propose(work, chat.conversationId);
           } catch (error) {
-            // The model did not answer: the chat is read again at a later tick, within the day's budget.
-            log({ level: "error", msg: "project pass failed", conversationId: chat.conversationId, error: String(error.message) });
+            const tries = (failed?.tries ?? 0) + 1;
+            log({ level: "error", msg: "project pass failed", conversationId: chat.conversationId, tries, error: String(error.message) });
+            state.done[chat.conversationId] = { updatedAt: seen?.updatedAt ?? at, upTo: seen?.upTo, failed: { at, tries, retryAt: now().getTime() + tries * RETRY_MS } };
+            // A chat that never succeeded has no `updatedAt` of its own to be skipped by.
+            if (!seen?.updatedAt) delete state.done[chat.conversationId].updatedAt;
             save();
             continue;
           }
@@ -156,7 +169,7 @@ export function createPass({ mongo, records, store, proposals, complete, statePa
         save();
       }
       // What is older than the window is never read again, so it is forgotten.
-      for (const [id, entry] of Object.entries(state.done)) if (new Date(entry.updatedAt) < since) delete state.done[id];
+      for (const [id, entry] of Object.entries(state.done)) if (new Date(entry.updatedAt ?? entry.failed.at) < since) delete state.done[id];
       save();
       return { added };
     } finally {
