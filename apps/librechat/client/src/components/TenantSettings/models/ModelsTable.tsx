@@ -452,6 +452,7 @@ export function ModelsTable({
       titles: t(SERVICE_NAME.titles),
       quickPrompts: t(SERVICE_NAME.quickPrompts),
       cards: t(SERVICE_NAME.cards),
+      writing: t(SERVICE_NAME.writing),
     },
   };
   const slots = slotsOf(config, staged, lang, slotWords, jobs);

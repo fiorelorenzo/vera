@@ -21,6 +21,7 @@ const {
   getTransactionsConfig,
   ledgerTags,
   accountPrefixes,
+  countTokens,
 } = require('@librechat/api');
 const { resolveRef } = require('~/server/services/tenantModel');
 const { getAppConfig } = require('~/server/services/Config/app');
@@ -75,12 +76,15 @@ function usageOf(response) {
 
 /**
  * One completion for `user`.
- * @param {{ system: string, user: string, model: string, context?: string, signal?: AbortSignal }} request `model` is a reference,
+ * @param {{ system: string, user: string, model: string, context?: string, signal?: AbortSignal, maxOutputTokens?: number,
+ *   ledger?: { conversationId?: string, messageId?: string, agentId?: string, projectId?: string } }} request `model` is a reference,
  * `<provider id>/<model id>`; `context` names the ledger row (`quick-prompts` by default) and the service in a refusal; `signal`
- * stops the call early (the approval card composer's budget), on top of the 60 second ceiling
+ * stops the call early (the approval card composer's budget), on top of the 60 second ceiling; `maxOutputTokens` raises the
+ * ceiling of a long answer; `ledger` files the row under a turn
  * @param {{ _id?: unknown, id?: string, email?: string, role?: string }} person
  * @param {Function} [routes] the accounts a person may spend (the Settings service's route), injectable for a spec
- * @returns {Promise<{ text: string, usage: { promptTokens: number, completionTokens: number } }>}
+ * @returns {Promise<{ text: string, usage: { promptTokens: number, completionTokens: number }, model: string, endpoint: string,
+ *   provider: string }>}
  */
 async function completeForPerson(request, person, routes = accountPrefixes) {
   const context = request.context ?? 'quick-prompts';
@@ -135,43 +139,77 @@ async function completeForPerson(request, person, routes = accountPrefixes) {
   if (options.configOptions) {
     clientOptions.configuration = options.configOptions;
   }
+  const ceiling = request.maxOutputTokens ?? MAX_OUTPUT_TOKENS;
   // The ceiling goes where the provider reads it, as the activity labels do: GPT-5 and later refuse `max_tokens`.
   if (/\bgpt-[5-9](?:\.\d+)?\b/i.test(target.modelId)) {
     clientOptions.modelKwargs = {
       ...(clientOptions.modelKwargs ?? {}),
       [clientOptions.useResponsesApi === true ? 'max_output_tokens' : 'max_completion_tokens']:
-        MAX_OUTPUT_TOKENS,
+        ceiling,
     };
   } else if (provider === 'google' || provider === 'vertexai') {
-    clientOptions.maxOutputTokens = MAX_OUTPUT_TOKENS;
+    clientOptions.maxOutputTokens = ceiling;
   } else if (!/\bo[1-9](?:[-.]|\b)/i.test(target.modelId)) {
-    clientOptions.maxTokens = MAX_OUTPUT_TOKENS;
+    clientOptions.maxTokens = ceiling;
   }
   const model = initializeModel({
     provider,
     clientOptions: { ...clientOptions, streaming: false },
   });
-  const response = await model.invoke(
-    [
-      { role: 'system', content: request.system },
-      { role: 'user', content: request.user },
-    ],
-    {
-      signal:
-        request.signal == null
-          ? AbortSignal.timeout(TIMEOUT_MS)
-          : AbortSignal.any([request.signal, AbortSignal.timeout(TIMEOUT_MS)]),
-    },
-  );
+  const signal =
+    request.signal == null
+      ? AbortSignal.timeout(TIMEOUT_MS)
+      : AbortSignal.any([request.signal, AbortSignal.timeout(TIMEOUT_MS)]);
+  let response;
+  try {
+    response = await model.invoke(
+      [
+        { role: 'system', content: request.system },
+        { role: 'user', content: request.user },
+      ],
+      { signal },
+    );
+  } catch (error) {
+    if (signal.aborted && request.ledger != null) {
+      await spendCutOff(request, person, target, appConfig, context);
+    }
+    throw error;
+  }
   const usage = usageOf(response);
-  await spend(person, target, usage, appConfig, context).catch((error) => {
+  await spend(person, target, usage, appConfig, context, request.ledger).catch((error) => {
     logger.warn(`[${context}] the call could not be metered: ${error?.message ?? error}`);
   });
-  return { text: textOf(response?.content), usage };
+  return {
+    text: textOf(response?.content),
+    usage,
+    model: target.modelId,
+    endpoint: target.endpoint,
+    provider,
+  };
 }
 
-/** One ledger row pair for the call, tagged with the provider that served it; no conversation, so it groups under the person. */
-async function spend(person, target, usage, appConfig, context) {
+/**
+ * A call of a turn that was cut off reports no usage, and the provider still read what it was sent: the ledger gets the prompt,
+ * counted here.
+ */
+async function spendCutOff(request, person, target, appConfig, context) {
+  try {
+    const promptTokens = await countTokens(`${request.system}\n${request.user}`);
+    await spend(
+      person,
+      target,
+      { promptTokens, completionTokens: 0 },
+      appConfig,
+      context,
+      request.ledger,
+    );
+  } catch (error) {
+    logger.warn(`[${context}] the cut off call could not be metered: ${error?.message ?? error}`);
+  }
+}
+
+/** One ledger row pair for the call, tagged with the provider that served it; with no `ledger` it groups under the person. */
+async function spend(person, target, usage, appConfig, context, ledger = {}) {
   if (!usage.promptTokens && !usage.completionTokens) {
     return;
   }
@@ -180,9 +218,14 @@ async function spend(person, target, usage, appConfig, context) {
       user: String(person._id ?? person.id),
       model: target.modelId,
       context,
+      conversationId: ledger.conversationId,
+      messageId: ledger.messageId,
       balance: getBalanceConfig(appConfig),
       transactions: getTransactionsConfig(appConfig),
-      ...ledgerTags({ endpoint: target.endpoint }, target.modelId),
+      ...ledgerTags(
+        { endpoint: target.endpoint, agentId: ledger.agentId, projectId: ledger.projectId },
+        target.modelId,
+      ),
     },
     { promptTokens: usage.promptTokens, completionTokens: usage.completionTokens },
   );

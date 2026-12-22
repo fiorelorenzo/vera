@@ -75,6 +75,8 @@ import type { CodeExecutionContext } from '~/agents/execution';
 import type { SubagentCodeHostArgSpecs } from '~/code/targets';
 import type { MCPToolAlias } from '~/tools/classification';
 import type { ReviewedToolApprovals } from './hitl/modes';
+import type { TextWriter } from './writer';
+import { collectReachableAgents } from './traversal';
 import type { SubagentUsageEvent } from '~/agents/usage';
 import type { ProvisionState } from '~/agents/resources';
 import type { RunFileSession } from './files/session';
@@ -2451,6 +2453,7 @@ export async function createRun({
   scheduledMCPExecution,
   recordScheduledMCPDenial,
   onToolCallSettled,
+  textWriter,
   toolApprovalAllows,
   toolInputValidationErrors,
   sessionStartSource,
@@ -2632,6 +2635,8 @@ export async function createRun({
     toolName: string;
     failed: boolean;
   }) => void | Promise<void>;
+  /** TENANT-ONLY: writes the texts that leave in the person's name (docs/head/approvals.md, "Text in your name"). */
+  textWriter?: TextWriter;
   /** Plugin-hook SessionStart lifecycle source: 'startup' (default) or 'resume' on HITL-rebuild paths. */
   sessionStartSource?: string;
   /** Request-scoped tool input failures consumed by the completion handler. */
@@ -3306,7 +3311,13 @@ export async function createRun({
     ],
     nativeEditFileAgentIds,
     agents,
+    textWriter,
   );
+  if (textWriter != null) {
+    for (const agent of collectReachableAgents<SubagentTreeNode>(agents as SubagentTreeNode[])) {
+      textWriter.addAgent(agent);
+    }
+  }
   approvalWiring?.hooks.register('PostToolUse', { hooks: [agentApprovalSession.rememberHook] });
   approvalWiring?.hooks.register('PostToolBatch', {
     hooks: [agentApprovalSession.settleBatchHook],
@@ -3341,6 +3352,7 @@ export async function createRun({
       )
     : undefined;
   registerResolvedMCPToolAliases = (resolvedAgent) => {
+    textWriter?.addAgent(resolvedAgent);
     approvalWiring?.addResolvedAgent(resolvedAgent);
     agentApprovalSession.addAgent(resolvedAgent);
     scheduledPolicy?.registerAgent(resolvedAgent);

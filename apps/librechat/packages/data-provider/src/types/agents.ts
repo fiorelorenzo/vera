@@ -732,6 +732,8 @@ export namespace Agents {
     subagentDefinitions?: Record<string, string>;
     /** Server-only: what was timed of the answer before the pause. */
     timing?: TurnTiming;
+    /** Server-only: the texts written for calls of this run, by tool call id (TENANT-ONLY, docs/head/approvals.md, "Text in your name"). */
+    writtenTexts?: Record<string, { model: string | null; fields: Record<string, string> }>;
   }
 
   /** TENANT-ONLY: one model call of an answer, in epoch milliseconds. */

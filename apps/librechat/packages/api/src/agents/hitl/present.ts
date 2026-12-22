@@ -16,6 +16,7 @@ import {
   readAction,
   readSurface,
   resolveOpenTarget,
+  resolveValue,
   splitKey,
   surfaceInputs,
   visibleText,
@@ -325,6 +326,26 @@ function formOf(answer: string | undefined): Record<string, unknown> {
   }
 }
 
+/**
+ * TENANT-ONLY: the message drafts of a surface as the person left them. A writing model may have written their text after the voice
+ * drew them (docs/head/approvals.md, "Text in your name"), so the answer carries the words that exist and that a send has to use.
+ */
+function draftsOf(
+  surface: SurfaceState,
+  data: unknown,
+  typed: Readonly<Record<string, unknown>>,
+): Array<Record<string, unknown>> {
+  return [...surface.components.values()]
+    .filter((component) => component.component === 'vera.MessageDraft')
+    .map((component) => ({
+      to: resolveValue(component.to, data),
+      subject: resolveValue(component.subject, data),
+      body: typed[component.id] ?? resolveValue(component.body, data),
+    }));
+}
+
+const SEND_DRAFTS = ' A send of a draft uses exactly the words in "drafts".';
+
 /** What the model reads once the person pressed a button: built from its own surface, with from the click only which and what was typed. */
 export function presentOutcome(
   checked: CheckedSurface,
@@ -360,9 +381,11 @@ export function presentOutcome(
     ...(action.name !== 'call_tool' &&
       Object.keys(action.context).length > 0 && { context: action.context }),
   };
+  const drafts = draftsOf(checked.surface, applied.data, applied.values);
   const outcome = {
     surface: title,
     pressed,
+    ...(drafts.length > 0 && { drafts }),
     ...(Object.keys(applied.values).length > 0 && { values: applied.values }),
     ...(Object.keys(asked).length > 0 && { answers: asked }),
   };
@@ -373,7 +396,8 @@ export function presentOutcome(
       call: { tool: name, arguments: args },
       next:
         `The person pressed a button that asks you to call "${String(name)}" with exactly these arguments. Make that call now ` +
-        'like any other call: if the tool asks for approval the person is asked again, and this press is not that approval.',
+        'like any other call: if the tool asks for approval the person is asked again, and this press is not that approval.' +
+        (drafts.length > 0 ? SEND_DRAFTS : ''),
     });
   }
   return JSON.stringify({
@@ -381,7 +405,7 @@ export function presentOutcome(
     next:
       action.name === 'dismiss'
         ? 'The person closed the surface. Do nothing further for it.'
-        : 'This is the person’s answer. Treat it as their reply.',
+        : `This is the person’s answer. Treat it as their reply.${drafts.length > 0 ? SEND_DRAFTS : ''}`,
   });
 }
 
@@ -419,12 +443,14 @@ export function createPresentTool(
       }
       if (!checked.wait) {
         const context = config?.configurable?.executionContext as { depth?: number } | undefined;
+        const drafts = draftsOf(checked.surface, checked.surface.data, {});
         return JSON.stringify({
           surface: input.title,
           shown: true,
+          ...(drafts.length > 0 && { drafts }),
           next: context?.depth
             ? 'The surface is in your own panel, not in the person’s thread. If they must see it, say what it holds in your result.'
-            : 'The surface is in the chat. Carry on.',
+            : `The surface is in the chat. Carry on.${drafts.length > 0 ? SEND_DRAFTS : ''}`,
         });
       }
       if (isBackgroundTask(config)) {
