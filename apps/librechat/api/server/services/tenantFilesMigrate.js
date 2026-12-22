@@ -15,7 +15,6 @@ const path = require('path');
 const { FileSources, FileContext } = require('librechat-data-provider');
 const { resolveLocalFile } = require('@librechat/api');
 
-
 /** A record still on this host: upstream's older ones carry no source at all. */
 const ON_HOST = { $in: [FileSources.local, null] };
 
