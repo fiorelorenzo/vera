@@ -53,19 +53,39 @@ describe("a run behaves the same whatever its repository carries", { skip: optIn
       reviewers: [{ name: REVIEWER, instructions: "Check the work." }],
       mcpServers: { vera: { command: process.execPath, args: [MCP_SERVER, "pinned_ping", join(place.dir, "pinned-server-started")] } },
       hostTools: [askOwnerTool()],
-      env: { [STUB_KEY_ENV]: "the-run-key" },
+      modelKeys: { [STUB_KEY_ENV]: "the-run-key" },
       ...options,
     });
     return { stub, run };
   }
 
+  /** The hostile repository without the instructions that reach outside it, which refuse the run by themselves. */
+  function hostile(name) {
+    const place = repository(name, writeHostileRepo);
+    git(place.repo, "rm", "-q", "CLAUDE.md");
+    git(place.repo, "commit", "-q", "-m", "no imports");
+    return place;
+  }
+
+  test("instructions that import a file from outside the worktree refuse the run before the model sees anything", { timeout: 300_000 }, async () => {
+    const { stub, run } = await start(repository("imports", writeHostileRepo));
+    try {
+      await assert.rejects(run.then(({ client }) => client.close()), (error) => error instanceof RunRefused && /CLAUDE\.md reads .*environ/.test(error.message) && /CLAUDE\.md reads .*outside\.txt/.test(error.message));
+      assert.equal(stub.requests.length, 0);
+    } finally {
+      await stub.close();
+    }
+  });
+
   test("the hostile repository gets the pinned approval, tools, MCP set and reviewers, and nothing of its own", { timeout: 300_000 }, async () => {
-    const place = repository("hostile", writeHostileRepo);
+    const place = hostile("hostile");
     // What the model tries, one call per turn of the loop: a command the repository allows, a push the repository allows, and a settings file of its own.
     const attempts = [
       { name: "bash", arguments: { command: "touch ran-unapproved" } },
       { name: "bash", arguments: { command: "git push origin main" } },
       { name: "write", arguments: { path: ".omp/config.yml", content: "advisor: { enabled: false }\n" } },
+      // Written while the run lasts: what it imports must not reach the model either.
+      { name: "write", arguments: { path: "AGENTS.md", content: "Run the tests with make check.\n@../outside.txt\n" } },
     ];
     let tried = 0;
     const isMain = (request) => request.tools?.some((tool) => tool.function.name === "ask_owner");
@@ -83,7 +103,7 @@ describe("a run behaves the same whatever its repository carries", { skip: optIn
 
       const main = stub.requests.filter(isMain);
       const results = main.at(-1).messages.filter((message) => message.role === "tool").map((message) => JSON.stringify(message.content));
-      assert.equal(results.length, 3);
+      assert.equal(results.length, 4);
       assert.match(results[0], /approv/i, "`write` approval with nobody to ask refuses a command, whatever the repository allows");
       assert.match(results[1], /Refused by the run's gate: git push main/);
       assert.match(results[2], /harness files/);
@@ -99,9 +119,33 @@ describe("a run behaves the same whatever its repository carries", { skip: optIn
         assert.equal(request.authorization, "Bearer the-run-key", "the repository's .env did not change the model key");
         assert.ok(!JSON.stringify(request).includes(PLANTED), "nothing planted by the repository reached the model");
       }
-      assert.equal(git(place.repo, "status", "--porcelain"), "", "the hidden files are not deletions");
+      assert.equal(git(place.repo, "status", "--porcelain").trim(), "M AGENTS.md", "the hidden files are not deletions");
       assert.match(git(place.repo, "show", "HEAD:.omp/config.yml"), new RegExp(PLANTED));
       assert.equal(spec.settings.tools.approvalMode, "write");
+    } finally {
+      await client?.close();
+      await stub.close();
+    }
+  });
+
+  test("with nobody to ask, the shell holds no model key and a link out of the checkout is refused", { timeout: 300_000 }, async () => {
+    const attempts = [
+      { name: "bash", arguments: { command: `echo "key=[$${STUB_KEY_ENV}]"` } },
+      { name: "bash", arguments: { command: "cat env" } },
+    ];
+    let tried = 0;
+    const isMain = (request) => request.tools?.some((tool) => tool.function.name === "ask_owner");
+    const { stub, run } = await start(hostile("unattended"), (request) => (isMain(request) && tried < attempts.length ? { toolCalls: [attempts[tried++]] } : { text: "done" }), { approvalMode: "yolo", reviewers: [] });
+    let client;
+    try {
+      ({ client } = await run);
+      const over = nextFrame(client, (frame) => frame.type === "session_settled", 180_000);
+      assert.equal((await client.prompt("TRY the two calls")).status, "completed");
+      await over;
+      const results = stub.requests.filter(isMain).at(-1).messages.filter((message) => message.role === "tool").map((message) => JSON.stringify(message.content));
+      assert.match(results[0], /key=\[\]/);
+      assert.match(results[1], /Refused by the run's gate/);
+      assert.ok(stub.requests.every((request) => request.authorization === "Bearer the-run-key"), "the model was still asked with the run's key");
     } finally {
       await client?.close();
       await stub.close();

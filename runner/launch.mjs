@@ -58,7 +58,7 @@ export function launchSpec({ binary, runDir, worktree, model, modelsYml, maxCost
   const sessionDir = join(runDir, "sessions");
   const cwd = join(runDir, "launch");
   for (const dir of [agentDir, sessionDir, cwd]) mkdirSync(dir, { recursive: true });
-  if (modelsYml) writeFileSync(join(agentDir, "models.yml"), modelsYml);
+  if (modelsYml) writeFileSync(join(agentDir, "models.yml"), modelsYml, { mode: 0o600 });
   const overlay = join(runDir, "overlay.yml");
   const effective = merge(QUIET_SETTINGS, settings);
   writeFileSync(overlay, `${JSON.stringify(effective, null, 2)}\n`);

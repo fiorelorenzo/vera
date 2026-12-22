@@ -1,6 +1,7 @@
 // The gate: an omp extension (`-e`) that judges every tool call before omp schedules it, approves it or runs it, sub-agents' included, and decides by itself: under `--no-ui`
 // there is nobody to ask. It refuses what no run may do whatever its approval says:
-//   - a `git push` of anything but the card's own branch, from the run's own worktree, to a remote named by name;
+//   - a `git push` that does not name the card's own branch as what it updates, from the run's own worktree, to a remote named by name, and a change of where a remote
+//     name leads;
 //   - merging: `gh pr merge` and the GitHub calls that merge or move a branch (the installation merges, after its own checks);
 //   - reading or writing where a credential lives, or the run's own directory (its model file and sessions);
 //   - creating the harness files the run keeps out of its checkout (`.omp/`, `WATCHDOG` files), which omp would read while it runs;
@@ -12,8 +13,8 @@
 //
 // The policy is `VERA_GATE_POLICY` (JSON: `worktree`, `branch`, `home`, `protected`). Without it the extension does not load, and the runner, which looks for the command
 // it registers, does not start the run.
-import { execFileSync } from "node:child_process";
-import { isAbsolute, join, normalize, resolve, sep } from "node:path";
+import { existsSync, lstatSync, readlinkSync, realpathSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, normalize, resolve, sep } from "node:path";
 
 export const GATE_ENV = "VERA_GATE_POLICY";
 /** The slash command the gate registers: how the runner knows omp loaded it. */
@@ -37,13 +38,36 @@ function resolvePath(raw, cwd, home) {
   return isAbsolute(path) ? normalize(path) : resolve(cwd, path);
 }
 
+/** `path` with every link of it followed, as far as it leads anywhere: a link to a file that is not there yet leads where the file would be made. */
+function realPath(path, depth = 0) {
+  try {
+    return realpathSync(path);
+  } catch {
+    // some part of it is not there
+  }
+  try {
+    if (depth < 16) return realPath(resolve(dirname(path), readlinkSync(path)), depth + 1);
+  } catch {
+    // not a link
+  }
+  const parent = dirname(path);
+  return parent === path ? path : join(realPath(parent, depth), basename(path));
+}
+
 function pathRefusal(raw, cwd, policy) {
-  const path = resolvePath(raw, cwd, policy.home);
-  if (within(path, policy.worktree)) return null;
-  const places = [...CREDENTIALS_UNDER_HOME.map((place) => join(policy.home, place)), ...(policy.protected ?? []), "/run/secrets"];
-  if (places.some((place) => within(path, normalize(place))) || /^\/proc\/[^/]+\/environ$/.test(path)) return `${path} holds credentials or the run's own settings: a run does not touch it`;
+  const named = resolvePath(raw, cwd, policy.home);
+  const places = [...CREDENTIALS_UNDER_HOME.map((place) => join(policy.home, place)), ...(policy.protected ?? []), "/run/secrets"].flatMap((place) => [normalize(place), realPath(place)]);
+  const worktree = realPath(policy.worktree);
+  // Both the name and where it leads: a link committed in the worktree reads what it points at.
+  for (const path of [named, realPath(named)]) {
+    if (within(path, policy.worktree) || within(path, worktree)) continue;
+    if (places.some((place) => within(path, place)) || /^\/proc\/[^/]+\/environ$/.test(path)) return `${raw} is ${path}, which holds credentials or the run's own settings: a run does not touch it`;
+  }
   return null;
 }
+
+/** Whether there is anything, a broken link included, at `path`. */
+const isThere = (path) => existsSync(path) || lstatSync(path, { throwIfNoEntry: false }) !== undefined;
 
 /** The simple commands of a shell line (split on `;`, `&`, `|` and newlines), each as words, with what `$(...)` and backticks hold as further lines. Nothing is expanded. */
 export function splitShell(line) {
@@ -122,17 +146,12 @@ function unwrap(words) {
 
 const GIT_OPTIONS_WITH_VALUE = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace"]);
 
-function currentBranch(worktree) {
-  try {
-    return execFileSync("git", ["-C", worktree, "symbolic-ref", "--short", "HEAD"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-  } catch {
-    return null;
-  }
-}
-
-/** Why a `git push` with these arguments publishes something that is not the card's own branch, or null. */
+/**
+ * Why a `git push` with these arguments may publish something else than the card's own branch, or null. The branch must be named: what an implicit push or `HEAD` updates
+ * depends on the branch checked out when it runs, which the same line can change before it does.
+ */
 function pushRefusal(args, policy) {
-  const only = `a run publishes its own branch${policy.branch ? ` (${policy.branch})` : ""} and nothing else`;
+  const only = `a run publishes its own branch and nothing else${policy.branch ? `: git push origin ${policy.branch}` : ""}`;
   const positional = [];
   for (const arg of args) {
     if (arg === "-u" || arg === "--set-upstream" || arg === "-q" || arg === "--quiet" || arg === "-v" || arg === "--verbose" || arg === "--progress" || arg === "--no-verify" || arg === "--force-with-lease" || arg.startsWith("--force-with-lease=")) continue;
@@ -140,12 +159,12 @@ function pushRefusal(args, policy) {
     positional.push(arg);
   }
   const [remote, ...refs] = positional;
-  if (remote !== undefined && !/^[\w-]+$/.test(remote)) return `git push to ${remote.slice(0, 80)}, a repository named by address: ${only}`;
   if (!policy.branch) return "git push of a run whose branch is not known";
-  for (const ref of refs.length ? refs : ["HEAD"]) {
+  if (remote !== undefined && !/^[\w-]+$/.test(remote)) return `git push to ${remote.slice(0, 80)}, a repository named by address: ${only}`;
+  if (!refs.length) return `git push that names no branch: ${only}`;
+  for (const ref of refs) {
     const [source, target = source] = ref.split(":");
-    const name = (source === "" ? "" : target === "HEAD" ? (currentBranch(policy.worktree) ?? "") : target).replace(/^refs\/heads\//, "");
-    if (name !== policy.branch) return `git push ${ref}: ${only}`;
+    if (source === "" || target.replace(/^refs\/heads\//, "") !== policy.branch) return `git push ${ref}: ${only}`;
   }
   return null;
 }
@@ -170,7 +189,8 @@ function commandRefusal(line, cwd, policy, depth = 0) {
     if (name === "cd" || name === "pushd") dir = resolvePath(args.find((arg) => !arg.startsWith("-")) ?? policy.home, dir, policy.home);
     for (const word of [head, ...args]) {
       const value = word.startsWith("-") && word.includes("=") ? word.slice(word.indexOf("=") + 1) : word;
-      if (/^(~|\/|\.\.?\/|\$\{?HOME)/.test(value)) {
+      // A word that reads as a path, or that names something in the directory the command runs in (a link there leads anywhere).
+      if (/^(~|\/|\.\.?\/|\$\{?HOME)/.test(value) || (value && !value.startsWith("-") && isThere(resolvePath(value, dir, policy.home)))) {
         const refused = pathRefusal(value, dir, policy);
         if (refused) return refused;
       }
@@ -189,6 +209,8 @@ function commandRefusal(line, cwd, policy, depth = 0) {
         if ((rest[0] === "-c" || rest[0].startsWith("--config-env")) && args.includes("push")) return "git push with its configuration changed on the command line";
         rest = rest.slice(GIT_OPTIONS_WITH_VALUE.has(rest[0]) ? 2 : 1);
       }
+      const moves = (rest[0] === "remote" && /^(add|set-url|rename|remove|rm|set-head|set-branches)$/.test(rest[1] ?? "")) || (rest[0] === "config" && rest.slice(1).some((arg) => /^(remote|url|push)\./i.test(arg)));
+      if (moves) return "git changing where a remote leads or what a push sends: a run publishes its own branch to the repository it was started in";
       if (rest[0] === "push") {
         if (piped) return "git push with its arguments taken from a pipe: a run publishes its own branch, named on the command line";
         if (!within(where, policy.worktree)) return `git push from ${where}, outside the run's worktree`;

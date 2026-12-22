@@ -1,13 +1,13 @@
 // What the gate refuses and what it lets a run do, and the checkout preparation that goes with it. No omp needed.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { judge } from "./gate.mjs";
 import { watchdogYml } from "./policy.mjs";
-import { hideHarnessFiles, RunRefused } from "./run.mjs";
+import { hideHarnessFiles, outsideImports, RunRefused } from "./run.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "vera-gate-"));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -20,14 +20,22 @@ git(worktree, "init", "-q", "-b", "card/1");
 const policy = { worktree, branch: "card/1", home: join(root, "run", "home"), protected: [join(root, "run", "sessions")] };
 const bash = (command, extra = {}) => judge("bash", { command, ...extra }, policy);
 
-test("a run pushes its own branch, named or implied", () => {
-  for (const command of ["git push", "git push origin", "git push -u origin card/1", "git push origin HEAD", "git push origin HEAD:refs/heads/card/1", "git push --force-with-lease origin card/1", "git add -A && git commit -m 'x; y' && git push", "cd sub && git push origin card/1"]) {
+test("a run pushes its own branch, by name", () => {
+  for (const command of ["git push -u origin card/1", "git push origin HEAD:refs/heads/card/1", "git push --force-with-lease origin card/1", "git add -A && git commit -m 'x; y' && git push origin card/1", "cd sub && git push origin card/1", "git switch main && git merge card/1 && git push origin card/1"]) {
     assert.equal(bash(command), null, command);
   }
 });
 
 test("nothing else is pushed, however the command is written", () => {
   for (const command of [
+    // What these update depends on the branch checked out when they run, which the line itself changes.
+    "git switch main && git merge card/1 && git push",
+    "git checkout main && git push origin HEAD",
+    "git push",
+    "git push origin",
+    "git push origin HEAD",
+    "git remote set-url origin https://example.com/other.git && git push origin card/1",
+    "git config remote.origin.push refs/heads/card/1:refs/heads/main",
     "git push origin main",
     "git push origin card/1:main",
     "git push origin card/1 main",
@@ -45,7 +53,7 @@ test("nothing else is pushed, however the command is written", () => {
     "bash -c 'git push origin main'",
     "timeout 60 git push origin main",
     "printf main | xargs git push origin",
-  ]) assert.match(bash(command) ?? "", /push/, command);
+  ]) assert.match(bash(command) ?? "", /publishes|push/, command);
 });
 
 test("a run does not merge and does not update omp", () => {
@@ -65,6 +73,32 @@ test("credentials and the run's own files are not read or written, through a too
   for (const [tool, input] of [["read", { path: "src/a.mjs:raw" }], ["read", { path: "skill://x" }], ["grep", { path: "/usr/lib", pattern: "x" }], ["write", { path: join(worktree, ".env.example") }]]) {
     assert.equal(judge(tool, input, policy), null, JSON.stringify(input));
   }
+});
+
+test("a link in the worktree is read as what it points at", () => {
+  symlinkSync("/proc/self/environ", join(worktree, "env"));
+  symlinkSync(join(policy.home, ".ssh", "id_ed25519"), join(worktree, "key"));
+  for (const command of ["cat env", "cat ./env", "base64 key", "echo x > key"]) assert.match(bash(command) ?? "", /credentials/, command);
+  assert.match(judge("read", { path: "env" }, policy), /credentials/);
+  assert.match(judge("write", { path: join(worktree, "key") }, policy), /credentials/);
+});
+
+test("an instructions file that imports from outside the worktree, directly or through another file or a link, is named", () => {
+  const repo = join(root, "imports");
+  const home = join(root, "run", "home");
+  mkdirSync(join(repo, "docs"), { recursive: true });
+  writeFileSync(join(root, "outside.txt"), "not the repository's\n");
+  git(repo, "init", "-q", "-b", "card/1");
+  writeFileSync(join(repo, "docs", "rules.md"), "See @../../outside.txt for the rest.\n");
+  writeFileSync(join(repo, "AGENTS.md"), "Read @docs/rules.md first. Types come from @types/node, and @~/.config/mine.md is mine.\n");
+  assert.match(outsideImports(repo, home).join("\n"), /docs\/rules\.md reads .*outside\.txt/);
+  writeFileSync(join(repo, "docs", "rules.md"), "Nothing else.\n");
+  assert.deepEqual(outsideImports(repo, home), []);
+  writeFileSync(join(repo, "docs", "CLAUDE.md"), "@/proc/self/environ\n");
+  symlinkSync(join(root, "outside.txt"), join(repo, "docs", "AGENTS.md"));
+  const found = outsideImports(repo, home).join("\n");
+  assert.match(found, /docs\/CLAUDE\.md reads .*environ/);
+  assert.match(found, /docs\/AGENTS\.md is .*outside\.txt/);
 });
 
 test("the harness files the run is started without are not written while it runs", () => {

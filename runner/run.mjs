@@ -2,9 +2,9 @@
 // asked, or the run is refused: omp replaces a value it does not accept with its default without a word (an unknown approval mode reads back as `yolo`), and a repository
 // is configuration omp reads by itself.
 import { execFile, execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual, promisify } from "node:util";
 import { GATE_COMMAND, GATE_ENV } from "./gate.mjs";
@@ -34,6 +34,45 @@ export function hideHarnessFiles(worktree) {
   execFileSync("git", ["-C", worktree, "sparse-checkout", "set", "--no-cone", "/*", ...HIDDEN.map((path) => `!${path}`)], { stdio: ["ignore", "ignore", "pipe"] });
   const left = HIDDEN.map((path) => path.replace(/\/$/, "")).filter((path) => existsSync(join(worktree, path)));
   if (left.length) throw new RunRefused(left.map((path) => `${path} is in the worktree and git does not track it`));
+}
+
+/** omp's `@path` import, as its `at-imports.ts` reads one, and the punctuation it drops from the end of it. */
+const IMPORT = /(?:^|[ \t])@([./~A-Za-z0-9_-](?:\\ |[^\s])*)/gm;
+const IMPORT_TAIL = /[.,;:!?)\]}"']+$/;
+/** omp follows imports this deep. */
+const IMPORT_DEPTH = 5;
+
+/**
+ * What the repository's instruction files would put into the prompt from outside the worktree: omp reads `AGENTS.md` and `CLAUDE.md`, and expands every `@path` in them
+ * into the file's content with no tool call, links followed. One sentence for each such file; none when everything they bring is the repository's own.
+ */
+export function outsideImports(worktree, home) {
+  const root = realpathSync(worktree);
+  const found = [];
+  const depths = new Map();
+  const visit = (path, from, depth) => {
+    let real;
+    try {
+      real = realpathSync(path);
+    } catch {
+      return; // nothing there: omp leaves the text as it is
+    }
+    if (real !== root && !real.startsWith(`${root}${sep}`)) {
+      found.push(`${from} ${real}, outside the worktree`);
+      return;
+    }
+    if (depth > IMPORT_DEPTH || (depths.get(real) ?? Infinity) <= depth || !statSync(real).isFile()) return;
+    depths.set(real, depth);
+    for (const [, written] of readFileSync(real, "utf8").matchAll(IMPORT)) {
+      const target = written.replace(IMPORT_TAIL, "").replaceAll("\\ ", " ");
+      const to = target === "~" || target.startsWith("~/") ? join(home, target.slice(2)) : resolve(dirname(path), target);
+      visit(to, `${relative(worktree, path)} reads`, depth + 1);
+    }
+  };
+  const listed = execFileSync("git", ["-C", worktree, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ":(glob)**/AGENTS.md", ":(glob)**/CLAUDE.md"], { encoding: "utf8" });
+  // The two at the root are read even when git ignores them.
+  for (const file of new Set([...listed.split("\0").filter(Boolean), "AGENTS.md", "CLAUDE.md"])) visit(join(worktree, file), `${file} is`, 0);
+  return found;
 }
 
 /** Every setting omp would run with in `cwd`, as `omp config list` reads it: the project layer of `cwd`, then the run's overlay. */
@@ -112,13 +151,17 @@ function stateDifferences(state, commands, { model, reviewers, hostTools }) {
  *   worktree, branch                              the card's checkout (a git worktree) and its own branch
  *   sessionId                                     the run's session; the same id with the same `runDir` continues it
  *   models, modelsYml, approvalMode, reviewers, advisorModel   see `policy.mjs`
+ *   modelKeys                                     the model keys by the name `modelsYml` gives as `apiKey`: each is written into the run's own `models.yml`, so that it is in
+ *                                                 no environment, omp's or its shell's
  *   mcpServers                                    the run's MCP servers (`mcp.json` entries); the repository's are never among them
  *   hostTools                                     tools the runner executes (`rpc.mjs`, `setHostTools`)
  *   gate                                          the gate's path as omp sees it (in an image, where the image puts it)
  *   prepare                                       what keeps the repository's harness files out of the checkout
  */
-export async function startRun({ binary, runDir, worktree, branch, sessionId, models, modelsYml, approvalMode, reviewers = [], advisorModel, mcpServers = {}, hostTools = [], maxCostUsd, nativesDir, env = {}, gate = GATE, prepare = hideHarnessFiles }) {
+export async function startRun({ binary, runDir, worktree, branch, sessionId, models, modelsYml, modelKeys = {}, approvalMode, reviewers = [], advisorModel, mcpServers = {}, hostTools = [], maxCostUsd, nativesDir, env = {}, gate = GATE, prepare = hideHarnessFiles }) {
   prepare(worktree);
+  const imported = outsideImports(worktree, join(runDir, "home"));
+  if (imported.length) throw new RunRefused(imported);
   const agentDir = join(runDir, "home", ".omp", "agent");
   mkdirSync(agentDir, { recursive: true });
   writeFileSync(join(agentDir, "mcp.json"), `${JSON.stringify({ mcpServers }, null, 2)}\n`);
@@ -130,7 +173,7 @@ export async function startRun({ binary, runDir, worktree, branch, sessionId, mo
     runDir,
     worktree,
     model: models.default,
-    modelsYml,
+    modelsYml: Object.entries(modelKeys).reduce((yml, [name, key]) => yml.replaceAll(`apiKey: ${name}\n`, () => `apiKey: ${JSON.stringify(key)}\n`), modelsYml),
     maxCostUsd,
     nativesDir,
     env,
