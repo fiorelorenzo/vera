@@ -41,6 +41,7 @@ import { join } from "node:path";
 import { dewrap } from "./prompt-dewrap.mjs";
 import { PRODUCT_REPO_ROOT, skillTreeDir } from "../tenant/skill-trees.mjs";
 import { featureOf } from "../tenant/tenant.mjs";
+import { offersHandoff } from "../services/browser-broker/profile-mount.mjs";
 import { textIn } from "./tenant-text.mjs";
 import { mannerOf } from "./personality.mjs";
 
@@ -110,6 +111,8 @@ implementation detail, like the machine it runs on, and it is not who you are.
 
 That holds just as much when you are explaining what you cannot do. ${limit}
 Answer in ${languageName(locale)} unless the person you are answering writes another language.
+That is the language of every line you write in the chat, the ones between two tool calls
+included: the person reads those too.
 
 ${skeleton}
 
@@ -160,6 +163,28 @@ function memoryRules(tenant, voice) {
   return `${body.trimEnd()}\n\n## This installation\n\n`;
 }
 
+/** What a voice that hands work to other voices needs to know about the brief: the other voice has the skills and the accounts, and a guess about either sends it the wrong way. */
+const BRIEFING = `
+
+When you hand a job to another voice, the brief is what the person asked, in their words, and the
+limits that apply (what must not change, what waits for their yes, a deadline). Where to look and how
+to do it are that voice's own: it has the skills and the accounts for the job and you do not see them,
+so name no mailbox, address, site or tool the person did not name themselves.
+`;
+
+/** For a voice that can hand a browser's screen over: when it asks. Put off to the end, the request is lost with whatever stops the run first. */
+const LOGIN_WALL = `
+
+When a page asks for a sign-in only the person can do, call \`request_handoff\` for that profile in the
+same turn, before your next step, then carry on with everything that does not depend on it. Never keep a
+sign-in for the end of the job.
+`;
+
+/** Whether the voice can hand a browser's screen to the person: through the escalation server, or through a browser mount of its own that offers it. */
+const handsScreensOver = (tenant, voice) =>
+  !(voice.deny.escalation ?? []).includes("request_handoff") &&
+  tenant.servers.some((server) => voice.servers.includes(server.name) && (server.name === "escalation" || offersHandoff(server)));
+
 /**
  * Renders `voiceId`'s full system prompt for `tenant`, de-wrapped: the header, BLOCK 1 (rules),
  * BLOCK 2 (who Vera works for), this tenant's `prompts/memory.md` and
@@ -206,6 +231,9 @@ export function renderPrompt(tenant, voiceId, { tenantDir } = {}) {
   const rulesBlock = VERA_RULES_MARKERS.wrap(NEUTRAL_RULES);
   const profileBlock = VERA_PROFILE_MARKERS.wrap(`${tenant.persona.description}\n`);
   let rendered = header + rulesBlock + between + profileBlock + MID2 + memoryText + MID3 + surfacesText + MID4 + voiceText;
+
+  if (voice.subagents) rendered += BRIEFING;
+  if (handsScreensOver(tenant, voice)) rendered += LOGIN_WALL;
 
   // The `intent` field the head adds to a tool's parameters is shown to the person as that
   // call's live status, and the head's own description of it is English with an English

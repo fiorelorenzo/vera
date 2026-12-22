@@ -32,6 +32,8 @@ const LIMIT_PLAIN = `
 That holds just as much when you are explaining what you cannot do. Describe the limit, never
 the runtime, and never answer that something is out of reach before you have read BLOCK 4.
 Answer in italiano unless the person you are answering writes another language.
+That is the language of every line you write in the chat, the ones between two tool calls
+included: the person reads those too.
 `;
 
 // The skeleton paragraph and BLOCK 1's heading: always the "tenant's own words" variant, whether or not the tenant has agents.
@@ -137,7 +139,9 @@ test("a tenant with agents renders the five blocks: the neutral rules and the pe
       const head = PLAIN_INTRO(name, description) + manner + WHO_ARE_YOU(name) + LIMIT_PLAIN;
       // A voice that mounts the memory server has the product's memory rules ahead of the tenant's memory.md.
       const rules = tenant.servers.some((server) => voice.servers.includes(server.name) && featureOf(server) === "memory") ? MEMORY_RULES : "";
-      assert.equal(withoutMarkers(renderPrompt(tenant, voice.id, { tenantDir })), dewrap(head + body(rules)), `voice ${voice.id}`);
+      const rendered = withoutMarkers(renderPrompt(tenant, voice.id, { tenantDir }));
+      const expected = dewrap(head + body(rules));
+      assert.equal(rendered.slice(0, expected.length), expected, `voice ${voice.id}`);
     }
     const client = tenant.voices.find((v) => v.id !== "chat");
     const clientRendered = renderPrompt(tenant, client.id, { tenantDir });
@@ -162,6 +166,17 @@ test("the persona voice carries the personality, the product's neutral default o
   // One field written, the others keep the default.
   withTenant("tenant.homebase.fixture.yaml", { edit: (t) => (t.persona.personality = { tone: "warm and brisk" }) }, (tenant, tenantDir) => {
     assert.match(renderPrompt(tenant, "chat", { tenantDir }), /Your manner is warm and brisk\. You are attentive, plain-spoken and unhurried\. What you say you are doing while you work is short and in the present tense/);
+  });
+});
+
+test("only a voice that spawns others is told how to brief them, and only one that can hand a screen over is told when", () => {
+  withTenant("tenant.homebase.fixture.yaml", {}, (tenant, tenantDir) => {
+    const briefs = tenant.voices.filter((voice) => /the brief is what the person asked/.test(renderPrompt(tenant, voice.id, { tenantDir }))).map((voice) => voice.id);
+    assert.deepEqual(briefs, ["chat"]);
+    const hands = (id) => /call `request_handoff` for that profile in the same turn/.test(renderPrompt(tenant, id, { tenantDir }));
+    const own = tenant.servers.filter((server) => (server.transport.args ?? []).includes("--handoff-tools")).map((server) => server.name);
+    for (const voice of tenant.voices) assert.equal(hands(voice.id), voice.servers.some((name) => name === "escalation" || own.includes(name)), voice.id);
+    assert.ok(tenant.voices.some((voice) => hands(voice.id)) && tenant.voices.some((voice) => !hands(voice.id)), "the fixture has both kinds");
   });
 });
 
