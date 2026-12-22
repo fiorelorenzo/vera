@@ -43,6 +43,12 @@ import ProjectResources from './ProjectResources';
 import ProjectChatList from './ProjectChatList';
 import { clearMessagesCache } from '~/utils';
 import ProjectEditor from './ProjectEditor';
+/** TENANT-ONLY: the project's pages, where the installation keeps them (`features.projects`). */
+import PagesPanel from './Pages/PagesPanel';
+import Proposals from './Pages/Proposals';
+import PhoneTabs from './Pages/PhoneTabs';
+import Composer from './Pages/Composer';
+import Meta from './Pages/Meta';
 import store from '~/store';
 
 type ChatSortField = 'updatedAt' | 'createdAt';
@@ -90,6 +96,8 @@ export default function ProjectWorkspace() {
   const { data: project, isLoading: isProjectLoading } = useProjectQuery(projectId);
   const { data: startupConfig } = useGetStartupConfig();
   const isRagEnabled = startupConfig?.ragEnabled === true;
+  /** TENANT-ONLY: the installation keeps each project's pages. */
+  const pagesOn = startupConfig?.projectPagesEnabled === true;
   const conversation = useRecoilValue(store.conversationByIndex(0));
   const { newConversation } = useNewConvo();
   const activeProjectId = project?._id;
@@ -185,6 +193,18 @@ export default function ProjectWorkspace() {
     navigate(`/c/${Constants.NEW_CONVO}?projectId=${encodeURIComponent(activeProjectId)}`);
     newConversation({ template: { chatProjectId: activeProjectId } });
   }, [activeProjectId, conversation?.conversationId, navigate, newConversation, queryClient]);
+
+  /** TENANT-ONLY: a question asked from the project page opens a chat of the project with it sent. */
+  const askInProject = (text: string) => {
+    if (!activeProjectId) {
+      return;
+    }
+    clearMessagesCache(queryClient, conversation?.conversationId);
+    queryClient.invalidateQueries([QueryKeys.messages]);
+    const query = new URLSearchParams({ projectId: activeProjectId, q: text, submit: 'true' });
+    navigate(`/c/${Constants.NEW_CONVO}?${query}`);
+    newConversation({ template: { chatProjectId: activeProjectId } });
+  };
 
   if (isProjectLoading) {
     return (
@@ -374,48 +394,64 @@ export default function ProjectWorkspace() {
       key="details"
       id="project-details"
       {...(reversed ? { dir: direction } : {})}
-      defaultSize="45"
+      defaultSize={pagesOn ? '68' : '45'}
       minSize="25"
-      maxSize="70"
+      maxSize="75"
       className="min-w-0"
     >
       <div className="flex h-full min-h-0 min-w-0 flex-col gap-4 py-6 ps-4 md:ps-6">
-        <div className="pe-3">{detailsHeader}</div>
+        <div className="pe-3">
+          {detailsHeader}
+          {pagesOn ? <Meta project={project} /> : null}
+        </div>
         {/** The gutter before the workspace separator lives on each section rather than
          *  this column, so the details group reaches the panel edge and its horizontal
          *  separator overlaps the vertical one. Dragging that overlap resizes both
          *  groups at once, which is what moves all three panels together. */}
         <div ref={detailsGroupRef} className="min-h-0 flex-1">
-          <ResizablePanelGroup
-            orientation="vertical"
-            id="project-details-panels"
-            defaultLayout={detailsLayout.defaultLayout}
-            onLayoutChanged={detailsLayout.onLayoutChanged}
-            resizeTargetMinimumSize={RESIZE_TARGET_SIZE}
-            className="h-full"
-          >
-            <ResizablePanel
-              id="project-instructions"
-              defaultSize="55"
-              minSize={detailsPanelMinSize}
-              className="min-h-0"
+          {pagesOn ? (
+            <div className="flex h-full min-h-0 flex-col gap-3 pe-3">
+              <div className="min-h-0 flex-1">
+                <PagesPanel
+                  key={project._id}
+                  projectId={project._id}
+                  onInstructions={() => setIsInstructionsOpen(true)}
+                />
+              </div>
+              {filesSection != null && <div className="h-56 shrink-0">{filesSection}</div>}
+            </div>
+          ) : (
+            <ResizablePanelGroup
+              orientation="vertical"
+              id="project-details-panels"
+              defaultLayout={detailsLayout.defaultLayout}
+              onLayoutChanged={detailsLayout.onLayoutChanged}
+              resizeTargetMinimumSize={RESIZE_TARGET_SIZE}
+              className="h-full"
             >
-              <div className="h-full pe-3 pb-3">{instructionsSection}</div>
-            </ResizablePanel>
-            {filesSection != null && (
-              <>
-                <ResizableHandleAlt withHandle />
-                <ResizablePanel
-                  id="project-files"
-                  defaultSize="45"
-                  minSize={detailsPanelMinSize}
-                  className="min-h-0"
-                >
-                  <div className="h-full pe-3 pt-3">{filesSection}</div>
-                </ResizablePanel>
-              </>
-            )}
-          </ResizablePanelGroup>
+              <ResizablePanel
+                id="project-instructions"
+                defaultSize="55"
+                minSize={detailsPanelMinSize}
+                className="min-h-0"
+              >
+                <div className="h-full pe-3 pb-3">{instructionsSection}</div>
+              </ResizablePanel>
+              {filesSection != null && (
+                <>
+                  <ResizableHandleAlt withHandle />
+                  <ResizablePanel
+                    id="project-files"
+                    defaultSize="45"
+                    minSize={detailsPanelMinSize}
+                    className="min-h-0"
+                  >
+                    <div className="h-full pe-3 pt-3">{filesSection}</div>
+                  </ResizablePanel>
+                </>
+              )}
+            </ResizablePanelGroup>
+          )}
         </div>
       </div>
     </ResizablePanel>,
@@ -426,12 +462,13 @@ export default function ProjectWorkspace() {
       key="chats"
       id="project-chats"
       {...(reversed ? { dir: direction } : {})}
-      defaultSize="55"
-      minSize="30"
+      defaultSize={pagesOn ? '32' : '55'}
+      minSize="25"
       className="min-w-0"
     >
-      <div className="flex h-full min-h-0 min-w-0 flex-col py-6 ps-3 pe-4 md:pe-6">
-        {chatsSection}
+      <div className="flex h-full min-h-0 min-w-0 flex-col gap-3 py-6 ps-3 pe-4 md:pe-6">
+        {pagesOn ? <Proposals projectId={project._id} /> : null}
+        <div className="min-h-0 flex-1">{chatsSection}</div>
       </div>
     </ResizablePanel>,
   ];
@@ -511,9 +548,35 @@ export default function ProjectWorkspace() {
          *  layout cannot give them; scroll the column instead. */
         <div className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-6">
           {detailsHeader}
-          <div className="h-72 shrink-0">{instructionsSection}</div>
-          {filesSection != null && <div className="h-72 shrink-0">{filesSection}</div>}
-          <div className="flex min-h-[26.25rem] flex-col">{chatsSection}</div>
+          {pagesOn ? (
+            <>
+              <Meta project={project} />
+              <PhoneTabs
+                status={
+                  <div className="flex flex-col gap-3">
+                    <Proposals projectId={project._id} />
+                    <PagesPanel key={project._id} projectId={project._id} stacked treeHidden />
+                  </div>
+                }
+                pages={
+                  <PagesPanel
+                    key={project._id}
+                    projectId={project._id}
+                    stacked
+                    onInstructions={() => setIsInstructionsOpen(true)}
+                  />
+                }
+                chats={<div className="flex h-[26.25rem] flex-col">{chatsSection}</div>}
+              />
+              {filesSection != null && <div className="h-72 shrink-0">{filesSection}</div>}
+            </>
+          ) : (
+            <>
+              <div className="h-72 shrink-0">{instructionsSection}</div>
+              {filesSection != null && <div className="h-72 shrink-0">{filesSection}</div>}
+              <div className="flex min-h-[26.25rem] flex-col">{chatsSection}</div>
+            </>
+          )}
         </div>
       ) : (
         <ResizablePanelGroup
@@ -528,6 +591,7 @@ export default function ProjectWorkspace() {
           {reversed ? workspacePanels.reverse() : workspacePanels}
         </ResizablePanelGroup>
       )}
+      {pagesOn ? <Composer name={project.name} onAsk={askInProject} /> : null}
     </main>
   );
 }

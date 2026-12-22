@@ -27,7 +27,7 @@ export function textOf(content) {
   }
 }
 
-const stamped = (file, change) => ({ ...file, updatedAt: change?.at ?? null, author: change?.author ?? null, actor: change?.actor ?? null, voice: change?.voice ?? null, chat: change?.chat ?? null, commit: change?.commit ?? null });
+const stamped = (file, change) => ({ ...file, updatedAt: change?.at ?? null, author: change?.author ?? null, actor: change?.actor ?? null, voice: change?.voice ?? null, chat: change?.chat ?? null, commit: change?.commit ?? null, op: change?.op ?? null });
 
 const seedSubject = "start from the frame";
 const MAX_MATCHES = 40;

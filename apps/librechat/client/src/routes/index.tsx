@@ -318,6 +318,14 @@ export const router = createBrowserRouter(
                   lazy: loadProjectsView,
                 },
                 {
+                  /** TENANT-ONLY: the person's own starting pages for new projects. */
+                  path: 'projects/frame',
+                  lazy: () =>
+                    import('~/components/Projects/Pages/ProjectFramePage').then((m) => ({
+                      Component: m.default,
+                    })),
+                },
+                {
                   path: 'projects/:projectId',
                   lazy: loadProjectWorkspace,
                 },

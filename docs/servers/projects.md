@@ -37,6 +37,10 @@ On `/mcp`, mounted like any server (`voices[].servers`): `list_projects`, `list_
 The person, the voice and the project of the chat come from the head's signed identity, never from an argument. In a project chat the tools act on that project: a read may name another one the voice reaches, a write may not. A client voice reaches the projects bound to it (the project's Voice field) and the project of its chat when that one is bound to none; the chat voice reaches all of the person's. In a project chat the voice's project tools are loaded from the first turn; elsewhere they wait behind tool search unless the voice lists them as eager.
 
 
+## The project page
+
+With the feature on, a project's page shows its pages where the instructions panel was: the tree (the frame's pages, notes newest first, drafts, documents) beside the open page, which starts at the status, with who changed it last, its history and an undo; what voices proposed and waits for a yes sits over the chats; a question typed at the bottom opens a chat of the project with it sent. Instructions stay in their dialog, reached from the tree. On a phone the page has three tabs: status, pages, chats. "Starting pages" on the projects list opens the person's own frame. The head serves these through `/api/tenant/project-pages/`, a proxy that signs the signed-in person and forwards only the routes the page uses.
+
 ## Changes
 
 Every change is one commit, with its author: the person, a voice acting for the person, or a machine. Nothing is pushed anywhere. A page's version is the git blob id of its content, and a write names the version it was built on:

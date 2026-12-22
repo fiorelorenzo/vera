@@ -305,6 +305,8 @@ export function createStore({ root, limits: overrides } = {}) {
       } catch {
         throw new ProjectError("not_found", "no such change");
       }
+      // The commit that started a project holds every starting page at once, and nothing seeds them again.
+      if ((await git(id, ["show", "-s", "--format=%(trailers:key=Op,valueonly)", sha])).trim() === "frame") throw new ProjectError("invalid", "the starting pages cannot be undone: edit or delete them one by one");
       const paths = (await git(id, ["show", "--no-renames", "--name-only", "--format=", sha])).split("\n").filter(Boolean);
       try {
         await git(id, ["revert", "--no-commit", sha]);
