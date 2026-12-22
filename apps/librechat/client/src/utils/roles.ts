@@ -73,6 +73,15 @@ export const ROLE_LOCALIZATIONS = {
     name: 'com_ui_role_owner' as const,
     description: 'com_ui_skill_role_owner_desc' as const,
   } as const,
+  /** Product patch: a project is shared to read or edit. */
+  project_viewer: {
+    name: 'com_ui_role_viewer' as const,
+    description: 'com_ui_project_role_viewer_desc' as const,
+  } as const,
+  project_editor: {
+    name: 'com_ui_role_editor' as const,
+    description: 'com_ui_project_role_editor_desc' as const,
+  } as const,
   // Shared link roles
   sharedLink_viewer: {
     name: 'com_ui_role_viewer' as const,

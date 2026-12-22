@@ -17,6 +17,11 @@ export type ChatProjectSortBy = 'name' | 'createdAt' | 'lastConversationAt';
 export type ChatProjectSortDirection = 'asc' | 'desc';
 import { assertChatProjectParent, oneMoveAtATime } from './chatProjectParent';
 import { cleanMemoryTags, projectMemoryTag } from './chatProjectMemory';
+import {
+  sharedChatProjects,
+  unshareChatProjects,
+  leaveUnreachableProjects,
+} from './chatProjectSharing';
 
 export type CreateChatProjectInput = {
   name: string;
@@ -423,7 +428,50 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     return project.toObject() as IChatProject;
   }
 
+  /** TENANT-ONLY: the project as its readers have it: the owner's own, or one shared with them, which then says how (`access`). */
   async function getChatProject(user: string, projectId: string): Promise<IChatProject | null> {
+    const own = await getOwnedChatProject(user, projectId);
+    if (own) {
+      return own;
+    }
+    const access = (await sharedChatProjects(mongoose, user)).get(projectId);
+    if (!access) {
+      return null;
+    }
+    const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
+    const project = await ChatProject.findById(projectId).lean<IChatProject>();
+    if (!project) {
+      return null;
+    }
+    /** The owner's activity, older tags and tracker links are theirs: a member gets their own activity and no link. */
+    const { trackerLinks: _links, ...record } = project;
+    return { ...record, ...(await ownActivity(user, project)), access } as IChatProject;
+  }
+
+  /** What a member's copy of a record says of its chats: their own, never the owner's. */
+  async function ownActivity(user: string, project: Pick<IChatProject, '_id' | 'createdAt'>) {
+    const Conversation = mongoose.models.Conversation as Model<IConversation>;
+    const filter = visibleProjectConversationFilter(user, String(project._id));
+    const [conversationCount, latest] = await Promise.all([
+      Conversation.countDocuments(filter),
+      Conversation.findOne(filter)
+        .sort({ updatedAt: -1 })
+        .select('conversationId updatedAt')
+        .lean<Pick<IConversation, 'conversationId' | 'updatedAt'>>(),
+    ]);
+    return {
+      conversationCount,
+      lastConversationAt: latest?.updatedAt ?? null,
+      lastConversationId: latest?.conversationId ?? null,
+      updatedAt: latest?.updatedAt ?? project.createdAt,
+    };
+  }
+
+  /** The person's own project: what a write of the record starts from. */
+  async function getOwnedChatProject(
+    user: string,
+    projectId: string,
+  ): Promise<IChatProject | null> {
     if (!isValidObjectIdString(projectId)) {
       return null;
     }
@@ -444,7 +492,17 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     const sortBy = normalizeSortBy(options.sortBy);
     const sortDirection = normalizeSortDirection(options.sortDirection);
     const sortOrder: SortOrder = sortDirection === 'asc' ? 1 : -1;
-    const filters: FilterQuery<IChatProjectDocument>[] = [{ user }];
+    const shared = await sharedChatProjects(mongoose, user);
+    const filters: FilterQuery<IChatProjectDocument>[] = [
+      shared.size === 0
+        ? { user }
+        : {
+            $or: [
+              { user },
+              { _id: { $in: [...shared.keys()].map((id) => new mongoose.Types.ObjectId(id)) } },
+            ],
+          },
+    ];
 
     if (options.search?.trim()) {
       const searchRegex = { $regex: escapeRegExp(options.search.trim()), $options: 'i' };
@@ -457,14 +515,29 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
       sortBy,
       sortDirection,
     );
-    if (cursorFilter) {
-      filters.push(cursorFilter);
-    }
-
     const query =
       filters.length === 1 ? filters[0] : ({ $and: filters } as FilterQuery<IChatProjectDocument>);
+    /** Sorting and paging see nothing of another person's activity: it is blanked before either. */
+    const mine = (field: string, otherwise: unknown) => ({
+      $cond: [{ $eq: ['$user', user] }, `$${field}`, otherwise],
+    });
+    const mask =
+      shared.size === 0
+        ? []
+        : [
+            {
+              $addFields: {
+                conversationCount: mine('conversationCount', 0),
+                lastConversationAt: mine('lastConversationAt', null),
+                lastConversationId: mine('lastConversationId', null),
+                updatedAt: mine('updatedAt', '$createdAt'),
+              },
+            },
+          ];
     const projects = await ChatProject.aggregate<ProjectLean>([
       { $match: query },
+      ...mask,
+      ...(cursorFilter ? [{ $match: cursorFilter }] : []),
       { $sort: { [sortBy]: sortOrder, _id: sortOrder } },
       { $limit: limit + 1 },
       {
@@ -496,6 +569,15 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
       }
     }
 
+    for (const project of projects) {
+      if (project.user !== user) {
+        project.access = shared.get(String(project._id));
+        Object.assign(project, await ownActivity(user, project));
+      }
+    }
+    if (!options.cursor && !options.search?.trim()) {
+      await leaveUnreachableProjects(mongoose, user, shared);
+    }
     return { projects, nextCursor };
   }
 
@@ -556,7 +638,7 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     }
     if (update.name !== undefined) {
       /** A renamed project keeps what its old name tagged. */
-      const before = await getChatProject(user, projectId);
+      const before = await getOwnedChatProject(user, projectId);
       if (
         before &&
         projectMemoryTag(before.name, projectId) !== projectMemoryTag(update.name, projectId)
@@ -587,7 +669,7 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
       if (!hasExpected) {
         return null;
       }
-      const current = await getChatProject(user, projectId);
+      const current = await getOwnedChatProject(user, projectId);
       if (current) {
         throw new Error(CHAT_PROJECT_CONFLICT);
       }
@@ -612,7 +694,7 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
       }
     }
     if (Object.keys(update).length === 0 && Object.keys(unset).length === 0) {
-      const current = await getChatProject(user, projectId);
+      const current = await getOwnedChatProject(user, projectId);
       if (current && hasExpected && current.contextRevision !== expected) {
         throw new Error(CHAT_PROJECT_CONFLICT);
       }
@@ -638,7 +720,7 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     limits?: Partial<ChatProjectLimits>,
   ): Promise<IChatProject | null> {
     const { maxFiles } = resolveChatProjectLimits(limits);
-    const project = await getChatProject(user, projectId);
+    const project = await getOwnedChatProject(user, projectId);
     if (!project) {
       return null;
     }
@@ -717,7 +799,7 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
       if (updated) {
         return await dropIfFileDeleted(updated);
       }
-      const current = await getChatProject(user, projectId);
+      const current = await getOwnedChatProject(user, projectId);
       if (current?.file_ids?.includes(fileId)) {
         return current;
       }
@@ -746,7 +828,7 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
       { $pull: { file_ids: fileId }, $inc: { contextRevision: 1 } },
       { new: true },
     ).lean<IChatProject>();
-    return project ?? getChatProject(user, projectId);
+    return project ?? getOwnedChatProject(user, projectId);
   }
 
   async function deleteChatProject(
@@ -775,8 +857,10 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
         : { $unset: { parentProjectId: '' } },
     );
 
+    await unshareChatProjects(mongoose, [projectId]);
+    /** The chats of whoever it was shared with leave it too. */
     const conversationResult = await Conversation.updateMany(
-      { user, chatProjectId: projectId },
+      { chatProjectId: projectId },
       { $unset: { chatProjectId: '' } },
     );
     const deleteResult = await ChatProject.deleteOne(projectFilter);
@@ -790,6 +874,17 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
   /** Account erasure: the user's conversations are deleted first, so no chat keeps a pointer. */
   async function deleteUserChatProjects(user: string): Promise<number> {
     const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
+    const Conversation = mongoose.models.Conversation as Model<IConversation>;
+    const ids = (
+      await ChatProject.find({ user }).select('_id').lean<Array<{ _id: unknown }>>()
+    ).map((project) => String(project._id));
+    if (ids.length > 0) {
+      await unshareChatProjects(mongoose, ids);
+      await Conversation.updateMany(
+        { chatProjectId: { $in: ids } },
+        { $unset: { chatProjectId: '' } },
+      );
+    }
     const result = await ChatProject.deleteMany({ user });
     return result.deletedCount ?? 0;
   }
@@ -799,7 +894,6 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     conversationId: string,
     projectId: string | null,
   ): Promise<AssignConversationToProjectResult | null> {
-    const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
     const Conversation = mongoose.models.Conversation as Model<IConversation>;
     const conversation = await Conversation.findOne({ user, conversationId }).lean<IConversation>();
     if (!conversation) {
@@ -811,13 +905,7 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
       if (!isValidObjectIdString(normalizedProjectId)) {
         throw new Error('Project not found');
       }
-      const project = await ChatProject.findOne({
-        _id: new mongoose.Types.ObjectId(normalizedProjectId),
-        user,
-      })
-        .select('_id')
-        .lean<IChatProject>();
-      if (!project) {
+      if (!(await getChatProject(user, normalizedProjectId))) {
         throw new Error('Project not found');
       }
     }

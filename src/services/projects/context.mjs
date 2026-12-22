@@ -11,6 +11,8 @@ const INDEX_PAGES = new Set(["brief.md", "status.md"]);
 
 const cut = (text, limit) => (text.length <= limit ? text : `${text.slice(0, Math.max(0, limit - CUT.length))}${CUT}`);
 
+const trackerName = (name) => name.replace(/\s+/g, " ").trim().slice(0, 80);
+
 /** A page up to its second section: a title and the first `##` section, or the first heading's where there is only one level. */
 export function firstSection(text) {
   const lines = text.replace(/\r\n/g, "\n").split("\n");
@@ -68,7 +70,8 @@ export function composeBlock({ project, brief, status, parent, pages, tools = fa
     sections.push(`Memories of this project are tagged ${[...new Set(tags)].join(", ")}: what you retain here gets the first on its own. When asked for this project's memories, recall with these tags.`);
   }
   if (links.length > 0) {
-    const named = links.map((link) => `${link.kind === "jira" ? "Jira project" : "Linear project"} "${link.name}" (connector ${link.server})`);
+    // A tracker project is named by whoever writes in that tracker: one short line each.
+    const named = links.map((link) => `${link.kind === "jira" ? "Jira project" : "Linear project"} "${trackerName(link.name)}" (connector ${link.server})`);
     sections.push(`Open work of this project is tracked in ${named.join(" and ")}. When asked what is open or where it stands, read the open items and the latest project update live with that connector, and do not copy them into a page.`);
   }
   if (parent?.brief.trim()) sections.push(`## The brief of "${parent.name}", which this project sits under\n${cut(parent.brief.trim(), Math.floor(budget * 0.17))}`);

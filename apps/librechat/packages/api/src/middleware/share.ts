@@ -54,6 +54,8 @@ const resourceToPermissionType: Record<ResourceType, PermissionTypes | undefined
   [ResourceType.REMOTE_AGENT]: PermissionTypes.REMOTE_AGENTS,
   [ResourceType.SKILL]: PermissionTypes.SKILLS,
   [ResourceType.SHARED_LINK]: PermissionTypes.SHARED_LINKS,
+  /** TENANT-ONLY: a project is shared with the grant a chat is. */
+  [ResourceType.PROJECT]: PermissionTypes.SHARED_LINKS,
 };
 
 function formatError(error: unknown): string {

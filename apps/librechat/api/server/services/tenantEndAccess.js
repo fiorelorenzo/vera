@@ -50,6 +50,7 @@ function createEndAccess(deps) {
     'pauseSchedules',
     'deleteApiKeys',
     'deleteSharedLinks',
+    'unshareProjects',
   ]) {
     deps[optional] ??= async () => undefined;
   }
@@ -122,6 +123,7 @@ function createEndAccess(deps) {
       await step('schedules', () => deps.pauseSchedules(account._id));
       await step('apiKeys', () => deps.deleteApiKeys(account._id));
       await step('sharedLinks', () => deps.deleteSharedLinks(userId));
+      await step('projects', () => deps.unshareProjects(userId));
     }
     await step('invites', () => forgetInvites(email));
     logger.info(`[tenant/end-access] access of ${email} ended by ${by}`);
@@ -165,6 +167,16 @@ function defaultEndAccess() {
         require('@librechat/api').deleteAllSharedLinksWithCleanup(String(userId), {
           awaitCleanup: true,
         }),
+      unshareProjects: async (userId) => {
+        const mongoose = require('mongoose');
+        const { unshareChatProjects, detachUnsharedChats } = require('@librechat/data-schemas');
+        const owned = await mongoose.models.ChatProject.find({ user: userId }, '_id').lean();
+        const ids = owned.map((project) => String(project._id));
+        await unshareChatProjects(mongoose, ids);
+        for (const id of ids) {
+          await detachUnsharedChats(mongoose, id);
+        }
+      },
     });
   }
   return shared;

@@ -1,11 +1,17 @@
 // The record of a project is the head's own chat project (`chatprojects`): its name, what it is for, its instructions, the voice it is
 // bound to and the project it sits under. Only a person changes it, through the head. The service reads it, never writes it, so there
-// is one copy of who owns what and nothing to keep in step (docs/decisions.md, "The record is the head's chat project").
+// is one copy of who owns what and nothing to keep in step (docs/decisions.md, "The record is the head's chat project"). Who else
+// reads it is the head's too: the ACL entries of a shared project (`methods/chatProjectSharing.ts`), read on every call, so a grant
+// taken away stops at the next one.
+import { ObjectId } from "mongodb";
 import { createMongo } from "../skills/mongo.mjs";
 
 const FIELDS = { name: 1, description: 1, instructions: 1, parentProjectId: 1, voice: 1, user: 1, memoryTags: 1, trackerLinks: 1 };
 const MAX_PROJECTS = 1000;
 const OBJECT_ID = /^[0-9a-f]{24}$/;
+/** The head's `PermissionBits`. */
+const VIEW = 1;
+const EDIT = 2;
 
 const toRecord = (doc) => ({
   id: String(doc._id),
@@ -19,16 +25,37 @@ const toRecord = (doc) => ({
   trackerLinks: Array.isArray(doc.trackerLinks) ? doc.trackerLinks.map(({ server, kind, name }) => ({ server: String(server), kind: String(kind), name: String(name) })) : [],
 });
 
+/** The projects shared with that person, named to them or to their role: id to whether they may edit. */
+async function sharedWith(db, userId) {
+  const shared = new Map();
+  if (!OBJECT_ID.test(userId)) return shared;
+  const id = new ObjectId(userId);
+  const account = await db.collection("users").findOne({ _id: id }, { projection: { role: 1 } });
+  const principals = [{ principalType: "user", principalId: id }, ...(account?.role ? [{ principalType: "role", principalId: account.role }] : [])];
+  const entries = await db.collection("aclentries").find({ resourceType: "project", $or: principals }, { projection: { resourceId: 1, permBits: 1 } }).toArray();
+  for (const { resourceId, permBits = 0 } of entries) {
+    if (permBits & VIEW) shared.set(String(resourceId), shared.get(String(resourceId)) || (permBits & EDIT) !== 0);
+  }
+  return shared;
+}
+
 /**
- * `list(userId)`: the projects that person can read, by name. Theirs for now; a shared project will add the ones shared with them
- * here, so every rule of the service follows from this one list.
+ * `list(userId)`: the projects that person can read, by name, each saying with `access` what they may do: `owner`, `editor` or
+ * `viewer`. Every rule of the service follows from this one list.
  */
 export function createRecords({ mongo = createMongo() } = {}) {
   return {
     async list(userId) {
       const db = await mongo.db();
-      const docs = await db.collection("chatprojects").find({ user: userId }, { projection: FIELDS }).sort({ name: 1 }).limit(MAX_PROJECTS).toArray();
-      return docs.map(toRecord);
+      const shared = await sharedWith(db, userId);
+      const theirs = shared.size ? { $or: [{ user: userId }, { _id: { $in: [...shared.keys()].map((id) => new ObjectId(id)) } }] } : { user: userId };
+      const docs = await db.collection("chatprojects").find(theirs, { projection: FIELDS }).sort({ name: 1 }).limit(MAX_PROJECTS).toArray();
+      return docs.map((doc) => {
+        const record = toRecord(doc);
+        const access = record.userId === userId ? "owner" : shared.get(record.id) ? "editor" : "viewer";
+        // The names of the owner's tracker projects are not for a member's chats: they read the open work with their own connectors.
+        return { ...record, ...(access === "owner" ? {} : { trackerLinks: [] }), access };
+      });
     },
     close: () => mongo.close(),
   };

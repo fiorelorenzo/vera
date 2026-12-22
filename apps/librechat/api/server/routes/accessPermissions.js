@@ -1,5 +1,7 @@
 const { findSharedLinkById } = require('~/models');
 const express = require('express');
+const mongoose = require('mongoose');
+const { logger, detachUnsharedChats } = require('@librechat/data-schemas');
 const {
   AccessRoleIds,
   PrincipalType,
@@ -28,7 +30,7 @@ const {
 } = require('~/server/middleware');
 const { checkPeoplePickerAccess } = require('~/server/middleware/checkPeoplePickerAccess');
 const { tenantActive, requireSharing } = require('~/server/services/tenantAccess');
-const { guardSharedLinkAccess } = require('~/server/services/tenantChatShare');
+const { guardSharedLinkAccess, isProjectRevocation } = require('~/server/services/tenantChatShare');
 const db = require('~/models');
 const { findMCPServerByObjectId, getSkillById } = db;
 
@@ -55,6 +57,28 @@ router.get('/search-principals', requireSharing, checkPeoplePickerAccess, search
  * Get available roles for a resource type
  */
 router.get('/:resourceType/roles', getResourceRoles);
+
+/** TENANT-ONLY: who reads a project is its owner's choice alone; anyone else's ask is about a project that does not exist. */
+const ownsProject = async (req, res, next) => {
+  const project = await db.getChatProject(req.user.id, req.params.resourceId);
+  if (!project || project.access) {
+    return res.status(404).json({ error: 'Not Found', message: 'Project not found' });
+  }
+  return next();
+};
+
+/** TENANT-ONLY: once the new grants are stored, the chats of whoever lost the project leave it. */
+const detachChatsAfterwards = (req, res, next) => {
+  const { resourceType, resourceId } = req.params;
+  if (resourceType === ResourceType.PROJECT) {
+    res.once('finish', () => {
+      detachUnsharedChats(mongoose, resourceId).catch((error) =>
+        logger.error(`[permissions] chats of a project not detached: ${error.message}`),
+      );
+    });
+  }
+  return next();
+};
 
 /**
  * Middleware factory to check resource access for permission-related operations.
@@ -107,6 +131,8 @@ const checkResourcePermissionAccess = (requiredPermission) =>
           requiredPermission,
           resourceIdParam: 'resourceId',
         });
+      } else if (resourceType === ResourceType.PROJECT) {
+        middleware = ownsProject;
       } else if (resourceType === ResourceType.SHARED_LINK) {
         middleware = canAccessResource({
           resourceType: ResourceType.SHARED_LINK,
@@ -126,7 +152,8 @@ const checkResourcePermissionAccess = (requiredPermission) =>
   });
 
 const checkShareAccessUnlessAgentAdmin = (req, res, next) => {
-  if (isAgentPermissionsAdmin(req)) {
+  /** TENANT-ONLY: taking a project back needs no sharing grant; who may is checked above (its owner). */
+  if (isAgentPermissionsAdmin(req) || isProjectRevocation(req)) {
     return next();
   }
   return checkShareAccess(req, res, next);
@@ -221,6 +248,7 @@ router.put(
   checkSharePublicAccess,
   rejectSharedLinkOwnerPermissionChanges,
   guardSharedLinkAccess,
+  detachChatsAfterwards,
   configMiddleware,
   updateResourcePermissions,
 );

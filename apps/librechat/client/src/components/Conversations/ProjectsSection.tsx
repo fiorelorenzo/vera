@@ -261,26 +261,31 @@ const ProjectItem = memo(
           icon: <Folder className="text-text-secondary size-4" aria-hidden="true" />,
           onClick: openProject,
         },
-        {
-          id: `${menuId}-rename`,
-          label: localize('com_ui_edit_project'),
-          icon: <Pencil className="text-text-secondary size-4" aria-hidden="true" />,
-          onClick: () => setIsEditOpen(true),
-          hideOnClick: false,
-          ref: editMenuRef,
-          render: (props) => <button {...props} />,
-        },
-        {
-          id: `${menuId}-delete`,
-          label: localize('com_ui_delete'),
-          icon: <Trash2 className="text-text-secondary size-4" aria-hidden="true" />,
-          onClick: () => setIsDeleteOpen(true),
-          hideOnClick: false,
-          ref: deleteMenuRef,
-          render: (props) => <button {...props} />,
-        },
+        /** TENANT-ONLY: a project shared with the person is changed by its owner alone. */
+        ...(project.access
+          ? []
+          : [
+              {
+                id: `${menuId}-rename`,
+                label: localize('com_ui_edit_project'),
+                icon: <Pencil className="text-text-secondary size-4" aria-hidden="true" />,
+                onClick: () => setIsEditOpen(true),
+                hideOnClick: false,
+                ref: editMenuRef,
+                render: (props) => <button {...props} />,
+              },
+              {
+                id: `${menuId}-delete`,
+                label: localize('com_ui_delete'),
+                icon: <Trash2 className="text-text-secondary size-4" aria-hidden="true" />,
+                onClick: () => setIsDeleteOpen(true),
+                hideOnClick: false,
+                ref: deleteMenuRef,
+                render: (props) => <button {...props} />,
+              },
+            ]),
       ],
-      [localize, menuId, openProject],
+      [localize, menuId, openProject, project.access],
     );
 
     return (

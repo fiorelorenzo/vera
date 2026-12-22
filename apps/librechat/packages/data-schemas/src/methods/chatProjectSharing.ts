@@ -1,0 +1,121 @@
+/**
+ * TENANT-ONLY. Never goes upstream: see docs/multi-user.md, "Shared projects".
+ *
+ * A project shared with people and roles of the installation: an ACL entry per principal, as a shared chat has, with read or edit.
+ * The record stays the owner's; a grant adds who else reads it, and every read asks again, so a removed grant stops at once.
+ * The projects service reads the same entries (`src/services/projects/records.mjs`).
+ */
+import { PermissionBits, PrincipalType, ResourceType } from 'librechat-data-provider';
+import type { Model, Types } from 'mongoose';
+import type { IAclEntry, IChatProjectDocument, IConversation, IUser } from '~/types';
+import { isValidObjectIdString } from '~/utils/objectId';
+
+/** What someone who is not the owner may do with a project. */
+export type ChatProjectShare = 'editor' | 'viewer';
+
+type Entry = { resourceId: Types.ObjectId; permBits?: number };
+
+/** The projects shared with `user`, by id: named to them, or to their role. */
+export async function sharedChatProjects(
+  mongoose: typeof import('mongoose'),
+  user: string,
+): Promise<Map<string, ChatProjectShare>> {
+  const shared = new Map<string, ChatProjectShare>();
+  if (!isValidObjectIdString(user)) {
+    return shared;
+  }
+  const User = mongoose.models.User as Model<IUser>;
+  const AclEntry = mongoose.models.AclEntry as Model<IAclEntry>;
+  const userId = new mongoose.Types.ObjectId(user);
+  const account = await User.findById(userId).select('role').lean<{ role?: string }>();
+  const principals = [
+    { principalType: PrincipalType.USER, principalId: userId },
+    ...(account?.role ? [{ principalType: PrincipalType.ROLE, principalId: account.role }] : []),
+  ];
+  const entries = await AclEntry.find({ resourceType: ResourceType.PROJECT, $or: principals })
+    .select('resourceId permBits')
+    .lean<Entry[]>();
+  for (const entry of entries) {
+    const id = String(entry.resourceId);
+    const bits = entry.permBits ?? 0;
+    if ((bits & PermissionBits.VIEW) === 0) {
+      continue;
+    }
+    if ((bits & PermissionBits.EDIT) !== 0) {
+      shared.set(id, 'editor');
+    } else if (!shared.has(id)) {
+      shared.set(id, 'viewer');
+    }
+  }
+  return shared;
+}
+
+/** Every grant on these projects, removed: they are the owner's alone again. */
+export async function unshareChatProjects(
+  mongoose: typeof import('mongoose'),
+  projectIds: string[],
+): Promise<void> {
+  const AclEntry = mongoose.models.AclEntry as Model<IAclEntry>;
+  await AclEntry.deleteMany({
+    resourceType: ResourceType.PROJECT,
+    resourceId: { $in: projectIds.map((id) => new mongoose.Types.ObjectId(id)) },
+  });
+}
+
+/**
+ * Takes out of the project the chats of whoever no longer reads it, so they are back among that person's own chats rather than
+ * filed in a project they cannot open.
+ */
+export async function detachUnsharedChats(
+  mongoose: typeof import('mongoose'),
+  projectId: string,
+): Promise<void> {
+  if (!isValidObjectIdString(projectId)) {
+    return;
+  }
+  const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
+  const Conversation = mongoose.models.Conversation as Model<IConversation>;
+  const project = await ChatProject.findById(projectId).select('user').lean<{ user: string }>();
+  const filed = await Conversation.distinct('user', { chatProjectId: projectId });
+  for (const user of filed.map(String)) {
+    if (user === project?.user || (await sharedChatProjects(mongoose, user)).has(projectId)) {
+      continue;
+    }
+    await Conversation.updateMany(
+      { user, chatProjectId: projectId },
+      { $unset: { chatProjectId: '' } },
+    );
+  }
+}
+
+/**
+ * Takes this person's chats out of the projects they no longer reach, however that happened (a grant removed, a role changed):
+ * filed in a project they cannot open, a chat would be in none of their lists.
+ */
+export async function leaveUnreachableProjects(
+  mongoose: typeof import('mongoose'),
+  user: string,
+  shared: ReadonlyMap<string, ChatProjectShare>,
+): Promise<void> {
+  const Conversation = mongoose.models.Conversation as Model<IConversation>;
+  const filed: unknown[] = await Conversation.distinct('chatProjectId', {
+    user,
+    chatProjectId: { $ne: null },
+  });
+  const others = filed.map(String).filter((id) => isValidObjectIdString(id) && !shared.has(id));
+  if (others.length === 0) {
+    return;
+  }
+  const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
+  const own = await ChatProject.find({ user, _id: { $in: others } })
+    .select('_id')
+    .lean<Array<{ _id: unknown }>>();
+  const owned = new Set(own.map((project) => String(project._id)));
+  const lost = others.filter((id) => !owned.has(id));
+  if (lost.length > 0) {
+    await Conversation.updateMany(
+      { user, chatProjectId: { $in: lost } },
+      { $unset: { chatProjectId: '' } },
+    );
+  }
+}

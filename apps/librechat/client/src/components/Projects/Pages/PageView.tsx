@@ -23,7 +23,16 @@ const statusOf = (error: unknown) =>
   (error as { response?: { status?: number } } | null)?.response?.status;
 
 /** One page: who changed it last with undo, its history, and its text, edited in place on the version it was opened at. */
-export default function PageView({ projectId, path }: { projectId: string; path: string }) {
+export default function PageView({
+  projectId,
+  path,
+  readOnly,
+}: {
+  projectId: string;
+  path: string;
+  /** The project is shared with the person to read. */
+  readOnly?: boolean;
+}) {
   const localize = useLocalize();
   const { who, when } = useWho();
   const { showToast } = useToastContext();
@@ -62,7 +71,7 @@ export default function PageView({ projectId, path }: { projectId: string; path:
     return <p className="text-text-secondary text-sm">{localize('com_ui_project_page_missing')}</p>;
   }
 
-  const editable = isTextPage(page.path) && page.text !== null;
+  const editable = !readOnly && isTextPage(page.path) && page.text !== null;
   return (
     <article className="flex min-w-0 flex-col gap-3">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -103,7 +112,7 @@ export default function PageView({ projectId, path }: { projectId: string; path:
               </Link>
             </>
           ) : null}
-          {page.commit && page.op !== 'frame' ? (
+          {!readOnly && page.commit && page.op !== 'frame' ? (
             <>
               {' · '}
               <button
@@ -130,7 +139,7 @@ export default function PageView({ projectId, path }: { projectId: string; path:
                   {change.op === 'undo' ? ` · ${localize('com_ui_project_undone')}` : ''}
                 </span>
               </span>
-              {change.op === 'frame' ? null : (
+              {readOnly || change.op === 'frame' ? null : (
                 <Button
                   type="button"
                   variant="ghost"
