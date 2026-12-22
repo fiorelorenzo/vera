@@ -118,7 +118,9 @@ With `archiveDone`, the service counts the workspace's unarchived cards once an 
 
 ## Asking where the work stands
 
-A voice with the `code` server has one read-only tool, `code_status` (`POST /mcp` on the service's port, `src/services/code/mcp.mjs`): the delegated cards of the person asking, what waits for them first, then what runs, what is being delivered, what is queued and the last ten finished, with questions out, pull requests, the runners and their load, and a tracker that is not answering. A card with nobody's name on it is the owner's; nobody is told another person's cards. It is optional, and needs a server entry, its bearer and a voice that mounts it:
+A voice with the `code` server has two read-only tools (`POST /mcp` on the service's port, `src/services/code/mcp.mjs`). `code_status`: the delegated cards of the person asking, what waits for them first, then what runs, what is being delivered, what is queued and the last ten finished, with questions out, pull requests, the runners and their load, and a tracker that is not answering. A card with nobody's name on it is the owner's; nobody is told another person's cards. `code_run`, with a card's identifier, is one of those cards alone.
+
+Each is also drawn under its call as a card of Vera's card language (`surfaces.mjs`): the counts, the cards in a table, what a run asks, the runners; for one run, its state, runner, delivery step and pull request. These cards only show, with a button that opens the pull request; they are what was true when asked. It is optional, and needs a server entry, its bearer and a voice that mounts it:
 
 ```yaml
 servers:
