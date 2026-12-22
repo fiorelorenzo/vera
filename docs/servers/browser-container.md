@@ -329,6 +329,22 @@ containerBrowser:
 
 Settings, Browsers shows, beside each profile, how many bot challenges it met in the last 7 days (the browser guard's detection, counted per profile by the escalation service; `docs/servers/settings.md`, "A profile that keeps meeting challenges") and, for whoever holds `settings.write`, a checkbox that stages this list in the Settings bar (restart class `service`: only `browser-broker` restarts; the bar says so). A profile is set headed when its count stays high; it is a measure of cost against handoffs, not a promise that a headed Chrome is never challenged.
 
+### Several screens at once
+
+Each profile has a container, a display and a published port of its own, so several handoffs can be open together, one a profile. `node tools/proofs/handoff-screens-proof.mjs` proves it on real containers from the image on the box: three throwaway profiles are handed over one after another with a viewer on each asking for the whole picture five times a second, one is closed while the others keep streaming, and the fit and the idle pin are checked per profile. It removes what it made.
+
+Measured on 2026-12-22 (`docker stats`, the mean of six readings, blank pages, an 8-core host that was busy with other work, so CPU is indicative):
+
+| State | Memory, three browsers | CPU, three browsers | Per profile |
+|---|---|---|---|
+| no screen | 274 MiB | 8% | 107 / 83 / 84 MiB |
+| 1 screen | 638 MiB | 30% | 465 / 90 / 82 MiB |
+| 2 screens | 978 MiB | 28% | 560 / 328 / 90 MiB |
+| 3 screens | 1115 MiB | 32% | 459 / 296 / 360 MiB |
+| one closed again | 940 MiB | 27% | 364 / 276 / 300 MiB |
+
+A screen costs about 250 to 350 MiB while it is open. A profile that just went back to headless had not given all of it back a few seconds later (364 MiB against 107 before).
+
 ## Profiles made from Settings
 
 The Browsers area of Settings works on these containers: a person makes a profile and imports a cookie export into it
