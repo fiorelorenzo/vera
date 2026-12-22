@@ -151,7 +151,8 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
           return { key, queued: false };
         }
         // One branch per card, the same for every run of it.
-        const branch = `vera/${(identifier ?? id).toLowerCase()}`;
+        // An issue of GitHub is `repo#12`, and a `#` in a branch is trouble in every address.
+        const branch = `vera/${(identifier ?? id).toLowerCase().replace(/[^a-z0-9._-]+/g, "-")}`;
         state.cards[key] = { installation, project, person, id, identifier, title, branch, team, priority, createdAt, sessionId, state: "queued", epoch: known?.epoch ?? 0, run: delivery, deliveries: [...(known?.deliveries ?? []), delivery] };
         return { key, queued: true };
       });

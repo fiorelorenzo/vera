@@ -99,7 +99,9 @@ export function createFindings({ store, board, projects, installations, tracker,
   /** The source card's project, milestone and repo label, a type label by kind and the area's, from the labels the team already has. */
   function cardOf(finding, source) {
     const named = (name) => source.teamLabels.find((l) => l.name.toLowerCase() === name.toLowerCase());
-    const labels = [...source.labels.filter((l) => l.group?.toLowerCase() === "repo"), named(finding.kind), finding.area ? (named(`area:${finding.area}`) ?? named(finding.area)) : null];
+    // GitHub's own word for the two that are neither a bug nor a debt.
+    const kind = named(finding.kind) ?? (finding.kind === "feature" || finding.kind === "improvement" ? named("enhancement") : null);
+    const labels = [...source.labels.filter((l) => l.group?.toLowerCase() === "repo"), kind, finding.area ? (named(`area:${finding.area}`) ?? named(finding.area)) : null];
     return {
       id: idOf(finding.key),
       teamId: source.teamId,

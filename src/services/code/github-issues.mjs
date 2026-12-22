@@ -1,0 +1,200 @@
+// GitHub Issues as a tracker (`tracker.mjs` is the contract), through a GitHub App of the installation's: a card is an issue, `owner/name#12`, delegated by
+// the label `vera`. GitHub has no agent session, so one comment of the issue is the session and each activity rewrites it. What this service wrote is found
+// again by a marker in it, and only in what the App itself posted: anybody can type a marker.
+import { TrackerError } from "./tracker.mjs";
+
+/** The label that delegates an issue; taking it off takes the work back. */
+export const LABEL = "vera";
+const TIMEOUT_MS = 15_000;
+/** An installation token lasts an hour; it is asked for again before that. */
+const TOKEN_KEPT_MS = 50 * 60_000;
+const MAX_PAGES = 10;
+const STATUS = "<!-- vera:status -->";
+const marker = (kind, id) => `<!-- vera:${kind} ${id} -->`;
+
+/** `{ repo, number }` of a card's id. */
+export function issueOf(id) {
+  const [, repo, number] = /^([\w.-]+\/[\w.-]+)#(\d+)$/.exec(id) ?? [];
+  if (!repo) throw new TrackerError("permanent", `${id} is not an issue of GitHub`);
+  return { repo, number: Number(number) };
+}
+export const cardIdOf = (repo, number) => `${repo}#${number}`;
+export const identifierOf = (repo, number) => `${repo.split("/")[1]}#${number}`;
+
+/**
+ * @param {object} args
+ * @param {ReturnType<typeof import("./github-app.mjs").createGitHubApp>} args.app
+ * @param {typeof fetch} [args.fetch]
+ */
+export function createGitHubIssues({ app, fetch: send = fetch, url = "https://api.github.com", now = Date.now }) {
+  const tokens = new Map();
+  let self = null;
+
+  const failure = (error) => {
+    if (error instanceof TrackerError) return error;
+    const { status, message } = error;
+    if (status === 401 || status === 403) return new TrackerError("auth", message);
+    if (status === 404 || status === 410 || status === 422) return new TrackerError("permanent", message);
+    return new TrackerError("transient", `GitHub was not reached: ${message}`);
+  };
+
+  /** Who the App is: its id and the name its comments and issues are posted under. */
+  async function itself() {
+    try {
+      return (self ??= await app.itself());
+    } catch (error) {
+      throw failure(error);
+    }
+  }
+
+  async function tokenOf(repo) {
+    const kept = tokens.get(repo);
+    if (kept && now() - kept.at < TOKEN_KEPT_MS) return kept.token;
+    try {
+      const token = await app.issueToken(repo);
+      tokens.set(repo, { token, at: now() });
+      return token;
+    } catch (error) {
+      throw failure(error);
+    }
+  }
+
+  async function call(repo, method, path, body) {
+    const token = await tokenOf(repo);
+    let res;
+    let data;
+    try {
+      res = await send(`${url}${path}`, {
+        method,
+        headers: { accept: "application/vnd.github+json", authorization: `Bearer ${token}`, "x-github-api-version": "2022-11-28", ...(body ? { "content-type": "application/json" } : {}) },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+      data = await res.json().catch(() => null);
+    } catch (error) {
+      throw new TrackerError("transient", `GitHub was not reached: ${error.message}`);
+    }
+    if (res.ok && data !== null) return data;
+    const reason = `GitHub answered ${res.status}: ${data?.message ?? "no reason"}`;
+    const reset = Number(res.headers.get("x-ratelimit-reset"));
+    const after = Number(res.headers.get("retry-after"));
+    if (res.status === 429 || (res.status === 403 && (after || res.headers.get("x-ratelimit-remaining") === "0"))) {
+      throw new TrackerError("rate-limited", reason, { resetAt: after ? now() + after * 1000 : reset * 1000 || now() + 60_000 });
+    }
+    if (res.status === 401) tokens.delete(repo);
+    throw failure({ status: res.ok ? 500 : res.status, message: reason });
+  }
+
+  /** The comments of an issue, oldest first, up to a thousand. */
+  async function comments(repo, number) {
+    const all = [];
+    for (let page = 1; page <= MAX_PAGES; page += 1) {
+      const some = await call(repo, "GET", `/repos/${repo}/issues/${number}/comments?per_page=100&page=${page}`);
+      all.push(...some);
+      if (some.length < 100) break;
+    }
+    return all;
+  }
+
+  /** The App's own comment holding `mark`, or undefined. */
+  async function own(repo, number, mark) {
+    const { id } = await itself();
+    return (await comments(repo, number)).find((comment) => comment.performed_via_github_app?.id === id && comment.body.includes(mark));
+  }
+
+  const issue = (repo, number) => call(repo, "GET", `/repos/${repo}/issues/${number}`);
+  const labelNames = (of) => of.labels.map((label) => label.name);
+
+  /** A comment under `id`, posted once however often it is asked. */
+  async function post(card, id, body) {
+    const { repo, number } = issueOf(card);
+    const mark = marker("comment", id);
+    if (await own(repo, number, mark)) return;
+    await call(repo, "POST", `/repos/${repo}/issues/${number}/comments`, { body: `${body}\n\n${mark}` });
+  }
+
+  const WRITES = {
+    comment: ({ card, id, body }) => post(card, id, body),
+    /** The issue's one status comment says the latest thing. */
+    async activity({ card, content }) {
+      const { repo, number } = issueOf(card);
+      const body = `${content.body ?? [content.action, content.parameter].filter(Boolean).join(" ")}\n\n${STATUS}`;
+      const status = await own(repo, number, STATUS);
+      if (status) await call(repo, "PATCH", `/repos/${repo}/issues/comments/${status.id}`, { body });
+      else await call(repo, "POST", `/repos/${repo}/issues/${number}/comments`, { body });
+    },
+    link: ({ card, id, url: address, title }) => post(card, id, `[${title}](${address})`),
+    relate: ({ card, id, other }) => post(card, id, `Related: ${other}`),
+    async state({ card }) {
+      const { repo, number } = issueOf(card);
+      await call(repo, "PATCH", `/repos/${repo}/issues/${number}`, { state: "closed", state_reason: "completed" });
+    },
+    archive: () => {},
+  };
+
+  return {
+    /** A merged pull request finishes an issue here: nothing else moves it. */
+    closesOnMerge: true,
+    write: (entry) => WRITES[entry.kind](entry),
+
+    async exists({ card, id }) {
+      const { repo, number } = issueOf(card);
+      return Boolean(await own(repo, number, marker("comment", id)));
+    },
+
+    async check() {
+      self = null;
+      await itself();
+    },
+
+    async readCard(card) {
+      const { repo, number } = issueOf(card);
+      const of = await issue(repo, number);
+      return { title: of.title, delegated: labelNames(of).includes(LABEL), closed: of.state === "closed", canceled: of.state === "closed" && of.state_reason !== "completed", priority: 0, createdAt: of.created_at };
+    },
+
+    async describeCard(card) {
+      const { repo, number } = issueOf(card);
+      const { id } = await itself();
+      const of = await issue(repo, number);
+      const said = (await comments(repo, number)).filter((comment) => comment.performed_via_github_app?.id !== id).slice(-30);
+      return { id: identifierOf(repo, number), title: of.title, description: of.body ?? "", url: of.html_url, state: of.state, comments: said.map((comment) => ({ body: comment.body, createdAt: comment.created_at, by: comment.user?.login ?? null })) };
+    },
+
+    async readSource(card) {
+      const { repo, number } = issueOf(card);
+      const of = await issue(repo, number);
+      const all = await call(repo, "GET", `/repos/${repo}/labels?per_page=100`);
+      return {
+        identifier: identifierOf(repo, number),
+        url: of.html_url,
+        teamId: repo,
+        estimates: false,
+        projectId: null,
+        milestoneId: null,
+        labels: [],
+        // The label that delegates is never one a new issue takes.
+        teamLabels: all.filter((label) => label.name !== LABEL).map((label) => ({ id: label.name, name: label.name, group: null })),
+      };
+    },
+
+    async searchIssues({ teamId: repo, title }) {
+      const words = title.replace(/[^\p{L}\p{N} ]+/gu, " ").trim().slice(0, 200);
+      const found = await call(repo, "GET", `/search/issues?per_page=20&q=${encodeURIComponent(`repo:${repo} is:issue is:open in:title ${words}`)}`);
+      return found.items.map((of) => ({ id: cardIdOf(repo, of.number), identifier: identifierOf(repo, of.number), title: of.title, url: of.html_url }));
+    },
+
+    /** Creates the issue marked with `id`, or answers the one already so marked, looked for in the App's latest hundred. */
+    async createIssue({ id, teamId: repo, title, description, labelIds = [] }) {
+      const { slug } = await itself();
+      const mark = marker("card", id);
+      const latest = await call(repo, "GET", `/repos/${repo}/issues?state=all&creator=${encodeURIComponent(`${slug}[bot]`)}&sort=created&direction=desc&per_page=100`);
+      const made = latest.find((of) => of.body?.includes(mark)) ?? (await call(repo, "POST", `/repos/${repo}/issues`, { title, body: `${description}\n\n${mark}`, labels: labelIds }));
+      return { id: cardIdOf(repo, made.number), identifier: identifierOf(repo, made.number), title: made.title, url: made.html_url };
+    },
+
+    async unarchived() {
+      return { total: 0, closed: [] };
+    },
+  };
+}

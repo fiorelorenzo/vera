@@ -1,0 +1,114 @@
+import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { chatStrings } from "../../render/chat-strings.mjs";
+import { createGateBroker } from "../escalation/gate-store.mjs";
+import { createGitHubIssues } from "./github-issues.mjs";
+import { createCodeService } from "./service.mjs";
+
+const ME = { id: 7, slug: "vera-app" };
+const REPO = "example/app";
+
+/** A repository with its issues and comments, answering the adapter's requests; what the App posts is marked as its own. */
+function fakeGitHub() {
+  const issues = [{ number: 12, title: "Export drops the last row", body: "The last row is missing.", state: "open", labels: [{ name: "vera" }], created_at: "2026-01-01T00:00:00Z", html_url: `https://github.com/${REPO}/issues/12` }];
+  const comments = [];
+  const fetch = async (url, init) => {
+    const { pathname, searchParams } = new URL(url);
+    const body = init.body ? JSON.parse(init.body) : null;
+    const answer = (data, status = 200) => new Response(JSON.stringify(data), { status });
+    const [, number, sub] = /^\/repos\/example\/app\/issues\/(\d+)(\/comments)?$/.exec(pathname) ?? [];
+    const issue = issues.find((each) => each.number === Number(number));
+    if (issue && sub && init.method === "GET") return answer(comments.filter((each) => each.issue === issue.number));
+    if (issue && sub) return answer(comments[comments.push({ id: comments.length + 1, issue: issue.number, body: body.body, performed_via_github_app: { id: ME.id }, user: { login: "vera-app[bot]" }, created_at: "2026-01-02T00:00:00Z" }) - 1], 201);
+    const edited = /\/issues\/comments\/(\d+)$/.exec(pathname);
+    if (edited) return answer(Object.assign(comments.find((each) => each.id === Number(edited[1])), body));
+    if (issue) return answer(init.method === "PATCH" ? Object.assign(issue, body) : issue);
+    if (pathname === `/repos/${REPO}/labels`) return answer([{ name: "bug" }, { name: "enhancement" }, { name: "vera" }]);
+    if (pathname === "/search/issues") return answer({ items: issues.filter((each) => each.state === "open" && searchParams.get("q").includes(each.title)) });
+    if (pathname === `/repos/${REPO}/issues` && init.method === "GET") return answer(issues.filter((each) => each.mine));
+    if (pathname === `/repos/${REPO}/issues`) {
+      const number = 13 + issues.length - 1;
+      const made = { number, ...body, state: "open", labels: body.labels.map((name) => ({ name })), html_url: `https://github.com/${REPO}/issues/${number}`, mine: true };
+      issues.push(made);
+      return answer(made, 201);
+    }
+    return answer({ message: "Not Found" }, 404);
+  };
+  const tracker = createGitHubIssues({ app: { issueToken: async () => "t", itself: async () => ME }, fetch });
+  return { issues, comments, tracker };
+}
+
+function setup(t) {
+  const dir = mkdtempSync(join(tmpdir(), "code-github-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const github = fakeGitHub();
+  const now = () => Date.parse("2026-03-04T10:00:00Z");
+  const service = createCodeService({
+    stateDir: dir,
+    owner: "ada@example.com",
+    installations: [{ id: "gh", tracker: "github", delegators: [{ login: "Ada", person: "ada@example.com" }] }],
+    trackers: new Map([["gh", github.tracker]]),
+    projects: [{ id: "app", installation: "gh", repos: [{ repo: REPO, branch: "main" }], delivery: {} }],
+    questions: createGateBroker({ dir: () => join(dir, "gates"), now }),
+    strings: chatStrings("en").code,
+    webhookSecret: () => "s3cret",
+    notify: () => {},
+    now,
+  });
+  let n = 0;
+  const hook = async (action, extra = {}, secret = "s3cret") => {
+    const raw = Buffer.from(JSON.stringify({ action, issue: { number: 12 }, repository: { full_name: REPO }, sender: { login: "ada", type: "User" }, label: { name: "vera" }, n: (n += 1), ...extra }));
+    const headers = { "x-github-event": "issues", "x-github-delivery": `d${n}`, "x-hub-signature-256": `sha256=${createHmac("sha256", secret).update(raw).digest("hex")}` };
+    const [status] = service.intake.receive(headers, raw);
+    await service.intake.process();
+    return status;
+  };
+  return { service, hook, ...github };
+}
+
+test("the label delegates an issue to who may start work, one status comment follows it, and taking the label off stops it", async (t) => {
+  const { service, hook, issues, comments } = setup(t);
+  assert.equal(await hook("labeled", {}, "another secret"), 401);
+  await hook("labeled", { sender: { login: "mallory", type: "User" } });
+  assert.deepEqual(Object.keys(service.store.state.cards), []);
+  assert.match(comments[0].body, /not on the list/);
+
+  await hook("labeled");
+  const card = service.store.state.cards[`gh:${REPO}#12`];
+  assert.deepEqual([card.state, card.identifier, card.branch, card.person], ["queued", "app#12", "vera/app-12", "ada@example.com"]);
+  assert.equal(comments.length, 1, "the status comment is rewritten, never added to");
+  assert.match(comments[0].body, /in the queue/);
+
+  issues[0].labels = [];
+  await hook("unlabeled");
+  assert.equal(card.identifier, "app#12");
+  assert.equal(service.store.state.cards[`gh:${REPO}#12`].state, "done");
+  assert.match(comments[0].body, /label is gone/);
+});
+
+test("a marker somebody typed is not the service's comment", async (t) => {
+  const { comments, tracker } = setup(t);
+  comments.push({ id: 1, issue: 12, body: "<!-- vera:status -->", user: { login: "mallory" } });
+  await tracker.write({ kind: "activity", card: `${REPO}#12`, content: { type: "thought", body: "Working." } });
+  assert.equal(comments[0].body, "<!-- vera:status -->");
+  assert.match(comments[1].body, /Working\./);
+});
+
+test("a finding becomes one linked issue with the repository's labels, never the one that delegates", async (t) => {
+  const { service, hook, issues, comments, tracker } = setup(t);
+  await hook("labeled");
+  const claim = await service.board.assign({ runner: "box", capacity: 1 });
+  const said = await service.findings.report(claim, { kind: "bug", severity: "high", basis: "ran", title: "The header row is exported twice", observed: "o", needed: "n", doneWhen: "d" });
+  assert.equal(said.ok, true);
+  assert.deepEqual(issues[1].labels, [{ name: "bug" }]);
+  await service.tick();
+  assert.match(comments.map((each) => each.body).join("\n"), /Related: example\/app#13/);
+  // Asked again after a lost answer, it is the same issue.
+  const { id } = await tracker.createIssue({ id: issues[1].body.match(/vera:card (\S+)/)[1], teamId: REPO, title: "x", description: "y" });
+  assert.equal(id, `${REPO}#13`);
+  assert.equal(issues.length, 2);
+});

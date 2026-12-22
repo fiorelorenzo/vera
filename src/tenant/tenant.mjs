@@ -1263,15 +1263,16 @@ const codeId = () => z.string().regex(CODE_ID, "an id is lowercase letters, digi
 const CodeInstallationSchema = z
   .object({
     id: codeId(),
-    // The tracker this installation of the Vera agent is in. Linear is the one there is an adapter for.
-    tracker: z.literal("linear"),
-    // Vera's own OAuth app in that workspace (`actor=app`), each the name of an entry in `credentials`: its client id and secret, and the signing
-    // secret of its webhook. Only the code service is given them.
-    app: z.object({ clientId: nonEmpty(), clientSecret: nonEmpty(), webhookSecret: nonEmpty() }).strict(),
-    // Who may start work by delegating a card, by the address of their tracker account; `person` is who they are in Vera when that address differs.
-    // Unset: the installation's owner alone.
+    // The tracker this installation of the Vera agent is in.
+    tracker: z.enum(["linear", "github"]),
+    // Vera's app in that tracker. Each name is an entry of `credentials` and only the code service is given them: for Linear the OAuth app
+    // (`actor=app`) with its client id and secret, for GitHub a GitHub App with its id (not a credential) and private key; both with the
+    // signing secret of its webhook.
+    app: z.object({ clientId: nonEmpty().optional(), clientSecret: nonEmpty().optional(), appId: z.union([nonEmpty(), z.number().int().positive()]).optional(), privateKey: nonEmpty().optional(), webhookSecret: nonEmpty() }).strict(),
+    // Who may start work, by the address of their tracker account, or on GitHub by their login; `person` is who they are in Vera when it differs.
+    // Unset, on Linear: the installation's owner alone.
     delegators: z
-      .array(z.object({ email: emailAddress("a delegator's email must be an email address"), person: emailAddress("a delegator's person must be an email address").optional() }).strict())
+      .array(z.object({ email: emailAddress("a delegator's email must be an email address").optional(), login: nonEmpty().optional(), person: emailAddress("a delegator's person must be an email address").optional() }).strict())
       .default([]),
     // Near the plan's cap on unarchived cards: at `at` of them, archive the oldest finished ones down to `downTo`. Unset, nothing is archived.
     archiveDone: z
@@ -1280,7 +1281,21 @@ const CodeInstallationSchema = z
       .refine((a) => a.downTo < a.at, { message: "downTo must be less than at", path: ["downTo"] })
       .optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((installation, ctx) => {
+    const github = installation.tracker === "github";
+    const wanted = github ? ["appId", "privateKey"] : ["clientId", "clientSecret"];
+    const other = github ? ["clientId", "clientSecret"] : ["appId", "privateKey"];
+    for (const key of wanted) if (installation.app[key] === undefined) ctx.addIssue({ code: "custom", path: ["app", key], message: `a ${installation.tracker} installation needs app.${key}` });
+    for (const key of other) if (installation.app[key] !== undefined) ctx.addIssue({ code: "custom", path: ["app", key], message: `app.${key} is not part of a ${installation.tracker} installation` });
+    installation.delegators.forEach((delegator, i) => {
+      if (github ? !delegator.login || !delegator.person : !delegator.email) ctx.addIssue({ code: "custom", path: ["delegators", i], message: github ? "a GitHub delegator has a login and a person (their address in Vera)" : "a delegator has the email of their tracker account" });
+    });
+    if (github && installation.archiveDone) ctx.addIssue({ code: "custom", path: ["archiveDone"], message: "GitHub has no cap on cards, so nothing is archived" });
+  });
+
+/** The names of `credentials` an installation's app points at: every value but the App's id. */
+export const appCredentials = (app) => Object.entries(app).filter(([key]) => key !== "appId").map(([, ref]) => ref);
 // What the service does with a card whose handoff passed. Full automation up to the preview is the default; production is asked.
 const deliveryMode = z.enum(["auto", "ask", "never"]);
 const step = (triggers, mode) =>
@@ -2686,6 +2701,7 @@ export const TenantSchema = z
         if (ids.has(installation.id)) ctx.addIssue({ code: "custom", path: ["code", "installations", index, "id"], message: `two installations are both "${installation.id}"` });
         ids.add(installation.id);
         for (const [field, ref] of Object.entries(installation.app)) {
+          if (field === "appId") continue;
           if (!credentialRefs.has(ref)) ctx.addIssue({ code: "custom", path: ["code", "installations", index, "app", field], message: `installation "${installation.id}" names the credential "${ref}", which \`credentials\` does not have` });
         }
       });
@@ -2700,8 +2716,16 @@ export const TenantSchema = z
         if (projects.has(project.id)) ctx.addIssue({ code: "custom", path: at("id"), message: `two projects are both "${project.id}"` });
         projects.add(project.id);
         if (!ids.has(project.installation)) ctx.addIssue({ code: "custom", path: at("installation"), message: `project "${project.id}" names the installation "${project.installation}", which \`code.installations\` does not have` });
+        // An issue of GitHub says its repository and no team, so there a repository has one project.
+        const github = tenant.code.installations.find(({ id }) => id === project.installation)?.tracker === "github";
+        if (github && project.team) ctx.addIssue({ code: "custom", path: at("team"), message: `project "${project.id}" names a team, which GitHub has not: its repositories say which issues are its own` });
+        const taken = github ? project.repos.map(({ repo }) => repo.toLowerCase()) : [];
+        for (const repo of taken) {
+          if (teams.has(`${project.installation}:${repo}`)) ctx.addIssue({ code: "custom", path: at("repos"), message: `two projects of "${project.installation}" work ${repo}: an issue must have one project` });
+          teams.add(`${project.installation}:${repo}`);
+        }
         const team = `${project.installation}/${project.team ?? ""}`;
-        if (teams.has(team)) ctx.addIssue({ code: "custom", path: at("team"), message: `two projects of "${project.installation}" take the cards of ${project.team ? `the team "${project.team}"` : "every other team"}: a card must have one project` });
+        if (!github && teams.has(team)) ctx.addIssue({ code: "custom", path: at("team"), message: `two projects of "${project.installation}" take the cards of ${project.team ? `the team "${project.team}"` : "every other team"}: a card must have one project` });
         teams.add(team);
         if (project.proofs.ui && !tenant.features.artifacts) ctx.addIssue({ code: "custom", path: at("proofs"), message: `project "${project.id}" asks for screenshots, which are artifacts: turn on features.artifacts` });
         if (githubApp && fileOf(project.credential) === fileOf(githubApp.privateKey)) ctx.addIssue({ code: "custom", path: at("credential"), message: `project "${project.id}" delivers with the credential its runs push with: give the delivery one an identity of its own` });

@@ -8,7 +8,7 @@ import { credentialOf, providerOfRef, serviceModelRef } from "../providers/model
 import { bedrockCredentialRef } from "../secrets/bedrock-credentials.mjs";
 import { MEMORY_GATE_KEY_FILE } from "../services/memory-gate/gate-key.mjs";
 import { CODE_KEY_FILE } from "../services/code/key.mjs";
-import { isCodeService } from "../tenant/tenant.mjs";
+import { isCodeService, appCredentials } from "../tenant/tenant.mjs";
 import { GWS_IMAGE, HOSTED_PROFILES, OPENWA_IMAGE, OPENWA_PORT, TELEGRAM_IMAGE, TELEGRAM_PORT, hostedOf } from "../tenant/hosted-servers.mjs";
 import { SCHEDULES } from "./schedule.mjs";
 import { backendPortOf, lazyTargets } from "./lazy-services.mjs";
@@ -207,7 +207,7 @@ export const SERVICE_CREDENTIALS = {
   // Not a credential of the tenant: the broker's service key is a file of the state directory (`broker.key`, made by `render`) and the keys' values are read from the whole credentials folder (compose.yml mounts it read-only).
   "secrets-broker": () => [],
   // The app credentials of the trackers Vera Code is installed in and the tokens of its projects' repositories, and nothing else.
-  code: (t) => [...t.code.installations.flatMap(({ app }) => Object.values(app)), ...t.code.projects.map((entry) => entry.credential), ...(t.code.githubApp ? [t.code.githubApp.privateKey] : []), ...(t.servers.some(isCodeService) ? ["CODE_API_KEY"] : []), { file: CODE_KEY_FILE }],
+  code: (t) => [...t.code.installations.flatMap(({ app }) => appCredentials(app)), ...t.code.projects.map((entry) => entry.credential), ...(t.code.githubApp ? [t.code.githubApp.privateKey] : []), ...(t.servers.some(isCodeService) ? ["CODE_API_KEY"] : []), { file: CODE_KEY_FILE }],
   // None: it asks the broker for a key as the person's sandbox, with the broker's service key, and never holds a value for longer than one request.
   "sandbox-egress": () => [],
   // None: it forwards bytes and asks the guard to start and stop containers.

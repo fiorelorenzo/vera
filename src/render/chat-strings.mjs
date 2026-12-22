@@ -264,6 +264,11 @@ const STRINGS = {
         stopped: "Stopped.",
         delivering: "The work on this card is already being delivered, so I cannot stop it from here.",
         reply: "I do not read replies here yet. If I asked you something, answer it in Vera.",
+        github: {
+          notDelegated: "Add the `vera` label to the issue and I will take it.",
+          noProject: "No project of mine works this repository, so I cannot work on this issue.",
+          unassigned: "The `vera` label is gone, so I stopped.",
+        },
       },
       merged: (url) => `Merged ${url}.`,
       leftToMerge: (url) => `${url} passed its checks. Merging is left to you.`,
@@ -502,6 +507,11 @@ const STRINGS = {
         stopped: "Mi sono fermata.",
         delivering: "Il lavoro su questa scheda è già in consegna, quindi da qui non posso fermarlo.",
         reply: "Qui non leggo ancora le risposte. Se ti ho chiesto qualcosa, rispondi in Vera.",
+        github: {
+          notDelegated: "Aggiungi l'etichetta `vera` alla issue e la prendo in carico.",
+          noProject: "Nessun mio progetto lavora su questo repository, quindi non posso lavorare a questa issue.",
+          unassigned: "L'etichetta `vera` non c'è più, quindi mi sono fermata.",
+        },
       },
       merged: (url) => `Ho unito ${url}.`,
       leftToMerge: (url) => `${url} ha superato i controlli. L'unione resta a te.`,
