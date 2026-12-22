@@ -78,9 +78,11 @@ export function ObjectPreview({ component, scope }: NodeProps): ReactNode {
   const selectable = choice != null && value !== '';
   const checked = selectable && choice.selected.includes(value);
   const large = component.variant === 'large';
+  const radioId = useId();
   const picture = component.image !== undefined && (
     <SurfaceImage
-      url={resolveText(component.image, data, scope)}
+      source={component.image}
+      scope={scope}
       alt={resolveText(component.imageDescription, data, scope)}
       className={large ? 'h-32 w-full' : 'h-12 w-16 shrink-0'}
     />
@@ -122,6 +124,7 @@ export function ObjectPreview({ component, scope }: NodeProps): ReactNode {
       {body}
       {selectable && (
         <input
+          id={radioId}
           type={choice.multiple ? 'checkbox' : 'radio'}
           name={choice.name}
           className="accent-status-info size-4 shrink-0"
@@ -139,7 +142,10 @@ export function ObjectPreview({ component, scope }: NodeProps): ReactNode {
   return (
     <div className="flex min-w-0 flex-col gap-1">
       {selectable ? (
-        <label className={cn(frame, !locked && 'cursor-pointer')}>{row}</label>
+        /** `htmlFor` names the choice: a picture's own button inside the row is not what a click on the row presses. */
+        <label htmlFor={radioId} className={cn(frame, !locked && 'cursor-pointer')}>
+          {row}
+        </label>
       ) : (
         <div className={frame}>{row}</div>
       )}

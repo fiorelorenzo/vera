@@ -52,6 +52,7 @@ const workspaceFiles = require('./workspaceFiles');
 const machines = require('./machines');
 const browserFrames = require('./browserFrames');
 const publishedArtifacts = require('./publishedArtifacts');
+const surfaces = require('./surfaces');
 const publishedArtifactAnswers = require('./publishedArtifactAnswers');
 const publishedArtifactShare = require('./publishedArtifactShare');
 /** TENANT-ONLY (see routes/tenant.js). Must never reach a pr/* branch. */
@@ -96,6 +97,7 @@ module.exports = {
   machines,
   browserFrames,
   publishedArtifacts,
+  surfaces,
   publishedArtifactAnswers,
   publishedArtifactShare,
   tenant,

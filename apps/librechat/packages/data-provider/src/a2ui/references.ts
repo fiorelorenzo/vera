@@ -3,7 +3,7 @@
  * arguments go, and the head resolves each for the signed-in person. A reference that person cannot read resolves to nothing. Pure.
  */
 import { SURFACE_LIMITS } from './catalog';
-import { isObject, pointerSegments, writePointer } from './data';
+import { absolutePointer, isBinding, isObject, pointerSegments, writePointer } from './data';
 
 export type SurfaceRefKind = 'call' | 'artifact' | 'file' | 'heldCall';
 
@@ -78,4 +78,20 @@ export function withResolved(
         : held,
     data,
   );
+}
+
+/** The tool call a binding reads from, when the property is bound to a place a reference fills; undefined for anything written. */
+export function referencedCall(
+  value: unknown,
+  scope: string,
+  refs: readonly SurfaceRef[],
+): string | undefined {
+  if (!isBinding(value)) {
+    return undefined;
+  }
+  const pointer = absolutePointer(value['@path'], scope);
+  return refs.find(
+    (ref) =>
+      ref.kind === 'call' && (pointer === ref.target || pointer.startsWith(`${ref.target}/`)),
+  )?.id;
 }

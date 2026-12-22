@@ -2,12 +2,15 @@
  * TENANT-ONLY. A surface of the card language (docs/decisions.md, "Cards and questions share one declarative language") drawn on the
  * card frame. The document is validated here whatever validated it before: a surface the validator refuses draws its text fallback.
  * Every string goes to React as a child, a button does only what the closed action list says, and no remote address is loaded by
- * the browser from a surface.
+ * the browser from a surface. A surface with references asks the head for their values, which are the signed-in person's own.
  */
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useContext, useEffect, useId, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import {
+  Constants,
+  dataService,
   errorMessage,
   inputKey,
   readAction,
@@ -22,9 +25,11 @@ import {
 import type {
   InputValue,
   PressedAction,
+  ReadSurface,
   SurfaceActionName,
   SurfaceComponent,
   SurfaceInput,
+  SurfaceRef,
   SurfaceState,
 } from 'librechat-data-provider';
 import { CardFrame } from '@librechat/chat/components';
@@ -33,6 +38,8 @@ import type { SurfaceContextValue } from './context';
 import { CardErrorBoundary } from '~/components/Chat/Messages/Content/ToolResultCards/ToolResultCard';
 import { SurfaceContext } from './context';
 import { useLocalize } from '~/hooks';
+import { ChatContext } from '~/Providers/ChatContext';
+import { InlineMark } from '~/components/Loading';
 import { Node, visibleText } from './Node';
 import { accessibleLabel } from './layout';
 import { logger } from '~/utils';
@@ -47,7 +54,10 @@ export interface SurfacePress {
 export interface SurfaceViewProps {
   /** A `SurfaceDocument`, as stored: read and validated here. */
   document: unknown;
-  /** The values of the document's references, by target. A surface with references shows its fallback until it has them. */
+  /**
+   * The values of the document's references, by target, when the host already has them. Without it the surface asks the head for
+   * them, and outside a conversation it shows its fallback.
+   */
   resolved?: Readonly<Record<string, unknown>>;
   /** The card's state and tone; a surface that only shows is `plain`. */
   state?: CardState;
@@ -66,10 +76,47 @@ export interface SurfaceViewProps {
 }
 
 export default function SurfaceView(props: SurfaceViewProps): ReactNode {
-  const { document, resolved, state = 'done', tone, testId = 'surface-card' } = props;
+  const held = useContext(ChatContext)?.conversation?.conversationId;
+  const conversationId = held == null || held === Constants.NEW_CONVO ? undefined : held;
+  const read = useMemo(() => readSurface(props.document), [props.document]);
+  if (read.ok && read.surface.refs.length > 0 && props.resolved == null && conversationId != null) {
+    return (
+      <ResolvingSurface
+        {...props}
+        read={read}
+        refs={read.surface.refs}
+        conversationId={conversationId}
+      />
+    );
+  }
+  return <SurfaceCard {...props} read={read} conversationId={conversationId} />;
+}
+
+type CardProps = SurfaceViewProps & {
+  read: ReadSurface;
+  conversationId: string | undefined;
+  /** The references' values are on their way: the surface shows the loader, never half a card. */
+  loading?: boolean;
+};
+
+function ResolvingSurface({
+  refs,
+  ...props
+}: CardProps & { refs: readonly SurfaceRef[]; conversationId: string }): ReactNode {
+  const { conversationId } = props;
+  const { data, isInitialLoading } = useQuery({
+    queryKey: ['surfaceRefs', conversationId, refs],
+    queryFn: () => dataService.resolveSurfaceRefs({ conversationId, refs: [...refs] }),
+    retry: 1,
+    refetchOnWindowFocus: false,
+  });
+  return <SurfaceCard {...props} resolved={data?.values} loading={isInitialLoading} />;
+}
+
+function SurfaceCard(props: CardProps): ReactNode {
+  const { read, resolved, loading = false, state = 'done', tone, testId = 'surface-card' } = props;
   const localize = useLocalize();
   const titleId = useId();
-  const read = useMemo(() => readSurface(document), [document]);
   /** The data model the surface starts from, or nothing while it cannot be drawn: refused, unresolved or grown past the caps. */
   const drawn = useMemo(() => {
     if (!read.ok || (read.surface.refs.length > 0 && resolved == null)) {
@@ -114,12 +161,23 @@ export default function SurfaceView(props: SurfaceViewProps): ReactNode {
         </h3>
         {props.chip != null && <span className="ms-auto shrink-0">{props.chip}</span>}
       </div>
-      {drawn != null ? (
+      {loading && (
+        <p aria-busy="true" className="text-text-secondary flex items-center gap-2 text-xs">
+          <InlineMark />
+          {localize('com_ui_loading')}
+        </p>
+      )}
+      {!loading && drawn == null && fallback}
+      {!loading && drawn != null && (
         <CardErrorBoundary>
-          <SurfaceBody {...props} surface={drawn.surface} initialData={drawn.data} />
+          {/* New values start the body again, with what they are. */}
+          <SurfaceBody
+            {...props}
+            key={JSON.stringify(resolved ?? null)}
+            surface={drawn.surface}
+            initialData={drawn.data}
+          />
         </CardErrorBoundary>
-      ) : (
-        fallback
       )}
       {props.footer}
     </CardFrame>
@@ -178,7 +236,8 @@ function SurfaceBody({
   locked = false,
   busy = false,
   pressedKey = null,
-}: SurfaceViewProps & { surface: SurfaceState; initialData: unknown }): ReactNode {
+  conversationId,
+}: CardProps & { surface: SurfaceState; initialData: unknown }): ReactNode {
   const navigate = useNavigate();
   const idPrefix = useId();
   const [data, setData] = useState<unknown>(initialData);
@@ -238,6 +297,7 @@ function SurfaceBody({
     surface,
     data,
     local,
+    conversationId,
     idPrefix,
     locked,
     busy,
