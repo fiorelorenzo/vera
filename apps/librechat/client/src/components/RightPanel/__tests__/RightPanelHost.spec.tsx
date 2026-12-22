@@ -282,62 +282,60 @@ describe('how it sits', () => {
     expect(onCloseSubagent).toHaveBeenCalled();
   });
 
-  it('is a bottom sheet with a grab handle on a phone, and the grab handle drags it closed', async () => {
+  const openSheet = async () => {
     mockPhone = true;
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 });
     mount();
     fireEvent.click(screen.getByText('open browser'));
     const sheet = await screen.findByTestId('right-panel-sheet');
-    expect(screen.queryByRole('separator')).toBeNull();
     const grab = screen.getByTestId('right-panel-grab');
     grab.setPointerCapture = jest.fn();
-    // A pointer event whose clock is ours (never 0: React reads that as "now"): the dismissal also reads how fast it was pulled.
-    const pointer = (type: string, clientY: number, at: number) => {
-      const event = new window.PointerEvent(type, {
-        bubbles: true,
-        button: 0,
-        clientY,
-        pointerId: 1,
-      });
-      Object.defineProperty(event, 'timeStamp', { value: at });
-      act(() => {
-        grab.dispatchEvent(event);
-      });
+    /* A pointer event whose clock is ours (never 0: React reads that as "now"): a flick is told from its speed. */
+    const drag = (from: number, to: number, ms: number) => {
+      for (const [type, clientY, at] of [
+        ['pointerdown', from, 1000],
+        ['pointermove', to, 1000 + ms],
+        ['pointerup', to, 1000 + ms],
+      ] as const) {
+        const event = new window.PointerEvent(type, {
+          bubbles: true,
+          button: 0,
+          clientY,
+          pointerId: 1,
+        });
+        Object.defineProperty(event, 'timeStamp', { value: at });
+        act(() => {
+          grab.dispatchEvent(event);
+        });
+      }
     };
-    pointer('pointerdown', 100, 1000);
-    pointer('pointermove', 140, 1100);
-    expect(sheet.style.transform).toBe('translateY(40px)');
-    // Let go short of the distance and slowly: it snaps back.
-    pointer('pointerup', 140, 6000);
-    expect(sheet.style.transform).toBe('none');
-    expect(screen.getByTestId('panel').textContent).toBe('browser');
-    // A short but fast flick closes it too.
-    pointer('pointerdown', 100, 7000);
-    pointer('pointerup', 130, 7020);
-    await waitFor(() => expect(screen.getByTestId('panel').textContent).toBe('none'));
-    cleanup();
-    mockPhone = true;
-    mount();
-    fireEvent.click(screen.getByText('open browser'));
-    const again = await screen.findByTestId('right-panel-sheet');
-    const grab2 = screen.getByTestId('right-panel-grab');
-    grab2.setPointerCapture = jest.fn();
-    const drag = (type: string, clientY: number, at: number) => {
-      const event = new window.PointerEvent(type, {
-        bubbles: true,
-        button: 0,
-        clientY,
-        pointerId: 1,
-      });
-      Object.defineProperty(event, 'timeStamp', { value: at });
-      act(() => {
-        grab2.dispatchEvent(event);
-      });
-    };
-    expect(again).toBeTruthy();
-    // Pulled far enough, slowly: it closes.
-    drag('pointerdown', 100, 1000);
-    drag('pointermove', 260, 4000);
-    drag('pointerup', 260, 7000);
+    return { sheet, grab, drag };
+  };
+
+  it('is a sheet on a phone that moves between three heights, live over the chat at half', async () => {
+    const { sheet, grab, drag } = await openSheet();
+    expect(screen.queryByRole('separator')).toBeNull();
+    expect(sheet.getAttribute('data-height')).toBe('tall');
+    expect(sheet.getAttribute('aria-modal')).toBe('true');
+
+    drag(200, 440, 3000);
+    expect(sheet.getAttribute('data-height')).toBe('half');
+    expect(sheet.getAttribute('aria-modal')).toBeNull();
+    expect(screen.queryByTestId('right-panel-overlay')).toBeNull();
+    expect(document.documentElement.style.getPropertyValue('--panel-sheet-inset')).toBe('50dvh');
+
+    fireEvent.keyDown(grab, { key: 'ArrowUp' });
+    fireEvent.keyDown(grab, { key: 'ArrowUp' });
+    expect(sheet.getAttribute('data-height')).toBe('full');
+    expect(grab.getAttribute('aria-valuetext')).toBe('com_ui_sheet_height_full');
+    expect(document.documentElement.style.getPropertyValue('--panel-sheet-inset')).toBe('');
+  });
+
+  it('closes on a drag below half, and a flick moves one step', async () => {
+    const { sheet, drag } = await openSheet();
+    drag(200, 260, 40);
+    expect(sheet.getAttribute('data-height')).toBe('half');
+    drag(400, 560, 4000);
     await waitFor(() => expect(screen.getByTestId('panel').textContent).toBe('none'));
   });
 

@@ -5,8 +5,8 @@
  * body, and one way to open, close and resize that matches the left conversations column. From 768px up it is a
  * column beside the chat that opens by width on the sidebar's own easing and duration (`UnifiedSidebar/constants`),
  * never a drawer, with a drag handle on its left edge; arrow keys move it, Home and End go to the ends, a double click
- * resets it, and the width is kept per panel. Under 768px it is a bottom sheet with a grab handle that drags down to
- * close. Escape closes it and focus goes back to what opened it. Every motion is behind `prefers-reduced-motion`.
+ * resets it, and the width is kept per panel. Under 768px it is a bottom sheet whose grab handle moves it between half,
+ * tall and full height (`useSheetHeight`) and drags it closed. Escape closes it and focus goes back to what opened it. Every motion is behind `prefers-reduced-motion`.
  *
  * It draws only the frame: the host decides which panel is in it, and the panel's body is its child.
  */
@@ -18,11 +18,13 @@ import type {
 } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
-import { useMediaQuery } from '@librechat/client';
+import { useFocusTrap, useMediaQuery } from '@librechat/client';
 import { EASING, TRANSITION_MS } from '~/components/UnifiedSidebar/constants';
 import { cn } from '~/utils';
 import { lastInputWasKeyboard } from './lastInput';
+import { SHEET_CSS, SHEET_HEIGHTS, useSheetHeight } from './useSheetHeight';
 import { useRightPanel } from './RightPanelContext';
+import { useLocalize } from '~/hooks';
 import {
   PANEL_DEFAULT_WIDTH,
   PANEL_MIN_WIDTH,
@@ -35,10 +37,6 @@ import type { RightPanelId } from './rightPanelModel';
 /** The screen view takes the keyboard (Escape goes to the remote page, not to the panel) while focus is inside it. */
 const keepsEscape = (target: EventTarget | null) =>
   target instanceof Element && target.closest('[data-screen-focus]') != null;
-
-/** How far a sheet must be pulled down, or how fast, before it lets go. */
-const DISMISS_DISTANCE = 96;
-const DISMISS_VELOCITY = 0.6;
 
 export const CLOSE_CLASS =
   'grid size-9 shrink-0 place-items-center rounded-md text-text-secondary hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary motion-safe:transition-colors';
@@ -61,54 +59,7 @@ export interface RightPanelShellProps {
   headerExtra?: ReactNode;
   /** The body draws its own header and close: the frame draws none. */
   bare?: boolean;
-  /** A sheet that is only as tall as its content (a short list), not most of the screen (a picture). */
-  fit?: boolean;
   children: ReactNode;
-}
-
-function useSheetDrag(onClose: () => void, enabled: boolean) {
-  const [offset, setOffset] = useState(0);
-  const [dragging, setDragging] = useState(false);
-  const start = useRef<{ y: number; at: number; pointer: number } | null>(null);
-
-  const onPointerDown = (event: ReactPointerEvent<HTMLElement>) => {
-    if (!enabled || event.button !== 0) {
-      return;
-    }
-    event.currentTarget.setPointerCapture(event.pointerId);
-    start.current = { y: event.clientY, at: event.timeStamp, pointer: event.pointerId };
-    setDragging(true);
-  };
-  const onPointerMove = (event: ReactPointerEvent<HTMLElement>) => {
-    if (start.current == null) {
-      return;
-    }
-    setOffset(Math.max(0, event.clientY - start.current.y));
-  };
-  const end = (event: ReactPointerEvent<HTMLElement>, cancelled: boolean) => {
-    const from = start.current;
-    if (from == null) {
-      return;
-    }
-    start.current = null;
-    setDragging(false);
-    const distance = Math.max(0, event.clientY - from.y);
-    const velocity = distance / Math.max(1, event.timeStamp - from.at);
-    setOffset(0);
-    if (!cancelled && (distance > DISMISS_DISTANCE || velocity > DISMISS_VELOCITY)) {
-      onClose();
-    }
-  };
-  return {
-    offset,
-    dragging,
-    handlers: {
-      onPointerDown,
-      onPointerMove,
-      onPointerUp: (event: ReactPointerEvent<HTMLElement>) => end(event, false),
-      onPointerCancel: (event: ReactPointerEvent<HTMLElement>) => end(event, true),
-    },
-  };
 }
 
 export default function RightPanelShell({
@@ -122,12 +73,12 @@ export default function RightPanelShell({
   resizeLabel,
   headerExtra,
   bare = false,
-  fit = false,
   children,
 }: RightPanelShellProps) {
   const { mode, rowWidth, width: widthOf, setWidth } = useRightPanel();
   const reduced = useMediaQuery('(prefers-reduced-motion: reduce)');
   const titleId = useId();
+  const localize = useLocalize();
   const frameRef = useRef<HTMLElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const [dragWidth, setDragWidth] = useState<number | null>(null);
@@ -137,7 +88,6 @@ export default function RightPanelShell({
   const stored = clampWidth(widthOf(panel), max);
   const width = dragWidth ?? stored;
   const motion = reduced ? 'none' : `${TRANSITION_MS}ms ${EASING}`;
-  const sheet = useSheetDrag(onClose, mode === 'sheet');
 
   /* What had focus when the panel opened, read before the body takes it for itself. */
   const opener = useRef<HTMLElement | null>(null);
@@ -167,6 +117,22 @@ export default function RightPanelShell({
     onClose();
     focusBack();
   }, [onClose, focusBack]);
+
+  const sheet = useSheetHeight({
+    enabled: mode === 'sheet',
+    open,
+    sheet: contentRef,
+    onClose: close,
+  });
+  /* Taller than half, the sheet covers the chat and holds the focus; at half the chat above it stays live. */
+  const modal = mode === 'sheet' && open && sheet.height !== 'half';
+  useFocusTrap(contentRef, modal);
+  /* Focus lands on the frame, not on its first control: the handle or the close button would start out ringed. */
+  useEffect(() => {
+    if (modal) {
+      contentRef.current?.focus();
+    }
+  }, [modal]);
 
   const onHandleDown = (event: ReactPointerEvent<HTMLElement>) => {
     if (event.button !== 0 || frameRef.current == null) {
@@ -317,23 +283,26 @@ export default function RightPanelShell({
     );
   }
 
-  let transform = 'translateY(100%)';
-  if (open) {
-    transform = sheet.offset > 0 ? `translateY(${sheet.offset}px)` : 'none';
-  }
+  const hidden = !open || sheet.typing;
   return (
-    <DialogPrimitive.Root open onOpenChange={(next) => !next && close()}>
+    <DialogPrimitive.Root open modal={false} onOpenChange={(next) => !next && close()}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay
-          className="bg-surface-overlay/50 fixed inset-0 z-[130]"
-          style={{ opacity: open ? 1 : 0, transition: reduced ? 'none' : `opacity ${motion}` }}
-        />
+        {sheet.height === 'half' ? null : (
+          <div
+            data-testid="right-panel-overlay"
+            aria-hidden="true"
+            className="bg-surface-overlay/50 fixed inset-0 z-[130]"
+            style={{ opacity: open ? 1 : 0, transition: reduced ? 'none' : `opacity ${motion}` }}
+            onClick={close}
+          />
+        )}
         <DialogPrimitive.Content
           ref={(node) => {
             contentRef.current = node;
             frameRef.current = node;
           }}
           id={panelId}
+          aria-modal={modal || undefined}
           aria-describedby={undefined}
           aria-labelledby={titleId}
           tabIndex={-1}
@@ -342,7 +311,8 @@ export default function RightPanelShell({
               event.preventDefault();
             }
           }}
-          // Focus lands on the frame, not on its first control: the close button would start out ringed.
+          /* A tap or focus outside is the chat's own (at half it is live); the overlay closes on its click. */
+          onInteractOutside={(event) => event.preventDefault()}
           onOpenAutoFocus={(event) => {
             event.preventDefault();
             contentRef.current?.focus();
@@ -354,23 +324,34 @@ export default function RightPanelShell({
           data-testid="right-panel-sheet"
           data-panel={panel}
           data-state={open ? 'open' : 'closed'}
+          data-height={sheet.height}
           className={cn(
             'border-border-light bg-surface-dialog text-text-primary fixed z-[140] flex flex-col overflow-hidden shadow-lg focus-visible:!outline-none',
             'high-contrast:border high-contrast:border-solid high-contrast:border-border-medium',
             'rounded-t-theme-surface inset-x-0 bottom-0 border-t',
-            fit ? 'max-h-[86dvh]' : 'h-[86dvh]',
             // Taking control of a browser: the screen is the whole point, so the sheet takes the full height.
-            'has-[[data-screen-view]]:h-[var(--app-height,100dvh)] has-[[data-screen-view]]:rounded-t-none',
+            'has-[[data-screen-view]]:!h-[var(--app-height,100dvh)] has-[[data-screen-view]]:rounded-t-none',
           )}
           style={{
-            transform,
-            transition: reduced || sheet.dragging ? 'none' : `transform ${motion}`,
+            height: sheet.dragged ?? SHEET_CSS[sheet.height],
+            transform: hidden ? 'translateY(100%)' : 'none',
+            visibility: sheet.typing ? 'hidden' : undefined,
+            transition:
+              reduced || sheet.dragged != null ? 'none' : `transform ${motion}, height ${motion}`,
           }}
         >
           <div
             {...sheet.handlers}
+            role="slider"
+            aria-orientation="vertical"
+            aria-label={resizeLabel}
+            aria-valuemin={1}
+            aria-valuemax={SHEET_HEIGHTS.length}
+            aria-valuenow={SHEET_HEIGHTS.indexOf(sheet.height) + 1}
+            aria-valuetext={localize(`com_ui_sheet_height_${sheet.height}` as const)}
+            tabIndex={0}
             data-testid="right-panel-grab"
-            className="grid h-6 shrink-0 cursor-grab touch-none place-items-center active:cursor-grabbing"
+            className="focus-visible:ring-ring-primary grid h-6 shrink-0 cursor-grab touch-none place-items-center focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset active:cursor-grabbing"
           >
             <span aria-hidden="true" className="bg-border-heavy h-1 w-9 rounded-full" />
           </div>
