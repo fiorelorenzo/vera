@@ -106,8 +106,11 @@ async function askCode(path, body) {
 const machineOf = (user, id) =>
   Machine.findOne({ user: user.id, id, revokedAt: null }).select('doors').lean();
 
-/** The run a request's token is of, with its person, answering the refusal itself. */
-async function authenticate(req, res, next) {
+/**
+ * The run a request's token is of, with its person, answering the refusal itself. `refusal` says what of the machine's profile the route needs:
+ * the service it names when the machine lacks it, null when it may pass.
+ */
+const authenticateRun = (refusal) => async (req, res, next) => {
   if (codeUrl() === '') {
     return send(res, 404, 'NOT_FOUND');
   }
@@ -138,8 +141,9 @@ async function authenticate(req, res, next) {
     if (!machine) {
       return send(res, 403, 'MACHINE_NOT_ALLOWED');
     }
-    if (machine.doors?.models === false) {
-      return send(res, 403, 'NOT_RECEIVED', { needs: 'models' });
+    const needs = refusal(machine);
+    if (needs) {
+      return send(res, 403, 'NOT_RECEIVED', { needs });
     }
     const hidden = machines.hiddenSection(user, 'connectors');
     if (hidden) {
@@ -151,7 +155,7 @@ async function authenticate(req, res, next) {
     logger.error(`[codeModels] the run could not be checked: ${error.message}`);
     return send(res, 502, 'CODE_UNAVAILABLE');
   }
-}
+};
 
 /** The provider model of `model` this protocol speaks to, among the project's when it names who pays. */
 function targetOf(protocol, model, pays) {
@@ -470,6 +474,10 @@ const relay = (protocol) => async (req, res) => {
   }
 };
 
+const authenticate = authenticateRun((machine) =>
+  machine.doors?.models === false ? 'models' : null,
+);
+
 const router = express.Router();
 /** The token is checked before a body is read, so a refused call's body is never parsed. */
 const parse = express.json({ limit: BODY_LIMIT });
@@ -479,3 +487,4 @@ router.use((_req, res) => send(res, 404, 'NOT_FOUND'));
 
 module.exports = router;
 module.exports.options = options;
+module.exports.authenticateRun = authenticateRun;

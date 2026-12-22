@@ -1267,6 +1267,10 @@ services:
       com.vera.inputs: ${VERA_INPUTS_CODE:-none}
     profiles: [code]
     command: ["node", "src/install/run-service.mjs", "code"]
+    environment:
+      <<: *service-env
+      VERA_RUNNER_IMAGE: ${VERA_RUNNER_IMAGE:-}
+      VERA_RUNNER_CHROME_IMAGE: ${VERA_RUNNER_CHROME_IMAGE:-}
     volumes:
       - *svc-home
       - *tenant-mount

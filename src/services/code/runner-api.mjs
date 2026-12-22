@@ -28,10 +28,11 @@ const reportOf = (report = {}) => ({
  * @param {ReturnType<typeof import("./board.mjs").createBoard>} deps.board
  * @param {ReturnType<typeof import("./run-tools.mjs").createRunTools>} deps.tools
  * @param {ReturnType<typeof import("./findings.mjs").createFindings>} deps.findings
+ * @param {ReturnType<typeof import("./job.mjs").createJobs>} deps.jobs
  * @param {string} [deps.owner] - the installation's owner: a card with no person is theirs.
  * @param {number} [deps.pollMs]
  */
-export function createRunnerApi({ board, tools, findings, owner, pollMs = POLL_MS, stepMs = POLL_STEP_MS }) {
+export function createRunnerApi({ board, tools, findings, jobs, owner, pollMs = POLL_MS, stepMs = POLL_STEP_MS }) {
   const stale = [409, { error: "this runner does not hold that card" }];
   const held = (ok, extra = {}) => (ok ? [200, extra] : stale);
 
@@ -64,6 +65,11 @@ export function createRunnerApi({ board, tools, findings, owner, pollMs = POLL_M
       }
     },
 
+    /** What the claimed card is run with (`job.mjs`). */
+    async job({ claim }) {
+      const made = await jobs.of(claim);
+      return made ? [200, made] : stale;
+    },
     heartbeat({ claim }) {
       const beat = board.heartbeat(claim);
       return beat ? [200, beat] : stale;

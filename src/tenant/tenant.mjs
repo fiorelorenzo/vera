@@ -1332,6 +1332,12 @@ const CodeProjectSchema = z
     ci: z.boolean().default(true),
     delivery: CodeDeliverySchema,
     findings: CodeFindingsSchema,
+    // How the agent of this project's runs is configured, over `code.agent`: the runner compiles it and refuses a key it does not know.
+    agent: z.record(z.string(), z.unknown()).default({}),
+    // For a repository whose tests start containers: the run's container gets the wider posture (docs/servers/run-container.md).
+    nestedContainers: z.boolean().default(false),
+    // The run image with headless Chromium, for a project whose work shows on screen.
+    chrome: z.boolean().default(false),
     // Who pays for a run's model calls: one provider of `models.providers`, and on a plan optionally one account. Unset, the delegator's own grants decide.
     pays: z.object({ provider: nonEmpty(), account: nonEmpty().optional() }).strict().optional(),
   })
@@ -1341,6 +1347,13 @@ const CodeSchema = z
     port: z.number().int().min(1024).max(65535).default(DEFAULT_CODE_PORT),
     installations: z.array(CodeInstallationSchema).default([]),
     projects: z.array(CodeProjectSchema).default([]),
+    agent: z.record(z.string(), z.unknown()).default({}),
+    // The GitHub App runs clone and push with (`github-app.mjs`): its id, and the name in `credentials` of its private key, which only the code
+    // service is given. A run is given tokens of it for one repository; a project's own `credential`, which delivers, never reaches a run.
+    githubApp: z.object({ appId: z.union([z.number().int().positive(), nonEmpty()]), privateKey: nonEmpty() }).strict().optional(),
+    // Run images other than the release's (an installation made from a checkout has no release to name one).
+    image: nonEmpty().optional(),
+    imageChrome: nonEmpty().optional(),
   })
   .strict();
 
@@ -2676,6 +2689,10 @@ export const TenantSchema = z
           if (!credentialRefs.has(ref)) ctx.addIssue({ code: "custom", path: ["code", "installations", index, "app", field], message: `installation "${installation.id}" names the credential "${ref}", which \`credentials\` does not have` });
         }
       });
+      const { githubApp } = tenant.code;
+      if (githubApp && !credentialRefs.has(githubApp.privateKey)) ctx.addIssue({ code: "custom", path: ["code", "githubApp", "privateKey"], message: `the runs' GitHub App names the credential "${githubApp.privateKey}", which \`credentials\` does not have` });
+      // The same file under either name would hand a run what the service merges with.
+      const fileOf = (ref) => JSON.stringify(tenant.credentials[ref] ?? ref);
       const projects = new Set();
       const teams = new Set();
       tenant.code.projects.forEach((project, index) => {
@@ -2687,6 +2704,7 @@ export const TenantSchema = z
         if (teams.has(team)) ctx.addIssue({ code: "custom", path: at("team"), message: `two projects of "${project.installation}" take the cards of ${project.team ? `the team "${project.team}"` : "every other team"}: a card must have one project` });
         teams.add(team);
         if (project.proofs.ui && !tenant.features.artifacts) ctx.addIssue({ code: "custom", path: at("proofs"), message: `project "${project.id}" asks for screenshots, which are artifacts: turn on features.artifacts` });
+        if (githubApp && fileOf(project.credential) === fileOf(githubApp.privateKey)) ctx.addIssue({ code: "custom", path: at("credential"), message: `project "${project.id}" delivers with the credential its runs push with: give the delivery one an identity of its own` });
         if (!credentialRefs.has(project.credential)) ctx.addIssue({ code: "custom", path: at("credential"), message: `project "${project.id}" names the credential "${project.credential}", which \`credentials\` does not have` });
         if (project.pays && !tenant.models.providers.some((provider) => provider.id === project.pays.provider)) ctx.addIssue({ code: "custom", path: at("pays"), message: `project "${project.id}" is paid by the provider "${project.pays.provider}", which \`models.providers\` does not have` });
         // Any run may ask the owner a question, and so may a delivery step: both reach the phone through the escalation service.

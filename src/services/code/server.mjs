@@ -13,6 +13,7 @@ import { artifactsDirFor } from "../../tenant/artifacts-dir.mjs";
 import { createGateBroker } from "../escalation/gate-store.mjs";
 import { artifactExists } from "./artifacts.mjs";
 import { createGitHub } from "./github.mjs";
+import { createGitHubApp } from "./github-app.mjs";
 import { serveCode } from "./http.mjs";
 import { readCodeKey } from "./key.mjs";
 import { appOf, credentialReader } from "./linear-app.mjs";
@@ -32,6 +33,9 @@ const tenant = loadTenant(process.env.VERA_TENANT_DIR);
 const trackers = new Map(tenant.code.installations.map((installation) => [installation.id, appOf(tenant, installation, stateDir).tracker]));
 const webhookSecrets = new Map(tenant.code.installations.map(({ id, app }) => [id, credentialReader(tenant, app.webhookSecret)]));
 const githubs = new Map(tenant.code.projects.map(({ id, credential }) => [id, createGitHub({ token: credentialReader(tenant, credential) })]));
+// What runs work GitHub with: never one of the credentials above.
+const { githubApp } = tenant.code;
+const app = githubApp ? createGitHubApp({ appId: githubApp.appId, privateKey: credentialReader(tenant, githubApp.privateKey) }) : null;
 const service = createCodeService({
   stateDir,
   owner: tenant.access.owner,
@@ -39,6 +43,10 @@ const service = createCodeService({
   trackers,
   projects: tenant.code.projects,
   github: (project) => githubs.get(project.id),
+  app,
+  agent: tenant.code.agent,
+  // The tenant's own image, else the release's (`compose.env`).
+  images: { plain: tenant.code.image ?? process.env.VERA_RUNNER_IMAGE, chrome: tenant.code.imageChrome ?? process.env.VERA_RUNNER_CHROME_IMAGE },
   questions: createGateBroker(),
   strings: chatStrings(tenant.locale.default).code,
   artifactExists: artifactExists(artifactsDirFor(tenant)),

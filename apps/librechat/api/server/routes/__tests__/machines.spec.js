@@ -1538,6 +1538,33 @@ describe("a machine's code runner", () => {
     delete process.env.CODE_SERVICE_KEY;
   });
 
+  it('gives a run its lease only with a run token, on a machine whose runner is still on', async () => {
+    const { machineId } = await connected();
+    const token = `vr_${'a'.repeat(64)}`;
+    const answered = [];
+    global.fetch = async (url, options) => {
+      if (!String(url).startsWith('http://code.test/')) {
+        return realFetch(url, options);
+      }
+      if (String(url).endsWith('/run-token')) {
+        return Response.json({ person: ADA.email, machine: machineId, key: 'lin:c' });
+      }
+      answered.push(JSON.parse(options.body));
+      return Response.json({ lease: { id: 'git-push' } }, { status: 201 });
+    };
+    const lease = (bearer) =>
+      request(app)
+        .post('/api/machines/remote/run/leases')
+        .set('authorization', `Bearer ${bearer}`)
+        .send({ secret: 'git-push' });
+
+    expect((await lease('vm_not_a_run_token')).status).toBe(401);
+    expect((await lease(token)).body).toEqual({ code: 'NOT_RECEIVED', needs: 'code' });
+    await services(machineId, { code: true });
+    expect((await lease(token)).status).toBe(201);
+    expect(answered).toEqual([{ token, method: 'POST', path: '/leases', secret: 'git-push' }]);
+  });
+
   it('is off until switched on, asks as the machine and its person whatever the body says, and is forgotten', async () => {
     const { auth, machineId } = await connected();
     const poll = () =>
