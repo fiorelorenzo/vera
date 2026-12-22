@@ -95,6 +95,7 @@ describe('textWriterFor', () => {
       voice: agent('claude-opus-5'),
       conversationId: 'c1',
       messageId: 'answer-1',
+      leaves: ['m2', 'm1'],
       turn: () => [{ isCreatedByUser: true, text: 'tell Sam that Friday works' }],
       complete,
       onUsage,
@@ -112,8 +113,9 @@ describe('textWriterFor', () => {
     fetchChoices.mockResolvedValue([]);
     db.getMessages.mockResolvedValue([
       { messageId: 'm1', isCreatedByUser: true, text: 'what did Sam ask?' },
-      /** The answer being written is told from the turn, not from its stored copy. */
-      { messageId: 'answer-1', isCreatedByUser: false, text: 'half an answer' },
+      /** A branch the person left, and the answer being written, which is told from the turn. */
+      { messageId: 'old', parentMessageId: 'm1', isCreatedByUser: true, text: 'say no to Sam' },
+      { messageId: 'answer-1', parentMessageId: 'm2', text: 'half an answer' },
     ]);
     const answer = {
       text: JSON.stringify({ fields: { body: 'Hi Sam, Friday works.' } }),

@@ -154,7 +154,7 @@ export function buildHITLRunWiring(
       hooks: [
         async (input) => {
           /** A draft surface already answers with its text. */
-          const note = input.toolName === PRESENT_TOOL_NAME ? null : writer.note(input.toolUseId);
+          const note = input.toolName === PRESENT_TOOL_NAME ? null : writer.note(input);
           return note == null ? {} : { additionalContext: note };
         },
       ],

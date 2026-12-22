@@ -35,6 +35,7 @@ const read = (params) =>
     voice: { endpoint: 'anthropic', model: 'claude-opus-5' },
     conversationId: 'c1',
     messageId: 'answer-1',
+    leaves: ['m1'],
     guardClass: () => undefined,
     turn: () => [{ isCreatedByUser: true, text: 'pay the 120 euro invoice' }],
     ...params,

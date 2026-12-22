@@ -10,6 +10,23 @@ const { createTextWriter } = require('@librechat/api');
 const { jobSetting, refOfRun, usableBy } = require('~/server/services/tenantJobModel');
 const db = require('~/models');
 
+/**
+ * The messages of the branch the turn is on, oldest first: from the first of `leaves` that is stored, up its parents. A branch the
+ * person abandoned (a regenerated answer, an edited message) holds nothing they are reading now.
+ */
+function branchOf(messages, leaves) {
+  const byId = new Map(messages.map((message) => [message.messageId, message]));
+  const branch = [];
+  let id = leaves.find((leaf) => byId.has(leaf));
+  while (byId.has(id)) {
+    const message = byId.get(id);
+    byId.delete(id);
+    branch.push(message);
+    id = message.parentMessageId;
+  }
+  return branch.reverse();
+}
+
 /** The model call, required when a text is first written and not at load, as the card composer does. */
 const completeForPerson = (...args) =>
   require('~/server/services/quickPrompts/model').completeForPerson(...args);
@@ -41,6 +58,7 @@ async function writingTarget({ user, voice, caller, setting }) {
  * @param {object} params.voice the initialized agent of the turn
  * @param {string} params.conversationId
  * @param {string} params.messageId the answer's
+ * @param {string[]} params.leaves the message the answer replies to, then that one's parent, in case it is not stored yet
  * @param {string} [params.projectId]
  * @param {() => object[]} params.turn the messages of this turn that are not stored yet
  * @param {(spent: { model: string, endpoint: string, provider?: string, usage: object }) => unknown} params.onUsage
@@ -52,6 +70,7 @@ function textWriterFor({
   voice,
   conversationId,
   messageId,
+  leaves,
   projectId,
   turn,
   onUsage,
@@ -69,12 +88,15 @@ function textWriterFor({
     target: (caller) => writingTarget({ user, voice, caller, setting }),
     history: async () => {
       const stored = await db
-        .getMessages({ conversationId, user: user.id }, 'messageId isCreatedByUser text content')
+        .getMessages(
+          { conversationId, user: user.id },
+          'messageId parentMessageId isCreatedByUser text content',
+        )
         .catch((error) => {
           logger.warn(`[textWriter] the conversation could not be read: ${error?.message}`);
           return [];
         });
-      return [...(stored ?? []).filter((message) => message.messageId !== messageId), ...turn()];
+      return [...branchOf(stored ?? [], leaves), ...turn()];
     },
     complete: async (request) => {
       const answer = await complete(
@@ -91,4 +113,4 @@ function textWriterFor({
   });
 }
 
-module.exports = { textWriterFor, writingTarget };
+module.exports = { textWriterFor, writingTarget, branchOf };

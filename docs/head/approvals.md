@@ -16,12 +16,14 @@ All `TENANT-ONLY`. What leaves in a person's name is written by `models.services
 
 - **Where.** A `PreToolUse` hook rewrites the text arguments of a call before it runs and before its card: the `vera.MessageDraft` of a `present` surface, the send, reply, post, comment, ticket, document and calendar tools listed in `packages/api/src/agents/writer/texts.ts`, and prose (12 words or more) typed into a page by a browser mount. Every other hook of the run, the browser gate included, reads the rewritten arguments.
 - **What the writer is told.** The person's last messages, the drafts already shown and the voice's draft of the text fields, as data. It answers those fields and nothing else, in one JSON object.
-- **What is never rewritten.** A text the person dictated, one they have read in the chat, one shown on a draft surface (with their own edits) or on a card. A copy that differs from a shown draft only in spacing or quotes is put back as shown. A draft surface answers with `drafts`, the words that exist, which the voice sends.
+- **Only new items.** An update is left as the voice wrote it, since it often resends a text somebody else wrote: `save_issue` with an `id`, a comment or a Gmail draft named by its id, any `manage_event` that is not a `create`; modifying an existing document is not in the table.
+- **What is never rewritten.** A text the person dictated, one they have read in the chat, one shown on a draft surface (with their own edits) or on a card they approved or declined. A call that failed, was denied by a policy or ran with no card showed nothing. A copy that differs from a shown draft only in spacing within a line or in quotes is put back as shown; a text that carries an approved one (with a signature, as HTML) or sends part of it stays as the voice wrote it. A draft surface answers with `drafts`, the words that exist, which the voice sends. Only the branch of the conversation the person is on counts.
+- **What the voice is told.** The text the call ran with, the person's edits on the card included.
 - **Across a pause.** What was written is kept on the pause (server only), so the card, the resume and the call carry the same bytes and nothing is written twice; a call the person was asked about is never written again.
 - **Who writes.** The setting's model if the person may use it, else the strongest listed model they may; the voice's own model needs no grant. A voice already on that model writes its own text.
-- **Failure.** No model, no account, no answer in 60 seconds or an unusable one leaves the voice's text.
+- **Failure.** No model, no account, no answer in 60 seconds, a refusal or an unusable answer leaves the voice's text. A call cut off is metered for its prompt.
 - **Record.** The call is metered as `writing` in the ledger and in the answer's usage, and the answer's `metadata.writing` names the model of each call.
-- **Limits.** A draft a voice writes as prose, not on a surface, stays as written (the prompt tells voices to use the surface).
+- **Limits.** A draft a voice writes as prose, not on a surface, stays as written (the prompt tells voices to use the surface). Text typed into a page cannot be told new from edited.
 - **Specs.** `packages/api/src/agents/writer/writer.spec.ts`, `writer/wiring.spec.ts`, `api/server/services/textWriter/__tests__/textWriter.spec.js`.
 
 ## Surfaces a voice presents

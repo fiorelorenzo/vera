@@ -8,6 +8,7 @@
 const { logger } = require('@librechat/data-schemas');
 const { callsToRead, readSecond, cardLanguage } = require('@librechat/api');
 const { jobSetting, refOfRun, usableBy } = require('~/server/services/tenantJobModel');
+const { branchOf } = require('~/server/services/textWriter');
 const db = require('~/models');
 
 /** The model call, required when a call is first re-read and not at load, as the card composer does. */
@@ -38,6 +39,7 @@ async function readerFor({ user, voice, setting }) {
  * @param {object} params.voice the initialized agent of the turn
  * @param {string} params.conversationId
  * @param {string} params.messageId the answer's
+ * @param {string[]} params.leaves the message the answer replies to, then that one's parent
  * @param {string} [params.projectId]
  * @param {string} [params.acceptLanguage]
  * @param {(toolCallId: string) => string | undefined} params.guardClass the browser guard's class of a call it asked about
@@ -50,6 +52,7 @@ async function secondReadFor({
   voice,
   conversationId,
   messageId,
+  leaves,
   projectId,
   acceptLanguage,
   guardClass,
@@ -74,9 +77,9 @@ async function secondReadFor({
     messages: async () => {
       const stored = await db.getMessages(
         { conversationId, user: user.id },
-        'messageId isCreatedByUser text content',
+        'messageId parentMessageId isCreatedByUser text content',
       );
-      return [...(stored ?? []).filter((message) => message.messageId !== messageId), ...turn()];
+      return [...branchOf(stored ?? [], leaves), ...turn()];
     },
     complete: async (request, signal) => {
       const model = await readerFor({ user, voice, setting });
