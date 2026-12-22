@@ -11,12 +11,12 @@ These cards are not built from a `ui://` resource: no MCP Apps iframe, nothing f
 
 | Mounted tool name | Servers it exists on today | Card |
 | --- | --- | --- |
-| `list_issues_mcp_<server>`, `list_my_issues_mcp_<server>` | any Linear server | A table: issue id, title (a link to the issue), status chip, priority, assignee, labels, updated date. The chip colour comes from Linear's `statusType` (started, backlog, unstarted, completed, canceled, triage), never from the status name. |
+| `ListIssues_mcp_<server>` (and the former `list_issues_mcp_<server>`, `list_my_issues_mcp_<server>`) | any Linear server | A table: issue id, title (a link to the issue), status chip, priority, assignee, labels, updated date. The chip colour comes from Linear's `statusType` (started, backlog, unstarted, completed, canceled, triage), never from the status name. |
 | `get_events_mcp_<server>` | any Google Workspace server | A day-grouped agenda: all-day events first, times written in each event's own UTC offset (the offset is named only on a row whose offset differs from the first timed event), a link to the calendar event. |
 | `stripe_api_read_mcp_<server>`, `stripe_api_search_mcp_<server>` | any Stripe server | A table per object type of a list or search result: subscription, invoice, customer, charge, payment intent. Amounts are read from minor units and written with the currency in the reader's locale (Stripe's zero-decimal and three-decimal currencies follow Stripe's own table), the status is a chip, a row links to the Stripe dashboard. |
 | Every tool of a browser mount, `<tool>_mcp_browser` and `<tool>_mcp_browser-<profile>` | `browser`, `browser-<profile>` | Not a card per call: **one live card per profile per assistant message**, anchored where the profile is first used and fed by every later call of it, reads included. It shows the steps with their outcome, the open tabs from the newest page list a result carried, the newest page picture the shim kept (`frame: <id>`, a short-lived file served by the head's own route, `docs/servers/browser.md`, "A picture of each page the agent changed"), and, while a held action of that profile waits, the question with its yes and no. |
 
-Anything else keeps showing as it did: `get_issue`, `save_issue`, `stripe_api_details`,
+Anything else keeps showing as it did: `RetrieveEntities`, `CreateIssue`, `stripe_api_details`,
 `stripe_analytics`, every other tool, and any result of these tools whose shape a parser does not
 recognise.
 

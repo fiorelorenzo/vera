@@ -54,6 +54,7 @@ import { BROWSER_UA, headSession, headSessionFile } from "../tenant/head-session
 import { toolsOf as listTools } from "../tenant/head-tools.mjs";
 import { liveServers } from "../tenant/assignment-tools.mjs";
 import { reportToolContracts } from "../tenant/tool-contracts.mjs";
+import { respelled } from "../shared/tool-pattern.mjs";
 
 // The tenant this run syncs: `VERA_TENANT_DIR` (what `veractl sync` sets), else
 // `VERA_TENANT` under the tenants root. A second tenant is a second directory there, not a
@@ -417,6 +418,11 @@ for (const voice of inSyncOrder()) {
   // A helper loads all it has, when that fits under its ceiling: a search for its own few tools would be a wasted step.
   const all = voice.helperOf ? estimateSet(mounted, COSTS, TOOL_COSTS, {}) : null;
   const eager = all && all.unmeasured.length === 0 && all.total <= voice.ceiling ? mounted : mounted.filter((t) => voice.eager.includes(t) || autoEager.includes(t));
+  // A tool the tenant file loads whose maker now writes the name another way (`list_issues`, `ListIssues`) stays loaded, where the voice has room for it.
+  for (const key of respelled(voice.eager, mounted, eager)) {
+    const { total, unmeasured } = estimateSet([...eager, key], COSTS, TOOL_COSTS);
+    if (unmeasured.length === 0 && total <= voice.ceiling) eager.push(key);
+  }
   // A voice that spawns children: their ids are read from `synced`, which this loop
   // has already filled in by the time it reaches a parent, since `inSyncOrder` guarantees
   // children come first. Resolved BEFORE pricing, not after, because whether the spawn tool

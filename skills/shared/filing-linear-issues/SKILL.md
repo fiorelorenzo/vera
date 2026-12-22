@@ -9,8 +9,10 @@ metadata:
 
 The workspace's own conventions outrank this skill: the repo's `AGENTS.md` section on its
 tracker, and the label groups, templates and projects the workspace already has. Read them
-before the first write (`list_issue_labels`, `list_templates`, `list_projects`). What follows
+before the first write (`ListIssueLabels`, `ListIssueTemplates`, `ListProjects`). What follows
 is the shape they are normally a variant of, plus the traps that cost a debugging round each.
+The tool names are those of Linear's own MCP server; a workspace whose server still lists the
+former `list_projects` or `save_issue` takes the same content under those names.
 Linear is the durable record of a run: what was asked, the branch, the PR and the evidence
 hang off one card. It is a record, never a trigger: no label, state or comment starts or
 resumes work, and nothing polls the board. Work starts from Vera.
@@ -30,7 +32,7 @@ resumes work, and nothing polls the board. Work starts from Vera.
 
 ## What every issue carries, in the same create call
 
-`save_issue` takes parent, project, milestone, labels, priority and estimate at once. An issue
+`CreateIssue` takes parent, project, milestone, labels, priority and estimate at once. An issue
 that needed a follow-up call to be complete is an issue that will sometimes stay incomplete.
 Where the workspace has the group, an issue carries:
 
@@ -48,7 +50,7 @@ Where the workspace has the group, an issue carries:
   description alike. It is the language of the workspace's existing issues, not the language
   the current conversation happens to be in.
 
-File through the Linear server's `save_issue`, with the project, milestone, priority and
+File through the Linear server's `CreateIssue`, with the project, milestone, priority and
 labels set in that same call: a call that leaves one of them out files a loose issue.
 
 ## Names and bodies
@@ -87,10 +89,11 @@ blocking question of an agent), never through a comment.
 
 Several writes return success and do nothing, so a write you depend on is read back:
 
-- `save_issue` takes `milestone`; passing `projectMilestone` (the name it reads back under)
-  is accepted, dropped and reported as success.
-- A label cannot leave its group from this surface (`parent: null` is ignored), and only one
-  label per group survives a write. Decide group versus flat before creating a family.
+- `CreateIssue` and `UpdateIssue` take `project`, `milestone` and the other relations as objects
+  (`milestone: { id }`); the issue reads the milestone back as `projectMilestone`, which is not
+  what a write takes.
+- Only one label per group survives on an issue. Decide group versus flat before creating a
+  family.
 - Label names are case-insensitive workspace-wide: creating `feature` beside Linear's
   default `Feature` resolves onto the default.
 - Estimates written while the team's scale is off are stored and never shown.
@@ -111,5 +114,5 @@ did not inherit the duty.
 - **Three moments always get a project status update**: the project starts, a milestone merges
   or a release ships, the last card is Done. Three sentences. Shape and traps:
   `skill://filing-linear-issues/references/project-updates.md`.
-- Count cards with `includeArchived: true`: a finished project whose cards archived answers an
+- Count cards with `archiveMode: "all"`: a finished project whose cards archived answers an
   empty call that reads like nobody touched it.

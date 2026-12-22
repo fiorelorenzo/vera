@@ -367,6 +367,30 @@ describe('POST /api/tenant/connectors/:server/check', () => {
     });
   });
 
+  it('makes the other call of a check whose tool the server names the other way, and holds it to the same rule', async () => {
+    const res = await post({
+      tool: 'ListProjects',
+      arguments: { view: { type: 'All' } },
+      otherwise: { tool: 'list_projects', arguments: {} },
+    });
+    expect(res.status).toBe(400);
+    mockToolApproval = {
+      enabled: true,
+      mode: 'default',
+      allow: ['ListProjects_mcp_linear', 'list_projects_mcp_linear'],
+    };
+    const made = await post({
+      tool: 'ListProjects',
+      arguments: { view: { type: 'All' } },
+      otherwise: { tool: 'list_projects', arguments: {} },
+    }).expect(200);
+    expect(made.body.call.ok).toBe(true);
+    expect(mockCallTool.mock.calls[0][0]).toMatchObject({
+      toolName: 'list_projects',
+      toolArguments: {},
+    });
+  });
+
   it('counts an array result by its length, and leaves a result it cannot count without a count', async () => {
     mockCallTool.mockImplementation(async ({ resultObserver }) =>
       resultObserver(rawResult('[1,2,3,4]')),

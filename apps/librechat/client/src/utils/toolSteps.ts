@@ -154,7 +154,10 @@ const own = (table: Record<string, TranslationKeys>, word: string): TranslationK
   Object.prototype.hasOwnProperty.call(table, word) ? table[word] : undefined;
 
 const normalize = (tool: string, server?: string): string => {
-  const name = tool.toLowerCase().replace(/[-\s]+/g, '_');
+  const name = tool
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .toLowerCase()
+    .replace(/[-\s]+/g, '_');
   return server === WORKSPACE_SERVER && !name.startsWith('workspace_') ? `workspace_${name}` : name;
 };
 

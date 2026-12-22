@@ -10,6 +10,12 @@ export function toolPatternToRegex(pattern) {
   return new RegExp("^" + escaped.replace(/\*/g, ".*") + "$");
 }
 
+/** The mounted tools that are one of `named` written another way (`list_issues`, `ListIssues`) and are not in `held` already. */
+export function respelled(named, mounted, held) {
+  const words = new Set(named.map(toolWords));
+  return mounted.filter((tool) => !held.includes(tool) && words.has(toolWords(tool)));
+}
+
 /**
  * Tools of one server that the tenant file classifies neither as a read nor as a gated write
  * (`readTools`, `writeTools`, `approval.ask`, `approval.deny`; the last two gate a tool by

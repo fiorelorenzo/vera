@@ -95,6 +95,22 @@ function parseBody(body) {
   return { tool, args };
 }
 
+/**
+ * The body's call and, for a server that may name the same tool two ways, the call to make when it lists the other one
+ * (`otherwise: { tool, arguments }`).
+ */
+function parseCalls(body) {
+  const first = parseBody(body);
+  if (first.error || first.tool == null || body.otherwise == null) {
+    return first;
+  }
+  const other = parseBody(body.otherwise);
+  if (other.error || other.tool == null) {
+    return { error: other.error ?? 'otherwise needs a tool' };
+  }
+  return { ...first, otherwise: { tool: other.tool, args: other.args } };
+}
+
 /** A tool of `tools/list` as the page needs it. */
 function summarize(tool) {
   const item = { name: String(tool.name) };
@@ -237,7 +253,7 @@ router.post(
       if (!SERVER_NAME.test(server)) {
         return fail(res, 404, 'not_found', 'not found');
       }
-      const parsed = parseBody(req.body);
+      const parsed = parseCalls(req.body);
       if (parsed.error) {
         return fail(res, 400, 'bad_request', parsed.error);
       }
@@ -251,8 +267,10 @@ router.post(
         return fail(res, 404, 'not_found', `MCP server '${server}' not found in configuration`);
       }
       const decide = approvalOf(req.config?.endpoints?.agents?.toolApproval, server);
-      if (parsed.tool != null && (await decide(parsed.tool, parsed.args)) !== 'allow') {
-        return fail(res, 400, 'tool_not_free', REASONS.tool_not_free);
+      for (const each of parsed.tool != null ? [parsed, parsed.otherwise] : []) {
+        if (each != null && (await decide(each.tool, each.args)) !== 'allow') {
+          return fail(res, 400, 'tool_not_free', REASONS.tool_not_free);
+        }
       }
 
       const connection = await connect({ req, server, setup });
@@ -272,7 +290,12 @@ router.post(
         answer.ok = true;
         outcome.ok = true;
         if (parsed.tool != null) {
-          if (!listed.some((tool) => tool.name === parsed.tool)) {
+          const has = (name) => listed.some((tool) => tool.name === name);
+          const { tool, args } =
+            !has(parsed.tool) && parsed.otherwise != null && has(parsed.otherwise.tool)
+              ? parsed.otherwise
+              : parsed;
+          if (!has(tool)) {
             answer.call = { ok: false };
             answer.code = 'call_failed';
             answer.reason = REASONS.unknown_tool;
@@ -281,8 +304,8 @@ router.post(
               req,
               server,
               config,
-              tool: parsed.tool,
-              args: parsed.args,
+              tool,
+              args,
             });
             answer.call = called.call;
             if (called.code) {

@@ -56,8 +56,8 @@ export interface LinearCardData {
 const MAX_LABELS = 4;
 const IDENTIFIER = /^[A-Za-z][A-Za-z0-9]{0,11}-\d{1,9}$/;
 
-/** `list_issues` and `list_my_issues`, on whichever Linear server is mounted. */
-export const LINEAR_TOOL = /^(list_issues|list_my_issues)_mcp_linear(-.+)?$/;
+/** `ListIssues`, and the former `list_issues` and `list_my_issues`, on whichever Linear server is mounted. */
+export const LINEAR_TOOL = /^(ListIssues|list_issues|list_my_issues)_mcp_linear(-.+)?$/;
 
 function nameOf(value: unknown, max: number): string {
   if (typeof value === 'string') {
@@ -78,7 +78,8 @@ function parseRow(value: unknown): LinearIssueRow | undefined {
   if (!isRecord(value)) {
     return undefined;
   }
-  const identifier = cleanText(value.id, 24);
+  /** `ListIssues` answers `identifier` beside a UUID `id`; the former tools answer the identifier as `id`. */
+  const identifier = cleanText(value.identifier ?? value.id, 24);
   const title = cleanText(value.title, MAX_TITLE_CHARS);
   if (!IDENTIFIER.test(identifier) || title.length === 0) {
     return undefined;
@@ -111,13 +112,19 @@ function parseRow(value: unknown): LinearIssueRow | undefined {
   };
 }
 
+/** The JSON of a result: the whole text, or the fenced block after the lines `ListIssues` may put before it. */
+function jsonOf(text: string | null): string | null {
+  const fenced = text == null ? null : /```json\s*([\s\S]*?)```/.exec(text);
+  return fenced ? fenced[1].trim() : text;
+}
+
 /**
- * Reads a Linear `list_issues` result: a JSON object `{ issues: [...], hasNextPage, cursor }`.
+ * Reads a Linear issue list: a JSON object `{ issues: [...], hasNextPage, cursor }`, or `{ issues, totalCount }`.
  * Fails closed: anything else, an empty list, or a drawn row without an issue id and a title
  * yields `null` and the raw output shows as before. Only the rows that will be drawn are read.
  */
 export function parseLinearIssues(output: unknown): LinearCardData | null {
-  const text = extractResultText(output);
+  const text = jsonOf(extractResultText(output));
   if (text == null || !text.startsWith('{')) {
     return null;
   }
@@ -137,6 +144,8 @@ export function parseLinearIssues(output: unknown): LinearCardData | null {
     kind: 'linear',
     rows,
     total: parsed.issues.length,
-    hasNextPage: parsed.hasNextPage === true,
+    hasNextPage:
+      parsed.hasNextPage === true ||
+      (typeof parsed.totalCount === 'number' && parsed.totalCount > parsed.issues.length),
   };
 }
