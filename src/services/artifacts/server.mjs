@@ -34,8 +34,16 @@ import { serviceAccess } from "../../tenant/service-access.mjs";
 const argv = process.argv.slice(2);
 const portArg = argv.indexOf("--port");
 const PORT = Number(portArg === -1 ? process.env.ARTIFACTS_PORT ?? 8327 : argv[portArg + 1]);
-const tenant = loadTenant(tenantDir());
-const dir = process.env.ARTIFACTS_DIR ?? artifactsDirFor(tenant);
+const dir = process.env.ARTIFACTS_DIR ?? artifactsDirFor(loadTenant(tenantDir()));
+
+/** The language of the preview a publish draws. A process started with its store and keys alone, and no tenant to read, speaks English. */
+function tenantLocale() {
+  try {
+    return loadTenant(tenantDir()).locale.default;
+  } catch {
+    return "en";
+  }
+}
 if (!isAbsolute(dir)) throw new Error(`ARTIFACTS_DIR must be absolute, got ${dir}`);
 const tokenFile = serverTokenFile(ARTIFACTS_CREDENTIAL, "ARTIFACTS_TOKEN_FILE");
 const retentionDays = Number(process.env.ARTIFACTS_RETENTION_DAYS ?? 14);
@@ -80,7 +88,7 @@ const operatorKey = () => readKey(operatorFile);
 
 const access = serviceAccess({ aud: "artifacts" });
 const store = createArtifactStore({ dir, retentionDays, maxBytes, thumbnail: createChromeThumbnailer(), access });
-const server = createArtifactsServer({ store, key, operatorKey, maxBytes, retentionDays, baseUrl: process.env.ARTIFACTS_BASE_URL ?? "", access, strings: chatStrings(tenant.locale.default).artifact });
+const server = createArtifactsServer({ store, key, operatorKey, maxBytes, retentionDays, baseUrl: process.env.ARTIFACTS_BASE_URL ?? "", access, strings: chatStrings(tenantLocale()).artifact });
 
 const sweep = () => store.sweep().then((r) => r.removed.length && log({ level: "info", msg: "swept", removed: r.removed }), (e) => log({ level: "error", msg: "sweep failed", error: String(e?.message ?? e) }));
 const timer = setInterval(sweep, SWEEP_EVERY_MS);
