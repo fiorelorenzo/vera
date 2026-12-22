@@ -116,6 +116,10 @@ describe('what a voice may show', () => {
     expect(() => checkPresented(input, held)).not.toThrow();
   });
 
+  it('takes the label every other tool takes', () => {
+    expect(() => surface([text('root', 'x')], { intent: 'Showing the file' })).not.toThrow();
+  });
+
   it('gives a preview no button but Open', () => {
     const input = surface([
       {
