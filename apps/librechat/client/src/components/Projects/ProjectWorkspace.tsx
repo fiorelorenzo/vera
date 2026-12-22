@@ -560,6 +560,7 @@ export default function ProjectWorkspace() {
                 }
                 pages={
                   <PagesPanel
+                    key={project._id}
                     projectId={project._id}
                     stacked
                     onInstructions={() => setIsInstructionsOpen(true)}
