@@ -17,7 +17,9 @@
  *                                                  the path after a reconnect
  *   POST /api/tenant/asks/:gateId/secret           { value }: the password typed in the card
  *   POST /api/tenant/asks/:gateId/cancel           the person declines a password request
- *   POST /api/tenant/asks/:gateId/answer           { optionIndex | text, idempotencyKey }: a gate answered
+ *   POST /api/tenant/asks/:gateId/answer           { action: 'accept', content, idempotencyKey }: a gate answered, checked by
+ *                                                  the service against the gate's schema. `{ optionIndex | text }`, from a page
+ *                                                  open since before that, is still taken
  *
  * Every endpoint is behind the deployment's own session auth (`requireJwtAuth`: a bearer token a page on another site
  * cannot send, so a POST here is not forgeable cross-site) and every call to the escalation service carries the signed
@@ -45,6 +47,7 @@ const IDEMPOTENCY_KEY = /^[A-Za-z0-9._:-]{8,80}$/;
 /** A password is 8 to 1024 characters; the service decides, this only refuses a body that cannot be one. */
 const MAX_VALUE_CHARS = 4096;
 const MAX_TEXT_CHARS = 2000;
+const MAX_CONTENT_CHARS = 8000;
 
 router.use((_req, res, next) => {
   res.setHeader('Cache-Control', 'no-store');
@@ -111,7 +114,7 @@ router.post('/:gateId/cancel', requireJwtAuth, requireIdentity('escalation'), as
 
 router.post('/:gateId/answer', requireJwtAuth, requireIdentity('escalation'), async (req, res) => {
   const { gateId } = req.params;
-  const { optionIndex, text, idempotencyKey } = req.body ?? {};
+  const { optionIndex, text, action, content, idempotencyKey } = req.body ?? {};
   if (!GATE_ID.test(gateId)) {
     return invalid(res, 'malformed gate id');
   }
@@ -120,8 +123,15 @@ router.post('/:gateId/answer', requireJwtAuth, requireIdentity('escalation'), as
   }
   const hasOption = optionIndex !== undefined && optionIndex !== null;
   const hasText = text !== undefined && text !== null;
-  if (hasOption === hasText) {
-    return invalid(res, 'send either optionIndex or text');
+  const enveloped = action !== undefined && action !== null;
+  if (Number(hasOption) + Number(hasText) + Number(enveloped) !== 1) {
+    return invalid(res, 'send one answer: action and content');
+  }
+  if (enveloped && (action !== 'accept' || typeof content !== 'object' || content === null)) {
+    return invalid(res, 'an answer is action accept with its content');
+  }
+  if (enveloped && JSON.stringify(content).length > MAX_CONTENT_CHARS) {
+    return invalid(res, 'the answer is too long');
   }
   if (hasOption && (!Number.isInteger(optionIndex) || optionIndex < 0)) {
     return invalid(res, 'optionIndex must be a non-negative integer');
@@ -136,6 +146,7 @@ router.post('/:gateId/answer', requireJwtAuth, requireIdentity('escalation'), as
         gateId,
         optionIndex: hasOption ? optionIndex : undefined,
         text: hasText ? text : undefined,
+        ...(enveloped && { action, content }),
         idempotencyKey,
       }),
     'answer',

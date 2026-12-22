@@ -1,0 +1,78 @@
+{
+  "headers": {
+    "linear-event": "Issue",
+    "linear-delivery": "00000000-0000-4000-8000-000000000039",
+    "linear-timestamp": "1797938614134"
+  },
+  "body": {
+    "action": "update",
+    "actor": {
+      "id": "00000000-0000-4000-8000-000000000005",
+      "name": "Alex Owner",
+      "email": "owner@example.com",
+      "avatarUrl": "https://example.com/avatar.png",
+      "url": "https://linear.app/acme/profiles/owner",
+      "type": "user"
+    },
+    "createdAt": "2026-12-22T11:23:33.737Z",
+    "updatedFrom": {
+      "updatedAt": "2026-12-22T11:21:49.623Z",
+      "delegateId": "00000000-0000-4000-8000-000000000003"
+    },
+    "url": "https://linear.app/acme/issue/APP-5/draft-the-imaginary-picnic-plan",
+    "type": "Issue",
+    "organizationId": "00000000-0000-4000-8000-000000000002",
+    "data": {
+      "id": "00000000-0000-4000-8000-000000000020",
+      "createdAt": "2026-12-22T11:15:26.619Z",
+      "updatedAt": "2026-12-22T11:23:33.736Z",
+      "number": 5,
+      "title": "Draft the imaginary picnic plan",
+      "priority": 0,
+      "sortOrder": -4015,
+      "prioritySortOrder": -3893,
+      "slaType": "all",
+      "addedToTeamAt": "2026-12-22T11:15:26.650Z",
+      "labelIds": [],
+      "teamId": "00000000-0000-4000-8000-000000000007",
+      "previousIdentifiers": [],
+      "creatorId": "00000000-0000-4000-8000-000000000005",
+      "assigneeId": "00000000-0000-4000-8000-000000000005",
+      "stateId": "00000000-0000-4000-8000-000000000040",
+      "reactionData": [],
+      "priorityLabel": "No priority",
+      "inheritsSharedAccess": false,
+      "botActor": null,
+      "identifier": "APP-5",
+      "url": "https://linear.app/acme/issue/APP-5/draft-the-imaginary-picnic-plan",
+      "subscriberIds": [
+        "00000000-0000-4000-8000-000000000005",
+        "00000000-0000-4000-8000-000000000003"
+      ],
+      "assignee": {
+        "id": "00000000-0000-4000-8000-000000000005",
+        "name": "Alex Owner",
+        "email": "owner@example.com",
+        "avatarUrl": "https://example.com/avatar.png",
+        "url": "https://linear.app/acme/profiles/owner"
+      },
+      "state": {
+        "id": "00000000-0000-4000-8000-000000000040",
+        "color": "#e2e2e2",
+        "name": "Todo",
+        "type": "unstarted"
+      },
+      "team": {
+        "id": "00000000-0000-4000-8000-000000000007",
+        "key": "APP",
+        "name": "App"
+      },
+      "labels": [],
+      "releases": [],
+      "description": "Invented card for a test.",
+      "descriptionData": "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"Invented card for a test.\",\"marks\":[{\"type\":\"attribution\",\"attrs\":{\"userId\":\"00000000-0000-4000-8000-000000000005\",\"actorType\":\"user\"}}]}]}]}"
+    },
+    "webhookTimestamp": 1797938614134,
+    "webhookId": "00000000-0000-4000-8000-000000000009"
+  }
+}

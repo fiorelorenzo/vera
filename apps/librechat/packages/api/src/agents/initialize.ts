@@ -125,6 +125,7 @@ import {
   hydrateChatProjectContextResources,
 } from '../projects/context';
 import { assertChatProjectInstructions, ChatProjectResourcesChangedError } from '../projects/turn';
+import { getProjectPages } from '../projects/pages';
 import { extractAgentContent, extractSkillContent } from '../protection/adapters/submissions';
 import { selectCodeFileGenerations, planCodeSnapshotMounts } from '~/files/code/destinations';
 import { createConfiguredContentInspector, inspectContent } from '../protection/runtime';
@@ -1251,12 +1252,18 @@ export async function initializeAgent(
     ? { userId: requestFileOwnerId, tenantId: user?.tenantId }
     : undefined;
 
-  if (shouldUseChatProjectContext && runtime.chatProjectContext?.instructions.trim()) {
-    assertChatProjectInstructions({
-      context: runtime.chatProjectContext,
-      filters: appConfig?.filters,
+  if (shouldUseChatProjectContext && runtime.chatProjectContext != null) {
+    /** TENANT-ONLY: each agent reads the pages within its own voice's reach (`projects/pages.ts`). */
+    const pages = await getProjectPages({
+      projectId: runtime.chatProjectContext.projectId,
+      user,
+      agentId: agent.id,
     });
-    appendProjectContextInstructions(agent, runtime.chatProjectContext);
+    const context = { ...runtime.chatProjectContext, pages };
+    if (context.instructions.trim() || pages) {
+      assertChatProjectInstructions({ context, filters: appConfig?.filters });
+      appendProjectContextInstructions(agent, context);
+    }
   }
 
   if (!db) {

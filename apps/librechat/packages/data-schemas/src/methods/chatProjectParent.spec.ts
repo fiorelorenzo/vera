@@ -85,6 +85,16 @@ describe('projects that nest', () => {
     await expect(make('mine', theirs)).rejects.toMatchObject({ reason: 'not_found' });
   });
 
+  it('lets only one of two moves made at once close the loop', async () => {
+    const a = await make('a');
+    const b = await make('b');
+    const moves = await Promise.allSettled([
+      methods.updateChatProject(user, a, { parentProjectId: b }),
+      methods.updateChatProject(user, b, { parentProjectId: a }),
+    ]);
+    expect(moves.map((move) => move.status).sort()).toEqual(['fulfilled', 'rejected']);
+  });
+
   it('moves the sub-projects of a deleted project up to where it sat', async () => {
     const a = await make('a');
     const b = await make('b', a);
