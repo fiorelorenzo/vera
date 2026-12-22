@@ -9,7 +9,11 @@
 import { logger } from '@librechat/data-schemas';
 import { Constants, Providers } from '@librechat/agents';
 import type { LCTool } from '@librechat/agents';
-import { SUBSCRIPTION_ACCOUNT_CODE, subscriptionKindOf } from '~/utils/subscriptionPrefix';
+import {
+  SUBSCRIPTION_AWAY_CODE,
+  SUBSCRIPTION_ACCOUNT_CODE,
+  subscriptionKindOf,
+} from '~/utils/subscriptionPrefix';
 
 type Fetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
@@ -232,8 +236,8 @@ export function createDeferredLoadingFetch(loading: DeferredLoading, base: Fetch
         return response;
       }
       const refusal = await response.clone().text();
-      /** The person has no account for the model: nothing to do with the tools. */
-      if (refusal.includes(SUBSCRIPTION_ACCOUNT_CODE)) {
+      /** The person has no account for the model, or nothing serves it now: nothing to do with the tools. */
+      if (refusal.includes(SUBSCRIPTION_ACCOUNT_CODE) || refusal.includes(SUBSCRIPTION_AWAY_CODE)) {
         return response;
       }
       const name = namedTool(refusal, sent.tools);
