@@ -106,6 +106,7 @@ const REMOTE_AHEAD = [
   'delete /api/machines/remote/browser/x/handoff',
   'post /api/machines/remote/ask',
   'get /api/machines/remote/ask/x',
+  'post /api/machines/remote/code/x',
   'post /api/machines/remote/notify',
   'get /api/machines/remote/artifacts',
   'get /api/machines/remote/artifacts/x',

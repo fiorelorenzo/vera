@@ -26,6 +26,10 @@ A project has no fixed meaning: an engagement, a client with its engagements und
 
 A project's repository starts, the first time it is opened or written, from a frame: the person's own when they have one (edited like a project, at `/v1/projects/frame/...`), else the installation's (the files under `projects/frame/` of the tenant directory), else a built-in one in the installation's default language (`brief.md`, `status.md`, `people.md`, `glossary.md`, `decisions.md`). The frame is only a starting point: the code relies on `brief.md`, the first section of `status.md` and the date in a note's file name.
 
+## What a project chat carries
+
+Every turn of a chat filed in a project, a scheduled chat included, gets after the project's instructions: what it is for, `brief.md`, the first section of `status.md` (up to its second `##` heading), the brief of the project it sits under, and an index of the other pages (path and first line, the notes newest first). It is labelled as user-provided context, subordinate to policy. It is at most 12,000 characters less the instructions (never under 6,000), about 3,000 tokens however long the pages grow, and holds no time or author, so the cached prompt changes only when a page does. A project bound to a voice gives its pages to that voice and to the chat voice; one bound to none, to whichever voice its chat talks to. A turn never fails for want of the pages: with the service away it carries the instructions alone.
+
 ## Changes
 
 Every change is one commit, with its author: the person, a voice acting for the person, or a machine. Nothing is pushed anywhere. A page's version is the git blob id of its content, and a write names the version it was built on:
@@ -49,7 +53,7 @@ A server called `projects` in a tenant file is this service only when it authent
 
 ## The API
 
-`GET /v1/projects`; `GET /v1/projects/<id>/brief` (its brief and its parent's); `GET /v1/projects/<id>/pages`; `GET`, `PUT` (`content`, `base`) and `DELETE` (`base`) on `/v1/projects/<id>/page`; `GET` and `PUT` on `/v1/projects/<id>/file` for a document's bytes; `GET /v1/projects/<id>/history`; `POST /v1/projects/<id>/undo` (`commit`). All behind the bearer and the signed identity. A voice's tools are on `/mcp`: `list_projects`.
+`GET /v1/projects`; `GET /v1/projects/<id>/brief` (its brief and its parent's); `GET /v1/projects/<id>/context` (the block of a chat); `GET /v1/projects/<id>/pages`; `GET`, `PUT` (`content`, `base`) and `DELETE` (`base`) on `/v1/projects/<id>/page`; `GET` and `PUT` on `/v1/projects/<id>/file` for a document's bytes; `GET /v1/projects/<id>/history`; `POST /v1/projects/<id>/undo` (`commit`). All behind the bearer and the signed identity. A voice's tools are on `/mcp`: `list_projects`.
 
 ## Configuration in `tenant.yaml`
 

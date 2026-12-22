@@ -5,13 +5,15 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { createRequire } from "node:module";
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
 import { IDENTITY_KEY_FILE_ENV } from "../../secrets/identity-key.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
 import { serveMcp } from "../skills/mcp-http.mjs";
+import { BLOCK_CHARS } from "./context.mjs";
+import { installationFrame } from "./frame.mjs";
 import { createHttp } from "./http.mjs";
 import { createProjects } from "./projects.mjs";
 import { createStore } from "./store.mjs";
@@ -192,4 +194,44 @@ test("a new project starts from the person's frame, else the installation's, and
   const brief = (await rest(ADA, "GET", `/v1/projects/${child}/brief`)).body;
   assert.equal(brief.brief, "# Brief\n");
   assert.deepEqual([brief.parent.id, brief.parent.brief], [parent, "# The client\n"]);
+});
+
+test("a linked, oversized or badly named file of the installation's frame is left out, and the rest still starts a project", (t) => {
+  const dir = tempDir(t);
+  writeFileSync(join(dir, "brief.md"), "# Brief\n");
+  writeFileSync(join(dir, "big.md"), "x".repeat(2 * 1024 * 1024));
+  writeFileSync(join(dir, "trailing space .md "), "x");
+  symlinkSync(join(dir, "nowhere"), join(dir, "linked.md"));
+  symlinkSync(tmpdir(), join(dir, "linked-folder"));
+  const left = [];
+  assert.deepEqual(Object.keys(installationFrame({ dir, language: "en", log: (event) => left.push(event.path) })), ["brief.md"]);
+  assert.deepEqual(left.sort(), ["big.md", "linked-folder", "linked.md", "trailing space .md "]);
+});
+
+test("a project chat's block holds the brief, the first section of a long status, the parent's brief and an index, under its cap", async (t) => {
+  const parent = "d".repeat(24);
+  const child = "e".repeat(24);
+  const records = [record(parent, "uAda"), record(child, "uAda", { parentId: parent, voice: "acme", instructions: "Be brief.", name: "Engagement" })];
+  const { rest, ADA, identity } = await service(t, records);
+  const put = (id, path, content) => rest(ADA, "PUT", `/v1/projects/${id}/page`, { path, content });
+  const block = async (who = ADA) => rest(who, "GET", `/v1/projects/${child}/context`);
+
+  assert.equal((await block()).body.block, "", "a project with no pages adds nothing");
+  await put(parent, "brief.md", "The client sells garden tools.\n");
+  await put(child, "brief.md", "A pilot for the buying team.\n");
+  await put(child, "status.md", `## Now\nThe prototype reads the price list.\n${"Detail line.\n".repeat(4000)}## Next\nSECRET-LATER\n`);
+  await put(child, "notes/2026-01-05-kickoff.md", "# Kickoff\nWho does what.\n");
+  await put(child, "notes/2026-02-10-demo.md", "# Demo\n");
+
+  const first = (await block()).body.block;
+  assert.ok(first.length <= BLOCK_CHARS, String(first.length));
+  for (const wanted of ["A pilot for the buying team.", "The prototype reads the price list.", "The client sells garden tools.", "notes/2026-01-05-kickoff.md: Kickoff", "[cut:"]) assert.match(first, new RegExp(wanted.replace("[", "\\[")));
+  assert.doesNotMatch(first, /SECRET-LATER/);
+  assert.ok(first.indexOf("2026-02-10-demo") < first.indexOf("2026-01-05-kickoff"), "the newest note comes first");
+  assert.equal((await block()).body.block, first, "the same pages give the same block on the next turn");
+
+  assert.equal((await block(identity("uAda", "ada@example.com", { voice: "acme" }))).body.block, first);
+  assert.equal((await block(identity("uAda", "ada@example.com", { voice: "globex" }))).status, 404, "another voice's project");
+  // A chat the person filed in a project bound to no voice carries its pages, whichever voice it talks to.
+  assert.equal((await rest(identity("uAda", "ada@example.com", { voice: "globex" }), "GET", `/v1/projects/${parent}/context`)).status, 200);
 });

@@ -265,6 +265,8 @@ const startServer = async () => {
   });
   /** TENANT-ONLY: per-person MCP placeholders (signed identity, memory bank), before any MCP server is inspected. */
   require('./services/tenantMcp').registerTenantPlaceholders();
+  /** TENANT-ONLY: the pages a project chat carries, where the installation has a projects service. */
+  require('./services/projectPages').registerProjectPages();
   await initializeFavorites(await loadCustomConfig(false, { storageSelection: true }));
   registerShutdownTask('favorites persistence', closeFavorites, { priority: -100 });
   const appConfig = await getAppConfig({ baseOnly: true });

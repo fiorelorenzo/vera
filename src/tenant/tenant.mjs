@@ -813,6 +813,9 @@ const ServerSchema = z
     // alone, and nobody else's role reaches it. Unset: it is shared, and the roles whose `connectors` list it reach it.
     // Every browser mount must name its owner.
     owner: emailAddress("a server owner must be an email address").optional(),
+    // Which connected machines receive the connector: `all` of each person who reaches it, `none`, or the ones listed as
+    // `<email>/<machine id>`. Absent is `all`, except for the web search (`machine-connectors.mjs`).
+    machines: z.union([z.enum(["all", "none"]), z.array(z.string().regex(/^[^/\s]+@[^/\s]+\/[a-z0-9][a-z0-9-]{0,39}$/, "a machine is named <email>/<machine id>"))]).optional(),
     // `install` (the default) is one account for everyone; `user` gives each user their own, which only the
     // memory server supports: its `identity` is then the owner's bank and every other user's is `<identity>-<user id>`
     // (`memory-bank.mjs`).

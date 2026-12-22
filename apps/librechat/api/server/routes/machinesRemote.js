@@ -1355,7 +1355,7 @@ router.use('/connectors', async (req, res) => {
     /** Loaded when first used: it pulls in the head's whole MCP layer, which the pairing and the other relays do not need. */
     const connectorMachines = require('~/server/services/machineConnectors');
     if (isList) {
-      const listed = await connectorMachines.listFor(user);
+      const listed = await connectorMachines.listFor(user, machine);
       return listed.connectors
         ? send(res, 200, { connectors: listed.connectors })
         : send(res, listed.status, { code: listed.code });
