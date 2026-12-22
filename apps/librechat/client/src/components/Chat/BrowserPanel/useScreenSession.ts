@@ -245,6 +245,16 @@ export function applyZoom(rfb: RFB, zoom: boolean): void {
   rfb.dragViewport = zoom;
 }
 
+/** Whether the focus is in a text field that is not the screen's own. */
+function isWritingOutside(target: HTMLElement): boolean {
+  const active = document.activeElement;
+  return (
+    active instanceof HTMLElement &&
+    !target.contains(active) &&
+    (active.isContentEditable || active.matches('input, textarea, select'))
+  );
+}
+
 export function useScreenSession(inputs: ScreenSessionInputs) {
   const [state, setState] = useState<ScreenSessionState>({
     phase: 'starting',
@@ -432,7 +442,10 @@ export function useScreenSession(inputs: ScreenSessionInputs) {
         retry = 0;
         connectedMs = now() - startedAt;
         setState({ phase: 'live', framed: false, failure: null, reason: null, attempt: 0 });
-        rfb.focus({ preventScroll: true });
+        // Whoever is writing keeps the keys: a screen that goes live under a message being typed would send the rest of it to the page.
+        if (!isWritingOutside(target)) {
+          rfb.focus({ preventScroll: true });
+        }
         // The first update of the screen follows the handshake within a round trip: watched for on every frame until it is drawn. A tab
         // that is not being painted never gets a frame, and a server that has nothing to send is not waited for either.
         const watchFrame = () => {

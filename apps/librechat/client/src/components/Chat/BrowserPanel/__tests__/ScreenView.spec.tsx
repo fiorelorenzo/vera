@@ -649,6 +649,29 @@ describe('ScreenView', () => {
     expect(await screen.findByText('Returning control of Personale…')).toBeInTheDocument();
   });
 
+  it('takes the keys when it goes live, but never from a message being written', async () => {
+    routes[TICKET] = [ticket('t1'), ticket('t2')];
+    const { rerender } = render(
+      <>
+        <textarea aria-label="Message" />
+        <ScreenView key="a" profile="personal" label="Personale" held onRelease={jest.fn()} />
+      </>,
+    );
+    expect((await live()).focused).toBe(1);
+
+    screen.getByLabelText('Message').focus();
+    rerender(
+      <>
+        <textarea aria-label="Message" />
+        <ScreenView key="b" profile="personal" label="Personale" held onRelease={jest.fn()} />
+      </>,
+    );
+    await waitFor(() => expect(MockRFB.instances).toHaveLength(2));
+    act(() => MockRFB.instances[1].connect());
+    expect(MockRFB.instances[1].focused).toBe(0);
+    expect(screen.getByLabelText('Message')).toHaveFocus();
+  });
+
   it('offers full screen only while the screen is live', async () => {
     routes[TICKET] = [ticket('t1')];
     render(<ScreenView profile="personal" label="Personale" held onRelease={jest.fn()} />);
