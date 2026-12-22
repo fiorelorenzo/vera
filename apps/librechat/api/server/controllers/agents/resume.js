@@ -831,7 +831,17 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
     );
   }
 
-  const job = await GenerationJobManager.getJob(streamId);
+  let job;
+  try {
+    job = await GenerationJobManager.getJob(streamId);
+  } catch (error) {
+    if (error?.code !== 'PAUSE_UNAVAILABLE') {
+      throw error;
+    }
+    /** TENANT-ONLY: the stored question could not be read, which is not "no question" (LOR-1611). */
+    res.set('Retry-After', '1');
+    return sendGenerationJson(res, 503, { code: 'SERVER_NOT_READY' }, generationProtocolVersion);
+  }
   if (!job) {
     return sendGenerationJson(
       res,

@@ -4,6 +4,7 @@
  * process gets the answer reads the job, takes its record (only one can) and continues from the
  * checkpoint. A record this build cannot read closes the answer with "the question was lost".
  */
+import mongoose from 'mongoose';
 import { logger, createPausedJobRepository, PAUSED_JOB_VERSION } from '@librechat/data-schemas';
 import type { PausedJob, PausedJobRepository } from '@librechat/data-schemas';
 import type { Agents } from 'librechat-data-provider';
@@ -82,7 +83,7 @@ export class PausedJobStore extends InMemoryJobStore {
   ): ReturnType<InMemoryJobStore['createJob']> {
     const [streamId] = args;
     /** A waiting predecessor from another process is replaced like a local one. */
-    await this.load(streamId);
+    await this.load(streamId).catch(() => {});
     const created = await super.createJob(...args);
     this.stored.delete(streamId);
     this.restoredSteps.delete(streamId);
@@ -114,7 +115,7 @@ export class PausedJobStore extends InMemoryJobStore {
       const transitioned = await super.transitionStatus(streamId, args);
       if (transitioned && args.to === 'requires_action') {
         /** Only a new pause writes a new record; a later save never brings an answered one back. */
-        await this.persist(streamId, args.from === 'running');
+        await this.persist(streamId, args.from === 'running', args.expectActionId);
       }
       return transitioned;
     }
@@ -189,6 +190,11 @@ export class PausedJobStore extends InMemoryJobStore {
       paused = await this.pauses.find(streamId);
     } catch (error) {
       logger.warn(`[PausedJobStore] Could not read the pause of ${streamId}`, error);
+      /** With no job here, "no job" would be a guess: refuse, so the caller asks again. A
+       *  process that never opened a database has no records to miss. */
+      if (local == null && mongoose.connection.host != null) {
+        throw new PauseUnavailableError(streamId, error);
+      }
       return;
     }
     /** Something else moved the job while the record was read. */
@@ -237,7 +243,11 @@ export class PausedJobStore extends InMemoryJobStore {
     this.stored.add(streamId);
   }
 
-  private async persist(streamId: string, firstPause = false): Promise<void> {
+  private async persist(
+    streamId: string,
+    firstPause = false,
+    previousActionId?: string,
+  ): Promise<void> {
     const job = await super.getJob(streamId);
     if (job?.status !== 'requires_action' || job.pendingActionId == null) return;
     if (!firstPause && this.claiming.has(streamId)) return;
@@ -262,7 +272,7 @@ export class PausedJobStore extends InMemoryJobStore {
       };
       if (firstPause) {
         await this.pauses.save(paused);
-      } else if (!(await this.pauses.update(paused))) {
+      } else if (!(await this.pauses.update(paused, previousActionId))) {
         return;
       }
       this.stored.add(streamId);
@@ -271,6 +281,8 @@ export class PausedJobStore extends InMemoryJobStore {
         `[PausedJobStore] The question of ${streamId} will not survive a restart: it could not be stored`,
         error,
       );
+      /** A record left behind would be restored over the newer job here. */
+      if (!firstPause && this.stored.delete(streamId)) await this.drop(streamId);
     }
   }
 

@@ -346,7 +346,18 @@ async function pauseJobOn(conversationId, responseMessageId, interrupt) {
     responseMessageId,
     ttlMs: 60_000,
   });
-  expect(await GenerationJobManager.approvals.pause(conversationId, pendingAction)).toBe(true);
+  /** As a chat pauses: behind the persistence barrier, released once the answer is saved. */
+  expect(
+    await GenerationJobManager.approvals.pause(conversationId, pendingAction, {
+      persistencePending: true,
+    }),
+  ).toBe(true);
+  expect(
+    await GenerationJobManager.approvals.finishPausePersistence(
+      conversationId,
+      pendingAction.actionId,
+    ),
+  ).toBe(true);
   return pendingAction;
 }
 

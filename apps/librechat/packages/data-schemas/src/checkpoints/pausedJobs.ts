@@ -32,8 +32,11 @@ export interface PausedJob {
 export interface PausedJobRepository {
   /** Writes the record of a new pause, unanswered. */
   save(paused: PausedJob): Promise<void>;
-  /** Rewrites the record of exactly this pause while it is unanswered; false otherwise. */
-  update(paused: PausedJob): Promise<boolean>;
+  /**
+   * Rewrites the record of exactly this pause while it is unanswered; false otherwise.
+   * `previousActionId` is what the record says when the save renames the action.
+   */
+  update(paused: PausedJob, previousActionId?: string): Promise<boolean>;
   /** The record of a question still waiting. */
   find(streamId: string): Promise<PausedJob | null>;
   /** The streams with a question still waiting, all of them or one person's. */
@@ -90,9 +93,12 @@ export function createPausedJobRepository(): PausedJobRepository {
         { upsert: true },
       );
     },
-    async update(paused) {
+    async update(paused, previousActionId = paused.actionId) {
       const updated = await collection().updateOne(
-        exactly(paused.streamId, paused.createdAt, paused.actionId),
+        {
+          ...exactly(paused.streamId, paused.createdAt, paused.actionId),
+          actionId: { $in: [previousActionId, paused.actionId] },
+        },
         { $set: paused },
       );
       return updated.matchedCount === 1;
@@ -125,7 +131,7 @@ export function createPausedJobRepository(): PausedJobRepository {
       await checkpointDatabase()
         .collection(checkpointModelCollectionName('Message', 'messages'))
         .updateOne(
-          { messageId: responseMessageId, user: userId },
+          { messageId: responseMessageId, user: userId, unfinished: true },
           { $push: { content: part } as never, $set: { unfinished: false } },
         );
     },

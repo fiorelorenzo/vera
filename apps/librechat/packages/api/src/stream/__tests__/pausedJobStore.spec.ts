@@ -3,6 +3,7 @@ import { MongoMemoryServer } from 'mongodb-memory-server';
 import { createPausedJobRepository, PAUSED_JOBS_COLLECTION } from '@librechat/data-schemas';
 import { closeLostQuestion } from '../lostQuestion';
 import { PausedJobStore } from '../implementations/PausedJobStore';
+import { ApprovalLifecycle } from '../ApprovalLifecycle';
 import { APPROVAL_QUESTION_LOST } from '~/agents/hitl/unsaved';
 
 let server: MongoMemoryServer;
@@ -65,6 +66,38 @@ it('lets another process read the question and its answer so far, and only one a
   expect(await answer(second)).toBe(true);
   expect(await answer(first)).toBe(false);
   expect(await first.getJob(STREAM)).toBeNull();
+});
+
+/** The order every chat pause takes: asked behind the persistence barrier, then released. */
+it('keeps the released question when its action was renamed by the barrier', async () => {
+  const store = new PausedJobStore();
+  const approvals = new ApprovalLifecycle(store);
+  await store.createJob(STREAM, 'user-1', STREAM);
+  const pendingAction = {
+    actionId: ACTION,
+    payload: { type: 'ask_user_question' },
+    expiresAt: Date.now() + 60_000,
+  } as never;
+
+  expect(await approvals.pause(STREAM, pendingAction, { persistencePending: true })).toBe(true);
+  expect(await approvals.finishPausePersistence(STREAM, ACTION)).toBe(true);
+
+  expect((await store.getJob(STREAM))?.pendingActionId).toBe(ACTION);
+  expect((await new PausedJobStore().getJob(STREAM))?.pendingActionId).toBe(ACTION);
+  expect(await answer(store)).toBe(true);
+});
+
+it('does not call a question absent when the database cannot be read', async () => {
+  await pausedProcess();
+  const read = jest
+    .spyOn(mongoose.mongo.Collection.prototype, 'findOne')
+    .mockRejectedValueOnce(new Error('connection lost'));
+  const fresh = new PausedJobStore();
+
+  await expect(fresh.getJob(STREAM)).rejects.toMatchObject({ code: 'PAUSE_UNAVAILABLE' });
+  read.mockRestore();
+
+  expect((await fresh.getJob(STREAM))?.pendingActionId).toBe(ACTION);
 });
 
 it('forgets the record when a new turn replaces the waiting one', async () => {
