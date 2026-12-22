@@ -637,6 +637,12 @@ class BaseClient {
       }),
     );
 
+    /** TENANT-ONLY: when the turn was sent, kept with the message so every later turn renders it the same (prompt cache). */
+    const sentAt = this.options.req?.turnStartedAt;
+    if (sentAt != null && !opts.isEdited && !opts.isCompaction) {
+      userMessage.metadata = { ...userMessage.metadata, sentAt };
+    }
+
     if (typeof opts?.getReqData === 'function') {
       opts.getReqData({
         userMessage,

@@ -38,6 +38,7 @@ import { combineResponseSegments, seedResponseAggregator } from './segments';
 import { checkpointOwnerNamespacePrefix } from '~/stream/checkpoints';
 import {
   getRunSubagentTools,
+  getRunSubagentDefinitions,
   getRunMCPToolAliases,
   getRunDiscoveredTools,
   getRunCheckpointFailure,
@@ -107,6 +108,7 @@ export interface ResponseExecutionRuntime {
       | 'hitlCapable'
       | 'discoveredToolNames'
       | 'subagentTools'
+      | 'subagentDefinitions'
       | 'reviewedToolApprovals'
       | 'sessionStartSource'
       | 'toolApprovalStorage'
@@ -651,6 +653,7 @@ export function createResponseExecutionRuntime(
         sessionStartSource: 'resume',
         ...(Array.isArray(discovered) ? { discoveredToolNames: discovered } : {}),
         subagentTools: action.subagentTools,
+        subagentDefinitions: action.subagentDefinitions,
         reviewedToolApprovals: {
           bindings: action.toolApprovalBindings,
           decisions: decision.decisions ?? [],
@@ -739,6 +742,7 @@ export function createResponseExecutionRuntime(
               },
             });
             action.subagentTools = getRunSubagentTools(input.run);
+            action.subagentDefinitions = getRunSubagentDefinitions(input.run);
             return action;
           },
         },

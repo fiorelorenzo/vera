@@ -200,6 +200,12 @@ export type { CheckpointStorageRecord } from './checkpoints/catalog';
 export { createCheckpointDeletionJournal, checkpointDeletionTarget } from './checkpoints/journal';
 export { createActorCheckpointPruning } from './checkpoints/pruning';
 export { isCheckpointDatabaseAvailable } from './checkpoints/database';
+export {
+  createPausedJobRepository,
+  PAUSED_JOBS_COLLECTION,
+  PAUSED_JOB_VERSION,
+} from './checkpoints/pausedJobs';
+export type { PausedJob, PausedJobRepository } from './checkpoints/pausedJobs';
 
 export { setupCheckpointIndexes } from './checkpoints/indexes';
 export {

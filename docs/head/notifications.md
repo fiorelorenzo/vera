@@ -1,5 +1,9 @@
 # The message channel and notifications
 
+## A chat waiting for an answer
+
+Any question a chat pauses on reaches the person's phone: a tool approval, a subagent's included, and a question the voice asked (LOR-1612). `AgentClient.exposePendingApproval` reports the pause to the escalation service (`api/server/services/chatPauseNotify.js`, `POST /chat-pause/asked`, the head's key and the person's signed identity), which pushes once per pause with the tag `browser-ask-<tool use>` and the conversation's own path (`src/services/escalation/chat-pause-route.mjs`), so a tap opens the card. A pause over a browser call the browser gate already asked about is not pushed again, and a scheduled run's first pause is announced by its own notifier (a pause after an answer is pushed here). The resume route reports the answer (`/chat-pause/answered`) and the push closes on every device. The presence rules below apply: with the app closed the push goes at once. A pause that is stopped or expires leaves its push, which opens the chat.
+
 ## The out-of-band message channel
 
 The channel is four files plus one line in each of five upstream ones:

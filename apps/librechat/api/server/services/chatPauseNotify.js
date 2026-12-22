@@ -1,0 +1,47 @@
+/**
+ * TENANT-ONLY. Every question a chat pauses on reaches the person's phone (LOR-1612): a tool
+ * approval, a subagent's included, and a question the voice asked. The escalation service pushes,
+ * once per pause and not for a browser call it already pushed; answering takes the push down.
+ * Best effort: nothing here holds or fails a run.
+ */
+const { logger } = require('@librechat/data-schemas');
+const { announcePause, closePausePush } = require('~/server/services/TenantEscalationClient');
+
+/** The service reads no longer a report: a pause over more calls is pushed by its first ones. */
+const MAX_CALLS = 20;
+
+/** The calls a pause waits on; a question with no call of its own goes by its action. */
+const waitingCalls = (pendingAction) => {
+  const { payload, actionId } = pendingAction;
+  if (payload?.type === 'tool_approval') {
+    return (payload.action_requests ?? [])
+      .slice(0, MAX_CALLS)
+      .map((request) => request.tool_call_id);
+  }
+  return [payload?.tool_call_id ?? actionId];
+};
+
+async function report(send, user, conversationId, pendingAction) {
+  /** A head with no key to the service has none to push through. */
+  if (!process.env.BROWSER_GATE_KEY || !user || !pendingAction) {
+    return;
+  }
+  try {
+    await send(user, {
+      conversationId,
+      actionId: pendingAction.actionId,
+      toolUseIds: waitingCalls(pendingAction),
+      kind: pendingAction.payload?.type === 'tool_approval' ? 'approval' : 'question',
+    });
+  } catch (error) {
+    logger.warn(`[chatPauseNotify] Could not report the pause of ${conversationId}`, error);
+  }
+}
+
+const notifyPauseAsked = ({ user, conversationId, pendingAction }) =>
+  report(announcePause, user, conversationId, pendingAction);
+
+const notifyPauseAnswered = ({ user, conversationId, pendingAction }) =>
+  report(closePausePush, user, conversationId, pendingAction);
+
+module.exports = { notifyPauseAsked, notifyPauseAnswered };

@@ -41,6 +41,7 @@ const {
 const subagentThreadTaskStore = require('~/server/services/Endpoints/agents/subagentThreadStore');
 /** TENANT-ONLY: a person's own messages are read with fresh links to their files in the bucket (`services/tenantFileLinks.js`). */
 const { resignMessageFiles } = require('~/server/services/tenantFileLinks');
+const { markLostQuestion } = require('~/server/services/lostQuestion');
 const { getAppConfig } = require('~/server/services/Config');
 const { findAllArtifacts, replaceArtifactContent } = require('~/server/services/Artifacts/update');
 const {
@@ -582,7 +583,8 @@ router.get('/:conversationId', prepareMessageRequestValidation, async (req, res)
       throw messagesResult.error;
     }
 
-    const messages = messagesResult?.messages ?? [];
+    /** TENANT-ONLY: an unfinished answer whose question nothing holds any more says so (LOR-1611). */
+    const messages = await markLostQuestion(req, conversationId, messagesResult?.messages ?? []);
     /** TENANT-ONLY: fresh links to the requester's own files in the bucket (`services/tenantFileLinks.js`). */
     res.status(200).json(await resignMessageFiles(await previewToolCalls(messages), req.user));
   } catch (error) {

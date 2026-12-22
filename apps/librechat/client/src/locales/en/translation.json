@@ -1,5 +1,6 @@
 {
   "com_error_agent_state_not_saved": "I had to ask you something before going on, but I could not save the state of this run, so I did not ask. The waiting step did not run. Ask me to carry on, or ask an administrator if it keeps happening.",
+  "com_error_approval_question_lost": "The question I was waiting on was lost when the service restarted. Nothing was approved and the waiting step did not run.",
   "com_tenant_settings_audit_action_guest_end": "ended a guest",
   "com_tenant_settings_audit_action_guest_event": "tried to record a guest action",
   "com_tenant_settings_audit_action_guest_extend": "extended a guest",
@@ -41,6 +42,8 @@
   "com_ui_boot_failed": "The app could not load. Check the connection and try again.",
   "com_ui_chat_target_failed": "Unable to load this chat’s model or agent.",
   "com_ui_remove": "Remove",
+  "com_ui_run_step_again": "Run the step again",
+  "com_ui_run_step_again_request": "The question you were waiting on was lost. Run that step again, without repeating what was already done.",
   "com_ui_slack_workspaces_title": "Slack",
   "com_ui_slack_popup_blocked": "Your browser blocked the Slack window. Allow pop-ups for this site and try again.",
   "com_ui_slack_row_description": "Connect agents to your Slack workspace.",

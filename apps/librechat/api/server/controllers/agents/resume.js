@@ -63,6 +63,7 @@ const {
 } = require('@librechat/api');
 const { recordApprovalDecisions } = require('~/server/services/approvalLedger');
 const { notifyBrowserDecisions } = require('~/server/services/browserGateNotify');
+const { notifyPauseAnswered } = require('~/server/services/chatPauseNotify');
 const { recordApplied, forgetApplied, wasApplied } = require('~/server/services/resumeReplay');
 const { disposeClient } = require('~/server/cleanup');
 const { decryptMetadata } = require('~/server/services/ActionService');
@@ -831,7 +832,17 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
     );
   }
 
-  const job = await GenerationJobManager.getJob(streamId);
+  let job;
+  try {
+    job = await GenerationJobManager.getJob(streamId);
+  } catch (error) {
+    if (error?.code !== 'PAUSE_UNAVAILABLE') {
+      throw error;
+    }
+    /** TENANT-ONLY: the stored question could not be read, which is not "no question" (LOR-1611). */
+    res.set('Retry-After', '1');
+    return sendGenerationJson(res, 503, { code: 'SERVER_NOT_READY' }, generationProtocolVersion);
+  }
   if (!job) {
     return sendGenerationJson(
       res,
@@ -889,6 +900,8 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
   // exposed as `requires_action` again.
   if (scheduleId) {
     req._isScheduledFire = true;
+    /** TENANT-ONLY: the run's first pause is the only one announced for it, so a later one pushes like a chat's (LOR-1612). */
+    req._pushesOwnPause = true;
   }
   if (
     scheduleId &&
@@ -1785,6 +1798,16 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
       await releaseScheduleFence();
       await decrementPendingRequest(userId);
       logger.error('[ResumeAgentController] Failed to claim resume', getSafeErrorMetadata(err));
+      /** TENANT-ONLY: the stored question could not be read, so nothing changed: send it again (LOR-1611). */
+      if (err?.code === 'PAUSE_UNAVAILABLE') {
+        res.set('Retry-After', '1');
+        return sendGenerationJson(
+          res,
+          503,
+          { code: 'SERVER_NOT_READY' },
+          generationProtocolVersion,
+        );
+      }
       return sendGenerationJson(res, 500, { error: 'Failed to resume' }, generationProtocolVersion);
     }
     if (!claimed) {
@@ -1963,6 +1986,7 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
         pendingAction,
         decisions: req.body.decisions,
       });
+      void notifyPauseAnswered({ user: req.user, conversationId, pendingAction });
 
       /**
        * An interrupt steer enqueued just before the pause survives durably with
@@ -2117,6 +2141,8 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
           // graph passes `messages: []`, so without these the model would lose their schemas.
           discoveredToolNames: job.metadata?.discoveredTools,
           subagentTools: pendingAction.subagentTools,
+          subagentDefinitions: pendingAction.subagentDefinitions,
+          paused: { timing: pendingAction.timing, askedAt: pendingAction.createdAt }, // TENANT-ONLY
           authoredSkills: job.metadata?.authoredSkills,
           activityPhaseSnapshot: job.metadata?.activityPhaseSnapshot,
           compactionSemanticIndex: job.metadata?.compactionSemanticIndex,
