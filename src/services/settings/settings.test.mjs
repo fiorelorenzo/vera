@@ -888,7 +888,7 @@ test("a voice's pictures are turned on from Settings, with the routes it would u
   });
   t.after(s.cleanup);
   const before = await s.settings.state(ADMIN);
-  assert.deepEqual(before.pictureRoutes, [{ kind: "openai", providerId: "key", label: "OpenAI", model: "gpt-image-2", credential: "OPENAI_API_KEY" }]);
+  assert.deepEqual(before.pictureRoutes, [{ kind: "openai", providerId: "key", label: "OpenAI", model: "gpt-image-2", price: { listed: true, usd: { low: 0.006, medium: 0.053, high: 0.211 } }, pricedOn: "2026-12-22", credential: "OPENAI_API_KEY" }]);
   const change = { ops: [{ op: "set", path: ["voices", 0, "pictures"], value: true }], expectedRevision: before.revision };
   await rejects(s.settings.change(READER, change), { status: 403 });
   const result = await s.settings.change(ADMIN, change);

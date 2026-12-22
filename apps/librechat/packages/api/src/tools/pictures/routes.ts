@@ -24,6 +24,8 @@ export interface PictureRoute {
   location?: string;
   /** Who may spend this route's key, when its provider declares `grants`: emails and `role:<name>`; administrators always may. */
   grants?: string[];
+  /** US dollars for one square picture by quality; `listed` is false where the model has no listed price and one is assumed. */
+  price?: { listed: boolean; usd: Record<'low' | 'medium' | 'high', number> };
 }
 
 const KINDS: Readonly<Record<PictureRouteKind, true>> = {

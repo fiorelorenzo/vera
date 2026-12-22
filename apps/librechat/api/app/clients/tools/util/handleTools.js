@@ -26,6 +26,9 @@ const {
   ASK_USER_QUESTION_TOOL_NAME,
   PICTURE_TOOL_NAME,
   createPictureTool,
+  pictureTransaction,
+  getBalanceConfig,
+  getTransactionsConfig,
   resolveWebSearchSSRFAgents,
   buildWebSearchDynamicContext,
   codeExecutionAuthHeaders,
@@ -76,7 +79,13 @@ const { holdsGrant } = require('~/server/services/tenantAccess');
 const { loadAuthValues } = require('~/server/services/Tools/credentials');
 const { getMCPServerTools, checkCapability } = require('~/server/services/Config');
 const { getMCPServersRegistry } = require('~/config');
-const { getRoleByName, setMemory, deleteMemory, getFormattedMemories } = require('~/models');
+const {
+  getRoleByName,
+  setMemory,
+  deleteMemory,
+  getFormattedMemories,
+  createTransaction,
+} = require('~/models');
 
 /** @typedef {typeof import('@librechat/agents/langchain/tools').Tool} ToolConstructor */
 /** @typedef {import('@librechat/agents/langchain/tools').Tool} Tool */
@@ -137,6 +146,19 @@ const getAuthFields = (toolKey) => {
  * @param {AppConfig['imageOutputType']} [params.imageOutputType]
  * @returns {Promise<{ loadedTools: Tool[], toolContextMap: Object<string, any>, dynamicToolContextMap?: Object<string, any> } | Record<string,Tool>>}
  */
+/** TENANT-ONLY: a picture's row in the ledger, for the person who asked for it. */
+const recordPicture = (picture, req, userId, agentId) =>
+  createTransaction(
+    pictureTransaction(picture, {
+      userId,
+      conversationId: req?.body?.conversationId,
+      agentId: agentId ?? req?.body?.agent_id,
+      projectId: req?.chatProjectContext?.projectId ?? req?.body?.chatProjectId,
+      balance: getBalanceConfig(req?.config),
+      transactions: getTransactionsConfig(req?.config),
+    }),
+  );
+
 const loadTools = async ({
   user,
   agent,
@@ -442,6 +464,7 @@ const loadTools = async ({
         createPictureTool({
           user: options.req?.user,
           maySpend: (whos) => holdsGrant(options.req?.user, whos),
+          onPicture: (picture) => recordPicture(picture, options.req, user, agent?.id),
         });
       continue;
     } else if (tool === SET_MEMORY_TOOL_NAME || tool === DELETE_MEMORY_TOOL_NAME) {

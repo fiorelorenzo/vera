@@ -3,7 +3,41 @@ import { Switch } from '@librechat/client';
 import { useLocalize } from '~/hooks';
 import { CredentialRow } from '../CredentialRow';
 import type { AreaProps } from '../areas/types';
+import type { PictureRoute } from '../types';
 import { currentValue } from '../ops';
+
+/** What usage and the spending alert count a picture at, and which of those numbers are assumed. */
+function Prices({ routes, lang }: { routes: PictureRoute[]; lang: string }) {
+  const localize = useLocalize();
+  const money = new Intl.NumberFormat(lang, {
+    style: 'currency',
+    currency: 'USD',
+    maximumFractionDigits: 3,
+  });
+  const line = ({ kind, label, model, price }: PictureRoute) => {
+    const values = { label, model, price: money.format(price.usd.medium) };
+    if (kind === 'subscription') {
+      return localize('com_tenant_settings_voices_pictures_price_plan', values);
+    }
+    return price.listed
+      ? localize('com_tenant_settings_voices_pictures_price', values)
+      : localize('com_tenant_settings_voices_pictures_price_assumed', values);
+  };
+  const day = new Date(`${routes[0].pricedOn}T00:00:00Z`).toLocaleDateString(lang, {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+  return (
+    <ul className="text-text-secondary mt-1 text-xs" data-testid="voice-picture-prices">
+      {routes.map((route) => (
+        <li key={route.providerId}>{line(route)}</li>
+      ))}
+      <li>{localize('com_tenant_settings_voices_pictures_priced_on', { date: day })}</li>
+    </ul>
+  );
+}
 
 /**
  * TENANT-ONLY. The one row of a voice that makes pictures: off unless turned on, saying who receives the description, with the key
@@ -40,6 +74,7 @@ export function PicturesRow({ index, p }: { index: number; p: AreaProps }) {
                   providers: routes.map((route) => route.label).join(', '),
                 })}
           </p>
+          {routes.length > 0 ? <Prices routes={routes} lang={p.lang} /> : null}
         </div>
         <Switch
           aria-labelledby={`${id}-label`}

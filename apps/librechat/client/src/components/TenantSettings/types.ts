@@ -76,6 +76,10 @@ export type PictureRoute = {
   label: string;
   model: string;
   credential?: string;
+  /** US dollars a square picture costs by quality; not `listed` where the model has no published price and one is assumed. */
+  price: { listed: boolean; usd: { low: number; medium: number; high: number } };
+  /** The day the prices were read. */
+  pricedOn: string;
 };
 
 /**

@@ -19,13 +19,22 @@ jest.mock('../CredentialRow', () => ({
 }));
 
 const routes = [
-  { kind: 'subscription', providerId: 'plan', label: 'ChatGPT plan', model: 'gpt-image-2' },
+  {
+    kind: 'subscription',
+    providerId: 'plan',
+    label: 'ChatGPT plan',
+    model: 'gpt-image-2',
+    price: { listed: true, usd: { low: 0.006, medium: 0.053, high: 0.211 } },
+    pricedOn: '2026-12-22',
+  },
   {
     kind: 'openai',
     providerId: 'key',
     label: 'OpenAI',
     model: 'gpt-image-2',
     credential: 'OPENAI_API_KEY',
+    price: { listed: false, usd: { low: 0.006, medium: 0.053, high: 0.211 } },
+    pricedOn: '2026-12-22',
   },
 ];
 
@@ -39,7 +48,7 @@ const setup = ({ canWrite = true, pictures = false, held = routes } = {}) => {
   render(
     <PicturesRow
       index={0}
-      p={{ state, staged: EMPTY_STAGED, canWrite, onChange } as unknown as AreaProps}
+      p={{ state, staged: EMPTY_STAGED, lang: 'en', canWrite, onChange } as unknown as AreaProps}
     />,
   );
   return onChange;
@@ -54,6 +63,14 @@ describe('the pictures row of a voice', () => {
     expect(screen.queryByTestId('key-OPENAI_API_KEY')).toBeNull();
     fireEvent.click(toggle);
     expect(onChange).toHaveBeenCalledWith(['voices', 0, 'pictures'], true);
+  });
+
+  it('says what a picture is counted at, which price is assumed, and on which day', () => {
+    setup();
+    const prices = screen.getByTestId('voice-picture-prices');
+    expect(prices).toHaveTextContent('ChatGPT plan: covered by the plan ($0.053 on a key).');
+    expect(prices).toHaveTextContent('OpenAI: $0.053, assumed: gpt-image-2 has no listed price.');
+    expect(prices).toHaveTextContent('December 22, 2026');
   });
 
   it('asks for the key of a route that has none once on', () => {
