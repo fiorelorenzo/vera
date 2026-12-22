@@ -36,7 +36,7 @@ if (!process.env.VERA_TENANT_DIR) throw new Error("code: VERA_TENANT_DIR is not 
 const tenant = loadTenant(process.env.VERA_TENANT_DIR);
 const trackerOf = (installation) =>
   installation.tracker === "github"
-    ? createGitHubIssues({ app: createGitHubApp({ appId: installation.app.appId, privateKey: credentialReader(tenant, installation.app.privateKey) }) })
+    ? createGitHubIssues({ delegators: installation.delegators.map(({ login }) => login), app: createGitHubApp({ appId: installation.app.appId, privateKey: credentialReader(tenant, installation.app.privateKey) }) })
     : appOf(tenant, installation, stateDir).tracker;
 const trackers = new Map(tenant.code.installations.map((installation) => [installation.id, trackerOf(installation)]));
 const webhookSecrets = new Map(tenant.code.installations.map(({ id, app }) => [id, credentialReader(tenant, app.webhookSecret)]));

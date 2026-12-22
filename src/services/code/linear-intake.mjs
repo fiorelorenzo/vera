@@ -125,6 +125,15 @@ export function createLinearIntake({ store, board, tracker, secretOf, installati
       const delivering = board.cancel(key) === "delivering";
       return say(event.sessionId, "response", delivering ? says.delivering : says.stopped, event.id);
     }
+    // A transferred issue is another one now: nothing is said where it was.
+    if (event.type === "gone") return board.cancel(key);
+    if (event.type === "edited") {
+      const held = store.state.cards[key];
+      if (!held || held.state === "done") return;
+      if (personOf(installation, event.email)) return board.reword(key, event.words);
+      if (board.cancel(key) === "cancelled") say(cardId, "response", says.edited, event.id);
+      return;
+    }
     if (event.type === "reply") return say(event.sessionId, kindIn(event.sessionId), says.reply, event.id);
 
     const linear = tracker(installation.id);
@@ -158,7 +167,7 @@ export function createLinearIntake({ store, board, tracker, secretOf, installati
     // A mention on a card already in hand leaves the run in the session it has.
     const held = store.state.cards[key];
     if (event.mention && held && held.state !== "done") return answer(kindIn(sessionId), says.already);
-    const { queued } = board.enqueue({ installation: installation.id, project: project.id, delivery: event.id, sessionId, person, card: { id: cardId, identifier: event.identifier, title: card.title, priority: card.priority, createdAt: card.createdAt, team: event.teamId } });
+    const { queued } = board.enqueue({ installation: installation.id, project: project.id, delivery: event.id, sessionId, person, card: { id: cardId, identifier: event.identifier, title: card.title, words: event.words, priority: card.priority, createdAt: card.createdAt, team: event.teamId } });
     return answer(kindIn(sessionId), queued ? says.queued : says.already);
   }
 

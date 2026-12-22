@@ -10,6 +10,7 @@ const TIMEOUT_MS = 15_000;
 const TOKEN_KEPT_MS = 50 * 60_000;
 const MAX_PAGES = 10;
 const STATUS = "<!-- vera:status -->";
+const TRUSTED = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 const marker = (kind, id) => `<!-- vera:${kind} ${id} -->`;
 
 /** `{ repo, number }` of a card's id. */
@@ -24,11 +25,16 @@ export const identifierOf = (repo, number) => `${repo.split("/")[1]}#${number}`;
 /**
  * @param {object} args
  * @param {ReturnType<typeof import("./github-app.mjs").createGitHubApp>} args.app
+ * @param {string[]} [args.delegators] - the logins of who may start work: their comments reach a run whoever they are to the repository.
  * @param {typeof fetch} [args.fetch]
  */
-export function createGitHubIssues({ app, fetch: send = fetch, url = "https://api.github.com", now = Date.now }) {
+export function createGitHubIssues({ app, delegators = [], fetch: send = fetch, url = "https://api.github.com", now = Date.now }) {
   const tokens = new Map();
   let self = null;
+
+  const listed = new Set(delegators.map((login) => login.toLowerCase()));
+  /** Whose words a run may read: who may start work, and who the repository trusts. On a public one anybody can comment. */
+  const trusted = (comment) => listed.has(comment.user?.login?.toLowerCase()) || TRUSTED.has(comment.author_association);
 
   const failure = (error) => {
     if (error instanceof TrackerError) return error;
@@ -66,6 +72,8 @@ export function createGitHubIssues({ app, fetch: send = fetch, url = "https://ap
     try {
       res = await send(`${url}${path}`, {
         method,
+        // A transferred issue answers with another one's address: followed, it would be read and written as this one.
+        redirect: "manual",
         headers: { accept: "application/vnd.github+json", authorization: `Bearer ${token}`, "x-github-api-version": "2022-11-28", ...(body ? { "content-type": "application/json" } : {}) },
         ...(body ? { body: JSON.stringify(body) } : {}),
         signal: AbortSignal.timeout(TIMEOUT_MS),
@@ -81,6 +89,7 @@ export function createGitHubIssues({ app, fetch: send = fetch, url = "https://ap
     if (res.status === 429 || (res.status === 403 && (after || res.headers.get("x-ratelimit-remaining") === "0"))) {
       throw new TrackerError("rate-limited", reason, { resetAt: after ? now() + after * 1000 : reset * 1000 || now() + 60_000 });
     }
+    if (res.status >= 300 && res.status < 400) throw new TrackerError("permanent", `${reason}: the issue has moved`);
     if (res.status === 401) tokens.delete(repo);
     throw failure({ status: res.ok ? 500 : res.status, message: reason });
   }
@@ -102,7 +111,11 @@ export function createGitHubIssues({ app, fetch: send = fetch, url = "https://ap
     return (await comments(repo, number)).find((comment) => comment.performed_via_github_app?.id === id && comment.body.includes(mark));
   }
 
-  const issue = (repo, number) => call(repo, "GET", `/repos/${repo}/issues/${number}`);
+  async function issue(repo, number) {
+    const of = await call(repo, "GET", `/repos/${repo}/issues/${number}`);
+    if (of.number !== number || (of.repository_url && !of.repository_url.toLowerCase().endsWith(`/repos/${repo}`.toLowerCase()))) throw new TrackerError("permanent", `${cardIdOf(repo, number)} has moved`);
+    return of;
+  }
   const labelNames = (of) => of.labels.map((label) => label.name);
 
   /** A comment under `id`, posted once however often it is asked. */
@@ -149,7 +162,14 @@ export function createGitHubIssues({ app, fetch: send = fetch, url = "https://ap
 
     async readCard(card) {
       const { repo, number } = issueOf(card);
-      const of = await issue(repo, number);
+      let of;
+      try {
+        of = await issue(repo, number);
+      } catch (error) {
+        // Moved or deleted: the card is over, and nothing more is read of where it went.
+        if (error.kind !== "permanent") throw error;
+        return { delegated: false, closed: true, canceled: true, priority: 0, createdAt: new Date(now()).toISOString() };
+      }
       return { title: of.title, delegated: labelNames(of).includes(LABEL), closed: of.state === "closed", canceled: of.state === "closed" && of.state_reason !== "completed", priority: 0, createdAt: of.created_at };
     },
 
@@ -157,17 +177,20 @@ export function createGitHubIssues({ app, fetch: send = fetch, url = "https://ap
       const { repo, number } = issueOf(card);
       const { id } = await itself();
       const of = await issue(repo, number);
-      const said = (await comments(repo, number)).filter((comment) => comment.performed_via_github_app?.id !== id).slice(-30);
+      const said = (await comments(repo, number)).filter((comment) => comment.performed_via_github_app?.id !== id && trusted(comment)).slice(-30);
       return { id: identifierOf(repo, number), title: of.title, description: of.body ?? "", url: of.html_url, state: of.state, comments: said.map((comment) => ({ body: comment.body, createdAt: comment.created_at, by: comment.user?.login ?? null })) };
     },
 
     async readSource(card) {
       const { repo, number } = issueOf(card);
       const of = await issue(repo, number);
+      const { private: hidden } = await call(repo, "GET", `/repos/${repo}`);
       const all = await call(repo, "GET", `/repos/${repo}/labels?per_page=100`);
       return {
         identifier: identifierOf(repo, number),
         url: of.html_url,
+        // What is filed here anybody reads (`findings.mjs`).
+        public: hidden === false,
         teamId: repo,
         estimates: false,
         projectId: null,

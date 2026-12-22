@@ -124,8 +124,11 @@ The App has the repository permission Issues (read and write), subscribes to the
 | --- | --- |
 | A listed person adds the label `vera` | the issue is queued, and one comment of the App says where it stands; each thing the run says rewrites it |
 | Somebody else adds it | the comment refuses; nothing is queued |
-| The label is taken off, or the issue closed | the run is cancelled |
+| The label is taken off, the issue closed or transferred | the run is cancelled |
+| Somebody who is not listed edits the title or body | the run is stopped and the comment says so; a listed person's edit is what the next run reads |
 | The pull request is merged by the delivery | the issue is closed |
+
+A run reads the title and body as the delegation had them, and only the comments of listed people and of the repository's owner, members and collaborators: on a public repository anybody can write the rest. On a public repository a finding is asked before anything of it is published, unless the project sets `findings.<kind>: auto`. In Linear, the comments of guests and of people a sync brought in do not reach a run either.
 
 An issue is named `app#12`, its branch `vera/app-12`. A run's findings become issues with the repository's labels (`bug`, or `enhancement` for a feature or an improvement), linked to the source by a comment, never with the label that delegates. What the App wrote is recognised only in comments and issues the App itself posted.
 

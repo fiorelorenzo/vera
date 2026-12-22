@@ -73,8 +73,9 @@ export function createLinear({ token, fetch: send = fetch, url = LINEAR_URL }) {
 
     /** What a run reads of its own card. */
     async describeCard(cardId) {
-      const { issue } = await call("query($id: String!) { issue(id: $id) { identifier title description url state { name } comments(last: 30) { nodes { body createdAt user { name } } } } }", { id: cardId });
-      return { id: issue.identifier, title: issue.title, description: issue.description, url: issue.url, state: issue.state.name, comments: issue.comments.nodes.map(({ body, createdAt, user }) => ({ body, createdAt, by: user?.name ?? null })) };
+      const { issue } = await call("query($id: String!) { issue(id: $id) { identifier title description url state { name } comments(last: 30) { nodes { body createdAt user { name guest } } } } }", { id: cardId });
+      return { id: issue.identifier, title: issue.title, description: issue.description, url: issue.url, state: issue.state.name, // A guest of the workspace, or somebody outside it whose words a sync brought in, is not somebody a run takes words from.
+      comments: issue.comments.nodes.filter(({ user }) => user && !user.guest).map(({ body, createdAt, user }) => ({ body, createdAt, by: user.name })) };
     },
 
     async unarchived() {
