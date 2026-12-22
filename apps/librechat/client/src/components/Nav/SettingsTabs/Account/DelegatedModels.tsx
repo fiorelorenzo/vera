@@ -24,7 +24,7 @@ export default function DelegatedModels() {
   });
 
   /* A model granted on two accounts is one choice: the run takes whichever account of the person's serves it. */
-  const granted = new Map(
+  const granted = new Map<string, string>(
     (config?.modelChoices ?? []).flatMap((group) =>
       group.models.map((model) => [`${group.providerId}/${model.id}`, model.label] as const),
     ),
