@@ -82,7 +82,7 @@ function LiveToggle({ live, className }: { live: BrowserLiveValue; className?: s
           }}
           aria-expanded={live.open}
           aria-controls={live.open ? BROWSER_PANEL_ID : undefined}
-          aria-haspopup={mode === 'drawer' || mode === 'sheet' ? 'dialog' : undefined}
+          aria-haspopup={mode === 'sheet' ? 'dialog' : undefined}
           aria-label={label}
           data-testid="browser-live-button"
           className={cn(
