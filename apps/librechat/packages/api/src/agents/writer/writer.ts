@@ -8,7 +8,7 @@
 import { logger } from '@librechat/data-schemas';
 import { isObject } from 'librechat-data-provider';
 import type { ConversationTexts, StoredMessage, TextSlot } from './texts';
-import { conversationTexts, fieldOfKey, sameAs, textSlots, wordsOf } from './texts';
+import { conversationTexts, fieldOfKey, sameAs, showsDraft, textSlots, wordsOf } from './texts';
 
 /** How long the writing model has; past it the voice's text stands. */
 export const WRITE_BUDGET_MS = 60_000;
@@ -246,12 +246,21 @@ export function createTextWriter({
         Object.entries(record.fields).map(([key, text]) => ({ field: fieldOfKey(key), text })),
       ),
     );
+    /**
+     * The rule before every other: where the person's last message answers a text that showed this draft, the call is what they
+     * agreed to and nothing of it is written. A wrong rewrite of an approved text is worse than one the fast model wrote.
+     */
+    const agreed = slots.some(
+      (slot) => fieldOfKey(slot.key) !== 'subject' && showsDraft(texts.replied, slot.text),
+    );
     const fields: Record<string, string> = {};
     const pending: TextSlot[] = [];
     for (const slot of slots) {
       const seen = seenText(slot, texts);
       if (seen === undefined) {
-        pending.push(slot);
+        if (!agreed && !showsDraft(texts.replied, slot.text)) {
+          pending.push(slot);
+        }
       } else if (seen !== slot.text) {
         fields[slot.key] = seen;
       }

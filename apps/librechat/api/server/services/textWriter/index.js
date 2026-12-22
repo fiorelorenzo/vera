@@ -54,8 +54,9 @@ const refOfRun = (agent) =>
 
 /**
  * The model that writes for a call of `caller`, or null where the caller's own text stands. The writing model of the installation,
- * else the strongest one after it, as far as this person may use it: a model their grants hold, or the voice's own, which needs no
- * grant. A caller already on the best of those wrote its own text.
+ * else the strongest one after it among the providers of their own chat (the person's words never go to another one on a
+ * fallback), as far as this person may use it: a model their grants hold, or the voice's own, which needs no grant. A caller
+ * already on the best of those wrote its own text.
  * @param {{ user: object, voice?: object, caller?: object, setting: { model: string, ranked: string[] } }} params
  */
 async function writingTarget({ user, voice, caller, setting }) {
@@ -64,7 +65,9 @@ async function writingTarget({ user, voice, caller, setting }) {
   const origin = voice?.modelOverrideOrigin;
   const own = origin == null ? refOfRun(voice) : refOfAgent(origin);
   let groups;
-  for (const ref of new Set([setting.model, ...setting.ranked])) {
+  const chat = resolveRef(refOfRun(voice))?.providerId;
+  const fallbacks = setting.ranked.filter((ref) => resolveRef(ref)?.providerId === chat);
+  for (const ref of new Set([setting.model, ...fallbacks])) {
     if (ref === running) {
       return null;
     }
