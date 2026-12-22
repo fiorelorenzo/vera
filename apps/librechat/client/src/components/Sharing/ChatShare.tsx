@@ -511,7 +511,7 @@ export default function ChatShare({
                   <input
                     type="radio"
                     name="chat-share-access"
-                    className="accent-surface-submit size-4"
+                    className="accent-surface-submit size-4 dark:scheme-dark"
                     checked={anyone === value}
                     disabled={busy || (value && !mayBePublic)}
                     onChange={() => setAnyone(value)}
