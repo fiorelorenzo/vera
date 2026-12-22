@@ -1,0 +1,88 @@
+// What the head may change of Vera Code (docs/servers/settings.md, "What the head may change"), judged value by value: an entry added whole
+// asks for what each of its values asks for, and publishing to production by itself is its own decision.
+import { compileRun } from "../../../runner/compile.mjs";
+import { CAPABILITY, policyFor } from "./fields.mjs";
+
+const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+
+/** Every value under `value`, as paths below `at`; an empty block or list is a value of its own. */
+function leaves(value, at) {
+  const entries = Array.isArray(value) ? value.map((each, i) => [i, each]) : isRecord(value) ? Object.entries(value) : [];
+  return entries.length ? entries.flatMap(([key, each]) => leaves(each, [...at, key])) : [at];
+}
+
+const valueAt = (object, path) => path.reduce((node, key) => node?.[key], object);
+
+/** A project whose handoffs reach production with nobody asked, as what decides what is published; null for every other. */
+function publishing(project) {
+  const production = project.delivery?.production;
+  if (production?.mode !== "auto" || !production.trigger || production.trigger === "none") return null;
+  return JSON.stringify([production.trigger, project.delivery.merge ?? "auto", project.repos, project.installation, project.team ?? null]);
+}
+
+/** The names of `credentials` that Vera Code's settings point at. */
+const refsOf = (config) =>
+  [
+    ...(config.code?.installations ?? []).flatMap((installation) => Object.values(installation?.app ?? {})),
+    ...(config.code?.projects ?? []).map((project) => project?.credential),
+    config.code?.githubApp?.privateKey,
+  ].filter((ref) => typeof ref === "string");
+
+/**
+ * `{ capabilities, problems }` of the changed `paths` under `code`: what they need, and what the head is not let change.
+ *
+ * @param {object} before - the parsed tenant file as it is.
+ * @param {object} after - as it would be.
+ * @param {Set<string>} managed - the credentials that are the installation's own.
+ */
+export function codeChange(before, after, paths, managed) {
+  const capabilities = new Set();
+  const problems = [];
+  const refused = new Set();
+  for (const path of paths) {
+    const value = valueAt(after, path) ?? valueAt(before, path);
+    for (const leaf of leaves(value, path)) {
+      const policy = policyFor(leaf);
+      if (policy.editable) capabilities.add(policy.capability);
+      else refused.add(leaf.join("."));
+    }
+  }
+  for (const at of refused) problems.push({ path: at, message: `${at} is set by the operator and is not changed from the head` });
+
+  const had = new Set(refsOf(before));
+  for (const ref of refsOf(after)) {
+    if (managed.has(ref) && !had.has(ref)) problems.push({ path: "code", message: `the credential ${ref} belongs to the installation and Vera Code is not pointed at it from the head` });
+  }
+
+  const published = new Map((before.code?.projects ?? []).map((project) => [project.id, publishing(project)]));
+  for (const project of after.code?.projects ?? []) {
+    const now = publishing(project);
+    // Turning it on, or changing what it then publishes, is for who manages the people.
+    if (now !== null && now !== published.get(project.id)) capabilities.add(CAPABILITY.users);
+  }
+  return { capabilities, problems };
+}
+
+/** What a run would refuse of the agent's settings, said when they are saved instead of on a card hours later. */
+export function agentProblems(before, after) {
+  const problems = [];
+  const changed = (a, b) => JSON.stringify(a ?? null) !== JSON.stringify(b ?? null);
+  const defaults = after.code?.agent ?? {};
+  const was = new Map((before.code?.projects ?? []).map((project) => [project.id, project.agent]));
+  const check = (path, project) => {
+    try {
+      compileRun({ defaults, project });
+    } catch (error) {
+      // An installation that has said nothing of the agent yet is not told that a model is missing.
+      const set = Object.keys(defaults).length > 0 || Object.keys(project).length > 0;
+      const reasons = (error.differences ?? [error.message]).filter((reason) => set || !reason.startsWith("models.roles.default"));
+      problems.push(...reasons.map((message) => ({ path, message })));
+    }
+  };
+  const everyOne = changed(before.code?.agent, after.code?.agent);
+  if (everyOne && !(after.code?.projects ?? []).length) check("code.agent", {});
+  for (const [index, project] of (after.code?.projects ?? []).entries()) {
+    if (everyOne || changed(was.get(project.id), project.agent)) check(`code.projects[${index}].agent`, project.agent ?? {});
+  }
+  return problems;
+}

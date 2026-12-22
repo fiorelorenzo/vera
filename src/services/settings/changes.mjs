@@ -15,6 +15,7 @@ import { contrastRatio } from "../../render/brand/contrast.mjs";
 import { svgProblem } from "../../render/brand/svg-safety.mjs";
 import { isBrowserMount } from "../../../guard/gated-tools.mjs";
 import { CAPABILITY, changedPaths, classify, fieldFor, policyFor } from "./fields.mjs";
+import { agentProblems, codeChange } from "./code.mjs";
 import { OpsError, applyOps, getAt, pathToString } from "./ops.mjs";
 import { MAX_IMAGE_SIDE, MIN_IMAGE_SIDE, imageSize } from "./image-size.mjs";
 import { modelProblems } from "./models.mjs";
@@ -385,7 +386,10 @@ export async function prepareChange({ text, ops = [], afterText: given, files = 
     const own = personal ? personalVerdict(before, after, actor, catalog) : null;
     // The paths that add a connector (and mount it) are judged by the kind of the connector, not by `settings.write`.
     const additions = additionsOf(before, after, catalog);
-    for (const path of paths) {
+    const code = codeChange(before, after, paths.filter((path) => path[0] === "code"), new Set(managedRefs(before)));
+    for (const capability of code.capabilities) capabilities.add(capability);
+    problems.push(...code.problems);
+    for (const path of paths.filter((path) => path[0] !== "code")) {
       const policy = policyFor(path);
       if (!policy.editable) problems.push({ path: pathToString(path), message: `${pathToString(path)} is set by the operator and is not changed from the head` });
       else if (own === null) for (const capability of additionCapabilities(path, additions, after) ?? [policy.capability]) capabilities.add(capability);
@@ -424,6 +428,9 @@ export async function prepareChange({ text, ops = [], afterText: given, files = 
     const issues = err.issues?.map((i) => ({ path: pathToString(i.path), message: i.message })) ?? [{ message: err.message }];
     throw new ChangeError(`the result is not a valid configuration: ${issues[0].message}`, { code: "invalid", status: 422, problems: issues });
   }
+
+  const agent = agentProblems(before, after);
+  if (agent.length > 0) throw new ChangeError(`a run would refuse this: ${agent[0].message}`, { code: "invalid", status: 422, problems: agent });
 
   // The sync that every apply runs refuses a server no voice mounts (`sync-agents.mjs`, "unreachable from every agent"), and
   // it runs after the head was already recreated: on 2026-10-20 a connector added here with no voice failed there and left

@@ -109,10 +109,14 @@ capability:
 | The head may change | Needs |
 | --- | --- |
 | `features.*` (not `features.settings`), `persona.{name,pronoun,description}`, `owner`, `welcome`, `footer`, `helpUrl`, `locale`, `brand`, `legal`, `voices`, `servers`, `models` (the providers, their model lists and prices, the routing, the defaults, the title model), `spend.alerts` (the shares of a limit window at which the administrators are told) | `settings.write` |
+| `code`: projects, delegators, the agent's settings (checked as a run would read them), delivery | `settings.write` |
+| `code`: the names of credentials (a project's GitHub token, the trackers' apps, the runs' GitHub App) | `credentials.write` |
+| `code`: publishing to production by itself (`delivery.production.mode: auto` with a trigger), turned on or what it publishes changed | `users.manage` as well |
 | `credentials` (the names and file names, and the values through the vault) | `credentials.write` |
 | `roles`, `access` | `users.manage` |
 
 The operator's: `id`, `domain`, `domainAliases`, `auth`, `deploy`, `containerBrowser`, `gates`,
+`code.port`, `code.image`, `code.imageChrome`,
 `skills`, `skillTrees`, `artifacts`, `inbox`, `retention`, `spend` (but `spend.alerts`), `settings`, `features.settings`. They decide where
 and as whom the deployment runs, who may sign in, what is spent, or name paths and commands of the host. Rules beyond the
 allowlist, each a refusal with the reason:
