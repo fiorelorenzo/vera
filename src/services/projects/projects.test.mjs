@@ -230,6 +230,9 @@ test("a project chat's block holds the brief, the first section of a long status
   assert.doesNotMatch(first, /SECRET-LATER/);
   assert.ok(first.indexOf("2026-02-10-demo") < first.indexOf("2026-01-05-kickoff"), "the newest note comes first");
   assert.equal((await block()).body.block, first, "the same pages give the same block on the next turn");
+  // Only an agent that holds the project tools is told about them.
+  assert.doesNotMatch(first, /read_project_page/);
+  assert.match((await rest(ADA, "GET", `/v1/projects/${child}/context?tools=1`)).body.block, /read_project_page/);
 
   assert.equal((await block(identity("uAda", "ada@example.com", { voice: "acme" }))).body.block, first);
   assert.equal((await block(identity("uAda", "ada@example.com", { voice: "globex" }))).status, 404, "another voice's project");

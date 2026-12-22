@@ -30,7 +30,12 @@ A project's repository starts, the first time it is opened or written, from a fr
 
 Every turn of a chat filed in a project, a scheduled chat included, gets after the project's instructions: what it is for, `brief.md`, the first section of `status.md` (up to its second `##` heading), the brief of the project it sits under, and an index of the other pages (path and first line, the notes newest first). It is labelled as user-provided context, subordinate to policy. It is at most 12,000 characters less the instructions (never under 6,000), about 3,000 tokens however long the pages grow, and holds no time or author, so the cached prompt changes only when a page does. A project bound to a voice gives its pages to that voice and to the chat voice; one bound to none, to whichever voice its chat talks to. A turn never fails for want of the pages: with the service away it carries the instructions alone.
 
-## Changes
+## The voices' tools
+
+On `/mcp`, mounted like any server (`voices[].servers`): `list_projects`, `list_project_pages`, `read_project_page`, `search_project_pages` (a plain scan of the text pages, no index), `write_project_page`, `add_project_note` and `propose_brief_change`. None needs an approval card: every write is a commit in the person's history and can be undone. A voice never writes `brief.md`: it proposes a whole new brief with the reason, and it changes only when the person accepts it on the project page, under their name; a brief changed in between is not written over.
+
+The person, the voice and the project of the chat come from the head's signed identity, never from an argument. In a project chat the tools act on that project: a read may name another one the voice reaches, a write may not. A client voice reaches the projects bound to it (the project's Voice field) and the project of its chat when that one is bound to none; the chat voice reaches all of the person's. In a project chat the voice's project tools are loaded from the first turn; elsewhere they wait behind tool search unless the voice lists them as eager.
+
 
 Every change is one commit, with its author: the person, a voice acting for the person, or a machine. Nothing is pushed anywhere. A page's version is the git blob id of its content, and a write names the version it was built on:
 
@@ -53,7 +58,7 @@ A server called `projects` in a tenant file is this service only when it authent
 
 ## The API
 
-`GET /v1/projects`; `GET /v1/projects/<id>/brief` (its brief and its parent's); `GET /v1/projects/<id>/context` (the block of a chat); `GET /v1/projects/<id>/pages`; `GET`, `PUT` (`content`, `base`) and `DELETE` (`base`) on `/v1/projects/<id>/page`; `GET` and `PUT` on `/v1/projects/<id>/file` for a document's bytes; `GET /v1/projects/<id>/history`; `POST /v1/projects/<id>/undo` (`commit`). All behind the bearer and the signed identity. A voice's tools are on `/mcp`: `list_projects`.
+`GET /v1/projects`; `GET /v1/projects/<id>/brief` (its brief and its parent's); `GET /v1/projects/<id>/context` (the block of a chat); `GET /v1/projects/<id>/pages`; `GET`, `PUT` (`content`, `base`) and `DELETE` (`base`) on `/v1/projects/<id>/page`; `GET` and `PUT` on `/v1/projects/<id>/file` for a document's bytes; `GET /v1/projects/<id>/history`; `POST /v1/projects/<id>/undo` (`commit`). All behind the bearer and the signed identity; `GET /v1/projects/<id>/proposals` and `POST /v1/projects/<id>/proposals/<pid>` (`accept`) are the person's answer to what a voice proposed.
 
 ## Configuration in `tenant.yaml`
 

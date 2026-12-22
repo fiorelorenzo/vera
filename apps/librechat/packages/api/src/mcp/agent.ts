@@ -12,10 +12,7 @@ export type AgentMCPToolInvoker = (
 export function createAgentMCPTool<
   T extends { agentId?: string; projectId?: string; requestBody?: RequestBody },
   R,
->(
-  input: T,
-  construct: (bound: T & { invokeTool: AgentMCPToolInvoker }) => R,
-): R {
+>(input: T, construct: (bound: T & { invokeTool: AgentMCPToolInvoker }) => R): R {
   const { agentId, projectId } = input;
   return construct({
     ...input,

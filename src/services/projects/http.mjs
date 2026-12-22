@@ -4,7 +4,7 @@
 //   GET    /v1/projects
 //   GET    /v1/projects/<id>/brief          its brief and the one of the project it sits under
 //                                           `<id>` = `frame` is the person's own frame for new projects
-//   GET    /v1/projects/<id>/context        the block a chat of the project carries, within the reach of the identity's voice
+//   GET    /v1/projects/<id>/context?tools=1 the block a chat of the project carries, within the reach of the identity's voice
 //   GET    /v1/projects/<id>/pages
 //   GET    /v1/projects/<id>/page?path=       the page as text (`text: null` for a document that is not text)
 //   PUT    /v1/projects/<id>/page             { path, content, base }
@@ -87,7 +87,7 @@ export function createHttp({ projects, authorize, fileBytes, log = () => {} }) {
         return send(res, 200, { project: listed(project), pages });
       }
       case "GET context":
-        return send(res, 200, { block: await projects.context(caller, id) });
+        return send(res, 200, { block: await projects.context(caller, id, { tools: url.searchParams.get("tools") === "1" }) });
       case "GET proposals":
         return send(res, 200, { proposals: await projects.pending(caller, id) });
       case "GET brief":
