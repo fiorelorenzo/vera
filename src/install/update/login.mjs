@@ -6,8 +6,27 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ecrLogin, ecrRegion } from "./ecr.mjs";
 
 export const REGISTRY_LOGIN = "registry-login";
+
+/**
+ * The login a pull is made with, asked for at the time of the pull: the one this run was given, else, for an Amazon ECR registry, a fresh token from the host's
+ * instance role (the kept one is dead after 12 hours: `ecr.mjs`), else the one the installer kept. A host with no role keeps to the kept one.
+ * @param {{ registry: string | undefined, credentialDir: string, env?: NodeJS.ProcessEnv, fetch?: typeof fetch }} args
+ * @returns {Promise<{ user: string, token: string } | null>}
+ */
+export async function pullLogin({ registry, credentialDir, env = process.env, fetch: fetchImpl }) {
+  if (env.VERA_REGISTRY_USER && env.VERA_REGISTRY_TOKEN) return { user: env.VERA_REGISTRY_USER, token: env.VERA_REGISTRY_TOKEN };
+  const kept = readRegistryLogin(credentialDir);
+  if (!ecrRegion(registry)) return kept;
+  try {
+    return await ecrLogin({ registry, ...(fetchImpl ? { fetch: fetchImpl } : {}) });
+  } catch (err) {
+    if (kept) return kept;
+    throw err;
+  }
+}
 
 /** @returns {{ user: string, token: string } | null} */
 export function readRegistryLogin(credentialDir) {

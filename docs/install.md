@@ -126,6 +126,25 @@ VERA_REGISTRY_USER=<github login> VERA_REGISTRY_TOKEN="$(cat ~/pull-token)" \
 
 `install.sh` logs in with the token on stdin into a temporary Docker config directory, hands that directory read-only to the installer so it can pull the head and browser images too, and removes it when it ends; nothing is written to your own `~/.docker`. The installer keeps the pair as the credential `registry-login` (0600, readable only by the installer and the Settings service) so that `veractl update` and the Settings area can pull the next release without being given it again. A token that expires stops the next update at its pull, before anything runs: give a new one to `install.sh update` and it replaces the old.
 
+### A client's own registry, such as ECR
+
+A client that pulls only from its own registry gets a copy of each release, with every image at the digest that was published:
+
+```sh
+node deploy/install/release.mjs mirror --registry ghcr.io/<owner> --to <account>.dkr.ecr.<region>.amazonaws.com/vera --version 1.4.0
+```
+
+It runs from a checkout on a machine with `docker` logged in to both registries, copies registry to registry (`docker buildx imagetools`), checks that each copy has the release's digest, and publishes `vera-release:1.4.0` naming the copies. ECR makes no repository on a push: create `<path>/vera-release`, `<path>/librechat`, `<path>/vera-services`, `<path>/vera-browser`, `<path>/vera-sandbox`, `<path>/vera-sandbox-chrome` and, when the release names them, `<path>/vera-runner`, `<path>/vera-runner-chrome` and `<path>/vera-worker` first.
+
+An ECR token lasts 12 hours, so on an ECR registry `update`, `version --check` and Settings ask for a new one at each pull, with the EC2 instance role of the host (IMDSv2, `ecr:GetAuthorizationToken` and the read actions `ecr:BatchGetImage`, `ecr:GetDownloadUrlForLayer`, `ecr:ListImages` on those repositories). Nothing is configured: the registry's address says it is ECR. The first install still logs in with a token, since `install.sh` pulls before any of the product is on the host:
+
+```sh
+VERA_REGISTRY_USER=AWS VERA_REGISTRY_TOKEN="$(aws ecr get-login-password --region <region>)" \
+  ./deploy/install/install.sh --registry <account>.dkr.ecr.<region>.amazonaws.com/vera --release 1.4.0 ...
+```
+
+A login given in the environment still wins over the role, and a host with no role keeps to the login it was given. Other registries keep the stored login: no credential helper is run.
+
 ## Public access
 
 | `deploy.ingress.kind` | What runs | What you do |
