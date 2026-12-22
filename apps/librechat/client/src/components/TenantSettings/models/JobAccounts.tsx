@@ -5,7 +5,7 @@ import { cn } from '~/utils';
 import { accountName } from '../accounts/ops';
 import type { Account } from '../accounts/types';
 import { useAccountAccess } from '../accounts/useAccounts';
-import { Callout, Checklist, ENTER, SAVE } from '../ui';
+import { Callout, Checklist, ENTER } from '../ui';
 import { problemText } from '../useTenantSettings';
 import { ALL_MODELS } from './grants';
 import { SERVICE_NAME as PLAN_NAME } from './kindUi';
@@ -101,7 +101,8 @@ export function JobAccounts({
       <div className="flex flex-wrap gap-2">
         <Button
           type="button"
-          className={SAVE}
+          variant="submit"
+          className="min-h-11"
           loading={busy}
           disabled={!canGive || changed.length === 0}
           onClick={save}
