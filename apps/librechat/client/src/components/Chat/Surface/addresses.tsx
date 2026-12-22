@@ -80,13 +80,31 @@ export function AddressLink({ href, site }: { href: string; site: string }): Rea
   );
 }
 
-/** Plain words of a card with their addresses as links. */
-export default function LinkedText({ text }: { text: string }): ReactNode {
-  return splitAddresses(text).map((part, index) =>
-    typeof part === 'string' ? (
-      <Fragment key={index}>{part}</Fragment>
-    ) : (
-      <AddressLink key={index} {...part} />
-    ),
-  );
+const MAX_SEGMENT_CHARS = 24;
+
+/** The site and, when the address has one, the start of its path: `example.com/listing…`. */
+export function shortAddress(href: string, site: string): string {
+  const { pathname, search, hash } = new URL(href);
+  const segments = pathname.split('/').filter(Boolean);
+  const [first] = segments;
+  if (first == null) {
+    return site;
+  }
+  const long = first.length > MAX_SEGMENT_CHARS;
+  const more = long || segments.length > 1 || search !== '' || hash !== '';
+  return `${site}/${long ? first.slice(0, MAX_SEGMENT_CHARS) : first}${more ? '…' : ''}`;
+}
+
+/**
+ * Plain words of a card with their addresses as links. With `path`, as in a fact or a table cell where several addresses of one site
+ * sit side by side, a link also says where on the site it goes.
+ */
+export default function LinkedText({ text, path }: { text: string; path?: boolean }): ReactNode {
+  return splitAddresses(text).map((part, index) => {
+    if (typeof part === 'string') {
+      return <Fragment key={index}>{part}</Fragment>;
+    }
+    const site = path === true ? shortAddress(part.href, part.site) : part.site;
+    return <AddressLink key={index} href={part.href} site={site} />;
+  });
 }

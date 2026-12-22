@@ -59,7 +59,7 @@ function FactList({ facts }: { facts: Fact[] }): ReactNode {
         <div key={index} className="contents">
           <dt className="text-text-secondary">{fact.label}</dt>
           <dd className="text-text-primary [overflow-wrap:anywhere]">
-            <LinkedText text={fact.value} />
+            <LinkedText text={fact.value} path />
           </dd>
         </div>
       ))}
@@ -361,7 +361,7 @@ export function Table({ component, scope }: NodeProps): ReactNode {
                     column.align === 'end' && 'text-end tabular-nums',
                   )}
                 >
-                  <LinkedText text={resolveText(row?.[column.key], data)} />
+                  <LinkedText text={resolveText(row?.[column.key], data)} path />
                 </td>
               ))}
             </tr>

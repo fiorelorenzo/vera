@@ -35,3 +35,17 @@ it('names a written address of a surface by its site, and leaves a named link an
   expect(named).toHaveTextContent('the plan (example.org)');
   expect(screen.getAllByRole('link')).toHaveLength(2);
 });
+
+it('says where on the site a link of a fact or a table goes, briefly', () => {
+  render(
+    <LinkedText
+      path
+      text="https://www.example.com/listings/42?ref=a https://example.org/ https://example.net/a-very-long-first-segment-of-a-path"
+    />,
+  );
+  expect(screen.getAllByRole('link').map((link) => link.textContent)).toEqual([
+    'example.com/listings…',
+    'example.org',
+    'example.net/a-very-long-first-segmen…',
+  ]);
+});
