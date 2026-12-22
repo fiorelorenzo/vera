@@ -8,8 +8,8 @@ import type { AskAnswerStatus } from '../../react/parts/ask';
 
 export type CardState = 'waiting' | 'working' | 'done' | 'declined' | 'expired' | 'failed';
 
-/** What the card's hairline and fill say, as the person reads it. */
-export type CardTone = 'waiting' | 'done' | 'closed' | 'failed';
+/** What the card's hairline and fill say, as the person reads it. `plain` says nothing: a card that only shows. */
+export type CardTone = 'waiting' | 'done' | 'closed' | 'failed' | 'plain';
 
 export const CARD_TONE: Record<CardState, CardTone> = {
   waiting: 'waiting',

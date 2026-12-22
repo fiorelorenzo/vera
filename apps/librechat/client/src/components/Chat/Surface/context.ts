@@ -1,0 +1,51 @@
+/** TENANT-ONLY. What every component of a drawn surface reads: the surface, its data, what the person typed and what a press does. */
+import { createContext, useContext } from 'react';
+import type {
+  InputValue,
+  SurfaceComponent,
+  SurfaceInput,
+  SurfaceState,
+} from 'librechat-data-provider';
+
+export interface SurfaceContextValue {
+  surface: SurfaceState;
+  data: unknown;
+  local: Readonly<Record<string, InputValue>>;
+  /** A prefix for the ids and input names of this surface, unique on the page. */
+  idPrefix: string;
+  /** Nothing can be changed or pressed any more: the card was decided. */
+  locked: boolean;
+  /** The key of the button that was pressed, and whether its answer is still on its way. */
+  pressedKey: string | null;
+  busy: boolean;
+  setInput: (input: SurfaceInput, value: InputValue) => void;
+  /** Whether this button can do anything here. */
+  pressable: (component: SurfaceComponent, scope: string) => boolean;
+  press: (component: SurfaceComponent, scope: string) => void;
+}
+
+export const SurfaceContext = createContext<SurfaceContextValue | null>(null);
+
+export function useSurface(): SurfaceContextValue {
+  const value = useContext(SurfaceContext);
+  if (value == null) {
+    throw new Error('A surface component is drawn inside a surface');
+  }
+  return value;
+}
+
+export interface NodeProps {
+  component: SurfaceComponent;
+  /** The template item this instance is drawn for, `''` outside one. */
+  scope: string;
+}
+
+/** The choice a selectable gallery offers its previews. */
+export interface GalleryChoice {
+  name: string;
+  multiple: boolean;
+  selected: readonly string[];
+  choose: (value: string) => void;
+}
+
+export const GalleryContext = createContext<GalleryChoice | null>(null);

@@ -1,0 +1,86 @@
+{
+  "fallback": "An artifact, Cards in chat: two ways, with 2 open questions.",
+  "messages": [
+    {
+      "version": "1.0",
+      "createSurface": {
+        "surfaceId": "s1",
+        "catalogId": "vera:catalog/v1"
+      }
+    },
+    {
+      "version": "1.0",
+      "updateComponents": {
+        "surfaceId": "s1",
+        "components": [
+          {
+            "id": "root",
+            "component": "Column",
+            "children": ["preview", "facts", "actions"]
+          },
+          {
+            "id": "preview",
+            "component": "vera.ObjectPreview",
+            "variant": "large",
+            "title": "Cards in chat: two ways",
+            "image": "https://example.com/thumb.png",
+            "imageDescription": "Page thumbnail"
+          },
+          {
+            "id": "facts",
+            "component": "vera.Facts",
+            "facts": [
+              {
+                "label": "Project",
+                "value": "Vera"
+              },
+              {
+                "label": "Questions",
+                "value": "0 of 2 answered"
+              }
+            ]
+          },
+          {
+            "id": "actions",
+            "component": "Row",
+            "children": ["open", "later"]
+          },
+          {
+            "id": "open",
+            "component": "Button",
+            "child": "open_t",
+            "action": {
+              "event": {
+                "name": "open",
+                "context": {
+                  "url": "/artifacts/cards-two-ways"
+                }
+              }
+            },
+            "variant": "primary"
+          },
+          {
+            "id": "open_t",
+            "component": "Text",
+            "text": "Open"
+          },
+          {
+            "id": "later",
+            "component": "Button",
+            "child": "later_t",
+            "action": {
+              "event": {
+                "name": "dismiss"
+              }
+            }
+          },
+          {
+            "id": "later_t",
+            "component": "Text",
+            "text": "Not now"
+          }
+        ]
+      }
+    }
+  ]
+}

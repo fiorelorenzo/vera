@@ -1,0 +1,36 @@
+{
+  "title": "Broken",
+  "fallback": "The text fallback of unknown-message.",
+  "messages": [
+    {
+      "version": "1.0",
+      "createSurface": {
+        "surfaceId": "s1",
+        "catalogId": "vera:catalog/v1"
+      }
+    },
+    {
+      "version": "1.0",
+      "updateComponents": {
+        "surfaceId": "s1",
+        "components": [
+          {
+            "id": "root",
+            "component": "Text",
+            "text": "Hi"
+          }
+        ]
+      }
+    },
+    {
+      "version": "1.0",
+      "callRendererFunction": {
+        "functionCallId": "f1",
+        "callFunction": {
+          "@call": "openUrl",
+          "catalogId": "vera:catalog/v1"
+        }
+      }
+    }
+  ]
+}

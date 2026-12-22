@@ -1,0 +1,27 @@
+{
+  "repository": "https://github.com/a2ui-project/a2ui",
+  "commit": "007636305526e1ede23008d0cca176aea0e33e6e",
+  "license": "Apache-2.0",
+  "files": {
+    "common_types.json": {
+      "path": "specification/v1_0/json/common_types.json",
+      "sha256": "a0b7eba6314bc286b7e97164a7c024a81c79f351abb56937074fb65bad515754"
+    },
+    "agent_to_renderer.json": {
+      "path": "specification/v1_0/json/agent_to_renderer.json",
+      "sha256": "d15e9233bffd8a73f7e5b043a2b095eb5418d5779364b45db30a2f9ce70c3b61"
+    },
+    "renderer_to_agent.json": {
+      "path": "specification/v1_0/json/renderer_to_agent.json",
+      "sha256": "37943270bac2435bf3c571ce88bf22d0905c0e3fd4a4bea7e5a1387759828931"
+    },
+    "basic_catalog.json": {
+      "path": "catalogs/basic/v1/catalog.json",
+      "sha256": "4d625000da803693b778473ccb72c85d5f975a84cab2c175b6117e8d27c123db"
+    },
+    "LICENSE": {
+      "path": "LICENSE",
+      "sha256": "8c8b5b632d56c4c1658296963c693db5396772a33caaddb9a22593c4155c437a"
+    }
+  }
+}

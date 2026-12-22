@@ -14,6 +14,7 @@ const TONE_CLASS: Record<CardTone, string> = {
   waiting: 'border-status-warning-border bg-status-warning-subtle',
   done: 'border-status-success-border bg-status-success-subtle',
   closed: 'border-border-medium bg-surface-secondary',
+  plain: 'border-border-light bg-surface-primary',
   failed: 'border-status-error-border bg-status-error-subtle',
 };
 

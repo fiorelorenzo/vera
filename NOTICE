@@ -19,5 +19,12 @@ LibreChat code vendor package (@librechat/code)
   Location:  apps/librechat/vendor/code
   License:   Apache License 2.0 (apps/librechat/vendor/code/LICENSE)
 
+A2UI specification (schema files)
+  Location:  apps/librechat/packages/data-provider/src/a2ui/vendor
+  License:   Apache License 2.0 (apps/librechat/packages/data-provider/src/a2ui/vendor/LICENSE)
+  Source:    https://github.com/a2ui-project/a2ui
+  Commit:    007636305526e1ede23008d0cca176aea0e33e6e (specification/v1_0 and catalogs/basic/v1,
+             unmodified; UPSTREAM.json beside them records each file's path and checksum)
+
 Dependencies installed from npm or as container images are distributed under
 their own licenses, which their packages and images carry.

@@ -1,0 +1,64 @@
+{
+  "fallback": "A link to the listing.",
+  "messages": [
+    {
+      "version": "1.0",
+      "createSurface": {
+        "surfaceId": "s1",
+        "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"
+      }
+    },
+    {
+      "version": "1.0",
+      "updateComponents": {
+        "surfaceId": "s1",
+        "components": [
+          {
+            "id": "root",
+            "component": "Card",
+            "child": "col"
+          },
+          {
+            "id": "col",
+            "component": "Column",
+            "children": ["photo", "name", "link"]
+          },
+          {
+            "id": "photo",
+            "component": "Image",
+            "url": "https://example.com/a.jpg",
+            "description": "The living room",
+            "variant": "header"
+          },
+          {
+            "id": "name",
+            "component": "Text",
+            "text": "Terrace flat",
+            "@accessibility": {
+              "label": "Listing"
+            }
+          },
+          {
+            "id": "link",
+            "component": "Button",
+            "child": "link_t",
+            "action": {
+              "event": {
+                "name": "open",
+                "context": {
+                  "url": "https://example.com/listings/a"
+                }
+              }
+            },
+            "variant": "borderless"
+          },
+          {
+            "id": "link_t",
+            "component": "Text",
+            "text": "See the listing"
+          }
+        ]
+      }
+    }
+  ]
+}
