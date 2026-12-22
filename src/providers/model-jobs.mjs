@@ -96,15 +96,25 @@ function delegatedIds(voices) {
   return children;
 }
 
+/** The head's locale keys a job is named and explained with. */
+const key = (name) => `com_tenant_settings_${name}`;
+
 /**
- * One entry per job: `{ id, kind, path, chosen, fallback }`, and for a voice `voice`. `path` is where the file names the model, `chosen` what it names
- * there (undefined when it names none), `fallback` what Vera picks instead (null when no listed model can do the job). The model that runs is
- * `chosen ?? fallback`.
+ * One entry per job, which is one row of Settings, Models and accounts: a new kind of work is a new entry here, and the table draws it from these
+ * fields alone. `{ id, kind, group, help, path, chosen, fallback }`, a `name` for a job and a `voice` for a voice (named by the voice itself).
+ * `path` is where the file names the model, `chosen` what it names there (undefined when it names none), `fallback` what Vera picks instead (null
+ * when no listed model can do the job). The model that runs is `chosen ?? fallback`.
  *
+ *   group      the table's captions: `answer` (who answers), `behind` (behind a chat), `alone` (by itself).
  *   kind       `chat` (a voice talked to), `delegated` (a voice another one hands work to; `direct` is what it answers with when talked to),
- *              `titles`, `cards`, `quickPrompts`, `research`, `skills`, `memory`, `summaries`.
- *   follows    `titles` for the cards and quick prompts of a file that chose a title model: they are written by it.
- *              `conversation` for summaries, which unset are written by the model of the conversation itself; `fallback` is the chat's.
+ *              else the job's own id.
+ *   name, help, note, stops   locale keys: the row's name and line of help, a line under its picker, and what stops while no account is given to it.
+ *   pays       `person` where the person whose chat it is pays whatever the provider; else the provider's key pays, and on a plan the person
+ *              does, unless `holder` names the service whose given accounts do.
+ *   holder     the service that holds plan accounts for the job (`service:<holder>`).
+ *   kinds      the provider kinds whose models it may be given; all when absent.
+ *   follows    `titles` for the cards and quick prompts, which a chosen title model writes; `conversation` for summaries, which unset are written
+ *              by the model of the conversation itself, `fallback` being the chat's.
  *   inactive   the feature that is off and leaves the job with nothing to do.
  */
 export function modelJobs(doc) {
@@ -119,32 +129,45 @@ export function modelJobs(doc) {
   const chat = providerIdOf(chatRef) ?? first;
   const talk = routing.chat ?? defaultRef(doc, chat, "strong");
 
-  const jobs = voices.map((voice, index) => ({
-    id: `voice:${voice.id}`,
-    voice: voice.id,
-    kind: delegated.has(voice.id) ? "delegated" : "chat",
-    path: ["voices", index, "model"],
-    chosen: voice.model,
-    fallback: delegated.has(voice.id) ? defaultRef(doc, chat, "fast") : talk,
-    ...(delegated.has(voice.id) ? { direct: talk } : {}),
-  }));
+  const spoken = voices.map((voice, index) => {
+    const kind = delegated.has(voice.id) ? "delegated" : "chat";
+    return {
+      id: `voice:${voice.id}`,
+      voice: voice.id,
+      kind,
+      group: "answer",
+      help: key(`jobs_help_${kind}`),
+      path: ["voices", index, "model"],
+      chosen: voice.model,
+      fallback: kind === "delegated" ? defaultRef(doc, chat, "fast") : talk,
+      ...(kind === "delegated" ? { direct: talk, note: key("jobs_delegated_note") } : {}),
+    };
+  });
+  // The voices a person talks to come first.
+  const jobs = [...spoken.filter((job) => job.kind === "chat"), ...spoken.filter((job) => job.kind === "delegated")];
 
-  const service = (id, fallback, extra = {}) => ({ id, kind: id, path: ["models", "services", id, "model"], chosen: services[id]?.model, fallback, ...extra });
+  const entry = (id, group, path, chosen, fallback, extra) => ({ id, kind: id, group, name: key(`services_name_${id}`), help: key(`services_help_${id}`), path, chosen, fallback, ...extra });
+  const service = (id, group, fallback, extra = {}) => entry(id, group, ["models", "services", id, "model"], services[id]?.model, fallback, extra);
   const cheap = defaultRef(doc, chat, "cheap");
   const titles = services.titles?.model;
-  const following = titles === undefined ? {} : { follows: "titles" };
   const capable = (fits) => defaultRef(doc, chat, "capable", fits);
   const searches = (doc?.servers ?? []).some((server) => server?.name === "websearch");
   // Hindsight is the memory with `features.memory`, and it cannot call every provider; the head's own memory agent can.
   const remembers = doc?.features?.memory === true ? canRemember : undefined;
   jobs.push(
-    service("titles", cheap),
-    service("cards", titles ?? cheap, following),
-    service("quickPrompts", titles ?? cheap, following),
-    service("research", capable(canSearch), searches ? {} : { inactive: "research" }),
-    service("skills", capable(canCall), doc?.features?.skills ? {} : { inactive: "skills" }),
-    { id: "memory", kind: "memory", path: ["models", "routing", "memoryAgent"], chosen: routing.memoryAgent, fallback: capable(remembers) },
-    service("summaries", chatRef, { follows: "conversation" }),
+    service("titles", "behind", cheap, { pays: "person" }),
+    service("cards", "behind", titles ?? cheap, { follows: "titles", note: key("services_cards_default") }),
+    service("quickPrompts", "behind", titles ?? cheap, { follows: "titles", note: key("services_quick_prompts_default") }),
+    service("summaries", "behind", chatRef, { follows: "conversation" }),
+    service("research", "alone", capable(canSearch), {
+      holder: "research",
+      stops: key("services_none_research"),
+      note: key("services_research_only"),
+      kinds: NATIVE_SEARCH_KINDS,
+      ...(searches ? {} : { inactive: "research" }),
+    }),
+    service("skills", "alone", capable(canCall), { holder: "skills", stops: key("services_none_skills"), ...(doc?.features?.skills ? {} : { inactive: "skills" }) }),
+    entry("memory", "alone", ["models", "routing", "memoryAgent"], routing.memoryAgent, capable(remembers), { holder: "memory", stops: key("services_none_memory") }),
   );
   return jobs;
 }

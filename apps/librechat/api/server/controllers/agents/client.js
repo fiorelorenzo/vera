@@ -7,6 +7,7 @@ const { getBufferString, HumanMessage } = require('@librechat/agents/langchain/m
 const {
   createRun,
   createTurnTimer,
+  markTurnStartup,
   isEnabled,
   checkAccess,
   buildRunToolSet,
@@ -3948,7 +3949,8 @@ class AgentClient extends BaseClient {
     /** TENANT-ONLY: when each model call was sent, answered and ended, and each wait on the person. */
     const timing = this.turnTimer?.snapshot();
     if (timing) {
-      metadata.timing = { ...timing, endedAt: Date.now() };
+      const startup = this.options?.req?.turnStartup;
+      metadata.timing = { ...timing, ...(startup && { startup }), endedAt: Date.now() };
     }
     /** The model a choice moved this turn onto (`<provider id>/<model id>`), so the answer can say which one wrote it. */
     const turnModel = this.options?.req?._turnModelRef;
@@ -5427,6 +5429,7 @@ class AgentClient extends BaseClient {
             throw new Error('Failed to create run');
           }
           this.options.startupTelemetry?.mark('run_created');
+          markTurnStartup(this.options.req, 'run'); // TENANT-ONLY
           return createdRun;
         });
 

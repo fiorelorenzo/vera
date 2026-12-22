@@ -1,11 +1,10 @@
 import type { TranslationKeys } from '~/hooks';
 import { currentValue } from '../ops';
 import type { Staged } from '../ops';
-import type { Account, AccountsAnswer } from '../accounts/types';
+import type { Account } from '../accounts/types';
 import type { ModelJob, Path } from '../types';
-import { SERVICE_IDS, isService } from './kinds';
+
 import type { Service, ServiceId } from './kinds';
-import { modelGroups, providersOf, splitRef } from './ops';
 import type { ModelGroup } from './ops';
 
 /**
@@ -30,24 +29,12 @@ export type AccountServiceId = (typeof ACCOUNT_SERVICE_IDS)[number];
  */
 export type HolderId = AccountServiceId | 'memory';
 
-/** Whether a service can hold an account at all (titles cannot): the rows that offer Manage. */
-export const holdsAccounts = (id: ServiceId): id is AccountServiceId =>
-  (ACCOUNT_SERVICE_IDS as readonly string[]).includes(id);
-
 export const SERVICE_NAME: Record<ServiceId, TranslationKeys> = {
   skills: 'com_tenant_settings_services_name_skills',
   research: 'com_tenant_settings_services_name_research',
   titles: 'com_tenant_settings_services_name_titles',
   quickPrompts: 'com_tenant_settings_services_name_quickPrompts',
   cards: 'com_tenant_settings_services_name_cards',
-};
-
-export const SERVICE_HELP: Record<ServiceId, TranslationKeys> = {
-  skills: 'com_tenant_settings_services_help_skills',
-  research: 'com_tenant_settings_services_help_research',
-  titles: 'com_tenant_settings_services_help_titles',
-  quickPrompts: 'com_tenant_settings_services_help_quickPrompts',
-  cards: 'com_tenant_settings_services_help_cards',
 };
 
 /** A job beside the voices as a use of a model reads in a list ("Vera, the titles"). */
@@ -80,7 +67,7 @@ export const NATIVE_SEARCH_KINDS: readonly string[] = [
 export const SERVICE_HOLDER_PREFIX = 'service:';
 
 /** The holder string of a service in an account's holders list, next to the people's emails. */
-export const serviceHolder = (id: AccountServiceId): string => `${SERVICE_HOLDER_PREFIX}${id}`;
+export const serviceHolder = (id: HolderId): string => `${SERVICE_HOLDER_PREFIX}${id}`;
 
 /** The service a holder string names, or null when it is a person's email (or names no service that can hold an account). */
 export function serviceOfHolder(holder: unknown): HolderId | null {
@@ -168,96 +155,14 @@ export const isCandidate = (
   ref !== undefined &&
   serviceCandidates(id, catalog).some((group) => group.models.some((model) => model.ref === ref));
 
-// ---- who pays -----------------------------------------------------------------------------------------------------
-
-/**
- * Who pays for a service's calls:
- * - `off`: it has no model (its feature is off, or no listed model can do it), so it does not run;
- * - `person`: titles, made inside a person's turn, are paid by the person whose chat it is, whatever the model;
- * - `key`: the model's provider's own key;
- * - `accounts`: the plan accounts given to this service (a model on a subscription provider);
- * - `no_account`: a model on a subscription provider and no account given to it: it stops until one is;
- * - `unknown`: accounts not read yet, the proxy is not up, or the caller cannot see who holds what.
- */
-export type Payer =
-  | { kind: 'off' }
-  | { kind: 'person' }
-  | { kind: 'key'; provider: string }
-  | { kind: 'accounts'; plan: Service; accounts: Account[] }
-  | { kind: 'no_account'; plan: Service }
-  | { kind: 'unknown'; plan: Service };
-
-/** The accounts of `plan` that are given to service `id`. */
+/** The accounts of `plan` that are given to the service `holder`. */
 export const accountsOfService = (
   accounts: readonly Account[],
   plan: Service,
-  id: AccountServiceId,
+  holder: string,
 ): Account[] =>
   accounts.filter(
     (account) =>
       account.service === plan &&
-      account.grants?.some((grant) => grant.who === serviceHolder(id)) === true,
+      account.grants?.some((grant) => grant.who === `${SERVICE_HOLDER_PREFIX}${holder}`) === true,
   );
-
-export function payerOf(
-  config: Config,
-  staged: Staged,
-  id: ServiceId,
-  accounts: AccountsAnswer | undefined,
-  jobs?: readonly ModelJob[],
-): Payer {
-  const ref = serviceModel(config, staged, id) ?? defaultModel(config, staged, id, jobs);
-  if (ref === undefined) return { kind: 'off' };
-  if (id === 'titles') return { kind: 'person' };
-  const parts = splitRef(ref);
-  const provider = providersOf(config).find((p) => String(p.id) === parts?.providerId);
-  if (provider?.kind !== 'subscription') {
-    return {
-      kind: 'key',
-      provider: provider ? String(provider.label) : (parts?.providerId ?? ref),
-    };
-  }
-  // Quick prompts and cards on a plan spend each person's own account, as a title does, so no account is given to the service.
-  if ((id === 'quickPrompts' || id === 'cards') && provider?.kind === 'subscription') {
-    return { kind: 'person' };
-  }
-  const plan: Service = isService(provider.service) ? provider.service : 'claude';
-  // Only an administrator's answer says who holds an account, and only a proxy that answers can have one spent.
-  if (accounts?.proxy.state !== 'up' || accounts.people === undefined) {
-    return { kind: 'unknown', plan };
-  }
-  const given = accountsOfService(accounts.accounts, plan, id as AccountServiceId);
-  return given.length > 0
-    ? { kind: 'accounts', plan, accounts: given }
-    : { kind: 'no_account', plan };
-}
-
-// ---- the rows -----------------------------------------------------------------------------------------------------
-
-export type ServiceRow = {
-  id: ServiceId;
-  /** The model the file chooses now, staged edits included. */
-  ref: string | undefined;
-  /** What Vera picks while it chooses none; null when no listed model can do the job, undefined when the service listed no jobs. */
-  fallback: string | null | undefined;
-  /** The models it may be given. */
-  candidates: ModelGroup[];
-  payer: Payer;
-};
-
-/** One row per service, in the order of `SERVICE_IDS`. */
-export function serviceRows(
-  config: Config,
-  staged: Staged,
-  accounts: AccountsAnswer | undefined,
-  jobs?: readonly ModelJob[],
-): ServiceRow[] {
-  const catalog = modelGroups(providersOf(config));
-  return SERVICE_IDS.map((id) => ({
-    id,
-    ref: serviceModel(config, staged, id),
-    fallback: defaultModel(config, staged, id, jobs) ?? jobOf(jobs, id)?.fallback,
-    candidates: serviceCandidates(id, catalog),
-    payer: payerOf(config, staged, id, accounts, jobs),
-  }));
-}

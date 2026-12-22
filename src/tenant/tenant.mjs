@@ -1120,8 +1120,9 @@ const VoiceSchema = z
     describeIntent: z.union([z.boolean(), z.literal("deferred")]).default(false),
     // The voice may stop to ask the person a question (`ask_user_question`) and put a surface of cards, choices and buttons in the chat (`present`). Both tools
     // pause the run on the same interrupt, so they come together; the voice's agent gets `ask_user_question` in its tools and the head equips the card
-    // tool beside it. Opt-in per voice: a voice that works unattended (a scheduled chat, a client voice) must not stop to ask.
-    asks: z.boolean().default(false),
+    // tool beside it. On unless a voice turns it off (`asks: false`): the head takes the two from a subagent and from a caller that cannot resume a run.
+    // Where they do not fit under `ceiling`, the sync leaves them out and says so.
+    asks: z.boolean().default(true),
     // The client this voice works for, as a slug (`acme`). The memory gate adds the tag `client:<slug>` to every memory the voice writes, from this
     // field and never from anything the model sends, and the voice counts as a client voice (it is not given a person's own connectors unless the owner
     // picks them). The memory server is the one `memory: personal` server every voice mounts.

@@ -1,4 +1,4 @@
-node_modules/
+node_modules
 *.env
 !*.env.example
 # Rendered deployment state and secrets never live in the repo: ~/.local/state/vera/<tenant>/
