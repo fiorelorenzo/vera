@@ -27,12 +27,17 @@ jest.mock('~/hooks', () => {
   };
 });
 
+let mockHasService = true;
+let mockListError = false;
+
 jest.mock('~/data-provider', () => ({
+  useGetStartupConfig: () => ({ data: { teamSkillsEnabled: mockHasService } }),
   useSkillsInfiniteQuery: () => ({
     data: mockLoading ? undefined : { pages: [{ skills: mockSkills, has_more: false }] },
     isFetchingNextPage: false,
     fetchNextPage: mockFetchNextPage,
     isLoading: mockLoading,
+    isError: mockListError,
   }),
 }));
 
@@ -88,6 +93,8 @@ describe('the Skills panel', () => {
     world = makeWorld();
     mockSkills = pageSkills();
     mockLoading = false;
+    mockHasService = true;
+    mockListError = false;
     jest.clearAllMocks();
   });
 
@@ -158,6 +165,22 @@ describe('the Skills panel', () => {
     delete world.failures['GET /api/tenant/library/skills'];
     fireEvent.click(retry);
     await waitFor(() => expect(captions()).toContain('Yours · 1'));
+  });
+
+  it('says a skill list that failed, with no count of nothing', async () => {
+    mockSkills = [];
+    mockListError = true;
+    renderPanel();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to load skills');
+    await waitFor(() => expect(rulesLink()).toHaveTextContent('5,900'));
+    expect(captions()).toContain('Yours');
+    expect(captions()).not.toContain('Yours · 0');
+  });
+
+  it('draws no rules entry where there is no skills service, not even while loading', () => {
+    mockHasService = false;
+    renderPanel();
+    expect(screen.queryByRole('link', { name: /Always-on rules/ })).not.toBeInTheDocument();
   });
 
   it('draws no rules entry where the library is not on', async () => {

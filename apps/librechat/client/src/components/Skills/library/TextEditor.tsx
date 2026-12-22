@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useCallback, useId, useRef, useState } from 'react';
 import { Button } from '@librechat/client';
 import { useLocalize } from '~/hooks';
 import SkillMarkdownRenderer from '../display/SkillMarkdownRenderer';
@@ -47,6 +47,19 @@ export function TextEditor({
   const [draft, setDraft] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [editing, setEditing] = useState(false);
+  /* Save and Cancel take away the button that was pressed: focus goes back to Edit, not to the top of the page. */
+  const returnTo = useRef(false);
+  const focusOnReturn = useCallback((node: HTMLButtonElement | null) => {
+    if (node != null && returnTo.current) {
+      returnTo.current = false;
+      node.focus();
+    }
+  }, []);
+  const close = () => {
+    returnTo.current = true;
+    setDraft(null);
+    setEditing(false);
+  };
   const save = useSaveText();
   const log = useHistory({ file: historyFile, limit: HISTORY_ROWS });
   const entries = log.data?.entries ?? [];
@@ -107,6 +120,7 @@ export function TextEditor({
       {canWrite && !editing ? (
         <div>
           <Button
+            ref={focusOnReturn}
             type="button"
             variant="outline"
             className="min-h-11"
@@ -130,9 +144,8 @@ export function TextEditor({
                 { path: savePath, text: value },
                 {
                   onSuccess: () => {
-                    setDraft(null);
                     setSaved(true);
-                    setEditing(false);
+                    close();
                   },
                 },
               )
@@ -146,8 +159,7 @@ export function TextEditor({
             className="min-h-11"
             disabled={save.isLoading}
             onClick={() => {
-              setDraft(null);
-              setEditing(false);
+              close();
               save.reset();
             }}
           >

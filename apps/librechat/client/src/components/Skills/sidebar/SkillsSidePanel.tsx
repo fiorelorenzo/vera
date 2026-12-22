@@ -31,14 +31,15 @@ export default function SkillsSidePanel({ className }: SkillsSidePanelProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const search = useDebounce(searchTerm, 250);
   const [chosenDestination, setDestination] = useState<Destination>('everywhere');
-  const { rows, state, library, unreachable, isLoading, isReading } = useSkillRows(search);
+  const { rows, state, showRules, library, unreachable, isLoading, isError, isReading } =
+    useSkillRows(search);
   const directory = useDirectory();
   // With no answer from the skills service there is nothing to filter on: the filter is off and shows everything.
   const destination = unreachable ? 'everywhere' : chosenDestination;
   // Where a skill comes from is the library's word: until it has spoken, no row is put in a section it might leave.
   const read = !isLoading && state !== 'loading';
   const shown = read ? rows.filter((row) => reaches(row.reach, destination)) : [];
-  const counted = read && !isReading;
+  const counted = read && !isReading && !isError;
   const filtering = search !== '' || destination !== 'everywhere';
 
   const section = (key: OriginKey) => {
@@ -84,13 +85,14 @@ export default function SkillsSidePanel({ className }: SkillsSidePanelProps) {
       </div>
 
       {/* Only the list scrolls */}
-      <PanelContent className="px-3 pb-3">
+      {/* Never the list's own flag: the loader would take the captions' place. */}
+      <PanelContent isLoading={false} className="px-3 pb-3">
         {unreachable ? (
           <div className="mb-2">
             <LibraryNotice onRetry={() => void library.refetch()} busy={library.isFetching} />
           </div>
         ) : null}
-        {state === 'off' ? null : (
+        {showRules ? (
           <section aria-labelledby="skills-section-always">
             <h3 id="skills-section-always" className={CAPTION}>
               {localize('com_skills_section_always')}
@@ -101,7 +103,12 @@ export default function SkillsSidePanel({ className }: SkillsSidePanelProps) {
               unreachable={unreachable}
             />
           </section>
-        )}
+        ) : null}
+        {isError ? (
+          <p role="alert" className="text-status-error px-3 py-2 text-xs">
+            {localize('com_ui_skills_load_error')}
+          </p>
+        ) : null}
         {/* With the service down nothing says where a skill comes from: one plain list, in the head's order. */}
         {unreachable ? (
           <div className="mt-2">

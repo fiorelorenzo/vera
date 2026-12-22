@@ -243,6 +243,10 @@ describe('the always-on rules in the Skills page', () => {
     expect(await screen.findByText('Saved.')).toBeInTheDocument();
     expect(world.rules.files.profile).toBe('I am a fractional CTO in Milan.\n');
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Edit' })).toHaveFocus();
+    await edit('Who you are');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('button', { name: 'Edit' })).toHaveFocus();
     expect(screen.getByText(/Saving changes the next answer of every voice/)).toBeInTheDocument();
   });
 
