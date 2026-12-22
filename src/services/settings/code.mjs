@@ -13,11 +13,12 @@ function leaves(value, at) {
 
 const valueAt = (object, path) => path.reduce((node, key) => node?.[key], object);
 
-/** A project whose handoffs reach production with nobody asked, as what decides what is published; null for every other. */
+/** A project whose handoffs reach production with nobody asked, as what decides what is published and what it has to pass first; null for every other. */
 function publishing(project) {
   const production = project.delivery?.production;
   if (production?.mode !== "auto" || !production.trigger || production.trigger === "none") return null;
-  return JSON.stringify([production.trigger, project.delivery.merge ?? "auto", project.repos, project.installation, project.team ?? null]);
+  // The whole delivery, since a preview of the branch production deploys from publishes too, and every gate before it.
+  return JSON.stringify([project.delivery, project.checks ?? [], project.ci ?? true, project.proofs ?? {}, project.repos, project.installation, project.team ?? null]);
 }
 
 /** The names of `credentials` that Vera Code's settings point at. */
@@ -47,7 +48,7 @@ export function codeChange(before, after, paths, managed) {
       else refused.add(leaf.join("."));
     }
   }
-  for (const at of refused) problems.push({ path: at, message: `${at} is set by the operator and is not changed from the head` });
+  for (const at of refused) problems.push({ path: at, message: "Vera Code's port and run images are set by whoever runs the server, not from Settings." });
 
   const had = new Set(refsOf(before));
   for (const ref of refsOf(after)) {
@@ -75,7 +76,9 @@ export function agentProblems(before, after) {
     } catch (error) {
       // An installation that has said nothing of the agent yet is not told that a model is missing.
       const set = Object.keys(defaults).length > 0 || Object.keys(project).length > 0;
-      const reasons = (error.differences ?? [error.message]).filter((reason) => set || !reason.startsWith("models.roles.default"));
+      // Anything but a refusal is a fault of ours, and is not told as the person's.
+      if (!error.sentences) throw error;
+      const reasons = error.sentences.filter((_, i) => set || !error.differences[i].startsWith("models.roles.default"));
       problems.push(...reasons.map((message) => ({ path, message })));
     }
   };

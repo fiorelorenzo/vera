@@ -430,7 +430,7 @@ export async function prepareChange({ text, ops = [], afterText: given, files = 
   }
 
   const agent = agentProblems(before, after);
-  if (agent.length > 0) throw new ChangeError(`a run would refuse this: ${agent[0].message}`, { code: "invalid", status: 422, problems: agent });
+  if (agent.length > 0) throw new ChangeError(agent[0].message, { code: "invalid", status: 422, problems: agent });
 
   // The sync that every apply runs refuses a server no voice mounts (`sync-agents.mjs`, "unreachable from every agent"), and
   // it runs after the head was already recreated: on 2026-10-20 a connector added here with no voice failed there and left

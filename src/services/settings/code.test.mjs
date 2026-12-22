@@ -28,7 +28,7 @@ test("a project's work is edited with settings.write, a key's name with credenti
   await s.settings.change(EDITOR, set(["code", "agent"], { models: { roles: { default: "anthropic/claude-sonnet-5" } }, limits: { maxCostUsd: 5 } }));
   await refused(s.settings.change(EDITOR, set(["code", "projects", 0, "credential"], "GH_OTHER")), 403, /credentials\.write/);
   await s.settings.change(ADMIN, set(["code", "projects", 0, "credential"], "GH_OTHER"));
-  await refused(s.settings.change(ADMIN, set(["code", "image"], "evil/image:1")), 403, /set by the operator/);
+  await refused(s.settings.change(ADMIN, set(["code", "image"], "evil/image:1")), 403, /set by whoever runs the server/);
   // A project added whole asks for what each of its values does: its token's name is a key.
   const added = { id: "site", installation: "lin", team: "WEB", repos: [{ repo: "example/site" }], credential: "GH" };
   await refused(s.settings.change(EDITOR, { ops: [{ op: "append", path: ["code", "projects"], value: added }] }), 403, /credentials\.write/);
@@ -42,8 +42,10 @@ test("publishing to production by itself, or changing what it publishes, takes u
   await refused(s.settings.change(EDITOR, set(mode, "auto")), 403, /users\.manage/);
   await s.settings.change(ADMIN, set(mode, "auto"));
   await refused(s.settings.change(EDITOR, set(["code", "projects", 0, "repos", 0, "repo"], "example/other")), 403, /users\.manage/);
-  // Nothing of what is published, and turning it off: the editor's.
-  await s.settings.change(EDITOR, set(["code", "projects", 0, "checks"], ["pnpm test"]));
+  // Nor may what it passes first be taken away, or a preview be made to publish.
+  for (const [key, value] of [["checks", ["true"]], ["ci", false]]) await refused(s.settings.change(EDITOR, set(["code", "projects", 0, key], value)), 403, /users\.manage/);
+  await refused(s.settings.change(EDITOR, set(["code", "projects", 0, "delivery", "preview"], { trigger: "branch:main", mode: "auto" })), 403, /users\.manage/);
+  // Turning it off is the editor's.
   await s.settings.change(EDITOR, set(mode, "ask"));
   assert.equal(project(s).delivery.production.mode, "ask");
 });
@@ -51,7 +53,16 @@ test("publishing to production by itself, or changing what it publishes, takes u
 test("an agent setting a run would refuse, and a value that is not one, are refused with a sentence", async (t) => {
   const s = await makeSettings({ tenantText: withCode });
   t.after(s.cleanup);
-  await refused(s.settings.change(EDITOR, set(["code", "agent"], { models: { roles: { default: "gpt" } } })), 422, /a run would refuse this: models\.roles\.default/);
-  await refused(s.settings.change(EDITOR, set(["code", "projects", 0, "agent"], { limits: { maxCostUsd: -1 } })), 422, /limits\.maxCostUsd/);
+  await refused(s.settings.change(EDITOR, set(["code", "agent"], { models: { roles: { default: "gpt" } } })), 422, /^Write the main model as provider\/model/);
+  await refused(s.settings.change(EDITOR, set(["code", "projects", 0, "agent"], { limits: { maxCostUsd: -1 } })), 422, /^The most spent on one card has to be a number above zero\.$/);
   await refused(s.settings.change(EDITOR, set(["code", "projects", 0, "delivery", "merge"], "sometimes")), 422, /not a valid configuration/);
+});
+
+test("who may start work, and nested containers, take users.manage", async (t) => {
+  const s = await makeSettings({ tenantText: withCode });
+  t.after(s.cleanup);
+  const delegators = set(["code", "installations", 0, "delegators"], [{ email: "editor@example.com", person: "admin@example.com" }]);
+  await refused(s.settings.change(EDITOR, delegators), 403, /users\.manage/);
+  await refused(s.settings.change(EDITOR, set(["code", "projects", 0, "nestedContainers"], true)), 403, /users\.manage/);
+  await s.settings.change(ADMIN, delegators);
 });

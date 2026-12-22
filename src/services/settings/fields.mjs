@@ -117,6 +117,9 @@ const RULES = [
   ["code.installations[].app", CAPABILITY.credentials],
   ["code.githubApp", CAPABILITY.credentials],
   ["code.projects[].credential", CAPABILITY.credentials],
+  // A delegator names the person their cards run as, on that person's machine and models; nested containers widen what a run can do on it.
+  ["code.installations[].delegators", CAPABILITY.users],
+  ["code.projects[].nestedContainers", CAPABILITY.users],
   ["roles", CAPABILITY.users],
   ["access", CAPABILITY.users],
 ];
