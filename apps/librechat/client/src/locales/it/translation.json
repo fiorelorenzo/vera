@@ -7863,5 +7863,5 @@
   "com_memory_map_no_project": "Senza progetto",
   "com_memory_map_closest": "Ricordi più vicini",
   "com_memory_map_no_webgl": "Questo browser non può disegnare la mappa. L'elenco ha tutti i ricordi.",
-  "com_memory_map_centre": "Al centro: {{project}}, {{theme}}, {{count}} ricordi"
+  "com_memory_map_centre": "Al centro: {{project}}, {{theme}}, {{n}} ricordi"
 }

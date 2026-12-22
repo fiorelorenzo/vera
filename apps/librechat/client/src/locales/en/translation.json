@@ -7816,5 +7816,5 @@
   "com_memory_map_no_project": "No project",
   "com_memory_map_closest": "Closest memories",
   "com_memory_map_no_webgl": "This browser cannot draw the map. The list has every memory.",
-  "com_memory_map_centre": "In the middle: {{project}}, {{theme}}, {{count}} memories"
+  "com_memory_map_centre": "In the middle: {{project}}, {{theme}}, {{n}} memories"
 }

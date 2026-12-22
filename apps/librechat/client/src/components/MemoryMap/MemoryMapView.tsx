@@ -425,7 +425,7 @@ export default function MemoryMapView({
             ? localize('com_memory_map_centre', {
                 project: projectName(centre[0]),
                 theme: centre[1] >= 0 ? themeName(centre[1]) : localize('com_memory_map_no_theme'),
-                count: formatNumber(centre[5], lang),
+                n: formatNumber(centre[5], lang),
               })
             : ''}
         </p>
