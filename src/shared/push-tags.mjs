@@ -8,6 +8,7 @@
 // id, a run identifier.
 //
 //   chat-<conversationId>   a chat message: one notification per conversation, the newest wins
+//   note-<id>               a note that belongs to no conversation: one notification each
 //   run-<identifier>        a dispatch run's own words (start, note, end) or its question
 //   gate-<gateId>           an escalation gate's decision link
 //   usage-<provider>-<window>-<percent>  a usage-limit alert to the administrators
@@ -19,6 +20,9 @@
 // (`api/server/routes/tenant.js` in the fork) both validate against the same shape.
 
 export const chatTag = (conversationId) => `chat-${conversationId}`;
+/** The `code` of the error `say` throws for a note with no conversation whose recipient has no device at all. */
+export const NO_DEVICE = "no-device";
+export const noteTag = (id) => `note-${id}`;
 export const runTag = (identifier) => `run-${identifier}`;
 export const gateTag = (gateId) => `gate-${gateId}`;
 /** `usage-<provider>-<window>-<percent>`: one usage alert, so the next window's replaces it. */

@@ -290,6 +290,23 @@ export function createBrowserProfiles({
     return { pinned: false };
   }
 
+  /**
+   * Beside the profile methods: whether the screen an open handoff was given is still there. "stopped" when the browser does not answer,
+   * "closed" when it answers with its screen shut (restarted since, or past the screen's own limit), "unknown" when the door cannot say.
+   * @returns {Promise<"open"|"closed"|"stopped"|"unknown">}
+   */
+  async function screenState({ profile }) {
+    const { port } = await instanceOf(profile);
+    if (!(await isUp(port))) return "stopped";
+    try {
+      const { status, body } = await door(profile, port, "/screen", { action: "status" }, 2000);
+      if (status !== 200) return "unknown";
+      return body.open ? "open" : "closed";
+    } catch {
+      return "unknown";
+    }
+  }
+
   /** @type {import("./profiles.mjs").BrowserProfiles["handoff"]} */
   async function handoff({ profile, url }) {
     const { port } = await instanceOf(profile);
@@ -556,6 +573,7 @@ export function createBrowserProfiles({
     up,
     handoff,
     handoffEnd,
+    screenState,
     create,
     importCookies,
     readSession,

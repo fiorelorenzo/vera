@@ -1,12 +1,14 @@
-// The one handoff slot of the box: where its record lives and the critical section that takes it.
+// The handoff records, one per browser profile, and the critical section that opens one.
 //
-// `handoff.mjs` runs this file as a child of `flock` (`runLocked`), so the check-and-write is atomic across every process on the box that can ask. It is a file of its
-// own, importing nothing but the state machine and Node, because that child starts on every handoff and the person is waiting for the screen: when it was `handoff.mjs`
-// itself it loaded the tenant and every module the request path needs before it read one file, which was most of its time. What needs the tenant (the wording of a
+// A profile has one display, one deadline and one control state, so it holds at most one open handoff; any number of profiles can
+// hold one each. `handoff.mjs` runs this file as a child of `flock` (`runLocked`), so the check-and-write is atomic across every
+// process on the box that can ask. It is a file of its own, importing nothing but the state machine and Node, because that child
+// starts on every handoff and the person is waiting for the screen: when it was `handoff.mjs` itself it loaded the tenant and
+// every module the request path needs before it read one file, which was most of its time. What needs the tenant (the wording of a
 // refusal, whether an open handoff was opened for this very person) stays in `handoff.mjs`, which decides it from what this answers.
 import { homedir } from "node:os";
 import { join, dirname } from "node:path";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, appendFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync, appendFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { HANDOFF_STATUS, isOpen, ownerIdentity, ownerReplaced, ownerVisible } from "./handoff-state.mjs";
@@ -14,10 +16,10 @@ import { redactLink } from "./handoff-link.mjs";
 
 export const STATE_DIR = join(homedir(), ".local/state/agent-handoff");
 export const LOCK = join(STATE_DIR, "handoff.lock");
-const CURRENT_FILE = join(STATE_DIR, "current.json");
+// What a release before the per-profile records wrote. It is never read for a decision: every write of it was mirrored under the
+// profile's name, which is the record now, and the file itself goes once its own deadline has passed (`retireLegacyRecord`).
+const LEGACY_FILE = join(STATE_DIR, "current.json");
 const LOG_FILE = join(STATE_DIR, "handoff.log");
-// The slot holds one record, so the previous profile's last handoff is overwritten by the next profile's. The browser shim still has to know, per profile, that a
-// handoff ended after its last snapshot, so every write is mirrored under the profile's name.
 const BY_PROFILE_DIR = join(STATE_DIR, "by-profile");
 
 export function log(...args) {
@@ -26,30 +28,49 @@ export function log(...args) {
   appendFileSync(LOG_FILE, `${new Date().toISOString()} ${redactLink(args.join(" "))}\n`);
 }
 
-export function readCurrent() {
-  if (!existsSync(CURRENT_FILE)) return null;
+export const profileFile = (profile) => join(BY_PROFILE_DIR, `${encodeURIComponent(profile)}.json`);
+
+function readJson(file) {
   try {
-    return JSON.parse(readFileSync(CURRENT_FILE, "utf8"));
+    return JSON.parse(readFileSync(file, "utf8"));
   } catch {
     return null;
   }
 }
 
+/** The latest record on a profile, whatever state it is in; null when it has none that can be read. */
+export const readRecord = (profile) => readJson(profileFile(profile));
+
+/** The latest record of every profile that ever had one. */
+export function listRecords() {
+  let names;
+  try {
+    names = readdirSync(BY_PROFILE_DIR);
+  } catch {
+    return [];
+  }
+  return names.filter((name) => name.endsWith(".json")).map((name) => readJson(join(BY_PROFILE_DIR, name))).filter(Boolean);
+}
+
 // Write-then-rename: a concurrent reader (a status check, the escalation service's reaper) must never observe a half-written record.
-function writeAtomic(file, record) {
+// The screen's own address is one loopback port the handoff's record keeps (`screen`, cleared the moment the handoff reaches a
+// terminal state); nothing outside this box is ever handed a link to it (`screen-route.mjs`).
+export function writeRecord(record) {
+  const file = profileFile(record.profile);
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.tmp-${process.pid}-${Date.now()}`;
   writeFileSync(tmp, `${JSON.stringify(record, null, 2)}\n`);
   renameSync(tmp, file);
 }
 
-// The screen's own address is one loopback port the handoff's record keeps (`screen`, cleared the moment the handoff reaches a terminal state); nothing outside this
-// box is ever handed a link to it (`screen-route.mjs`).
-export const profileFile = (profile) => join(BY_PROFILE_DIR, `${encodeURIComponent(profile)}.json`);
-
-export function writeCurrentAtomic(record) {
-  writeAtomic(CURRENT_FILE, record);
-  writeAtomic(profileFile(record.profile), record);
+/** Removes a leftover single record once it is past its deadline, or unreadable. */
+export function retireLegacyRecord(now = Date.now()) {
+  if (Date.parse(readJson(LEGACY_FILE)?.deadline) > now) return;
+  try {
+    unlinkSync(LEGACY_FILE);
+  } catch {
+    // None there, which is the usual case.
+  }
 }
 
 // `process.kill(pid, 0)` alone is not enough: it succeeds against a zombie (already exited, waiting for its parent to `wait()` it) exactly as it does against a running
@@ -72,20 +93,20 @@ export function pidAlive(pid) {
 }
 
 /**
- * The critical section: read the current record, decide whether it still holds the box, write the new one before the lock is released. Runs inside `flock -x`, so two
- * callers on the box can never both see "nothing open" at once. An open handoff that still holds the box is answered as `{ ok: false, held }` and nothing is written: what
+ * The critical section: read the profile's record, decide whether it still holds the profile, write the new one before the lock is released. Runs inside `flock -x`, so two
+ * callers on the box can never both see "nothing open" at once. An open handoff that still holds the profile is answered as `{ ok: false, held }` and nothing is written: what
  * to say to the asker (or whether it is theirs to take) is `handoff.mjs`'s.
  * @returns {{ ok: true, record: object } | { ok: false, held: object }}
  */
 export function acquireSlot({ profile, reason, requestedBy, timeoutMs, pid, userId }) {
-  const existing = readCurrent();
+  const existing = readRecord(profile);
   if (isOpen(existing)) {
     const expired = Date.now() > Date.parse(existing.deadline);
     const ownerGone = ownerVisible(existing) && (!pidAlive(existing.pid) || ownerReplaced(existing));
     if (!expired && !ownerGone) return { ok: false, held: existing };
     const why = expired ? `its deadline (${existing.deadline}) passed` : `its owner process ${existing.pid} is gone`;
-    writeCurrentAtomic({ ...existing, screen: null, status: expired ? HANDOFF_STATUS.EXPIRED : HANDOFF_STATUS.INTERRUPTED, resolvedAt: new Date().toISOString(), note: `reclaimed on next request: ${why}` });
-    log(`reclaiming stale handoff lock for ${existing.profile}: ${why}`);
+    writeRecord({ ...existing, screen: null, status: expired ? HANDOFF_STATUS.EXPIRED : HANDOFF_STATUS.INTERRUPTED, resolvedAt: new Date().toISOString(), note: `reclaimed on next request: ${why}` });
+    log(`reclaiming stale handoff for ${existing.profile}: ${why}`);
   }
   const now = new Date();
   const record = {
@@ -105,7 +126,7 @@ export function acquireSlot({ profile, reason, requestedBy, timeoutMs, pid, user
     note: null,
     owner: ownerIdentity(pid),
   };
-  writeCurrentAtomic(record);
+  writeRecord(record);
   return { ok: true, record };
 }
 

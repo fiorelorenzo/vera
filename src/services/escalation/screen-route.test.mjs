@@ -290,7 +290,8 @@ test("done closes a handoff the person started at once, and answers the gate of 
   assert.deepEqual(assistants.calls.ended, [], "Vera's own end_handoff path is not used for the person's answer");
 
   const noGate = await build(t, { records: { personal: record(1234, { requestedBy: "vera", gateId: null }) } });
-  assert.equal((await noGate.route.done({ profile: "personal" }, ALICE)).status, 409);
+  assert.deepEqual((await noGate.route.done({ profile: "personal" }, ALICE)).body, { ok: true, closed: true });
+  assert.deepEqual(noGate.calls.ended, [{ profile: "personal", requester: "owner", caller: ALICE }], "a handoff with no question yet is ended all the same");
 });
 
 test("done on a handoff that is not the caller's, is closed, or names a bad profile is refused and closes nothing", async (t) => {

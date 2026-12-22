@@ -47,7 +47,7 @@ An unseen result is a run that settled (`success`, `error`, `interrupted`) after
 | `error` | one message for the first failure after a success; repeats are silent |
 | `requires_action` | "waiting for your approval, it expires after 24 hours" |
 | `interrupted` | stopped without a result, with the head's reason |
-| schedule switched off by the head | one message with the reason; switching it on again forgets it, so a later switch-off is said again |
+| schedule switched off by the head | one notification with the reason (it belongs to no conversation); switching it on again forgets it, so a later switch-off is said again |
 
 Messages are written in the tenant's language (`chatStrings(locale).routine` in `src/render/chat-strings.mjs`; a language the phrasebook does not carry reads as English), and so is the sender name the push shows. The error text of a failed run is the head's own and is passed through as it is.
 

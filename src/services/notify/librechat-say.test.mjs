@@ -41,7 +41,7 @@ after(() => {
 test("a long report reaches the chat whole, paragraphs and code fences intact", async () => {
   received = [];
   const report = Array.from({ length: 300 }, (_, i) => `Riga ${i}\n\n\`\`\`\nmodulo_${i} "ok"\n\`\`\``).join("\n\n");
-  await say({ text: report, from: "task-a" });
+  await say({ text: report, from: "task-a", conversationId: "conv-1" });
   assert.equal(received.length, 1);
   assert.equal(received[0].text, report);
 });
