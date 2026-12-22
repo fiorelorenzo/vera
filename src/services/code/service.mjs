@@ -109,7 +109,8 @@ export function createCodeService({ stateDir, installations, trackers, owner, pr
           const problem = (seen && (seen.problem === "auth" || seen.times > 1) ? seen : null) ?? (owed?.problem === "auth" ? owed : null);
           return { id, ok: !problem, ...(problem ? { problem: problem.problem, error: problem.error } : {}) };
         }),
-        runners: Object.entries(store.state.runners).map(([id, seenAt]) => ({ id, seenAt: new Date(seenAt).toISOString(), online: at - seenAt < RUNNER_OFFLINE_MS, ...store.state.reports[id] })),
+        // `running` counts everyone's cards on the machine: what a person is told of their own is counted again (`status.mjs`).
+        runners: Object.entries(store.state.runners).map(([id, seenAt]) => ({ id, seenAt: new Date(seenAt).toISOString(), online: at - seenAt < RUNNER_OFFLINE_MS, running: Object.values(store.state.cards).filter((card) => card.claim?.runner === id).length, ...store.state.reports[id] })),
       };
     },
     async tick() {

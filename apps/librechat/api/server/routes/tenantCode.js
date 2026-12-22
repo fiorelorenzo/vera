@@ -7,6 +7,8 @@
 const express = require('express');
 const { logger } = require('@librechat/data-schemas');
 const { requireJwtAuth } = require('~/server/middleware');
+const { can } = require('~/server/services/tenantAccess');
+const { listAllMachines } = require('~/server/services/machines');
 
 const TIMEOUT_MS = 10_000;
 const CARD = /^[A-Za-z0-9._#-]{1,80}$/;
@@ -44,6 +46,52 @@ const ask = (op, fields) => async (req, res) => {
 };
 
 const card = (req) => (CARD.test(req.params.card) ? { card: req.params.card } : null);
+
+/**
+ * What Settings, Code shows that is not in the tenant file, for who holds `settings.read`: whether each tracker answers, and the paired
+ * machines. A machine is named only to who holds `users.manage`, as everyone's machines are (`tenantMachines.js`); `machines` is null for
+ * anyone else.
+ */
+router.get('/setup', async (req, res) => {
+  if (!can(req.user, 'settings.read')) {
+    return res.status(403).json({ code: 'FORBIDDEN' });
+  }
+  const url = (process.env.TENANT_CODE_URL ?? '').trim().replace(/\/+$/, '');
+  if (url === '') {
+    return res.status(404).json({ code: 'CODE_NOT_CONFIGURED' });
+  }
+  try {
+    const answer = await fetch(`${url}/status`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (!answer.ok) {
+      throw new Error(`status ${answer.status}`);
+    }
+    const { trackers, runners } = await answer.json();
+    return res.json({
+      trackers: trackers.map(({ id, ok, problem }) => ({ id, ok, problem })),
+      machines: can(req.user, 'users.manage') ? await pairedMachines(runners) : null,
+    });
+  } catch (error) {
+    logger.error(`[tenantCode] the code service's status could not be read: ${error.message}`);
+    return res.status(502).json({ code: 'CODE_UNAVAILABLE' });
+  }
+});
+
+/** The machines whose runner is switched on, each with what the service last heard of it. A runner is `<user>/<machine>` (`codeRunner.js`). */
+async function pairedMachines(runners) {
+  const heard = new Map(runners.map((runner) => [runner.id, runner]));
+  return (await listAllMachines())
+    .filter((machine) => machine.services.code && !machine.revokedAt)
+    .map((machine) => {
+      const runner = heard.get(`${machine.userId}/${machine.id}`);
+      return {
+        key: `${machine.userId}/${machine.id}`,
+        name: machine.name,
+        online: runner?.online === true,
+        running: runner?.running ?? 0,
+        seenAt: runner?.seenAt ?? null,
+      };
+    });
+}
 
 router.get('/runs/:card', ask('run', card));
 router.post(
