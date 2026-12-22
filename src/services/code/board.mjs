@@ -272,9 +272,9 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
       return true;
     },
 
-    /** The run has the answer in its session. */
+    /** The run has the answer in its session. A question it asked since stays. */
     heard(claim) {
-      if (!claimed(store.state, claim)?.ask) return false;
+      if (claimed(store.state, claim)?.ask?.answer === undefined) return false;
       store.update((state) => delete state.cards[claim.key].ask);
       return true;
     },

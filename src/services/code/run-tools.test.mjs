@@ -123,3 +123,16 @@ test("a question whose claim went while it was made is taken off the phone", asy
   assert.equal((await service.tools.ask(claim, { question: "Late?" })).ok, false);
   assert.deepEqual((await questions.list({ status: "pending" })).gates, []);
 });
+
+test("telling the service the answer arrived keeps a question asked since", async (t) => {
+  const { service, claim, questions } = await setup(t);
+  await service.tools.ask(claim, { question: "First?" });
+  service.board.awaitOwner(claim);
+  const [gate] = (await questions.list({ status: "pending" })).gates;
+  await questions.resolve({ gateId: gate.id, resolution: "yes" });
+  await service.tick();
+  const resumed = await service.board.assign({ runner: "laptop", capacity: 1 });
+  await service.tools.ask(resumed, { question: "Second?" });
+  assert.equal(service.board.heard(resumed), false);
+  assert.equal(service.board.awaitOwner(resumed), true, "the second question is still waited for");
+});

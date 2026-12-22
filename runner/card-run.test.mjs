@@ -79,10 +79,36 @@ test("a turn that ends with nothing done is reminded, then given up", async (t) 
   assert.deepEqual(prompts(), ["Do the card.", ...Array(MAX_NUDGES).fill(NUDGE_PROMPT)]);
 });
 
-test("the limits stop a run: cost as omp reports it, time across lives, and a process deaf to abort and SIGTERM is killed", async (t) => {
+test("omp gone before it takes the prompt is started again, not an error", async (t) => {
+  const { run, prompts } = setup(t);
+  assert.deepEqual(await run(["die-first", "handoff"]), { status: "handed-off" });
+  assert.deepEqual(prompts(), ["Do the card."], "the one it never took is not counted as given");
+});
+
+test("a run stopped after its handoff went through was handed off", async (t) => {
+  const { run, dir } = setup(t);
+  const stop = new AbortController();
+  const running = run(["handoff-hang"], { signal: stop.signal });
+  while (!existsSync(join(dir, "stuck"))) await new Promise((resolve) => setTimeout(resolve, 10));
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  stop.abort();
+  assert.deepEqual(await running, { status: "handed-off" });
+});
+
+test("the limits stop a run: cost as omp reports it, running time across lives, and a process deaf to abort and SIGTERM is killed", async (t) => {
   assert.deepEqual(await setup(t).run(["cost"]), { status: "failed", reason: "cost-cap" });
   const timed = setup(t);
   assert.deepEqual(await timed.run(["deaf"], { wallClockMs: 1500 }), { status: "failed", reason: "time-limit" });
   assert.ok(timed.gone(), "killed");
   assert.deepEqual(await timed.run(["handoff"], { wallClockMs: 1500 }), { status: "failed", reason: "time-limit" }, "a restart buys no time");
+  assert.equal(timed.prompts().length, 1, "and starts nothing");
+});
+
+test("the hours a question waits are not the run's", async (t) => {
+  const { run } = setup(t);
+  let clock = 1_000_000;
+  const now = () => clock;
+  assert.deepEqual(await run(["ask"], { wallClockMs: 60_000, now }), { status: "asked" });
+  clock += 3 * 3600_000;
+  assert.deepEqual(await run(["handoff"], { wallClockMs: 60_000, now, claim: { answer: { question: "q", answer: "a" } } }), { status: "handed-off" });
 });
