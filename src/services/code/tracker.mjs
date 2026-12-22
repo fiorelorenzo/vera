@@ -2,7 +2,10 @@
 //
 //   readCard(id)        -> { delegated, closed, canceled, priority, createdAt }: the card as it is now.
 //   describeCard(id)    -> what a run reads of its card: title, description, state and comments.
-//   write(entry)        applies one outbox entry (`comment`, `activity`, `link`, `state` or `archive`). A `comment` and an `activity` are created
+//   readSource(id)      -> what a card found on this one takes from it: team, project, milestone, labels (`findings.mjs`).
+//   searchIssues({ teamId, title }) -> the open cards those words find.
+//   createIssue(input)  creates the card under `input.id`, or answers the one already there.
+//   write(entry)        applies one outbox entry (`comment`, `activity`, `link`, `state`, `relate` or `archive`). A `comment` and an `activity` are created
 //                       under `entry.id`, so the same entry applied twice makes one object.
 //   exists(entry)       -> whether the object a `comment` or `activity` entry creates is already there.
 //   check()             resolves when the token still works.

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { archiveClosed } from "./archive.mjs";
 import { RUNNER_OFFLINE_MS, createBoard } from "./board.mjs";
 import { createDelivery } from "./delivery.mjs";
+import { createFindings } from "./findings.mjs";
 import { createHandoffGate } from "./handoff.mjs";
 import { createLinearIntake } from "./linear-intake.mjs";
 import { createOutbox } from "./outbox.mjs";
@@ -29,6 +30,7 @@ export function createCodeService({ stateDir, installations, trackers, owner, pr
   const delivery = createDelivery({ store, board, projects, github, gate: createHandoffGate({ github, artifactExists }), questions, strings, tracker, now, log });
   const tools = createRunTools({ store, board, handoff: delivery.handoff, tracker, questions, strings, now });
   const intake = createLinearIntake({ store, board, tracker, secretOf: webhookSecret, installations, projects, owner, strings: strings?.intake, flush: () => outbox.flush(), now, log });
+  const findings = createFindings({ store, board, projects, installations, tracker, questions, strings, now, log });
   let archiveAt = 0;
   let checkAt = 0;
   /** What the last check of each installation's token said. */
@@ -59,8 +61,10 @@ export function createCodeService({ stateDir, installations, trackers, owner, pr
     handoff: delivery.handoff,
     /** What a run asks while it works (`run-tools.mjs`); the runner calls it under its claim. */
     tools,
+    /** What a run finds beside its card (`findings.mjs`). */
+    findings,
     /** What the runners ask, through the head (`runner-api.mjs`). */
-    runners: createRunnerApi({ board, tools, owner }),
+    runners: createRunnerApi({ board, tools, findings, owner }),
     /** What the head's model route asks about a run's token: who the run is for, on which machine, and how its project pays. */
     runs: {
       /** With `model`, one call of the run is counted: `{ spent: true }` when it may make no more. */
@@ -105,6 +109,7 @@ export function createCodeService({ stateDir, installations, trackers, owner, pr
         await tools.collectAnswers();
         await intake.process();
         await delivery.advance();
+        await findings.advance();
         if (now() >= archiveAt) {
           archiveAt = now() + ARCHIVE_EVERY_MS;
           for (const { id, archiveDone } of installations) {

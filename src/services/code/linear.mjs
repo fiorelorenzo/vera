@@ -1,4 +1,5 @@
 // The Linear adapter (`tracker.mjs` is the contract). The token is read from its file on every request, so a new one applies without a restart.
+import { linearIssues } from "./linear-issues.mjs";
 import { TrackerError } from "./tracker.mjs";
 
 export const LINEAR_URL = "https://api.linear.app/graphql";
@@ -36,7 +37,9 @@ export function createLinear({ token, fetch: send = fetch, url = LINEAR_URL }) {
     throw new TrackerError(refused ? "permanent" : "transient", message);
   }
 
+  const issues = linearIssues(call);
   const WRITES = {
+    relate: issues.relate,
     comment: ({ id, card, body }) => call("mutation($input: CommentCreateInput!) { commentCreate(input: $input) { success } }", { input: { id, issueId: card, body } }),
     activity: ({ id, sessionId, content, ephemeral }) => call("mutation($input: AgentActivityCreateInput!) { agentActivityCreate(input: $input) { success } }", { input: { id, agentSessionId: sessionId, content, ephemeral } }),
     state: ({ card, stateId }) => call("mutation($id: String!, $input: IssueUpdateInput!) { issueUpdate(id: $id, input: $input) { success } }", { id: card, input: { stateId } }),
@@ -49,6 +52,9 @@ export function createLinear({ token, fetch: send = fetch, url = LINEAR_URL }) {
   return {
     /** A query or mutation of Linear's own, with the errors sorted as every other call's. */
     call,
+    readSource: issues.readSource,
+    searchIssues: issues.searchIssues,
+    createIssue: issues.createIssue,
     write: (entry) => WRITES[entry.kind](entry),
 
     /** Resolves when the token still works. */

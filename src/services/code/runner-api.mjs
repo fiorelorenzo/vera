@@ -27,10 +27,11 @@ const reportOf = (report = {}) => ({
  * @param {object} deps
  * @param {ReturnType<typeof import("./board.mjs").createBoard>} deps.board
  * @param {ReturnType<typeof import("./run-tools.mjs").createRunTools>} deps.tools
+ * @param {ReturnType<typeof import("./findings.mjs").createFindings>} deps.findings
  * @param {string} [deps.owner] - the installation's owner: a card with no person is theirs.
  * @param {number} [deps.pollMs]
  */
-export function createRunnerApi({ board, tools, owner, pollMs = POLL_MS, stepMs = POLL_STEP_MS }) {
+export function createRunnerApi({ board, tools, findings, owner, pollMs = POLL_MS, stepMs = POLL_STEP_MS }) {
   const stale = [409, { error: "this runner does not hold that card" }];
   const held = (ok, extra = {}) => (ok ? [200, extra] : stale);
 
@@ -39,6 +40,7 @@ export function createRunnerApi({ board, tools, owner, pollMs = POLL_MS, stepMs 
     handoff: (claim, { observed, input }) => tools.handoff(claim, observed ?? {}, input ?? {}),
     card: (claim) => tools.card(claim),
     link: (claim, { input }) => tools.link(claim, input ?? {}),
+    finding: (claim, { input }) => findings.report(claim, input ?? {}),
   };
 
   const OPS = {
