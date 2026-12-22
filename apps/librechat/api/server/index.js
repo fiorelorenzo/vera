@@ -540,6 +540,8 @@ const startServer = async () => {
   app.use('/api/tenant/connectors', routes.tenantConnectorCheck);
   /** TENANT-ONLY: the Settings area's Skills area, a proxy to the skills service's team-skills API. */
   app.use('/api/tenant/team-skills', routes.tenantTeamSkills);
+  /** TENANT-ONLY: the pages of a project, a proxy to the projects service. */
+  app.use('/api/tenant/project-pages', routes.tenantProjectPages);
   /** TENANT-ONLY: the Skills page's reads and writes in the signed-in person's library besides the skills: rules, notes, proposals, history, undo, audience. */
   app.use('/api/tenant/library', routes.tenantLibrary);
   /** TENANT-ONLY: what was spent and on what, from the spend ledger. */

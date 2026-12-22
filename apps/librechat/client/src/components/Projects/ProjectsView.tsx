@@ -6,7 +6,7 @@ import { Button, FilterInput, DropdownPopup, buttonVariants } from '@librechat/c
 import type { TChatProject } from 'librechat-data-provider';
 import type { ProjectSort } from './ProjectsSortMenu';
 import type { MenuItemProps } from '~/common';
-import { useProjectsInfiniteQuery } from '~/data-provider';
+import { useGetStartupConfig, useProjectsInfiniteQuery } from '~/data-provider';
 import ProjectCreateDialog from './ProjectCreateDialog';
 import ProjectDeleteDialog from './ProjectDeleteDialog';
 import ProjectEditDialog from './ProjectEditDialog';
@@ -164,6 +164,7 @@ export default function ProjectsView() {
   const [sortBy, setSortBy] = useState<ProjectSort>('lastConversationAt');
   const [isCreating, setIsCreating] = useState(searchParams.get('new') === '1');
   const deferredSearch = useDeferredValue(search);
+  const { data: startupConfig } = useGetStartupConfig();
   const [pageSentinel, setPageSentinel] = useState<HTMLDivElement | null>(null);
 
   const { data, fetchNextPage, hasNextPage, isFetching, isFetchingNextPage, isLoading } =
@@ -223,10 +224,23 @@ export default function ProjectsView() {
       width="wide"
       title={localize('com_ui_projects')}
       actions={
-        <Button type="button" variant="default" size="sm" onClick={() => setIsCreating(true)}>
-          <Plus className="size-4" aria-hidden="true" />
-          {localize('com_ui_new_project')}
-        </Button>
+        <>
+          {/** TENANT-ONLY: the pages new projects start from, where projects keep pages. */}
+          {startupConfig?.projectPagesEnabled === true ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => navigate('/projects/frame')}
+            >
+              {localize('com_ui_project_frame')}
+            </Button>
+          ) : null}
+          <Button type="button" variant="default" size="sm" onClick={() => setIsCreating(true)}>
+            <Plus className="size-4" aria-hidden="true" />
+            {localize('com_ui_new_project')}
+          </Button>
+        </>
       }
     >
       <div className="flex flex-1 flex-col">
