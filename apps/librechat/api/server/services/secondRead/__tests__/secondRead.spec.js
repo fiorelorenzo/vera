@@ -64,6 +64,7 @@ it('asks the job’s model, files the spend and answers its remark', async () =>
   expect(complete.mock.calls[0][0]).toMatchObject({
     model: 'key/claude-sonnet-5',
     context: 'second-read',
+    quick: true,
     ledger: { conversationId: 'c1', messageId: 'answer-1' },
   });
   expect(onUsage).toHaveBeenCalledWith(answer);
