@@ -41,12 +41,12 @@ function linear() {
   return tracker;
 }
 
-function intake(t, { installation = {}, projects = [{ id: "app", installation: "lin" }] } = {}) {
+function intake(t, { installation = {}, projects = [{ id: "app", installation: "lin" }], secret = SECRET } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "code-intake-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const clock = { at: Date.parse("2026-12-22T12:00:00Z") };
   const tracker = linear();
-  const service = createCodeService({ stateDir: dir, owner: OWNER, installations: [{ id: "lin", ...installation }], projects, trackers: new Map([["lin", tracker]]), strings, webhookSecret: () => SECRET, now: () => clock.at });
+  const service = createCodeService({ stateDir: dir, owner: OWNER, installations: [{ id: "lin", ...installation }], projects, trackers: new Map([["lin", tracker]]), strings, webhookSecret: () => secret, now: () => clock.at });
   const send = async (name, options) => {
     const { raw, headers, body } = delivery(name, { at: clock.at, ...options });
     const answer = service.intake.receive(headers, raw);
@@ -92,6 +92,29 @@ test("a payload that is not signed by the app, or is old, is refused and does no
   assert.equal(code.service.intake.receive(old.headers, old.raw)[0], 401);
   await code.service.intake.process();
   assert.deepEqual([code.posted(), code.cards()], [[], []]);
+});
+
+test("a captured delivery sent again under another id does nothing, and an empty webhook secret signs nothing", async (t) => {
+  const code = intake(t);
+  await code.send("session-created-delegation");
+  assert.deepEqual((await code.send("session-created-delegation", { id: "another-id" })).answer, [200, { repeat: true }]);
+  assert.equal(code.posted().length, 1);
+
+  const unset = intake(t, { secret: "" });
+  const { raw, headers } = delivery("session-created-delegation", { at: unset.clock.at });
+  assert.equal(unset.service.intake.receive({ ...headers, "linear-signature": createHmac("sha256", "").update(raw).digest("hex") }, raw)[0], 401);
+});
+
+test("a session is left at work only where its card is in hand: a reply or a mention anywhere else is closed with a response", async (t) => {
+  const stranger = intake(t, { installation: { delegators: [{ email: "someone-else@example.com" }] } });
+  await stranger.send("session-created-delegation");
+  await stranger.send("session-prompted-select", { change: (payload) => (payload.agentSession.issueId = "unknown-card") });
+  assert.deepEqual(stranger.posted().map(([, type]) => type), ["response", "response"]);
+
+  const { code, issueId, session } = await delegated(t);
+  await code.send("session-prompted-select", { change: (payload) => Object.assign(payload.agentSession, { issueId, id: session }) });
+  await code.send("session-created-mention", { change: (payload) => (payload.agentSession.issueId = issueId) });
+  assert.deepEqual(code.posted().slice(1).map(([where, type, body]) => [where === session, type, body]), [[true, "thought", said.reply], [false, "response", said.already]]);
 });
 
 test("somebody not on the list is refused in the session, and a person on it works as who they are in Vera", async (t) => {

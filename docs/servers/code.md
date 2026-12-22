@@ -81,7 +81,7 @@ The first prints the authorization page (`actor=app`; scopes `read,write,app:ass
 
 Linear's webhook is the one path of this service that the installation's proxy or tunnel passes on: `POST /hooks/linear`, of at most 1 MB. A remotely managed tunnel (`deploy.ingress.tunnelTokenRef`) has its routes in Cloudflare: add the path there, to `http://127.0.0.1:<code.port>`.
 
-A delivery is refused unless an installation's signing secret signed it and it was sent in the last 60 seconds. One already seen (`Linear-Delivery`, kept seven days; a retry has the same id) is answered and dropped. What it asks is written down, answered with 200, and only then done, so a restart loses nothing; what fails because Linear did not answer is tried again, in order for its card.
+The proxy and a locally managed tunnel are started again by `veractl up` when their routes change. A delivery is refused unless an installation's signing secret signed it and it was sent in the last 60 seconds. One already seen (by its `Linear-Delivery`, which a retry keeps, or by the very bytes that were signed, since that id is not signed; kept seven days) is answered and dropped. What it asks is written down, answered with 200, and only then done, so a restart loses nothing; what fails because Linear did not answer is tried again, in order for its card.
 
 | What happens | What the service does |
 | --- | --- |
@@ -92,6 +92,8 @@ A delivery is refused unless an installation's signing secret signed it and it w
 | Stop, in the session | the same; a card already being delivered is left to the delivery, which checks the card before it merges |
 | The app loses a team | that team's cards are cancelled |
 | A reply in the session | a note that replies are not read here yet: a question is answered in Vera |
+
+What the service says is a `thought`, which leaves the session at work, only where the card is in hand; everywhere else it is a `response`, which closes it. It is written ahead of whatever else waits for the tracker.
 
 ## State
 

@@ -1,7 +1,7 @@
 // How a delegated card reaches Vera Code (docs/servers/code.md, "Delegation"): Linear's webhook. A delivery is checked, written down and
 // answered before anything is done with it; what it asks is then done from that record, so a restart loses none. What Linear sends, and when,
 // is measured in docs/servers/linear-agent-sessions.md.
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { add } from "./outbox.mjs";
 
 export const WEBHOOK_PATH = "/hooks/linear";
@@ -57,7 +57,10 @@ export function createLinearIntake({ store, board, tracker, secretOf, installati
     const signature = Buffer.from(String(header ?? ""), "hex");
     return installations.find(({ id }) => {
       try {
-        return signs(secretOf(id), raw, signature);
+        const secret = secretOf(id);
+        // Anybody can sign with an empty key.
+        if (!secret) throw new Error("it is empty");
+        return signs(secret, raw, signature);
       } catch (error) {
         log({ level: "warn", msg: "webhook secret not read", installation: id, error: error.message });
         return false;
@@ -95,14 +98,22 @@ export function createLinearIntake({ store, board, tracker, secretOf, installati
     if (event.type === "teams") return board.cancelTeams(installation.id, event.teamIds);
     const { cardId } = event;
     const key = `${installation.id}:${cardId}`;
-    /** One activity in a session, once for each `name`. */
-    const say = (sessionId, type, body, name) => store.update((state) => add(state, { key: `${key}/session/${sessionId}/${name}`, installation: installation.id, card: cardId, kind: "activity", sessionId, content: { type, body } }, now()));
+    /** One activity in a session, once for each `name`. It goes ahead of what else waits to be written: Linear shows a session with none as lost. */
+    const say = (sessionId, type, body, name) => store.update((state) => add(state, { key: `${key}/session/${sessionId}/${name}`, installation: installation.id, card: cardId, kind: "activity", sessionId, content: { type, body }, urgent: true }, now()));
+    /**
+     * A `thought` leaves the session at work, so it is for a session whose card is in hand, where a run follows; anywhere else a `response`
+     * closes what was said.
+     */
+    const kindIn = (sessionId) => {
+      const held = store.state.cards[key];
+      return held && held.state !== "done" && (held.sessionId === sessionId || held.again?.sessionId === sessionId) ? "thought" : "response";
+    };
 
     if (event.type === "stop") {
       const delivering = board.cancel(key) === "delivering";
       return say(event.sessionId, "response", delivering ? strings.delivering : strings.stopped, event.id);
     }
-    if (event.type === "reply") return say(event.sessionId, "thought", strings.reply, event.id);
+    if (event.type === "reply") return say(event.sessionId, kindIn(event.sessionId), strings.reply, event.id);
 
     const linear = tracker(installation.id);
     // The card as it is now decides, not what an event said of it a moment or an hour ago.
@@ -133,9 +144,9 @@ export function createLinearIntake({ store, board, tracker, secretOf, installati
     if (!project) return answer("response", strings.noProject);
     // A mention on a card already in hand leaves the run in the session it has.
     const held = store.state.cards[key];
-    if (event.mention && held && held.state !== "done") return answer("thought", strings.already);
+    if (event.mention && held && held.state !== "done") return answer(kindIn(sessionId), strings.already);
     const { queued } = board.enqueue({ installation: installation.id, project: project.id, delivery: event.id, sessionId, person, card: { id: cardId, identifier: event.identifier, priority: card.priority, createdAt: card.createdAt, team: event.teamId } });
-    return answer("thought", queued ? strings.queued : strings.already);
+    return answer(kindIn(sessionId), queued ? strings.queued : strings.already);
   }
 
   const drop = ({ installation, id }) => store.update((state) => (state.intake.inbox = state.intake.inbox.filter((each) => each.installation !== installation || each.id !== id)));
@@ -162,6 +173,8 @@ export function createLinearIntake({ store, board, tracker, secretOf, installati
     receive(headers, raw) {
       const installation = signedBy(raw, headers["linear-signature"]);
       if (!installation) return [401, { error: "not signed by the tracker" }];
+      // The delivery id is not signed: the same signed bytes under another id are the same delivery.
+      const bytes = `${installation.id}:body:${createHash("sha256").update(raw).digest("hex")}`;
       let body;
       let event;
       try {
@@ -174,10 +187,11 @@ export function createLinearIntake({ store, board, tracker, secretOf, installati
       const delivery = headers["linear-delivery"];
       if (!delivery) return [400, { error: "a delivery id is required" }];
       const seen = `${installation.id}:${delivery}`;
-      if (Object.hasOwn(store.state.intake.seen, seen)) return [200, { repeat: true }];
+      if (Object.hasOwn(store.state.intake.seen, seen) || Object.hasOwn(store.state.intake.seen, bytes)) return [200, { repeat: true }];
       store.update((state) => {
         for (const [old, at] of Object.entries(state.intake.seen)) if (now() - at > SEEN_TTL_MS) delete state.intake.seen[old];
         state.intake.seen[seen] = now();
+        state.intake.seen[bytes] = now();
         if (event) state.intake.inbox.push({ ...event, id: delivery, installation: installation.id, tries: 0, notBefore: event.type === "assigned" ? now() + SETTLE_MS : 0 });
       });
       return [200, {}];

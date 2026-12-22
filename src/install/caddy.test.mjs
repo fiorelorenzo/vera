@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { renderCaddyfile } from "./caddy.mjs";
 import { renderTunnelConfig } from "./tunnel.mjs";
+import { routesDigest } from "./render-compose.mjs";
 
 const tenant = (over = {}) => ({ domain: "vera.example.test", servers: [], deploy: { ingress: { kind: "acme" } }, ...over });
 
@@ -49,6 +50,17 @@ test("Vera Code's webhook is the one path that reaches its service, as a small P
     assert.doesNotMatch(renderCaddyfile(tenant(off)), /8329/);
     assert.doesNotMatch(renderTunnelConfig(tenant({ ...off, deploy: { ingress: { kind: "tunnel", tunnelId: "t" } } })), /8329/);
   }
+});
+
+test("the public door's container is started again when its routes change, and a tunnel whose routes are Cloudflare's carries no digest", () => {
+  const code = { features: { code: true }, code: { port: 8329, installations: [{ id: "lin" }] } };
+  for (const ingress of [{ kind: "acme" }, { kind: "tunnel", tunnelId: "t", tunnelCredentialsRef: "TUNNEL" }]) {
+    const off = routesDigest(tenant({ deploy: { ingress } }));
+    const on = routesDigest(tenant({ ...code, deploy: { ingress } }));
+    assert.equal(off.variable, on.variable);
+    assert.notEqual(off.digest, on.digest);
+  }
+  assert.equal(routesDigest(tenant({ deploy: { ingress: { kind: "tunnel", tunnelTokenRef: "TOKEN" } } })), null);
 });
 
 test("kinds that run no proxy are refused; no address is ever bound by name", () => {
