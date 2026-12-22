@@ -209,10 +209,21 @@ export function createProjects({ store, records, frame = () => ({}), proposals, 
     return proposals.add(project.id, { path, content, reason: reason ?? "", base: current?.version ?? null, actor });
   }
 
+  /** What one person's chat proposed is that person's to see: members do not read each other's chats. */
+  const theirs = (caller) => (proposal) => !proposal.for || proposal.for === caller.userId;
+
   /** What waits is text nobody accepted yet, from a voice's chat: who may only read the project does not see it. */
   async function pending(caller, id) {
     const project = await open(caller, id);
-    return project.access === "viewer" ? [] : proposals.list(project.id);
+    return project.access === "viewer" ? [] : proposals.list(project.id).filter(theirs(caller));
+  }
+
+  /** A line from a chat goes after what the page holds now, under its date, so it never writes over a later change. */
+  async function append(projectId, { path, entry, date }, actor) {
+    const file = (await store.files(projectId)).find((candidate) => candidate.path === path);
+    const before = file ? (textOf(await store.blob(projectId, file.version)) ?? "").trimEnd() : `# ${path.slice(0, -3)}`;
+    const gap = before.slice(before.lastIndexOf("\n") + 1).startsWith("- ") ? "\n" : "\n\n";
+    return store.write(projectId, [{ path, content: `${before}${gap}- ${date}: ${entry}\n`, base: file?.version ?? null }], actor, { op: "accept" });
   }
 
   /**
@@ -222,7 +233,10 @@ export function createProjects({ store, records, frame = () => ({}), proposals, 
   async function decide(caller, id, proposalId, accept, actor) {
     const project = await openToWrite(caller, id);
     const proposal = proposals.get(project.id, proposalId);
-    const written = accept ? await store.write(project.id, [{ path: proposal.path, content: proposal.content, base: proposal.base }], actor, { op: "accept" }) : null;
+    if (!theirs(caller)(proposal)) throw new ProjectError("not_found", "no such proposal");
+    let written = null;
+    if (accept && proposal.kind === "entry") written = await append(project.id, proposal, actor);
+    else if (accept) written = await store.write(project.id, [{ path: proposal.path, content: proposal.content, base: proposal.base }], actor, { op: "accept" });
     proposals.remove(project.id, proposal.id);
     return { accepted: accept, commit: written?.commit ?? null };
   }

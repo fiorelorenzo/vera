@@ -173,7 +173,7 @@ export function modelJobs(doc) {
       kinds: NATIVE_SEARCH_KINDS,
       ...(searches ? {} : { inactive: "research" }),
     }),
-    service("skills", "alone", capable(canCall), { holder: "skills", stops: key("services_none_skills"), ...(doc?.features?.skills ? {} : { inactive: "skills" }) }),
+    service("skills", "alone", capable(canCall), { holder: "skills", stops: key("services_none_skills"), ...(doc?.features?.skills || doc?.features?.projects ? {} : { inactive: "skills" }) }),
     entry("memory", "alone", ["models", "routing", "memoryAgent"], routing.memoryAgent, capable(remembers), { holder: "memory", stops: key("services_none_memory") }),
     entry("schedules", "alone", ["models", "routing", "schedules"], routing.schedules, chatRef, {
       // Unset, each scheduled chat runs on its own voice's model, which `fallback` names for the chat voice.

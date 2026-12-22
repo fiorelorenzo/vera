@@ -37,10 +37,12 @@ export type ProjectProposal = {
   id: string;
   at: string;
   path: string;
-  content: string;
-  reason: string;
   actor: { voice?: string; machine?: string; chat?: string };
-};
+} & (
+  | { kind?: undefined; content: string; reason: string }
+  /** A dated line to add to a page, with the sentence of a chat it comes from. */
+  | { kind: 'entry'; entry: string; quote: string; date: string }
+);
 
 const KEY = 'tenantProjectPages';
 const url = (id: string, what: string, path?: string) =>
