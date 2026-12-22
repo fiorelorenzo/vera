@@ -4,6 +4,7 @@
 //   GET    /v1/projects
 //   GET    /v1/projects/<id>/brief          its brief and the one of the project it sits under
 //                                           `<id>` = `frame` is the person's own frame for new projects
+//   GET    /v1/projects/<id>/context        the block a chat of the project carries, within the reach of the identity's voice
 //   GET    /v1/projects/<id>/pages
 //   GET    /v1/projects/<id>/page?path=       the page as text (`text: null` for a document that is not text)
 //   PUT    /v1/projects/<id>/page             { path, content, base }
@@ -16,7 +17,7 @@ import { textOf } from "./projects.mjs";
 import { ProjectError } from "./store.mjs";
 
 const STATUS = { not_found: 404, conflict: 409, invalid: 400, too_large: 413 };
-const PROJECT = /^\/v1\/projects\/([A-Za-z0-9_-]{1,80})\/(pages|page|file|history|undo|brief)$/;
+const PROJECT = /^\/v1\/projects\/([A-Za-z0-9_-]{1,80})\/(pages|page|file|history|undo|brief|context)$/;
 /** A JSON body carries one page of at most 1 MiB, escaped. */
 const MAX_JSON_BYTES = 4 * 1024 * 1024;
 
@@ -77,6 +78,8 @@ export function createHttp({ projects, authorize, fileBytes, log = () => {} }) {
         const { project, pages } = await projects.pages(caller, id);
         return send(res, 200, { project: listed(project), pages });
       }
+      case "GET context":
+        return send(res, 200, { block: await projects.context(caller, id) });
       case "GET brief":
         return send(res, 200, await projects.brief(caller, id));
       case "GET page": {
