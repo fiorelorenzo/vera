@@ -9,15 +9,14 @@ import {
   safeHttpsUrl,
 } from './safe';
 
-/**
- * `stripe_api_read` and `stripe_api_search` of the Stripe MCP server (`stripe-production`).
+/*
+ * Reads `stripe_api_read` and `stripe_api_search` of the Stripe MCP server.
  *
  * UNVERIFIED AGAINST A LIVE CALL. The Stripe server is a client production account that cannot be
  * sampled, so this reads Stripe's documented API shape (a list object, `object: "list"` or
  * `"search_result"`, with `data` and `has_more`) and nothing else. The first real call may show
  * a different envelope; the parser then returns `null` and the raw output shows as before.
  */
-export const STRIPE_TOOL = /^(stripe_api_read|stripe_api_search)_mcp_stripe(-.+)?$/;
 
 export type StripeObject = 'subscription' | 'invoice' | 'customer' | 'charge' | 'payment_intent';
 
