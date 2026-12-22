@@ -24,6 +24,12 @@ const SUBSCRIPTION_ACCOUNT_MISSING = 'subscription_account_missing';
 const SCHEDULED_RUN_CANNOT_PAUSE = 'scheduled_run_cannot_pause';
 
 /**
+ * The `type` of the payload a turn stores when it did not ask for an approval because the run's state could not be saved
+ * (`AGENT_STATE_NOT_SAVED`, packages/api/src/agents/hitl/unsaved.ts).
+ */
+const AGENT_STATE_NOT_SAVED = 'agent_state_not_saved';
+
+/**
  * Codes whose whole rendering is one localized sentence.
  *
  * Anything needing a provider name, a number, a permission check or an action belongs in
@@ -42,6 +48,7 @@ export const errorCopy: Record<string, TranslationKeys> = {
   [ErrorTypes.MODEL_NOT_FOUND]: 'com_error_model_not_found',
   [SUBSCRIPTION_ACCOUNT_MISSING]: 'com_error_subscription_account_missing',
   [SCHEDULED_RUN_CANNOT_PAUSE]: 'com_error_scheduled_run_cannot_pause',
+  [AGENT_STATE_NOT_SAVED]: 'com_error_agent_state_not_saved',
   [ErrorTypes.MODEL_RATE_LIMIT]: 'com_error_model_rate_limit',
   [ErrorTypes.MODEL_STREAM_CLOSED]: 'com_error_model_stream_closed',
   [ErrorTypes.MODEL_STREAM_STALLED]: 'com_error_model_stream_stalled',

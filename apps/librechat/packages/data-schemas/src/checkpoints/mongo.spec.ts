@@ -310,3 +310,37 @@ test('reports every nonretryable index error without retrying individual builds'
   expect(await setupCheckpointIndexes(repository)).toEqual([failure, failure]);
   expect(builds).toBe(2);
 });
+
+describe('a state larger than one MongoDB document', () => {
+  const big = (size: number, seed: number) =>
+    Uint8Array.from({ length: size }, (_, index) => (index * 31 + seed) % 251);
+  const rows = () => mongoose.connection.db!.collection('writes').countDocuments();
+
+  it('is stored, read back byte for byte with its pending writes, and deleted whole', async () => {
+    const state = { ...payload('001'), checkpoint: { type: 'opaque', bytes: big(17 << 20, 1) } };
+    const write = {
+      taskId: 'task',
+      index: 0,
+      channel: 'messages',
+      value: { type: 'opaque', bytes: big(18 << 20, 2) },
+    };
+    await repository.save(key, state, { rootConversationId: 'root' });
+    await repository.saveWrites({ ...key, checkpointId: '001' }, [write], { replace: true });
+
+    const stored = await repository.get(key);
+    expect(Buffer.from(stored!.checkpoint.bytes).equals(state.checkpoint.bytes)).toBe(true);
+    const listed = [];
+    for await (const item of repository.list({ threadId: key.threadId, owner })) {
+      listed.push(item.checkpoint.bytes.byteLength);
+    }
+    expect(listed).toEqual([17 << 20]);
+    const pending = await repository.readWrites({ ...key, checkpointId: '001' });
+    expect(pending).toHaveLength(1);
+    expect(Buffer.from(pending[0].value.bytes).equals(write.value.bytes)).toBe(true);
+
+    await repository.deleteOwned('owner', 'tenant', ['root']);
+    await repository.deleteOwned('owner', 'tenant', undefined);
+    expect(await rows()).toBe(0);
+    expect(await repository.get(key)).toBeNull();
+  });
+});

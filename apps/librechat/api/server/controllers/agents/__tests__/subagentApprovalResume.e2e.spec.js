@@ -10,6 +10,7 @@
  * child that is restarted from its task message issues its first gated batch again, exactly
  * like the production loop this spec guards against.
  */
+const sharp = require('sharp');
 const express = require('express');
 const request = require('supertest');
 const mongoose = require('mongoose');
@@ -65,6 +66,8 @@ const {
   buildPendingAction,
   getAgentCheckpointer,
   createRun,
+  LazyMongoSaver,
+  AGENT_STATE_NOT_SAVED,
   LIBRECHAT_CHECKPOINT_NAMESPACE_KEY,
   buildToolApprovalExecutionConfig,
   __resetCheckpointerForTests,
@@ -117,13 +120,30 @@ const guardedToolDefinition = {
   },
 };
 
+/** What a read returns beside its text, part of the run state: nothing unless a test sets it. */
+let readArtifactBytes = 0;
+/** The picture each read returns, when a test sets one. */
+let readPicture = null;
+
 /** The host-side executor. Only reached for calls the approval hook let through. */
 const toolExecuteHandler = {
   handle: (_event, data) => {
     data.resolve(
       data.toolCalls.map((call) => {
         executions.set(call.args.key, (executions.get(call.args.key) ?? 0) + 1);
-        return { toolCallId: call.id, status: 'success', content: `created:${call.args.key}` };
+        return {
+          toolCallId: call.id,
+          status: 'success',
+          content: `created:${call.args.key}`,
+          ...(call.name === READ_TOOL &&
+            readArtifactBytes > 0 && {
+              artifact: { content: [{ type: 'text', text: 'x'.repeat(readArtifactBytes) }] },
+            }),
+          ...(call.name === READ_TOOL &&
+            readPicture != null && {
+              artifact: { content: [{ type: 'image_url', image_url: { url: readPicture } }] },
+            }),
+        };
       }),
     );
   },
@@ -293,6 +313,8 @@ beforeEach(() => {
   executions = new Map();
   childModelInputs = [];
   childScript = defaultChildScript;
+  readArtifactBytes = 0;
+  readPicture = null;
   subagentUpdateHandler = null;
   mockSavedMessages.clear();
   jest.clearAllMocks();
@@ -328,7 +350,7 @@ function mountResumeRoute(client) {
 }
 
 /** Approve every call of `action` over the real resume route and wait for the segment. */
-async function approveAll(app, client, conversationId, action, payload) {
+async function approveAll(app, client, conversationId, action, payload, timeoutMs) {
   const before = client.resumes;
   const response = await request(app)
     .post('/api/agents/chat/resume')
@@ -344,7 +366,7 @@ async function approveAll(app, client, conversationId, action, payload) {
     });
   expect(response.status).toBe(200);
   expect(response.body.status).toBe('resuming');
-  await waitFor(() => client.resumes > before);
+  await waitFor(() => client.resumes > before, { timeoutMs });
 }
 
 describe('subagent tool approval resume (full wiring)', () => {
@@ -577,5 +599,183 @@ describe('subagent tool approval resume (full wiring)', () => {
       'tc_read_4=created:r4',
       'text:Done.',
     ]);
+  });
+
+  /** A client that resumes with a REAL run and pauses again like the head does. */
+  const thinClient = (conversationId, responseMessageId, configFor) => ({
+    contentParts: [],
+    artifactPromises: [],
+    conversationId,
+    responseMessageId,
+    pendingApproval: null,
+    lastPendingAction: null,
+    resumes: 0,
+    async resumeCompletion({ resumeValue, abortController }) {
+      const resumed = await buildRun(conversationId, responseMessageId);
+      await resumed.resume(resumeValue, {
+        ...configFor(),
+        signal: (abortController ?? new AbortController()).signal,
+      });
+      const reInterrupt = resumed.getInterrupt?.();
+      this.lastPendingAction = reInterrupt?.payload
+        ? await pauseJobOn(conversationId, responseMessageId, reInterrupt)
+        : null;
+      this.resumes += 1;
+      return resumed;
+    },
+  });
+
+  test('an approval after the child read more than 15 MB runs the approved call and no earlier tool again', async () => {
+    const reads = 7;
+    readArtifactBytes = 2.4 * 1024 * 1024;
+    childScript = (toolResults) => {
+      if (toolResults < reads) {
+        return { text: '', toolCalls: [readCall(`tc_big_${toolResults}`, `big-${toolResults}`)] };
+      }
+      return toolResults === reads
+        ? { text: '', toolCalls: toolCallsFor([FIRST_BATCH[0]]) }
+        : { text: 'Done.', toolCalls: [] };
+    };
+    const conversationId = `e2e-subagent-large-${Date.now()}`;
+    const responseMessageId = 'resp-subagent-large';
+    const job = await GenerationJobManager.createJob(conversationId, USER_ID, conversationId, {
+      initialMetadata: { generationProtocolVersion: 2 },
+    });
+    const configFor = () =>
+      runConfig(conversationId, job.metadata.checkpointNamespace, responseMessageId, job.createdAt);
+    const client = thinClient(conversationId, responseMessageId, configFor);
+    const app = mountResumeRoute(client);
+
+    const run = await buildRun(conversationId, responseMessageId);
+    await run.processStream({ messages: [new HumanMessage('delegate')] }, configFor());
+    const interrupt = run.getInterrupt();
+    expect(requestedIds(interrupt.payload)).toEqual([FIRST_BATCH[0].id]);
+    await GenerationJobManager.updateMetadata(conversationId, {
+      endpoint: 'agents',
+      agent_id: 'agent-e2e',
+      responseMessageId,
+    });
+    const action = await pauseJobOn(conversationId, responseMessageId, interrupt);
+
+    await approveAll(app, client, conversationId, action, interrupt.payload, 90_000);
+
+    const once = Array.from({ length: reads }, (_, i) => [`big-${i}`, 1]);
+    expect([...executions]).toEqual([...once, ['ticket-0', 1]]);
+    expect(client.lastPendingAction).toBeNull();
+    expect(childModelInputs.map(toolResultCount)).toEqual(
+      Array.from({ length: reads + 2 }, (_, i) => i),
+    );
+  }, 180_000);
+
+  test('a child whose state cannot be saved is not asked about: the chat says so', async () => {
+    const check = LazyMongoSaver.prototype.assertCheckpointWithinLimit;
+    const save = jest
+      .spyOn(LazyMongoSaver.prototype, 'assertCheckpointWithinLimit')
+      .mockImplementation(async function (config, checkpoint, metadata) {
+        /** The child's saves fail once it has read something, as in the incident: the SDK does not surface those. */
+        const messages = checkpoint.channel_values.messages ?? [];
+        if (
+          config.configurable.thread_id.startsWith('subagent:') &&
+          messages.some((message) => message._getType() === 'tool')
+        ) {
+          throw new Error('disk full');
+        }
+        return check.call(this, config, checkpoint, metadata);
+      });
+    childScript = (toolResults) =>
+      toolResults === 0
+        ? { text: '', toolCalls: [readCall('tc_unsaved', 'unsaved')] }
+        : { text: '', toolCalls: toolCallsFor([FIRST_BATCH[0]]) };
+    try {
+      const conversationId = `e2e-subagent-unsaved-${Date.now()}`;
+      const responseMessageId = 'resp-subagent-unsaved';
+      const job = await GenerationJobManager.createJob(conversationId, USER_ID, conversationId, {
+        initialMetadata: { generationProtocolVersion: 2 },
+      });
+      const run = await buildRun(conversationId, responseMessageId);
+      await run
+        .processStream(
+          { messages: [new HumanMessage('delegate')] },
+          runConfig(
+            conversationId,
+            job.metadata.checkpointNamespace,
+            responseMessageId,
+            job.createdAt,
+          ),
+        )
+        .catch(() => undefined);
+      expect(run.getInterrupt()?.payload?.type).toBe('tool_approval');
+
+      const head = {
+        options: { req: { config: APP_CONFIG } },
+        contentParts: [],
+        conversationId,
+      };
+      await AgentClient.prototype.handleRunInterrupt.call(head, run, conversationId);
+
+      expect(head.contentParts).toHaveLength(1);
+      expect(head.contentParts[0].error).toContain(AGENT_STATE_NOT_SAVED);
+      expect((await GenerationJobManager.getJob(conversationId)).status).toBe('running');
+      expect([...executions]).toEqual([['unsaved', 1]]);
+    } finally {
+      save.mockRestore();
+    }
+  });
+
+  test('six fetched pictures leave the saved state under 1 MB and the model still sees each one', async () => {
+    const [width, height] = [1600, 1200];
+    const noise = require('crypto').randomBytes(width * height * 3);
+    const photo = await sharp(noise, { raw: { width, height, channels: 3 } })
+      .jpeg({ quality: 100 })
+      .toBuffer();
+    readPicture = `data:image/jpeg;base64,${photo.toString('base64')}`;
+    expect(readPicture.length * 6).toBeGreaterThan(15 * 1024 * 1024);
+    childScript = (toolResults) =>
+      toolResults < 6
+        ? { text: '', toolCalls: [readCall(`tc_photo_${toolResults}`, `photo-${toolResults}`)] }
+        : { text: '', toolCalls: toolCallsFor([FIRST_BATCH[0]]) };
+    const conversationId = `e2e-subagent-pictures-${Date.now()}`;
+    const responseMessageId = 'resp-subagent-pictures';
+    const job = await GenerationJobManager.createJob(conversationId, USER_ID, conversationId, {
+      initialMetadata: { generationProtocolVersion: 2 },
+    });
+    const run = await buildRun(conversationId, responseMessageId);
+    await run.processStream(
+      { messages: [new HumanMessage('delegate')] },
+      runConfig(conversationId, job.metadata.checkpointNamespace, responseMessageId, job.createdAt),
+    );
+    expect(run.getInterrupt()?.payload?.type).toBe('tool_approval');
+
+    /** After each fetch the model was shown that picture, one it can read. */
+    for (const input of childModelInputs.slice(1)) {
+      const [block] = input
+        .flatMap((message) => (Array.isArray(message.content) ? message.content : []))
+        .filter((part) => part.type === 'image_url')
+        .slice(-1);
+      const data = Buffer.from(block.image_url.url.split(',')[1], 'base64');
+      const meta = await sharp(data).metadata();
+      expect([meta.format, meta.width >= 384]).toEqual(['jpeg', true]);
+    }
+    expect(childModelInputs).toHaveLength(7);
+
+    /** What the next approval resumes from: the newest child checkpoint and its pending writes. */
+    const db = mongoose.connection.db;
+    const thread = { thread_id: { $regex: '^subagent:' } };
+    const [latest] = await db
+      .collection('agent_checkpoints')
+      .find(thread)
+      .sort({ checkpoint_id: -1 })
+      .limit(1)
+      .toArray();
+    const writes = await db
+      .collection('agent_checkpoint_writes')
+      .find({ thread_id: latest.thread_id, checkpoint_id: latest.checkpoint_id })
+      .toArray();
+    const saved = [latest, ...writes].reduce(
+      (bytes, row) => bytes + mongoose.mongo.BSON.calculateObjectSize(row),
+      0,
+    );
+    console.log(`[LOR-1609] fetched ${readPicture.length * 6} chars, saved state ${saved} bytes`);
+    expect(saved).toBeLessThan(1024 * 1024);
   });
 });

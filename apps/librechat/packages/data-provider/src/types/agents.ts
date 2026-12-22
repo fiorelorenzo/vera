@@ -724,6 +724,8 @@ export namespace Agents {
     card?: ApprovalCard;
     /** Server-only: the effect of each button of `card` and the hash of the call it is bound to. */
     cardBinding?: ApprovalCardBinding;
+    /** Server-only: the deferred tools each subagent had loaded at the pause, by execution id. */
+    subagentTools?: Record<string, { agentId?: string; names: string[] }>;
   }
 
   export interface CodeExecutionApprovalTargetBinding {
