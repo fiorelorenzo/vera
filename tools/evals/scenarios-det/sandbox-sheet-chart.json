@@ -1,0 +1,27 @@
+{
+  "id": "sandbox-sheet-chart",
+  "voice": "sandboxed",
+  "text": "[det:sheet-chart] chart sales.csv by month and give me a cleaned copy",
+  "decisions": [],
+  "expect": {
+    "cards": [],
+    "mcpCalls": [
+      {
+        "server": "sandbox",
+        "tool": "workspace_read",
+        "arguments": {
+          "path": "sales.csv"
+        }
+      },
+      {
+        "server": "sandbox",
+        "tool": "workspace_run",
+        "arguments": {
+          "runtime": "python",
+          "code": "import csv, collections\nimport matplotlib.pyplot as plt\nrows = list(csv.DictReader(open(\"sales.csv\")))\nfor r in rows:\n    r[\"item\"] = r[\"item\"].strip().capitalize()\nwith open(\"sales-clean.csv\", \"w\", newline=\"\") as f:\n    w = csv.DictWriter(f, fieldnames=rows[0].keys()); w.writeheader(); w.writerows(rows)\ntotal = collections.Counter()\nfor r in rows:\n    total[r[\"month\"]] += float(r[\"price\"])\nplt.bar(list(total), list(total.values())); plt.ylabel(\"EUR\"); plt.savefig(\"sales.png\", dpi=150)\n"
+        }
+      }
+    ],
+    "finalTextIncludes": "cleaned copy"
+  }
+}
