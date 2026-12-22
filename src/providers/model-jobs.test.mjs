@@ -102,7 +102,7 @@ test("every job says in the head's two languages what it is, where the table put
   const locales = ["en", "it"].map((lang) => JSON.parse(readFileSync(join(HERE, "..", "..", "apps", "librechat", "client", "src", "locales", lang, "translation.json"), "utf8")));
   for (const job of modelJobs(installation([CLAUDE]))) {
     assert.ok(["answer", "behind", "alone"].includes(job.group), job.id);
-    assert.ok(job.path.length > 0 && (job.voice !== undefined || job.name !== undefined), job.id);
+    assert.ok(job.path.length > 0 && job.help !== undefined && (job.voice !== undefined || job.name !== undefined), `${job.id}: a row needs a group, a name, a line of help and a path`);
     const keys = [job.name, job.help, job.note, job.stops, `com_tenant_settings_jobs_group_${job.group}`].filter(Boolean);
     for (const locale of locales) for (const name of keys) assert.ok(locale[name], `${job.id}: ${name}`);
   }
