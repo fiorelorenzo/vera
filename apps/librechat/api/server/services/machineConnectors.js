@@ -22,6 +22,7 @@ const { logger, getTenantId } = require('@librechat/data-schemas');
 const { getAppConfigOptionsFromUser } = require('@librechat/api');
 const { getAppConfig } = require('~/server/services/Config');
 const { getMCPSetupData } = require('~/server/services/MCP');
+const { fetchAgain } = require('~/server/services/relayPipe');
 const { identityHeaders } = require('~/server/services/tenantIdentity');
 const { User } = require('~/db/models');
 const {
@@ -93,7 +94,7 @@ async function connectorsOf(user) {
     return { status: 503, code: 'CONNECTORS_UNAVAILABLE' };
   }
   try {
-    const answer = await fetch(`${target.base}/v1/machine/connectors`, {
+    const answer = await fetchAgain(`${target.base}/v1/machine/connectors`, {
       headers: { authorization: `Bearer ${target.key}`, ...identity },
       redirect: 'error',
       signal: AbortSignal.timeout(SETTINGS_TIMEOUT_MS),
