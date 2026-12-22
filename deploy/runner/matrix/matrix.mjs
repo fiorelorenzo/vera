@@ -40,7 +40,7 @@ const SHAPE = ["--user", "1000:1000", "--read-only", "--pids-limit", "8192", "--
 const POSTURES = {
   strict: ["--cap-drop", "ALL", "--security-opt", "no-new-privileges"],
   // `/dev/fuse` for the layers of a nested container, `/dev/net/tun` for its network.
-  nested: ["--security-opt", "seccomp=unconfined", "--security-opt", "apparmor=unconfined", "--device", "/dev/fuse", "--device", "/dev/net/tun", "--mount", `type=volume,src=${PREFIX}-containers,dst=/home/node/.local/share/containers`],
+  nested: ["--security-opt", "seccomp=unconfined", "--security-opt", "apparmor=unconfined", "--security-opt", "systempaths=unconfined", "--device", "/dev/fuse", "--device", "/dev/net/tun", "--mount", `type=volume,src=${PREFIX}-containers,dst=/home/node/.local/share/containers`],
 };
 
 const CHECKS = {
@@ -74,9 +74,9 @@ const CHECKS = {
     title: "leased git push (double)",
     timeout: 120,
     script: `cd /tmp && export GIT_AUTHOR_NAME=run GIT_AUTHOR_EMAIL=run@example.com GIT_COMMITTER_NAME=run GIT_COMMITTER_EMAIL=run@example.com \\
-      && git clone -q -c credential.helper= -c "credential.helper=!vera-lease git-credential --host ${DOUBLE} git-push" ${RELAY}/git/repo.git repo \\
+      && git clone -q -c credential.helper= -c "credential.helper=!vera-lease git-credential --host ${new URL(RELAY).host} git-push" ${RELAY}/git/repo.git repo \\
       && cd repo && git checkout -q -b "card/$MATRIX_CARD" && echo change >> README.md && git commit -qam change && git push -q origin "card/$MATRIX_CARD" && git ls-remote --heads origin "card/$MATRIX_CARD" | wc -l`,
-    summary: (out) => (out.trim().endsWith("1") ? "branch on the remote" : undefined),
+    summary: (out) => (/^\s*1$/m.test(out) ? "branch on the remote" : undefined),
   },
 };
 

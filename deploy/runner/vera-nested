@@ -19,4 +19,8 @@ until [ -S "$run/podman.sock" ]; do
   sleep 0.1
 done
 export DOCKER_HOST="unix://$run/podman.sock"
+# testcontainers' reaper cannot be reached from here, and is not needed: every container stops with this command.
+export TESTCONTAINERS_RYUK_DISABLED=true
+# A published port is forwarded into this container; testcontainers, seeing a container, would ask the nested network's gateway instead.
+export TESTCONTAINERS_HOST_OVERRIDE=127.0.0.1
 "$@"

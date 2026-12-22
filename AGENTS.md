@@ -131,7 +131,8 @@ deploy/
   install/        the installer (`install.sh`), the services image's Dockerfile, the release scripts and the install proofs
   browser-container/ the browser container's image
   sandbox/        the sandbox image a workspace run starts from (`Dockerfile`, `sandbox-entry`, `egress-forward.mjs`)
-  runner/         the image a delegated run executes in, carrying the pinned omp
+  runner/         the image a delegated run executes in, carrying the pinned omp, its two postures and `matrix/matrix.mjs`, which runs each kind of check in both
+                  (docs/servers/run-container.md)
   lease/          `vera-lease` and `docker-credential-vera-lease`, the clients of the secrets broker's leases
   fork/           for `apps/librechat`: `upstream.json` (the upstream release the fork is on), `dropped-paths.txt` (what of upstream's tree this repo does not
                   carry), `sync.mjs` (take an upstream release or fix in, the base rebuilt from the record), `base-image.mjs` (the base image, labelled with the
