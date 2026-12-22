@@ -112,7 +112,7 @@ it('finds a Jira project on the site that has it and asks only for what is not d
     status: 'To Do',
     url: 'https://two.atlassian.net/browse/SHOP-1',
   });
-  expect(asked.at(-1)).toContain('statusCategory != Done');
+  expect(asked[asked.length - 1]).toContain('statusCategory != Done');
   expect(await findJiraProject('SHOP" OR project = "X', call)).toBeNull();
 });
 
