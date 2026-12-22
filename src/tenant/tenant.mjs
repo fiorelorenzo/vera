@@ -22,6 +22,7 @@
 //   - `voices[].subagents`   <- `childVoices` / `allowSelf` on the `chat` entry in `VOICES`
 //   - `voices[].softDefault` <- `softDefault` on the same `VOICES` entries
 //   - `models.defaults`      <- `MAX_CONTEXT`/`MAX_OUTPUT`, hardcoded before, homed here
+import { isCodeService } from "./service-servers.mjs";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
@@ -1375,8 +1376,7 @@ export const SERVER_FEATURE = {
 /** The `features` flag that gates `server`, or undefined: a memory server by its `memory` field, any other by its name. */
 /** `projects` is a likely name for somebody else's server too: only the one with this service's bearer is the product's. */
 export const isProjectsService = (server) => server.name === "projects" && server.auth?.ref === "PROJECTS_API_KEY";
-/** `code`, likewise: Vera Code's own service is the one with its bearer. */
-export const isCodeService = (server) => server.name === "code" && server.auth?.ref === "CODE_API_KEY";
+export { isCodeService };
 export const featureOf = (server) => {
   if (server.memory) return "memory";
   if ((server.name === "projects" && !isProjectsService(server)) || (server.name === "code" && !isCodeService(server))) return undefined;

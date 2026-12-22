@@ -30,9 +30,13 @@ export const SERVICE_GATES = Object.freeze({
 /** Whether the server is one of the installation's memory mounts (`servers[].memory`), whatever its name. */
 export const isMemoryServer = (server) => server?.memory === "personal" || server?.memory === "group";
 
+/** Whether the server is Vera Code's own: `code` is a likely name for somebody else's too, so only the one with this service's bearer is. */
+export const isCodeService = (server) => server?.name === "code" && server.auth?.ref === "CODE_API_KEY";
+
 /** The gate of an installation service (`{ capability }`, `{ section }` or `{}`), or null for a connector. */
 export function serviceGate(server) {
   if (isMemoryServer(server)) return Object.freeze({});
+  if (server?.name === "code" && !isCodeService(server)) return null;
   return Object.hasOwn(SERVICE_GATES, server?.name) ? SERVICE_GATES[server.name] : null;
 }
 

@@ -28,12 +28,20 @@ const ask = (email, project) => overview({ board, status, email, owner: "owner@e
 test("a person is told their own cards, what waits for them first, and only their runners", () => {
   const told = ask("Ada@example.com");
   assert.deepEqual(told.cards.map((c) => [c.card, c.state]), [["APP-2", "waiting-for-you"], ["APP-3", "waiting-for-you"], ["APP-1", "running"], ["WEB-1", "done"]]);
-  assert.equal(told.cards[0].question, "Which colour?");
+  assert.equal(told.cards[0].runAsks, "Which colour?");
   assert.equal(told.cards[1].pullRequest, "https://example.com/pull/3");
   assert.deepEqual(told.counts, { "waiting-for-you": 2, running: 1, done: 1 });
   assert.deepEqual(told.runners.map((r) => [r.runner, r.running]), [["box", 1]]);
   assert.match(told.problems[0], /linear/);
   assert.deepEqual(ask("ada@example.com", "web").cards.map((c) => c.card), ["WEB-1"]);
+});
+
+test("a claimed card with a question out waits for the person, and its long question is cut", () => {
+  const asking = { cards: { a: { person: "ada@example.com", identifier: "APP-1", state: "claimed", claim: { runner: "box" }, ask: { question: "x".repeat(900) } } } };
+  const told = overview({ board: asking, status, email: "ada@example.com", now: NOW });
+  assert.equal(told.cards[0].state, "waiting-for-you");
+  assert.equal(told.cards[0].runAsks.length, 500);
+  assert.equal(told.runners[0].running, 1);
 });
 
 test("a card with nobody's name on it is the owner's", () => {

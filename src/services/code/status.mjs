@@ -3,24 +3,28 @@
 
 /** The finished cards told: the latest ones, of the month the board keeps them. */
 const DONE_SHOWN = 10;
+/** A run writes its question after reading the card, so it is passed on short and named as the run's words. */
+const QUESTION_CHARS = 500;
 
 const ORDER = ["waiting-for-you", "running", "delivering", "queued", "done"];
 
+const asked = (card) => (card.ask && card.ask.answer === undefined ? card.ask.question : undefined);
+
 function stateOf(card) {
-  if (card.state === "awaiting-owner" || (card.state === "delivering" && card.delivery?.question)) return "waiting-for-you";
+  if (asked(card) !== undefined || card.state === "awaiting-owner" || (card.state === "delivering" && card.delivery?.question)) return "waiting-for-you";
   return card.state === "claimed" ? "running" : card.state;
 }
 
 function told(card, at) {
   const state = stateOf(card);
   const runner = card.claim?.runner ?? card.pinned;
-  const unanswered = card.ask && card.ask.answer === undefined ? card.ask.question : undefined;
+  const question = asked(card);
   return {
     card: card.identifier ?? card.id,
     project: card.project,
     state,
     ...(runner ? { runner } : {}),
-    ...(unanswered ? { question: unanswered } : {}),
+    ...(question ? { runAsks: String(question).slice(0, QUESTION_CHARS) } : {}),
     ...(card.delivery ? { delivery: card.delivery.step, pullRequest: card.delivery.url } : {}),
     ...(state === "queued" && card.notBefore > at ? { heldUntil: new Date(card.notBefore).toISOString(), heldFor: "a usage limit" } : {}),
     ...(state === "done" ? { finishedAt: new Date(card.doneAt).toISOString() } : {}),
@@ -45,7 +49,8 @@ export function overview({ board, status, email, owner, project, now }) {
     .sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || String(b.finishedAt ?? "").localeCompare(String(a.finishedAt ?? "")));
   const done = all.filter((card) => card.state === "done");
   const cards = [...all.filter((card) => card.state !== "done"), ...done.slice(0, DONE_SHOWN)];
-  const load = (runner) => cards.filter((card) => card.state === "running" && card.runner === runner).length;
+  /** A card is on its runner while claimed, a question out or not. */
+  const load = (runner) => Object.values(board.cards).filter((card) => card.claim?.runner === runner && mine(card.person)).length;
   const problems = [
     ...(status.error ? [status.error] : []),
     ...status.trackers.filter((tracker) => !tracker.ok).map((tracker) => `the tracker "${tracker.id}" is not answering (${tracker.problem})`),
