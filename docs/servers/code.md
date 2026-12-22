@@ -1,6 +1,6 @@
 # Vera Code
 
-Vera Code works the tracker cards a person delegates to Vera, on that person's own machines (`docs/decisions.md`, "Vera Code will work delegated tracker cards"). This page is its service: the one holder of a tracker's token, of the claims and of the queue. It does not take cards yet: the tracker's webhook and the runner are still to come. What it keeps them in (the claims, the queue, the writes owed to the tracker) is below.
+Vera Code works the tracker cards a person delegates to Vera, on that person's own machines (`docs/decisions.md`, "Vera Code will work delegated tracker cards"). This page is its service: the one holder of a tracker's token, of the claims and of the queue. It does not take cards yet: the tracker's webhook and the runner are still to come. What it keeps them in (the claims, the queue, the writes owed to the tracker) is below. How Linear's agent sessions and webhooks behave, as measured, is in `linear-agent-sessions.md`.
 
 ## Where it runs
 
