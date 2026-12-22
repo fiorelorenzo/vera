@@ -1,6 +1,6 @@
 /* eslint-disable i18next/no-literal-string */
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { CustomMenu, CustomMenuItem } from '../CustomMenu';
 
 const setPointer = (coarse: boolean) => {
@@ -43,6 +43,6 @@ describe('CustomMenu search field focus', () => {
     fireEvent.click(screen.getByRole('button', { name: /pick/i }));
     const field = await screen.findByRole('combobox');
     await screen.findByText('Alpha');
-    expect(field).toHaveFocus();
+    await waitFor(() => expect(field).toHaveFocus());
   });
 });
