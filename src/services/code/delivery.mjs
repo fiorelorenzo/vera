@@ -1,13 +1,19 @@
 // What happens to a card whose handoff passed (docs/servers/code.md, "Delivery"): merge, preview and production, each `auto`, `ask` or `never`
 // as the project says, done by the service with the project's token. Every step is written down before the next, and every action can be
 // repeated: a restart half way finishes the delivery and merges, tags or dispatches nothing twice.
+import { endCard } from "./board.mjs";
 import { add } from "./outbox.mjs";
 
 const STEPS = ["merge", "preview", "production"];
 const RETRY_MS = 60_000;
+/** How often a card waiting on a merge question is read again, to see whether it was cancelled. */
+const LOOK_MS = 60_000;
 
-/** A refusal GitHub will repeat, as opposed to an outage or a spent limit. */
-const isFinal = (error) => error.status >= 400 && error.status < 500 && error.status !== 429 && !/rate limit/i.test(error.message);
+/**
+ * A refusal GitHub will repeat, as opposed to an outage, a spent limit, a token somebody can renew (401) or a base branch that moved between
+ * the check and the merge (two merges close together, which this service can cause itself).
+ */
+const isFinal = (error) => error.status >= 400 && error.status < 500 && error.status !== 401 && error.status !== 429 && !/rate limit|base branch was modified/i.test(error.message);
 
 /**
  * @param {object} deps
@@ -18,8 +24,9 @@ const isFinal = (error) => error.status >= 400 && error.status < 500 && error.st
  * @param {ReturnType<typeof import("./handoff.mjs").createHandoffGate>} deps.gate
  * @param {Pick<ReturnType<typeof import("../escalation/gate-store.mjs").createGateBroker>, "create" | "list">} deps.questions
  * @param {ReturnType<typeof import("../../render/chat-strings.mjs").chatStrings>["code"]} deps.strings
+ * @param {(installation: string) => { readCard: (id: string) => Promise<{ canceled: boolean }> }} deps.tracker
  */
-export function createDelivery({ store, board, projects, github, gate, questions, strings, now = Date.now, log = () => {} }) {
+export function createDelivery({ store, board, projects, github, gate, questions, strings, tracker, now = Date.now, log = () => {} }) {
   const projectOf = (id) => projects.find((project) => project.id === id);
 
   /** Changes a card's delivery and, with `say`, owes the tracker a comment about it, in one write. */
@@ -39,13 +46,18 @@ export function createDelivery({ store, board, projects, github, gate, questions
           delete delivery.question;
           delete delivery.since;
         } else {
-          card.state = "done";
-          card.doneAt = now();
+          endCard(card, now());
         }
       },
       say,
     );
-  const stop = (key, say) => record(key, (_delivery, card) => Object.assign(card, { state: "done", doneAt: now() }), say);
+  const stop = (key, say) => record(key, (_delivery, card) => endCard(card, now()), say);
+  const cancelled = async (card) => (await tracker(card.installation).readCard(card.id)).canceled;
+  /** Ends a delivery whose card was cancelled before its merge, and takes its question off the phone. */
+  async function abandon(key, delivery) {
+    if (delivery.question) await questions.resolve({ gateId: delivery.question, resolution: strings.no }).catch(() => {});
+    stop(key, { about: "merge", body: strings.cancelled(delivery.url) });
+  }
 
   /** "yes", "no", or null while nobody answered. One question per step, found again by its text after a crash between asking and writing it down. */
   async function answer(key, delivery, question) {
@@ -64,6 +76,8 @@ export function createDelivery({ store, board, projects, github, gate, questions
   const ACTIONS = {
     async merge({ key, delivery, api, project }) {
       const pull = await api.pull(delivery.repo, delivery.number);
+      // Only what passed the handoff is delivered, whoever merged it.
+      if (pull.head !== delivery.sha || pull.base !== delivery.base) throw Object.assign(new Error(strings.moved), { status: 409 });
       // Merged by an earlier life of this step, or by a person: the commit that was merged is the one to deliver.
       const merged = pull.merged ? pull.mergeSha : await api.merge(delivery.repo, delivery.number, delivery.sha, project.delivery.method);
       record(key, (stored) => (stored.merged = merged));
@@ -83,7 +97,7 @@ export function createDelivery({ store, board, projects, github, gate, questions
     async workflow({ key, delivery, api }, file) {
       // A dispatch has no name to repeat it under: the time it was first tried says which runs are already its own.
       const since = delivery.since;
-      if (!since) record(key, (stored) => (stored.since = new Date(now()).toISOString()));
+      if (!since) record(key, (stored) => (stored.since = new Date(now()).toISOString().replace(/\.\d+Z$/, "Z")));
       if (!(since && (await api.dispatched(delivery.repo, file, delivery.base, since)))) await api.dispatch(delivery.repo, file, delivery.base);
       return strings.dispatched(file);
     },
@@ -92,23 +106,37 @@ export function createDelivery({ store, board, projects, github, gate, questions
   async function advance(key) {
     const card = store.state.cards[key];
     const delivery = card.delivery;
-    const project = projectOf(card.project);
-    if (!project) return;
     const { step } = delivery;
-    const mode = step === "merge" ? project.delivery.merge : project.delivery[step].mode;
+    const project = projectOf(card.project);
+    if (!project) return stop(key, { about: step, body: strings.projectGone });
+    // A change to workflows or actions could have made its own checks pass: it is never merged without a yes.
+    const risky = step === "merge" && delivery.changesWorkflows;
+    const configured = step === "merge" ? project.delivery.merge : project.delivery[step].mode;
+    const mode = risky && configured === "auto" ? "ask" : configured;
     const [kind, target] = step === "merge" ? ["merge"] : project.delivery[step].trigger.split(/:(.*)/s);
     // Nothing to do at this step: no trigger, or the preview is the pull request's own.
     if (kind === "none" || kind === "pr") return next(key, step);
     if (mode === "never") return step === "merge" ? stop(key, { about: "merge", body: strings.leftToMerge(delivery.url) }) : next(key, step);
-    if (mode === "ask") {
-      const said = await answer(key, delivery, strings.question[step](card.identifier ?? card.id, delivery.url));
-      if (said === null) return;
-      if (said === "no") {
-        const say = { about: step, body: strings.declined[step] };
-        return step === "merge" ? stop(key, say) : next(key, step, say);
-      }
-    }
     try {
+      if (mode === "ask") {
+        const name = card.identifier ?? card.id;
+        let question = strings.question[step](name, delivery.url);
+        if (risky) question = strings.question.workflows(name, delivery.url);
+        else if (step === "production" && kind === "workflow") question = strings.question.deploysBase(name, delivery.url, target, delivery.base);
+        const said = await answer(key, delivery, question);
+        if (said === null) {
+          if (step === "merge" && now() - (delivery.lookedAt ?? 0) >= LOOK_MS) {
+            record(key, (stored) => (stored.lookedAt = now()));
+            if (await cancelled(card)) await abandon(key, store.state.cards[key].delivery);
+          }
+          return;
+        }
+        if (said === "no") {
+          const say = { about: step, body: strings.declined[step] };
+          return step === "merge" ? stop(key, say) : next(key, step, say);
+        }
+      }
+      if (step === "merge" && (await cancelled(card))) return await abandon(key, store.state.cards[key].delivery);
       const body = await ACTIONS[kind]({ key, delivery: store.state.cards[key].delivery, api: github(project), project }, target);
       next(key, step, { about: step, body });
     } catch (error) {
@@ -135,7 +163,7 @@ export function createDelivery({ store, board, projects, github, gate, questions
       if (!repo) return { ok: false, missing: ["The card's repository is not one of a project of Vera Code."] };
       const { ok, missing, pull } = await gate.check({ project, repo, branch: card.branch, run });
       if (!ok) return { ok, missing };
-      const taken = board.handOff(claim, { step: "merge", repo: repo.repo, base: repo.branch, number: pull.number, url: pull.url, sha: run.head, startedAt: now() });
+      const taken = board.handOff(claim, { step: "merge", repo: repo.repo, base: repo.branch, number: pull.number, url: pull.url, sha: run.head, changesWorkflows: pull.changesWorkflows, startedAt: now() });
       return taken ? { ok, missing } : null;
     },
 

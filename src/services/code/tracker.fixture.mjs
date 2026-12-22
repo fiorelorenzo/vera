@@ -32,7 +32,7 @@ export function fakeTracker({ file, cards = {} } = {}) {
     },
     check: async () => {},
     exists: async (entry) => Boolean(data.objects[entry.id]),
-    readCard: async (id) => ({ delegated: true, closed: false, priority: 0, createdAt: "2026-01-01T00:00:00Z", ...cards[id] }),
+    readCard: async (id) => ({ delegated: true, closed: false, canceled: false, priority: 0, createdAt: "2026-01-01T00:00:00Z", ...cards[id] }),
     unarchived: async () => ({ total: 0, closed: [] }),
   };
 }

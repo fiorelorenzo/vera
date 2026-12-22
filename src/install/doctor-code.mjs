@@ -24,5 +24,6 @@ export async function checkCode(tenant, { fetchFn = fetch } = {}) {
   const runners = status.runners.map(({ id, seenAt, online }) =>
     online ? { name: `code runner ${id}`, status: "pass" } : { name: `code runner ${id}`, status: "fail", reason: `not heard from since ${seenAt}: check that the machine is on and its runner service is running` },
   );
-  return [{ name: "code", status: "pass" }, ...trackers, ...runners];
+  const service = status.error ? { name: "code", status: "fail", reason: `Vera Code cannot do its work (${status.error}): see \`docker logs vera-code\` and the space left on the disk` } : { name: "code", status: "pass" };
+  return [service, ...trackers, ...runners];
 }

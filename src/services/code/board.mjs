@@ -12,7 +12,18 @@ const DONE_TTL_MS = 30 * 24 * 3600_000;
 
 /** Linear's priority: 1 is urgent, 4 is low, 0 is none, which goes last. */
 const rank = (priority) => priority || 5;
-const hashOf = (token) => createHash("sha256").update(token).digest("hex");
+/** Ends a card's work: done, or queued again when it was delegated anew while it was being delivered. */
+export function endCard(card, at) {
+  delete card.claim;
+  delete card.delivery;
+  if (card.again) {
+    Object.assign(card, card.again, { state: "queued" });
+    delete card.again;
+  } else {
+    card.state = "done";
+    card.doneAt = at;
+  }
+}
 const order = (a, b) => rank(a.priority) - rank(b.priority) || a.createdAt.localeCompare(b.createdAt);
 
 export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEARTBEAT_MS, log = () => {} }) {
@@ -22,11 +33,6 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
   const claimed = (state, { key, runner, epoch }) => {
     const card = state.cards[key];
     return card?.claim && card.claim.runner === runner && card.epoch === epoch && card.claim.until > now() ? card : null;
-  };
-  const finish = (card) => {
-    card.state = "done";
-    card.doneAt = now();
-    delete card.claim;
   };
 
   /** Queues again the cards of runners whose lease ran out, and forgets the cards done a month ago. */
@@ -69,7 +75,9 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
         if (known?.deliveries.includes(delivery)) return { key, queued: false };
         if (known && known.state !== "done") {
           known.deliveries.push(delivery);
-          known.sessionId = sessionId ?? known.sessionId;
+          // A card being delivered has no run to hand the new session to: the delegation waits for the delivery to end.
+          if (known.state === "delivering") known.again = { run: delivery, sessionId: sessionId ?? known.sessionId, person: person ?? known.person };
+          else known.sessionId = sessionId ?? known.sessionId;
           return { key, queued: false };
         }
         // One branch per card, the same for every run of it.
@@ -104,7 +112,7 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
           const card = state.cards[key];
           if (card?.state !== "queued" || held(state, runner) >= capacity) return null;
           if (!fresh.delegated || fresh.closed) {
-            finish(card);
+            endCard(card, now());
             return null;
           }
           card.state = "claimed";
@@ -181,7 +189,7 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
 
     release(claim) {
       if (!claimed(store.state, claim)) return false;
-      store.update((state) => finish(state.cards[claim.key]));
+      store.update((state) => endCard(state.cards[claim.key], now()));
       return true;
     },
   };

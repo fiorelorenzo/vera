@@ -6,7 +6,7 @@ const HEAD = "a".repeat(40);
 const OLD = "b".repeat(40);
 const project = { checks: ["pnpm test"], proofs: { ui: "screenshots" }, ci: true };
 const run = () => ({ head: HEAD, checks: [{ command: "pnpm test", sha: HEAD, exitCode: 0 }], openItems: [], proofs: [{ kind: "ui", sha: HEAD, id: "shot" }] });
-const pull = (over) => ({ head: HEAD, draft: false, changesRequested: false, unresolvedThreads: 0, checks: [{ name: "ci", state: "success" }], ...over });
+const pull = (over) => ({ head: HEAD, draft: false, changesRequested: false, unresolvedThreads: 0, checks: [{ name: "ci", state: "success" }], required: [], changesWorkflows: false, ...over });
 const facts = (over) => ({ head: HEAD, pull: pull(over) });
 const published = new Set(["shot"]);
 const missing = (over = {}) => missingProof({ project, run: run(), facts: facts(), published, ...over });
@@ -25,6 +25,7 @@ test("each missing piece of proof sends the handoff back and says which", () => 
     "open thread": [{ facts: facts({ unresolvedThreads: 2 }) }, /2 review thread/],
     "failed check": [{ facts: facts({ checks: [{ name: "unit", state: "failure" }] }) }, /failed on the last commit: unit/],
     "running check": [{ facts: facts({ checks: [{ name: "e2e", state: "pending" }] }) }, /still running.*e2e/],
+    "a required check not created yet": [{ facts: facts({ required: ["ci", "e2e"] }) }, /base branch requires.*e2e/],
     "no check at all": [{ facts: facts({ checks: [] }) }, /No check has reported/],
     "own check not run": [{ run: { ...run(), checks: [] } }, /`pnpm test` has not run/],
     "own check of an older commit": [{ run: { ...run(), checks: [{ command: "pnpm test", sha: OLD, exitCode: 0 }] } }, /has not run/],

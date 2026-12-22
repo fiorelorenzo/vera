@@ -18,6 +18,8 @@ function fakeGitHub() {
   const done = [];
   let merged = false;
   const fake = {
+    changesWorkflows: false,
+    pushed: HEAD,
     done,
     fail: [],
     act(...call) {
@@ -25,8 +27,8 @@ function fakeGitHub() {
       if (error) throw error;
       done.push(call);
     },
-    facts: async () => ({ head: HEAD, pull: { number: 7, url: URL_OF_PULL, head: HEAD, draft: false, changesRequested: false, unresolvedThreads: 0, checks: [{ name: "ci", state: "success" }] } }),
-    pull: async () => ({ merged, mergeSha: MERGED }),
+    facts: async () => ({ head: HEAD, pull: { number: 7, url: URL_OF_PULL, head: HEAD, draft: false, changesRequested: false, unresolvedThreads: 0, checks: [{ name: "ci", state: "success" }], required: [], changesWorkflows: fake.changesWorkflows } }),
+    pull: async () => ({ merged, mergeSha: MERGED, head: fake.pushed, base: "main" }),
     merge: async (_repo, number, sha, method) => (fake.act("merge", number, sha, method), (merged = true), MERGED),
     setBranch: async (_repo, branch, sha) => fake.act("branch", branch, sha),
     tag: async (_repo, name, sha) => fake.act("tag", name, sha),
@@ -62,7 +64,7 @@ async function setup(t, delivery = {}) {
   const ticks = async (s = service, times = 4) => {
     for (let i = 0; i < times; i += 1) await s.tick();
   };
-  return { service, open, claim, github, questions, comments, card, answer, ticks, clock };
+  return { service, open, claim, github, tracker, questions, comments, card, answer, ticks, clock };
 }
 
 const done = { head: HEAD, openItems: [] };
@@ -78,7 +80,7 @@ test("a passing handoff is merged and its preview runs with no human step, and p
   const restarted = open();
   await ticks(restarted);
   assert.equal((await questions.list({})).gates.length, 1);
-  assert.equal((await answer("Yes")).question, `Release ${URL_OF_PULL} to production for APP-1?`);
+  assert.equal((await answer("Yes")).question, `Release ${URL_OF_PULL} to production for APP-1? deploy.yml deploys the head of main, with everything else that is in it.`);
   await ticks(restarted);
   assert.deepEqual(github.done.at(-1), ["dispatch", "deploy.yml", "main"]);
   assert.equal(card(restarted).state, "done");
@@ -125,4 +127,57 @@ test("an outage is retried later, a refusal ends the delivery with its reason", 
   github.fail.push(new GitHubError(405, "Pull Request is not mergeable"));
   await ticks();
   assert.deepEqual([github.done, card().state, comments()], [[], "done", ["The merge failed: Pull Request is not mergeable"]]);
+});
+
+test("commits pushed after the proof are never released, merged by someone or not", async (t) => {
+  const { service, claim, github, comments, card, answer, ticks } = await setup(t, { merge: "ask" });
+  await service.handoff(claim, done);
+  await ticks();
+  github.pushed = "d".repeat(40);
+  await answer("Yes");
+  await ticks();
+  assert.deepEqual([github.done, card().state], [[], "done"]);
+  assert.match(comments()[0], /no longer what passed the handoff/);
+});
+
+test("a change to workflows is asked about even when merges are automatic", async (t) => {
+  const { service, claim, github, answer, ticks } = await setup(t);
+  github.changesWorkflows = true;
+  await service.handoff(claim, done);
+  await ticks();
+  assert.deepEqual(github.done, []);
+  assert.match((await answer("Yes")).question, /changes workflows or actions.*not merged on its own/);
+  await ticks();
+  assert.equal(github.done[0][0], "merge");
+});
+
+test("a card cancelled while its merge waits is not merged, and its question goes", async (t) => {
+  const { service, claim, github, tracker, questions, card, ticks, clock } = await setup(t, { merge: "ask" });
+  await service.handoff(claim, done);
+  await ticks();
+  tracker.cards.c1 = { canceled: true };
+  clock.at += 60_000;
+  await ticks();
+  assert.deepEqual([github.done, card().state, (await questions.list({ status: "pending" })).gates], [[], "done", []]);
+});
+
+test("a delegation that arrives during a delivery queues the card when it ends", async (t) => {
+  const { service, claim, card, answer, ticks } = await setup(t, { merge: "ask", production: { trigger: "none", mode: "ask" } });
+  await service.handoff(claim, done);
+  assert.equal(service.board.enqueue({ installation: "lin", delivery: "d2", sessionId: "s2", card: { id: "c1", priority: 1, createdAt: "2026-01-01T00:00:00Z" } }).queued, false);
+  await ticks();
+  await answer("No");
+  await ticks();
+  assert.deepEqual([card().state, card().run, card().sessionId, card().delivery], ["queued", "d2", "s2", undefined]);
+});
+
+test("an expired token and a base branch that moved are tried again", async (t) => {
+  const { service, claim, github, ticks, clock } = await setup(t);
+  await service.handoff(claim, done);
+  github.fail.push(new GitHubError(401, "Bad credentials"), new GitHubError(405, "Base branch was modified. Review and try the merge again."));
+  for (let i = 0; i < 3; i += 1) {
+    await ticks();
+    clock.at += 60_000;
+  }
+  assert.equal(github.done[0][0], "merge");
 });

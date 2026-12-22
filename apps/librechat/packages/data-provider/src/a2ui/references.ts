@@ -5,15 +5,17 @@
 import { SURFACE_LIMITS } from './catalog';
 import { absolutePointer, isBinding, isObject, pointerSegments, writePointer } from './data';
 
-export type SurfaceRefKind = 'call' | 'artifact' | 'file' | 'heldCall';
+export type SurfaceRefKind = 'call' | 'artifact' | 'file' | 'workspace' | 'heldCall';
 
-const REF_KINDS: readonly SurfaceRefKind[] = ['call', 'artifact', 'file', 'heldCall'];
+const REF_KINDS: readonly SurfaceRefKind[] = ['call', 'artifact', 'file', 'workspace', 'heldCall'];
+/** A workspace path is longer than an id. */
+const MAX_PATH = 500;
 
 export interface SurfaceRef {
   /** The data model pointer the value is written to. */
   target: string;
   kind: SurfaceRefKind;
-  /** A tool call id, an artifact slug or a file id. */
+  /** A tool call id, an artifact slug, a file id or a path of the person's workspace. */
   id: string;
   /** A pointer into a tool result or a held call's arguments; the whole of it when absent. */
   path?: string;
@@ -36,7 +38,8 @@ function readRef(target: string, value: unknown): SurfaceRef | null {
   const kinds = REF_KINDS.filter((kind) => value[kind] !== undefined);
   const [kind] = kinds;
   const id = value[kind];
-  if (kinds.length !== 1 || typeof id !== 'string' || id === '' || id.length > SURFACE_LIMITS.id) {
+  const cap = kind === 'workspace' ? MAX_PATH : SURFACE_LIMITS.id;
+  if (kinds.length !== 1 || typeof id !== 'string' || id === '' || id.length > cap) {
     return null;
   }
   if (Object.keys(value).some((key) => key !== kind && key !== 'path')) {
@@ -80,18 +83,25 @@ export function withResolved(
   );
 }
 
+/** The reference a binding reads from, when the property is bound to a place one fills; undefined for anything written. */
+export function referenceOf(
+  value: unknown,
+  scope: string,
+  refs: readonly SurfaceRef[],
+): SurfaceRef | undefined {
+  if (!isBinding(value)) {
+    return undefined;
+  }
+  const pointer = absolutePointer(value['@path'], scope);
+  return refs.find((ref) => pointer === ref.target || pointer.startsWith(`${ref.target}/`));
+}
+
 /** The tool call a binding reads from, when the property is bound to a place a reference fills; undefined for anything written. */
 export function referencedCall(
   value: unknown,
   scope: string,
   refs: readonly SurfaceRef[],
 ): string | undefined {
-  if (!isBinding(value)) {
-    return undefined;
-  }
-  const pointer = absolutePointer(value['@path'], scope);
-  return refs.find(
-    (ref) =>
-      ref.kind === 'call' && (pointer === ref.target || pointer.startsWith(`${ref.target}/`)),
-  )?.id;
+  const ref = referenceOf(value, scope, refs);
+  return ref?.kind === 'call' ? ref.id : undefined;
 }

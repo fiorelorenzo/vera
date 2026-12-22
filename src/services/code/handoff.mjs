@@ -10,7 +10,7 @@ const short = (sha) => sha.slice(0, 7);
  * @param {object} args
  * @param {{ checks: string[], proofs: { ui?: "screenshots" }, ci: boolean }} args.project
  * @param {{ head: string, checks?: { command: string, sha: string, exitCode: number }[], openItems?: string[], proofs?: { kind: string, sha: string, id: string }[] }} args.run - what the runner observed.
- * @param {{ head: string | null, pull: null | { draft: boolean, changesRequested: boolean, unresolvedThreads: number, checks: { name: string, state: "success" | "failure" | "pending" }[], head: string } }} args.facts - what GitHub says (`github.mjs`).
+ * @param {{ head: string | null, pull: null | { draft: boolean, changesRequested: boolean, unresolvedThreads: number, checks: { name: string, state: "success" | "failure" | "pending" }[], required: string[], changesWorkflows: boolean, head: string } }} args.facts - what GitHub says (`github.mjs`).
  * @param {Set<string>} [args.published] - the ids of the run's proofs that exist.
  * @returns {string[]}
  */
@@ -31,6 +31,8 @@ export function missingProof({ project, run, facts, published = new Set() }) {
     if (failed.length) missing.push(`Checks failed on the last commit: ${failed.join(", ")}.`);
     if (pending.length) missing.push(`Checks are still running on the last commit: ${pending.join(", ")}. Hand off again when they are done.`);
     if (project.ci && pull.checks.length === 0) missing.push("No check has reported on the last commit yet.");
+    const unreported = pull.required.filter((name) => !pull.checks.some((check) => check.name === name));
+    if (unreported.length) missing.push(`Checks the base branch requires have not reported on the last commit: ${unreported.join(", ")}.`);
   }
   for (const command of project.checks) {
     const result = run.checks?.find((check) => check.command === command && check.sha === head);
