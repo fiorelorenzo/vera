@@ -197,6 +197,7 @@ export function createGateBroker({ dir = defaultGatesDir, now = Date.now } = {})
     options: record.options,
     ...(record.form ? { form: record.form } : {}),
     createdAt: record.createdAt,
+    ...(answer?.answer ? { answer: answer.answer } : {}),
     status: answer ? "resolved" : "pending",
     resolution: answer?.resolution ?? null,
     resolvedAt: answer?.resolvedAt ?? null,
@@ -214,8 +215,9 @@ export function createGateBroker({ dir = defaultGatesDir, now = Date.now } = {})
     }
     if (form !== null && form !== undefined) {
       // A plan and an ask carry what the panel draws; a lease's question carries which key is asked for, and for what, so the head's card can say it.
-      if (kind !== "plan" && kind !== "ask" && !(kind === "gate" && form !== null && typeof form === "object" && !Array.isArray(form) && Object.keys(form).join() === "lease")) {
-        throw new Error("only a plan or an ask gate carries a form (and a lease's question, its key)");
+      const keys = form !== null && typeof form === "object" && !Array.isArray(form) ? Object.keys(form).sort().join() : "";
+      if (kind !== "plan" && kind !== "ask" && !(kind === "gate" && (keys === "lease" || keys === "requestedSchema,source"))) {
+        throw new Error("only a plan or an ask gate carries a form (and a lease's question its key, a question its schema)");
       }
       if (typeof form !== "object" || Array.isArray(form) || JSON.stringify(form).length > MAX_FORM) throw new Error("a gate's form is an object of at most 80000 characters");
     }
@@ -271,13 +273,13 @@ export function createGateBroker({ dir = defaultGatesDir, now = Date.now } = {})
   }
 
   /** @type {GateBroker["resolve"]} */
-  async function resolve({ gateId, resolution } = {}) {
+  async function resolve({ gateId, resolution, answer = null } = {}) {
     checkId(gateId);
     if (typeof resolution !== "string" || !resolution.trim()) throw new Error("a resolution is the option chosen or the reply typed, not empty");
     if (resolution.length > MAX_RESOLUTION) throw new Error("the resolution is too long");
     const d = dir();
     if (!readJson(join(d, `${gateId}.json`))) throw new Error(`gate ${gateId} not found`);
-    const landed = writeExclusive(join(d, `${gateId}.resolved.json`), JSON.stringify({ resolution, resolvedAt: new Date(now()).toISOString() }));
+    const landed = writeExclusive(join(d, `${gateId}.resolved.json`), JSON.stringify({ resolution, ...(answer ? { answer } : {}), resolvedAt: new Date(now()).toISOString() }));
     if (!landed) throw new AlreadyResolved(gateId);
     syncDir(d);
   }

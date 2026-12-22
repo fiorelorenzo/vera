@@ -184,8 +184,8 @@ const state = loadState(); // postedGates: gateId -> {runId, decisionId, postedA
 const { gateBroker, browserProfiles } = served();
 
 // A gate somebody else already answered throws: the caller's claim (`approval-decisions.mjs`) maps that to "already answered".
-async function gateResolve(gateId, resolution) {
-  await gateBroker.resolve({ gateId, resolution });
+async function gateResolve(gateId, resolution, answer) {
+  await gateBroker.resolve({ gateId, resolution, answer });
 }
 
 // The gate as the head's routes need it, read fresh from the broker on every request: an answer

@@ -230,6 +230,17 @@ test("answerGate: an option is chosen by position and read back from the store, 
   assert.ok(s.state.postedGates["g-1"].resolvedAt);
 });
 
+test("answerGate: an accepted envelope is checked against the gate's schema", async () => {
+  const s = setup({ gates: [gate("g-1", { options: ["ship", "hold"] })] });
+  const send = (over) => s.asks.answerGate({ gateId: "g-1", action: "accept", idempotencyKey: "tap-0003-aaaa", ...over }, ALICE);
+  assert.equal((await send({ content: { answer: "delete it" } })).status, 400);
+  assert.equal((await send({ action: "decline" })).status, 400);
+  assert.equal((await send({ content: { answer: "ship" }, optionIndex: 1 })).status, 400);
+  assert.deepEqual(s.resolved, []);
+  assert.equal((await send({ content: { answer: "hold" } })).status, 200);
+  assert.deepEqual(s.resolved, [{ id: "g-1", resolution: "hold" }]);
+});
+
 test("answerGate: text only for a gate that offered no options; the text is trimmed", async () => {
   const s = setup({ gates: [gate("g-1", { options: [] })] });
   const byIndex = await s.asks.answerGate(answer(), ALICE);

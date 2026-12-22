@@ -1,10 +1,10 @@
 /**
  * TENANT-ONLY. The card a worker's question is answered in when it belongs to no run's task panel: the
- * question as the worker wrote it (data, shown as plain text, never as markup or a link), one button per option it
- * offered, or a line of text when it offered none. The push opens the app on it (`/c/new?ask=<id>`).
+ * question as the worker wrote it (data, shown as plain text, never as markup or a link), drawn from its schema: one
+ * button per option, or a line of text when it offers none. The push opens the app on it (`/c/new?ask=<id>`).
  *
- * An option is chosen by position and the service reads it back from its own store; the text of a button is never
- * what is sent. A second tap while one is in flight does nothing, and a retry after a failure is the same answer
+ * What is sent is `{ action: 'accept', content: { answer } }`, which the service accepts only if it fits the schema it
+ * holds. A second tap while one is in flight does nothing, and a retry after a failure is the same answer
  * (the hook keeps the idempotency key).
  *
  * Drawn on the action card's frame: the states are the card's (waiting, working with the V in the chosen button, done, expired,
@@ -12,7 +12,7 @@
  */
 import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Button } from '@librechat/client';
+import { Button, disabledFillClasses } from '@librechat/client';
 import {
   CardActions,
   CardButton,
@@ -65,7 +65,8 @@ export default function GateAsk({ ask, onAnswer, onDone, takeFocus = false }: Ga
   const [chosenIndex, setChosenIndex] = useState<number | null>(null);
   const [failure, setFailure] = useState<TranslationKeys | null>(null);
   const [typed, setTyped] = useState('');
-  const freeText = ask.options.length === 0;
+  const options = ask.requestedSchema?.properties.answer?.enum ?? ask.options;
+  const freeText = options.length === 0;
 
   useEffect(() => {
     if (takeFocus && freeText && phase === 'idle') {
@@ -113,7 +114,7 @@ export default function GateAsk({ ask, onAnswer, onDone, takeFocus = false }: Ga
     event.preventDefault();
     const text = typed.trim();
     if (text !== '') {
-      void answer({ text }, text, null);
+      void answer({ action: 'accept', content: { answer: text } }, text, null);
     }
   };
 
@@ -220,7 +221,7 @@ export default function GateAsk({ ask, onAnswer, onDone, takeFocus = false }: Ga
 
       {view === 'form' && !freeText && (
         <CardActions labelledBy={titleId}>
-          {ask.options.map((option, index) => {
+          {options.map((option, index) => {
             const pressed = busy && chosenIndex === index;
             return (
               <CardButton
@@ -229,7 +230,13 @@ export default function GateAsk({ ask, onAnswer, onDone, takeFocus = false }: Ga
                 className="text-left [overflow-wrap:anywhere] whitespace-normal"
                 disabled={busy && !pressed}
                 loading={pressed}
-                onClick={() => void answer({ optionIndex: index }, shown(option), index)}
+                onClick={() =>
+                  void answer(
+                    { action: 'accept', content: { answer: option } },
+                    shown(option),
+                    index,
+                  )
+                }
                 data-testid={`ask-gate-option-${index}`}
               >
                 {shown(option)}
@@ -238,7 +245,7 @@ export default function GateAsk({ ask, onAnswer, onDone, takeFocus = false }: Ga
           })}
         </CardActions>
       )}
-      {view === 'form' && !freeText && lease && <LeaseNote options={ask.options} />}
+      {view === 'form' && !freeText && lease && <LeaseNote options={options} />}
 
       {view === 'form' && freeText && (
         <form onSubmit={sendText} className="mt-3">
@@ -257,6 +264,7 @@ export default function GateAsk({ ask, onAnswer, onDone, takeFocus = false }: Ga
               'border-border-medium bg-surface-primary text-text-primary mt-1 w-full resize-y rounded-md border px-3 py-2 text-base',
               'transition-colors duration-150 motion-reduce:transition-none',
               'focus-visible:ring-ring-primary focus-visible:ring-2 focus-visible:outline-none disabled:opacity-60',
+              disabledFillClasses,
             )}
             data-testid="ask-gate-input"
           />

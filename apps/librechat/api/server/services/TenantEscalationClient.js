@@ -106,8 +106,13 @@ const cancelSecret = (user, { gateId }) =>
   askCall(user, '/head/ask/secret/cancel', { gateId }, '/head/ask/secret/cancel');
 
 /** A gate no run's panel answers, answered with an option by position or a line of text. */
-const answerAsk = (user, { gateId, optionIndex, text, idempotencyKey }) =>
-  askCall(user, '/head/ask/gate', { gateId, optionIndex, text, idempotencyKey }, '/head/ask/gate');
+const answerAsk = (user, { gateId, optionIndex, text, action, content, idempotencyKey }) =>
+  askCall(
+    user,
+    '/head/ask/gate',
+    { gateId, optionIndex, text, action, content, idempotencyKey },
+    '/head/ask/gate',
+  );
 
 /**
  * What a handoff route answered, as the callers of the old dispatch client read it: the answer itself (`{ granted, deadline }`,
