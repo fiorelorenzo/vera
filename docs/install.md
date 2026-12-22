@@ -32,7 +32,8 @@ The installer asks for what the command line left out. Everything it asks it als
 | Option | Meaning | Default |
 | --- | --- | --- |
 | `--domain` | the hostname the head is served on | asked |
-| `--ingress` | `acme`, `internal`, `tunnel` or `none` | `acme` |
+| `--ingress` | `acme`, `internal`, `tunnel`, `private` or `none` | `acme` |
+| `--listen-address`, `--listen-port`, `--trusted-proxy` | with `--ingress private`: the address and port to listen on, and the load balancer's ranges (repeatable) | port 80 |
 | `--acme-email` | contact of the certificate account | none |
 | `--tunnel-token-file` | file with the Cloudflare tunnel token (`tunnel`) | `$TUNNEL_TOKEN` |
 | `--anthropic-api-key-file` | file with the API key | `$ANTHROPIC_API_KEY` |
@@ -173,7 +174,21 @@ An installation made before this release runs its first update with the old code
 | `acme` | `proxy` (Caddy) asks Let's Encrypt for `domain` | point the name at the machine; open 80 and 443 |
 | `internal` | `proxy` signs a certificate with its own authority | install its CA on the clients: `docker cp vera-proxy:/data/caddy/pki/authorities/local/root.crt .` |
 | `tunnel` | `tunnel` (cloudflared) dials out | create the tunnel and give the installer its token; see below |
+| `private` | `proxy` answers plain HTTP on one private address | put a load balancer with the certificate in front; see below |
 | `none` | nothing | the head is on `127.0.0.1:3080`; bring your own proxy |
+
+Behind a load balancer, such as an ALB with an ACM certificate, or on a private network:
+
+```yaml
+deploy:
+  ingress:
+    kind: private
+    address: 10.0.1.5            # this machine's private address; never a public one, never 0.0.0.0
+    port: 80                     # optional
+    trustedProxies: [10.0.0.0/24, 10.0.2.0/24]   # the balancer's subnets
+```
+
+The proxy listens on that address and port only; everything else of the installation stays on loopback. It answers the listed ranges (and the machine itself, which `doctor` asks from) and refuses anyone else with 403, takes the client's address from their `X-Forwarded-For` and no one else's, and keeps the security headers and the upload ceiling. The balancer must answer on `https://<domain>` and forward to that port; `/health` is its health check. The hop from the balancer to the machine is not encrypted: keep it inside the private network, and limit the security group to the balancer.
 
 A `tunnel` runs one of two ways, and the tenant file names one:
 
