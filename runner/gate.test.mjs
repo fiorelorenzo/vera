@@ -101,6 +101,18 @@ test("an instructions file that imports from outside the worktree, directly or t
   assert.match(found, /docs\/AGENTS\.md is .*outside\.txt/);
 });
 
+test("an instruction file linked from two folders is read from each, as omp resolves its imports from the link's folder", () => {
+  const repo = join(root, "linked");
+  mkdirSync(join(repo, ".a"), { recursive: true });
+  writeFileSync(join(root, "secret.txt"), "not the repository's\n");
+  git(repo, "init", "-q", "-b", "card/1");
+  writeFileSync(join(repo, "body.md"), "@../secret.txt\n");
+  // From `.a/` the import points inside the worktree, at nothing; from the root, at the file beside it.
+  symlinkSync("../body.md", join(repo, ".a", "AGENTS.md"));
+  symlinkSync("body.md", join(repo, "AGENTS.md"));
+  assert.match(outsideImports(repo, join(root, "run", "home")).join("\n"), /^AGENTS\.md reads .*secret\.txt/);
+});
+
 test("the harness files the run is started without are not written while it runs", () => {
   for (const command of ["mkdir .omp", "echo 'tools: {}' > .omp/config.yml", "cp x WATCHDOG.yml", "tee packages/a/.omp/settings.json"]) assert.match(bash(command) ?? "", /harness/, command);
   assert.match(judge("write", { path: ".omp/config.yml" }, policy), /harness/);

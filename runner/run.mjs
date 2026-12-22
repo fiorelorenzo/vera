@@ -61,8 +61,10 @@ export function outsideImports(worktree, home) {
       found.push(`${from} ${real}, outside the worktree`);
       return;
     }
-    if (depth > IMPORT_DEPTH || (depths.get(real) ?? Infinity) <= depth || !statSync(real).isFile()) return;
-    depths.set(real, depth);
+    // omp resolves a file's imports from the folder of the name it was read under, not of the file a link leads to: the same file read from two folders is two readings.
+    const reading = `${dirname(path)}\0${real}`;
+    if (depth > IMPORT_DEPTH || (depths.get(reading) ?? Infinity) <= depth || !statSync(real).isFile()) return;
+    depths.set(reading, depth);
     for (const [, written] of readFileSync(real, "utf8").matchAll(IMPORT)) {
       const target = written.replace(IMPORT_TAIL, "").replaceAll("\\ ", " ");
       const to = target === "~" || target.startsWith("~/") ? join(home, target.slice(2)) : resolve(dirname(path), target);
@@ -152,7 +154,8 @@ function stateDifferences(state, commands, { model, reviewers, hostTools }) {
  *   sessionId                                     the run's session; the same id with the same `runDir` continues it
  *   models, modelsYml, approvalMode, reviewers, advisorModel   see `policy.mjs`
  *   modelKeys                                     the model keys by the name `modelsYml` gives as `apiKey`: each is written into the run's own `models.yml`, so that it is in
- *                                                 no environment, omp's or its shell's
+ *                                                 no environment, omp's or its shell's. A known limit: a command the gate cannot read can still reach that file
+ *                                                 (`find / -name models.yml -exec cat {} +`), which the key being the run's own, revocable token bounds
  *   mcpServers                                    the run's MCP servers (`mcp.json` entries); the repository's are never among them
  *   hostTools                                     tools the runner executes (`rpc.mjs`, `setHostTools`)
  *   gate                                          the gate's path as omp sees it (in an image, where the image puts it)
