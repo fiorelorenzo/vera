@@ -29,7 +29,7 @@ const installation = (providers, { models = {}, voices } = {}) => ({
 });
 const resolved = (doc) => Object.fromEntries(modelJobs(doc).map((job) => [job.id, job.chosen ?? job.fallback]));
 const listedIn = (doc) => new Set(doc.models.providers.flatMap((p) => p.models.map((m) => `${p.id}/${m.id}`)));
-const JOBS = ["voice:chat", "voice:posts", "titles", "cards", "quickPrompts", "research", "skills", "memory", "summaries"];
+const JOBS = ["voice:chat", "voice:posts", "titles", "cards", "quickPrompts", "summaries", "research", "skills", "memory"];
 
 test("an installation with only an OpenAI key has a listed model for every job: the full one to talk to, smaller ones behind", () => {
   const doc = installation([OPENAI]);
@@ -96,6 +96,16 @@ test("a Vertex-only installation with Hindsight gets no memory model, since Hind
     () => extractionTarget(unset((doc) => { doc.models.providers = [{ ...vertex, label: "Vertex", models: [{ id: "claude-sonnet-5", label: "Sonnet" }] }]; doc.credentials.GOOGLE_SERVICE_KEY_FILE = "gcp.json"; doc.features.memory = true; })),
     /memory: no listed model can extract memories \(Hindsight cannot call vertex/,
   );
+});
+
+test("every job says in the head's two languages what it is, where the table puts it and where its model is named", () => {
+  const locales = ["en", "it"].map((lang) => JSON.parse(readFileSync(join(HERE, "..", "..", "apps", "librechat", "client", "src", "locales", lang, "translation.json"), "utf8")));
+  for (const job of modelJobs(installation([CLAUDE]))) {
+    assert.ok(["answer", "behind", "alone"].includes(job.group), job.id);
+    assert.ok(job.path.length > 0 && (job.voice !== undefined || job.name !== undefined), job.id);
+    const keys = [job.name, job.help, job.note, job.stops, `com_tenant_settings_jobs_group_${job.group}`].filter(Boolean);
+    for (const locale of locales) for (const name of keys) assert.ok(locale[name], `${job.id}: ${name}`);
+  }
 });
 
 /** The homebase fixture naming no model at all, with `mutate` applied, loaded through the real loader. */

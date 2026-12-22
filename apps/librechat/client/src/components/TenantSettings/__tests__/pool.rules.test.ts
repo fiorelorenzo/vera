@@ -368,6 +368,15 @@ describe('what needs the administrator', () => {
         services: { research: { model: 'plan/p' } },
       },
     };
+    const job = (id: 'research' | 'skills') => ({
+      id,
+      kind: id,
+      group: 'alone',
+      help: '',
+      holder: id,
+      path: ['models', 'services', id, 'model'],
+      fallback: null,
+    });
     const read = (who: string[]) => ({
       proxy: { state: 'up' as const },
       services: [],
@@ -379,6 +388,7 @@ describe('what needs the administrator', () => {
     const strip = (over: Partial<AttentionInput>) =>
       attentionOf(
         input({
+          jobs: [job('research'), job('skills')],
           config: plan,
           credentials: [keyRow('ANTHROPIC_API_KEY')],
           alerts: [0.99, 1],
