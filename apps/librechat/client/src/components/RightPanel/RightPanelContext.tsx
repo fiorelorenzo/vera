@@ -73,31 +73,23 @@ function useRowWidth(sentinel: RefObject<HTMLElement>): number {
 
 /**
  * The panel is always beside the chat from 768px up, so where the narrowest one does not fit beside the open conversation list,
- * the list folds to its rail and comes back when the panel closes. A person who opens the list again keeps it.
+ * the list folds to its rail while the panel is open (`store.sidebarFold`, never the saved preference). A person who opens the
+ * list again keeps it.
  */
 function useFoldedList(open: boolean, mode: RightPanelMode, rowWidth: number): void {
-  const [expanded, setExpanded] = useRecoilState(store.sidebarExpanded);
-  const folded = useRef(false);
-  const declined = useRef(false);
+  const [fold, setFold] = useRecoilState(store.sidebarFold);
+  const preferred = useRecoilValue(store.sidebarExpanded);
   useLayoutEffect(() => {
     if (!open || mode !== 'column') {
-      declined.current = false;
-      if (folded.current) {
-        folded.current = false;
-        setExpanded(true);
-      }
+      setFold('none');
       return;
     }
-    if (folded.current && expanded) {
-      folded.current = false;
-      declined.current = true;
-      return;
+    if (preferred && fold === 'none' && !fitsBeside(rowWidth)) {
+      setFold('folded');
     }
-    if (expanded && !declined.current && !fitsBeside(rowWidth)) {
-      folded.current = true;
-      setExpanded(false);
-    }
-  }, [open, mode, rowWidth, expanded, setExpanded]);
+  }, [open, mode, rowWidth, preferred, fold, setFold]);
+  /* Leaving the chat takes the panel with it. */
+  useLayoutEffect(() => () => setFold('none'), [setFold]);
 }
 
 export function RightPanelProvider({ children }: { children: ReactNode }) {

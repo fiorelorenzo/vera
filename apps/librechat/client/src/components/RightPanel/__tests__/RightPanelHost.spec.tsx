@@ -20,6 +20,7 @@ jest.mock('~/hooks', () => {
 let mockPhone = false;
 let mockReduced = true;
 jest.mock('@librechat/client', () => ({
+  useFocusTrap: () => undefined,
   useMediaQuery: (query: string) => (query.includes('reduced-motion') ? mockReduced : mockPhone),
 }));
 
@@ -41,7 +42,7 @@ function Where() {
 function Panel() {
   const [panel, setPanel] = useRecoilState(store.rightPanel);
   const intent = useRecoilValue(store.rightPanelIntent);
-  const listOpen = useRecoilValue(store.sidebarExpanded);
+  const listOpen = useRecoilValue(store.sidebarShown);
   return (
     <>
       <output data-testid="list">{listOpen ? 'open' : 'folded'}</output>
@@ -271,6 +272,25 @@ describe('how it sits', () => {
     expect(screen.getByTestId('list').textContent).toBe('folded');
     fireEvent.click(screen.getByRole('button', { name: 'Close the browser panel' }));
     await waitFor(() => expect(screen.getByTestId('list').textContent).toBe('open'));
+  });
+
+  it('never writes the folded list to the saved preference, and opens it again when the page is left', async () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 600 });
+    localStorage.setItem('unifiedSidebarExpanded', 'true');
+    const view = mount();
+    fireEvent.click(screen.getByText('open browser'));
+    await screen.findByTestId('browser-body');
+    expect(screen.getByTestId('list').textContent).toBe('folded');
+    expect(localStorage.getItem('unifiedSidebarExpanded')).toBe('true');
+    view.unmount();
+    expect(localStorage.getItem('unifiedSidebarExpanded')).toBe('true');
+  });
+
+  it('shows the list as the person left it after a reload with no panel open', () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 600 });
+    localStorage.setItem('unifiedSidebarExpanded', 'true');
+    mount();
+    expect(screen.getByTestId('list').textContent).toBe('open');
   });
 
   it('holds a subagent thread in the same slot, and opening the browser closes it', async () => {

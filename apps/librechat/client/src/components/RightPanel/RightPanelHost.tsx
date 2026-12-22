@@ -13,7 +13,9 @@
 import { lazy, Suspense, useCallback, useContext, useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { useRecoilState } from 'recoil';
+import { useAtomValue } from 'jotai';
+import { useRecoilState, useRecoilValue } from 'recoil';
+import { artifactsUndocked } from '~/components/Artifacts/state';
 import { useMediaQuery } from '@librechat/client';
 import { BROWSER_BUTTON_ID, BROWSER_PANEL_ID } from '~/components/Chat/BrowserPanel/ids';
 import { BrowserLiveContext } from '~/components/Chat/BrowserPanel/BrowserLiveContext';
@@ -24,7 +26,7 @@ import { Loading } from '~/components/Loading';
 import { OPEN_RIGHT_PANEL_EVENT } from './rightPanelBus';
 import { useRightPanel } from './RightPanelContext';
 import RightPanelShell from './RightPanelShell';
-import { intentFromSearch, withoutDeepLink } from './rightPanelModel';
+import { fitsBesideArtifacts, intentFromSearch, withoutDeepLink } from './rightPanelModel';
 import type { RightPanelIntent } from './rightPanelModel';
 import usePresence from './usePresence';
 
@@ -40,7 +42,7 @@ export default function RightPanelHost({
 }) {
   const live = useContext(BrowserLiveContext);
   const localize = useLocalize();
-  const { mode } = useRightPanel();
+  const { mode, rowWidth } = useRightPanel();
   const reduced = useMediaQuery('(prefers-reduced-motion: reduce)');
   const location = useLocation();
   const navigate = useNavigate();
@@ -62,6 +64,29 @@ export default function RightPanelHost({
   if (current != null) {
     last.current = { kind: current, node: current === 'subagent' ? subagent : null };
   }
+
+  /* Where the chat cannot keep its share beside both, whichever of the artifacts pane and this slot opened last stays. */
+  const [artifactsVisible, setArtifactsVisible] = useRecoilState(store.artifactsVisibility);
+  const artifactId = useRecoilValue(store.currentArtifactId);
+  /* Undocked, the pane is in a window of its own and takes no room here. */
+  const undocked = useAtomValue(artifactsUndocked);
+  const artifactsOpen = !undocked && artifactsVisible === true && artifactId != null;
+  const cramped = mode === 'column' && !fitsBesideArtifacts(rowWidth);
+  const isOpen = current != null;
+  useEffect(() => {
+    if (isOpen && cramped && artifactsOpen) {
+      setArtifactsVisible(false);
+    }
+    // Only the slot's opening closes the artifacts.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
+  useEffect(() => {
+    if (artifactsOpen && cramped && panel != null) {
+      setPanel(null);
+    }
+    // Only the artifacts' opening closes the panel.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [artifactsOpen, artifactId]);
 
   /* Opening one closes the other: each effect answers only a change of its own side. */
   const hasSubagent = subagent != null;
@@ -148,6 +173,7 @@ export default function RightPanelHost({
       closeLabel={localize('com_ui_browser_live_close')}
       resizeLabel={localize('com_ui_right_panel_resize')}
       returnFocusId={isSubagent ? undefined : BROWSER_BUTTON_ID}
+      openedBy={last.current.node}
       bare={isSubagent}
       open={shown}
       onClose={() => (isSubagent ? onCloseSubagent?.() : setPanel(null))}

@@ -47,6 +47,13 @@ export function maxWidthFor(mode: RightPanelMode, rowWidth: number): number {
 export const fitsBeside = (rowWidth: number): boolean =>
   rowWidth >= PANEL_MIN_WIDTH + CHAT_MIN_WIDTH;
 
+/** The least the artifacts pane needs to be read. */
+const ARTIFACTS_MIN_WIDTH = 400;
+
+/** Whether the chat keeps its share with both the artifacts pane and the narrowest panel open. */
+export const fitsBesideArtifacts = (rowWidth: number): boolean =>
+  rowWidth >= PANEL_MIN_WIDTH + CHAT_MIN_WIDTH + ARTIFACTS_MIN_WIDTH;
+
 export const pickMode = (phone: boolean): RightPanelMode => (phone ? 'sheet' : 'column');
 
 export function readWidth(
