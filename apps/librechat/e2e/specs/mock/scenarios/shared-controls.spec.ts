@@ -47,8 +47,8 @@ test.describe('over a dialog', () => {
       });
     });
     await page.goto(NEW_CHAT_PATH, { timeout: 10_000 });
-    const data = await openSettingsPage(page, 'Data and privacy');
-    await data.getByRole('button', { name: 'Agent API Keys' }).click();
+    const account = await openSettingsPage(page, 'Account');
+    await account.getByRole('button', { name: 'Agent API Keys' }).click();
     const dialog = page.getByRole('dialog', { name: 'Agent API Keys' });
     await expect(dialog).toBeVisible();
 

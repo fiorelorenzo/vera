@@ -2198,6 +2198,7 @@ test.describe('persisted source-aware content filters', () => {
 
       const restoredShare = await requestResult(request, {
         path: `/api/share/${encodeURIComponent(fixtures.messageShareId)}`,
+        token,
       });
       expectStoredMarker(restoredShare, marker);
 

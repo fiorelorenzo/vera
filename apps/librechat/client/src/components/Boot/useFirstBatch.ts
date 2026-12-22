@@ -11,14 +11,9 @@ import { QUICK_PROMPTS_KEY } from '~/data-provider/QuickPrompts';
 
 const VOICES_KEY = [QueryKeys.agents, { requiredPermission: PermissionBits.VIEW }];
 
-/**
- * A read that has nothing to show yet: a screen drawn now would change when it answers. The model lists are not one:
- * they fill the selector, which is closed, and a slow provider must not hold the app.
- */
+/** A read that has nothing to show yet: a screen drawn now would change when it answers. */
 export const isFirstRead = (query: Query): boolean =>
-  query.queryKey[0] !== QueryKeys.models &&
-  query.state.data === undefined &&
-  query.state.fetchStatus === 'fetching';
+  query.state.data === undefined && query.state.fetchStatus === 'fetching';
 
 /** What the query cache says about the first read, as one string so it only re-renders on a change. */
 function read(queryClient: QueryClient, routeId: string | null, agentId: string): string {
@@ -31,7 +26,11 @@ function read(queryClient: QueryClient, routeId: string | null, agentId: string)
     routeId != null && routeId !== 'new'
       ? queryClient.getQueryState([QueryKeys.conversation, routeId])
       : undefined;
-  const pending = queryClient.getQueryCache().getAll().some(isFirstRead);
+  /* The model lists fill the selector, which is closed at boot: a slow provider must not hold the app. */
+  const pending = queryClient
+    .getQueryCache()
+    .getAll()
+    .some((query) => query.queryKey[0] !== QueryKeys.models && isFirstRead(query));
   const prompts = queryClient.getQueryState(QUICK_PROMPTS_KEY)?.status;
   const ownVoice =
     agentId !== '' && queryClient.getQueryData([QueryKeys.agent, agentId]) !== undefined;
