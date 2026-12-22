@@ -42,6 +42,7 @@ const {
   memoryDetail,
   searchMap,
 } = require('~/server/services/memoryMap');
+const { MemoryLayoutError, readLayout, readPoint } = require('~/server/services/memoryLayout');
 const { requireJwtAuth } = require('~/server/middleware');
 const { requireSection } = require('~/server/services/tenantAccess');
 
@@ -184,6 +185,14 @@ function mapQuery(query, names) {
   return { from, to };
 }
 
+function layoutFailed(res, error) {
+  if (error instanceof MemoryLayoutError) {
+    return res.status(error.status).json({ code: error.code });
+  }
+  logger.error(`[memory-browser] could not read the map layout: ${error.message}`);
+  res.status(502).json({ code: 'MEMORY_UNAVAILABLE' });
+}
+
 /** One map route: no cache, the map's own configuration, the answer of `read`, and a code (never the memory's words) on failure. */
 function mapRoute(parse, read) {
   return async (req, res) => {
@@ -271,6 +280,58 @@ router.get(
         : { id: req.params.id },
     ({ id }, user) => memoryDetail(id, user),
   ),
+);
+
+/** The whole map in one download, revalidated by its version: the browser keeps it and a second visit downloads nothing. */
+router.get('/map/layout', requireJwtAuth, requireSection('memory'), async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  if (Object.keys(req.query).length > 0) {
+    return res.status(400).json({ code: 'INVALID_MEMORY_QUERY' });
+  }
+  if (!isMemoryMapConfigured()) {
+    return res.status(404).json({ code: 'MEMORY_NOT_CONFIGURED' });
+  }
+  try {
+    const { etag, body } = await readLayout(req.user, req.get('if-none-match'));
+    res.set({ 'Cache-Control': 'private, no-cache', ETag: etag });
+    if (body === undefined) {
+      return res.status(304).end();
+    }
+    res.set({
+      'Content-Type': 'application/octet-stream',
+      'Content-Encoding': 'gzip',
+      'Content-Length': String(body.length),
+    });
+    res.end(body);
+  } catch (error) {
+    layoutFailed(res, error);
+  }
+});
+
+router.get(
+  '/map/layout/points/:index',
+  requireJwtAuth,
+  requireSection('memory'),
+  async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const { v, ...rest } = req.query;
+    if (
+      !/^\d{1,9}$/.test(req.params.index) ||
+      typeof v !== 'string' ||
+      !/^[0-9a-f]{16}$/.test(v) ||
+      Object.keys(rest).length > 0
+    ) {
+      return res.status(400).json({ code: 'INVALID_MEMORY_QUERY' });
+    }
+    if (!isMemoryMapConfigured()) {
+      return res.status(404).json({ code: 'MEMORY_NOT_CONFIGURED' });
+    }
+    try {
+      res.json(await readPoint(req.user, v, Number(req.params.index)));
+    } catch (error) {
+      layoutFailed(res, error);
+    }
+  },
 );
 
 router.get(
