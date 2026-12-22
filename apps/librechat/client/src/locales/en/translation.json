@@ -22,7 +22,7 @@
   "com_tenant_settings_audit_action_guest_event": "tried to record a guest action",
   "com_tenant_settings_audit_action_guest_extend": "extended a guest",
   "com_tenant_settings_audit_action_guest_invite": "invited a guest",
-  "com_tenant_settings_connectors_machines_all": "All my machines",
+  "com_tenant_settings_connectors_machines_all": "All machines",
   "com_tenant_settings_connectors_machines_empty": "No machine is connected.",
   "com_tenant_settings_connectors_machines_help": "Which paired machines give this connector to their coding agents. A machine you pick gets it even when no voice uses it.",
   "com_tenant_settings_connectors_machines_listed": "These ones",

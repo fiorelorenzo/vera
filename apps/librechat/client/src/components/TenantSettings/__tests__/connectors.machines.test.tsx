@@ -3,6 +3,12 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { MachineScope } from '../connectors/MachineScope';
 
 jest.mock('~/hooks', () => ({ useLocalize: () => (key: string) => key }));
+jest.mock('~/data-provider', () => ({
+  useGetUserQuery: () => ({ data: { email: 'Sam@example.com' } }),
+}));
+jest.mock('~/components/Connections/machines/api', () => ({
+  useMachines: () => ({ data: { machines: [{ id: 'mine', name: 'Mine', revokedAt: null }] } }),
+}));
 jest.mock('../useAllMachines', () => ({
   useAllMachines: () => ({
     data: {
@@ -24,9 +30,17 @@ jest.mock('../useAllMachines', () => ({
   }),
 }));
 
-const setup = (value: unknown, unset: 'all' | 'none' = 'all') => {
+const setup = (value: unknown, unset: 'all' | 'none' = 'all', canList = true) => {
   const onChange = jest.fn();
-  render(<MachineScope value={value} unset={unset} canList disabled={false} onChange={onChange} />);
+  render(
+    <MachineScope
+      value={value}
+      unset={unset}
+      canList={canList}
+      disabled={false}
+      onChange={onChange}
+    />,
+  );
   fireEvent.click(screen.getByRole('button', { name: /machines_title/ }));
   return onChange;
 };
@@ -46,5 +60,11 @@ describe('which connected machines get a connector', () => {
     expect(screen.queryByRole('checkbox', { name: /Old/ })).toBeNull();
     fireEvent.click(screen.getByRole('checkbox', { name: /Laptop/ }));
     expect(onChange).toHaveBeenCalledWith(['ada@example.com/laptop']);
+  });
+
+  it('lists the person’s own machines without users.manage', () => {
+    const onChange = setup([], 'all', false);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Mine' }));
+    expect(onChange).toHaveBeenCalledWith(['sam@example.com/mine']);
   });
 });

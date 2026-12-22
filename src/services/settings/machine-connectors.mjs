@@ -79,8 +79,10 @@ export function machineConnectors(tenant, caller, machineId = null) {
         deny: array(voice.deny?.[server.name]),
         keep: Array.isArray(voice.keep?.[server.name]) ? voice.keep[server.name] : null,
       }));
-    // A connector the file gives the machine by name reaches it even with no voice to mount it: every tool, under the person's own.
-    if (mounting.length === 0 && server.machines !== undefined) mounting.push({ id: "machine", label: "Machine", client: null, deny: [], keep: null });
+    // A connector the file gives a scope reaches its machines even when no voice of the tenant mounts it: every tool, under the person's own.
+    // One mounted only on voices this person cannot use does not: those voices' limits would be passed over.
+    const unmounted = !array(tenant?.voices).some((voice) => array(voice?.servers).includes(server.name));
+    if (unmounted && server.machines !== undefined) mounting.push({ id: "machine", label: "Machine", client: null, deny: [], keep: null });
     if (mounting.length > 0) connectors.push({ name: server.name, voices: mounting });
   }
   return { connectors };

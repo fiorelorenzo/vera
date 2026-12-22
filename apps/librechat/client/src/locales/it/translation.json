@@ -930,7 +930,7 @@
   "com_tenant_settings_audit_action_guest_event": "ha provato a registrare un'azione su un ospite",
   "com_tenant_settings_audit_action_guest_extend": "ha esteso un ospite",
   "com_tenant_settings_audit_action_guest_invite": "ha invitato un ospite",
-  "com_tenant_settings_connectors_machines_all": "Tutte le mie macchine",
+  "com_tenant_settings_connectors_machines_all": "Tutte le macchine",
   "com_tenant_settings_connectors_machines_empty": "Nessuna macchina è collegata.",
   "com_tenant_settings_connectors_machines_help": "Quali macchine collegate danno questo connettore ai loro agenti di programmazione. Una macchina scelta lo riceve anche se nessuna voce lo usa.",
   "com_tenant_settings_connectors_machines_listed": "Queste",

@@ -1,4 +1,6 @@
 import { useId } from 'react';
+import { useMachines } from '~/components/Connections/machines/api';
+import { useGetUserQuery } from '~/data-provider';
 import { useLocalize } from '~/hooks';
 import type { TranslationKeys } from '~/hooks';
 import { useAllMachines } from '../useAllMachines';
@@ -32,13 +34,27 @@ function MachineList({
   onChange: (next: string[]) => void;
 }) {
   const localize = useLocalize();
-  const { data } = useAllMachines(canList);
-  const options = (data?.machines ?? []).flatMap((machine) =>
-    machine.owner && !machine.revokedAt
+  /* With `users.manage` everyone's machines; without it the person's own, which are the ones they can name. */
+  const all = useAllMachines(canList);
+  const own = useMachines(!canList);
+  const { data: user } = useGetUserQuery();
+  const machines = canList
+    ? (all.data?.machines ?? []).map((machine) => ({
+        machine,
+        email: machine.owner?.email,
+        who: machine.owner?.name ?? machine.owner?.email,
+      }))
+    : (own.data?.machines ?? []).map((machine) => ({
+        machine,
+        email: user?.email,
+        who: undefined,
+      }));
+  const options = machines.flatMap(({ machine, email, who }) =>
+    email && !machine.revokedAt
       ? [
           {
-            value: `${machine.owner.email.toLowerCase()}/${machine.id}`,
-            label: `${machine.name} \u00b7 ${machine.owner.name ?? machine.owner.email}`,
+            value: `${email.toLowerCase()}/${machine.id}`,
+            label: who ? `${machine.name} \u00b7 ${who}` : machine.name,
           },
         ]
       : [],
@@ -69,7 +85,7 @@ export function MachineScope({
 }: {
   value: unknown;
   unset: 'all' | 'none';
-  /** Holds `users.manage`, which lists everyone's machines. */
+  /** Holds `users.manage`, which lists everyone's machines; without it the person's own are listed. */
   canList: boolean;
   disabled: boolean;
   onChange: (next: 'all' | 'none' | string[]) => void;

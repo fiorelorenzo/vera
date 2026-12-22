@@ -118,4 +118,8 @@ test("a connector no voice mounts reaches the machines the file names it for, wi
   assert.deepEqual(on("laptop").map((connector) => connector.name), ["unused"]);
   assert.equal(holdsTool(on("laptop")[0], "anything"), true);
   assert.deepEqual(on("desktop"), []);
+  // Mounted on a voice this person cannot use: its limits are that voice's, so it is not theirs to have whole.
+  tenant.access.member = { voices: ["chat"] };
+  tenant.voices.push({ id: "client", label: "Client", servers: ["unused"], deny: { unused: ["delete"] } });
+  assert.deepEqual(on("laptop"), []);
 });
