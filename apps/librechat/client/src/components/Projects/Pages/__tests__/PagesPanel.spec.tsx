@@ -17,7 +17,7 @@ const entry = (path: string): ProjectPageEntry => ({
   chat: null,
   commit: 'c1',
 });
-const PAGES = [
+const mockPages = [
   'notes/2026-01-05-kickoff.md',
   'status.md',
   'documents/contract.pdf',
@@ -42,9 +42,9 @@ jest.mock('@librechat/client', () => ({
 }));
 jest.mock('~/data-provider', () => ({
   useGetStartupConfig: () => ({ data: {} }),
-  useProjectPagesQuery: () => ({ data: { pages: PAGES }, isLoading: false, isError: false }),
+  useProjectPagesQuery: () => ({ data: { pages: mockPages }, isLoading: false, isError: false }),
   useProjectPageQuery: (_id: string, path: string) => ({
-    data: { ...PAGES.find((page) => page.path === path), text: `text of ${path}` },
+    data: { ...mockPages.find((page) => page.path === path), text: `text of ${path}` },
     isLoading: false,
     isError: false,
   }),
@@ -56,7 +56,7 @@ jest.mock('~/data-provider', () => ({
 
 describe('a project’s pages', () => {
   it('lists the frame’s pages first, notes newest first, then drafts and documents', () => {
-    const tree = groupPages(PAGES).map((group) => [
+    const tree = groupPages(mockPages).map((group) => [
       group.label,
       group.entries.map((page) => pageTitle(page.path, (key) => key)),
     ]);

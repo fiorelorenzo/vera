@@ -22,8 +22,10 @@ export default function PhoneTabs({
     <Tabs defaultValue="status" className="flex min-w-0 flex-col">
       <TabsList className="w-full justify-start">
         {tabs.map((tab) => (
-          <TabsTrigger key={tab.value} value={tab.value}>
-            {tab.label}
+          <TabsTrigger key={tab.value} value={tab.value} className="group">
+            <span className="decoration-2 underline-offset-8 group-data-[state=active]:underline">
+              {tab.label}
+            </span>
           </TabsTrigger>
         ))}
       </TabsList>
