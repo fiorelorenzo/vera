@@ -118,6 +118,8 @@ export function createCredentials({ env = process.env } = {}) {
             stat = null;
           }
         }
+        // The OAuth client of company sign-in is changed from the Sign-in area, where the owner tests it first.
+        const signIn = tenant.auth?.kind === "oidc" && OIDC_CREDENTIAL_REFS.includes(ref);
         return {
           ref,
           set: stat !== null && stat.size > 0,
@@ -125,8 +127,9 @@ export function createCredentials({ env = process.env } = {}) {
           // `vault`: typed in the head, encrypted. `file`: put there by hand or by the installer.
           source: stat === null ? null : sealed ? "vault" : "file",
           // The head changes only what a connector or a sign-in reads; the rest belongs to the installation.
-          editable: why(tenant, ref, { managed, editable }) === null,
+          editable: !signIn && why(tenant, ref, { managed, editable }) === null,
           reason: why(tenant, ref, { managed, editable }),
+          ...(signIn ? { signIn: true } : {}),
           usedBy: usedBy(config, ref),
           // True for a file the installation keeps in another folder (a `{ path }` entry), which is set when it exists and has bytes.
           shared: own === null,
