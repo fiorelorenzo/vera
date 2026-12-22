@@ -62,6 +62,7 @@ jest.mock('~/data-provider', () => ({
     data: [
       { id: 'agent-1', name: 'Research Agent' },
       { id: 'agent-2', name: 'Digest Agent' },
+      { id: 'agent-3', name: 'Digest Agent · reading', category: 'helper' },
     ],
   }),
   useSchedulesQuery: () => ({ data: { schedules: [], limits: mockLimits } }),
@@ -837,6 +838,18 @@ describe('ScheduleFormPanel', () => {
 
       await waitFor(() => expect(mockMutate).toHaveBeenCalled());
       expect(mockMutate.mock.calls[0][0].agent_id).toBe('agent-1');
+    });
+
+    it("never offers a voice's helper", async () => {
+      const user = userEvent.setup();
+      renderDialog();
+      const dialog = screen.getByRole('dialog');
+      await user.click(within(dialog).getByRole('combobox', { name: 'com_ui_schedule_voice' }));
+
+      expect(
+        await within(dialog).findByRole('option', { name: /Digest Agent/ }),
+      ).toBeInTheDocument();
+      expect(within(dialog).queryByRole('option', { name: /reading/ })).not.toBeInTheDocument();
     });
 
     it('is offered on a new schedule only, never on one that is being edited', () => {
