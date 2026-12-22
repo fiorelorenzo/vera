@@ -7,33 +7,12 @@
  */
 const { logger } = require('@librechat/data-schemas');
 const { createTextWriter } = require('@librechat/api');
-const { resolveRef, refOfAgent, mayPick } = require('~/server/services/tenantModel');
-const { fetchChoices } = require('~/server/services/tenantChoices');
-const { planServes } = require('~/server/services/tenantDelegatedModel');
+const { jobSetting, refOfRun, usableBy } = require('~/server/services/tenantJobModel');
 const db = require('~/models');
 
 /** The model call, required when a text is first written and not at load, as the card composer does. */
 const completeForPerson = (...args) =>
   require('~/server/services/quickPrompts/model').completeForPerson(...args);
-
-/** `TENANT_WRITER`, or null when the tenant names no writing model. */
-function writerSetting() {
-  try {
-    const parsed = JSON.parse(process.env.TENANT_WRITER || 'null');
-    return typeof parsed?.model === 'string' && parsed.model !== ''
-      ? { model: parsed.model, ranked: Array.isArray(parsed.ranked) ? parsed.ranked : [] }
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-/** The reference of the model an agent runs on; `endpoint` outlives `provider`, which a run overwrites with the wire protocol. */
-const refOfRun = (agent) =>
-  refOfAgent({
-    provider: agent?.endpoint ?? agent?.provider,
-    model: agent?.model_parameters?.model ?? agent?.model,
-  });
 
 /**
  * The model that writes for a call of `caller`, or null where the caller's own text stands. The writing model of the installation,
@@ -43,28 +22,14 @@ const refOfRun = (agent) =>
  */
 async function writingTarget({ user, voice, caller, setting }) {
   const running = refOfRun(caller ?? voice);
-  /** What the voice itself runs on, a conversation's or a project's choice aside. */
-  const origin = voice?.modelOverrideOrigin;
-  const own = origin == null ? refOfRun(voice) : refOfAgent(origin);
-  let groups;
+  const usable = usableBy(user, voice);
   for (const ref of new Set([setting.model, ...setting.ranked])) {
     if (ref === running) {
       return null;
     }
-    const target = resolveRef(ref);
-    if (target == null) {
-      continue;
+    if (await usable(ref)) {
+      return ref;
     }
-    if (ref !== own) {
-      groups ??= (await fetchChoices(user)) ?? [];
-      if (!(await mayPick(user, ref, groups))) {
-        continue;
-      }
-    }
-    if (target.providerKind === 'subscription' && !(await planServes(user, target))) {
-      continue;
-    }
-    return ref;
   }
   return null;
 }
@@ -94,7 +59,7 @@ function textWriterFor({
   settled,
   complete = completeForPerson,
 }) {
-  const setting = writerSetting();
+  const setting = jobSetting('TENANT_WRITER');
   if (setting == null || user == null) {
     return null;
   }
@@ -126,4 +91,4 @@ function textWriterFor({
   });
 }
 
-module.exports = { textWriterFor, writingTarget, writerSetting };
+module.exports = { textWriterFor, writingTarget };

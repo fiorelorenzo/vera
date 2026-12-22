@@ -100,10 +100,11 @@ export const providerOfKind = (tenant, kind) => tenant.models.providers.find((pr
  * `skills` (the learner's reflection and review), `research` (the websearch service's search model), `titles` (conversation titles, rendered into
  * the head), `quickPrompts` (each person's suggested first messages, written by a job of the head), `cards` (the card composer: the title and
  * wording of an approval card, written inside a person's turn), `summaries` (what a long conversation's older turns are condensed into) and
- * `writing` (the text that leaves in a person's name, written inside their turn, docs/head/approvals.md, "Text in your name"). What each runs on when the file names
- * none is `model-jobs.mjs`'s.
+ * `writing` (the text that leaves in a person's name, written inside their turn, docs/head/approvals.md, "Text in your name") and
+ * `secondRead` (the model that re-reads a payment or a deletion before its card). What each runs on when the file names none is
+ * `model-jobs.mjs`'s.
  */
-export const SERVICE_IDS = ["skills", "research", "titles", "quickPrompts", "cards", "summaries", "writing"];
+export const SERVICE_IDS = ["skills", "research", "titles", "quickPrompts", "cards", "summaries", "writing", "secondRead"];
 
 /**
  * The services that hold subscription accounts like a person does (`service:<id>` in an account's holders). `titles` is not one: a

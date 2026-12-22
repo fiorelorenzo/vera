@@ -275,6 +275,7 @@ const { resolveConfigServers, getAccessibleMcpServerNames } = require('~/server/
 const { getMCPServerTools } = require('~/server/services/Config');
 const { waitingCardFor, finishCard } = require('~/server/services/cardComposer');
 const { textWriterFor } = require('~/server/services/textWriter');
+const { secondReadFor } = require('~/server/services/secondRead');
 const { withoutModelOverride } = require('~/server/services/tenantModel');
 const { titleModelFor } = require('~/server/services/tenantDelegatedModel');
 const { getAccessibleMCPServers } = require('~/server/services/MCP');
@@ -441,6 +442,47 @@ function keepTurnTiming(client) {
     );
 }
 
+/** TENANT-ONLY: the messages of the turn in progress, which the stored conversation does not hold yet. */
+function unsavedTurn(client) {
+  return [
+    { isCreatedByUser: true, text: client.options.req?.body?.text },
+    { isCreatedByUser: false, content: client.contentParts?.filter(Boolean) },
+  ];
+}
+
+/** TENANT-ONLY: where a hook that asks says what class of action it asks about, for the second read of the pause. */
+function askNoter(client) {
+  return (toolCallId, ask) => {
+    client.askClasses ??= new Map();
+    client.askClasses.set(toolCallId, ask.class);
+  };
+}
+
+/**
+ * TENANT-ONLY: what a second model made of the payments and deletions of a pause, before its card is published
+ * (docs/write-approval-gate.md, "A second read of payments and deletions"). What a subagent read is in its own steps.
+ */
+function readPause(client, payload) {
+  return secondReadFor({
+    payload,
+    user: client.options.req?.user,
+    voice: client.options.agent,
+    conversationId: client.conversationId,
+    messageId: client.responseMessageId,
+    projectId: client.options.chatProjectId,
+    acceptLanguage: client.options.req?.headers?.['accept-language'],
+    guardClass: (toolCallId) => client.askClasses?.get(toolCallId),
+    turn: () => [
+      ...unsavedTurn(client),
+      ...[...(client.subagentAggregatorsByToolCallId?.values() ?? [])].map((aggregator) => ({
+        isCreatedByUser: false,
+        content: aggregator.contentParts?.filter(Boolean),
+      })),
+    ],
+    onUsage: (spent) => client.emitSideUsage('second-read', spent),
+  });
+}
+
 /**
  * TENANT-ONLY: the writer of what leaves in the person's name for a run of this turn (docs/head/approvals.md, "Text in your name"),
  * undefined where the tenant names no writing model. `carried` is what a pause carried over.
@@ -452,11 +494,8 @@ function buildTextWriter(client, carried) {
     conversationId: client.conversationId,
     messageId: client.responseMessageId,
     projectId: client.options.chatProjectId,
-    turn: () => [
-      { isCreatedByUser: true, text: client.options.req?.body?.text },
-      { isCreatedByUser: false, content: client.contentParts?.filter(Boolean) },
-    ],
-    onUsage: (spent) => client.emitWritingUsage(spent),
+    turn: () => unsavedTurn(client),
+    onUsage: (spent) => client.emitSideUsage('writing', spent),
     written: carried?.written,
     settled: carried?.settled,
   });
@@ -3995,8 +4034,11 @@ class AgentClient extends BaseClient {
     return Object.keys(metadata).length > 0 ? metadata : undefined;
   }
 
-  /** TENANT-ONLY: a writing call's spend, metered where it was made, joins what this answer shows it spent. */
-  emitWritingUsage({ model, endpoint, provider, usage }) {
+  /**
+   * TENANT-ONLY: the spend of a call made beside the run (the text writer, the second read), metered where it was made, joins what
+   * this answer shows it spent.
+   */
+  emitSideUsage(usageType, { model, endpoint, provider, usage }) {
     const entry = {
       input_tokens: usage.promptTokens,
       output_tokens: usage.completionTokens,
@@ -4007,7 +4049,7 @@ class AgentClient extends BaseClient {
     this.activityLabelUsageSeq = (this.activityLabelUsageSeq ?? 0) + 1;
     const data = {
       ...entry,
-      usage_type: 'writing',
+      usage_type: usageType,
       runId:
         this.jobCreatedAt != null
           ? `${this.responseMessageId}:${this.jobCreatedAt}`
@@ -4035,7 +4077,7 @@ class AgentClient extends BaseClient {
         { event: UsageEvents.ON_TOKEN_USAGE, data },
         { expectedCreatedAt: this.jobCreatedAt },
       ).catch((error) => {
-        logger.warn(`[AgentClient] Failed to emit writing usage: ${error?.message ?? error}`);
+        logger.warn(`[AgentClient] Failed to emit ${usageType} usage: ${error?.message ?? error}`);
       }),
     );
   }
@@ -4794,6 +4836,8 @@ class AgentClient extends BaseClient {
       )
         ? captureCodeExecutionApprovalBinding(reachableAgents)
         : undefined;
+    /** TENANT-ONLY: advice on the card, never a decision: the pause is the same whatever it says. */
+    const secondRead = await readPause(this, interruptPayload);
     const toolApprovalBindings = captureRunToolApprovalBindings(run, interruptPayload);
     const pendingAction = buildPendingAction(
       describeRememberedToolApprovals(interruptPayload, toolApprovalBindings, run),
@@ -4830,6 +4874,9 @@ class AgentClient extends BaseClient {
       },
     );
     pendingAction.toolApprovalBindings = toolApprovalBindings;
+    if (secondRead != null) {
+      pendingAction.secondRead = secondRead;
+    }
     pendingAction.subagentDefinitions = getRunSubagentDefinitions(run);
     const subagentTools = getRunSubagentTools(run);
     if (Object.keys(subagentTools).length > 0) {
@@ -4991,6 +5038,7 @@ class AgentClient extends BaseClient {
             projectId: this.options.req?.chatProjectContext?.projectId, // TENANT-ONLY
             tenantId: resolveRequestTenantId(this.options.req ?? {}),
             appConfig,
+            noteAsk: askNoter(this), // TENANT-ONLY
           })
         : undefined;
       const admissionToolApprovalHooks = [
@@ -5900,6 +5948,7 @@ class AgentClient extends BaseClient {
             projectId: this.options.req?.chatProjectContext?.projectId, // TENANT-ONLY
             tenantId: resolveRequestTenantId(this.options.req ?? {}),
             appConfig,
+            noteAsk: askNoter(this), // TENANT-ONLY
           })
         : undefined;
 

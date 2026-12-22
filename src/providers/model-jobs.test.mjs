@@ -29,7 +29,7 @@ const installation = (providers, { models = {}, voices } = {}) => ({
 });
 const resolved = (doc) => Object.fromEntries(modelJobs(doc).map((job) => [job.id, job.chosen ?? job.fallback]));
 const listedIn = (doc) => new Set(doc.models.providers.flatMap((p) => p.models.map((m) => `${p.id}/${m.id}`)));
-const JOBS = ["voice:chat", "voice:posts", "titles", "cards", "quickPrompts", "summaries", "writing", "research", "skills", "memory", "schedules", "browser", "reading"];
+const JOBS = ["voice:chat", "voice:posts", "titles", "cards", "quickPrompts", "summaries", "writing", "secondRead", "research", "skills", "memory", "schedules", "browser", "reading"];
 
 test("an installation with only an OpenAI key has a listed model for every job: the full one to talk to, smaller ones behind", () => {
   const doc = installation([OPENAI]);
@@ -42,6 +42,7 @@ test("an installation with only an OpenAI key has a listed model for every job: 
   assert.equal(models.research, "openai/gpt-5-mini");
   assert.equal(models.summaries, "openai/gpt-5", "unset, a conversation is summarised by its own model");
   assert.equal(models.writing, "openai/gpt-5", "what leaves in a person's name is written by the strongest");
+  assert.equal(models.secondRead, "openai/gpt-5-mini", "another model than the voice re-reads a payment");
 });
 
 test("who may not use the writing model is given the next strongest: every full model first, the chat's provider before the others", () => {

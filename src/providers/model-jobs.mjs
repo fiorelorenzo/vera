@@ -74,7 +74,7 @@ const providerIdOf = (ref) => splitModelRef(ref)?.providerId;
 
 /**
  * Every listed model as a reference, strongest first: by the family word, then the models of `ownProvider` before the others, then by
- * version within a provider. What a person who may not use the writing model is given instead is the first of these they may.
+ * version within a provider. What a person who may not use a job's model is given instead is the first of these they may.
  */
 export function strongestFirst(doc, ownProvider) {
   return providersOf(doc)
@@ -178,6 +178,8 @@ export function modelJobs(doc) {
     service("quickPrompts", "behind", titles ?? cheap, { follows: "titles", note: key("services_quick_prompts_default") }),
     service("summaries", "behind", chatRef, { follows: "conversation" }),
     service("writing", "behind", defaultRef(doc, chat, "strong"), { pays: "person" }),
+    // A tier below the voice where there is one: another model than made the call, and quick enough to hold a card for.
+    service("secondRead", "behind", capable(canCall), { pays: "person" }),
     service("research", "alone", capable(canSearch), {
       holder: "research",
       stops: key("services_none_research"),

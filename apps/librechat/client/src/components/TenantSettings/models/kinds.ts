@@ -83,6 +83,7 @@ export const SERVICE_IDS = [
   'quickPrompts',
   'cards',
   'writing',
+  'secondRead',
 ] as const;
 export type ServiceId = (typeof SERVICE_IDS)[number];
 

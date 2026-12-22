@@ -11,6 +11,7 @@ import { buildApprovalPreview } from '@librechat/chat';
 import { pendingApprovalActionFamily } from '@librechat/chat/react';
 import type { Agents } from 'librechat-data-provider';
 import { ArgumentsPreview } from '~/components/Chat/approval/ArgumentsPreview';
+import SecondReadLine from '~/components/Chat/approval/SecondReadLine';
 import ToolIcon, { getToolIconType } from '~/components/Chat/Messages/Content/ToolOutput/ToolIcon';
 import {
   useApprovalContext,
@@ -103,6 +104,7 @@ export default function ComposedApprovalCard({
       decidedAt={decidedAt.current}
       failure={state === 'failed' ? localize('com_ui_approval_error') : undefined}
       compact={compact}
+      notice={<SecondReadLine actionId={actionId} toolCallId={toolCallId} className="mt-3" />}
       details={
         request != null && preview != null ? (
           <ArgumentsPreview request={request} preview={preview} actionId={actionId} />

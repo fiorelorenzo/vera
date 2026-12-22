@@ -162,6 +162,38 @@ export function redactForComposer(args: unknown): unknown {
   return text.length > COMPOSER_ARGS_MAX ? text.slice(0, COMPOSER_ARGS_MAX) : redacted;
 }
 
+/** Credential shapes and card numbers, without the long-run guesses that would also mask the id of a file or a record. */
+const CREDENTIAL = [SECRET_VALUE[0], SECRET_VALUE[1], SECRET_VALUE[2], SECRET_VALUE[5]];
+
+/**
+ * What a second reader of a payment or a deletion may see of the arguments (`secondRead.ts`): secrets masked by key and by shape,
+ * ids and amounts kept, since comparing them is its whole job.
+ */
+export function redactForReader(args: unknown): unknown {
+  const walk = (value: unknown, depth: number): unknown => {
+    if (typeof value === 'string') {
+      return CREDENTIAL.some((pattern) => pattern.test(value)) || looksLikeCardNumber(value)
+        ? MASK
+        : value.slice(0, 2000);
+    }
+    if (depth >= COMPOSER_DEPTH_MAX) {
+      return '…';
+    }
+    if (Array.isArray(value)) {
+      return value.slice(0, 50).map((item) => walk(item, depth + 1));
+    }
+    if (isRecord(value)) {
+      return Object.fromEntries(
+        Object.entries(value)
+          .slice(0, 40)
+          .map(([key, item]) => [key, SECRET_KEY.test(key) ? MASK : walk(item, depth + 1)]),
+      );
+    }
+    return value;
+  };
+  return walk(args, 0);
+}
+
 const RECIPIENT_KEY =
   /^(to|cc|bcc|recipients?|email|emails|attendees|invitees|destinatar\w*|phone|number|chat_?id|jid|channel|user)$/i;
 const AMOUNT_KEY = /(^|[_-])(amount|total|price|importo|sum|cost|fee)$/i;

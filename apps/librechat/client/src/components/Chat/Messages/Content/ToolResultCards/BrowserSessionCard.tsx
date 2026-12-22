@@ -25,6 +25,7 @@ import {
 import { boundApprovalLabel } from '@librechat/chat';
 import { useApprovalContext, useResumeSubmit } from '../ApprovalContext';
 import ComposedApprovalCard from '~/components/Chat/ActionCard/ComposedApprovalCard';
+import SecondReadLine from '~/components/Chat/approval/SecondReadLine';
 import { useComposedCard } from '~/components/Chat/ActionCard/useComposedCard';
 import { ChatContext } from '~/Providers/ChatContext';
 import { InlineMark } from '~/components/Loading';
@@ -437,6 +438,7 @@ export function QuestionBand({
       data-browser-band={ask.id}
       className="border-status-warning-border bg-status-warning-subtle mx-3.5 mb-3 rounded-lg border p-3.5"
     >
+      <SecondReadLine actionId={actionId} toolCallId={ask.id} className="mb-2" />
       <p id={leadId} className="text-text-primary text-sm [overflow-wrap:anywhere]">
         {lead}
       </p>

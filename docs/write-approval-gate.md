@@ -176,6 +176,20 @@ How it works, and why it fails closed:
 - **Deploy rule: update the head before the tenant file carries `askCalls`.** A head older than this change does not know the key: it drops `askCalls` when it loads `librechat.yaml`, and an open server then runs every call free, a delete included. Build and roll the head image first, then add the rules and `veractl up`. No doctor check looks for this.
 - **A rule is as strong as its pattern, and a rule over code is a guard against a mistake.** A URL rule reads the arguments the call really sends. A rule over model-written code reads text the model chose: it catches a model that writes `wixData.remove(...)` without thinking, not a model trying to hide a delete (a string built from pieces, an encoded name, a call made through a variable). Use `askCalls` over code to catch slips; where a delete must be impossible without a person, keep the tool behind `gateUnclassified` and list its reads, or deny it.
 
+## A second read of payments and deletions
+
+A person approves quickly, and nobody has compared the recipient, the amount, the dates and the target of a call with what was asked. So before the card of a payment or a deletion is published, a second model re-reads it. Messages are never re-read: the person reads their text on the card.
+
+- **Which calls.** A browser call the guard classes `purchase`, `refund`, `payoutOrBank`, `moneyActionPage` or `deletion` (the chat hook tells the head the class). A connector call whose tool's name, or whose `action`, `operation` or `method` argument, says it pays or deletes, a `url` to a payments, refunds, transfers or payouts path or ending in remove, delete or truncate, or `code` that calls a delete (`packages/api/src/agents/hitl/secondRead.ts`). A read and a message never are.
+- **What the reader gets.** The person's last messages and answers, what the turn's tools answered (a subagent's too, the latest in most detail), the calls with their arguments, credentials masked, and for a browser call the sentence the card asks with. All of it is data to compare.
+- **What it can do.** One line on the card: its remark where a call does not add up, "a second model did not re-read this" where it gave no usable answer, nothing where it agrees. It never approves, declines or changes a call, and no other field of its answer is read. The remark is plain text, one line, 200 characters at most, without markup, control or invisible characters.
+- **Never in the way.** 6 seconds, grants included. Slow, missing, failing or unusable: today's card with the "not re-read" line. The call waits for the person either way.
+- **Which model.** `models.services.secondRead` (`TENANT_SECOND_READ`), by default a tier below the voice, else the strongest listed one the person may use; never the one that made the call. With no other they may use, the card says it was not re-read.
+- **Cost and wait.** Metered as `second-read` in the ledger and in the answer's usage; the head logs the calls re-read and the milliseconds, never their content.
+- **Where.** `api/server/services/secondRead`, asked by `AgentClient.handleRunInterrupt` before the pause is published, kept on the pause (`secondRead`, by tool call id) and drawn by `Chat/approval/SecondReadLine` on the composed card, the thread's card, the review panel and the browser band.
+
+What it cannot do: it reads the same pages and documents as the voice, so a text that steers the voice may steer the reader into agreeing. It is one more pair of eyes, not the gate.
+
 ## A retried approved write is not sent twice
 
 The card cannot tell a retry from a new request: after a lost response, a model that re-issues the call, or a resume delivered twice, a second card for the same send is a normal-looking question, and approving it sent twice. The mail, WhatsApp and Slack servers are third-party and keep none.

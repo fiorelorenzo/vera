@@ -66,7 +66,7 @@ export type ModelCatalogUse =
     }
   | {
       kind: 'service';
-      id: 'skills' | 'research' | 'titles' | 'quickPrompts' | 'cards' | 'summaries' | 'writing';
+      id: 'skills' | 'research' | 'titles' | 'quickPrompts' | 'cards' | 'summaries' | 'writing' | 'secondRead';
     };
 
 /**

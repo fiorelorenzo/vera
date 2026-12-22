@@ -27,6 +27,7 @@ import type { KeyboardEvent } from 'react';
 import type { TranslationKeys } from '~/hooks';
 import { approvalWording, fileApprovalWording } from '~/components/Chat/approval/wording';
 import { ArgumentsPreview } from '~/components/Chat/approval/ArgumentsPreview';
+import SecondReadLine from '~/components/Chat/approval/SecondReadLine';
 import {
   approvalPanelOpenFamily,
   browserBandIdsFamily,
@@ -435,6 +436,7 @@ export default function ToolApproval({
         data-testid="tool-approval"
         data-tool-call-id={toolCallId}
       >
+        <SecondReadLine actionId={actionId} toolCallId={toolCallId} />
         {descriptionNode}
         <p className="text-text-secondary flex items-center gap-1.5 text-xs">
           <ShieldQuestion className="size-4 shrink-0" aria-hidden="true" />
@@ -450,6 +452,7 @@ export default function ToolApproval({
       data-testid="tool-approval"
       data-tool-call-id={toolCallId}
     >
+      <SecondReadLine actionId={actionId} toolCallId={toolCallId} />
       {descriptionNode}
       {inlineRequest != null && inlinePreview != null && (
         <ArgumentsPreview
