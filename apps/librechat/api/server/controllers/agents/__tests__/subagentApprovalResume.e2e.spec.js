@@ -235,6 +235,7 @@ const agentDefaults = {
 const childAgent = () => ({
   ...agentDefaults,
   maxContextTokens: contextTokens,
+  ...overrides,
   id: CHILD_AGENT_ID,
   name: 'Worker',
   instructions: 'You are the worker.',
@@ -243,6 +244,7 @@ const childAgent = () => ({
 
 const parentAgent = () => ({
   ...agentDefaults,
+  ...overrides,
   id: PARENT_AGENT_ID,
   name: 'Parent',
   instructions: 'You are the parent.',
@@ -260,8 +262,11 @@ const parentAgent = () => ({
   ],
 });
 
+/** Provider settings a test lays over both agents. */
+const overrides = {};
+
 /** Build the parent run through the REAL createRun, the way AgentClient does on chat and on resume. */
-async function buildRun(conversationId, runId, resumed = {}) {
+async function buildRun(conversationId, runId, resumed = {}, scripted = true) {
   const run = await createRun({
     ...resumed,
     agents: [parentAgent()],
@@ -282,8 +287,10 @@ async function buildRun(conversationId, runId, resumed = {}) {
       },
     },
   });
-  run.Graph.overrideModel = new ScriptedModel('parent');
-  run.Graph.setSubagentModelOverride(new ScriptedModel('child'));
+  if (scripted) {
+    run.Graph.overrideModel = new ScriptedModel('parent');
+    run.Graph.setSubagentModelOverride(new ScriptedModel('child'));
+  }
   return run;
 }
 
@@ -1023,3 +1030,148 @@ describe('subagent tool approval resume (full wiring)', () => {
     expect(childModelInputs.map(toolResultCount)).toEqual([0, 1]);
   });
 });
+
+/** At the request the provider gets: the six picture results read the same before and after. */
+test('pictures reach Anthropic byte for byte the same across an approval and its resume', async () => {
+  const http = require('http');
+  const sharp = require('sharp');
+  const bodies = [];
+  const sse = (res, blocks) => {
+    const send = (type, data) =>
+      res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    send('message_start', {
+      message: {
+        id: `msg_${bodies.length}`,
+        type: 'message',
+        role: 'assistant',
+        model: 'claude-sonnet-4-5',
+        content: [],
+        stop_reason: null,
+        usage: { input_tokens: 10, output_tokens: 1 },
+      },
+    });
+    blocks.forEach((block, index) => {
+      if (block.type === 'text') {
+        send('content_block_start', { index, content_block: { type: 'text', text: '' } });
+        send('content_block_delta', { index, delta: { type: 'text_delta', text: block.text } });
+      } else {
+        send('content_block_start', {
+          index,
+          content_block: { type: 'tool_use', id: block.id, name: block.name, input: {} },
+        });
+        send('content_block_delta', {
+          index,
+          delta: { type: 'input_json_delta', partial_json: JSON.stringify(block.input) },
+        });
+      }
+      send('content_block_stop', { index });
+    });
+    send('message_delta', {
+      delta: { stop_reason: blocks.some((b) => b.type === 'tool_use') ? 'tool_use' : 'end_turn' },
+      usage: { output_tokens: 5 },
+    });
+    send('message_stop', {});
+    res.end();
+  };
+  const server = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => (raw += c));
+    req.on('end', () => {
+      const body = JSON.parse(raw);
+      const child = JSON.stringify(body.system).includes('You are the worker');
+      const results = body.messages
+        .flatMap((m) => (Array.isArray(m.content) ? m.content : []))
+        .filter((b) => b.type === 'tool_result').length;
+      if (child) bodies.push(body);
+      if (!child) {
+        return sse(
+          res,
+          results === 0
+            ? [
+                {
+                  type: 'tool_use',
+                  id: 'toolu_parent',
+                  name: 'subagent',
+                  input: { description: TASK, subagent_type: CHILD_AGENT_ID },
+                },
+              ]
+            : [{ type: 'text', text: 'Done.' }],
+        );
+      }
+      if (results === 0) {
+        return sse(
+          res,
+          Array.from({ length: 6 }, (_, i) => ({
+            type: 'tool_use',
+            id: `toolu_read_${i}`,
+            name: READ_TOOL,
+            input: { key: `p${i}` },
+          })),
+        );
+      }
+      if (results === 6) {
+        return sse(res, [
+          { type: 'tool_use', id: 'toolu_write', name: GATED_TOOL, input: { key: 'w' } },
+        ]);
+      }
+      return sse(res, [{ type: 'text', text: 'Done.' }]);
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${server.address().port}`;
+  const raw = Buffer.alloc(1024 * 768 * 3);
+  for (let i = 0; i < raw.length; i++) raw[i] = (i * 7919) % 251;
+  readPicture = `data:image/jpeg;base64,${(
+    await sharp(raw, { raw: { width: 1024, height: 768, channels: 3 } })
+      .jpeg({ quality: 50 })
+      .toBuffer()
+  ).toString('base64')}`;
+  const anthropic = {
+    provider: 'anthropic',
+    endpoint: 'anthropic',
+    model: 'claude-sonnet-4-5',
+    model_parameters: {
+      model: 'claude-sonnet-4-5',
+      apiKey: 'test-key',
+      anthropicApiUrl: url,
+      promptCache: true,
+    },
+    maxContextTokens: 200_000,
+  };
+  Object.assign(overrides, anthropic);
+  const conversationId = 'convo-bodies';
+  const responseMessageId = 'response-bodies';
+  const job = await GenerationJobManager.createJob(conversationId, USER_ID, conversationId);
+  await GenerationJobManager.updateMetadata(conversationId, {
+    userId: USER_ID,
+    responseMessageId,
+    agent_id: 'agent-e2e',
+    endpoint: 'agents',
+  });
+  const configFor = () => runConfig(conversationId, undefined, responseMessageId, job.createdAt);
+  const run = await buildRun(conversationId, responseMessageId, {}, false);
+  await run.processStream({ messages: [new HumanMessage('delegate')] }, configFor());
+  const interrupt = run.getInterrupt();
+  await pauseJobOn(conversationId, responseMessageId, interrupt);
+  const resumed = await buildRun(conversationId, responseMessageId, {}, false);
+  await resumed.resume(
+    { [interrupt.payload.action_requests[0].tool_call_id]: { type: 'approve' } },
+    configFor(),
+  );
+  await new Promise((r) => server.close(r));
+
+  /** The cache marker moves to the tail of each request; what it marks is what must not change. */
+  const pictureResults = (body) =>
+    body.messages
+      .flatMap((m) => (Array.isArray(m.content) ? m.content : []))
+      .filter((b) => b.type === 'tool_result' && b.tool_use_id.startsWith('toolu_read_'))
+      .map(({ cache_control: _marker, ...result }) => result);
+  const [, beforePause, afterResume] = bodies;
+  expect(bodies).toHaveLength(3);
+  expect(pictureResults(beforePause)).toHaveLength(6);
+  for (const result of pictureResults(beforePause)) {
+    expect(result.content.map((b) => b.type)).toEqual(['text', 'image']);
+  }
+  expect(pictureResults(afterResume)).toEqual(pictureResults(beforePause));
+}, 120_000);

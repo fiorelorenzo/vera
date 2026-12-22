@@ -25,6 +25,25 @@ const HOP_BY_HOP = new Set([
   'upgrade',
 ]);
 
+/** What a connection closed under a request looks like: from `http.request`, and as the cause of a failed `fetch`. */
+const CUT_CODES = new Set(['ECONNRESET', 'EPIPE', 'UND_ERR_SOCKET']);
+const cutBeforeAnswer = (error) => CUT_CODES.has(error?.code) || CUT_CODES.has(error?.cause?.code);
+
+/**
+ * `fetch` for a call that may be made twice (a read, or a short lease): a connection cut before any answer, such as a kept-alive one the
+ * other side had already closed, is asked once more. A write that may have been done must not go through here.
+ */
+async function fetchAgain(url, init) {
+  try {
+    return await fetch(url, init);
+  } catch (error) {
+    if (!cutBeforeAnswer(error)) {
+      throw error;
+    }
+    return fetch(url, init);
+  }
+}
+
 /** The answer's headers without the hop-by-hop ones. */
 function responseHeaders(upstream) {
   const headers = {};
@@ -38,7 +57,8 @@ function responseHeaders(upstream) {
 
 /**
  * Sends `req` to `origin` (a URL) as `method` `path` with `headers`, and pipes the answer to `res`. An upstream that does not answer is a
- * 502 `{ code: unavailableCode }`; once the answer has begun, a failure ends the connection.
+ * 502 `{ code: unavailableCode }`; once the answer has begun, a failure ends the connection. A read (`GET`, `HEAD`) whose connection is cut
+ * before any answer is sent once more.
  *
  * `maxBytes` caps the request's body: one that announces more is a 413 before anything is sent, and one that grows past it is cut off
  * (413, upstream aborted). `watch` is `{ everyMs, alive }` for a relay whose caller can lose its right while a stream is open: `alive`
@@ -63,24 +83,40 @@ function pipeToUpstream({
   const transport = origin.protocol === 'https:' ? https : http;
   let answered = false;
   let cut = false;
-  const upstream = transport.request(
-    {
-      protocol: origin.protocol,
-      hostname: origin.hostname,
-      port: origin.port || undefined,
-      method: req.method,
-      path,
-      headers,
-      timeout: UPSTREAM_TIMEOUT_MS,
-    },
-    (answer) => {
-      answered = true;
-      res.writeHead(answer.statusCode ?? 502, responseHeaders(answer.headers));
-      res.flushHeaders();
-      answer.pipe(res);
-      answer.on('error', () => res.destroy());
-    },
-  );
+  const read = req.method === 'GET' || req.method === 'HEAD';
+  let again = read;
+  const send = () => {
+    const request = transport.request(
+      {
+        protocol: origin.protocol,
+        hostname: origin.hostname,
+        port: origin.port || undefined,
+        method: req.method,
+        path,
+        headers,
+        timeout: UPSTREAM_TIMEOUT_MS,
+      },
+      (answer) => {
+        answered = true;
+        res.writeHead(answer.statusCode ?? 502, responseHeaders(answer.headers));
+        res.flushHeaders();
+        answer.pipe(res);
+        answer.on('error', () => res.destroy());
+      },
+    );
+    request.on('timeout', () => request.destroy(new Error('timed out')));
+    request.on('error', (error) => {
+      if (again && !answered && !res.destroyed && cutBeforeAnswer(error)) {
+        again = false;
+        upstream = send();
+        upstream.end();
+        return;
+      }
+      fail(error);
+    });
+    return request;
+  };
+  let upstream = send();
   const fail = (error) => {
     if (cut) {
       return;
@@ -92,8 +128,6 @@ function pipeToUpstream({
       res.destroy();
     }
   };
-  upstream.on('timeout', () => upstream.destroy(new Error('timed out')));
-  upstream.on('error', fail);
   let timer;
   /** The caller hung up (an event stream it no longer reads): the relay goes too. */
   res.on('close', () => {
@@ -138,4 +172,4 @@ function pipeToUpstream({
   return undefined;
 }
 
-module.exports = { pipeToUpstream };
+module.exports = { pipeToUpstream, fetchAgain };

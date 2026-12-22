@@ -23,6 +23,7 @@ function fullTenant(over = {}) {
   // The budget guard runs where there is a window to read: a per-user allowance is one.
   tenant.spend = { perUser: { start: 5_000_000, refill: 5_000_000, interval: { value: 1, unit: "days" } } };
   if (tenant.features.browser) {
+    tenant.features.code = true;
     tenant.features.skills = true;
     tenant.skills = {};
     tenant.credentials.SKILLS_API_KEY = "skills.token";

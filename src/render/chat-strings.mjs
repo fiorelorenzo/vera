@@ -53,6 +53,7 @@ const STRINGS = {
     // persona's name plus this, the body is the artifact's title and its project.
     artifact: {
       from: (persona) => `${persona} · new artifact to look at`,
+      answered: "Questions answered",
       body: (title, project) => (project ? `${title} (${project})` : title),
     },
     handoffClosed: (profile, resolution, assistantWaits = false) =>
@@ -182,6 +183,28 @@ const STRINGS = {
     },
     // The alerts `watch-mcp/watch.mjs` owes. `failure` is keyed by `FetchFailure.kind`, a
     // fixed vocabulary: the watched server's own words never reach a sentence.
+    // What Vera Code asks and says while it delivers a finished card (`services/code/delivery.mjs`): the questions on the phone and the comments on the card.
+    code: {
+      yes: "Yes",
+      no: "No",
+      question: {
+        merge: (card, url) => `Merge ${url} for ${card}?`,
+        preview: (card, url) => `Open the preview of ${url} for ${card}?`,
+        production: (card, url) => `Release ${url} to production for ${card}?`,
+        workflows: (card, url) => `${url} changes workflows or actions, which could make its own checks pass, so it is not merged on its own. Merge it for ${card}?`,
+        deploysBase: (card, url, workflow, base) => `Release ${url} to production for ${card}? ${workflow} deploys the head of ${base}, with everything else that is in it.`,
+      },
+      moved: "the pull request is no longer what passed the handoff: it has other commits or another base branch",
+      cancelled: (url) => `The card was cancelled, so ${url} is not merged.`,
+      projectGone: "Its project is no longer configured, so the delivery stops here.",
+      merged: (url) => `Merged ${url}.`,
+      leftToMerge: (url) => `${url} passed its checks. Merging is left to you.`,
+      branchMoved: (branch) => `Moved the branch ${branch} to the merged commit.`,
+      tagged: (tag) => `Tagged the merged commit ${tag}.`,
+      dispatched: (workflow) => `Started the workflow ${workflow}.`,
+      declined: { merge: "Not merged, as you chose.", preview: "No preview, as you chose.", production: "Not released to production, as you chose." },
+      failed: { merge: (why) => `The merge failed: ${why}`, preview: (why) => `The preview failed: ${why}`, production: (why) => `The production step failed: ${why}` },
+    },
     watch: {
       from: "Watch",
       changed: (url) => `The page at ${url} changed since the last check.`,
@@ -227,6 +250,7 @@ const STRINGS = {
     },
     artifact: {
       from: (persona) => `${persona} · nuovo artefatto da guardare`,
+      answered: "Domande risposte",
       body: (title, project) => (project ? `${title} (${project})` : title),
     },
     handoffClosed: (profile, resolution, assistantWaits = false) =>
@@ -331,6 +355,27 @@ const STRINGS = {
         "No next occurrence computable": "non è stato possibile calcolare la prossima esecuzione",
         "File resolution failed": "un file che usa non è stato trovato",
       },
+    },
+    code: {
+      yes: "Sì",
+      no: "No",
+      question: {
+        merge: (card, url) => `Unisco ${url} per ${card}?`,
+        preview: (card, url) => `Apro l'anteprima di ${url} per ${card}?`,
+        production: (card, url) => `Rilascio ${url} in produzione per ${card}?`,
+        workflows: (card, url) => `${url} modifica workflow o action, che potrebbero far passare da soli i propri controlli, quindi non viene unita in automatico. La unisco per ${card}?`,
+        deploysBase: (card, url, workflow, base) => `Rilascio ${url} in produzione per ${card}? ${workflow} distribuisce la testa di ${base}, con tutto il resto che contiene.`,
+      },
+      moved: "la pull request non è più quella che ha superato i controlli: ha altri commit o un altro ramo di base",
+      cancelled: (url) => `La scheda è stata annullata, quindi ${url} non viene unita.`,
+      projectGone: "Il suo progetto non è più configurato, quindi la consegna si ferma qui.",
+      merged: (url) => `Ho unito ${url}.`,
+      leftToMerge: (url) => `${url} ha superato i controlli. L'unione resta a te.`,
+      branchMoved: (branch) => `Ho portato il ramo ${branch} sul commit unito.`,
+      tagged: (tag) => `Ho messo il tag ${tag} sul commit unito.`,
+      dispatched: (workflow) => `Ho avviato il workflow ${workflow}.`,
+      declined: { merge: "Non unita, come hai scelto.", preview: "Nessuna anteprima, come hai scelto.", production: "Non rilasciata in produzione, come hai scelto." },
+      failed: { merge: (why) => `L'unione non è riuscita: ${why}`, preview: (why) => `L'anteprima non è riuscita: ${why}`, production: (why) => `Il rilascio in produzione non è riuscito: ${why}` },
     },
     watch: {
       from: "Monitoraggio",
