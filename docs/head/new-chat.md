@@ -21,7 +21,7 @@ card alone is a single narrow column, an odd last card spans both), each with up
 `Waiting`) and the conversation, run or schedule it comes from (`origin`); a tenant's fixed prompt has no meta line. **A tap never sends**: `useSubmitMessage` is not
 imported. A follow-up with a `conversationId` writes its words into that conversation's draft (`setDraft`, after any draft already there) and navigates to `/c/<id>`,
 whose composer restores the draft; any other card sets the form's `text` and focuses `#prompt-textarea`. The set is read with `useQuickPromptsQuery`
-(`data-provider/QuickPrompts`), one request that never waits the screen: no answer yet draws nothing, a failed read draws nothing.
+(`data-provider/QuickPrompts`), one request that never waits the screen: no answer yet draws nothing, a failed read draws nothing. The device's copy of the first screen (`components/Boot/bootCopy.ts`) keeps a set only when every prompt in it is the tenant's fixed one: a prompt written from the person's chats is made of their words and names a conversation, so it is never stored.
 
 **What is stored.** One document per person in the native collection `quickprompts` (`api/server/services/quickPrompts/store.js`): `user`, `prompts[]`
 (`text`, `source`, `kind`, `ref`, `origin`), `computedAt`, `attemptedAt`, `coveredUntil`, `inputsHash`, `model`, `cleared`. No mongoose model of `data-schemas` is

@@ -50,7 +50,7 @@ import {
 import { resetChatFilterSessionAtom } from '~/components/Conversations/chatFilters';
 import { TAuthConfig, TUserContext, TAuthContext, TResError } from '~/common';
 import { resetFacetsAtom } from '~/components/Conversations/facets';
-import { clearBootCopy, restoreBootCopy } from '~/components/Boot/bootCopy';
+import { clearBootCopy, ownerOf, restoreBootCopy } from '~/components/Boot/bootCopy';
 import useTimeout from './useTimeout';
 import store from '~/store';
 
@@ -145,8 +145,9 @@ const AuthContextProvider = ({
       debounce((userContext: TUserContext) => {
         const { token, isAuthenticated, user, redirect } = userContext;
         /* TENANT-ONLY: in before the app mounts, so its first frame is the last load's screen. */
-        if (isAuthenticated && user?.id != null) {
-          restoreBootCopy(queryClient, user.id);
+        const owner = ownerOf(user);
+        if (isAuthenticated && owner != null) {
+          restoreBootCopy(queryClient, owner);
         }
         setUser(user);
         setToken(token);
@@ -293,7 +294,7 @@ const AuthContextProvider = ({
         getPostLoginRedirect(new URLSearchParams(window.location.search)) ?? '/c/new';
       /** The enrollment credential has done its job; do not leave it live in the tab. */
       clearTwoFactorSetupToken();
-      restoreBootCopy(queryClient, authenticatedUser.id);
+      restoreBootCopy(queryClient, ownerOf(authenticatedUser) ?? authenticatedUser.id);
       setUser(authenticatedUser);
       setToken(authenticatedToken);
       setTokenHeader(authenticatedToken);

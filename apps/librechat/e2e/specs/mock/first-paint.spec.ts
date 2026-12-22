@@ -230,6 +230,8 @@ async function productHead(page: Page, agentId: string) {
   }
 }
 
+const dropBootCopy = (page: Page) => page.evaluate(() => localStorage.removeItem('boot-copy'));
+
 /** Loads the page and reads its paint until nothing has changed for two seconds. */
 async function loadAndRead(page: Page, load: () => Promise<unknown>): Promise<PaintRecord> {
   await load();
@@ -294,6 +296,8 @@ for (const viewport of VIEWPORTS) {
 
         await page.addInitScript(watchPaint, STOCK);
         for (const path of [NEW_CHAT_PATH, conversation]) {
+          /* The first of the two is a cold one; the reload draws from what it kept. */
+          await dropBootCopy(page);
           expectStill(await loadAndRead(page, () => page.goto(path)), `${path}, first load`);
           expectStill(await loadAndRead(page, () => page.reload()), `${path}, second load`);
         }
@@ -309,10 +313,14 @@ test('a reload draws the new chat from this device before the head answers', asy
   const agentId = await createVoice(page);
   try {
     await productHead(page, agentId);
+    await dropBootCopy(page);
     await page.goto(NEW_CHAT_PATH);
     await expect(page.getByTestId('boot-screen')).toHaveCount(0, { timeout: 30000 });
     await page.waitForFunction(
-      (id) => localStorage.getItem('boot-copy')?.includes(id) === true,
+      (id) => {
+        const copy = localStorage.getItem('boot-copy') ?? '';
+        return copy.includes('homebase-voice') && copy.includes(id);
+      },
       agentId,
     );
 

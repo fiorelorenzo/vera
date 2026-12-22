@@ -1,8 +1,8 @@
 /**
  * TENANT-ONLY. What the first screen is drawn from, kept on this device so a reload draws the app at
- * once and reads it again behind it: the config, the roles, the endpoints, the voices and the quick
- * prompts of the signed-in person. Never a chat's title or messages. One person and one build at a
- * time; signing out removes it.
+ * once and reads it again behind it: the config, the roles, the endpoints, the voices and the fixed
+ * quick prompts. Never a chat's title or messages, nor a prompt written from them. One person and one
+ * build at a time; signing out removes it, in every tab.
  */
 import { PermissionBits, QueryKeys } from 'librechat-data-provider';
 import type { QueryClient, QueryKey } from '@tanstack/react-query';
@@ -16,6 +16,15 @@ type BootCopy = { user: string; build: string; entries: Array<[QueryKey, unknown
 /** Who the copy may be written for: nobody once the session has ended, whatever still answers. */
 let owner: string | null = null;
 let restored = false;
+
+/**
+ * Whose copy it is. The token refresh answers with the stored record, which has `_id` alone; the user
+ * query that follows adds `id`. The copy has to be read back before that second answer.
+ */
+export const ownerOf = (user: object | null | undefined): string | undefined => {
+  const { id, _id } = (user ?? {}) as { id?: string; _id?: string };
+  return id ?? _id;
+};
 
 /** The entry script's hashed name: a release reads nothing an earlier one kept. */
 const build = (): string =>
@@ -39,13 +48,16 @@ export function isKept(key: QueryKey): boolean {
   }
 }
 
-/** A quick prompt names the conversation it comes from, which is a chat's title: that part stays off the device. */
-function withoutTitles(key: QueryKey, data: unknown): unknown {
+/**
+ * A prompt written for the person (`source`) is made of what their chats say, and names one: such a
+ * set stays off the device, whole, since half a set would be drawn and then replaced. Only the
+ * tenant's fixed prompts are kept.
+ */
+function isPersonal(key: QueryKey, data: unknown): boolean {
   if (key[0] !== QUICK_PROMPTS_KEY[0]) {
-    return data;
+    return false;
   }
-  const answer = data as QuickPromptsAnswer;
-  return { ...answer, prompts: answer.prompts.map(({ origin: _origin, ...prompt }) => prompt) };
+  return (data as QuickPromptsAnswer).prompts.some((prompt) => prompt.source != null);
 }
 
 /**
@@ -95,11 +107,13 @@ function write(queryClient: QueryClient, user: string): void {
   const entries = queryClient
     .getQueryCache()
     .getAll()
-    .filter((query) => isKept(query.queryKey) && query.state.data !== undefined)
-    .map((query): [QueryKey, unknown] => [
-      query.queryKey,
-      withoutTitles(query.queryKey, query.state.data),
-    ]);
+    .filter(
+      (query) =>
+        isKept(query.queryKey) &&
+        query.state.data !== undefined &&
+        !isPersonal(query.queryKey, query.state.data),
+    )
+    .map((query): [QueryKey, unknown] => [query.queryKey, query.state.data]);
   try {
     localStorage.setItem(BOOT_COPY_KEY, JSON.stringify({ user, build: build(), entries }));
   } catch {
@@ -111,7 +125,14 @@ function write(queryClient: QueryClient, user: string): void {
 export function keepBootCopy(queryClient: QueryClient, user: string): () => void {
   owner = user;
   write(queryClient, user);
-  return queryClient.getQueryCache().subscribe((event) => {
+  /* Another tab signing out removes the copy: this one, still signed in until it asks, must not put it back. */
+  const forget = (event: StorageEvent) => {
+    if ((event.key === BOOT_COPY_KEY || event.key === null) && event.newValue === null) {
+      owner = null;
+    }
+  };
+  window.addEventListener('storage', forget);
+  const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
     if (
       event.type === 'updated' &&
       event.action.type === 'success' &&
@@ -120,4 +141,8 @@ export function keepBootCopy(queryClient: QueryClient, user: string): () => void
       write(queryClient, user);
     }
   });
+  return () => {
+    window.removeEventListener('storage', forget);
+    unsubscribe();
+  };
 }
