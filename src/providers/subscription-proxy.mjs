@@ -198,7 +198,46 @@ export function stateOfCredential(entry) {
   return "ok";
 }
 
-/** `[{ name, authIndex, service, email, label, state, note, accountId, planType, addedAt, modifiedAt }]` of a `GET /credentials` answer, claude and codex only. */
+/** What the proxy, or the provider through it, says of a sign-in that only a new sign-in mends. A passing failure (`token expired`, a network error) says nothing of this. */
+const REFUSED = /invalid[ _]?grant|refresh token (is )?(expired|invalid|revoked|reused)|^unauthorized/i;
+
+/** How long after a sign-in's last renewal the proxy is to have renewed it: a Claude access token lasts eight hours and the proxy renews it four hours ahead. */
+const RENEWAL_DUE_MS = { claude: 4 * 3600_000 + 60_000 };
+
+/** A renewal that failed for a passing reason is not asked for again before this. */
+const ASK_AGAIN_MS = 10 * 60_000;
+
+/**
+ * Whether the renewal of an account is refused for good, while it may still answer for hours. The proxy's list says nothing of a refused renewal until the last access token has run
+ * out, so an account whose renewal is overdue is asked to renew now and the refusal is read from the answer. An answer is remembered until the account is renewed or signed in again.
+ *
+ * @param {{ now?: () => number }} [options]
+ * @returns {(client: { refresh: (name: string) => Promise<unknown> }, account: object) => Promise<boolean>}
+ */
+export function createRenewalCheck({ now = Date.now } = {}) {
+  const asked = new Map();
+  return async (client, account) => {
+    if (account.state === "disabled") return false;
+    if (account.refused) return true;
+    const due = RENEWAL_DUE_MS[account.service];
+    const renewedAt = Date.parse(account.lastRefresh ?? "");
+    if (!due || !(now() - renewedAt >= due)) return false;
+    const key = `${account.name} ${account.lastRefresh}`;
+    const seen = asked.get(key);
+    if (seen && (seen.refused || now() - seen.at < ASK_AGAIN_MS)) return seen.refused;
+    let refused = false;
+    try {
+      await client.refresh(account.name);
+    } catch (error) {
+      // `refused` is the proxy refusing our key, not the provider refusing the account.
+      refused = error.code !== "refused" && REFUSED.test(error.message);
+    }
+    asked.set(key, { at: now(), refused });
+    return refused;
+  };
+}
+
+/** `[{ name, authIndex, service, email, label, state, note, accountId, planType, addedAt, modifiedAt, lastRefresh, refused }]` of a `GET /credentials` answer, claude and codex only. */
 export function accountsOfCredentials(answer) {
   const files = Array.isArray(answer?.files) ? answer.files : [];
   return files
@@ -215,6 +254,8 @@ export function accountsOfCredentials(answer) {
       planType: entry.id_token?.plan_type ?? entry.account_type ?? null,
       addedAt: entry.created_at ?? entry.modtime ?? entry.updated_at ?? null,
       modifiedAt: entry.modtime ?? entry.updated_at ?? entry.created_at ?? null,
+      lastRefresh: entry.last_refresh ?? null,
+      refused: entry.status === "error" && REFUSED.test(`${entry.status_message ?? ""}`),
     }));
 }
 
@@ -317,6 +358,10 @@ export function createProxyClient({ port = DEFAULT_SUBSCRIPTION_PROXY_PORT, mana
     /** The accounts the proxy holds (claude and codex), no token among them. */
     async accounts() {
       return accountsOfCredentials(await call("GET", "/credentials"));
+    },
+    /** Renews the sign-in of one account now; throws with the provider's words when it cannot. */
+    async refresh(name) {
+      await call("POST", "/credentials/refresh", { body: { name } });
     },
     /** Starts a sign-in: `{ state, url, expiresIn }` (the proxy's sessions last five minutes). */
     async startSignIn(service) {

@@ -25,7 +25,7 @@ export async function startFakeProxy({ managementKey = "m".repeat(40), now = () 
   let failNext = null;
   const stamp = () => new Date(now() + (counter += 1)).toISOString();
 
-  const listed = (entry) => ({ id: entry.name, name: entry.name, auth_index: entry.auth_index, provider: entry.provider, email: entry.email, label: entry.label ?? entry.email, status: entry.status ?? "active", status_message: entry.status_message ?? "", disabled: entry.disabled ?? false, note: entry.note ?? "", created_at: entry.created_at, modtime: entry.modtime, ...(entry.provider === "codex" ? { id_token: { chatgpt_account_id: entry.chatgpt_account_id ?? `acct-${entry.auth_index}`, plan_type: "plus" } } : {}) });
+  const listed = (entry) => ({ id: entry.name, name: entry.name, auth_index: entry.auth_index, provider: entry.provider, email: entry.email, label: entry.label ?? entry.email, status: entry.status ?? "active", status_message: entry.status_message ?? "", disabled: entry.disabled ?? false, note: entry.note ?? "", ...(entry.last_refresh ? { last_refresh: entry.last_refresh } : {}), created_at: entry.created_at, modtime: entry.modtime, ...(entry.provider === "codex" ? { id_token: { chatgpt_account_id: entry.chatgpt_account_id ?? `acct-${entry.auth_index}`, plan_type: "plus" } } : {}) });
 
   /** Adds an account as if it had been signed in outside (an administrator's, or one that was there before): `{ provider, email, note?, prefix? }`. Returns its name. */
   function add({ provider, email, note = "", prefix = "", name, status }) {
@@ -51,6 +51,13 @@ export async function startFakeProxy({ managementKey = "m".repeat(40), now = () 
     if (req.headers.authorization !== `Bearer ${managementKey}`) return send(401, { error: "invalid management key" });
     const route = url.pathname.replace(/^\/v8\/management/, "");
 
+    // `entry.refresh_error` is what the provider answers a renewal with; none renews the sign-in.
+    if (req.method === "POST" && route === "/credentials/refresh") {
+      const entry = credentials.get(body?.name);
+      if (!entry) return send(404, { error: "auth file not found" });
+      if (entry.refresh_error) return send(500, { error: entry.refresh_error });
+      return send(200, { ok: true });
+    }
     if (req.method === "GET" && route === "/credentials") return send(200, { files: [...credentials.values()].map(listed) });
     if (req.method === "PATCH" && route === "/credentials/fields") {
       const entry = credentials.get(body?.name);

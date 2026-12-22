@@ -167,3 +167,32 @@ test("windows: a proxy that is off, has no key or does not answer leaves the oth
     });
   });
 });
+
+test("a sign-in whose renewal is refused is told once to its owner, its holders and the administrators; a passing failure says nothing", async () => {
+  await withFakeEnv(async ({ log }) => {
+    await withWindowsEnv(async ({ proxy }) => {
+      const at = Date.parse("2026-10-22T14:10:00Z");
+      const shared = JSON.stringify({ v: 2, o: "u2", e: "member@example.com", g: [{ who: "third@example.com", models: ["*"] }] });
+      const gone = proxy.add({ provider: "claude", email: "gone@example.com", note: shared, prefix: PREFIX("u2") });
+      const slow = proxy.add({ provider: "claude", email: "slow@example.com", note: noted("u1", "owner@example.com"), prefix: PREFIX("u1") });
+      const fresh = proxy.add({ provider: "claude", email: "fresh@example.com", note: noted("u1", "owner@example.com"), prefix: PREFIX("u1") });
+      for (const name of [gone, slow]) proxy.credentials.get(name).last_refresh = "2026-10-22T10:00:00Z";
+      proxy.credentials.get(fresh).last_refresh = "2026-10-22T13:00:00Z";
+      proxy.credentials.get(gone).refresh_error = 'token refresh failed with status 400: {"error": "invalid_grant", "error_description": "Refresh token expired"}';
+      proxy.credentials.get(slow).refresh_error = "token refresh failed with status 529: overloaded";
+      const pushed = [];
+      const deps = {
+        tenant: { ...TENANT, inbox: { senders: [...TENANT.inbox.senders, { userId: "u3", email: "third@example.com" }] } },
+        push: async (payload, opts) => pushed.push({ payload, opts }),
+        now: () => at,
+      };
+      await run(deps);
+      await run(deps);
+      assert.deepEqual(pushed.map((p) => p.opts.userId).sort(), ["u1", "u2", "u3"]);
+      assert.match(pushed[0].payload.text, /^Claude plan \(gone@example\.com\) can no longer be renewed/);
+      assert.equal(pushed[0].payload.path, "/settings?area=usage");
+      assert.equal(proxy.requests.some((r) => r.path.endsWith("/credentials/refresh") && r.body.name === fresh), false);
+      assert.match(log(), /sign-in needed claude account=gone@example\.com/);
+    });
+  });
+});

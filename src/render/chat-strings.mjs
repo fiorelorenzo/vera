@@ -31,6 +31,11 @@ const STRINGS = {
       title: (persona) => `${persona} · usage limit`,
       body: ({ provider, window, percent, reset, who }) => `${who ? `${who}: ` : ""}${provider} is at ${percent}% of its ${window}${reset ? `, which resets at ${reset}` : ""}. Nothing is stopped.`,
     },
+    // A plan account the provider no longer renews (`budget-guard.mjs`).
+    accountSignIn: {
+      title: (persona) => `${persona} · sign in again`,
+      body: ({ service, account }) => `${service} (${account}) can no longer be renewed and will stop answering within a few hours. Sign in again in Settings, Models and accounts.`,
+    },
     // What the installation's own check pushes (`cli/lib/self-monitor.mjs`). `reason` is the check's own sentence, as `doctor` words it, and is never reworded.
     health: {
       title: (persona) => `${persona} · installation check`,
@@ -264,6 +269,10 @@ const STRINGS = {
       window: { "5h": "finestra di 5 ore", "7d": "finestra settimanale", "30d": "finestra di 30 giorni", extra: "uso extra", budget: "credito" },
       title: (persona) => `${persona} · limite di consumo`,
       body: ({ provider, window, percent, reset, who }) => `${who ? `${who}: ` : ""}${provider} è al ${percent}% della sua ${window}${reset ? `, che si azzera il ${reset}` : ""}. Non si ferma nulla.`,
+    },
+    accountSignIn: {
+      title: (persona) => `${persona} · accedi di nuovo`,
+      body: ({ service, account }) => `${service} (${account}) non si può più rinnovare e tra qualche ora smetterà di rispondere. Accedi di nuovo in Impostazioni, Modelli e account.`,
     },
     health: {
       title: (persona) => `${persona} · controllo dell'installazione`,

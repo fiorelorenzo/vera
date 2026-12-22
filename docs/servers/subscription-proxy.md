@@ -164,3 +164,9 @@ The head asks the Settings service for every turn, so the order is: the Settings
 With the feature on, `veractl doctor` prints one `subscription-proxy` row: the compose service is running (and healthy where an image says so), the management
 API answers on loopback to the management key and `accounts()` reads (zero accounts is a pass), and the proxy port does not answer on
 the box's first non-loopback address. Offline, it is skipped. The proxy has no healthcheck of its own (the image has no shell and no HTTP client), so this row is the probe.
+
+## When a sign-in can no longer be renewed
+
+The proxy renews a Claude sign-in four hours before its access token runs out, and its list of accounts says nothing of a refused renewal until the token has run out. So an account whose renewal is overdue is asked to renew (`POST /v8/management/credentials/refresh`), and a refusal that only a new sign-in mends (`invalid_grant`, a refresh token expired or revoked) makes it need one. A passing failure says nothing.
+
+The budget guard (`features.budgetGuard`, every ten minutes) tells whoever signed the account in, the people it is given to and the administrators, once per sign-in. Settings, Models and accounts shows the account as expired, with its button to sign in again, while turns go on using it until the token runs out. A ChatGPT sign-in is told of only when the proxy itself reports it broken.

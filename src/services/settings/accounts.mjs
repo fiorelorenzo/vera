@@ -36,7 +36,7 @@ import { ALL, modelsOf, canUseVoice, normalizeEmail, ownerEmail, roleOf } from "
 import { ALL_MODELS, MAX_ACCOUNT_NAME, normalizeGrants, normalizeModels, normalizeWho, roleNameOf, whoKind } from "../../providers/model-grants.mjs";
 import { allowsModel, modelChoicesFor, modelsGranted } from "../../providers/model-access.mjs";
 import { ACCOUNT_SERVICE_IDS, RETIRED_HOLDERS, SERVICE_HOLDER_PREFIX, serviceHolder, serviceOfHolder, subscriptionProviders } from "../../providers/model-providers.mjs";
-import { PROXY_SERVICES, accountPrefix, createProxyClient, ownerOfNote, poolNote, poolOfNote, readManagementKey } from "../../providers/subscription-proxy.mjs";
+import { PROXY_SERVICES, accountPrefix, createProxyClient, ownerOfNote, poolNote, poolOfNote, readManagementKey, createRenewalCheck } from "../../providers/subscription-proxy.mjs";
 import { ChangeError } from "./changes.mjs";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
@@ -172,6 +172,8 @@ export function createAccounts({ audit, tenantNow, can, credentialRoot, identity
     const proxy = await proxyOf(tenant);
     return proxy.state === "up" && proxy.accounts.some((account) => account.service === service && holds(tenant, account, caller));
   }
+  /** An account whose renewal is refused reads as expired in the list, hours before it stops answering; nothing that picks an account for a turn reads this. */
+  const renewalRefused = createRenewalCheck();
   /** The prefix a turn on this account carries: its own. */
   const prefixOf = (key, account) => accountPrefix(key, account.name);
 
@@ -243,7 +245,7 @@ export function createAccounts({ audit, tenantNow, can, credentialRoot, identity
           label: account.label ?? account.email ?? account.name,
           email: account.email,
           name: pool?.name ?? null,
-          state: account.state,
+          state: (await renewalRefused(proxy.client, account)) ? "expired" : account.state,
           addedAt: isoOf(account.addedAt),
           mine: isMine(account, caller),
           given: holds(tenant, account, caller),
@@ -254,7 +256,7 @@ export function createAccounts({ audit, tenantNow, can, credentialRoot, identity
       }),
     );
     accounts.sort((a, b) => a.service.localeCompare(b.service) || String(a.addedAt).localeCompare(String(b.addedAt)) || a.id.localeCompare(b.id));
-    const services = PROXY_SERVICES.filter((service) => accounts.some((account) => account.given && account.service === service && account.state === "ok"));
+    const services = PROXY_SERVICES.filter((service) => visible.some((account) => account.service === service && account.state === "ok" && holds(tenant, account, caller)));
     return { proxy: { state: "up" }, services, accounts, ...(admin ? { people: peopleOfTenant(tenant), roles: rolesOfTenant(tenant), serviceHolders: ACCOUNT_SERVICE_IDS.map((id) => serviceHolder(id)) } : {}) };
   }
 
