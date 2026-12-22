@@ -1244,6 +1244,12 @@ const CodeInstallationSchema = z
     tracker: z.literal("linear"),
     // The name, in `credentials`, of the tracker's token. Only the code service is given it.
     credential: nonEmpty(),
+    // Near the plan's cap on unarchived cards: at `at` of them, archive the oldest finished ones down to `downTo`. Unset, nothing is archived.
+    archiveDone: z
+      .object({ at: z.number().int().positive(), downTo: z.number().int().positive() })
+      .strict()
+      .refine((a) => a.downTo < a.at, { message: "downTo must be less than at", path: ["downTo"] })
+      .optional(),
   })
   .strict();
 const CodeSchema = z
