@@ -16,58 +16,8 @@
         "components": [
           {
             "id": "root",
-            "component": "Column",
-            "children": [
-              "card",
-              "facts",
-              "open"
-            ]
-          },
-          {
-            "id": "card",
-            "component": "vera.ObjectPreview",
-            "variant": "large",
-            "title": "APP-3",
-            "subtitle": "Being delivered"
-          },
-          {
-            "id": "facts",
-            "component": "vera.Facts",
-            "facts": [
-              {
-                "label": "Project",
-                "value": "app"
-              },
-              {
-                "label": "Delivery",
-                "value": "Merge"
-              }
-            ]
-          },
-          {
-            "id": "open",
-            "component": "Row",
-            "children": [
-              "open0"
-            ]
-          },
-          {
-            "id": "open0",
-            "component": "Button",
-            "child": "open0_words",
-            "action": {
-              "event": {
-                "name": "open",
-                "context": {
-                  "url": "https://github.com/example/app/pull/3"
-                }
-              }
-            }
-          },
-          {
-            "id": "open0_words",
-            "component": "Text",
-            "text": "Pull request of APP-3"
+            "component": "vera.CodeRun",
+            "card": "APP-3"
           }
         ]
       }

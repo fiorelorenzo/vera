@@ -3,8 +3,9 @@ import { test } from "node:test";
 import { serveCode } from "./http.mjs";
 import { codeMcp } from "./mcp.mjs";
 import { chatStrings } from "../../render/chat-strings.mjs";
-import { overview } from "./status.mjs";
+import { find, overview } from "./status.mjs";
 
+const trackerDown = chatStrings("en").code.surface.trackerDown;
 const NOW = Date.parse("2026-01-10T12:00:00Z");
 const board = {
   cards: {
@@ -24,7 +25,7 @@ const status = {
     { id: "bos-box", online: true, seenAt: "x", person: "bo@example.com" },
   ],
 };
-const ask = (email, project) => overview({ board, status, email, owner: "owner@example.com", project, now: NOW });
+const ask = (email, project) => overview({ trackerDown, board, status, email, owner: "owner@example.com", project, now: NOW });
 
 test("a person is told their own cards, what waits for them first, and only their runners", () => {
   const told = ask("Ada@example.com");
@@ -39,7 +40,7 @@ test("a person is told their own cards, what waits for them first, and only thei
 
 test("a claimed card with a question out waits for the person, and its long question is cut", () => {
   const asking = { cards: { a: { person: "ada@example.com", identifier: "APP-1", state: "claimed", claim: { runner: "box" }, ask: { question: "x".repeat(900) } } } };
-  const told = overview({ board: asking, status, email: "ada@example.com", now: NOW });
+  const told = overview({ trackerDown, board: asking, status, email: "ada@example.com", now: NOW });
   assert.equal(told.cards[0].state, "waiting-for-you");
   assert.equal(told.cards[0].runAsks.length, 500);
   assert.equal(told.runners[0].running, 1);
@@ -55,6 +56,7 @@ test("the tool answers the server's bearer and the signed person only", async (t
     authorize: (headers) => (headers["x-who"] ? { ok: true, caller: { email: headers["x-who"] } } : { ok: false, reason: "no identity" }),
     overview: ({ email }) => ask(email),
     strings: chatStrings("en").code.surface,
+    find: ({ email, card }) => find({ board, email, owner: "ada@example.com", card, now: NOW })?.told ?? null,
   });
   const server = serveCode({ port: 0, status: () => status, runs: {}, mcp });
   await new Promise((resolve) => server.once("listening", resolve));
@@ -73,7 +75,7 @@ test("the tool answers the server's bearer and the signed person only", async (t
   assert.match(result.content[0].text, /APP-5/);
   assert.equal(result._meta["org.a2ui/ui"].title, "Vera Code");
   const one = (await call("secret", "bo@example.com", "code_run", { card: "app-5" })).body.result;
-  assert.ok(one._meta["org.a2ui/ui"].messages[1].updateComponents.components.some((part) => part.title === "APP-5"));
+  assert.deepEqual(one._meta["org.a2ui/ui"].messages[1].updateComponents.components, [{ id: "root", component: "vera.CodeRun", card: "APP-5" }]);
   // Another person's card is not on the board to this one.
   assert.equal((await call("secret", "bo@example.com", "code_run", { card: "APP-1" })).body.result.isError, true);
 });

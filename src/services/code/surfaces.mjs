@@ -2,6 +2,8 @@
 // beside the words the model reads. A server's surface only shows: its buttons open the pull request and nothing answers or starts anything.
 // Every value comes from the service's board, and the text a run wrote is drawn as text.
 
+import { cardName } from "./board.mjs";
+
 /** A surface draws no more rows than this; the words the model reads hold them all. */
 const ROWS = 50;
 const BUTTONS = 4;
@@ -21,13 +23,16 @@ const column = (parts) => {
   return [{ id: "root", component: "Column", children: shown.map(([first]) => first.id) }, ...shown.flat()];
 };
 
+/** A card by what it does, its id beside. */
+const named = (card) => cardName({ title: card.title, id: card.card });
+
 /** One button per pull request, each named by its words. */
 function opens(cards, strings) {
   const linked = cards.filter((card) => HTTPS.test(card.pullRequest ?? "")).slice(0, BUTTONS);
   if (!linked.length) return null;
   const buttons = linked.flatMap((card, i) => [
     { id: `open${i}`, component: "Button", child: `open${i}_words`, action: { event: { name: "open", context: { url: card.pullRequest } } } },
-    { id: `open${i}_words`, component: "Text", text: strings.pullRequestOf(card.card) },
+    { id: `open${i}_words`, component: "Text", text: strings.pullRequestOf(named(card)) },
   ]);
   return [{ id: "open", component: "Row", children: linked.map((_, i) => `open${i}`) }, ...buttons];
 }
@@ -37,11 +42,11 @@ const offline = (runner, strings) => (runner.online ? strings.runnerOnline(runne
 /** Where a person's cards stand (`status.mjs`, `overview`): what waits for them first, then the rest, and the runners. */
 export function statusSurface(told, strings) {
   const counted = Object.entries(told.counts).map(([state, count]) => ({ label: strings.states[state], value: String(count) }));
-  const rows = told.cards.slice(0, ROWS).map((card) => ({ card: card.card, state: strings.states[card.state], project: card.project ?? "", runner: card.runner ?? "" }));
+  const rows = told.cards.slice(0, ROWS).map((card) => ({ card: named(card), state: strings.states[card.state], project: card.project ?? "", runner: card.runner?.slice(card.runner.lastIndexOf("/") + 1) ?? "" }));
   const waiting = told.cards.filter((card) => card.state === "waiting-for-you" && card.runAsks);
   const parts = [
     counted.length ? [{ id: "counts", component: "vera.Facts", facts: counted }] : [{ id: "nothing", component: "Text", text: strings.nothing }],
-    ...waiting.slice(0, BUTTONS).map((card, i) => [{ id: `asks${i}`, component: "Text", text: strings.asked(card.card, card.runAsks) }]),
+    ...waiting.slice(0, BUTTONS).map((card, i) => [{ id: `asks${i}`, component: "Text", text: strings.asked(named(card), card.runAsks) }]),
     rows.length
       ? [{ id: "cards", component: "vera.Table", columns: ["card", "state", "project", "runner"].map((key) => ({ key, label: strings.columns[key] })), rows: { "@path": "/cards" } }]
       : null,
@@ -52,22 +57,33 @@ export function statusSurface(told, strings) {
   return document(strings.title, column(parts), rows.length ? { cards: rows } : undefined);
 }
 
-/** One delegated card's run, as it was when asked. */
-export function runSurface(card, strings) {
-  const facts = [
-    [strings.columns.project, card.project],
-    [strings.columns.runner, card.runner?.slice(card.runner.lastIndexOf("/") + 1)],
-    [strings.delivery, card.delivery && (strings.steps[card.delivery] ?? card.delivery)],
-    [strings.heldUntil, card.heldUntil],
-    [strings.finished, card.finishedAt],
-  ]
-    .filter(([, value]) => value)
-    .map(([label, value]) => ({ label, value: String(value) }));
+/** One delegated card's run: the head draws it from the service, as it is while the message is on screen. */
+export const runSurface = (card, strings) => document(strings.title, [{ id: "root", component: "vera.CodeRun", card: card.card }]);
+
+const excerpt = (value, max = 1200) => (value.length > max ? `${value.slice(0, max)}…` : value);
+
+/** A delegated card as the tracker has it. */
+export function ticketSurface(ticket, strings) {
   const parts = [
-    [{ id: "card", component: "vera.ObjectPreview", variant: "large", title: card.card, subtitle: strings.states[card.state] }],
-    card.runAsks ? [{ id: "asks", component: "Text", text: strings.asked(card.card, card.runAsks) }] : null,
-    facts.length ? [{ id: "facts", component: "vera.Facts", facts }] : null,
-    opens([card], strings),
+    [{ id: "card", component: "vera.ObjectPreview", title: ticket.title, subtitle: `${ticket.id}, ${ticket.state}` }],
+    ticket.description ? [{ id: "body", component: "Text", text: excerpt(ticket.description) }] : null,
+    HTTPS.test(ticket.url ?? "")
+      ? [
+          { id: "open", component: "Button", child: "open_words", action: { event: { name: "open", context: { url: ticket.url } } } },
+          { id: "open_words", component: "Text", text: strings.openInTracker },
+        ]
+      : null,
   ];
   return document(strings.title, column(parts));
+}
+
+/** A plan waiting for the person's yes. */
+export function planSurface(plan, strings) {
+  const rows = plan.cards.map((card, i) => ({ n: String(i + 1), card: card.title }));
+  const parts = [
+    [{ id: "title", component: "Text", text: plan.title }],
+    [{ id: "cards", component: "vera.Table", columns: [{ key: "n", label: "#" }, { key: "card", label: strings.columns.card }], rows: { "@path": "/cards" } }],
+    [{ id: "note", component: "Text", variant: "caption", text: strings.planNote }],
+  ];
+  return document(strings.title, column(parts), { cards: rows });
 }

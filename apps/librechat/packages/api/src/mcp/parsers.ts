@@ -323,9 +323,13 @@ function readStructuredContent(result: t.MCPToolCallResponse): Record<string, un
 }
 
 /** What a result carries beside its text for the head alone: its structured content and a surface. */
-function withResultData(artifacts: t.Artifacts, result: t.MCPToolCallResponse): t.Artifacts {
+function withResultData(
+  artifacts: t.Artifacts,
+  result: t.MCPToolCallResponse,
+  serverName?: string,
+): t.Artifacts {
   const data = readStructuredContent(result);
-  const surface = readResultSurface(result);
+  const surface = readResultSurface(result, serverName);
   if (!data && !surface) {
     return artifacts;
   }
@@ -393,7 +397,7 @@ export function formatToolContent(
 
   const content = result?.content ?? [];
   if (!content.length && !hasSyntheticApp) {
-    return ['(No response)', withResultData(undefined, result)];
+    return ['(No response)', withResultData(undefined, result, metadata?.serverName)];
   }
 
   const imageUrls: t.FormattedContent[] = [];
@@ -642,5 +646,5 @@ UI Resource Markers Available:
   }
 
   const text = currentTextBlock || (artifacts !== undefined ? '' : '(No response)');
-  return [text, withResultData(artifacts, result)];
+  return [text, withResultData(artifacts, result, metadata?.serverName)];
 }

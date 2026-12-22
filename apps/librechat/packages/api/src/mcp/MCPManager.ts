@@ -2349,7 +2349,7 @@ Please follow these instructions when using tools from the respective MCP server
                   toolArgs: toolArguments,
                   mcpApps: admittedMCPApps,
                 }
-              : { mcpApps: admittedMCPApps },
+              : { serverName, mcpApps: admittedMCPApps },
           ),
           toolResult?.isError === true,
         );
