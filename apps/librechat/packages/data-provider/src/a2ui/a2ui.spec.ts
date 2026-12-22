@@ -11,6 +11,7 @@ import {
   readSurface,
   reduceSurfaces,
   surfaceFits,
+  surfaceValues,
   writePointer,
 } from './index';
 
@@ -62,6 +63,32 @@ describe('the card language', () => {
     expect(displayText('a'.repeat(SURFACE_LIMITS.text + 100))).toHaveLength(
       SURFACE_LIMITS.text + 1,
     );
+  });
+
+  it('sends an untouched input whole, however long it is', () => {
+    const body = 'a'.repeat(SURFACE_LIMITS.text + 100);
+    const read = readSurface({
+      fallback: 'x',
+      messages: [
+        create(
+          [
+            {
+              id: 'root',
+              component: 'vera.MessageDraft',
+              channel: 'Mail',
+              to: 'sam@example.com',
+              body: { '@path': '/body' },
+              editable: true,
+            },
+          ],
+          { body },
+        ),
+      ],
+    });
+    if (!read.ok) {
+      throw new Error(read.error.message);
+    }
+    expect(surfaceValues(read.surface, read.surface.data, {})).toEqual({ root: body });
   });
 
   it('refuses data a reference brought when it would draw too much', () => {

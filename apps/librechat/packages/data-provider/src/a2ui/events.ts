@@ -1,7 +1,7 @@
 /** The renderer-to-agent messages of the subset: `action` (a person pressed something) and `error` (a surface was refused). Pure. */
 import { A2UI_VERSION, SURFACE_ACTIONS } from './catalog';
 import type { SurfaceActionName } from './catalog';
-import type { SurfaceComponent, SurfaceError } from './validate';
+import type { SurfaceError } from './validate';
 import { displayText, isObject, resolveDeep, resolveValue } from './data';
 
 export interface SurfaceActionMessage {
@@ -29,7 +29,7 @@ export interface PressedAction {
 
 /** What a validated component's `action` asks for, with its bindings read from the data model; null when it has none. */
 export function readAction(
-  component: Pick<SurfaceComponent, 'action'>,
+  component: Readonly<Record<string, unknown>>,
   data: unknown,
   scope = '',
 ): PressedAction | null {

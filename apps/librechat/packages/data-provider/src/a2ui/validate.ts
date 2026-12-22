@@ -634,12 +634,20 @@ function drawCost(component: SurfaceComponent, data: unknown, scope: string): [n
   const words = (value: unknown) => {
     chars += resolveText(value, data, scope).length;
   };
+  /** An input is drawn whole, so what it holds counts whole. */
+  const filled = component.component === 'vera.MessageDraft' ? 'body' : 'value';
+  const typed =
+    component.component === 'TextField' ||
+    (component.component === 'vera.MessageDraft' && component.editable === true);
   for (const [prop, kind] of Object.entries(SURFACE_CATALOG[component.component].props)) {
     const held = component[prop];
     if (held === undefined) {
       continue;
     }
-    if (kind === 'dynString') {
+    if (typed && prop === filled) {
+      const whole = resolveValue(held, data, scope);
+      chars += typeof whole === 'string' ? whole.length : 0;
+    } else if (kind === 'dynString') {
       words(held);
     } else if (kind === 'dynStringList') {
       const items = resolveList(held, data, scope).slice(0, SURFACE_LIMITS.options);

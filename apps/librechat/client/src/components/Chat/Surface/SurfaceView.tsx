@@ -220,7 +220,11 @@ function SurfaceBody({
 
   const setInput = (input: SurfaceInput, value: InputValue) => {
     if (input.pointer != null) {
-      setData((held: unknown) => writePointer(held, input.pointer as string, value));
+      /** The drawing budget holds for typed data too: an edit that would pass it is not taken. */
+      setData((held: unknown) => {
+        const next = writePointer(held, input.pointer as string, value);
+        return surfaceFits(surface, next) ? next : held;
+      });
       return;
     }
     setLocal((held) => ({ ...held, [input.key]: value }));

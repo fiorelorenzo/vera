@@ -6,7 +6,15 @@
 import { SURFACE_INPUTS } from './catalog';
 import { walkSurface } from './validate';
 import type { SurfaceState, SurfaceComponent } from './validate';
-import { absolutePointer, hasKey, isBinding, resolveList, resolveText, resolveValue } from './data';
+import {
+  absolutePointer,
+  hasKey,
+  isBinding,
+  resolveList,
+  resolveText,
+  resolveValue,
+  displayText,
+} from './data';
 
 export type InputValue = string | boolean | string[];
 
@@ -68,7 +76,9 @@ export function inputValue(
   if (input.kind === 'list') {
     return resolveList(value, data, input.scope);
   }
-  return resolveText(value, data, input.scope);
+  /** Whole, unlike a string that is only shown: what an input holds is what is sent back. */
+  const held = resolveValue(value, data, input.scope);
+  return typeof held === 'string' ? held : displayText(held);
 }
 
 export function surfaceInputs(surface: SurfaceState, data: unknown): SurfaceInput[] {

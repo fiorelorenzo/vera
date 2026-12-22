@@ -234,6 +234,24 @@ it('draws only the first facts of a long list', () => {
   expect(screen.getAllByRole('definition')).toHaveLength(SURFACE_LIMITS.facts);
 });
 
+it('takes no typing that would draw past the budget', () => {
+  const bound = { '@path': '/name' };
+  const echoes = Array.from({ length: 10 }, () => 'echo');
+  render(
+    <SurfaceView
+      document={one([
+        { id: 'root', component: 'Column', children: ['field', ...echoes] },
+        { id: 'field', component: 'TextField', label: 'Name', value: bound },
+        { id: 'echo', component: 'Text', text: bound },
+      ])}
+    />,
+  );
+  const field = screen.getByRole('textbox');
+  fireEvent.change(field, { target: { value: 'Sam' } });
+  fireEvent.change(field, { target: { value: 'a'.repeat(6000) } });
+  expect(field).toHaveValue('Sam');
+});
+
 it('says which button asks for which call', () => {
   const call = (id: string, tool: string) => ({
     id,
