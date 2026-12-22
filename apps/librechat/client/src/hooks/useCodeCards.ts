@@ -93,7 +93,7 @@ export function useCodeRun(card: string, visible: boolean) {
     return 'failed';
   };
 
-  return { run: query.data, loading: query.isLoading, failed: query.isError, stop };
+  return { run: query.data, loading: query.isInitialLoading, failed: query.isError, stop };
 }
 
 export function useFiledCards() {

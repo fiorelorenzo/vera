@@ -1,4 +1,5 @@
-import { render, screen, fireEvent, act, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, act, cleanup, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { QueryKeys } from 'librechat-data-provider';
 import type { ReactNode } from 'react';
@@ -23,7 +24,9 @@ const client = () => {
 const show = (children: ReactNode) =>
   render(
     <QueryClientProvider client={client()}>
-      <AuthContext.Provider value={{ token: 't' } as never}>{children}</AuthContext.Provider>
+      <MemoryRouter>
+        <AuthContext.Provider value={{ token: 't' } as never}>{children}</AuthContext.Provider>
+      </MemoryRouter>
     </QueryClientProvider>,
   );
 
@@ -46,6 +49,15 @@ const surface = {
 afterEach(cleanup);
 
 describe('a run’s card', () => {
+  const observer = window.IntersectionObserver;
+  /** jsdom lays nothing out, so nothing is ever seen on screen: with no observer the card counts as seen. */
+  beforeAll(() => {
+    window.IntersectionObserver = undefined as never;
+  });
+  afterAll(() => {
+    window.IntersectionObserver = observer;
+  });
+
   it('draws the run from the service, and a stop on one that changed says so instead of acting', async () => {
     const calls: string[] = [];
     global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
@@ -57,8 +69,9 @@ describe('a run’s card', () => {
       ) as never;
     }) as never;
     show(<SurfaceView document={surface} testId="surface" onPress={jest.fn()} />);
+    const button = await screen.findByTestId('code-run-stop');
     await act(async () => {
-      fireEvent.click(await screen.findByTestId('code-run-stop'));
+      fireEvent.click(button);
     });
     expect(calls).toEqual([
       'GET /api/tenant/code/runs/APP-1',
@@ -90,6 +103,8 @@ describe('the cards filed for a person', () => {
       fireEvent.click(screen.getByTestId('filed-digest'));
     });
     expect(posted).toEqual([['/api/tenant/code/digest', '{"on":true}']]);
-    expect((screen.getByTestId('filed-digest') as HTMLInputElement).checked).toBe(true);
+    await waitFor(() =>
+      expect((screen.getByTestId('filed-digest') as HTMLInputElement).checked).toBe(true),
+    );
   });
 });
