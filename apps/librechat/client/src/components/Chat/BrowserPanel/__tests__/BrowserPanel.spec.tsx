@@ -10,6 +10,9 @@ import { pendingApprovalActionFamily } from '@librechat/chat/react';
 import ApprovalProvider from '~/components/Chat/Messages/Content/ApprovalContext';
 import { BrowserLiveContext, BrowserLiveProvider, useBrowserLive } from '../BrowserLiveContext';
 import type { BrowserLiveValue } from '../BrowserLiveContext';
+import ActivitySync from '~/hooks/Activity/ActivitySync';
+import type { RightPanelIntent } from '~/components/RightPanel/rightPanelModel';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import BrowserPanelBody from '../BrowserPanelBody';
 import BrowserPanelToggle from '../BrowserPanelToggle';
 import { RightPanelProvider } from '~/components/RightPanel/RightPanelContext';
@@ -1443,5 +1446,94 @@ describe('the provider', () => {
     fireEvent.click(screen.getByText('reveal'));
     expect(screen.getByTestId('selected').textContent).toBe('browser-work');
     expect(screen.getByTestId('open').textContent).toBe('true');
+  });
+});
+
+describe('the panel: two profiles held at once', () => {
+  const TWO = parseLiveState({
+    at: 1,
+    profiles: [
+      ['browser', 'Personale', 'personal'],
+      ['browser-work', 'Lavoro', 'work'],
+    ].map(([name, label, host]) => ({
+      name,
+      label: { it: label, en: label },
+      running: true,
+      handoff: true,
+      handoffBy: 'other',
+      handoffProfile: host,
+      tabs: [],
+    })),
+  }) as LiveState;
+  const activity = {
+    at: 1,
+    receivedAt: 0,
+    profiles: TWO.profiles.map(({ name, running, handoff, handoffBy }) => ({
+      name,
+      running,
+      handoff,
+      handoffBy,
+      changedAt: null,
+    })),
+  };
+  const client = new QueryClient();
+  const panel = (intent?: NonNullable<RightPanelIntent['browser']>) => (
+    <QueryClientProvider client={client}>
+      <Harness state={TWO} activity={activity}>
+        <ActivitySync conversationId={CONVO} />
+        <BrowserPanelBody intent={intent} />
+      </Harness>
+    </QueryClientProvider>
+  );
+  const chip = (name: RegExp) => screen.getByRole('tab', { name });
+  const shown = () => screen.getByTestId('screen-view').getAttribute('data-profile');
+
+  function driveFirst() {
+    const view = renderPanel(panel());
+    fireEvent.click(screen.getByRole('button', { name: 'Prendi il controllo' }));
+    expect(shown()).toBe('personal');
+    const arrive = (intent: NonNullable<RightPanelIntent['browser']>) =>
+      view.rerender(
+        <RecoilRoot>
+          <JotaiProvider store={createStore()}>
+            <AuthContext.Provider value={{ token: 'tok' } as never}>
+              <ApprovalProvider pendingAction={null}>{panel(intent)}</ApprovalProvider>
+            </AuthContext.Provider>
+          </JotaiProvider>
+        </RecoilRoot>,
+      );
+    return arrive;
+  }
+
+  it('marks both chips and names the waiting one in a banner while the other is driven', () => {
+    driveFirst();
+    expect(chip(/Personale.*/).getAttribute('data-waiting')).toBe('true');
+    expect(chip(/Lavoro.*/).getAttribute('data-waiting')).toBe('true');
+    const banner = screen.getByTestId('browser-live-waiting');
+    expect(banner.textContent).toContain('Lavoro');
+    expect(banner.textContent).not.toContain('Personale');
+  });
+
+  it('never switches the driven screen by itself; a tapped push opens the other, and the first is there on the way back', () => {
+    const arrive = driveFirst();
+    arrive({ profile: 'work', control: true, ask: null, auto: true });
+    expect(shown()).toBe('personal');
+    arrive({ profile: 'work', control: true, ask: null });
+    expect(shown()).toBe('work');
+    fireEvent.click(chip(/Personale.*/));
+    expect(shown()).toBe('personal');
+  });
+
+  it('ends a handoff from the panel without opening its screen', async () => {
+    const fetchMock = jest.fn(async () => ({ ok: true }) as Response);
+    global.fetch = fetchMock as unknown as typeof fetch;
+    renderPanel(panel());
+    fireEvent.click(screen.getByRole('button', { name: "Chiudi l'handoff" }));
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/tenant/screen/personal/done',
+        expect.objectContaining({ method: 'POST' }),
+      ),
+    );
   });
 });

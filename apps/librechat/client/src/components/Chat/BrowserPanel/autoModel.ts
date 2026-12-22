@@ -39,15 +39,31 @@ export interface AutoWant {
   key: string | null;
 }
 
-/** The panel's ask, or `null`. A question outranks a drive, as it does in the activity state. */
-export function wantOf(state: ActivityState): AutoWant | null {
-  if (state.approvals.length > 0) {
-    const profile = state.approvals[0];
-    return { profile, kind: 'attention', control: false, key: `approval:${profile}` };
-  }
-  if (state.handoffs.length > 0) {
-    const profile = state.handoffs[0];
-    return { profile, kind: 'attention', control: true, key: `handoff:${profile}` };
+/** What the person is asked for now, keyed as {@link wantOf} keys it: an approval outranks a handoff. */
+export function waitingKeys(state: ActivityState): Set<string> {
+  return new Set([
+    ...state.approvals.map((profile) => `approval:${profile}`),
+    ...state.handoffs.map((profile) => `handoff:${profile}`),
+  ]);
+}
+
+/**
+ * The panel's ask, or `null`. A question outranks a drive, as it does in the activity state. `seen` holds the questions that
+ * already brought the panel forward: a second handoff is a new ask of its own, and the first is not asked again when
+ * another joins or leaves it. While something waits and all of it was seen, there is nothing to ask.
+ */
+export function wantOf(
+  state: ActivityState,
+  seen: ReadonlySet<string> = new Set(),
+): AutoWant | null {
+  const control = state.approvals.length === 0;
+  const waiting = control ? state.handoffs : state.approvals;
+  if (waiting.length > 0) {
+    const kind = control ? 'handoff' : 'approval';
+    const profile = waiting.find((name) => !seen.has(`${kind}:${name}`));
+    return profile == null
+      ? null
+      : { profile, kind: 'attention', control, key: `${kind}:${profile}` };
   }
   const { activity } = state;
   if (activity.kind === 'browser' && activity.by === 'chat') {

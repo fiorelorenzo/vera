@@ -81,6 +81,8 @@ Refined on 2026-12-21 by the next decision: the installation still runs no agent
 
 **Browser profiles belong to a person.** A profile has a name, an owner, a purpose line, an egress policy and the voices that may use it. Profiles of the tenant file and profiles made in Settings are managed the same way. A profile name is limited in length because the egress container's DNS name must fit in 63 characters.
 
+**The panel marks every profile that waits and never switches a screen the person is on.** With several handoffs open, each waiting profile is marked on its chip and named in a banner; what the head brings forward by itself does not replace the screen on show, while a tapped push or banner opens what was tapped, and going back to a taken profile reconnects it. A handoff can be ended from the panel without opening its screen. Switching by itself would put the person's typing into the wrong account.
+
 ## Questions, panels and leases
 
 **An agent's questions, gates and screen handoffs are answered in the head, by the person's tap.** The head calls the escalation service's `/head/ask/*` routes, with a key the chat voice's model does not have: the model is never on the path. An answer is an option by position, bound to the question shown, once and idempotent by key; a password is typed on its form. No link enters a record the model reads. A push carries a path of the app, never an address, and a tap opens or focuses the installed PWA on it; the former decision page and password page are gone, because a path is not a credential, so there is nothing to leak or revoke.

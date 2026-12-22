@@ -21,7 +21,7 @@ import { useOptionalRightPanel } from '~/components/RightPanel/RightPanelContext
 import store from '~/store';
 import { announceAutoPanelChange } from '~/store/rightPanel';
 import { BrowserLiveContext } from './BrowserLiveContext';
-import { baselineOf, browserWorkOver, wantOf } from './autoModel';
+import { baselineOf, browserWorkOver, waitingKeys, wantOf } from './autoModel';
 import type { TurnBaseline } from './autoModel';
 
 export default function useBrowserPanelAuto(): void {
@@ -39,7 +39,7 @@ export default function useBrowserPanelAuto(): void {
   /** The turn the person closed the panel in, while it ran; nothing opens it again until the next turn. */
   const held = useRef<number | null>(null);
   const handledDrive = useRef<number | null>(null);
-  const handledAttention = useRef<string | null>(null);
+  const handledAttention = useRef(new Set<string>());
   /** The head's own close is on its way: the next open to closed change is not the person's. */
   const selfClose = useRef(false);
   const wasOpen = useRef(open);
@@ -75,9 +75,14 @@ export default function useBrowserPanelAuto(): void {
 
   // Opening: the first browser call of a turn, a browser approval, a handoff for the person.
   useEffect(() => {
-    const want = wantOf(state);
+    const waiting = waitingKeys(state);
+    for (const key of handledAttention.current) {
+      if (!waiting.has(key)) {
+        handledAttention.current.delete(key);
+      }
+    }
+    const want = wantOf(state, handledAttention.current);
     if (want == null) {
-      handledAttention.current = null;
       return;
     }
     if (want.kind === 'driving') {
@@ -85,11 +90,8 @@ export default function useBrowserPanelAuto(): void {
         return;
       }
       handledDrive.current = state.turn;
-    } else {
-      if (handledAttention.current === want.key) {
-        return;
-      }
-      handledAttention.current = want.key;
+    } else if (want.key != null) {
+      handledAttention.current.add(want.key);
     }
     if (!available) {
       return;

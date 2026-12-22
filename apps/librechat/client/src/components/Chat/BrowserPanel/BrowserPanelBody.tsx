@@ -20,6 +20,7 @@ import { useTranslation } from 'react-i18next';
 import { Constants } from 'librechat-data-provider';
 import type { Agents } from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks';
+import { AuthContext } from '~/hooks/AuthContext';
 import { useLocalize } from '~/hooks';
 import { useActivity } from '~/hooks/Activity';
 import { useBrowserPictures } from '~/hooks/useBrowserLive';
@@ -455,6 +456,25 @@ function ControlFooter({
   onTake: () => void;
 }) {
   const localize = useLocalize();
+  const token = useContext(AuthContext)?.token;
+  const [ending, setEnding] = useState<'busy' | 'failed' | null>(null);
+  /** Ends the handoff whoever asked for it, with no screen to open first: a screen that cannot connect must still be closable. */
+  const end = async () => {
+    setEnding('busy');
+    try {
+      const response = await fetch(
+        `/api/tenant/screen/${encodeURIComponent(profile.handoffProfile ?? '')}/done`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', Authorization: `Bearer ${token ?? ''}` },
+          body: '{}',
+        },
+      );
+      setEnding(response.ok ? null : 'failed');
+    } catch {
+      setEnding('failed');
+    }
+  };
   const noteId = useId();
   const blocked: TranslationKeys | null =
     profile.handoffProfile == null ? 'com_ui_browser_live_control_unavailable' : null;
@@ -467,7 +487,9 @@ function ControlFooter({
   /** Handed back just now: the stream may still say the handoff is open for a moment, and a second take-control waits for it to clear. */
   const settling = ended && profile.handoff;
   let note: string | null = null;
-  if (ended) {
+  if (ending === 'failed') {
+    note = localize('com_ui_browser_live_handoff_end_failed');
+  } else if (ended) {
     note = localize('com_ui_browser_live_control_ended');
   } else if (blocked != null) {
     note = localize(blocked);
@@ -496,6 +518,20 @@ function ControlFooter({
         <Monitor className="size-4" aria-hidden="true" />
         {localize('com_ui_browser_live_take_control')}
       </button>
+      {profile.handoff && blocked == null && !ended && (
+        <button
+          type="button"
+          onClick={() => void end()}
+          disabled={ending === 'busy'}
+          className={cn(
+            'border-border-medium text-text-primary hover:bg-surface-hover mt-1.5 min-h-9 w-full rounded-md border px-3 text-sm',
+            'disabled:border-border-medium disabled:bg-surface-tertiary disabled:text-text-tertiary disabled:cursor-not-allowed',
+            FOCUS_RING,
+          )}
+        >
+          {localize('com_ui_browser_live_handoff_end')}
+        </button>
+      )}
       <p
         id={noteId}
         role="status"
@@ -524,8 +560,10 @@ export default function BrowserPanelBody({
   const chipsId = useId();
   const panelId = useId();
   const chipRefs = useRef(new Map<string, HTMLButtonElement>());
-  /** The mount name of the profile whose screen is shown here, or `null`. */
-  const [controlling, setControlling] = useState<string | null>(null);
+  /** The mount names of the profiles whose screen the person has taken here: going back to one shows it again. */
+  const [controlling, setControlling] = useState<ReadonlySet<string>>(new Set<string>());
+  /** The profile whose screen is on show, or `null`: what the head brings forward by itself never replaces it. */
+  const shownScreen = useRef<string | null>(null);
   /** The person just took control here (the button, a link or the panel's question): the screen opens in full screen. */
   const [tookControl, setTookControl] = useState(false);
   /** The screen's on-screen keyboard is up: the chips give their room to the screen. */
@@ -575,7 +613,8 @@ export default function BrowserPanelBody({
       (candidate) =>
         candidate.name === intent.profile || candidate.handoffProfile === intent.profile,
     );
-    if (target != null) {
+    const away = shownScreen.current != null && shownScreen.current !== target?.name;
+    if (target != null && !(intent.auto === true && away)) {
       select({ profile: target.name });
       setAskFocus(intent.ask);
       if (intent.control && target.handoffProfile != null) {
@@ -583,7 +622,7 @@ export default function BrowserPanelBody({
         setStartedOff(target.running ? null : target.name);
         // Full screen only when the person asked (a tap, a push, a link); a handoff the head brought forward opens in the panel.
         setTookControl(intent.auto !== true);
-        setControlling(target.name);
+        setControlling((previous) => new Set(previous).add(target.name));
       }
     }
     onIntentUsed?.();
@@ -600,6 +639,21 @@ export default function BrowserPanelBody({
       setReleased(null);
     }
   }, [released, profile]);
+
+  // The screen on show stays chosen: with no choice made, the default follows whichever profile runs first.
+  const onShow =
+    profile != null &&
+    profile.handoffProfile != null &&
+    (controlling.has(profile.name) || (mine && released !== profile.name))
+      ? profile.name
+      : null;
+  shownScreen.current = onShow;
+  const chosenName = live?.selection?.profile;
+  useEffect(() => {
+    if (onShow != null && chosenName !== onShow) {
+      select?.({ profile: onShow });
+    }
+  }, [onShow, chosenName, select]);
 
   if (live == null) {
     return null;
@@ -647,9 +701,12 @@ export default function BrowserPanelBody({
 
   const name = profileLabel(profile, i18n.language);
   const picture = tab == null ? undefined : pictures.get(tab.id);
-  const showScreen =
-    profile.handoffProfile != null &&
-    (controlling === profile.name || (profile.running && mine && released !== profile.name));
+  const showScreen = onShow != null;
+  /** Every profile that waits for the person: a question of the assistant, or a handoff somebody asked them to take. */
+  const waitingNames = new Set([...askNames, ...handoffs]);
+  const elsewhere = profiles.filter(
+    (candidate) => candidate.name !== profile.name && waitingNames.has(candidate.name),
+  );
   let emptyKey: TranslationKeys = 'com_ui_browser_live_empty_no_picture';
   if (!profile.running) {
     emptyKey = 'com_ui_browser_live_empty_off';
@@ -681,7 +738,7 @@ export default function BrowserPanelBody({
       {profiles.map((candidate) => {
         const selected = candidate.name === profile.name;
         const label = profileLabel(candidate, i18n.language);
-        const waiting = askNames.has(candidate.name);
+        const waiting = waitingNames.has(candidate.name);
         return (
           <button
             key={candidate.name}
@@ -698,7 +755,8 @@ export default function BrowserPanelBody({
             aria-selected={selected}
             aria-controls={panelId}
             tabIndex={selected ? 0 : -1}
-            aria-label={
+            data-waiting={waiting ? 'true' : undefined}
+            aria-label={[
               candidate.running
                 ? localize(
                     candidate.tabs.length === 1
@@ -706,8 +764,11 @@ export default function BrowserPanelBody({
                       : 'com_ui_browser_live_chip_running_other',
                     { 0: label, count: candidate.tabs.length },
                   )
-                : localize('com_ui_browser_live_chip_off', { 0: label })
-            }
+                : localize('com_ui_browser_live_chip_off', { 0: label }),
+              waiting ? localize('com_ui_browser_live_state_waiting') : null,
+            ]
+              .filter(Boolean)
+              .join(', ')}
             data-profile={candidate.name}
             data-running={candidate.running ? 'true' : 'false'}
             onClick={() => live.select({ profile: candidate.name })}
@@ -739,10 +800,34 @@ export default function BrowserPanelBody({
     </div>
   );
 
+  const banner = elsewhere.length > 0 && (
+    <div
+      role="status"
+      data-testid="browser-live-waiting"
+      className="border-status-warning-border bg-status-warning-subtle text-status-warning flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b px-3 py-1.5 text-xs"
+    >
+      <span>{localize('com_ui_browser_live_waiting_in')}</span>
+      {elsewhere.map((candidate) => (
+        <button
+          key={candidate.name}
+          type="button"
+          onClick={() => live.select({ profile: candidate.name })}
+          className={cn(
+            'min-h-8 rounded-md px-1 font-medium underline underline-offset-2',
+            FOCUS_RING,
+          )}
+        >
+          {profileLabel(candidate, i18n.language)}
+        </button>
+      ))}
+    </div>
+  );
+
   if (showScreen && profile.handoffProfile != null) {
     return (
       <>
         {!typing && chips}
+        {!typing && banner}
         <div
           role="tabpanel"
           id={panelId}
@@ -750,15 +835,20 @@ export default function BrowserPanelBody({
           className="flex min-h-0 flex-1 flex-col"
         >
           <ScreenView
+            key={profile.name}
             profile={profile.handoffProfile}
             label={name}
             startsBrowser={startedOff === profile.name}
             held={profile.handoff}
             poster={poster ?? undefined}
-            initialFullscreen={tookControl && controlling === profile.name}
+            initialFullscreen={tookControl && controlling.has(profile.name)}
             onKeyboard={setTyping}
             onRelease={() => {
-              setControlling(null);
+              setControlling((previous) => {
+                const next = new Set(previous);
+                next.delete(profile.name);
+                return next;
+              });
               setTookControl(false);
               setPoster(null);
               setReleased(profile.name);
@@ -777,6 +867,7 @@ export default function BrowserPanelBody({
         data-testid="browser-live-scroll"
       >
         {chips}
+        {banner}
 
         <div role="tabpanel" id={panelId} aria-labelledby={`${chipsId}-${profile.name}`}>
           <PanelActivity conversationId={conversationId} profile={profile.name} />
@@ -938,15 +1029,19 @@ export default function BrowserPanelBody({
         </div>
       </div>
       <ControlFooter
+        key={profile.name}
         profile={profile}
         ended={handedBack === profile.name}
         onTake={() => {
+          if (chosenName !== profile.name) {
+            live.select({ profile: profile.name });
+          }
           setReleased(null);
           setHandedBack(null);
           setPoster(showPicture ? (picture ?? null) : null);
           setStartedOff(profile.running ? null : profile.name);
           setTookControl(true);
-          setControlling(profile.name);
+          setControlling((previous) => new Set(previous).add(profile.name));
         }}
       />
     </>
