@@ -204,7 +204,7 @@ test("a name that says nothing is no theme's name: a model answering a placehold
   await withStore(async (store) => {
     const lazy = async (request) => {
       const text = request.messages[0].content;
-      const placements = [...text.matchAll(/^(G\d+): /gm)].map((m, i) => ({ group: m[1], name: ["placeholder", "Miscellaneous", "Theme 3", "Altro", " - "][i % 5], aliases: ["General"] }));
+      const placements = [...text.matchAll(/^(G\d+): /gm)].map((m, i) => ({ group: m[1], name: ["placeholder", "Miscellaneous", "Theme 3", "Altro", m[1]][i % 5], aliases: ["General"] }));
       return { stopReason: "tool_use", content: [{ type: "tool_use", name: request.toolChoice, input: request.toolChoice === PLACE_TOOL.name ? { placements } : request.toolChoice === KIND_TOOL.name ? { kinds: [] } : { merges: [] } }] };
     };
     const list = archive();
@@ -215,7 +215,8 @@ test("a name that says nothing is no theme's name: a model answering a placehold
     assert.deepEqual(store.catalogue("sam").themes.map((t) => t.name).sort(), ["Initech", "Initech blog", "Pitchbox", "Seaview"]);
     assert.equal(second.counts.themesPending, 0);
   });
-  for (const name of ["Seaview", "Group Therapy", "General Electric", "Altro Mondo Tours", "G7", "Tema Festival"]) assert.equal(namesASubject(name), name !== "G7", name);
+  for (const name of ["Seaview", "Group Therapy", "General Electric", "General Co", "G20", "The Group"]) assert.equal(namesASubject(name), true, name);
+  for (const name of ["Placeholder", " - ", "Senza nome", "group 12", ""]) assert.equal(namesASubject(name), false, name);
 });
 
 test("a theme an earlier run called placeholder is taken apart: its entities go to the themes of their subjects, and nothing points at it any more", async () => {
@@ -227,6 +228,7 @@ test("a theme an earlier run called placeholder is taken apart: its entities go 
     const cat = store.read("sam");
     const [bin, ...rest] = Object.values(cat.themes).sort((a, b) => a.seq - b.seq);
     const keep = rest.pop();
+    keep.aliases.push("General");
     bin.name = "placeholder";
     bin.aliases = [];
     for (const theme of rest) {
@@ -240,7 +242,7 @@ test("a theme an earlier run called placeholder is taken apart: its entities go 
     const after = store.catalogue("sam");
     assert.equal(counts.themesDropped, 1);
     assert.deepEqual(after.themes.map((t) => t.name).sort(), ["Initech", "Initech blog", "Pitchbox", "Seaview"]);
-    assert.ok(after.themes.some((t) => t.id === keep.id), "a theme with a real name keeps its id");
+    assert.ok(after.themes.some((t) => t.id === keep.id && !t.aliases.includes("General")), "a theme with a real name keeps its id and loses an alias that says nothing");
     assert.ok(Object.values(after.merged).every((id) => after.themes.some((t) => t.id === id)), "no redirect leads to the theme that went");
     assert.ok(Object.values(store.members("sam").memories).every((id) => id !== bin.id));
     assert.equal((await run()).counts.themesDropped, 0);

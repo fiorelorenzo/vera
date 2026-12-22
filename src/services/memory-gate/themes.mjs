@@ -94,7 +94,9 @@ export function entityKey(name) {
 const compact = (name) => entityKey(name).replace(/ /g, "");
 const tokensOf = (name) => new Set(entityKey(name).split(" ").filter((t) => t.length >= 3));
 
-/** Names that say nothing of a subject, in English and Italian, as compact keys: what a model writes when it has no name to give. */
+/** A name in lower case with no accents or punctuation, its articles and legal suffixes kept: "General Co" is a company, "General" is no name. */
+const plain = (name) => normalizeFact(String(name ?? "")).split(" ").filter(Boolean).join(" ");
+/** Names that say nothing of a subject, in English and Italian: what a model writes when it has no name to give. */
 const NO_NAMES = new Set(
   [
     "placeholder", "untitled", "unnamed", "no name", "unknown", "undefined", "null", "none", "empty", "to be defined", "tbd", "todo", "not a subject", "no subject",
@@ -102,15 +104,15 @@ const NO_NAMES = new Set(
     "theme", "new theme", "topic", "subject", "group", "category", "entity", "entities", "name", "theme name",
     "segnaposto", "senza nome", "senza titolo", "sconosciuto", "nessuno", "vuoto", "da definire", "generale", "generico", "altro", "altri", "varie", "vario", "misto",
     "tema", "nuovo tema", "argomento", "soggetto", "gruppo", "categoria", "nome",
-  ].map(compact),
+  ].map(plain),
 );
-/** A counter in place of a name: "Theme 3", "Group 12", "G4". */
-const COUNTED_NAME = /^(?:theme|topic|subject|group|category|placeholder|tema|argomento|gruppo|categoria|g)\d+$/;
+/** A counter in place of a name: "Theme 3", "Group 12". */
+const COUNTED_NAME = /^(?:theme|topic|subject|group|category|placeholder|tema|argomento|gruppo|categoria) ?\d+$/;
 
 /** Whether a name can be a theme's: it has letters or digits, and says something of the subject. A placeholder shared by every unnamed group would gather them all into one theme. */
 export function namesASubject(name) {
-  const key = compact(name);
-  return key !== "" && !NO_NAMES.has(key) && !COUNTED_NAME.test(key);
+  const key = plain(name);
+  return compact(name) !== "" && !NO_NAMES.has(key) && !COUNTED_NAME.test(key);
 }
 
 const timeOf = (value) => {
@@ -255,12 +257,16 @@ function mergeThemes(cat, ids, { name, when, limits }) {
 
 /**
  * Themes an earlier run made under a name that says nothing are taken apart: their entities are free again, so this run places each where it belongs (an existing theme, or
- * one of its own), and what it does not reach stays unthemed until the next. A client holding the theme's id, or one merged into it, finds no theme.
+ * one of its own), and what it does not reach stays unthemed until the next. A client holding the theme's id, or one merged into it, finds no theme. Such a name is taken
+ * off the aliases of the other themes too, or it would go on gathering entities there.
  */
 function dropNamelessThemes(cat) {
   let dropped = 0;
   for (const theme of sortedThemes(cat)) {
-    if (namesASubject(theme.name)) continue;
+    if (namesASubject(theme.name)) {
+      theme.aliases = theme.aliases.filter(namesASubject);
+      continue;
+    }
     for (const [key, id] of Object.entries(cat.entities)) if (id === theme.id) delete cat.entities[key];
     for (const [from, to] of Object.entries(cat.merged)) if (to === theme.id) delete cat.merged[from];
     for (const pair of Object.keys(cat.distinct)) if (pair.split("|").includes(theme.id)) delete cat.distinct[pair];
@@ -765,8 +771,8 @@ export async function mapThemes({ bank, memories, callModel, store, now = Date.n
       const variants = group.entities.slice(0, 3).map((e) => graph.display(e.key));
       const aliases = Array.isArray(p.aliases) ? p.aliases : [];
       const chosen = typeof p.theme === "string" && shown.has(p.theme) ? cat.themes[resolveTheme(cat, p.theme)] : null;
-      // A name that says nothing is no answer: the group stays pending and the next run asks again.
-      const name = typeof p.name === "string" && namesASubject(p.name) ? p.name.trim() : "";
+      // A name that says nothing, or a group's own label, is no answer: the group stays pending and the next run asks again.
+      const name = typeof p.name === "string" && namesASubject(p.name) && !byLabel.has(p.name.trim()) ? p.name.trim() : "";
       let theme = null;
       if (p.notASubject === true) {
         for (const key of keys) cat.ignored[key] = when();
