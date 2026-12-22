@@ -13,9 +13,11 @@ import { conversationTexts, sameAs, textSlots } from './texts';
 /** How long the writing model has; past it the voice's text stands. */
 export const WRITE_BUDGET_MS = 60_000;
 /** The `PreToolUse` timeout of every hook of a run that writes: each waits for the writing before it reads the arguments. */
-export const WRITER_HOOK_TIMEOUT_MS = WRITE_BUDGET_MS + 30_000;
+export const WRITER_HOOK_TIMEOUT_MS: number = WRITE_BUDGET_MS + 30_000;
 /** Past this much text a call is left as the voice wrote it. */
 const MAX_CHARS = 60_000;
+/** A shorter text found among the person's words is not taken as dictated: the writer is told to keep what they gave to be sent. */
+const DICTATED_WORDS = 3;
 const PERSON_MESSAGES = 6;
 const PERSON_CHARS = 2000;
 const DRAFTS = 3;
@@ -79,6 +81,8 @@ export interface TextWriter {
   addAgent: (agent: WriterAgent) => void;
   /** The call's arguments with its texts written, or null to run it as the voice wrote it. Asked once per call. */
   write: (input: WriteInput) => Promise<Record<string, unknown> | null>;
+  /** The arguments a call of this run was given by `write`, or undefined where it runs as the voice wrote it. */
+  argsOf: (toolUseId: string) => Record<string, unknown> | undefined;
   /** What the voice is told after a call whose text is not the one it wrote. */
   note: (toolUseId: string) => string | null;
   /** Everything written, to carry over a pause. */
@@ -138,6 +142,9 @@ function seenText(text: string, texts: ConversationTexts): string | undefined {
   if (draft !== undefined) {
     return draft;
   }
+  if (wanted.split(' ').length < DICTATED_WORDS) {
+    return undefined;
+  }
   const said = [...texts.person, ...texts.answers];
   return said.some((other) => sameAs(other).includes(wanted)) ? text : undefined;
 }
@@ -154,6 +161,7 @@ export function createTextWriter({
   const records = new Map<string, WrittenText>(Object.entries(carried ?? {}));
   const asked = new Set(settled ?? []);
   const calls = new Map<string, Promise<Record<string, unknown> | null>>();
+  const rewritten = new Map<string, Record<string, unknown>>();
 
   async function compose(
     model: string,
@@ -199,7 +207,10 @@ export function createTextWriter({
     if (before != null) {
       return apply(toolInput, slots, before.fields);
     }
-    if (asked.has(toolUseId) || slots.reduce((size, slot) => size + slot.text.length, 0) > MAX_CHARS) {
+    if (
+      asked.has(toolUseId) ||
+      slots.reduce((size, slot) => size + slot.text.length, 0) > MAX_CHARS
+    ) {
       return null;
     }
     const texts = conversationTexts(await history());
@@ -244,14 +255,22 @@ export function createTextWriter({
     write(input) {
       let call = calls.get(input.toolUseId);
       if (call == null) {
-        call = write(input).catch((error) => {
-          logger.warn(`[textWriter] ${input.toolName} keeps the voice's text: ${error?.message}`);
-          return null;
-        });
+        call = write(input)
+          .then((args) => {
+            if (args != null) {
+              rewritten.set(input.toolUseId, args);
+            }
+            return args;
+          })
+          .catch((error) => {
+            logger.warn(`[textWriter] ${input.toolName} keeps the voice's text: ${error?.message}`);
+            return null;
+          });
         calls.set(input.toolUseId, call);
       }
       return call;
     },
+    argsOf: (toolUseId) => rewritten.get(toolUseId),
     note(toolUseId) {
       const record = records.get(toolUseId);
       return record == null

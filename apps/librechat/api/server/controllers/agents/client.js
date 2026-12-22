@@ -442,6 +442,28 @@ function keepTurnTiming(client) {
 }
 
 /**
+ * TENANT-ONLY: the writer of what leaves in the person's name for a run of this turn (docs/head/approvals.md, "Text in your name"),
+ * undefined where the tenant names no writing model. `carried` is what a pause carried over.
+ */
+function buildTextWriter(client, carried) {
+  client.textWriter = textWriterFor({
+    user: client.options.req?.user,
+    voice: client.options.agent,
+    conversationId: client.conversationId,
+    messageId: client.responseMessageId,
+    projectId: client.options.chatProjectId,
+    turn: () => [
+      { isCreatedByUser: true, text: client.options.req?.body?.text },
+      { isCreatedByUser: false, content: client.contentParts?.filter(Boolean) },
+    ],
+    onUsage: (spent) => client.emitWritingUsage(spent),
+    written: carried?.written,
+    settled: carried?.settled,
+  });
+  return client.textWriter ?? undefined;
+}
+
+/**
  * TENANT-ONLY. Whether a subagent of this run may stop to ask: a scheduled run waits only where the pause is seen by whoever
  * resumes it (`handleRunInterrupt`); every other run of this controller pauses and resumes.
  */
@@ -3973,28 +3995,6 @@ class AgentClient extends BaseClient {
     return Object.keys(metadata).length > 0 ? metadata : undefined;
   }
 
-  /**
-   * TENANT-ONLY: the writer of what leaves in the person's name for a run of this turn (docs/head/approvals.md, "Text in your name"), undefined where the
-   * tenant names no writing model. `written` and `settled` are what a pause carried over.
-   */
-  buildTextWriter({ written, settled } = {}) {
-    this.textWriter = textWriterFor({
-      user: this.options.req?.user,
-      voice: this.options.agent,
-      conversationId: this.conversationId,
-      messageId: this.responseMessageId,
-      projectId: this.options.chatProjectId,
-      turn: () => [
-        { isCreatedByUser: true, text: this.options.req?.body?.text },
-        { isCreatedByUser: false, content: this.contentParts?.filter(Boolean) },
-      ],
-      onUsage: (spent) => this.emitWritingUsage(spent),
-      written,
-      settled,
-    });
-    return this.textWriter ?? undefined;
-  }
-
   /** TENANT-ONLY: a writing call's spend, metered where it was made, joins what this answer shows it spent. */
   emitWritingUsage({ model, endpoint, provider, usage }) {
     const entry = {
@@ -4840,6 +4840,14 @@ class AgentClient extends BaseClient {
     if (timing) {
       pendingAction.timing = timing;
     }
+    /** TENANT-ONLY: the thread's record of a paused call holds what will run, not the voice's draft, like the card. */
+    for (const part of this.contentParts ?? []) {
+      const call = part?.tool_call;
+      const args = call?.id ? this.textWriter?.argsOf(call.id) : undefined;
+      if (args != null) {
+        call.args = typeof call.args === 'string' ? JSON.stringify(args) : args;
+      }
+    }
     /** TENANT-ONLY: what was written goes on with the pause, so the resumed run replays the same text and writes nothing twice. */
     const writtenTexts = this.textWriter?.written();
     if (writtenTexts != null && Object.keys(writtenTexts).length > 0) {
@@ -5441,7 +5449,7 @@ class AgentClient extends BaseClient {
             this.conversationId,
           ),
           turnTimer: this.turnTimer, // TENANT-ONLY
-          textWriter: this.buildTextWriter(), // TENANT-ONLY
+          textWriter: buildTextWriter(this), // TENANT-ONLY
           agents,
           // Conversation-stable identity for the e2e run hook; a resumed run
           // carries no messages, so history cannot identify the conversation.
@@ -6283,7 +6291,7 @@ class AgentClient extends BaseClient {
           this.conversationId,
         ),
         turnTimer: this.turnTimer, // TENANT-ONLY
-        textWriter: this.buildTextWriter(writing), // TENANT-ONLY
+        textWriter: buildTextWriter(this, writing), // TENANT-ONLY
         agents,
         conversationId: this.conversationId,
         isTemporary: isTemporaryTurn(this.options.req),

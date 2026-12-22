@@ -62,7 +62,8 @@ const PROSE_WORDS = 12;
 const DRAFT = 'vera.MessageDraft';
 const DRAFT_FIELDS = ['subject', 'body'] as const;
 
-const isText = (value: unknown): value is string => typeof value === 'string' && value.trim() !== '';
+const isText = (value: unknown): value is string =>
+  typeof value === 'string' && value.trim() !== '';
 const isProse = (value: unknown): value is string =>
   isText(value) && value.trim().split(/\s+/).length >= PROSE_WORDS;
 
@@ -164,7 +165,11 @@ export function textSlots(toolName: string, args: Record<string, unknown>): Text
 
 /** Two texts the person would read as the same one: quotes and spacing aside. */
 export const sameAs = (text: string): string =>
-  text.replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/\s+/g, ' ').trim();
+  text
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/\s+/g, ' ')
+    .trim();
 
 /** What the person has read or said in a conversation. */
 export interface ConversationTexts {
