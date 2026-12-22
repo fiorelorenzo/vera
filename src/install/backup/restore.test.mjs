@@ -276,7 +276,7 @@ function databaseEngine({ hindsightVolume = true } = {}) {
       loads.push({ args, bytes: Buffer.concat(chunks).toString() });
     },
     async volumeLabels() { return hindsightVolume ? {} : null; },
-    async emptyVolume(volume) { docker.calls.push(`empty ${volume}`); },
+    async emptyVolume(volume, _image, { keep } = {}) { docker.calls.push(`empty ${volume}${keep ? ` keep ${keep}` : ""}`); },
     async healthOf() { looks += 1; return looks < 3 ? "starting" : "healthy"; },
     async createVolume() {},
     async tarVolumeIn(name, _image, stream) { docker.calls.push(`volume ${name}`); for await (const chunk of stream) void chunk; },
@@ -313,7 +313,7 @@ test("a backup in the new format is restored: the head's dump goes back with mon
     return i;
   };
   assert.ok(at(/up -d mongodb$/) < at(/^load .*mongorestore/) && at(/^load .*mongorestore/) < at(/^stop vera-mongo$/));
-  assert.ok(at(/^empty vera_hindsight-data$/) < at(/up -d hindsight$/), "an old database is emptied before Hindsight makes its own");
+  assert.ok(at(/^empty vera_hindsight-data keep huggingface$/) < at(/up -d hindsight$/), "an old database is emptied before Hindsight makes its own");
   assert.ok(at(/up -d hindsight$/) < at(/^load .*pg_restore/) && at(/^load .*pg_restore/) < at(/^stop vera-hindsight$/), "loaded between its start and its stop");
   assert.ok(!docker.calls.some((c) => c === "volume vera_hindsight-data"), "its files are not unpacked");
   assert.deepEqual(record, ["render", "buildHead", "up"]);
