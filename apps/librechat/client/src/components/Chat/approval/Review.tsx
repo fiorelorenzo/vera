@@ -40,8 +40,13 @@ export const PendingToolApprovalPanel = memo(function PendingToolApprovalPanel({
   const drawnCards = useAtomValue(drawnCardIdsFamily(conversationId));
   const { data: mcpServers } = useMCPServersQuery();
   const renderPreview = useCallback(
-    ({ request, preview, actionId }: ApprovalPreviewRenderProps) => (
-      <ArgumentsPreview request={request} preview={preview} actionId={actionId} />
+    ({ request, preview, actionId, editable }: ApprovalPreviewRenderProps) => (
+      <ArgumentsPreview
+        request={request}
+        preview={preview}
+        actionId={actionId}
+        editable={editable}
+      />
     ),
     [],
   );
