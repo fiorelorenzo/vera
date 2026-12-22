@@ -1,6 +1,7 @@
 import { useId } from 'react';
 import { Switch } from '@librechat/client';
 import { useLocalize } from '~/hooks';
+import { formatDay, formatMoney } from '~/utils';
 import { CredentialRow } from '../CredentialRow';
 import type { AreaProps } from '../areas/types';
 import type { PictureRoute } from '../types';
@@ -9,13 +10,12 @@ import { currentValue } from '../ops';
 /** What usage and the spending alert count a picture at, and which of those numbers are assumed. */
 function Prices({ routes, lang }: { routes: PictureRoute[]; lang: string }) {
   const localize = useLocalize();
-  const money = new Intl.NumberFormat(lang, {
-    style: 'currency',
-    currency: 'USD',
-    maximumFractionDigits: 3,
-  });
   const line = ({ kind, label, model, price }: PictureRoute) => {
-    const values = { label, model, price: money.format(price.usd.medium) };
+    const values = {
+      label,
+      model,
+      price: formatMoney(price.usd.medium, 'USD', lang, { maximumFractionDigits: 3 }),
+    };
     if (kind === 'subscription') {
       return localize('com_tenant_settings_voices_pictures_price_plan', values);
     }
@@ -23,12 +23,8 @@ function Prices({ routes, lang }: { routes: PictureRoute[]; lang: string }) {
       ? localize('com_tenant_settings_voices_pictures_price', values)
       : localize('com_tenant_settings_voices_pictures_price_assumed', values);
   };
-  const day = new Date(`${routes[0].pricedOn}T00:00:00Z`).toLocaleDateString(lang, {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-    timeZone: 'UTC',
-  });
+  /* Noon of that day where the person is, so the date is the one written wherever they are. */
+  const day = formatDay(`${routes[0].pricedOn}T12:00:00`, lang, { year: 'always' });
   return (
     <ul className="text-text-secondary mt-1 text-xs" data-testid="voice-picture-prices">
       {routes.map((route) => (
