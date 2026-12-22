@@ -36,7 +36,12 @@ import {
 } from '../checkpointer';
 import { combineResponseSegments, seedResponseAggregator } from './segments';
 import { checkpointOwnerNamespacePrefix } from '~/stream/checkpoints';
-import { getRunDiscoveredTools, getRunMCPToolAliases } from '../run';
+import {
+  getRunSubagentTools,
+  getRunMCPToolAliases,
+  getRunDiscoveredTools,
+  getRunCheckpointFailure,
+} from '../run';
 import { markNativeCodeToolApprovalRequests } from '../hitl/byom';
 import { assertCodeExecutionApprovalBinding } from '../execution';
 import { getBackgroundResponseWorkerAdmission } from './worker';
@@ -101,6 +106,7 @@ export interface ResponseExecutionRuntime {
       Parameters<typeof createRun>[0],
       | 'hitlCapable'
       | 'discoveredToolNames'
+      | 'subagentTools'
       | 'reviewedToolApprovals'
       | 'sessionStartSource'
       | 'toolApprovalStorage'
@@ -644,6 +650,7 @@ export function createResponseExecutionRuntime(
         ...policy(),
         sessionStartSource: 'resume',
         ...(Array.isArray(discovered) ? { discoveredToolNames: discovered } : {}),
+        subagentTools: action.subagentTools,
         reviewedToolApprovals: {
           bindings: action.toolApprovalBindings,
           decisions: decision.decisions ?? [],
@@ -704,7 +711,10 @@ export function createResponseExecutionRuntime(
                     },
                   )
                 : interrupt.payload;
-            return captureRunPendingAction({
+            if (getRunCheckpointFailure(input.run) != null) {
+              throw new Error('The run state could not be saved, so no approval is asked');
+            }
+            const action = captureRunPendingAction({
               run: input.run,
               payload,
               agents,
@@ -728,6 +738,8 @@ export function createResponseExecutionRuntime(
                 },
               },
             });
+            action.subagentTools = getRunSubagentTools(input.run);
+            return action;
           },
         },
       );

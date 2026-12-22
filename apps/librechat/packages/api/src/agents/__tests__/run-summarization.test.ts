@@ -6200,7 +6200,11 @@ describe('steering provider capabilities', () => {
     expect(disable).toHaveBeenCalledTimes(1);
     const config = jest.mocked(Run.create).mock.calls[0]?.[0];
     expect(config?.preemption).toBeUndefined();
-    expect(config?.customHandlers?.on_tool_execute).toBe(handler);
+    /** The host's handler still gets the calls, with no interruption around it. */
+    await config?.customHandlers?.on_tool_execute?.handle('on_tool_execute', {
+      toolCalls: [],
+    } as never);
+    expect(handler.handle).toHaveBeenCalledTimes(1);
   });
 
   it('keeps interruption for host-executed tools', async () => {

@@ -24,9 +24,12 @@
  * first step, before any `tool_search` showed their arguments. So when a batch's `skill` call loads a body, the deferred tools of that agent
  * the body names by their exact key are loaded in the agent's registry the same way, before the batch resolves, for the primary agent and for a
  * subagent. Only a key the agent holds as deferred counts, a whole key delimited by anything but a letter, digit, `_` or `-`; no more than
- * `MAX_SKILL_LOADED_TOOLS` of them per skill, in the order the body names them. What a skill loaded in a subagent is remembered by the child's
- * execution id (stable across an approval pause), and a child resolved again for the same execution gets them again; what a skill loaded for a
- * top-level agent is read by `getRunDiscoveredTools`, which is what a pause stores and a resume replays.
+ * `MAX_SKILL_LOADED_TOOLS` of them per skill, in the order the body names them.
+ *
+ * A subagent resumed after an approval is built again, with every tool deferred and its discovered set empty (LOR-1608). So what a subagent
+ * loaded (by `tool_search`, by a skill, or by calling it) is kept by the child's execution id, which is stable across the pause; the host
+ * stores it with the pause (`loadedBySubagents`) and hands it to the resumed run, which loads it again when the child is resolved. What a
+ * skill loaded for a top-level agent is read by `getRunDiscoveredTools`, which is what a pause stores and a resume replays.
  */
 import { logger } from '@librechat/data-schemas';
 import { Constants } from '@librechat/agents';
@@ -50,6 +53,15 @@ interface DiscoverableRegistries {
   executions: Map<string, LCToolRegistry>;
 }
 
+/** What one subagent execution loaded, stored with a pause so the resumed child holds it again. */
+export interface SubagentLoadedTools {
+  agentId?: string;
+  names: string[];
+}
+
+/** By subagent execution id. */
+export type SubagentTools = Record<string, SubagentLoadedTools>;
+
 export interface DiscoveryRestore {
   /**
    * The tool-execute handler, restoring what a batch's `tool_search` found when an injected message would hide it, and loading a deferred
@@ -59,33 +71,12 @@ export interface DiscoveryRestore {
   wrap: (handler: EventHandler) => EventHandler;
   /** The deferred tools a skill loaded for the run's top-level agents, to be stored with a pause. */
   loadedByTopLevelSkills: () => string[];
+  /** The deferred tools each subagent execution of the run loaded, to be stored with a pause. */
+  loadedBySubagents: () => SubagentTools;
 }
 
 /** The most deferred tools one skill load can load, so a skill that lists a whole server does not fill the model's tool list. */
 export const MAX_SKILL_LOADED_TOOLS = 12;
-
-/** How many subagent executions keep what a skill loaded for them, oldest dropped first. */
-const MAX_REMEMBERED_EXECUTIONS = 256;
-
-/**
- * What a skill loaded for a subagent execution, by execution id. A subagent paused on an approval is resolved again for the same execution
- * with a registry of deferred tools, and its history holds the skill body but nothing the host can read it from.
- */
-const skillLoadedByExecution = new Map<string, Set<string>>();
-
-function rememberExecution(executionId: string, names: readonly string[]): void {
-  const known = skillLoadedByExecution.get(executionId) ?? new Set<string>();
-  skillLoadedByExecution.delete(executionId);
-  names.forEach((name) => known.add(name));
-  skillLoadedByExecution.set(executionId, known);
-  while (skillLoadedByExecution.size > MAX_REMEMBERED_EXECUTIONS) {
-    const oldest = skillLoadedByExecution.keys().next().value;
-    if (oldest == null) {
-      break;
-    }
-    skillLoadedByExecution.delete(oldest);
-  }
-}
 
 /** A tool key is made of these; a run of them in a skill's text is a candidate key, so a key inside a longer word never matches. */
 const TOOL_KEY_CANDIDATE = /[A-Za-z0-9_-]+/g;
@@ -161,7 +152,33 @@ function discoveredNames(result: ToolExecuteResult): string[] {
  * Records the registry of every agent a run was built with, and arranges for each lazily resolved subagent to be recorded when it
  * resolves. Call it on the final agent inputs, before the run is created: it wraps the `resolveAgentInputs` of the lazy configs it finds.
  */
-export function createDiscoveryRestore(agentInputs: readonly AgentInputs[]): DiscoveryRestore {
+export function createDiscoveryRestore(
+  agentInputs: readonly AgentInputs[],
+  loadedBefore: SubagentTools = {},
+): DiscoveryRestore {
+  /** What each subagent execution loaded, this segment and the ones before its pause. */
+  const loadedByExecution = new Map<string, { agentId?: string; names: Set<string> }>(
+    Object.entries(loadedBefore).map(([executionId, { agentId, names }]) => [
+      executionId,
+      { agentId, names: new Set(names) },
+    ]),
+  );
+
+  const rememberExecution = (data: ToolExecuteBatchRequest, names: readonly string[]): boolean => {
+    const ancestry = data.executionContext?.ancestry ?? [];
+    const executionId = ancestry[ancestry.length - 1]?.subagentRunId;
+    if (executionId == null || names.length === 0) {
+      return false;
+    }
+    const known = loadedByExecution.get(executionId) ?? {
+      agentId: data.agentId,
+      names: new Set<string>(),
+    };
+    names.forEach((name) => known.names.add(name));
+    loadedByExecution.set(executionId, known);
+    return true;
+  };
+
   const registries: DiscoverableRegistries = {
     agents: new Map(),
     children: new Map(),
@@ -174,6 +191,12 @@ export function createDiscoveryRestore(agentInputs: readonly AgentInputs[]): Dis
   const addChild = (inputs: AgentInputs): void => {
     if (inputs.toolRegistry != null && inputs.agentId != null) {
       registries.children.set(inputs.agentId, inputs.toolRegistry);
+      /** An eager child has no execution to resolve: what its agent loaded before the pause is loaded now. */
+      for (const { agentId, names } of loadedByExecution.values()) {
+        if (agentId === inputs.agentId) {
+          loadInRegistry(inputs.toolRegistry, [...names]);
+        }
+      }
     }
     instrument(inputs);
   };
@@ -196,9 +219,9 @@ export function createDiscoveryRestore(agentInputs: readonly AgentInputs[]): Dis
       const inputs = await resolve(context);
       if (inputs.toolRegistry != null) {
         registries.executions.set(context.executionId, inputs.toolRegistry);
-        const remembered = skillLoadedByExecution.get(context.executionId);
+        const remembered = loadedByExecution.get(context.executionId);
         if (remembered != null) {
-          loadInRegistry(inputs.toolRegistry, [...remembered]);
+          loadInRegistry(inputs.toolRegistry, [...remembered.names]);
         }
       }
       instrument(inputs);
@@ -263,11 +286,7 @@ export function createDiscoveryRestore(agentInputs: readonly AgentInputs[]): Dis
     if (loaded.length === 0) {
       return;
     }
-    const executionId =
-      data.executionContext?.ancestry[data.executionContext.ancestry.length - 1]?.subagentRunId;
-    if (executionId != null) {
-      rememberExecution(executionId, loaded);
-    } else if ([...registries.agents.values()].includes(registry)) {
+    if (!rememberExecution(data, loaded) && [...registries.agents.values()].includes(registry)) {
       loaded.forEach((name) => loadedByTopLevel.add(name));
     }
     logger.debug(
@@ -280,12 +299,16 @@ export function createDiscoveryRestore(agentInputs: readonly AgentInputs[]): Dis
     const searchCallIds = new Set(
       data.toolCalls.filter((call) => call.name === Constants.TOOL_SEARCH).map((call) => call.id),
     );
-    if (searchCallIds.size === 0 || !results.some((r) => (r.injectedMessages?.length ?? 0) > 0)) {
+    if (searchCallIds.size === 0) {
       return;
     }
     const names = results
       .filter((result) => searchCallIds.has(result.toolCallId))
       .flatMap(discoveredNames);
+    rememberExecution(data, names);
+    if (!results.some((r) => (r.injectedMessages?.length ?? 0) > 0)) {
+      return;
+    }
     const registry = names.length > 0 ? registryFor(data) : undefined;
     if (registry == null) {
       return;
@@ -324,6 +347,7 @@ export function createDiscoveryRestore(agentInputs: readonly AgentInputs[]): Dis
         unloaded.set(call.id, call.name);
       }
     }
+    rememberExecution(data, [...unloaded.values()]);
     if (unloaded.size > 0) {
       logger.debug(
         `[discoveryRestore] Loaded ${unloaded.size} deferred tool(s) called before their schema was shown | Agent: ${data.agentId ?? 'unknown'} | Tools: ${[...unloaded.values()].join(', ')}`,
@@ -398,5 +422,12 @@ export function createDiscoveryRestore(agentInputs: readonly AgentInputs[]): Dis
             },
           },
     loadedByTopLevelSkills: () => [...loadedByTopLevel],
+    loadedBySubagents: () =>
+      Object.fromEntries(
+        [...loadedByExecution].map(([executionId, { agentId, names }]) => [
+          executionId,
+          { ...(agentId != null && { agentId }), names: [...names] },
+        ]),
+      ),
   };
 }

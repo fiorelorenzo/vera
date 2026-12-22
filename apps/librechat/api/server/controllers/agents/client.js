@@ -64,6 +64,9 @@ const {
   getApprovalTtlMs,
   getAgentCheckpointer,
   hasDurableAgentInterruptCheckpoint,
+  getRunCheckpointFailure,
+  getRunSubagentTools,
+  AGENT_STATE_NOT_SAVED_TEXT,
   isHITLEnabled,
   resolveToolApprovalPolicy,
   buildToolApprovalHooks,
@@ -4515,6 +4518,26 @@ class AgentClient extends BaseClient {
 
     const appConfig = this.options.req?.config;
     const checkpointerCfg = appConfig?.endpoints?.[EModelEndpoint.agents]?.checkpointer;
+    /** A pause over a state that was not saved would resume from an older step and run tools
+     *  again, so it is not asked: the chat says why (LOR-1608). */
+    const saveFailure = getRunCheckpointFailure(run);
+    if (saveFailure != null) {
+      logger.error(
+        `[AgentClient] Not asking over an unsaved run state on ${streamId}`,
+        getSafeErrorMetadata(saveFailure),
+      );
+      if (this.options.req?._isScheduledFire === true) {
+        throw createScheduledPauseError(
+          'HITL_CHECKPOINT_UNAVAILABLE',
+          'The agent paused, but its durable continuation checkpoint is unavailable. Please retry the run.',
+        );
+      }
+      this.contentParts.push({
+        type: ContentTypes.ERROR,
+        [ContentTypes.ERROR]: AGENT_STATE_NOT_SAVED_TEXT,
+      });
+      return;
+    }
     if (this.options.req?._isScheduledFire === true) {
       if (!isTopologySafeToArm()) {
         throw createScheduledPauseError(
@@ -4672,6 +4695,10 @@ class AgentClient extends BaseClient {
       },
     );
     pendingAction.toolApprovalBindings = toolApprovalBindings;
+    const subagentTools = getRunSubagentTools(run);
+    if (Object.keys(subagentTools).length > 0) {
+      pendingAction.subagentTools = subagentTools;
+    }
 
     // The card composer: the pause goes out at once with the card code can draw from the call alone (the facts band and the plain
     // yes and no, each bound to its effect here, server-only), and `finishCard` fills in the composer's words once the pause is on screen.
@@ -5643,6 +5670,7 @@ class AgentClient extends BaseClient {
     commandOptions,
     userMCPAuthMap,
     discoveredToolNames,
+    subagentTools,
     authoredSkills,
     activityPhaseSnapshot,
     compactionSemanticIndex,
@@ -6116,6 +6144,7 @@ class AgentClient extends BaseClient {
         // discovery scan finds nothing, so these names restore the schemas to the
         // rebuilt model binding. Undefined/empty for non-deferred turns is a no-op.
         discoveredToolNames,
+        subagentTools,
         initialSessions,
         ...resolveRunSeeds(this),
         runId: this.responseMessageId,
