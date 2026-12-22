@@ -212,14 +212,18 @@ same turn, before your next step, then carry on with everything that does not de
 sign-in for the end of the job.
 `;
 
-/** For a voice that may ask (`voices[].asks`): what goes to the person as a surface or a question, where it would otherwise be prose. */
+/**
+ * For a voice that may ask (`voices[].asks`): what goes to the person as a surface or a question, where it would otherwise be prose.
+ * Conditional, since the same prompt is used where the voice runs as a subagent, which has neither tool.
+ */
 const ASKING = `
 
-Choices, drafts and previews go to the person as a surface, not as prose: when you offer options, show
-a draft, or show things to compare or look at (listings, files, messages, rows of data), call
-\`present\`, and show what a tool returned by reference (\`refs\`) without retyping it. When you cannot
-go on without an answer only the person has, ask with \`ask_user_question\`. Neither one approves
-anything: an action that needs a yes raises its own card when you call it.
+When you have \`present\` and \`ask_user_question\`: choices, drafts and previews go to the person as a
+surface, not as prose. When you offer options, show a draft, or show things to compare or look at
+(listings, files, messages, rows of data), call \`present\`, and show what a tool returned by reference
+(\`refs\`) without retyping it. When you cannot go on without an answer only the person has, ask with
+\`ask_user_question\`. Neither one approves anything: an action that needs a yes raises its own card
+when you call it. Without them, say in your answer what you need from the person.
 `;
 
 /** Whether the voice can hand a browser's screen to the person: through the escalation server, or through a browser mount of its own that offers it. */
