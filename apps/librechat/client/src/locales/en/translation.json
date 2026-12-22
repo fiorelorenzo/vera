@@ -4859,6 +4859,8 @@
   "com_workspace_folder_gone": "That folder is not there any more.",
   "com_workspace_retry": "Try again",
   "com_workspace_folders": "Folders",
+  "com_workspace_kind_file": "File",
+  "com_workspace_kind_folder": "Folder",
   "com_workspace_all_folders": "All folders",
   "com_workspace_expand": "Show the folders inside {{name}}",
   "com_workspace_collapse": "Hide the folders inside {{name}}",

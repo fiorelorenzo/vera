@@ -3791,6 +3791,8 @@
   "com_workspace_folder_gone": "Questa cartella non esiste più.",
   "com_workspace_retry": "Riprova",
   "com_workspace_folders": "Cartelle",
+  "com_workspace_kind_file": "File",
+  "com_workspace_kind_folder": "Cartella",
   "com_workspace_all_folders": "Tutte le cartelle",
   "com_workspace_expand": "Mostra le cartelle dentro {{name}}",
   "com_workspace_collapse": "Nascondi le cartelle dentro {{name}}",
