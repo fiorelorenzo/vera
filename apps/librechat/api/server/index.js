@@ -499,6 +499,7 @@ const startServer = async () => {
   app.use('/api/artifacts', routes.publishedArtifacts);
   app.use('/api/artifacts', routes.publishedArtifactAnswers);
   app.use('/api/artifacts', routes.publishedArtifactShare);
+  app.use('/api/surfaces', routes.surfaces);
   app.use('/api/admin', routes.adminAuth);
   app.use('/api/admin/config', routes.adminConfig);
   app.use('/api/admin/code-environments', routes.adminCodeEnvironments);

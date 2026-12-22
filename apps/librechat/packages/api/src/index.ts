@@ -139,6 +139,7 @@ export * from './shared-links/protection';
 export * from './shared-links/session';
 /* Stream */
 export * from './stream';
+export * from './surfaces';
 /* Diagnostics */
 export { memoryDiagnostics } from './utils/memory';
 /* RUM */

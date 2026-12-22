@@ -30,7 +30,7 @@ import {
   resolveValue,
   writePointer,
 } from './data';
-import { readRefs } from './references';
+import { readRefs, referencedCall } from './references';
 import type { SurfaceRef } from './references';
 
 export interface SurfaceError {
@@ -553,15 +553,7 @@ function checkResult(
   refs: readonly SurfaceRef[],
   scope: string,
 ): void {
-  const result = component.result;
-  const pointer = isBinding(result) ? absolutePointer(result['@path'], scope) : null;
-  const referenced =
-    pointer != null &&
-    refs.some(
-      (ref) =>
-        ref.kind === 'call' && (pointer === ref.target || pointer.startsWith(`${ref.target}/`)),
-    );
-  if (!referenced) {
+  if (referencedCall(component.result, scope, refs) == null) {
     fail(
       `/${component.id}/result`,
       `"${component.component}" reads its result from a reference to the tool call`,
