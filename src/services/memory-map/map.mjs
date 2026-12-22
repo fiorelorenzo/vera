@@ -41,6 +41,18 @@ export function createMapStore(dir) {
       return null;
     }
   };
+  /** The kept state, parsed once per write, with an index of its ids made when first asked for. */
+  const current = (bank) => {
+    let at = 0;
+    try {
+      at = statSync(file(bank)).mtimeMs;
+    } catch {
+      return null;
+    }
+    let kept = parsed.get(bank);
+    if (kept?.at !== at) parsed.set(bank, (kept = { at, state: read(bank), index: null }));
+    return kept.state ? kept : null;
+  };
   return {
     dir,
     read,
@@ -59,20 +71,26 @@ export function createMapStore(dir) {
     },
     /** The memory at `index` of the download `version`, and its neighbours; `"stale"` when the layout has moved on, null when there is none. */
     point(bank, version, index) {
-      let at = 0;
-      try {
-        at = statSync(file(bank)).mtimeMs;
-      } catch {
-        return null;
-      }
-      let kept = parsed.get(bank);
-      if (kept?.at !== at) parsed.set(bank, (kept = { at, state: read(bank) }));
-      const state = kept.state;
+      const state = current(bank)?.state;
       if (!state) return null;
       if (state.version !== version) return "stale";
       if (index >= state.ids.length) return null;
       const near = state.neighbours.slice(index * NEIGHBOURS, (index + 1) * NEIGHBOURS).filter((j) => j >= 0);
       return { id: state.ids[index], neighbours: near.map((j) => ({ index: j, id: state.ids[j] })) };
+    },
+    /** The memories at `indices` of the download `version` (those there are), or `"stale"`, or null. */
+    points(bank, version, indices) {
+      const state = current(bank)?.state;
+      if (!state) return null;
+      if (state.version !== version) return "stale";
+      return { points: indices.filter((i) => i < state.ids.length).map((index) => ({ index, id: state.ids[index] })) };
+    },
+    /** Where the memories of `ids` are in the current download: `{ version, points: [{ id, index }] }` (those it holds), or null. */
+    locate(bank, ids) {
+      const kept = current(bank);
+      if (!kept) return null;
+      kept.index ??= new Map(kept.state.ids.map((id, i) => [id, i]));
+      return { version: kept.state.version, points: ids.flatMap((id) => (kept.index.has(id) ? [{ id, index: kept.index.get(id) }] : [])) };
     },
     banks() {
       try {

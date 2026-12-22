@@ -113,6 +113,7 @@ const AgentClient = require('~/server/controllers/agents/client');
 const { processAddedConvo } = require('./addedConvo');
 const { addReachNote } = require('~/server/services/tenantReach');
 const { resolveTurnModel, addModelNote } = require('~/server/services/tenantModel');
+const { scheduledAgent } = require('~/server/services/tenantScheduleModel');
 const { delegatedAgent } = require('~/server/services/tenantDelegatedModel');
 const { getLinkedInstructionsResolver } = require('./linkedInstructions');
 const subagentThreadTaskStore = require('./subagentThreadStore');
@@ -718,7 +719,14 @@ const initializeClientWithProvider = async ({
     storedAgent: storedPrimaryAgent,
     getChatProject: db.getChatProject,
   });
-  const primaryAgent = modelChoice.agent;
+  /** TENANT-ONLY: a scheduled chat's own model and effort, else the installation's for scheduled chats (`tenantScheduleModel.js`). */
+  const primaryAgent = await scheduledAgent({
+    req,
+    agent: modelChoice.agent,
+    voiceAgent: storedPrimaryAgent,
+    chosen: modelChoice.applied != null || modelChoice.keptOwn,
+    getScheduleById: db.getScheduleById,
+  });
 
   /** The deployment switch AND the role grant. `initializeAgent` rebuilds
    *  `bash_tool`, `read_file` and the workspace file tools from this flag after

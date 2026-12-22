@@ -23,7 +23,7 @@ export type SkillOrigin = (typeof SKILL_ORIGINS)[number];
 export type SkillCounts = Record<SkillOrigin, number>;
 
 /** The services of a machine's profile, each switched per machine: what it is sent, then the doors of the relay it may use. */
-export const SERVICE_IDS = [...FLAGS, 'browser', 'secrets'] as const;
+export const SERVICE_IDS = [...FLAGS, 'browser', 'secrets', 'models', 'ask', 'artifacts'] as const;
 export type ServiceId = (typeof SERVICE_IDS)[number];
 
 /** The hooks the `vera` client installs on a machine, by the id the head switches them with, in the order they are listed. */

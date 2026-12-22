@@ -30,19 +30,19 @@ const {
 } = require('~/server/services/memoryQuestions');
 const {
   MIN_SEARCH_CHARS,
-  MAX_MEMORIES,
-  NO_THEME,
-  THEME_ID,
   SAFE_ID,
   MemoryMapNotFoundError,
   isMemoryMapConfigured,
-  listThemes,
-  themeEntities,
-  entityMemories,
   memoryDetail,
   searchMap,
 } = require('~/server/services/memoryMap');
-const { MemoryLayoutError, readLayout, readPoint } = require('~/server/services/memoryLayout');
+const {
+  MemoryLayoutError,
+  readLayout,
+  readPoint,
+  readSnippets,
+  locatePoints,
+} = require('~/server/services/memoryLayout');
 const { requireJwtAuth } = require('~/server/middleware');
 const { requireSection } = require('~/server/services/tenantAccess');
 
@@ -166,24 +166,12 @@ router.get('/tags', requireJwtAuth, requireSection('memory'), async (req, res) =
 });
 
 /**
- * The memory map: themes, the entities of a theme, the memories around an entity, one memory in full, and a search across them. Every
+ * The memory map: the whole layout, the memories at its points, one memory in full, and a search across the themes and memories. Every
  * route is a `GET` on the signed-in person's own bank (`services/memoryMap.js`): no bank, no archive and no key is a parameter, and the query is an
  * allowlist per route.
  */
-const MAP_WINDOW = ['from', 'to'];
-
-/** `query` as `{ from, to, ... }` when it holds only `names` and valid values, else `null`. */
-function mapQuery(query, names) {
-  const keys = Object.keys(query);
-  if (keys.some((key) => !names.includes(key) || typeof query[key] !== 'string')) {
-    return null;
-  }
-  const { from, to } = query;
-  if (!validDay(from) || !validDay(to) || (from !== undefined && to !== undefined && from > to)) {
-    return null;
-  }
-  return { from, to };
-}
+/** Whether the request carries no query at all. */
+const bare = (req) => Object.keys(req.query).length === 0;
 
 function layoutFailed(res, error) {
   if (error instanceof MemoryLayoutError) {
@@ -217,67 +205,11 @@ function mapRoute(parse, read) {
 }
 
 router.get(
-  '/map/themes',
-  requireJwtAuth,
-  requireSection('memory'),
-  mapRoute(
-    (req) => (mapQuery(req.query, []) == null ? null : {}),
-    (_parsed, user) => listThemes(user),
-  ),
-);
-
-router.get(
-  '/map/themes/:id/entities',
-  requireJwtAuth,
-  requireSection('memory'),
-  mapRoute(
-    (req) => {
-      const window = mapQuery(req.query, MAP_WINDOW);
-      const { id } = req.params;
-      return window == null || !(id === NO_THEME || THEME_ID.test(id)) ? null : { id, ...window };
-    },
-    ({ id, ...window }, user) => themeEntities(id, window, user),
-  ),
-);
-
-router.get(
-  '/map/entities/:id/memories',
-  requireJwtAuth,
-  requireSection('memory'),
-  mapRoute(
-    (req) => {
-      const window = mapQuery(req.query, [...MAP_WINDOW, 'offset', 'limit']);
-      const { id } = req.params;
-      const number = (name, fallback, max) => {
-        const value = req.query[name];
-        if (value === undefined) {
-          return fallback;
-        }
-        return /^\d{1,6}$/.test(value) && Number(value) <= max ? Number(value) : NaN;
-      };
-      const offset = number('offset', 0, MAX_OFFSET);
-      const limit = number('limit', MAX_MEMORIES, MAX_MEMORIES);
-      return window == null ||
-        !SAFE_ID.test(id) ||
-        Number.isNaN(offset) ||
-        Number.isNaN(limit) ||
-        limit < 1
-        ? null
-        : { id, offset, limit, ...window };
-    },
-    ({ id, ...rest }, user) => entityMemories(id, rest, user),
-  ),
-);
-
-router.get(
   '/map/memories/:id',
   requireJwtAuth,
   requireSection('memory'),
   mapRoute(
-    (req) =>
-      mapQuery(req.query, []) == null || !SAFE_ID.test(req.params.id)
-        ? null
-        : { id: req.params.id },
+    (req) => (bare(req) && SAFE_ID.test(req.params.id) ? { id: req.params.id } : null),
     ({ id }, user) => memoryDetail(id, user),
   ),
 );
@@ -308,30 +240,73 @@ router.get('/map/layout', requireJwtAuth, requireSection('memory'), async (req, 
   }
 });
 
-router.get(
-  '/map/layout/points/:index',
-  requireJwtAuth,
-  requireSection('memory'),
-  async (req, res) => {
+/** One map route that answers JSON about points: the map's configuration, the answer of `read`, and a code on failure. */
+function pointRoute(parse, read) {
+  return async (req, res) => {
     res.set('Cache-Control', 'no-store');
-    const { v, ...rest } = req.query;
-    if (
-      !/^\d{1,9}$/.test(req.params.index) ||
-      typeof v !== 'string' ||
-      !/^[0-9a-f]{16}$/.test(v) ||
-      Object.keys(rest).length > 0
-    ) {
+    const parsed = parse(req);
+    if (parsed == null) {
       return res.status(400).json({ code: 'INVALID_MEMORY_QUERY' });
     }
     if (!isMemoryMapConfigured()) {
       return res.status(404).json({ code: 'MEMORY_NOT_CONFIGURED' });
     }
     try {
-      res.json(await readPoint(req.user, v, Number(req.params.index)));
+      res.json(await read(parsed, req.user));
     } catch (error) {
       layoutFailed(res, error);
     }
-  },
+  };
+}
+
+const VERSION = /^[0-9a-f]{16}$/;
+/** `a,b,c` as at most `max` values that match, else null. */
+const listOf = (value, pattern, max) => {
+  const all = typeof value === 'string' ? value.split(',') : [];
+  return all.length > 0 && all.length <= max && all.every((one) => pattern.test(one)) ? all : null;
+};
+/** The query holds these keys and no other. */
+const only = (query, ...keys) => Object.keys(query).every((key) => keys.includes(key));
+
+router.get(
+  '/map/layout/points/:index',
+  requireJwtAuth,
+  requireSection('memory'),
+  pointRoute(
+    ({ params, query }) =>
+      /^\d{1,9}$/.test(params.index) && VERSION.test(query.v) && only(query, 'v')
+        ? { index: Number(params.index), v: query.v }
+        : null,
+    ({ index, v }, user) => readPoint(user, v, index),
+  ),
+);
+
+router.get(
+  '/map/layout/snippets',
+  requireJwtAuth,
+  requireSection('memory'),
+  pointRoute(
+    ({ query }) => {
+      const indices = listOf(query.i, /^\d{1,9}$/, 30);
+      return indices && VERSION.test(query.v) && only(query, 'v', 'i')
+        ? { v: query.v, indices: indices.map(Number) }
+        : null;
+    },
+    ({ v, indices }, user) => readSnippets(user, v, indices),
+  ),
+);
+
+router.get(
+  '/map/layout/locate',
+  requireJwtAuth,
+  requireSection('memory'),
+  pointRoute(
+    ({ query }) => {
+      const ids = listOf(query.id, SAFE_ID, 10);
+      return ids && only(query, 'id') ? { ids } : null;
+    },
+    ({ ids }, user) => locatePoints(user, ids),
+  ),
 );
 
 router.get(

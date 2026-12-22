@@ -172,6 +172,46 @@ async function machineHandoff(user, { profile, machine, name, args }) {
   }
 }
 
+/** A connected machine's question to its person: `{ status, body: { ok, id, deadline } }`. */
+async function machineAsk(user, question) {
+  try {
+    return await post(user, '/head/ask/machine', question);
+  } catch (error) {
+    logger.error('[TenantEscalationClient] /head/ask/machine failed', error);
+    throw error;
+  }
+}
+
+/** Where a machine's question stands: `{ status, body: { ok, status, answer, deadline, now } }`. */
+async function machineAskStatus(user, { machine, id }) {
+  try {
+    return await post(user, '/head/ask/machine/status', { machine, id });
+  } catch (error) {
+    logger.error('[TenantEscalationClient] /head/ask/machine/status failed', error);
+    throw error;
+  }
+}
+
+/** A connected machine's notification to its person: `{ status, body: { ok, sent } }`. */
+async function machineNotify(user, notification) {
+  try {
+    return await post(user, '/head/notify/machine', notification);
+  } catch (error) {
+    logger.error('[TenantEscalationClient] /head/notify/machine failed', error);
+    throw error;
+  }
+}
+
+/** Closes the waiting questions of a machine that may no longer ask. */
+async function machineAskClose(user, machine) {
+  try {
+    return await post(user, '/head/ask/machine/close', { machine });
+  } catch (error) {
+    logger.error('[TenantEscalationClient] /head/ask/machine/close failed', error);
+    throw error;
+  }
+}
+
 /** Whether the caller's own handoff is open on `profile`: `{ status, body: { ok, open, heldBy, deadline } }`. */
 async function screenStatus(user, { profile }) {
   try {
@@ -241,6 +281,10 @@ module.exports = {
   answerAsk,
   requestHandoff,
   machineHandoff,
+  machineAsk,
+  machineAskStatus,
+  machineAskClose,
+  machineNotify,
   screenStatus,
   screenDone,
   screenFit,

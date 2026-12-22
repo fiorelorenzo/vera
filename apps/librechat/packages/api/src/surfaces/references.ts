@@ -21,6 +21,8 @@ export interface SurfaceSources {
   file: (fileId: string) => Promise<Record<string, unknown> | null>;
   /** A file of the person's workspace, by `voice/path`. */
   workspace: (path: string) => Promise<Record<string, unknown> | null>;
+  /** A Google Drive file, read through the person's Google server of that name. */
+  drive: (fileId: string, account: string) => Promise<Record<string, unknown> | null>;
   artifact: (slug: string) => Promise<Record<string, unknown> | null>;
 }
 
@@ -149,6 +151,8 @@ export async function resolveSurfaceRefs(
         value = (await sources.file(ref.id)) ?? undefined;
       } else if (ref.kind === 'workspace') {
         value = (await sources.workspace(ref.id)) ?? undefined;
+      } else if (ref.kind === 'drive') {
+        value = (await sources.drive(ref.id, ref.account ?? '')) ?? undefined;
       } else {
         value = (await sources.artifact(ref.id)) ?? undefined;
       }

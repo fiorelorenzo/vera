@@ -27,16 +27,6 @@ jest.mock('../useMemoryMap', () => ({
 
 const ANSWER: SearchAnswer = {
   themes: [{ id: 'th-aaaaaaaaaa', name: 'Seaview', memories: 14620 }],
-  entities: [
-    {
-      id: 'e-mario',
-      name: 'Mario Rossi',
-      kind: 'person',
-      mentions: 312,
-      theme: { id: 'th-aaaaaaaaaa', name: 'Seaview' },
-    },
-    { id: 'e-loose', name: 'Marina', kind: 'other', mentions: 1, theme: null },
-  ],
   memories: [
     {
       id: 'm-1',
@@ -44,7 +34,6 @@ const ANSWER: SearchAnswer = {
       type: 'experience',
       at: null,
       theme: { id: 'th-aaaaaaaaaa', name: 'Seaview' },
-      entity: { id: 'e-mario', name: 'Mario Rossi' },
     },
   ],
 };
@@ -81,7 +70,7 @@ const renderSearch = () => {
 };
 
 describe('the map search', () => {
-  it('lists themes, people and things and memories under their own headings once two letters are typed', () => {
+  it('lists themes and memories under their own headings once two letters are typed', () => {
     renderSearch();
     type('m');
     expect(screen.queryByRole('listbox')).toBeNull();
@@ -90,14 +79,10 @@ describe('the map search', () => {
     const options = screen.getAllByRole('option');
     expect(options.map((option) => option.getAttribute('data-kind'))).toEqual([
       'themes',
-      'entities',
-      'entities',
       'memories',
     ]);
     expect(within(options[0]).getByText('14,620 memories')).toBeInTheDocument();
-    expect(within(options[1]).getByText('Seaview, 312 memories')).toBeInTheDocument();
-    expect(within(options[2]).getByText('1 memory')).toBeInTheDocument();
-    expect(screen.getByText('People and things')).toBeInTheDocument();
+    expect(within(options[1]).getByText('Seaview')).toBeInTheDocument();
   });
 
   it('flies to the first result on Enter, to the one the arrows chose after them', () => {
@@ -113,27 +98,8 @@ describe('the map search', () => {
 
     type('mario');
     fireEvent.keyDown(box, { key: 'ArrowDown' });
-    fireEvent.keyDown(box, { key: 'ArrowDown' });
     fireEvent.keyDown(box, { key: 'Enter' });
-    expect(onPick).toHaveBeenLastCalledWith({
-      kind: 'entity',
-      theme: null,
-      entity: { id: 'e-loose', name: 'Marina' },
-    });
-  });
-
-  it('flies to a memory with the theme and entity it sits under, so the map can go down to it', () => {
-    const onPick = renderSearch();
-    type('mar');
-    fireEvent.click(screen.getAllByRole('option')[3]);
-
-    expect(onPick).toHaveBeenCalledWith({
-      kind: 'memory',
-      memoryId: 'm-1',
-      theme: { id: 'th-aaaaaaaaaa', name: 'Seaview' },
-      entity: { id: 'e-mario', name: 'Mario Rossi' },
-    });
-    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(onPick).toHaveBeenLastCalledWith({ kind: 'memory', memoryId: 'm-1' });
   });
 
   it('closes on Escape without picking, and says when nothing matches', () => {
@@ -144,7 +110,7 @@ describe('the map search', () => {
     expect(onPick).not.toHaveBeenCalled();
 
     mockSearch.mockReturnValue({
-      data: { themes: [], entities: [], memories: [] },
+      data: { themes: [], memories: [] },
       isFetching: false,
     });
     type('zzz');

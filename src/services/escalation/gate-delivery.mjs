@@ -30,13 +30,14 @@ export const HANDOFF_LINK_GRACE_MS = 30_000;
  * @param {object} deps
  * @param {(payload: object, opts?: { userId: string }) => Promise<{ sent: number, failed?: string[], reason?: string }>} deps.push - `pushToEveryDevice`; given `{ userId }` it reaches that person's devices only
  * @param {() => string} deps.from - the push title (the persona's name)
+ * @param {(name: string) => string} [deps.fromMachine] - the words a connected machine's question opens with
  * @param {(gate: object) => { profile: string }|null} [deps.askOf] - the password request a gate stands for: the profile it is about
  * @param {() => boolean} [deps.browserPanel] - `features.browserPanel`: with no panel, a password request opens the question card instead (`?ask=` alone)
  * @param {(gate: object, reason: string) => Promise<void>} [deps.expire] - closes a gate that can never be answered (a password request this service no longer remembers, a screen handoff that is not open)
  * @param {(gate: object) => string|null} [deps.handoffPath] - the path a screen handoff's push opens (`handoff.mjs`)
  * @param {() => number} [deps.now]
  */
-export function createGateDelivery({ push, from, askOf = () => null, handoffPath = () => null, browserPanel = () => true, expire = async () => {}, now = Date.now }) {
+export function createGateDelivery({ push, from, fromMachine = (name) => `From ${name}`, askOf = () => null, handoffPath = () => null, browserPanel = () => true, expire = async () => {}, now = Date.now }) {
   // A push goes to the person the gate is for and to nobody else. Without one (an unstamped gate) the call
   // has no recipient argument and the transport picks the owner.
   const pushFor = (userId, payload) => (userId ? push(payload, { userId }) : push(payload));
@@ -81,7 +82,10 @@ export function createGateDelivery({ push, from, askOf = () => null, handoffPath
     }
     let sent;
     try {
-      sent = await pushFor(userId, { from: from(), text: previewOf(gate.question), path: target.path, tag: target.tag });
+      // A machine's question leads with the machine's name, so it cannot pass for the assistant's own however long it is.
+      const machine = gate.form?.ask?.name;
+      const preview = previewOf(gate.question);
+      sent = await pushFor(userId, { from: from(), text: machine ? `${fromMachine(machine)}: ${preview}` : preview, path: target.path, tag: target.tag });
     } catch (err) {
       throw new Error(`push failed (${err.message})`);
     }

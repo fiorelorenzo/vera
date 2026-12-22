@@ -438,13 +438,19 @@ export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headK
     return reply(res, 409, { ...cleanup.status(bank), error });
   }
 
-  /** `/map/<bank>` (the whole layout in one download, versioned by its ETag) and `/map/<bank>/points/<index>?v=` (the memory at a point): the head's key only, and only to read. */
-  function serveMap(req, res, bank, index, version) {
+  /**
+   * `/map/<bank>` (the whole layout in one download, versioned by its ETag), `/map/<bank>/points/<index>?v=` (the memory at a point and its neighbours), `/map/<bank>/points?v=&i=1,2` (the
+   * memories at some points) and `/map/<bank>/locate?id=a,b` (where some memories are): the head's key only, and only to read.
+   */
+  function serveMap(req, res, bank, what, index, query) {
     who(req);
     req.resume();
     if (req.method !== "GET") throw new Refusal(405, "memory gate: the map is read with GET, the map service keeps it");
-    if (index !== null) {
-      const found = maps.point(bank, version, Number(index));
+    if (what !== null) {
+      const version = query.get("v");
+      const list = (name) => (query.get(name) ?? "").split(",").filter(Boolean).slice(0, 100);
+      const found =
+        what === "locate" ? maps.locate(bank, list("id")) : index === null ? maps.points(bank, version, list("i").map(Number).filter(Number.isInteger)) : maps.point(bank, version, Number(index));
       if (found === null) return reply(res, 404, { error: "no such point" });
       if (found === "stale") return reply(res, 409, { error: "the map has moved on" });
       return reply(res, 200, found);
@@ -600,8 +606,8 @@ export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headK
     if (cleanupPath && cleanup) return serveCleanup(req, res, plainSegment(cleanupPath[1]));
     const themesPath = url.pathname.match(/^\/themes\/([^/]+)(\/members)?\/?$/);
     if (themesPath && themes) return serveThemes(req, res, plainSegment(themesPath[1]), themesPath[2] !== undefined);
-    const mapPath = url.pathname.match(/^\/map\/([^/]+)(?:\/points\/(\d{1,9}))?\/?$/);
-    if (mapPath && maps) return serveMap(req, res, plainSegment(mapPath[1]), mapPath[2] ?? null, url.searchParams.get("v"));
+    const mapPath = url.pathname.match(/^\/map\/([^/]+)(?:\/(points|locate)(?:\/(\d{1,9}))?)?\/?$/);
+    if (mapPath && maps) return serveMap(req, res, plainSegment(mapPath[1]), mapPath[2] ?? null, mapPath[3] ?? null, url.searchParams);
     const conflictsPath = url.pathname.match(/^\/conflicts\/([^/]+)(?:\/([^/]+)\/(answer|undo))?\/?$/);
     if (conflictsPath && conflicts) return serveConflicts(req, res, plainSegment(conflictsPath[1]), conflictsPath[2] === undefined ? null : plainSegment(conflictsPath[2]), conflictsPath[3] ?? null);
     const pausePath = url.pathname.match(/^\/pause\/([^/]+)\/?$/);

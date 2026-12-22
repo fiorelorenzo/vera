@@ -31,9 +31,7 @@ import {
 } from '~/data-provider/Subagents/content';
 import ApprovalProvider from '~/components/Chat/Messages/Content/ApprovalContext';
 import useNavigateToConvo from '~/hooks/Conversations/useNavigateToConvo';
-import { ARTIFACTS_SHEET_MAX_WIDTH } from '~/utils/breakpoints';
 import { useConfiguredFooter } from '~/components/Chat/Footer';
-import useScaledMaxWidth from '~/hooks/useScaledMaxWidth';
 import { useAgentsMapContext } from './AgentsMapContext';
 
 /** Reads a shortened guidance message's full receipt, once the reader asks for it. */
@@ -205,7 +203,8 @@ export const appSubagentsHost: SubagentsHost = {
   useContinueChat,
   useToolCallPart,
   useNavigation,
-  useSheetLayout: () => useScaledMaxWidth(ARTIFACTS_SHEET_MAX_WIDTH),
+  /* The right panel slot is the sheet and the modal on a phone: the thread is never one of its own. */
+  useSheetLayout: () => false,
   useClearsFooter: useConfiguredFooter,
   renderApprovalScope: ({ scopeKey, children }) => (
     <ApprovalProvider key={scopeKey}>{children}</ApprovalProvider>

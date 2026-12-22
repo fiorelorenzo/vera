@@ -69,9 +69,11 @@ function effortOf(
     return undefined;
   }
   const value = currentValue(config, staged, effort.path);
+  /** Where unset means the voice's own effort, `normal` is a choice of its own and is kept. */
+  const unset = job.follows === 'voice' ? '' : 'normal';
   return {
     path: effort.path,
-    value: typeof value === 'string' && value !== 'normal' && value !== '' ? value : undefined,
+    value: typeof value === 'string' && value !== unset && value !== '' ? value : undefined,
     staged: Object.hasOwn(staged.edits, pathKey(effort.path)),
   };
 }
@@ -120,7 +122,8 @@ export function jobRows(
     /** A followed job's model is what it runs on now, chosen or default, as the loader reads it. */
     const fallback = followed ? (lead ?? followed.fallback) : job.fallback;
     /** A summary with no model of its own is written by whatever the conversation runs on, so no model is named for who pays. */
-    const running = chosen ?? (job.follows === 'conversation' ? undefined : fallback);
+    const unnamed = job.follows === 'conversation' || job.follows === 'voice';
+    const running = chosen ?? (unnamed ? undefined : fallback);
     return {
       job,
       chosen,
@@ -133,7 +136,7 @@ export function jobRows(
           (job.kinds === undefined || job.kinds.includes(String(group.provider.kind))),
       ),
       payer: payerOf(config, job, running, accounts),
-      effort: effortOf(config, staged, job, running ?? undefined),
+      effort: effortOf(config, staged, job, running ?? fallback ?? undefined),
     };
   });
 }

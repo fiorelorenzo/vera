@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { useRecoilState } from 'recoil';
+import { useRecoilValue, useSetRecoilState } from 'recoil';
 import type { SetterOrUpdater } from 'recoil';
 import useDrawerViewport from './useDrawerViewport';
 import store from '~/store';
@@ -26,7 +26,8 @@ export type SidebarState = {
  */
 export default function useSidebarState(): SidebarState {
   const isSmallScreen = useDrawerViewport();
-  const [expanded, setExpanded] = useRecoilState(store.sidebarExpanded);
+  const setExpanded = useSetRecoilState(store.sidebarExpanded);
+  const expanded = useRecoilValue(store.sidebarShown);
   const wasSmallScreen = useRef(isSmallScreen);
 
   const enteredMobile = isSmallScreen && !wasSmallScreen.current;
