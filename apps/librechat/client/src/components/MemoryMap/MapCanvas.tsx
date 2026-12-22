@@ -29,6 +29,8 @@ export type MapHandle = {
   flyToCircle: (x: number, y: number, r: number) => void;
   /** Flies close to a point. */
   flyToPoint: (index: number) => void;
+  /** Brings a point to the middle, at the zoom in force. */
+  centre: (index: number) => void;
   /** Gives the keyboard back to the map. */
   focus: () => void;
 };
@@ -306,6 +308,10 @@ const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, ref) {
       zoom: (factor) => zoomBy(factor),
       flyToCircle,
       focus: () => host.current?.focus({ preventScroll: true }),
+      centre: (index) => {
+        const { layout } = latest.current;
+        fly({ x: layout.xy[index * 2], y: layout.xy[index * 2 + 1], k: view.current.camera.k });
+      },
       flyToPoint: (index) => {
         const { layout } = latest.current;
         fly({
