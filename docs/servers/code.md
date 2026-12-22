@@ -130,7 +130,9 @@ The runner listens on nothing. It talks to the head, `/api/machines/remote/code/
 - A claim is kept alive by a heartbeat every 30 seconds; a run token lost with a service restart is given again.
 - A runner that stops gives its claims back. A machine whose switch is turned off, which is removed or which disconnects is forgotten, and its cards are queued again.
 
-Running a card (the container, the agent, the push) is not in the client yet: a runner says it cannot run one and is given none.
+In a run's container (`runner/container.mjs`), omp and every git that reads a checkout the run wrote are started in the runner image, with only the run's directory, the checkout and the natives directory mounted, at the same paths. The natives directory is read-only, since every run of the machine loads from it, and so is the checkout when the runner only reads it. The engine's environment files stay in a directory the run cannot write, a runner started again removes the containers of the run it left, and a link the run planted where the runner writes is removed rather than followed.
+
+Running a card from the client (its configuration, the lease for the push, the image) is not there yet: a runner says it cannot run one and is given none.
 
 ## When something stops
 
