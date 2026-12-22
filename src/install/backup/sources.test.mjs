@@ -3,8 +3,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { installPlan, treeStep } from "./sources.mjs";
+import { basename, join } from "node:path";
+import { installPlan, treeStep, adminStatePaths } from "./sources.mjs";
+import { passkeyDomainFile } from "../passkey-domain.mjs";
 import { Writable } from "node:stream";
 import { writeBackup } from "./run.mjs";
 import { createDocker } from "./docker.mjs";
@@ -258,4 +259,8 @@ test("a backup carries neither the coding work's run records nor the sealed GitH
   const stateList = await listing("state");
   assert.match(stateList, /settings\/audit\.jsonl/, "the Settings service's other files are carried");
   assert.doesNotMatch(stateList, /settings\/github/, "the sealed GitHub App records are not");
+});
+
+test("a backup carries the domain passkeys were made on, so a restore onto another one is still refused", () => {
+  assert.ok(adminStatePaths("/nowhere").includes(basename(passkeyDomainFile("/nowhere"))));
 });
