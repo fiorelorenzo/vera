@@ -77,8 +77,8 @@ export async function runApply({ repoRoot, tenant: tenantId, class: restartClass
     const synced = (deps.sync ?? runSync)({ repoRoot, tenant: tenantId, write: true, record: false, avatars }, log);
     if (synced.exitCode !== 0) throw new CliError(`sync-agents.mjs exited ${synced.exitCode}`, { exitCode: 1 });
     if (pending) clearAvatarsPending(stateDir);
-    await recreateForNewAgents({ repoRoot, tenantId, compose, outDir: stateDir, before: agentsBefore }, log, { render: deps.render, up: deps.up });
-    await restartHead({ repoRoot, tenantId, compose }, log, deps.restart);
+    const recreated = await recreateForNewAgents({ repoRoot, tenantId, compose, outDir: stateDir, before: agentsBefore }, log, { render: deps.render, up: deps.up });
+    if (!recreated) await restartHead({ repoRoot, tenantId, compose }, log, deps.restart);
   }
 
   if (rolesHere) (deps.syncRoles ?? runSyncRoles)({ tenantDir }, log);
