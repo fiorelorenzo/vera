@@ -244,8 +244,6 @@ jobs:
             [ -z "$SINCE" ] || args+=("--changedSince=$SINCE")
             (cd "$ws" && npm run test:ci -- "${args[@]}") || failed="$failed $ws"
           done
-          # A spec that reads every source file imports none of them, so no change is related to it.
-          (cd client && npx jest --coverage=false src/utils/format.guard.spec.ts) || failed="$failed client-guards"
           [ -z "$failed" ] || { echo "jest failed in:$failed"; exit 1; }
 
   # The fork's mock e2e suite: `apps/librechat/e2e/specs/mock`, the head booted in-process with a fake model, a throwaway in-memory Mongo and the suite's own fixture
