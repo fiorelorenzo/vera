@@ -173,6 +173,15 @@ export function modelJobs(doc) {
 }
 
 /**
+ * Every voice another one hands work to, and the model such a run takes in a tenant whose defaults are written: `{ "<voice id>": "<reference>" }`,
+ * an empty reference where no listed model can do it. The head lets a person choose their own for these (`tenantDelegatedModel.js`).
+ */
+export function delegatedRuns(tenant) {
+  const delegated = delegatedIds(tenant.voices);
+  return Object.fromEntries(tenant.voices.filter((voice) => delegated.has(voice.id)).map((voice) => [voice.id, voice.delegatedModel ?? voice.model ?? ""]));
+}
+
+/**
  * Writes the defaults into a parsed tenant, in place, wherever the file names no model: each voice's `model`, the memory model and each service's.
  * A delegated voice with no model of its own also gets `delegatedModel`, the faster one it runs on when work is handed to it. Summaries stay unset,
  * which is the conversation's own model, and a job whose feature is off stays unset too.

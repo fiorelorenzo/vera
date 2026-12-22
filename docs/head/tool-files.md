@@ -39,7 +39,7 @@ module replaces that export with a wrapper around the original. Nothing on disk 
 the tool is an MCP tool (its name carries `_mcp_`) the attachment is marked `modelView: true`. `AttachmentGroup` (`packages/chat`) draws such a
 picture folded behind a "Show 1 files" toggle inside the tool call's own card (`ToolCall`, `SubagentCall`: a hoisted card keeps it), and
 never hoisted under a tool group or phase (`ToolCallGroup`, `ActivityPhaseGroup` drop it), so it is not drawn as the answer's own picture. A tool whose job is a picture for the person (the built-in image tools: Flux, Stable Diffusion, Gemini) is not an MCP tool and
-keeps its attachment unfolded. Specs: `callbacks.spec.js` and `Attachment.spec.tsx`.
+keeps its attachment unfolded. A file the voice opened to look at (a tool named `view_image`) is also marked `viewed` and shown once under the answer (`Parts/ViewedPictures.tsx`, LOR-1556): the person judging those pictures has to see them; a browser's screenshots stay folded. Specs: `callbacks.spec.js`, `Attachment.spec.tsx` and `ViewedPictures.spec.tsx`.
 
 ## A file a tool hands back by link
 

@@ -50,6 +50,7 @@ import { ParallelContentRenderer, type PartWithIndex } from './ParallelContent';
 import { isPreviewedToolCallPart, PreviewedToolCallPart } from './hydration';
 import { MediaContext, MessageContext, SearchContext } from '~/Providers';
 import MemoryArtifacts, { hasMemoryArtifacts } from './MemoryArtifacts';
+import ViewedPictures from './Parts/ViewedPictures';
 import { useMCPAppsPolicy } from '~/Providers/MCPAppsPolicyContext';
 import { selectToolCallUIResources } from '~/utils/mcpApps';
 import ActivityPhaseGroup from './ActivityPhaseGroup';
@@ -1328,6 +1329,9 @@ const ContentPartsBody = memo(function ContentPartsBody({
           contentIndices={contentIndices}
           laneGroups={messageLaneGroups}
         />
+        {!nestedActivityPhase && !workspaceAttachmentsPartitioned && (
+          <ViewedPictures attachments={attachments} />
+        )}
         {!nestedActivityPhase && <WorkspaceChanges attachments={workspaceChanges} />}
       </>
     );
@@ -1355,6 +1359,9 @@ const ContentPartsBody = memo(function ContentPartsBody({
         </Container>
       )}
       {!showEmptyCursor && (phaseContent ?? renderGroups(groupedParts, lastContentIdx))}
+      {!nestedActivityPhase && !workspaceAttachmentsPartitioned && (
+        <ViewedPictures attachments={attachments} />
+      )}
       {!nestedActivityPhase && <WorkspaceChanges attachments={workspaceChanges} />}
     </SearchContext.Provider>
   );
@@ -1619,6 +1626,7 @@ const ContentParts = memo(function ContentParts(props: ContentPartsProps) {
       start = index + 1;
     }
     renderSlice(props.content?.length ?? 0);
+    rows.push(<ViewedPictures key="viewed" attachments={attachments} />);
     rows.push(<WorkspaceChanges key="workspace" attachments={workspaceChanges} />);
     return rows;
   }, [props, attachments, messageContent, suppressedAppAttachments, appRenderScope, appsEnabled]);

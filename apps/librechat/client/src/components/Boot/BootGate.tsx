@@ -35,7 +35,7 @@ export default function BootGate({ onReady }: { onReady: () => void }) {
   const rolesReady =
     roles?.[SystemRoles.USER] != null &&
     (!user?.role || isSystemRoleName(user.role) || roles[user.role] != null);
-  const batch = useFirstBatch(queryClient, endpoints.data, routeId);
+  const batch = useFirstBatch(queryClient, endpoints.data, routeId, conversation);
 
   /* Set up, whatever it could be given: with no endpoint to select the chat has none, and the app draws. */
   const chatReady =

@@ -54,6 +54,7 @@ const {
 } = require('~/server/services/tenantAccess');
 const { limitsFromEnv } = require('~/server/services/tenantGuests');
 const { modelChoicesOf, modelLabelsOf } = require('~/server/services/tenantModel');
+const { delegatedVoicesOf } = require('~/server/services/tenantDelegatedModel');
 const { isMemoryBrowserConfigured } = require('~/server/services/memoryBrowser');
 const { isArtifactsConfigured } = require('~/server/services/publishedArtifacts');
 const { isWorkspaceFilesConfigured } = require('~/server/services/workspaceFiles');
@@ -458,6 +459,8 @@ router.get('/', async function (req, res) {
       modelChoices: await modelChoicesOf(req.user),
       /** TENANT-ONLY: every model's label by endpoint and id, so a voice's own model reads by name, not id, whatever the role lists. */
       modelLabels: modelLabelsOf(),
+      /** TENANT-ONLY: the delegated voices this person may talk to, for their own choice of the model of delegated work. */
+      delegatedVoices: delegatedVoicesOf(req.user),
       /** TENANT-ONLY: the time zone a new schedule starts in, when the tenant names one (`locale.timezone`); else the browser's. */
       ...((process.env.TENANT_TIMEZONE ?? '').trim() !== ''
         ? { defaultTimezone: process.env.TENANT_TIMEZONE.trim() }
