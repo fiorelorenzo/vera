@@ -108,6 +108,8 @@ export async function fakeRelay({ polls = 1, receives = { memory: true, skills: 
     /** The person's hook settings the head holds (`{ gmail: { typedClosingServers } }`) or null; `POST /settings/adopt` stores the first offer, as the head does. */
     hookSettings: null,
     settingsAnswer: null,
+    /** What the machine is sent now, as `GET /settings` names it; null as from a head that does not name it. */
+    receives: null,
     /** The keys the head grants this machine: name to `{ type, path, note, value }`; `secretRefusals` maps a name to the `{ status, body }` the head answers it with, and `secretWrites` records each PUT. */
     secrets: {},
     secretRefusals: {},
@@ -173,7 +175,7 @@ export async function fakeRelay({ polls = 1, receives = { memory: true, skills: 
       }
       if (req.url === `${base}/settings` && req.method === "GET") {
         if (state.settingsAnswer) return json(state.settingsAnswer.status, state.settingsAnswer.body);
-        return json(200, { hooks: state.hooks, hookSettings: state.hookSettings });
+        return json(200, { ...(state.receives ? { receives: state.receives } : {}), hooks: state.hooks, hookSettings: state.hookSettings });
       }
       if (req.url === `${base}/settings/adopt` && req.method === "POST") {
         if (state.hookSettings !== null) return json(200, { adopted: false });
