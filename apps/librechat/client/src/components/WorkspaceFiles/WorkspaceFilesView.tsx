@@ -11,6 +11,7 @@ import FilePreview from './FilePreview';
 import FolderTree, { prefixesOf } from './FolderTree';
 import MoveDialog from './MoveDialog';
 import TrashView from './TrashView';
+import UploadButton from './UploadButton';
 import { crumbsOf, joinPath, parentOf } from './paths';
 import {
   downloadFile,
@@ -385,16 +386,19 @@ export default function WorkspaceFilesView() {
       {localize('com_workspace_trash_back')}
     </Button>
   ) : (
-    <Button
-      type="button"
-      variant="outline"
-      size="sm"
-      data-testid="files-open-trash"
-      onClick={() => setView('trash')}
-    >
-      <Trash2 aria-hidden="true" className="h-4 w-4" />
-      {localize('com_workspace_trash')}
-    </Button>
+    <div className="flex items-center gap-2">
+      {top ? null : <UploadButton folder={folder} onDone={(text) => setNotice({ text })} />}
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        data-testid="files-open-trash"
+        onClick={() => setView('trash')}
+      >
+        <Trash2 aria-hidden="true" className="h-4 w-4" />
+        {localize('com_workspace_trash')}
+      </Button>
+    </div>
   );
 
   return (

@@ -1116,6 +1116,11 @@ function createToolEndCallback({ req, res, artifactPromises, streamId = null, jo
                *  a tool whose job is a picture for the person (the built-in image tools) shows it
                *  as the answer's own attachment (docs/head/tool-files.md, "A picture a tool returns for the model"). */
               ...(isMCPToolName(output.name) ? { modelView: true } : {}),
+              /** A file the voice opened to look at (`view_image`) is also shown under the answer; a
+               *  screenshot taken along the way is not. */
+              ...(isMCPToolName(output.name) && output.name.includes('view_image')
+                ? { viewed: true }
+                : {}),
             });
             if (!streamId && !res.headersSent) {
               return fileMetadata;

@@ -96,6 +96,22 @@ test("a folder says whether anything is in it, so the tree draws no arrow on an 
   assert.deepEqual(top.entries.map((e) => [e.name, e.empty]), [["chat", false], ["ideas", true], ["research", true]]);
 });
 
+test("an uploaded file lands in the voice's folder; a taken name, an oversized file and another person's voice are refused", async (t) => {
+  const s = await start(t);
+  const upload = (name, body, who = ALICE) => s.raw("upload", { method: "POST", headers: { authorization: `Bearer ${TOKEN}`, ...who, "content-type": "application/octet-stream" }, body }, path(name));
+  const bytes = randomBytes(2048);
+  assert.equal((await upload("chat/in/budget.xlsx", bytes)).status, 200);
+  assert.deepEqual(s.read("uA", "chat", "in/budget.xlsx"), bytes);
+  const taken = await upload("chat/in/budget.xlsx", Buffer.from("other"));
+  assert.equal(taken.status, 409);
+  assert.equal((await taken.json()).code, "taken");
+  assert.deepEqual(s.read("uA", "chat", "in/budget.xlsx"), bytes);
+  const large = await upload("chat/big.bin", Buffer.alloc(25 * 1024 * 1024 + 1));
+  assert.equal(large.status, 413);
+  assert.equal((await large.json()).code, "too_large");
+  for (const name of ["vera/a.txt", "a.txt", "../uB/files/chat/a.txt", "research/../../a.txt"]) assert.equal((await upload(name, "x")).status, 400, name);
+});
+
 test("a file comes back byte for byte with its type, and a folder or a missing path is refused", async (t) => {
   const s = await start(t);
   const pdf = Buffer.concat([Buffer.from("%PDF-1.7\n"), randomBytes(200 * 1024)]);
