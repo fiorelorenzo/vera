@@ -14,10 +14,14 @@
  *
  * A prefix is shown, logged and sent nowhere but in that `model` field, and it is scrubbed from any error the proxy answers with.
  *
- * Fail closed: no user, no key, no answer from the Settings service, no account given to the person, or no readable model on a
- * subscription endpoint is answered with the same clear error and nothing is sent; there is no unprefixed fallback. A person
- * with no usable account for the service gets the proxy's "unknown provider for model" / `auth_unavailable`, replaced by the
- * same text.
+ * Fail closed: no user, no key, no account given to the person, or no readable model on a subscription endpoint is answered with
+ * the same clear error and nothing is sent; there is no unprefixed fallback. A person with no usable account for the service gets
+ * the proxy's "unknown provider for model" / `auth_unavailable`, replaced by the same text.
+ *
+ * An update or a Settings change replaces the Settings service and the proxy while chats run. A call that finds one of them away
+ * (nothing listens at its address, or the Settings service answers with a 5xx) waits for it, up to {@link AWAY_MS}, and only then ends
+ * with an error that says so ({@link SUBSCRIPTION_AWAY_CODE}). Only a connection that was never made is tried again on the proxy: a
+ * request it may have read is not.
  */
 import { createHmac } from 'node:crypto';
 import { SystemRoles } from 'librechat-data-provider';
@@ -35,6 +39,17 @@ export const SUBSCRIPTION_ACCOUNT_CODE = 'subscription_account_missing';
 /** What the model client's error says when they have no usable account for the model. Never about another person. */
 export const SUBSCRIPTION_ACCOUNT_MESSAGE =
   'This model runs on a Claude or ChatGPT subscription, and no usable account is given to you for it. Open Settings, Models and accounts, to connect or reconnect your own account, or ask an administrator to give you one, then send the message again.';
+
+/** The code and the text when the Settings service or the proxy did not come back in time: not a missing account. */
+export const SUBSCRIPTION_AWAY_CODE = 'subscription_service_away';
+export const SUBSCRIPTION_AWAY_MESSAGE =
+  'The part of Vera that serves the Claude and ChatGPT subscriptions is not answering, so the model was not asked. It may be restarting: send the message again in a minute.';
+
+/** How long a call waits for a service that is away, and how often it looks. */
+const AWAY_MS = 90_000;
+const AWAY_STEP_MS = 1500;
+/** No connection was made: the name does not resolve or nothing listens there, as while a container is replaced. */
+const NOT_CONNECTED = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH']);
 
 const KEY_CHARS = 32;
 const UID = /^[A-Za-z0-9._:-]{1,64}$/;
@@ -54,7 +69,7 @@ const TRY_NEXT_STATUS = new Set([401, 403, 429]);
 
 type SubscriptionFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
-/** Which prefixes (accounts) `uid`'s turn on `service` may try, in order; null when that cannot be told. */
+/** Which prefixes (accounts) `uid`'s turn on `service` may try, in order; null when that cannot be told. Throws while the service is away. */
 export type SubscriptionRoutes = (who: {
   service: string;
   uid: string;
@@ -114,16 +129,15 @@ export function subscriptionKindOf(
 }
 
 /** The refusal the model client gets instead of a request: a 400 in both providers' error shapes, whose message is the text. */
-function refusal(): Response {
+function refusal(
+  code: string = SUBSCRIPTION_ACCOUNT_CODE,
+  message: string = SUBSCRIPTION_ACCOUNT_MESSAGE,
+): Response {
   return new Response(
     JSON.stringify({
       type: 'error',
-      message: SUBSCRIPTION_ACCOUNT_MESSAGE,
-      error: {
-        type: 'invalid_request_error',
-        code: SUBSCRIPTION_ACCOUNT_CODE,
-        message: SUBSCRIPTION_ACCOUNT_MESSAGE,
-      },
+      message,
+      error: { type: 'invalid_request_error', code, message },
     }),
     { status: 400, headers: { 'content-type': 'application/json' } },
   );
@@ -141,22 +155,53 @@ function readField(value: unknown, key: string): unknown {
 }
 
 /**
- * Whether a model client's error is {@link refusal}: the Anthropic SDK keeps the response body as `error` (the code is under
+ * The code of {@link refusal} when a model client's error is one, else undefined: the Anthropic SDK keeps the response body as `error` (the code is under
  * `error.error`), the OpenAI SDK keeps the body's `error` as `error` and its `code` on the error itself. The text is the last
  * resort for a client that keeps neither.
  */
-export function isSubscriptionAccountRefusal(error: unknown): boolean {
+export function subscriptionRefusalCode(error: unknown): string | undefined {
   const body = readField(error, 'error');
   const codes = [
     readField(error, 'code'),
     readField(body, 'code'),
     readField(readField(body, 'error'), 'code'),
   ];
-  if (codes.includes(SUBSCRIPTION_ACCOUNT_CODE)) {
-    return true;
-  }
   const message = readField(error, 'message');
-  return typeof message === 'string' && message.includes(SUBSCRIPTION_ACCOUNT_MESSAGE);
+  const says = (code: string, text: string) =>
+    codes.includes(code) || (typeof message === 'string' && message.includes(text));
+  if (says(SUBSCRIPTION_ACCOUNT_CODE, SUBSCRIPTION_ACCOUNT_MESSAGE)) {
+    return SUBSCRIPTION_ACCOUNT_CODE;
+  }
+  return says(SUBSCRIPTION_AWAY_CODE, SUBSCRIPTION_AWAY_MESSAGE)
+    ? SUBSCRIPTION_AWAY_CODE
+    : undefined;
+}
+
+/** Whether a `fetch` failed before anything was sent. Node keeps the reason under `cause`, one per address it tried. */
+function neverConnected(error: unknown): boolean {
+  const cause = readField(error, 'cause');
+  const each: unknown = readField(cause, 'errors');
+  const causes = Array.isArray(each) && each.length > 0 ? each : [cause];
+  return causes.every((one) => NOT_CONNECTED.has(String(readField(one, 'code'))));
+}
+
+/** {@link AWAY_STEP_MS}, or less when the call is stopped: the signal's reason is thrown then. */
+function pause(signal: AbortSignal | null | undefined): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted === true) {
+      reject(signal.reason);
+      return;
+    }
+    const stop = () => {
+      clearTimeout(timer);
+      reject(signal?.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', stop);
+      resolve();
+    }, AWAY_STEP_MS);
+    signal?.addEventListener('abort', stop, { once: true });
+  });
 }
 
 /** The request body as text when it is one the SDKs send for a JSON call, else undefined. */
@@ -229,7 +274,7 @@ function signedIdentity(uid: string, email: string, key: string): string {
 
 /**
  * The prefixes of the accounts the Settings service gives `uid`'s turn on `service`, in the order to try them, or null when the
- * service cannot be asked (no address, no key, no signable identity, an error). The person is the signed identity of the
+ * service cannot be asked (no address, no key, no signable identity) or refuses. It throws while the service is away. The person is the signed identity of the
  * verified session: the query carries the service (from the provider map), the model of the request and the account the person picked (read from
  * the session user, set only from a stored reference the head validated), never anything else.
  */
@@ -259,6 +304,9 @@ export const accountPrefixes: SubscriptionRoutes = async ({
       signal: AbortSignal.timeout(ROUTE_TIMEOUT_MS),
     },
   );
+  if (response.status >= 500) {
+    throw new Error(`the Settings service answered ${response.status}`);
+  }
   if (!response.ok) {
     return null;
   }
@@ -346,16 +394,22 @@ export function subscriptionFetch({
     if (person == null || service == null) {
       return refusal();
     }
-    let prefixes: string[] | null;
-    try {
-      prefixes = await (routes ?? accountPrefixes)({
-        service,
-        model,
-        ...(account != null ? { account } : {}),
-        ...person,
-      });
-    } catch {
-      prefixes = null;
+    const deadline = Date.now() + AWAY_MS;
+    let prefixes: string[] | null | undefined;
+    while (prefixes === undefined) {
+      try {
+        prefixes = await (routes ?? accountPrefixes)({
+          service,
+          model,
+          ...(account != null ? { account } : {}),
+          ...person,
+        });
+      } catch {
+        if (Date.now() >= deadline) {
+          return refusal(SUBSCRIPTION_AWAY_CODE, SUBSCRIPTION_AWAY_MESSAGE);
+        }
+        await pause(init?.signal);
+      }
     }
     if (prefixes == null || prefixes.length === 0) {
       return refusal();
@@ -363,11 +417,25 @@ export function subscriptionFetch({
     const headers = new Headers(init?.headers);
     headers.delete('content-length');
     for (const [index, prefix] of prefixes.entries()) {
-      const response = await send(input, {
+      const request = {
         ...init,
         headers,
         body: JSON.stringify({ ...parsed, model: `${prefix}/${model}` }),
-      });
+      };
+      let response: Response | undefined;
+      while (response === undefined) {
+        try {
+          response = await send(input, request);
+        } catch (error) {
+          if (!neverConnected(error)) {
+            throw error;
+          }
+          if (Date.now() >= deadline) {
+            return refusal(SUBSCRIPTION_AWAY_CODE, SUBSCRIPTION_AWAY_MESSAGE);
+          }
+          await pause(init?.signal);
+        }
+      }
       if (response.ok) {
         return response;
       }

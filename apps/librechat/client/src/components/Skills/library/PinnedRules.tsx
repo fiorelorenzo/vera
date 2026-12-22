@@ -14,6 +14,7 @@ export function PinnedRules({
   proposals,
   unreachable = false,
   description,
+  detail,
   actionLabel,
 }: {
   active: boolean;
@@ -22,6 +23,11 @@ export function PinnedRules({
   unreachable?: boolean;
   /** The page's row says what the rules are in a second line (the sidebar's entry has no room for it). */
   description?: string;
+  /**
+   * The panel's third line, the text's size: its height is held while it is empty, and the badge sits on it, so neither moves the
+   * entry when it arrives.
+   */
+  detail?: string;
   /** And names what pressing it does ("Rivedi"), at its right end. */
   actionLabel?: string;
 }) {
@@ -55,19 +61,25 @@ export function PinnedRules({
         active ? 'bg-surface-active' : 'bg-surface-secondary hover:bg-surface-hover',
       )}
     >
-      <span className="flex min-w-0 items-center gap-2">
+      <span className="flex min-w-0 flex-1 items-center gap-2">
         <ShieldCheck className="text-text-secondary size-4 shrink-0" aria-hidden="true" />
-        <span className="min-w-0">
+        <span className="min-w-0 flex-1">
           <span className="block truncate">{localize('com_skills_rules_pinned')}</span>
           {description ? (
             <span className="text-text-secondary block truncate text-xs font-normal">
               {description}
             </span>
           ) : null}
+          {detail !== undefined ? (
+            <span className="text-text-secondary flex min-h-6 items-center justify-between gap-2 text-xs font-normal">
+              <span className="truncate">{detail}</span>
+              {badge}
+            </span>
+          ) : null}
         </span>
       </span>
       <span className="flex shrink-0 items-center gap-3">
-        {badge}
+        {detail === undefined ? badge : null}
         {actionLabel ? (
           <span className="text-sm font-semibold underline">{actionLabel}</span>
         ) : null}

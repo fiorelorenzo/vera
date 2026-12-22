@@ -313,12 +313,11 @@ voices:
         - drop_note
     keep: {}
     eager:
+      - list_listings_mcp_double
       - read_note_mcp_double
       - create_note_mcp_double
       - purge_notes_mcp_double
     ceiling: 20000
-    # This voice may put a card in the chat (`present_card`), which the `present-card-*` scenarios drive.
-    asks: true
     subagents:
       childVoices:
         - helper
@@ -477,7 +476,6 @@ voices:
       - correct_memory_mcp_memories
       - create_note_mcp_double
     ceiling: 20000
-    asks: true
 
   # A voice a company uses to find its documents: Drive's search and read are eager, as `docs/decisions.md` has it.
   - id: archive

@@ -168,7 +168,7 @@ export const WEB_SEARCH_TOOL_KEY = "web_search_mcp_websearch";
 /** The agent tool key of the websearch server's `web_research` tool. */
 export const WEB_RESEARCH_TOOL_KEY = "web_research_mcp_websearch";
 
-/** The tools an agent is created with: the mounted ones, and `ask_user_question` for a voice that may ask and show cards (`voices[].asks`), which is what equips it with `present_card` too. */
+/** The tools an agent is created with: the mounted ones, and `ask_user_question` for a voice that may ask and show cards (`voices[].asks`, resolved against the ceiling), which is what equips it with `present` too. */
 export const agentToolKeys = (voice, mounted) => (voice.asks ? [...mounted, "ask_user_question"] : mounted);
 
 /**

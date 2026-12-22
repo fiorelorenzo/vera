@@ -15,6 +15,15 @@
         },
         "tools": [
           {
+            "name": "list_listings",
+            "description": "Lists the listings on sale.",
+            "inputSchema": {
+              "type": "object",
+              "properties": {}
+            },
+            "result": "{\"listings\": [{\"id\": \"a\", \"name\": \"Terrace flat, Riverside Road\", \"summary\": \"Northfield \u00b7 250,000 \u20ac\", \"photo\": \"https://example.com/a.jpg\"}, {\"id\": \"b\", \"name\": \"Garden flat, Elm Street\", \"summary\": \"Lakeside \u00b7 118,000 \u20ac\", \"photo\": \"https://example.com/b.jpg\"}, {\"id\": \"c\", \"name\": \"Loft, Mill Lane\", \"summary\": \"Northfield \u00b7 190,000 \u20ac\", \"photo\": \"https://example.com/c.jpg\"}]}"
+          },
+          {
             "name": "read_note",
             "description": "Reads one note by id.",
             "inputSchema": {

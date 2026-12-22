@@ -1,0 +1,413 @@
+{
+  "fixtures": [
+    {
+      "match": {
+        "userMessage": "[det:present] offer to create the note",
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_card_1",
+            "name": "present",
+            "arguments": {
+              "title": "Create the note?",
+              "components": [
+                {
+                  "id": "root",
+                  "component": "Column",
+                  "children": [
+                    "note",
+                    "actions"
+                  ]
+                },
+                {
+                  "id": "note",
+                  "component": "Text",
+                  "text": "This makes **one** note."
+                },
+                {
+                  "id": "actions",
+                  "component": "Row",
+                  "children": [
+                    "make",
+                    "no"
+                  ]
+                },
+                {
+                  "id": "make",
+                  "component": "Button",
+                  "child": "makeLabel",
+                  "action": {
+                    "event": {
+                      "name": "call_tool",
+                      "context": {
+                        "tool": "create_note_mcp_double",
+                        "arguments": {
+                          "title": "card note"
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "makeLabel",
+                  "component": "Text",
+                  "text": "Create it"
+                },
+                {
+                  "id": "no",
+                  "component": "Button",
+                  "child": "noLabel",
+                  "action": {
+                    "event": {
+                      "name": "dismiss"
+                    }
+                  }
+                },
+                {
+                  "id": "noLabel",
+                  "component": "Text",
+                  "text": "Not now"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:present] offer to create the note",
+        "toolCallId": "toolu_det_card_1"
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_card_2",
+            "name": "create_note_mcp_double",
+            "arguments": {
+              "title": "card note"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:present] offer to create the note",
+        "toolCallId": "toolu_det_card_2"
+      },
+      "response": {
+        "content": "Created the note card note."
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:present-unmounted]",
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_card_3",
+            "name": "present",
+            "arguments": {
+              "title": "Read the vault?",
+              "components": [
+                {
+                  "id": "root",
+                  "component": "Column",
+                  "children": [
+                    "note",
+                    "actions"
+                  ]
+                },
+                {
+                  "id": "note",
+                  "component": "Text",
+                  "text": "It holds one secret."
+                },
+                {
+                  "id": "actions",
+                  "component": "Row",
+                  "children": [
+                    "read"
+                  ]
+                },
+                {
+                  "id": "read",
+                  "component": "Button",
+                  "child": "readLabel",
+                  "action": {
+                    "event": {
+                      "name": "call_tool",
+                      "context": {
+                        "tool": "read_secret_mcp_vault",
+                        "arguments": {}
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "readLabel",
+                  "component": "Text",
+                  "text": "Read it"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:present-unmounted]",
+        "toolCallId": "toolu_det_card_3"
+      },
+      "response": {
+        "content": "The card was refused: that tool is not mine."
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:present-shown] show the next steps",
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_card_4",
+            "name": "present",
+            "arguments": {
+              "title": "Next steps",
+              "components": [
+                {
+                  "id": "root",
+                  "component": "Column",
+                  "children": [
+                    "note",
+                    "actions"
+                  ]
+                },
+                {
+                  "id": "note",
+                  "component": "Text",
+                  "text": "Pick what to do with the **weekly report**."
+                },
+                {
+                  "id": "actions",
+                  "component": "Row",
+                  "children": [
+                    "sum",
+                    "ap",
+                    "no"
+                  ]
+                },
+                {
+                  "id": "sum",
+                  "component": "Button",
+                  "child": "sumLabel",
+                  "action": {
+                    "event": {
+                      "name": "answer"
+                    }
+                  }
+                },
+                {
+                  "id": "sumLabel",
+                  "component": "Text",
+                  "text": "Summarise it"
+                },
+                {
+                  "id": "ap",
+                  "component": "Button",
+                  "child": "apLabel",
+                  "action": {
+                    "event": {
+                      "name": "open",
+                      "context": {
+                        "url": "/approvals"
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "apLabel",
+                  "component": "Text",
+                  "text": "Open approvals"
+                },
+                {
+                  "id": "no",
+                  "component": "Button",
+                  "child": "noLabel",
+                  "action": {
+                    "event": {
+                      "name": "dismiss"
+                    }
+                  }
+                },
+                {
+                  "id": "noLabel",
+                  "component": "Text",
+                  "text": "Not now"
+                }
+              ],
+              "wait": false
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:present-shown] show the next steps",
+        "toolCallId": "toolu_det_card_4"
+      },
+      "response": {
+        "content": "The card is on screen."
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:present-candidates] pick the next listing",
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_listings_1",
+            "name": "list_listings_mcp_double",
+            "arguments": {}
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:present-candidates] pick the next listing",
+        "toolCallId": "toolu_det_listings_1"
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_card_5",
+            "name": "present",
+            "arguments": {
+              "title": "Which listing next?",
+              "refs": {
+                "/listings": {
+                  "call": "toolu_det_listings_1",
+                  "path": "/listings"
+                }
+              },
+              "components": [
+                {
+                  "id": "root",
+                  "component": "Column",
+                  "children": [
+                    "homes",
+                    "go"
+                  ]
+                },
+                {
+                  "id": "homes",
+                  "component": "vera.Gallery",
+                  "value": [],
+                  "children": {
+                    "componentId": "home",
+                    "path": "/listings"
+                  }
+                },
+                {
+                  "id": "home",
+                  "component": "vera.ObjectPreview",
+                  "title": {
+                    "@path": "name"
+                  },
+                  "subtitle": {
+                    "@path": "summary"
+                  },
+                  "image": {
+                    "@path": "photo"
+                  },
+                  "value": {
+                    "@path": "id"
+                  }
+                },
+                {
+                  "id": "go",
+                  "component": "Button",
+                  "child": "goLabel",
+                  "action": {
+                    "event": {
+                      "name": "answer"
+                    }
+                  }
+                },
+                {
+                  "id": "goLabel",
+                  "component": "Text",
+                  "text": "Prepare the draft"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:present-candidates] pick the next listing",
+        "toolCallId": "toolu_det_card_5",
+        "toolResultContains": "\"values\":{\"homes\":[\"b\"]}"
+      },
+      "response": {
+        "content": "You picked the second listing, the garden flat."
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:ask-by-default] book the studio",
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_ask_default",
+            "name": "present",
+            "arguments": {
+              "title": "Which day?",
+              "components": [
+                {
+                  "id": "root",
+                  "component": "Text",
+                  "text": "The studio has two days free."
+                }
+              ],
+              "questions": [
+                {
+                  "label": "Day",
+                  "options": [
+                    "Tuesday",
+                    "Thursday"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:ask-by-default] book the studio",
+        "toolCallId": "toolu_det_ask_default",
+        "toolResultContains": "\"answers\":{\"Day\":[\"Thursday\"]}"
+      },
+      "response": {
+        "content": "Thursday it is."
+      }
+    }
+  ]
+}

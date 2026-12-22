@@ -5972,7 +5972,7 @@ describe('ask_user_question run wiring', () => {
     // event-dispatched surfaces, where interrupt() cannot pause the run.
     expect((agent.graphTools as Array<{ name: string }>).map((t) => t.name)).toEqual([
       ASK,
-      'present_card',
+      'present',
     ]);
     expect((agent.tools as Array<{ name: string }>).map((t) => t.name)).not.toContain(ASK);
   });
@@ -6035,7 +6035,7 @@ describe('ask_user_question run wiring', () => {
     // Parent keeps the tool — as an in-graph direct tool — and gets the checkpointer…
     expect((firstAgent(config).graphTools as Array<{ name: string }>).map((t) => t.name)).toEqual([
       ASK,
-      'present_card',
+      'present',
     ]);
     expect(getCheckpointer(config)).toBeDefined();
     // …the child copy is stripped everywhere, with no graphTools replacement.
@@ -6129,7 +6129,7 @@ describe('ask_user_question run wiring', () => {
     expect(getCheckpointer(config)).toBeDefined();
     expect((firstAgent(config).graphTools as Array<{ name: string }>).map((t) => t.name)).toEqual([
       ASK,
-      'present_card',
+      'present',
     ]);
   });
 

@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
-import { LIBRECHAT_OWN_TOOLS, collectSchemas, estimateSet, loadToolCosts, serversFromConfig } from "./tool-cost.mjs";
+import { ASK_TOOLS, LIBRECHAT_OWN_TOOLS, askToolsFor, collectSchemas, estimateSet, loadToolCosts, serversFromConfig } from "./tool-cost.mjs";
 import { verifyIdentity } from "../secrets/identity.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -145,4 +145,14 @@ test("agentToolKey strips only the server's own prefix and keeps no dispatch ali
   const { agentToolKey } = await import("./tool-cost.mjs");
   assert.equal(agentToolKey("escalation", "request_handoff"), "request_handoff_mcp_escalation");
   assert.equal(agentToolKey("dispatch", "dispatch_repo_task"), "repo_task_mcp_dispatch", "a server of that name is keyed like any other, never aliased");
+});
+
+test("a voice that may ask is priced with the two ask tools, and one with no room for them is left without instead of going over", () => {
+  const tools = { a_mcp_x: { estimate: 1_000 } };
+  const asked = ASK_TOOLS.ask_user_question + ASK_TOOLS.present;
+  const roomy = askToolsFor({ asks: true, ceiling: 1_000 + asked }, ["a_mcp_x"], tools, {}, {});
+  assert.deepEqual([roomy.asks, estimateSet(["a_mcp_x"], tools, {}, roomy.ownTools).total], [true, 1_000 + asked]);
+  const tight = askToolsFor({ asks: true, ceiling: 999 + asked }, ["a_mcp_x"], tools, {}, {});
+  assert.deepEqual(tight, { asks: false, ownTools: {} });
+  assert.equal(askToolsFor({ asks: false, ceiling: 100_000 }, ["a_mcp_x"], tools, {}, {}).asks, false);
 });

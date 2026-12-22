@@ -1,0 +1,29 @@
+{
+  "id": "ask-by-default",
+  "voice": "chat",
+  "text": "[det:ask-by-default] book the studio",
+  "decisions": [],
+  "presses": [
+    {
+      "press": "OK",
+      "values": {
+        "_q1": [
+          "Thursday"
+        ]
+      }
+    }
+  ],
+  "expect": {
+    "cards": [],
+    "presented": [
+      {
+        "title": "Which day?",
+        "buttons": [
+          "OK"
+        ]
+      }
+    ],
+    "mcpCalls": [],
+    "finalTextIncludes": "Thursday it is"
+  }
+}

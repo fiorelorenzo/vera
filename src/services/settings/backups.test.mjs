@@ -224,10 +224,11 @@ test("a schedule makes a copy at its time with nobody there, using the key the p
   await backups.settings(OWNER, { schedule: { every: "day", at: "03:30", keep: 5 } });
   at = new Date("2026-11-02T03:30:00");
   t.mock.timers.tick(60_000);
-  for (let i = 0; i < 400; i += 1) {
+  // The clock of the timers is the test's, so the wait yields with setImmediate and is bounded by the real time.
+  for (const end = Date.now() + 20_000; Date.now() < end; ) {
     await new Promise((resolve) => setImmediate(resolve));
     const s = await backups.state(OWNER);
-    if (s.running === null && s.copies.length > before) break;
+    if (s.running === null && s.copies.length > before && audited.some((e) => e.action === "backup.scheduled")) break;
   }
   const state = await backups.state(OWNER);
   assert.equal(state.copies.length, before + 1, "a copy was made at the scheduled time");

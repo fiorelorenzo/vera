@@ -7,22 +7,10 @@ import type { TSkillSummary } from 'librechat-data-provider';
 import { makeWorld, pageSkills, answer } from 'test/skillsLibrary';
 import type { World } from 'test/skillsLibrary';
 import SkillsSidePanel from '../SkillsSidePanel';
-import type { Origin, Reach } from '../../library/model';
 
 const mockFetchNextPage = jest.fn();
 let mockSkills: TSkillSummary[] = [];
-const mockUseNavScrolling = jest.fn((_options?: object) => ({
-  containerRef: { current: null },
-}));
-
-jest.mock('recoil', () => ({
-  useRecoilValue: () => true,
-}));
-
-jest.mock('~/store', () => ({
-  __esModule: true,
-  default: { sidebarExpanded: {} },
-}));
+let mockLoading = false;
 
 jest.mock('~/hooks', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -36,47 +24,37 @@ jest.mock('~/hooks', () => {
         (_m: string, name: string) => String(values?.[name] ?? ''),
       ) ?? key,
     useDebounce: (value: string) => value,
-    useNavScrolling: (options: object) => mockUseNavScrolling(options),
-    useHasAccess: () => true,
   };
 });
 
+let mockHasService = true;
+let mockListError = false;
+
 jest.mock('~/data-provider', () => ({
+  useGetStartupConfig: () => ({ data: { teamSkillsEnabled: mockHasService } }),
   useSkillsInfiniteQuery: () => ({
-    data: { pages: [{ skills: mockSkills, has_more: false }] },
+    data: mockLoading ? undefined : { pages: [{ skills: mockSkills, has_more: false }] },
     isFetchingNextPage: false,
     fetchNextPage: mockFetchNextPage,
-    isLoading: false,
+    isLoading: mockLoading,
+    isError: mockListError,
   }),
 }));
 
-jest.mock('~/components/ui', () => {
-  const ReactModule = jest.requireActual<typeof import('react')>('react');
-  const PanelContent = ReactModule.forwardRef<HTMLDivElement, { children?: React.ReactNode }>(
-    ({ children }, ref) => <div ref={ref}>{children}</div>,
-  );
-  return { PanelContent };
-});
+jest.mock('~/components/ui', () => ({
+  PanelContent: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  ListLoading: () => <div role="status" />,
+}));
 
 jest.mock('../FilterSkills', () => ({
   __esModule: true,
   default: () => <div />,
 }));
 
-/** A row as the list draws it: the name, and what the real `RowMeta` says under it. */
-jest.mock('../../lists/SkillListItem', () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { RowMeta } = require('../../library/RowMeta');
-  return {
-    __esModule: true,
-    default: ({ skill, origin, reach }: { skill: TSkillSummary; origin: Origin; reach: Reach }) => (
-      <li aria-label={skill.name}>
-        <span>{skill.name}</span>
-        <RowMeta origin={origin} reach={reach} />
-      </li>
-    ),
-  };
-});
+jest.mock('../../lists/SkillListItem', () => ({
+  __esModule: true,
+  default: ({ skill }: { skill: TSkillSummary }) => <li aria-label={skill.name}>{skill.name}</li>,
+}));
 
 let world: World;
 jest.mock('librechat-data-provider', () => ({
@@ -100,67 +78,30 @@ function renderPanel(path = '/skills') {
   );
 }
 
-/** What each chip of a group says: the words beside its radio. */
-const chips = (group: HTMLElement) =>
-  within(group)
-    .getAllByRole('radio')
-    .map((radio) => radio.closest('label')?.textContent);
+const names = () => screen.queryAllByRole('listitem').map((row) => row.getAttribute('aria-label'));
+const captions = () => screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
+const inSection = (caption: RegExp) =>
+  within(screen.getByRole('region', { name: caption }))
+    .queryAllByRole('listitem')
+    .map((row) => row.getAttribute('aria-label'));
+const destination = () => screen.getByRole('combobox', { name: 'Where the skills arrive' });
+const rulesLink = () => screen.getByRole('link', { name: /Always-on rules/ });
 
-const names = () => screen.getAllByRole('listitem').map((row) => row.getAttribute('aria-label'));
-const origin = (label: string) =>
-  within(screen.getByRole('radiogroup', { name: 'Where the skills come from' })).getByRole(
-    'radio',
-    {
-      name: label,
-    },
-  );
-const destination = (label: string) =>
-  within(screen.getByRole('radiogroup', { name: 'Where the skills arrive' })).getByRole('radio', {
-    name: label,
-  });
-
-describe('the Skills page’s list', () => {
+describe('the Skills panel', () => {
   beforeEach(() => {
     (globalThis as { __lang?: string }).__lang = 'en';
     world = makeWorld();
     mockSkills = pageSkills();
+    mockLoading = false;
+    mockHasService = true;
+    mockListError = false;
     jest.clearAllMocks();
   });
 
-  it('lists everything that reaches the person, theirs first, with the origin and where it arrives', async () => {
+  it('draws the captions and the rules entry on the first frame, then fills counts and rows', async () => {
     renderPanel();
-    await waitFor(() =>
-      expect(screen.getByLabelText('paying-f24-from-fiscozen')).toHaveTextContent('Voice Vera'),
-    );
-
-    expect(names()).toEqual([
-      'paying-f24-from-fiscozen',
-      'speeding-up-slow-ci',
-      'drafting-gmail-replies',
-      'wrangler',
-      'our-release-notes',
-      'filing-linear-issues',
-      'proposing-transcript-actions',
-      'opening-a-pull-request',
-    ]);
-    const row = (name: string) => screen.getByLabelText(name);
-    expect(row('paying-f24-from-fiscozen')).toHaveTextContent('Yours');
-    expect(row('speeding-up-slow-ci')).toHaveTextContent("Your agents'");
-    expect(row('speeding-up-slow-ci')).toHaveTextContent('Machine agents · only on devbox');
-    expect(row('drafting-gmail-replies')).toHaveTextContent('Learned from a chat');
-    expect(row('wrangler')).toHaveTextContent('External · cloudflare');
-    expect(row('wrangler')).toHaveTextContent('Machine agents');
-    expect(row('our-release-notes')).toHaveTextContent('Team');
-    expect(row('filing-linear-issues')).toHaveTextContent('Product');
-    expect(row('filing-linear-issues')).toHaveTextContent('Voices and machine agents');
-    expect(row('opening-a-pull-request')).toHaveTextContent('Machine agents');
-  });
-
-  it('filters by origin, each of the seven', async () => {
-    renderPanel();
-    await waitFor(() => expect(names()).toHaveLength(8));
-    expect(chips(screen.getByRole('radiogroup', { name: 'Where the skills come from' }))).toEqual([
-      'All',
+    expect(captions()).toEqual([
+      'Always on',
       'Yours',
       "Your agents'",
       'Learned',
@@ -168,206 +109,84 @@ describe('the Skills page’s list', () => {
       'Product',
       'External',
     ]);
+    expect(rulesLink()).toHaveAttribute('href', '/skills/rules');
+    expect(names()).toEqual([]);
 
-    const expected: Array<[string, string[]]> = [
-      ['Yours', ['paying-f24-from-fiscozen']],
-      ["Your agents'", ['speeding-up-slow-ci']],
-      ['Learned', ['drafting-gmail-replies']],
-      ['Team', ['our-release-notes']],
-      [
-        'Product',
-        ['filing-linear-issues', 'proposing-transcript-actions', 'opening-a-pull-request'],
-      ],
-      ['External', ['wrangler']],
-    ];
-    for (const [label, rows] of expected) {
-      fireEvent.click(origin(label));
-      expect(origin(label)).toBeChecked();
-      expect(names()).toEqual(rows);
-    }
-    fireEvent.click(origin('All'));
-    expect(names()).toHaveLength(8);
+    await waitFor(() => expect(names()).toHaveLength(8));
+    expect(captions()).toEqual([
+      'Always on',
+      'Yours · 1',
+      "Your agents' · 1",
+      'Learned · 1',
+      'Team · 1',
+      'Product · 3',
+      'External · 1',
+    ]);
+    expect(inSection(/^Yours/)).toEqual(['paying-f24-from-fiscozen']);
+    expect(inSection(/^External/)).toEqual(['wrangler']);
   });
 
-  it('filters by destination: voices, coding agents, and one per machine of the person', async () => {
+  it('says what the rules hold, their size against the limit and the proposals that wait', async () => {
     renderPanel();
-    await waitFor(() => expect(destination('devbox')).toBeInTheDocument());
-    expect(chips(screen.getByRole('radiogroup', { name: 'Where the skills arrive' }))).toEqual([
-      'Everywhere',
-      'Voices',
-      'Machine agents',
-      'devbox',
-      'portatile',
-    ]);
+    await waitFor(() => expect(rulesLink()).toHaveTextContent('5,900 of 8,000 tokens'));
+    expect(rulesLink()).toHaveTextContent('Who you are, rules and how to write');
+    expect(within(rulesLink()).getByTestId('rules-badge')).toHaveTextContent('1 proposal');
+  });
 
-    fireEvent.click(destination('Voices'));
-    expect(names()).toEqual([
-      'paying-f24-from-fiscozen',
-      'drafting-gmail-replies',
-      'our-release-notes',
-      'filing-linear-issues',
-      'proposing-transcript-actions',
-    ]);
+  it('filters by one destination: voices, coding agents or one machine', async () => {
+    renderPanel();
+    await waitFor(() => expect(names()).toHaveLength(8));
+    await waitFor(() =>
+      expect(
+        within(destination())
+          .getAllByRole('option')
+          .map((option) => option.textContent),
+      ).toEqual(['Everywhere', 'Voices', 'Machine agents', 'devbox', 'portatile']),
+    );
 
-    fireEvent.click(destination('Machine agents'));
-    expect(names()).toEqual([
-      'speeding-up-slow-ci',
-      'wrangler',
-      'filing-linear-issues',
-      'opening-a-pull-request',
-    ]);
-
-    // devbox gets the skill that names it and the ones that go to every machine; portatile only the latter.
-    fireEvent.click(destination('devbox'));
-    expect(names()).toContain('speeding-up-slow-ci');
-    fireEvent.click(destination('portatile'));
-    expect(names()).not.toContain('speeding-up-slow-ci');
+    fireEvent.change(destination(), { target: { value: 'machine:portatile' } });
     expect(names()).toContain('wrangler');
+    expect(names()).not.toContain('speeding-up-slow-ci');
+    expect(captions()).toContain("Your agents' · 0");
 
-    fireEvent.click(destination('Everywhere'));
+    fireEvent.change(destination(), { target: { value: 'everywhere' } });
     expect(names()).toHaveLength(8);
   });
 
-  it('combines the two filters and says so when nothing is left', async () => {
-    renderPanel();
-    await waitFor(() => expect(names()).toHaveLength(8));
-    fireEvent.click(origin('Team'));
-    fireEvent.click(destination('Machine agents'));
-    expect(screen.getByText('No skill matches these filters.')).toBeInTheDocument();
-  });
-
-  it('pins the always-on rules at the top, with a badge counting the proposals that wait', async () => {
-    renderPanel();
-    const pinned = await screen.findByRole('link', { name: /Always-on rules/ });
-    expect(pinned).toHaveAttribute('href', '/skills/rules');
-    await waitFor(() =>
-      expect(within(pinned).getByTestId('rules-badge')).toHaveTextContent('1 proposal'),
-    );
-    // The pinned entry comes before the list and is not one of its rows.
-    expect(
-      pinned.compareDocumentPosition(screen.getByLabelText('paying-f24-from-fiscozen')) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(pinned).not.toHaveAttribute('aria-current');
-  });
-
-  it('counts several proposals, shows no badge for none, and marks the entry when the rules are open', async () => {
-    world.proposals = [
-      ...world.proposals,
-      { ...world.proposals[0], id: 'ba9876543210' },
-      { ...world.proposals[0], id: 'ba9876543211', state: 'refused' },
-    ];
-    const { unmount } = renderPanel('/skills/rules');
-    const pinned = await screen.findByRole('link', { name: /Always-on rules/ });
-    expect(pinned).toHaveAttribute('aria-current', 'page');
-    await waitFor(() =>
-      expect(within(pinned).getByTestId('rules-badge')).toHaveTextContent('2 proposals'),
-    );
-    unmount();
-
-    world.proposals = [];
-    renderPanel();
-    const bare = await screen.findByRole('link', { name: /Always-on rules/ });
-    await waitFor(() =>
-      expect(world.calls.some((call) => call.url.includes('state=open'))).toBe(true),
-    );
-    expect(within(bare).queryByTestId('rules-badge')).not.toBeInTheDocument();
-  });
-
-  it('is the list it was where the library is not on: no pinned rules, every row still told by its origin', async () => {
-    world.failures['GET /api/tenant/library/skills'] = { status: 404, message: 'not found' };
-    renderPanel();
-    await waitFor(() => expect(names()).toHaveLength(8));
-    await waitFor(() =>
-      expect(world.calls.some((call) => call.url === '/api/tenant/library/skills')).toBe(true),
-    );
-    expect(screen.queryByRole('link', { name: /Always-on rules/ })).not.toBeInTheDocument();
-    expect(screen.getByLabelText('our-release-notes')).toHaveTextContent('Team');
-  });
-
-  it('has real radios: one group stops at a single tab stop and the arrows move the choice', async () => {
-    renderPanel();
-    await waitFor(() => expect(names()).toHaveLength(8));
-    const group = screen.getByRole('radiogroup', { name: 'Where the skills come from' });
-    const radios = within(group).getAllByRole('radio') as HTMLInputElement[];
-    expect(radios.every((radio) => radio.type === 'radio')).toBe(true);
-    // One name for the group, so the browser gives it one tab stop and the arrow keys.
-    expect(new Set(radios.map((radio) => radio.name)).size).toBe(1);
-    expect(radios[0].name).not.toBe('');
-    expect(radios[0]).toBeChecked();
-  });
-
-  it('says the skills service could not be reached, shows no origin or destination, disables the filters and keeps the rules entry in an error state', async () => {
-    world.failures['GET /api/tenant/library/skills'] = {
-      status: 502,
-      message: 'the skills service is not answering',
-    };
-    renderPanel();
-    expect(await screen.findByText(/The skills service could not be reached/)).toBeInTheDocument();
-    // Every skill is still listed, in the order the page gave, with nothing said of where it comes from or goes.
-    expect(names()).toEqual(pageSkills().map((skill) => skill.name));
-    for (const row of screen.getAllByRole('listitem')) {
-      expect(row.textContent).toBe(row.getAttribute('aria-label'));
-    }
-    // The filters would filter on values nobody has: they are off.
-    for (const radio of screen.getAllByRole('radio')) {
-      expect(radio).toBeDisabled();
-    }
-    expect(origin('All')).toBeChecked();
-    // The rules are still one click away, and say the service is down instead of counting proposals.
-    const pinned = screen.getByRole('link', { name: /Always-on rules/ });
-    expect(pinned).toHaveTextContent('Unreachable');
-    expect(within(pinned).queryByTestId('rules-badge')).not.toBeInTheDocument();
-  });
-
-  it('comes back when the service answers again, from the notice’s Try again', async () => {
+  it('keeps one plain list and the rules entry when the skills service is down, and comes back', async () => {
     world.failures['GET /api/tenant/library/skills'] = { status: 502, message: 'down' };
     renderPanel();
     const retry = await screen.findByRole('button', { name: 'Try again' });
+    expect(names()).toEqual(pageSkills().map((skill) => skill.name));
+    expect(captions()).toEqual(['Always on']);
+    expect(destination()).toBeDisabled();
+    expect(rulesLink()).toHaveTextContent('Unreachable');
+
     delete world.failures['GET /api/tenant/library/skills'];
     fireEvent.click(retry);
-    await waitFor(() => expect(screen.queryByText(/could not be reached/)).not.toBeInTheDocument());
-    expect(screen.getByLabelText('paying-f24-from-fiscozen')).toHaveTextContent('Yours');
-    expect(origin('Team')).toBeEnabled();
-    expect(screen.getByRole('link', { name: /Always-on rules/ })).not.toHaveTextContent(
-      'Unreachable',
-    );
+    await waitFor(() => expect(captions()).toContain('Yours · 1'));
   });
 
-  it('is not an outage when the library is simply not on: no notice, no error state', async () => {
+  it('says a skill list that failed, with no count of nothing', async () => {
+    mockSkills = [];
+    mockListError = true;
+    renderPanel();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to load skills');
+    await waitFor(() => expect(rulesLink()).toHaveTextContent('5,900'));
+    expect(captions()).toContain('Yours');
+    expect(captions()).not.toContain('Yours · 0');
+  });
+
+  it('draws no rules entry where there is no skills service, not even while loading', () => {
+    mockHasService = false;
+    renderPanel();
+    expect(screen.queryByRole('link', { name: /Always-on rules/ })).not.toBeInTheDocument();
+  });
+
+  it('draws no rules entry where the library is not on', async () => {
     world.failures['GET /api/tenant/library/skills'] = { status: 404, message: 'not found' };
     renderPanel();
     await waitFor(() => expect(names()).toHaveLength(8));
-    await waitFor(() =>
-      expect(world.calls.some((call) => call.url === '/api/tenant/library/skills')).toBe(true),
-    );
-    expect(screen.queryByText(/could not be reached/)).not.toBeInTheDocument();
-    expect(origin('Team')).toBeEnabled();
-  });
-
-  it('speaks Italian: the filters and the pinned entry', async () => {
-    (globalThis as { __lang?: string }).__lang = 'it';
-    renderPanel();
-    await screen.findByRole('link', { name: /Regole sempre attive/ });
-    expect(chips(screen.getByRole('radiogroup', { name: 'Da dove arrivano le skill' }))).toEqual([
-      'Tutte',
-      'Tue',
-      'Dei tuoi agenti',
-      'Imparate',
-      'Team',
-      'Prodotto',
-      'Esterne',
-    ]);
-    expect(
-      chips(screen.getByRole('radiogroup', { name: 'Dove arrivano le skill' })).slice(0, 3),
-    ).toEqual(['Ovunque', 'Voci', 'Agenti delle macchine']);
-  });
-
-  it('keeps no heading and keeps paging whatever the filter', () => {
-    renderPanel();
-    expect(screen.queryByText('com_ui_my_skills')).not.toBeInTheDocument();
-    expect(mockUseNavScrolling).toHaveBeenLastCalledWith(
-      expect.objectContaining({ enabled: true }),
-    );
+    expect(screen.queryByRole('link', { name: /Always-on rules/ })).not.toBeInTheDocument();
   });
 });

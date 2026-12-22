@@ -297,3 +297,13 @@ test("a deferred describeIntent voice gets the same language instruction", () =>
     assert.match(renderPrompt(tenant, "chat", { tenantDir }), /Where a tool call has an `intent` field/);
   });
 });
+
+test("a voice is told to present choices, drafts and previews unless it may not ask, or was left without the tools", () => {
+  const told = /go to the person as a surface/;
+  withTenant("tenant.homebase.fixture.yaml", { edit: (t) => (t.voices[1].asks = false) }, (tenant, tenantDir) => {
+    const [first, second] = tenant.voices;
+    assert.match(renderPrompt(tenant, first.id, { tenantDir }), told, "on by default");
+    assert.doesNotMatch(renderPrompt(tenant, second.id, { tenantDir }), told);
+    assert.doesNotMatch(renderPrompt(tenant, first.id, { tenantDir, asks: false }), told);
+  });
+});
