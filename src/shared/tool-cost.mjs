@@ -41,6 +41,7 @@ import { IDENTITY_KEY_ENV, IDENTITY_KEY_FILE_ENV, identityKeyFile, readIdentityK
 import { ownerUserIdOf } from "../tenant/scope.mjs";
 import { loadTenant } from "../tenant/tenant.mjs";
 import { BANK_PLACEHOLDER, bankFor, personalServer, userKeyOf } from "../tenant/memory-bank.mjs";
+import { contractOf } from "../tenant/tool-contracts.mjs";
 
 // The rendered config (`veractl render`'s `librechat.yaml` in the tenant's state dir, or
 // `LIBRECHAT_CONFIG`), resolved when a function needs it so importing this module needs no tenant.
@@ -288,7 +289,7 @@ export async function collectSchemas() {
         // input schema. Counting the server's whole row would add fields that never leave
         // LibreChat.
         const chars = JSON.stringify({ name: t.name, description: t.description ?? "", input_schema: t.inputSchema ?? {} }).length;
-        tools[agentToolKey(server.name, t.name)] = { server: server.name, chars, estimate: Math.round(chars * BUDGET_TOKENS_PER_CHAR) };
+        tools[agentToolKey(server.name, t.name)] = { server: server.name, chars, estimate: Math.round(chars * BUDGET_TOKENS_PER_CHAR), contract: contractOf(t) };
       }
     } catch (e) {
       unreachable.push({ server: server.name, reason: String(e.message).slice(0, 200) });
