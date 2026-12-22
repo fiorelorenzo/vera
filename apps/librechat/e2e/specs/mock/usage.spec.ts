@@ -23,9 +23,10 @@ async function expectGaugeAboveZero(page: Page) {
  *  disclosure whose state is remembered per user. Idempotent, so it is safe to
  *  call after a reload that restored an already-expanded preference. */
 /** What the chat has cost: the ledger's table, which says it once for every branch and agent (LOR-1576). */
-async function expectChatCost(popover: Locator) {
-  await expect(popover.getByTestId('spend-total')).toContainText(/\$\d|<\$0\.01/);
-  await expect(popover.getByTestId('usage-cost')).toHaveCount(0);
+async function expectChatCost(page: Page) {
+  const card = page.getByTestId('token-usage-card');
+  await expect(card.getByTestId('spend-total')).toContainText(/\$\d|<\$0\.01/);
+  await expect(card.getByTestId('usage-cost')).toHaveCount(0);
 }
 
 async function expandBreakdown(popover: Locator) {
@@ -96,7 +97,7 @@ test.describe('context usage gauge', () => {
     await expect(usageSection.getByText('Output', { exact: true })).toBeVisible();
 
     /** The fake model emits usage and the harness prices mock models, so the ledger has a cost to show. */
-    await expectChatCost(popover);
+    await expectChatCost(page);
     await page.keyboard.press('Escape');
 
     /** Persistence (Parts A + B): after reload the breakdown rehydrates from
@@ -108,7 +109,7 @@ test.describe('context usage gauge', () => {
     const reloaded = await openBreakdown(page);
     await expect(reloaded.getByTestId('context-breakdown')).toBeVisible({ timeout: 10000 });
     await expect(reloaded.getByTestId('token-usage-last-turn')).toContainText('Input (uncached)');
-    await expectChatCost(reloaded);
+    await expectChatCost(page);
   });
 
   test('renders the granular breakdown from the live context snapshot', async ({ page }) => {
@@ -130,8 +131,8 @@ test.describe('context usage gauge', () => {
 
     await sendAndAwaitReply(page, 'hello');
 
-    let popover = await openBreakdown(page);
-    await expectChatCost(popover);
+    await openBreakdown(page);
+    await expectChatCost(page);
     await page.keyboard.press('Escape');
 
     /** Regenerate to create a sibling branch (B). */
@@ -148,15 +149,16 @@ test.describe('context usage gauge', () => {
     expect(regen.ok()).toBeTruthy();
     await expect(page.getByText('2 / 2')).toBeVisible({ timeout: 20000 });
 
-    popover = await openBreakdown(page);
-    await expectChatCost(popover);
+    await openBreakdown(page);
+    await expectChatCost(page);
     await page.keyboard.press('Escape');
 
     await page.reload({ timeout: 15000 });
     await expect(mockReply(page)).toBeVisible({ timeout: 20000 });
     const reloaded = await openBreakdown(page);
-    await expectChatCost(reloaded);
-    await expect(reloaded.getByText('All branches')).toHaveCount(0);
+    await expectChatCost(page);
+    /* The tokens still say what every branch used; only the cost is one figure. */
+    await expect(reloaded.getByTestId('token-usage-all-branches')).toBeVisible();
   });
 
   test('preserves the granular breakdown after switching branches', async ({ page }) => {
@@ -193,7 +195,7 @@ test.describe('context usage gauge', () => {
 
     await expectGranular(page);
 
-    await expectChatCost(page.getByRole('region', { name: 'Context usage' }));
+    await expectChatCost(page);
   });
 
   test('opens to the gauge alone and remembers an expanded breakdown', async ({ page }) => {
