@@ -186,6 +186,17 @@ const STRINGS = {
     // fixed vocabulary: the watched server's own words never reach a sentence.
     // What Vera Code asks and says while it delivers a finished card (`services/code/delivery.mjs`): the questions on the phone and the comments on the card.
     code: {
+      findings: {
+        question: (card, kind, title, body) => `File this ${kind} found while working ${card}?\n\n${title}\n\n${body}`,
+        file: "File it",
+        discard: "Discard",
+        foundOn: (card, url) => `Found while working [${card}](${url}).`,
+        seenAgain: (card, url) => `Seen again while working [${card}](${url}).`,
+        filed: (title, id, url) => `Found beside this card and filed as [${id}](${url}): ${title}`,
+        already: (title, id, url) => `Found beside this card, already open as [${id}](${url}): ${title}`,
+        discarded: (title) => `Found beside this card and not filed: ${title}`,
+        failed: (title, error) => `Found beside this card, but the card was refused (${error}): ${title}`,
+      },
       yes: "Yes",
       no: "No",
       question: {
@@ -365,6 +376,17 @@ const STRINGS = {
       },
     },
     code: {
+      findings: {
+        question: (card, kind, title, body) => `Creo una scheda per questa segnalazione (${kind}) emersa lavorando a ${card}?\n\n${title}\n\n${body}`,
+        file: "Crea la scheda",
+        discard: "Scarta",
+        foundOn: (card, url) => `Emerso lavorando a [${card}](${url}).`,
+        seenAgain: (card, url) => `Visto di nuovo lavorando a [${card}](${url}).`,
+        filed: (title, id, url) => `Emerso accanto a questa scheda e creato come [${id}](${url}): ${title}`,
+        already: (title, id, url) => `Emerso accanto a questa scheda, già aperto come [${id}](${url}): ${title}`,
+        discarded: (title) => `Emerso accanto a questa scheda e non registrato: ${title}`,
+        failed: (title, error) => `Emerso accanto a questa scheda, ma la nuova scheda è stata rifiutata (${error}): ${title}`,
+      },
       yes: "Sì",
       no: "No",
       question: {

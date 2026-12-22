@@ -13,7 +13,7 @@ export const answerPrompt = ({ question, answer }) => `The owner answered your q
  * `{ tools, outcome }`: the host tools of one claim, and what the run did with them, for the runner to act on once the turn ends:
  * `outcome.asked` (stop the run and wait), `outcome.handedOff` (the card is the service's now).
  *
- *   service   `{ ask(input), handoff(observed, input), card(), link(input) }`, each answering `{ ok, say }`
+ *   service   `{ ask(input), handoff(observed, input), card(), link(input), finding(input) }`, each answering `{ ok, say }`
  *   observe   what the runner sees of the work, for the handoff: `{ head, repo?, checks, openItems, proofs }`
  */
 export function hostTools({ service, observe }) {
@@ -49,6 +49,26 @@ export function hostTools({ service, observe }) {
       description: "Put a link on your card: the pull request, a published artifact.",
       parameters: object({ url: string("An https address."), title: string("What it is.") }, ["url", "title"]),
       execute: (input) => answer(service.link(input)),
+    },
+    {
+      name: "report_finding",
+      description: "Report a bug, missing feature, improvement or debt you found beside your card, to be filed in the tracker. Never fix it in your branch. Write it in the language of your card.",
+      parameters: object(
+        {
+          kind: { type: "string", enum: ["bug", "feature", "improvement", "debt"] },
+          title: string("One line."),
+          observed: string("What is there now."),
+          needed: string("What should be."),
+          doneWhen: string("How one knows it is done."),
+          severity: { type: "string", enum: ["low", "medium", "high", "blocking"] },
+          basis: { type: "string", enum: ["ran", "code", "text"], description: "`ran`: you saw it happen. `code`: you read it in the code itself. `text`: a note, comment or document says so." },
+          evidence: strings("Where to look: paths, commands and what they said."),
+          area: string("The part of the product, when you know it."),
+          repo: string("`owner/name`, only when it belongs to another repository than your card's."),
+        },
+        ["kind", "title", "observed", "needed", "doneWhen", "severity", "basis"],
+      ),
+      execute: (input) => answer(service.finding(input)),
     },
   ];
   return { tools, outcome };
