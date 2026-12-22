@@ -739,6 +739,9 @@ export const resetToolApprovalGrants = (): string => `${BASE_URL}/api/agents/too
 
 /** A surface's references and remote pictures (the card language), resolved for the signed-in person. */
 export const surfaceResolve = () => `${BASE_URL}/api/surfaces/resolve`;
+/** The sites whose pictures a card shows the signed-in person without a press. */
+export const surfaceSites = () => `${BASE_URL}/api/surfaces/sites`;
+export const surfaceSite = (site: string) => `${surfaceSites()}/${encodeURIComponent(site)}`;
 export const surfaceImage = (
   conversationId: string,
   url: string,

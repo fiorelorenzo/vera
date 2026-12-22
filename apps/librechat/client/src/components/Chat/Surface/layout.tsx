@@ -5,6 +5,7 @@ import { Button } from '@librechat/client';
 import { CardButton } from '@librechat/chat/components';
 import type { CardButtonRole } from '@librechat/chat/components';
 import {
+  PRESENT_SEND_ID,
   childRefs,
   inputKey,
   readAction,
@@ -17,6 +18,8 @@ import CardNote from '~/components/Chat/ActionCard/CardNote';
 import { Children, Node } from './Node';
 import SurfaceImage from './SurfaceImage';
 import { InertContext, useSurface } from './context';
+import { sendCaptionKey } from './send';
+import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 
 export function accessibleLabel(
@@ -44,6 +47,7 @@ export function Text({ component, scope }: NodeProps): ReactNode {
   }
   return (
     <CardNote
+      addresses
       text={text}
       className={cn(
         'min-w-0',
@@ -271,19 +275,26 @@ export function ActionButton({
 
 export function ButtonNode({ component, scope }: NodeProps): ReactNode {
   const { surface, data } = useSurface();
+  const localize = useLocalize();
   const id = String(component.child);
   const child = surface.components.get(id);
+  const added = component.id === PRESENT_SEND_ID ? localize(sendCaptionKey(surface)) : null;
+  let content: ReactNode = added;
+  if (added == null) {
+    content =
+      child?.component === 'Text' ? (
+        resolveText(child.text, data, scope)
+      ) : (
+        <Node id={id} scope={scope} />
+      );
+  }
   return (
     <ActionButton
       component={component}
       scope={scope}
-      caption={visibleText(surface, id, data, scope)}
+      caption={added ?? visibleText(surface, id, data, scope)}
     >
-      {child?.component === 'Text' ? (
-        resolveText(child.text, data, scope)
-      ) : (
-        <Node id={id} scope={scope} />
-      )}
+      {content}
     </ActionButton>
   );
 }

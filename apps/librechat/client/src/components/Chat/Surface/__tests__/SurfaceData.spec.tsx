@@ -6,6 +6,8 @@ import SurfaceView from '../SurfaceView';
 
 const mockResolve = jest.fn();
 const mockImage = jest.fn();
+const mockSites = jest.fn();
+const mockKeepSite = jest.fn();
 jest.mock('librechat-data-provider', () => {
   const actual = jest.requireActual('librechat-data-provider');
   return {
@@ -14,6 +16,8 @@ jest.mock('librechat-data-provider', () => {
       ...actual.dataService,
       resolveSurfaceRefs: (...args: unknown[]) => mockResolve(...args),
       getSurfaceImage: (...args: unknown[]) => mockImage(...args),
+      getSurfaceSites: () => mockSites(),
+      addSurfaceSite: (...args: unknown[]) => mockKeepSite(...args),
     },
   };
 });
@@ -68,6 +72,7 @@ const inConversation = (document: unknown = DOCUMENT) => {
 };
 
 beforeEach(() => {
+  mockSites.mockResolvedValue({ sites: [] });
   URL.createObjectURL = jest.fn(() => 'blob:picture');
   URL.revokeObjectURL = jest.fn();
 });
@@ -130,7 +135,7 @@ const TYPED = {
 it('asks for a typed address only once the person presses', async () => {
   mockImage.mockResolvedValue(new Blob(['x']));
   inConversation(TYPED);
-  const show = screen.getByRole('button', {
+  const show = await screen.findByRole('button', {
     name: 'com_ui_surface_show_picture pictures.example.org',
   });
   expect(screen.getByRole('img', { name: 'The front' })).not.toHaveAttribute('src');
@@ -248,3 +253,72 @@ it.each(['/f/name', '/f'])(
     expect(screen.getByRole('cell', { name: 'Desk' })).toBeInTheDocument();
   },
 );
+
+const THREE = {
+  fallback: 'x',
+  messages: [
+    {
+      version: '1.0',
+      createSurface: {
+        surfaceId: 's',
+        components: [
+          { id: 'root', component: 'Column', children: ['one', 'two', 'other'] },
+          {
+            id: 'one',
+            component: 'Image',
+            url: 'https://pictures.example.org/1.png',
+            description: 'One',
+          },
+          {
+            id: 'two',
+            component: 'Image',
+            url: 'https://pictures.example.org/2.png',
+            description: 'Two',
+          },
+          {
+            id: 'other',
+            component: 'Image',
+            url: 'https://example.com/3.png',
+            description: 'Three',
+          },
+        ],
+      },
+    },
+  ],
+};
+
+it('shows every picture of a site after one press, and keeps the site when the person says so', async () => {
+  mockImage.mockResolvedValue(new Blob(['x']));
+  mockKeepSite.mockResolvedValue({ sites: ['pictures.example.org'] });
+  inConversation(THREE);
+  const [first] = await screen.findAllByRole('button', {
+    name: 'com_ui_surface_show_picture pictures.example.org',
+  });
+  fireEvent.click(first);
+  await waitFor(() =>
+    expect(screen.getByRole('img', { name: 'Two' })).toHaveAttribute('src', 'blob:picture'),
+  );
+  expect(screen.getByRole('img', { name: 'One' })).toHaveAttribute('src', 'blob:picture');
+  expect(screen.getByRole('img', { name: 'Three' })).not.toHaveAttribute('src');
+  expect(mockImage).toHaveBeenCalledTimes(2);
+
+  fireEvent.click(await screen.findByRole('button', { name: 'com_ui_surface_keep_site' }));
+  expect(await screen.findByText('com_ui_surface_site_kept pictures.example.org')).toBeVisible();
+  expect(mockKeepSite).toHaveBeenCalledWith('pictures.example.org');
+});
+
+it('shows the pictures of a kept site with no press', async () => {
+  mockSites.mockResolvedValue({ sites: ['pictures.example.org'] });
+  mockImage.mockResolvedValue(new Blob(['x']));
+  inConversation(THREE);
+  await waitFor(() =>
+    expect(screen.getByRole('img', { name: 'One' })).toHaveAttribute('src', 'blob:picture'),
+  );
+  expect(mockImage).toHaveBeenCalledWith('convo-1', 'https://pictures.example.org/1.png', {
+    call: undefined,
+    asked: false,
+  });
+  expect(
+    screen.getByRole('button', { name: 'com_ui_surface_show_picture example.com' }),
+  ).toBeInTheDocument();
+});

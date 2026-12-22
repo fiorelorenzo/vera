@@ -63,6 +63,7 @@ import MyUsage from '../SettingsTabs/Account/MyUsage';
 import PlanAccounts from '../SettingsTabs/Account/PlanAccounts';
 import DelegatedModels from '../SettingsTabs/Account/DelegatedModels';
 import ClearSuggestions from '../SettingsTabs/Account/ClearSuggestions';
+import PictureSites from '../SettingsTabs/Data/PictureSites';
 import Avatar from '../SettingsTabs/Account/Avatar';
 import ConnectedAccounts from './ConnectedAccounts';
 import About from '../SettingsTabs/About/About';
@@ -710,6 +711,14 @@ export const registry: SettingEntry[] = [
     keywords: ['analytics', 'cookies', 'consent', 'tracking', 'privacy', 'google', 'gtm'],
     show: (ctx) => ctx.analyticsConfigured,
     Component: AnalyticsConsentToggle,
+  },
+  {
+    id: 'pictureSites',
+    tab: DATA,
+    section: 'data',
+    labelKey: 'com_ui_picture_sites',
+    keywords: ['images', 'pictures', 'sites', 'cards', 'privacy', 'immagini', 'siti'],
+    Component: PictureSites,
   },
   // Data controls · API keys
   {

@@ -23,6 +23,9 @@ export const PRESENT_LIMITS = {
 /** What a button of a voice's surface may do. It can never approve, decline or send what is held for the person. */
 export const PRESENT_ACTIONS = ['answer', 'open', 'call_tool', 'dismiss'] as const;
 
+/** The button added to a surface that waits and has none; the chat names it for what it sends. */
+export const PRESENT_SEND_ID = '_send';
+
 export interface PresentedQuestion {
   id: string;
   label: string;
@@ -120,13 +123,13 @@ export function presentSurface(input: unknown): PresentedSurface | null {
     ...(send
       ? [
           {
-            id: '_send',
+            id: PRESENT_SEND_ID,
             component: 'Button',
             child: '_sendText',
             variant: 'primary',
             action: { event: { name: 'answer' } },
           },
-          { id: '_sendText', component: 'Text', text: 'OK' },
+          { id: '_sendText', component: 'Text', text: 'Send' },
         ]
       : []),
   ];
@@ -136,7 +139,11 @@ export function presentSurface(input: unknown): PresentedSurface | null {
       {
         id: 'root',
         component: 'Column',
-        children: ['_main', ...asked.components.map((c) => c.id), ...(send ? ['_send'] : [])],
+        children: [
+          '_main',
+          ...asked.components.map((c) => c.id),
+          ...(send ? [PRESENT_SEND_ID] : []),
+        ],
       },
       ...components.map((component) =>
         isObject(component) && component.id === 'root' ? { ...component, id: '_main' } : component,

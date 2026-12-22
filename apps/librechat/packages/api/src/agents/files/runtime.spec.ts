@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { ImageDetail } from 'librechat-data-provider';
 import { Run, InMemorySubagentTaskStore } from '@librechat/agents';
 import { tool } from '@librechat/agents/langchain/tools';
-import type { LCTool, SubagentExecutionContext } from '@librechat/agents';
+import type { LCTool, SubagentExecutionContext, SubagentContextAdapter } from '@librechat/agents';
 import type { StructuredToolInterface } from '@librechat/agents/langchain/tools';
 import type { RunFileSession } from './session';
 import * as runtime from './runtime';
@@ -132,7 +132,7 @@ async function create(
     ...options,
   });
   return (Run.create as jest.Mock).mock.calls[0][0] as {
-    subagentContext?: Pick<RunFileSession, 'prepare' | 'complete'>;
+    subagentContext: Required<SubagentContextAdapter>;
     subagentTasks?: Parameters<typeof createRun>[0]['subagentTasks'];
     graphConfig: {
       agents: BuiltAgentInput[];
@@ -157,10 +157,16 @@ describe('run file SDK bridge', () => {
       ['parent'],
       expect.any(AbortSignal),
     );
-    expect(config.subagentContext).toEqual({
-      prepare: session.prepare,
-      complete: session.complete,
-    });
+    const preparation = {
+      executionContext: identity,
+      memberAgentIds: ['worker'],
+      signal: new AbortController().signal,
+      resumed: false,
+    };
+    await config.subagentContext.prepare(preparation);
+    expect(session.prepare).toHaveBeenCalledWith(preparation);
+    await config.subagentContext.complete(preparation, { content: 'done', messages: [] });
+    expect(session.complete).toHaveBeenCalledWith(preparation, { content: 'done', messages: [] });
     const parent = config.graphConfig.agents[0];
     const child = parent.subagentConfigs?.[0].agentInputs;
     for (const input of [parent, child]) {
@@ -186,14 +192,24 @@ describe('run file SDK bridge', () => {
     expect(JSON.parse(result)).toEqual({ file_id: 'durable-file', filename: 'results.csv' });
   });
 
-  it('keeps the adapter and tools absent when the opt-in is off', async () => {
-    const config = await create(makeSession(false), [
+  it('keeps the file grants and tools absent when the opt-in is off', async () => {
+    const session = makeSession(false);
+    const config = await create(session, [
       agent('parent', {
         subagents: { enabled: true, allowSelf: false, agent_ids: ['worker'] },
         subagentAgentConfigs: [agent('worker')],
       }),
     ]);
-    expect(config.subagentContext).toBeUndefined();
+    const preparation = {
+      executionContext: identity,
+      memberAgentIds: ['worker'],
+      signal: new AbortController().signal,
+      resumed: false,
+    };
+    await expect(config.subagentContext.prepare(preparation)).resolves.toEqual({});
+    await config.subagentContext.complete(preparation, { content: 'done', messages: [] });
+    expect(session.prepare).not.toHaveBeenCalled();
+    expect(session.complete).not.toHaveBeenCalled();
     const parent = config.graphConfig.agents[0];
     expect(parent.graphTools).toBeUndefined();
     expect(parent.subagentConfigs?.[0].agentInputs?.graphTools).toBeUndefined();
@@ -351,7 +367,6 @@ describe('run file SDK bridge', () => {
         } as Parameters<typeof createRun>[0]['appConfig'],
       },
     );
-    expect(config.subagentContext).toBeUndefined();
     expect(config.graphConfig.agents[0].graphTools).toBeUndefined();
   });
 

@@ -10,6 +10,7 @@
 import { useId, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { PRESENT_SEND_ID, readSurface } from 'librechat-data-provider';
 import { CardChip, CardFailure, CardFolded, CardFrame } from '@librechat/chat/components';
 import type { CardState } from '@librechat/chat/components';
 import type { Press, Presented } from './presented';
@@ -20,6 +21,7 @@ import {
   useResumeSubmit,
 } from '~/components/Chat/Messages/Content/ApprovalContext';
 import { presentedFromArgs, pressOf, retiredCardText, shownAs } from './presented';
+import { sendCaptionKey } from './send';
 import { CARD_STATE_KEY } from '~/components/Chat/ActionCard/model';
 import { useOptionalMessagesOperations } from '~/Providers';
 import { useLocalize } from '~/hooks';
@@ -102,6 +104,12 @@ export default function PresentedSurfaceCard({
   }
 
   const title = presented.document.title || localize('com_ui_surface_card');
+  /** The added send button is named for what it sends, whatever language the run wrote it in. */
+  let outcome = answered?.label;
+  if (answered?.id === PRESENT_SEND_ID) {
+    const read = readSurface(presented.document);
+    outcome = read.ok ? localize(sendCaptionKey(read.surface)) : outcome;
+  }
   if (state === 'done' || state === 'declined' || state === 'expired') {
     const stamp = [localize(chipKey), sent != null && formatTime(sent.at, i18n.language)]
       .filter(Boolean)
@@ -111,7 +119,7 @@ export default function PresentedSurfaceCard({
         <span id={titleId} className="sr-only">
           {title}
         </span>
-        <CardFolded title={title} state={state} outcome={answered?.label} stamp={stamp} />
+        <CardFolded title={title} state={state} outcome={outcome} stamp={stamp} />
       </CardFrame>
     );
   }
