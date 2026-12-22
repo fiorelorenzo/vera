@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/fork.md.
  *
- * What the composer's account and cost chip shows, as pure rules: the conversation's cost as money really spent (an API key)
+ * What the composer's chips show of the account and the cost, as pure rules: the conversation's cost as money really spent (an API key)
  * and as what a plan would have cost, and which window of the next turn's plan account is the one to show. The ledger's own answer
  * (`GET /api/tenant/usage/conversation/:id`, the same aggregation as the Usage area's conversation grouping) is the
  * source of every figure.
