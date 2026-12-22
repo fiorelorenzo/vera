@@ -2,7 +2,7 @@
 // copy goes and what opens it, and a secret (a passphrase) is never an argument: it comes from a file, from `VERA_BACKUP_PASSPHRASE` or from a prompt
 // that does not echo it.
 //
-//   veractl backup  [--tenant <id>] [--root <dir>] [--out <dir>] [--passphrase-file <f> | --key-file <f> | --new-key-file <f>] [--dry-run]
+//   veractl backup  [--tenant <id>] [--root <dir>] [--out <dir> | s3://bucket/prefix] [--passphrase-file <f> | --key-file <f> | --new-key-file <f>] [--dry-run]
 //   veractl restore <archive> [--tenant <id>] [--root <dir>] [<secret flags>] [--force] [--dry-run] [--skip-up]
 import { randomBytes } from "node:crypto";
 import { createReadStream, existsSync, mkdirSync, openSync, readSync, closeSync, readFileSync, statSync, writeFileSync, chmodSync } from "node:fs";
@@ -14,7 +14,8 @@ import { createDocker } from "./backup/docker.mjs";
 import { ArchiveError, keyFingerprint, parseKeyText, secretKindOf } from "./backup/format.mjs";
 import { archiveName } from "./backup/manifest.mjs";
 import { restoreBackup, RestoreError } from "./backup/restore.mjs";
-import { backupDirectory, badBackupDir } from "./backup/sink.mjs";
+import { backupDirectory, badDestination } from "./backup/sink.mjs";
+import { filesInBucket, isS3Url, s3Access, s3Archive, S3Error } from "./backup/s3.mjs";
 import { BackupError, writeBackup } from "./backup/run.mjs";
 import { ContextError, installContext, readTenantFile, tenantsUnder } from "./backup/context.mjs";
 import { installPlan } from "./backup/sources.mjs";
@@ -31,11 +32,13 @@ const CODE_ROOT = join(HERE, "..", "..");
 const DEFAULT_ROOT = "/srv/vera";
 export const PASSPHRASE_ENV = "VERA_BACKUP_PASSPHRASE";
 
-export const BACKUP_USAGE = `usage: veractl backup [--tenant <id>] [--root <dir>] [--out <dir>] [--passphrase-file <file> | --key-file <file> | --new-key-file <file>] [--dry-run]
-       veractl restore <archive> [--tenant <id>] [--root <dir>] [--passphrase-file <file> | --key-file <file>] [--force] [--dry-run] [--skip-up]
+export const BACKUP_USAGE = `usage: veractl backup [--tenant <id>] [--root <dir>] [--out <dir> | s3://bucket/prefix] [--passphrase-file <file> | --key-file <file> | --new-key-file <file>] [--dry-run]
+       veractl restore <archive | s3://bucket/prefix/file> [--tenant <id>] [--root <dir>] [--passphrase-file <file> | --key-file <file>] [--force] [--dry-run] [--skip-up]
 
 A copy is encrypted with a passphrase (from --passphrase-file, ${PASSPHRASE_ENV}, or asked for) or with a key file you hold
-(--new-key-file makes one; --key-file uses one). The secret is never written next to the copy.`;
+(--new-key-file makes one; --key-file uses one). The secret is never written next to the copy.
+A bucket is reached with AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, else the tenant's storage keys, else the host's instance role;
+AWS_REGION and AWS_ENDPOINT_URL_S3 name another region or store.`;
 
 export class UsageError extends Error {}
 
@@ -165,6 +168,16 @@ const secretKindOfFile = (path) => {
   }
 };
 
+/** `secretKindOfFile` of a stream: the header's bytes, then the stream is dropped. */
+async function secretKindOfStream(stream) {
+  let head = Buffer.alloc(0);
+  for await (const chunk of stream) {
+    head = Buffer.concat([head, chunk]);
+    if (head.length >= 4096) break;
+  }
+  return secretKindOf(head.subarray(0, 4096));
+}
+
 /**
  * @param {string[]} argv - the arguments after `backup`.
  * @param {{ env?: NodeJS.ProcessEnv, log?: (line: string) => void }} [deps]
@@ -185,11 +198,12 @@ export async function runBackupCommand(argv, { env = process.env, log = console.
   try {
     const where = resolveRootAndTenant(opts, env);
     const ctx = installContext({ stateDir: where.stateDir });
-    const outDir = resolve(opts.out ?? join(ctx.home, "backups"));
-    const problem = badBackupDir(outDir);
+    const bucket = isS3Url(opts.out);
+    const outDir = bucket ? opts.out.replace(/\/+$/, "") : resolve(opts.out ?? join(ctx.home, "backups"));
+    const problem = badDestination(outDir);
     if (problem) throw new UsageError(problem);
     // A dry run reads nothing and writes nothing, so it asks for no secret.
-    const secret = opts.dryRun ? null : await resolveSecret(opts, { mode: "write", outDir, env, ask: prompt?.ask, log });
+    const secret = opts.dryRun ? null : await resolveSecret(opts, { mode: "write", outDir: bucket ? undefined : outDir, env, ask: prompt?.ask, log });
     // An update stops Hindsight and rewrites its volume (a re-embed can take half an hour): a backup read meanwhile would hold half of one.
     // The lock first, then the look at the updater: an update that starts at the same moment sees the lock, and each refuses the other.
     if (!opts.dryRun) releaseLock = holdBackupLock(ctx.stateDir);
@@ -202,25 +216,32 @@ export async function runBackupCommand(argv, { env = process.env, log = console.
       return 0;
     }
     const name = archiveName(ctx.tenantId);
-    const dir = backupDirectory({ dir: outDir, docker, image: ctx.helperImage });
+    const dir = backupDirectory({ dir: outDir, docker, image: ctx.helperImage, s3: s3Access({ env, tenant: ctx.tenant, clientsDir: ctx.clientsDir }) });
+    // A bucket that cannot be listed is told before anything is read.
+    if (bucket) {
+      const unreachable = await dir.probe();
+      if (unreachable) throw new BackupError(unreachable);
+    }
+    const storage = filesInBucket(ctx.tenant);
     const sink = dir.open(name);
     let result;
     try {
-      result = await writeBackup({ about: { tenantId: ctx.tenantId }, steps, sink: sink.stream, secret, log });
+      result = await writeBackup({ about: { tenantId: ctx.tenantId, storage }, steps, sink: sink.stream, secret, log });
     } catch (err) {
       await sink.abort();
       throw err;
     }
     const { bytes } = await sink.finish();
     log("");
-    log(`Backup written: ${join(outDir, name)} (${(bytes / 1024 / 1024).toFixed(1)} MiB, ${result.manifest.entries.length} entries).`);
+    log(`Backup written: ${bucket ? `${outDir}/${name}` : join(outDir, name)} (${(bytes / 1024 / 1024).toFixed(1)} MiB, ${result.manifest.entries.length} entries).`);
+    if (storage) log(`The files of this installation are not in it: they stay in the bucket ${storage.bucket}, which a restore needs as it is now.`);
     if (result.warnings.length) log(`${result.warnings.length} part${result.warnings.length === 1 ? "" : "s"} changed while ${result.warnings.length === 1 ? "it was" : "they were"} read, since the services kept running (${result.warnings.map((w) => w.entry).join(", ")}): the copy is whole, but a file written at that moment can be torn. Take another when nobody is using them if that matters.`);
     log(secret.key ? `It is opened with the key file (fingerprint ${keyFingerprint(secret.key)}), which is not stored anywhere by this command.` : "It is opened with the passphrase you gave, which is not stored anywhere.");
     log("Keep that secret somewhere that is not this machine: without it the copy cannot be opened, and nothing can recover it.");
     return 0;
   } catch (err) {
     if (err instanceof UsageError) { console.error(`${err.message}\n${BACKUP_USAGE}`); return 2; }
-    if (err instanceof BackupError || err instanceof ContextError || err instanceof ArchiveError) { console.error(`backup: ${err.message}`); return 1; }
+    if (err instanceof BackupError || err instanceof ContextError || err instanceof ArchiveError || err instanceof S3Error) { console.error(`backup: ${err.message}`); return 1; }
     throw err;
   } finally {
     releaseLock?.();
@@ -245,8 +266,11 @@ export async function runRestoreCommand(argv, { runUp, runRender, env = process.
   const prompt = process.stdin.isTTY ? makeAsk() : null;
   const docker = createDocker({ env: withoutOwned(env) });
   try {
-    if (!existsSync(archive) || !statSync(archive).isFile()) throw new UsageError(`${archive} is not a file`);
-    const kind = secretKindOfFile(archive);
+    const remote = isS3Url(archive);
+    if (!remote && (!existsSync(archive) || !statSync(archive).isFile())) throw new UsageError(`${archive} is not a file`);
+    // The store of a copy in a bucket is the environment's (keys, region, address) or the host's role: the installation being restored onto has nothing of the old one yet.
+    const open = remote ? s3Archive({ url: archive, access: s3Access({ env }) }) : () => createReadStream(archive);
+    const kind = remote ? await secretKindOfStream(await open()) : secretKindOfFile(archive);
     const secret = await resolveSecret(opts, { mode: "read", kind, env, ask: prompt?.ask, log });
     const { id, stateDir } = resolveRootAndTenant(opts, env);
     const ctx = installContext({ stateDir });
@@ -263,7 +287,7 @@ export async function runRestoreCommand(argv, { runUp, runRender, env = process.
       },
       buildHead: (c) => buildHeadImage(c, { env, log }),
     };
-    const result = await restoreBackup({ open: () => createReadStream(archive), secret, stateDir, docker, deps, force: opts.force, dryRun: opts.dryRun, skipUp: opts.skipUp, log });
+    const result = await restoreBackup({ open, secret, stateDir, docker, deps, force: opts.force, dryRun: opts.dryRun, skipUp: opts.skipUp, log });
     if (result.dryRun) return 0;
     log("");
     log(`Restored ${result.applied.length} parts of tenant ${id}.`);
@@ -271,7 +295,7 @@ export async function runRestoreCommand(argv, { runUp, runRender, env = process.
     return 0;
   } catch (err) {
     if (err instanceof UsageError) { console.error(`${err.message}\n${BACKUP_USAGE}`); return 2; }
-    if (err instanceof ArchiveError || err instanceof RestoreError || err instanceof ContextError || err?.name === "ManifestError") { console.error(`restore: ${err.message}`); return 1; }
+    if (err instanceof ArchiveError || err instanceof RestoreError || err instanceof ContextError || err instanceof S3Error || err?.name === "ManifestError") { console.error(`restore: ${err.message}`); return 1; }
     throw err;
   } finally {
     prompt?.close();

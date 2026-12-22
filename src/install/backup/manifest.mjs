@@ -30,11 +30,13 @@ export class ManifestError extends Error {
 }
 
 /**
- * @param {{ tenantId: string, entries: object[], createdAt?: string, version?: string }} input
+ * @param {{ tenantId: string, entries: object[], createdAt?: string, version?: string, storage?: object | null }} input `storage`: the bucket that holds the files of the
+ *   installation when they are not on its disk (`filesInBucket`): the copy holds their records and not the files, and a restore asks for the bucket.
  */
-export function buildManifest({ tenantId, entries, createdAt = new Date().toISOString(), version }) {
+export function buildManifest({ tenantId, entries, createdAt = new Date().toISOString(), version, storage }) {
   const manifest = { format: FORMAT, product: PRODUCT, createdAt, tenantId, entries };
   if (version) manifest.version = version;
+  if (storage) manifest.storage = storage;
   validateManifest(manifest);
   return manifest;
 }
@@ -47,6 +49,7 @@ export function validateManifest(manifest) {
     throw new ManifestError(manifest.format > FORMAT ? `this backup has format ${manifest.format}; this version reads format ${FORMAT}: update the product first` : `this backup has format ${manifest.format}, which this version no longer reads`);
   }
   if (!ID.test(String(manifest.tenantId))) throw new ManifestError("the manifest names no valid tenant id");
+  if (manifest.storage !== undefined && (manifest.storage?.kind !== "s3" || typeof manifest.storage.bucket !== "string" || typeof manifest.storage.region !== "string")) throw new ManifestError("the manifest names a file storage this version does not know");
   if (!Array.isArray(manifest.entries) || manifest.entries.length === 0) throw new ManifestError("the manifest lists no entries");
   const seen = new Set();
   for (const entry of manifest.entries) {

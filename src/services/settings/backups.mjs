@@ -16,7 +16,8 @@ import { installContext } from "../../install/backup/context.mjs";
 import { keyFingerprint, parseKeyText } from "../../install/backup/format.mjs";
 import { archiveName } from "../../install/backup/manifest.mjs";
 import { writeBackup } from "../../install/backup/run.mjs";
-import { backupDirectory, badBackupDir } from "../../install/backup/sink.mjs";
+import { backupDirectory, badDestination } from "../../install/backup/sink.mjs";
+import { filesInBucket, s3Access } from "../../install/backup/s3.mjs";
 import { installPlan } from "../../install/backup/sources.mjs";
 import { holdBackupLock, updateRunning } from "../../install/update/state.mjs";
 import { checkSchedule, delayUntilNext } from "../../install/schedule.mjs";
@@ -94,7 +95,7 @@ export function createBackups({ stateDir, audit, tenantNow, docker = createDocke
   const defaultDir = (ctx) => join(ctx.home, "backups");
   const dirOf = (ctx, record) => record.dir ?? defaultDir(ctx);
   const keepOut = (ctx) => [join(ctx.configHome, "backup"), ctx.configHome, ctx.clientsDir, ctx.credentialRoot];
-  const directoryFor = (ctx, dir) => backupDirectory({ dir, docker, image: ctx.helperImage, directUnder: [ctx.home] });
+  const directoryFor = (ctx, dir) => backupDirectory({ dir, docker, image: ctx.helperImage, directUnder: [ctx.home], s3: s3Access({ tenant: ctx.tenant, clientsDir: ctx.clientsDir }) });
 
   /** Only the installation's owner; the refusal is audited and says nothing a stranger could use. */
   async function ownerOnly(caller, action) {
@@ -140,7 +141,7 @@ export function createBackups({ stateDir, audit, tenantNow, docker = createDocke
     const ctx = context();
     const record = readRecord();
     const dir = dirOf(ctx, record);
-    const problem = badBackupDir(dir, { keepOut: keepOut(ctx) });
+    const problem = badDestination(dir, { keepOut: keepOut(ctx) });
     if (problem) throw fail(problem, "invalid", 400);
     const directory = directoryFor(ctx, dir);
     const unwritable = await directory.probe();
@@ -174,7 +175,7 @@ export function createBackups({ stateDir, audit, tenantNow, docker = createDocke
       const steps = await installPlan(ctx, { docker, visible: [ctx.home, ctx.svcHome] });
       sink = directory.open(name);
       const written = await writeBackup({
-        about: { tenantId: ctx.tenantId },
+        about: { tenantId: ctx.tenantId, storage: filesInBucket(ctx.tenant) },
         steps,
         sink: sink.stream,
         secret: { key },
@@ -234,7 +235,7 @@ export function createBackups({ stateDir, audit, tenantNow, docker = createDocke
       else {
         if (typeof body.dir !== "string") throw fail("the directory is not text", "invalid", 400);
         const dir = body.dir.trim();
-        const problem = badBackupDir(dir, { keepOut: keepOut(ctx) });
+        const problem = badDestination(dir, { keepOut: keepOut(ctx) });
         if (problem) throw fail(problem, "invalid", 400);
         // A directory this service cannot write itself is written through a container the settings guard starts, and the guard allows only the directory this record names:
         // the record names it before it is tried, and is put back when it cannot be written.
