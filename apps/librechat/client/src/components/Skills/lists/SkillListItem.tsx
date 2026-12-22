@@ -9,14 +9,9 @@ import { useListSkillFilesQuery } from '~/data-provider';
 import { Collapse } from '~/components/ui';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
-// TENANT-ONLY: where a skill comes from and where it arrives, drawn on each row.
-import { RowMeta } from '../library/RowMeta';
-import type { Origin, Reach } from '../library/model';
 
 interface SkillListItemProps {
   skill: TSkillSummary;
-  origin: Origin;
-  reach: Reach;
   isActive: boolean;
   isExpanded: boolean;
   activeFile: string | null;
@@ -264,8 +259,6 @@ function InlineFileTree({
 
 function SkillListItem({
   skill,
-  origin,
-  reach,
   isActive,
   isExpanded,
   activeFile,
@@ -330,18 +323,14 @@ function SkillListItem({
             </span>
           </span>
 
-          <span className="flex min-w-0 flex-1 flex-col gap-1">
-            <span className="flex min-w-0 items-center gap-1.5">
-              <span className="truncate">{skill.name}</span>
-              {skill.alwaysApply === true && (
-                <Pin
-                  className="text-status-info size-3 shrink-0"
-                  aria-label={localize('com_ui_skills_always_apply_pin_title')}
-                />
-              )}
-            </span>
-            {/* TENANT-ONLY: the origin tag and where the skill arrives, in words. */}
-            <RowMeta origin={origin} reach={reach} />
+          <span className="flex min-w-0 flex-1 items-center gap-1.5">
+            <span className="truncate">{skill.name}</span>
+            {skill.alwaysApply === true && (
+              <Pin
+                className="text-status-info size-3 shrink-0"
+                aria-label={localize('com_ui_skills_always_apply_pin_title')}
+              />
+            )}
           </span>
         </button>
 
