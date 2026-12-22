@@ -30,6 +30,8 @@ const QUIET_ENV = Object.freeze({
   PI_NO_TITLE: "1",
   PI_AUTO_QA: "0",
   OTEL_SDK_DISABLED: "true",
+  // Looking for AWS credentials, omp otherwise asks the machine's metadata address for a role: a run has the accounts it is given and no other.
+  AWS_EC2_METADATA_DISABLED: "true",
   // Where `omp update` would look: nowhere.
   PI_BUILD_URL: "http://127.0.0.1:9",
   // Set, omp does not ask the npm registry for the newest Codex client version at start.
