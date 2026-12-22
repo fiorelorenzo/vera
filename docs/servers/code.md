@@ -67,6 +67,19 @@ Writes are paced (at most 3000 an hour for a workspace, bursts of 30). Only the 
 
 With `archiveDone`, the service counts the workspace's unarchived cards once an hour and, at `at` or more, archives the oldest finished or cancelled ones until `downTo` are left.
 
+## What a run can do
+
+A run holds no tracker token. It has four tools the runner executes (`runner/host-tools.mjs`), each carried to the service under the run's claim:
+
+| Tool | What happens |
+| --- | --- |
+| `ask_owner` | the question becomes a card in Vera, pushed to the phone, and is said on the tracker's card; the agent is told to end its turn |
+| `handoff_ready` | the handoff is checked (below); what is missing comes back to the run, and a pass ends the claim and posts the summary |
+| `tracker_read_card` | the run's own card: title, description, state and its last comments |
+| `tracker_link` | a link on the card, once per address |
+
+A project needs `features.escalation`, which pushes the question and expires it. While a question is unanswered the run cannot hand off, and a second question is refused. A run with a question out is stopped and holds no slot (a usage limit included): the card waits, with no lease to lose. When the answer is there, only the runner that has the session is given the card again, with the same session and the answer as its next message; a runner that dies with a question out leaves the card waiting the same way. A runner removed for good gives the session up, and another starts afresh with the question and its answer. A question nobody answers before it expires (`gates.pendingTtlHours`) resumes the run saying so.
+
 ## Handoff
 
 A run that says it is done is checked before anything is merged, and goes back with one sentence for each thing missing:
@@ -91,7 +104,19 @@ A handoff that passes ends the run's claim, and the service delivers with the pr
 | `workflow:<file>` | yes | yes | dispatches the workflow on the base branch |
 | `tag:<pattern>` | | yes | tags the merged commit; `{sha}` and `{date}` are filled in |
 
-Only what passed the handoff is delivered: a pull request with other commits or another base, merged or not, ends the delivery, and GitHub refuses a merge whose head moved. A pull request that changes `.github/workflows/**` or `.github/actions/**` is asked about even with `merge: auto`, saying why. A card cancelled in the tracker before the merge stops it, and a card delegated again during a delivery is queued when the delivery ends. A `workflow:` production step deploys the head of the base branch, and its question says so. An `ask` is a question in Vera (yes or no), pushed like any other, so any project that may merge needs `features.escalation`; a question nobody answers before it expires counts as no. Each outcome is a comment on the card. A refusal from GitHub ends the delivery with its reason; an outage, an expired token or a base branch that moved under the merge is retried. `never` for merge stops there and leaves the pull request to you.
+Only what passed the handoff is delivered: a pull request with other commits or another base, merged or not, ends the delivery, and GitHub refuses a merge whose head moved. A pull request that changes `.github/workflows/**` or `.github/actions/**` is asked about even with `merge: auto`, saying why. A card cancelled in the tracker before the merge stops it, and a card delegated again during a delivery is queued when the delivery ends. A `workflow:` production step deploys the head of the base branch, and its question says so. An `ask` is a question in Vera (yes or no), pushed like any other, so a project needs `features.escalation`; a question nobody answers before it expires counts as no. Each outcome is a comment on the card. A refusal from GitHub ends the delivery with its reason; an outage, an expired token or a base branch that moved under the merge is retried. `never` for merge stops there and leaves the pull request to you.
+
+## Runners
+
+A runner is a paired machine that takes cards. It is off until asked twice: the person switches "Code runner" on for the machine (Settings, Machines, "What it can reach"), and runs `vera code enable [--capacity <n>]` on it, which installs a user service (`systemd --user` or launchd) running `vera code run`. `vera code disable` removes it.
+
+The runner listens on nothing. It talks to the head, `/api/machines/remote/code/<op>`, with the machine's key; the head refuses a machine whose switch is off, or whose person cannot see their machines, and passes the request to this service's `POST /runner/<op>` under a key the two share (`code-service.key`, beside the installation's other credentials). The head writes who is asking over whatever the body says, so a machine's key is good for its person's cards only; a card that names no person is the owner's.
+
+- A request for work (`poll`) says the capacity, whether the machine can run a card, why not, and its free memory, and is held for up to 25 seconds.
+- A claim is kept alive by a heartbeat every 30 seconds; a run token lost with a service restart is given again.
+- A runner that stops gives its claims back. A machine whose switch is turned off, which is removed or which disconnects is forgotten, and its cards are queued again.
+
+Running a card (the container, the agent, the push) is not in the client yet: a runner says it cannot run one and is given none.
 
 ## When something stops
 

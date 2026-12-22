@@ -40,6 +40,8 @@ export function createLinear({ token, fetch: send = fetch, url = LINEAR_URL }) {
     comment: ({ id, card, body }) => call("mutation($input: CommentCreateInput!) { commentCreate(input: $input) { success } }", { input: { id, issueId: card, body } }),
     activity: ({ id, sessionId, content, ephemeral }) => call("mutation($input: AgentActivityCreateInput!) { agentActivityCreate(input: $input) { success } }", { input: { id, agentSessionId: sessionId, content, ephemeral } }),
     state: ({ card, stateId }) => call("mutation($id: String!, $input: IssueUpdateInput!) { issueUpdate(id: $id, input: $input) { success } }", { id: card, input: { stateId } }),
+    // Linear keeps one attachment per address of an issue, so a second try changes nothing.
+    link: ({ card, url: address, title }) => call("mutation($input: AttachmentCreateInput!) { attachmentCreate(input: $input) { success } }", { input: { issueId: card, url: address, title } }),
     archive: ({ card }) => call("mutation($id: String!) { issueArchive(id: $id) { success } }", { id: card }),
   };
   const LOOKUPS = { comment: "query($id: ID!) { found: comments(filter: { id: { eq: $id } }) { nodes { id } } }", activity: "query($id: ID!) { found: agentActivities(filter: { id: { eq: $id } }) { nodes { id } } }" };
@@ -59,6 +61,12 @@ export function createLinear({ token, fetch: send = fetch, url = LINEAR_URL }) {
     async readCard(cardId) {
       const { issue, viewer } = await call("query($id: String!) { viewer { id } issue(id: $id) { priority createdAt archivedAt delegate { id } state { type } } }", { id: cardId });
       return { delegated: issue.delegate?.id === viewer.id, closed: Boolean(issue.archivedAt) || CLOSED.has(issue.state.type), canceled: issue.state.type === "canceled" || issue.state.type === "duplicate", priority: issue.priority, createdAt: issue.createdAt };
+    },
+
+    /** What a run reads of its own card. */
+    async describeCard(cardId) {
+      const { issue } = await call("query($id: String!) { issue(id: $id) { identifier title description url state { name } comments(last: 30) { nodes { body createdAt user { name } } } } }", { id: cardId });
+      return { id: issue.identifier, title: issue.title, description: issue.description, url: issue.url, state: issue.state.name, comments: issue.comments.nodes.map(({ body, createdAt, user }) => ({ body, createdAt, by: user?.name ?? null })) };
     },
 
     async unarchived() {

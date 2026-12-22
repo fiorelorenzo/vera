@@ -15,6 +15,7 @@ import { createGateBroker } from "../escalation/gate-store.mjs";
 import { artifactExists } from "./artifacts.mjs";
 import { createGitHub } from "./github.mjs";
 import { serveCode } from "./http.mjs";
+import { readCodeKey } from "./key.mjs";
 import { createLinear } from "./linear.mjs";
 import { createCodeService } from "./service.mjs";
 
@@ -36,6 +37,7 @@ const trackers = new Map(tenant.code.installations.map(({ id, credential }) => [
 const githubs = new Map(tenant.code.projects.map(({ id, credential }) => [id, createGitHub({ token: tokenOf(credential) })]));
 const service = createCodeService({
   stateDir,
+  owner: tenant.access.owner,
   installations: tenant.code.installations,
   trackers,
   projects: tenant.code.projects,
@@ -58,7 +60,7 @@ setInterval(async () => {
   }
 }, TICK_MS).unref();
 
-const server = serveCode({ port, status: service.status, runs: service.runs, onListening: (addr) => log({ level: "info", msg: "code service listening", host: addr.address, port: addr.port }) });
+const server = serveCode({ port, status: service.status, runs: service.runs, runners: service.runners, key: () => readCodeKey(join(clientsDir(), tenant.id)), onListening: (addr) => log({ level: "info", msg: "code service listening", host: addr.address, port: addr.port }) });
 
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, () => {

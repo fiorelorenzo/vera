@@ -582,6 +582,8 @@
   "com_machines_service_artifacts_help": "Pubblicare pagine da aprire, e leggere quelle che puoi vedere.",
   "com_machines_service_ask": "Domande e notifiche",
   "com_machines_service_ask_help": "Farti una domanda o avvisarti sul telefono, e leggere la risposta.",
+  "com_machines_service_code": "Esecutore di codice",
+  "com_machines_service_code_help": "Prendere le schede del tracker delegate a Vera e lavorarle su questa macchina. Serve anche `vera code enable` sulla macchina.",
   "com_machines_service_browser": "Browser",
   "com_machines_service_browser_help": "Guidare i tuoi profili del browser e chiederti di prenderne il controllo.",
   "com_machines_service_connectors_help": "I connettori che hai in Vera, offerti agli agenti della macchina.",

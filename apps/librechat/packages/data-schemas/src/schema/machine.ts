@@ -68,6 +68,7 @@ export const machineSchema: Schema<IMachineDocument> = new Schema<IMachineDocume
       models: Boolean,
       ask: Boolean,
       artifacts: Boolean,
+      code: Boolean,
     },
     servicesChangedAt: { type: Date },
     /** Taken off the person's lists: the row stays so its id is never another machine's. */
