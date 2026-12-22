@@ -18,6 +18,7 @@ const esModules = [
   'domutils',
   'dom-serializer',
   'entities',
+  'parse5',
 ].join('|');
 
 module.exports = {

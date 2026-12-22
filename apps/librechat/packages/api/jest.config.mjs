@@ -14,6 +14,7 @@ const esModules = [
   'domutils',
   'entities',
   'htmlparser2',
+  'parse5',
   'sanitize-html',
   'uuid',
 ].join('|');
