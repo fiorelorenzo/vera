@@ -17,24 +17,38 @@ const gone = { ok: false, say: "This run no longer holds its card: stop working.
  * @param {ReturnType<typeof import("./board.mjs").createBoard>} deps.board
  * @param {ReturnType<typeof import("./delivery.mjs").createDelivery>["handoff"]} deps.handoff
  * @param {(installation: string) => { describeCard: (id: string) => Promise<object> }} deps.tracker
- * @param {Pick<ReturnType<typeof import("../escalation/gate-store.mjs").createGateBroker>, "create" | "list">} deps.questions
+ * @param {Pick<ReturnType<typeof import("../escalation/gate-store.mjs").createGateBroker>, "create" | "list" | "resolve">} deps.questions
  * @param {ReturnType<typeof import("../../render/chat-strings.mjs").chatStrings>["code"]} deps.strings
  */
 export function createRunTools({ store, board, handoff, tracker, questions, strings, now = Date.now }) {
   /** Says something on the card: in its agent session when it has one, else as a comment. */
   const tell = (claim, event, body, type) => board.say(claim, event, claim.sessionId ? { kind: "activity", content: { type, body } } : { kind: "comment", body });
 
+  /** The cards a question is being made for: two calls of one turn must not make two. */
+  const asking = new Set();
+  const PENDING = { ok: false, say: "Your question is already with the owner. End your turn." };
+
   return {
     async ask(claim, input) {
       const card = board.holds(claim);
       if (!card) return gone;
-      if (card.ask && card.ask.answer === undefined) return { ok: false, say: "Your question is already with the owner. End your turn." };
+      if (asking.has(claim.key) || (card.ask && card.ask.answer === undefined)) return PENDING;
       const question = text(input.question);
       if (!question) return { ok: false, say: "Ask a question: `question` is empty." };
       const context = text(input.context);
       const body = `${strings.asks(card.identifier ?? card.id, question)}${context ? `\n\n${context}` : ""}`;
-      const { gateId } = await questions.create({ question: body, options: list(input.options).map((option) => option.slice(0, 200)).slice(0, MAX_OPTIONS) });
-      if (!board.asked(claim, gateId, question)) return gone;
+      asking.add(claim.key);
+      let gateId;
+      try {
+        ({ gateId } = await questions.create({ question: body, options: list(input.options).map((option) => option.slice(0, 200)).slice(0, MAX_OPTIONS) }));
+      } finally {
+        asking.delete(claim.key);
+      }
+      if (!board.asked(claim, gateId, question)) {
+        // The claim went while the question was made: nobody would read its answer, so it leaves the phone.
+        await questions.resolve({ gateId, resolution: strings.unanswered });
+        return gone;
+      }
       tell(claim, `ask/${gateId}`, body, "elicitation");
       return { ok: true, say: "Sent to the owner. End your turn now: the answer comes as your next message, maybe hours from now." };
     },
@@ -54,7 +68,10 @@ export function createRunTools({ store, board, handoff, tracker, questions, stri
 
     /** `observed` is the runner's own (`handoff.mjs`); `input` is the agent's account of the work, which proves nothing. */
     async handoff(claim, observed, input) {
-      if (!board.holds(claim)) return gone;
+      const held = board.holds(claim);
+      if (!held) return gone;
+      // Handing off would merge past the question and leave it on the phone, answered to nobody.
+      if (asking.has(claim.key) || (held.ask && held.ask.answer === undefined)) return { ok: false, say: "Your question to the owner is not answered yet: end your turn and hand off after the answer." };
       const summary = text(input.summary);
       if (!summary) return { ok: false, say: "A handoff says what was done: `summary` is empty." };
       const result = await handoff(claim, observed);
