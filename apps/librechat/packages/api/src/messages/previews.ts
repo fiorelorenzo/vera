@@ -56,6 +56,7 @@ const FULL_CONTENT_TOOLS: ReadonlySet<string> = new Set([
   'image_gen_oai',
   'image_edit_oai',
   'gemini_image_gen',
+  'generate_picture',
 ]);
 
 /**

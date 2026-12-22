@@ -24,6 +24,8 @@ const {
   DELETE_MEMORY_TOOL_NAME,
   createAskUserQuestionTool,
   ASK_USER_QUESTION_TOOL_NAME,
+  PICTURE_TOOL_NAME,
+  createPictureTool,
   resolveWebSearchSSRFAgents,
   buildWebSearchDynamicContext,
   codeExecutionAuthHeaders,
@@ -432,6 +434,10 @@ const loadTools = async ({
       continue;
     } else if (tool === ASK_USER_QUESTION_TOOL_NAME) {
       requestedTools[tool] = async () => createAskUserQuestionTool();
+      continue;
+    } else if (tool === PICTURE_TOOL_NAME) {
+      /** TENANT-ONLY: a picture is made for the signed-in person, on the installation's routes. */
+      requestedTools[tool] = async () => createPictureTool({ user: options.req?.user });
       continue;
     } else if (tool === SET_MEMORY_TOOL_NAME || tool === DELETE_MEMORY_TOOL_NAME) {
       requestedTools[tool] = () =>

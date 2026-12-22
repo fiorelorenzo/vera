@@ -36,7 +36,7 @@ import { fileURLToPath } from "node:url";
 import { autoEagerKeys } from "../tenant/auto-eager.mjs";
 import { withGateTools } from "../tenant/memory-gate-tools.mjs";
 import { buildToolOptions } from "./tool-options.mjs";
-import { askToolsFor, collectSchemas, estimateSet, loadToolCosts, LIBRECHAT_OWN_TOOLS } from "../shared/tool-cost.mjs";
+import { askToolsFor, collectSchemas, estimateSet, loadToolCosts, withPictureTool, LIBRECHAT_OWN_TOOLS } from "../shared/tool-cost.mjs";
 import { voiceSharing } from "../tenant/voice-sharing.mjs";
 import { voiceOwner } from "../tenant/capabilities.mjs";
 import { findUserByEmail } from "./sync-roles.mjs";
@@ -446,7 +446,7 @@ for (const voice of inSyncOrder()) {
   };
   // The spawn tool a voice has only for its helpers is not charged to its ceiling, so adding helpers never stops a sync.
   const { subagent, ...charged } = ownTools;
-  const asking = askToolsFor(voice, eager, COSTS, TOOL_COSTS, voice.helperOnly ? charged : ownTools);
+  const asking = askToolsFor(voice, eager, COSTS, TOOL_COSTS, withPictureTool(voice, voice.helperOnly ? charged : ownTools));
   if (voice.asks && !asking.asks) console.log(`${voice.id}: ask_user_question and present do not fit under its ceiling of ${voice.ceiling.toLocaleString("en-US")}, so it is left without them (raise voices[].ceiling to give it both)`);
   // Before the PATCH, deliberately: an agent that is over the ceiling would already be the
   // live one by the time a check after the write noticed.

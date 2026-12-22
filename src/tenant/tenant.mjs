@@ -46,6 +46,7 @@ import { ACCOUNT_ID, CREDENTIAL_FILE_NAME, GWS_USER_SERVER_PORT, OPENWA_PORT, TE
 import { unpinnedStdioPackage } from "../shared/stdio-pin.mjs";
 import { BEDROCK_CREDENTIAL_NAME, FORBIDDEN_HEAD_AWS } from "../secrets/bedrock-credentials.mjs";
 import { ATTESTABLE_KINDS, RESIDENCY_VALUES, residencyIssues } from "../providers/residency.mjs";
+import { anyVoiceMakesPictures, pictureRoutes, takesPictureModel } from "../providers/picture-routes.mjs";
 import { KIND_SPEC, NATIVE_SEARCH_KINDS, PROVIDER_ID_PATTERN, PROVIDER_KINDS, RESERVED_ENDPOINT_NAMES, SUBSCRIPTION_SERVICES, credentialOf, endpointOf, libreChatProviderName, rendersBuiltInAnthropic, providerOfRef, splitModelRef, EFFORT_LEVELS } from "../providers/model-providers.mjs";
 import { ALL_MODELS, normalizeWho, roleNameOf, whoKind } from "../providers/model-grants.mjs";
 
@@ -363,6 +364,9 @@ const ProviderSchema = z
     // `openai-compatible` only: the operator's written statement of where this endpoint runs and on what terms. Under `models.residency: eu`
     // it is what lets such an endpoint load, since the file cannot show where it is (`residency.mjs`); the doctor lists it.
     residencyAttestation: nonEmpty().optional(),
+    // The model this provider makes pictures with (`voices[].pictures`, `picture-routes.mjs`). Optional where the kind has a default (a ChatGPT plan, an
+    // OpenAI key, Vertex, a Gemini key); an `openai-compatible` endpoint (an Azure deployment) makes pictures only when it names one.
+    pictureModel: nonEmpty().optional(),
     // Who may use this key and with which models: `[{ who, models }]` (`model-grants.mjs`). `who` is an email, `role:<name>` or
     // `role:member`; `models` are ids this provider lists, or `*` (the default). Not for a `subscription` provider, whose people are given
     // on each of its accounts (the Accounts API). An administrator may use every model of every key; the role model lists
@@ -381,6 +385,7 @@ const ProviderSchema = z
     if (spec.baseURL === "refused" && provider.baseURL) bad(["baseURL"], `${label} does not take a baseURL`);
     if (spec.region === "required" && !provider.region) bad(["region"], `${label} requires a region`);
     if (spec.region === "refused" && provider.region) bad(["region"], `${label} does not take a region`);
+    if (provider.pictureModel !== undefined && !takesPictureModel(provider)) bad(["pictureModel"], `${label} takes no pictureModel (a ChatGPT plan, openai, openai-compatible, vertex and google providers make pictures)`);
     if (provider.residencyAttestation !== undefined && !ATTESTABLE_KINDS.includes(provider.kind)) bad(["residencyAttestation"], `${label} does not take a residencyAttestation (only ${ATTESTABLE_KINDS.join(", ")}: the other kinds' residency is read from their region and model ids)`);
     if (spec.credential === null && !spec.needsCredential && !spec.optionalCredential && provider.credential) bad(["credential"], `${label} takes no credential`);
     if (provider.grants !== undefined && provider.kind === "subscription") bad(["grants"], `${label} takes no grants: a plan's people are given on each of its accounts, in Settings`);
@@ -1138,6 +1143,9 @@ const VoiceSchema = z
     // tool beside it. On unless a voice turns it off (`asks: false`): the head takes the two from a subagent and from a caller that cannot resume a run.
     // Where they do not fit under `ceiling`, the sync leaves them out and says so.
     asks: z.boolean().default(true),
+    // The voice can make pictures (`generate_picture`, the head's own tool), on the installation's providers in the order of `picture-routes.mjs`. Off unless
+    // turned on: the description the voice writes goes to the provider that makes the picture. Refused where no provider can make one.
+    pictures: z.boolean().default(false),
     // The client this voice works for, as a slug (`acme`). The memory gate adds the tag `client:<slug>` to every memory the voice writes, from this
     // field and never from anything the model sends, and the voice counts as a client voice (it is not given a person's own connectors unless the owner
     // picks them). The memory server is the one `memory: personal` server every voice mounts.
@@ -2319,6 +2327,12 @@ export const TenantSchema = z
           path: ["credentials", ref],
           message: `credential "${ref}" ref "${relPath}" contains ".." and would resolve outside the credential root`,
         });
+      }
+    }
+
+    if (anyVoiceMakesPictures(tenant) && pictureRoutes(tenant).length === 0) {
+      for (const [index, voice] of tenant.voices.entries()) {
+        if (voice.pictures) ctx.addIssue({ code: "custom", path: ["voices", index, "pictures"], message: `voice "${voice.id}" has pictures: true, but no provider of this tenant can make pictures: add a ChatGPT plan, an openai, vertex or google provider, or a pictureModel on an openai-compatible one` });
       }
     }
 

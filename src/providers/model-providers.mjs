@@ -5,6 +5,8 @@
 // `baseURL` or a `region` is required), so the schema, the renderers and `sync-agents` never restate it.
 // Pure: no I/O.
 
+import { PICTURE_TOOL_KEY } from "./picture-routes.mjs";
+
 export const PROVIDER_KINDS = ["anthropic", "openai", "google", "bedrock", "vertex", "openai-compatible", "subscription"];
 
 /** The subscriptions a `subscription` provider can spend (`service`): a Claude plan (a custom endpoint that speaks Anthropic Messages) or a ChatGPT plan (an OpenAI-compatible custom endpoint). */
@@ -168,8 +170,14 @@ export const WEB_SEARCH_TOOL_KEY = "web_search_mcp_websearch";
 /** The agent tool key of the websearch server's `web_research` tool. */
 export const WEB_RESEARCH_TOOL_KEY = "web_research_mcp_websearch";
 
-/** The tools an agent is created with: the mounted ones, and `ask_user_question` for a voice that may ask and show cards (`voices[].asks`, resolved against the ceiling), which is what equips it with `present` too. */
-export const agentToolKeys = (voice, mounted) => (voice.asks ? [...mounted, "ask_user_question"] : mounted);
+/**
+ * The tools an agent is created with: the mounted ones, `ask_user_question` for a voice that may ask and show cards (`voices[].asks`, resolved against
+ * the ceiling), which is what equips it with `present` too, and the picture tool for a voice that makes pictures (`voices[].pictures`).
+ */
+export const agentToolKeys = (voice, mounted) => {
+  const own = [...(voice.asks ? ["ask_user_question"] : []), ...(voice.pictures ? [PICTURE_TOOL_KEY] : [])];
+  return own.length > 0 ? [...mounted, ...own] : mounted;
+};
 
 /**
  * `keys`, the tool keys a voice mounts, without the websearch `web_search` tool where the voice is not offered it (`webSearchToolOffered`), and without `web_research`
