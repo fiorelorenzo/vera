@@ -34,6 +34,11 @@ code:
       checks: [pnpm test]        # optional: run on the last commit of a handoff
       proofs: { ui: screenshots } # optional
       ci: true                    # false for a repository with no checks on GitHub
+      delivery:                   # optional: these are the defaults, but for the triggers
+        merge: auto
+        method: merge
+        preview: { trigger: branch:preview, mode: auto }
+        production: { trigger: workflow:deploy.yml, mode: ask }
 credentials:
   LINEAR_TOKEN: linear.token
   GITHUB_TOKEN_APP: github-app.token
@@ -71,4 +76,22 @@ A run that says it is done is checked before anything is merged, and goes back w
 - each of the project's `checks` passed on that commit, and, where the project asks for `proofs`, a screenshot of that commit exists as an artifact;
 - the run's plan has no open item.
 
+<<<<<<< HEAD
+GitHub's side is read with the project's token. The rest comes from the runner, which observes it: nothing the agent writes counts, and a fact that was not reported is missing.
+
+## Delivery
+
+A handoff that passes ends the run's claim, and the service delivers with the project's token, a step at a time: **merge**, **preview**, **production**. Each is `auto`, `ask` or `never`; merge and preview default to `auto`, production to `ask`.
+
+| Trigger | Preview | Production | What the service does |
+| --- | --- | --- | --- |
+| `none` (default) | yes | yes | nothing: there is no such step, or the repository does it by itself on merge |
+| `pr` | yes | | nothing: the pull request has its own preview |
+| `branch:<name>` | yes | yes | moves the branch to the merged commit, fast-forward only |
+| `workflow:<file>` | yes | yes | dispatches the workflow on the base branch |
+| `tag:<pattern>` | | yes | tags the merged commit; `{sha}` and `{date}` are filled in |
+
+Only what passed the handoff is delivered: a pull request with other commits or another base, merged or not, ends the delivery, and GitHub refuses a merge whose head moved. A pull request that changes `.github/workflows/**` or `.github/actions/**` is asked about even with `merge: auto`, saying why. A card cancelled in the tracker before the merge stops it, and a card delegated again during a delivery is queued when the delivery ends. A `workflow:` production step deploys the head of the base branch, and its question says so. An `ask` is a question in Vera (yes or no), pushed like any other, so any project that may merge needs `features.escalation`; a question nobody answers before it expires counts as no. Each outcome is a comment on the card. A refusal from GitHub ends the delivery with its reason; an outage, an expired token or a base branch that moved under the merge is retried. `never` for merge stops there and leaves the pull request to you.
+=======
 GitHub's side is read with the project's token, which needs to read the repository's contents, pull requests, checks and statuses. A pull request that touches `.github/workflows/**` or `.github/actions/**` could have made its own checks pass: the gate notes it, and such a change is never merged without a yes. `proofs: { ui: screenshots }` needs `features.artifacts`. The rest comes from the runner, which observes it: nothing the agent writes counts, and a fact that was not reported is missing.
+>>>>>>> feat/lor-1674-handoff-proof

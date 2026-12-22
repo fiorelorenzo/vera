@@ -9,6 +9,18 @@ const DONE_TTL_MS = 30 * 24 * 3600_000;
 
 /** Linear's priority: 1 is urgent, 4 is low, 0 is none, which goes last. */
 const rank = (priority) => priority || 5;
+/** Ends a card's work: done, or queued again when it was delegated anew while it was being delivered. */
+export function endCard(card, at) {
+  delete card.claim;
+  delete card.delivery;
+  if (card.again) {
+    Object.assign(card, card.again, { state: "queued" });
+    delete card.again;
+  } else {
+    card.state = "done";
+    card.doneAt = at;
+  }
+}
 const order = (a, b) => rank(a.priority) - rank(b.priority) || a.createdAt.localeCompare(b.createdAt);
 
 export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEARTBEAT_MS, log = () => {} }) {
@@ -18,11 +30,6 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
   const claimed = (state, { key, runner, epoch }) => {
     const card = state.cards[key];
     return card?.claim && card.claim.runner === runner && card.epoch === epoch && card.claim.until > now() ? card : null;
-  };
-  const finish = (card) => {
-    card.state = "done";
-    card.doneAt = now();
-    delete card.claim;
   };
 
   /** Queues again the cards of runners whose lease ran out, and forgets the cards done a month ago. */
@@ -49,19 +56,23 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
      * A card was delegated. `delivery` names the event that said so: the same one again, however late, starts nothing. A card already in
      * hand stays as it is.
      *
-     * @param {{ installation: string, delivery: string, sessionId?: string, card: { id: string, priority: number, createdAt: string } }} event
+     * @param {{ installation: string, project?: string, delivery: string, sessionId?: string, card: { id: string, identifier?: string, priority: number, createdAt: string } }} event
      */
-    enqueue({ installation, delivery, sessionId, card: { id, priority, createdAt } }) {
+    enqueue({ installation, project, delivery, sessionId, card: { id, identifier, priority, createdAt } }) {
       const key = `${installation}:${id}`;
       return store.update((state) => {
         const known = state.cards[key];
         if (known?.deliveries.includes(delivery)) return { key, queued: false };
         if (known && known.state !== "done") {
           known.deliveries.push(delivery);
-          known.sessionId = sessionId ?? known.sessionId;
+          // A card being delivered has no run to hand the new session to: the delegation waits for the delivery to end.
+          if (known.state === "delivering") known.again = { run: delivery, sessionId: sessionId ?? known.sessionId };
+          else known.sessionId = sessionId ?? known.sessionId;
           return { key, queued: false };
         }
-        state.cards[key] = { installation, id, priority, createdAt, sessionId, state: "queued", epoch: known?.epoch ?? 0, run: delivery, deliveries: [...(known?.deliveries ?? []), delivery] };
+        // One branch per card, the same for every run of it.
+        const branch = `vera/${(identifier ?? id).toLowerCase()}`;
+        state.cards[key] = { installation, project, id, identifier, branch, priority, createdAt, sessionId, state: "queued", epoch: known?.epoch ?? 0, run: delivery, deliveries: [...(known?.deliveries ?? []), delivery] };
         return { key, queued: true };
       });
     },
@@ -88,13 +99,13 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
           const card = state.cards[key];
           if (card?.state !== "queued" || held(state, runner) >= capacity) return null;
           if (!fresh.delegated || fresh.closed) {
-            finish(card);
+            endCard(card, now());
             return null;
           }
           card.state = "claimed";
           card.epoch += 1;
           card.claim = { runner, until: now() + lease };
-          return { key, runner, installation, id, epoch: card.epoch, run: card.run, sessionId: card.sessionId, leaseMs: lease };
+          return { key, runner, installation, id, project: card.project, branch: card.branch, epoch: card.epoch, run: card.run, sessionId: card.sessionId, leaseMs: lease };
         });
         if (claim) return claim;
       }
@@ -123,9 +134,24 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
       return true;
     },
 
+    /** The card `claim` still holds, or null. */
+    holds: (claim) => claimed(store.state, claim),
+
+    /** The run's work passed its handoff: the claim ends and the card is the service's to deliver (`delivery.mjs`). */
+    handOff(claim, delivery) {
+      if (!claimed(store.state, claim)) return false;
+      store.update((state) => {
+        const card = state.cards[claim.key];
+        card.state = "delivering";
+        card.delivery = delivery;
+        delete card.claim;
+      });
+      return true;
+    },
+
     release(claim) {
       if (!claimed(store.state, claim)) return false;
-      store.update((state) => finish(state.cards[claim.key]));
+      store.update((state) => endCard(state.cards[claim.key], now()));
       return true;
     },
   };

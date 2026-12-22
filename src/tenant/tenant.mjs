@@ -1252,6 +1252,23 @@ const CodeInstallationSchema = z
       .optional(),
   })
   .strict();
+// What the service does with a card whose handoff passed. Full automation up to the preview is the default; production is asked.
+const deliveryMode = z.enum(["auto", "ask", "never"]);
+const step = (triggers, mode) =>
+  z
+    .object({ trigger: z.string().regex(triggers, "not a trigger of this step").default("none"), mode: deliveryMode.default(mode) })
+    .strict()
+    .prefault({});
+const CodeDeliverySchema = z
+  .object({
+    merge: deliveryMode.default("auto"),
+    method: z.enum(["merge", "squash", "rebase"]).default("merge"),
+    preview: step(/^(none|pr|branch:[\w./-]+|workflow:[\w.-]+)$/, "auto"),
+    production: step(/^(none|workflow:[\w.-]+|branch:[\w./-]+|tag:[\w./{}-]+)$/, "ask"),
+  })
+  .strict()
+  .prefault({});
+
 // A tracker project Vera Code works: its repositories, the GitHub token the service reads and delivers with, and the proof a handoff needs.
 const CodeProjectSchema = z
   .object({
@@ -1268,6 +1285,7 @@ const CodeProjectSchema = z
     proofs: z.object({ ui: z.literal("screenshots").optional() }).strict().prefault({}),
     // False for a repository with no CI: a handoff then needs no check of GitHub to have reported.
     ci: z.boolean().default(true),
+    delivery: CodeDeliverySchema,
   })
   .strict();
 const CodeSchema = z
@@ -2580,6 +2598,10 @@ export const TenantSchema = z
         if (!ids.has(project.installation)) ctx.addIssue({ code: "custom", path: at("installation"), message: `project "${project.id}" names the installation "${project.installation}", which \`code.installations\` does not have` });
         if (project.proofs.ui && !tenant.features.artifacts) ctx.addIssue({ code: "custom", path: at("proofs"), message: `project "${project.id}" asks for screenshots, which are artifacts: turn on features.artifacts` });
         if (!credentialRefs.has(project.credential)) ctx.addIssue({ code: "custom", path: at("credential"), message: `project "${project.id}" names the credential "${project.credential}", which \`credentials\` does not have` });
+        const { merge, preview, production } = project.delivery;
+        // A merge that is `auto` still asks for a pull request that changes workflows.
+        const asks = merge !== "never" || [preview, production].some((s) => s.trigger !== "none" && s.mode === "ask");
+        if (asks && !tenant.features.escalation) ctx.addIssue({ code: "custom", path: at("delivery"), message: `project "${project.id}" may ask before a delivery step, and the question reaches the phone through features.escalation` });
       });
     }
     // The artifacts service. Its own block, like the two above.

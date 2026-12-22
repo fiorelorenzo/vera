@@ -53,7 +53,7 @@ export function createLinear({ token, fetch: send = fetch, url = LINEAR_URL }) {
 
     async readCard(cardId) {
       const { issue, viewer } = await call("query($id: String!) { viewer { id } issue(id: $id) { priority createdAt archivedAt delegate { id } state { type } } }", { id: cardId });
-      return { delegated: issue.delegate?.id === viewer.id, closed: Boolean(issue.archivedAt) || CLOSED.has(issue.state.type), priority: issue.priority, createdAt: issue.createdAt };
+      return { delegated: issue.delegate?.id === viewer.id, closed: Boolean(issue.archivedAt) || CLOSED.has(issue.state.type), canceled: issue.state.type === "canceled" || issue.state.type === "duplicate", priority: issue.priority, createdAt: issue.createdAt };
     },
 
     async unarchived() {
