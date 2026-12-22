@@ -77,7 +77,7 @@ export function createHeadAsks({ tenant, secrets, listGates, getGate, resolveGat
       }
     }
     for (const gate of await listGates()) {
-        if (gate.kind !== "gate" || !(can.gate || gate.form?.ask)) continue;
+        if (gate.kind !== "gate" || !(can.gate || gate.form?.ask || gate.form?.lease?.machine)) continue;
         if (gate.status !== "pending" && !recent(Date.parse(gate.resolvedAt ?? ""))) continue;
         if (!mine(caller, gate.userId)) continue;
         // A machine's question says it was closed by its flag, so a person's own words are never read as that.
@@ -142,7 +142,7 @@ export function createHeadAsks({ tenant, secrets, listGates, getGate, resolveGat
 
     const gate = await getGate(gateId);
     if (!gate || gate.kind !== "gate") return refuse(404, "no-ask", "there is no such question for you");
-    if (!mine(caller, gate.userId) || (machineOnly && !gate.form?.ask)) return refuse(404, "no-ask", "there is no such question for you");
+    if (!mine(caller, gate.userId) || (machineOnly && !gate.form?.ask && !gate.form?.lease?.machine)) return refuse(404, "no-ask", "there is no such question for you");
     const posted = (state.postedGates[gateId] ??= { runId: gate.runId ?? null, postedAt: new Date(now()).toISOString() });
     const replay = () => (key && posted.resolvedKey === key ? ok({ replay: true, gateId }) : refuse(409, "answered", "this question was already answered"));
     if (posted.resolvedAt || gate.status !== "pending") return replay();

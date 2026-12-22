@@ -41,17 +41,29 @@ export function askArguments(payload) {
 }
 
 const HOUR_MS = 60 * 60 * 1000;
+/** How long a lease's question waits, how long a yes can still be taken, and how long a no stands before the machine may ask again. */
+const LEASE_EXPIRES_MIN = 10;
+const YES_MS = 5 * 60 * 1000;
+const NO_MS = 10 * 60 * 1000;
+/** The words of a lease's question's options, which the head's card says in the person's language (`LeaseFacts.tsx`). */
+const ALLOW = "Allow once";
+const DENY = "Deny";
+const SECRET = /^[a-z][a-z0-9-]{0,62}$/;
 
+/** What a gate holds of the machine that asked: its question's, or its lease's. */
+const askedBy = (gate) => gate.form?.ask ?? gate.form?.lease;
 /** Whether `gate` is a machine's question whose window has passed. */
-const overdue = (gate, at) => gate.status === "pending" && Date.parse(gate.form?.ask?.expiresAt ?? "") <= at;
+const overdue = (gate, at) => gate.status === "pending" && Date.parse(askedBy(gate)?.expiresAt ?? "") <= at;
 
 /**
  * @param {object} deps
  * @param {Pick<ReturnType<import("./gate-store.mjs").createGateBroker>, "create" | "list" | "resolve">} deps.gates
  * @param {() => object|null} deps.tenant
+ * @param {(name: string) => { type: string, class: string }} [deps.secretOf] - what the card says of a key asked for
+ * @param {(machine: string, secret: string) => string} [deps.leaseQuestion]
  * @param {() => number} [deps.now]
  */
-export function createMachineAsks({ gates, tenant, now = Date.now }) {
+export function createMachineAsks({ gates, tenant, secretOf = () => ({ type: null, class: null }), leaseQuestion = (machine, secret) => `${machine} wants to use the key ${secret}.`, now = Date.now }) {
   /** The creation under way for each machine: its limits are counted and its question written one at a time. */
   const queues = new Map();
   function inTurn(machine, run) {
@@ -86,15 +98,58 @@ export function createMachineAsks({ gates, tenant, now = Date.now }) {
     return inTurn(`${caller.userId}/${payload.machine}`, () => write(payload, caller, checked.args));
   }
 
-  async function write(payload, caller, { question, options, context, expiresMin }) {
-    const { gates: all } = await gates.list({ userId: caller.userId });
-    const mine = all.filter((gate) => gate.form?.ask?.machine === payload.machine);
+  /** The refusal when `machine` has too much waiting or has asked too much this hour, else null; `all` is its person's gates. */
+  function limited(all, machine) {
+    const mine = all.filter((gate) => askedBy(gate)?.machine === machine);
     if (mine.filter((gate) => gate.status === "pending" && !overdue(gate, now())).length >= MAX_PENDING) {
       return refuse(429, "too-many", `this machine already has ${MAX_PENDING} questions waiting`);
     }
     if (mine.filter((gate) => Date.parse(gate.createdAt) > now() - HOUR_MS).length >= MAX_PER_HOUR) {
       return refuse(429, "too-many", `this machine has asked ${MAX_PER_HOUR} questions in the last hour`);
     }
+    return null;
+  }
+
+  /**
+   * `{ machine, name?, secret }` from the relay, after the broker said this key asks first: where the person's yes stands. `approved` is
+   * answered once per yes, to the call that then records it with the broker; `pending` carries the question's id to wait on.
+   */
+  async function lease(payload, caller) {
+    const { machine, secret } = payload ?? {};
+    if (!machineRequester(machine)) return refuse(400, "invalid", "x-vera-machine is not a machine id");
+    if (!caller.userId) return refuse(403, "forbidden", "this account has no user to ask");
+    if (typeof secret !== "string" || !SECRET.test(secret)) return refuse(400, "invalid", "that is not a key's name");
+    return inTurn(`${caller.userId}/${machine}`, async () => {
+      const { gates: all } = await gates.list({ userId: caller.userId });
+      // Not by the list's order: whichever question of this key is waiting; else a no that still stands (no question is raised over it); else a yes not yet taken.
+      const theirs = all.filter((gate) => gate.form?.lease?.machine === machine && gate.form.lease.secret === secret);
+      const waiting = theirs.find((gate) => gate.status === "pending" && !overdue(gate, now()));
+      if (waiting) return ok({ status: "pending", id: waiting.id, deadline: waiting.form.lease.expiresAt });
+      const answered = (word, within) => theirs.filter((gate) => gate.status === "resolved" && !gate.closed && gate.resolution === word && now() - Date.parse(gate.resolvedAt) < within);
+      const [no] = answered(DENY, NO_MS);
+      if (no) return ok({ status: "denied", id: no.id });
+      for (const yes of answered(ALLOW, YES_MS)) {
+        if (await gates.recordDelivery({ gateId: yes.id, surface: "leased" })) return ok({ status: "approved", id: yes.id });
+      }
+      const refused = limited(all, machine);
+      if (refused) return refused;
+      const name = line(payload.name, MACHINE_NAME) ? payload.name.trim() : machine;
+      const expiresAt = new Date(now() + LEASE_EXPIRES_MIN * 60_000).toISOString();
+      const { type, class: kind } = secretOf(secret);
+      const { gateId } = await gates.create({
+        userId: caller.userId,
+        question: leaseQuestion(name, secret),
+        options: [ALLOW, DENY],
+        form: { lease: { secret, type, class: kind, scope: null, asker: name, machine, expiresAt } },
+      });
+      return ok({ status: "pending", id: gateId, deadline: expiresAt });
+    });
+  }
+
+  async function write(payload, caller, { question, options, context, expiresMin }) {
+    const { gates: all } = await gates.list({ userId: caller.userId });
+    const refused = limited(all, payload.machine);
+    if (refused) return refused;
     const name = line(payload.name, MACHINE_NAME) ? payload.name.trim() : payload.machine;
     const expiresAt = new Date(now() + Math.round(expiresMin * 60_000)).toISOString();
     const { gateId } = await gates.create({
@@ -122,14 +177,14 @@ export function createMachineAsks({ gates, tenant, now = Date.now }) {
     const { machine, id } = payload ?? {};
     if (!machineRequester(machine) || typeof id !== "string" || !GATE_ID.test(id)) return refuse(404, "no-ask", "there is no such question for this machine");
     let [gate] = (await gates.list({ gateId: id })).gates;
-    if (!gate || gate.form?.ask?.machine !== machine || !ownsRecord(tenant(), caller, gate.userId)) return refuse(404, "no-ask", "there is no such question for this machine");
+    if (!gate || askedBy(gate)?.machine !== machine || !ownsRecord(tenant(), caller, gate.userId)) return refuse(404, "no-ask", "there is no such question for this machine");
     if (overdue(gate, now())) {
       await expire(gate);
       [gate] = (await gates.list({ gateId: id })).gates;
     }
     const status = gate.status === "pending" ? "pending" : gate.closed ? "expired" : "answered";
-    return ok({ status, answer: status === "answered" ? gate.resolution : null, deadline: gate.form.ask.expiresAt, now: new Date(now()).toISOString() });
+    return ok({ status, answer: status === "answered" ? gate.resolution : null, deadline: askedBy(gate).expiresAt, now: new Date(now()).toISOString() });
   }
 
-  return { create, read, close, expireDue };
+  return { create, lease, read, close, expireDue };
 }

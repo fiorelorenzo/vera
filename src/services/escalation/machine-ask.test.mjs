@@ -118,3 +118,29 @@ test("a machine that may no longer ask has its questions closed, and an answer t
     done();
   }
 });
+
+test("a key that asks first: one question while it waits, one lease per yes, a no that stands, and only the machine's own", async () => {
+  const { clock, gates, asks, done } = setup();
+  try {
+    const want = { machine: "laptop", name: "Work laptop", secret: "deploy-key" };
+    const first = (await asks.lease(want, ADA)).body;
+    assert.equal(first.status, "pending");
+    assert.equal((await asks.lease(want, ADA)).body.id, first.id, "asked once");
+    const [gate] = (await gates.list({})).gates;
+    assert.deepEqual([gate.userId, gate.options, gate.form.lease.asker], ["u-ada", ["Allow once", "Deny"], "Work laptop"]);
+    assert.equal((await asks.read({ machine: "desktop", id: first.id }, ADA)).status, 404);
+
+    await gates.resolve({ gateId: first.id, resolution: "Allow once" });
+    assert.equal((await asks.read({ machine: "laptop", id: first.id }, ADA)).body.status, "answered");
+    assert.equal((await asks.lease(want, ADA)).body.status, "approved");
+    const again = (await asks.lease(want, ADA)).body;
+    assert.equal(again.status, "pending", "the yes was for one lease");
+
+    await gates.resolve({ gateId: again.id, resolution: "Deny" });
+    assert.equal((await asks.lease(want, ADA)).body.status, "denied");
+    clock.at += 11 * 60_000;
+    assert.equal((await asks.lease(want, ADA)).body.status, "pending");
+  } finally {
+    done();
+  }
+});

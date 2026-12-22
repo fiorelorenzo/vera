@@ -38,6 +38,7 @@ const {
  *   notify                                          POST { title, class?, link? } one push to the person's devices (a key)
  *   artifacts, artifacts/<id>                       GET lists or reads, POST publishes: the artifacts service, as the person (a key)
  *   secrets                                         GET: the names of the keys granted to this machine for its person (a key)
+ *   secrets/asks/<id>                               GET: where the question about a key that asks first stands (a key)
  *   secrets/<name>                                  GET: { name, type, path, value, lease } of a key granted to this machine and person, `Cache-Control: no-store`, never logged; PUT { value, note?, type?, path? }: sets a value, from a machine whose person holds `secrets.write`, and grants a new name to this machine (a key)
  *   secrets/<name>/lease                            POST { ttlSec? }: a short lease on a key granted to this machine and person, from the secrets broker, with the value it hands back: { name, type, path, value, lease: { id, expiresAt } } (a key)
  *   secrets/leases/<id>                             DELETE: the machine gives a lease back when the command that read the key has ended (a key)
@@ -1194,6 +1195,60 @@ const sendSecret = (res, answer) => {
   return send(res, answer.status, answer.body);
 };
 
+/**
+ * A read of a key that asks first (`call`, which the broker refused with `APPROVAL_REQUIRED`): the person is asked through the escalation
+ * service, and only their yes records an approval, after which the read is made once more. Until then the machine is told to wait on the
+ * question's id; a no is a 403.
+ */
+async function askingFirst(found, name, call) {
+  const answer = await call();
+  if (answer.status !== 409 || answer.body?.code !== 'APPROVAL_REQUIRED') {
+    return answer;
+  }
+  const { user, machine } = found;
+  const asked = await tenantEscalation
+    .machineLease(user, { machine: machine.id, name: machine.name, secret: name })
+    .catch(() => null);
+  const state = asked?.status === 200 ? asked.body?.status : undefined;
+  if (state === 'denied') {
+    return { status: 403, body: { code: 'DENIED', message: 'the owner said no to this key' } };
+  }
+  if (state === 'pending') {
+    return {
+      status: 409,
+      body: {
+        code: 'APPROVAL_REQUIRED',
+        message: 'the owner was asked to allow this key',
+        ask: asked.body.id,
+        deadline: asked.body.deadline,
+      },
+    };
+  }
+  if (state !== 'approved') {
+    return answer;
+  }
+  const machineSecrets = require('~/server/services/machineSecrets');
+  const recorded = await machineSecrets.approve(user, machine, name);
+  return recorded.status === 200 ? call() : recorded;
+}
+
+/** Where the question about a key stands, for the machine that was told to wait on it. */
+router.get('/secrets/asks/:id', async (req, res) => {
+  if (!ASK_ID.test(req.params.id)) {
+    return send(res, 404, { code: 'NOT_FOUND' });
+  }
+  const found = await authenticate(req, res, SECRETS_DOOR);
+  if (!found) {
+    return undefined;
+  }
+  return relayAsk(res, () =>
+    tenantEscalation.machineAskStatus(found.user, {
+      machine: found.machine.id,
+      id: req.params.id,
+    }),
+  );
+});
+
 router.get('/secrets', async (req, res) => {
   const found = await authenticate(req, res, SECRETS_DOOR);
   if (!found) {
@@ -1223,7 +1278,11 @@ router.get('/secrets/:name', async (req, res) => {
   }
   try {
     const machineSecrets = require('~/server/services/machineSecrets');
-    return sendSecret(res, await machineSecrets.read(found.user, found.machine, req.params.name));
+    const { name } = req.params;
+    return sendSecret(
+      res,
+      await askingFirst(found, name, () => machineSecrets.read(found.user, found.machine, name)),
+    );
   } catch (error) {
     logger.error(`[machines] a key failed: ${error?.name ?? 'Error'}`);
     return send(res, 502, { code: 'SECRETS_UNAVAILABLE' });
@@ -1257,9 +1316,11 @@ router.post(
     }
     try {
       const machineSecrets = require('~/server/services/machineSecrets');
+      const { user, machine } = req.found;
+      const { name } = req.params;
       return sendSecret(
         res,
-        await machineSecrets.lease(req.found.user, req.found.machine, req.params.name, body),
+        await askingFirst(req.found, name, () => machineSecrets.lease(user, machine, name, body)),
       );
     } catch (error) {
       logger.error(`[machines] a lease failed: ${error?.name ?? 'Error'}`);

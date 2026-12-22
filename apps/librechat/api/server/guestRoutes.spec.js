@@ -125,6 +125,7 @@ const REMOTE_AHEAD = [
   'put /api/machines/remote/settings/adopt',
   'patch /api/machines/remote/settings/adopt',
   'delete /api/machines/remote/settings/adopt',
+  'get /api/machines/remote/secrets/asks/x',
   'get /api/machines/remote/secrets',
   'get /api/machines/remote/secrets',
   'post /api/machines/remote/secrets',
