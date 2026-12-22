@@ -347,7 +347,7 @@ describe('how it sits', () => {
     fireEvent.keyDown(grab, { key: 'ArrowUp' });
     fireEvent.keyDown(grab, { key: 'ArrowUp' });
     expect(sheet.getAttribute('data-height')).toBe('full');
-    expect(grab.getAttribute('aria-valuetext')).toBe('com_ui_sheet_height_full');
+    expect(grab.getAttribute('aria-valuetext')).toBe('Full height');
     expect(document.documentElement.style.getPropertyValue('--panel-sheet-inset')).toBe('');
   });
 
