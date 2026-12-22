@@ -172,7 +172,7 @@ describe('TokenUsage gauge', () => {
     renderGauge();
     const card = await openCard();
     expect(card).toHaveClass(
-      'max-h-[calc(100dvh-1rem)]',
+      'max-h-[var(--popover-available-height,calc(100dvh-1rem))]',
       'max-w-[calc(100vw-1rem)]',
       'overflow-y-auto',
     );
