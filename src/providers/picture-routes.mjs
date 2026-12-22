@@ -24,7 +24,7 @@ export const PICTURE_PRICES_AS_OF = "2026-12-22";
 const PICTURE_PRICES = {
   "gpt-image-2": { low: 0.006, medium: 0.053, high: 0.211 },
   "gemini-3.1-flash-image": { low: 0.067, medium: 0.067, high: 0.067 },
-  "gemini-2.5-flash-image": { low: 0.067, medium: 0.067, high: 0.067 },
+  "gemini-2.5-flash-image": { low: 0.039, medium: 0.039, high: 0.039 },
 };
 
 const priceOf = (model) =>

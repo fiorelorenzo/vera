@@ -74,7 +74,7 @@ One conversation's cost over all time, for the signed-in person only. It is the 
   - **Voice.** Grouping by `voice`, a row with no `agentId` takes the `agent_id` of its conversation, joined by conversation and person. A conversation that is gone, belongs to another person or has no agent leaves the row under `null`.
   - Person, model, project, conversation and day were always readable from the row.
 - Rows an earlier release wrote for coding runs (`providerKind: 'coding-agent'`) are a subscription ("would have cost") unless their model maps to an API-key provider in the map.
-- Spend that is not a model call (a tool's own fee, a subscription's flat price) has no row.
+- Spend that is not a model call (a tool's own fee, a subscription's flat price) has no row, except a picture a voice makes, which has one.
 - The Assistants API paths keep their old, untagged rows.
 
 ## Limit windows

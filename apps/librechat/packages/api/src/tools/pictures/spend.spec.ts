@@ -21,7 +21,7 @@ afterAll(async () => {
 });
 
 const price = { listed: true, usd: { low: 0.006, medium: 0.053, high: 0.211 } };
-const gemini = { listed: true, usd: { low: 0.067, medium: 0.067, high: 0.067 } };
+const gemini = { listed: true, usd: { low: 0.039, medium: 0.039, high: 0.039 } };
 const route = (
   kind: PictureRoute['kind'],
   model: string,
@@ -84,8 +84,8 @@ it('writes a spend row for the right person on each key route, at the price of t
   ).toEqual([
     ['openai', 'gpt-image-2', 'picture:1536x1024:medium', -79500],
     ['openai-compatible', 'pictures-eu', 'picture:1024x1024:medium', -53000],
-    ['vertex', 'gemini-3.1-flash-image', 'picture:1K:medium', -67000],
-    ['google', 'gemini-2.5-flash-image', 'picture:1K:medium', -67000],
+    ['vertex', 'gemini-3.1-flash-image', 'picture:1K:medium', -39000],
+    ['google', 'gemini-2.5-flash-image', 'picture:1K:medium', -39000],
   ]);
   expect(rows.every((row) => row.context === 'picture' && row.tokenType === 'completion')).toBe(
     true,
