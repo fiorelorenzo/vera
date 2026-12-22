@@ -88,3 +88,38 @@ test("a run reads its own card and links on it, once per address", async (t) => 
   await service.tick();
   assert.deepEqual(said(), ["https://example.com/pr/1"]);
 });
+
+test("two questions at once make one, and nothing is handed off past an unanswered one", async (t) => {
+  const { service, claim, questions } = await setup(t);
+  const both = await Promise.all([service.tools.ask(claim, { question: "A?" }), service.tools.ask(claim, { question: "B?" })]);
+  assert.deepEqual(both.map((reply) => reply.ok), [true, false]);
+  assert.equal((await questions.list({})).gates.length, 1);
+  const handed = await service.tools.handoff(claim, { head: HEAD, openItems: [] }, { summary: "s" });
+  assert.deepEqual([handed.ok, /not answered yet/.test(handed.say)], [false, true]);
+});
+
+test("a usage limit on the turn that ends after a question keeps the wait and the runner", async (t) => {
+  const { service, claim, clock, questions } = await setup(t);
+  await service.tools.ask(claim, { question: "Which?" });
+  assert.equal(service.board.park(claim.token, "main", clock.at + 3600_000), true);
+  assert.equal(await service.board.assign({ runner: "desktop", capacity: 1 }), null);
+  const [gate] = (await questions.list({ status: "pending" })).gates;
+  await questions.resolve({ gateId: gate.id, resolution: "that one" });
+  await service.tick();
+  assert.equal(await service.board.assign({ runner: "laptop", capacity: 1 }), null, "not before the reset");
+  clock.at += 3600_000;
+  assert.equal(await service.board.assign({ runner: "desktop", capacity: 1 }), null);
+  assert.equal((await service.board.assign({ runner: "laptop", capacity: 1 })).answer.answer, "that one");
+});
+
+test("a question whose claim went while it was made is taken off the phone", async (t) => {
+  const { service, claim, clock, questions } = await setup(t);
+  const create = questions.create;
+  questions.create = async (args) => {
+    const made = await create(args);
+    clock.at += claim.leaseMs;
+    return made;
+  };
+  assert.equal((await service.tools.ask(claim, { question: "Late?" })).ok, false);
+  assert.deepEqual((await questions.list({ status: "pending" })).gates, []);
+});

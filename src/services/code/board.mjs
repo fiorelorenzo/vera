@@ -239,8 +239,10 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
         const card = state.cards[run.key];
         const { calls, model: main } = card.claim;
         if (main ? model !== main : (calls[model] ?? 0) < Math.max(0, ...Object.values(calls))) return false;
-        card.state = "queued";
         card.notBefore = Math.min(until, now() + MAX_PARK_MS);
+        // A question out is kept, and with it the runner whose session knows it.
+        if (card.ask) stopForAnswer(card);
+        else card.state = "queued";
         delete card.claim;
         return true;
       });

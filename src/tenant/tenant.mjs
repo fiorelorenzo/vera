@@ -2608,10 +2608,8 @@ export const TenantSchema = z
         if (project.proofs.ui && !tenant.features.artifacts) ctx.addIssue({ code: "custom", path: at("proofs"), message: `project "${project.id}" asks for screenshots, which are artifacts: turn on features.artifacts` });
         if (!credentialRefs.has(project.credential)) ctx.addIssue({ code: "custom", path: at("credential"), message: `project "${project.id}" names the credential "${project.credential}", which \`credentials\` does not have` });
         if (project.pays && !tenant.models.providers.some((provider) => provider.id === project.pays.provider)) ctx.addIssue({ code: "custom", path: at("pays"), message: `project "${project.id}" is paid by the provider "${project.pays.provider}", which \`models.providers\` does not have` });
-        const { merge, preview, production } = project.delivery;
-        // A merge that is `auto` still asks for a pull request that changes workflows.
-        const asks = merge !== "never" || [preview, production].some((s) => s.trigger !== "none" && s.mode === "ask");
-        if (asks && !tenant.features.escalation) ctx.addIssue({ code: "custom", path: at("delivery"), message: `project "${project.id}" may ask before a delivery step, and the question reaches the phone through features.escalation` });
+        // Any run may ask the owner a question, and so may a delivery step: both reach the phone through the escalation service.
+        if (!tenant.features.escalation) ctx.addIssue({ code: "custom", path: at("id"), message: `project "${project.id}" has runs that ask you questions, which reach the phone through features.escalation` });
       });
     }
     // The artifacts service. Its own block, like the two above.
