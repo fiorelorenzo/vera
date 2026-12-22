@@ -19,6 +19,7 @@ const sources = (held: Partial<SurfaceSources> = {}): SurfaceSources => ({
   file: async () => null,
   artifact: async () => null,
   workspace: async () => null,
+  drive: async () => null,
   ...held,
 });
 

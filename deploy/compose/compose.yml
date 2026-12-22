@@ -1036,6 +1036,20 @@ services:
       - ${VERA_STATE:-/nonexistent}/svc/pages/credentials:/run/vera/credentials:ro
       - *identity-mount
 
+  # The pages of each project, one git repository each (docs/servers/projects.md): loopback only, under the services' home, so the backup carries them.
+  projects:
+    <<: *service
+    container_name: vera-projects
+    labels:
+      com.vera.inputs: ${VERA_INPUTS_PROJECTS:-none}
+    profiles: [projects]
+    command: ["node", "src/install/run-service.mjs", "projects"]
+    volumes:
+      - *svc-home
+      - *tenant-mount
+      - ${VERA_STATE:-/nonexistent}/svc/projects/credentials:/run/vera/credentials:ro
+      - *identity-mount
+
   # Every person's files, one folder per voice (docs/servers/workspace.md): loopback only, no port is published (the service shares the
   # host's network and binds 127.0.0.1), and its data is the data directory's `workspace` folder, which the backup carries as its own tree.
   workspace:

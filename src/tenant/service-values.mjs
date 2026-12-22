@@ -28,6 +28,7 @@ export const SERVICE_FEATURE = {
   "routine-notify": "routineNotify",
   watch: "watch",
   pages: "pages",
+  projects: "projects",
   workspace: "workspace",
   // The way out of a workspace run: one proxy for each person whose runs reach the public internet, on a socket of its own. It runs wherever the workspace does.
   "sandbox-egress": "workspace",
@@ -58,10 +59,10 @@ export function defaultValues() {
     // 8324 and 8325 are the watch and pages servers' own defaults (`src/services/watch/server.mjs`,
     // `src/services/pages/server.mjs`); a tenant's `watch` / `pages` server entry overrides them
     // in `mergeValues`.
-    ports: { escalation: 8321, broker: 8322, websearch: 8320, skills: 8323, watch: 8324, pages: 8325, workspace: 8330, live: BROWSER_LIVE_PORT, artifacts: DEFAULT_ARTIFACTS_PORT, settings: DEFAULT_SETTINGS_PORT, secretsBroker: DEFAULT_BROKER_PORT, memoryGate: MEMORY_GATE_PORT, code: DEFAULT_CODE_PORT },
+    ports: { escalation: 8321, broker: 8322, websearch: 8320, skills: 8323, watch: 8324, pages: 8325, projects: 8335, workspace: 8330, live: BROWSER_LIVE_PORT, artifacts: DEFAULT_ARTIFACTS_PORT, settings: DEFAULT_SETTINGS_PORT, secretsBroker: DEFAULT_BROKER_PORT, memoryGate: MEMORY_GATE_PORT, code: DEFAULT_CODE_PORT },
     // routineNotify and watch default off even here: their services need an inbox user a bare
     // values object does not carry, so a caller that forces them on must pass a tenant.
-    features: { escalation: true, browser: true, budgetGuard: true, selfMonitor: false, skills: true, routineNotify: false, watch: false, pages: false, workspace: false, artifacts: false, browserPanel: false, settings: false, memory: false, code: false },
+    features: { escalation: true, browser: true, budgetGuard: true, selfMonitor: false, skills: true, routineNotify: false, watch: false, pages: false, projects: false, workspace: false, artifacts: false, browserPanel: false, settings: false, memory: false, code: false },
   };
 }
 
@@ -93,6 +94,16 @@ function servingPages(tenant, features, clientsDir) {
   const port = server && loopbackServerPort(server);
   if (!port || !tenant.credentials.PAGES_API_KEY) throw new Error("features.pages needs a `pages` server on http://127.0.0.1:<port>/mcp and the PAGES_API_KEY credential");
   return { pagesPort: port, pagesTokenFile: resolveCredentialPath(clientsDir, tenant, tenant.credentials.PAGES_API_KEY) };
+}
+
+// What the projects service needs beyond a flag: its port and bearer file, from the `projects` server entry and the
+// `PROJECTS_API_KEY` credential.
+function servingProjects(tenant, features, clientsDir) {
+  if (!features.projects) return {};
+  const server = tenant.servers.find((s) => s.name === "projects");
+  const port = server && loopbackServerPort(server);
+  if (!port || !tenant.credentials.PROJECTS_API_KEY) throw new Error("features.projects needs a `projects` server on http://127.0.0.1:<port>/mcp and the PROJECTS_API_KEY credential");
+  return { projectsPort: port, projectsTokenFile: resolveCredentialPath(clientsDir, tenant, tenant.credentials.PROJECTS_API_KEY) };
 }
 
 // What the workspace service needs beyond a flag: its port and bearer file from the `workspace` server entry and the
@@ -131,17 +142,19 @@ export function mergeValues(overrides = {}, tenant) {
   const posting = tenant ? postingAs(tenant, features, clientsDir) : {};
   const pages = tenant ? servingPages(tenant, features, clientsDir) : {};
   const artifacts = tenant ? servingArtifacts(tenant, features, clientsDir) : {};
+  const projects = tenant ? servingProjects(tenant, features, clientsDir) : {};
   const workspace = tenant ? servingWorkspace(tenant, features, clientsDir) : {};
   const tenantId = overrides.tenant ?? tenant?.id ?? base.tenant;
   if (!tenantId) throw new Error("service-values: no tenant: pass a loaded tenant or values.tenant");
   return {
     tenant: tenantId,
-    ports: { ...base.ports, ...(tenant?.skills?.port ? { skills: tenant.skills.port } : {}), ...(tenant?.settings?.port ? { settings: tenant.settings.port } : {}), ...(tenant?.code?.port ? { code: tenant.code.port } : {}), ...(posting.watchPort ? { watch: posting.watchPort } : {}), ...(pages.pagesPort ? { pages: pages.pagesPort } : {}), ...(workspace.workspacePort ? { workspace: workspace.workspacePort } : {}), ...(artifacts.artifactsPort ? { artifacts: artifacts.artifactsPort } : {}), ...overrides.ports },
+    ports: { ...base.ports, ...(tenant?.skills?.port ? { skills: tenant.skills.port } : {}), ...(tenant?.settings?.port ? { settings: tenant.settings.port } : {}), ...(tenant?.code?.port ? { code: tenant.code.port } : {}), ...(posting.watchPort ? { watch: posting.watchPort } : {}), ...(pages.pagesPort ? { pages: pages.pagesPort } : {}), ...(projects.projectsPort ? { projects: projects.projectsPort } : {}), ...(workspace.workspacePort ? { workspace: workspace.workspacePort } : {}), ...(artifacts.artifactsPort ? { artifacts: artifacts.artifactsPort } : {}), ...overrides.ports },
     features,
     ownerUserId: overrides.ownerUserId ?? posting.ownerUserId,
     inboxTokenFile: overrides.inboxTokenFile ?? posting.inboxTokenFile,
     watchTokenFile: overrides.watchTokenFile ?? posting.watchTokenFile,
     pagesTokenFile: overrides.pagesTokenFile ?? pages.pagesTokenFile,
+    projectsTokenFile: overrides.projectsTokenFile ?? projects.projectsTokenFile,
     workspaceTokenFile: overrides.workspaceTokenFile ?? workspace.workspaceTokenFile,
     workspaceDir: overrides.workspaceDir ?? workspace.workspaceDir,
     artifactsTokenFile: overrides.artifactsTokenFile ?? artifacts.artifactsTokenFile,

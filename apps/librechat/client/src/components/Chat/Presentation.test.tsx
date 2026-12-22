@@ -305,7 +305,8 @@ describe('Presentation Artifact loading', () => {
     fireEvent.click(screen.getByRole('button', { name: mockOpenChildLabel }));
     expect(await screen.findByText(mockChildPanelLabel)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: mockSelectAgentConversationLabel }));
-    expect(screen.queryByText(mockChildPanelLabel)).not.toBeInTheDocument();
+    /* It leaves with the panel's exit motion. */
+    await waitFor(() => expect(screen.queryByText(mockChildPanelLabel)).not.toBeInTheDocument());
   });
 
   it('uses one panel slot and lets an opened artifact replace child activity', async () => {
@@ -325,7 +326,7 @@ describe('Presentation Artifact loading', () => {
 
     fireEvent.click(screen.getByRole('button', { name: mockOpenArtifactLabel }));
     expect(await screen.findByText(mockArtifactPanelLabel)).toBeInTheDocument();
-    expect(screen.queryByText(mockChildPanelLabel)).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText(mockChildPanelLabel)).not.toBeInTheDocument());
   });
 
   /* Undocked, the artifacts pane is in its own window and the side panel is

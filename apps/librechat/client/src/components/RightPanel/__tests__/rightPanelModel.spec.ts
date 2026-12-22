@@ -3,7 +3,7 @@ import {
   PANEL_DEFAULT_WIDTH,
   PANEL_MAX_WIDTH,
   PANEL_MIN_WIDTH,
-  canDock,
+  fitsBeside,
   clampWidth,
   intentFromSearch,
   keyboardWidth,
@@ -25,23 +25,18 @@ describe('widths', () => {
     expect(clampWidth(400, 100)).toBe(PANEL_MIN_WIDTH);
   });
 
-  it('keeps the chat its share beside a column, and lets a drawer take the row', () => {
-    expect(maxWidthFor('column', 1200)).toBe(1200 - CHAT_MIN_WIDTH);
+  it('keeps the chat its share beside a column, and lets a sheet take the row', () => {
+    expect(maxWidthFor('column', 900)).toBe(900 - CHAT_MIN_WIDTH);
     expect(maxWidthFor('column', 2400)).toBe(PANEL_MAX_WIDTH);
-    expect(maxWidthFor('column', 700)).toBe(PANEL_MIN_WIDTH);
-    expect(maxWidthFor('drawer', 600)).toBe(600);
-    expect(maxWidthFor('drawer', 2400)).toBe(PANEL_MAX_WIDTH);
+    expect(maxWidthFor('column', 500)).toBe(PANEL_MIN_WIDTH);
+    expect(maxWidthFor('sheet', 390)).toBe(390);
   });
 
-  it('decides the mode from the screen and the width: sheet, column or drawer', () => {
-    expect(pickMode(true, 3000, 400)).toBe('sheet');
-    expect(canDock(CHAT_MIN_WIDTH + 400, 400)).toBe(true);
-    expect(canDock(CHAT_MIN_WIDTH + 399, 400)).toBe(false);
-    expect(pickMode(false, 1400, 440)).toBe('column');
-    expect(pickMode(false, 900, 440)).toBe('drawer');
-    // A wider panel needs a wider row.
-    expect(pickMode(false, 1100, 440)).toBe('column');
-    expect(pickMode(false, 1100, 600)).toBe('drawer');
+  it('is a sheet on a phone and a column everywhere else, with the narrowest panel needing 680px', () => {
+    expect(pickMode(true)).toBe('sheet');
+    expect(pickMode(false)).toBe('column');
+    expect(fitsBeside(PANEL_MIN_WIDTH + CHAT_MIN_WIDTH)).toBe(true);
+    expect(fitsBeside(PANEL_MIN_WIDTH + CHAT_MIN_WIDTH - 1)).toBe(false);
   });
 
   it('moves by arrow keys towards the left, in steps of 20 (80 with Shift), and Home and End go to the ends', () => {

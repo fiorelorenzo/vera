@@ -134,11 +134,11 @@ export default function Presentation({
   }, [conversationId, selectedSubagent]);
 
   /* Undocked, the pane renders into its own window: the side panel gives its
-   * width back to the conversation instead of holding an empty column. */
-  const panelElement = (isUndocked ? null : artifactsElement) ?? subagentElement;
+   * width back to the conversation instead of holding an empty column. A subagent's thread is in the right panel slot. */
+  const panelElement = isUndocked ? null : artifactsElement;
 
   return (
-    <DragDropWrapper className="bg-surface-canvas relative flex w-full grow overflow-hidden">
+    <DragDropWrapper className="bg-surface-canvas relative flex w-full grow overflow-hidden pb-(--panel-sheet-inset,0px)">
       <AppChatSurface>
         {/* The editor buffer belongs to the pane's session, not to the window
             it happens to be in: hoisted, an undock keeps unsaved edits. */}
@@ -162,8 +162,11 @@ export default function Presentation({
                     </MessageSurfaceContext.Provider>
                   </main>
                 </SidePanelGroup>
-                {/* Product patch: the right panel slot (the browser and the tasks panel), beside the artifacts slot and not in it. */}
-                <RightPanelHost />
+                {/* Product patch: the right panel slot (the browser and a subagent's thread), beside the artifacts slot and not in it. */}
+                <RightPanelHost
+                  subagent={subagentElement}
+                  onCloseSubagent={resetSelectedSubagent}
+                />
               </BrowserLiveProvider>
             </RightPanelProvider>
           </ParentSubagentsProvider>

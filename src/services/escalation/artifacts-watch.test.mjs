@@ -22,7 +22,7 @@ function publish(dir, slug, { createdAt = new Date(START).toISOString(), title =
   fs.writeFileSync(path.join(dir, slug, "artifact.json"), JSON.stringify({ slug: manifestSlug, title, project, question: "q", createdAt, by: "omp", ...(userId === undefined ? {} : { userId }), ...(share === undefined ? {} : { share }) }));
 }
 
-const text = () => ({ from: "Aria · new", body: (title, project) => `${title} (${project})` });
+const text = () => ({ from: "Aria · new", body: (title, project) => `${title} (${project})`, fromMachine: (name) => `From ${name}` });
 
 function watch(b, { now = () => START, startedAt = START, push, close } = {}) {
   const pushes = [];
@@ -479,6 +479,23 @@ test("a public link is nobody's audience: turning it on or off pushes to no one,
     assert.equal(payloads.length, 1);
     assert.equal(JSON.stringify(payloads).includes(secret), false);
     assert.deepEqual(Object.keys(payloads[0]).sort(), ["from", "path", "tag", "text"]);
+  } finally {
+    b.done();
+  }
+});
+
+test("a machine's artifact is pushed under the machine's name, and not at all with its notifications off", async () => {
+  const b = box();
+  try {
+    publish(b.dir, "loud-report", { title: "Loud", project: "vera" });
+    publish(b.dir, "quiet-report", { title: "Quiet", project: "vera" });
+    for (const [slug, push] of [["loud-report", true], ["quiet-report", false]]) {
+      const file = path.join(b.dir, slug, "artifact.json");
+      fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), machine: { name: "Work laptop", push } }));
+    }
+    const { w, pushes } = watch(b);
+    await w.tick();
+    assert.deepEqual(pushes.map((payload) => payload.text), ["From Work laptop: Loud (vera)"]);
   } finally {
     b.done();
   }
