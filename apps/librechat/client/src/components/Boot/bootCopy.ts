@@ -19,7 +19,8 @@ let restored = false;
 
 /** The entry script's hashed name: a release reads nothing an earlier one kept. */
 const build = (): string =>
-  document.querySelector('script[type="module"][src*="assets/index"]')?.getAttribute('src') ?? 'dev';
+  document.querySelector('script[type="module"][src*="assets/index"]')?.getAttribute('src') ??
+  'dev';
 
 export function isKept(key: QueryKey): boolean {
   switch (key[0]) {
@@ -31,9 +32,7 @@ export function isKept(key: QueryKey): boolean {
       return key.length === 2;
     case QueryKeys.agents: {
       const params = key[1] as Record<string, unknown> | undefined;
-      return (
-        params?.requiredPermission === PermissionBits.VIEW && Object.keys(params).length === 1
-      );
+      return params?.requiredPermission === PermissionBits.VIEW && Object.keys(params).length === 1;
     }
     default:
       return key[0] === QUICK_PROMPTS_KEY[0] && key[1] === QUICK_PROMPTS_KEY[1];
