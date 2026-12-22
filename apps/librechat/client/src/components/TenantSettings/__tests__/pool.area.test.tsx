@@ -566,14 +566,13 @@ describe('the internal services', () => {
         },
       },
     });
-  const holders = ['service:translation', 'service:skills', 'service:research'];
+  const holders = ['service:skills', 'service:research'];
   const row = (id: string) => screen.getByTestId(`service-${id}`);
 
   it('draws one row per service, each with its name, its help and a picker of models', () => {
-    setup({ state: withServices({ translation: { model: 'claude/claude-haiku-5' } }) });
+    setup({ state: withServices({ titles: { model: 'claude/claude-haiku-5' } }) });
     expect(screen.getByTestId('services-table')).toBeTruthy();
     const names = {
-      translation: 'Translation',
       skills: 'Learned skills',
       research: 'Web research',
       titles: 'Conversation titles',
@@ -582,24 +581,23 @@ describe('the internal services', () => {
       expect(within(row(id)).getByText(name)).toBeTruthy();
       expect(within(row(id)).getByRole('radiogroup', { name })).toBeTruthy();
     }
-    const translation = within(row('translation')).getByRole('radiogroup', { name: 'Translation' });
-    expect(within(translation).getByRole('radio', { name: 'Haiku' })).toBeChecked();
-    expect(within(translation).getByRole('radio', { name: 'Off' })).not.toBeChecked();
+    const titles = within(row('titles')).getByRole('radiogroup', { name: 'Conversation titles' });
+    expect(within(titles).getByRole('radio', { name: 'Haiku' })).toBeChecked();
     const skills = within(row('skills')).getByRole('radiogroup', { name: 'Learned skills' });
-    expect(within(skills).getByRole('radio', { name: 'Off' })).toBeChecked();
+    expect(within(skills).getByRole('radio', { name: "Vera's default" })).toBeChecked();
   });
 
-  it('stages the service model path with the chosen reference, and switching off takes the entry away', () => {
+  it('stages the service model path with the chosen reference, and the default takes the model out', () => {
     const { onChange } = setup({
-      state: withServices({ translation: { model: 'claude/claude-haiku-5' } }),
+      state: withServices({ titles: { model: 'claude/claude-haiku-5' } }),
     });
     fireEvent.click(within(row('skills')).getByRole('radio', { name: 'Opus' }));
     expect(onChange).toHaveBeenLastCalledWith(
       ['models', 'services', 'skills', 'model'],
       'claude/claude-opus-5',
     );
-    fireEvent.click(within(row('translation')).getByRole('radio', { name: 'Off' }));
-    expect(onChange).toHaveBeenLastCalledWith(['models', 'services', 'translation'], undefined);
+    fireEvent.click(within(row('titles')).getByRole('radio', { name: "Vera's default" }));
+    expect(onChange).toHaveBeenLastCalledWith(['models', 'services', 'titles', 'model'], undefined);
   });
 
   it('offers research only the models of a provider with a web search of its own, and says why', () => {
@@ -608,7 +606,7 @@ describe('the internal services', () => {
     expect(within(research).getByRole('radio', { name: 'Opus' })).toBeTruthy();
     expect(within(research).getByRole('radio', { name: 'Plan Opus' })).toBeTruthy();
     expect(within(research).queryByRole('radio', { name: 'Bedrock X' })).toBeNull();
-    expect(within(row('translation')).getByRole('radio', { name: 'Bedrock X' })).toBeTruthy();
+    expect(within(row('titles')).getByRole('radio', { name: 'Bedrock X' })).toBeTruthy();
     expect(
       within(research).getByText(/other providers have no web search of their own/),
     ).toBeTruthy();
@@ -617,12 +615,12 @@ describe('the internal services', () => {
   it("says the provider's key pays for a model on an API-key provider, and the person's for titles", () => {
     setup({
       state: withServices({
-        translation: { model: 'claude/claude-haiku-5' },
+        research: { model: 'claude/claude-haiku-5' },
         titles: { model: 'plan/plan-opus' },
       }),
     });
-    expect(row('translation').textContent).toContain("The provider's key (Claude).");
-    expect(within(row('translation')).queryByRole('button', { name: /Manage/ })).toBeNull();
+    expect(row('research').textContent).toContain("The provider's key (Claude).");
+    expect(within(row('research')).queryByRole('button', { name: /Manage/ })).toBeNull();
     expect(row('titles').textContent).toContain('The person whose chat it is.');
     expect(within(row('titles')).queryByRole('button', { name: /Manage/ })).toBeNull();
     expect(row('skills').textContent).toContain('Off: it spends nothing.');
@@ -696,18 +694,18 @@ describe('the internal services', () => {
     setup({ state: withServices({}) });
     fireEvent.click(screen.getByRole('button', { name: 'Manage Ada work' }));
     const pick = screen.getByLabelText('Person, role or service');
-    for (const name of ['Translation', 'Learned skills', 'Web research']) {
+    for (const name of ['Learned skills', 'Web research']) {
       expect(within(pick).getByRole('option', { name })).toBeTruthy();
     }
     expect(within(pick).queryByRole('option', { name: /service:/ })).toBeNull();
     expect(within(pick).queryByRole('option', { name: /Conversation titles/ })).toBeNull();
-    fireEvent.change(pick, { target: { value: 'service:translation' } });
+    fireEvent.change(pick, { target: { value: 'service:research' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add the chosen person, role or service' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save who uses it' }));
     expect(mockGive).toHaveBeenCalledWith({
       id: 'claude-ada.json',
       name: '',
-      grants: everyModel('ada@example.com', 'service:translation'),
+      grants: everyModel('ada@example.com', 'service:research'),
     });
   });
 

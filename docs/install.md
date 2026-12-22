@@ -160,7 +160,7 @@ The proxy sets security headers, an upload ceiling and long timeouts for a strea
 
 ## Model access
 
-The head and the services reach models the way `models.providers` says ([tenants.md](tenants.md#models)). From the services' side every kind but `vertex` is reached directly: the services that call a model (translation, the skills loop, research) and the memory cleanup read the same credential file the head does (and with a `baseURL` on an `anthropic` provider they call that address), a plan goes through the subscription proxy, and a `bedrock` provider is called on the Converse API, signed (Signature Version 4, no AWS library) with the short-lived credentials the secrets broker keeps for the provider's `aws` credential (no service holds the long key), or with the host's instance role when it names none.
+The head and the services reach models the way `models.providers` says ([tenants.md](tenants.md#models)). From the services' side every kind but `vertex` is reached directly: the services that call a model (the skills loop, research) and the memory cleanup read the same credential file the head does (and with a `baseURL` on an `anthropic` provider they call that address), a plan goes through the subscription proxy, and a `bedrock` provider is called on the Converse API, signed (Signature Version 4, no AWS library) with the short-lived credentials the secrets broker keeps for the provider's `aws` credential (no service holds the long key), or with the host's instance role when it names none.
 
 ## Memory: Hindsight inside the installation
 

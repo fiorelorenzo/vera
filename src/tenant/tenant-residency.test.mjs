@@ -47,20 +47,20 @@ for (const [name, providers, model, message] of REFUSED) {
   });
 }
 
-test("a service model (translation, skills, research) on a provider that leaves the EU is refused even when the chat runs on Bedrock", () => {
+test("a service model (cards, skills, research) on a provider that leaves the EU is refused even when the chat runs on Bedrock", () => {
   const base = { providers: [BEDROCK, OPENAI], model: BEDROCK_REF };
-  for (const service of ["translation", "skills", "research"]) {
+  for (const service of ["skills", "research"]) {
     assert.throws(() => eu({ ...base, [service]: "openai/gpt-5" }), /provider "openai" \(openai\) sends prompts to a vendor API/, service);
   }
   assert.throws(() => eu({ providers: [BEDROCK, CLAUDE_PLAN], model: BEDROCK_REF, research: "claude-plan/claude-sonnet-4-6" }), /spends a person's plan/, "research on a plan is refused: web research stays unavailable");
   assert.throws(() => eu({ providers: [BEDROCK], model: BEDROCK_REF, research: BEDROCK_REF }), /services\.research needs a model on a provider with a native search tool/, "Bedrock cannot search");
-  assert.doesNotThrow(() => serviceTenant({ ...base, translation: "openai/gpt-5" }), "without the declaration the same file loads");
+  assert.doesNotThrow(() => serviceTenant({ ...base, skills: "openai/gpt-5" }), "without the declaration the same file loads");
 });
 
 test("an openai-compatible endpoint loads under residency only with the operator's written attestation, and a service may run on it", () => {
-  const tenant = eu({ providers: [BEDROCK, ATTESTED], model: BEDROCK_REF, translation: "local/qwen-3" });
+  const tenant = eu({ providers: [BEDROCK, ATTESTED], model: BEDROCK_REF, skills: "local/qwen-3" });
   assert.equal(tenant.models.providers[1].residencyAttestation, ATTESTED.residencyAttestation);
-  assert.equal(tenant.models.services.translation.model, "local/qwen-3");
+  assert.equal(tenant.models.services.skills.model, "local/qwen-3");
   assert.throws(() => eu({ providers: [BEDROCK, { ...ATTESTED, residencyAttestation: "" }], model: BEDROCK_REF }), /residencyAttestation/, "an empty statement is no statement");
 });
 

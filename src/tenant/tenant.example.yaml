@@ -155,7 +155,7 @@ models:
         - { id: claude-sonnet-5, label: Claude Sonnet 5 }
         - { id: claude-opus-5, label: Claude Opus 5 }
   routing:
-    # Model used for a normal conversation turn.
+    # Optional, both. The model of a voice talked to that names none of its own.
     chat: claude/claude-opus-5
     # Model the memory layer's own agent (recall/retain summarisation) runs on.
     memoryAgent: claude/claude-opus-5
@@ -166,13 +166,12 @@ models:
   # above, for a tenant whose UI language and its users' conversations do not agree).
   titles:
     language: conversation
-  # The internal services that run with no person at the keyboard, each with a model of its own
-  # (`<provider id>/<model id>`). One that is left out is off: translation posts the original text, the skills learner does not
-  # run, no voice is offered `web_search` (and `titles` names the conversation with its own model). A service on an API-key provider
-  # pays with that provider's key; on a `subscription` provider it pays with the accounts given to it in Settings, Models and accounts;
-  # titles are paid by the person whose chat it is. `titles` should be a cheap, fast model, since titles run on every message.
+  # The jobs beside the voices and memory that call a model, each with a model of its own (`<provider id>/<model id>`): `skills`,
+  # `research`, `titles`, `quickPrompts`, `cards` and `summaries`. Each is optional: one left out runs on Vera's default, worked out from
+  # the providers above (docs/tenants.md, "The model of every job"), and `summaries` on the conversation's own model. A job on an API-key
+  # provider pays with that provider's key; on a `subscription` provider research and the learner pay with the accounts given to them in
+  # Settings, Models and accounts, the others with the plan of the person whose chat it is.
   services:
-    translation: { model: claude/claude-sonnet-5 }
     titles: { model: claude/claude-sonnet-5 }
   defaults:
     # Both required, and both written explicitly: LibreChat resolves an unset context as

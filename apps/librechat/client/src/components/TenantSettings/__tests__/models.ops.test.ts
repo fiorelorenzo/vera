@@ -67,7 +67,7 @@ const config = {
     titles: { language: 'conversation' },
     services: {
       titles: { model: 'claude/claude-haiku-5' },
-      translation: { model: 'local/llama-3' },
+      cards: { model: 'local/llama-3' },
     },
   },
 };
@@ -297,7 +297,7 @@ describe('what uses a model', () => {
     ]);
     expect(usesOfProvider(config, 'local')).toEqual([
       { kind: 'voice', voice: 'side' },
-      { kind: 'service', id: 'translation' },
+      { kind: 'service', id: 'cards' },
     ]);
     expect(usesOfModel(config, 'claude', 'claude-haiku-5')).toEqual([
       { kind: 'memory' },
@@ -305,7 +305,7 @@ describe('what uses a model', () => {
     ]);
     expect(usesOfModel(config, 'local', 'llama-3')).toEqual([
       { kind: 'voice', voice: 'side' },
-      { kind: 'service', id: 'translation' },
+      { kind: 'service', id: 'cards' },
     ]);
     expect(usesOfModel(config, 'local', 'org/model-x')).toEqual([]);
     expect(usesOfProvider(config, 'nobody')).toEqual([]);

@@ -1,0 +1,127 @@
+// What each job runs on: the file's choice, else a default from the providers the installation has. The pure list first, then the homebase fixture
+// with its models taken out, through the real loader and the env renderer.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
+import { loadTenant } from "../tenant/tenant.mjs";
+import { renderEnv } from "../render/render-env.mjs";
+import { renderLibrechat } from "../render/render-librechat.mjs";
+import { modelJobs } from "./model-jobs.mjs";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+
+const provider = (id, kind, ids, extra = {}) => ({ id, kind, label: id, ...extra, models: ids.map((model) => ({ id: model, label: model })) });
+const OPENAI = provider("openai", "openai", ["gpt-5-nano", "gpt-5", "gpt-5-mini", "gpt-5-pro", "gpt-4o"]);
+const CLAUDE = provider("claude-plan", "subscription", ["claude-haiku-4-5-20251001", "claude-opus-4-1-20250805", "claude-opus-5-5", "claude-sonnet-5"], { service: "claude" });
+const CHATGPT = provider("chatgpt-plan", "subscription", ["gpt-5-codex", "gpt-5"], { service: "codex" });
+const BEDROCK = provider("bedrock", "bedrock", ["eu.anthropic.claude-haiku-4-5-20251001-v1:0", "eu.anthropic.claude-sonnet-4-5-20250929-v1:0", "eu.anthropic.claude-opus-4-1-20250805-v1:0"], { region: "eu-west-1" });
+
+const installation = (providers, { models = {}, voices } = {}) => ({
+  features: { skills: true },
+  servers: [{ name: "websearch" }],
+  models: { providers, ...models },
+  voices: voices ?? [{ id: "chat", softDefault: true, subagents: { childVoices: ["posts"] } }, { id: "posts" }],
+});
+const resolved = (doc) => Object.fromEntries(modelJobs(doc).map((job) => [job.id, job.chosen ?? job.fallback]));
+const listedIn = (doc) => new Set(doc.models.providers.flatMap((p) => p.models.map((m) => `${p.id}/${m.id}`)));
+const JOBS = ["voice:chat", "voice:posts", "titles", "cards", "quickPrompts", "research", "skills", "memory", "summaries"];
+
+test("an installation with only an OpenAI key has a listed model for every job: the full one to talk to, smaller ones behind", () => {
+  const doc = installation([OPENAI]);
+  const models = resolved(doc);
+  assert.deepEqual(Object.keys(models), JOBS);
+  for (const [job, ref] of Object.entries(models)) assert.ok(listedIn(doc).has(ref), `${job}: ${ref}`);
+  assert.equal(models["voice:chat"], "openai/gpt-5");
+  assert.equal(models["voice:posts"], "openai/gpt-5-mini");
+  assert.equal(models.titles, "openai/gpt-5-nano");
+  assert.equal(models.research, "openai/gpt-5-mini");
+  assert.equal(models.summaries, "openai/gpt-5", "unset, a conversation is summarised by its own model");
+});
+
+test("with a Claude and a ChatGPT plan every job stays on the chat's provider: newest Opus, Sonnet for delegated work, Haiku for titles", () => {
+  const doc = installation([CLAUDE, CHATGPT]);
+  const models = resolved(doc);
+  for (const [job, ref] of Object.entries(models)) assert.ok(listedIn(doc).has(ref), `${job}: ${ref}`);
+  assert.equal(models["voice:chat"], "claude-plan/claude-opus-5-5");
+  assert.equal(models["voice:posts"], "claude-plan/claude-sonnet-5");
+  assert.equal(models.titles, "claude-plan/claude-haiku-4-5-20251001");
+  assert.equal(models.skills, "claude-plan/claude-sonnet-5");
+  assert.equal(models.memory, "claude-plan/claude-sonnet-5");
+});
+
+test("the chat's provider is the one the chat voice runs on, so choosing it moves every default with it", () => {
+  const doc = installation([CLAUDE, OPENAI], { voices: [{ id: "chat", softDefault: true, model: "openai/gpt-5", subagents: { childVoices: ["posts"] } }, { id: "posts" }] });
+  assert.equal(resolved(doc)["voice:posts"], "openai/gpt-5-mini");
+  assert.equal(resolved(doc).titles, "openai/gpt-5-nano");
+});
+
+test("a chosen model wins, and taking it out of the file puts the default back", () => {
+  const doc = installation([CLAUDE], { models: { services: { titles: { model: "claude-plan/claude-sonnet-5" } } } });
+  doc.voices[1].model = "claude-plan/claude-opus-5-5";
+  const chosen = resolved(doc);
+  assert.equal(chosen["voice:posts"], "claude-plan/claude-opus-5-5");
+  assert.equal(chosen.titles, "claude-plan/claude-sonnet-5");
+  assert.equal(chosen.cards, "claude-plan/claude-sonnet-5", "cards follow a chosen title model");
+  delete doc.voices[1].model;
+  delete doc.models.services.titles.model;
+  assert.equal(resolved(doc)["voice:posts"], "claude-plan/claude-sonnet-5");
+  assert.equal(resolved(doc).cards, "claude-plan/claude-haiku-4-5-20251001");
+});
+
+test("a provider that cannot search leaves research to the next one that can, and none leaves it without a model", () => {
+  const compatible = provider("local", "openai-compatible", ["qwen-3"]);
+  assert.equal(resolved(installation([compatible, OPENAI])).research, "openai/gpt-5-mini");
+  assert.equal(resolved(installation([compatible])).research, null);
+});
+
+test("an EU installation on Bedrock resolves every job to its own listed models; web research has no provider that searches", () => {
+  const doc = installation([BEDROCK], { models: { residency: "eu" } });
+  const models = resolved(doc);
+  assert.equal(models.research, null);
+  for (const [job, ref] of Object.entries(models)) if (job !== "research") assert.ok(listedIn(doc).has(ref), `${job}: ${ref}`);
+  assert.equal(models["voice:posts"], "bedrock/eu.anthropic.claude-sonnet-4-5-20250929-v1:0");
+});
+
+/** The homebase fixture naming no model at all, with `mutate` applied, loaded through the real loader. */
+function unset(mutate = () => {}) {
+  const doc = parseYaml(readFileSync(join(HERE, "..", "tenant", "tenant.homebase.fixture.yaml"), "utf8"));
+  doc.models.providers[0].models = [{ id: "claude-opus-5", label: "Opus" }, { id: "claude-sonnet-5", label: "Sonnet" }, { id: "claude-haiku-4-5", label: "Haiku" }];
+  delete doc.models.routing;
+  delete doc.models.services;
+  for (const voice of doc.voices) delete voice.model;
+  mutate(doc);
+  const dir = mkdtempSync(join(tmpdir(), "model-jobs-test-"));
+  writeFileSync(join(dir, "tenant.yaml"), stringifyYaml(doc));
+  try {
+    return loadTenant(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("the loader writes the defaults in, and the head is told which faster model each delegated voice runs on", () => {
+  const tenant = unset();
+  assert.deepEqual(tenant.voices.map((voice) => [voice.id, voice.model, voice.delegatedModel]), [
+    ["chat", "claude/claude-opus-5", undefined],
+    ["acme", "claude/claude-opus-5", "claude/claude-sonnet-5"],
+    ["studio", "claude/claude-opus-5", "claude/claude-sonnet-5"],
+  ]);
+  assert.equal(tenant.models.routing.memoryAgent, "claude/claude-sonnet-5");
+  assert.equal(tenant.models.services.titles.model, "claude/claude-haiku-4-5");
+  assert.equal(tenant.models.services.skills, undefined, "the learner is off");
+  const env = renderEnv(tenant);
+  assert.match(env, /^TENANT_DELEGATED_MODELS='\{"acme":"claude\/claude-sonnet-5","studio":"claude\/claude-sonnet-5"\}'$/m);
+
+  const chosen = unset((doc) => { for (const voice of doc.voices) voice.model = "claude/claude-opus-5"; });
+  assert.doesNotMatch(renderEnv(chosen), /TENANT_DELEGATED_MODELS/);
+});
+
+test("the head is told what summarises a long conversation only when the file names a model for it", () => {
+  assert.equal(parseYaml(renderLibrechat(unset())).summarization, undefined);
+  const chosen = unset((doc) => { doc.models.services = { summaries: { model: "claude/claude-haiku-4-5" } }; });
+  assert.deepEqual(parseYaml(renderLibrechat(chosen)).summarization, { provider: "anthropic", model: "claude-haiku-4-5" });
+});

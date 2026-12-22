@@ -9,7 +9,7 @@ import { serviceOfHolder } from './services';
 
 /**
  * Who an account is given to, as the Given-to panel: a tick per person the installation knows (the owner and the members of every role),
- * a tick per internal service that can spend an account (named as the service, never as `service:translation`), plus a field to add
+ * a tick per internal service that can spend an account (named as the service, never as `service:research`), plus a field to add
  * someone by email. Used by an account's row and by the last step of the add flow, so the gesture is one. Nothing here is sent: the
  * caller decides when `value` is saved. Everyone named stays on the list even when the installation no longer knows them, so they can
  * be seen and unticked.
@@ -24,7 +24,7 @@ export function PeoplePicker({
 }: {
   /** Every person an administrator can pick (emails). */
   people: readonly string[];
-  /** The internal services an account can be given to, as holder strings (`service:translation`), listed next to the people. */
+  /** The internal services an account can be given to, as holder strings (`service:research`), listed next to the people. */
   services?: readonly string[];
   /** Who is ticked: emails (lowercase) and `service:<id>` entries. */
   value: string[];

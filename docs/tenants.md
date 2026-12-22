@@ -202,9 +202,10 @@ models:
   defaults: { maxContextTokens: 200000, maxOutputTokens: 32000 }
   titles: { language: conversation }          # conversation | locale
   services:
-    translation: { model: claude/claude-sonnet-5 }
     titles: { model: claude/claude-sonnet-5 }
 ```
+
+Every model named here and on a voice is optional ("The model of every job", below).
 
 A model is always written `<provider id>/<model id>`, split at the first `/`. The loader refuses a reference to an undeclared provider, to a model the provider does not list, two providers with one id, and one model id served twice on one head endpoint. `models.defaults` is written explicitly because the head otherwise computes a context reserve nobody chose; it flows into every voice and the picker. A provider's `models[]` is also the set a person may pick from and the "enabled" set of the model catalog.
 
@@ -224,20 +225,27 @@ A field a kind does not take is refused (a `region` on `anthropic`, a `baseURL` 
 
 A `bedrock` provider on a host with no EC2 instance role (a server of its own, another cloud) names a `credential`: an entry of `credentials` whose value is an `aws` secret (`accessKeyId`, `secretAccessKey`, and optionally `roleArn`, `region` of the STS endpoint, `durationSeconds` 900 to 3600 and `sessionPolicy`; [servers/secrets-broker.md](servers/secrets-broker.md), "Cloud and database keys"). It is never rendered as a key: the secrets broker (so `features.settings` is required) exchanges it with STS and keeps short-lived credentials in a file the head reads through the profile `BEDROCK_AWS_PROFILE=vera-bedrock` (`AWS_CONFIG_FILE` names a config that holds that profile only), so `secrets.env` and the head's environment carry no AWS key and what the head holds ends within `durationSeconds`. The credential is named `BEDROCK_` or `CONN_` followed by capitals, digits or `_` (so never a name the head's AWS clients, the installation or a service reads for something else, such as `ANTHROPIC_API_KEY` or `AWS_ACCESS_KEY_ID`), and may not be shared with another provider, a server, a sender or a worker. Whatever it is called, no service is given a copy of its file. Give the key only `bedrock:InvokeModel*` on the EU models the provider lists (and, with a `roleArn`, the role the same); `veractl doctor` checks the value's shape and that the head's credentials are there and not ended. It is set in the tenant file and the credentials folder by the operator: the Models area of Settings does not offer it. The host's own model calls (the skills learner, translation, research) use the same provider: a Converse call signed with the short-lived credentials the broker keeps for the head (read from its directory under the services' home, never the long key, which no service is given), or with the instance role when the provider names none, so on a Bedrock-only installation they run on Bedrock and their text stays with AWS; `region` must be an AWS region such as `eu-west-1` for them. A model id may be an inference profile (`eu.anthropic...`); an `inferenceProfileArn` is sent in its place, as the head does, and a `guardrail` rides along. Memory runs on Bedrock too: with `models.routing.memoryAgent` on an Anthropic model of a `bedrock` provider, Hindsight keeps speaking Anthropic Messages to the memory gate's model relay, which signs each call for Bedrock with the same short-lived credentials (or the instance role), so Hindsight's environment holds no AWS variable; the cleanup's merge step calls the model the same way as the services do ([servers/hindsight.md](servers/hindsight.md), "Bedrock as the extraction model"). A Bedrock `memoryAgent` of another model family is refused by the render: Bedrock takes a Messages body only for its Anthropic models.
 
-A `subscription` provider needs `features.subscriptionProxy` and spends the Claude or ChatGPT plan of the person whose turn it is: each person signs in to their own account in Settings, and the head adds that person's private prefix to the model of every turn ([servers/subscription-proxy.md](servers/subscription-proxy.md)). A person with no account for the service is not offered those models. A service with no person (translation, skills, research) pays with the accounts given to it, never a person's.
+A `subscription` provider needs `features.subscriptionProxy` and spends the Claude or ChatGPT plan of the person whose turn it is: each person signs in to their own account in Settings, and the head adds that person's private prefix to the model of every turn ([servers/subscription-proxy.md](servers/subscription-proxy.md)). A person with no account for the service is not offered those models. A service with no person (skills, research, memory) pays with the accounts given to it, never a person's.
 
 `providers[].grants` says who uses an API key and with which models: `[{ who, models }]` with `who` a lowercase email or `role:<role name>` (`role:member` is everyone in no declared role) and `models` the ids the provider lists, or `["*"]` (the default). An administrator may use every model of every key. A `subscription` provider takes no grants (a plan's people are given on each account). `roles[].models` and `access.member.models` list the models besides a voice's own that a role may pick.
 
-**`models.services`.** Internal services that run with no person at the keyboard, each with a model of its own. One left out is off. A service on an API-key provider pays with that provider's key; on a `subscription` provider it pays with the accounts given to it in Settings, Models and accounts.
+**The model of every job.** Every job that calls a model is one of a voice, memory, or a service of `models.services`. What the file names wins; a job it names no model for runs on a default the loader works out from the providers (`src/providers/model-jobs.mjs`), always a model some provider lists.
 
-| Service | Does | Left out |
+| Job | Named at | Default |
 | --- | --- | --- |
-| `translation` | translates a service's text into the tenant's language (`ModelGateway.translate`) | the original text is posted |
-| `skills` | the skills learner's reflection and review | the learner does not run |
-| `research` | the websearch service's `web_search`, for a voice whose model cannot search itself; needs a model on `anthropic`, `openai`, `google` or a plan | no voice is offered `web_search` |
-| `titles` | names conversations; a cheap, fast model, since it runs on every message | each provider titles with the model the conversation runs on |
-| `quickPrompts` | writes each person's quick prompts; not on a `subscription` provider | the title model |
-| `cards` | writes the title, note and button labels of an approval card from the paused call alone, once per approval | the title model |
+| a voice a person talks to | `voices[].model` | `routing.chat`, else the strongest model of the chat's provider |
+| a voice another voice delegates to (`subagents.childVoices`) | `voices[].model` | delegated work runs on the faster model of the chat's provider; talked to directly, as above |
+| conversation titles | `services.titles` | the cheapest model of the chat's provider (other providers title with the conversation's own model) |
+| approval card wording | `services.cards` | the title model the file names, else the cheapest |
+| quick prompts | `services.quickPrompts` | the title model the file names, else the cheapest |
+| web research (`web_search`, `web_research`) | `services.research` | a capable model of the chat's provider, else of the next one with a search tool; only with a `websearch` server |
+| the skills learner | `services.skills` | a capable model; only with `features.skills` |
+| memory extraction and cleanup | `routing.memoryAgent` | a capable model of the chat's provider |
+| summaries of a long conversation | `services.summaries` | the model the conversation runs on |
+
+The chat's provider is the one of the voice a new conversation opens on (`softDefault`), else the first provider. "Strongest", "faster", "capable" and "cheapest" are read from the family word in a model id (`opus`, `sonnet`, `haiku`, `mini`, `nano`, `flash`, ...), then its version, then its `price` where the file gives one; an id with none of those words counts as a full model. A provider that cannot do a job is passed over (research needs `anthropic`, `openai`, `google` or a plan, and no `baseURL`; the learner and memory no `vertex`; memory on `bedrock` an Anthropic model); when none can, the job has no model. A voice stays one agent: the faster model of a delegated voice is applied by the head to the delegated run only (`TENANT_DELEGATED_MODELS`), and naming `voices[].model` sets both. A job on an API-key provider pays with that provider's key; on a `subscription` provider research, the learner and memory pay with the accounts given to them in Settings, Models and accounts, and the rest with the plan of the person whose chat it is. A default needs no listing in a role.
+
+`services.translation` is retired (coding left Vera): a file that still has it loads, and it is ignored.
 
 A voice whose model is on `anthropic`, `openai` or a plan searches the web with its model's own tool and needs no server. A role that lists `connectors` must list `websearch` for its people to have either.
 
@@ -251,7 +259,7 @@ A voice whose model is on `anthropic`, `openai` or a plan searches the web with 
 | `subscription` | always: a plan runs wherever the vendor runs it |
 | `openai-compatible` | it has no `residencyAttestation` |
 
-Every service model (`research`, `skills`, `translation`, `titles`, `quickPrompts`, `cards`) and the memory model (`routing.memoryAgent`) is a model of some provider, so a service on a refused provider refuses the file. Web research stays unavailable on such a tenant: only `anthropic`, `openai`, `google` and a plan can search, and all are refused, so leave `services.research` out. `providers[].residencyAttestation` (only on `openai-compatible`) is the operator's written statement of where the endpoint runs and on what terms, for example the contract and the EU region; Vera cannot see that from the file, so it takes the statement, and `veractl doctor` prints a `residency` row listing every provider that rests on one. A Bedrock account should also deny `global.` profiles with an SCP: the file check cannot see the account's policy. Settings shows the field as "Data residency" ("Residenza dei dati").
+Every service model (`research`, `skills`, `titles`, `quickPrompts`, `cards`, `summaries`) and the memory model (`routing.memoryAgent`) is a model of some provider, so a service on a refused provider refuses the file. Web research stays unavailable on such a tenant: only `anthropic`, `openai`, `google` and a plan can search, and all are refused, so leave `services.research` out (no default is picked for it either). `providers[].residencyAttestation` (only on `openai-compatible`) is the operator's written statement of where the endpoint runs and on what terms, for example the contract and the EU region; Vera cannot see that from the file, so it takes the statement, and `veractl doctor` prints a `residency` row listing every provider that rests on one. A Bedrock account should also deny `global.` profiles with an SCP: the file check cannot see the account's policy. Settings shows the field as "Data residency" ("Residenza dei dati").
 
 ### `servers`
 
@@ -340,7 +348,7 @@ voices:
     softDefault: true                  # a new conversation opens here; at most one voice
     prompt: prompts/voice/chat.md
     avatar: { kind: logo, logo: brand/logo.svg, hue: graphite }   # glyph | logo | initial
-    model: claude/claude-opus-5
+    model: claude/claude-opus-5         # optional: see `models`, "The model of every job"
     servers: [example-tracker, memory]
     deny: { example-tracker: [delete_workspace] }                 # tools this voice never gets
     keep: { memory: [recall_mcp_memory, retain_mcp_memory] }      # only these tools of that server
@@ -468,6 +476,8 @@ A grant names a person, a role, a surface (`machine:<id>`) or one run, and a rea
 A field the product stops reading is listed in `src/tenant/retired-fields.mjs`, only so the refusal can name it. A file that still carries one does not load: the loader fails with one message per such field, all listed (`tenant.yaml: <file> "<path>" was removed and is no longer read; delete it from the file`), and `veractl doctor` reports the tenant as not loading. A change made from Settings that adds one is refused.
 
 Retired when coding left Vera (LOR-1280, LOR-1294): `features.dispatch` and the `dispatch` block (repositories, `repoHost`, approval defaults, the agent's models and memory, the issue-tracker keys, the port), `containerHarness`, `skillTrees.workers`, `skills.machine`, `skills.repo` and `skills.tokenRef` (the skills history stays local, LOR-1417), a role's and `access.member`'s `approval`, and the grants `dispatch.use` and `repositories.add` (dropped from a role's `grants`). The handoff tools are the escalation server's only (`<tool>_mcp_escalation`); a file that still names an assignment tool (`dispatch_issue`, `dispatch_repo_task`, `dispatch_research`, `list_repos`, `list_runs`, `run_output`, `dispatch_answer_run`, `dispatch_send_to_run`, or their `_mcp_dispatch` keys) in a voice's `eager`, `keep.dispatch` or `deny.dispatch`, or in the `dispatch` server's `approval`, `readTools` or `writeTools`, fails to load like any retired key; both aliases go in a later release. An inbox sender keeps whatever name and `tokenRef` it has; a new install names its sender `inbox`.
+
+`models.services.translation` is the one retired field that does not stop a file from loading (`IGNORED_FIELDS`): the installer itself wrote it, so the loader takes it out and goes on.
 
 ## The settings schema
 

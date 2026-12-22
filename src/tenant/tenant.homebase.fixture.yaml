@@ -141,7 +141,6 @@ models:
   # cheap/fast tier already in the provider's list above, the same convention LibreChat's own `librechat.example.yaml` ships
   # (`titleModel: claude-3.5-haiku`) rather than a model this deployment otherwise spends its turn budget on).
   services:
-    translation: { model: claude/claude-haiku-4-5-20251001 }
     titles: { model: claude/claude-haiku-4-5-20251001 }
   # sync-agents.mjs: const MAX_CONTEXT/MAX_OUTPUT, hardcoded before, homed here.
   # The long reasoning (why 200,000 not the catalog's 1,000,000, why 32,000 output) lives on
