@@ -53,6 +53,7 @@ const STRINGS = {
     // persona's name plus this, the body is the artifact's title and its project.
     artifact: {
       from: (persona) => `${persona} · new artifact to look at`,
+      answered: "Questions answered",
       body: (title, project) => (project ? `${title} (${project})` : title),
     },
     handoffClosed: (profile, resolution, assistantWaits = false) =>
@@ -190,7 +191,12 @@ const STRINGS = {
         merge: (card, url) => `Merge ${url} for ${card}?`,
         preview: (card, url) => `Open the preview of ${url} for ${card}?`,
         production: (card, url) => `Release ${url} to production for ${card}?`,
+        workflows: (card, url) => `${url} changes workflows or actions, which could make its own checks pass, so it is not merged on its own. Merge it for ${card}?`,
+        deploysBase: (card, url, workflow, base) => `Release ${url} to production for ${card}? ${workflow} deploys the head of ${base}, with everything else that is in it.`,
       },
+      moved: "the pull request is no longer what passed the handoff: it has other commits or another base branch",
+      cancelled: (url) => `The card was cancelled, so ${url} is not merged.`,
+      projectGone: "Its project is no longer configured, so the delivery stops here.",
       merged: (url) => `Merged ${url}.`,
       leftToMerge: (url) => `${url} passed its checks. Merging is left to you.`,
       branchMoved: (branch) => `Moved the branch ${branch} to the merged commit.`,
@@ -244,6 +250,7 @@ const STRINGS = {
     },
     artifact: {
       from: (persona) => `${persona} · nuovo artefatto da guardare`,
+      answered: "Domande risposte",
       body: (title, project) => (project ? `${title} (${project})` : title),
     },
     handoffClosed: (profile, resolution, assistantWaits = false) =>
@@ -356,7 +363,12 @@ const STRINGS = {
         merge: (card, url) => `Unisco ${url} per ${card}?`,
         preview: (card, url) => `Apro l'anteprima di ${url} per ${card}?`,
         production: (card, url) => `Rilascio ${url} in produzione per ${card}?`,
+        workflows: (card, url) => `${url} modifica workflow o action, che potrebbero far passare da soli i propri controlli, quindi non viene unita in automatico. La unisco per ${card}?`,
+        deploysBase: (card, url, workflow, base) => `Rilascio ${url} in produzione per ${card}? ${workflow} distribuisce la testa di ${base}, con tutto il resto che contiene.`,
       },
+      moved: "la pull request non è più quella che ha superato i controlli: ha altri commit o un altro ramo di base",
+      cancelled: (url) => `La scheda è stata annullata, quindi ${url} non viene unita.`,
+      projectGone: "Il suo progetto non è più configurato, quindi la consegna si ferma qui.",
       merged: (url) => `Ho unito ${url}.`,
       leftToMerge: (url) => `${url} ha superato i controlli. L'unione resta a te.`,
       branchMoved: (branch) => `Ho portato il ramo ${branch} sul commit unito.`,

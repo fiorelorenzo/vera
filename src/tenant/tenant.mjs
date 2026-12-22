@@ -2596,10 +2596,12 @@ export const TenantSchema = z
         if (projects.has(project.id)) ctx.addIssue({ code: "custom", path: at("id"), message: `two projects are both "${project.id}"` });
         projects.add(project.id);
         if (!ids.has(project.installation)) ctx.addIssue({ code: "custom", path: at("installation"), message: `project "${project.id}" names the installation "${project.installation}", which \`code.installations\` does not have` });
+        if (project.proofs.ui && !tenant.features.artifacts) ctx.addIssue({ code: "custom", path: at("proofs"), message: `project "${project.id}" asks for screenshots, which are artifacts: turn on features.artifacts` });
         if (!credentialRefs.has(project.credential)) ctx.addIssue({ code: "custom", path: at("credential"), message: `project "${project.id}" names the credential "${project.credential}", which \`credentials\` does not have` });
         const { merge, preview, production } = project.delivery;
-        const asks = merge === "ask" || [preview, production].some((s) => s.trigger !== "none" && s.mode === "ask");
-        if (asks && !tenant.features.escalation) ctx.addIssue({ code: "custom", path: at("delivery"), message: `project "${project.id}" asks before a delivery step, and the question reaches the phone through features.escalation` });
+        // A merge that is `auto` still asks for a pull request that changes workflows.
+        const asks = merge !== "never" || [preview, production].some((s) => s.trigger !== "none" && s.mode === "ask");
+        if (asks && !tenant.features.escalation) ctx.addIssue({ code: "custom", path: at("delivery"), message: `project "${project.id}" may ask before a delivery step, and the question reaches the phone through features.escalation` });
       });
     }
     // The artifacts service. Its own block, like the two above.

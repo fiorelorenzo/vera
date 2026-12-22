@@ -19,7 +19,7 @@ export function createCodeService({ stateDir, installations, trackers, projects 
   const tracker = (id) => trackers.get(id);
   const board = createBoard({ store, tracker, now, log });
   const outbox = createOutbox({ store, tracker, now, log });
-  const delivery = createDelivery({ store, board, projects, github, gate: createHandoffGate({ github, artifactExists }), questions, strings, now, log });
+  const delivery = createDelivery({ store, board, projects, github, gate: createHandoffGate({ github, artifactExists }), questions, strings, tracker, now, log });
   let archiveAt = 0;
 
   return {

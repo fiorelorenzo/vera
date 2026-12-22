@@ -476,7 +476,8 @@ export function createArtifactStore({ dir, retentionDays = 14, maxBytes = 32 * 1
         await fs.rename(stage, final);
         staged = false;
         if (old) await fs.rm(old, { recursive: true, force: true });
-        return { slug, createdAt, expiresAt, warnings };
+        const drawn = await fs.lstat(path.join(final, "thumb.png")).then(() => true, () => false);
+        return { slug, createdAt, expiresAt, warnings, thumbnail: drawn, toAnswer: questions.filter((q) => !q.optional).length };
       });
     } finally {
       if (staged) await fs.rm(stage, { recursive: true, force: true });

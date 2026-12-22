@@ -255,7 +255,9 @@ export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirn
     }
     // The services' home is the installer's to make (`veractl install` does), and the Settings container, which runs this render for a change that needs one, has
     // the administrator's home and not that one: the path is not there to make. It is made on the host by the installer, and the daemon mounts it from there.
-    for (const dir of [join(svcHome, ".cache", "tmp"), join(svcHome, ".local", "state")]) {
+    // The memory map mounts three directories of the memory cleanup's state, which must be the services' to write before the daemon would make them as root.
+    const cleanup = join(svcHome, ".local", "state", "vera", tenant.id, "memory-cleanup");
+    for (const dir of [join(svcHome, ".cache", "tmp"), join(svcHome, ".local", "state"), ...(tenant.features.memory ? [join(cleanup, "themes"), join(cleanup, "marks"), join(cleanup, "map")] : [])]) {
       try {
         mkdirSync(dir, { recursive: true });
       } catch (error) {

@@ -10,7 +10,9 @@ import { chatStrings } from "../../render/chat-strings.mjs";
 import { resolveCredentialPath } from "../../render/render-env.mjs";
 import { clientsDir } from "../../tenant/install.mjs";
 import { DEFAULT_CODE_PORT, loadTenant } from "../../tenant/tenant.mjs";
+import { artifactsDirFor } from "../../tenant/artifacts-dir.mjs";
 import { createGateBroker } from "../escalation/gate-store.mjs";
+import { artifactExists } from "./artifacts.mjs";
 import { createGitHub } from "./github.mjs";
 import { serveCode } from "./http.mjs";
 import { createLinear } from "./linear.mjs";
@@ -40,6 +42,7 @@ const service = createCodeService({
   github: (project) => githubs.get(project.id),
   questions: createGateBroker(),
   strings: chatStrings(tenant.locale.default).code,
+  artifactExists: artifactExists(artifactsDirFor(tenant)),
   log,
 });
 let ticking = false;

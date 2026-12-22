@@ -14,12 +14,16 @@ export function createLinear({ token, fetch: send = fetch, url = LINEAR_URL }) {
     let body;
     try {
       res = await send(url, { method: "POST", headers: { "content-type": "application/json", authorization: authorization(token()) }, body: JSON.stringify({ query, variables }), signal: AbortSignal.timeout(TIMEOUT_MS) });
-      body = await res.json().catch(() => ({}));
+      // A body that does not arrive whole says nothing about what Linear did: only a success with its data counts as one.
+      body = await res.json().catch(() => null);
     } catch (error) {
       throw new TrackerError("transient", `Linear was not reached: ${error.message}`);
     }
-    const [error] = body.errors ?? [];
-    if (res.ok && !error) return body.data;
+    const [error] = body?.errors ?? [];
+    if (res.ok && !error) {
+      if (body?.data) return body.data;
+      throw new TrackerError("transient", "Linear's answer could not be read");
+    }
     const code = error?.extensions?.code;
     const message = error?.message ?? `Linear answered ${res.status}`;
     if (res.status === 429 || code === "RATELIMITED") {
@@ -27,7 +31,9 @@ export function createLinear({ token, fetch: send = fetch, url = LINEAR_URL }) {
       throw new TrackerError("rate-limited", message, { resetAt: reset || Date.now() + 60_000 });
     }
     if (res.status === 401 || res.status === 403 || code === "AUTHENTICATION_ERROR") throw new TrackerError("auth", message);
-    throw new TrackerError(res.status >= 500 ? "transient" : "permanent", message);
+    // Dropped for good only when Linear says the request itself is wrong: an error of its own inside a 200 is tried again.
+    const refused = (res.status >= 400 && res.status < 500) || error?.extensions?.userError === true || code === "INPUT_ERROR";
+    throw new TrackerError(refused ? "permanent" : "transient", message);
   }
 
   const WRITES = {
@@ -47,7 +53,7 @@ export function createLinear({ token, fetch: send = fetch, url = LINEAR_URL }) {
 
     async readCard(cardId) {
       const { issue, viewer } = await call("query($id: String!) { viewer { id } issue(id: $id) { priority createdAt archivedAt delegate { id } state { type } } }", { id: cardId });
-      return { delegated: issue.delegate?.id === viewer.id, closed: Boolean(issue.archivedAt) || CLOSED.has(issue.state.type), priority: issue.priority, createdAt: issue.createdAt };
+      return { delegated: issue.delegate?.id === viewer.id, closed: Boolean(issue.archivedAt) || CLOSED.has(issue.state.type), canceled: issue.state.type === "canceled" || issue.state.type === "duplicate", priority: issue.priority, createdAt: issue.createdAt };
     },
 
     async unarchived() {
