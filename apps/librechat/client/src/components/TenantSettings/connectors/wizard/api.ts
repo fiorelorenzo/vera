@@ -75,7 +75,13 @@ export type CatalogEntry = {
   /** Names or globs of the tools that only read; every other tool asks first. */
   readTools: string[];
   voices: string;
-  check: { tool: string; arguments?: Record<string, unknown>; noun: Localized };
+  check: {
+    tool: string;
+    arguments?: Record<string, unknown>;
+    /** The same call on a server that names the tool the other way. */
+    otherwise?: { tool: string; arguments?: Record<string, unknown> };
+    noun: Localized;
+  };
   /** The names of the servers that are this entry already: a non-empty list reads "Added". */
   added: string[];
 };
@@ -173,7 +179,12 @@ export function useCheckConnector() {
   return useMutation<
     CheckAnswer,
     unknown,
-    { server: string; tool?: string; arguments?: Record<string, unknown> }
+    {
+      server: string;
+      tool?: string;
+      arguments?: Record<string, unknown>;
+      otherwise?: CatalogEntry['check']['otherwise'];
+    }
   >(
     ({ server, ...body }) =>
       request.post(head(`/connectors/${encodeURIComponent(server)}/check`), body),

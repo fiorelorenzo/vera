@@ -296,7 +296,7 @@ servers:
     timeout: 60000
     identity: example-workspace
     writeTools: [create_*, update_*]
-    healthcheck: { tool: get_workspace, args: {} }
+    healthcheck: { tool: ListTeams, args: {} }
 ```
 
 Required on every server: `name`, `transport`, `auth`, `chatMenu`, `timeout` (milliseconds) and `identity` (the account, profile or memory bank it acts as, so a call can be checked against it).

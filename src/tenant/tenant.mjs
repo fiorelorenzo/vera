@@ -2158,6 +2158,7 @@ const SettingsSchema = z
 
 // The container browsers' block shape and cross-field rules live with the code that reads them.
 import { ContainerBrowserSchema, checkContainerBrowser } from "../browsers/config.mjs";
+import { followCatalogReads } from "./catalog-reads.mjs";
 
 // The language of the head. `default` is what a person with no choice of their own
 // (no cookie, no stored setting) is shown, before the browser's language: the render writes it
@@ -2870,5 +2871,6 @@ export function parseTenantText(raw, label = "tenant.yaml", { retired = RETIRED_
     throw Object.assign(new Error(messages.join("\n")), { issues: issues.map((issue) => ({ path: issue.path, message: issue.message })) });
   }
 
-  return applyModelDefaults(result.data);
+  const tenant = applyModelDefaults(result.data);
+  return { ...tenant, servers: tenant.servers.map(followCatalogReads) };
 }

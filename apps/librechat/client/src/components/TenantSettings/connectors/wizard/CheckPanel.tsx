@@ -143,7 +143,13 @@ export function CheckPanel({
     check.mutate(
       {
         server,
-        ...(entry ? { tool: entry.check.tool, arguments: entry.check.arguments ?? {} } : {}),
+        ...(entry
+          ? {
+              tool: entry.check.tool,
+              arguments: entry.check.arguments ?? {},
+              otherwise: entry.check.otherwise,
+            }
+          : {}),
       },
       {
         onSuccess: (answer) => {

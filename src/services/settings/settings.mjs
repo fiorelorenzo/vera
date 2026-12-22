@@ -749,7 +749,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
       auth: entry.auth,
       readTools: entry.readTools,
       voices: entry.voices,
-      check: { tool: entry.check.tool, arguments: entry.check.arguments ?? {}, noun: entry.check.noun },
+      check: { tool: entry.check.tool, arguments: entry.check.arguments ?? {}, ...(entry.check.otherwise ? { otherwise: entry.check.otherwise } : {}), noun: entry.check.noun },
       // A messaging entry is added once per person: it reads "Added" for the caller when they have an account of that kind, whatever name it has.
       added: servers.filter((server) => (entry.auth.kind === "messaging" ? server.hosted?.kind === entry.auth.hosted && ownerOf(server) === normalizeEmail(caller?.email) : connectorCatalog.match(server) === entry.id && !(isPersonal(server) && ownerOf(server) !== normalizeEmail(caller?.email)))).map((server) => server.name),
     }));

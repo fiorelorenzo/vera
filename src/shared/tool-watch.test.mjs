@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { loadTenant } from "../tenant/tenant.mjs";
-import { matchesAsking, toolPatternToRegex, unclassifiedTools } from "./tool-pattern.mjs";
+import { matchesAsking, respelled, toolPatternToRegex, unclassifiedTools } from "./tool-pattern.mjs";
 import { markSeen, needsLooking, observe, readWatch, rulesOf, seen, updateWatch } from "./tool-watch.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -121,4 +121,7 @@ test("on the fixtures and the example tenant, no rule that matches today matches
       }
     }
   }
+});
+test("an eager tool the file names the former way is still the one mounted under the new spelling", () => {
+  assert.deepEqual(respelled(["list_issues_mcp_tracker", "get_issue_mcp_tracker"], ["ListIssues_mcp_tracker", "get_issue_mcp_tracker", "CreateIssue_mcp_tracker"], ["get_issue_mcp_tracker"]), ["ListIssues_mcp_tracker"]);
 });
