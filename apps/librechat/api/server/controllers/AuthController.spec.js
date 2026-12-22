@@ -285,9 +285,21 @@ describe('OpenID logout refresh chain', () => {
 
 describe('graphTokenController', () => {
   let req, res;
+  const pickerEnv = {
+    ENABLE_SHAREPOINT_FILEPICKER: 'true',
+    SHAREPOINT_PICKER_GRAPH_SCOPE: 'https://graph.microsoft.com/.default',
+    SHAREPOINT_PICKER_SHAREPOINT_SCOPE: 'https://acme.sharepoint.com/AllSites.Read',
+  };
+
+  afterAll(() => {
+    for (const name of Object.keys(pickerEnv)) {
+      delete process.env[name];
+    }
+  });
 
   beforeEach(() => {
     jest.clearAllMocks();
+    Object.assign(process.env, pickerEnv);
     isEnabled.mockReturnValue(true);
     assertOpenIDRefreshSessionGenerationAvailable.mockResolvedValue(true);
     claimOpenIDRefreshFlightDelivery.mockResolvedValue({
@@ -336,6 +348,30 @@ describe('graphTokenController', () => {
       'app-jwt-which-is-id-token',
       expect.anything(),
     );
+  });
+
+  it.each(['Mail.ReadWrite', 'https://graph.microsoft.com/.default Mail.ReadWrite'])(
+    'refuses a scope the picker was not configured with: %s',
+    async (scopes) => {
+      req.query.scopes = scopes;
+
+      await graphTokenController(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(403);
+      expect(getGraphApiToken).not.toHaveBeenCalled();
+    },
+  );
+
+  it('exchanges nothing when the picker is off, whatever is asked', async () => {
+    delete process.env.ENABLE_SHAREPOINT_FILEPICKER;
+    isEnabled.mockImplementation((value) => value !== undefined);
+    process.env.OPENID_REUSE_TOKENS = 'true';
+
+    await graphTokenController(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(getGraphApiToken).not.toHaveBeenCalled();
+    delete process.env.OPENID_REUSE_TOKENS;
   });
 
   it('should return the graph token response on success', async () => {

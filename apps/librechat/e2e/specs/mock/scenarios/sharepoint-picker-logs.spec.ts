@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { NEW_CHAT_PATH } from '../helpers';
+import { MOCK_ENDPOINTS, NEW_CHAT_PATH, selectMockEndpoint, waitForUpload } from '../helpers';
 import { expect, test } from '../fixtures';
 
 const SHAREPOINT_ORIGIN = 'https://contoso.sharepoint.example';
@@ -31,7 +31,7 @@ const PICKER_PAGE = `<!doctype html><html><body><script>
   };
 </script></body></html>`;
 
-async function enableSharePoint(page: Page) {
+async function enableSharePoint(page: Page, download: { status: number; body: string }) {
   await page.route('**/api/config', async (route) => {
     const response = await route.fetch();
     const config = await response.json();
@@ -59,7 +59,13 @@ async function enableSharePoint(page: Page) {
   await page.route(`${SHAREPOINT_ORIGIN}/**`, (route) =>
     route.fulfill({ contentType: 'text/html', body: PICKER_PAGE }),
   );
-  await page.route(DOWNLOAD_URL, (route) => route.fulfill({ status: 500, body: 'unavailable' }));
+  await page.route(DOWNLOAD_URL, (route) =>
+    route.fulfill({
+      ...download,
+      contentType: 'text/plain',
+      headers: { 'access-control-allow-origin': '*' },
+    }),
+  );
 }
 
 test.use({ serviceWorkers: 'block', viewport: { width: 1280, height: 800 } });
@@ -77,8 +83,7 @@ test('picking SharePoint files keeps file names and tokens out of the console @s
       ),
     );
   });
-  await enableSharePoint(page);
-
+  await enableSharePoint(page, { status: 500, body: 'unavailable' });
   await page.goto(NEW_CHAT_PATH);
   await page.getByRole('button', { name: 'Attach and tools' }).click();
   await page.getByRole('button', { name: 'More upload options' }).click();
@@ -96,4 +101,21 @@ test('picking SharePoint files keeps file names and tokens out of the console @s
     [SECRET_FILE_NAME, SECRET_TOKEN, DOWNLOAD_URL].some((secret) => text.includes(secret)),
   );
   expect(leaked).toEqual([]);
+});
+
+test('a picked SharePoint file arrives as a file of the conversation @scenario:sharepoint-picked-file-is-attached', async ({
+  page,
+}) => {
+  test.setTimeout(60000);
+  await enableSharePoint(page, { status: 200, body: 'Clause one: the term is a year.' });
+  await page.goto(NEW_CHAT_PATH);
+  /* The endpoint with one attach row, which takes any file type. */
+  await selectMockEndpoint(page, MOCK_ENDPOINTS[1]);
+
+  const upload = waitForUpload(page);
+  await page.getByRole('button', { name: 'Attach and tools', exact: true }).click();
+  await page.getByRole('button', { name: 'From SharePoint', exact: true }).click();
+
+  expect((await upload).ok()).toBe(true);
+  await expect(page.getByText(SECRET_FILE_NAME).first()).toBeVisible();
 });

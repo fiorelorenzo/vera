@@ -530,11 +530,25 @@ const graphTokenController = async (req, res) => {
       });
     }
 
+    /* Product patch: the exchange answers the SharePoint picker alone, with its two configured
+       scopes. A browser asking for anything else the app registration holds gets nothing. */
+    if (!isEnabled(process.env.ENABLE_SHAREPOINT_FILEPICKER)) {
+      return res.status(403).json({ message: 'SharePoint integration is not enabled' });
+    }
+
     const scopes = req.query.scopes;
     if (!scopes) {
       return res.status(400).json({
         message: 'Graph API scopes are required as query parameter',
       });
+    }
+
+    const pickerScopes = [
+      process.env.SHAREPOINT_PICKER_GRAPH_SCOPE,
+      process.env.SHAREPOINT_PICKER_SHAREPOINT_SCOPE,
+    ];
+    if (!pickerScopes.includes(scopes)) {
+      return res.status(403).json({ message: 'These scopes are not the SharePoint picker scopes' });
     }
 
     const accessToken = req.user.federatedTokens?.access_token;

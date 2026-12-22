@@ -2120,6 +2120,21 @@ const FilesStorageSchema = z
   });
 const StorageSchema = z.object({ files: FilesStorageSchema.optional() }).strict();
 
+// Where else a person's documents may come from, besides their own device. `sharepoint`: the SharePoint and OneDrive file picker of a company on
+// Microsoft 365 (`docs/sign-in.md`, "SharePoint files"). Only `<name>.sharepoint.com`: the issuer of an `entra` sign-in is the public cloud's too.
+const DocumentsSchema = z
+  .object({
+    sharepoint: z
+      .object({
+        url: z
+          .string()
+          .regex(/^https:\/\/[a-z0-9][a-z0-9-]*\.sharepoint\.com$/, "the company's SharePoint address, such as https://example.sharepoint.com (no path, no trailing slash)"),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+
 // How a shared chat behaves on this installation (`roles[].grants: [sharing]` decides who may share, `docs/multi-user.md`). `expiryDays` is
 // how long a link stays open: every link made here stops working that many days after it was made, and a person who shares again makes a new one.
 // The block is only written to change the default. `publicLinks` (off unless written) lets a role with `sharing.public` open a chat to anyone who has the link, without signing in,
@@ -2299,6 +2314,8 @@ export const TenantSchema = z
     sharing: SharingSchema.prefault({}),
     // Where the head keeps uploads, pictures and what tools hand back (`docs/servers/file-storage.md`). Unset: on the host.
     storage: StorageSchema.optional(),
+    // Other sources of a person's documents (`documents.sharepoint`). Unset: none.
+    documents: DocumentsSchema.optional(),
     // The browser panel's settings; read only where `features.browserPanel` is on, defaults otherwise.
     browserPanel: BrowserPanelSchema.prefault({}),
     // Vera Code's settings; read only where `features.code` is on, defaults otherwise.
@@ -2462,6 +2479,15 @@ export const TenantSchema = z
       // The owner signs in like everyone else: an address outside the allowed domains is refused at the door (an invite lets in a person of a role, never the owner).
       const ownerDomain = tenant.access.owner.split("@")[1];
       if (!auth.allowedDomains.includes(ownerDomain)) issue(["allowedDomains"], `must include the owner's domain "${ownerDomain}" (access.owner ${tenant.access.owner} could not sign in)`);
+    }
+
+    // The picker exchanges the person's own Entra token for a SharePoint one, so it takes that sign-in (which renders token reuse).
+    if (tenant.documents?.sharepoint && !(tenant.auth.kind === "oidc" && tenant.auth.provider === "entra")) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["documents", "sharepoint"],
+        message: 'documents.sharepoint needs company sign-in with Microsoft Entra ID (auth: { kind: oidc, provider: entra }): the picker acts with the person\'s own Entra sign-in',
+      });
     }
 
     // The browser panel reads each profile's own debugging port, so it means nothing without a browser mount, and a picture is kept

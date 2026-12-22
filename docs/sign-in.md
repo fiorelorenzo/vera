@@ -65,6 +65,26 @@ A personal Google account whose address is on the allowed domain is not a Worksp
 
 What the preset does besides the issuer: it reads the `email` claim (set `emailClaim` for another); it asks for `offline_access` and keeps the provider's tokens (`OPENID_REUSE_TOKENS`), renewing them at Entra at most 15 minutes after the last time, so an account that is disabled or deleted there loses its session within that; and it keeps the sessions, encrypted, in the installation's MongoDB (`SESSION_STORE=mongo`), so a restart or an update signs nobody out. Redis was not added for this: Mongo is already there, and a session is one small document. Removing a person from the group stops their next sign-in, not the session they hold: use "Remove access" for that. `veractl doctor` asks Entra whether it still takes the client secret.
 
+### SharePoint files
+
+A company on Microsoft 365 may let people attach files from SharePoint and OneDrive. It is off unless the tenant asks:
+
+```yaml
+documents:
+  sharepoint:
+    url: https://example.sharepoint.com   # the company's SharePoint address, no path
+```
+
+It needs `auth.provider: entra`; the loader refuses it otherwise. In the same app registration:
+
+1. Expose an API: set the Application ID URI to `api://<client id>` and add a scope named `access_as_user`.
+2. API permissions, delegated: that `access_as_user` scope; SharePoint `AllSites.Read`; Microsoft Graph `Files.Read.All` and `User.Read`. Then "Grant admin consent". The head hands a browser a token for those two picker scopes only, and none when the picker is off.
+3. `veractl up`. People sign in again (the sign-in now asks for the new scope), and `veractl doctor` has a `sharepoint` row: the address belongs to the directory of `auth.tenantId`. Whether the permissions and the consent are right only a sign-in shows.
+
+The attach menu then offers "From SharePoint" to people who signed in with Microsoft, never to an account with its own password. The person picks in SharePoint's own picker, their browser downloads the file from Microsoft and uploads it like any other, so the head's upload limits apply and SharePoint's permissions decide what they can see. What is rendered: `ENABLE_SHAREPOINT_FILEPICKER`, `SHAREPOINT_BASE_URL`, the two read-only scopes and `OPENID_ON_BEHALF_FLOW_FOR_USERINFO_REQUIRED` into `librechat.env`, and `OPENID_SCOPE` with `api://<client id>/access_as_user` into `secrets.env`. No frame source is rendered for the content security policy: Vera does not turn that policy on, and the head's default already frames any https address.
+
+It has been run against a double of the picker and of Microsoft's answers, not against a real tenant.
+
 ### Another provider (Okta, Keycloak, Authentik, ...)
 
 1. Make a confidential OpenID Connect client for the authorization code flow, with the redirect address above and the scopes `openid`, `profile` and `email`.

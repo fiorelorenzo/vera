@@ -263,6 +263,19 @@ test("auth.kind oidc: the issuer, scope, callback and button, social registratio
   assert.doesNotMatch(text, /\{\{(?!VERA_USER_BANK)/);
 });
 
+test("documents.sharepoint: the picker on with read-only scopes on that site, and nothing of it without the block", () => {
+  const entra = { provider: "entra", tenantId: "11111111-2222-3333-4444-555555555555" };
+  const tenant = oidcTenant(entra);
+  tenant.documents = { sharepoint: { url: "https://acme.sharepoint.com" } };
+  const text = renderEnv(tenant);
+  assert.equal(envLine(text, "ENABLE_SHAREPOINT_FILEPICKER"), "true");
+  assert.equal(envLine(text, "SHAREPOINT_BASE_URL"), "https://acme.sharepoint.com");
+  assert.equal(envLine(text, "SHAREPOINT_PICKER_SHAREPOINT_SCOPE"), "https://acme.sharepoint.com/AllSites.Read");
+  assert.equal(envLine(text, "SHAREPOINT_PICKER_GRAPH_SCOPE"), "Files.Read.All");
+  assert.equal(envLine(text, "OPENID_ON_BEHALF_FLOW_FOR_USERINFO_REQUIRED"), "true");
+  assert.doesNotMatch(renderEnv(oidcTenant(entra)), /SHAREPOINT|ON_BEHALF/);
+});
+
 test("auth.kind oidc: the issuer of each provider, an email claim only when the tenant names one", () => {
   assert.equal(envLine(renderEnv(oidcTenant({ provider: "entra", tenantId: "11111111-2222-3333-4444-555555555555" })), "OPENID_ISSUER"), "https://login.microsoftonline.com/11111111-2222-3333-4444-555555555555/v2.0");
   const generic = renderEnv(oidcTenant({ provider: "generic", issuer: "https://idp.example.com/realms/acme", emailClaim: "mail" }));
@@ -334,6 +347,26 @@ test("the head gets every variable it needs to configure OpenID: the client, the
     assert.match(envLine(written, "OPENID_SESSION_SECRET"), /^[0-9a-f]{64}$/);
     assert.doesNotMatch(written, /^OIDC_CLIENT_(ID|SECRET)=/m);
     assert.doesNotMatch(env, /^OPENID_(CLIENT_ID|CLIENT_SECRET|SESSION_SECRET)=/m, "no secret is in librechat.env");
+  } finally {
+    rmSync(clientsDir, { recursive: true, force: true });
+    rmSync(outDir, { recursive: true, force: true });
+  }
+});
+
+test("documents.sharepoint: the sign-in asks for the app's own scope too, over librechat.env's, since Entra's token must be for this app", () => {
+  const clientsDir = scratchClientsDir({
+    "homebase/oidc-client-id.secret": "33333333-2222-3333-4444-555555555555",
+    "homebase/oidc-client-secret.secret": "acme-client-secret",
+  });
+  const outDir = mkdtempSync(join(tmpdir(), "render-env-out-"));
+  const tenant = oidcTenant({ provider: "entra", tenantId: "11111111-2222-3333-4444-555555555555" });
+  tenant.credentials = { OIDC_CLIENT_ID: "oidc-client-id.secret", OIDC_CLIENT_SECRET: "oidc-client-secret.secret" };
+  tenant.inbox = undefined;
+  try {
+    assert.equal(envLine(readFileSync(renderSecrets(tenant, { clientsDir, outDir }).path, "utf8"), "OPENID_SCOPE"), undefined);
+    tenant.documents = { sharepoint: { url: "https://acme.sharepoint.com" } };
+    const written = readFileSync(renderSecrets(tenant, { clientsDir, outDir }).path, "utf8");
+    assert.equal(envLine(written, "OPENID_SCOPE"), `${envLine(renderEnv(tenant), "OPENID_SCOPE")} api://33333333-2222-3333-4444-555555555555/access_as_user`);
   } finally {
     rmSync(clientsDir, { recursive: true, force: true });
     rmSync(outDir, { recursive: true, force: true });
