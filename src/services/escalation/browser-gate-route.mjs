@@ -586,7 +586,10 @@ export function createBrowserGateRoute({
     return out;
   }
 
-  return { decide, preflight, chatDecision, snapshot, outcome, challenge, held, openHolds };
+  // Whether this route asked, and so pushed, for a tool-use id (`chat-pause-route.mjs` does not push it again).
+  const announced = (toolUseId) => asks.has(toolUseId);
+
+  return { decide, preflight, chatDecision, snapshot, outcome, challenge, held, openHolds, announced };
 }
 
 // The pages a profile has open, read from its own debugging port the way the shim reads them

@@ -218,7 +218,15 @@ function openScreenSocket(user, { profile }) {
   });
 }
 
+/** A chat paused on a question, or had it answered: the service pushes the person, and takes the push down. */
+const announcePause = (user, pause) =>
+  askCall(user, '/chat-pause/asked', pause, '/chat-pause/asked');
+const closePausePush = (user, pause) =>
+  askCall(user, '/chat-pause/answered', pause, '/chat-pause/answered');
+
 module.exports = {
+  announcePause,
+  closePausePush,
   listAsks,
   openAsksStream,
   submitSecret,

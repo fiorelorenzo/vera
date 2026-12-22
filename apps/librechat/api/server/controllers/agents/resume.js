@@ -63,6 +63,7 @@ const {
 } = require('@librechat/api');
 const { recordApprovalDecisions } = require('~/server/services/approvalLedger');
 const { notifyBrowserDecisions } = require('~/server/services/browserGateNotify');
+const { notifyPauseAnswered } = require('~/server/services/chatPauseNotify');
 const { recordApplied, forgetApplied, wasApplied } = require('~/server/services/resumeReplay');
 const { disposeClient } = require('~/server/cleanup');
 const { decryptMetadata } = require('~/server/services/ActionService');
@@ -899,6 +900,8 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
   // exposed as `requires_action` again.
   if (scheduleId) {
     req._isScheduledFire = true;
+    /** TENANT-ONLY: the run's first pause is the only one announced for it, so a later one pushes like a chat's (LOR-1612). */
+    req._pushesOwnPause = true;
   }
   if (
     scheduleId &&
@@ -1983,6 +1986,7 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
         pendingAction,
         decisions: req.body.decisions,
       });
+      void notifyPauseAnswered({ user: req.user, conversationId, pendingAction });
 
       /**
        * An interrupt steer enqueued just before the pause survives durably with
