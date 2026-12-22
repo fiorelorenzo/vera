@@ -22,16 +22,12 @@ jest.mock('~/models', () => ({
   }),
   getChatProject: async (userId, id) =>
     mockProjects.find((p) => p._id === id && p.user === userId) ?? null,
-  createChatProject: async (userId, { name }) => {
-    const project = { _id: String(mockProjects.length + 1).padStart(24, '0'), user: userId, name };
+  createChatProject: async (userId, { name, instructions }) => {
+    const _id = String(mockProjects.length + 1).padStart(24, '0');
+    const project = { _id, user: userId, name, instructions };
     mockProjects.push(project);
     return project;
   },
-  updateChatProject: async (_userId, id, update) =>
-    Object.assign(
-      mockProjects.find((p) => p._id === id),
-      update,
-    ),
 }));
 
 const { createMachineProjects } = require('../machinesRemoteProjects');
@@ -53,7 +49,7 @@ beforeEach(() => {
   });
 });
 
-it('makes the project, sets instructions only where there are none, and writes as the machine', async () => {
+it('makes the project, touches none of an existing one, and writes as the machine', async () => {
   const first = await request(app)
     .post('/projects')
     .send({ name: 'Acme', instructions: 'Be brief.' })
@@ -86,4 +82,12 @@ it('refuses a shared project, and a machine that receives no connectors', async 
   await request(app).put(`/projects/${body.id}/file?path=a.md`).send('x').expect(409);
   const off = await request(app).post('/projects').set('x-off', '1').send({ name: 'Team' });
   expect(off.status).toBe(403);
+});
+
+it('reads nothing of a body before it knows the machine', async () => {
+  const refused = await request(app)
+    .put(`/projects/${'0'.repeat(24)}/file?path=a.md`)
+    .set('x-off', '1')
+    .send(Buffer.alloc(21 * 1024 * 1024));
+  expect(refused.status).toBe(403);
 });

@@ -61,6 +61,17 @@ function createMachineProjects(authenticate) {
     return { userId: String(found.user.id ?? found.user._id), call };
   }
 
+  /** The key is checked before a byte of the body is read. */
+  const known = async (req, res, next) => {
+    try {
+      req.opened = await open(req, res);
+      return req.opened ? next() : undefined;
+    } catch (error) {
+      logger.error(`[machines] a project import failed: ${error.message}`);
+      return res.status(502).json({ code: 'PROJECTS_UNAVAILABLE' });
+    }
+  };
+
   const handled = (handler) => async (req, res) => {
     try {
       await handler(req, res);
@@ -70,23 +81,23 @@ function createMachineProjects(authenticate) {
     }
   };
 
-  /** The person's own project of exactly that name, or a new one. */
-  async function projectNamed(userId, name) {
+  /** The person's own project of exactly that name, or a new one with these instructions: an existing one's are never touched. */
+  async function projectNamed(userId, name, instructions) {
     const { projects } = await db.listChatProjects(userId, { search: name, limit: 100 });
     const own = projects.find((project) => !project.access && project.name === name);
-    return own
-      ? db.getChatProject(userId, String(own._id))
-      : db.createChatProject(userId, { name });
+    if (own) {
+      return { id: String(own._id), set: false };
+    }
+    const made = await db.createChatProject(userId, { name, instructions });
+    return { id: String(made._id), set: Boolean(instructions?.trim()) };
   }
 
   router.post(
     '/',
+    known,
     express.json({ limit: '128kb' }),
     handled(async (req, res) => {
-      const opened = await open(req, res);
-      if (!opened) {
-        return undefined;
-      }
+      const { opened } = req;
       const { name, instructions } = req.body ?? {};
       if (typeof name !== 'string' || !name.trim() || name.length > MAX_NAME) {
         return res.status(400).json({ code: 'BAD_NAME', reason: 'a project needs a name' });
@@ -99,17 +110,12 @@ function createMachineProjects(authenticate) {
           .status(400)
           .json({ code: 'BAD_INSTRUCTIONS', reason: 'the instructions are too long' });
       }
-      const project = await projectNamed(opened.userId, name.trim());
-      const id = String(project._id);
+      const { id, set } = await projectNamed(opened.userId, name.trim(), instructions ?? undefined);
       if (await isSharedChatProject(mongoose, id)) {
         return res.status(409).json({
           code: 'PROJECT_SHARED',
           reason: 'that project is shared: a folder is imported only into a project of your own',
         });
-      }
-      const set = Boolean(instructions?.trim()) && !project.instructions?.trim();
-      if (set) {
-        await db.updateChatProject(opened.userId, id, { instructions });
       }
       const pages = await opened.call(`/${id}/pages`);
       if (!pages.ok) {
@@ -125,12 +131,10 @@ function createMachineProjects(authenticate) {
 
   router.put(
     '/:id/file',
+    known,
     express.raw({ type: () => true, limit: MAX_FILE_BYTES }),
     handled(async (req, res) => {
-      const opened = await open(req, res);
-      if (!opened) {
-        return undefined;
-      }
+      const { opened } = req;
       const { id } = req.params;
       const { path, base } = req.query;
       const project = PROJECT_ID.test(id) ? await db.getChatProject(opened.userId, id) : null;

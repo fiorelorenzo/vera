@@ -168,6 +168,17 @@ export function makeContext(options = {}) {
     stdout: options.stdout ?? ((text) => process.stdout.write(text)),
     stdoutIsTTY: options.stdoutIsTTY ?? (() => process.stdout.isTTY === true),
     stdinIsTTY: options.stdinIsTTY ?? (() => process.stdin.isTTY === true),
+    /** One line typed at the terminal. */
+    readLine:
+      options.readLine ??
+      (() =>
+        new Promise((resolve) => {
+          process.stdin.setEncoding("utf8");
+          process.stdin.once("data", (line) => {
+            process.stdin.pause();
+            resolve(String(line));
+          });
+        })),
     readStdin:
       options.readStdin ??
       (async () => {
@@ -3172,7 +3183,7 @@ function connected(ctx) {
 
 // ===== a folder into a project ======================================================================================================
 
-const PROJECT_USAGE = ["vera project import <folder> [--project <name>] [--dry-run]"];
+const PROJECT_USAGE = ["vera project import <folder> [--project <name>] [--dry-run] [--archive]"];
 /** The head's limits, so a file it would refuse is listed instead of sent (`src/services/projects/store.mjs`, the head's instructions). */
 const PROJECT_PAGE_BYTES = 1024 * 1024;
 const PROJECT_DOCUMENT_BYTES = 20 * 1024 * 1024;
@@ -3184,7 +3195,7 @@ const DOCUMENT_NAME = /\.(pdf|docx?|odt|rtf|xlsx?|ods|pptx?|odp|eml|png|jpe?g|gi
 const DATA_NAME = /\.(csv|tsv|jsonl?|ndjson|parquet|sqlite3?|db|sql|dump|bak|mbox|zip|tar|gz|7z|rar)$/i;
 const IMPORT_SECRET_NAME = /(^|[._ -])(secrets?|credentials?|passwords?|passwd|tokens?|private[._ -]?key|id_(rsa|ed25519|ecdsa))([._ -]|$)|\.(env|pem|key|pat|p12|pfx|jks|kdbx|ovpn)$|^\.env/i;
 /** A value that reads as a key, whatever the file is called: it stays on the machine. */
-const SECRET_TEXT = /-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{40,}|lin_api_[A-Za-z0-9]{32,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|vm_[a-f0-9]{64})/;
+const SECRET_TEXT = /-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{40,}|lin_api_[A-Za-z0-9]{32,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|vm_[a-f0-9]{64}|[sr]k_(live|test)_[A-Za-z0-9]{16,})|\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:[^\s/@]+@/;
 const SKIPPED_FOLDERS = new Set(["node_modules", "__pycache__"]);
 
 /**
@@ -3207,6 +3218,7 @@ export function planImport(root) {
         skip(path, "a link");
       } else if (entry.isDirectory()) {
         if (SKIPPED_FOLDERS.has(entry.name)) skip(`${path}/`, "not the project's own content");
+        else if (IMPORT_SECRET_NAME.test(entry.name)) skip(`${path}/`, "a folder of secrets");
         else walk(from, `${path}/`);
       } else if (entry.isFile()) {
         take(from, path, entry.name);
@@ -3245,7 +3257,7 @@ export function planImport(root) {
 }
 
 /** Sends a folder of this machine into one of the person's projects, and says what stayed behind. */
-export async function projectCommand(ctx, [sub, folder], { project, dryRun = false } = {}) {
+export async function projectCommand(ctx, [sub, folder], { project, dryRun = false, archive = false } = {}) {
   if (sub !== "import" || !folder) {
     for (const line of PROJECT_USAGE) ctx.err(line);
     return 2;
@@ -3254,14 +3266,14 @@ export async function projectCommand(ctx, [sub, folder], { project, dryRun = fal
   if (!statSync(root, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`${folder} is not a folder`);
   const name = (project ?? basename(root)).trim().slice(0, 100);
   const plan = planImport(root);
-  const report = (sent) => {
-    for (const { path } of sent) ctx.out(`imported\t${path}`);
+  const report = (sent, word = "imported") => {
+    for (const { path } of sent) ctx.out(`${word}\t${path}`);
     for (const { path, why } of plan.skipped) ctx.out(`skipped\t${path}\t${why}`);
   };
   if (dryRun) {
     ctx.out(`project: ${name}`);
     if (plan.instructions) ctx.out(`instructions\t${plan.instructions.path}`);
-    report(plan.files);
+    report(plan.files, "would import");
     return 0;
   }
   const config = connected(ctx);
@@ -3270,10 +3282,15 @@ export async function projectCommand(ctx, [sub, folder], { project, dryRun = fal
   const { id, pages } = opened.json;
   if (plan.instructions) {
     if (opened.json.instructions === "set") ctx.out(`instructions\t${plan.instructions.path}`);
-    else plan.skipped.push({ path: plan.instructions.path, why: "the project already has instructions of its own" });
+    else {
+      /** Instructions are written only for a project this import makes: the file goes in as a page. */
+      plan.files.unshift({ from: join(root, plan.instructions.path), path: plan.instructions.path });
+    }
   }
   const held = new Map(pages.map((page) => [page.path, page]));
   const sent = [];
+  let failed = 0;
+  let lost = null;
   for (const file of plan.files) {
     const there = held.get(file.path);
     /** A starting page nobody has written is replaced; anything else of that name is the project's own. */
@@ -3282,13 +3299,46 @@ export async function projectCommand(ctx, [sub, folder], { project, dryRun = fal
       continue;
     }
     const query = new URLSearchParams({ path: file.path, ...(there ? { base: there.version } : {}) });
-    const answer = await call(ctx, config.origin, `/projects/${id}/file?${query}`, { method: "PUT", key: config.key, raw: readFileSync(file.from), timeout: 120000 });
-    if (answer.status === 200) sent.push(file);
-    else plan.skipped.push({ path: file.path, why: answer.json?.error ?? answer.json?.code ?? `Vera answered ${answer.status}` });
+    let answer = null;
+    if (!lost) {
+      try {
+        answer = await call(ctx, config.origin, `/projects/${id}/file?${query}`, { method: "PUT", key: config.key, raw: readFileSync(file.from), timeout: 120000 });
+      } catch (error) {
+        /** The network is gone: the rest is not tried, and everything is still listed. */
+        lost = error.message;
+      }
+    }
+    if (answer?.status === 200) sent.push(file);
+    else {
+      failed += 1;
+      plan.skipped.push({ path: file.path, why: answer ? (answer.json?.error ?? answer.json?.code ?? `Vera answered ${answer.status}`) : `not sent: ${lost}` });
+    }
   }
   report(sent);
   ctx.out(`${sent.length} imported into "${name}", ${plan.skipped.length} left on this machine: ${config.origin}/projects/${id}`);
+  if (failed > 0) {
+    ctx.err("Some files were not sent. Running the import again is safe: it adds what is missing.");
+    return 1;
+  }
+  if (archive) await archiveFolder(ctx, root);
   return 0;
+}
+
+/** After an import, the folder is moved aside beside itself, on the person's yes at the terminal; nothing is deleted. */
+async function archiveFolder(ctx, root) {
+  if (!ctx.stdinIsTTY()) {
+    ctx.err("Not archived: moving the folder asks for a yes at a terminal.");
+    return;
+  }
+  let to = `${root}.imported`;
+  for (let n = 2; existsSync(to); n += 1) to = `${root}.imported-${n}`;
+  ctx.out(`Move ${root} to ${to}? Vera then holds the copy you work on. Type yes:`);
+  if ((await ctx.readLine()).trim().toLowerCase() !== "yes") {
+    ctx.out("Left where it was.");
+    return;
+  }
+  renameSync(root, to);
+  ctx.out(`Moved to ${to}`);
 }
 
 /** One push to the phone of the person this machine belongs to. */
@@ -3784,8 +3834,10 @@ const HELP = `vera ${CLIENT_VERSION}
   vera artifact publish <page.html> --title "<title>" [--slug <id>] [--project <name>]
                                                                   publish a page the owner opens in Vera; prints its address
   vera artifact list | get <id> [--html]                          the owner's artifacts
-  vera project import <folder> [--project <name>] [--dry-run]     send a folder into a project (AGENTS.md as its instructions,
-                                                                  STATUS.md as its status page); secrets and data files stay here
+  vera project import <folder> [--project <name>] [--dry-run] [--archive]
+                                                                  send a folder into a project (AGENTS.md as a new project's
+                                                                  instructions, STATUS.md as its status page); secrets and data
+                                                                  files stay here; --archive moves the folder aside after a yes
   vera folders add <client> <path>                                connect a folder of this machine to a client: that client's connectors are written there
                                                                   and in the git checkouts below it (never into your user files)
   vera folders remove <client> <path>                             undo that
@@ -3818,7 +3870,7 @@ export async function main(argv, ctx = makeContext()) {
     else if (command === "notify") return await notifyCommand(ctx, rest.slice(1), { kind: flags.class, link: flags.link });
     else if (command === "artifact") return await artifactCommand(ctx, rest.slice(1), { title: flags.title, slug: flags.slug, project: flags.project, html: flags.html === true });
     else if (command === "browser") return await browserCommand(ctx, rest.slice(1), flags);
-    else if (command === "project") return await projectCommand(ctx, rest.slice(1), { project: flags.project, dryRun: flags["dry-run"] === true });
+    else if (command === "project") return await projectCommand(ctx, rest.slice(1), { project: flags.project, dryRun: flags["dry-run"] === true, archive: flags.archive === true });
     else if (command === "folders") return await foldersCommand(ctx, rest.slice(1));
     else if (command === "code") return await codeCommand(ctx, rest.slice(1), flags);
     else if (command === "secret") return await secretCommand(ctx, rest.slice(1), flags, after);

@@ -1,7 +1,7 @@
 // `vera project import`: what of a folder goes into a project and what stays on the machine. Against a temporary HOME and a fake head.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { symlinkSync } from "node:fs";
+import { existsSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { TICKET, fakeRelay, makeRun, makeTestContext, put, tempHome } from "./testkit.mjs";
 import { connect, main, planImport } from "./vera.mjs";
@@ -17,6 +17,9 @@ function folder(home) {
   at(".env", "A=1\n");
   at(".git/config");
   at("credentials.md");
+  at("secrets/prod.md");
+  at("billing.md", `stripe ${"sk_live_" + "a".repeat(24)}\n`);
+  at("db.md", `postgres://app:${"hunter2"}@db.example.com/app\n`);
   at("access/api-token.txt");
   at("data/customers.csv", "a,b\n");
   at("handover.md", `the key is ${"ghp_" + "a".repeat(36)}\n`);
@@ -48,7 +51,7 @@ test("a folder's instructions, status page and pages are taken, and secrets, dat
     assert.equal(plan.instructions.text, "Answer in short sentences.");
     assert.deepEqual(plan.files.map((file) => file.path).sort(), ["documents/contract.pdf", "notes/2026-01-05-kickoff.md", "status.md"]);
     const why = Object.fromEntries(plan.skipped.map((entry) => [entry.path, entry.why]));
-    assert.deepEqual(Object.keys(why).sort(), [".env", ".git", "CLAUDE.md", "a/b/c/d/e/f/deep.md", "access/api-token.txt", "build.js", "credentials.md", "data/customers.csv", "handover.md", "linked.md"]);
+    assert.deepEqual(Object.keys(why).sort(), [".env", ".git", "CLAUDE.md", "a/b/c/d/e/f/deep.md", "access/api-token.txt", "billing.md", "build.js", "credentials.md", "data/customers.csv", "db.md", "handover.md", "linked.md", "secrets/"]);
     assert.equal(why[".env"], "a secrets file");
     assert.equal(why["data/customers.csv"], "a data file");
     assert.equal(why["handover.md"], "it holds what reads as a key");
@@ -69,5 +72,19 @@ test("import sends the files, replaces an unwritten starting page, leaves a writ
     assert.ok(out.includes("skipped\tnotes/2026-01-05-kickoff.md\talready in the project"));
     assert.ok(out.includes("skipped\t.env\ta secrets file"));
     for (const request of relay.state.requests) assert.doesNotMatch(JSON.stringify(request.body), /ghp_a/, "a key never leaves the machine");
+  });
+});
+
+test("--archive moves the folder aside only on a yes typed at a terminal", async () => {
+  await withMachine(async ({ t, ctx, out }) => {
+    const root = folder(t.home);
+    ctx.stdinIsTTY = () => true;
+    ctx.readLine = async () => "no\n";
+    assert.equal(await main(["project", "import", root, "--archive"], ctx), 0);
+    assert.ok(existsSync(root));
+    ctx.readLine = async () => "yes\n";
+    assert.equal(await main(["project", "import", root, "--archive"], ctx), 0);
+    assert.ok(!existsSync(root) && existsSync(`${root}.imported/STATUS.md`));
+    assert.ok(out.some((line) => line.startsWith("Moved to ")));
   });
 });
