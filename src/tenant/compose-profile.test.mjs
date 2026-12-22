@@ -65,3 +65,13 @@ test("the browser block is required only when the tenant has a browser (features
   assert.equal(load(composeOn).containerBrowser, undefined);
   assert.throws(() => load((d) => { composeOn(d); d.features.browser = true; }), /requires a `containerBrowser` block/);
 });
+
+test("kind private needs a private address and the proxy's ranges, and no other kind takes them", () => {
+  const ingress = (over) => (d) => { composeOn(d); d.deploy.ingress = { kind: "private", address: "10.0.1.5", trustedProxies: ["10.0.0.0/24"], ...over }; };
+  assert.equal(load(ingress({})).deploy.ingress.address, "10.0.1.5");
+  assert.equal(load(ingress({ address: "fd12:3456::1", trustedProxies: ["fd12:3456::/32"] })).deploy.ingress.kind, "private");
+  for (const address of ["0.0.0.0", "203.0.113.7", "127.0.0.1", "vera.example.com", "::"]) assert.throws(() => load(ingress({ address })), /not a private address/, address);
+  for (const range of ["0.0.0.0/0", "::/0", "10.0.0.1", "10.0.0.0/33"]) assert.throws(() => load(ingress({ trustedProxies: [range] })), /not a range/, range);
+  assert.throws(() => load((d) => { composeOn(d); d.deploy.ingress = { kind: "private" }; }), /needs address[\s\S]*needs trustedProxies/);
+  assert.throws(() => load((d) => { composeOn(d); d.deploy.ingress = { kind: "acme", address: "10.0.1.5" }; }), /only used with kind "private"/);
+});
