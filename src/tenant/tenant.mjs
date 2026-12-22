@@ -263,6 +263,8 @@ const ModelRoutingSchema = z
     // What a voice's browser helper and reading helper run on (`helpers.mjs`).
     browserAgent: nonEmpty().optional(),
     readingAgent: nonEmpty().optional(),
+    // What a scheduled chat runs on when its schedule names no model. Unset, its voice's.
+    schedules: nonEmpty().optional(),
   })
   .strict();
 
@@ -436,7 +438,7 @@ const ModelsSchema = z
     providers: z.array(ProviderSchema).min(1),
     routing: ModelRoutingSchema.prefault({}),
     // The effort of the jobs that are no voice, by job id; a voice's is `voices[].effort`.
-    efforts: z.object({ browser: z.enum(EFFORT_LEVELS).optional(), reading: z.enum(EFFORT_LEVELS).optional() }).strict().optional(),
+    efforts: z.object({ browser: z.enum(EFFORT_LEVELS).optional(), reading: z.enum(EFFORT_LEVELS).optional(), schedules: z.enum(EFFORT_LEVELS).optional() }).strict().optional(),
     defaults: ModelDefaultsSchema,
     titles: ModelTitlesSchema.prefault({}),
     services: ModelServicesSchema.prefault({}),

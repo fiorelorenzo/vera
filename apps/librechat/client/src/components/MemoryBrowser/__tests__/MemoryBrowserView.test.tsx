@@ -118,8 +118,8 @@ jest.mock('../CleanupPanel', () => ({ CleanupPanel: () => <div data-testid="clea
 
 jest.mock('../../MemoryMap/MemoryMapView', () => ({
   __esModule: true,
-  default: (props: { range: string; type: string | null; search: React.ReactNode }) => (
-    <div data-testid="map-stub" data-range={props.range} data-type={props.type ?? ''}>
+  default: (props: { windowFrom?: string; type: string | null; search: React.ReactNode }) => (
+    <div data-testid="map-stub" data-from={props.windowFrom ?? ''} data-type={props.type ?? ''}>
       {props.search}
     </div>
   ),
@@ -1075,7 +1075,7 @@ describe('the Mappa and Elenco tabs', () => {
 
     fireEvent.click(screen.getByTestId('memory-filter-world'));
     fireEvent.click(screen.getByTestId('memory-window-days30'));
-    expect(screen.getByTestId('map-stub')).toHaveAttribute('data-range', 'days30');
+    expect(screen.getByTestId('map-stub').getAttribute('data-from')).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(screen.getByTestId('map-stub')).toHaveAttribute('data-type', 'world');
 
     fireEvent.change(screen.getByTestId('map-search-stub'), { target: { value: 'mario' } });

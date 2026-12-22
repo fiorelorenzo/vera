@@ -244,6 +244,9 @@ const effortModelsValue = (tenant) => {
   return `'${JSON.stringify(models).replaceAll("'", "\\u0027")}'`;
 };
 
+/** `TENANT_SCHEDULE_JOB`: what a scheduled chat runs on when its schedule says nothing (`model`, `effort`). */
+const scheduleJobValue = (tenant) => `'${JSON.stringify({ model: tenant.models.routing.schedules, effort: tenant.models.efforts?.schedules }).replaceAll("'", "\\u0027")}'`;
+
 /** `TENANT_DELEGATED_MODELS`: `{ "<voice id>": "<provider id>/<model id>" }`, what each delegated voice runs on when another voice hands it work (`providers/model-jobs.mjs`). */
 const delegatedModelsValue = (tenant) => `'${JSON.stringify(delegatedRuns(tenant)).replaceAll("'", "\\u0027")}'`;
 
@@ -357,6 +360,7 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     cardComposerJson: cardComposerValue(tenant),
     delegatedModelsJson: delegatedModelsValue(tenant),
     effortModelsJson: effortModelsValue(tenant),
+    scheduleJobJson: scheduleJobValue(tenant),
     helperModelsJson: `'${JSON.stringify(helperModelsOf(tenant, agentIds)).replaceAll("'", "\\u0027")}'`,
     // Only read inside the `browserPanel` block: the live browser service's loopback address (`browser-live.mjs`).
     browserLiveUrl: `http://127.0.0.1:${BROWSER_LIVE_PORT}`,
