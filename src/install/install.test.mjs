@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { embeddingIsLocal } from "../services/memory-gate/embedding-model.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, existsSync, statSync, writeFileSync, rmSync } from "node:fs";
@@ -257,6 +259,77 @@ test("a 2 GB host with the standard preset is warned in the install's own log an
     assert.ok(log.some((l) => l.startsWith("preflight warning: ")), "the warnings are in the log as they are found");
     assert.ok(log.some((l) => /^wrote tenant vera/.test(l)), "and the install went on to write the tenant");
     assert.ok(log.findIndex((l) => l.startsWith("preflight")) < log.findIndex((l) => /^wrote tenant vera/.test(l)), "before it changes anything of the tenant");
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test("--embedding-model copies the files into Hindsight's volume before Hindsight starts, and no huggingface.co is asked about", async () => {
+  const base = mkdtempSync(join(tmpdir(), "install-"));
+  const imageRepo = join(base, "image");
+  fakeImageRepo(imageRepo);
+  const model = join(base, "e5");
+  mkdirSync(model, { recursive: true });
+  writeFileSync(join(model, "config.json"), "{}");
+  const m = machine();
+  const events = [];
+  const exec = async (cmd, args, opts) => {
+    const result = await m.exec(cmd, args, opts);
+    const line = [cmd, ...args].join(" ");
+    if (cmd === "docker" && args[0] === "inspect") return { code: 0, stdout: "vera_hindsight-data\n", stderr: "" };
+    if (/ create hindsight$| up -d hindsight |^docker run .*:\/model:ro/.test(line)) events.push(line.includes(":/model:ro") ? "seed" : line.includes(" create ") ? "create" : "start");
+    return result;
+  };
+  const reached = [];
+  const fetch = async (url, init) => (init?.method === "HEAD" ? (reached.push(url), { ok: true, status: 200 }) : m.fetch(url, init));
+  try {
+    const result = await runInstall({
+      parsed: { answers: { domain: "vera.example.test", ingress: { kind: "none" } }, secrets: { anthropicKey: "sk-test" }, admin: { email: "ada@example.test", name: "Ada" }, headImage: "head-base:1", embeddingModel: model },
+      opts: { root: join(base, "r"), imageRepo, env: {}, embeddingFiles: [[createHash("sha256").update("{}").digest("hex"), "config.json"]], runRender: async () => { events.push("render"); }, runUp: async () => ({ exitCode: 0 }) },
+      io: { log: () => {}, exec, fetch, sleep: async () => {} },
+    });
+    assert.deepEqual(events, ["render", "create", "seed", "render", "start"]);
+    assert.ok(embeddingIsLocal(result.layout.state), "the render after the copy keeps Hindsight offline");
+    assert.ok(!reached.some((url) => url.includes("huggingface")));
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test("a wrong model directory stops the install before anything is written", async () => {
+  const base = mkdtempSync(join(tmpdir(), "install-"));
+  const m = machine();
+  try {
+    await assert.rejects(
+      runInstall({ parsed: { answers: { domain: "vera.example.test" }, secrets: {}, admin: {}, embeddingModel: join(base, "nothing") }, opts: { root: join(base, "r"), env: {}, imageRepo: base }, io: { log: () => {}, exec: m.exec, fetch: m.fetch, sleep: async () => {} } }),
+      /config\.json is missing/,
+    );
+    assert.ok(!existsSync(join(base, "r")));
+    assert.deepEqual(m.calls, []);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test("images loaded on a host with no internet: the web search check is left out, and a loaded browser image is not built", async () => {
+  const base = mkdtempSync(join(tmpdir(), "install-"));
+  const imageRepo = join(base, "image");
+  fakeImageRepo(imageRepo);
+  const m = machine();
+  const exec = async (cmd, args, opts) => (cmd === "docker" && args[0] === "image" && args[1] === "inspect" ? { code: 0, stdout: "", stderr: "" } : m.exec(cmd, args, opts));
+  const fetch = async (url, init) => {
+    if (init?.method === "HEAD") throw Object.assign(new TypeError("fetch failed"), { cause: { code: "EAI_AGAIN" } });
+    return m.fetch(url, init);
+  };
+  try {
+    const result = await runInstall({
+      parsed: { answers: { domain: "vera.example.test", features: "full", ingress: { kind: "none" }, browserEgress: ["example.com"] }, secrets: { anthropicKey: "sk-test" }, admin: { email: "ada@example.test" }, headImage: "head-base:1" },
+      opts: { root: join(base, "r"), imageRepo, env: { VERA_IMAGES_PRELOADED: "1" }, skipUp: true, runRender: async () => {}, runUp: async () => ({ exitCode: 0 }) },
+      io: { log: () => {}, exec, fetch, sleep: async () => {} },
+    });
+    const tenant = readFileSync(join(result.layout.tenantDir, "tenant.yaml"), "utf8");
+    assert.ok(tenant.includes("websearch") && !tenant.includes("web_fetch"));
+    assert.ok(!m.calls.some((c) => c.startsWith("docker build") || c.startsWith("docker pull")));
   } finally {
     rmSync(base, { recursive: true, force: true });
   }

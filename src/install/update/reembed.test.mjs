@@ -66,6 +66,7 @@ test("the re-embed runs the new settings over the old volume in a container of t
   for (const want of ["HINDSIGHT_API_EMBEDDINGS_PROVIDER=onnx", "HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_ID=intfloat/multilingual-e5-small", "HINDSIGHT_API_EMBEDDINGS_ONNX_FILE=onnx/model_qint8_avx512_vnni.onnx", "HINDSIGHT_API_EMBEDDINGS_ONNX_DIMENSIONS=384", "HF_HOME=/home/hindsight/.pg0/huggingface"]) assert.ok(args.includes(want), want);
   assert.ok(!/secret/.test(line), "this container calls no model: it is given neither Hindsight's key nor the memory model's");
   assert.equal(args.filter((a) => a === "-e").length, 6);
+  assert.ok(reembedArgs({ image: "i", volume: "v", nextEnv: `${NEXT}\nHF_HUB_OFFLINE=1\n` }).includes("HF_HUB_OFFLINE=1"), "a host whose model came from files stays off the network");
   assert.ok(args.includes(`HINDSIGHT_API_EMBEDDINGS_ONNX_BATCH_SIZE=${REEMBED_ONNX_BATCH}`), "the model takes a few texts a pass: Hindsight's own 32, four calls at once, peaked at 3.3 GB and was killed in 3 GB");
   const at = args.indexOf("--memory");
   assert.deepEqual(args.slice(at, at + 4), ["--memory", REEMBED_MEMORY, "--memory-swap", REEMBED_MEMORY], "a ceiling with no swap beyond it: the container is killed rather than the box made to swap");

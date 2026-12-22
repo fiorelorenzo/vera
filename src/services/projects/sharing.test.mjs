@@ -82,6 +82,13 @@ test("a shared page is edited by a member under their own name, hidden from othe
 
   assert.equal((await rest(EVE, "eve@example.com", "GET", `/${PROJECT}/pages`)).status, 404);
 
+  // A paired machine writes in its person's own projects, not in a shared one.
+  const machine = { userId: ADA, email: "ada@example.com", machine: "desk" };
+  await assert.rejects(projects.write(machine, PROJECT, [{ path: "drafts/x.md", content: "x" }], { kind: "machine", machine: "desk" }), /this project is shared/);
+  const grants = data.aclentries.splice(0);
+  await projects.write(machine, PROJECT, [{ path: "drafts/x.md", content: "x" }], { kind: "machine", machine: "desk" });
+  data.aclentries.push(...grants);
+
   data.aclentries[0] = { ...data.aclentries[0], principalType: "role", principalId: "USER", permBits: 1 };
   const viewed = await rest(EVE, "eve@example.com", "GET", `/${PROJECT}/page?path=status.md`);
   assert.equal(viewed.status, 200, "shared with their role");

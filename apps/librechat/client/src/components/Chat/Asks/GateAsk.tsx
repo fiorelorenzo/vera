@@ -11,7 +11,7 @@
  * failed with the question still open and what went wrong), the chip says which, and the buttons are the card's.
  */
 import { useEffect, useId, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
+import type { ChangeEvent, FormEvent } from 'react';
 import { Button, disabledFillClasses } from '@librechat/client';
 import {
   CardActions,
@@ -36,6 +36,10 @@ import { cn } from '~/utils';
 /** The card is shown for this long after the answer was sent, then folds away. */
 export const ANSWERED_LINGER_MS = 4000;
 const MAX_TEXT_CHARS = 2000;
+/** A field that may take more than this is written over several lines. */
+const ONE_LINE_CHARS = 200;
+const fieldClasses =
+  'border-border-medium bg-surface-primary text-text-primary mt-1 w-full resize-y rounded-md border px-3 py-2 text-base transition-colors duration-150 motion-reduce:transition-none focus-visible:ring-ring-primary focus-visible:ring-2 focus-visible:outline-none disabled:opacity-60';
 
 type Phase = 'idle' | 'sending' | 'sent' | 'failed';
 
@@ -67,6 +71,12 @@ export default function GateAsk({ ask, onAnswer, onDone, takeFocus = false }: Ga
   const [typed, setTyped] = useState('');
   const options = ask.requestedSchema?.properties.answer?.enum ?? ask.options;
   const freeText = options.length === 0;
+  /** What may be changed before answering; sent only when it was. */
+  const editable = Object.entries(ask.requestedSchema?.properties ?? {}).filter(
+    ([name, field]) => name !== 'answer' && field?.default !== undefined,
+  );
+  const [editing, setEditing] = useState(false);
+  const [edits, setEdits] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (takeFocus && freeText && phase === 'idle') {
@@ -238,7 +248,7 @@ export default function GateAsk({ ask, onAnswer, onDone, takeFocus = false }: Ga
                 loading={pressed}
                 onClick={() =>
                   void answer(
-                    { action: 'accept', content: { answer: option } },
+                    { action: 'accept', content: { ...edits, answer: option } },
                     shown(option),
                     index,
                   )
@@ -253,6 +263,50 @@ export default function GateAsk({ ask, onAnswer, onDone, takeFocus = false }: Ga
       )}
       {view === 'form' && !freeText && lease && <LeaseNote options={options} />}
 
+      {view === 'form' && editable.length > 0 && !editing && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="mt-2"
+          disabled={busy}
+          onClick={() => setEditing(true)}
+          data-testid="ask-gate-edit"
+        >
+          {localize('com_ui_ask_gate_edit')}
+        </Button>
+      )}
+      {view === 'form' && editing && (
+        <div className="mt-3 space-y-2">
+          {editable.map(([name, field]) => {
+            const props = {
+              id: `${fieldId}-${name}`,
+              maxLength: field.maxLength,
+              value: edits[name] ?? field.default,
+              disabled: busy,
+              onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+                const { value } = event.target;
+                setEdits((current) => ({ ...current, [name]: value }));
+              },
+              className: cn(fieldClasses, disabledFillClasses),
+              'data-testid': `ask-gate-field-${name}`,
+            };
+            return (
+              <div key={name}>
+                <label htmlFor={props.id} className="text-text-primary block text-sm font-medium">
+                  {field.title ?? name}
+                </label>
+                {(field.maxLength ?? 0) > ONE_LINE_CHARS ? (
+                  <textarea rows={8} {...props} />
+                ) : (
+                  <input type="text" {...props} />
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       {view === 'form' && freeText && (
         <form onSubmit={sendText} className="mt-3">
           <label htmlFor={fieldId} className="text-text-primary block text-sm font-medium">
@@ -266,12 +320,7 @@ export default function GateAsk({ ask, onAnswer, onDone, takeFocus = false }: Ga
             value={typed}
             disabled={busy}
             onChange={(event) => setTyped(event.target.value)}
-            className={cn(
-              'border-border-medium bg-surface-primary text-text-primary mt-1 w-full resize-y rounded-md border px-3 py-2 text-base',
-              'transition-colors duration-150 motion-reduce:transition-none',
-              'focus-visible:ring-ring-primary focus-visible:ring-2 focus-visible:outline-none disabled:opacity-60',
-              disabledFillClasses,
-            )}
+            className={cn(fieldClasses, disabledFillClasses)}
             data-testid="ask-gate-input"
           />
           <CardButton

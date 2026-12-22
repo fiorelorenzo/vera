@@ -114,7 +114,8 @@ export function reembedArgs({ image, volume, nextEnv }) {
   const given = Object.fromEntries(
     nextEnv.split("\n").filter((l) => l && !l.startsWith("#") && l.includes("=")).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]),
   );
-  const env = EMBEDDING_KEYS.filter((key) => given[key] !== undefined).flatMap((key) => ["-e", `${key}=${given[key]}`]);
+  /* `HF_HUB_OFFLINE` goes with them on a host whose model came from local files (`embedding-model.mjs`). */
+  const env = [...EMBEDDING_KEYS, "HF_HUB_OFFLINE"].filter((key) => given[key] !== undefined).flatMap((key) => ["-e", `${key}=${given[key]}`]);
   env.push("-e", `HINDSIGHT_API_EMBEDDINGS_ONNX_BATCH_SIZE=${REEMBED_ONNX_BATCH}`);
   return [
     "run", "--rm", "--init", "--name", REEMBED_CONTAINER, "--user", "1000:1000", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",

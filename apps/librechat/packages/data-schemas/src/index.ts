@@ -17,6 +17,7 @@ export { ChatProjectParentError, MAX_CHAT_PROJECT_DEPTH } from './methods/chatPr
 export { projectMemoryTag, cleanMemoryTags } from './methods/chatProjectMemory';
 export {
   sharedChatProjects,
+  isSharedChatProject,
   detachUnsharedChats,
   unshareChatProjects,
 } from './methods/chatProjectSharing';

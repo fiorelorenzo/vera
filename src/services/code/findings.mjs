@@ -23,6 +23,8 @@ const KEPT_MS = 90 * 24 * 3600_000;
 const DAY_MS = 24 * 3600_000;
 const PRIORITY = { blocking: 1, high: 2, medium: 3, low: 4 };
 const ESTIMATE = { low: 1, medium: 2, high: 3, blocking: 3 };
+/** What a drafted card's words may take, as the person edits them: the head refuses an answer past 8000 characters. */
+const MAX_DRAFT = 6000;
 const DONE = new Set(["filed", "duplicate", "discarded", "noted", "failed"]);
 
 const text = (value, max = 4000) => (typeof value === "string" ? value.trim().slice(0, max) : "");
@@ -46,8 +48,9 @@ const policyOf = (project, { kind, severity }) => project.findings?.[kind] ?? (k
  * @param {(installation: string) => object} deps.tracker - `readSource`, `searchIssues`, `createIssue` and `unarchived` (`tracker.mjs`).
  * @param {Pick<ReturnType<typeof import("../escalation/gate-store.mjs").createGateBroker>, "create" | "list">} deps.questions
  * @param {ReturnType<typeof import("../../render/chat-strings.mjs").chatStrings>["code"]} deps.strings
+ * @param {(text: string) => void} [deps.notify] - tells the owner of a card filed without asking.
  */
-export function createFindings({ store, board, projects, installations, tracker, questions, strings, now = Date.now, log = () => {} }) {
+export function createFindings({ store, board, projects, installations, tracker, questions, strings, notify = () => {}, now = Date.now, log = () => {} }) {
   const all = () => store.state.findings ?? {};
   const busy = new Set();
 
@@ -79,11 +82,11 @@ export function createFindings({ store, board, projects, installations, tracker,
     return ["auto", "policy"];
   }
 
+  /** The card's words before anything about where they come from: what the person is shown, and may change. */
+  const draftOf = (finding) => `**Observed.** ${finding.observed}\n\n**Needed.** ${finding.needed}\n\n**Done when.** ${finding.doneWhen}`;
   const description = (finding, source) =>
     [
-      `**Observed.** ${finding.observed}`,
-      `**Needed.** ${finding.needed}`,
-      `**Done when.** ${finding.doneWhen}`,
+      finding.draft ?? draftOf(finding),
       finding.evidence.length ? `**Evidence.**\n${finding.evidence.map((line) => `- ${line}`).join("\n")}` : "",
       strings.findings.foundOn(source.identifier, source.url),
     ]
@@ -141,18 +144,32 @@ export function createFindings({ store, board, projects, installations, tracker,
       const { gates } = await questions.list({});
       const gate = finding.gate ? gates.find((g) => g.id === finding.gate) : gates.find((g) => g.question === question && Date.parse(g.createdAt) >= finding.at);
       if (!gate && !finding.gate) {
-        const { gateId } = await questions.create({ question, options: [strings.findings.file, strings.findings.discard] });
+        const options = [strings.findings.file, strings.findings.discard];
+        // The drafted card, which a surface that draws forms lets the person change before filing it; one that only offers the choices files it as it is.
+        const requestedSchema = {
+          type: "object",
+          properties: {
+            answer: { type: "string", enum: options },
+            title: { type: "string", title: strings.findings.titleField, maxLength: 200, default: finding.title },
+            description: { type: "string", title: strings.findings.bodyField, maxLength: MAX_DRAFT, default: draftOf(finding).slice(0, MAX_DRAFT) },
+          },
+          required: ["answer"],
+        };
+        const { gateId } = await questions.create({ question, options, form: { requestedSchema, source: "finding" } });
         record(key, { gate: gateId });
         return;
       }
       if (gate?.status === "pending") return;
-      const answer = gate && gate.resolution !== EXPIRED_RESOLUTION ? gate.resolution.trim() : "";
+      const content = gate?.answer?.content;
+      const answer = content?.answer ?? (gate && gate.resolution !== EXPIRED_RESOLUTION ? gate.resolution.trim() : "");
       // Anything but a yes leaves the tracker alone.
       if (answer !== strings.findings.file) {
         record(key, { status: "discarded" }, [comment("said", strings.findings.discarded(finding.title))]);
         return;
       }
-      record(key, { status: "filing" });
+      const title = text(content?.title, 200);
+      const draft = text(content?.description, MAX_DRAFT);
+      record(key, { status: "filing", ...(title ? { title } : {}), ...(draft ? { draft } : {}) });
       return true;
     },
 
@@ -163,6 +180,8 @@ export function createFindings({ store, board, projects, installations, tracker,
       const source = await to.readSource(finding.card);
       const { id, identifier, url } = await to.createIssue(cardOf(finding, source));
       record(key, { status: "filed", identifier, url }, [{ about: "relate", kind: "relate", other: id }, comment("said", strings.findings.filed(finding.title, identifier, url))]);
+      // A card the person was asked about needs no telling.
+      if (finding.auto) notify(strings.findings.notice(identifier, finding.title, source.identifier));
     },
   };
 

@@ -118,7 +118,9 @@ With `archiveDone`, the service counts the workspace's unarchived cards once an 
 
 ## Asking where the work stands
 
-A voice with the `code` server has one read-only tool, `code_status` (`POST /mcp` on the service's port, `src/services/code/mcp.mjs`): the delegated cards of the person asking, what waits for them first, then what runs, what is being delivered, what is queued and the last ten finished, with questions out, pull requests, the runners and their load, and a tracker that is not answering. A card with nobody's name on it is the owner's; nobody is told another person's cards. It is optional, and needs a server entry, its bearer and a voice that mounts it:
+A voice with the `code` server has two read-only tools (`POST /mcp` on the service's port, `src/services/code/mcp.mjs`). `code_status`: the delegated cards of the person asking, what waits for them first, then what runs, what is being delivered, what is queued and the last ten finished, with questions out, pull requests, the runners and their load, and a tracker that is not answering. A card with nobody's name on it is the owner's; nobody is told another person's cards. `code_run`, with a card's identifier, is one of those cards alone.
+
+Each is also drawn under its call as a card of Vera's card language (`surfaces.mjs`): the counts, the cards in a table, what a run asks, the runners; for one run, its state, runner, delivery step and pull request. These cards only show, with a button that opens the pull request; they are what was true when asked. It is optional, and needs a server entry, its bearer and a voice that mounts it:
 
 ```yaml
 servers:
@@ -152,11 +154,11 @@ A project needs `features.escalation`, which pushes the question and expires it.
 
 ## What a run finds
 
-A run reports a bug, a missing feature, an improvement or a debt it met beside its card, and never fixes it there. Each project says per kind what happens, under `code.projects[].findings`: `auto` files a card, `ask` puts the drafted card to the owner as a question, `never` only records it. Unset, a `high` or `blocking` bug is filed and everything else is asked.
+A run reports a bug, a missing feature, an improvement or a debt it met beside its card, and never fixes it there. Each project says per kind what happens, under `code.projects[].findings`: `auto` files a card, `ask` puts the drafted card to the owner as a question, whose title and description they may change before filing, `never` only records it. Unset, a `high` or `blocking` bug is filed and everything else is asked.
 
 - An open card of the team with a near title gets a comment and a relation instead of a second card.
 - A finding is asked about, whatever the policy says, when it belongs to a repository that is not the project's, when it rests only on a note or document in the repository, or past `perRun` (3) or `perDay` (10) cards filed without asking.
-- The new card takes the source card's team, project, milestone and `repo` label, a label named after its kind and one for its area when the team has them, a priority from its severity and, where the team estimates, an estimate. It is related to the source card, which is told in a comment what became of each finding. Nothing is pushed to the phone for a card filed without asking.
+- The new card takes the source card's team, project, milestone and `repo` label, a label named after its kind and one for its area when the team has them, a priority from its severity and, where the team estimates, an estimate. It is related to the source card, which is told in a comment what became of each finding. A card filed without asking is told with a push, through a notice the code service leaves beside the gates and the escalation service sends.
 - The question has two answers, file and discard. A question nobody answers discards it.
 - A run reports at most 10 findings; more are refused.
 - A tracker that does not answer is asked again after 30 seconds, then twice as long each time, up to an hour; nothing is asked while its token is refused or its budget spent.

@@ -58,6 +58,8 @@ export function createProjects({ store, records, frame = () => ({}), proposals, 
   async function openToWrite(caller, id) {
     const project = await open(caller, id);
     if (project.access === "viewer") throw new ProjectError("forbidden", "this project is shared with you to read, not to change");
+    // A voice's write here stops on a card in the chat; a machine's agent has no card to stop on.
+    if (caller.machine && project.shared) throw new ProjectError("forbidden", "this project is shared, so a paired machine does not write in it: ask for the change in a chat, where the text is shown before it is saved");
     return project;
   }
 

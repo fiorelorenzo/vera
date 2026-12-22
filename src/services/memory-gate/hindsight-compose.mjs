@@ -206,9 +206,10 @@ function envLine(key, value) {
  * The text of `hindsight.env`.
  *
  * @param {import("../../tenant/tenant.mjs").Tenant} tenant
- * @param {{ read: (ref: string) => string }} secrets - the value of a tenant credential by name (the vault is opened by the caller).
+ * @param {{ read: (ref: string) => string, offlineModel?: boolean }} options - `read`: the value of a tenant credential by name (the vault is opened by the caller);
+ *   `offlineModel`: the embedding model is in the volume from local files (`embedding-model.mjs`), and Hindsight must not ask huggingface.co for it.
  */
-export function hindsightEnv(tenant, { read }) {
+export function hindsightEnv(tenant, { read, offlineModel = false }) {
   const target = extractionTarget(tenant);
   const key = read(target.credential);
   const lines = [
@@ -218,6 +219,7 @@ export function hindsightEnv(tenant, { read }) {
     envLine("HINDSIGHT_API_TENANT_API_KEY", read("HINDSIGHT_API_KEY")),
     // Embeddings and the reranker run inside the image: no key, no per-token cost, and the model the tenant chose is the only outside call.
     ...Object.entries(embeddingSettings()).map(([key, value]) => envLine(key, value)),
+    ...(offlineModel ? [envLine("HF_HUB_OFFLINE", 1)] : []),
     envLine("HINDSIGHT_API_RERANKER_PROVIDER", RERANKER_PROVIDER),
     envLine("HINDSIGHT_API_LLM_PROVIDER", target.provider),
     envLine("HINDSIGHT_API_LLM_MODEL", target.model),
