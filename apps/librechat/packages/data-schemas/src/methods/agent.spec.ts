@@ -4614,7 +4614,7 @@ describe('Agent Methods', () => {
         }
 
         const agent = await getAgent({ id: agentId }, {});
-        expect(agent!.versions).toHaveLength(21);
+        expect(agent!.versions).toHaveLength(MAX_AGENT_VERSIONS);
         expect(agent!.description).toBe('Version 19');
       });
 
