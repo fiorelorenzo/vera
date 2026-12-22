@@ -15,8 +15,9 @@ import { hasModelBoundContentProtection } from '../../middleware/modelBoundConte
 import { getContentFilterError } from '../../middleware/contentFilter';
 import { traceIdForMessage } from '../../langfuse/trace';
 import {
-  SUBSCRIPTION_ACCOUNT_CODE,
-  isSubscriptionAccountRefusal,
+  SUBSCRIPTION_AWAY_CODE,
+  SUBSCRIPTION_AWAY_MESSAGE,
+  subscriptionRefusalCode,
 } from '../../utils/subscriptionPrefix';
 import { createModelErrorTracker } from './tracker';
 
@@ -119,9 +120,14 @@ export function createTerminalRunErrorObserver({
         return fallback();
       }
 
-      /** The head's own refusal (no account given to the person), not a provider failure: its code, so the client says why. */
-      if (isSubscriptionAccountRefusal(upstreamModelError)) {
-        return `${SUBSCRIPTION_ACCOUNT_FALLBACK}\n${JSON.stringify({ type: SUBSCRIPTION_ACCOUNT_CODE })}`;
+      /** The head's own refusal (no account given to the person, or its services away), not a provider failure: its code, so the client says why. */
+      const refused = subscriptionRefusalCode(upstreamModelError);
+      if (refused != null) {
+        const text =
+          refused === SUBSCRIPTION_AWAY_CODE
+            ? SUBSCRIPTION_AWAY_MESSAGE
+            : SUBSCRIPTION_ACCOUNT_FALLBACK;
+        return `${text}\n${JSON.stringify({ type: refused })}`;
       }
 
       const { status } = getSafeErrorMetadata(upstreamModelError);
