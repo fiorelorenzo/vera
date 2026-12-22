@@ -20,7 +20,7 @@ const note = (holders) => poolNote({ uid: "u-owner", email: "owner@example.com",
 async function rig({ writeKeys = true } = {}) {
   const proxy = await startFakeProxy({ managementKey: MANAGEMENT_KEY });
   const clients = mkdtempSync(join(tmpdir(), "service-subscription-"));
-  const tenant = serviceTenant({ providers: [CLAUDE_PLAN], model: "claude-plan/claude-sonnet-4-6", skills: "claude-plan/claude-haiku-4-5", translation: "claude-plan/claude-haiku-4-5" });
+  const tenant = serviceTenant({ providers: [CLAUDE_PLAN], model: "claude-plan/claude-sonnet-4-6", skills: "claude-plan/claude-haiku-4-5" });
   const root = join(clients, tenant.id);
   mkdirSync(root, { recursive: true });
   if (writeKeys) {
@@ -41,9 +41,10 @@ async function rig({ writeKeys = true } = {}) {
 }
 
 test("a service holder is `service:<id>`, and only the services that run with no person can hold an account", () => {
-  assert.equal(serviceHolder("translation"), "service:translation");
+  assert.equal(serviceHolder("research"), "service:research");
   assert.equal(SERVICE_HOLDER_PREFIX, "service:");
-  for (const id of ["translation", "skills", "research"]) assert.equal(serviceOfHolder(serviceHolder(id)), id);
+  for (const id of ["skills", "research", "memory"]) assert.equal(serviceOfHolder(serviceHolder(id)), id);
+  assert.equal(serviceOfHolder("service:translation"), null, "the retired translation holds nothing");
   assert.equal(serviceOfHolder("service:titles"), null, "a title is made inside a person's turn: that person's plan pays");
   assert.equal(serviceOfHolder("service:nap"), null);
   assert.equal(serviceOfHolder("ann@example.com"), null);
@@ -53,17 +54,17 @@ test("the prefixes are those of the accounts given to the service, each the acco
   const r = await rig();
   t.after(() => r.done());
   const ann = r.proxy.add({ provider: "claude", email: "ann@example.com", note: note(["ann@example.com"]) });
-  const both = r.proxy.add({ provider: "claude", email: "team@example.com", note: note(["ann@example.com", serviceHolder("translation"), serviceHolder("skills")]) });
-  const translationOnly = r.proxy.add({ provider: "claude", email: "tr@example.com", note: note([serviceHolder("translation")]) });
-  r.proxy.add({ provider: "codex", email: "gpt@example.com", note: note([serviceHolder("translation")]) });
-  r.proxy.add({ provider: "claude", email: "gone@example.com", note: note([serviceHolder("translation")]), status: "error" });
+  const both = r.proxy.add({ provider: "claude", email: "team@example.com", note: note(["ann@example.com", serviceHolder("research"), serviceHolder("skills")]) });
+  const researchOnly = r.proxy.add({ provider: "claude", email: "tr@example.com", note: note([serviceHolder("research")]) });
+  r.proxy.add({ provider: "codex", email: "gpt@example.com", note: note([serviceHolder("research")]) });
+  r.proxy.add({ provider: "claude", email: "gone@example.com", note: note([serviceHolder("research")]), status: "error" });
   r.proxy.add({ provider: "claude", email: "nobody@example.com", note: "" });
 
-  const translation = await r.subscription("translation").prefixes("claude");
-  assert.deepEqual([...translation].sort(), [accountPrefix(IDENTITY_KEY, both), accountPrefix(IDENTITY_KEY, translationOnly)].sort(), "only signed-in Claude accounts that name the translation service");
+  const research = await r.subscription("research").prefixes("claude");
+  assert.deepEqual([...research].sort(), [accountPrefix(IDENTITY_KEY, both), accountPrefix(IDENTITY_KEY, researchOnly)].sort(), "only signed-in Claude accounts that name the research service");
   assert.deepEqual(await r.subscription("skills").prefixes("claude"), [accountPrefix(IDENTITY_KEY, both)]);
-  assert.ok(!translation.includes(accountPrefix(IDENTITY_KEY, ann)), "a person's account is not the service's");
-  assert.deepEqual(await r.subscription("translation").prefixes("codex").then((list) => list.length), 1, "the ChatGPT plan has its own account");
+  assert.ok(!research.includes(accountPrefix(IDENTITY_KEY, ann)), "a person's account is not the service's");
+  assert.deepEqual(await r.subscription("research").prefixes("codex").then((list) => list.length), 1, "the ChatGPT plan has its own account");
 });
 
 test("no account given to the service fails closed with the reason, and an unset key or an unreachable proxy says so", async (t) => {
@@ -84,30 +85,24 @@ test("no account given to the service fails closed with the reason, and an unset
   await assert.rejects(down.subscription("skills").prefixes("claude"), (err) => err.code === "proxy_down");
 });
 
-test("end to end: the translation service's call carries the client key and the prefix of the account given to it, read live from the proxy", async (t) => {
+test("end to end: the learner's call carries the client key and the prefix of the account given to it, read live from the proxy", async (t) => {
   const r = await rig();
   t.after(() => r.done());
-  const given = r.proxy.add({ provider: "claude", email: "svc@example.com", note: note([serviceHolder("translation")]) });
+  const given = r.proxy.add({ provider: "claude", email: "svc@example.com", note: note([serviceHolder("skills")]) });
   const calls = [];
   const fetchImpl = async (url, init) => {
     calls.push({ url, headers: init.headers, body: JSON.parse(init.body) });
-    return { ok: true, status: 200, json: async () => ({ content: [{ type: "tool_use", id: "toolu_1", name: "deliver_translation", input: { text: "Ciao" } }], stop_reason: "tool_use" }), text: async () => "" };
+    return { ok: true, status: 200, json: async () => ({ content: [{ type: "text", text: "learned" }], stop_reason: "end_turn" }), text: async () => "" };
   };
   const gateway = createModelGateway(r.tenant, { readCredential: () => assert.fail("a plan reads no credential"), fetchImpl, subscriptionFor: (serviceId) => r.subscription(serviceId) });
-  assert.deepEqual(await gateway.translate({ text: "Hello", targetLocale: "it" }), { text: "Ciao" });
+  const learn = () => gateway.complete({ service: "skills", messages: [{ role: "user", content: "x" }] });
+  await learn();
   assert.equal(calls[0].url, `http://127.0.0.1:${r.proxy.port}/v1/messages`);
   assert.equal(calls[0].headers["x-api-key"], CLIENT_KEY);
-  assert.equal(calls[0].body.tool_choice.name, "deliver_translation");
   assert.equal(calls[0].body.model, `${accountPrefix(IDENTITY_KEY, given)}/claude-haiku-4-5`);
 
   // The account is taken away from the service: the next call is refused, nothing is sent.
-  const quiet = console.error;
-  console.error = () => {};
-  try {
-    r.proxy.credentials.get(given).note = note([]);
-    assert.deepEqual(await gateway.translate({ text: "Hello again", targetLocale: "it" }), { text: "Hello again" });
-  } finally {
-    console.error = quiet;
-  }
+  r.proxy.credentials.get(given).note = note([]);
+  await assert.rejects(learn, (err) => err.code === "no_account");
   assert.equal(calls.length, 1);
 });

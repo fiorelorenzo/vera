@@ -105,7 +105,7 @@ and taking one away stops its use on the next request. How, and why this way (`d
 
 ## A service holds an account
 
-Four services run with no person at the keyboard (`docs/tenants.md`, "`models`"). When one of `translation`, `skills` or `research` has its model on a
+Some services run with no person at the keyboard (`docs/tenants.md`, "The model of every job"). When `skills` or `research` has its model on a
 `subscription` provider, it spends the accounts **given to that service**, the way a person spends theirs: `service:<id>` sits in the account's holders (`g` in the
 note) next to the emails, set from the same Manage panel (`PUT /v1/accounts/:id/access`, `docs/servers/settings.md`; a service always takes every model, `{"w","m"}` is for people and roles). A title is made inside a person's own turn, so
 `titles` is never a holder: that person's accounts pay.
@@ -119,7 +119,7 @@ note) next to the emails, set from the same Manage panel (`PUT /v1/accounts/:id/
 - **Which files.** The service reads the proxy's credential list with the management key and presents the client key: a service whose model is on a plan is given copies of
   both key files (`SERVICE_CREDENTIALS`, `src/install/service-spec.mjs`), as the budget guard is given the management key. A service on an API key is given that provider's key
   and neither.
-- **No account given** is a refusal with the reason, never a fallback to another account or provider: translation posts the original text, the learner skips and reads the same
+- **No account given** is a refusal with the reason, never a fallback to another account or provider: the learner skips and reads the same
   conversations once an account is given, research answers a tool error, and Settings shows the service in "Una cosa richiede la tua attenzione" and on its row.
 - **Web search** by a service goes the same way as by a voice: Anthropic's `web_search_20250305` server tool to `/v1/messages` for a Claude plan, `{ "type": "web_search" }` to
   `/v1/responses` for a ChatGPT plan ("Web search through the proxy" above); that is why `research` may sit on a plan.

@@ -1,0 +1,19 @@
+{
+  "title": "Broken",
+  "fallback": "The text fallback of update-before-create.",
+  "messages": [
+    {
+      "version": "1.0",
+      "updateComponents": {
+        "surfaceId": "s1",
+        "components": [
+          {
+            "id": "root",
+            "component": "Text",
+            "text": "Hi"
+          }
+        ]
+      }
+    }
+  ]
+}

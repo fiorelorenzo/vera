@@ -1,5 +1,5 @@
 // Test helper: the homebase fixture re-pointed at the providers a test names, loaded through the real loader, so a service
-// test (translation, the websearch tool) runs against a tenant the schema accepted.
+// test (the learner, the websearch tool) runs against a tenant the schema accepted.
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
@@ -24,15 +24,14 @@ const CREDENTIALS = { ANTHROPIC_API_KEY: "anthropic.key", OPENAI_API_KEY: "opena
 /**
  * @param {object} options
  * @param {object[]} options.providers - the registry; every provider's credential is declared.
- * @param {string} options.model - the reference every voice and the chat route use, and the default of the translation and title services.
- * @param {string | false} [options.translation] - `models.services.translation.model` (default `model`; `false` sets none).
- * @param {string} [options.research] - `models.services.research.model` (default none).
+ * @param {string} options.model - the reference every voice and the chat route use, and of the title service.
+ * @param {string} [options.research] - `models.services.research.model` (unset: the loader's default).
  * @param {object} [options.researchLimits] - `models.services.research.limits` (default none).
- * @param {string} [options.skills] - `models.services.skills.model` (default none).
+ * @param {string} [options.skills] - `models.services.skills.model` (unset: the loader's default).
  * @param {string} [options.residency] - `models.residency` (default none).
  * @param {object} [options.extra] - top-level blocks of the tenant file merged as written (a test of what the schema refuses).
  */
-export function serviceTenant({ providers, model, translation, research, researchLimits, skills, residency, extra }) {
+export function serviceTenant({ providers, model, research, researchLimits, skills, residency, extra }) {
   const doc = parseYaml(readFileSync(join(HERE, "tenant.homebase.fixture.yaml"), "utf8"));
   Object.assign(doc.credentials, CREDENTIALS);
   // A `subscription` provider is served by the subscription proxy, which the tenant loader requires the flag for.
@@ -45,7 +44,6 @@ export function serviceTenant({ providers, model, translation, research, researc
     titles: { ...doc.models.titles },
     services: {
       titles: { model },
-      ...(translation === false ? {} : { translation: { model: translation ?? model } }),
       ...(research ? { research: { model: research, ...(researchLimits ? { limits: researchLimits } : {}) } } : {}),
       ...(skills ? { skills: { model: skills } } : {}),
     },

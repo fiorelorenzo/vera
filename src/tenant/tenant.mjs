@@ -29,7 +29,8 @@ import { parse as parseYaml } from "yaml";
 import { enumMessage, fieldMessage, withoutShadowedIssues } from "../shared/zod-messages.mjs";
 import { toolPatternToRegex } from "../shared/tool-pattern.mjs";
 import { RESERVED_PORTS } from "../install/lazy-services.mjs";
-import { RETIRED_FIELDS, findRetired, retiredMessage } from "./retired-fields.mjs";
+import { applyModelDefaults } from "../providers/model-jobs.mjs";
+import { RETIRED_FIELDS, dropIgnored, findRetired, retiredMessage } from "./retired-fields.mjs";
 import { CLIENT_LOCALES, normalizeClientLocale } from "../render/client-locales.mjs";
 import { checkTextMap, textsOf } from "../render/tenant-text.mjs";
 import { FACE_EXPRESSIONS } from "../render/brand/face.mjs";
@@ -256,9 +257,9 @@ export function oidcIssuer(auth) {
 const ModelRoutingSchema = z
   .object({
     // Model references (`<provider id>/<model id>`), each checked against the providers' lists. The person-driven ones only: the models of
-    // the internal services are `models.services` (translation, skills, research, titles).
-    chat: nonEmpty(),
-    memoryAgent: nonEmpty(),
+    // the other jobs are `models.services`. Both are optional: what a job runs on when the file names no model is `providers/model-jobs.mjs`'s.
+    chat: nonEmpty().optional(),
+    memoryAgent: nonEmpty().optional(),
   })
   .strict();
 
@@ -399,31 +400,29 @@ const ProviderSchema = z
     }
   });
 
-// The models of the internal services that run with no person at the keyboard (`SERVICE_IDS`): each is a model reference
-// (`<provider id>/<model id>`), checked against the providers' lists. A service with no entry has no model and is off: translation keeps
-// the original text, the skills learner does not run, no voice is offered `web_search`, and titles use the conversation's own model. The
-// accounts that pay for a service whose model is on a `subscription` provider are given to it in Settings (`service:<id>` among an
-// account's holders); a service on an API-key provider pays with that provider's key; `titles` is made inside a person's turn, so that
-// person's own plan pays for it.
-const ModelServiceSchema = z.object({ model: nonEmpty() }).strict();
+// The models of the jobs that have one of their own (`SERVICE_IDS`): each is a model reference (`<provider id>/<model id>`), checked against the
+// providers' lists. One with no model runs on Vera's default (`providers/model-jobs.mjs`), which the loader writes in. The accounts that pay for a
+// job whose model is on a `subscription` provider are given to it in Settings (`service:<id>` among an account's holders); a job on an API-key
+// provider pays with that provider's key; titles, cards, quick prompts and summaries are made for one person, whose own plan pays for them.
+const ModelServiceSchema = z.object({ model: nonEmpty().optional() }).strict();
 // The research service also bounds a `web_research` run (`src/services/websearch/research.mjs`, defaults `DEFAULT_LIMITS`): the rounds of search and reading, the pages it may open,
 // the tokens every model call of the run may use together, and the seconds it may take (the `websearch` server entry's `timeout`, in milliseconds, must stay above it).
 const ResearchServiceSchema = z
   .object({
-    model: nonEmpty(),
+    model: nonEmpty().optional(),
     limits: z.object({ rounds: z.number().int().min(1).max(8), pages: z.number().int().min(1).max(40), tokens: z.number().int().min(10_000).max(2_000_000), seconds: z.number().int().min(30).max(3_600) }).partial().strict().optional(),
   })
   .strict();
 const ModelServicesSchema = z
   .object({
-    translation: ModelServiceSchema.optional(),
     skills: ModelServiceSchema.optional(),
     research: ResearchServiceSchema.optional(),
     titles: ModelServiceSchema.optional(),
-    // The model that writes each person's quick prompts. Unset, the title model (`quickPromptsModelRef`).
+    // Unset, the title model the file chooses, else the default.
     quickPrompts: ModelServiceSchema.optional(),
-    // The model that writes the title and wording of an approval card. Unset, the title model (`cardsModelRef`).
     cards: ModelServiceSchema.optional(),
+    // Unset, a conversation is summarised by the model it runs on.
+    summaries: ModelServiceSchema.optional(),
   })
   .strict();
 
@@ -432,7 +431,7 @@ const ModelsSchema = z
     // `eu`: every provider must keep the prompts in the EU (`residency.mjs`), and the load refuses the ones that cannot, services included.
     residency: z.enum(RESIDENCY_VALUES).optional(),
     providers: z.array(ProviderSchema).min(1),
-    routing: ModelRoutingSchema,
+    routing: ModelRoutingSchema.prefault({}),
     defaults: ModelDefaultsSchema,
     titles: ModelTitlesSchema.prefault({}),
     services: ModelServicesSchema.prefault({}),
@@ -441,7 +440,7 @@ const ModelsSchema = z
   .superRefine((models, ctx) => {
     const bad = (path, message) => ctx.addIssue({ code: "custom", path, message });
     const ids = new Set();
-    // A residency tenant refuses a provider that can leave the EU. Every service model (research, memory, skills, translation, titles, ...)
+    // A residency tenant refuses a provider that can leave the EU. Every service model (research, memory, skills, titles, ...)
     // is a model of some provider, so refusing the provider refuses the service on it; web research has no EU provider, so it stays unavailable.
     if (models.residency === "eu") {
       for (const [index, provider] of models.providers.entries()) for (const issue of residencyIssues(provider)) bad(["providers", index, ...issue.path], issue.message);
@@ -1087,7 +1086,8 @@ const VoiceSchema = z
     // How the voice's avatar is drawn: a glyph the generator knows, the voice's own logo file,
     // or the bare initial. Colours come from `brand.palette` by hue name.
     avatar: VoiceAvatarSchema,
-    model: nonEmpty(),
+    // Unset, Vera's default: the strongest model for a voice talked to, a faster one for a voice another hands work to (`providers/model-jobs.mjs`).
+    model: nonEmpty().optional(),
     // The mount list: today's `VOICE_OF` inverted (server -> voices becomes voice -> servers).
     servers: z.array(nonEmpty()),
     // Per-server denylist, scoped to the servers this voice mounts. Mirrors `DENY`.
@@ -2184,9 +2184,8 @@ export const TenantSchema = z
       const elsewhere = new Set([
         ...tenant.servers.flatMap((server) => [server.auth?.ref, server.auth?.clientIdRef, server.auth?.clientSecretRef, ...Object.values(server.transport?.env ?? {})]),
         ...(tenant.inbox?.senders ?? []).map((sender) => sender.tokenRef),
-        ...Object.values(tenant.containerHarness?.workerEnv ?? {}),
       ]);
-      if (elsewhere.has(provider.credential)) ctx.addIssue({ code: "custom", path: at, message: `provider "${provider.id}" (bedrock) shares the credential "${provider.credential}" with a server, a sender or a worker; an AWS key is for Bedrock alone` });
+      if (elsewhere.has(provider.credential)) ctx.addIssue({ code: "custom", path: at, message: `provider "${provider.id}" (bedrock) shares the credential "${provider.credential}" with a server or a sender; an AWS key is for Bedrock alone` });
       if (tenant.models.providers.some((other) => other !== provider && credentialOf(other) === provider.credential)) ctx.addIssue({ code: "custom", path: at, message: `provider "${provider.id}" (bedrock) shares the credential "${provider.credential}" with another provider; an AWS key is for Bedrock alone` });
     }
     const checkModelRef = (ref, path, label) => {
@@ -2206,15 +2205,17 @@ export const TenantSchema = z
     // The internal services (`models.services.<id>.model`): each model is one a provider lists; the research model must sit on a kind whose
     // own search tool the websearch service can call (`NATIVE_SEARCH_KINDS`: an API key, or a plan through the proxy).
     for (const [id, service] of Object.entries(tenant.models.services)) {
-      checkModelRef(service.model, ["models", "services", id, "model"], `services.${id}.model`);
+      if (service.model !== undefined) checkModelRef(service.model, ["models", "services", id, "model"], `services.${id}.model`);
     }
-    if (tenant.models.services.research) {
+    if (tenant.models.services.research?.model !== undefined) {
       const researchProvider = providerOfRef(tenant, tenant.models.services.research.model);
       if (researchProvider && !NATIVE_SEARCH_KINDS.includes(researchProvider.kind)) {
         ctx.addIssue({ code: "custom", path: ["models", "services", "research", "model"], message: `services.research needs a model on a provider with a native search tool the service can call (${NATIVE_SEARCH_KINDS.join(", ")}); "${researchProvider.id}" is ${researchProvider.kind}` });
       }
     }
-    for (const [index, voice] of tenant.voices.entries()) checkModelRef(voice.model, ["voices", index, "model"], `voice "${voice.id}" model`);
+    for (const [index, voice] of tenant.voices.entries()) {
+      if (voice.model !== undefined) checkModelRef(voice.model, ["voices", index, "model"], `voice "${voice.id}" model`);
+    }
     // What a role (and the member role) may pick is a model a provider lists, like every other reference.
     for (const [index, role] of tenant.roles.entries()) for (const [at, ref] of role.models.entries()) checkModelRef(ref, ["roles", index, "models", at], `role "${role.name}" models`);
     for (const [at, ref] of tenant.access.member.models.entries()) checkModelRef(ref, ["access", "member", "models", at], "member models");
@@ -2606,6 +2607,7 @@ export function parseTenantText(raw, label = "tenant.yaml", { retired = RETIRED_
     throw new Error(`tenant.yaml: ${filePath} is not valid YAML (${err.message})`);
   }
 
+  dropIgnored(parsed);
   const gone = findRetired(parsed, retired);
   if (gone.length > 0) {
     const issues = gone.map((d) => ({ path: d.path, message: retiredMessage(d.text, d.message) }));
@@ -2620,5 +2622,5 @@ export function parseTenantText(raw, label = "tenant.yaml", { retired = RETIRED_
     throw Object.assign(new Error(messages.join("\n")), { issues: issues.map((issue) => ({ path: issue.path, message: issue.message })) });
   }
 
-  return result.data;
+  return applyModelDefaults(result.data);
 }

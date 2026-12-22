@@ -8,7 +8,7 @@ import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { loadTenant, TenantSchema } from "./tenant.mjs";
 import { mergeValues } from "./service-values.mjs";
 import { enabledServices } from "../install/service-spec.mjs";
-import { quickPromptsModelRef, cardsModelRef, serviceModelRef } from "../providers/model-providers.mjs";
+import { serviceModelRef } from "../providers/model-providers.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -432,7 +432,7 @@ const BEDROCK_PROVIDER = { id: "bedrock", kind: "bedrock", label: "Bedrock", reg
 /** Points every model reference of the example at `ref`. */
 const pointAt = (tenant, ref) => {
   tenant.models.routing = { chat: ref, memoryAgent: ref };
-  tenant.models.services = { translation: { model: ref }, titles: { model: ref } };
+  tenant.models.services = { titles: { model: ref } };
   for (const voice of tenant.voices) voice.model = ref;
 };
 const asBedrock = (tenant, provider = BEDROCK_PROVIDER) => {
@@ -489,8 +489,8 @@ test("a bedrock credential needs the Settings service (the broker), a name the h
     assert.throws(() => loadExample((t) => withBedrockCredential(t, name)), /a bedrock credential is the long AWS key, so it is named BEDROCK_ or CONN_/, name);
   }
   assert.equal(loadExample((t) => withBedrockCredential(t, "CONN_AWS_PROD")).models.providers[0].credential, "CONN_AWS_PROD");
-  // Nor one a server, a sender or a worker already uses.
-  assert.throws(() => loadExample((t) => { withBedrockCredential(t, "BEDROCK_AWS"); t.servers[0].auth = { kind: "header", header: "Authorization", scheme: "Bearer", ref: "BEDROCK_AWS" }; }), /shares the credential "BEDROCK_AWS" with a server, a sender or a worker/);
+  // Nor one a server or a sender already uses.
+  assert.throws(() => loadExample((t) => { withBedrockCredential(t, "BEDROCK_AWS"); t.servers[0].auth = { kind: "header", header: "Authorization", scheme: "Bearer", ref: "BEDROCK_AWS" }; }), /shares the credential "BEDROCK_AWS" with a server or a sender/);
   assert.throws(
     () => loadExample((t) => { const claude = t.models.providers[0]; withBedrockCredential(t, "ANTHROPIC_API_KEY"); t.models.providers.push(claude); }),
     /shares the credential "ANTHROPIC_API_KEY" with another provider/,
@@ -539,7 +539,7 @@ test("a model reference must name a declared provider and a model it lists", () 
   assert.throws(() => loadExample((t) => { t.voices[0].model = "nobody/claude-opus-5"; }), /names provider "nobody", which models.providers does not declare/);
   assert.throws(() => loadExample((t) => { t.models.routing.chat = "claude/claude-does-not-exist"; }), /routing\.chat "claude\/claude-does-not-exist" names model "claude-does-not-exist", which provider "claude" does not list/);
   assert.throws(() => loadExample((t) => { t.models.services.titles.model = "claude-opus-5"; }), /services\.titles\.model "claude-opus-5" is not a model reference/);
-  assert.throws(() => loadExample((t) => { t.models.services.translation = { model: "claude/claude-nope" }; }), /services\.translation\.model "claude\/claude-nope" names model "claude-nope"/);
+  assert.throws(() => loadExample((t) => { t.models.services.skills = { model: "claude/claude-nope" }; }), /services\.skills\.model "claude\/claude-nope" names model "claude-nope"/);
 });
 
 test("the fields the internal services replaced are refused, not ignored (models.services.<id>.model is the one home)", () => {
@@ -550,10 +550,16 @@ test("the fields the internal services replaced are refused, not ignored (models
   assert.throws(() => loadExample((t) => { t.models.services.nap = { model: "claude/claude-opus-5" }; }), /models\.services: Unrecognized key\(s\) in object: 'nap'/);
 });
 
-test("models.services is optional, and each service may be left out (that service is off)", () => {
+test("models.services is optional: a job left out runs on a default, and summaries stay the conversation's own", () => {
   const loaded = loadExample((t) => { delete t.models.services; delete t.models.titles; });
-  assert.deepEqual(loaded.models.services, {});
+  for (const job of ["titles", "cards", "quickPrompts"]) assert.equal(loaded.models.services[job].model, "claude/claude-sonnet-5", job);
+  assert.equal(loaded.models.services.summaries, undefined);
   assert.equal(loaded.models.titles.language, "conversation");
+});
+
+test("a file that still names the retired translation service loads, and the service is gone", () => {
+  const loaded = loadExample((t) => { t.models.services.translation = { model: "claude/claude-sonnet-5" }; });
+  assert.equal(loaded.models.services.translation, undefined);
 });
 
 test("a research service must sit on a kind with a native search tool; a plan is one", () => {
@@ -568,7 +574,7 @@ test("a research service must sit on a kind with a native search tool; a plan is
     t.credentials.SETTINGS_API_KEY = "settings.key";
     t.models.providers = [{ id: "claude-plan", kind: "subscription", service: "claude", label: "Claude plan", models: [{ id: "claude-sonnet-5", label: "Sonnet" }] }];
     pointAt(t, "claude-plan/claude-sonnet-5");
-    t.models.services = { research: { model: "claude-plan/claude-sonnet-5" }, translation: { model: "claude-plan/claude-sonnet-5" } };
+    t.models.services = { research: { model: "claude-plan/claude-sonnet-5" } };
   });
   assert.equal(planned.models.services.research.model, "claude-plan/claude-sonnet-5");
 });
@@ -1543,18 +1549,14 @@ test("the artifacts block defaults to 14 days kept and a notice from day 10, tak
   }
 });
 
-test("the card composer's model: its own entry, else the title model, else none", () => {
+test("the card composer's model: its own entry, else the title model the file names, else a default", () => {
   const own = exampleWith((t) => { t.models.services = { titles: { model: "claude/claude-sonnet-5" }, cards: { model: "claude/claude-opus-5" } }; });
-  const inherited = exampleWith((t) => { t.models.services = { titles: { model: "claude/claude-sonnet-5" } }; });
+  const inherited = exampleWith((t) => { t.models.services = { titles: { model: "claude/claude-opus-5" } }; });
   const none = exampleWith((t) => { t.models.services = {}; });
   try {
-    const withOwn = loadTenant(own);
-    assert.equal(serviceModelRef(withOwn, "cards"), "claude/claude-opus-5");
-    assert.equal(cardsModelRef(withOwn), "claude/claude-opus-5");
-    const withTitles = loadTenant(inherited);
-    assert.equal(serviceModelRef(withTitles, "cards"), undefined);
-    assert.equal(cardsModelRef(withTitles), "claude/claude-sonnet-5");
-    assert.equal(cardsModelRef(loadTenant(none)), undefined);
+    assert.equal(serviceModelRef(loadTenant(own), "cards"), "claude/claude-opus-5");
+    assert.equal(serviceModelRef(loadTenant(inherited), "cards"), "claude/claude-opus-5");
+    assert.equal(serviceModelRef(loadTenant(none), "cards"), "claude/claude-sonnet-5");
   } finally {
     for (const dir of [own, inherited, none]) rmSync(dir, { recursive: true, force: true });
   }
@@ -1573,13 +1575,13 @@ test("quick prompts: off by default, a maximum of 4 and no fixed prompts, bounde
     assert.equal(loaded.features.quickPrompts, false);
     assert.equal(loaded.quickPrompts.max, 4);
     assert.deepEqual(loaded.quickPrompts.fallback, []);
-    assert.equal(quickPromptsModelRef(loaded), loaded.models.services.titles?.model);
+    assert.equal(serviceModelRef(loaded, "quickPrompts"), loaded.models.services.titles.model);
   } finally {
     rmSync(plain, { recursive: true, force: true });
   }
   const own = exampleWith((t) => { t.models.services = { titles: { model: "claude/claude-sonnet-5" }, quickPrompts: { model: "claude/claude-opus-5" } }; });
   try {
-    assert.equal(quickPromptsModelRef(loadTenant(own)), "claude/claude-opus-5");
+    assert.equal(serviceModelRef(loadTenant(own), "quickPrompts"), "claude/claude-opus-5");
   } finally {
     rmSync(own, { recursive: true, force: true });
   }
@@ -1607,8 +1609,8 @@ test("quick prompts may sit on a plan: the title model is the default writer and
   const explicit = exampleWith((t) => { onPlan(t); t.models.services = { quickPrompts: { model: "plan/gpt-mini" } }; });
   const inherited = exampleWith((t) => { onPlan(t); t.models.services = { titles: { model: "plan/gpt-mini" } }; t.features.quickPrompts = true; });
   try {
-    assert.equal(quickPromptsModelRef(loadTenant(explicit)), "plan/gpt-mini");
-    assert.equal(quickPromptsModelRef(loadTenant(inherited)), "plan/gpt-mini");
+    assert.equal(serviceModelRef(loadTenant(explicit), "quickPrompts"), "plan/gpt-mini");
+    assert.equal(serviceModelRef(loadTenant(inherited), "quickPrompts"), "plan/gpt-mini");
   } finally {
     rmSync(explicit, { recursive: true, force: true });
     rmSync(inherited, { recursive: true, force: true });

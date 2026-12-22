@@ -5,10 +5,10 @@ import { formatNumber } from '~/utils';
 import { Segmented } from '../Choices';
 import { currentValue } from '../ops';
 import type { Staged } from '../ops';
-import type { Path } from '../types';
+import type { ModelJob, Path } from '../types';
 import { CONTROL, card } from '../ui';
 import { ModelPicker } from './ModelPicker';
-import { parseLimit } from './ops';
+import { parseLimit, providersOf, refLabel, splitRef } from './ops';
 
 type Config = Record<string, any>;
 
@@ -21,27 +21,70 @@ type Common = {
   onChange: (path: Path, value: unknown) => void;
 };
 
+/** What the "no model chosen" chip reads: the model Vera picks, by its name. */
+export function useDefaultLabel(config: Config): (ref: string | null | undefined) => string {
+  const t = useLocalize();
+  return (ref) => {
+    if (ref === null) return t('com_tenant_settings_models_default_none');
+    if (ref === undefined) return t('com_tenant_settings_models_default');
+    const providers = providersOf(config);
+    const name = refLabel(config, ref, false);
+    /** With more than one provider the same model can come from two, so the provider is said too. */
+    const provider =
+      providers.length > 1
+        ? providers.find((entry) => entry.id === splitRef(ref)?.providerId)
+        : undefined;
+    return t('com_tenant_settings_models_default_model', {
+      model: provider ? `${name} (${provider.label})` : name,
+    });
+  };
+}
+
 /**
- * The model one voice answers with, picked from every model the providers serve: the voice's own editor shows it. The edit is staged at
- * the voice's `model` and reviewed in the foot bar.
+ * The model one voice answers with, picked from every model the providers serve, or left to Vera: the voice's own editor shows it. The edit
+ * is staged at the voice's `model` and reviewed in the foot bar.
  */
 export function VoiceModelControl({
   index,
+  voiceId,
+  jobs,
   label,
   labelledBy,
   ...p
-}: Common & { index: number; label: string; labelledBy?: string }) {
+}: Common & {
+  index: number;
+  voiceId: string;
+  jobs?: readonly ModelJob[];
+  label: string;
+  labelledBy?: string;
+}) {
+  const t = useLocalize();
+  const defaultLabel = useDefaultLabel(p.config);
   const path: Path = ['voices', index, 'model'];
   const value = currentValue(p.config, p.staged, path);
+  const chosen = typeof value === 'string' && value !== '' ? value : undefined;
+  const job = jobs?.find((entry) => entry.id === `voice:${voiceId}`);
+  const delegated = job?.kind === 'delegated' ? job.fallback : null;
   return (
-    <ModelPicker
-      config={p.config}
-      label={label}
-      labelledBy={labelledBy}
-      value={typeof value === 'string' ? value : undefined}
-      disabled={!p.canWrite}
-      onChange={(next) => p.onChange(path, next)}
-    />
+    <>
+      <ModelPicker
+        config={p.config}
+        label={label}
+        labelledBy={labelledBy}
+        value={chosen}
+        disabled={!p.canWrite}
+        clearLabel={defaultLabel(job?.kind === 'delegated' ? job.direct : job?.fallback)}
+        onClear={() => p.onChange(path, undefined)}
+        onChange={(next) => p.onChange(path, next)}
+      />
+      {delegated != null && chosen === undefined ? (
+        <p className="text-text-secondary mt-1.5 text-xs">
+          {t('com_tenant_settings_models_default_delegated', {
+            model: refLabel(p.config, delegated, false),
+          })}
+        </p>
+      ) : null}
+    </>
   );
 }
 

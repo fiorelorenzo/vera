@@ -106,7 +106,7 @@ const answer = (over: Partial<AccountsAnswer> = {}): AccountsAnswer => ({
   accounts: [account()],
   people: ['ann@example.com', 'bo@example.com', 'cy@example.com'],
   roles: ['Sales', 'Staff', 'member'],
-  serviceHolders: ['service:translation'],
+  serviceHolders: ['service:research'],
   ...over,
 });
 
@@ -260,11 +260,11 @@ describe("a plan account's access grid", () => {
 
   it('gives a service every model only, and cannot be changed without users.manage', () => {
     setup(
-      answer({ accounts: [account({ grants: [{ who: 'service:translation', models: ['*'] }] })] }),
+      answer({ accounts: [account({ grants: [{ who: 'service:research', models: ['*'] }] })] }),
     );
     open();
-    expect(box('Translation: all models')).toBeDisabled();
-    expect(box('Translation: Plan Opus')).toBeDisabled();
+    expect(box('Web research: all models')).toBeDisabled();
+    expect(box('Web research: Plan Opus')).toBeDisabled();
   });
 
   it('is read only without users.manage, with the reason in words', () => {

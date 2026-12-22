@@ -146,7 +146,6 @@ const googleClientFiles = (t) => hostedOf(t, "google-workspace").map((server) =>
 // (the file it resolves to is the tenant's), or by file name for the two that are not `credentials:` entries.
 const MODEL_REFS = ["ANTHROPIC_API_KEY", "ANTHROPIC_ENDPOINT_URL"];
 const inboxRefs = (t) => (t.inbox?.senders ?? []).map((s) => s.tokenRef);
-const agentRefs = (t) => Object.values(t.containerHarness?.workerEnv ?? {});
 const modelRefs = (t) => MODEL_REFS.filter((ref) => ref in t.credentials);
 /** The credential of the model provider service `id` calls with a key (an API-key provider; a plan has none, `planFiles`; a bedrock provider's is an AWS key only the secrets broker reads, never a service's copy). */
 const providerRefs = (t, id) => {
@@ -190,7 +189,7 @@ export const SERVICE_CREDENTIALS = {
   // copy when the credential root has one (a devbox's, carried by a move; the owner's own tools hold the same value) and starts with the operator key off, logged, when it has none.
   artifacts: () => ["ARTIFACTS_API_KEY", { file: "artifacts-operator.token" }],
   // The guard reads each plan account's windows through the subscription proxy: its management key, a file the render makes under the credential root.
-  "budget-guard": (t) => [...modelRefs(t), ...agentRefs(t), ...(t.features.subscriptionProxy ? [{ file: MANAGEMENT_KEY_FILE }] : [])],
+  "budget-guard": (t) => [...modelRefs(t), ...(t.features.subscriptionProxy ? [{ file: MANAGEMENT_KEY_FILE }] : [])],
   settings: () => [],
   // Not a credential of the tenant: the broker's service key is a file of the state directory (`broker.key`, made by `render`) and the keys' values are read from the whole credentials folder (compose.yml mounts it read-only).
   "secrets-broker": () => [],

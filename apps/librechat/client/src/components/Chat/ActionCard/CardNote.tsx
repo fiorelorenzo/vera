@@ -6,6 +6,7 @@
 import { memo } from 'react';
 import ReactMarkdown from 'react-markdown';
 import type { Components } from 'react-markdown';
+import { cn } from '~/utils';
 
 const ALLOWED = ['p', 'strong', 'em', 'ul', 'ol', 'li', 'code', 'a', 'br'];
 
@@ -54,9 +55,15 @@ const components: Components = {
 /** Links that are not `https` are turned into plain text by the `a` component; this keeps the library from rewriting the rest. */
 const keepUrl = (url: string): string => url;
 
-export default memo(function CardNote({ text }: { text: string }) {
+export default memo(function CardNote({
+  text,
+  className = 'text-text-primary text-sm',
+}: {
+  text: string;
+  className?: string;
+}) {
   return (
-    <div className="text-text-primary space-y-2 text-sm" data-testid="action-card-note">
+    <div className={cn('space-y-2', className)} data-testid="action-card-note">
       <ReactMarkdown
         allowedElements={ALLOWED}
         unwrapDisallowed

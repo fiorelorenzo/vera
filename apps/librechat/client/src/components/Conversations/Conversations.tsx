@@ -325,6 +325,7 @@ const Conversations: FC<ConversationsProps> = ({
     activeJobIdsRef.current = next;
     return next;
   }, [activeJobsData?.activeJobIds]);
+  const waitingJobIds = activeJobsData?.waitingJobIds;
 
   const filteredConversations = useMemo(
     () => rawConversations.filter(Boolean) as TConversation[],
@@ -545,6 +546,7 @@ const Conversations: FC<ConversationsProps> = ({
               retainView={moveToTop}
               toggleNav={toggleNav}
               isGenerating={isGenerating}
+              isWaiting={waitingJobIds?.includes(item.convo.conversationId ?? '')}
               showProjectBadge
               draggable
             />
@@ -554,7 +556,7 @@ const Conversations: FC<ConversationsProps> = ({
 
       return null;
     },
-    [cache, flattenedItems, moveToTop, toggleNav, activeJobIds, sort.field],
+    [cache, flattenedItems, moveToTop, toggleNav, activeJobIds, waitingJobIds, sort.field],
   );
 
   const getRowHeight = useCallback(

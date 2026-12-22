@@ -5,10 +5,10 @@
 
 export const BEDROCK_MODEL_IDS = ["eu.anthropic.claude-sonnet-5", "eu.anthropic.claude-haiku-4-5", "eu.anthropic.claude-opus-5"];
 
-/** Points every model reference of `tenant` (routing, services, every voice) at `ref`; the cheaper services (translation, titles) at `titlesRef` when given. */
+/** Points every model reference of `tenant` (routing, services, every voice) at `ref`; the title service at `titlesRef` when given. */
 export function pointModelsAt(tenant, ref, titlesRef = ref) {
   tenant.models.routing = { chat: ref, memoryAgent: titlesRef };
-  tenant.models.services = { translation: { model: titlesRef }, titles: { model: titlesRef } };
+  tenant.models.services = { titles: { model: titlesRef } };
   for (const voice of tenant.voices) voice.model = ref;
 }
 

@@ -1,5 +1,5 @@
 // A small client for the providers of the registry (`models.providers[]`) that a SERVICE can call with a fetch and a
-// key: the head reaches every provider through LibreChat, but dispatch's narration translation, the skills learner and the
+// key: the head reaches every provider through LibreChat, but the skills learner and the
 // websearch service run on the host with no LibreChat in between, and an installation with no omp has no gateway for them.
 //
 //   kind               request                                                     credential sent as

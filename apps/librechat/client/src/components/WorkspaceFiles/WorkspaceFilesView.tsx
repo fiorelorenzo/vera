@@ -278,7 +278,14 @@ export default function WorkspaceFilesView() {
     />
   ) : (
     <div className="flex items-start gap-4">
-      <FolderTree current={folder} expanded={expanded} onToggle={toggle} onOpen={openFolder} />
+      <FolderTree
+        current={folder}
+        openName={openName}
+        expanded={expanded}
+        onToggle={toggle}
+        onOpen={openFolder}
+        onOpenFile={(path, name) => navigate(`${folderUrl(path)}?open=${encodeURIComponent(name)}`)}
+      />
       <div className="flex min-w-0 flex-1 flex-col gap-3">
         <Crumbs path={folder} onOpen={openFolder} />
         {top ? null : (
@@ -361,15 +368,7 @@ export default function WorkspaceFilesView() {
             handlers.onDelete(selected);
           }}
         />
-      ) : (
-        <aside
-          aria-label={localize('com_workspace_preview')}
-          data-testid="files-preview-placeholder"
-          className="border-border-medium text-text-secondary sticky top-24 hidden w-[26rem] shrink-0 self-start rounded-xl border px-6 py-16 text-center text-sm lg:block"
-        >
-          {localize('com_workspace_preview_none')}
-        </aside>
-      )}
+      ) : null}
     </div>
   );
 

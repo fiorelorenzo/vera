@@ -49,10 +49,10 @@ test("a field omp adds is reported and fails nothing", { timeout: 60_000 }, asyn
 });
 
 /** An omp that is a few lines of JavaScript. */
-function scripted(source) {
+function scripted(source, timeouts) {
   const file = join(dir, `${Math.random().toString(36).slice(2)}.mjs`);
   writeFileSync(file, `const send = (frame) => process.stdout.write(JSON.stringify(frame) + "\\n");\n${source}`);
-  return new OmpRpcClient({ command: process.execPath, args: [file], env: {} });
+  return new OmpRpcClient({ command: process.execPath, args: [file], env: { PATH: process.env.PATH }, timeouts });
 }
 
 test("an omp that dies before ready is an error that says why, and no account reads as such", { timeout: 30_000 }, async () => {
@@ -78,6 +78,22 @@ test("a dialog is refused, an unknown frame is passed on, and a turn ends when o
   const result = await client.prompt("work");
   assert.equal(result.status, "error");
   assert.equal(result.exited, true);
+});
+
+test("what omp said last is read before it counts as gone, even when a process it left holds its output open", { timeout: 30_000 }, async () => {
+  const client = scripted(`
+    import { spawn } from "node:child_process";
+    spawn("sleep", ["30"], { stdio: ["ignore", "inherit", "ignore"] }).unref();
+    send({ type: "ready", supportedProtocolVersions: [1] });
+    for (let n = 0; n < 3000; n++) send({ type: "notice", n });
+    send({ type: "the_last_word" });
+    process.exitCode = 0;
+  `, { drain: 500 });
+  const frames = [];
+  client.on("frame", (frame) => frames.push(frame.type));
+  await new Promise((resolve) => client.on("exit", resolve));
+  assert.equal(frames.at(-1), "the_last_word");
+  await client.close();
 });
 
 test("a frame sent in chunks is put together, and a broken sequence is refused", () => {

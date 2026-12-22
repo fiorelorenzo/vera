@@ -4,7 +4,7 @@ import { roleNameOf, whoKind } from './grants';
 import type { Use } from './ops';
 import { HOLDER_NAME, SERVICE_USE, holderName } from './services';
 
-/** What a list of uses reads as ("Vera, the translation"): the voices by name, the rest by what they are for. */
+/** What a list of uses reads as ("Vera, the titles"): the voices by name, the rest by what they are for. */
 export function useWords(config: Record<string, any>, lang: string): (uses: Use[]) => string {
   const t = useLocalize();
   return (uses) =>
@@ -24,7 +24,7 @@ export function useWords(config: Record<string, any>, lang: string): (uses: Use[
 }
 
 /**
- * Who an account or a key is given to, as a person reads it (a grant's `who`): an internal service by its name (never `service:translation`),
+ * Who an account or a key is given to, as a person reads it (a grant's `who`): an internal service by its name (never `service:research`),
  * a role by its name with a "role" hint, the built-in member role as "Everyone else", anyone else as their email.
  */
 export function useHolderName(): (holder: string) => string {

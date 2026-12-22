@@ -63,8 +63,27 @@ export type ModelCatalogUse =
   | { kind: 'routing'; name: 'chat' | 'memoryAgent' }
   | {
       kind: 'service';
-      id: 'translation' | 'skills' | 'research' | 'titles' | 'quickPrompts' | 'cards';
+      id: 'skills' | 'research' | 'titles' | 'quickPrompts' | 'cards' | 'summaries';
     };
+
+/**
+ * One job that calls a model, as the Settings service lists it (`modelJobs` of the state, `src/providers/model-jobs.mjs`). `path` is where the
+ * file names its model; `fallback` is what runs while it names none, null when no listed model can do the job.
+ */
+export type ModelJob = {
+  /** `voice:<voice id>`, a service id (`titles`, `research`, ...), or `memory`. */
+  id: string;
+  kind: string;
+  path: Path;
+  voice?: string;
+  chosen?: string;
+  fallback: string | null;
+  /** A delegated voice's model when a person talks to it and the file names none; `fallback` is what delegated work runs on. */
+  direct?: string | null;
+  follows?: 'titles' | 'conversation';
+  /** The feature that is off and leaves the job with nothing to do. */
+  inactive?: 'skills' | 'research';
+};
 
 /** Who holds a model in their list under "Who may pick what": a role by name, or everyone else. */
 export type ModelCatalogGiven = { kind: 'role'; name: string } | { kind: 'member' };
@@ -147,6 +166,8 @@ export type SettingsState = {
   credentials: CredentialRow[];
   /** Every model each provider lists and what was done with it; absent from a service that predates the catalog. */
   modelCatalog?: ModelCatalog;
+  /** Every job that calls a model and what Vera picks when the file names none; absent from a service that predates it. */
+  modelJobs?: ModelJob[];
   /** The last test of each provider that still exists; a provider never tested has no entry. */
   modelTests?: Record<string, ModelTestRecord>;
   /** The last check of each connector that still exists; absent from a service that predates it. */

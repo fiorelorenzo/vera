@@ -3,7 +3,8 @@
 //
 //   reply(request) -> { text?, toolCalls?: [{ name, arguments }], hang?: boolean, chunkDelayMs?: number, usage?: { prompt_tokens, completion_tokens } }
 //
-// `request` is the parsed body omp sent (`messages`, `tools`, `model`, ...). Every request is also kept in `requests`, which is how a test reads what reached the model.
+// `request` is the parsed body omp sent (`messages`, `tools`, `model`, ...). Every request is also kept in `requests`, with the `authorization` header it came with, which is
+// how a test reads what reached the model and under whose key.
 // `hang` streams one piece of the text and then nothing until the client goes away (what an abort needs); `chunkDelayMs` streams `text` in pieces with that pause between them.
 import { createServer } from "node:http";
 
@@ -84,7 +85,7 @@ export async function startModelStub(reply, { host = "127.0.0.1", port = 0 } = {
         return res.end();
       }
       const request = await readBody(req);
-      requests.push(request);
+      requests.push(Object.assign(request, { authorization: req.headers.authorization }));
       await stream(res, await reply(request), `stub-${++count}`, request.model);
     } catch (error) {
       if (!res.headersSent) res.writeHead(500, { "content-type": "application/json" });

@@ -257,7 +257,8 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
     /** Waits for a run `{ ended, endsBy }` to end within the same bound as a voice's own write: null when it did, else the seconds waited. */
     waitForEnd,
 
-    async list(caller, { path } = {}) {
+    /** `markEmpty` adds `empty` to each folder entry (the Files page's tree); it is the caller's in code, never a tool argument. */
+    async list(caller, { path } = {}, { markEmpty = false } = {}) {
       const r = await resolve(caller, path);
       if (!r.ok) return r;
       if (!r.st) return r.segs.length === 0 ? { ok: true, path: shownPath(caller, r.voice, r.segs), entries: [], truncated: false } : fail("not found");
@@ -268,6 +269,7 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
         const st = await lstat(join(r.abs, name)).catch(() => null);
         if (!st || st.isSymbolicLink() || hasTwoNames(st)) continue;
         const { path: _p, ...rest } = describe(name, st);
+        if (markEmpty && st.isDirectory()) rest.empty = !(await readdir(join(r.abs, name)).catch(() => [])).some((n) => !n.startsWith(".ws-"));
         entries.push({ name, ...rest });
       }
       return { ok: true, path: shownPath(caller, r.voice, r.segs), entries, truncated: names.length > DEFAULTS.listLimit };

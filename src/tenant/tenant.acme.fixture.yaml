@@ -90,7 +90,6 @@ models:
   titles:
     language: locale
   services:
-    translation: { model: bedrock/eu.anthropic.claude-haiku-4-5 }
     titles: { model: bedrock/eu.anthropic.claude-haiku-4-5 }
   defaults:
     maxContextTokens: 200000

@@ -77,7 +77,9 @@ const conversation = {
   title: 'Tool Approval UI',
 } as TConversation;
 
-const renderRow = (props: { isGenerating?: boolean; convo?: TConversation } = {}) =>
+const renderRow = (
+  props: { isGenerating?: boolean; isWaiting?: boolean; convo?: TConversation } = {},
+) =>
   render(
     <QueryClientProvider client={new QueryClient()}>
       <DndProvider backend={HTML5Backend}>
@@ -86,6 +88,7 @@ const renderRow = (props: { isGenerating?: boolean; convo?: TConversation } = {}
           retainView={jest.fn()}
           toggleNav={jest.fn()}
           isGenerating={props.isGenerating}
+          isWaiting={props.isWaiting}
           showProjectBadge
         />
       </DndProvider>
@@ -93,8 +96,7 @@ const renderRow = (props: { isGenerating?: boolean; convo?: TConversation } = {}
   );
 
 const rowButton = () => screen.getByRole('button', { name: /^com_ui_conversation_label/ });
-const unreadDot = (container: HTMLElement) =>
-  container.querySelector('span[aria-hidden="true"].bg-status-info');
+const unreadDot = () => screen.queryByTestId('convo-unread-dot');
 
 describe('Conversation row status', () => {
   beforeEach(() => {
@@ -115,45 +117,48 @@ describe('Conversation row status', () => {
     expect(screen.getByTestId('convo-options')).toBeInTheDocument();
   });
 
-  it('keeps a running row the idle row: same icon box, same row classes', () => {
+  it('names a running chat that is paused for the person as waiting', () => {
+    renderRow({ isGenerating: true, isWaiting: true });
+    expect(rowButton()).toHaveAccessibleName('com_ui_conversation_label, com_face_line_waiting');
+  });
+
+  it('draws no icon and no empty slot on an idle row, at the running row height', () => {
     const idle = renderRow();
     const idleItem = screen.getByTestId('convo-item').className;
-    const idleBox = screen.getByTestId('convo-icon').parentElement?.className;
-    expect(screen.getByTestId('convo-icon')).toHaveAttribute('data-working', 'false');
+    expect(screen.queryByTestId('convo-icon')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('convo-icon-slot')).not.toBeInTheDocument();
     idle.unmount();
 
     renderRow({ isGenerating: true });
     expect(screen.getByTestId('convo-item').className).toBe(idleItem);
-    expect(screen.getByTestId('convo-icon').parentElement?.className).toBe(idleBox);
-    expect(idleBox).toContain('size-5');
+    expect(screen.getByTestId('convo-icon-slot')).toHaveClass('size-5');
   });
 
-  it('marks an unseen reply on the avatar and in the title weight', () => {
+  it('marks an unseen reply at the end of the row and in the title weight', () => {
     mockIsUnseen = true;
-    const { container } = renderRow();
+    renderRow();
 
-    const dot = unreadDot(container);
-    expect(dot).not.toBeNull();
-    expect(rowButton()).toContainElement(dot as HTMLElement);
+    const title = screen.getByText('Tool Approval UI').parentElement;
+    expect(rowButton().lastElementChild).toBe(unreadDot());
     expect(rowButton()).toHaveAccessibleName('com_ui_conversation_label, com_ui_unread');
-    expect(screen.getByText('Tool Approval UI').parentElement).toHaveClass('font-semibold');
+    expect(title).toHaveClass('font-semibold');
   });
 
   it('shows only the working face when a chat with an unseen reply runs again', () => {
     mockIsUnseen = true;
-    const { container } = renderRow({ isGenerating: true });
+    renderRow({ isGenerating: true });
 
     expect(screen.getByTestId('convo-icon')).toHaveAttribute('data-working', 'true');
-    expect(unreadDot(container)).toBeNull();
+    expect(unreadDot()).toBeNull();
     expect(rowButton()).toHaveAccessibleName('com_ui_conversation_label, com_ui_generating');
     expect(screen.getByText('Tool Approval UI').parentElement).not.toHaveClass('font-semibold');
   });
 
   it('draws no status on an idle, read chat', () => {
-    const { container } = renderRow();
+    renderRow();
 
     expect(screen.queryByTestId('status-ring')).not.toBeInTheDocument();
-    expect(unreadDot(container)).toBeNull();
+    expect(unreadDot()).toBeNull();
     expect(rowButton()).toHaveAccessibleName('com_ui_conversation_label');
   });
 

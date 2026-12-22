@@ -1,0 +1,26 @@
+{
+  "title": "Broken",
+  "fallback": "The text fallback of missing-root.",
+  "messages": [
+    {
+      "version": "1.0",
+      "createSurface": {
+        "surfaceId": "s1",
+        "catalogId": "vera:catalog/v1"
+      }
+    },
+    {
+      "version": "1.0",
+      "updateComponents": {
+        "surfaceId": "s1",
+        "components": [
+          {
+            "id": "main",
+            "component": "Text",
+            "text": "Hi"
+          }
+        ]
+      }
+    }
+  ]
+}

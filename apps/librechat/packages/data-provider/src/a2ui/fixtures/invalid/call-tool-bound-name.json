@@ -1,0 +1,41 @@
+{
+  "title": "Broken",
+  "fallback": "The text fallback of call-tool-bound-name.",
+  "messages": [
+    {
+      "version": "1.0",
+      "createSurface": {
+        "surfaceId": "s1",
+        "catalogId": "vera:catalog/v1"
+      }
+    },
+    {
+      "version": "1.0",
+      "updateComponents": {
+        "surfaceId": "s1",
+        "components": [
+          {
+            "id": "root",
+            "component": "Button",
+            "child": "t",
+            "action": {
+              "event": {
+                "name": "call_tool",
+                "context": {
+                  "tool": {
+                    "@path": "/t"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "t",
+            "component": "Text",
+            "text": "Go"
+          }
+        ]
+      }
+    }
+  ]
+}

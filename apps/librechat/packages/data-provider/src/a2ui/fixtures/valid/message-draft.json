@@ -1,0 +1,79 @@
+{
+  "fallback": "A message to the office: the post goes out at 19:30.",
+  "messages": [
+    {
+      "version": "1.0",
+      "createSurface": {
+        "surfaceId": "s1",
+        "catalogId": "vera:catalog/v1",
+        "dataModel": {
+          "body": "Hello, the post on the terrace flat goes out tonight at 19:30. If someone calls about it, the price is 250,000."
+        }
+      }
+    },
+    {
+      "version": "1.0",
+      "updateComponents": {
+        "surfaceId": "s1",
+        "components": [
+          {
+            "id": "root",
+            "component": "Column",
+            "children": ["draft", "actions"]
+          },
+          {
+            "id": "draft",
+            "component": "vera.MessageDraft",
+            "channel": "WhatsApp",
+            "to": "The office",
+            "body": {
+              "@path": "/body"
+            },
+            "editable": true
+          },
+          {
+            "id": "actions",
+            "component": "Row",
+            "children": ["send", "cancel"]
+          },
+          {
+            "id": "send",
+            "component": "Button",
+            "child": "send_t",
+            "action": {
+              "event": {
+                "name": "answer",
+                "context": {
+                  "body": {
+                    "@path": "/body"
+                  }
+                }
+              }
+            },
+            "variant": "primary"
+          },
+          {
+            "id": "send_t",
+            "component": "Text",
+            "text": "Send"
+          },
+          {
+            "id": "cancel",
+            "component": "Button",
+            "child": "cancel_t",
+            "action": {
+              "event": {
+                "name": "decline"
+              }
+            }
+          },
+          {
+            "id": "cancel_t",
+            "component": "Text",
+            "text": "Cancel"
+          }
+        ]
+      }
+    }
+  ]
+}

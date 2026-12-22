@@ -135,7 +135,7 @@ jobs:
           VERA_TEST_SANDBOX_IMAGE: vera-sandbox:ci
         run: pnpm test
 
-      # The contract lane of the pinned omp (`runner/contract.test.mjs`) downloads the 330 MB binary and drives it for a few minutes, so only a change to the runner, its
+      # The contract lane of the pinned omp (`runner/contract.test.mjs`, `runner/hostile-repo.test.mjs`, where there is no network at all) downloads the 330 MB binary and drives it for a few minutes, so only a change to the runner, its
       # image or the pin (`runner/omp-pin.json`) pays for it here; the night runs it whatever changed (`nightly.yml`). With no base to compare with, it runs.
       - name: Did the runner or its pin change
         id: runner
@@ -151,9 +151,7 @@ jobs:
         if: env.HEAVY == 'true' && steps.runner.outputs.changed == 'true'
         run: |
           set -euo pipefail
-          VERA_REAL_OMP="$(node runner/fetch-omp.mjs "$RUNNER_TEMP/omp")"
-          export VERA_REAL_OMP
-          node --import ./deploy/test-sandbox/setup.mjs --test runner/contract.test.mjs
+          runner/contract/lane.sh "$(node runner/fetch-omp.mjs "$RUNNER_TEMP/omp")"
 
   fork:
     name: fork lint, types and related specs
