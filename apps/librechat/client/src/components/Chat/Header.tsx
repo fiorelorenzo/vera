@@ -117,8 +117,12 @@ function Header({
           {parentConversationId != null && (
             <SubagentThreadLink threadId={parentConversationId} labelClassName="hidden lg:inline" />
           )}
-          {!readOnly && <ModelSelector startupConfig={startupConfig} disabled={routePending} />}
+          {/* TENANT-ONLY: until the config is in, the defaults would draw upstream's selector and Preset. */}
+          {!readOnly && startupConfig != null && (
+            <ModelSelector startupConfig={startupConfig} disabled={routePending} />
+          )}
           {!readOnly &&
+            startupConfig != null &&
             interfaceConfig.presets === true &&
             interfaceConfig.modelSelect === true && <PresetsMenu />}
           {hasAccessToBookmarks === true && (

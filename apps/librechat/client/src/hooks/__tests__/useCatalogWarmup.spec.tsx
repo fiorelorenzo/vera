@@ -66,14 +66,14 @@ describe('useCatalogWarmup', () => {
     jest.useRealTimers();
   });
 
-  it('keeps every catalog gated until idle fires and each stagger elapses', () => {
+  it('releases the voices at once and keeps every other catalog gated until its stagger elapses', () => {
     render(<Harness authenticated={true} />);
     expect(readyState).toEqual({
       prompts: false,
       mcpServers: false,
       mcpTools: false,
       models: false,
-      agents: false,
+      agents: true,
       assistants: false,
     });
 
@@ -83,7 +83,7 @@ describe('useCatalogWarmup', () => {
       mcpServers: false,
       mcpTools: false,
       models: false,
-      agents: false,
+      agents: true,
       assistants: false,
     });
 
@@ -255,7 +255,7 @@ describe('useCatalogWarmup', () => {
       mcpServers: false,
       mcpTools: false,
       models: false,
-      agents: false,
+      agents: true,
       assistants: false,
     });
     flushIdle();

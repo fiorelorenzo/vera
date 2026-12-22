@@ -21,6 +21,7 @@ import LoginLayout from './Layouts/Login';
 import dashboardRoutes from './Dashboard';
 import WithRum from '~/lib/rum/WithRum';
 import ArtifactUnavailableRoute from './ArtifactUnavailableRoute';
+import BootScreen from '~/components/Boot/BootScreen';
 import ShareEntry from './ShareEntry';
 import ChatRoute from './ChatRoute';
 import ConnectionsRedirect from './ConnectionsRedirect';
@@ -218,6 +219,8 @@ export const router = createBrowserRouter(
                   <Root />
                 </GuestGuard>
               ),
+              /** A page's chunk still loading on a first visit shows the skeleton, not a blank page. */
+              hydrateFallbackElement: <BootScreen />,
               children: [
                 {
                   index: true,

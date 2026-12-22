@@ -144,6 +144,15 @@ describe('Landing heading', () => {
     expect(screen.getAllByTestId('landing-identity-pending').length).toBeGreaterThan(0);
   });
 
+  it('greets nobody while the chat is not set up, since who will answer is not known', () => {
+    mockConversation = null;
+
+    renderLanding();
+
+    expect(screen.queryByText('Welcome')).not.toBeInTheDocument();
+    expect(screen.getAllByTestId('landing-identity-pending').length).toBeGreaterThan(0);
+  });
+
   it('names the voice as soon as the voices load, with no greeting in between', () => {
     mockConversation = {
       endpoint: 'agents',
@@ -199,6 +208,7 @@ describe('Landing temporary chat empty state', () => {
   });
 
   it('keeps the normal greeting when temporary chat is off', () => {
+    mockConversation = { endpoint: 'openAI' };
     renderLanding();
 
     expect(screen.getByText('Welcome')).toBeInTheDocument();

@@ -1248,6 +1248,7 @@
   "com_ui_bookmarks_title": "Titolo",
   "com_ui_bookmarks_update_error": "Non è stato possibile salvare il segnalibro. Riprova.",
   "com_ui_bookmarks_update_success": "Segnalibro salvato.",
+  "com_ui_boot_failed": "Non è stato possibile caricare l’app. Controlla la connessione e riprova.",
   "com_ui_branch_created": "Ramo creato.",
   "com_ui_branch_error": "Non è stato possibile creare il ramo. Riprova.",
   "com_ui_branch_message": "Crea un ramo da questa risposta",

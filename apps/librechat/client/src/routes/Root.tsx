@@ -42,6 +42,7 @@ import KeyboardDeleteDialog from '~/components/Nav/KeyboardDeleteDialog';
 import { useUserTermsQuery, useGetStartupConfig } from '~/data-provider';
 import { MobileDrawerScrim } from '~/components/UnifiedSidebar/mobile';
 import AnalyticsConsent from '~/components/System/AnalyticsConsent';
+import BootGate, { BootWaiting } from '~/components/Boot/BootGate';
 import useKeyboardShortcuts from '~/hooks/useKeyboardShortcuts';
 import useDrawerDismiss from '~/hooks/Nav/useDrawerDismiss';
 import useSidebarToggle from '~/hooks/Nav/useSidebarToggle';
@@ -91,6 +92,9 @@ function KeyboardShortcutsProvider() {
 function RootLayout() {
   const [showTerms, setShowTerms] = useState(false);
   const [bannerHeight, setBannerHeight] = useState(0);
+  /** TENANT-ONLY (components/Boot): the skeleton covers the app until it can draw itself; once. */
+  const [booted, setBooted] = useState(false);
+  const finishBoot = useCallback(() => setBooted(true), []);
   /** Shared with the drawer so the two agree on the breakpoint-transition frame. */
   const {
     isSmallScreen,
@@ -189,8 +193,11 @@ function RootLayout() {
     logout('/login?redirect=false');
   };
 
+  /** A terms dialog waiting for an answer is the app's first screen: the reads behind it are refused until then. */
+  const holdBoot = !booted && !showTerms;
+
   if (!isAuthenticated) {
-    return null;
+    return <BootWaiting />;
   }
 
   return (
@@ -200,10 +207,12 @@ function RootLayout() {
           <AssistantsMapContext.Provider value={assistantsMap}>
             <AgentsMapContext.Provider value={agentsMap}>
               <PromptGroupsProvider>
+                {holdBoot && <BootGate onReady={finishBoot} />}
                 <Banner onHeightChange={setBannerHeight} />
                 {/* The visible height while the phone's keyboard is up (`useKeyboardInset`), else `100dvh`. */}
                 <div
-                  className="relative flex"
+                  /* Unseen rather than unmounted while booting: it reads and lays out, and focus still lands. */
+                  className={holdBoot ? 'relative flex opacity-0' : 'relative flex'}
                   style={{
                     height: `calc(var(--app-height, 100dvh) - ${bannerHeight}px)`,
                     top: 'var(--app-top, 0px)',
