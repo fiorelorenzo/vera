@@ -13,7 +13,7 @@ A finished `list_issues`, `get_events` or Stripe list call would otherwise be a 
   draw the cards of their calls under the fold, as they do `groupAttachments`, and publish
   `ToolResultCardsHoistedContext` so the calls inside do not draw them a second time) and
   `ContentParts.tsx` (one prop), plus `com_ui_card_*` strings in the `en` and `it` locale files.
-- **Keyed by the call.** `list_issues` and `list_my_issues` on any Linear server, `get_events` on any
+- **Keyed by the call.** `ListIssues` (and the former `list_issues` and `list_my_issues`) on any Linear server, `get_events` on any
   Google server, `stripe_api_read` and `stripe_api_search` on any Stripe server, matched on
   `<tool>_mcp_<server>`. A voice that does not mount the tool never has a call, so never a card.
   Only a finished call with no error, failure or cancellation gets one.

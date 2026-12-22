@@ -4,6 +4,7 @@ jest.mock('@librechat/api', () => ({
   getSafeErrorMetadata: (error) => ({ message: error.message }),
 }));
 
+const http = require('http');
 const { Readable } = require('stream');
 const express = require('express');
 const request = require('supertest');
@@ -54,4 +55,25 @@ it('serves a picture of the private container, and leaves a public or missing on
   expect((await request(app).get('/images/u1/none.png')).status).toBe(404);
   process.env.AZURE_STORAGE_PUBLIC_ACCESS = 'true';
   expect((await request(app).get('/images/u1/a%20b.png')).status).toBe(404);
+});
+
+it('ends the read from the container when the browser drops the request', async () => {
+  process.env.AZURE_STORAGE_PUBLIC_ACCESS = 'false';
+  const stream = new Readable({ read() {} });
+  stream.push('the first bytes');
+  getAzureContainerClient.mockResolvedValueOnce({
+    getBlockBlobClient: () => ({ download: async () => ({ readableStreamBody: stream }) }),
+  });
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.on('listening', resolve));
+  const closed = new Promise((resolve) => stream.on('close', resolve));
+  const request_ = http.get(
+    { host: '127.0.0.1', port: server.address().port, path: '/images/u1/big.png' },
+    (res) => res.once('data', () => request_.destroy()),
+  );
+  request_.on('error', () => {});
+  await closed;
+  expect(stream.destroyed).toBe(true);
+  server.closeAllConnections();
+  await new Promise((resolve) => server.close(resolve));
 });

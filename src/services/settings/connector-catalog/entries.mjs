@@ -17,6 +17,7 @@
 import { GWS_ACCOUNT_PORTS } from "../../../tenant/hosted-servers.mjs";
 import { DEFAULTS, SSL_MODES } from "../../../../deploy/overlay/mcp/postgres-connection.mjs";
 import { POSTGRES_LAUNCH } from "./database.mjs";
+import { LINEAR_FORMER_READ_TOOLS, LINEAR_READ_TOOLS, LINEAR_URL } from "../../../tenant/catalog-reads.mjs";
 
 /** @param {unknown} value */
 function deepFreeze(value) {
@@ -39,11 +40,13 @@ const entries = [
       en: "It can read your issues, projects and documents, and create and edit them.",
       it: "Può leggere le tue issue, i progetti e i documenti, e crearli e modificarli.",
     },
-    url: "https://mcp.linear.app/mcp",
+    url: LINEAR_URL,
     auth: { kind: "oauth" },
-    readTools: ["get_*", "list_*", "search_documentation", "extract_images"],
+    readTools: LINEAR_READ_TOOLS,
+    formerReadTools: [LINEAR_FORMER_READ_TOOLS],
     voices: "chat",
-    check: { tool: "list_projects", arguments: {}, noun: { en: "projects", it: "progetti" } },
+    // `otherwise` is the same call on a server that still lists the former names.
+    check: { tool: "ListProjects", arguments: { view: { type: "All" } }, otherwise: { tool: "list_projects", arguments: {} }, noun: { en: "projects", it: "progetti" } },
     sources: ["https://linear.app/docs/mcp", "https://mcp.linear.app/.well-known/oauth-authorization-server"],
   },
   {

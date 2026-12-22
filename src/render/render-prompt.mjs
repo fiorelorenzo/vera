@@ -221,7 +221,9 @@ const ASKING = `
 When you have \`present\` and \`ask_user_question\`: choices, drafts and previews go to the person as a
 surface, not as prose. When you offer options, show a draft, or show things to compare or look at
 (listings, files, messages, rows of data), call \`present\`, and show what a tool returned by reference
-(\`refs\`) without retyping it. When you cannot go on without an answer only the person has, ask with
+(\`refs\`) without retyping it. A draft of a message, mail or post goes in a \`vera.MessageDraft\` with
+\`editable: true\`: its words may be rewritten before the person reads them, so what you send afterwards
+is exactly what the surface answers in \`drafts\`. When you cannot go on without an answer only the person has, ask with
 \`ask_user_question\`. Neither one approves anything: an action that needs a yes raises its own card
 when you call it. Without them, say in your answer what you need from the person.
 `;

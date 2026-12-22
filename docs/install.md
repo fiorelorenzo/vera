@@ -140,12 +140,12 @@ The host needs the images and, with memory, one file set nothing else can bring 
    done
    ```
 
-2. Carry both to the host and `docker load` the images. The compose file names Caddy and Hindsight by tag and digest: save each **by its tag** (`docker tag <name>@sha256:... <name>:<tag>` first when you pulled it by digest), and load it into Docker's containerd image store (the default of a new Docker 29 engine), which is what keeps the digest across `docker load`. Besides `vera-services` and the head's base you need the images `compose.yml` names for what you turn on (MongoDB, Caddy, Hindsight) and `vera-browser` for a browser.
+2. Carry both to the host and `docker load` the images. The compose file names Caddy and Hindsight by tag and digest: save each **by its tag** (`docker tag <name>@sha256:... <name>:<tag>` first when you pulled it by digest), and load it into Docker's containerd image store (the default of a new Docker 29 engine), which is what keeps the digest across `docker load`. Besides `vera-services` and the head's base you need the images `compose.yml` names for what you turn on (MongoDB, Caddy, Hindsight) and `vera-browser` for a browser. Sandbox runs (`--features full`) need the sandbox image under `vera-sandbox:<the tag of vera-services>` (`docker tag <the release's vera-sandbox>@sha256:... vera-sandbox:<tag>`); the installer stops before writing anything, naming the head, browser or sandbox image that is not loaded.
 3. Install with no registry and name the directory: `./install.sh --embedding-model ./e5 ...`.
 
 The installer checks every file against the checksum the release pins and stops before writing anything if one is missing or different. It copies them into Hindsight's volume and renders `HF_HUB_OFFLINE`, so Hindsight reads them and asks no network. The model is the one a connected installation downloads, so a backup moves between the two with nothing re-embedded. A restore keeps the volume's model. A release that moves the embedding model cannot fetch the new one here: its update stops at the re-embed, and the running release stays.
 
-With the images loaded and no internet, the installer writes the web search server with no healthcheck, which would read a public page. Sandbox runs need a release's sandbox image, so `--features full` from loaded images fails `doctor` on `sandbox-run`; use `standard`.
+With the images loaded and no internet, the installer writes the web search server with no healthcheck, which would read a public page.
 
 The models that answer the chat and write memories are still called over the network: give the installation an endpoint it can reach (`--anthropic-base-url`, or a provider added in Settings).
 ### A client's own registry, such as ECR

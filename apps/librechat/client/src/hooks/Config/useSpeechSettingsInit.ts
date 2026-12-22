@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useRecoilState, useSetRecoilState } from 'recoil';
 import { useGetCustomConfigSpeechQuery } from 'librechat-data-provider/react-query';
+import { COPIED_AT } from '~/components/Boot/bootCopy';
 import { STTEndpoints, TTSEndpoints } from '~/common';
 import { logger } from '~/utils';
 import store from '~/store';
@@ -12,7 +13,11 @@ const VALID_TTS_ENGINES: string[] = [TTSEndpoints.browser, TTSEndpoints.external
  * configuration on first load (only when the user is authenticated)
  */
 export default function useSpeechSettingsInit(isAuthenticated: boolean) {
-  const { data, isError, isFetched } = useGetCustomConfigSpeechQuery({ enabled: isAuthenticated });
+  const { data, dataUpdatedAt, isError, isFetched } = useGetCustomConfigSpeechQuery({
+    enabled: isAuthenticated,
+  });
+  /** TENANT-ONLY: drawn from this device's copy, and being read again: enough for the screen, not to change what the person saved. */
+  const copied = dataUpdatedAt === COPIED_AT;
   const [engineSTT, setEngineSTT] = useRecoilState<string>(store.engineSTT);
   const [engineTTS, setEngineTTS] = useRecoilState<string>(store.engineTTS);
   const setSpeechSettingsInitialized = useSetRecoilState(store.speechSettingsInitialized);
@@ -43,6 +48,11 @@ export default function useSpeechSettingsInit(isAuthenticated: boolean) {
     }
 
     if (!isFetched) return;
+
+    if (copied) {
+      setSpeechSettingsInitialized(true);
+      return;
+    }
 
     if (
       isError &&
@@ -85,6 +95,7 @@ export default function useSpeechSettingsInit(isAuthenticated: boolean) {
 
     setSpeechSettingsInitialized(true);
   }, [
+    copied,
     data,
     engineSTT,
     engineTTS,

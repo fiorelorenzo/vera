@@ -38,9 +38,9 @@ inside a single run.
 
 ## Mechanics
 
-- The MCP surface has no tool that creates an initiative (`save_project` attaches one with
-  `addInitiatives`, `list_projects` filters by one). Initiatives are created once, by hand or
-  through the API; automation only creates projects and issues.
+- `UpdateProject` attaches an initiative (`initiative`), `ListProjects` filters by one (`view:
+  { type: "Initiative" }`). Initiatives are created once, by hand; automation only creates
+  projects and issues.
 - Initiatives are behind a workspace feature toggle, not behind the plan: a disabled *New
   initiative* button reads like a plan limit and is not one (Settings, Features, Initiatives).
 - A project milestone name is capped at 80 characters; a longer one fails with a bare
@@ -55,9 +55,8 @@ inside a single run.
 - Project statuses and issue statuses are two different settings pages. A `started` state such
   as `In Review` (where an issue sits while its PR is open) belongs to the team's issue
   statuses, not to the project statuses page.
-- Project members are not a `save_project` field (an invented `addMembers` is accepted and
-  ignored). The UI adds them, and the API's `projectCreate` accepts `leadId` and `memberIds`.
-  Every project should carry a lead.
+- A project's members and lead are fields of `UpdateProject` (`members`, `lead`). Every project
+  should carry a lead.
 - Board state from another tracker does not travel with the issue: a GitHub Project's status
   and effort live on the board item, so a migration that reads only the issues lands everything
   in the default status. Read the item fields separately and apply them after.

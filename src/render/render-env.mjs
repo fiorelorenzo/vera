@@ -12,7 +12,7 @@
 // Neither function shells out to docker, matching every other renderer here
 // (`render-librechat.mjs`): deciding to restart anything is the CLI's
 // call, not this module's.
-import { delegatedRuns } from "../providers/model-jobs.mjs";
+import { delegatedRuns, strongestFirst } from "../providers/model-jobs.mjs";
 import { randomBytes } from "node:crypto";
 import { readFileSync, mkdirSync, writeFileSync, existsSync, chmodSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -32,7 +32,7 @@ import { accessForHead } from "../tenant/access-export.mjs";
 import { artifactsPortFor } from "../tenant/artifacts-config.mjs";
 import { BROWSER_LIVE_PORT } from "../tenant/browser-live.mjs";
 import { clientsDir as installClientsDir, subscriptionProxyPort } from "../tenant/install.mjs";
-import { KIND_SPEC, credentialOf, rendersBuiltInAnthropic, modelChoices, modelProviderMap, nativeEndpoints, providerOfKind, serviceModelRef, subscriptionProviders, effortParameters, supportsEffort } from "../providers/model-providers.mjs";
+import { KIND_SPEC, credentialOf, rendersBuiltInAnthropic, modelChoices, modelProviderMap, nativeEndpoints, providerOfKind, serviceModelRef, splitModelRef, subscriptionProviders, effortParameters, supportsEffort } from "../providers/model-providers.mjs";
 import { anyVoiceMakesPictures, pictureRoutes } from "../providers/picture-routes.mjs";
 import { API_KEY_ENV, ensureProxyKeys, proxyConfig, subscriptionProxyUrl } from "../providers/subscription-proxy.mjs";
 import { PEOPLE_SKILLS_MOUNT, TEAM_SKILLS_MOUNT, containerSkillDirs } from "../tenant/skill-trees.mjs";
@@ -168,6 +168,8 @@ function blockFlags(tenant) {
     pictures: anyVoiceMakesPictures(tenant),
     // approval cards are composed only where a model writes them (`models.services.cards`, the loader's default included).
     cardComposer: serviceModelRef(tenant, "cards") !== undefined,
+    // Texts in a person's name are written by their own model where one is named (the loader's default included).
+    writer: serviceModelRef(tenant, "writing") !== undefined,
     // Each voice another one hands work to, and the model such a run takes.
     delegatedModels: Object.keys(delegatedRuns(tenant)).length > 0,
     helperModels: tenant.features?.browserHelper !== false || tenant.features?.readingHelper !== false,
@@ -219,6 +221,16 @@ const quickPromptsValue = (tenant) => `'${JSON.stringify({ max: tenant.quickProm
 
 /** `TENANT_CARD_COMPOSER`: the model that composes approval cards, `{ model }` as one JSON object in single quotes like `TENANT_TEXTS`. */
 const cardComposerValue = (tenant) => `'${JSON.stringify({ model: serviceModelRef(tenant, "cards") }).replaceAll("'", "\\u0027")}'`;
+
+/**
+ * `TENANT_WRITER`: who writes the text that leaves in a person's name (docs/head/approvals.md, "Text in your name"), `{ model, ranked }`: the model of
+ * `models.services.writing` and every listed model strongest first, for a person who may not use that one.
+ */
+const writerValue = (tenant) => {
+  const model = serviceModelRef(tenant, "writing");
+  const ranked = strongestFirst(tenant, splitModelRef(model)?.providerId);
+  return `'${JSON.stringify({ model, ranked }).replaceAll("'", "\\u0027")}'`;
+};
 
 /**
  * `TENANT_VOICE_AGENTS`: the voice each of the head's agents is, `{ "<agent id>": "<voice id>" }`, from the voice -> agent map
@@ -379,6 +391,8 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     quickPromptsJson: quickPromptsValue(tenant),
     // Only read inside the `cardComposer` block, which renders with a card model (`models.services.cards`).
     cardComposerJson: cardComposerValue(tenant),
+    // Only read inside the `writer` block.
+    writerJson: writerValue(tenant),
     delegatedModelsJson: delegatedModelsValue(tenant),
     effortModelsJson: effortModelsValue(tenant),
     scheduleJobJson: scheduleJobValue(tenant),

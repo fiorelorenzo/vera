@@ -151,3 +151,22 @@ test("`restore` mounts the archive it names read-only and takes a flag's value f
     rmSync(d, { recursive: true, force: true });
   }
 });
+
+test("`backup` and `restore` on a tagged installation run in the image it runs, with no flag", { skip: SKIP_NO_SOCKET }, () => {
+  const d = mkdtempSync(join(tmpdir(), "install-sh-"));
+  try {
+    const fake = fakeDocker(d);
+    const config = join(d, "root", "admin", ".config", "vera");
+    mkdirSync(config, { recursive: true });
+    writeFileSync(join(config, "install.env"), "VERA_SERVICES_IMAGE=vera-services:1.4.0\n");
+    const archive = join(d, "copy.asbk");
+    writeFileSync(archive, "x");
+    for (const args of [["backup"], ["restore", archive]]) {
+      const res = spawnSync("sh", [SCRIPT, "--root", join(d, "root"), ...args], { encoding: "utf8", env: { PATH: `${fake.bin}:${process.env.PATH}`, HOME: d } });
+      assert.equal(res.status, 0, res.stderr);
+      assert.match(installerRun(readFileSync(fake.log, "utf8")), new RegExp(`vera-services:1\\.4\\.0 node src/cli/bin/veractl\\.mjs ${args[0]} `));
+    }
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+});

@@ -476,3 +476,21 @@ test("an install with company sign-in and no OAuth client yet starts, and names 
     rmSync(base, { recursive: true, force: true });
   }
 });
+
+test("a full install from loaded images stops before writing anything when an image of the product is not loaded, and names it", async () => {
+  const base = mkdtempSync(join(tmpdir(), "install-missing-"));
+  const exec = async (cmd, args) => ({ code: cmd === "docker" && args[1] === "inspect" && args[2].startsWith("vera-sandbox") ? 1 : 0, stdout: "", stderr: "" });
+  try {
+    await assert.rejects(
+      runInstall({
+        parsed: { answers: { domain: "vera.example.test", features: "full", ingress: { kind: "none" } }, secrets: {}, admin: { email: "ada@example.test" }, headImage: "head-base:1" },
+        opts: { root: join(base, "r"), imageRepo: base, env: { VERA_IMAGES_PRELOADED: "1", VERA_SERVICES_IMAGE: "vera-services:1.4.0" } },
+        io: { log: () => {}, exec, fetch: async () => ({ ok: true }), sleep: async () => {} },
+      }),
+      /vera-sandbox:1\.4\.0 is not on this machine/,
+    );
+    assert.ok(!existsSync(join(base, "r")));
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});

@@ -166,6 +166,13 @@ test("the sandbox image of compose.env is the tenant's own, else the release's (
     const off = composeTenant({ features: "minimal" });
     assert.deepEqual(linesFor(off), []);
     assert.equal(sandboxImageOf(tenant, { env: {}, outDir: undefined }), "");
+    // An install from loaded images has no release: the installer writes the image it found in install.env, and every later render reads it there.
+    const config = join(state, "config");
+    mkdirSync(config);
+    writeFileSync(join(config, "install.env"), "VERA_LOADED_SANDBOX_IMAGE=vera-sandbox:1.4.0\n");
+    const loaded = { VERA_CONFIG_HOME: config };
+    assert.deepEqual(linesFor(tenant, loaded, join(state, "none")), ["VERA_SANDBOX_IMAGE=vera-sandbox:1.4.0"]);
+    assert.deepEqual(linesFor(tenant, loaded), [`VERA_SANDBOX_IMAGE=${SANDBOX}`], "a release that names one wins over it");
   } finally {
     rmSync(state, { recursive: true, force: true });
   }

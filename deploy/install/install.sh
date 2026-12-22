@@ -44,6 +44,7 @@ set -eu
 ROOT="${VERA_ROOT:-/srv/vera}"
 REGISTRY="${VERA_REGISTRY:-}"
 VERSION="latest"
+VERSION_GIVEN=""
 RELEASE=""
 SOURCE=""
 HEAD_IMAGE="${VERA_HEAD_IMAGE:-}"
@@ -55,7 +56,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --root) [ $# -ge 2 ] || die "--root needs a value"; ROOT="$2"; shift 2 ;;
     --registry) [ $# -ge 2 ] || die "--registry needs a value"; REGISTRY="$2"; shift 2 ;;
-    --version) [ $# -ge 2 ] || die "--version needs a value"; VERSION="$2"; shift 2 ;;
+    --version) [ $# -ge 2 ] || die "--version needs a value"; VERSION="$2"; VERSION_GIVEN=1; shift 2 ;;
     --release) [ $# -ge 2 ] || die "--release needs a value"; RELEASE="$2"; shift 2 ;;
     --source) [ $# -ge 2 ] || die "--source needs a value"; SOURCE="$2"; shift 2 ;;
     --head-image) [ $# -ge 2 ] || die "--head-image needs a value"; HEAD_IMAGE="$2"; shift 2 ;;
@@ -119,7 +120,19 @@ case "$SUB" in
     docker image inspect "$SERVICES_IMAGE" >/dev/null 2>&1 || die "$SUB: the installation's services image $SERVICES_IMAGE is not on this machine"
     ;;
   *)
-if [ -n "$SOURCE" ]; then
+# `backup` and `restore` on an installation that exists run in the image it runs, whatever its tag: only `--version` or `--source` asks for another.
+INSTALLED=""
+case "$SUB" in
+  backup|restore)
+    if [ -z "$VERSION_GIVEN$SOURCE" ] && [ -f "$INSTALL_ENV" ]; then INSTALLED="$(sed -n 's/^VERA_SERVICES_IMAGE=//p' "$INSTALL_ENV" | tail -n 1)"; fi ;;
+esac
+if [ -n "$INSTALLED" ] && docker image inspect "$INSTALLED" >/dev/null 2>&1; then
+  SERVICES_IMAGE="$INSTALLED"
+  [ -n "$REGISTRY" ] || PRELOADED=1
+  echo "using $SERVICES_IMAGE, the installation's own"
+elif [ -n "$INSTALLED" ] && [ -z "$REGISTRY" ]; then
+  die "$SUB: the installation's services image $INSTALLED is not on this machine: docker load it, or pass --version <tag> or --registry <prefix>"
+elif [ -n "$SOURCE" ]; then
   [ -f "$SOURCE/deploy/install/Dockerfile" ] || die "$SOURCE is not a checkout of this repository (no deploy/install/Dockerfile)"
   echo "building $SERVICES_IMAGE from $SOURCE ..."
   docker build -f "$SOURCE/deploy/install/Dockerfile" --target services -t "$SERVICES_IMAGE" "$SOURCE"

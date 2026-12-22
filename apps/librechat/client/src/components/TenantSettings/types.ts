@@ -66,7 +66,7 @@ export type ModelCatalogUse =
     }
   | {
       kind: 'service';
-      id: 'skills' | 'research' | 'titles' | 'quickPrompts' | 'cards' | 'summaries';
+      id: 'skills' | 'research' | 'titles' | 'quickPrompts' | 'cards' | 'summaries' | 'writing';
     };
 
 /** One place a picture can be made (`src/providers/picture-routes.mjs`); `credential` is the key it spends, none for a plan. */

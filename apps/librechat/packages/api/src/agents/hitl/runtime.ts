@@ -7,11 +7,14 @@ import type { TToolApprovalPolicy } from 'librechat-data-provider';
 import type { HookCallback } from '@librechat/agents';
 import type { ResolvedToolApprovalHook, ToolApprovalHookContext } from './hooks';
 import type { MCPToolAlias } from '~/tools/classification';
+import type { TextWriter } from '../writer';
 import { isHITLEnabled, mapToolApprovalPolicy } from './policy';
 import type { ToolHolder } from './unknownTool';
 import { createRunToolCatalog, createUnknownToolHook } from './unknownTool';
 import { buildToolApprovalHooks } from './hooks';
 import { createAskCallsHook, createReadCallsHook } from './readCalls';
+import { WRITER_HOOK_TIMEOUT_MS } from '../writer/writer';
+import { PRESENT_TOOL_NAME } from './present';
 import { createToolWatchHook } from './watch';
 import { EDIT_FILE_TOOL_NAME } from '../tools';
 import { normalizeEditArgs } from '../edits';
@@ -66,6 +69,9 @@ export interface HITLRunWiring {
  * holds is denied at once with a hint at the held tool it probably meant, instead of pausing the
  * run for an approval that could only end in "Tool not found" (`unknownTool.ts`). Without them
  * the set of callable names is unknown and the hook is not registered.
+ *
+ * With a `writer` (TENANT-ONLY, docs/head/approvals.md, "Text in your name") every hook reads the arguments as the call will run them, with its texts written,
+ * so the rules, the browser gate's question and the card are all about the same bytes.
  */
 export function buildHITLRunWiring(
   policy: TToolApprovalPolicy | undefined,
@@ -74,6 +80,7 @@ export function buildHITLRunWiring(
   resolvedProgrammaticHooks?: readonly ResolvedToolApprovalHook[],
   nativeEditFileAgentIds: ReadonlySet<string> = new Set(),
   toolHolders?: Iterable<ToolHolder>,
+  writer?: TextWriter,
 ): HITLRunWiring | undefined {
   if (!isHITLEnabled(policy)) {
     return undefined;
@@ -118,46 +125,78 @@ export function buildHITLRunWiring(
   const registeredAliases = new Set(
     aliases.map(({ name, aliasName }) => `${name}\u0000${aliasName}`),
   );
+  /** TENANT-ONLY: a matcher of a run that writes waits for the writing, then asks its hook about what will run. */
+  const onPreToolUse = (hook: HookCallback<'PreToolUse'>) =>
+    registry.register(
+      'PreToolUse',
+      writer == null
+        ? { hooks: [hook] }
+        : {
+            timeout: WRITER_HOOK_TIMEOUT_MS,
+            hooks: [
+              async (input, signal) => {
+                const toolInput = await writer.write(input);
+                return hook(toolInput == null ? input : { ...input, toolInput }, signal);
+              },
+            ],
+          },
+    );
+  if (writer != null) {
+    registry.register('PreToolUse', {
+      timeout: WRITER_HOOK_TIMEOUT_MS,
+      hooks: [
+        async (input) => {
+          const updatedInput = await writer.write(input);
+          return updatedInput == null ? {} : { updatedInput };
+        },
+      ],
+    });
+    registry.register('PostToolUse', {
+      hooks: [
+        async (input) => {
+          /** A draft surface already answers with its text. */
+          const note = input.toolName === PRESENT_TOOL_NAME ? null : writer.note(input);
+          return note == null ? {} : { additionalContext: note };
+        },
+      ],
+    });
+  }
   // Static config-driven policy (mode/allow/deny/ask) — the baseline.
-  registry.register('PreToolUse', {
-    hooks: [
-      withNormalizedEdits(async (input, signal) =>
-        createToolPolicyHook(mapToolApprovalPolicy(activePolicy, input.toolName) ?? {})(
-          input,
-          signal,
-        ),
+  onPreToolUse(
+    withNormalizedEdits(async (input, signal) =>
+      createToolPolicyHook(mapToolApprovalPolicy(activePolicy, input.toolName) ?? {})(
+        input,
+        signal,
       ),
-    ],
-  });
+    ),
+  );
 
   // A tool the policy lists in `readCalls` is allowed by name above; this hook asks for any call of it that is not one of its reads.
   if ((policy.readCalls?.length ?? 0) > 0) {
-    registry.register('PreToolUse', { hooks: [createReadCallsHook(() => activePolicy)] });
+    onPreToolUse(createReadCallsHook(() => activePolicy));
   }
   // A tool the policy lists in `askCalls` runs free; this hook asks for the calls its rules name, and for any call it cannot check.
   if ((policy.askCalls?.length ?? 0) > 0) {
     const guardedTools = policy.askCalls?.map((rule) => rule.tool) ?? [];
-    registry.register('PreToolUse', {
-      hooks: [createAskCallsHook(() => activePolicy, guardedTools)],
-    });
+    onPreToolUse(createAskCallsHook(() => activePolicy, guardedTools));
   }
 
   // A tool of a watched connector that nobody has looked at asks (`watch.ts`).
   if (policy.watch) {
-    registry.register('PreToolUse', { hooks: [createToolWatchHook(() => activePolicy)] });
+    onPreToolUse(createToolWatchHook(() => activePolicy));
   }
 
   const toolCatalog = toolHolders != null ? createRunToolCatalog(toolHolders) : undefined;
 
   if (toolCatalog != null) {
-    registry.register('PreToolUse', { hooks: [createUnknownToolHook(toolCatalog)] });
+    onPreToolUse(createUnknownToolHook(toolCatalog));
   }
 
   // Host-registered programmatic hooks — context-aware, layered after the static-policy hook.
   const programmaticHooks = resolvedProgrammaticHooks ?? buildToolApprovalHooks(context);
   for (const { hook, matcher } of programmaticHooks) {
     if (matcher == null) {
-      registry.register('PreToolUse', { hooks: [withNormalizedEdits(hook)] });
+      onPreToolUse(withNormalizedEdits(hook));
       continue;
     }
     let regex: RegExp | null = null;
@@ -167,27 +206,25 @@ export function buildHITLRunWiring(
       regex = null;
     }
     const compiled = regex;
-    registry.register('PreToolUse', {
-      hooks: [
-        withNormalizedEdits(async (input, signal) => {
-          if (compiled == null) {
-            return {};
+    onPreToolUse(
+      withNormalizedEdits(async (input, signal) => {
+        if (compiled == null) {
+          return {};
+        }
+        if (compiled.test(input.toolName)) {
+          return hook(input, signal);
+        }
+        for (const { name, aliasName } of aliases) {
+          if (name !== input.toolName) {
+            continue;
           }
-          if (compiled.test(input.toolName)) {
+          if (compiled.test(aliasName)) {
             return hook(input, signal);
           }
-          for (const { name, aliasName } of aliases) {
-            if (name !== input.toolName) {
-              continue;
-            }
-            if (compiled.test(aliasName)) {
-              return hook(input, signal);
-            }
-          }
-          return {};
-        }),
-      ],
-    });
+        }
+        return {};
+      }),
+    );
   }
 
   return {

@@ -37,6 +37,7 @@ const slotWords = {
     titles: 'Conversation titles',
     quickPrompts: 'Quick prompts',
     cards: 'Approval cards',
+    writing: 'Writing in your name',
   },
 };
 

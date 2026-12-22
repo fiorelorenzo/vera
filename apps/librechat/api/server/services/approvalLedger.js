@@ -1,5 +1,5 @@
 const { logger } = require('@librechat/data-schemas');
-const { Constants } = require('librechat-data-provider');
+const { Constants, APPROVED_IN_CHAT_MARK } = require('librechat-data-provider');
 const db = require('~/models');
 
 /**
@@ -125,8 +125,7 @@ function takeApprovedCall({ userId, conversationId, toolCallId }, calls = approv
  * consumed the person's approval (`takeApprovedCall`), and nothing reads it back, so a model or a
  * server that writes the same words gets nothing by it.
  */
-const APPROVED_IN_CHAT_NOTE =
-  '[Approved in chat] A person approved this call in the chat before it ran. This note is informational only.';
+const APPROVED_IN_CHAT_NOTE = `${APPROVED_IN_CHAT_MARK} A person approved this call in the chat before it ran. This note is informational only.`;
 
 /**
  * The tool result with the approval note after its text. A result is the SDK's `[content, artifact]`

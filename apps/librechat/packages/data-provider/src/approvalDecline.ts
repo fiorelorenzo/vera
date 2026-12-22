@@ -14,6 +14,9 @@
 export const APPROVAL_DECLINED_PREFIX =
   'The person answered no to this action in the chat. It did not run.';
 
+/** How the result of a call a person approved on its card is marked (the head appends it to the result of an MCP call). */
+export const APPROVED_IN_CHAT_MARK = '[Approved in chat]';
+
 /** A no with nothing added. */
 export const APPROVAL_DECLINED_FOR_MODEL = `${APPROVAL_DECLINED_PREFIX} Do not retry it or reach the same result another way; tell them you left it and ask what they want instead.`;
 
