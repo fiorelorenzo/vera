@@ -18,6 +18,9 @@ const GATE = fileURLToPath(new URL("./gate.mjs", import.meta.url));
 
 export { RunRefused };
 
+/** git on the machine, for a run that is not in a container. */
+const hostGit = (args, { cwd }) => execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+
 /** Files of a repository that omp reads with no setting to stop it, at any depth. */
 const HIDDEN = [".omp/", "WATCHDOG.yml", "WATCHDOG.yaml", "WATCHDOG.md"];
 
@@ -25,8 +28,8 @@ const HIDDEN = [".omp/", "WATCHDOG.yml", "WATCHDOG.yaml", "WATCHDOG.md"];
  * Keeps those files out of the checkout with git's sparse checkout: they are not deleted (git sees a clean tree and a commit carries them unchanged), they are only not on
  * the disk. The gate refuses to create them while the run lasts. A copy git does not track is a reason to refuse the run.
  */
-export function hideHarnessFiles(worktree) {
-  execFileSync("git", ["-C", worktree, "sparse-checkout", "set", "--no-cone", "/*", ...HIDDEN.map((path) => `!${path}`)], { stdio: ["ignore", "ignore", "pipe"] });
+export function hideHarnessFiles(worktree, git = hostGit) {
+  git(["sparse-checkout", "set", "--no-cone", "/*", ...HIDDEN.map((path) => `!${path}`)], { cwd: worktree });
   const left = HIDDEN.map((path) => path.replace(/\/$/, "")).filter((path) => existsSync(join(worktree, path)));
   if (left.length) throw new RunRefused(left.map((path) => `${path} is in the worktree and git does not track it`));
 }
@@ -50,7 +53,7 @@ function decode(bytes) {
  * and the names of the folders' own instructions. Only a regular file inside the worktree, links followed, is read; an import that leads anywhere else stays the words it
  * is. omp takes the text as it is, `@` and all (`hostile-repo.test.mjs`).
  */
-export function repositoryInstructions(worktree) {
+export function repositoryInstructions(worktree, git = hostGit) {
   const root = realPath(worktree);
   const sections = [];
   const tooLarge = [];
@@ -73,7 +76,7 @@ export function repositoryInstructions(worktree) {
     sections.push(`## ${relative(root, real)}\n\n${text}`);
     for (const [, written] of text.matchAll(IMPORT)) queue.push(resolve(dirname(path), written.replace(IMPORT_TAIL, "").replaceAll("\\ ", " ")));
   }
-  const listed = execFileSync("git", ["-C", worktree, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...INSTRUCTION_FILES.map((name) => `:(glob)**/${name}`)], { encoding: "utf8" });
+  const listed = git(["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...INSTRUCTION_FILES.map((name) => `:(glob)**/${name}`)], { cwd: worktree });
   // A file kept out of the checkout (`hideHarnessFiles`) is listed by git and is not there.
   const nested = listed.split("\0").filter((file) => file.includes("/") && existsSync(join(worktree, file)) && !read.has(realPath(join(root, file))));
   const notes = [
@@ -85,14 +88,20 @@ export function repositoryInstructions(worktree) {
 }
 
 /** One `omp` command of the pinned binary with the run's environment, in `cwd`, under the run's overlay unless told otherwise. */
-async function ask(spec, args, cwd, { overlay = true } = {}) {
-  const { stdout } = await promisify(execFile)(spec.command, args, { cwd, env: { ...spec.env, ...(overlay ? { PI_CONFIG_FILES: spec.overlay } : {}) }, maxBuffer: 16 * 1024 * 1024, timeout: 120_000 });
-  return stdout;
+async function ask(spec, args, cwd, { overlay = true, container } = {}) {
+  const one = { command: spec.command, args, cwd, env: { ...spec.env, ...(overlay ? { PI_CONFIG_FILES: spec.overlay } : {}) } };
+  const run = container ? container.command(one, { interactive: false }) : one;
+  try {
+    const { stdout } = await promisify(execFile)(run.command, run.args, { cwd: run.cwd, env: run.env, maxBuffer: 16 * 1024 * 1024, timeout: 120_000 });
+    return stdout;
+  } finally {
+    await run.cleanup?.();
+  }
 }
 
 /** Every setting omp would run with in `cwd`, as `omp config list` reads it: the project layer of `cwd`, then the run's overlay. */
-async function effectiveSettings(spec, cwd) {
-  return JSON.parse(await ask(spec, ["config", "list", "--json"], cwd));
+async function effectiveSettings(spec, cwd, container) {
+  return JSON.parse(await ask(spec, ["config", "list", "--json"], cwd, { container }));
 }
 
 /** `null` in an overlay unsets an entry, which is the same as its absence. */
@@ -112,17 +121,17 @@ function* asked(settings, known, prefix = "") {
  * The worktree as the run's omp sees it. `omp config list` has no `--cwd`: started inside a repository it loads that repository's `.env`, which the run's process, started
  * elsewhere, does not. So it is read in a directory that links to every entry of the worktree but those files.
  */
-function mirrorWithoutEnvFiles(worktree) {
-  const mirror = mkdtempSync(join(tmpdir(), "vera-run-mirror-"));
+function mirrorWithoutEnvFiles(worktree, scratch) {
+  const mirror = mkdtempSync(join(scratch, "vera-run-mirror-"));
   for (const name of readdirSync(worktree)) if (!/^\.env(\.|$)/.test(name)) symlinkSync(join(worktree, name), join(mirror, name));
   return mirror;
 }
 
 /** Throws unless the pinned omp has every setting of the overlay and takes its value, and can use the model of every role. */
-export async function checkSchema(spec) {
-  const empty = mkdtempSync(join(tmpdir(), "vera-run-schema-"));
+export async function checkSchema(spec, container) {
+  const empty = mkdtempSync(join(container?.tmpDir ?? tmpdir(), "vera-run-schema-"));
   try {
-    const [text, models] = await Promise.all([ask(spec, ["config", "list"], empty, { overlay: false }), ask(spec, ["models", "--json"], empty)]);
+    const [text, models] = await Promise.all([ask(spec, ["config", "list"], empty, { overlay: false, container }), ask(spec, ["models", "--json"], empty, { container })]);
     const schema = parseSchema(text);
     const known = Object.fromEntries([...schema.keys()].map((key) => [key, true]));
     const problems = [...schemaProblems(asked(spec.settings, known), schema), ...modelProblems(spec.settings.modelRoles ?? {}, JSON.parse(models).models)];
@@ -136,11 +145,12 @@ export async function checkSchema(spec) {
  * Throws unless every setting of the overlay is what omp reads, and nothing of the worktree changes any of omp's settings: what the worktree reads must be what an empty
  * directory reads.
  */
-export async function checkSettings(spec) {
-  const empty = mkdtempSync(join(tmpdir(), "vera-run-empty-"));
-  const mirror = mirrorWithoutEnvFiles(spec.worktree);
+export async function checkSettings(spec, container) {
+  const scratch = container?.tmpDir ?? tmpdir();
+  const empty = mkdtempSync(join(scratch, "vera-run-empty-"));
+  const mirror = mirrorWithoutEnvFiles(spec.worktree, scratch);
   try {
-    const [pinned, here] = await Promise.all([effectiveSettings(spec, empty), effectiveSettings(spec, mirror)]);
+    const [pinned, here] = await Promise.all([effectiveSettings(spec, empty, container), effectiveSettings(spec, mirror, container)]);
     const differences = [];
     for (const [id, value] of asked(spec.settings, pinned)) {
       if (!(id in pinned)) differences.push(`omp has no setting ${id}`);
@@ -188,10 +198,20 @@ function stateDifferences(state, commands, { model, reviewers, hostTools }) {
  *   settings                                      further settings, from `compile.mjs`
  *   gate                                          the gate's path as omp sees it (in an image, where the image puts it)
  *   prepare                                       what keeps the repository's harness files out of the checkout
+ *   container                                     the run's container (`container.mjs`): omp and every git of the checkout run in it, `binary` and `gate`
+ *                                                 are the image's. Without one they run on the machine.
  */
-export async function startRun({ binary, runDir, worktree, branch, sessionId, models, modelsYml, modelKeys = {}, approvalMode, reviewers = [], advisorModel, mcpServers = {}, hostTools = [], settings = {}, maxCostUsd, nativesDir, env = {}, gate = GATE, prepare = hideHarnessFiles }) {
-  prepare(worktree);
+export async function startRun({ container, binary = container?.binary, runDir, worktree, branch, sessionId, models, modelsYml, modelKeys = {}, approvalMode, reviewers = [], advisorModel, mcpServers = {}, hostTools = [], settings = {}, maxCostUsd, nativesDir, env = {}, gate = container?.gate ?? GATE, prepare }) {
   const agentDir = join(runDir, "home", ".omp", "agent");
+  if (container) {
+    // Nothing of an earlier start is left running, and nothing it planted stands where the runner writes.
+    await container.reap();
+    container.unlinkPlanted([...["mcp.json", "WATCHDOG.yml", "models.yml"].map((file) => join(agentDir, file)), ...["sessions", "launch", "overlay.yml", "tmp"].map((path) => join(runDir, path))]);
+    mkdirSync(container.tmpDir, { recursive: true });
+  }
+  const git = container?.git ?? hostGit;
+  if (prepare) prepare(worktree);
+  else hideHarnessFiles(worktree, git);
   mkdirSync(agentDir, { recursive: true });
   writeFileSync(join(agentDir, "mcp.json"), `${JSON.stringify({ mcpServers }, null, 2)}\n`);
   if (reviewers.length) writeFileSync(join(agentDir, "WATCHDOG.yml"), watchdogYml(reviewers));
@@ -203,10 +223,10 @@ export async function startRun({ binary, runDir, worktree, branch, sessionId, mo
     worktree,
     model: models.default,
     modelsYml: Object.entries(modelKeys).reduce((yml, [name, key]) => yml.replaceAll(`apiKey: ${name}\n`, () => `apiKey: ${JSON.stringify(key)}\n`), modelsYml),
-    appendSystemPrompt: repositoryInstructions(worktree),
+    appendSystemPrompt: repositoryInstructions(worktree, git),
     maxCostUsd,
     nativesDir,
-    env,
+    env: container ? { TMPDIR: container.tmpDir, ...env } : env,
     // Vera's own settings win: `compile.mjs` refuses one that names them.
     settings: mergeSettings(settings, runSettings({ models, approvalMode, reviewers, advisorModel })),
     args: [
@@ -217,9 +237,9 @@ export async function startRun({ binary, runDir, worktree, branch, sessionId, mo
     ],
   });
   spec.env[GATE_ENV] = JSON.stringify({ worktree, branch, home: spec.home, protected: [agentDir, spec.sessionDir, spec.overlay] });
-  await checkSchema(spec);
-  await checkSettings(spec);
-  const client = new OmpRpcClient(spec);
+  await checkSchema(spec, container);
+  await checkSettings(spec, container);
+  const client = new OmpRpcClient(container ? container.command(spec) : spec);
   try {
     await client.start();
     const session = await client.openSession(spec.sessionDir, sessionId);
