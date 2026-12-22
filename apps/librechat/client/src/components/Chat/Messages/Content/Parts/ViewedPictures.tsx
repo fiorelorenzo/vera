@@ -13,11 +13,9 @@ export default function ViewedPictures({ attachments }: { attachments?: TAttachm
     const byFile = new Map<string, TAttachment>();
     for (const attachment of (attachments ?? []) as ViewedAttachment[]) {
       if (attachment.viewed === true) {
-        byFile.set(attachment.file_id ?? String(byFile.size), {
-          ...attachment,
-          /* Drawn as the answer's own picture, not folded as the call's. */
-          modelView: false,
-        } as TAttachment);
+        /* Drawn as the answer's own picture, not folded as the call's. */
+        const shown: ViewedAttachment = { ...attachment, modelView: false };
+        byFile.set(attachment.file_id ?? String(byFile.size), shown);
       }
     }
     return [...byFile.values()];
