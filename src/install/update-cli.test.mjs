@@ -13,7 +13,7 @@ import { digest, fakeRegistry, releaseOf } from "./update/registry-fixture.mjs";
 async function installation({ running = "1.0.0", published = ["1.0.0", "1.1.0"], pending, previous } = {}) {
   const root = mkdtempSync(join(tmpdir(), "update-cli-"));
   const L = { ...layoutFor(root, "t"), tenantId: "t" };
-  const registry = await fakeRegistry({ releases: published.map((v, i) => releaseOf(v, String(i + 1))) });
+  const registry = await fakeRegistry({ releases: published.map((v, i) => (typeof v === "string" ? releaseOf(v, String(i + 1)) : v)) });
   for (const dir of [L.state, L.configHome, L.tenantDir, L.credentialDir]) mkdirSync(dir, { recursive: true });
   writeFileSync(join(L.tenantDir, "tenant.yaml"), "id: t\n");
   writeFileSync(join(L.state, "compose.env"), "VERA_STATE=x\n");
@@ -66,6 +66,22 @@ test("an update reads the release from the registry, pulls its images by digest 
     assert.equal(readJson(w.p.status).outcome, "running");
   } finally {
     await w.cleanup();
+  }
+});
+
+test("the first process pulls no run image, and the sandbox's Chrome variant only where the tenant asks for it", async () => {
+  const release = releaseOf("1.1.0", "2");
+  for (const kind of ["sandbox-chrome", "runner", "runner-chrome"]) release.images[kind] = `r/vera-${kind}@${digest("2")}`;
+  for (const [tenant, chrome] of [["id: t\n", false], ["id: t\nsandbox:\n  chrome: true\n", true]]) {
+    const w = await installation({ published: [release] });
+    try {
+      writeFileSync(join(w.L.tenantDir, "tenant.yaml"), tenant);
+      assert.equal(await runStart("update", {}, { env: w.env, log: w.io.log, io: w.io }), 0);
+      const pulled = w.calls.filter((c) => /^docker pull /.test(c.line)).map((c) => c.line);
+      assert.deepEqual([pulled.some((l) => l.includes("vera-runner")), pulled.some((l) => l.includes("vera-sandbox-chrome"))], [false, chrome]);
+    } finally {
+      await w.cleanup();
+    }
   }
 });
 

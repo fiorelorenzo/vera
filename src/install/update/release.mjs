@@ -27,6 +27,12 @@ export const KINDS = Object.freeze(["head", "services", "worker", "browser", "sa
 /** The kinds a release may leave out. */
 export const OPTIONAL_KINDS = Object.freeze(["worker", "browser", "sandbox", "sandbox-chrome", "runner", "runner-chrome"]);
 
+/**
+ * Whether an update pulls a release's image of `kind` on the installation's own machine; both of its processes ask. The run images are the paired
+ * machines' to pull, and the sandbox's Chrome variant is large: it is pulled only where the administrator turned it on (`sandbox.chrome`).
+ */
+export const installationPulls = (kind, { sandboxChrome = false } = {}) => !kind.startsWith("runner") && (kind !== "sandbox-chrome" || sandboxChrome);
+
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
 const DIGEST_REF = /^[a-z0-9][a-z0-9._:\/-]*@sha256:[0-9a-f]{64}$/;
 
