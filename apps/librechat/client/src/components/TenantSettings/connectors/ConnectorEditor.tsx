@@ -8,6 +8,7 @@ import type { Staged, ToolCatalog } from '../ops';
 import { Callout, Checklist, DANGER } from '../ui';
 import type { PickOption } from '../ui';
 import type { CredentialRow as Row, Path } from '../types';
+import { MachineScope } from './MachineScope';
 import { isPattern, toolLabel } from './ops';
 
 type Config = Record<string, any>;
@@ -23,6 +24,8 @@ type Props = {
   canWrite: boolean;
   /** Holds `credentials.write`. */
   canKeys: boolean;
+  /** Holds `users.manage`: everyone's machines can be listed. */
+  canPeople: boolean;
   /** The connector's own key, when it has one. */
   credential: Row | undefined;
   /** Unsaved edits elsewhere: removing sends at once and would leave them pointing at the wrong place. */
@@ -45,6 +48,7 @@ export function ConnectorEditor({
   lang,
   canWrite,
   canKeys,
+  canPeople,
   credential,
   removeBlocked,
   onChange,
@@ -74,6 +78,8 @@ export function ConnectorEditor({
       }
     });
   };
+
+  const machinesPath: Path = ['servers', index, 'machines'];
 
   const askPath: Path = ['servers', index, 'approval', 'ask'];
   const ask = (currentValue(config, staged, askPath) as string[] | undefined) ?? [];
@@ -128,6 +134,14 @@ export function ConnectorEditor({
           disabled={!canWrite}
         />
       </div>
+
+      <MachineScope
+        value={currentValue(config, staged, machinesPath)}
+        unset={name === 'websearch' || using.length === 0 ? 'none' : 'all'}
+        canList={canPeople}
+        disabled={!canWrite}
+        onChange={(next) => onChange(machinesPath, next)}
+      />
 
       <div className="border-border-light mt-2 border-t py-3">
         <h4 className="text-sm font-medium">

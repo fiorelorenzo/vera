@@ -111,3 +111,11 @@ test("a connector's machine scope keeps it off a machine, and the web search is 
   tenant.servers[3].machines = "all";
   assert.deepEqual(names("desktop"), ["everywhere", "websearch"]);
 });
+
+test("a connector no voice mounts reaches the machines the file names it for, with every tool, and no other", () => {
+  const tenant = { access: { roles: { member: { connectors: ["*"] } }, defaultRole: "member" }, voices: [{ id: "chat", label: "Chat", servers: [] }], servers: [{ name: "unused", machines: ["ada@example.com/laptop"] }, { name: "idle" }] };
+  const on = (machine) => machineConnectors(tenant, { email: "ada@example.com" }, machine).connectors;
+  assert.deepEqual(on("laptop").map((connector) => connector.name), ["unused"]);
+  assert.equal(holdsTool(on("laptop")[0], "anything"), true);
+  assert.deepEqual(on("desktop"), []);
+});
