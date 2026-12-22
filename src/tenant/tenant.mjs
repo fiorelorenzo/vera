@@ -234,6 +234,8 @@ const OidcAuthSchema = z
     issuer: nonEmpty().optional(),
     // `entra` only: the directory (tenant) id, a GUID (Entra's discovery document names the GUID as the issuer, never a domain), which makes the issuer `https://login.microsoftonline.com/<tenantId>/v2.0`.
     tenantId: nonEmpty().optional(),
+    // `entra` only: a group (its object id) a person must be a member of to sign in, on top of the domain and the roster.
+    requiredGroup: z.string().regex(/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/, "a group is named by its object id, a GUID").optional(),
     // The email domains whose accounts may sign in (`registration.allowedDomains`). At least one: an open provider would let anyone with an account at it in.
     allowedDomains: z.array(z.string().trim().toLowerCase().regex(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/, "an email domain is lower-case letters, digits, dots and hyphens (example.com)")).min(1),
     // The text of the sign-in button, in the tenant's default language. Unset: "Sign in with Google" (and the like) in that language.
@@ -2400,7 +2402,10 @@ export const TenantSchema = z
       if (auth.provider === "entra") {
         if (auth.tenantId === undefined) issue(["tenantId"], 'provider "entra" needs tenantId, the directory (tenant) id of the Microsoft Entra tenant (a GUID)');
         else if (!/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(auth.tenantId)) issue(["tenantId"], `"${auth.tenantId}" is not a directory (tenant) id: use the GUID shown in the app's overview (a domain makes Entra's discovery document name another issuer than the one asked)`);
-      } else if (auth.tenantId !== undefined) {
+      } else if (auth.requiredGroup !== undefined) {
+        issue(["requiredGroup"], 'requiredGroup belongs to provider "entra"');
+      }
+      if (auth.provider !== "entra" && auth.tenantId !== undefined) {
         issue(["tenantId"], 'tenantId belongs to provider "entra"');
       }
       const missing = [...OIDC_CREDENTIAL_REFS, OIDC_SESSION_SECRET_REF].filter((ref) => !credentialRefs.has(ref));

@@ -292,6 +292,16 @@ test("auth.kind email-only never renders the OPENID_* block, nor opens the passw
   assert.equal(envLine(text, "OPENID_STRICT_EMAIL"), undefined);
 });
 
+test("the Entra preset keeps the provider's tokens and durable sessions, reads the email claim, and gates on a group when named", () => {
+  const entra = { provider: "entra", tenantId: "11111111-2222-3333-4444-555555555555" };
+  const text = renderEnv(oidcTenant(entra));
+  assert.deepEqual(["OPENID_REUSE_TOKENS", "SESSION_STORE", "OPENID_SCOPE", "OPENID_EMAIL_CLAIM", "OPENID_REQUIRED_ROLE"].map((name) => envLine(text, name)), ["true", "mongo", "openid profile email offline_access", "email", undefined]);
+  const gated = renderEnv(oidcTenant({ ...entra, requiredGroup: "99999999-2222-3333-4444-555555555555", emailClaim: "upn" }));
+  assert.deepEqual(["OPENID_REQUIRED_ROLE", "OPENID_REQUIRED_ROLE_PARAMETER_PATH", "OPENID_REQUIRED_ROLE_TOKEN_KIND", "OPENID_EMAIL_CLAIM"].map((name) => envLine(gated, name)), ["99999999-2222-3333-4444-555555555555", "groups", "id", "upn"]);
+  const other = renderEnv(oidcTenant({}));
+  assert.deepEqual(["OPENID_REUSE_TOKENS", "SESSION_STORE", "OPENID_SCOPE"].map((name) => envLine(other, name)), [undefined, undefined, "openid profile email"]);
+});
+
 test("the head gets every variable it needs to configure OpenID: the client, the issuer, the scope and the session secret", () => {
   // The head sets OpenID up only when all five are present (`api/server/socialLogins.js`) and shows its button under the same condition: a render without one is a login page with no button.
   const clientsDir = scratchClientsDir({
