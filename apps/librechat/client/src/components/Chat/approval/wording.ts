@@ -1,4 +1,4 @@
-import { readApprovalDecline } from 'librechat-data-provider';
+import { isUnreadableApproval, readApprovalDecline } from 'librechat-data-provider';
 import type { MCPServersListResponse } from 'librechat-data-provider';
 import type { useLocalize } from '~/hooks';
 
@@ -18,12 +18,14 @@ export interface ApprovalWording {
 /**
  * The words of a gated MCP write, in the person's language from the locale keys, or `null` for any other
  * call. The `reason` the server sends is what the model is told, in English with the tool id in it, so it is
- * never shown; the call is named by its server's own title instead, and says when what it saves is shared.
+ * never shown; the call is named by its server's own title instead, and says when what it saves is shared. One thing is read
+ * from it: a call that asks because it could not be read is not called a change.
  */
 export function approvalWording(
   toolName: string,
   servers: MCPServersListResponse | undefined,
   localize: ReturnType<typeof useLocalize>,
+  reason?: string,
 ): ApprovalWording | null {
   const serverId = MCP_TOOL_NAME.exec(toolName)?.[1];
   if (serverId == null) {
@@ -31,6 +33,12 @@ export function approvalWording(
   }
   const server = servers?.[serverId];
   const label = server?.title?.trim() || wordsOf(serverId);
+  if (isUnreadableApproval(reason)) {
+    return {
+      title: localize('com_ui_approval_unreadable_title', { 0: label }),
+      description: localize('com_ui_approval_unreadable_text', { 0: label }),
+    };
+  }
   const text = localize('com_ui_approval_write_text', { 0: label });
   return {
     title: localize('com_ui_approval_write_title', { 0: label }),
