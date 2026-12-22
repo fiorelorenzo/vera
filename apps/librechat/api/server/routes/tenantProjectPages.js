@@ -18,8 +18,8 @@ const { projectsService } = require('~/server/services/projectPages');
 const router = express.Router();
 
 const TIMEOUT_MS = 30_000;
-/** A page of at most 1 MiB, escaped as JSON. */
-const MAX_BODY = '4mb';
+/** As the head's own parser, which reads a JSON body first: a page of escapes beyond it is refused there. */
+const MAX_BODY = '3mb';
 const ID = '([0-9a-f]{24}|frame)';
 const at = (path) => new RegExp(`^/${ID}/${path}$`);
 

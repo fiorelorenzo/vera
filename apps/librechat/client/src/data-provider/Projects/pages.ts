@@ -16,6 +16,8 @@ export type ProjectPageEntry = {
   voice: string | null;
   chat: string | null;
   commit: string | null;
+  /** `frame` is the change that put the starting pages there, which is not undone. */
+  op: string | null;
 };
 
 /** `text` is null for a document that is not text. */

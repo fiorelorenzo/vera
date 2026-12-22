@@ -22,12 +22,16 @@ export default function useWho() {
   );
 
   const who = useCallback(
-    (change: { actor: ProjectPageEntry['actor']; voice: string | null; author: string | null }) => {
+    (
+      change: { actor: ProjectPageEntry['actor']; voice: string | null; author: string | null },
+      /** A name on its own (a row) rather than inside a sentence, which Italian spells differently. */
+      alone = false,
+    ) => {
       if (change.actor === 'voice' && change.voice) {
         return voiceName(change.voice);
       }
       if (change.actor === 'person' && change.author === user?.email) {
-        return localize('com_ui_project_you');
+        return localize(alone ? 'com_ui_project_you_alone' : 'com_ui_project_you');
       }
       return change.author ?? '';
     },

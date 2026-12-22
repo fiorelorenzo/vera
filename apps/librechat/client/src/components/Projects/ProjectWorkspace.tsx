@@ -410,11 +410,16 @@ export default function ProjectWorkspace() {
          *  groups at once, which is what moves all three panels together. */}
         <div ref={detailsGroupRef} className="min-h-0 flex-1">
           {pagesOn ? (
-            <PagesPanel
-              key={project._id}
-              projectId={project._id}
-              onInstructions={() => setIsInstructionsOpen(true)}
-            />
+            <div className="flex h-full min-h-0 flex-col gap-3 pe-3">
+              <div className="min-h-0 flex-1">
+                <PagesPanel
+                  key={project._id}
+                  projectId={project._id}
+                  onInstructions={() => setIsInstructionsOpen(true)}
+                />
+              </div>
+              {filesSection != null && <div className="h-56 shrink-0">{filesSection}</div>}
+            </div>
           ) : (
             <ResizablePanelGroup
               orientation="vertical"
@@ -562,6 +567,7 @@ export default function ProjectWorkspace() {
                 }
                 chats={<div className="flex h-[26.25rem] flex-col">{chatsSection}</div>}
               />
+              {filesSection != null && <div className="h-72 shrink-0">{filesSection}</div>}
             </>
           ) : (
             <>

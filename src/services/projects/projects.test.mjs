@@ -183,6 +183,11 @@ test("a new project starts from the person's frame, else the installation's, and
   const paths = async (who, id) => (await rest(who, "GET", `/v1/projects/${id}/pages`)).body.pages.map((p) => p.path);
 
   assert.deepEqual(await paths(ADA, parent), ["brief.md", "status.md"]);
+  // The starting pages are one change: undoing it would empty the project for good.
+  const started = (await rest(ADA, "GET", `/v1/projects/${parent}/page?path=brief.md`)).body;
+  assert.equal(started.op, "frame");
+  assert.equal((await rest(ADA, "POST", `/v1/projects/${parent}/undo`, { commit: started.commit })).status, 400);
+  assert.deepEqual(await paths(ADA, parent), ["brief.md", "status.md"]);
 
   // Grace changes her frame: her new projects start from it, Ada's do not.
   const mine = await rest(GRACE, "PUT", "/v1/projects/frame/page", { path: "journal.md", content: "# Journal\n" });

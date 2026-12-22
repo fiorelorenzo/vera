@@ -16,6 +16,7 @@ const entry = (path: string): ProjectPageEntry => ({
   voice: 'acme',
   chat: null,
   commit: 'c1',
+  op: 'write',
 });
 const mockPages = [
   'notes/2026-01-05-kickoff.md',
@@ -69,6 +70,22 @@ describe('a project’s pages', () => {
       ['com_ui_project_drafts', ['offer']],
       ['com_ui_project_documents', ['contract.pdf']],
     ]);
+  });
+
+  it('on a phone puts the page where the tree was, and keeps an unsaved edit across it', () => {
+    render(
+      <MemoryRouter>
+        <PagesPanel projectId="p2" stacked />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByText('text of status.md')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_project_page_status' }));
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_edit' }));
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Half written.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_project_pages' }));
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_project_page_status' }));
+    expect(screen.getByRole('textbox')).toHaveValue('Half written.');
   });
 
   it('opens the status page and saves an edit on the version it was opened at', () => {

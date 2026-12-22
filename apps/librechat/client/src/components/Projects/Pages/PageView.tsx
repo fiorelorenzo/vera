@@ -13,7 +13,9 @@ import MarkdownLite from '~/components/Chat/Messages/Content/MarkdownLite';
 import { NotificationSeverity } from '~/common';
 import { Loading } from '~/components/Loading';
 import { isTextPage, pageTitle } from './tree';
-import { useLocalize } from '~/hooks';
+import { drafts } from './drafts';
+import type { Draft } from './drafts';
+import { useAuthContext, useLocalize } from '~/hooks';
 import useWho from './useWho';
 import { cn } from '~/utils';
 
@@ -28,8 +30,18 @@ export default function PageView({ projectId, path }: { projectId: string; path:
   const { data: page, isLoading, isError } = useProjectPageQuery(projectId, path);
   const save = useSaveProjectPage(projectId);
   const undo = useUndoProjectChange(projectId);
-  /** The text being edited and the version it started from; null while reading. */
-  const [draft, setDraft] = useState<{ text: string; base: string } | null>(null);
+  const { user } = useAuthContext();
+  const draftKey = `${user?.id ?? ''}/${projectId}/${path}`;
+  /** The unsaved edit, null while reading. */
+  const [draft, setState] = useState<Draft | null>(() => drafts.get(draftKey) ?? null);
+  const setDraft = (next: Draft | null) => {
+    if (next) {
+      drafts.set(draftKey, next);
+    } else {
+      drafts.delete(draftKey);
+    }
+    setState(next);
+  };
   const [showHistory, setShowHistory] = useState(false);
   const history = useProjectPageHistoryQuery(projectId, path, showHistory);
 
@@ -91,7 +103,7 @@ export default function PageView({ projectId, path }: { projectId: string; path:
               </Link>
             </>
           ) : null}
-          {page.commit ? (
+          {page.commit && page.op !== 'frame' ? (
             <>
               {' · '}
               <button
@@ -112,22 +124,24 @@ export default function PageView({ projectId, path }: { projectId: string; path:
           {(history.data?.changes ?? []).map((change) => (
             <li key={change.commit} className="flex items-center gap-2 px-3 py-2 text-sm">
               <span className="min-w-0 flex-1">
-                <span className="text-text-primary">{who(change)}</span>{' '}
+                <span className="text-text-primary">{who(change, true)}</span>{' '}
                 <span className="text-text-secondary">
                   {when(change.at)}
                   {change.op === 'undo' ? ` · ${localize('com_ui_project_undone')}` : ''}
                 </span>
               </span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={undo.isLoading}
-                onClick={() => revert(change.commit)}
-              >
-                <Undo2 className="size-4" aria-hidden="true" />
-                {localize('com_ui_project_undo')}
-              </Button>
+              {change.op === 'frame' ? null : (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={undo.isLoading}
+                  onClick={() => revert(change.commit)}
+                >
+                  <Undo2 className="size-4" aria-hidden="true" />
+                  {localize('com_ui_project_undo')}
+                </Button>
+              )}
             </li>
           ))}
         </ul>

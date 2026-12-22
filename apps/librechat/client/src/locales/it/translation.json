@@ -2538,6 +2538,7 @@
   "com_ui_project_undone": "annullamento",
   "com_ui_project_updated_by": "Aggiornata da {{who}} il {{when}}",
   "com_ui_project_you": "te",
+  "com_ui_project_you_alone": "Tu",
   "com_ui_project_name": "Nome progetto",
   "com_ui_project_name_placeholder": "Nuovo progetto",
   "com_ui_project_parent": "Dentro",

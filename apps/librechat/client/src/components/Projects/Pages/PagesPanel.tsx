@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { FilePlus2 } from 'lucide-react';
+import { ArrowLeft, FilePlus2 } from 'lucide-react';
 import { Button, Input, useToastContext } from '@librechat/client';
 import { useProjectPagesQuery, useSaveProjectPage } from '~/data-provider';
 import { groupPages, isTextPage, pageTitle } from './tree';
@@ -49,10 +49,12 @@ export default function PagesPanel({
   }
 
   const paths = data.pages.map((page) => page.path);
-  const open =
-    chosen != null && paths.includes(chosen)
-      ? chosen
+  /** Stacked, the tree and the page take each other's place, so nothing is open until a page is picked. */
+  const first =
+    stacked && !treeHidden
+      ? null
       : (['status.md', 'brief.md'].find((path) => paths.includes(path)) ?? paths[0] ?? null);
+  const open = chosen != null && paths.includes(chosen) ? chosen : first;
 
   const addPage = (value: string) => {
     const path = isTextPage(value) ? value : `${value}.md`;
@@ -75,6 +77,24 @@ export default function PagesPanel({
 
   if (treeHidden && open != null) {
     return <PageView key={open} projectId={projectId} path={open} />;
+  }
+
+  if (stacked && open != null) {
+    return (
+      <div className="flex min-w-0 flex-col gap-3">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="self-start"
+          onClick={() => setChosen(null)}
+        >
+          <ArrowLeft className="size-4 rtl:-scale-x-100" aria-hidden="true" />
+          {localize('com_ui_project_pages')}
+        </Button>
+        <PageView key={open} projectId={projectId} path={open} />
+      </div>
+    );
   }
 
   const item = 'w-full truncate rounded-md px-2 py-1.5 text-start text-sm';
@@ -161,13 +181,15 @@ export default function PagesPanel({
           </form>
         )}
       </nav>
-      <div className={cn('min-w-0 flex-1', !stacked && 'overflow-y-auto pe-3')}>
-        {open != null ? (
-          <PageView key={open} projectId={projectId} path={open} />
-        ) : (
-          <p className="text-text-secondary text-sm">{localize('com_ui_project_no_pages')}</p>
-        )}
-      </div>
+      {stacked ? null : (
+        <div className="min-w-0 flex-1 overflow-y-auto pe-3">
+          {open != null ? (
+            <PageView key={open} projectId={projectId} path={open} />
+          ) : (
+            <p className="text-text-secondary text-sm">{localize('com_ui_project_no_pages')}</p>
+          )}
+        </div>
+      )}
     </div>
   );
 }

@@ -3223,6 +3223,7 @@
   "com_ui_project_undone": "undo",
   "com_ui_project_updated_by": "Updated by {{who}} on {{when}}",
   "com_ui_project_you": "you",
+  "com_ui_project_you_alone": "You",
   "com_ui_project_name": "Project name",
   "com_ui_project_name_placeholder": "New project",
   "com_ui_project_parent": "Inside",
