@@ -52,7 +52,14 @@ export function PicturesRow({ index, p }: { index: number; p: AreaProps }) {
       {missing.length > 0 ? (
         <ul>
           {missing.map((row) => (
-            <CredentialRow key={row.ref} row={row} canWrite={p.canWrite} />
+            <CredentialRow
+              key={row.ref}
+              row={row}
+              canWrite={p.canWrite}
+              title={localize('com_tenant_settings_cred_title_of', {
+                name: routes.find((route) => route.credential === row.ref)?.label ?? row.ref,
+              })}
+            />
           ))}
         </ul>
       ) : null}
