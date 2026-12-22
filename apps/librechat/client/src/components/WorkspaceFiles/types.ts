@@ -4,6 +4,8 @@ export type WorkspaceEntry = {
   type: 'file' | 'folder' | 'other';
   size: number;
   modifiedAt: string | null;
+  /** On a folder only: nothing is in it. */
+  empty?: boolean;
 };
 
 export type WorkspaceListing = {

@@ -354,7 +354,43 @@ describe('WorkspaceFilesView', () => {
     /** One sentence and nothing else: no tree, no trash, no preview to look at an empty workspace with. */
     expect(screen.queryByTestId('files-open-trash')).toBeNull();
     expect(screen.queryByTestId('files-tree')).toBeNull();
-    expect(screen.queryByTestId('files-preview-placeholder')).toBeNull();
+    expect(screen.queryByTestId('files-preview')).toBeNull();
+  });
+
+  it('keeps no preview panel until a file is open, and removes it on close', () => {
+    renderView('/files/chat');
+    expect(screen.queryByRole('complementary')).toBeNull();
+    fireEvent.click(within(rowOf('notes.txt')).getByText('notes.txt'));
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('complementary')).toBeNull();
+    expect(where()).toBe('/files/chat');
+  });
+
+  it('lists a folder’s files in the tree after its subfolders, and opens one there', () => {
+    renderView('/files/chat');
+    const names = within(screen.getByTestId('files-tree'))
+      .getAllByTestId(/^files-tree-(folder|file)-chat\//)
+      .map((one) => one.textContent);
+    expect(names).toEqual([
+      'reports',
+      'data.bin',
+      'Fattura 2.pdf',
+      'Fattura 10.pdf',
+      'notes.txt',
+      'photo.png',
+    ]);
+    fireEvent.click(screen.getByTestId('files-tree-file-chat/notes.txt'));
+    expect(where()).toBe('/files/chat?open=notes.txt');
+  });
+
+  it('draws no arrow on an empty folder, and one loading indicator while the page loads', () => {
+    mockFolders[''] = listing('', [{ ...folder('chat'), empty: true }]);
+    renderView('/files');
+    expect(screen.queryByTestId('files-tree-toggle-chat')).toBeNull();
+
+    mockFolders = {};
+    const { container } = renderView('/files/chat/reports');
+    expect(within(container).getAllByTestId('loading')).toHaveLength(1);
   });
 
   it('retries a failed list, and shows the loader while it waits', () => {

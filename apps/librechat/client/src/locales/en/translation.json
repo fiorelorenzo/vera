@@ -4882,7 +4882,6 @@
   "com_workspace_undo": "Undo",
   "com_workspace_moved": "{{name}} moved to {{path}}",
   "com_workspace_preview": "Preview",
-  "com_workspace_preview_none": "Select a file to look at it here.",
   "com_workspace_preview_loading": "Loading the preview",
   "com_workspace_preview_unsupported": "This type of file has no preview. Download it to open it.",
   "com_workspace_preview_too_large": "This file is too large to preview. Download it to open it.",

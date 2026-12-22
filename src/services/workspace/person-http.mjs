@@ -1,6 +1,6 @@
 // The person's own view of the workspace, over HTTP: what the head's Files page asks (docs/servers/workspace.md, "The Files page's routes").
 //
-//   GET  /v1/person/list?path=<path>     the folder's entries `{ name, type, size, modifiedAt }`; no path is the top: one folder per voice the person uses
+//   GET  /v1/person/list?path=<path>     the folder's entries `{ name, type, size, modifiedAt }` (a folder also says `empty`); no path is the top: one folder per voice the person uses
 //                                        (a voice with no file yet included, so it is a place to move a file to)
 //   GET  /v1/person/file?path=<path>     one file's bytes, `content-type` from its extension, up to 25 MiB
 //   GET  /v1/person/trash                the trashed items of every folder `{ id, voice, path, deletedAt }`, newest first
@@ -92,11 +92,11 @@ export function createPersonRoutes({ workspace, authorize, tenant }) {
 
   /** The folders at the top: the ones on disk, then the voices that have none yet. */
   async function topFolders(caller) {
-    const listed = await workspace.list(caller, { path: "" });
+    const listed = await workspace.list(caller, { path: "" }, { markEmpty: true });
     if (!listed.ok) return listed;
     const known = new Set(listed.entries.map((entry) => entry.name));
     const entries = [...listed.entries.filter((entry) => entry.type === "folder")];
-    for (const voice of voicesOf(caller)) if (!known.has(voice)) entries.push({ name: voice, type: "folder", size: 0, modifiedAt: null });
+    for (const voice of voicesOf(caller)) if (!known.has(voice)) entries.push({ name: voice, type: "folder", size: 0, modifiedAt: null, empty: true });
     entries.sort((a, b) => (a.name < b.name ? -1 : 1));
     return { ok: true, path: "", entries, truncated: false };
   }
@@ -129,7 +129,7 @@ export function createPersonRoutes({ workspace, authorize, tenant }) {
       if (names.some((name) => !allowed.includes(name)) || new Set(names).size !== names.length) return json(res, 400, { error: `unknown query parameter; allowed: ${allowed.join(", ") || "none"}` });
       if (action === "trash") return send(await workspace.trash(caller));
       const path = url.searchParams.get("path") ?? "";
-      if (action === "list") return send(path === "" ? await topFolders(caller) : await workspace.list(caller, { path }));
+      if (action === "list") return send(path === "" ? await topFolders(caller) : await workspace.list(caller, { path }, { markEmpty: true }));
       if (path === "") return json(res, 400, { error: "path is required" });
       const file = await workspace.readFile(caller, { path, maxBytes: MAX_FILE_REF_BYTES });
       if (!file.ok) return refusal(res, file);
