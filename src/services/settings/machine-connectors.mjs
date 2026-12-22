@@ -14,7 +14,7 @@
 //
 // Pure: no I/O.
 import { canUseVoice, normalizeEmail } from "../../tenant/capabilities.mjs";
-import { isMemoryServer, isOwnService } from "../../tenant/service-servers.mjs";
+import { isLocalService, isMemoryServer, isOwnService } from "../../tenant/service-servers.mjs";
 import { canReachServer } from "../../tenant/scope.mjs";
 
 const array = (value) => (Array.isArray(value) ? value : []);
@@ -47,8 +47,11 @@ const voiceHolds = (voice, name, tool) => (voice.keep !== null ? voice.keep.incl
 /** Whether a tool of the connector is held by at least one of the voices that mount it: the rule for what the relay lists and lets through. */
 export const holdsTool = (connector, tool) => connector.voices.some((voice) => voiceHolds(voice, connector.name, tool));
 
-/** The web search is off a machine unless the file says otherwise: a coding agent brings its own. */
-const scopeOf = (server) => server.machines ?? (server.name === "websearch" ? "none" : "all");
+/**
+ * Off a machine unless the file says otherwise: the web search, since a coding agent brings its own, and anything on the installation's own
+ * address that it does not host for a person, so a service added to the installation is reachable from no machine until the file names it.
+ */
+const scopeOf = (server) => server.machines ?? (server.name === "websearch" || isLocalService(server) ? "none" : "all");
 
 /** Whether the connector goes to the machine `machineId` of `email`. A call that names no machine is given only what every machine gets. */
 function onMachine(server, email, machineId) {

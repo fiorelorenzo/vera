@@ -120,6 +120,8 @@ export async function fakeRelay({ polls = 1, receives = { memory: true, skills: 
     /** The keys the head grants this machine: name to `{ type, path, note, value }`; `secretRefusals` maps a name to the `{ status, body }` the head answers it with, and `secretWrites` records each PUT. */
     secrets: {},
     secretRefusals: {},
+    /** The keys that ask first: their lease is a 409 with a question to wait on, until the question is read. */
+    secretAsks: [],
     secretWrites: [],
     /** The leases the head made: `{ id, name, state }`, `released` once the machine gave one back with a DELETE. */
     leases: [],
@@ -238,11 +240,17 @@ export async function fakeRelay({ polls = 1, receives = { memory: true, skills: 
       const leaseRoute = new RegExp(`^${base}/secrets/([a-z][a-z0-9-]*)/lease$`).exec(req.url)?.[1];
       if (leaseRoute !== undefined && req.method === "POST") {
         if (state.secretRefusals[leaseRoute]) return json(state.secretRefusals[leaseRoute].status, state.secretRefusals[leaseRoute].body);
+        if (state.secretAsks.includes(leaseRoute)) return json(409, { code: "APPROVAL_REQUIRED", ask: "gate-00000000-0000-0000-0000-000000000000" });
         const entry = state.secrets[leaseRoute];
         if (!entry) return json(404, { code: "NOT_FOUND", message: "there is no such key for this machine" });
         const id = `ls_${String(state.leases.length + 1).padStart(24, "0")}`;
         state.leases.push({ id, name: leaseRoute, state: "active" });
         return json(200, { name: leaseRoute, type: entry.type ?? "token", path: entry.path ?? null, value: entry.value, lease: { id, expiresAt: "2099-01-01T00:00:00.000Z" } });
+      }
+      /** The owner says yes while the machine waits: the keys that asked no longer do. */
+      if (req.url.startsWith(`${base}/secrets/asks/`)) {
+        state.secretAsks = [];
+        return json(200, { status: "answered", answer: "Allow once" });
       }
       const releaseRoute = new RegExp(`^${base}/secrets/leases/(ls_[0-9a-f]{24})$`).exec(req.url)?.[1];
       if (releaseRoute !== undefined && req.method === "DELETE") {

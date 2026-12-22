@@ -7,8 +7,8 @@ import { randomBytes } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { envNameOf, main, parseEnv, secretCommand, envCommand } from "./vera.mjs";
-import { KEY, fakeRelay, makeTestContext, put, snapshot, tempHome } from "./testkit.mjs";
+import { connect, envNameOf, main, parseEnv, secretCommand, envCommand } from "./vera.mjs";
+import { KEY, TICKET, fakeRelay, makeRun, makeTestContext, put, snapshot, tempHome } from "./testkit.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const NODE = process.execPath;
@@ -437,4 +437,23 @@ test("a head that does not answer the give-back does not fail a command that alr
     assert.equal(await secretCommand(ctx, ["run", "linear-vortex"], {}, reporter(home)), 0);
     assert.deepEqual(original.map((l) => l.state), ["active"]);
   });
+});
+
+test("a key that asks first is waited for and read once the owner said yes", async () => {
+  const t = tempHome();
+  const relay = await fakeRelay();
+  const ctx = makeTestContext({ home: t.home, bin: t.bin, run: makeRun() });
+  const out = [];
+  try {
+    await connect(ctx, { origin: relay.origin, ticket: TICKET, force: true });
+    relay.state.secrets = { "deploy-key": { type: "token", value: "s3cret" } };
+    relay.state.secretAsks = ["deploy-key"];
+    ctx.stdout = (text) => out.push(text);
+    assert.equal(await main(["secret", "get", "deploy-key", "--show"], ctx), 0);
+    assert.match(out.join(""), /s3cret/);
+    assert.deepEqual(relay.state.secretAsks, []);
+  } finally {
+    await relay.close();
+    t.cleanup();
+  }
 });

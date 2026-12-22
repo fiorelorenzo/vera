@@ -28,6 +28,7 @@
 //   GET    /v1/secrets                   the keys machines may read: name, note, kind, path, owner, what holds the value, the machines granted, whether a value is set and when it was last read; never a value; needs settings.read
 //   PUT    /v1/secrets/:name             { value, machineId?, note?, kind?, path? } seals a value (201 for a new name, which the caller owns and which is granted to `machineId`); needs secrets.write
 //   POST   /v1/secrets/:name/read        { machineId, owner } what older clients call: the same as the lease below, answered with the lease's id and end beside the value
+//   POST   /v1/machine/secrets/:name/approve  { machineId, owner } the person's yes to a key that asks first, as the head's question got it: one lease for that machine
 //   POST   /v1/machine/secrets/:name/lease  { machineId, owner, ttlSec? } a short lease on the key from the secrets broker, which judges the grant, with the value it hands back: { name, kind, type, path, value, lease: { id, expiresAt } }. Settings opens no sealed value to give it on; every attempt is an audit entry (`secret.read`)
 //   POST   /v1/machine/leases/:id/release   { machineId, owner } the machine gives the lease back when its command ended: { released }
 //   GET    /v1/leases?state=             the leases the broker holds, for the Settings area: who holds which key and until when, never a value; a lease on another person's personal key is not shown; needs settings.read
@@ -270,6 +271,7 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
       }
       // The leases a machine holds, and the Settings area's view of every lease (`secrets.mjs`, the broker's own routes are `src/services/secrets-broker/http.mjs`).
       if (req.method === "POST" && seg[0] === "machine" && seg.length === 4 && seg[1] === "secrets" && SECRET.test(seg[2]) && seg[3] === "lease") return send(200, await settings.secrets.lease(caller, seg[2], await readJson(req)));
+      if (req.method === "POST" && seg[0] === "machine" && seg.length === 4 && seg[1] === "secrets" && SECRET.test(seg[2]) && seg[3] === "approve") return send(200, await settings.secrets.approve(caller, seg[2], await readJson(req)));
       if (req.method === "POST" && seg[0] === "machine" && seg.length === 4 && seg[1] === "leases" && LEASE.test(seg[2]) && seg[3] === "release") return send(200, await settings.secrets.release(caller, seg[2], await readJson(req)));
       if (req.method === "GET" && seg[0] === "leases" && seg.length === 1) return send(200, await settings.secrets.leases(caller, { state: url.searchParams.get("state") ?? undefined }));
       if (req.method === "POST" && seg[0] === "leases" && seg.length === 3 && seg[2] === "revoke" && LEASE.test(seg[1])) return send(200, await settings.secrets.revokeLease(caller, seg[1]));

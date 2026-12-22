@@ -202,6 +202,16 @@ async function machineNotify(user, notification) {
   }
 }
 
+/** Where the person's yes to a machine's use of a key that asks first stands: `{ status, body: { ok, status, id } }`. */
+async function machineLease(user, request) {
+  try {
+    return await post(user, '/head/lease/machine', request);
+  } catch (error) {
+    logger.error('[TenantEscalationClient] /head/lease/machine failed', error);
+    throw error;
+  }
+}
+
 /** Closes the waiting questions of a machine that may no longer ask. */
 async function machineAskClose(user, machine) {
   try {
@@ -284,6 +294,7 @@ module.exports = {
   machineAsk,
   machineAskStatus,
   machineAskClose,
+  machineLease,
   machineNotify,
   screenStatus,
   screenDone,
