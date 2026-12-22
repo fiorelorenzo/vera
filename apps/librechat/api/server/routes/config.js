@@ -54,6 +54,7 @@ const {
 } = require('~/server/services/tenantAccess');
 const { limitsFromEnv } = require('~/server/services/tenantGuests');
 const { modelChoicesOf, modelLabelsOf } = require('~/server/services/tenantModel');
+const { scheduleModelsOf } = require('~/server/services/tenantScheduleModel');
 const { delegatedVoicesOf } = require('~/server/services/tenantDelegatedModel');
 const { isMemoryBrowserConfigured } = require('~/server/services/memoryBrowser');
 const { isArtifactsConfigured } = require('~/server/services/publishedArtifacts');
@@ -212,6 +213,10 @@ function buildPostLoginPayload(appConfig) {
     /** Product patch: the subscription proxy is behind this deployment (`TENANT_SUBSCRIPTION_PROXY_URL`), so the Settings
      * area has an Accounts area where an administrator connects a plan before any provider spends it. */
     subscriptionProxyEnabled: (process.env.TENANT_SUBSCRIPTION_PROXY_URL ?? '') !== '',
+    /** Product patch: the projects service keeps each project's pages (`TENANT_PROJECTS_URL`): the project page shows them
+     * and projects can nest. */
+    projectPagesEnabled:
+      (process.env.TENANT_PROJECTS_URL ?? '') !== '' && (process.env.PROJECTS_API_KEY ?? '') !== '',
     sharedLinksEnabled,
     publicSharedLinksEnabled,
     openidReuseTokens,
@@ -459,6 +464,7 @@ router.get('/', async function (req, res) {
       modelChoices: await modelChoicesOf(req.user),
       /** TENANT-ONLY: every model's label by endpoint and id, so a voice's own model reads by name, not id, whatever the role lists. */
       modelLabels: modelLabelsOf(),
+      scheduleModels: scheduleModelsOf(),
       /** TENANT-ONLY: the delegated voices this person may talk to, for their own choice of the model of delegated work. */
       delegatedVoices: delegatedVoicesOf(req.user),
       /** TENANT-ONLY: the time zone a new schedule starts in, when the tenant names one (`locale.timezone`); else the browser's. */

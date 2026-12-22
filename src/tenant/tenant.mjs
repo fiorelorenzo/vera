@@ -263,6 +263,8 @@ const ModelRoutingSchema = z
     // What a voice's browser helper and reading helper run on (`helpers.mjs`).
     browserAgent: nonEmpty().optional(),
     readingAgent: nonEmpty().optional(),
+    // What a scheduled chat runs on when its schedule names no model. Unset, its voice's.
+    schedules: nonEmpty().optional(),
   })
   .strict();
 
@@ -436,7 +438,7 @@ const ModelsSchema = z
     providers: z.array(ProviderSchema).min(1),
     routing: ModelRoutingSchema.prefault({}),
     // The effort of the jobs that are no voice, by job id; a voice's is `voices[].effort`.
-    efforts: z.object({ browser: z.enum(EFFORT_LEVELS).optional(), reading: z.enum(EFFORT_LEVELS).optional() }).strict().optional(),
+    efforts: z.object({ browser: z.enum(EFFORT_LEVELS).optional(), reading: z.enum(EFFORT_LEVELS).optional(), schedules: z.enum(EFFORT_LEVELS).optional() }).strict().optional(),
     defaults: ModelDefaultsSchema,
     titles: ModelTitlesSchema.prefault({}),
     services: ModelServicesSchema.prefault({}),
@@ -811,6 +813,9 @@ const ServerSchema = z
     // alone, and nobody else's role reaches it. Unset: it is shared, and the roles whose `connectors` list it reach it.
     // Every browser mount must name its owner.
     owner: emailAddress("a server owner must be an email address").optional(),
+    // Which connected machines receive the connector: `all` of each person who reaches it, `none`, or the ones listed as
+    // `<email>/<machine id>`. Absent is `all`, except for the web search (`machine-connectors.mjs`).
+    machines: z.union([z.enum(["all", "none"]), z.array(z.string().regex(/^[^/\s]+@[^/\s]+\/[a-z0-9][a-z0-9-]{0,39}$/, "a machine is named <email>/<machine id>"))]).optional(),
     // `install` (the default) is one account for everyone; `user` gives each user their own, which only the
     // memory server supports: its `identity` is then the owner's bank and every other user's is `<identity>-<user id>`
     // (`memory-bank.mjs`).
@@ -1198,6 +1203,10 @@ const FeaturesSchema = z
     // writes (`src/services/pages`). Default false. Needs a `pages` server entry (the loopback
     // URL the service binds) and the `PAGES_API_KEY` credential (its bearer). No inbox user.
     pages: z.boolean().default(false),
+    // `projects` service, the pages of each project as versioned files (`src/services/projects`, docs/servers/projects.md).
+    // Default false. Needs a `projects` server entry (the loopback URL the service binds), the `PROJECTS_API_KEY` credential
+    // (its bearer) and the database password, since a project's record is the head's.
+    projects: z.boolean().default(false),
     // `workspace` service, a file area per person with a folder per voice (`src/services/workspace`,
     // docs/servers/workspace.md). Default false. Needs a `workspace` server entry (the loopback URL the
     // service binds) and the `WORKSPACE_API_KEY` credential (its bearer). Its files live under the install's data directory.
@@ -1297,6 +1306,8 @@ const CodeProjectSchema = z
     // False for a repository with no CI: a handoff then needs no check of GitHub to have reported.
     ci: z.boolean().default(true),
     delivery: CodeDeliverySchema,
+    // Who pays for a run's model calls: one provider of `models.providers`, and on a plan optionally one account. Unset, the delegator's own grants decide.
+    pays: z.object({ provider: nonEmpty(), account: nonEmpty().optional() }).strict().optional(),
   })
   .strict();
 const CodeSchema = z
@@ -1332,12 +1343,15 @@ export const SERVER_FEATURE = {
   skills: "skills",
   watch: "watch",
   pages: "pages",
+  projects: "projects",
   artifacts: "artifacts",
   workspace: "workspace",
 };
 
 /** The `features` flag that gates `server`, or undefined: a memory server by its `memory` field, any other by its name. */
-export const featureOf = (server) => (server.memory ? "memory" : SERVER_FEATURE[server.name]);
+/** `projects` is a likely name for somebody else's server too: only the one with this service's bearer is the product's. */
+export const isProjectsService = (server) => server.name === "projects" && server.auth?.ref === "PROJECTS_API_KEY";
+export const featureOf = (server) => (server.memory ? "memory" : server.name === "projects" && !isProjectsService(server) ? undefined : SERVER_FEATURE[server.name]);
 
 // Every `features` flag this schema accepts, in declaration order: the fixed list every command that reports or writes
 // one entry per flag (`doctor`'s per-feature skip lines; the install scaffold) walks, so a flag added to
@@ -1817,7 +1831,7 @@ function checkRoles(tenant, ctx) {
 // The load-time checks of `access`, `roles[].grants|voices|connectors`, `servers[].owner|scope`. Every refusal
 // names what to change. Pages and artifacts are per person (their documents carry the user they were made for), so they
 // run like the rest.
-const SHARED_SERVICES = ["dispatch", "escalation", "skills", "watch", "pages", "artifacts", "workspace"];
+const SHARED_SERVICES = ["dispatch", "escalation", "skills", "watch", "pages", "projects", "artifacts", "workspace"];
 function checkAccess(tenant, ctx) {
   const issue = (path, message) => ctx.addIssue({ code: "custom", path, message });
   const voiceIds = new Set((tenant.voices ?? []).map((v) => v.id));
@@ -1833,7 +1847,7 @@ function checkAccess(tenant, ctx) {
   checkLists(["access", "member"], tenant.access.member, "access.member");
   for (const [index, role] of tenant.roles.entries()) checkLists(["roles", index], role, `role "${role.name}"`);
   for (const [index, server] of tenant.servers.entries()) {
-    if (server.owner && (server.memory || SHARED_SERVICES.includes(server.name))) {
+    if (server.owner && (server.memory || (server.name === "projects" ? isProjectsService(server) : SHARED_SERVICES.includes(server.name)))) {
       issue(["servers", index, "owner"], `"${server.name}" is a service of the installation, not of one person: it cannot have an owner`);
     }
     if (isBrowserMount(server.name) && !server.owner) {
@@ -2593,6 +2607,19 @@ export const TenantSchema = z
         ctx.addIssue({ code: "custom", path: ["servers"], message: 'server "pages" must use header auth with ref PAGES_API_KEY and healthcheck tool page_list, so doctor can prove it with a real call' });
       }
     }
+    if (tenant.features.projects) {
+      if (!credentialRefs.has("PROJECTS_API_KEY")) {
+        ctx.addIssue({ code: "custom", path: ["credentials"], message: 'features.projects requires the credential "PROJECTS_API_KEY" (the bearer token of the projects service)' });
+      }
+      const projects = tenant.servers.find((s) => s.name === "projects");
+      if (!projects) {
+        ctx.addIssue({ code: "custom", path: ["servers"], message: 'features.projects requires a server named "projects" (its loopback URL is the port the service binds)' });
+      } else if (!loopbackServerPort(projects)) {
+        ctx.addIssue({ code: "custom", path: ["servers"], message: 'server "projects" must be streamable-http on http://127.0.0.1:<port>/mcp, the only address the service binds' });
+      } else if (projects.auth.kind !== "header" || projects.auth.ref !== "PROJECTS_API_KEY" || projects.healthcheck?.tool !== "list_projects") {
+        ctx.addIssue({ code: "custom", path: ["servers"], message: 'server "projects" must use header auth with ref PROJECTS_API_KEY and healthcheck tool list_projects, so doctor can prove it with a real call' });
+      }
+    }
     // Vera Code: each tracker installation names a token of `credentials`, under an id of its own.
     if (tenant.features.code) {
       const ids = new Set();
@@ -2609,6 +2636,7 @@ export const TenantSchema = z
         if (!ids.has(project.installation)) ctx.addIssue({ code: "custom", path: at("installation"), message: `project "${project.id}" names the installation "${project.installation}", which \`code.installations\` does not have` });
         if (project.proofs.ui && !tenant.features.artifacts) ctx.addIssue({ code: "custom", path: at("proofs"), message: `project "${project.id}" asks for screenshots, which are artifacts: turn on features.artifacts` });
         if (!credentialRefs.has(project.credential)) ctx.addIssue({ code: "custom", path: at("credential"), message: `project "${project.id}" names the credential "${project.credential}", which \`credentials\` does not have` });
+        if (project.pays && !tenant.models.providers.some((provider) => provider.id === project.pays.provider)) ctx.addIssue({ code: "custom", path: at("pays"), message: `project "${project.id}" is paid by the provider "${project.pays.provider}", which \`models.providers\` does not have` });
         const { merge, preview, production } = project.delivery;
         // A merge that is `auto` still asks for a pull request that changes workflows.
         const asks = merge !== "never" || [preview, production].some((s) => s.trigger !== "none" && s.mode === "ask");

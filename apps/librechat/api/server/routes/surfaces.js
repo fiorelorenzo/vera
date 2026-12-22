@@ -9,6 +9,8 @@ const { readRefs } = require('librechat-data-provider');
 const {
   createPersonLimit,
   createPictureRule,
+  createDriveReader,
+  DRIVE_EXTRA_CALLS,
   fetchSurfaceImage,
   hostListed,
   resolveSurfaceRefs,
@@ -17,17 +19,21 @@ const {
 } = require('@librechat/api');
 const { getMCPServersRegistry } = require('~/config');
 const { requireJwtAuth } = require('~/server/middleware');
-const { canSee } = require('~/server/services/tenantAccess');
+const { canReachConnector, canSee, isGoogleServer } = require('~/server/services/tenantAccess');
 const { readManifest } = require('~/server/services/publishedArtifacts');
 const { cleanPath, listFolder } = require('~/server/services/workspaceFiles');
+const { approvalOf, invokeTool } = require('~/server/services/tenantMcpCall');
+const { getAppConfig } = require('~/server/services/Config');
 const db = require('~/models');
 
 const router = express.Router();
 
 const ID = /^[A-Za-z0-9_-]{1,100}$/;
 const MAX_URL_CHARS = 2000;
+const DRIVE_TIMEOUT_MS = 15_000;
 
 const loadsByItself = createPictureRule();
+const readDrive = createDriveReader();
 const takePlace = createPersonLimit();
 
 /** The hosts an operator listed for a server; a server a person added themselves lists none. */
@@ -38,6 +44,7 @@ async function imageHostsOf(server, userId) {
 
 /** The person's own view of one conversation: its stored messages, the running turn, the held calls, their files and artifacts. */
 function sourcesFor(req, conversationId) {
+  const drawing = { extra: DRIVE_EXTRA_CALLS };
   const userId = req.user.id;
   const ownJob = async () => {
     const job = await GenerationJobManager.getJob(conversationId);
@@ -101,6 +108,33 @@ function sourcesFor(req, conversationId) {
         url: `/files${encoded && `/${encoded}`}?open=${encodeURIComponent(name)}`,
       };
     },
+    drive: async (fileId, server) => {
+      /** A connector the person's role does not reach, another person's account included, or one that is not Google's, holds nothing. */
+      if (!canReachConnector(req.user, server) || !isGoogleServer(server)) {
+        return null;
+      }
+      const config = await getMCPServersRegistry().getServerConfig(server, userId);
+      if (config == null) {
+        return null;
+      }
+      const appConfig = req.config ?? (await getAppConfig({ role: req.user.role }));
+      const decide = approvalOf(appConfig?.endpoints?.agents?.toolApproval, server);
+      return readDrive(drawing, `${userId}:${server}:${fileId}`, fileId, async (tool, args) => {
+        if ((await decide(tool, args)) !== 'allow') {
+          return null;
+        }
+        const raw = await invokeTool({
+          req: { user: req.user, config: appConfig },
+          server,
+          config,
+          tool,
+          args,
+          signal: AbortSignal.timeout(DRIVE_TIMEOUT_MS),
+        }).catch(() => null);
+        const text = raw?.isError ? null : raw?.content?.find((part) => part.type === 'text')?.text;
+        return typeof text === 'string' ? text : null;
+      });
+    },
     artifact: async (slug) => {
       const manifest = canSee(req.user, 'artifacts') ? await readManifest(slug, req.user) : null;
       if (manifest == null) {
@@ -125,7 +159,11 @@ router.post('/resolve', requireJwtAuth, async (req, res) => {
         Object.fromEntries(
           refs.map((ref) => [
             ref?.target,
-            { [ref?.kind]: ref?.id, ...(ref?.path !== undefined && { path: ref.path }) },
+            {
+              [ref?.kind]: ref?.id,
+              ...(ref?.path !== undefined && { path: ref.path }),
+              ...(ref?.account !== undefined && { account: ref.account }),
+            },
           ]),
         ),
       )

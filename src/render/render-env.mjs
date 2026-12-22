@@ -20,7 +20,7 @@ import { fileURLToPath } from "node:url";
 import { normalizeClientLocale } from "./client-locales.mjs";
 import { textIn, tenantTextsOf } from "./tenant-text.mjs";
 import { faceConfigOf } from "../tenant/face-config.mjs";
-import { DEFAULT_SESSION_DAYS, OIDC_SESSION_SECRET_REF, SETTINGS_CREDENTIAL, oidcIssuer } from "../tenant/tenant.mjs";
+import { DEFAULT_SESSION_DAYS, OIDC_SESSION_SECRET_REF, SETTINGS_CREDENTIAL, oidcIssuer, loopbackServerPort } from "../tenant/tenant.mjs";
 import { oidcButtonLabel } from "./oidc-label.mjs";
 import { isBrowserMount } from "../../guard/gated-tools.mjs";
 import { ensureBrowserGateKey, BROWSER_GATE_KEY_ENV } from "../secrets/browser-gate-key.mjs";
@@ -170,9 +170,11 @@ function blockFlags(tenant) {
     deploymentSkills: containerSkillDirs(tenant).length > 0,
     // Each person's library (the skills service's `people/` directory) is read by the head with the skills feature, and only then.
     skillsLibrary: Boolean(tenant.features?.skills),
+    // The head asks the projects service for a project's pages, and offers them on its project pages, with the feature only.
+    projectPages: Boolean(tenant.features?.projects),
     // Which voice each of the head's agents is (`TENANT_VOICE_AGENTS`): a library skill reaches the voices it names, and a call to the workspace service
     // (its MCP mount and the file a `fileRefs` argument hands to another tool) is signed with the voice whose tool makes it.
-    voiceAgents: Boolean(tenant.features?.skills || tenant.features?.workspace),
+    voiceAgents: Boolean(tenant.features?.skills || tenant.features?.workspace || tenant.features?.projects),
     // Who may open Settings is read from the file on every installation, so the head is told the owner and the roles
     // whenever the tenant has an `access` block (always, after the schema's defaults).
     headAccess: accessForHead(tenant) !== null,
@@ -243,6 +245,9 @@ const effortModelsValue = (tenant) => {
   }
   return `'${JSON.stringify(models).replaceAll("'", "\\u0027")}'`;
 };
+
+/** `TENANT_SCHEDULE_JOB`: what a scheduled chat runs on when its schedule says nothing (`model`, `effort`). */
+const scheduleJobValue = (tenant) => `'${JSON.stringify({ model: tenant.models.routing.schedules, effort: tenant.models.efforts?.schedules }).replaceAll("'", "\\u0027")}'`;
 
 /** `TENANT_DELEGATED_MODELS`: `{ "<voice id>": "<provider id>/<model id>" }`, what each delegated voice runs on when another voice hands it work (`providers/model-jobs.mjs`). */
 const delegatedModelsValue = (tenant) => `'${JSON.stringify(delegatedRuns(tenant)).replaceAll("'", "\\u0027")}'`;
@@ -357,6 +362,7 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     cardComposerJson: cardComposerValue(tenant),
     delegatedModelsJson: delegatedModelsValue(tenant),
     effortModelsJson: effortModelsValue(tenant),
+    scheduleJobJson: scheduleJobValue(tenant),
     helperModelsJson: `'${JSON.stringify(helperModelsOf(tenant, agentIds)).replaceAll("'", "\\u0027")}'`,
     // Only read inside the `browserPanel` block: the live browser service's loopback address (`browser-live.mjs`).
     browserLiveUrl: `http://127.0.0.1:${BROWSER_LIVE_PORT}`,
@@ -370,10 +376,13 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     peopleSkillsDir: PEOPLE_SKILLS_MOUNT,
     voiceAgentsJson: voiceAgentsValue(tenant, agentIds),
     skillsUrl: `http://127.0.0.1:${tenant.skills?.port ?? 8323}`,
+    // Only read inside the `projectPages` block: the projects service's address, its `projects` server entry's without the MCP path.
+    projectsUrl: `http://127.0.0.1:${loopbackServerPort(tenant.servers.find((server) => server.name === "projects") ?? {}) ?? 8335}`,
     // Only read inside the `workspace` block (`features.workspace`): where the head reads a voice's file for a `fileRefs` argument.
     workspaceUrl: workspaceUrlOf(tenant),
     // Only read inside the `settings` block (`features.settings`): where the head reaches the Settings service.
     settingsUrl: settingsUrlFor(tenant),
+    codeUrl: `http://127.0.0.1:${tenant.code.port}`,
     // Only read inside the `subscriptionProxy` block: the subscription proxy's loopback address (`VERA_SUBSCRIPTION_PROXY_PORT`).
     subscriptionProxyUrl: subscriptionProxyUrl(subscriptionProxyPort()),
     // Only read inside the `headAccess` block: `access-export.mjs`'s object, in single quotes like `TENANT_TEXTS` (an apostrophe is its `\u0027`).

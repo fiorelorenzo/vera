@@ -13,6 +13,9 @@ const SERVICE_WORD = {
   connectors: ['com_machines_flag_connectors', 'com_machines_service_connectors_help'],
   browser: ['com_machines_service_browser', 'com_machines_service_browser_help'],
   secrets: ['com_machines_service_secrets', 'com_machines_service_secrets_help'],
+  models: ['com_machines_service_models', 'com_machines_service_models_help'],
+  ask: ['com_machines_service_ask', 'com_machines_service_ask_help'],
+  artifacts: ['com_machines_service_artifacts', 'com_machines_service_artifacts_help'],
 } as const satisfies Record<ServiceId, readonly [string, string]>;
 
 function ServiceRow({ machine, service }: { machine: Machine; service: ServiceId }) {

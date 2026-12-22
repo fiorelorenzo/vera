@@ -60,6 +60,7 @@ const ROUTING_WORDS = {
   memoryAgent: 'com_tenant_settings_models_use_memory',
   browserAgent: 'com_tenant_settings_models_use_browser',
   readingAgent: 'com_tenant_settings_models_use_reading',
+  schedules: 'com_tenant_settings_models_use_schedules',
 } as const satisfies Record<string, TranslationKeys>;
 
 /** What a catalog's list of uses reads as ("Vera, the titles"): the voices by name, the rest by what they are for. */

@@ -46,6 +46,8 @@ import { createChatPauseRoute } from "./chat-pause-route.mjs";
 import { createArtifactsWatch } from "./artifacts-watch.mjs";
 import { reapHandoffs, requestHandoff, listOpenHandoffs, openHandoffHolds, isHandoffOpen, openHandoffOn, openHandoffOfGate, handoffPathFor, endHandoff, tenantLocale, tenantText, tenantPushTitle, tenantFeature, tenantGateTtl, tenantArtifactsDir, servedTenant } from "./handoff.mjs";
 import { decideGate } from "./approval-decisions.mjs";
+import { createMachineAsks } from "./machine-ask.mjs";
+import { createMachineNotify } from "./machine-notify.mjs";
 import { browserControl, profileForCdpPort } from "./handoff-control.mjs";
 import { createScreenRoute } from "./screen-route.mjs";
 import { createHandoffTools } from "./handoff-tools.mjs";
@@ -205,6 +207,7 @@ const answerClaims = new Set();
 const deliverGate = createGateDelivery({
   push: pushToEveryDevice,
   from: tenantPushTitle,
+  fromMachine: (name) => tenantText().s.fromMachine(name),
   // A password request is announced under its gate: the profile it is about is the service's own fact (`secret-store.mjs`).
   askOf: (gate) => secretStore.byGate(gate.id),
   browserPanel: () => tenantFeature("browserPanel"),
@@ -212,6 +215,12 @@ const deliverGate = createGateDelivery({
   // A screen handoff opens the browser panel on the profile it hands over, with the screen control open.
   handoffPath: handoffPathFor,
 });
+
+// A connected machine's questions: gates of its person, closed when their window passes.
+const machineAsks = createMachineAsks({ gates: gateBroker, tenant: currentTenant });
+
+// A connected machine's notifications to its person.
+const machineNotify = createMachineNotify({ push: pushToEveryDevice, from: tenantPushTitle, fromMachine: (name) => tenantText().s.fromMachine(name) });
 
 // The questions the head answers in its own cards: a password request, and a gate of the store.
 const headAsks = createHeadAsks({
@@ -356,7 +365,9 @@ async function pollGatesOnce() {
     return;
   }
   const seen = new Set();
+  const closed = await machineAsks.expireDue(gates);
   for (const gate of gates) {
+    if (closed.has(gate.id)) continue;
     seen.add(gate.id);
     const known = state.postedGates[gate.id];
     if (known?.decisionId || known?.resolvedAt) continue; // already delivered
@@ -366,6 +377,7 @@ async function pollGatesOnce() {
       state.postedGates[gate.id] = { ...state.postedGates[gate.id], runId: gate.runId ?? null, decisionId: outcome.decisionId, postedAt: new Date().toISOString(), ...(outcome.tag ? { tag: outcome.tag } : {}), ...(outcome.silent ? { silent: true } : {}), ...(outcome.userId ? { userId: outcome.userId } : {}) };
       saveState();
       stuckGates.cleared(gate.id);
+      if (!outcome.silent && !outcome.expired) await gateBroker.recordDelivery?.({ gateId: gate.id, surface: "push", ref: outcome.tag ?? null });
       log(`gate ${gate.id} -> push sent (${outcome.kind}${outcome.run ? ` ${outcome.run}` : ""})`);
     } catch (e) {
       // Logged when it starts and when the reason changes, not on every 7 second pass.
@@ -561,6 +573,11 @@ const server = createServer(async (req, res) => {
     "/head/screen/done": [screenRoute.done, "browser.use"],
     "/head/screen/fit": [screenRoute.fit, "browser.use"],
     "/head/screen/unfit": [screenRoute.unfit, "browser.use"],
+    // A machine's question to its own person: no capability, the person is the one asked (`machine-ask.mjs`).
+    "/head/ask/machine": [machineAsks.create, undefined],
+    "/head/ask/machine/status": [machineAsks.read, undefined],
+    "/head/ask/machine/close": [machineAsks.close, undefined],
+    "/head/notify/machine": [machineNotify.send, undefined],
   };
   const [headRoute, headCapability] = headRoutes[req.url] ?? [];
   if (headRoute && req.method === "POST") {
@@ -602,7 +619,7 @@ const server = createServer(async (req, res) => {
     "/head/asks": { list: true },
     "/head/ask/secret": { cap: "browser.use", run: (payload, caller) => headAsks.submitSecret(payload, caller) },
     "/head/ask/secret/cancel": { cap: "browser.use", run: (payload, caller) => headAsks.cancelSecret(payload, caller) },
-    "/head/ask/gate": { cap: "settings.write", run: (payload, caller) => headAsks.answerGate(payload, caller) },
+    "/head/ask/gate": { cap: "settings.write", own: true, run: (payload, caller, only) => headAsks.answerGate(payload, caller, only) },
   };
   // An open head learns that its questions changed from this stream, not from its next poll. It carries no question: the head
   // refetches its own list, which is scoped to the signed identity above, so one person's stream says nothing of another's.
@@ -617,7 +634,8 @@ const server = createServer(async (req, res) => {
     let checked;
     try {
       const passwords = authorizeHead(req.headers, "browser.use");
-      checked = passwords.ok ? passwords : authorizeHead(req.headers, "settings.write");
+      // Anyone signed in may have a machine's question waiting, and the stream carries nothing.
+      checked = passwords.ok ? passwords : authorizeHead(req.headers);
     } catch (e) {
       log(`head ask stream: identity could not be checked: ${e.message}`);
       return refuse(503, { ok: false, code: "no-identity", reason: "this service cannot tell who is asking, so it answers nobody" });
@@ -650,8 +668,14 @@ const server = createServer(async (req, res) => {
     if (!expected) return reply(503, { ok: false, code: "no-key", reason: "this service has no head key, so it answers nobody" });
     if (!browserGateKeyMatches(req.headers[BROWSER_GATE_KEY_HEADER], expected)) return reply(403, { ok: false, code: "forbidden", reason: "missing or wrong key" });
     let checked;
+    /** A person without the route's capability may still answer what their own machine asked. */
+    let machineOnly = false;
     try {
       checked = authorizeHead(req.headers, askRoute.cap);
+      if (!checked.ok && askRoute.own) {
+        checked = authorizeHead(req.headers);
+        machineOnly = true;
+      }
     } catch (e) {
       log(`head ask: identity could not be checked: ${e.message}`);
       return reply(503, { ok: false, code: "no-identity", reason: "this service cannot tell who is asking, so it answers nobody" });
@@ -666,7 +690,7 @@ const server = createServer(async (req, res) => {
     try {
       const answer = askRoute.list
         ? await headAsks.list(checked.caller, { password: authorizeHead(req.headers, "browser.use").ok, gate: authorizeHead(req.headers, "settings.write").ok })
-        : await askRoute.run(payload, checked.caller);
+        : await askRoute.run(payload, checked.caller, { machineOnly });
       return reply(answer.status, answer.body);
     } catch (e) {
       // Never the body: a password request's value rides in it. The error's name and message are the service's own.
@@ -825,7 +849,7 @@ if (tenantFeature("artifacts")) {
     ownerUserId: () => ownerUserIdOf(currentTenant()),
     text: () => {
       const strings = chatStrings(tenantLocale()).artifact;
-      return { from: strings.from(tenantPushTitle()), body: strings.body };
+      return { from: strings.from(tenantPushTitle()), body: strings.body, fromMachine: (name) => tenantText().s.fromMachine(name) };
     },
     log,
   });

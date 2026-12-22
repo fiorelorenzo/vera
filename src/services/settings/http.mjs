@@ -23,7 +23,7 @@
 //   POST   /v1/connections/checks/:name  { ok, tools?, asks?, code?, reason?, call? } the last check of a connector, as the head's check route posts it: recorded for whoever manages it, accepted and not recorded for a person who only signs in to it
 //   GET    /v1/connections/jobs/:id      the apply job of the caller's own change, without the output of its steps
 //   GET    /v1/connections/browsers      the caller's own browser profiles (an administrator's too), without `settings.read`
-//   GET    /v1/machine/connectors        the connectors the caller's connected machines receive: the servers they reach and one of their voices mounts, with those voices (and the client each works for) and what each says of the connector's tools; needs no capability (the head's relay asks it)
+//   GET    /v1/machine/connectors?machineId=  the connectors the caller's machine receives: the servers they reach and one of their voices mounts, with those voices (and the client each works for) and what each says of the connector's tools; needs no capability (the head's relay asks it)
 //   GET    /v1/machine/secrets?machineId=  the keys the caller's machine may read: [{ name, kind, note, path }], never a value; needs no capability, the grant on each key is the rule (the head's relay asks it)
 //   GET    /v1/secrets                   the keys machines may read: name, note, kind, path, owner, what holds the value, the machines granted, whether a value is set and when it was last read; never a value; needs settings.read
 //   PUT    /v1/secrets/:name             { value, machineId?, note?, kind?, path? } seals a value (201 for a new name, which the caller owns and which is granted to `machineId`); needs secrets.write
@@ -89,7 +89,7 @@
 //   GET    /v1/accounts/choices[?person=]  { person, role, proxy, groups }: the model picker of the caller, one group per account or key they may use; an administrator may name a person to read theirs
 //   GET    /v1/accounts/next?service=    { service, accountId, accountLabel, reason, windows }: the account the caller's next turn on that service spends
 //                                        own read per turn, never forwarded to a browser)
-//   GET    /v1/accounts/route?service=&model=&account=  { service, autoSwitch, accounts: [{ id, prefix }] }: the accounts a turn may spend FOR THAT MODEL, in order (the one named first; one only when the person turned the switch off); the head's own read, per turn
+//   GET    /v1/accounts/route?service=&model=&account=&only=1  { service, autoSwitch, accounts: [{ id, prefix }] }: the accounts a turn may spend FOR THAT MODEL, in order (the one named first; one only when the person turned the switch off; with `only=1`, the named one or none); the head's own read, per turn
 //   GET    /v1/accounts/preferences      { preferences: { claude, codex } } each { autoSwitch, account }: the caller's own, switching to another account when one reaches its limit
 //   PUT    /v1/accounts/preferences      { service, autoSwitch?, account? } sets the caller's own; an account the caller does not hold is refused (404)
 //
@@ -256,7 +256,7 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
         if (req.method === "POST" && seg.length === 3 && seg[2] === "retry" && ID.test(seg[1])) return send(200, await settings.retry(caller, seg[1]));
       }
       // What a connected machine of the person receives of the installation's connectors (`machine-connectors.mjs`).
-      if (req.method === "GET" && seg[0] === "machine" && seg.length === 2 && seg[1] === "connectors") return send(200, await settings.machineConnectors.list(caller));
+      if (req.method === "GET" && seg[0] === "machine" && seg.length === 2 && seg[1] === "connectors") return send(200, await settings.machineConnectors.list(caller, url.searchParams.get("machineId")));
       // The keys a connected machine reads (`secrets.mjs`). The grant on each key decides a read; a name is plain text in the path, never a value.
       if (req.method === "GET" && seg[0] === "machine" && seg.length === 2 && seg[1] === "secrets") return send(200, await settings.secrets.listFor(caller, url.searchParams.get("machineId")));
       if (seg[0] === "secrets") {
@@ -371,7 +371,7 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
       }
       if (accounts !== undefined && seg[0] === "accounts") {
         if (seg.length === 1 && req.method === "GET") return send(200, await accounts.list(caller));
-        if (seg.length === 2 && req.method === "GET" && seg[1] === "route") return send(200, await accounts.route(caller, url.searchParams.get("service"), { model: url.searchParams.get("model") ?? undefined, account: url.searchParams.get("account") ?? undefined }));
+        if (seg.length === 2 && req.method === "GET" && seg[1] === "route") return send(200, await accounts.route(caller, url.searchParams.get("service"), { model: url.searchParams.get("model") ?? undefined, account: url.searchParams.get("account") ?? undefined, only: url.searchParams.get("only") === "1" }));
         if (seg.length === 2 && req.method === "GET" && seg[1] === "choices") return send(200, await accounts.choices(caller, { person: url.searchParams.get("person") ?? undefined }));
         if (seg.length === 2 && seg[1] === "preferences" && req.method === "GET") return send(200, await accounts.preferences(caller));
         if (seg.length === 2 && seg[1] === "preferences" && req.method === "PUT") return send(200, await accounts.setPreferences(caller, await readJson(req)));

@@ -76,5 +76,5 @@ export function answerOf(gate) {
   if (gate?.status !== "resolved") return null;
   if (gate.answer) return gate.answer;
   const resolution = String(gate.resolution ?? "");
-  return resolution.startsWith(EXPIRED) ? { action: "cancel" } : { action: "accept", content: { answer: resolution } };
+  return gate.closed || resolution.startsWith(EXPIRED) ? { action: "cancel" } : { action: "accept", content: { answer: resolution } };
 }

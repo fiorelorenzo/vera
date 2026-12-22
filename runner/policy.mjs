@@ -48,10 +48,11 @@ export function runSettings({ models, approvalMode = "yolo", reviewers = [], adv
 export function watchdogYml(reviewers) {
   const readOnly = new Set(["read", "grep", "glob", "recall"]);
   return `${JSON.stringify({
-    advisors: reviewers.map(({ name, instructions = "", tools = ["read", "grep", "glob"] }) => {
+    // A roster entry has a cadence of its own (`turn` unless said), whatever `advisor.reviewMode` is.
+    advisors: reviewers.map(({ name, instructions = "", tools = ["read", "grep", "glob"], reviewMode = "turn" }) => {
       const writing = tools.filter((tool) => !readOnly.has(tool));
       if (writing.length) throw new Error(`the reviewer ${name} may only read, not ${writing.join(", ")}`);
-      return { name, tools, instructions };
+      return { name, tools, instructions, reviewMode };
     }),
   }, null, 2)}\n`;
 }

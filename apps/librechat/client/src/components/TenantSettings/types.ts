@@ -60,7 +60,10 @@ export type ModelTestRecord = {
 /** What uses a model in the tenant file (the catalog's `uses`): a voice, one of the routing entries, or one of the internal services. */
 export type ModelCatalogUse =
   | { kind: 'voice'; id: string; label: string }
-  | { kind: 'routing'; name: 'chat' | 'memoryAgent' | 'browserAgent' | 'readingAgent' }
+  | {
+      kind: 'routing';
+      name: 'chat' | 'memoryAgent' | 'browserAgent' | 'readingAgent' | 'schedules';
+    }
   | {
       kind: 'service';
       id: 'skills' | 'research' | 'titles' | 'quickPrompts' | 'cards' | 'summaries';

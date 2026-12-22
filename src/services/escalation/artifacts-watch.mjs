@@ -96,7 +96,7 @@ export function scanArtifacts(dir) {
       const createdMs = Date.parse(raw?.createdAt);
       const title = clip(raw?.title, TITLE_MAX);
       if (raw?.slug !== slug || !title || !Number.isFinite(createdMs)) continue;
-      out.push({ slug, title, project: clip(raw.project, PROJECT_MAX), createdAt: new Date(createdMs).toISOString(), createdMs, ...(typeof raw.userId === "string" && USER_ID.test(raw.userId) ? { userId: raw.userId } : {}), ...(readShare(raw.share) ? { share: readShare(raw.share) } : {}) });
+      out.push({ slug, title, project: clip(raw.project, PROJECT_MAX), createdAt: new Date(createdMs).toISOString(), createdMs, ...(typeof raw.userId === "string" && USER_ID.test(raw.userId) ? { userId: raw.userId } : {}), ...(readShare(raw.share) ? { share: readShare(raw.share) } : {}), ...(typeof raw.machine?.name === "string" ? { machine: { name: clip(raw.machine.name, 60), push: raw.machine.push !== false } } : {}) });
     } catch {
       /** Vanished between the listing and the read (a close), or half written: the next pass sees it. */
     }
@@ -135,7 +135,7 @@ function saveState(file, state) {
  * @param {(tags: string[], opts: { userId: string|null }) => Promise<unknown>} [deps.close] `closeNotifications({ tags, userId })`, for artifacts that were closed or no longer shared with a person (one call per person)
  * @param {() => (string|null)[]} [deps.subscribers] the user ids that have a push subscription (null is the owner's), who an artifact shared with everyone goes to
  * @param {() => string|null} [deps.ownerUserId] the owner's head user id when the tenant names it: the owner is then pushed to under that id whether a record names it or none
- * @param {() => { from: string, body: (title: string, project: string) => string }} deps.text the sender line and the body, in the tenant's language
+ * @param {() => { from: string, body: (title: string, project: string) => string, fromMachine: (name: string) => string }} deps.text the sender line, the body and what a connected machine's opens with, in the tenant's language
  * @param {() => number} [deps.now]
  * @param {number} [deps.startedAt] when this watcher began; the age rule counts back from it
  * @param {(line: string) => void} [deps.log]
@@ -181,7 +181,8 @@ export function createArtifactsWatch({ dir, statePath, push, close = async () =>
       const known = state.pushed[m.slug];
       const fresh = !(known && known.createdAt === m.createdAt);
       if (!fresh && known.outcome !== "sent") continue;
-      if (fresh && m.createdMs < startedAt - WINDOW_MS) {
+      /** A machine whose notifications are switched off publishes without a push. */
+      if (fresh && (m.machine?.push === false || m.createdMs < startedAt - WINDOW_MS)) {
         state.pushed[m.slug] = { createdAt: m.createdAt, at, outcome: "old" };
         keep();
         continue;
@@ -198,7 +199,8 @@ export function createArtifactsWatch({ dir, statePath, push, close = async () =>
         const words = text();
         let result;
         try {
-          result = await push({ from: words.from, text: words.body(m.title, m.project), tag, path: artifactPath(m.slug) }, { userId: who });
+          const body = words.body(m.title, m.project);
+          result = await push({ from: words.from, text: m.machine ? `${words.fromMachine(m.machine.name)}: ${body}` : body, tag, path: artifactPath(m.slug) }, { userId: who });
         } catch (error) {
           result = { sent: 0, reason: String(error?.message ?? error) };
         }

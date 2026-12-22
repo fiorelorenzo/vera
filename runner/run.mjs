@@ -8,20 +8,15 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual, promisify } from "node:util";
 import { GATE_COMMAND, GATE_ENV, realPath } from "./gate.mjs";
-import { launchSpec } from "./launch.mjs";
+import { launchSpec, mergeSettings } from "./launch.mjs";
 import { PINNED_TOOLS, runSettings, watchdogYml } from "./policy.mjs";
+import { RunRefused } from "./refused.mjs";
 import { OmpRpcClient } from "./rpc.mjs";
+import { modelProblems, parseSchema, schemaProblems, splitSelector } from "./schema.mjs";
 
 const GATE = fileURLToPath(new URL("./gate.mjs", import.meta.url));
 
-/** The run is not started: `differences` says what omp would have run with that nobody asked for. */
-export class RunRefused extends Error {
-  constructor(differences) {
-    super(`the run is refused: ${differences.join("; ")}`);
-    this.name = "RunRefused";
-    this.differences = differences;
-  }
-}
+export { RunRefused };
 
 /** Files of a repository that omp reads with no setting to stop it, at any depth. */
 const HIDDEN = [".omp/", "WATCHDOG.yml", "WATCHDOG.yaml", "WATCHDOG.md"];
@@ -52,8 +47,8 @@ function decode(bytes) {
 
 /**
  * The repository's instructions as the text a run appends to its omp's system prompt, `""` when it has none: the root `AGENTS.md` and `CLAUDE.md`, the files they import
- * and the names of the folders' own instructions. Only a regular file inside the worktree, links followed, is read; an import that leads anywhere else stays the words it
- * is. omp takes the text as it is, `@` and all (`hostile-repo.test.mjs`).
+ * and the names of the folders' own instructions. Only a regular file inside the worktree and outside its `.git` (which may hold a token), links followed, is read; an
+ * import that leads anywhere else stays the words it is. omp takes the text as it is, `@` and all (`hostile-repo.test.mjs`).
  */
 export function repositoryInstructions(worktree) {
   const root = realPath(worktree);
@@ -65,34 +60,41 @@ export function repositoryInstructions(worktree) {
   const queue = INSTRUCTION_FILES.map((name) => join(root, name));
   for (const path of queue) {
     const real = realPath(path);
-    if (!real.startsWith(`${root}${sep}`) || read.has(real)) continue;
+    if (!real.startsWith(`${root}${sep}`) || relative(root, real).split(sep).includes(".git") || read.has(real)) continue;
     const stat = statSync(real, { throwIfNoEntry: false });
     if (!stat?.isFile()) continue;
     read.add(real);
     const text = stat.size > INSTRUCTIONS_LIMIT ? null : decode(readFileSync(real)).trim();
-    if (text === null || size + Buffer.byteLength(text) > INSTRUCTIONS_LIMIT) {
+    // The heading counts with the text: thousands of tiny imports are otherwise past the limit of the command line.
+    const section = text === null ? null : `## ${relative(root, real)}\n\n${text}`;
+    if (section === null || size + Buffer.byteLength(section) + 2 > INSTRUCTIONS_LIMIT) {
       tooLarge.push(relative(root, real));
       continue;
     }
-    size += Buffer.byteLength(text);
-    sections.push(`## ${relative(root, real)}\n\n${text}`);
+    size += Buffer.byteLength(section) + 2;
+    sections.push(section);
     for (const [, written] of text.matchAll(IMPORT)) queue.push(resolve(dirname(path), written.replace(IMPORT_TAIL, "").replaceAll("\\ ", " ")));
   }
   const listed = execFileSync("git", ["-C", worktree, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...INSTRUCTION_FILES.map((name) => `:(glob)**/${name}`)], { encoding: "utf8" });
   // A file kept out of the checkout (`hideHarnessFiles`) is listed by git and is not there.
   const nested = listed.split("\0").filter((file) => file.includes("/") && existsSync(join(worktree, file)) && !read.has(realPath(join(root, file))));
   const notes = [
-    ...(tooLarge.length ? [`Too large to be here, read them before you work: ${tooLarge.join(", ")}.`] : []),
+    ...(tooLarge.length ? [`Too large to be here, read them before you work: ${tooLarge.join(", ").slice(0, 8192)}.`] : []),
     ...(nested.length ? [`Folders with instructions of their own, read them before you work in one: ${nested.join(", ").slice(0, 8192)}.`] : []),
   ];
   if (!sections.length && !notes.length) return "";
   return ["# The repository's instructions", "Its AGENTS.md and CLAUDE.md and the files they import with `@path`: the rules of this project.", ...sections, ...notes].join("\n\n");
 }
 
+/** One `omp` command of the pinned binary with the run's environment, in `cwd`, under the run's overlay unless told otherwise. */
+async function ask(spec, args, cwd, { overlay = true } = {}) {
+  const { stdout } = await promisify(execFile)(spec.command, args, { cwd, env: { ...spec.env, ...(overlay ? { PI_CONFIG_FILES: spec.overlay } : {}) }, maxBuffer: 16 * 1024 * 1024, timeout: 120_000 });
+  return stdout;
+}
+
 /** Every setting omp would run with in `cwd`, as `omp config list` reads it: the project layer of `cwd`, then the run's overlay. */
 async function effectiveSettings(spec, cwd) {
-  const { stdout } = await promisify(execFile)(spec.command, ["config", "list", "--json"], { cwd, env: { ...spec.env, PI_CONFIG_FILES: spec.overlay }, maxBuffer: 16 * 1024 * 1024, timeout: 120_000 });
-  return JSON.parse(stdout);
+  return JSON.parse(await ask(spec, ["config", "list", "--json"], cwd));
 }
 
 /** `null` in an overlay unsets an entry, which is the same as its absence. */
@@ -103,7 +105,7 @@ function* asked(settings, known, prefix = "") {
   for (const [key, value] of Object.entries(settings)) {
     const id = `${prefix}${key}`;
     if (id in known) yield [id, value];
-    else if (value && typeof value === "object" && !Array.isArray(value)) yield* asked(value, known, `${id}.`);
+    else if (value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length) yield* asked(value, known, `${id}.`);
     else yield [id, value];
   }
 }
@@ -116,6 +118,20 @@ function mirrorWithoutEnvFiles(worktree) {
   const mirror = mkdtempSync(join(tmpdir(), "vera-run-mirror-"));
   for (const name of readdirSync(worktree)) if (!/^\.env(\.|$)/.test(name)) symlinkSync(join(worktree, name), join(mirror, name));
   return mirror;
+}
+
+/** Throws unless the pinned omp has every setting of the overlay and takes its value, and can use the model of every role. */
+export async function checkSchema(spec) {
+  const empty = mkdtempSync(join(tmpdir(), "vera-run-schema-"));
+  try {
+    const [text, models] = await Promise.all([ask(spec, ["config", "list"], empty, { overlay: false }), ask(spec, ["models", "--json"], empty)]);
+    const schema = parseSchema(text);
+    const known = Object.fromEntries([...schema.keys()].map((key) => [key, true]));
+    const problems = [...schemaProblems(asked(spec.settings, known), schema), ...modelProblems(spec.settings.modelRoles ?? {}, JSON.parse(models).models)];
+    if (problems.length) throw new RunRefused(problems);
+  } finally {
+    rmSync(empty, { recursive: true, force: true });
+  }
 }
 
 /**
@@ -147,7 +163,8 @@ export async function checkSettings(spec) {
 function stateDifferences(state, commands, { model, reviewers, hostTools }) {
   const differences = [];
   const running = `${state.model?.provider}/${state.model?.id}`;
-  if (running !== model) differences.push(`the model is ${running}, asked ${model}`);
+  // A thinking level asked with the model is not part of its name.
+  if (splitSelector(model, new Set([running])).model !== running) differences.push(`the model is ${running}, asked ${model}`);
   const tools = (state.dumpTools ?? []).map((tool) => tool.name ?? tool).sort();
   const wanted = [...PINNED_TOOLS, ...hostTools.map((tool) => tool.name)].sort();
   if (!isDeepStrictEqual(tools, wanted)) differences.push(`the tools are ${tools.join(", ")}, asked ${wanted.join(", ")}`);
@@ -170,10 +187,11 @@ function stateDifferences(state, commands, { model, reviewers, hostTools }) {
  *                                                 (`find / -name models.yml -exec cat {} +`), which the key being the run's own, revocable token bounds
  *   mcpServers                                    the run's MCP servers (`mcp.json` entries); the repository's are never among them
  *   hostTools                                     tools the runner executes (`rpc.mjs`, `setHostTools`)
+ *   settings                                      further settings, from `compile.mjs`
  *   gate                                          the gate's path as omp sees it (in an image, where the image puts it)
  *   prepare                                       what keeps the repository's harness files out of the checkout
  */
-export async function startRun({ binary, runDir, worktree, branch, sessionId, models, modelsYml, modelKeys = {}, approvalMode, reviewers = [], advisorModel, mcpServers = {}, hostTools = [], maxCostUsd, nativesDir, env = {}, gate = GATE, prepare = hideHarnessFiles }) {
+export async function startRun({ binary, runDir, worktree, branch, sessionId, models, modelsYml, modelKeys = {}, approvalMode, reviewers = [], advisorModel, mcpServers = {}, hostTools = [], settings = {}, maxCostUsd, nativesDir, env = {}, gate = GATE, prepare = hideHarnessFiles }) {
   prepare(worktree);
   const agentDir = join(runDir, "home", ".omp", "agent");
   mkdirSync(agentDir, { recursive: true });
@@ -191,7 +209,8 @@ export async function startRun({ binary, runDir, worktree, branch, sessionId, mo
     maxCostUsd,
     nativesDir,
     env,
-    settings: runSettings({ models, approvalMode, reviewers, advisorModel }),
+    // Vera's own settings win: `compile.mjs` refuses one that names them.
+    settings: mergeSettings(settings, runSettings({ models, approvalMode, reviewers, advisorModel })),
     args: [
       "--approval-mode", approvalMode ?? "yolo",
       "--no-extensions", "-e", gate,
@@ -200,6 +219,7 @@ export async function startRun({ binary, runDir, worktree, branch, sessionId, mo
     ],
   });
   spec.env[GATE_ENV] = JSON.stringify({ worktree, branch, home: spec.home, protected: [agentDir, spec.sessionDir, spec.overlay] });
+  await checkSchema(spec);
   await checkSettings(spec);
   const client = new OmpRpcClient(spec);
   try {

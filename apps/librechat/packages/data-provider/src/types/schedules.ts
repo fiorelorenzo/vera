@@ -89,6 +89,9 @@ export const createSchedulePayloadSchema = z.object({
    * deleted project disables the schedule instead of silently filing runs loose.
    */
   chatProjectId: z.string().trim().min(1).nullable().optional(),
+  /** TENANT-ONLY: `<provider id>/<model id>` and the effort this schedule's runs use, over the installation's choice for scheduled chats. */
+  modelOverride: z.string().trim().min(1).max(200).nullable().optional(),
+  effort: z.enum(['quick', 'normal', 'deep']).nullable().optional(),
   enabled: z.boolean().default(true),
   /**
    * Client-generated key making creation idempotent across retries. Creation commits
@@ -137,6 +140,9 @@ export type TSchedule = {
   target: ScheduleTarget;
   file_ids?: string[];
   chatProjectId?: string | null;
+  /** TENANT-ONLY */
+  modelOverride?: string | null;
+  effort?: 'quick' | 'normal' | 'deep' | null;
   enabled: boolean;
   disabledReason?: ScheduleDisabledReason;
   nextRunAt?: string;

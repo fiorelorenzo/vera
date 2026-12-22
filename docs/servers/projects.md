@@ -1,0 +1,87 @@
+# Projects
+
+A project is a chat project of the head plus a folder of pages: Markdown, and documents such as a contract or a spreadsheet. This page is the service that keeps the folders. Why a project is a folder of pages, and who may read and write one, is in `docs/decisions.md`, "Projects".
+
+## Where it runs
+
+| | |
+| --- | --- |
+| Compose service | `projects` (container `vera-projects`, profile `projects`), on `features.projects` (default off) |
+| Code | `src/services/projects/` |
+| Port | 8335 on `127.0.0.1` (the port of the `projects` server entry) |
+| State | `repos/<project id>/`, one git repository per project, in `VERA_STATE_DIR` under the services' home (`.local/state/vera/<tenant>/projects/`), so `veractl backup` and `restore` carry the pages and their history |
+| Auth | the bearer the `PROJECTS_API_KEY` credential names, and the signed identity of the person (`x-vera-identity`, audience `projects`) on every call |
+
+With the flag off the installation has no container, variable or credential of it.
+
+## The record and the content
+
+The record of a project (name, description, instructions, the voice it is bound to, the project it sits under) is the head's own chat project, where only a person changes it. The service reads it from the head's database to decide what a caller reaches and writes nothing there. The content is the repository.
+
+The person comes from the signed identity and from nowhere else, so another person's project answers "no such project", as one that never existed does. A call through a client voice reaches only the projects bound to that voice; the `chat` voice and the project page reach all of the person's. A tool call must name its voice, which the head signs from the agent that makes it: one that names none is refused.
+
+## Nesting and the starting pages
+
+A project has no fixed meaning: an engagement, a client with its engagements under it, or anything a person makes of it. In the project's edit dialog, "Inside" puts it under another of the person's projects, or back at the top; it keeps its pages and chats either way. A project cannot sit under itself or under its own sub-projects, a tree is at most 4 deep, and deleting a project moves its sub-projects up to where it sat. A sub-project's readers also read its parent's brief.
+
+A project's repository starts, the first time it is opened or written, from a frame: the person's own when they have one (edited like a project, at `/v1/projects/frame/...`), else the installation's (the files under `projects/frame/` of the tenant directory), else a built-in one in the installation's default language (`brief.md`, `status.md`, `people.md`, `glossary.md`, `decisions.md`). The frame is only a starting point: the code relies on `brief.md`, the first section of `status.md` and the date in a note's file name.
+
+## What a project chat carries
+
+Every turn of a chat filed in a project, a scheduled chat included, gets after the project's instructions: what it is for, `brief.md`, the first section of `status.md` (up to its second `##` heading), the brief of the project it sits under, and an index of the other pages (path and first line, the notes newest first). It is labelled as user-provided context, subordinate to policy. It is at most 12,000 characters less the instructions (never under 6,000), about 3,000 tokens however long the pages grow, and holds no time or author, so the cached prompt changes only when a page does. A project bound to a voice gives its pages to that voice and to the chat voice; one bound to none, to whichever voice its chat talks to. A turn never fails for want of the pages: with the service away it carries the instructions alone.
+
+## Changes
+
+Every change is one commit, with its author: the person, a voice acting for the person, or a machine. Nothing is pushed anywhere. A page's version is the git blob id of its content, and a write names the version it was built on:
+
+- the current version: applied;
+- anything else, or none for a page that exists: refused with a conflict that names the current version, and nothing is written.
+
+An undo is a new commit that reverts one change. It is refused, leaving the pages as they are, when a later change stands on the same text. Deleting a project in the head leaves its repository in the service's state, unreachable, until removed by hand.
+
+A server called `projects` in a tenant file is this service only when it authenticates with `PROJECTS_API_KEY`; another one of that name is left alone. When the service starts it drops what a stopped process left half written.
+
+## Limits
+
+| What | Limit |
+| --- | --- |
+| a page (`.md`, `.txt`) | 1 MiB |
+| a document | 20 MiB |
+| one project, history included | 500 MiB |
+| pages and documents in one project | 2,000 |
+| a path | 240 characters, 6 folders deep, no segment starting with a dot |
+
+## The API
+
+`GET /v1/projects`; `GET /v1/projects/<id>/brief` (its brief and its parent's); `GET /v1/projects/<id>/context` (the block of a chat); `GET /v1/projects/<id>/pages`; `GET`, `PUT` (`content`, `base`) and `DELETE` (`base`) on `/v1/projects/<id>/page`; `GET` and `PUT` on `/v1/projects/<id>/file` for a document's bytes; `GET /v1/projects/<id>/history`; `POST /v1/projects/<id>/undo` (`commit`). All behind the bearer and the signed identity. A voice's tools are on `/mcp`: `list_projects`.
+
+## Configuration in `tenant.yaml`
+
+```yaml
+features:
+  projects: true
+credentials:
+  PROJECTS_API_KEY: projects.token
+servers:
+  - name: projects
+    transport:
+      kind: streamable-http
+      url: http://127.0.0.1:8335/mcp
+    auth:
+      kind: header
+      header: Authorization
+      ref: PROJECTS_API_KEY
+      scheme: Bearer
+    healthcheck:
+      tool: list_projects
+      args: {}
+    chatMenu: false
+    timeout: 60000
+    identity: sam
+voices:
+  - id: chat
+    servers:
+      - projects
+```
+
+Put the token in place first (`umask 077; openssl rand -hex 32 > <clients dir>/<tenant id>/projects.token`), then `veractl up --tenant <tenant id>`. The database password (`MONGO_PASSWORD`) is given to the service as well. `veractl doctor` shows `service vera-projects` and `server projects`, a real `list_projects` call made as the owner.

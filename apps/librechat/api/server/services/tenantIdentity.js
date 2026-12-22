@@ -24,8 +24,8 @@ const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}$/;
 const IDENTITY_PLACEHOLDER = /\{\{VERA_IDENTITY:([a-z][a-z-]{0,31})\}\}/g;
 
 const VOICE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
-/** The audiences whose calls are scoped to a voice: the signed identity names the voice the conversation runs on (the workspace service). */
-const VOICE_AUDIENCES = new Set(['workspace']);
+/** The audiences whose calls are scoped to a voice: the signed identity names the voice the conversation runs on (the workspace and projects services). */
+const VOICE_AUDIENCES = new Set(['workspace', 'projects']);
 
 const b64 = (value) => Buffer.from(value).toString('base64url');
 

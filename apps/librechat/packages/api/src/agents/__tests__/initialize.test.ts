@@ -60,6 +60,8 @@ import type { CodeExecutionContext } from '../execution';
 import type { GraphSubagentHostConfig } from '../discovery';
 import type { ProjectFileRecord } from '../../projects/resources';
 import { toCanonicalProjectResource } from '../../projects/resources';
+import { setProjectPagesProvider } from '../../projects/pages';
+import type { ProjectPagesRequest } from '../../projects/pages';
 import { DEFAULT_MAX_CONTEXT_TOKENS } from '../initialize';
 import { discoverConnectedAgents, resolveSubagentGraphs } from '../discovery';
 
@@ -636,6 +638,42 @@ describe('initializeAgent: ChatProject context', () => {
     );
     expect(agent.additional_instructions).toBe(originalAdditionalInstructions);
   });
+  it("adds the project's pages as the agent reads them, with or without instructions", async () => {
+    const asked: ProjectPagesRequest[] = [];
+    setProjectPagesProvider(async (request) => {
+      asked.push(request);
+      return 'Project pages of "Client": the prototype reads the price list.';
+    });
+    try {
+      for (const instructions of [projectContext.instructions, '']) {
+        const { agent, loadTools, db } = createMocks();
+        const result = await initializeAgent(
+          {
+            runtime: {
+              ...projectRuntime(),
+              chatProjectContext: { ...projectContext, instructions },
+            },
+            agent,
+            loadTools,
+            endpointOption: { endpoint: EModelEndpoint.agents },
+            allowedProviders: new Set([Providers.OPENAI]),
+            useChatProjectContext: true,
+          },
+          db,
+        );
+        const added = result.additional_instructions ?? '';
+        expect(added.split('the prototype reads the price list').length - 1).toBe(1);
+        expect(added.includes(projectContext.instructions)).toBe(instructions !== '');
+        expect(asked[asked.length - 1]).toMatchObject({
+          projectId: 'project-1',
+          agentId: agent.id,
+        });
+      }
+    } finally {
+      setProjectPagesProvider(undefined);
+    }
+  });
+
   it('propagates Project guidance and files to a discovered child through real initialization', async () => {
     const { agent, req, res, loadTools, db } = createMocks();
     agent.id = 'child-agent';

@@ -156,6 +156,9 @@ export function computeCreateDigest(payload: TCreateSchedule): string {
     // for the pinned row, i.e. success for the opposite of what it asked. A pre-scope
     // client never sent the field at all, so nothing legacy can carry an explicit null.
     ...(payload.chatProjectId !== undefined && { chatProjectId: payload.chatProjectId }),
+    /** TENANT-ONLY: omitted when not sent, so an earlier create's digest stands. */
+    ...(payload.modelOverride !== undefined && { modelOverride: payload.modelOverride }),
+    ...(payload.effort !== undefined && { effort: payload.effort }),
   });
   return createHash('sha256').update(canonical).digest('hex');
 }
@@ -207,6 +210,8 @@ function matchesCreatedSchedule(existing: ISchedule, payload: TCreateSchedule): 
     existing.cadence?.frequency === payload.cadence.frequency &&
     sameCadenceShape(existing.cadence, payload.cadence) &&
     sameList(existing.file_ids, payload.file_ids) &&
+    (existing.modelOverride ?? null) === (payload.modelOverride ?? null) &&
+    (existing.effort ?? null) === (payload.effort ?? null) &&
     // Only when the payload names one: an operator pin is written to the row without
     // the client ever sending it, and a legacy row predates project scope entirely.
     (payload.chatProjectId === undefined ||
@@ -241,6 +246,8 @@ export type WireSchedule = Pick<
   | 'timezone'
   | 'target'
   | 'chatProjectId'
+  | 'modelOverride'
+  | 'effort'
   | 'file_ids'
   | 'enabled'
   | 'disabledReason'
@@ -344,6 +351,8 @@ export function toWireSchedule(
     timezone: schedule.timezone,
     target: schedule.target,
     chatProjectId: resolveScheduleProjectId(limits ?? {}, schedule.chatProjectId),
+    modelOverride: schedule.modelOverride,
+    effort: schedule.effort,
     file_ids: schedule.file_ids,
     enabled: schedule.enabled,
     disabledReason: schedule.disabledReason,
