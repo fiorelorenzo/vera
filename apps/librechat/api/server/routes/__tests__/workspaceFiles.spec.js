@@ -97,6 +97,31 @@ afterEach(() => {
   delete process.env.TENANT_ACCESS;
 });
 
+describe('an upload', () => {
+  const upload = (url) =>
+    request(app).post(url).set('Content-Type', 'application/octet-stream').send(Buffer.from('a,b'));
+
+  it('sends the bytes to the service as the session’s person, and says a taken name is taken', async () => {
+    answer = { status: 409, body: { error: 'already exists', code: 'taken' } };
+    const res = await upload('/api/workspace/upload?path=chat/a.csv');
+
+    expect([res.status, res.body]).toEqual([409, { code: 'WORKSPACE_TAKEN' }]);
+    expect(calls[0].url).toBe('/v1/person/upload?path=chat%2Fa.csv');
+    expect(calls[0].body).toBe('a,b');
+    expect(claimsOf(calls[0].headers['x-vera-identity']).uid).toBe('user-1');
+  });
+
+  it('refuses a path that steps out and a file over the cap without calling the service', async () => {
+    expect((await upload('/api/workspace/upload?path=../a.csv')).status).toBe(400);
+    const large = await request(app)
+      .post('/api/workspace/upload?path=chat/big.bin')
+      .set('Content-Type', 'application/octet-stream')
+      .send(Buffer.alloc(25 * 1024 * 1024 + 1));
+    expect([large.status, large.body]).toEqual([413, { code: 'WORKSPACE_TOO_LARGE' }]);
+    expect(calls).toHaveLength(0);
+  });
+});
+
 describe('who a call to the workspace service is for', () => {
   it('signs the session’s person for the Files page audience, with no voice, and sends the service’s own bearer', async () => {
     const res = await request(app).get('/api/workspace/list?path=chat/reports');
