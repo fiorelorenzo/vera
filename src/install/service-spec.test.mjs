@@ -27,6 +27,11 @@ function fullTenant(over = {}) {
     tenant.features.skills = true;
     tenant.skills = {};
     tenant.credentials.SKILLS_API_KEY = "skills.token";
+    // Off in every preset: turned on by hand, with its server and key, as an administrator does.
+    tenant.features.projects = true;
+    tenant.credentials.PROJECTS_API_KEY = "projects.token";
+    tenant.servers.push({ name: "projects", transport: { kind: "streamable-http", url: "http://127.0.0.1:8335/mcp" }, auth: { kind: "header", header: "Authorization", ref: "PROJECTS_API_KEY", scheme: "Bearer" }, healthcheck: { tool: "list_projects", args: {} }, chatMenu: false, timeout: 60000, identity: tenant.id });
+    tenant.voices.find((v) => v.id === "chat").servers.push("projects");
   }
   const dir = mkdtempSync(join(tmpdir(), "service-spec-"));
   try {

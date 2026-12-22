@@ -1,0 +1,72 @@
+#!/usr/bin/env node
+// Projects: the pages of each project, one local git repository per project, with version-checked writes and undo (docs/servers/projects.md).
+// A streamable-HTTP MCP server on 127.0.0.1 and, under `/v1/`, the HTTP API the head's project page speaks.
+// Usage: node server.mjs [--port 8335]
+//
+// Loopback only, bearer from a 0600 file outside the repo (`PROJECTS_TOKEN_FILE`, else the file the tenant's `PROJECTS_API_KEY`
+// credential names; created on first start, never printed). State: `VERA_STATE_DIR` (default `~/.local/state/vera/projects`). Every
+// call must carry the head's signed identity (audience `projects`): `../../tenant/service-access.mjs`.
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+import { loadTenant } from "../../tenant/tenant.mjs";
+import { serverTokenFile, tenantDir } from "../../tenant/tenant-dir.mjs";
+import { serviceAccess } from "../../tenant/service-access.mjs";
+import { serveMcp } from "../skills/mcp-http.mjs";
+import { createHttp } from "./http.mjs";
+import { createProjects } from "./projects.mjs";
+import { createRecords } from "./records.mjs";
+import { createStore } from "./store.mjs";
+import { createTools } from "./tools.mjs";
+
+const argv = process.argv.slice(2);
+const portArg = argv.indexOf("--port");
+const PORT = Number(portArg === -1 ? process.env.PROJECTS_PORT ?? 8335 : argv[portArg + 1]);
+const tokenFile = serverTokenFile("PROJECTS_API_KEY", "PROJECTS_TOKEN_FILE");
+const stateDir = process.env.VERA_STATE_DIR ?? join(homedir(), ".local", "state", "vera", "projects");
+
+if (!existsSync(tokenFile)) {
+  mkdirSync(dirname(tokenFile), { recursive: true, mode: 0o700 });
+  writeFileSync(tokenFile, `${randomBytes(32).toString("hex")}\n`, { mode: 0o600 });
+  chmodSync(tokenFile, 0o600);
+}
+const token = readFileSync(tokenFile, "utf8").trim();
+const log = (event) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...event })}\n`);
+
+let last = null;
+/** The tenant file as it is now (a voice added or removed shows without a restart), the last good copy while it is being edited. */
+function tenant() {
+  try {
+    last = loadTenant(tenantDir());
+  } catch {
+    /* keep the last one that loaded */
+  }
+  return last;
+}
+
+mkdirSync(join(stateDir, "repos"), { recursive: true, mode: 0o700 });
+const access = serviceAccess({ aud: "projects", tenant });
+const records = createRecords();
+const store = createStore({ root: join(stateDir, "repos") });
+const projects = createProjects({ store, records, tenant });
+const tools = createTools({ projects, authorize: access.authorize });
+
+const server = serveMcp({
+  port: PORT,
+  token,
+  serverName: "projects",
+  tools: tools.definitions,
+  call: tools.call,
+  http: createHttp({ projects, authorize: access.authorize, fileBytes: store.limits.fileBytes, log }),
+  status: () => ({ repositories: readdirSync(join(stateDir, "repos")).length }),
+  onListening: (addr) => log({ level: "info", msg: "projects server listening", host: addr.address, port: addr.port }),
+});
+
+for (const signal of ["SIGINT", "SIGTERM"]) {
+  process.on(signal, () => {
+    server.close();
+    records.close().catch(() => {});
+    setTimeout(() => process.exit(0), 200).unref();
+  });
+}

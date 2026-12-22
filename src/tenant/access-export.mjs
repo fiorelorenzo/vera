@@ -26,6 +26,7 @@ export function identityServers(tenant) {
     else if (server.name === "escalation") out[server.name] = "escalation";
     else if (server.name === "watch") out[server.name] = "watch";
     else if (server.name === "pages") out[server.name] = "pages";
+    else if (server.name === "projects") out[server.name] = "projects";
     else if (server.name === "artifacts") out[server.name] = "artifacts";
     else if (server.name === "skills") out[server.name] = "skills";
     else if (server.name === "workspace") out[server.name] = "workspace";

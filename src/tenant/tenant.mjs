@@ -1194,6 +1194,10 @@ const FeaturesSchema = z
     // writes (`src/services/pages`). Default false. Needs a `pages` server entry (the loopback
     // URL the service binds) and the `PAGES_API_KEY` credential (its bearer). No inbox user.
     pages: z.boolean().default(false),
+    // `projects` service, the pages of each project as versioned files (`src/services/projects`, docs/servers/projects.md).
+    // Default false. Needs a `projects` server entry (the loopback URL the service binds), the `PROJECTS_API_KEY` credential
+    // (its bearer) and the database password, since a project's record is the head's.
+    projects: z.boolean().default(false),
     // `workspace` service, a file area per person with a folder per voice (`src/services/workspace`,
     // docs/servers/workspace.md). Default false. Needs a `workspace` server entry (the loopback URL the
     // service binds) and the `WORKSPACE_API_KEY` credential (its bearer). Its files live under the install's data directory.
@@ -1328,6 +1332,7 @@ export const SERVER_FEATURE = {
   skills: "skills",
   watch: "watch",
   pages: "pages",
+  projects: "projects",
   artifacts: "artifacts",
   workspace: "workspace",
 };
@@ -1813,7 +1818,7 @@ function checkRoles(tenant, ctx) {
 // The load-time checks of `access`, `roles[].grants|voices|connectors`, `servers[].owner|scope`. Every refusal
 // names what to change. Pages and artifacts are per person (their documents carry the user they were made for), so they
 // run like the rest.
-const SHARED_SERVICES = ["dispatch", "escalation", "skills", "watch", "pages", "artifacts", "workspace"];
+const SHARED_SERVICES = ["dispatch", "escalation", "skills", "watch", "pages", "projects", "artifacts", "workspace"];
 function checkAccess(tenant, ctx) {
   const issue = (path, message) => ctx.addIssue({ code: "custom", path, message });
   const voiceIds = new Set((tenant.voices ?? []).map((v) => v.id));
@@ -2587,6 +2592,19 @@ export const TenantSchema = z
         ctx.addIssue({ code: "custom", path: ["servers"], message: 'server "pages" must be streamable-http on http://127.0.0.1:<port>/mcp, the only address the service binds' });
       } else if (pages.auth.kind !== "header" || pages.auth.ref !== "PAGES_API_KEY" || pages.healthcheck?.tool !== "page_list") {
         ctx.addIssue({ code: "custom", path: ["servers"], message: 'server "pages" must use header auth with ref PAGES_API_KEY and healthcheck tool page_list, so doctor can prove it with a real call' });
+      }
+    }
+    if (tenant.features.projects) {
+      if (!credentialRefs.has("PROJECTS_API_KEY")) {
+        ctx.addIssue({ code: "custom", path: ["credentials"], message: 'features.projects requires the credential "PROJECTS_API_KEY" (the bearer token of the projects service)' });
+      }
+      const projects = tenant.servers.find((s) => s.name === "projects");
+      if (!projects) {
+        ctx.addIssue({ code: "custom", path: ["servers"], message: 'features.projects requires a server named "projects" (its loopback URL is the port the service binds)' });
+      } else if (!loopbackServerPort(projects)) {
+        ctx.addIssue({ code: "custom", path: ["servers"], message: 'server "projects" must be streamable-http on http://127.0.0.1:<port>/mcp, the only address the service binds' });
+      } else if (projects.auth.kind !== "header" || projects.auth.ref !== "PROJECTS_API_KEY" || projects.healthcheck?.tool !== "list_projects") {
+        ctx.addIssue({ code: "custom", path: ["servers"], message: 'server "projects" must use header auth with ref PROJECTS_API_KEY and healthcheck tool list_projects, so doctor can prove it with a real call' });
       }
     }
     // Vera Code: each tracker installation names a token of `credentials`, under an id of its own.

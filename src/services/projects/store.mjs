@@ -1,0 +1,317 @@
+// One local git repository per project: every change is one commit with its author, so it can be listed and undone, and nothing is
+// ever pushed. A write names the version it was built on (the git blob id of the file it read) and is refused when the file has
+// moved on. Reads come from git's own objects, never from a working tree a writer is in the middle of changing.
+import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { promisify } from "node:util";
+
+const exec = promisify(execFile);
+const MiB = 1024 * 1024;
+
+export const LIMITS = Object.freeze({
+  pageBytes: MiB,
+  fileBytes: 20 * MiB,
+  projectBytes: 500 * MiB,
+  files: 2000,
+  depth: 6,
+  segmentChars: 120,
+  pathChars: 240,
+  historyEntries: 200,
+});
+
+/** A refused operation. `code` is what a caller maps: `not_found`, `conflict`, `invalid`, `too_large`. */
+export class ProjectError extends Error {
+  constructor(code, message, extra = {}) {
+    super(message);
+    this.name = "ProjectError";
+    this.code = code;
+    Object.assign(this, extra);
+  }
+}
+
+const invalid = (message) => new ProjectError("invalid", message);
+
+/** A repository's name: a head project id, or `frame-<user id>`. Anything else never becomes a path. */
+const REPO_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
+const PAGE = /\.(md|txt)$/i;
+const COMMIT = /^[0-9a-f]{40}$/;
+// eslint-disable-next-line no-control-regex
+const UNPRINTABLE = /[\u0000-\u001f\u007f\\]/;
+
+/** A page's path inside its project, or a refusal. No segment starts with a dot, so `.git` and `..` cannot be named. */
+export function checkPath(path, limits = LIMITS) {
+  if (typeof path !== "string" || path.length === 0) throw invalid("a path is needed");
+  const clean = path.normalize("NFC");
+  if (clean.length > limits.pathChars) throw invalid(`a path is at most ${limits.pathChars} characters`);
+  if (UNPRINTABLE.test(clean)) throw invalid("a path has no control characters or backslashes");
+  const segments = clean.split("/");
+  if (segments.length > limits.depth) throw invalid(`a path is at most ${limits.depth} folders deep`);
+  for (const segment of segments) {
+    if (segment === "" || segment.startsWith(".") || segment !== segment.trim() || segment.length > limits.segmentChars) {
+      throw invalid(`"${clean.slice(0, 80)}" is not a page path: folders and names are not empty, do not start with a dot or end with a space`);
+    }
+  }
+  return clean;
+}
+
+export const isPagePath = (path) => PAGE.test(path);
+
+/** The version of a file's content: git's own blob id, so it matches what the repository lists. */
+export function versionOf(content) {
+  return createHash("sha1").update(`blob ${content.length}\0`).update(content).digest("hex");
+}
+
+const ENV = Object.freeze({ GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0", GIT_LITERAL_PATHSPECS: "1", GIT_COMMITTER_NAME: "vera-projects", GIT_COMMITTER_EMAIL: "vera-projects@localhost" });
+
+/**
+ * @param {object} config
+ * @param {string} config.root  holds `<id>/` per repository
+ * @param {Partial<typeof LIMITS>} [config.limits]
+ */
+export function createStore({ root, limits: overrides } = {}) {
+  const limits = { ...LIMITS, ...overrides };
+  const chains = new Map();
+
+  /** Serialises every mutation of one repository. */
+  function locked(id, fn) {
+    const run = (chains.get(id) ?? Promise.resolve()).then(fn, fn);
+    const settled = run.then(() => undefined, () => undefined);
+    chains.set(id, settled);
+    settled.then(() => chains.get(id) === settled && chains.delete(id));
+    return run;
+  }
+
+  const dirOf = (id) => {
+    if (!REPO_ID.test(id ?? "")) throw new ProjectError("not_found", "no such project");
+    return join(root, id);
+  };
+  const exists = (id) => existsSync(join(dirOf(id), ".git"));
+
+  const git = async (id, args, { encoding = "utf8", env } = {}) => {
+    const { stdout } = await exec("git", ["-c", "core.hooksPath=/dev/null", "-c", "core.quotePath=false", "-c", "core.autocrlf=false", ...args], {
+      cwd: dirOf(id),
+      encoding,
+      maxBuffer: 64 * MiB,
+      timeout: 120_000,
+      env: { ...process.env, ...ENV, ...env },
+    });
+    return stdout;
+  };
+
+  /** `[{ path, version, size }]` of the newest commit, empty for a repository with none. */
+  async function files(id) {
+    if (!exists(id)) return [];
+    let raw;
+    try {
+      raw = await git(id, ["ls-tree", "-r", "-l", "-z", "HEAD"]);
+    } catch {
+      return [];
+    }
+    return raw
+      .split("\0")
+      .filter(Boolean)
+      .map((row) => {
+        const tab = row.indexOf("\t");
+        const [, , version, size] = row.slice(0, tab).split(/ +/);
+        return { path: row.slice(tab + 1), version, size: Number(size) };
+      });
+  }
+
+  /** The bytes of one blob. */
+  const blob = (id, version) => git(id, ["cat-file", "blob", version], { encoding: "buffer" });
+
+  /** `{ path, version, size, content }`, or a `not_found`. */
+  async function read(id, path) {
+    const wanted = checkPath(path, limits);
+    const entry = (await files(id)).find((file) => file.path === wanted);
+    if (!entry) throw new ProjectError("not_found", `no page at ${wanted}`);
+    return { ...entry, content: await blob(id, entry.version) };
+  }
+
+  /** The bytes the repository's history takes on disk. */
+  async function historyBytes(id) {
+    const out = await git(id, ["count-objects", "-v"]);
+    const kib = (key) => Number(new RegExp(`^${key}: (\\d+)`, "m").exec(out)?.[1] ?? 0);
+    return (kib("size") + kib("size-pack")) * 1024;
+  }
+
+  async function ensure(id) {
+    if (exists(id)) return;
+    mkdirSync(dirOf(id), { recursive: true, mode: 0o700 });
+    await git(id, ["init", "-q", "-b", "main"]);
+  }
+
+  const oneLine = (value) => String(value).replace(/[\s\u0000-\u001f]+/g, " ").trim().slice(0, 200);
+
+  /** `actor`: `{ kind: "person" | "voice" | "machine", email, voice?, machine?, chat? }`. */
+  async function commit(id, subject, actor, extra = {}) {
+    const email = oneLine(actor.email || "unknown").replace(/[<> ]/g, "");
+    const by = actor.kind === "voice" ? `${actor.voice} for ${email}` : actor.kind === "machine" ? `${actor.machine ?? "machine"} for ${email}` : email;
+    const trailers = Object.entries({ Actor: actor.kind, Voice: actor.voice, Machine: actor.machine, Chat: actor.chat, ...extra })
+      .filter(([, value]) => value !== undefined && value !== null && value !== "")
+      .map(([key, value]) => `${key}: ${oneLine(value)}`)
+      .join("\n");
+    await git(id, ["commit", "-q", "--no-verify", "-m", oneLine(subject), "-m", trailers], {
+      env: { GIT_AUTHOR_NAME: oneLine(by).replace(/[<>]/g, "") || "vera", GIT_AUTHOR_EMAIL: email },
+    });
+    return (await git(id, ["rev-parse", "HEAD"])).trim();
+  }
+
+  /** Puts the working tree back on the newest commit after a change that failed half way. */
+  async function discard(id) {
+    await git(id, ["rm", "-r", "-q", "--cached", "--ignore-unmatch", "."]).catch(() => {});
+    await git(id, ["reset", "-q", "--hard"]).catch(() => {});
+    await git(id, ["clean", "-q", "-f", "-d"]).catch(() => {});
+  }
+
+  const conflict = (path, current) =>
+    new ProjectError("conflict", current ? `${path} has changed since you read it: read it again and redo your change on top of it` : `${path} no longer exists`, { path, current });
+
+  /**
+   * Writes one change of one or more files as one commit.
+   *
+   * @param {string} id
+   * @param {Array<{ path: string, content: Buffer | string | null, base?: string | null }>} changes `content: null` removes the file.
+   *   `base` is the version the writer read; `null` or absent says the file must not exist yet; `"*"` writes over whatever is there.
+   * @param {object} actor
+   * @param {{ subject?: string, op?: string }} [meta]
+   * @returns {Promise<{ commit: string | null, files: Array<{ path: string, version: string | null }> }>} `commit` is null when nothing changed
+   */
+  function write(id, changes, actor, { subject, op = "write" } = {}) {
+    return locked(id, async () => {
+      if (!Array.isArray(changes) || changes.length === 0) throw invalid("nothing to write");
+      const current = new Map((await files(id)).map((file) => [file.path, file]));
+      const next = new Map([...current].map(([path, file]) => [path, file.size]));
+      const planned = new Map();
+      for (const change of changes) {
+        const path = checkPath(change.path, limits);
+        if (planned.has(path)) throw invalid(`${path} is named twice`);
+        const version = current.get(path)?.version ?? null;
+        if (change.base !== "*" && (change.base || null) !== version) {
+          if (!change.base && version) throw new ProjectError("conflict", `${path} already exists: read it and write on top of its version`, { path, current: version });
+          throw conflict(path, version);
+        }
+        if (change.content === null) {
+          if (!version) throw new ProjectError("not_found", `no page at ${path}`);
+          next.delete(path);
+          planned.set(path, null);
+          continue;
+        }
+        const content = Buffer.isBuffer(change.content) ? change.content : Buffer.from(String(change.content), "utf8");
+        const cap = isPagePath(path) ? limits.pageBytes : limits.fileBytes;
+        if (content.length > cap) throw new ProjectError("too_large", `${path} is ${content.length} bytes; the limit is ${cap}`);
+        next.set(path, content.length);
+        planned.set(path, content);
+      }
+      for (const path of planned.keys()) {
+        if (planned.get(path) === null) continue;
+        const parts = path.split("/");
+        for (let i = 1; i < parts.length; i += 1) {
+          const folder = parts.slice(0, i).join("/");
+          if (next.has(folder)) throw invalid(`${folder} is a page, not a folder`);
+        }
+        if ([...next.keys()].some((other) => other.startsWith(`${path}/`))) throw invalid(`${path} is a folder, not a page`);
+      }
+      if (next.size > limits.files) throw new ProjectError("too_large", `a project holds at most ${limits.files} pages and documents`);
+      const added = [...planned].reduce((sum, [path, content]) => sum + (content && versionOf(content) !== current.get(path)?.version ? content.length : 0), 0);
+      if (added > 0) {
+        const used = (exists(id) ? await historyBytes(id) : 0) + [...next.values()].reduce((a, b) => a + b, 0);
+        if (used + added > limits.projectBytes) throw new ProjectError("too_large", `this would pass the project's quota of ${limits.projectBytes} bytes, history included`);
+      }
+      await ensure(id);
+      try {
+        for (const [path, content] of planned) {
+          const target = join(dirOf(id), path);
+          if (content === null) {
+            rmSync(target, { force: true });
+            continue;
+          }
+          mkdirSync(dirname(target), { recursive: true });
+          writeFileSync(target, content);
+        }
+        const paths = [...planned.keys()];
+        await git(id, ["add", "-A", "-f", "--", ...paths]);
+        const staged = await git(id, ["diff", "--cached", "--name-only"]);
+        const results = paths.map((path) => ({ path, version: planned.get(path) === null ? null : versionOf(planned.get(path)) }));
+        if (!staged.trim()) return { commit: null, files: results };
+        const summary = subject ?? `${op} ${paths.length === 1 ? paths[0] : `${paths.length} files`}`;
+        return { commit: await commit(id, summary, actor, { Op: op }), files: results };
+      } catch (error) {
+        await discard(id);
+        throw error;
+      }
+    });
+  }
+
+  /** The changes of a repository, newest first, optionally those that touched `path`. */
+  async function history(id, { path, limit = 30 } = {}) {
+    if (!exists(id)) return [];
+    const count = Math.min(Math.max(Number(limit) || 30, 1), limits.historyEntries);
+    let raw;
+    try {
+      raw = await git(id, ["log", `-n${count}`, "--no-renames", "--name-only", "--format=%x1e%H%x1f%cI%x1f%an%x1f%s%x1f%(trailers:only,unfold)%x1d", ...(path ? ["--", checkPath(path, limits)] : [])]);
+    } catch {
+      return [];
+    }
+    return raw
+      .split("\x1e")
+      .filter((record) => record.trim())
+      .map((record) => {
+        const [head, names = ""] = record.split("\x1d");
+        const [sha, at, author, subject, trailers = ""] = head.split("\x1f");
+        const t = Object.fromEntries(trailers.split("\n").filter((line) => line.includes(": ")).map((line) => [line.slice(0, line.indexOf(": ")), line.slice(line.indexOf(": ") + 2)]));
+        return {
+          commit: sha,
+          at,
+          author,
+          subject,
+          actor: t.Actor ?? null,
+          voice: t.Voice ?? null,
+          chat: t.Chat ?? null,
+          op: t.Op ?? null,
+          undoes: t.Undoes ?? null,
+          paths: names.split("\n").filter(Boolean),
+        };
+      });
+  }
+
+  /** `path -> the newest change that touched it`, in one walk of the history. */
+  async function lastChanges(id) {
+    const out = new Map();
+    for (const change of await history(id, { limit: limits.historyEntries })) {
+      for (const path of change.paths) if (!out.has(path)) out.set(path, change);
+    }
+    return out;
+  }
+
+  /** Undoes one change with a new one. Refused, leaving everything as it was, when a later change stands on the same lines. */
+  function undo(id, sha, actor) {
+    return locked(id, async () => {
+      if (!COMMIT.test(sha ?? "") || !exists(id)) throw new ProjectError("not_found", "no such change");
+      try {
+        await git(id, ["merge-base", "--is-ancestor", sha, "HEAD"]);
+      } catch {
+        throw new ProjectError("not_found", "no such change");
+      }
+      const paths = (await git(id, ["show", "--no-renames", "--name-only", "--format=", sha])).split("\n").filter(Boolean);
+      try {
+        await git(id, ["revert", "--no-commit", sha]);
+        const staged = await git(id, ["diff", "--cached", "--name-only"]);
+        if (!staged.trim()) throw new ProjectError("conflict", "that change is already undone");
+        const id7 = sha.slice(0, 7);
+        const revision = await commit(id, `undo ${id7} (${paths.length === 1 ? paths[0] : `${paths.length} files`})`, actor, { Op: "undo", Undoes: sha });
+        await git(id, ["revert", "--quit"]).catch(() => {});
+        return { commit: revision, paths };
+      } catch (error) {
+        await git(id, ["revert", "--quit"]).catch(() => {});
+        await discard(id);
+        if (error instanceof ProjectError) throw error;
+        throw new ProjectError("conflict", "that change cannot be undone on its own: a later change stands on the same text");
+      }
+    });
+  }
+
+  return { limits, exists, files, read, blob, write, history, lastChanges, undo };
+}
