@@ -81,7 +81,9 @@ Refined on 2026-12-21 by the next decision: the installation still runs no agent
 
 **Browser profiles belong to a person.** A profile has a name, an owner, a purpose line, an egress policy and the voices that may use it. Profiles of the tenant file and profiles made in Settings are managed the same way. A profile name is limited in length because the egress container's DNS name must fit in 63 characters.
 
-**No cap on concurrent handoff screens.** Each open screen adds about 250 to 350 MiB (`docs/servers/browser-container.md`, "Several screens at once"), there is at most one per profile, a profile only gets one while a person is asked to act on it, and each container has its own memory limit. A cap would refuse the person the screen they were asked to take in order to save memory the installation has not been short of; it is a few lines inside the handoff lock if a box ever is.
+**No cap on concurrent handoff screens.** Each open screen adds about 250 to 350 MiB (`docs/servers/browser-container.md`, "Several screens at once"), there is at most one per profile, a profile only gets one while a person is asked to act on it, and each container has its own memory limit. A cap would refuse the person the screen they were asked to take in order to save memory; it is a few lines inside the handoff lock if a box ever is.
+
+**One open handoff per profile, any number across profiles.** A profile has one display, one deadline and one control state, so a second handoff on it would tear the first one's screen down when it closed. The earlier single slot for the whole installation existed because a handoff was once a link to an unprotected screen that could be tapped by mistake; there is no link now, and each profile has its own container, port and ticket, so the slot only let one stale handoff, or one person's, block every other. It was never recorded as a decision.
 
 ## Questions, panels and leases
 

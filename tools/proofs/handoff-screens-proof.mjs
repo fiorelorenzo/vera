@@ -57,6 +57,8 @@ writeBrowserSecret(join(home, "clients"));
 writeFileSync(join(home, "clients", "homebase", "browser-master.secret"), `${randomBytes(32).toString("hex")}\n`);
 const health = createServer((_, res) => res.end(JSON.stringify({ ok: true })));
 await new Promise((r) => health.listen(0, "127.0.0.1", r));
+// An installation's own settings, inherited from the shell, would point the run back at its files.
+for (const name of ["VERA_STATE_DIR", "BROWSER_PROFILE_RECORDS_FILE", "BROWSER_DECISION_LOG", "BROWSER_CHALLENGE_LOG"]) delete process.env[name];
 Object.assign(process.env, {
   HOME: home,
   VERA_TENANT_DIR: tenantDir,
@@ -217,6 +219,11 @@ async function cleanup() {
   const networks = await run("docker", ["network", "ls", "--format", "{{.Name}}", "--filter", `name=${PREFIX}`]);
   console.log(`left behind: containers [${stdout.trim()}] volumes [${volumes.stdout.trim()}] networks [${networks.stdout.trim()}]`);
   rmSync(home, { recursive: true, force: true });
+}
+
+// A signal skips `finally`: the containers are removed here too.
+for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]]) {
+  process.once(signal, () => void cleanup().finally(() => process.exit(code)));
 }
 
 try {
