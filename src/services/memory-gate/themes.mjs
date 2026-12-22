@@ -29,7 +29,7 @@
 //
 // Cost: the model is asked at most `candidatesPerRun / placementBatch` placement questions and `mergeGroupsPerRun` merge questions a run, and a run over an archive the
 // catalogue already covers asks none (every entity is assigned, every close pair judged), so the first runs on an old archive are the expensive ones.
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
@@ -1001,6 +1001,14 @@ export function createThemeStore(dir) {
         .sort(bySeq)
         .map(({ id, name, aliases, createdAt, updatedAt, entities, memories, firstSeen, lastSeen, top }) => ({ id, name, aliases, createdAt, updatedAt, entities: entities ?? 0, memories: memories ?? 0, firstSeen: firstSeen ?? null, lastSeen: lastSeen ?? null, top: top ?? [] }));
       return { bank, updatedAt: file.updatedAt, themes, merged: file.merged, unthemed: file.unthemed, links: file.links };
+    },
+    /** When the themes of a bank's memories last changed, in milliseconds, or 0: a look that reads nothing. */
+    changedAt(bank) {
+      try {
+        return statSync(join(dir, `${safe(bank)}.members.json`)).mtimeMs;
+      } catch {
+        return 0;
+      }
     },
     members(bank) {
       return readJson(`${safe(bank)}.members.json`) ?? { bank, updatedAt: null, entities: {}, kinds: {}, memories: {} };
