@@ -2077,6 +2077,8 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
           codeWorkspaces: req.body.codeWorkspaces ?? req.resolvedConversation?.codeWorkspaces,
           parentMessageId: job.metadata.userMessage?.messageId ?? Constants.NO_PARENT,
         });
+      /** TENANT-ONLY: a resumed scheduled run keeps the schedule's model and effort (`tenantScheduleModel.js`). */
+      req.resumedScheduleId = job.metadata.scheduleId;
       const result = await initializeClient({
         scheduledTokenContext: restoreScheduledTokenContext(req, job.metadata),
         scheduleJobIdentity: job.metadata,

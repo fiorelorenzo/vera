@@ -40,7 +40,7 @@ const QUIET_ENV = Object.freeze({
 
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 /** `over` on top of `under`: records merge, everything else is replaced. */
-const merge = (under, over) => Object.fromEntries([...Object.entries(under), ...Object.entries(over).map(([key, value]) => [key, isRecord(value) && isRecord(under[key]) ? merge(under[key], value) : value])]);
+export const mergeSettings = (under, over) => Object.fromEntries([...Object.entries(under), ...Object.entries(over).map(([key, value]) => [key, isRecord(value) && isRecord(under[key]) ? mergeSettings(under[key], value) : value])]);
 
 /**
  * Writes the run's files under `runDir` and returns how to start omp: `{ command, args, env, cwd, worktree, home, sessionDir, overlay, settings }`.
@@ -65,7 +65,7 @@ export function launchSpec({ binary, runDir, worktree, model, modelsYml, maxCost
   for (const dir of [agentDir, sessionDir, cwd]) mkdirSync(dir, { recursive: true });
   if (modelsYml) writeFileSync(join(agentDir, "models.yml"), modelsYml, { mode: 0o600 });
   const overlay = join(runDir, "overlay.yml");
-  const effective = merge(QUIET_SETTINGS, settings);
+  const effective = mergeSettings(QUIET_SETTINGS, settings);
   writeFileSync(overlay, `${JSON.stringify(effective, null, 2)}\n`);
   return {
     command: binary,

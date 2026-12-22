@@ -11,7 +11,7 @@ import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { loadTenant } from "../tenant/tenant.mjs";
 import { renderLibrechat } from "../render/render-librechat.mjs";
 import { renderEnv, renderSecrets } from "../render/render-env.mjs";
-import { agentModelFields, agentToolKeys, modelChoices, modelProviderMap, offeredToolKeys, splitModelRef, webSearchToolOffered } from "./model-providers.mjs";
+import { agentModelFields, agentToolKeys, effortParameters, modelChoices, supportsEffort, modelProviderMap, offeredToolKeys, splitModelRef, webSearchToolOffered } from "./model-providers.mjs";
 import { subscriptionProxyPort } from "../tenant/install.mjs";
 import { DEFAULT_SUBSCRIPTION_PROXY_PORT, readApiKey } from "./subscription-proxy.mjs";
 
@@ -483,4 +483,17 @@ test("a voice that may ask and show cards is created with ask_user_question, whi
   assert.deepEqual(agentToolKeys({ asks: true }, mounted), ["create_note_mcp_double", "ask_user_question"]);
   assert.deepEqual(agentToolKeys({ asks: false }, mounted), mounted);
   assert.deepEqual(agentToolKeys({}, mounted), mounted);
+});
+
+test("effort is sent only where the model has the setting, and never for normal", () => {
+  const claude = { id: "a", kind: "anthropic" };
+  assert.deepEqual(effortParameters(claude, "claude-opus-5-5", "quick"), { effort: "low" });
+  assert.deepEqual(effortParameters(claude, "claude-opus-4-6", "deep"), { effort: "max" });
+  assert.deepEqual(effortParameters(claude, "claude-opus-5-5", "deep"), { effort: "xhigh" });
+  assert.deepEqual(effortParameters(claude, "claude-opus-5-5", "normal"), {});
+  assert.deepEqual(effortParameters(claude, "claude-haiku-4-5-20251001", "deep"), {});
+  assert.equal(supportsEffort(claude, "claude-sonnet-4-20250514"), false);
+  assert.deepEqual(effortParameters({ id: "p", kind: "subscription", service: "codex" }, "gpt-5.5", "deep"), { reasoning_effort: "high" });
+  assert.deepEqual(effortParameters({ id: "g", kind: "google" }, "gemini-3-pro", "quick"), { thinkingLevel: "low" });
+  assert.equal(supportsEffort({ id: "l", kind: "openai-compatible" }, "qwen-3"), false);
 });

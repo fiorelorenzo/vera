@@ -12,6 +12,7 @@ import { Callout, ENTER } from '../ui';
 import { ManageButton } from './AccountsTable';
 import { useDefaultLabel, useModelName } from './Defaults';
 import { GivenChips } from './GivenTo';
+import { EffortPicker, EFFORT_WORDS } from './EffortPicker';
 import { Cell, Grid, GridRow } from './Grid';
 import { JobAccounts, accountLabel } from './JobAccounts';
 import { JOB_GROUPS, jobRows } from './jobs';
@@ -109,10 +110,13 @@ function JobLine({
   const labelId = useId();
   const { job, chosen, fallback, payer } = row;
   const conversation = job.follows === 'conversation';
-  const ref = chosen ?? (conversation ? undefined : fallback);
+  /** Unset, the job runs on each scheduled chat's voice: no one model names it. */
+  const voices = job.follows === 'voice';
+  const ref = chosen ?? (conversation || voices ? undefined : fallback);
   let model = t('com_tenant_settings_models_default_none');
   if (ref) model = modelName(ref);
   else if (conversation) model = t('com_tenant_settings_jobs_conversation');
+  else if (voices) model = t('com_tenant_settings_jobs_voice');
 
   let tag = t('com_tenant_settings_models_default');
   if (job.inactive !== undefined) tag = t('com_tenant_settings_jobs_tag_off');
@@ -120,7 +124,8 @@ function JobLine({
     tag = chosen
       ? t('com_tenant_settings_jobs_tag_staged')
       : t('com_tenant_settings_jobs_tag_staged_default');
-  } else if (chosen) tag = t('com_tenant_settings_jobs_tag_chosen');
+  } else if (row.effort?.staged) tag = t('com_tenant_settings_jobs_tag_staged');
+  else if (chosen) tag = t('com_tenant_settings_jobs_tag_chosen');
   else if (followed) tag = t('com_tenant_settings_jobs_tag_follows', { name: followed });
 
   const holder = job.holder;
@@ -141,15 +146,24 @@ function JobLine({
           disabled={!canWrite}
           groups={row.candidates}
           clearLabel={
-            conversation
-              ? t('com_tenant_settings_jobs_default_conversation')
-              : defaultLabel(fallback)
+            (conversation && t('com_tenant_settings_jobs_default_conversation')) ||
+            (voices && t('com_tenant_settings_jobs_default_voice')) ||
+            defaultLabel(fallback)
           }
           onClear={() => onChange(job.path, undefined)}
           onChange={(next) => onChange(job.path, next)}
         />
         {job.note ? (
           <p className="text-text-secondary text-xs">{t(job.note as TranslationKeys)}</p>
+        ) : null}
+        {row.effort ? (
+          <EffortPicker
+            name={name}
+            value={row.effort.value}
+            unsetLabel={voices ? t('com_tenant_settings_jobs_effort_voice') : undefined}
+            disabled={!canWrite}
+            onChange={(next) => row.effort && onChange(row.effort.path, next)}
+          />
         ) : null}
       </div>
     );
@@ -185,6 +199,13 @@ function JobLine({
         {job.direct && chosen === undefined ? (
           <p className="text-text-secondary text-xs">
             {t('com_tenant_settings_jobs_direct', { model: modelName(job.direct) })}
+          </p>
+        ) : null}
+        {row.effort?.value ? (
+          <p className="text-text-secondary text-xs">
+            {t('com_tenant_settings_jobs_effort_value', {
+              effort: t(EFFORT_WORDS[row.effort.value] ?? 'com_tenant_settings_jobs_effort_normal'),
+            })}
           </p>
         ) : null}
         <span

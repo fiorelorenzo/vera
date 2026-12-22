@@ -203,6 +203,7 @@ const {
   hasModelBoundContentProtection,
   assertResumeRuntimeContentAllowed,
   collectReachableAgents,
+  askingSubagentName,
   isStatefulCodeEnvironmentToolName,
   stampMcpServerIdentities,
   collectPersistedSubagentContent,
@@ -438,6 +439,12 @@ function keepTurnTiming(client) {
       (error) => logger.warn('[AgentClient] Failed to keep the turn timing', error),
     );
 }
+
+/**
+ * TENANT-ONLY. Whether a subagent of this run may stop to ask: a scheduled run waits only where the pause is seen by whoever
+ * resumes it (`handleRunInterrupt`); every other run of this controller pauses and resumes.
+ */
+const subagentsMayAsk = (req) => req?._isScheduledFire !== true || isTopologySafeToArm();
 
 class AgentClient extends BaseClient {
   getModelBoundAttachmentsForEndpoint(attachments) {
@@ -4659,6 +4666,15 @@ class AgentClient extends BaseClient {
       this.options.agent,
       ...(this.agentConfigs?.values() ?? []),
     ]);
+    /** TENANT-ONLY: a question a subagent asked is drawn in this thread under its name. */
+    const askedBy =
+      interrupt.payload?.type === 'ask_user_question'
+        ? askingSubagentName(
+            this.subagentAggregatorsByToolCallId,
+            interrupt.payload.tool_call_id,
+            reachableAgents,
+          )
+        : undefined;
     const reviewedPayload =
       interrupt.payload?.type === 'tool_approval'
         ? markToolApprovalAllowAlways(
@@ -4681,7 +4697,7 @@ class AgentClient extends BaseClient {
               pluginHookSource: getPluginHookSource(),
             },
           )
-        : interrupt.payload;
+        : { ...interrupt.payload, ...(askedBy && { from: askedBy }) };
     /** A call that hands a workspace file to a tool names the file and its size on the card, never the bytes (docs/head/tool-files.md, "A workspace file handed to a tool"). */
     const interruptPayload = await describeApprovalFiles({
       payload: reviewedPayload,
@@ -5364,6 +5380,7 @@ class AgentClient extends BaseClient {
           // opts into the tool-approval wiring. Non-resumable callers (OpenAI-compat, Responses)
           // leave this off so an approval-gated tool can't pause where there's no resume path.
           hitlCapable: true,
+          subagentsMayAsk: subagentsMayAsk(this.options.req),
           turnsCarryTime: true, // TENANT-ONLY: `stampTurnTimes` in `buildMessages`
           toolApprovalStorage: db,
           resolvedToolApprovalHooks,
@@ -6198,6 +6215,7 @@ class AgentClient extends BaseClient {
         // The resumed run can pause AGAIN (another tool, a follow-up question), and this
         // controller owns that lifecycle, so it must keep the HITL wiring on the rebuilt run.
         hitlCapable: true,
+        subagentsMayAsk: subagentsMayAsk(this.options.req),
         turnsCarryTime: true, // TENANT-ONLY: the checkpointed messages carry their stamps
         toolApprovalStorage: db,
         reviewedToolApprovals,

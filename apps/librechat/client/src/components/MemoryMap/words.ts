@@ -7,7 +7,7 @@ type Localize = (key: TranslationKeys, values?: Record<string, string | number>)
 export type CountedKey =
   | 'com_memory_map_memories'
   | 'com_memory_map_themes'
-  | 'com_memory_map_entities';
+  | 'com_memory_map_projects';
 
 /** `n` things in the person's words: the form for one or for many, the number grouped by the language (the i18n `count` only picks the form). */
 export function counted(

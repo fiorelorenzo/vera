@@ -52,8 +52,11 @@ export default function PresentedSurfaceCard({
   actionId,
   output = '',
   settled = false,
+  from,
 }: {
   presented: Presented;
+  /** The subagent that presented it, in the parent's thread. */
+  from?: string;
   toolCallId?: string;
   /** The live pause this surface is the question of; absent for one that does not wait or is already answered. */
   actionId?: string;
@@ -142,6 +145,7 @@ export default function PresentedSurfaceCard({
     <SurfaceView
       document={document}
       testId="presented-surface"
+      origin={from ? localize('com_ui_surface_origin', { 0: from }) : undefined}
       state={state}
       tone={presented.wait ? undefined : 'plain'}
       accepts={ACCEPTED}
