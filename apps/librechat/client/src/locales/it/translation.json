@@ -3893,7 +3893,7 @@
   "com_ui_browser_live_done": "Ho finito",
   "com_ui_browser_live_control_unavailable": "Il controllo di questo profilo non si può offrire.",
   "com_ui_browser_live_control_off": "Questo profilo è spento. Prendendo il controllo si avvia.",
-  "com_ui_browser_live_waiting_in": "Ti aspetta anche in",
+  "com_ui_browser_live_waiting_in": "Ti aspetta in",
   "com_ui_browser_live_handoff_end": "Chiudi l'handoff",
   "com_ui_browser_live_handoff_end_failed": "Non è stato possibile chiudere l'handoff.",
   "com_ui_browser_live_connecting": "In attesa del browser…",

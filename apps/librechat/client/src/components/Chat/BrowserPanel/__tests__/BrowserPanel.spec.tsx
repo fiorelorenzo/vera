@@ -1525,7 +1525,9 @@ describe('the panel: two profiles held at once', () => {
   });
 
   it('ends a handoff from the panel without opening its screen', async () => {
-    const fetchMock = jest.fn(async () => ({ ok: true }) as Response);
+    const fetchMock = jest.fn(
+      async () => ({ ok: true, json: async () => ({ closed: false }) }) as Response,
+    );
     global.fetch = fetchMock as unknown as typeof fetch;
     renderPanel(panel());
     fireEvent.click(screen.getByRole('button', { name: "Chiudi l'handoff" }));
@@ -1535,5 +1537,53 @@ describe('the panel: two profiles held at once', () => {
         expect.objectContaining({ method: 'POST' }),
       ),
     );
+    // A refusal answers 200 too, and is said.
+    await screen.findByText('Non è stato possibile chiudere l\'handoff.');
+  });
+
+  it('opens the profile a tapped push names even when nothing was chosen and another screen is on show', () => {
+    const mine = {
+      ...TWO,
+      profiles: TWO.profiles.map((p, i) => (i === 0 ? { ...p, handoffBy: 'person' as const } : p)),
+    };
+    renderPanel(
+      <QueryClientProvider client={client}>
+        <Harness state={mine} activity={activity}>
+          <BrowserPanelBody intent={{ profile: 'work', control: true, ask: null }} />
+        </Harness>
+      </QueryClientProvider>,
+    );
+    expect(shown()).toBe('work');
+  });
+
+  it('forgets a screen whose handoff ended while it was away, so going back starts none', () => {
+    const view = renderPanel(panel());
+    const draw = (state: LiveState, intent?: NonNullable<RightPanelIntent['browser']>) =>
+      view.rerender(
+        <RecoilRoot>
+          <JotaiProvider store={createStore()}>
+            <AuthContext.Provider value={{ token: 'tok' } as never}>
+              <ApprovalProvider pendingAction={null}>
+                <QueryClientProvider client={client}>
+                  <Harness state={state} activity={activity}>
+                    <BrowserPanelBody intent={intent} />
+                  </Harness>
+                </QueryClientProvider>
+              </ApprovalProvider>
+            </AuthContext.Provider>
+          </JotaiProvider>
+        </RecoilRoot>,
+      );
+    draw(TWO, { profile: 'personal', control: true, ask: null });
+    draw(TWO, { profile: 'work', control: true, ask: null });
+    expect(shown()).toBe('work');
+    draw({
+      ...TWO,
+      profiles: TWO.profiles.map((p, i) =>
+        i === 0 ? { ...p, handoff: false, handoffBy: null } : p,
+      ),
+    });
+    fireEvent.click(chip(/Personale.*/));
+    expect(screen.queryByTestId('screen-view')).toBeNull();
   });
 });

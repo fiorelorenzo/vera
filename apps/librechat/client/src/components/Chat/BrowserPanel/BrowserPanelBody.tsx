@@ -470,7 +470,9 @@ function ControlFooter({
           body: '{}',
         },
       );
-      setEnding(response.ok ? null : 'failed');
+      // A refusal is a 200 too: only `closed: true` says the handoff is over.
+      const body = response.ok ? ((await response.json()) as { closed?: boolean }) : null;
+      setEnding(body?.closed === true ? null : 'failed');
     } catch {
       setEnding('failed');
     }
@@ -649,11 +651,48 @@ export default function BrowserPanelBody({
       : null;
   shownScreen.current = onShow;
   const chosenName = live?.selection?.profile;
+  // A tapped push or link not yet followed names the profile: pinning the one on screen now would undo it.
+  const asked = intent != null && intent.auto !== true;
   useEffect(() => {
-    if (onShow != null && chosenName !== onShow) {
+    if (!asked && onShow != null && chosenName !== onShow) {
       select?.({ profile: onShow });
     }
-  }, [onShow, chosenName, select]);
+  }, [asked, onShow, chosenName, select]);
+
+  // A handoff that ended while its screen was not on show is no longer taken: going back would start a new one and take the browser.
+  const heldBefore = useRef<ReadonlySet<string>>(new Set<string>());
+  const over = useRef(new Set<string>());
+  useEffect(() => {
+    const held = new Set(
+      (state?.profiles ?? []).filter((entry) => entry.handoff).map((entry) => entry.name),
+    );
+    for (const name of heldBefore.current) {
+      if (!held.has(name)) {
+        over.current.add(name);
+      }
+    }
+    heldBefore.current = held;
+    const gone = [...over.current].filter((name) => held.has(name) || name !== onShow);
+    if (gone.length === 0) {
+      return;
+    }
+    const ended = gone.filter((name) => !held.has(name));
+    for (const name of gone) {
+      over.current.delete(name);
+    }
+    if (ended.length > 0) {
+      setControlling((previous) => new Set([...previous].filter((name) => !ended.includes(name))));
+    }
+  }, [state, onShow]);
+
+  /** The profile a banner tap chose: its chip takes the focus once it is drawn as chosen. */
+  const focusChip = useRef<string | null>(null);
+  useEffect(() => {
+    if (focusChip.current != null && focusChip.current === shownName) {
+      chipRefs.current.get(shownName)?.focus();
+      focusChip.current = null;
+    }
+  });
 
   if (live == null) {
     return null;
@@ -800,18 +839,26 @@ export default function BrowserPanelBody({
     </div>
   );
 
-  const banner = elsewhere.length > 0 && (
+  // Always mounted, so that what appears in it is announced.
+  const banner = (
     <div
-      role="status"
+      aria-live="polite"
       data-testid="browser-live-waiting"
-      className="border-status-warning-border bg-status-warning-subtle text-status-warning flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b px-3 py-1.5 text-xs"
+      className={
+        elsewhere.length > 0
+          ? 'border-status-warning-border bg-status-warning-subtle text-status-warning flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b px-3 py-1.5 text-xs'
+          : 'sr-only'
+      }
     >
-      <span>{localize('com_ui_browser_live_waiting_in')}</span>
+      {elsewhere.length > 0 && <span>{localize('com_ui_browser_live_waiting_in')}</span>}
       {elsewhere.map((candidate) => (
         <button
           key={candidate.name}
           type="button"
-          onClick={() => live.select({ profile: candidate.name })}
+          onClick={() => {
+            focusChip.current = candidate.name;
+            live.select({ profile: candidate.name });
+          }}
           className={cn(
             'min-h-8 rounded-md px-1 font-medium underline underline-offset-2',
             FOCUS_RING,
