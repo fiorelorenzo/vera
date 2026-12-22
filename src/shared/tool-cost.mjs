@@ -71,7 +71,7 @@ export const LIBRECHAT_OWN_TOOLS = { tool_search: 671, subagent: 465 };
 
 // The two tools a voice that may ask is equipped with (`voices[].asks`): one in its tools, `present` added by the head beside it. Both are
 // the head's own, so no server can be asked for their schemas: these are the estimate above over each definition, measured 2026-12-22.
-export const ASK_TOOLS = { ask_user_question: 1550, present: 1357 };
+export const ASK_TOOLS = { ask_user_question: 1550, present: 1435 };
 
 // The tools whose schema nothing here can read, with the cost taken from a real breakdown
 // instead. A server that authenticates per user over OAuth keeps its token encrypted in Mongo

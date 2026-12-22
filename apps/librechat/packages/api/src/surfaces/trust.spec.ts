@@ -10,6 +10,7 @@ const sources = (tool: string, output: string): SurfaceSources => ({
   pendingCalls: async () => [],
   file: async () => null,
   artifact: async () => null,
+  workspace: async () => null,
 });
 
 const PICTURE = 'https://images.example.com/a.png?w=640';

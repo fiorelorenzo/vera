@@ -19,6 +19,7 @@ const { getMCPServersRegistry } = require('~/config');
 const { requireJwtAuth } = require('~/server/middleware');
 const { canSee } = require('~/server/services/tenantAccess');
 const { readManifest } = require('~/server/services/publishedArtifacts');
+const { cleanPath, listFolder } = require('~/server/services/workspaceFiles');
 const db = require('~/models');
 
 const router = express.Router();
@@ -77,6 +78,27 @@ function sourcesFor(req, conversationId) {
         type: file.type,
         bytes: file.bytes,
         ...(local && { image: file.filepath }),
+      };
+    },
+    workspace: async (path) => {
+      const clean = canSee(req.user, 'files') ? cleanPath(path) : null;
+      if (!clean) {
+        return null;
+      }
+      const at = clean.lastIndexOf('/');
+      const folder = clean.slice(0, Math.max(at, 0));
+      const name = clean.slice(at + 1);
+      /** A folder or a file the person cannot reach, or no workspace at all, is simply not found. */
+      const listing = await listFolder(req.user, folder).catch(() => null);
+      const entry = listing?.entries?.find((item) => item.type === 'file' && item.name === name);
+      if (entry == null) {
+        return null;
+      }
+      const encoded = folder.split('/').filter(Boolean).map(encodeURIComponent).join('/');
+      return {
+        name,
+        bytes: entry.size,
+        url: `/files${encoded && `/${encoded}`}?open=${encodeURIComponent(name)}`,
       };
     },
     artifact: async (slug) => {
