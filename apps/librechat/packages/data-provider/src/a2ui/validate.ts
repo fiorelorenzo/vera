@@ -519,7 +519,7 @@ function applyMessage(surfaces: Map<string, Building>, message: unknown, path: s
 }
 
 /** The ids a component points at, whatever its kind of property. */
-function childIds(component: SurfaceComponent): string[] {
+export function childIds(component: SurfaceComponent): string[] {
   const spec = SURFACE_CATALOG[component.component];
   return Object.entries(spec.props).flatMap(([prop, kind]) => {
     const value = component[prop];

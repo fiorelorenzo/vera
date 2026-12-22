@@ -26,41 +26,113 @@
         "toolCalls": [
           {
             "id": "toolu_det_mem_card",
-            "name": "present_card",
+            "name": "present",
             "arguments": {
               "title": "Two memories disagree",
-              "body": "One memory says the posts of Fabbro **stopped on 9 December**; another sets **Monday and Friday from 11 December**. Which one holds?",
-              "buttons": [
+              "components": [
                 {
-                  "effect": "call_tool",
-                  "label": "Keep the first",
-                  "tool": "answer_memory_conflict_mcp_memories",
-                  "arguments": {
-                    "conflict_id": "ab52ff3461496a5f",
-                    "answer": "keep_a"
+                  "id": "root",
+                  "component": "Column",
+                  "children": [
+                    "note",
+                    "actions"
+                  ]
+                },
+                {
+                  "id": "note",
+                  "component": "Text",
+                  "text": "One memory says the posts of Fabbro **stopped on 9 December**; another sets **Monday and Friday from 11 December**. Which one holds?"
+                },
+                {
+                  "id": "actions",
+                  "component": "Row",
+                  "children": [
+                    "first",
+                    "second",
+                    "both",
+                    "later"
+                  ]
+                },
+                {
+                  "id": "first",
+                  "component": "Button",
+                  "child": "firstLabel",
+                  "action": {
+                    "event": {
+                      "name": "call_tool",
+                      "context": {
+                        "tool": "answer_memory_conflict_mcp_memories",
+                        "arguments": {
+                          "conflict_id": "ab52ff3461496a5f",
+                          "answer": "keep_a"
+                        }
+                      }
+                    }
                   }
                 },
                 {
-                  "effect": "call_tool",
-                  "label": "Keep the second",
-                  "tool": "answer_memory_conflict_mcp_memories",
-                  "arguments": {
-                    "conflict_id": "ab52ff3461496a5f",
-                    "answer": "keep_b"
+                  "id": "firstLabel",
+                  "component": "Text",
+                  "text": "Keep the first"
+                },
+                {
+                  "id": "second",
+                  "component": "Button",
+                  "child": "secondLabel",
+                  "action": {
+                    "event": {
+                      "name": "call_tool",
+                      "context": {
+                        "tool": "answer_memory_conflict_mcp_memories",
+                        "arguments": {
+                          "conflict_id": "ab52ff3461496a5f",
+                          "answer": "keep_b"
+                        }
+                      }
+                    }
                   }
                 },
                 {
-                  "effect": "call_tool",
-                  "label": "Both hold",
-                  "tool": "answer_memory_conflict_mcp_memories",
-                  "arguments": {
-                    "conflict_id": "ab52ff3461496a5f",
-                    "answer": "both"
+                  "id": "secondLabel",
+                  "component": "Text",
+                  "text": "Keep the second"
+                },
+                {
+                  "id": "both",
+                  "component": "Button",
+                  "child": "bothLabel",
+                  "action": {
+                    "event": {
+                      "name": "call_tool",
+                      "context": {
+                        "tool": "answer_memory_conflict_mcp_memories",
+                        "arguments": {
+                          "conflict_id": "ab52ff3461496a5f",
+                          "answer": "both"
+                        }
+                      }
+                    }
                   }
                 },
                 {
-                  "effect": "dismiss",
-                  "label": "Later"
+                  "id": "bothLabel",
+                  "component": "Text",
+                  "text": "Both hold"
+                },
+                {
+                  "id": "later",
+                  "component": "Button",
+                  "child": "laterLabel",
+                  "action": {
+                    "event": {
+                      "name": "dismiss"
+                    }
+                  }
+                },
+                {
+                  "id": "laterLabel",
+                  "component": "Text",
+                  "text": "Later"
                 }
               ]
             }

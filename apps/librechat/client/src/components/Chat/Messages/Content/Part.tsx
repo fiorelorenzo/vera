@@ -22,7 +22,7 @@ import {
   isImageVisionTool,
   hasToolCallPreview,
   getToolCallPreviewRevision,
-  PRESENT_CARD_TOOL_NAME,
+  PRESENT_TOOL_NAME,
 } from 'librechat-data-provider';
 import type {
   ToolRenderer,
@@ -54,9 +54,11 @@ import BackgroundTaskCall from './Parts/BackgroundTaskCall';
 import { isError } from './ToolOutput/OutputRenderer';
 import { ErrorMessage } from './MessageContent';
 import AskUserQuestion from './AskUserQuestion';
-import PresentedCardView from '~/components/Chat/ActionCard/PresentedCard';
-import PresentedToolCall from '~/components/Chat/ActionCard/PresentedToolCall';
-import { presentedFromQuestions } from '~/components/Chat/ActionCard/presented';
+import PresentedSurfaceCard, {
+  PresentedToolCall,
+  RetiredCard,
+} from '~/components/Chat/Surface/PresentedSurface';
+import { presentedFromQuestions } from '~/components/Chat/Surface/presented';
 import RetrievalCall from './RetrievalCall';
 import { ThreadToolApproval } from './ToolApproval';
 import AgentHandoff from './AgentHandoff';
@@ -234,8 +236,10 @@ const tools: Record<string, ToolRenderer> = {
       onExpand={onToolExpand}
     />
   ),
-  /** A card a voice presented: the live pause draws it (`claim`), this is its record. */
-  [PRESENT_CARD_TOOL_NAME]: ({ toolCall, isSubmitting }) => (
+  /** The card tool `present` replaced: a saved chat keeps its words. */
+  present_card: ({ toolCall }) => <RetiredCard args={toolCall.args} />,
+  /** A surface a voice presented: the live pause draws it (`claim`), this is its record. */
+  [PRESENT_TOOL_NAME]: ({ toolCall, isSubmitting }) => (
     <PresentedToolCall
       args={toolCall.args}
       output={typeof toolCall.output === 'string' ? toolCall.output : ''}
@@ -585,9 +589,9 @@ const renderers: PartRenderers = {
     const presented = presentedFromQuestions(askUserQuestion.ask_user_question.questions);
     if (presented != null) {
       return (
-        <PresentedCardView
+        <PresentedSurfaceCard
           key={askUserQuestion.ask_user_question.actionId}
-          card={presented}
+          presented={presented}
           actionId={askUserQuestion.ask_user_question.actionId}
           toolCallId={askUserQuestion.ask_user_question.tool_call_id}
         />

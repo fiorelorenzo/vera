@@ -6,7 +6,7 @@
   "presses": ["Keep the second"],
   "expect": {
     "cards": [],
-    "presented": [{ "title": "Two memories disagree", "buttons": ["call_tool", "call_tool", "call_tool", "dismiss"] }],
+    "presented": [{ "title": "Two memories disagree", "buttons": ["Keep the first", "Keep the second", "Both hold", "Later"] }],
     "mcpCalls": [
       { "server": "memories", "tool": "recall", "arguments": { "query": "Fabbro social posts schedule" } },
       { "server": "memories", "tool": "answer_memory_conflict", "arguments": { "conflict_id": "ab52ff3461496a5f", "answer": "keep_b" } }

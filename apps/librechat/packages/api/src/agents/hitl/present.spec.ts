@@ -1,0 +1,220 @@
+import { PRESENT_TOOL_NAME, isAskToolName, readSurface } from 'librechat-data-provider';
+import {
+  PresentError,
+  checkPresented,
+  createPresentTool,
+  presentAsQuestions,
+  presentOutcome,
+  presentToolSchema,
+} from './present';
+import type { PresentToolInput } from './present';
+
+const held = new Set(['send_mail']);
+
+const text = (id: string, value: string) => ({ id, component: 'Text', text: value });
+const button = (id: string, name: string, context: Record<string, unknown> = {}) => [
+  { id, component: 'Button', child: `${id}t`, action: { event: { name, context } } },
+  text(`${id}t`, id),
+];
+const surface = (components: unknown[], extra: Record<string, unknown> = {}): PresentToolInput =>
+  presentToolSchema.parse({ title: 'Pick one', components, ...extra });
+
+const row = (...ids: string[]) => ({ id: 'root', component: 'Row', children: ids });
+
+describe('what a voice may show', () => {
+  it.each(['approve', 'decline', 'send_edited'])('never a button that would %s', (name) => {
+    const input = surface([row('go'), ...button('go', name)]);
+    expect(() => checkPresented(input, held)).toThrow(PresentError);
+  });
+
+  it('calls only a tool it holds', () => {
+    const input = surface([row('go'), ...button('go', 'call_tool', { tool: 'wire_money' })]);
+    expect(() => checkPresented(input, held)).toThrow(/not a tool you hold/);
+  });
+
+  it('opens only the app paths and https links', () => {
+    const input = surface([row('go'), ...button('go', 'open', { url: 'javascript:alert(1)' })]);
+    expect(() => checkPresented(input, held)).toThrow(PresentError);
+  });
+
+  it('writes the arguments of a call, never binds them to a reference', () => {
+    const input = surface(
+      [
+        row('go'),
+        ...button('go', 'call_tool', { tool: 'send_mail', arguments: { to: { '@path': '/r/a' } } }),
+      ],
+      { refs: { '/r': { call: 'toolu_1' } } },
+    );
+    expect(() => checkPresented(input, held)).toThrow(/reference/);
+  });
+
+  it.each([
+    [
+      'a relative binding in a referenced list',
+      [
+        { id: 'root', component: 'List', children: { componentId: 'go', path: '/items' } },
+        ...button('go', 'answer', { id: { '@path': 'id' } }),
+      ],
+      { '/items': { call: 'toolu_1' } },
+    ],
+    [
+      'a parent of the referenced place',
+      [row('go'), ...button('go', 'answer', { all: { '@path': '/m' } })],
+      { '/m/to': { call: 'toolu_1' } },
+    ],
+    [
+      'a label taken from a reference',
+      [
+        row('go'),
+        { id: 'go', component: 'Button', child: 'got', action: { event: { name: 'answer' } } },
+        { id: 'got', component: 'Text', text: { '@path': '/name' } },
+      ],
+      { '/name': { call: 'toolu_1' } },
+    ],
+    [
+      'a list index spelled another way',
+      [
+        row('go'),
+        ...button('go', 'call_tool', {
+          tool: 'send_mail',
+          arguments: { to: { '@path': '/list/0/to' } },
+        }),
+      ],
+      { '/list/00/to': { call: 'toolu_1' } },
+    ],
+    [
+      'an item of a list inside a list',
+      [
+        { id: 'root', component: 'List', children: { componentId: 'inner', path: '/a' } },
+        { id: 'inner', component: 'List', children: { componentId: 'go', path: 'b' } },
+        ...button('go', 'answer', { id: { '@path': 'id' } }),
+      ],
+      { '/a/1': { call: 'toolu_1' } },
+    ],
+    [
+      'the description of a picture on the button',
+      [
+        row('go'),
+        { id: 'go', component: 'Button', child: 'pic', action: { event: { name: 'answer' } } },
+        {
+          id: 'pic',
+          component: 'Image',
+          url: 'https://example.com/a.png',
+          description: { '@path': '/what' },
+        },
+      ],
+      { '/what': { call: 'toolu_1' } },
+    ],
+  ])('never lets a press tell the model %s', (_what, components, refs) => {
+    expect(() => checkPresented(surface(components, { refs }), held)).toThrow(/reference/);
+  });
+
+  it('opens a link a reference holds, since the model is told nothing of it', () => {
+    const input = surface([row('go'), ...button('go', 'open', { url: { '@path': '/link' } })], {
+      refs: { '/link': { call: 'toolu_1' } },
+    });
+    expect(() => checkPresented(input, held)).not.toThrow();
+  });
+
+  it('gives a preview no button but Open', () => {
+    const input = surface([
+      {
+        id: 'root',
+        component: 'vera.ObjectPreview',
+        title: 'A',
+        action: { event: { name: 'answer' } },
+      },
+    ]);
+    expect(() => checkPresented(input, held)).toThrow(/Open/);
+  });
+
+  it('says where a surface outside the catalog is wrong', () => {
+    const input = surface([{ id: 'root', component: 'Video', url: 'https://example.com/v' }]);
+    expect(() => checkPresented(input, held)).toThrow(/unknown component "Video"/);
+  });
+
+  it('goes back to the model once, then is shown as its text', async () => {
+    const tool = createPresentTool(held);
+    const bad = surface([{ id: 'root', component: 'Video' }]);
+    await expect(tool.invoke(bad)).rejects.toThrow(/unknown component/);
+    await expect(tool.invoke(bad)).resolves.toContain('"shown":"text"');
+  });
+});
+
+describe('the pause a waiting surface is', () => {
+  const input = surface(
+    [
+      row('pick', 'go', 'other'),
+      {
+        id: 'pick',
+        component: 'ChoicePicker',
+        options: [
+          { label: 'A', value: 'a' },
+          { label: 'B', value: 'b' },
+        ],
+        value: [],
+      },
+      ...button('go', 'answer', { choice: { '@path': '/none' } }),
+      ...button('other', 'dismiss'),
+    ],
+    { questions: [{ label: 'When', options: ['Today', 'Later'] }] },
+  );
+
+  it('carries the surface and its buttons, and asks for what is filled in', () => {
+    const { questions } = presentAsQuestions(checkPresented(input, held));
+    expect(questions.map((question) => question.id)).toEqual(['card', 'form']);
+    expect(questions[0]).toMatchObject({
+      header: 'Pick one',
+      kind: PRESENT_TOOL_NAME,
+      options: [
+        { label: 'go', value: 'go' },
+        { label: 'other', value: 'other' },
+      ],
+    });
+    expect(readSurface(questions[0].surface).ok).toBe(true);
+    expect(isAskToolName(PRESENT_TOOL_NAME)).toBe(true);
+  });
+
+  it('gives the model what was pressed and filled in, and drops what the surface never offered', () => {
+    const outcome = JSON.parse(
+      presentOutcome(checkPresented(input, held), {
+        card: 'go',
+        form: JSON.stringify({ pick: ['b'], _q1: ['Later'], injected: 'x', go: 'y' }),
+      }),
+    );
+    expect(outcome).toMatchObject({
+      pressed: { id: 'go', label: 'go', action: 'answer' },
+      values: { pick: ['b'], _q1: ['Later'] },
+      answers: { When: ['Later'] },
+    });
+    expect(Object.keys(outcome.values)).toEqual(['pick', '_q1']);
+  });
+
+  it('asks for the call of a call_tool button from the surface, not from the click', () => {
+    const calls = surface([
+      row('go'),
+      ...button('go', 'call_tool', { tool: 'send_mail', arguments: { to: 'a@example.test' } }),
+    ]);
+    const outcome = JSON.parse(presentOutcome(checkPresented(calls, held), { card: 'go' }));
+    expect(outcome.call).toEqual({ tool: 'send_mail', arguments: { to: 'a@example.test' } });
+    expect(outcome.next).toContain('not that approval');
+  });
+
+  it('treats a press it has no button for as none', () => {
+    const outcome = JSON.parse(presentOutcome(checkPresented(input, held), { card: 'pick' }));
+    expect(outcome.pressed).toBeNull();
+  });
+
+  it('gives a surface with questions and no button a way to answer', () => {
+    const asked = surface([text('root', 'Ready?')], { questions: [{ label: 'Why' }] });
+    const checked = checkPresented(asked, held);
+    expect(checked.wait).toBe(true);
+    expect(presentAsQuestions(checked).questions[0].options).toEqual([
+      { label: 'OK', value: '_send' },
+    ]);
+  });
+
+  it('does not wait for a surface that only shows', () => {
+    expect(checkPresented(surface([text('root', 'Done')]), held).wait).toBe(false);
+  });
+});

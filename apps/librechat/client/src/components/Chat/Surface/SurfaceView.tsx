@@ -18,6 +18,7 @@ import {
   resolveOpenTarget,
   surfaceFits,
   surfaceValues,
+  visibleText,
   walkSurface,
   withResolved,
   writePointer,
@@ -40,12 +41,14 @@ import { SurfaceContext } from './context';
 import { useLocalize } from '~/hooks';
 import { ChatContext } from '~/Providers/ChatContext';
 import { InlineMark } from '~/components/Loading';
-import { Node, visibleText } from './Node';
+import { Node } from './Node';
 import { accessibleLabel } from './layout';
 import { logger } from '~/utils';
 
 export interface SurfacePress {
   componentId: string;
+  /** The words on the button. */
+  label: string;
   action: PressedAction;
   /** What the person filled in, by component id (and template item). */
   values: Record<string, InputValue>;
@@ -272,6 +275,9 @@ function SurfaceBody({
     }
     onPress?.({
       componentId: inputKey(component.id, scope),
+      label:
+        visibleText(surface, String(component.child), data, scope) ||
+        (accessibleLabel(component, data, scope) ?? ''),
       action,
       values: surfaceValues(surface, data, local),
     });

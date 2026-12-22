@@ -50,9 +50,6 @@ const CAPTION_KEY: Record<ActionCardEffect, TranslationKeys> = {
   approve: 'com_ui_action_card_effect_approve',
   decline: 'com_ui_action_card_effect_decline',
   reply: 'com_ui_action_card_effect_reply',
-  call_tool: 'com_ui_action_card_effect_call_tool',
-  open: 'com_ui_action_card_effect_open',
-  dismiss: 'com_ui_action_card_effect_dismiss',
 };
 
 /** The reference sheet's colours: a yes is green, a no a red outline, the rest a neutral outline. */
@@ -60,18 +57,12 @@ const BUTTON_INTENT: Record<ActionCardEffect, CardButtonRole> = {
   approve: 'approve',
   decline: 'decline',
   reply: 'secondary',
-  call_tool: 'secondary',
-  open: 'secondary',
-  dismiss: 'secondary',
 };
 
 const CAPTION_CLASS: Record<ActionCardEffect, string> = {
   approve: 'text-status-success',
   decline: 'text-text-destructive',
   reply: 'text-text-secondary',
-  call_tool: 'text-text-secondary',
-  open: 'text-text-secondary',
-  dismiss: 'text-text-secondary',
 };
 
 export interface ActionCardProps<B extends ActionCardButton = ActionCardButton> {
@@ -91,10 +82,6 @@ export interface ActionCardProps<B extends ActionCardButton = ActionCardButton> 
   compact?: boolean;
   /** What the person chose, on a decided card: shown after the title on the folded line. */
   outcome?: string;
-  /** The chip's words, when the state's own do not fit (a card a voice presented is answered, not approved); null draws no chip. */
-  chipKey?: TranslationKeys | null;
-  /** Fields the person may fill before pressing, drawn above the buttons. */
-  fields?: ReactNode;
   onPress: (button: B) => void;
 }
 
@@ -151,8 +138,6 @@ export default function ActionCard<B extends ActionCardButton = ActionCardButton
   failure,
   compact = false,
   outcome,
-  chipKey,
-  fields,
   onPress,
 }: ActionCardProps<B>) {
   const localize = useLocalize();
@@ -163,7 +148,7 @@ export default function ActionCard<B extends ActionCardButton = ActionCardButton
   const hasNote = card.note.trim() !== '';
   const composing = card.status === 'composing';
   const title = card.title !== '' ? card.title : localize('com_ui_action_card_title_fallback');
-  const chipLabel = chipKey === null ? null : localize(chipKey ?? CARD_STATE_KEY[state]);
+  const chipLabel = localize(CARD_STATE_KEY[state]);
   const time = decidedAt == null ? null : formatTime(decidedAt, i18n.language);
   const facts: CardFact[] = card.facts.map((fact, index) => ({
     key: `${fact.kind}:${fact.name ?? ''}:${index}`,
@@ -191,7 +176,7 @@ export default function ActionCard<B extends ActionCardButton = ActionCardButton
             title={title}
             state={state}
             outcome={outcome}
-            stamp={`${chipLabel ?? ''}${time != null ? ` · ${time}` : ''}`}
+            stamp={`${chipLabel}${time != null ? ` · ${time}` : ''}`}
           />
         </>
       ) : (
@@ -211,7 +196,7 @@ export default function ActionCard<B extends ActionCardButton = ActionCardButton
                 title
               )
             }
-            trailing={chipLabel != null && <CardChip state={state} label={chipLabel} />}
+            trailing={<CardChip state={state} label={chipLabel} />}
           />
 
           <CardFacts facts={facts} testId="action-card-facts" />
@@ -239,8 +224,6 @@ export default function ActionCard<B extends ActionCardButton = ActionCardButton
             </Disclosure>
           )}
 
-          {fields}
-
           <CardActions labelledBy={titleId}>
             {card.buttons.map((button) => {
               const pressed = pressedId === button.id;
@@ -260,10 +243,7 @@ export default function ActionCard<B extends ActionCardButton = ActionCardButton
                     className={cn('px-1 text-xs', CAPTION_CLASS[button.effect])}
                     data-testid={`action-card-effect-${button.effect}`}
                   >
-                    {localize(button.captionKey ?? CAPTION_KEY[button.effect])}
-                    {button.detail != null && button.detail !== '' && (
-                      <span className="[overflow-wrap:anywhere]"> · {button.detail}</span>
-                    )}
+                    {localize(CAPTION_KEY[button.effect])}
                   </span>
                 </div>
               );

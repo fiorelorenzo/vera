@@ -1118,7 +1118,7 @@ const VoiceSchema = z
     // tool card while the call runs instead of the raw tool name. Costs one small parameter per
     // tool schema the voice loads, so it is opted into per voice, never tenant-wide.
     describeIntent: z.union([z.boolean(), z.literal("deferred")]).default(false),
-    // The voice may stop to ask the person a question (`ask_user_question`) and put a card with buttons in the chat (`present_card`). Both tools
+    // The voice may stop to ask the person a question (`ask_user_question`) and put a surface of cards, choices and buttons in the chat (`present`). Both tools
     // pause the run on the same interrupt, so they come together; the voice's agent gets `ask_user_question` in its tools and the head equips the card
     // tool beside it. Opt-in per voice: a voice that works unattended (a scheduled chat, a client voice) must not stop to ask.
     asks: z.boolean().default(false),

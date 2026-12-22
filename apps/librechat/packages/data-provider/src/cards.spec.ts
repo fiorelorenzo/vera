@@ -1,4 +1,4 @@
-import { isActionableCardButton, isAskToolName, resolveOpenTarget } from './cards';
+import { isAskToolName, resolveOpenTarget } from './cards';
 
 describe('resolveOpenTarget', () => {
   test.each([
@@ -44,33 +44,11 @@ describe('resolveOpenTarget', () => {
   });
 });
 
-describe('isActionableCardButton', () => {
-  test('an open button needs a target that passes, a call_tool one needs a tool', () => {
-    expect(
-      isActionableCardButton({ id: 'b1', effect: 'open', label: 'Go', target: 'javascript:1' }),
-    ).toBe(false);
-    expect(
-      isActionableCardButton({ id: 'b1', effect: 'open', label: 'Go', target: '/approvals' }),
-    ).toBe(true);
-    expect(isActionableCardButton({ id: 'b1', effect: 'call_tool', label: 'Run' })).toBe(false);
-    expect(
-      isActionableCardButton({ id: 'b1', effect: 'call_tool', label: 'Run', target: 'send_mail' }),
-    ).toBe(true);
-  });
-
-  test('an effect outside the list is not actionable: a card has no approve', () => {
-    for (const effect of ['approve', 'decline', 'approve_edit', 'respond']) {
-      expect(isActionableCardButton({ id: 'b1', effect: effect as 'reply', label: 'x' })).toBe(
-        false,
-      );
-    }
-  });
-});
-
 describe('isAskToolName', () => {
-  test('is the question and the card, and nothing else', () => {
+  test('is the question and the surface, and nothing else', () => {
     expect(isAskToolName('ask_user_question')).toBe(true);
-    expect(isAskToolName('present_card')).toBe(true);
+    expect(isAskToolName('present')).toBe(true);
+    expect(isAskToolName('present_card')).toBe(false);
     expect(isAskToolName('send_mail_mcp_x')).toBe(false);
     expect(isAskToolName(undefined)).toBe(false);
   });
