@@ -1480,7 +1480,7 @@ describe('the panel: two profiles held at once', () => {
   const panel = (intent?: NonNullable<RightPanelIntent['browser']>) => (
     <QueryClientProvider client={client}>
       <Harness state={TWO} activity={activity}>
-        <ActivitySync conversationId={CONVO} />
+        <ActivitySync />
         <BrowserPanelBody intent={intent} />
       </Harness>
     </QueryClientProvider>
