@@ -38,6 +38,7 @@ import { answerConflict, listDismissedConflicts, listOpenConflicts, listSettledC
 import { LIBRARY_ANSWER_KINDS, kindOf, reconcileRuleRecords } from "./library-answers.mjs";
 import { PAUSED_MESSAGE } from "./pause.mjs";
 import { hasOpenConflicts, markRecall, markToolResult } from "./conflict-marks.mjs";
+import { DEFAULT_RECALL_BUDGET, askedFor, describeBudget, slimToolResult } from "./recall-answer.mjs";
 import { GATE_TOOLS, GATE_TOOL_NAMES, runGateTool } from "./gate-tools.mjs";
 
 const TAG = /^[a-z][a-z0-9-]*:[a-z0-9][a-z0-9._-]*$/;
@@ -153,10 +154,11 @@ function tagsFor(caller, agent, name, voices, rpcId) {
  * head, those of the voice it says is calling (`voices(agent)`: the tags, or null for an agent that is not a voice of a tenant that has client voices, whose writes
  * are refused since they could not be tagged).
  *
- * `recalls`, when given, is filled with the id of each recall in the body and whether the gate asked for the sources of its observations (`sources()` says whether the bank has an
- * open conflict, which is when a recall needs them to be marked) and must take them out of the answer.
+ * `recalls` is filled with the id of each recall in the body: the parts of the answer it asked for (`asked`), and whether the gate itself asked for the sources of its
+ * observations (`strip`; `sources()` says whether the bank has an open conflict, which is when a recall needs them to be marked) and must take them out of the answer. A recall
+ * that names no budget gets the gate's (`recall-answer.mjs`).
  */
-function guardMcp(json, bank, caller, voices, recalls = null, sources = () => false) {
+function guardMcp(json, bank, caller, voices, recalls, sources) {
   for (const message of messagesOf(json)) {
     if (!message || typeof message !== "object" || message.method !== "tools/call") continue;
     const params = message.params;
@@ -173,10 +175,12 @@ function guardMcp(json, bank, caller, voices, recalls = null, sources = () => fa
       else if (name === "update_memory" && tags.length > 0 && Array.isArray(args.tags)) args.tags = union(args.tags, tags);
       else if (name === "recall") {
         if (!("prefer_observations" in args)) args.prefer_observations = true;
-        if (recalls && message.id !== undefined) {
-          const ask = !("include_source_facts" in args) && sources();
-          if (ask) args.include_source_facts = true;
-          recalls.set(message.id, ask);
+        args.budget ??= DEFAULT_RECALL_BUDGET;
+        if (message.id !== undefined) {
+          const asked = askedFor(args);
+          const strip = !("include_source_facts" in args) && sources();
+          if (strip) args.include_source_facts = true;
+          recalls.set(message.id, { asked, strip });
         }
       }
     } else if (TAGGED_TOOLS.has(name) && tags.length > 0) {
@@ -226,13 +230,14 @@ function flagErrorResult(message) {
 
 /**
  * One answer message made what the gate gives its caller: an error-status tool result flagged, the gate's own tools after Hindsight's on the last page of a tool list
- * (`rewrite.tools`), a recall result marked with its open conflicts (`rewrite.recalls`: the ids of the recalls of the request, each with whether the gate asked for the sources
- * of its observations and takes them out, and `rewrite.mark`, the conflict records of the bank). Returns whether it changed anything.
+ * (`rewrite.tools`), the default budget written into the recall tool, a recall result marked with its open conflicts (`rewrite.mark`, the conflict records of the bank) and cut to
+ * what the model needs (`rewrite.recalls`: the recalls of the request by id, see `guardMcp`). Returns whether it changed anything.
  */
 function rewriteMessage(message, rewrite) {
   let changed = flagErrorResult(message);
   const result = message?.result;
   if (!result || typeof result !== "object") return changed;
+  if (Array.isArray(result.tools)) for (const tool of result.tools) if (describeBudget(tool)) changed = true;
   if (rewrite.tools && Array.isArray(result.tools) && result.nextCursor === undefined) {
     const present = new Set(result.tools.map((tool) => tool?.name));
     for (const tool of GATE_TOOLS) {
@@ -241,7 +246,11 @@ function rewriteMessage(message, rewrite) {
       changed = true;
     }
   }
-  if (rewrite.mark && message.id !== undefined && rewrite.recalls.has(message.id) && markToolResult(result, rewrite.mark.store, rewrite.mark.bank, { stripSources: rewrite.recalls.get(message.id) })) changed = true;
+  const recall = message.id === undefined ? undefined : rewrite.recalls?.get(message.id);
+  if (recall) {
+    if (rewrite.mark && markToolResult(result, rewrite.mark.store, rewrite.mark.bank, { stripSources: recall.strip })) changed = true;
+    if (slimToolResult(result, recall.asked)) changed = true;
+  }
   return changed;
 }
 
@@ -599,7 +608,7 @@ export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headK
           if (own !== null) return reply(res, 200, own);
         }
         const recalls = new Map();
-        json = target.kind === "mcp" ? (method === "POST" ? guardMcp(json, target.bank, caller, voices, conflicts ? recalls : null, openConflicts) : json) : guardRest(json, method, target.rest, caller.tags);
+        json = target.kind === "mcp" ? (method === "POST" ? guardMcp(json, target.bank, caller, voices, recalls, openConflicts) : json) : guardRest(json, method, target.rest, caller.tags);
         if (target.kind === "rest" && conflicts && method === "POST" && target.rest === "/memories/recall") {
           restRecall = { strip: false };
           if (json && typeof json === "object" && !Array.isArray(json) && openConflicts()) {
@@ -611,8 +620,8 @@ export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headK
           }
         }
         if (target.kind === "mcp" && method === "POST") {
-          const listsTools = conflicts && messagesOf(json).some((m) => m && typeof m === "object" && m.method === "tools/list");
-          if (listsTools || recalls.size > 0) rewrite = { tools: Boolean(listsTools), recalls, mark: conflicts && recalls.size > 0 ? { store: conflicts, bank: target.bank } : null };
+          const listsTools = messagesOf(json).some((m) => m && typeof m === "object" && m.method === "tools/list");
+          if (listsTools || recalls.size > 0) rewrite = { tools: Boolean(listsTools && conflicts), recalls, mark: conflicts && recalls.size > 0 ? { store: conflicts, bank: target.bank } : null };
         }
         inspectResult = target.kind === "mcp" && method === "POST" && (hasToolCall(json) || rewrite !== null);
         body = Buffer.from(JSON.stringify(json));

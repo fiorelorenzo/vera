@@ -223,6 +223,26 @@ test("a caller that asks for the sources of its observations keeps them, and the
   assert.equal(payload.notice, undefined);
 });
 
+test("a recall answers with each memory's text, id, day, whose it is and its conflict, and nothing else; an edit by id still works on it", async () => {
+  const full = { fact_type: "world", entities: ["Acme", "Blog"], scores: { final: 1.09, semantic: 0.84 }, metadata: {}, context: "a chat", chunk_id: "c-1", document_id: "d-1", occurred_start: "2026-11-02T09:00:00Z", mentioned_at: "2026-11-05T10:00:00Z", tags: ["client:acme", "lesson", "machine:m1"] };
+  bank.set("m-1", { ...unit("m-1", "The client publishes on Friday"), ...full });
+  const answer = await mcp(rpc("recall", { query: "posts" }));
+  const payload = JSON.parse(answer.json.result.content[0].text);
+  assert.deepEqual(payload, { results: [{ id: "m-1", text: "The client publishes on Friday", date: "2026-11-02", saved: "2026-11-05", tags: ["client:acme"] }] });
+  assert.deepEqual(answer.json.result.structuredContent, payload, "both forms of the answer");
+  const asked = JSON.parse((await mcp(rpc("recall", { query: "posts", include_entities: true }))).json.result.content[0].text);
+  assert.deepEqual(asked.results[0].entities, ["Acme", "Blog"], "what a call asks for by name stays");
+});
+
+test("the recall tool is listed with the budget the gate applies", async () => {
+  hindsightTools = [{ name: "recall", description: "Args:\n    query: What to look for\n    budget: Search budget - 'low', 'mid', or 'high' (default: 'high'). Higher budgets search more thoroughly.\n    types: Fact types", inputSchema: { type: "object", properties: { query: { type: "string" }, budget: { type: "string", default: "high" } } } }];
+  const tools = (await mcp({ jsonrpc: "2.0", id: 7, method: "tools/list" })).json.result.tools;
+  const recall = tools.find((tool) => tool.name === "recall");
+  assert.equal(recall.inputSchema.properties.budget.default, "mid");
+  assert.match(recall.description, /query: What to look for\n    budget: Search budget: 'low', 'mid' \(default, fast\)[^\n]*\n    types: Fact types/);
+  assert.doesNotMatch(recall.description, /default: 'high'/);
+});
+
 test("an event-stream answer is marked too", async () => {
   for (const u of [early, late]) bank.set(u.id, { ...u });
   const id = openConflict(early, late);

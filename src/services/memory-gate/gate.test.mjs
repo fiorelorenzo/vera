@@ -237,6 +237,14 @@ test("a recall prefers observations unless the caller says otherwise (MCP and RE
   assert.deepEqual(seen[2].body, { query: "q", prefer_observations: false });
 });
 
+test("a recall over MCP that names no budget searches at the middle one, and a named one is kept", async () => {
+  await call("/mcp/sam/", { body: [rpc("recall", { query: "q" }, 1), rpc("recall", { query: "q", budget: "high" }, 2)] });
+  await call("/v1/default/banks/sam/memories/recall", { body: { query: "q" } });
+  assert.equal(seen[0].body[0].params.arguments.budget, "mid");
+  assert.equal(seen[0].body[1].params.arguments.budget, "high", "a voice can still ask for a deep search");
+  assert.equal("budget" in seen[1].body, false, "a REST caller sets its own");
+});
+
 test("REST retain (POST .../memories) gets the caller's tags on every item", async () => {
   await call("/v1/default/banks/sam/memories", { headers: { "x-memory-tags": "project:repo" }, body: { async: true, items: [{ content: "a" }, { content: "b", tags: ["lesson"], context: "c" }] } });
   assert.deepEqual(seen[0].body, { async: true, items: [{ content: "a", tags: ["project:repo"] }, { content: "b", tags: ["lesson", "project:repo"], context: "c" }] });
