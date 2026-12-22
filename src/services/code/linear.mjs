@@ -41,6 +41,11 @@ export function createLinear({ token, fetch: send = fetch, url = LINEAR_URL }) {
   return {
     write: (entry) => WRITES[entry.kind](entry),
 
+    /** Resolves when the token still works. */
+    async check() {
+      await call("query { viewer { id } }");
+    },
+
     async exists({ kind, id }) {
       return (await call(LOOKUPS[kind], { id })).found.nodes.length > 0;
     },

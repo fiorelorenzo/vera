@@ -55,7 +55,7 @@ setInterval(async () => {
   }
 }, TICK_MS).unref();
 
-const server = serveCode({ port, onListening: (addr) => log({ level: "info", msg: "code service listening", host: addr.address, port: addr.port }) });
+const server = serveCode({ port, status: service.status, onListening: (addr) => log({ level: "info", msg: "code service listening", host: addr.address, port: addr.port }) });
 
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, () => {

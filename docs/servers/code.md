@@ -10,7 +10,7 @@ Vera Code works the tracker cards a person delegates to Vera, on that person's o
 | Code | `src/services/code/` |
 | Port | 8329 on `127.0.0.1` (`code.port`) |
 | State | `VERA_STATE_DIR` under the services' home (`.local/state/vera/<tenant>/code/`), carried by the installation's backup |
-| Health | `GET /health`, which the container's healthcheck and so `veractl doctor` read |
+| Health | `GET /health`, which the container's healthcheck and so `veractl doctor` read; `GET /status` for its trackers and runners |
 
 With the flag off the compose project has no profile, no variable and no container of it, and it is given no credential.
 
@@ -91,3 +91,15 @@ A handoff that passes ends the run's claim, and the service delivers with the pr
 | `tag:<pattern>` | | yes | tags the merged commit; `{sha}` and `{date}` are filled in |
 
 The merge is refused by GitHub if the pull request's head is no longer the commit that was checked. An `ask` is a question in Vera (yes or no), pushed like any other, so it needs `features.escalation`; a question nobody answers before it expires counts as no. Each outcome is a comment on the card. A refusal from GitHub ends the delivery with its reason; an outage is retried. `never` for merge stops there and leaves the pull request to you.
+
+## When something stops
+
+`veractl doctor` and the installation's own check (`features.selfMonitor`, which pushes the owner when a row fails twice) add, beside the container's row:
+
+| Row | Fails when | What to do |
+| --- | --- | --- |
+| `code` | the service does not answer | `docker logs vera-code` |
+| `code tracker <id>` | the tracker refuses the token or cannot be reached (checked every two minutes) | put a new token in the credential the row names and run `veractl up` |
+| `code runner <id>` | the runner has not asked for work or heartbeated for three minutes | check that the machine is on and its runner service is running |
+
+A runner removed on purpose is forgotten, and no longer missed. The webhook has no row yet: there is no receiver to report on.

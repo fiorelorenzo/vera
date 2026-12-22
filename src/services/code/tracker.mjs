@@ -4,6 +4,7 @@
 //   write(entry)        applies one outbox entry (`comment`, `activity`, `state` or `archive`). A `comment` and an `activity` are created
 //                       under `entry.id`, so the same entry applied twice makes one object.
 //   exists(entry)       -> whether the object a `comment` or `activity` entry creates is already there.
+//   check()             resolves when the token still works.
 //   unarchived()        -> { total, closed: [{ id, closedAt }] }: the cards the plan counts, and which of them are finished.
 //
 // Each throws a `TrackerError` whose `kind` says what the outbox does about it.

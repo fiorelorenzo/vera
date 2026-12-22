@@ -5,6 +5,8 @@ import { add } from "./outbox.mjs";
 
 export const HEARTBEAT_MS = 30_000;
 export const leaseMs = (heartbeatMs) => Math.max(60_000, 3 * heartbeatMs);
+/** A runner not heard from for this long is offline: it asks for work or heartbeats every `HEARTBEAT_MS`. */
+export const RUNNER_OFFLINE_MS = 3 * 60_000;
 const DONE_TTL_MS = 30 * 24 * 3600_000;
 
 /** Linear's priority: 1 is urgent, 4 is low, 0 is none, which goes last. */
@@ -42,8 +44,15 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
     });
   }
 
+  const seen = (runner) => store.update((state) => (state.runners[runner] = now()));
+
   return {
     expire,
+
+    /** A runner removed on purpose is no longer missed. */
+    forget(runner) {
+      store.update((state) => delete state.runners[runner]);
+    },
 
     /**
      * A card was delegated. `delivery` names the event that said so: the same one again, however late, starts nothing. A card already in
@@ -75,6 +84,7 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
      * @param {{ runner: string, capacity: number }} who
      */
     async assign({ runner, capacity }) {
+      seen(runner);
       expire();
       if (held(store.state, runner) >= capacity) return null;
       const waiting = Object.entries(store.state.cards).filter(([, card]) => card.state === "queued").sort(([, a], [, b]) => order(a, b));
@@ -106,7 +116,10 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
     /** False: the claim is no longer the runner's, which must stop working the card. */
     heartbeat(claim) {
       if (!claimed(store.state, claim)) return false;
-      store.update((state) => (state.cards[claim.key].claim.until = now() + lease));
+      store.update((state) => {
+        state.cards[claim.key].claim.until = now() + lease;
+        state.runners[claim.runner] = now();
+      });
       return true;
     },
 
