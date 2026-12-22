@@ -275,8 +275,7 @@ export default function ScheduleFormPanel({
         .filter(
           (agent) =>
             agent.id === schedule?.agent_id ||
-            (agent.category !== 'helper' &&
-              !hidesFavorite(startupConfig, { agentId: agent.id })),
+            (agent.category !== 'helper' && !hidesFavorite(startupConfig, { agentId: agent.id })),
         )
         .map((agent) => ({ label: agent.name || agent.id, value: agent.id })),
     [agents, startupConfig, schedule?.agent_id],
