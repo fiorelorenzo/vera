@@ -55,6 +55,7 @@ import type { ToolResultCardItem } from './ToolResultCards';
 import { BrowserSessionCards } from './ToolResultCards/BrowserSessions';
 import { InlineMark } from '~/components/Loading';
 import { MCPAppViews } from '~/components/MCPUIResource';
+import ResultSurfaces from '~/components/Chat/Surface/ResultSurfaces';
 import { MessageSurfaceContext } from '../ui/surface';
 import { HeaderActionSlotContext } from './slot';
 import { StackedToolIcons } from './ToolOutput';
@@ -702,6 +703,7 @@ export default function ActivityPhaseGroup({
       <>
         <SearchVerticals attachments={hoisted} />
         <AttachmentGroup attachments={hoisted} />
+        <ResultSurfaces attachments={hoisted} />
         <MCPAppViews attachments={hoisted} />
       </>
     ) : null;

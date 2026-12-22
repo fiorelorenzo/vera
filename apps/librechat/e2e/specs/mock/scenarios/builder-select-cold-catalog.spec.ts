@@ -16,11 +16,6 @@ const isChatStart = (request: Request) =>
   request.method() === 'POST' &&
   /^\/api\/agents\/chat\/(?!abort$|resume$)[^/]+$/.test(new URL(request.url()).pathname);
 
-const isAgentsMapRequest = (request: Request) => {
-  const url = new URL(request.url());
-  return url.pathname === '/api/agents' && url.searchParams.get('requiredPermission') === '1';
-};
-
 test.describe('builder select on a cold agents catalog', () => {
   test('Select starts a chat with the agent before the agents catalog has warmed @scenario:builder-select-applies-before-agents-catalog-warms', async ({
     page,
@@ -44,21 +39,28 @@ test.describe('builder select on a cold agents catalog', () => {
       });
       agentId = agent.id;
 
-      /** Catalog warmup waits for an idle main thread. Never granting one holds the agents map
-       *  back for the whole test, the state a busy first load leaves a quick user in. */
-      await page.addInitScript(() => {
-        window.requestIdleCallback = () => 0;
+      /** The catalog is asked for with the first screen (LOR-1623); holding its answer for the whole test keeps the
+       *  agents map cold, the state a slow head leaves a quick user in. */
+      let release = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
       });
-      let agentsMapRequested = false;
-      page.on('request', (request) => {
-        agentsMapRequested ||= isAgentsMapRequest(request);
-      });
+      let agentsMapAnswered = false;
+      await page.route(
+        (url) =>
+          url.pathname === '/api/agents' && url.searchParams.get('requiredPermission') === '1',
+        async (route) => {
+          await held;
+          agentsMapAnswered = true;
+          await route.continue().catch(() => undefined);
+        },
+      );
 
       const form = await openAgentBuilder(page);
       await form.getByRole('combobox', { name: 'Agent', exact: true }).click();
       await page.getByRole('option', { name: agent.name! }).click();
       await expect(form.getByLabel('Agent name')).toHaveValue(agent.name!);
-      expect(agentsMapRequested, 'the agents catalog must still be cold').toBe(false);
+      expect(agentsMapAnswered, 'the agents catalog must still be cold').toBe(false);
       await form.getByRole('button', { name: 'Select Agent' }).click();
 
       const input = page.getByRole('textbox', { name: 'Message input' });
@@ -68,6 +70,7 @@ test.describe('builder select on a cold agents catalog', () => {
 
       expect(new URL(start.url()).pathname).toBe('/api/agents/chat/agents');
       expect((start.postDataJSON() as ChatStart).agent_id).toBe(agent.id);
+      release();
     } finally {
       await cleanupAgent(page, agentId);
     }

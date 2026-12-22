@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { Spinner } from '@librechat/client';
+import { Spinner, composerChipClasses } from '@librechat/client';
 import { useAtom, useAtomValue } from 'jotai';
 import { Constants } from 'librechat-data-provider';
 import {
@@ -16,8 +16,11 @@ import { useGetLangfuseSessionLinkQuery, useGetStartupConfig } from '~/data-prov
 import Balance, { Summary as BalanceSummary } from '~/components/Balance';
 import useBalanceSummary from '~/hooks/useBalanceSummary';
 import useTokenUsage from '~/hooks/Chat/useTokenUsage';
+import { useTranslation } from 'react-i18next';
+import { useConversationSpend } from '../SpendChip/useSpend';
+import CostTable from '../SpendChip/CostTable';
 import { contextBreakdownExpandedAtom } from './store';
-import { formatTokens } from '~/utils';
+import { formatTokens, formatUsd } from '~/utils';
 import { useLocalize } from '~/hooks';
 
 interface TokenUsageProps {
@@ -36,6 +39,14 @@ interface ContextCardProps {
   compaction: ReturnType<typeof useCompactConversation>;
   compactionAvailable: boolean;
 }
+
+/** The conversation whose cost the ledger can be asked for, or null for a chat not yet saved. */
+const savedId = (conversationId: string): string | null =>
+  conversationId === '' ||
+  conversationId === Constants.NEW_CONVO ||
+  conversationId === Constants.PENDING_CONVO
+    ? null
+    : conversationId;
 
 /** The context half of the card. Mounted only while the card is open, so the
  *  Langfuse session link resolves on demand rather than per conversation. */
@@ -111,11 +122,17 @@ function TokenUsageIndicator({
   const compactionAvailable = compactionEnabled && supportsCompaction(conversation?.endpoint);
   const conversationId = conversation?.conversationId ?? '';
   const hasContext = view.usedTokens > 0;
+  const { i18n } = useTranslation();
+  const lang = i18n?.language ?? 'en';
+  /* The chat's chip: how full its context is and what it has cost. */
+  const { spend } = useConversationSpend(savedId(conversationId), isSubmitting);
+  const hasCost = spend.totalUsd > 0;
+  const total = hasCost ? formatUsd(spend.totalUsd, lang) : '';
 
   /** Without balance, hide until the branch has data — keeps a fresh,
    *  message-less chat clean and lets the indicator animate into view once the
    *  first tokens land. With balance, the card always has something to show. */
-  if (!hasContext && !balanceEnabled) {
+  if (!hasContext && !balanceEnabled && !hasCost) {
     return null;
   }
 
@@ -130,6 +147,10 @@ function TokenUsageIndicator({
         })
       : localize('com_ui_context_usage_label_unknown', { 0: formatTokens(view.usedTokens) });
   }
+  if (hasCost) {
+    const cost = localize('com_ui_spend_chip_cost', { amount: total });
+    usageAriaLabel = hasContext || balanceEnabled ? `${usageAriaLabel}. ${cost}` : cost;
+  }
   const ariaLabel = compaction.isCompacting
     ? localize('com_ui_context_compacting')
     : usageAriaLabel;
@@ -141,22 +162,31 @@ function TokenUsageIndicator({
       cardLabel={localize(hasContext ? 'com_ui_context_usage' : 'com_nav_balance')}
       busy={compaction.isCompacting}
       wide={hasContext && expanded}
-      trigger={(open) =>
-        compaction.isCompacting && !open ? (
-          <Spinner tone="secondary" className="size-5" />
-        ) : (
-          <span
-            role="meter"
-            aria-valuemin={0}
-            aria-valuemax={hasMax ? view.maxTokens : undefined}
-            aria-valuenow={view.usedTokens}
-            aria-label={localize('com_ui_context_usage')}
-            className="flex items-center justify-center"
-          >
-            <Gauge percent={view.percent} indeterminate={hasContext && !hasMax} />
-          </span>
-        )
-      }
+      triggerClassName={hasCost ? composerChipClasses() : undefined}
+      trigger={(open) => (
+        <>
+          {compaction.isCompacting && !open ? (
+            <Spinner tone="secondary" className="size-5" />
+          ) : (
+            <span
+              role="meter"
+              aria-valuemin={0}
+              aria-valuemax={hasMax ? view.maxTokens : undefined}
+              aria-valuenow={view.usedTokens}
+              aria-label={localize('com_ui_context_usage')}
+              className="flex items-center justify-center"
+            >
+              <Gauge percent={view.percent} indeterminate={hasContext && !hasMax} />
+            </span>
+          )}
+          {hasCost && (
+            /* On the narrowest phones the ring stays and the amount is in the card. */
+            <span className="tabular-nums max-[389px]:hidden" data-testid="spend-chip-total">
+              {total}
+            </span>
+          )}
+        </>
+      )}
     >
       <div className="space-y-3" data-testid="token-usage-card">
         {hasContext && (
@@ -164,12 +194,18 @@ function TokenUsageIndicator({
             view={view}
             conversationId={conversationId}
             isSubmitting={isSubmitting}
-            showCost={showCost}
+            /* The ledger's table below says the cost once. */
+            showCost={showCost && !hasCost}
             currency={currency}
             langfuseConnectionAccess={langfuseConnectionAccess}
             compaction={compaction}
             compactionAvailable={compactionAvailable}
           />
+        )}
+        {hasCost && (
+          <div className={hasContext ? 'border-border-light border-t pt-3' : undefined}>
+            <CostTable spend={spend} lang={lang} />
+          </div>
         )}
         {balanceEnabled && (
           <Balance className={hasContext ? 'border-border-light border-t pt-3' : undefined} />

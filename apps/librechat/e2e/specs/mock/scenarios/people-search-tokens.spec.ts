@@ -3,7 +3,7 @@ import { promisify } from 'util';
 import { execFile } from 'child_process';
 import { expect, test } from '@playwright/test';
 import type { Page, Locator } from '@playwright/test';
-import { MOCK_ENDPOINTS, NEW_CHAT_PATH, getAccessToken, requestJson, uniqueName } from '../helpers';
+import { MOCK_ENDPOINTS, NEW_CHAT_PATH, getAccessToken, requestJson } from '../helpers';
 import { openAgentBuilder, uniqueAgentName, cleanupAgent } from '../agents.helpers';
 import { withMongo, getMongoUri } from '../db';
 
@@ -93,13 +93,15 @@ async function runBackfill(): Promise<void> {
   }
 }
 
+/* The picker finds only listed people under the tenant layer (LOR-1471): these fixed addresses are on the mock
+ * head's roster (`playwright.config.mock.ts`). The names stay unique per run. */
 test.describe('people search over word-prefix tokens', () => {
   test('@scenario:people-search-matches-word-prefixes the share dialog finds a user by the start of each name word, and not by a fragment inside a word', async ({
     page,
   }) => {
     test.setTimeout(120000);
     const id = suffix();
-    const user = { name: `Quill${id} Brightwater`, email: `${uniqueName('quill')}@search.test` };
+    const user = { name: `Quill${id} Brightwater`, email: 'search-quill@search.test' };
     let agentId: string | undefined;
     try {
       await page.goto(NEW_CHAT_PATH, { timeout: 10000 });
@@ -130,8 +132,8 @@ test.describe('people search over word-prefix tokens', () => {
     page,
   }) => {
     const id = suffix();
-    const exact = { name: `Zoë${id}`, email: `${uniqueName('zoe-exact')}@search.test` };
-    const prefix = { name: `Zoe${id}x Park`, email: `${uniqueName('zoe-prefix')}@search.test` };
+    const exact = { name: `Zoë${id}`, email: 'search-exact@search.test' };
+    const prefix = { name: `Zoe${id}x Park`, email: 'search-prefix@search.test' };
     try {
       await page.goto(NEW_CHAT_PATH, { timeout: 10000 });
       await register(page, prefix.name, prefix.email, `zoep${id}`);
@@ -150,8 +152,8 @@ test.describe('people search over word-prefix tokens', () => {
   }) => {
     test.setTimeout(120000);
     const id = suffix();
-    const legacy = { name: `Legacy${id} Person`, email: `${uniqueName('legacy')}@search.test` };
-    const renamed = { name: `Renamed${id} Person`, email: `${uniqueName('renamed')}@search.test` };
+    const legacy = { name: `Legacy${id} Person`, email: 'search-legacy@search.test' };
+    const renamed = { name: `Renamed${id} Person`, email: 'search-renamed@search.test' };
     try {
       await page.goto(NEW_CHAT_PATH, { timeout: 10000 });
       const primary = await withMongo((db) =>
@@ -199,7 +201,7 @@ test.describe('people search over word-prefix tokens', () => {
   }) => {
     test.setTimeout(120000);
     const id = suffix();
-    const user = { name: `Pause${id} Typist`, email: `${uniqueName('pause')}@search.test` };
+    const user = { name: `Pause${id} Typist`, email: 'search-pause@search.test' };
     let agentId: string | undefined;
     try {
       await page.goto(NEW_CHAT_PATH, { timeout: 10000 });

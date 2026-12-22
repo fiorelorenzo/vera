@@ -152,7 +152,7 @@ describe('ChatForm code approval mode', () => {
     expect(chips).toBeDefined();
     expect(chips).toHaveClass('flex-wrap');
     expect(chips).not.toHaveClass('max-sm:flex-nowrap');
-    const controls = mode.closest('.shrink-0');
+    const controls = mode.closest('.ms-auto');
     expect(controls).not.toBeNull();
     expect(controls).not.toHaveClass('flex-wrap');
     expect(controls?.contains(screen.getByTestId('send-button'))).toBe(true);

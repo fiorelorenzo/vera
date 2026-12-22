@@ -1,11 +1,24 @@
 import { Fragment, useCallback, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import * as Ariakit from '@ariakit/react';
 import { CircleAlert, RotateCcw } from 'lucide-react';
 import { Constants } from 'librechat-data-provider';
 import { Spinner, TooltipAnchor, composerChipClasses } from '@librechat/client';
 import type { TConversation } from 'librechat-data-provider';
 import type { SetterOrUpdater } from 'recoil';
+import {
+  LimitBar,
+  SERVICE_NAMES,
+  STATES,
+  WINDOW_NAMES,
+} from '~/components/TenantSettings/usage/UsageWindows';
+import { percentOf, windowState } from '~/components/TenantSettings/usage/model';
+import { useUsageWindows } from '~/components/TenantSettings/usage/useUsage';
 import { useSetConversationModelOverrideMutation } from '~/data-provider';
+import { planServiceOf, ringWindows } from '../SpendChip/spendModel';
+import { useNextAccount } from '../SpendChip/useSpend';
+import UsageRings from '../SpendChip/UsageRings';
+import { InlineMark } from '~/components/Loading';
 import {
   ModelAlsoOn,
   ModelGroupHeadingContent,
@@ -15,6 +28,7 @@ import {
   rowClasses,
 } from './ModelChoiceParts';
 import useModelChoice from './useModelChoice';
+import type { TranslationKeys } from '~/hooks';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 
@@ -23,6 +37,11 @@ const SOURCE_KEYS = {
   project: 'com_ui_model_override_in_use_project',
   voice: 'com_ui_model_override_in_use_voice',
 } as const;
+
+const REASONS: Record<string, TranslationKeys> = {
+  'least-used': 'com_ui_spend_reason_least_used',
+  pinned: 'com_ui_spend_reason_pinned',
+};
 
 type RouteError = { response?: { status?: number; data?: { error?: string } } };
 
@@ -49,8 +68,14 @@ export default function ModelChip({
   const { available, groups, inUse, needsPlan, hasOverride, fallback, selectedRef, current } =
     useModelChoice(conversation);
   const setOverride = useSetConversationModelOverrideMutation();
+  const { i18n } = useTranslation();
+  const lang = i18n?.language ?? 'en';
+  /* The plan the next turn spends, and every account's windows for the list's headings. */
+  const service = planServiceOf(current);
+  const next = useNextAccount(service);
+  const { data: usage } = useUsageWindows('own');
   const [problem, setProblem] = useState<'refused' | 'error' | null>(null);
-  const menuStore = Ariakit.useMenuStore({ focusLoop: true, placement: 'top-start' });
+  const menuStore = Ariakit.useMenuStore({ focusLoop: true, placement: 'top-end' });
   const isOpen = menuStore.useState('open');
   const saving = setOverride.isLoading;
 
@@ -86,6 +111,50 @@ export default function ModelChip({
     return null;
   }
 
+  const rings = ringWindows(next.account?.windows, next.alerts);
+  /* A number only when it matters: the tightest window's percentage, once it is in warning or error. */
+  const loud = next.tightest != null && next.tightest.state !== 'ok' ? next.tightest : null;
+  const windowName = (id: string) => (WINDOW_NAMES[id] != null ? localize(WINDOW_NAMES[id]) : id);
+  /* Every window of the account in words: the rings are the picture, this is what a screen reader and the tooltip say. */
+  const accountSummary =
+    next.account != null && service != null
+      ? [
+          localize('com_ui_spend_account_name', {
+            plan: localize(SERVICE_NAMES[service]),
+            account: next.account.accountLabel ?? next.account.accountId ?? '',
+          }),
+          ...next.account.windows
+            .filter((window) => Number.isFinite(window.utilization))
+            .map(
+              (window) =>
+                `${windowName(window.id)}: ${localize('com_ui_usage_used', { percent: percentOf(window.utilization) })}, ${localize(STATES[windowState(window.utilization, next.alerts)].label)}`,
+            ),
+        ].join(', ')
+      : null;
+  const chipName =
+    inUse.account != null
+      ? localize('com_ui_model_override_chip_account', { 0: inUse.label, 1: inUse.account })
+      : localize('com_ui_model_override_chip', { 0: inUse.label });
+  const title =
+    inUse.account != null
+      ? localize('com_ui_model_override_title_account', { 0: inUse.account })
+      : localize('com_ui_model_override_title');
+
+  /* The windows of one account of the list: the next turn's account from its own answer, the others from the usage reading. */
+  const limitsOf = (accountId: string | undefined) => {
+    if (accountId == null) {
+      return [];
+    }
+    if (next.account?.accountId === accountId) {
+      return next.account.windows.map((window) => ({
+        id: window.id,
+        usedFraction: window.utilization,
+        resetsAt: window.resetsAt,
+      }));
+    }
+    return usage?.readings.find((reading) => reading.accountId === accountId)?.limits ?? [];
+  };
+
   let clearHint: string | undefined;
   if (!hasOverride) {
     clearHint = localize('com_ui_model_override_nothing_to_clear');
@@ -102,24 +171,13 @@ export default function ModelChip({
     <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2" data-testid="model-chip">
       <Ariakit.MenuProvider store={menuStore}>
         <TooltipAnchor
-          description={
-            inUse.account != null
-              ? localize('com_ui_model_override_title_account', { 0: inUse.account })
-              : localize('com_ui_model_override_title')
-          }
+          description={[title, accountSummary].filter(Boolean).join('. ')}
           disabled={isOpen}
           render={
             <Ariakit.MenuButton
               disabled={disabled || saving}
               data-testid="model-chip-button"
-              aria-label={
-                inUse.account != null
-                  ? localize('com_ui_model_override_chip_account', {
-                      0: inUse.label,
-                      1: inUse.account,
-                    })
-                  : localize('com_ui_model_override_chip', { 0: inUse.label })
-              }
+              aria-label={[chipName, accountSummary].filter(Boolean).join('. ')}
               aria-busy={saving}
               className={cn(
                 composerChipClasses(),
@@ -137,6 +195,16 @@ export default function ModelChip({
           )}
           {!saving && needsPlan == null && <ProviderGlyph className="size-3.5" choice={current} />}
           <span className="max-w-[7rem] min-w-0 truncate sm:max-w-[12rem]">{inUse.label}</span>
+          {service != null && next.isLoading && <InlineMark className="size-3.5" />}
+          {rings.length > 0 && <UsageRings windows={rings} />}
+          {loud != null && (
+            <span
+              className={cn('tabular-nums max-[389px]:hidden', STATES[loud.state].text)}
+              data-testid="spend-chip-percent"
+            >
+              {loud.percent}%
+            </span>
+          )}
           {needsPlan != null && (
             <span className="sr-only">{localize('com_ui_model_choice_needs_account_short')}</span>
           )}
@@ -155,7 +223,7 @@ export default function ModelChip({
             'rounded-theme-menu-panel z-50 flex max-w-[min(320px,calc(100vw-2rem))] min-w-[280px] flex-col outline-none max-md:z-[140]',
             'border-border-light bg-presentation max-h-[var(--popover-available-height)] overflow-y-auto border p-1.5 shadow-lg',
             'max-md:max-h-[70dvh] max-md:w-full max-md:max-w-none max-md:rounded-b-none max-md:p-3',
-            'motion-safe:duration-theme-fast origin-bottom opacity-0 ease-out motion-safe:transition-[opacity,transform]',
+            'motion-safe:duration-theme-fast origin-bottom opacity-0 ease-out motion-safe:transition',
             'data-[enter]:scale-100 data-[enter]:opacity-100',
             'scale-95 data-[leave]:scale-95 data-[leave]:opacity-0',
           )}
@@ -188,6 +256,28 @@ export default function ModelChip({
               <Ariakit.MenuGroupLabel className={groupHeadingClasses}>
                 <ModelGroupHeadingContent group={group} />
               </Ariakit.MenuGroupLabel>
+              {limitsOf(group.accountId).length > 0 && (
+                <div role="presentation" className="px-2.5 pb-1 pl-9.5">
+                  {next.account?.accountId === group.accountId &&
+                    REASONS[next.account?.reason ?? ''] != null && (
+                      <p className="text-text-secondary text-xs">
+                        {localize(REASONS[next.account?.reason ?? ''])}
+                      </p>
+                    )}
+                  <ul className="m-0 flex list-none flex-col p-0" data-testid="model-chip-windows">
+                    {limitsOf(group.accountId).map((limit) => (
+                      <LimitBar
+                        key={limit.id}
+                        limit={limit}
+                        alerts={next.alerts}
+                        lang={lang}
+                        now={Date.now()}
+                        compact
+                      />
+                    ))}
+                  </ul>
+                </div>
+              )}
               {group.models.map((model) => {
                 const selected = model.ref === selectedRef;
                 return (

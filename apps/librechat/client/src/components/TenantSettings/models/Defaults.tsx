@@ -21,22 +21,27 @@ type Common = {
   onChange: (path: Path, value: unknown) => void;
 };
 
-/** What the "no model chosen" chip reads: the model Vera picks, by its name. */
-export function useDefaultLabel(config: Config): (ref: string | null | undefined) => string {
-  const t = useLocalize();
+/** A model reference by its name; with more than one provider the same model can come from two, so the provider is said too. */
+export function useModelName(config: Config): (ref: string) => string {
   return (ref) => {
-    if (ref === null) return t('com_tenant_settings_models_default_none');
-    if (ref === undefined) return t('com_tenant_settings_models_default');
     const providers = providersOf(config);
     const name = refLabel(config, ref, false);
-    /** With more than one provider the same model can come from two, so the provider is said too. */
     const provider =
       providers.length > 1
         ? providers.find((entry) => entry.id === splitRef(ref)?.providerId)
         : undefined;
-    return t('com_tenant_settings_models_default_model', {
-      model: provider ? `${name} (${provider.label})` : name,
-    });
+    return provider ? `${name} (${provider.label})` : name;
+  };
+}
+
+/** What the "no model chosen" chip reads: the model Vera picks, by its name. */
+export function useDefaultLabel(config: Config): (ref: string | null | undefined) => string {
+  const t = useLocalize();
+  const name = useModelName(config);
+  return (ref) => {
+    if (ref === null) return t('com_tenant_settings_models_default_none');
+    if (ref === undefined) return t('com_tenant_settings_models_default');
+    return t('com_tenant_settings_models_default_model', { model: name(ref) });
   };
 }
 

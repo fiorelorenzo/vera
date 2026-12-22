@@ -7,6 +7,8 @@
 //   POST /v1/person/move                 `{ from, to }`: a file or folder to a place inside a voice's folder (nothing at the destination yet)
 //   POST /v1/person/delete               `{ path }`: to the trash, never gone
 //   POST /v1/person/restore              `{ id, voice }`: a trashed item back where it was, when the place is free
+//   POST /v1/person/upload?path=<path>   the raw bytes of a new file, into a folder of a voice the person uses, under `/v1/put`'s name rules, quota and
+//                                        25 MiB cap; a name already taken is refused, nothing is overwritten
 //
 // Paths start with the voice's name (the person sees every folder). Rides on the service's own loopback port behind the same bearer as the MCP endpoint
 // (`WORKSPACE_API_KEY`), and the identity must be the signed one of audience `workspace-files`, which only the head's Files page signs and which names no
@@ -15,6 +17,7 @@
 import { canUseVoice } from "../../tenant/capabilities.mjs";
 import { MAX_FILE_REF_BYTES } from "./file-http.mjs";
 import { typeOfName } from "./file-types.mjs";
+import { MAX_SAVE_BYTES, readCapped, sanitizePath } from "./save.mjs";
 
 const MAX_BODY_BYTES = 16 * 1024;
 
@@ -83,7 +86,7 @@ function pick(body, names) {
  * @param {{ workspace: ReturnType<import("./workspace.mjs").createWorkspace>, authorize: (headers: Record<string, unknown>) => { ok: true, caller: { userId: string, email?: string, voice?: string } } | { ok: false, status?: number, reason: string }, tenant: () => object | null }} deps `authorize` is the one of audience `workspace-files`
  * @returns {(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) => Promise<boolean>} serves `/v1/person/*` (true) or leaves the request (false)
  */
-export function createPersonRoutes({ workspace, authorize, tenant }) {
+export function createPersonRoutes({ workspace, authorize, tenant, maxBytes = MAX_SAVE_BYTES }) {
   /** The voices whose folder this person has a right to: those they use that mount the workspace. */
   const voicesOf = (caller) => {
     const current = tenant();
@@ -101,11 +104,33 @@ export function createPersonRoutes({ workspace, authorize, tenant }) {
     return { ok: true, path: "", entries, truncated: false };
   }
 
+  /** A new file from the person's own device: the same checks as a voice's `/v1/put`, under the voice the path names. */
+  async function upload(req, res, caller, url) {
+    const refuse = (status, error, code) => {
+      req.resume();
+      return json(res, status, { error, code });
+    };
+    const names = [...url.searchParams.keys()];
+    if (names.length !== 1 || names[0] !== "path") return refuse(400, "this route takes the query parameter path, and nothing else", "refused");
+    const named = sanitizePath(url.searchParams.get("path"));
+    if (!named.ok) return refuse(400, named.error, "refused");
+    const [voice, ...rest] = named.path.split("/");
+    if (rest.length === 0 || !voicesOf(caller).includes(voice)) return refuse(400, "a file goes inside a voice's folder", "refused");
+    if (Number(req.headers["content-length"]) > maxBytes) return refuse(413, `a file is capped at ${maxBytes} bytes`, "too_large");
+    const buffer = await readCapped(req, res, maxBytes);
+    if (buffer === null) return true;
+    if (buffer.length === 0) return json(res, 400, { error: "the file is empty: nothing was saved", code: "refused" });
+    const saved = await workspace.save({ ...caller, voice }, { path: rest.join("/"), buffer });
+    if (saved.ok) return json(res, 200, { path: `${voice}/${rest.join("/")}`, size: saved.size });
+    const code = /already/.test(saved.error) ? "taken" : saved.status === 409 ? "busy" : saved.status === 413 ? "too_large" : "refused";
+    return json(res, saved.status ?? 400, { error: saved.error, code });
+  }
+
   return async function handle(req, res) {
     const url = new URL(req.url ?? "/", "http://localhost");
     const [, v1, person, action, ...more] = url.pathname.split("/");
     if (v1 !== "v1" || person !== "person") return false;
-    const method = { list: "GET", file: "GET", trash: "GET", move: "POST", delete: "POST", restore: "POST" }[action];
+    const method = { list: "GET", file: "GET", trash: "GET", move: "POST", delete: "POST", restore: "POST", upload: "POST" }[action];
     if (more.length > 0 || method === undefined) return json(res, 404, { error: "not found" });
     if (req.method !== method) {
       req.resume();
@@ -143,6 +168,8 @@ export function createPersonRoutes({ workspace, authorize, tenant }) {
       res.end(file.buffer);
       return true;
     }
+
+    if (action === "upload") return upload(req, res, caller, url);
 
     if ([...url.searchParams.keys()].length > 0) {
       req.resume();

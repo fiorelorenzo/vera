@@ -80,7 +80,6 @@ import useDictation from '~/hooks/Input/useDictation';
 import { useGetStartupConfig } from '~/data-provider';
 import { lazyWithRecovery } from '~/lib/assets/lazy';
 import ModelChip from './ModelChoice/ModelChip';
-import SpendChip from './SpendChip/SpendChip';
 import TextareaHeader from './TextareaHeader';
 import AutoPlayAudio from './AutoPlayAudio';
 import { mainTextareaId } from '~/common';
@@ -613,7 +612,7 @@ const ChatForm = memo(function ChatForm({
 
   const approvalSlot = useMemo(
     () => (
-      <div className="flex items-center gap-1.5 empty:hidden">
+      <div className="flex min-w-0 items-center gap-1.5 empty:hidden">
         {index === 0 && (
           <ModelChip
             conversation={conversation}
@@ -621,7 +620,6 @@ const ChatForm = memo(function ChatForm({
             disabled={disableInputs}
           />
         )}
-        {index === 0 && <SpendChip conversation={conversation} isSubmitting={isSubmitting} />}
         <Suspense fallback={null}>
           <CodeApprovalMenu
             conversation={conversation}

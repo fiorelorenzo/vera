@@ -342,3 +342,18 @@ export const useCancelTwoFactorSetupMutation = (): UseMutationResult<
   useMutation([MutationKeys.cancelTwoFactorSetup], (payload: t.TCancel2FASetupRequest) =>
     dataService.cancelTwoFactorSetup(payload),
   );
+
+/** Product patch: the person's model for delegated work of one voice. */
+export const useSetDelegatedModelMutation = (options?: { onError?: () => void }) => {
+  const queryClient = useQueryClient();
+  return useMutation(dataService.setDelegatedModel, {
+    onError: options?.onError,
+    onSuccess: ({ delegatedModels }) => {
+      queryClient.setQueryData<t.TUser>(
+        [QueryKeys.user],
+        (user) =>
+          user && { ...user, personalization: { ...user.personalization, delegatedModels } },
+      );
+    },
+  });
+};

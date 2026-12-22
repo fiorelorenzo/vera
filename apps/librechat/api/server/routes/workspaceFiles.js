@@ -10,6 +10,7 @@ const {
   moveEntry,
   deleteEntry,
   restoreItem,
+  uploadFile,
 } = require('~/server/services/workspaceFiles');
 const { requireJwtAuth } = require('~/server/middleware');
 const { requireSection } = require('~/server/services/tenantAccess');
@@ -23,6 +24,7 @@ const { requireSection } = require('~/server/services/tenantAccess');
  *   POST /move                { from, to }
  *   POST /delete              { path }: to the trash
  *   POST /restore             { id, voice }: a trashed item back where it was
+ *   POST /upload?path=        a new file's bytes (up to 25 MiB) into a voice's folder
  *
  * The person is the verified session's, signed into the call to the workspace service (`services/workspaceFiles.js`): the browser names no user and no
  * voice of its own, and every name outside a route's allowlist is a 400 (a `userId` in a query or a body is never forwarded, never ignored). A path is
@@ -113,6 +115,33 @@ router.get('/trash', ...gate, async (req, res) => {
     res.json(await listTrash(req.user));
   } catch (error) {
     fail(res, error, 'could not list the trash');
+  }
+});
+
+/** The workspace service's own cap (`MAX_SAVE_BYTES`): a larger body is refused before it is read whole. */
+const rawFile = express.raw({ type: () => true, limit: 25 * 1024 * 1024 });
+const readUpload = (req, res, next) =>
+  rawFile(req, res, (error) => {
+    if (error == null) {
+      return next();
+    }
+    return res
+      .status(error.status ?? 400)
+      .json({ code: error.status === 413 ? 'WORKSPACE_TOO_LARGE' : 'WORKSPACE_REFUSED' });
+  });
+
+router.post('/upload', ...gate, readUpload, async (req, res) => {
+  const path = queryPath(req.query);
+  if (!path) {
+    return res.status(400).json({ code: 'INVALID_WORKSPACE_PATH' });
+  }
+  if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+    return res.status(400).json({ code: 'WORKSPACE_REFUSED' });
+  }
+  try {
+    res.json(await uploadFile(req.user, path, req.body));
+  } catch (error) {
+    fail(res, error, 'could not upload a file');
   }
 });
 

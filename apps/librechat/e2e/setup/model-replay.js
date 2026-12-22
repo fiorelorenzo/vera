@@ -87,7 +87,8 @@ function humanTexts(messages) {
   for (const message of messages) {
     const type = messageType(message);
     if (type === 'human' || type === 'user') {
-      texts.push(extractText(message.content));
+      /* The time the model is told a message was sent (LOR-1617) is not part of the prompt. */
+      texts.push(extractText(message.content).replace(/^\[Sent [^\]\n]*\]\s*/, ''));
     }
   }
   return texts;

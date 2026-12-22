@@ -3,17 +3,27 @@
  *
  * The faster model a voice runs on when another voice hands it work. A voice is one stored agent with one model, the strong one it
  * answers a person with; a voice that names no model of its own in the tenant file runs a delegated job on `TENANT_DELEGATED_MODELS`
- * (`{ "<voice id>": "<provider id>/<model id>" }`, rendered by the host from `src/providers/model-jobs.mjs`). The voice -> agent map is
+ * (`{ "<voice id>": "<provider id>/<model id>" }`, one entry per delegated voice, rendered by the host from `src/providers/model-jobs.mjs`).
+ * A person may choose their own for each of those voices (`personalization.delegatedModels`): it runs only while their role grants it, else the
+ * installation's does. The voice -> agent map is
  * the rendered `modelSpecs` (the spec's `name` is the voice id). The stored agent is never touched: this is a per-run copy, made where a
  * subagent's record is read, so its description, its pricing and its run all see one model.
  *
- * It is the installation's choice, like a voice's own model, so it needs no listing in the person's role. On a plan it has to be a model
+ * The installation's model is its own choice, like a voice's own model, so it needs no listing in the person's role. On a plan it has to be a model
  * the person's turn could be routed to (`planServes`): where it is not, the voice keeps its own, and so does a title whose model is the
  * installation's choice (`titleModelFor`), so neither stops working for them.
  */
 const { accountPrefixes } = require('@librechat/api');
 const { fetchChoices } = require('./tenantChoices');
-const { resolveRef, refOfAgent, parametersFor, mayPick } = require('./tenantModel');
+const {
+  resolveRef,
+  refOfAgent,
+  parametersFor,
+  mayPick,
+  overrideRefusal,
+  modelLabelsOf,
+} = require('./tenantModel');
+const { canUseVoice } = require('./tenantAccess');
 
 let parsed = { raw: undefined, value: {} };
 
@@ -98,26 +108,47 @@ async function titleModelFor({ user, endpoint, model, own }) {
   return own;
 }
 
-/** The reference a delegated run of `agentId` goes to, or null when the agent is no voice or its voice has none. */
-function delegatedRefOf(appConfig, agentId) {
-  const models = delegatedModels();
+/** The voice `agentId` is, when it is one another voice delegates to. */
+function delegatedVoiceOf(appConfig, agentId) {
   const spec = appConfig?.modelSpecs?.list?.find((entry) => entry?.preset?.agent_id === agentId);
-  return (spec && models[spec.name]) || null;
+  return spec && Object.hasOwn(delegatedModels(), spec.name) ? spec.name : null;
+}
+
+/** The reference `user` chose for delegated work of `voice`, or null. */
+const chosenBy = (user, voice) =>
+  user?.personalization?.delegatedModels?.find((entry) => entry.voice === voice)?.model ?? null;
+
+/** Whether `user`'s delegated run may go to `target`: always off a plan, else only where their turn would find an account. */
+const reaches = async (user, target) =>
+  target.providerKind !== 'subscription' || (await planServes(user, target));
+
+/**
+ * Where a delegated run of `voice` goes: the person's choice while their role grants it and it can be reached, else the installation's, else
+ * null (the voice keeps its own).
+ */
+async function delegatedTarget(user, voice) {
+  const own = resolveRef(chosenBy(user, voice));
+  if (own != null) {
+    const groups = await once(user, 'choices', () => fetchChoices(user));
+    if ((await mayPick(user, own.ref, groups)) && (await reaches(user, own))) {
+      return own;
+    }
+  }
+  const installed = resolveRef(delegatedModels()[voice]);
+  return installed != null && (await reaches(user, installed)) ? installed : null;
 }
 
 /**
- * `agent` as a delegated run of it: the same record on the faster model, or `agent` itself when its voice has none.
+ * `agent` as a delegated run of it: the same record on the model of delegated work, or `agent` itself when it has none.
  * @param {object} params
  * @param {{ email?: string } | null | undefined} params.user the verified session's user
  * @param {object | undefined} params.appConfig the app config holding `modelSpecs`
  * @param {object | null | undefined} params.agent the stored agent of the subagent
  */
 async function delegatedAgent({ user, appConfig, agent }) {
-  const target = resolveRef(delegatedRefOf(appConfig, agent?.id));
+  const voice = delegatedVoiceOf(appConfig, agent?.id);
+  const target = voice == null ? null : await delegatedTarget(user, voice);
   if (target == null || (agent.provider === target.endpoint && agent.model === target.modelId)) {
-    return agent;
-  }
-  if (target.providerKind === 'subscription' && !(await planServes(user, target))) {
     return agent;
   }
   return {
@@ -128,4 +159,53 @@ async function delegatedAgent({ user, appConfig, agent }) {
   };
 }
 
-module.exports = { delegatedAgent, delegatedRefOf, titleModelFor };
+/**
+ * What Settings lists under the person's own models: each delegated voice their role lets them talk to, and the name of the model the
+ * installation runs its delegated work on (`label`, null when there is none).
+ */
+function delegatedVoicesOf(user) {
+  const labels = modelLabelsOf();
+  return Object.entries(delegatedModels())
+    .filter(([voice]) => canUseVoice(user, voice))
+    .map(([voice, ref]) => {
+      const target = resolveRef(ref);
+      return { voice, label: labels[target?.endpoint]?.[target.modelId] ?? null };
+    });
+}
+
+/**
+ * `PUT /api/user/delegated-models`, `{ voice, model }`: stores the signed-in person's model for delegated work of one voice, `null` going back
+ * to the installation's. The voice has to be a delegated one their role allows, and the model one they were granted.
+ * @param {(userId: string, update: object) => Promise<object | null>} updateUser
+ */
+const createDelegatedModelHandler = (updateUser) => async (req, res) => {
+  const { voice, model } = req.body ?? {};
+  if (typeof voice !== 'string' || (model !== null && typeof model !== 'string')) {
+    return res.status(400).json({ message: 'voice and model are required' });
+  }
+  if (!delegatedVoicesOf(req.user).some((entry) => entry.voice === voice)) {
+    return res.status(403).json({ message: 'This voice is not available to you.' });
+  }
+  const refusal = model === null ? null : await overrideRefusal(req.user, model, req);
+  if (refusal != null) {
+    return res.status(403).json({ message: refusal });
+  }
+  const others = (req.user.personalization?.delegatedModels ?? []).filter(
+    (entry) => entry.voice !== voice,
+  );
+  const delegatedModelsNext = model === null ? others : [...others, { voice, model }];
+  const updated = await updateUser(req.user.id, {
+    'personalization.delegatedModels': delegatedModelsNext,
+  });
+  if (!updated) {
+    return res.status(404).json({ message: 'User not found' });
+  }
+  return res.status(200).json({ delegatedModels: delegatedModelsNext });
+};
+
+module.exports = {
+  delegatedAgent,
+  delegatedVoicesOf,
+  createDelegatedModelHandler,
+  titleModelFor,
+};
