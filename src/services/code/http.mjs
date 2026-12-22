@@ -42,9 +42,9 @@ async function readRaw(req, limit) {
 
 /**
  * `runs` answers what the head's model route asks of a run token (`POST /run-token`, `POST /run-token/limit`): the token is the credential,
- * so what is told about it is told to its holder alone. `webhook` is the tracker's (`linear-intake.mjs`), whose signature is its credential.
+ * so what is told about it is told to its holder alone. `mcp` is the chat's read-only tool (`mcp.mjs`). `webhook` is the tracker's (`linear-intake.mjs`), whose signature is its credential.
  */
-export function serveCode({ port, status, runs, runners, webhook, key, onListening = () => {} }) {
+export function serveCode({ port, status, runs, runners, webhook, key, mcp, onListening = () => {} }) {
   const server = createServer(async (req, res) => {
     if (req.url === WEBHOOK_PATH && webhook) {
       if (req.method !== "POST") return send(res, 405, { error: "only POST" });
@@ -59,6 +59,7 @@ export function serveCode({ port, status, runs, runners, webhook, key, onListeni
       // Answered: now do it, without waiting for the next tick.
       return void webhook.process().catch(() => {});
     }
+    if (req.url === "/mcp" && mcp) return mcp(req, res);
     if (req.method === "GET" && req.url === "/health") return send(res, 200, { status: "ok" });
     if (req.method === "GET" && req.url === "/status") return send(res, 200, status());
     if (req.method === "POST" && (req.url === "/run-token" || req.url === "/run-token/limit")) {

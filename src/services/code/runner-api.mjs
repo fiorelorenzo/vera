@@ -51,7 +51,7 @@ export function createRunnerApi({ board, tools, findings, owner, pollMs = POLL_M
       const about = reportOf(report);
       // A runner that cannot run a card is seen and given none.
       const capacity = about.canRun ? about.capacity : 0;
-      board.report(runner, about);
+      board.report(runner, { ...about, person });
       const mine = (card) => (card.person ?? owner)?.toLowerCase() === person.toLowerCase();
       const until = Date.now() + pollMs;
       for (;;) {

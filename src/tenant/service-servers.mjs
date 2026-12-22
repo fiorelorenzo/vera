@@ -4,7 +4,7 @@
 //
 //   dispatch                   the `browser.use` capability: what the service still answers is the browser handoffs (and it refuses a call the caller may not make)
 //   skills, artifacts          the section of the same name (`capabilities.mjs`, `SECTIONS`)
-//   watch, pages, workspace, escalation   nobody is kept out: each keeps one record per person, so a person only ever sees their own
+//   watch, pages, workspace, escalation, code   nobody is kept out: each keeps one record per person, so a person only ever sees their own
 //
 // A browser mount is not on the list either, and is not in this file: it names its owner (`servers[].owner`, required with several
 // users), and an owned server is that person's alone whatever any role lists (`canReachServer`, `scope.mjs`), so the list never
@@ -24,14 +24,19 @@ export const SERVICE_GATES = Object.freeze({
   workspace: Object.freeze({}),
   skills: Object.freeze({ section: "skills" }),
   artifacts: Object.freeze({ section: "artifacts" }),
+  code: Object.freeze({}),
 });
 
 /** Whether the server is one of the installation's memory mounts (`servers[].memory`), whatever its name. */
 export const isMemoryServer = (server) => server?.memory === "personal" || server?.memory === "group";
 
+/** Whether the server is Vera Code's own: `code` is a likely name for somebody else's too, so only the one with this service's bearer is. */
+export const isCodeService = (server) => server?.name === "code" && server.auth?.ref === "CODE_API_KEY";
+
 /** The gate of an installation service (`{ capability }`, `{ section }` or `{}`), or null for a connector. */
 export function serviceGate(server) {
   if (isMemoryServer(server)) return Object.freeze({});
+  if (server?.name === "code" && !isCodeService(server)) return null;
   return Object.hasOwn(SERVICE_GATES, server?.name) ? SERVICE_GATES[server.name] : null;
 }
 

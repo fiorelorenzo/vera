@@ -65,7 +65,7 @@ x-service-env: &service-env
   BROWSER_GATE_KEY_FILE: /run/vera/browser-gate.key
   # Where a service that asks the secrets broker reads the broker's service key, and where the broker listens (`BROKER_PORT`, the loopback; the same address for all).
   BROKER_KEY_FILE: /run/vera/broker.key
-  # Where a service that verifies a signed identity reads the head's identity key (mounted only into those that do: escalation, watch, browser-live, browser-broker, pages, workspace, artifacts, memory-gate,
+  # Where a service that verifies a signed identity reads the head's identity key (mounted only into those that do: escalation, watch, browser-live, browser-broker, pages, workspace, artifacts, memory-gate, code,
   # skills; and web search, which needs it to name the plan account given to it).
   VERA_IDENTITY_KEY_FILE: /run/vera/identity.key
   # The code the image carries (read-only); the services read it from here, never from a home.
@@ -1271,6 +1271,8 @@ services:
       - *svc-home
       - *tenant-mount
       - ${VERA_STATE:-/nonexistent}/svc/code/credentials:/run/vera/credentials:ro
+      # `code_status` verifies the signed identity of the person asking.
+      - *identity-mount
       # Read-only: a handoff's screenshots are artifacts, and the gate asks whether they exist.
       - ${VERA_ARTIFACTS:-/nonexistent}:/run/vera/artifacts:ro
     healthcheck:
