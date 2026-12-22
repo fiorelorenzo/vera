@@ -7,6 +7,7 @@
 //   update.log       what the updater printed
 //   build/           where the head's overlay build leaves the `image` file it writes
 //   data-copies.json the volumes an update copied aside while it runs (OpenWA's data, Hindsight's database), removed when it ends
+//   hindsight-embedding-local.json  there when the embedding model was loaded from local files (`services/memory-gate/embedding-model.mjs`)
 //   hindsight-embedding.json  the embedding model the vectors in Hindsight's volume belong to (`{ model }`, `reembed.mjs`): written when Hindsight is first rendered and when an update has re-embedded them, never by a render that changes the model
 //   volume-labels.json the volumes an update made again to give them the compose project's labels, and how far each got (`volume-labels.mjs`), removed when an update that made them stays
 //
@@ -39,6 +40,8 @@ export function updatePaths(stateDir) {
     volumeLabels: join(dir, "volume-labels.json"),
     /** The embedding model the vectors in Hindsight's volume belong to (`reembed.mjs`). */
     embeddingStamp: join(dir, "hindsight-embedding.json"),
+    /** There when the embedding model was loaded from local files: every render then keeps Hindsight off the network for it (`embedding-model.mjs`). */
+    embeddingLocal: join(dir, "hindsight-embedding-local.json"),
   };
 }
 

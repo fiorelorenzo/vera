@@ -137,10 +137,10 @@ function providerEndpoints(provider) {
 /**
  * The places the install calls out to and what depends on each, one entry per host.
  *
- * @param {{ registry?: string, headImage?: string, providers?: Array<{ kind: string, baseURL?: string, region?: string, label?: string, id?: string }>, features: Record<string, boolean> }} args
+ * @param {{ registry?: string, headImage?: string, providers?: Array<{ kind: string, baseURL?: string, region?: string, label?: string, id?: string }>, features: Record<string, boolean>, localEmbedding?: boolean }} args
  * @returns {{ host: string, url: string, needed: string }[]}
  */
-export function reachTargets({ registry, headImage, providers = [], features }) {
+export function reachTargets({ registry, headImage, providers = [], features, localEmbedding = false }) {
   const targets = new Map();
   const add = (host, url, needed) => {
     if (!host) return;
@@ -155,7 +155,7 @@ export function reachTargets({ registry, headImage, providers = [], features }) 
   for (const provider of providers) {
     for (const url of providerEndpoints(provider)) add(hostOf(url), url, `the models of ${provider.label ?? provider.id ?? provider.kind} are called there`);
   }
-  if (features.memory) add(EMBEDDING_MODEL_HOST, `https://${EMBEDDING_MODEL_HOST}/`, "Hindsight downloads its embedding model from it on its first start (118 MB, once), and memory does not start without it");
+  if (features.memory && !localEmbedding) add(EMBEDDING_MODEL_HOST, `https://${EMBEDDING_MODEL_HOST}/`, "Hindsight downloads its embedding model from it on its first start (118 MB, once), and memory does not start without it");
   return [...targets.values()];
 }
 
@@ -183,7 +183,7 @@ export async function probeReach(io, targets) {
  * @param {{ io: { log: (line: string) => void, exec: Function, fetch: typeof fetch }, root: string, env: NodeJS.ProcessEnv, features: Record<string, boolean>, registry?: string, headImage?: string, providers?: Array<Record<string, any>> }} args
  * @returns {Promise<string[]>}
  */
-export async function runPreflight({ io, root, env, features, registry, headImage, providers }) {
+export async function runPreflight({ io, root, env, features, registry, headImage, providers, localEmbedding }) {
   const { log } = io;
   const facts = await readHostFacts({ io, root, env });
   const seen = [
@@ -195,7 +195,7 @@ export async function runPreflight({ io, root, env, features, registry, headImag
   ].filter(Boolean);
   log(`preflight: this host has ${seen.length ? seen.join(", ") : "nothing the engine would say"}`);
   const warnings = judgeHost({ features, facts, root });
-  const reach = await probeReach(io, reachTargets({ registry, headImage, providers, features }));
+  const reach = await probeReach(io, reachTargets({ registry, headImage, providers, features, localEmbedding }));
   const reached = reach.filter((r) => r.error === null).map((r) => r.host);
   if (reached.length) log(`preflight: reaches ${reached.join(", ")}`);
   for (const r of reach.filter((entry) => entry.error !== null)) warnings.push(`${r.host} cannot be reached from this host (${r.error}): ${r.needed}`);
