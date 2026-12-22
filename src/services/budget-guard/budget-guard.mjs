@@ -26,10 +26,11 @@ import { clientsDir, subscriptionProxyPort } from "../../tenant/install.mjs";
 import { usagePath } from "../../shared/push-path.mjs";
 import { usageTag } from "../../shared/push-tags.mjs";
 import { credentialRootFor } from "../../render/render-env.mjs";
-import { createProxyClient, ownerOfNote, readManagementKey } from "../../providers/subscription-proxy.mjs";
+import { createProxyClient, createRenewalCheck, ownerOfNote, poolOfNote, readManagementKey } from "../../providers/subscription-proxy.mjs";
+import { grantApplies } from "../../providers/model-access.mjs";
 import { loadTenant } from "../../tenant/tenant.mjs";
 import { tenantDir, tenantId as servedTenantId } from "../../tenant/tenant-dir.mjs";
-import { alertsOf, budgetReadings, budgetWindow, peopleOf, planAlerts, recipientsOf, subscriptionProviderId, subscriptionReading } from "../../providers/usage-windows.mjs";
+import { adminRecipients, alertsOf, budgetReadings, budgetWindow, peopleOf, planAlerts, recipientsOf, subscriptionProviderId, subscriptionReading } from "../../providers/usage-windows.mjs";
 
 // The state dir is read fresh on every call, not cached at import, so a test can
 // override it (`XDG_STATE_HOME`) without having to reimport this module.
@@ -77,11 +78,12 @@ const headDir = (tenant) => process.env.VERA_PUSH_STATE ?? join(defaultStateDir(
  * skipped; an account nobody owns is not measured at all (no turn spends it and nobody could be told).
  */
 async function readSubscriptions(tenant, deps, stamp) {
-  if (!tenant.features?.subscriptionProxy) return [];
+  const none = { readings: [], client: null, accounts: [] };
+  if (!tenant.features?.subscriptionProxy) return none;
   const managementKey = readManagementKey(credentialRootFor(tenant, clientsDir()));
   if (!managementKey) {
     log(`${stamp} unmeasured subscription: the proxy's management key is not set up on this box`);
-    return [];
+    return none;
   }
   const client = createProxyClient({ port: subscriptionProxyPort(), managementKey, fetch: deps.fetch });
   let accounts;
@@ -89,7 +91,7 @@ async function readSubscriptions(tenant, deps, stamp) {
     accounts = await client.accounts();
   } catch (err) {
     log(`${stamp} unmeasured subscription ${err.message}`);
-    return [];
+    return none;
   }
   const readings = [];
   for (const account of accounts) {
@@ -104,7 +106,43 @@ async function readSubscriptions(tenant, deps, stamp) {
       log(`${stamp} unmeasured subscription ${account.service} who=${who} account=${account.label ?? account.email ?? account.name} ${err.message}`);
     }
   }
-  return readings;
+  return { readings, client, accounts };
+}
+
+/** Who is told an account needs a new sign-in: whoever signed it in, everyone it is given to, and the administrators. */
+function signInRecipients(tenant, account) {
+  const pool = poolOfNote(account.note);
+  const given = pool ? peopleOf(tenant).filter((p) => p.email && pool.grants.some((grant) => grantApplies(tenant, p.email, grant.who))) : [];
+  return [...new Set([ownerOfNote(account.note)?.id, ...given.map((p) => p.userId), ...adminRecipients(tenant)].filter(Boolean))];
+}
+
+/** One notification for each account whose renewal is refused for good, once per sign-in: its last renewal names the sign-in, so a new one is told of again. */
+async function warnRefused(tenant, { client, accounts }, deps, stamp) {
+  const file = join(stateDir(), "sign-ins.json");
+  const told = readJson(file, {});
+  for (const account of accounts) {
+    const signIn = account.lastRefresh ?? "unknown";
+    if (told[account.name] === signIn || !(await deps.renewalRefused(client, account))) continue;
+    const words = chatStrings(tenant.locale?.default);
+    const label = account.label ?? account.email ?? account.name;
+    const service = tenant.models.providers.find((p) => p.id === subscriptionProviderId(tenant, account.service))?.label ?? account.service;
+    const payload = {
+      from: words.accountSignIn.title(tenant.persona?.name ?? words.pushTitle),
+      text: words.accountSignIn.body({ service, account: label }),
+      path: usagePath(),
+      tag: usageTag(`signin-${account.name.replace(/[^A-Za-z0-9_.:-]/g, "_")}`.slice(0, 60), "renewal", 0),
+    };
+    try {
+      const recipients = signInRecipients(tenant, account);
+      if (recipients.length === 0) throw new Error("nobody with a known user id to tell");
+      for (const userId of recipients) await deps.push(payload, { userId, tenant });
+      told[account.name] = signIn;
+      writeJson(file, told);
+      log(`${stamp} sign-in needed ${account.service} account=${label}`);
+    } catch (err) {
+      log(`${stamp} sign-in needed ${account.service} account=${label} not sent: ${err.message}`);
+    }
+  }
 }
 
 /** `spend.perUser` as used / allowance over the current interval, per person who spent. */
@@ -140,16 +178,19 @@ async function defaultPush(payload, opts) {
 
 /**
  * One measurement. `deps` are the test seams: `tenant` (the served tenant, or null for none), `fetch` (the subscription proxy's), `spend`
- * (the ledger), `push` (`pushToEveryDevice`), `now`.
+ * (the ledger), `push` (`pushToEveryDevice`), `now`, `renewalRefused`.
  */
 export async function run(deps = {}) {
   const d = { tenant: undefined, fetch, spend: readSpend, push: defaultPush, now: () => Date.now(), ...deps };
+  d.renewalRefused ??= createRenewalCheck({ now: d.now });
   const now = d.now();
   const stamp = new Date(now).toISOString();
   const tenant = d.tenant === undefined ? loadServedTenant() : d.tenant;
 
   if (!tenant) return;
-  const readings = [...(await readSubscriptions(tenant, d, stamp)), ...(await readBudget(tenant, d, stamp, now))];
+  const plans = await readSubscriptions(tenant, d, stamp);
+  await warnRefused(tenant, plans, d, stamp);
+  const readings = [...plans.readings, ...(await readBudget(tenant, d, stamp, now))];
 
   const kept = { at: stamp, alerts: alertsOf(tenant), readings };
   writeJson(join(stateDir(), "windows.json"), kept);
