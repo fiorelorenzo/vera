@@ -23,6 +23,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync
 import { randomBytes } from "node:crypto";
 import { dirname, isAbsolute, join } from "node:path";
 import { ARTIFACTS_CREDENTIAL, loadTenant } from "../../tenant/tenant.mjs";
+import { chatStrings } from "../../render/chat-strings.mjs";
 import { artifactsDirFor } from "../../tenant/artifacts-dir.mjs";
 import { serverTokenFile, tenantDir } from "../../tenant/tenant-dir.mjs";
 import { createArtifactsServer } from "./http.mjs";
@@ -33,7 +34,8 @@ import { serviceAccess } from "../../tenant/service-access.mjs";
 const argv = process.argv.slice(2);
 const portArg = argv.indexOf("--port");
 const PORT = Number(portArg === -1 ? process.env.ARTIFACTS_PORT ?? 8327 : argv[portArg + 1]);
-const dir = process.env.ARTIFACTS_DIR ?? artifactsDirFor(loadTenant(tenantDir()));
+const tenant = loadTenant(tenantDir());
+const dir = process.env.ARTIFACTS_DIR ?? artifactsDirFor(tenant);
 if (!isAbsolute(dir)) throw new Error(`ARTIFACTS_DIR must be absolute, got ${dir}`);
 const tokenFile = serverTokenFile(ARTIFACTS_CREDENTIAL, "ARTIFACTS_TOKEN_FILE");
 const retentionDays = Number(process.env.ARTIFACTS_RETENTION_DAYS ?? 14);
@@ -78,7 +80,7 @@ const operatorKey = () => readKey(operatorFile);
 
 const access = serviceAccess({ aud: "artifacts" });
 const store = createArtifactStore({ dir, retentionDays, maxBytes, thumbnail: createChromeThumbnailer(), access });
-const server = createArtifactsServer({ store, key, operatorKey, maxBytes, retentionDays, baseUrl: process.env.ARTIFACTS_BASE_URL ?? "", access });
+const server = createArtifactsServer({ store, key, operatorKey, maxBytes, retentionDays, baseUrl: process.env.ARTIFACTS_BASE_URL ?? "", access, strings: chatStrings(tenant.locale.default).artifact });
 
 const sweep = () => store.sweep().then((r) => r.removed.length && log({ level: "info", msg: "swept", removed: r.removed }), (e) => log({ level: "error", msg: "sweep failed", error: String(e?.message ?? e) }));
 const timer = setInterval(sweep, SWEEP_EVERY_MS);
