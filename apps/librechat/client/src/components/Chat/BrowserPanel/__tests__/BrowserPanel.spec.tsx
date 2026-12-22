@@ -1538,7 +1538,7 @@ describe('the panel: two profiles held at once', () => {
       ),
     );
     // A refusal answers 200 too, and is said.
-    await screen.findByText('Non è stato possibile chiudere l\'handoff.');
+    await screen.findByText("Non è stato possibile chiudere l'handoff.");
   });
 
   it('opens the profile a tapped push names even when nothing was chosen and another screen is on show', () => {
