@@ -102,6 +102,7 @@ const {
   withDeploymentSkillIds,
   getSkillManagementFileSaver,
   buildAgentToolContext,
+  canAuthorSkillFiles,
 } = require('./skillDeps');
 
 describe('skillDeps buildAgentToolContext', () => {
@@ -138,6 +139,37 @@ describe('skillDeps buildAgentToolContext', () => {
     const context = buildAgentToolContext({ agent: storedAgent, config: {} });
 
     expect(context.agent.provider).toBe('claude');
+  });
+});
+
+describe('skillDeps canAuthorSkillFiles', () => {
+  const run = (agent) =>
+    canAuthorSkillFiles({
+      agent: { id: 'agent_1', ...agent },
+      skillCreateAllowed: true,
+      skillsCapabilityEnabled: true,
+    });
+
+  const saved = process.env.TENANT_SKILLS_URL;
+  afterEach(() => {
+    if (saved === undefined) {
+      delete process.env.TENANT_SKILLS_URL;
+    } else {
+      process.env.TENANT_SKILLS_URL = saved;
+    }
+  });
+
+  it('offers the authoring tools to an agent that reads or writes skills', () => {
+    delete process.env.TENANT_SKILLS_URL;
+    expect(run({ skills_enabled: true })).toBe(true);
+    expect(run({ skill_authoring_enabled: true })).toBe(true);
+    expect(run({})).toBe(false);
+  });
+
+  it('offers them to nobody where the skills service writes the skills', () => {
+    process.env.TENANT_SKILLS_URL = 'http://127.0.0.1:8323';
+    expect(run({ skills_enabled: true })).toBe(false);
+    expect(run({ skill_authoring_enabled: true })).toBe(false);
   });
 });
 
