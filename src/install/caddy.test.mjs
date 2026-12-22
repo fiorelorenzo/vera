@@ -67,3 +67,18 @@ test("kinds that run no proxy are refused; no address is ever bound by name", ()
   for (const kind of ["tunnel", "none"]) assert.throws(() => renderCaddyfile(tenant({ deploy: { ingress: { kind } } })), /runs no proxy/);
   assert.doesNotMatch(renderCaddyfile(tenant()), /0\.0\.0\.0/);
 });
+
+test("private: plain HTTP on the one address named, only the listed proxies answered and believed, the headers and the upload ceiling kept", () => {
+  const ingress = { kind: "private", address: "10.0.1.5", trustedProxies: ["10.0.0.0/24", "10.0.2.0/24"] };
+  const text = renderCaddyfile(tenant({ deploy: { ingress }, servers: [{ auth: { kind: "oauth-user" } }] }));
+  assert.match(text, /^http:\/\/:80 \{\n\tbind 10\.0\.1\.5$/m);
+  assert.match(text, /^\t\ttrusted_proxies static 10\.0\.0\.0\/24 10\.0\.2\.0\/24\n\t\ttrusted_proxies_strict$/m);
+  assert.match(text, /header_up X-Forwarded-For \{client_ip\}/);
+  assert.match(text, /max_size 20MB/);
+  assert.match(text, /Strict-Transport-Security/);
+  assert.doesNotMatch(text, /tls |vera\.example\.test \{|bind 0\.0\.0\.0/);
+  // The refusal stands first inside `route`, ahead of every handle.
+  assert.ok(text.indexOf("respond @stranger 403") < text.indexOf("handle"));
+  assert.match(text, /@stranger not remote_ip 10\.0\.0\.0\/24 10\.0\.2\.0\/24 10\.0\.1\.5$/m);
+  assert.match(renderCaddyfile(tenant({ deploy: { ingress: { ...ingress, port: 8080 } } })), /^http:\/\/:8080 \{$/m);
+});
