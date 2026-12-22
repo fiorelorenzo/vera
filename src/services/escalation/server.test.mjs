@@ -4,9 +4,9 @@
 // `vera-escalation.service`'s own state.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync, readdirSync } from "node:fs";
+import { chmodSync, mkdtempSync, writeFileSync, mkdirSync, rmSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, dirname } from "node:path";
+import { delimiter, join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeTenant } from "../../shared/multi-user.fixture.mjs";
 import { startListeningServer } from "../../shared/listening-server.fixture.mjs";
@@ -35,7 +35,7 @@ test("server.mjs starts, serves /health, and a handoff to a profile that does no
   const home = mkdtempSync(join(tmpdir(), "escalation-none-"));
   const { child, port, output } = await startListeningServer({ script: join(HERE, "server.mjs"), portEnv: "ESCALATION_PORT", env: { ...process.env, HOME: home, VERA_TENANT_DIR: join(home, "no-tenant") } });
 
-  const savedEnv = { HOME: process.env.HOME, VERA_TENANT_DIR: process.env.VERA_TENANT_DIR, ESCALATION_PORT: process.env.ESCALATION_PORT };
+  const savedEnv = { HOME: process.env.HOME, VERA_TENANT_DIR: process.env.VERA_TENANT_DIR, ESCALATION_PORT: process.env.ESCALATION_PORT, PATH: process.env.PATH };
   t.after(() => {
     child.kill("SIGTERM");
     rmSync(home, { recursive: true, force: true });
@@ -67,6 +67,12 @@ test("server.mjs starts, serves /health, and a handoff to a profile that does no
   process.env.HOME = home;
   process.env.VERA_TENANT_DIR = join(home, "tenant");
   process.env.ESCALATION_PORT = String(port);
+  // An engine that has made no profile, so neither the machine's own engine nor its browser broker is asked.
+  const bin = join(home, "bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "docker"), "#!/bin/sh\nexit 0\n");
+  chmodSync(join(bin, "docker"), 0o755);
+  process.env.PATH = `${bin}${delimiter}${process.env.PATH}`;
   const { requestHandoff } = await import(`./handoff.mjs?t=${Date.now()}`);
   const result = await requestHandoff({ profile: "test-profile", reason: "prove an unknown profile is refused cleanly" });
   assert.equal(result.granted, false, "requestHandoff granted a handoff to a profile that does not exist");
