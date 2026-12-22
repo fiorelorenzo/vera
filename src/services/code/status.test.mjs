@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { serveCode } from "./http.mjs";
 import { codeMcp } from "./mcp.mjs";
+import { chatStrings } from "../../render/chat-strings.mjs";
 import { overview } from "./status.mjs";
 
 const NOW = Date.parse("2026-01-10T12:00:00Z");
@@ -53,19 +54,26 @@ test("the tool answers the server's bearer and the signed person only", async (t
     token: () => "secret",
     authorize: (headers) => (headers["x-who"] ? { ok: true, caller: { email: headers["x-who"] } } : { ok: false, reason: "no identity" }),
     overview: ({ email }) => ask(email),
+    strings: chatStrings("en").code.surface,
   });
   const server = serveCode({ port: 0, status: () => status, runs: {}, mcp });
   await new Promise((resolve) => server.once("listening", resolve));
   t.after(() => server.close());
-  const call = async (bearer, who) => {
+  const call = async (bearer, who, name = "code_status", args = {}) => {
     const res = await fetch(`http://127.0.0.1:${server.address().port}/mcp`, {
       method: "POST",
       headers: { authorization: `Bearer ${bearer}`, ...(who ? { "x-who": who } : {}) },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "code_status", arguments: {} } }),
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
     });
     return { status: res.status, body: await res.json() };
   };
   assert.equal((await call("wrong", "ada@example.com")).status, 401);
   assert.equal((await call("secret")).body.result.isError, true);
-  assert.match((await call("secret", "bo@example.com")).body.result.content[0].text, /APP-5/);
+  const { result } = (await call("secret", "bo@example.com")).body;
+  assert.match(result.content[0].text, /APP-5/);
+  assert.equal(result._meta["org.a2ui/ui"].title, "Vera Code");
+  const one = (await call("secret", "bo@example.com", "code_run", { card: "app-5" })).body.result;
+  assert.ok(one._meta["org.a2ui/ui"].messages[1].updateComponents.components.some((part) => part.title === "APP-5"));
+  // Another person's card is not on the board to this one.
+  assert.equal((await call("secret", "bo@example.com", "code_run", { card: "APP-1" })).body.result.isError, true);
 });
