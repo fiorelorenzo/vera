@@ -70,6 +70,24 @@ describe('EndpointIcon', () => {
     expect(icon).toHaveAttribute('alt', 'Research Agent');
   });
 
+  it('draws the current avatar on a chat saved with an address that is gone', () => {
+    const conversation = {
+      endpoint: EModelEndpoint.agents,
+      agent_id: agent.id,
+      iconURL: '/images/agents/agent_123/avatar-before-upload.png',
+    } as TConversation;
+
+    render(
+      <EndpointIcon
+        conversation={conversation}
+        endpointsConfig={endpointsConfig}
+        agentsMap={{ [agent.id]: agent }}
+      />,
+    );
+
+    expect(screen.getByTestId('convo-url-icon')).toHaveAttribute('src', agent.avatar?.filepath);
+  });
+
   it('keeps an explicit model spec icon ahead of the agent avatar', () => {
     const conversation = {
       endpoint: EModelEndpoint.agents,

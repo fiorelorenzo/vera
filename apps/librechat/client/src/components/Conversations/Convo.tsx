@@ -442,29 +442,14 @@ function Conversation({
               .join(' ') || undefined
           }
         >
-          {/* Status sits on the avatar so the row's trailing edge stays free for its badges
-              and menu. A running chat is the face's own working expression, never a loader
-              drawn over or instead of it, so the icon box is the idle row's. */}
-          <span className="relative flex size-5 shrink-0 items-center justify-center">
+          {isGenerating && (
             <ConversationEndpointIcon
               conversation={conversation}
               size={20}
               context="menu-item"
-              working={isGenerating}
+              working
             />
-            {isUnseen && !isGenerating && (
-              /* `ConvoLink`'s aria-label carries the text equivalent of the ring and the dot. */
-              <span
-                aria-hidden="true"
-                className={cn(
-                  'bg-status-info pointer-events-none absolute -inset-e-0.5 -bottom-0.5 size-2 rounded-full ring-2',
-                  isActiveConvo || isPopoverActive
-                    ? 'ring-surface-nav-selected'
-                    : 'ring-surface-sidebar group-hover:ring-surface-nav-hover',
-                )}
-              />
-            )}
-          </span>
+          )}
         </ConvoLink>
       )}
       {isSharedBadgeVisible && (

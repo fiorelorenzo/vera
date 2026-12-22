@@ -6,6 +6,10 @@
  * pull those into its import chain (it made `AuthContext` evaluate before it had exported).
  */
 import { useEffect, useState } from 'react';
+import { useRecoilValue } from 'recoil';
+import { useQuery } from '@tanstack/react-query';
+import { QueryKeys, dataService } from 'librechat-data-provider';
+import type { ActiveJobsResponse } from '~/data-provider';
 import { LOADING_LATE_MS } from '~/components/Loading';
 import { cn } from '~/utils';
 import { useWorkingRowSlot } from '~/components/Chat/Messages/ui/WorkingRowSlot';
@@ -14,24 +18,52 @@ import { atWork } from './faceModel';
 import { useFaceLine } from './useFace';
 import { useFaceExpression } from './useFaceExpression';
 import type { FacePalette } from './Face';
+import store from '~/store';
 
 /**
  * A disc that wears the conversation's expression. On a working answer (a `WorkingRow` has registered its slot in the message's row)
  * it wears the same at-work expression the row's words say: the activity store is written a render late, so the raw value could still
  * read done or idle while the row says what the assistant is doing. Anywhere else (sidebar, picker) it is the raw expression.
  */
-export function LiveFace({
-  palette,
-  conversationId,
-  working = false,
-  className,
-}: {
+export function LiveFace(props: LiveFaceProps) {
+  const open = useRecoilValue(store.conversationIdByIndex(0));
+  /* The activity store records the open chat only, so a running chat that is not open takes its
+     expression from the list of running chats. */
+  if (props.working && props.conversationId != null && props.conversationId !== open) {
+    return <ListedFace {...props} conversationId={props.conversationId} />;
+  }
+  return <ActivityFace {...props} />;
+}
+
+interface LiveFaceProps {
   palette: FacePalette;
   conversationId?: string | null;
   /** The surface knows the conversation is running (a sidebar row): the face wears the at-work expression even if the store lags. */
   working?: boolean;
   className?: string;
-}) {
+}
+
+/** Waiting for the person, or working. It only reads the list: the sidebar's own query polls it. */
+function ListedFace({ palette, conversationId, className }: LiveFaceProps) {
+  const { data: waiting } = useQuery<ActiveJobsResponse, unknown, boolean>(
+    [QueryKeys.activeJobs],
+    () => dataService.getActiveJobs(),
+    {
+      enabled: false,
+      select: (data) => data.waitingJobIds?.includes(conversationId ?? '') === true,
+    },
+  );
+  return (
+    <Face
+      palette={palette}
+      shape="disc"
+      expression={waiting === true ? 'waiting' : 'working'}
+      className={className}
+    />
+  );
+}
+
+function ActivityFace({ palette, conversationId, working = false, className }: LiveFaceProps) {
   const raw = useFaceExpression(conversationId);
   const { slot } = useWorkingRowSlot();
   const expression = slot != null || working ? atWork(raw) : raw;
