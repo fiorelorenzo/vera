@@ -67,22 +67,37 @@ export type ModelCatalogUse =
     };
 
 /**
- * One job that calls a model, as the Settings service lists it (`modelJobs` of the state, `src/providers/model-jobs.mjs`). `path` is where the
- * file names its model; `fallback` is what runs while it names none, null when no listed model can do the job.
+ * One job that calls a model, as the Settings service lists it (`modelJobs` of the state, `src/providers/model-jobs.mjs`, which says what each
+ * field means). One entry is one row of the jobs table. `path` is where the file names its model; `fallback` is what runs while it names none,
+ * null when no listed model can do the job.
  */
 export type ModelJob = {
   /** `voice:<voice id>`, a service id (`titles`, `research`, ...), or `memory`. */
   id: string;
   kind: string;
+  /** The table's caption: `answer`, `behind` or `alone`. */
+  group: string;
+  /** Locale keys: the name (a voice is named by itself), the line of help, a line under the picker, what stops with no account. */
+  name?: string;
+  help: string;
+  note?: string;
+  stops?: string;
   path: Path;
   voice?: string;
   chosen?: string;
   fallback: string | null;
   /** A delegated voice's model when a person talks to it and the file names none; `fallback` is what delegated work runs on. */
   direct?: string | null;
-  follows?: 'titles' | 'conversation';
+  /** The job whose chosen model this one takes while it has none, or `conversation`. */
+  follows?: string;
+  /** `person`: the person whose chat it is pays, whatever the provider. */
+  pays?: 'person';
+  /** The service whose given plan accounts pay. */
+  holder?: 'skills' | 'research' | 'memory';
+  /** The provider kinds whose models it may be given; every kind when absent. */
+  kinds?: string[];
   /** The feature that is off and leaves the job with nothing to do. */
-  inactive?: 'skills' | 'research' | 'browser' | 'reading';
+  inactive?: string;
 };
 
 /** Who holds a model in their list under "Who may pick what": a role by name, or everyone else. */

@@ -20,7 +20,9 @@ import { rowState } from './catalogOps';
 import type { RowState } from './catalogOps';
 import { SERVICE_IDS, isKind } from './kinds';
 import type { Service, ServiceId } from './kinds';
-import { defaultModel, jobOf, payerOf, serviceModel, serviceModelPath } from './services';
+import { jobRows } from './jobs';
+import { defaultModel, jobOf, serviceModel, serviceModelPath } from './services';
+import type { HolderId } from './services';
 import {
   keyChangedSinceTest,
   keyState,
@@ -303,8 +305,8 @@ export type AttentionInput = {
     plan: (service: Service) => string;
     window: (id: string) => string;
     uses: (uses: ModelCatalogUse[]) => string;
-    /** An internal service by its name. */
-    service: (id: ServiceId) => string;
+    /** A service that holds accounts, by its name. */
+    service: (id: HolderId) => string;
   };
 };
 
@@ -457,17 +459,17 @@ export function attentionOf(input: AttentionInput): Attention[] {
     }
   }
 
-  // A service whose model is on a plan and that no account is given to fails closed (translate keeps the text, the learner skips,
-  // research answers an error): the same state as an account given to nobody, seen from the other side.
-  for (const id of SERVICE_IDS) {
-    const payer = payerOf(input.config, input.staged, id, input.accounts, input.jobs);
-    if (payer.kind !== 'no_account') continue;
+  // A job on a plan that no account is given to fails closed (the learner skips, research answers an error): the same state as an
+  // account given to nobody, seen from the other side.
+  for (const row of jobRows(input.config, input.staged, input.jobs ?? [], input.accounts)) {
+    const holder = row.job.holder;
+    if (holder === undefined || row.payer.kind !== 'no_account') continue;
     items.push({
-      id: `service:${id}:account`,
+      id: `service:${holder}:account`,
       level: 'warn',
       section: 'accounts',
       key: 'com_tenant_settings_pool_att_service_no_account',
-      values: { name: input.words.service(id) },
+      values: { name: input.words.service(holder) },
     });
   }
 
