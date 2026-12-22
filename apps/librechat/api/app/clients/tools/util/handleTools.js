@@ -632,6 +632,8 @@ const loadTools = async ({
         getMCPServerTools(userId, serverName, config, capabilityProfile),
       context: {
         agentId: agent?.id,
+        /** TENANT-ONLY: the chat's project, signed into a call to the projects service. */
+        projectId: options.req?.chatProjectContext?.projectId,
         mcpPermissionContext,
         signal,
         user: safeUser,

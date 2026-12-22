@@ -17,6 +17,7 @@ import { serviceAccess } from "../../tenant/service-access.mjs";
 import { serveMcp } from "../skills/mcp-http.mjs";
 import { createHttp } from "./http.mjs";
 import { createProjects } from "./projects.mjs";
+import { createProposals } from "./proposals.mjs";
 import { createRecords } from "./records.mjs";
 import { createStore } from "./store.mjs";
 import { createTools } from "./tools.mjs";
@@ -50,7 +51,7 @@ function tenant() {
   return last;
 }
 const frame = () => installationFrame({ dir: join(tenantDir(), "projects", "frame"), language: tenant()?.locale?.default, log });
-const projects = createProjects({ store, records, frame });
+const projects = createProjects({ store, records, frame, proposals: createProposals({ root: join(stateDir, "proposals") }) });
 // A write a restart cut off leaves a lock, or changes staged for the next commit: put every repository back before serving.
 await store.recover();
 const tools = createTools({ projects, authorize: access.authorize });

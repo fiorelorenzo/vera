@@ -10,8 +10,11 @@ export const FRAME = "frame";
 /** The one voice that reaches every project of the person. */
 export const CHAT_VOICE = "chat";
 
-/** A call through a voice reaches what is bound to that voice; the chat voice and the project page (no voice) reach all of the person's. */
-const inReach = (caller, project) => !caller.voice || caller.voice === CHAT_VOICE || project.voice === caller.voice;
+/**
+ * A call through a voice reaches what is bound to that voice, and the project of the chat it is made from when that one is bound to
+ * none (the person filed the chat there); the chat voice and the project page (no voice) reach all of the person's.
+ */
+const inReach = (caller, project) => !caller.voice || caller.voice === CHAT_VOICE || project.voice === caller.voice || (project.voice === null && project.id === caller.project);
 
 const utf8 = new TextDecoder("utf-8", { fatal: true });
 /** The bytes as text, or null for a document that is not text. */
@@ -27,14 +30,16 @@ export function textOf(content) {
 const stamped = (file, change) => ({ ...file, updatedAt: change?.at ?? null, author: change?.author ?? null, actor: change?.actor ?? null, voice: change?.voice ?? null, chat: change?.chat ?? null, commit: change?.commit ?? null });
 
 const seedSubject = "start from the frame";
+const MAX_MATCHES = 40;
 
 /**
  * @param {object} deps
  * @param {ReturnType<import("./store.mjs").createStore>} deps.store
  * @param {{ list(userId: string): Promise<Array<object>> }} deps.records
  * @param {() => Record<string, string | Buffer>} [deps.frame]  the installation's frame
+ * @param {ReturnType<import("./proposals.mjs").createProposals>} [deps.proposals]
  */
-export function createProjects({ store, records, frame = () => ({}) }) {
+export function createProjects({ store, records, frame = () => ({}), proposals }) {
   async function reachable(caller) {
     return (await records.list(caller.userId)).filter((project) => inReach(caller, project));
   }
@@ -88,19 +93,9 @@ export function createProjects({ store, records, frame = () => ({}) }) {
     return line;
   }
 
-  /**
-   * The project of the chat the caller is in. The person filed the chat there, so a client voice also gets one bound to no voice;
-   * one bound to another voice it does not.
-   */
-  async function openChatProject(caller, id) {
-    const project = await open({ ...caller, voice: undefined }, id);
-    if (project.voice && !inReach(caller, project)) throw new ProjectError("not_found", "no such project");
-    return project;
-  }
-
   /** The block a chat of this project carries (`context.mjs`). Reading it never starts a project's pages. */
   async function context(caller, id) {
-    const project = await openChatProject(caller, id);
+    const project = await open({ ...caller, project: id }, id);
     const files = await store.files(project.id);
     const textAt = async (path) => {
       const file = files.find((candidate) => candidate.path === path);
@@ -144,5 +139,66 @@ export function createProjects({ store, records, frame = () => ({}) }) {
     return store.undo((await open(caller, id)).id, commit, actor);
   }
 
-  return { list: reachable, open, pages, read, brief, context, write, history, undo };
+  /**
+   * Every line of the reachable pages that holds all of the words, or of one project's with `id`. A plain scan of the text pages:
+   * there is no index (docs/decisions.md, "Projects").
+   */
+  async function search(caller, query, id) {
+    const words = String(query).toLowerCase().split(/\s+/).filter(Boolean);
+    if (words.length === 0) return { matches: [], more: false };
+    const within = id ? [await open(caller, id)] : await reachable(caller);
+    const matches = [];
+    for (const project of within) {
+      for (const file of await store.files(project.id)) {
+        if (!isPagePath(file.path)) continue;
+        const rows = (textOf(await store.blob(project.id, file.version)) ?? "").split("\n");
+        for (const [index, row] of rows.entries()) {
+          const lower = row.toLowerCase();
+          if (!words.every((word) => lower.includes(word))) continue;
+          if (matches.length === MAX_MATCHES) return { matches, more: true };
+          matches.push({ project: project.id, path: file.path, line: index + 1, text: row.length > 300 ? `${row.slice(0, 299)}…` : row });
+        }
+      }
+    }
+    return { matches, more: false };
+  }
+
+  /** A new note under `notes/`, never over another one. */
+  async function addNote(caller, id, { title, content, date }, actor) {
+    const project = await open(caller, id);
+    await seed(caller, project);
+    const slug = title.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "note";
+    const taken = new Set((await store.files(project.id)).map((file) => file.path));
+    let path = `notes/${date}-${slug}.md`;
+    for (let n = 2; taken.has(path); n += 1) path = `notes/${date}-${slug}-${n}.md`;
+    const text = content.startsWith("#") ? content : `# ${title}\n\n${content}`;
+    const written = await store.write(project.id, [{ path, content: text.endsWith("\n") ? text : `${text}\n` }], actor);
+    return { ...written, path };
+  }
+
+  /** A voice's change to the brief waits for a person. */
+  async function propose(caller, id, { path, content, reason }, actor) {
+    const project = await open(caller, id);
+    await seed(caller, project);
+    const current = (await store.files(project.id)).find((file) => file.path === path);
+    return proposals.add(project.id, { path, content, reason: reason ?? "", base: current?.version ?? null, actor });
+  }
+
+  async function pending(caller, id) {
+    return proposals.list((await open(caller, id)).id);
+  }
+
+  /**
+   * The person's yes or no. A yes writes the page under their name, on the version the proposal was made from: a page changed since
+   * is not written over, and the proposal stays for them to read against it.
+   */
+  async function decide(caller, id, proposalId, accept, actor) {
+    const project = await open(caller, id);
+    const proposal = proposals.get(project.id, proposalId);
+    const written = accept ? await store.write(project.id, [{ path: proposal.path, content: proposal.content, base: proposal.base }], actor, { op: "accept" }) : null;
+    proposals.remove(project.id, proposal.id);
+    return { accepted: accept, commit: written?.commit ?? null };
+  }
+
+  return { list: reachable, open, pages, read, brief, context, write, history, undo, search, addNote, propose, pending, decide };
 }

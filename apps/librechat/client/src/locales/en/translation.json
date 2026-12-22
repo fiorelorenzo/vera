@@ -3182,6 +3182,8 @@
   "com_ui_project_name_placeholder": "New project",
   "com_ui_project_parent": "Inside",
   "com_ui_project_parent_none": "Nothing (top level)",
+  "com_ui_project_voice": "Voice",
+  "com_ui_project_voice_none": "Only the chat voice",
   "com_ui_project_not_found": "Project not found",
   "com_ui_project_rename_error": "Couldn't save the project. Try again.",
   "com_ui_project_update_error": "Couldn't move the chat to that project. Try again.",

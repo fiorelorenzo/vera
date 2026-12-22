@@ -64,6 +64,15 @@ const { getTenantFace } = require('~/server/services/tenantFace');
 
 const router = express.Router();
 
+/** Product patch: `TENANT_VOICE_AGENTS`, the voice each agent is, or nothing when it cannot be read. */
+function projectVoices() {
+  try {
+    return JSON.parse(process.env.TENANT_VOICE_AGENTS || '{}');
+  } catch {
+    return {};
+  }
+}
+
 /** Product patch: read the deployment's texts once at boot, so a malformed `TENANT_TEXTS` is
  *  logged at startup and not at the first request. */
 getTenantTexts();
@@ -217,6 +226,8 @@ function buildPostLoginPayload(appConfig) {
      * and projects can nest. */
     projectPagesEnabled:
       (process.env.TENANT_PROJECTS_URL ?? '') !== '' && (process.env.PROJECTS_API_KEY ?? '') !== '',
+    /** Product patch: which voice each agent is, so a project can be bound to one (only with the projects service). */
+    ...((process.env.TENANT_PROJECTS_URL ?? '') !== '' && { projectVoices: projectVoices() }),
     sharedLinksEnabled,
     publicSharedLinksEnabled,
     openidReuseTokens,

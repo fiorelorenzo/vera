@@ -23,6 +23,8 @@ export type CreateChatProjectInput = {
   instructions?: string;
   /** TENANT-ONLY: the project this one sits under; `null` moves it to the top. */
   parentProjectId?: string | null;
+  /** TENANT-ONLY: the voice the project is bound to; `null` leaves it to the chat voice alone. */
+  voice?: string | null;
 };
 
 /** `modelOverride`: a `<provider id>/<model id>` reference to set, `null` to clear. */
@@ -162,6 +164,7 @@ function sanitizeProjectInput(
     description: input.description?.trim().slice(0, maxDescriptionLength) ?? '',
     instructions: validateProjectInstructions(input.instructions, limits),
     ...(input.parentProjectId ? { parentProjectId: input.parentProjectId } : {}),
+    ...(input.voice ? { voice: input.voice } : {}),
   };
 }
 
@@ -466,6 +469,7 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
           user: 1,
           tenantId: 1,
           parentProjectId: 1,
+          voice: 1,
           conversationCount: 1,
           lastConversationAt: 1,
           lastConversationId: 1,
@@ -504,7 +508,7 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     const update: Partial<
       Pick<
         IChatProject,
-        'name' | 'description' | 'instructions' | 'modelOverride' | 'parentProjectId'
+        'name' | 'description' | 'instructions' | 'modelOverride' | 'parentProjectId' | 'voice'
       >
     > = {};
     const unset: Record<string, 1> = {};
@@ -531,6 +535,11 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
       }
     }
 
+    if (input.voice === null) {
+      unset.voice = 1;
+    } else if (typeof input.voice === 'string' && input.voice !== '') {
+      update.voice = input.voice;
+    }
     if (input.parentProjectId === null) {
       unset.parentProjectId = 1;
     } else if (typeof input.parentProjectId === 'string') {

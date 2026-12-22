@@ -23,6 +23,7 @@ import {
 import type { TChatProject } from 'librechat-data-provider';
 import { useCreateProjectMutation, useGetStartupConfig } from '~/data-provider';
 import ProjectParentField from './ProjectParentField';
+import ProjectVoiceField from './ProjectVoiceField';
 import { useLocalize } from '~/hooks';
 
 type ProjectCreateDialogProps = {
@@ -46,6 +47,7 @@ export default function ProjectCreateDialog({
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [parentProjectId, setParentProjectId] = useState<string | null>(null);
+  const [voice, setVoice] = useState<string | null>(null);
   const createProject = useCreateProjectMutation();
   const { data: startupConfig } = useGetStartupConfig();
   const descriptionLimit =
@@ -64,6 +66,7 @@ export default function ProjectCreateDialog({
     setName('');
     setDescription('');
     setParentProjectId(null);
+    setVoice(null);
   };
 
   const handleOpenChange = (nextOpen: boolean) => {
@@ -86,6 +89,7 @@ export default function ProjectCreateDialog({
         name: trimmedName,
         ...(trimmedDescription ? { description: trimmedDescription } : {}),
         ...(parentProjectId ? { parentProjectId } : {}),
+        ...(voice ? { voice } : {}),
       });
       resetForm();
       onOpenChange(false);
@@ -138,6 +142,7 @@ export default function ProjectCreateDialog({
               />
             </div>
             <ProjectParentField value={parentProjectId} onChange={setParentProjectId} />
+            <ProjectVoiceField value={voice} onChange={setVoice} />
           </form>
         }
         buttons={
