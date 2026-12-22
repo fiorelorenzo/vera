@@ -126,10 +126,10 @@ describe("a run in a real container, through the real guard", { skip: SKIP }, ()
       "one, two = page('Il canone mensile è di 1.250,00 euro\\nperché così è stato deliberato.'), page('Allegato B: elenco dei beni\\nImporto totale: 4.380,50 euro')",
       "one.save('docs/name.pdf', save_all=True, append_images=[two], resolution=150)",
     ].join("\n");
-    assert.equal((await run(CHAT, "python", scan)).exitCode, 0);
+    assert.equal((await run(MAIL, "python", scan)).exitCode, 0);
     const skill = readFileSync(new URL("../../../skills/head/reading-a-scan-with-ocr/SKILL.md", import.meta.url), "utf8");
     const script = /```python\n([\s\S]*?)```/.exec(skill)[1];
-    const range = (first, last) => run(CHAT, "python", script.replace('"ita+eng", 1, 30', `"ita+eng", ${first}, ${last}`));
+    const range = (first, last) => run(MAIL, "python", script.replace('"ita+eng", 1, 30', `"ita+eng", ${first}, ${last}`));
     const one = await range(1, 1);
     assert.equal(one.exitCode, 0, one.stdout + one.stderr);
     assert.match(one.stdout, /--- page 1 ---[\s\S]*Il canone mensile è di 1\.250,00[\s\S]*perché così è stato deliberato\./);
