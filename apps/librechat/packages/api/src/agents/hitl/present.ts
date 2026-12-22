@@ -42,7 +42,7 @@ const PRESENT_DESCRIPTION = [
   'ChoicePicker{label,options:[{label,value}],value:[]}; DateTimeInput{value,enableDate,enableTime};',
   'vera.ObjectPreview{title,subtitle,image,facts,value}; vera.Gallery{children,value} (value makes it a choice);',
   'vera.MessageDraft{channel,to,subject,body,editable}; vera.Table{columns:[{key,label}],rows}; vera.Facts{facts:[{label,value}]}.',
-  'Values may be {"@path":"/x"} into `data`. To show what a tool returned, do not retype it: `refs` {"/x":{call:<tool call id>,path:"/items"}}; or {artifact:<slug>} (title, url), {workspace:"folder/file"} (name, url), {file:<id>} (name only).',
+  'Values may be {"@path":"/x"} into `data`. To show what a tool returned, do not retype it: `refs` {"/x":{call:<tool call id>,path:"/items"}}; or {artifact:<slug>} (title, url), {workspace:"folder/file"} (name, url), {file:<id>} (name only), {drive:<Drive file id>,account:<its Google server>} (name; a preview on it shows owner, date, size, first rows or headings, and Open in Drive).',
   'A Button that answers or calls cannot read a top-level key that `refs` fills.',
   'Event names: answer, dismiss, open{url} (app path or https), call_tool{tool,arguments} (asks you to make that call; approves nothing).',
 ].join(' ');
