@@ -92,10 +92,16 @@ const server = createServer((req, res) => {
 });
 
 beforeAll(async () => {
+  /** The double stands for the subscription proxy: a `baseURL` of its own that takes deferred tools. */
+  const served = { providerKind: 'subscription' };
+  process.env.TENANT_MODEL_PROVIDERS = JSON.stringify({
+    anthropic: { 'claude-sonnet-4-5': served, 'claude-3-5-haiku-20241022': served },
+  });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
 });
 
 afterAll(async () => {
+  delete process.env.TENANT_MODEL_PROVIDERS;
   server.closeAllConnections();
   await new Promise((resolve) => server.close(resolve));
 });

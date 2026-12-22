@@ -8,6 +8,7 @@
 import { logger } from '@librechat/data-schemas';
 import { Constants, Providers } from '@librechat/agents';
 import type { LCTool } from '@librechat/agents';
+import { SUBSCRIPTION_ACCOUNT_CODE, subscriptionKindOf } from '~/utils/subscriptionPrefix';
 
 type Fetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
@@ -47,11 +48,27 @@ export interface DeferredLoading {
   loadedBySkillCall: ReadonlyMap<string, readonly string[]>;
 }
 
-/** Claude 4 and later on Anthropic's own API (or the subscription proxy); no other provider is sent `defer_loading`. */
-export function supportsDeferredLoading(provider: string, model: string | undefined): boolean {
+/**
+ * Claude 4 and later, on Anthropic's own address or a subscription model (served by the subscription proxy, which passes the
+ * fields through). A gateway behind any other `baseURL` is not sent `defer_loading`, and no other provider is.
+ */
+export function supportsDeferredLoading({
+  provider,
+  endpoint,
+  model,
+  baseURL,
+}: {
+  provider: string;
+  endpoint?: string | null;
+  model?: string;
+  baseURL?: string;
+}): boolean {
   return (
     provider === Providers.ANTHROPIC &&
-    /claude-(?:opus|sonnet|haiku|fable|mythos)-(?:[4-9]|\d\d)/.test(model ?? '')
+    /claude-(?:opus|sonnet|haiku|fable|mythos)-(?:[4-9]|\d\d)/.test(model ?? '') &&
+    (!baseURL ||
+      subscriptionKindOf(endpoint, model) === 'subscription' ||
+      /^https:\/\/api\.anthropic\.com(?:[:/]|$)/.test(baseURL))
   );
 }
 
@@ -171,9 +188,23 @@ export function deferOnWire(
   return { ...body, tools: listed, messages: rewritten };
 }
 
+/** The tool a refusal names, by its place in the list (`tools.12.custom.input_schema`) or by name. */
+function namedTool(refusal: string, sent: readonly Tool[] = []): string | undefined {
+  const place = /tools\.(\d+)\./.exec(refusal);
+  return place != null
+    ? sent[Number(place[1])]?.name
+    : /[Tt]ool (?:reference )?\\?['"`]([A-Za-z0-9_-]+)/.exec(refusal)?.[1];
+}
+
+/** How many refused tools one request leaves out before it gives the rewrite up. */
+const MAX_LEFT_OUT = 5;
+
+const built = new WeakMap<Fetch, { loading: DeferredLoading; base: Fetch }>();
+
 /**
- * The model client's `fetch`, rewriting each Messages request. A request the provider refuses as written this way is sent again as
- * the SDK wrote it: a schema or a gateway that does not take deferred tools costs the cache, never the answer.
+ * The model client's `fetch`, rewriting each Messages request. A tool the provider names as invalid is left out from then on. A
+ * request it refuses for the rewrite alone (the same one goes through as the SDK wrote it) turns the rewrite off for the run: a
+ * gateway that does not take deferred tools costs the cache, never the answer.
  */
 export function createDeferredLoadingFetch(loading: DeferredLoading, base: Fetch = fetch): Fetch {
   const tools = new Map<string, Tool>();
@@ -183,19 +214,56 @@ export function createDeferredLoadingFetch(loading: DeferredLoading, base: Fetch
       tools.set(definition.name, tool);
     }
   }
-  return async (input, init) => {
+  let refused = false;
+  const deferring: Fetch = async (input, init) => {
     const url = input instanceof Request ? input.url : String(input);
-    if (tools.size === 0 || typeof init?.body !== 'string' || !/\/messages(\?|$)/.test(url)) {
+    if (refused || typeof init?.body !== 'string' || !/\/messages(\?|$)/.test(url)) {
       return base(input, init);
     }
-    const body = JSON.stringify(deferOnWire(JSON.parse(init.body) as Body, loading, tools));
-    const response = await base(input, { ...init, body });
-    if (response.status !== 400) {
-      return response;
+    const body = JSON.parse(init.body) as Body;
+    for (let leftOut = 0; tools.size > 0; leftOut++) {
+      const sent = deferOnWire(body, loading, tools);
+      const response = await base(input, { ...init, body: JSON.stringify(sent) });
+      if (response.status !== 400) {
+        return response;
+      }
+      const refusal = await response.clone().text();
+      /** The person has no account for the model: nothing to do with the tools. */
+      if (refusal.includes(SUBSCRIPTION_ACCOUNT_CODE)) {
+        return response;
+      }
+      const name = namedTool(refusal, sent.tools);
+      if (name == null || leftOut >= MAX_LEFT_OUT || !tools.delete(name)) {
+        const plain = await base(input, init);
+        /** Refused either way (a prompt too long, say) is not about the rewrite. */
+        if (plain.ok) {
+          refused = true;
+          logger.warn(
+            `[deferredLoading] The provider refused the request with ${tools.size} deferred tools, so this run goes without: ${refusal.slice(0, 300)}`,
+          );
+        }
+        return plain;
+      }
+      logger.warn(
+        `[deferredLoading] The provider refused the tool ${name}, left out of ${tools.size + 1} deferred tools: ${refusal.slice(0, 300)}`,
+      );
     }
-    logger.warn(
-      `[deferredLoading] The provider refused the request with deferred tools, sending it without: ${(await response.text()).slice(0, 300)}`,
-    );
     return base(input, init);
   };
+  built.set(deferring, { loading, base });
+  return deferring;
+}
+
+/** The same client `fetch` over other definitions, for a child that reuses its parent's client with other tools. */
+export function withDeferredDefinitions(
+  client: Fetch | undefined,
+  change: (definitions: readonly LCTool[]) => readonly LCTool[],
+): Fetch | undefined {
+  const from = client == null ? undefined : built.get(client);
+  return from == null
+    ? client
+    : createDeferredLoadingFetch(
+        { ...from.loading, definitions: change(from.loading.definitions) },
+        from.base,
+      );
 }

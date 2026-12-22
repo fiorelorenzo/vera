@@ -144,7 +144,11 @@ import {
   toolsLoadedBySkillCalls,
   toolsNamedByLoadedSkills,
 } from '~/agents/discoveryRestore'; // TENANT-ONLY
-import { createDeferredLoadingFetch, supportsDeferredLoading } from '~/agents/deferredLoading'; // TENANT-ONLY
+import {
+  supportsDeferredLoading,
+  withDeferredDefinitions,
+  createDeferredLoadingFetch,
+} from '~/agents/deferredLoading'; // TENANT-ONLY
 import type { SubagentTools } from '~/agents/discoveryRestore'; // TENANT-ONLY
 import { TURN_TIME_NOTE } from '~/agents/currentDateTime'; // TENANT-ONLY
 import { describeDeferredTools } from '~/agents/deferredToolRoster'; // TENANT-ONLY
@@ -403,6 +407,26 @@ export function overrideDeferLoadingForDiscoveredTools(
     }
   }
   return overrideCount;
+}
+
+/** TENANT-ONLY: the parent's model client for a self-spawned child, whose deferred tools take no `run_in_background`. */
+function childClientOptions(
+  options: AgentInputs['clientOptions'],
+  backgroundToolNames: string[] | undefined,
+): AgentInputs['clientOptions'] {
+  const { clientOptions } = (options ?? {}) as { clientOptions?: Record<string, unknown> };
+  const client = clientOptions?.fetch as Parameters<typeof withDeferredDefinitions>[0];
+  return client == null
+    ? options
+    : ({
+        ...options,
+        clientOptions: {
+          ...clientOptions,
+          fetch: withDeferredDefinitions(client, (definitions) =>
+            stripBackgroundFromToolDefinitions([...definitions], backgroundToolNames),
+          ),
+        },
+      } as AgentInputs['clientOptions']);
 }
 
 /**
@@ -2213,6 +2237,11 @@ function buildSubagentConfigs(
                 detachedTasksEnabled && sanitizedToolRegistry != null
                   ? new Map(sanitizedToolRegistry)
                   : sanitizedToolRegistry,
+              /** TENANT-ONLY: and its deferred tools lose the parameter too (`deferredLoading.ts`). */
+              clientOptions: childClientOptions(
+                agentInput.clientOptions,
+                agent.backgroundToolNames,
+              ),
             },
           }
         : {}),
@@ -2972,17 +3001,29 @@ export async function createRun({
       llmConfig.promptCache === true &&
       (provider === Providers.ANTHROPIC || provider === Providers.OPENROUTER);
     /** TENANT-ONLY: the provider loads a found tool where it was found, so the cached prompt before it stays (LOR-1697). */
+    const anthropic = llmConfig as {
+      model?: string;
+      anthropicApiUrl?: string;
+      clientOptions?: Record<string, unknown>;
+    };
     if (
       cachedPrompt &&
       behindSearch.length > 0 &&
-      supportsDeferredLoading(provider, (llmConfig as { model?: string }).model)
+      supportsDeferredLoading({
+        provider,
+        endpoint: agent.endpoint,
+        model: anthropic.model,
+        baseURL: anthropic.anthropicApiUrl ?? (anthropic.clientOptions?.baseURL as string),
+      })
     ) {
-      const anthropic = llmConfig as { clientOptions?: Record<string, unknown> };
       anthropic.clientOptions = {
         ...anthropic.clientOptions,
         fetch: createDeferredLoadingFetch(
           {
-            definitions: behindSearch,
+            /** A child is never offered `run_in_background` (`buildIsolatedAgentInputs`), deferred tools included. */
+            definitions: isSubagent
+              ? stripBackgroundFromToolDefinitions(behindSearch, agent.backgroundToolNames)
+              : behindSearch,
             foundNames: toolNamesInSearchResult,
             skillNames: (body) => deferredToolsNamedIn(body, builtRegistry),
             loadedBySkillCall: isSubagent
