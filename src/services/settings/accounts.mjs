@@ -664,11 +664,13 @@ export function createAccounts({ audit, tenantNow, can, credentialRoot, identity
    * headroom first. With it off, exactly one: the chosen account (else the earliest-added usable one), even at its limit; none when the
    * chosen account is not usable or not the caller's.
    */
-  async function candidates(tenant, caller, service, action, { wait, model, account }) {
+  async function candidates(tenant, caller, service, action, { wait, model, account, only }) {
     const usable = await usableFor(tenant, caller, service, action, { wait, model });
     const preference = preferenceOf(readPreferences(), caller.userId, service);
     // An account the person picked with the model (`<provider>/<model>#<account>`) goes first; with the switch off it is the only one. One that does not grant the model is not there to be picked.
     const picked = typeof account === "string" ? usable.find((entry) => entry.account.name === account) : undefined;
+    // `only`: the caller spends the named account or nothing (a Vera Code project that says who pays), whatever the person's switch says.
+    if (only) return { autoSwitch: false, pinned: true, usable: picked === undefined ? [] : [picked] };
     if (picked !== undefined) return preference.autoSwitch ? { autoSwitch: true, pinned: false, usable: [picked, ...usable.filter((entry) => entry !== picked)] } : { autoSwitch: false, pinned: true, usable: [picked] };
     if (preference.autoSwitch) return { autoSwitch: true, pinned: false, usable };
     if (preference.account !== null) return { autoSwitch: false, pinned: true, usable: usable.filter(({ account: held }) => held.name === preference.account) };
@@ -681,11 +683,11 @@ export function createAccounts({ audit, tenantNow, can, credentialRoot, identity
    * them (a limit error on one makes it try the next). The caller is the signed identity of the session, never a field of the request; the
    * prefixes go to the head alone (the head's own read, not a route a browser reaches).
    */
-  async function route(caller, service, { model, account } = {}) {
+  async function route(caller, service, { model, account, only } = {}) {
     const tenant = await tenantOrThrow(caller, "account.route");
     const key = identityKey();
     if (!key) throw fail("This installation has no identity key to name an account with.", "not_configured", 409);
-    const { autoSwitch, usable } = await candidates(tenant, caller, service, "account.route", { wait: false, model, account });
+    const { autoSwitch, usable } = await candidates(tenant, caller, service, "account.route", { wait: false, model, account, only });
     const answer = { service, autoSwitch, accounts: usable.map((entry) => ({ id: entry.account.name, prefix: prefixOf(key, entry.account) })) };
     // Nothing usable: say whether the caller holds an account that is not working right now, so a refusal can name it instead of saying none is given.
     if (answer.accounts.length === 0) answer.unavailable = await unavailableFor(tenant, caller, service, model);

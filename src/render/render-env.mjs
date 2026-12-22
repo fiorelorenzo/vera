@@ -382,6 +382,7 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     workspaceUrl: workspaceUrlOf(tenant),
     // Only read inside the `settings` block (`features.settings`): where the head reaches the Settings service.
     settingsUrl: settingsUrlFor(tenant),
+    codeUrl: `http://127.0.0.1:${tenant.code.port}`,
     // Only read inside the `subscriptionProxy` block: the subscription proxy's loopback address (`VERA_SUBSCRIPTION_PROXY_PORT`).
     subscriptionProxyUrl: subscriptionProxyUrl(subscriptionProxyPort()),
     // Only read inside the `headAccess` block: `access-export.mjs`'s object, in single quotes like `TENANT_TEXTS` (an apostrophe is its `\u0027`).

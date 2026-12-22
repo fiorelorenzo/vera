@@ -178,10 +178,26 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
   }
 
   /** A head answers its page and its configuration, not only `/health`: what a person's browser loads first. */
+  /**
+   * The page and its configuration, asked until they answer: the first request of a head that has just started builds the configuration from its catalogs, and on a busy machine that took longer than
+   * the ten seconds one request has, which undid a whole update (1.0.0-rc.60, 2026-12-22). A head that still does not give them after `healthSeconds` fails with what it said last.
+   */
   async function probeHead(port) {
+    const deadline = io.now() + opts.healthSeconds * 1000;
     for (const path of ["/", "/api/config"]) {
-      const res = await io.fetch(`http://127.0.0.1:${port}${path}`);
-      if (res.status !== 200) throw new UpdateError(`the head on ${port} answered ${res.status} to ${path}`);
+      for (;;) {
+        let said;
+        try {
+          const res = await io.fetch(`http://127.0.0.1:${port}${path}`);
+          if (res.status === 200) break;
+          said = `answered ${res.status}`;
+        } catch (err) {
+          said = `did not answer (${err.cause?.code ?? err.message})`;
+        }
+        if (io.now() >= deadline) throw new UpdateError(`the head on ${port} ${said} to ${path}, asked for ${opts.healthSeconds} s`);
+        write();
+        await io.sleep(2000);
+      }
     }
   }
 

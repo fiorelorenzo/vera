@@ -643,6 +643,9 @@ test("one account given to two people with different models: each route and each
     await r.accounts.setPreferences(ANN, { service: "claude", autoSwitch: false });
     assert.deepEqual(ids(await r.accounts.route(ANN, "claude", { model: OPUS, account: shared })), [shared]);
     await r.accounts.setPreferences(ANN, { service: "claude", autoSwitch: true });
+    // With `only`, the named account or nothing: never another of the person's.
+    assert.deepEqual(ids(await r.accounts.route(ANN, "claude", { model: OPUS, account: mine, only: true })), [mine]);
+    assert.deepEqual(ids(await r.accounts.route(ANN, "claude", { model: SONNET, account: shared, only: true })), []);
 
     const refs = (answer) => answer.groups.filter((g) => g.kind === "subscription").map((g) => [g.label, g.models.map((m) => m.ref)]);
     assert.deepEqual(refs(await r.accounts.choices(ANN)), [["Claude di Seaview", [`claude/${OPUS}#${shared}`]], ["ann@example.com", [`claude/${OPUS}#${mine}`, `claude/${SONNET}#${mine}`]]]);
