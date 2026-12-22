@@ -124,6 +124,10 @@ const guardedToolDefinition = {
 let readArtifactBytes = 0;
 /** The picture each read returns, when a test sets one. */
 let readPicture = null;
+/** How many copies of it one read returns. */
+let pictureCopies = 1;
+/** The context window of the run's agents. */
+let contextTokens = 100_000;
 
 /** The host-side executor. Only reached for calls the approval hook let through. */
 const toolExecuteHandler = {
@@ -141,7 +145,12 @@ const toolExecuteHandler = {
             }),
           ...(call.name === READ_TOOL &&
             readPicture != null && {
-              artifact: { content: [{ type: 'image_url', image_url: { url: readPicture } }] },
+              artifact: {
+                content: Array.from({ length: pictureCopies }, () => ({
+                  type: 'image_url',
+                  image_url: { url: readPicture },
+                })),
+              },
             }),
         };
       }),
@@ -210,6 +219,7 @@ const agentDefaults = {
 
 const childAgent = () => ({
   ...agentDefaults,
+  maxContextTokens: contextTokens,
   id: CHILD_AGENT_ID,
   name: 'Worker',
   instructions: 'You are the worker.',
@@ -315,6 +325,8 @@ beforeEach(() => {
   childScript = defaultChildScript;
   readArtifactBytes = 0;
   readPicture = null;
+  pictureCopies = 1;
+  contextTokens = 100_000;
   subagentUpdateHandler = null;
   mockSavedMessages.clear();
   jest.clearAllMocks();
@@ -367,6 +379,16 @@ async function approveAll(app, client, conversationId, action, payload, timeoutM
   expect(response.status).toBe(200);
   expect(response.body.status).toBe('resuming');
   await waitFor(() => client.resumes > before, { timeoutMs });
+}
+
+/** A picture of random noise: several megabytes that compress as badly as a picture can. */
+async function noisePicture() {
+  const [width, height] = [1600, 1200];
+  const noise = require('crypto').randomBytes(width * height * 3);
+  const photo = await sharp(noise, { raw: { width, height, channels: 3 } })
+    .jpeg({ quality: 100 })
+    .toBuffer();
+  return `data:image/jpeg;base64,${photo.toString('base64')}`;
 }
 
 describe('subagent tool approval resume (full wiring)', () => {
@@ -723,12 +745,8 @@ describe('subagent tool approval resume (full wiring)', () => {
   });
 
   test('six fetched pictures leave the saved state under 1 MB and the model still sees each one', async () => {
-    const [width, height] = [1600, 1200];
-    const noise = require('crypto').randomBytes(width * height * 3);
-    const photo = await sharp(noise, { raw: { width, height, channels: 3 } })
-      .jpeg({ quality: 100 })
-      .toBuffer();
-    readPicture = `data:image/jpeg;base64,${photo.toString('base64')}`;
+    readPicture = await noisePicture();
+    contextTokens = 200_000;
     expect(readPicture.length * 6).toBeGreaterThan(15 * 1024 * 1024);
     childScript = (toolResults) =>
       toolResults < 6
@@ -754,7 +772,7 @@ describe('subagent tool approval resume (full wiring)', () => {
         .slice(-1);
       const data = Buffer.from(block.image_url.url.split(',')[1], 'base64');
       const meta = await sharp(data).metadata();
-      expect([meta.format, meta.width >= 384]).toEqual(['jpeg', true]);
+      expect([meta.format, meta.width >= 512]).toEqual(['jpeg', true]);
     }
     expect(childModelInputs).toHaveLength(7);
 
@@ -777,5 +795,32 @@ describe('subagent tool approval resume (full wiring)', () => {
     );
     console.log(`[LOR-1609] fetched ${readPicture.length * 6} chars, saved state ${saved} bytes`);
     expect(saved).toBeLessThan(1024 * 1024);
+  });
+
+  test('several pictures in one result all reach the model, none omitted', async () => {
+    readPicture = await noisePicture();
+    pictureCopies = 5;
+    contextTokens = 200_000;
+    childScript = (toolResults) =>
+      toolResults === 0
+        ? { text: '', toolCalls: [readCall('tc_album', 'album')] }
+        : { text: '', toolCalls: toolCallsFor([FIRST_BATCH[0]]) };
+    const conversationId = `e2e-subagent-album-${Date.now()}`;
+    const responseMessageId = 'resp-subagent-album';
+    const job = await GenerationJobManager.createJob(conversationId, USER_ID, conversationId, {
+      initialMetadata: { generationProtocolVersion: 2 },
+    });
+    const run = await buildRun(conversationId, responseMessageId);
+    await run.processStream(
+      { messages: [new HumanMessage('delegate')] },
+      runConfig(conversationId, job.metadata.checkpointNamespace, responseMessageId, job.createdAt),
+    );
+    expect(run.getInterrupt()?.payload?.type).toBe('tool_approval');
+
+    const blocks = childModelInputs
+      .at(-1)
+      .flatMap((message) => (Array.isArray(message.content) ? message.content : []));
+    expect(blocks.filter((part) => part.type === 'image_url')).toHaveLength(5);
+    expect(JSON.stringify(childModelInputs.at(-1))).not.toContain('oversized atomic');
   });
 });

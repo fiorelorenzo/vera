@@ -1,5 +1,5 @@
 {
-  "com_error_agent_state_not_saved": "I needed your approval, but I could not save the state of this run, so I did not ask. Nothing was approved and the waiting step did not run. Ask me to carry on, or ask an administrator if it keeps happening.",
+  "com_error_agent_state_not_saved": "I had to ask you something before going on, but I could not save the state of this run, so I did not ask. The waiting step did not run. Ask me to carry on, or ask an administrator if it keeps happening.",
   "com_tenant_settings_audit_action_guest_end": "ended a guest",
   "com_tenant_settings_audit_action_guest_event": "tried to record a guest action",
   "com_tenant_settings_audit_action_guest_extend": "extended a guest",

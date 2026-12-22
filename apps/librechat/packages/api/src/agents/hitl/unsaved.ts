@@ -5,6 +5,6 @@
  */
 export const AGENT_STATE_NOT_SAVED = 'agent_state_not_saved';
 
-export const AGENT_STATE_NOT_SAVED_TEXT: string = `I needed your approval, but I could not save the state of this run, so I did not ask. Nothing was approved and the waiting step did not run.\n${JSON.stringify(
+export const AGENT_STATE_NOT_SAVED_TEXT: string = `I had to ask you something before going on, but I could not save the state of this run, so I did not ask. The waiting step did not run.\n${JSON.stringify(
   { type: AGENT_STATE_NOT_SAVED },
 )}`;
