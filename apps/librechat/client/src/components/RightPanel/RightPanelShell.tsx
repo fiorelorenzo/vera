@@ -64,6 +64,23 @@ export interface RightPanelShellProps {
   children: ReactNode;
 }
 
+/** Whether a browser's screen is under the person's control inside `node`: the sheet then takes the full height. */
+function useScreenView(node: HTMLElement | null): boolean {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (node == null) {
+      setShown(false);
+      return undefined;
+    }
+    const read = () => setShown(node.querySelector('[data-screen-view]') != null);
+    const observer = new MutationObserver(read);
+    observer.observe(node, { childList: true, subtree: true });
+    read();
+    return () => observer.disconnect();
+  }, [node]);
+  return shown;
+}
+
 export default function RightPanelShell({
   panel,
   panelId,
@@ -121,14 +138,24 @@ export default function RightPanelShell({
     focusBack();
   }, [onClose, focusBack]);
 
+  /* The portal attaches the sheet after the first render, so what waits for the node waits for this. */
+  const [content, setContent] = useState<HTMLDivElement | null>(null);
+  const attachSheet = useCallback((node: HTMLDivElement | null) => {
+    contentRef.current = node;
+    frameRef.current = node;
+    setContent(node);
+  }, []);
+  const covering = useScreenView(content);
   const sheet = useSheetHeight({
     enabled: mode === 'sheet',
     open,
     sheet: contentRef,
+    covering,
     onClose: close,
   });
-  /* Taller than half, the sheet covers the chat and holds the focus; at half the chat above it stays live. */
-  const modal = mode === 'sheet' && open && sheet.height !== 'half';
+  /* Over the whole chat or most of it, the sheet holds the focus; at half the chat above it stays live. */
+  const live = sheet.height === 'half' && !covering;
+  const modal = mode === 'sheet' && open && !live && content != null;
   /* A change of height must not move the focus off the handle that made it: note where it is before the trap takes it. */
   const held = useRef<HTMLElement | null>(null);
   useEffect(() => {
@@ -297,7 +324,7 @@ export default function RightPanelShell({
   return (
     <DialogPrimitive.Root open modal={false} onOpenChange={(next) => !next && close()}>
       <DialogPrimitive.Portal>
-        {sheet.height === 'half' ? null : (
+        {live ? null : (
           <div
             data-testid="right-panel-overlay"
             aria-hidden="true"
@@ -307,10 +334,7 @@ export default function RightPanelShell({
           />
         )}
         <DialogPrimitive.Content
-          ref={(node) => {
-            contentRef.current = node;
-            frameRef.current = node;
-          }}
+          ref={attachSheet}
           id={panelId}
           aria-modal={modal || undefined}
           aria-describedby={undefined}

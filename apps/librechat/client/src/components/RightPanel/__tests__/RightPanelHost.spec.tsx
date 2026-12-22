@@ -20,7 +20,7 @@ jest.mock('~/hooks', () => {
 let mockPhone = false;
 let mockReduced = true;
 jest.mock('@librechat/client', () => ({
-  useFocusTrap: () => undefined,
+  useFocusTrap: jest.requireActual('@librechat/client').useFocusTrap,
   useMediaQuery: (query: string) => (query.includes('reduced-motion') ? mockReduced : mockPhone),
 }));
 
@@ -351,6 +351,64 @@ describe('how it sits', () => {
     expect(sheet.getAttribute('data-height')).toBe('full');
     expect(grab.getAttribute('aria-valuetext')).toBe('Full height');
     expect(document.documentElement.style.getPropertyValue('--panel-sheet-inset')).toBe('');
+  });
+
+  it('holds the focus from the first render with reduced motion', async () => {
+    mockReduced = true;
+    const { sheet } = await openSheet();
+    const outside = document.body.appendChild(document.createElement('button'));
+    const focusable = sheet.querySelectorAll<HTMLElement>('button, [tabindex="0"]');
+    focusable[focusable.length - 1].focus();
+    fireEvent.keyDown(focusable[focusable.length - 1], { key: 'Tab' });
+    expect(document.activeElement).toBe(focusable[0]);
+    outside.remove();
+  });
+
+  it('stays aside while the composer is in use and comes back when the keyboard goes', async () => {
+    const keyboard = Object.assign(new EventTarget(), { height: 800 });
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: keyboard });
+    const matchMedia = window.matchMedia;
+    window.matchMedia = () => ({ matches: true }) as MediaQueryList;
+    const resize = (height: number) =>
+      act(() => {
+        keyboard.height = height;
+        keyboard.dispatchEvent(new Event('resize'));
+      });
+    const form = document.body.appendChild(document.createElement('form'));
+    const field = form.appendChild(document.createElement('textarea'));
+    const send = form.appendChild(document.createElement('button'));
+    const { sheet, grab } = await openSheet();
+    fireEvent.keyDown(grab, { key: 'Home' });
+    const aside = () => sheet.style.visibility === 'hidden';
+
+    act(() => field.focus());
+    resize(450);
+    expect(aside()).toBe(true);
+    act(() => send.focus());
+    expect(aside()).toBe(true);
+    act(() => field.focus());
+    /* The back gesture: the keyboard goes, the field keeps the focus. */
+    resize(800);
+    expect(document.activeElement).toBe(field);
+    expect(aside()).toBe(false);
+    resize(450);
+    expect(aside()).toBe(true);
+
+    form.remove();
+    window.matchMedia = matchMedia;
+  });
+
+  it('is modal at half while a browser is under the person’s control', async () => {
+    const { sheet, grab } = await openSheet();
+    fireEvent.keyDown(grab, { key: 'Home' });
+    expect(sheet.getAttribute('aria-modal')).toBeNull();
+    const screenView = document.createElement('div');
+    screenView.setAttribute('data-screen-view', '');
+    act(() => {
+      sheet.appendChild(screenView);
+    });
+    await waitFor(() => expect(sheet.getAttribute('aria-modal')).toBe('true'));
+    screenView.remove();
   });
 
   it('closes on a drag below half, and a flick moves one step', async () => {

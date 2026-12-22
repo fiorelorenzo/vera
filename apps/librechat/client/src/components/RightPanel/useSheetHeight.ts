@@ -8,6 +8,7 @@
  */
 import { useEffect, useState } from 'react';
 import type { KeyboardEvent, PointerEvent, RefObject } from 'react';
+import { isTextEntry, keyboardIsUp } from '~/hooks/useKeyboardInset';
 
 export const SHEET_HEIGHTS = ['half', 'tall', 'full'] as const;
 export type SheetHeight = (typeof SHEET_HEIGHTS)[number];
@@ -45,46 +46,88 @@ export function settle(
   return SHEET_HEIGHTS.reduce((best, name) => (distance(name) < distance(best) ? name : best));
 }
 
-const isTextField = (target: EventTarget | null): boolean =>
-  target instanceof HTMLElement &&
-  (target.isContentEditable || target.matches('input:not([type="checkbox"]), textarea'));
+/**
+ * Whether the person is typing into the chat, outside the sheet, on a touch screen. It starts when a text field there takes the
+ * focus and lasts while the keyboard is up, wherever the focus goes (send, attach, a menu). It ends when the keyboard goes, which
+ * the back gesture does without moving the focus, or, with no on-screen keyboard, when the focus leaves the field's form.
+ */
+function useTyping(watching: boolean, sheet: RefObject<HTMLElement | null>): boolean {
+  const [typing, setTyping] = useState(false);
+  useEffect(() => {
+    if (!watching || !window.matchMedia('(pointer: coarse)').matches) {
+      setTyping(false);
+      return undefined;
+    }
+    const viewport = window.visualViewport;
+    /* The page's height with no keyboard up (`useKeyboardInset`). */
+    let page = Math.max(window.innerHeight, viewport?.height ?? 0);
+    let keyboard = false;
+    let composer: Element | null = null;
+    const chatField = () => {
+      const active = document.activeElement;
+      return isTextEntry(active) && !sheet.current?.contains(active) ? active : null;
+    };
+    const onFocusIn = () => {
+      const field = chatField();
+      if (field != null) {
+        composer = field.closest('form') ?? field;
+        setTyping(true);
+      } else if (!keyboard && composer?.contains(document.activeElement) !== true) {
+        setTyping(false);
+      }
+    };
+    /* Only a blur to nowhere: a move to another element is that element's `focusin`. */
+    const onFocusOut = (event: FocusEvent) => {
+      if (event.relatedTarget == null && !keyboard) {
+        setTyping(false);
+      }
+    };
+    const onViewport = () => {
+      page = Math.max(page, window.innerHeight);
+      const up = viewport != null && keyboardIsUp(page, viewport.height);
+      if (up === keyboard) {
+        return;
+      }
+      keyboard = up;
+      if (!up) {
+        setTyping(false);
+        return;
+      }
+      onFocusIn();
+    };
+    document.addEventListener('focusin', onFocusIn);
+    document.addEventListener('focusout', onFocusOut);
+    viewport?.addEventListener('resize', onViewport);
+    onFocusIn();
+    return () => {
+      document.removeEventListener('focusin', onFocusIn);
+      document.removeEventListener('focusout', onFocusOut);
+      viewport?.removeEventListener('resize', onViewport);
+    };
+  }, [watching, sheet]);
+  return typing;
+}
 
 export function useSheetHeight({
   enabled,
   open,
   sheet,
+  covering,
   onClose,
 }: {
   /** The panel is a sheet (a phone). */
   enabled: boolean;
   open: boolean;
   sheet: RefObject<HTMLElement | null>;
+  /** What the sheet shows takes the whole screen whatever its height (a browser under the person's control). */
+  covering: boolean;
   onClose: () => void;
 }) {
   const [height, setHeight] = useState<SheetHeight>('tall');
   const [dragged, setDragged] = useState<number | null>(null);
   const [drag, setDrag] = useState<{ y: number; at: number; from: number } | null>(null);
-  const [typing, setTyping] = useState(false);
-  const half = enabled && open && height === 'half';
-
-  useEffect(() => {
-    if (!half || !window.matchMedia('(pointer: coarse)').matches) {
-      setTyping(false);
-      return undefined;
-    }
-    const onFocus = () => {
-      const active = document.activeElement;
-      setTyping(isTextField(active) && !sheet.current?.contains(active));
-    };
-    const onBlur = () => setTyping(false);
-    document.addEventListener('focusin', onFocus);
-    document.addEventListener('focusout', onBlur);
-    onFocus();
-    return () => {
-      document.removeEventListener('focusin', onFocus);
-      document.removeEventListener('focusout', onBlur);
-    };
-  }, [half, sheet]);
+  const half = enabled && open && height === 'half' && !covering;
+  const typing = useTyping(half, sheet);
 
   useEffect(() => {
     if (!half || typing) {
