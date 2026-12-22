@@ -56,6 +56,9 @@ test("on ECR the role's fresh token is used and not the kept one that has ended;
       Date.now = real;
     }
     assert.equal((await pullLogin({ registry: REGISTRY, credentialDir: dir, env: { VERA_REGISTRY_USER: "AWS", VERA_REGISTRY_TOKEN: "given" }, fetch })).token, "given");
+    const logged = [];
+    assert.equal((await pullLogin({ registry: REGISTRY, credentialDir: dir, env: {}, fetch: async () => new Response("", { status: 500 }), log: (line) => logged.push(line) })).token, "yesterdays");
+    assert.match(logged.join("\n"), /no fresh ECR token, using the stored login: /);
     assert.equal((await pullLogin({ registry: "ghcr.io/owner", credentialDir: dir, env: {}, fetch })).token, "yesterdays");
   } finally {
     rmSync(dir, { recursive: true, force: true });

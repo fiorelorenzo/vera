@@ -143,7 +143,7 @@ VERA_REGISTRY_USER=AWS VERA_REGISTRY_TOKEN="$(aws ecr get-login-password --regio
   ./deploy/install/install.sh --registry <account>.dkr.ecr.<region>.amazonaws.com/vera --release 1.4.0 ...
 ```
 
-A login given in the environment still wins over the role, and a host with no role keeps to the login it was given. Other registries keep the stored login: no credential helper is run.
+An installation made before this release runs its first update with the old code and the stored, ended token: give that one update `VERA_REGISTRY_USER=AWS` and a fresh `VERA_REGISTRY_TOKEN`. A login given in the environment still wins over the role, and a host with no role keeps to the login it was given. Other registries keep the stored login: no credential helper is run.
 
 ## Public access
 

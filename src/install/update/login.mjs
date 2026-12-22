@@ -16,14 +16,18 @@ export const REGISTRY_LOGIN = "registry-login";
  * @param {{ registry: string | undefined, credentialDir: string, env?: NodeJS.ProcessEnv, fetch?: typeof fetch }} args
  * @returns {Promise<{ user: string, token: string } | null>}
  */
-export async function pullLogin({ registry, credentialDir, env = process.env, fetch: fetchImpl }) {
+export async function pullLogin({ registry, credentialDir, env = process.env, fetch: fetchImpl, log = console.log }) {
   if (env.VERA_REGISTRY_USER && env.VERA_REGISTRY_TOKEN) return { user: env.VERA_REGISTRY_USER, token: env.VERA_REGISTRY_TOKEN };
   const kept = readRegistryLogin(credentialDir);
   if (!ecrRegion(registry)) return kept;
   try {
     return await ecrLogin({ registry, ...(fetchImpl ? { fetch: fetchImpl } : {}) });
   } catch (err) {
-    if (kept) return kept;
+    if (kept) {
+      // The kept one is an ECR token, most likely ended: without this line the only error a person sees is the registry refusing it.
+      log(`no fresh ECR token, using the stored login: ${err.message}`);
+      return kept;
+    }
     throw err;
   }
 }
