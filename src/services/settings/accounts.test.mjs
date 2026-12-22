@@ -160,6 +160,40 @@ test("a sign-in: the service follows the proxy, stamps the new account with the 
   }
 });
 
+test("signing in again to an account the proxy still reports broken clears it, and is done only when it is usable", async () => {
+  const r = await rig();
+  try {
+    const signInAgain = async () => {
+      const id = r.proxy.add({ provider: "claude", email: "ann@example.com", note: noted(ANN), prefix: prefixOf(ANN), status: "error" });
+      r.proxy.credentials.get(id).status_message = "invalid grant (retrying)";
+      return id;
+    };
+    const finish = async () => {
+      const started = await r.accounts.startSignIn(ANN, { service: "claude" });
+      await r.accounts.completeSignIn(ANN, { state: started.state, redirectUrl: callbackFor(started.state, "ann") });
+      return until(async () => {
+        const answer = await r.accounts.signInStatus(ANN, started.state);
+        return answer.status === "wait" ? null : answer;
+      }, "the sign-in to end");
+    };
+
+    const id = await signInAgain();
+    assert.deepEqual(await finish(), { status: "ok", accountId: id });
+    assert.equal((await r.accounts.list(ANN)).accounts[0].state, "ok");
+    assert.equal(r.proxy.credentials.get(id).disabled, false);
+
+    // A record that will not clear is said, never called done, and the account is not left off.
+    await signInAgain();
+    r.proxy.credentials.get(id).stuck = true;
+    const failed = await finish();
+    assert.equal(failed.status, "error");
+    assert.match(failed.error, /still reports it as broken/);
+    assert.equal(r.proxy.credentials.get(id).disabled, false);
+  } finally {
+    await r.done();
+  }
+});
+
 test("only one sign-in per service is open at a time; another service and the person's own restart are not blocked", async () => {
   const r = await rig();
   try {
