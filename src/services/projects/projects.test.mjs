@@ -2,7 +2,9 @@
 // and answered only to the person the project belongs to.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { once } from "node:events";
+import { createRequire } from "node:module";
 import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,6 +16,9 @@ import { createHttp } from "./http.mjs";
 import { createProjects } from "./projects.mjs";
 import { createStore } from "./store.mjs";
 import { createTools } from "./tools.mjs";
+
+// The head's own signer (`apps/librechat`), so that what the head sends is what is tested here.
+const { fillIdentity } = createRequire(import.meta.url)("../../../apps/librechat/api/server/services/tenantIdentity.js");
 
 const tempDir = (t) => {
   const dir = mkdtempSync(join(tmpdir(), "projects-"));
@@ -72,7 +77,7 @@ test("a path stays inside its project, and a project inside its caps", async (t)
 
 const KEY = "k".repeat(64);
 const TOKEN = "t".repeat(40);
-const TENANT = { access: { owner: "ada@example.com", ownerUserId: "uAda", member: { grants: [] } }, roles: [], voices: [{ id: "chat" }, { id: "acme" }, { id: "globex" }] };
+const TENANT = { access: { owner: "ada@example.com", ownerUserId: "uAda", member: { grants: [] } }, roles: [] };
 
 const record = (id, userId, extra = {}) => ({ id, userId, name: id.slice(0, 4), description: "", instructions: "", parentId: null, voice: null, ...extra });
 const RECORDS = [record(PROJECT, "uAda", { voice: "acme" }), record("b".repeat(24), "uAda", { voice: "globex" }), record("c".repeat(24), "uGrace")];
@@ -83,7 +88,7 @@ async function service(t, records = RECORDS) {
   process.env[IDENTITY_KEY_FILE_ENV] = join(dir, "identity.key");
   const access = serviceAccess({ aud: "projects", tenant: TENANT, tenantId: "t" });
   const store = createStore({ root: join(dir, "repos") });
-  const projects = createProjects({ store, records: { list: async (userId) => records.filter((r) => r.userId === userId) }, tenant: () => TENANT });
+  const projects = createProjects({ store, records: { list: async (userId) => records.filter((r) => r.userId === userId) } });
   const tools = createTools({ projects, authorize: access.authorize });
   const server = serveMcp({ port: 0, token: TOKEN, serverName: "projects", tools: tools.definitions, call: tools.call, http: createHttp({ projects, authorize: access.authorize, fileBytes: 1024 }) });
   await once(server, "listening");
@@ -132,11 +137,37 @@ test("the page's API serves only the signed-in person's projects, with versions 
   assert.deepEqual((await rest(ADA, "GET", `${url}/pages`)).body.pages.map((p) => p.path), ["documents/contract.pdf"]);
 });
 
-test("the tool lists the person's projects, and a client voice only those bound to it", async (t) => {
-  const { tool, identity, ADA } = await service(t);
+test("a voice's tool call is signed with its voice by the head, reaches its own projects only and is refused without one", async (t) => {
+  const { tool, ADA } = await service(t);
+  process.env.VERA_IDENTITY_KEY = KEY;
+  process.env.TENANT_VOICE_AGENTS = JSON.stringify({ agent_acme: "acme", agent_chat: "chat" });
+  t.after(() => {
+    delete process.env.VERA_IDENTITY_KEY;
+    delete process.env.TENANT_VOICE_AGENTS;
+  });
+  /** The header exactly as the head fills it for a tool of `agentId`. */
+  const head = (agentId) => ({ [IDENTITY_HEADER]: fillIdentity("{{VERA_IDENTITY:projects}}", { id: "uAda", email: "ada@example.com" }, { agentId }) });
   const ids = async (who) => JSON.parse((await tool(who, "list_projects")).text).projects.map((p) => p.id);
-  assert.deepEqual(await ids(ADA), [PROJECT, "b".repeat(24)]);
-  assert.deepEqual(await ids(identity("uAda", "ada@example.com", { voice: "chat" })), [PROJECT, "b".repeat(24)]);
-  assert.deepEqual(await ids(identity("uAda", "ada@example.com", { voice: "acme" })), [PROJECT]);
-  assert.equal((await tool({}, "list_projects")).isError, true);
+
+  assert.deepEqual(await ids(head("agent_acme")), [PROJECT]);
+  assert.deepEqual(await ids(head("agent_chat")), [PROJECT, "b".repeat(24)]);
+  for (const who of [head("agent_of_no_voice"), head(undefined), ADA, {}]) assert.equal((await tool(who, "list_projects")).isError, true);
+});
+
+test("a restart drops a half-done write, and a name too long for the file system or a wildcard version is refused", async (t) => {
+  const root = tempDir(t);
+  const store = createStore({ root });
+  await store.write(PROJECT, [{ path: "status.md", content: "kept\n" }], me);
+  writeFileSync(join(root, PROJECT, "status.md"), "half written\n");
+  execFileSync("git", ["add", "status.md"], { cwd: join(root, PROJECT) });
+  writeFileSync(join(root, PROJECT, ".git", "index.lock"), "");
+
+  const restarted = createStore({ root });
+  await restarted.recover();
+  await restarted.write(PROJECT, [{ path: "people.md", content: "Ada\n" }], me);
+  assert.equal((await restarted.read(PROJECT, "status.md")).content.toString(), "kept\n");
+  assert.deepEqual((await restarted.history(PROJECT, { limit: 1 }))[0].paths, ["people.md"]);
+
+  await assert.rejects(restarted.write(PROJECT, [{ path: "status.md", content: "x", base: "*" }], me), { code: "conflict" });
+  await assert.rejects(restarted.write(PROJECT, [{ path: `notes/${"界".repeat(100)}.md`, content: "x" }], me), { code: "invalid" });
 });

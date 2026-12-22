@@ -1344,7 +1344,9 @@ export const SERVER_FEATURE = {
 };
 
 /** The `features` flag that gates `server`, or undefined: a memory server by its `memory` field, any other by its name. */
-export const featureOf = (server) => (server.memory ? "memory" : SERVER_FEATURE[server.name]);
+/** `projects` is a likely name for somebody else's server too: only the one with this service's bearer is the product's. */
+export const isProjectsService = (server) => server.name === "projects" && server.auth?.ref === "PROJECTS_API_KEY";
+export const featureOf = (server) => (server.memory ? "memory" : server.name === "projects" && !isProjectsService(server) ? undefined : SERVER_FEATURE[server.name]);
 
 // Every `features` flag this schema accepts, in declaration order: the fixed list every command that reports or writes
 // one entry per flag (`doctor`'s per-feature skip lines; the install scaffold) walks, so a flag added to
@@ -1840,7 +1842,7 @@ function checkAccess(tenant, ctx) {
   checkLists(["access", "member"], tenant.access.member, "access.member");
   for (const [index, role] of tenant.roles.entries()) checkLists(["roles", index], role, `role "${role.name}"`);
   for (const [index, server] of tenant.servers.entries()) {
-    if (server.owner && (server.memory || SHARED_SERVICES.includes(server.name))) {
+    if (server.owner && (server.memory || (server.name === "projects" ? isProjectsService(server) : SHARED_SERVICES.includes(server.name)))) {
       issue(["servers", index, "owner"], `"${server.name}" is a service of the installation, not of one person: it cannot have an owner`);
     }
     if (isBrowserMount(server.name) && !server.owner) {

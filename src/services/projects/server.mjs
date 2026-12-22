@@ -10,8 +10,7 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileS
 import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { loadTenant } from "../../tenant/tenant.mjs";
-import { serverTokenFile, tenantDir } from "../../tenant/tenant-dir.mjs";
+import { serverTokenFile } from "../../tenant/tenant-dir.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
 import { serveMcp } from "../skills/mcp-http.mjs";
 import { createHttp } from "./http.mjs";
@@ -34,22 +33,13 @@ if (!existsSync(tokenFile)) {
 const token = readFileSync(tokenFile, "utf8").trim();
 const log = (event) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...event })}\n`);
 
-let last = null;
-/** The tenant file as it is now (a voice added or removed shows without a restart), the last good copy while it is being edited. */
-function tenant() {
-  try {
-    last = loadTenant(tenantDir());
-  } catch {
-    /* keep the last one that loaded */
-  }
-  return last;
-}
-
 mkdirSync(join(stateDir, "repos"), { recursive: true, mode: 0o700 });
-const access = serviceAccess({ aud: "projects", tenant });
+const access = serviceAccess({ aud: "projects" });
 const records = createRecords();
 const store = createStore({ root: join(stateDir, "repos") });
-const projects = createProjects({ store, records, tenant });
+const projects = createProjects({ store, records });
+// A write a restart cut off leaves a lock, or changes staged for the next commit: put every repository back before serving.
+await store.recover();
 const tools = createTools({ projects, authorize: access.authorize });
 
 const server = serveMcp({

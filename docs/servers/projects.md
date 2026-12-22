@@ -18,7 +18,7 @@ With the flag off the installation has no container, variable or credential of i
 
 The record of a project (name, description, instructions, the voice it is bound to, the project it sits under) is the head's own chat project, where only a person changes it. The service reads it from the head's database to decide what a caller reaches and writes nothing there. The content is the repository.
 
-The person comes from the signed identity and from nowhere else, so another person's project answers "no such project", as one that never existed does. A call through a client voice reaches only the projects bound to that voice; the chat voice, the project page and the person's own machines reach all of the person's.
+The person comes from the signed identity and from nowhere else, so another person's project answers "no such project", as one that never existed does. A call through a client voice reaches only the projects bound to that voice; the `chat` voice and the project page reach all of the person's. A tool call must name its voice, which the head signs from the agent that makes it: one that names none is refused.
 
 ## Changes
 
@@ -28,6 +28,8 @@ Every change is one commit, with its author: the person, a voice acting for the 
 - anything else, or none for a page that exists: refused with a conflict that names the current version, and nothing is written.
 
 An undo is a new commit that reverts one change. It is refused, leaving the pages as they are, when a later change stands on the same text. Deleting a project in the head leaves its repository in the service's state, unreachable, until removed by hand.
+
+A server called `projects` in a tenant file is this service only when it authenticates with `PROJECTS_API_KEY`; another one of that name is left alone. When the service starts it drops what a stopped process left half written.
 
 ## Limits
 
