@@ -29,6 +29,8 @@ export type MapHandle = {
   flyToCircle: (x: number, y: number, r: number) => void;
   /** Flies close to a point. */
   flyToPoint: (index: number) => void;
+  /** Gives the keyboard back to the map. */
+  focus: () => void;
 };
 
 type Props = {
@@ -49,8 +51,8 @@ type Props = {
   themeName: (index: number) => string;
   onSelect: (index: number) => void;
   onFocusTheme: (theme: number) => void;
-  /** The view came to rest: the disc in the middle (or -1) and the few points around it, when close enough to read them. */
-  onSettle: (middleCell: number, near: number[]) => void;
+  /** The view came to rest: the disc in the middle (or -1), the few points around it when close enough to read them, and, for the keyboard, the point Enter would open (or -1). */
+  onSettle: (middleCell: number, near: number[], target: number) => void;
   onUnsupported: () => void;
 };
 
@@ -93,6 +95,10 @@ const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, ref) {
     settle: 0,
     pointers: new Map<number, { x: number; y: number }>(),
     press: null as { x: number; y: number; at: number; moved: boolean } | null,
+    /** Whether the last move was made with the keys, so that the point Enter would open is marked. */
+    keyboard: false,
+    target: -1,
+    lines: [] as number[],
   });
 
   const limits = (): [number, number] => [view.current.fitK * 0.8, view.current.fitK * 400];
@@ -164,6 +170,17 @@ const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, ref) {
       ctx.strokeStyle = css(ink.text);
       ctx.stroke();
     }
+    const { target, keyboard } = view.current;
+    if (keyboard && target >= 0 && target < layout.count && target !== selected) {
+      const [x, y] = toScreen(camera, size, layout.xy[target * 2], layout.xy[target * 2 + 1]);
+      ctx.beginPath();
+      ctx.setLineDash([3, 3]);
+      ctx.arc(x, y, 11, 0, Math.PI * 2);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = css(ink.text);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
   }, []);
 
   const draw = useCallback(() => {
@@ -185,33 +202,65 @@ const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, ref) {
     window.clearTimeout(state.settle);
     state.settle = window.setTimeout(report, 300);
     // `report` reads only refs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paintText]);
 
   const invalidate = useCallback(() => {
     if (!view.current.frame) view.current.frame = requestAnimationFrame(draw);
   }, [draw]);
 
-  /** What the middle of the view holds, once nothing moves. */
-  function report() {
+  /** The shown points in view, nearest to the middle first; `null` when there are more than can be read. */
+  function inView(limit: number): number[] | null {
     const { camera, size, grid } = view.current;
-    const { layout, states, onSettle } = latest.current;
-    if (!grid || view.current.flight) return;
+    const { layout, states } = latest.current;
+    if (!grid) return [];
     const [left, top] = toMap(camera, size, 0, 0);
     const [right, bottom] = toMap(camera, size, size.width, size.height);
-    const inView: number[] = [];
+    const found: number[] = [];
     let many = false;
     eachIn(grid, [left, top, right, bottom], (p) => {
       if (many || states[p] !== POINT.shown) return;
       const x = layout.xy[p * 2];
       const y = layout.xy[p * 2 + 1];
       if (x < left || x > right || y < top || y > bottom) return;
-      inView.push(p);
-      many = inView.length > READABLE_POINTS;
+      found.push(p);
+      many = found.length > limit;
     });
     const distance = (p: number) =>
       (layout.xy[p * 2] - camera.x) ** 2 + (layout.xy[p * 2 + 1] - camera.y) ** 2;
-    const near = many ? [] : inView.sort((a, b) => distance(a) - distance(b)).slice(0, NEAR_MAX);
-    onSettle(cellAt(layout, camera.x, camera.y), near);
+    return many ? null : found.sort((a, b) => distance(a) - distance(b));
+  }
+
+  /** The point Enter opens: the shown one in view nearest to the middle, once close enough to tell points apart; else -1. */
+  function targetNow(): number {
+    const { camera, size, fitK, grid } = view.current;
+    if (!grid || camera.k / fitK <= 3) return -1;
+    const { layout, states } = latest.current;
+    const short = Math.min(size.width, size.height) / 2 / camera.k;
+    const close = nearest(
+      layout,
+      grid,
+      camera.x,
+      camera.y,
+      short,
+      (p) => states[p] === POINT.shown,
+    );
+    return close >= 0 ? close : (inView(layout.count)?.[0] ?? -1);
+  }
+
+  /** What the middle of the view holds, once nothing moves. */
+  function report() {
+    const state = view.current;
+    const { camera, grid } = state;
+    const { layout, onSettle } = latest.current;
+    if (!grid || state.flight) return;
+    const near = inView(READABLE_POINTS)?.slice(0, NEAR_MAX) ?? [];
+    const target = state.keyboard ? targetNow() : -1;
+    onSettle(cellAt(layout, camera.x, camera.y), near, target);
+    if (target !== state.target) {
+      state.target = target;
+      invalidate();
+    }
   }
 
   const fly = useCallback(
@@ -256,6 +305,7 @@ const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, ref) {
       fit: () => fly(fitAll(latest.current.layout, view.current.size)),
       zoom: (factor) => zoomBy(factor),
       flyToCircle,
+      focus: () => host.current?.focus({ preventScroll: true }),
       flyToPoint: (index) => {
         const { layout } = latest.current;
         fly({
@@ -280,10 +330,36 @@ const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, ref) {
       latest.current.onUnsupported();
       return;
     }
+    /** The card can be taken away (a GPU reset, a phone in the background): kept from being lost for good, and drawn anew when it returns. */
+    const lost = (event: Event) => {
+      event.preventDefault();
+      state.renderer = null;
+    };
+    const restored = () => {
+      state.renderer = createRenderer(canvas);
+      if (!state.renderer) {
+        latest.current.onUnsupported();
+        return;
+      }
+      state.renderer.load(latest.current.layout);
+      state.renderer.states(latest.current.states);
+      state.renderer.segments(state.lines);
+      invalidate();
+    };
+    canvas.addEventListener('webglcontextlost', lost);
+    canvas.addEventListener('webglcontextrestored', restored);
     const readTheme = () => {
       const style = getComputedStyle(element);
+      const series = Array.from({ length: 8 }, (_, i) => rgb(style, `--series-${i + 1}`));
+      /** More projects than series: the series again, towards the text and then the ground, so that each has a colour of its own. */
+      const towards = (name: string, share: number) =>
+        series.map((from) => from.map((v, i) => v + (rgb(style, name)[i] - v) * share) as Rgb);
       state.colours = {
-        series: Array.from({ length: 8 }, (_, i) => rgb(style, `--series-${i + 1}`)),
+        series: [
+          ...series,
+          ...towards('--text-primary', 0.5),
+          ...towards('--surface-secondary', 0.45),
+        ],
         grey: rgb(style, '--text-tertiary'),
         line: rgb(style, '--text-tertiary'),
       };
@@ -292,7 +368,7 @@ const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, ref) {
         halo: style.getPropertyValue('--surface-secondary').trim(),
         font: style.fontFamily,
       };
-      state.ease = bezierEasing(style.getPropertyValue('--motion-ease-standard').trim());
+      state.ease = bezierEasing(style.getPropertyValue('--motion-panel-ease').trim());
       invalidate();
     };
     const resize = () => {
@@ -325,6 +401,8 @@ const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, ref) {
       watcher.disconnect();
       observer.disconnect();
       element.removeEventListener('wheel', wheel);
+      canvas.removeEventListener('webglcontextlost', lost);
+      canvas.removeEventListener('webglcontextrestored', restored);
       cancelAnimationFrame(state.frame);
       window.clearTimeout(state.settle);
       state.frame = 0;
@@ -374,6 +452,7 @@ const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, ref) {
         if (from && to) values.push(from[2], from[3], to[2], to[3]);
       }
     }
+    view.current.lines = values;
     view.current.renderer?.segments(values);
     invalidate();
   }, [layout, selected, neighbours, focusTheme, invalidate]);
@@ -383,7 +462,7 @@ const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, ref) {
   /** A tap or Enter at a place of the view: into a theme or project while they are small on screen, else the point under it. */
   const open = (sx: number, sy: number) => {
     const { camera, size, fitK, grid } = view.current;
-    if (!grid) return;
+    if (!grid) return false;
     const [x, y] = toMap(camera, size, sx, sy);
     const point = nearest(layout, grid, x, y, 16 / camera.k, (p) => states[p] === POINT.shown);
     const cell = cellAt(layout, x, y);
@@ -391,7 +470,7 @@ const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, ref) {
     const zoomed = camera.k / fitK > 3;
     if (point >= 0 && zoomed) {
       latest.current.onSelect(point);
-      return;
+      return true;
     }
     const project = projectAt(layout, x, y);
     if (project >= 0 && layout.projects[project].r * camera.k < short * 0.35) {
@@ -404,7 +483,10 @@ const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, ref) {
       flyToCircle(cx, cy, r);
     } else if (point >= 0) {
       latest.current.onSelect(point);
+    } else {
+      return false;
     }
+    return true;
   };
 
   const at = (event: PointerEvent) => {
@@ -416,6 +498,7 @@ const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, ref) {
     event.currentTarget.setPointerCapture?.(event.pointerId);
     const state = view.current;
     state.flight = null;
+    state.keyboard = false;
     const point = at(event);
     state.pointers.set(event.pointerId, point);
     state.press =
@@ -469,6 +552,7 @@ const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, ref) {
       ArrowUp: [0, -1],
       ArrowDown: [0, 1],
     };
+    state.keyboard = true;
     if (pan[event.key]) {
       state.flight = null;
       state.camera = {
@@ -485,7 +569,18 @@ const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, ref) {
       latest.current.onFocusTheme(-1);
       fly(fitAll(layout, state.size));
     } else if (event.key === 'Enter') {
-      open(state.size.width / 2, state.size.height / 2);
+      const target = targetNow();
+      if (target >= 0) {
+        latest.current.onSelect(target);
+      } else if (!open(state.size.width / 2, state.size.height / 2) && state.grid) {
+        // Nothing in the middle: fly into the disc of the nearest point, wherever it is.
+        const [first] = inView(layout.count) ?? [];
+        if (first !== undefined) {
+          const [, theme, cx, cy, r] = layout.cells[layout.cell[first]];
+          latest.current.onFocusTheme(theme);
+          flyToCircle(cx, cy, r);
+        }
+      }
     } else {
       return;
     }
@@ -500,7 +595,7 @@ const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, ref) {
       aria-describedby={hintId}
       tabIndex={0}
       data-testid="memory-map-canvas"
-      className="focus-visible:ring-text-primary relative h-full w-full cursor-grab touch-none overflow-hidden rounded-xl select-none focus-visible:ring-2 focus-visible:outline-none active:cursor-grabbing"
+      className="focus-visible:ring-text-primary absolute inset-0 cursor-grab touch-none overflow-hidden rounded-xl select-none focus-visible:ring-2 focus-visible:outline-none active:cursor-grabbing"
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}

@@ -3589,7 +3589,7 @@
   "com_memory_view_map": "Mappa",
   "com_memory_view_list": "Elenco",
   "com_memory_map_label": "Mappa di ciò che è ricordato",
-  "com_memory_map_keys": "Le frecce spostano la mappa, più e meno ingrandiscono, zero mostra tutto, Invio apre ciò che è al centro.",
+  "com_memory_map_keys": "Le frecce spostano la mappa, più e meno ingrandiscono, zero mostra tutto, Invio apre il ricordo segnato o entra in ciò che è al centro.",
   "com_memory_map_zoom_in": "Ingrandisci",
   "com_memory_map_zoom_out": "Riduci",
   "com_memory_map_fit": "Adatta",
@@ -7863,5 +7863,6 @@
   "com_memory_map_no_project": "Senza progetto",
   "com_memory_map_closest": "Ricordi più vicini",
   "com_memory_map_no_webgl": "Questo browser non può disegnare la mappa. L'elenco ha tutti i ricordi.",
-  "com_memory_map_centre": "Al centro: {{project}}, {{theme}}, {{n}} ricordi"
+  "com_memory_map_centre": "Al centro: {{project}}, {{theme}}, {{memories}}",
+  "com_memory_map_target": "Invio apre: {{text}}"
 }

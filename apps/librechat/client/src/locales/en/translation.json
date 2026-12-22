@@ -4653,7 +4653,7 @@
   "com_memory_view_map": "Map",
   "com_memory_view_list": "List",
   "com_memory_map_label": "Map of what is remembered",
-  "com_memory_map_keys": "Arrow keys move the map, plus and minus zoom, zero shows everything, Enter opens what is in the middle.",
+  "com_memory_map_keys": "Arrow keys move the map, plus and minus zoom, zero shows everything, Enter opens the marked memory or flies into what is in the middle.",
   "com_memory_map_zoom_in": "Zoom in",
   "com_memory_map_zoom_out": "Zoom out",
   "com_memory_map_fit": "Fit",
@@ -7816,5 +7816,6 @@
   "com_memory_map_no_project": "No project",
   "com_memory_map_closest": "Closest memories",
   "com_memory_map_no_webgl": "This browser cannot draw the map. The list has every memory.",
-  "com_memory_map_centre": "In the middle: {{project}}, {{theme}}, {{n}} memories"
+  "com_memory_map_centre": "In the middle: {{project}}, {{theme}}, {{memories}}",
+  "com_memory_map_target": "Enter opens: {{text}}"
 }

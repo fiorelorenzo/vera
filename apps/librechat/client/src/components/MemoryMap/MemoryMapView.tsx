@@ -5,9 +5,13 @@ import { useRecoilValue } from 'recoil';
 import { request } from 'librechat-data-provider';
 import { Button, useMediaQuery } from '@librechat/client';
 import { Loading } from '~/components/Loading';
-import { DETAIL_DOCKED_QUERY, DetailPanel } from '~/components/PageShell/DetailPanel';
+import {
+  DETAIL_DOCKED_QUERY,
+  DetailPanel,
+  escapeBelongsToPopup,
+} from '~/components/PageShell/DetailPanel';
 import { useLocalize } from '~/hooks';
-import { formatNumber, formatWhen } from '~/utils/format';
+import { formatWhen } from '~/utils/format';
 import store from '~/store';
 import { TypeChip } from '../MemoryBrowser/MemoryCards';
 import { cleanMemoryText } from '../MemoryBrowser/text';
@@ -27,7 +31,7 @@ export type MapFly = FlyTarget & { nonce: number };
 
 /** The room the map takes, what is left of the screen under the page's header and tabs, never less than a phone's worth; loading keeps it, so the page does not jump. */
 const FRAME =
-  'h-[clamp(26rem,calc(100dvh-22rem),52rem)] rounded-xl border border-border-medium bg-surface-secondary';
+  'h-[clamp(26rem,calc(100dvh-22rem),52rem)] min-h-104 rounded-xl border border-border-medium bg-surface-secondary';
 
 const TYPES: MemoryType[] = ['world', 'experience', 'observation'];
 const DAY_MS = 86_400_000;
@@ -62,14 +66,18 @@ function Sheet({
   const localize = useLocalize();
   const close = useRef<HTMLButtonElement>(null);
   useEffect(() => close.current?.focus(), []);
+  useEffect(() => {
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape' && !escapeBelongsToPopup()) onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
   return (
     <aside
       role="dialog"
       aria-label={label}
       data-testid="memory-map-sheet"
-      onKeyDown={(event) => {
-        if (event.key === 'Escape') onClose();
-      }}
       className="bg-surface-primary text-text-primary border-border-medium fixed inset-x-0 bottom-0 z-40 flex max-h-[65dvh] flex-col rounded-t-2xl border-t"
     >
       <div className="flex justify-end px-2 pt-2">
@@ -149,6 +157,7 @@ export default function MemoryMapView({
   windowFrom,
   onAsk,
   onShowList,
+  onFlown,
 }: {
   type: MemoryType | null;
   removedIds: ReadonlySet<string>;
@@ -159,6 +168,8 @@ export default function MemoryMapView({
   windowFrom: string | undefined;
   onAsk: (item: MemoryItem) => void;
   onShowList: () => void;
+  /** The search result was taken: it is not to be flown to again. */
+  onFlown: () => void;
 }) {
   const localize = useLocalize();
   const lang = useRecoilValue(store.lang);
@@ -171,14 +182,43 @@ export default function MemoryMapView({
   const [middle, setMiddle] = useState(-1);
   const [near, setNear] = useState<number[]>([]);
   const [gone, setGone] = useState<ReadonlySet<number>>(new Set());
+  const [target, setTarget] = useState(-1);
 
   const query = useMapLayout();
   const layout = query.data?.layout;
   const version = query.data?.version ?? '';
   const point = useMapPoint(version, open != null && open.index >= 0 ? open.index : null);
-  const snippets = useMapSnippets(version, near);
+  /** The words of the points around the middle, and of the one Enter would open. */
+  const wanted = useMemo(
+    () => (target < 0 || near.includes(target) ? near : [target, ...near.slice(0, 23)]),
+    [near, target],
+  );
+  const snippets = useMapSnippets(version, wanted);
 
-  const openId = open?.id ?? point.data?.memory.id ?? null;
+  // While the next point's answer is on its way the last one's is still held: it says nothing of this one.
+  const answer = point.isPreviousData ? undefined : point.data;
+  const openId = open?.id ?? answer?.memory.id ?? null;
+  const lastId = useRef<string | null>(null);
+  lastId.current = open == null ? null : openId;
+  const versionNow = useRef(version);
+  versionNow.current = version;
+  /** The newest memory asked to be found on the map: an older answer that arrives later is dropped. */
+  const seeking = useRef(0);
+
+  /** Opens a memory wherever it is on the map, flying there when `move`. One the layout does not hold yet opens all the same. */
+  const reveal = useCallback((id: string, move: boolean) => {
+    const turn = ++seeking.current;
+    setOpen({ index: -1, id });
+    request
+      .get<LocateAnswer>(`${MAP_ROOT}/layout/locate?id=${encodeURIComponent(id)}`)
+      .then((found) => {
+        const at = found.version === versionNow.current ? found.points[0]?.index : undefined;
+        if (turn !== seeking.current || at === undefined) return;
+        setOpen((now) => (now?.id === id ? { index: at, id } : now));
+        if (move) canvas.current?.flyToPoint(at);
+      })
+      .catch(() => undefined);
+  }, []);
 
   /** A layout made since this one numbers its points anew. */
   const stale =
@@ -187,12 +227,15 @@ export default function MemoryMapView({
   useEffect(() => {
     if (stale) void refetch();
   }, [stale, refetch]);
+  /** A new layout numbers its points anew; the open memory is found again in it, and the view stays where it is. */
   useEffect(() => {
-    setOpen(null);
     setNear([]);
+    setTarget(-1);
     setGone(new Set());
     setFocusTheme(-1);
-  }, [version]);
+    if (lastId.current != null) reveal(lastId.current, false);
+    else setOpen(null);
+  }, [version, reveal]);
 
   useEffect(() => {
     if (open != null && open.index >= 0 && openId != null && removedIds.has(openId)) {
@@ -205,19 +248,16 @@ export default function MemoryMapView({
     () => (layout ? statesOf(layout, type, windowFrom, gone) : new Uint8Array()),
     [layout, type, windowFrom, gone],
   );
-  const neighbours = useMemo(
-    () => point.data?.neighbours.map((one) => one.index) ?? [],
-    [point.data],
-  );
+  const neighbours = useMemo(() => answer?.neighbours.map((one) => one.index) ?? [], [answer]);
   const words = useMemo(
     () =>
-      near.length === 0
+      wanted.length === 0
         ? []
         : (snippets.data?.points.map((one) => ({
             index: one.index,
             text: cleanMemoryText(one.text),
           })) ?? []),
-    [near, snippets.data],
+    [wanted, snippets.data],
   );
 
   const projectName = useCallback(
@@ -234,50 +274,47 @@ export default function MemoryMapView({
   );
 
   const select = useCallback((index: number) => setOpen({ index, id: null }), []);
-  const settle = useCallback((cell: number, points: number[]) => {
+  const settle = useCallback((cell: number, points: number[], aimed: number) => {
     setMiddle(cell);
+    setTarget(aimed);
     setNear((now) => (now.join() === points.join() ? now : points));
   }, []);
   const unsupport = useCallback(() => setUnsupported(true), []);
 
-  /** A search result: the camera goes to its place, and a memory opens. */
+  /** A search result: the camera goes to its place, and a memory opens. Each is taken once, as soon as there is a map to take it on. */
   useEffect(() => {
     if (fly == null || !layout) return;
-    if (fly.kind === 'theme') {
-      const theme = layout.themes.findIndex((one) => one.id === fly.theme.id);
-      const [best] = layout.cells
-        .filter((cell) => theme >= 0 && cell[1] === theme)
-        .sort((a, b) => b[5] - a[5]);
-      if (best) {
-        setOpen(null);
-        setFocusTheme(theme);
-        canvas.current?.flyToCircle(best[2], best[3], best[4]);
-      }
+    onFlown();
+    if (fly.kind === 'memory') {
+      reveal(fly.memoryId, true);
       return;
     }
-    const id = fly.memoryId;
-    let left = false;
-    request
-      .get<LocateAnswer>(`${MAP_ROOT}/layout/locate?id=${encodeURIComponent(id)}`)
-      .then((found) => {
-        if (left) return;
-        const at = found.version === version ? found.points[0]?.index : undefined;
-        setOpen({ index: at ?? -1, id });
-        if (at !== undefined) canvas.current?.flyToPoint(at);
-      })
-      .catch(() => {
-        if (!left) setOpen({ index: -1, id });
-      });
-    return () => {
-      left = true;
-    };
-    // A result is picked once per `nonce`, and again when the first layout arrives.
+    const theme = layout.themes.findIndex((one) => one.id === fly.theme.id);
+    const [best] = layout.cells
+      .filter((cell) => theme >= 0 && cell[1] === theme)
+      .sort((a, b) => b[5] - a[5]);
+    if (best) {
+      setOpen(null);
+      setFocusTheme(theme);
+      canvas.current?.flyToCircle(best[2], best[3], best[4]);
+    }
+    // A result is picked once per `nonce`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fly?.nonce, layout]);
+  }, [fly?.nonce, layout != null]);
 
+  /** The panel, where the keyboard waits while a neighbour's words are on their way: the row that was pressed is gone by then. */
+  const panelRef = useRef<HTMLDivElement>(null);
   const walk = useCallback((memory: MapMemory) => {
+    panelRef.current?.focus({ preventScroll: true });
+    seeking.current += 1;
     setOpen({ index: memory.index, id: memory.id });
     canvas.current?.flyToPoint(memory.index);
+  }, []);
+
+  const close = useCallback(() => {
+    seeking.current += 1;
+    setOpen(null);
+    canvas.current?.focus();
   }, []);
 
   const status = (query.error as { response?: { status?: number } } | null)?.response?.status;
@@ -290,7 +327,8 @@ export default function MemoryMapView({
   );
 
   let body: JSX.Element;
-  if (query.isError && status === 404) {
+  // A refresh that fails keeps the map already drawn.
+  if (!layout && query.isError && status === 404) {
     body = (
       <div className="bg-surface-secondary flex flex-col items-center justify-center rounded-2xl px-6 py-16 text-center">
         <h2 className="text-base font-semibold text-balance">
@@ -301,7 +339,7 @@ export default function MemoryMapView({
         </p>
       </div>
     );
-  } else if (query.isError) {
+  } else if (!layout && query.isError) {
     body = (
       <div
         role="alert"
@@ -382,15 +420,16 @@ export default function MemoryMapView({
   }
 
   const centre = layout && middle >= 0 ? layout.cells[middle] : undefined;
+  const aimed = target >= 0 ? words.find((one) => one.index === target) : undefined;
   const panel = (
-    <>
+    <div ref={panelRef} tabIndex={-1} className="outline-none">
       {openId != null ? (
         <MemoryDetailBody id={openId} onRemove={onAsk} />
       ) : (
         <Loading label={localize('com_memory_loading')} />
       )}
       <Closest memories={point.data?.neighbours ?? []} onOpen={walk} />
-    </>
+    </div>
   );
   const title = localize('com_memory_map_detail_title');
 
@@ -425,18 +464,19 @@ export default function MemoryMapView({
             ? localize('com_memory_map_centre', {
                 project: projectName(centre[0]),
                 theme: centre[1] >= 0 ? themeName(centre[1]) : localize('com_memory_map_no_theme'),
-                n: formatNumber(centre[5], lang),
+                memories: counted(localize, 'com_memory_map_memories', centre[5], lang),
               })
             : ''}
+          {aimed ? ` ${localize('com_memory_map_target', { text: aimed.text })}` : ''}
         </p>
       </div>
       {open != null && docked ? (
-        <DetailPanel label={title} onClose={() => setOpen(null)} testId="memory-map-detail">
+        <DetailPanel label={title} onClose={close} testId="memory-map-detail">
           {panel}
         </DetailPanel>
       ) : null}
       {open != null && !docked ? (
-        <Sheet label={title} onClose={() => setOpen(null)}>
+        <Sheet label={title} onClose={close}>
           {panel}
         </Sheet>
       ) : null}

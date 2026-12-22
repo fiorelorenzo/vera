@@ -12,7 +12,8 @@ export type Colours = { series: Rgb[]; grey: Rgb; line: Rgb };
 /** How a point is drawn: as it is, dimmed because a filter leaves it out, or not at all because it was removed. */
 export const POINT = { shown: 0, dimmed: 1, gone: 2 } as const;
 
-const SERIES = 8;
+/** As many colours as projects are told apart by; more wrap. */
+const SERIES = 24;
 
 const POINT_VERTEX = `
 attribute vec2 a_pos;
@@ -86,9 +87,15 @@ function program(gl: WebGLRenderingContext, vertex: string, fragment: string): W
 /** Null where the browser has no WebGL: the page then offers the list. */
 export function createRenderer(canvas: HTMLCanvasElement) {
   const gl = canvas.getContext('webgl', { antialias: true, premultipliedAlpha: true });
-  if (gl == null) return null;
-  const points = program(gl, POINT_VERTEX, POINT_FRAGMENT);
-  const lines = program(gl, LINE_VERTEX, LINE_FRAGMENT);
+  if (gl == null || gl.isContextLost()) return null;
+  let points: WebGLProgram;
+  let lines: WebGLProgram;
+  try {
+    points = program(gl, POINT_VERTEX, POINT_FRAGMENT);
+    lines = program(gl, LINE_VERTEX, LINE_FRAGMENT);
+  } catch {
+    return null;
+  }
   const buffers = {
     pos: gl.createBuffer(),
     colour: gl.createBuffer(),

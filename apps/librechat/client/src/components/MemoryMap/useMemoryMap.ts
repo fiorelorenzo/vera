@@ -39,6 +39,7 @@ export function useMapPoint(version: string, index: number | null) {
     queryKey: [...MAP_KEY, 'point', version, index],
     queryFn: () => request.get<PointAnswer>(`${MAP_ROOT}/layout/points/${index}?v=${version}`),
     enabled: index != null && version !== '',
+    keepPreviousData: true,
     staleTime: 30_000,
     retry,
   });

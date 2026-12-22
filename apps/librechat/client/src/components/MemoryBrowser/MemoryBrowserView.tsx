@@ -392,6 +392,7 @@ export default function MemoryBrowserView() {
                   windowFrom={windowStart(range, new Date())}
                   onAsk={setAsking}
                   onShowList={() => chooseView('list')}
+                  onFlown={() => setFly(null)}
                 />
               </div>
             ) : (

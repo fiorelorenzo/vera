@@ -29,6 +29,11 @@ jest.mock('@librechat/client', () => {
     useMediaQuery: () => false,
   };
 });
+jest.mock('~/components/PageShell/DetailPanel', () => ({
+  DETAIL_DOCKED_QUERY: '',
+  DetailPanel: () => null,
+  escapeBelongsToPopup: () => false,
+}));
 jest.mock('~/components/Loading', () => ({ Loading: () => <div data-testid="loading" /> }));
 jest.mock('../../MemoryBrowser/MemoryCards', () => ({ TypeChip: () => null }));
 jest.mock('../MemoryDetailBody', () => ({
@@ -50,6 +55,7 @@ const mockCanvas = {
   zoom: jest.fn(),
   flyToCircle: jest.fn(),
   flyToPoint: jest.fn(),
+  focus: jest.fn(),
 };
 let mockCanvasProps: Record<string, any>;
 jest.mock('../MapCanvas', () => ({
@@ -96,6 +102,7 @@ const view = (over: Partial<React.ComponentProps<typeof MemoryMapView>> = {}) =>
       windowFrom={undefined}
       onAsk={jest.fn()}
       onShowList={jest.fn()}
+      onFlown={jest.fn()}
       {...over}
     />
   </RecoilRoot>
@@ -145,4 +152,28 @@ it('offers the list where the browser cannot draw, and says so when there is no 
   });
   render(view());
   expect(screen.getByText('The map is not ready yet')).toBeInTheDocument();
+});
+
+it('takes a search result once: a refreshed map does not fly there again, and a failed refresh keeps the map', () => {
+  const onFlown = jest.fn();
+  const fly = { kind: 'theme' as const, theme: { id: 'th-aaaaaaaaaa', name: 'Garden' }, nonce: 7 };
+  const { rerender } = render(view({ fly, onFlown }));
+  mockLayout.mockReturnValue({
+    data: { layout: decodeLayout(download()), version: 'v2' },
+    isError: true,
+    error: { response: { status: 502 } },
+    refetch: jest.fn(),
+  });
+  rerender(view({ fly, onFlown }));
+  expect(mockCanvas.flyToCircle).toHaveBeenCalledTimes(1);
+  expect(onFlown).toHaveBeenCalledTimes(1);
+  expect(screen.getByTestId('canvas')).toBeInTheDocument();
+});
+
+it('gives the keyboard back to the map when the sheet closes, on Escape too', () => {
+  render(view());
+  act(() => mockCanvasProps.onSelect(0));
+  fireEvent.keyDown(window, { key: 'Escape' });
+  expect(screen.queryByTestId('detail')).toBeNull();
+  expect(mockCanvas.focus).toHaveBeenCalled();
 });
