@@ -27,6 +27,8 @@ export type UpdateRun = {
   phase: UpdatePhase | string;
   outcome: 'running' | 'done' | 'rolled-back' | 'failed' | 'waiting';
   message: string | null;
+  /** What the running step is doing now, in the updater's own words. */
+  detail?: string | null;
   /** Coding-agent runs the update waits for before it replaces the agent service. */
   agentsRunning: number;
 };
