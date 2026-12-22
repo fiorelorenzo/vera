@@ -183,7 +183,15 @@
       }
 
       [data-route='chat'] .sk-body {
-        justify-content: flex-end;
+        padding-top: 4rem;
+      }
+
+      [data-route='chat'] .sk-composer {
+        margin-top: auto;
+      }
+
+      [data-route='page'] .sk-main {
+        background: rgb(var(--surface-primary, 255 255 255));
       }
 
       [data-route='page'] .sk-body {
@@ -201,6 +209,12 @@
         .sk-rail,
         .sk-side {
           display: none;
+        }
+
+        /* A phone's new chat keeps the composer at the bottom and the heading in the middle. */
+        [data-route='new'] .sk-title,
+        [data-route='new'] .sk-composer {
+          margin-top: auto;
         }
       }
 
