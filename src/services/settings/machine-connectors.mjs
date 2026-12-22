@@ -16,6 +16,7 @@
 import { canUseVoice, normalizeEmail } from "../../tenant/capabilities.mjs";
 import { isLocalService, isMemoryServer, isOwnService } from "../../tenant/service-servers.mjs";
 import { canReachServer } from "../../tenant/scope.mjs";
+import { toolWords } from "../../shared/tool-pattern.mjs";
 
 const array = (value) => (Array.isArray(value) ? value : []);
 
@@ -42,7 +43,7 @@ function labelOf(label, fallback) {
  * the agent sync reads them; the allowlist names tool KEYS, `<tool>_mcp_<server>`, the denylist bare tool names), else everything its denylist
  * does not name. `voice` is one entry of `connector.voices`.
  */
-const voiceHolds = (voice, name, tool) => (voice.keep !== null ? voice.keep.includes(`${tool}_mcp_${name}`) || voice.keep.includes(tool) : !voice.deny.includes(tool));
+const voiceHolds = (voice, name, tool) => (voice.keep !== null ? voice.keep.includes(`${tool}_mcp_${name}`) || voice.keep.includes(tool) : !voice.deny.some((denied) => denied === tool || toolWords(denied) === toolWords(tool)));
 
 /** Whether a tool of the connector is held by at least one of the voices that mount it: the rule for what the relay lists and lets through. */
 export const holdsTool = (connector, tool) => connector.voices.some((voice) => voiceHolds(voice, connector.name, tool));

@@ -23,6 +23,9 @@ let mockUser = 'owner';
 jest.mock('~/models', () => ({
   getMessages: jest.fn(async ({ user }) => mockStored[user] ?? []),
   getFiles: jest.fn(async () => []),
+  getUserById: jest.fn(async (id) => ({
+    personalization: { pictureSites: id === 'owner' ? ['kept.example.org'] : [] },
+  })),
 }));
 jest.mock('~/server/middleware', () => ({
   requireJwtAuth: (req, _res, next) => {
@@ -115,6 +118,18 @@ describe('/api/surfaces', () => {
     expect(refused.status).toBe(409);
     expect((await picture({ call: 'toolu_1', asked: '1' })).status).toBe(200);
     expect(mockFetch).toHaveBeenLastCalledWith('https://images.example.com/a.png', {});
+  });
+
+  it('fetches a picture of a site the person keeps without a press, and follows no redirect off it', async () => {
+    mockFetch.mockImplementationOnce(async (_url, { mayFollow }) => {
+      expect(mayFollow('https://kept.example.org/b.png')).toBe(true);
+      expect(mayFollow('https://elsewhere.example.org/b.png')).toBe(false);
+      return { type: 'image/png', data: Buffer.from('png') };
+    });
+    const url = 'https://kept.example.org/a.png';
+    expect((await picture({ url })).status).toBe(200);
+    mockUser = 'someone-else';
+    expect((await picture({ url })).status).toBe(409);
   });
 
   it('fetches another address once the person pressed for it', async () => {

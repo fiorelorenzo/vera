@@ -293,7 +293,7 @@ export async function collectSchemas() {
         // input schema. Counting the server's whole row would add fields that never leave
         // LibreChat.
         const chars = JSON.stringify({ name: t.name, description: t.description ?? "", input_schema: t.inputSchema ?? {} }).length;
-        tools[agentToolKey(server.name, t.name)] = { server: server.name, chars, estimate: Math.round(chars * BUDGET_TOKENS_PER_CHAR), contract: contractOf(t) };
+        tools[agentToolKey(server.name, t.name)] = { server: server.name, chars, estimate: Math.round(chars * BUDGET_TOKENS_PER_CHAR), contract: contractOf(t), readOnly: t.annotations?.readOnlyHint === true };
       }
     } catch (e) {
       unreachable.push({ server: server.name, reason: String(e.message).slice(0, 200) });

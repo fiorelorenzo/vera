@@ -33,6 +33,7 @@ import { MEMORY_GATE_KEY_ENV } from "../services/memory-gate/gate-key.mjs";
 import { CREDENTIAL_ENV_ALIASES } from "./render-env.mjs";
 import { credentialOf, libreChatProviderName, providerOfRef, splitModelRef } from "../providers/model-providers.mjs";
 import { API_KEY_ENV, DEFAULT_SUBSCRIPTION_PROXY_PORT, subscriptionProxyUrl } from "../providers/subscription-proxy.mjs";
+import { HEAD_WATCH_FILE, hasAskingRules, isWatchedServer } from "../shared/tool-watch.mjs";
 
 const DEFAULT_DOCS_DIR = "docs/servers";
 
@@ -420,6 +421,9 @@ function buildToolApproval(servers) {
   if (declaresWriteTools || unclassifiedGate) {
     policy.reason = servers.some((server) => server.gateUnclassified && server.memory === "group") ? `${WRITE_TOOLS_REASON} ${GROUP_MEMORY_REASON}` : WRITE_TOOLS_REASON;
   }
+  // A connector whose maker renames or adds tools: the head reads what nobody has looked at and asks for it (`shared/tool-watch.mjs`).
+  // A server that asks for every unsorted tool already needs none of it.
+  if (servers.some((server) => isWatchedServer(server) && !server.gateUnclassified && hasAskingRules(server))) policy.watch = HEAD_WATCH_FILE;
   // A tenant with a browser mount asks its gated calls in the chat, through the pause this block
   // switches on (`enabled` is always true here); the hook can only tighten the policy above.
   if (servers.some((server) => isBrowserMount(server.name))) {

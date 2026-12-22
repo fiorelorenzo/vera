@@ -1,0 +1,95 @@
+import { TriangleAlert } from 'lucide-react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Button } from '@librechat/client';
+import { request } from 'librechat-data-provider';
+import { useLocalize } from '~/hooks';
+import { settings } from './wizard/api';
+
+export type ToolChange = {
+  /** The rules of the configuration that match no tool of this connector any more. */
+  quiet: string[];
+  /** The tools nobody has sorted, which ask before they run. */
+  tools: string[];
+};
+
+/**
+ * What a connector's maker changed under its rules, over the Connectors list: the rules that match nothing, the new names to
+ * sort, and the button that says somebody has looked, after which they stop asking. Absent while no connector changed. Looking
+ * takes the cards away for everyone who uses the connector, so only someone who `canDismiss` it is offered the button.
+ */
+export function ChangedTools({
+  changes,
+  titleOf,
+  canDismiss,
+}: {
+  changes: Record<string, ToolChange>;
+  titleOf: (server: string) => string;
+  canDismiss: boolean;
+}) {
+  const t = useLocalize();
+  const client = useQueryClient();
+  const seen = useMutation<unknown, unknown, string>(
+    (server) => request.post(settings(`/connectors/${encodeURIComponent(server)}/seen`), {}),
+    { onSuccess: () => client.invalidateQueries(['tenant-settings']) },
+  );
+  const names = Object.keys(changes);
+  if (names.length === 0) {
+    return null;
+  }
+  return (
+    <section
+      aria-label={t('com_tenant_settings_tools_changed_title')}
+      data-testid="connectors-changed-tools"
+      className="border-status-warning-border bg-status-warning-subtle text-text-primary mb-6 rounded-lg border px-3 py-2 text-sm"
+    >
+      <p role="status" className="flex items-center gap-2 font-semibold">
+        <TriangleAlert aria-hidden="true" className="text-status-warning h-4 w-4 shrink-0" />
+        {t('com_tenant_settings_tools_changed_title')}
+      </p>
+      <p className="text-text-secondary mt-1">{t('com_tenant_settings_tools_changed_help')}</p>
+      <ul className="divide-border-light mt-1 divide-y">
+        {names.map((server) => (
+          <li
+            key={server}
+            data-testid={`changed-tools-${server}`}
+            className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 py-2"
+          >
+            <div className="min-w-0 flex-[1_1_16rem]">
+              <p className="font-medium">{titleOf(server)}</p>
+              {changes[server].quiet.length > 0 ? (
+                <p className="break-words">
+                  {t('com_tenant_settings_tools_changed_quiet', {
+                    0: changes[server].quiet.join(', '),
+                  })}
+                </p>
+              ) : null}
+              {changes[server].tools.length > 0 ? (
+                <p className="break-words">
+                  {t('com_tenant_settings_tools_changed_new', {
+                    0: changes[server].tools.join(', '),
+                  })}
+                </p>
+              ) : null}
+            </div>
+            {canDismiss ? (
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11"
+                disabled={seen.isLoading}
+                onClick={() => seen.mutate(server)}
+              >
+                {t('com_tenant_settings_tools_changed_seen')}
+              </Button>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      {seen.isError ? (
+        <p role="alert" className="text-status-error mt-1">
+          {t('com_tenant_settings_tools_changed_failed')}
+        </p>
+      ) : null}
+    </section>
+  );
+}

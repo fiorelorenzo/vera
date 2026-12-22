@@ -391,6 +391,26 @@ describe('POST /connectors/<name>/mcp', () => {
     expect(asks.body.result.content).toEqual([{ type: 'text', text: 'two issues' }]);
   });
 
+  it('refuses a renamed tool the policy denies, and one a voice denies, as it refused the former names', async () => {
+    mockState.policy = {
+      enabled: true,
+      mode: 'bypass',
+      deny: ['purge_*_mcp_linear-homebase'],
+    };
+    const tools = ['PurgeIssue', 'DeleteIssue', 'ListIssues'].map((name) => ({
+      name,
+      inputSchema: { type: 'object' },
+    }));
+    mockReinit.mockResolvedValue({ success: true, oauthRequired: false, tools });
+    const listed = await rpc('linear-homebase', call(33, 'tools/list')).expect(200);
+    expect(listed.body.result.tools.map((tool) => tool.name)).toEqual(['ListIssues']);
+    for (const name of ['PurgeIssue', 'DeleteIssue']) {
+      const refused = await rpc('linear-homebase', call(34, 'tools/call', { name })).expect(200);
+      expect(refused.body.error).toMatchObject({ code: -32602 });
+    }
+    expect(mockCallTool).not.toHaveBeenCalled();
+  });
+
   it('refuses, rather than asks, a call of a readCalls tool that is not one of its reads, and runs one that is', async () => {
     mockState.policy = {
       enabled: true,
