@@ -50,7 +50,10 @@ jest.mock('~/config', () => ({
 jest.mock('~/models', () => ({
   getChatProject: async (userId, id) => {
     const project = mockProjects.get(id);
-    return project?.user === userId ? project : null;
+    if (project?.user === userId) return project;
+    return project?.readers?.includes(userId)
+      ? { ...project, trackerLinks: undefined, access: 'viewer' }
+      : null;
   },
   updateChatProject: async (_userId, id, update) => Object.assign(mockProjects.get(id), update),
 }));
@@ -111,4 +114,18 @@ it('says a connector that needs a sign-in, and unlinks', async () => {
   expect(answer.body.links[0].state).toBe('needs_sign_in');
   await as('ada', 'delete', '/links?server=linear-acme&id=p1').expect(200);
   expect((await as('ada', 'get')).body.links).toEqual([]);
+});
+
+it('tells a member the name of a linked tracker project only when their own connector answers', async () => {
+  mockProjects.set(ID, {
+    user: 'grace',
+    readers: ['ada', 'eve'],
+    trackerLinks: [{ server: 'linear-acme', kind: 'linear', id: 'p1', name: 'Rollout' }],
+  });
+  expect((await as('ada', 'get')).body.links[0]).toMatchObject({ name: 'Rollout', state: 'ok' });
+  expect((await as('eve', 'get')).body.links[0]).toEqual({
+    server: 'linear-acme',
+    kind: 'linear',
+    state: 'no_access',
+  });
 });

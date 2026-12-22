@@ -2574,6 +2574,7 @@
   "com_ui_project_proposal_stale": "La pagina è cambiata da quando è stata proposta: confrontala con la pagina, poi scartala.",
   "com_ui_project_proposal_text": "Mostra il testo proposto",
   "com_ui_project_proposals": "Aspettano il tuo sì",
+  "com_ui_project_stop_sharing": "Smetti di condividere",
   "com_ui_project_undo": "Annulla la modifica",
   "com_ui_project_undone": "annullamento",
   "com_ui_project_updated_by": "Aggiornata da {{who}} · {{when}}",

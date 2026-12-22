@@ -3259,6 +3259,7 @@
   "com_ui_project_proposal_stale": "The page changed since this was proposed: read it against the page, then discard it.",
   "com_ui_project_proposal_text": "Show the proposed text",
   "com_ui_project_proposals": "Waiting for your yes",
+  "com_ui_project_stop_sharing": "Stop sharing",
   "com_ui_project_undo": "Undo",
   "com_ui_project_undone": "undo",
   "com_ui_project_updated_by": "Updated by {{who}} · {{when}}",

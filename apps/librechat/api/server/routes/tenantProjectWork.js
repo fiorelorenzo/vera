@@ -92,7 +92,7 @@ async function connectionOf(req, setup, server) {
 
 const failure = (error) => (error?.state === 'needs_sign_in' ? 'needs_sign_in' : 'error');
 
-async function workOf(req, setup, trackers, link) {
+async function workOf(req, setup, trackers, link, member) {
   const shown = {
     server: link.server,
     kind: link.kind,
@@ -100,15 +100,24 @@ async function workOf(req, setup, trackers, link) {
     name: link.name,
     url: link.url,
   };
+  /** A member is told a link's name only once their own connector has answered for it. */
+  const unread = member ? { server: link.server, kind: link.kind } : shown;
   if (trackers.get(link.server)?.kind !== link.kind) {
-    return { ...shown, state: 'no_access' };
+    return { ...unread, state: 'no_access' };
   }
   try {
     const { tools, call } = await connectionOf(req, setup, link.server);
+    /** Linear answers an id of another workspace with an empty list, so a member's connector must list the project itself. */
+    if (member && link.kind === 'linear') {
+      const known = await listLinearProjects(tools, call);
+      if (!known.some((project) => project.id === link.id)) {
+        return { ...unread, state: 'no_access' };
+      }
+    }
     return { ...shown, state: 'ok', ...(await readTrackerWork(link, tools, call)) };
   } catch (error) {
     logger.warn(`[tenant/project-work] reading ${link.server} failed: ${error.message}`);
-    return { ...shown, state: failure(error) };
+    return { ...unread, state: failure(error) };
   }
 }
 
@@ -164,8 +173,14 @@ router.get(
       return;
     }
     const { setup, trackers } = await trackersOf(req);
+    /** A member's copy of the record holds no link: they are read from the owner's, and shown by what the member reaches. */
+    const record = project.access
+      ? await db.getChatProject(project.user, req.params.projectId)
+      : project;
     const links = await Promise.all(
-      (project.trackerLinks ?? []).map((link) => workOf(req, setup, trackers, link)),
+      (record?.trackerLinks ?? []).map((link) =>
+        workOf(req, setup, trackers, link, project.access != null),
+      ),
     );
     res.json({
       links,

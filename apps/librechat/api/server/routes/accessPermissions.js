@@ -30,7 +30,7 @@ const {
 } = require('~/server/middleware');
 const { checkPeoplePickerAccess } = require('~/server/middleware/checkPeoplePickerAccess');
 const { tenantActive, requireSharing } = require('~/server/services/tenantAccess');
-const { guardSharedLinkAccess } = require('~/server/services/tenantChatShare');
+const { guardSharedLinkAccess, isProjectRevocation } = require('~/server/services/tenantChatShare');
 const db = require('~/models');
 const { findMCPServerByObjectId, getSkillById } = db;
 
@@ -152,7 +152,8 @@ const checkResourcePermissionAccess = (requiredPermission) =>
   });
 
 const checkShareAccessUnlessAgentAdmin = (req, res, next) => {
-  if (isAgentPermissionsAdmin(req)) {
+  /** TENANT-ONLY: taking a project back needs no sharing grant; who may is checked above (its owner). */
+  if (isAgentPermissionsAdmin(req) || isProjectRevocation(req)) {
     return next();
   }
   return checkShareAccess(req, res, next);

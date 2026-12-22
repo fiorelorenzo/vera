@@ -53,7 +53,8 @@ export function createRecords({ mongo = createMongo() } = {}) {
       return docs.map((doc) => {
         const record = toRecord(doc);
         const access = record.userId === userId ? "owner" : shared.get(record.id) ? "editor" : "viewer";
-        return { ...record, access };
+        // The names of the owner's tracker projects are not for a member's chats: they read the open work with their own connectors.
+        return { ...record, ...(access === "owner" ? {} : { trackerLinks: [] }), access };
       });
     },
     close: () => mongo.close(),

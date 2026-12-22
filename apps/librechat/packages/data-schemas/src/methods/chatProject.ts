@@ -17,7 +17,11 @@ export type ChatProjectSortBy = 'name' | 'createdAt' | 'lastConversationAt';
 export type ChatProjectSortDirection = 'asc' | 'desc';
 import { assertChatProjectParent, oneMoveAtATime } from './chatProjectParent';
 import { cleanMemoryTags, projectMemoryTag } from './chatProjectMemory';
-import { sharedChatProjects, unshareChatProjects } from './chatProjectSharing';
+import {
+  sharedChatProjects,
+  unshareChatProjects,
+  leaveUnreachableProjects,
+} from './chatProjectSharing';
 
 export type CreateChatProjectInput = {
   name: string;
@@ -436,7 +440,31 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     }
     const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
     const project = await ChatProject.findById(projectId).lean<IChatProject>();
-    return project ? { ...project, access } : null;
+    if (!project) {
+      return null;
+    }
+    /** The owner's activity, older tags and tracker links are theirs: a member gets their own activity and no link. */
+    const { trackerLinks: _links, ...record } = project;
+    return { ...record, ...(await ownActivity(user, project)), access } as IChatProject;
+  }
+
+  /** What a member's copy of a record says of its chats: their own, never the owner's. */
+  async function ownActivity(user: string, project: Pick<IChatProject, '_id' | 'createdAt'>) {
+    const Conversation = mongoose.models.Conversation as Model<IConversation>;
+    const filter = visibleProjectConversationFilter(user, String(project._id));
+    const [conversationCount, latest] = await Promise.all([
+      Conversation.countDocuments(filter),
+      Conversation.findOne(filter)
+        .sort({ updatedAt: -1 })
+        .select('conversationId updatedAt')
+        .lean<Pick<IConversation, 'conversationId' | 'updatedAt'>>(),
+    ]);
+    return {
+      conversationCount,
+      lastConversationAt: latest?.updatedAt ?? null,
+      lastConversationId: latest?.conversationId ?? null,
+      updatedAt: latest?.updatedAt ?? project.createdAt,
+    };
   }
 
   /** The person's own project: what a write of the record starts from. */
@@ -487,14 +515,29 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
       sortBy,
       sortDirection,
     );
-    if (cursorFilter) {
-      filters.push(cursorFilter);
-    }
-
     const query =
       filters.length === 1 ? filters[0] : ({ $and: filters } as FilterQuery<IChatProjectDocument>);
+    /** Sorting and paging see nothing of another person's activity: it is blanked before either. */
+    const mine = (field: string, otherwise: unknown) => ({
+      $cond: [{ $eq: ['$user', user] }, `$${field}`, otherwise],
+    });
+    const mask =
+      shared.size === 0
+        ? []
+        : [
+            {
+              $addFields: {
+                conversationCount: mine('conversationCount', 0),
+                lastConversationAt: mine('lastConversationAt', null),
+                lastConversationId: mine('lastConversationId', null),
+                updatedAt: mine('updatedAt', '$createdAt'),
+              },
+            },
+          ];
     const projects = await ChatProject.aggregate<ProjectLean>([
       { $match: query },
+      ...mask,
+      ...(cursorFilter ? [{ $match: cursorFilter }] : []),
       { $sort: { [sortBy]: sortOrder, _id: sortOrder } },
       { $limit: limit + 1 },
       {
@@ -529,7 +572,11 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     for (const project of projects) {
       if (project.user !== user) {
         project.access = shared.get(String(project._id));
+        Object.assign(project, await ownActivity(user, project));
       }
+    }
+    if (!options.cursor && !options.search?.trim()) {
+      await leaveUnreachableProjects(mongoose, user, shared);
     }
     return { projects, nextCursor };
   }

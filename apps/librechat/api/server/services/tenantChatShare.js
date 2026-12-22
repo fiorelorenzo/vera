@@ -128,6 +128,19 @@ function rosterSearch(search, { findUsers }) {
 }
 
 /**
+ * A write of a project's grants that only takes access away. Its owner may always do that, without the `sharing` grant: a person who
+ * lost it must still be able to stop what they shared.
+ */
+function isProjectRevocation(req) {
+  return (
+    req.params.resourceType === ResourceType.PROJECT &&
+    !req.body?.public &&
+    !req.body?.publicAccessRoleId &&
+    !(Array.isArray(req.body?.updated) && req.body.updated.length > 0)
+  );
+}
+
+/**
  * The express middleware for `PUT /api/permissions/:resourceType/:resourceId`: for a shared link, the asker holds `sharing` and every principal
  * they grant is a person of the roster whose access has not ended (never the sync account), or a head role of the tenant file, with the viewer's access; a public
  * grant takes `canSharePublicly`, read only. Any other resource passes. `findUsers` is `db.findUsers`.
@@ -141,7 +154,7 @@ function createGuardSharedLinkAccess({ findUsers, findLink, claimGuests = async 
     if ((!project && req.params.resourceType !== ResourceType.SHARED_LINK) || !tenantActive()) {
       return next();
     }
-    if (!canShareChats(req.user)) {
+    if (!isProjectRevocation(req) && !canShareChats(req.user)) {
       return res.status(403).json({ code: 'CAPABILITY_NOT_GRANTED', capability: 'sharing' });
     }
     const refuse = (message) =>
@@ -260,5 +273,6 @@ module.exports = {
   rosterSearch,
   guardSharedLinkAccess,
   createGuardSharedLinkAccess,
+  isProjectRevocation,
   isOwnerServing,
 };

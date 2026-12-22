@@ -77,6 +77,8 @@ test("a shared page is edited by a member under their own name, hidden from othe
   assert.equal((await grace("PUT", `/${PROJECT}/page`, { path: "status.md", content: "## Now\nStarted.\n", base: version })).status, 200);
   const history = await rest(ADA, "ada@example.com", "GET", `/${PROJECT}/history?path=status.md`);
   assert.equal(history.body.changes[0].author, "grace@example.com");
+  await projects.propose({ userId: ADA, email: "ada@example.com", voice: "chat" }, PROJECT, { path: "brief.md", content: "x", reason: "y" }, { kind: "voice", voice: "chat" });
+  assert.equal((await grace("GET", `/${PROJECT}/proposals`)).body.proposals.length, 1, "an editor sees it");
 
   assert.equal((await rest(EVE, "eve@example.com", "GET", `/${PROJECT}/pages`)).status, 404);
 
@@ -84,6 +86,8 @@ test("a shared page is edited by a member under their own name, hidden from othe
   const viewed = await rest(EVE, "eve@example.com", "GET", `/${PROJECT}/page?path=status.md`);
   assert.equal(viewed.status, 200, "shared with their role");
   assert.equal((await grace("PUT", `/${PROJECT}/page`, { path: "status.md", content: "x", base: viewed.body.version })).status, 403, "read only now");
+
+  assert.equal((await grace("GET", `/${PROJECT}/proposals`)).body.proposals.length, 0, "what waits is not for a reader");
 
   data.aclentries.length = 0;
   assert.equal((await grace("GET", `/${PROJECT}/pages`)).status, 404);

@@ -107,3 +107,43 @@ it('stops at once when the grant goes, and the chats of who lost it leave the pr
   const filed = await Conversation.find({ chatProjectId: id }).distinct('user');
   expect(filed.sort()).toEqual([owner, kept].sort());
 });
+
+it("tells a member of their own chats alone, never of the owner's activity or tracker links", async () => {
+  const member = await account();
+  const project = await methods.createChatProject(owner, { name: 'Busy' });
+  const id = String(project._id);
+  await methods.updateChatProject(owner, id, {
+    trackerLinks: [{ server: 'linear-acme', kind: 'linear', id: 'p1', name: 'Secret' }],
+  });
+  await chat(owner, 'busy-owner');
+  await methods.assignConversationToProject(owner, 'busy-owner', id);
+  await grant(id, member, 1);
+
+  const one = await methods.getChatProject(member, id);
+  const listed = (await methods.listChatProjects(member, { sortBy: 'lastConversationAt' }))
+    .projects[0];
+  for (const seen of [one, listed]) {
+    expect(seen?.conversationCount).toBe(0);
+    expect(seen?.lastConversationAt).toBeNull();
+    expect(seen?.lastConversationId).toBeNull();
+  }
+  expect(one?.trackerLinks).toBeUndefined();
+  expect((await methods.getChatProject(owner, id))?.conversationCount).toBe(1);
+});
+
+it('takes a chat out of a project its person no longer reaches when they list their projects', async () => {
+  const moved = await account();
+  const project = await methods.createChatProject(owner, { name: 'Role' });
+  const id = String(project._id);
+  await grant(id, moved, 1);
+  await chat(moved, 'moved-chat');
+  await methods.assignConversationToProject(moved, 'moved-chat', id);
+  await (mongoose.models.AclEntry as mongoose.Model<IAclEntry>).deleteMany({
+    resourceId: new mongoose.Types.ObjectId(id),
+  });
+
+  await methods.listChatProjects(moved);
+
+  const Conversation = mongoose.models.Conversation as mongoose.Model<IConversation>;
+  expect(await Conversation.exists({ user: moved, chatProjectId: id })).toBeNull();
+});

@@ -87,3 +87,35 @@ export async function detachUnsharedChats(
     );
   }
 }
+
+/**
+ * Takes this person's chats out of the projects they no longer reach, however that happened (a grant removed, a role changed):
+ * filed in a project they cannot open, a chat would be in none of their lists.
+ */
+export async function leaveUnreachableProjects(
+  mongoose: typeof import('mongoose'),
+  user: string,
+  shared: ReadonlyMap<string, ChatProjectShare>,
+): Promise<void> {
+  const Conversation = mongoose.models.Conversation as Model<IConversation>;
+  const filed: unknown[] = await Conversation.distinct('chatProjectId', {
+    user,
+    chatProjectId: { $ne: null },
+  });
+  const others = filed.map(String).filter((id) => isValidObjectIdString(id) && !shared.has(id));
+  if (others.length === 0) {
+    return;
+  }
+  const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
+  const own = await ChatProject.find({ user, _id: { $in: others } })
+    .select('_id')
+    .lean<Array<{ _id: unknown }>>();
+  const owned = new Set(own.map((project) => String(project._id)));
+  const lost = others.filter((id) => !owned.has(id));
+  if (lost.length > 0) {
+    await Conversation.updateMany(
+      { user, chatProjectId: { $in: lost } },
+      { $unset: { chatProjectId: '' } },
+    );
+  }
+}

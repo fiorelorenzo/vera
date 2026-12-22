@@ -10,6 +10,10 @@ import {
   ResourceType,
   PermissionTypes,
 } from 'librechat-data-provider';
+import {
+  useGetResourcePermissionsQuery,
+  useUpdateResourcePermissionsMutation,
+} from 'librechat-data-provider/react-query';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -22,6 +26,7 @@ import {
   Pencil,
   Plus,
   Trash2,
+  UserX,
 } from 'lucide-react';
 import {
   Button,
@@ -116,6 +121,18 @@ export default function ProjectWorkspace() {
     permissionType: PermissionTypes.SHARED_LINKS,
     permission: Permissions.CREATE,
   });
+  /** An owner who lost the grant to share has no dialog, and must still be able to take a project back. */
+  const { data: grants } = useGetResourcePermissionsQuery(ResourceType.PROJECT, projectId, {
+    enabled: project != null && !shared && !maySharePermission,
+    retry: false,
+  });
+  const revoke = useUpdateResourcePermissionsMutation();
+  const stopSharing = () =>
+    revoke.mutate({
+      resourceType: ResourceType.PROJECT,
+      resourceId: projectId,
+      data: { updated: [], removed: grants?.principals ?? [] },
+    });
   const isSmallScreen = usePagePhone();
 
   /** Panel sizes are a workspace-wide preference, so they persist per browser
@@ -503,7 +520,7 @@ export default function ProjectWorkspace() {
       className="min-w-0"
     >
       <div className="flex h-full min-h-0 min-w-0 flex-col gap-3 py-6 ps-3 pe-4 md:pe-6">
-        {pagesOn ? <Proposals projectId={project._id} readOnly={shared === 'viewer'} /> : null}
+        {pagesOn ? <Proposals projectId={project._id} /> : null}
         {pagesOn ? (
           <div className="max-h-[55%] shrink-0 overflow-y-auto">
             <Work projectId={project._id} readOnly={shared != null} />
@@ -565,6 +582,15 @@ export default function ProjectWorkspace() {
               </Ariakit.MenuButton>
             }
             items={[
+              ...(!maySharePermission && (grants?.principals.length ?? 0) > 0
+                ? [
+                    {
+                      label: localize('com_ui_project_stop_sharing'),
+                      icon: <UserX className="text-text-secondary size-4" aria-hidden="true" />,
+                      onClick: stopSharing,
+                    },
+                  ]
+                : []),
               {
                 label: localize('com_ui_delete_project_action'),
                 icon: <Trash2 className="text-text-secondary size-4" aria-hidden="true" />,
@@ -602,7 +628,7 @@ export default function ProjectWorkspace() {
               <PhoneTabs
                 status={
                   <div className="flex flex-col gap-3">
-                    <Proposals projectId={project._id} readOnly={shared === 'viewer'} />
+                    <Proposals projectId={project._id} />
                     <PagesPanel key={project._id} projectId={project._id} stacked treeHidden />
                   </div>
                 }

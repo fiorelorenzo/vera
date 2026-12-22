@@ -207,8 +207,10 @@ export function createProjects({ store, records, frame = () => ({}), proposals, 
     return proposals.add(project.id, { path, content, reason: reason ?? "", base: current?.version ?? null, actor });
   }
 
+  /** What waits is text nobody accepted yet, from a voice's chat: who may only read the project does not see it. */
   async function pending(caller, id) {
-    return proposals.list((await open(caller, id)).id);
+    const project = await open(caller, id);
+    return project.access === "viewer" ? [] : proposals.list(project.id);
   }
 
   /**

@@ -10,8 +10,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 export type ProjectWorkLink = {
   server: string;
   kind: 'linear' | 'jira';
-  id: string;
-  name: string;
+  /** A shared project's link the person's connector does not answer for comes with neither. */
+  id?: string;
+  name?: string;
   url?: string;
   state: 'ok' | 'no_access' | 'needs_sign_in' | 'error';
   items?: Array<{ key: string; title: string; status: string; assignee?: string; url?: string }>;
