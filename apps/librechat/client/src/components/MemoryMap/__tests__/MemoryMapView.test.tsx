@@ -16,16 +16,19 @@ jest.mock('~/hooks', () => {
       ),
   };
 });
-jest.mock('@librechat/client', () => ({
-  Button: React.forwardRef<HTMLButtonElement, React.ButtonHTMLAttributes<HTMLButtonElement>>(
-    ({ children, ...props }, ref) => (
-      <button ref={ref} type="button" {...props}>
-        {children}
-      </button>
+jest.mock('@librechat/client', () => {
+  const { forwardRef } = jest.requireActual<typeof React>('react');
+  return {
+    Button: forwardRef<HTMLButtonElement, React.ButtonHTMLAttributes<HTMLButtonElement>>(
+      ({ children, ...props }, ref) => (
+        <button ref={ref} type="button" {...props}>
+          {children}
+        </button>
+      ),
     ),
-  ),
-  useMediaQuery: () => false,
-}));
+    useMediaQuery: () => false,
+  };
+});
 jest.mock('~/components/Loading', () => ({ Loading: () => <div data-testid="loading" /> }));
 jest.mock('../../MemoryBrowser/MemoryCards', () => ({ TypeChip: () => null }));
 jest.mock('../MemoryDetailBody', () => ({
