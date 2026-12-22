@@ -129,14 +129,18 @@ const messagesOf = (json) => (Array.isArray(json) ? json : [json]);
 /** Where the head puts the agent a tool call is made for, in the call's own `_meta`. */
 const AGENT_META = "vera/agentId";
 
-/** The agent the head named in `params._meta`, taken out so Hindsight never sees it; undefined when none. */
-function takeAgent(params) {
+/** Where the head puts the memory tag of the project whose chat makes the call. */
+const PROJECT_META = "vera/projectTag";
+const PROJECT_TAG = /^project:[a-z0-9][a-z0-9-]{0,63}$/;
+
+/** A value of the head's in `params._meta`, taken out so Hindsight never sees it; undefined when none. */
+function takeMeta(params, key) {
   const meta = params?._meta;
-  if (!meta || typeof meta !== "object" || !(AGENT_META in meta)) return undefined;
-  const agent = meta[AGENT_META];
-  delete meta[AGENT_META];
+  if (!meta || typeof meta !== "object" || !(key in meta)) return undefined;
+  const value = meta[key];
+  delete meta[key];
   if (Object.keys(meta).length === 0) delete params._meta;
-  return typeof agent === "string" && agent !== "" ? agent : undefined;
+  return typeof value === "string" && value !== "" ? value : undefined;
 }
 
 /** The tags a call of `name` carries: the caller's and those of the voice it says is calling (`voices(agent)`); a write of an agent that is no voice is refused. */
@@ -164,8 +168,10 @@ function guardMcp(json, bank, caller, voices, recalls, sources) {
     if (!message || typeof message !== "object" || message.method !== "tools/call") continue;
     const params = message.params;
     const name = params?.name;
-    const agent = takeAgent(params);
-    const tags = tagsFor(caller, agent, name, voices, message.id ?? null);
+    const agent = takeMeta(params, AGENT_META);
+    const project = takeMeta(params, PROJECT_META);
+    const own = tagsFor(caller, agent, name, voices, message.id ?? null);
+    const tags = project !== undefined && PROJECT_TAG.test(project) ? union(own, [project]) : own;
     if (DENIED_TOOLS.has(name)) throw new Refusal(403, `memory gate: ${name} is not available through the gate`, message.id ?? null);
     const args = params?.arguments;
     if (args && typeof args === "object") {
@@ -586,7 +592,7 @@ export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headK
     if (Array.isArray(json)) throw new Refusal(400, "memory gate: a call of the gate's own tools goes alone, not in a batch", calls[0].id ?? null);
     const params = json.params;
     const rpcId = json.id ?? null;
-    const agent = takeAgent(params);
+    const agent = takeMeta(params, AGENT_META);
     const tags = tagsFor(caller, agent, params.name, voices, rpcId);
     const args = params.arguments;
     if (args && typeof args === "object") {

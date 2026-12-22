@@ -2027,6 +2027,10 @@ Please follow these instructions when using tools from the respective MCP server
                   }),
                   /** Which agent runs this call: set by the head from the tool's own agent, never from the model's arguments. The memory gate maps it to a voice and adds that voice's tags to a write. */
                   ...(typeof agentId === 'string' && { 'vera/agentId': agentId }),
+                  /** The chat's project, where it keeps pages: the memory gate adds its tag to a write. */
+                  ...(typeof requestBody?.projectTag === 'string' && {
+                    'vera/projectTag': requestBody.projectTag,
+                  }),
                 },
               }
             : undefined;

@@ -634,6 +634,10 @@ const loadTools = async ({
         agentId: agent?.id,
         /** TENANT-ONLY: the chat's project, signed into a call to the projects service. */
         projectId: options.req?.chatProjectContext?.projectId,
+        /** TENANT-ONLY: and its memory tag, only where the installation keeps project pages. */
+        ...(process.env.TENANT_PROJECTS_URL && {
+          projectTag: options.req?.chatProjectContext?.memoryTag,
+        }),
         mcpPermissionContext,
         signal,
         user: safeUser,

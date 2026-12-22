@@ -423,3 +423,14 @@ test("a gate with no voices leaves a call's agent out and adds no voice's tags",
   assert.equal(seen[0].body.params.arguments.tags, undefined);
   assert.ok(!JSON.stringify(seen[0].body).includes(AGENT_META));
 });
+
+test("what a project chat retains carries the project's tag, set by the head's call alone", async () => {
+  await throughVoiceGate(async () => {
+    const inProject = (args, tag) => ({ ...rpcAs("agent_acme", "retain", args), params: { name: "retain", arguments: args, _meta: { [AGENT_META]: "agent_acme", "vera/projectTag": tag } } });
+    await call("/mcp/sam/", { body: inProject({ content: "a" }, "project:buying") });
+    await call("/mcp/sam/", { body: inProject({ content: "b" }, "client:forged") });
+    assert.deepEqual(seen[0].body.params.arguments.tags, ["client:acme", "project:buying"]);
+    assert.deepEqual(seen[1].body.params.arguments.tags, ["client:acme"], "only a project tag is a project tag");
+    for (const request of seen) assert.ok(!JSON.stringify(request.body).includes("vera/projectTag"), "Hindsight never sees it");
+  });
+});

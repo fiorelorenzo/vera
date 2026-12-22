@@ -3237,6 +3237,8 @@
   "com_ui_project_updated_by": "Updated by {{who}} · {{when}}",
   "com_ui_project_you": "you",
   "com_ui_project_you_alone": "You",
+  "com_ui_project_memory_tags": "Memory tags of this project",
+  "com_ui_project_memory_tags_help": "Older tags, such as client:acme",
   "com_ui_project_name": "Project name",
   "com_ui_project_name_placeholder": "New project",
   "com_ui_project_parent": "Inside",

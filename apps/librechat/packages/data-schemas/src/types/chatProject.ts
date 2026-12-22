@@ -14,6 +14,8 @@ export interface IChatProject {
   parentProjectId?: string;
   /** TENANT-ONLY: the voice the project is bound to. */
   voice?: string;
+  /** TENANT-ONLY: older memory tags that belong to the project. */
+  memoryTags?: string[];
   conversationCount: number;
   lastConversationAt?: Date | null;
   lastConversationId?: string | null;

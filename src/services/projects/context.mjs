@@ -45,6 +45,12 @@ export const indexOrder = (a, b) => (isNote(a) === isNote(b) ? (isNote(a) ? (a <
  * @param {Array<{ path: string, line: string | null }>} input.pages every page; `line` is null for a document
  * @param {boolean} [input.tools] whether the agent this is for holds the project tools: only then are they named
  */
+/** The head's `projectMemoryTag` (`apps/librechat/packages/data-schemas`), which a spec of this service holds equal to it. */
+export function memoryTag({ name, id }) {
+  const slug = String(name ?? "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+/, "").slice(0, 48).replace(/-+$/, "");
+  return `project:${slug || String(id ?? "").slice(-8)}`;
+}
+
 export function composeBlock({ project, brief, status, parent, pages, tools = false }) {
   const budget = Math.max(MIN_PAGES_CHARS, BLOCK_CHARS - project.instructions.length);
   const others = pages.filter((page) => !INDEX_PAGES.has(page.path)).sort((a, b) => indexOrder(a.path, b.path));
@@ -56,6 +62,8 @@ export function composeBlock({ project, brief, status, parent, pages, tools = fa
   if (project.description.trim()) sections.push(`What it is for: ${cut(project.description.trim(), 500)}`);
   if (brief.trim()) sections.push(`## brief.md\n${cut(brief.trim(), Math.floor(budget * 0.34))}`);
   if (current) sections.push(`## status.md, first section\n${cut(current, Math.floor(budget * 0.3))}`);
+  const tags = [memoryTag(project), ...(project.memoryTags ?? [])].filter(Boolean);
+  sections.push(`Memories of this project are tagged ${[...new Set(tags)].join(", ")}: what you retain here gets the first on its own. When asked for this project's memories, recall with these tags.`);
   if (parent?.brief.trim()) sections.push(`## The brief of "${parent.name}", which this project sits under\n${cut(parent.brief.trim(), Math.floor(budget * 0.17))}`);
 
   if (others.length > 0) {
