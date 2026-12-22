@@ -138,12 +138,12 @@ async function readBody(req, max, drainLimit) {
  * @param {() => string|null} [deps.operatorKey] the operator key, read per request; a call that presents it acts as the owner (`access.operator`)
  * @param {{ authorize: (headers: object) => object, operator: () => object }} deps.access who is calling (`serviceAccess`); must be the access the store was built with
  */
-export function createArtifactsServer({ store, key, operatorKey = () => null, maxBytes, baseUrl = "", retentionDays = 14, access }) {
+export function createArtifactsServer({ store, key, operatorKey = () => null, maxBytes, baseUrl = "", retentionDays = 14, access, strings }) {
   const bodyCap = requestCap(maxBytes);
   const drainLimit = Math.max(DRAIN_MIN_BYTES, bodyCap * 8);
   /** Who a request is: the owner for the operator key, else the person its signed identity names. */
   const callerOf = (headers) => (headers[VIA] === "operator" ? access.operator() : access.authorize(headers));
-  const tools = createTools({ store, baseUrl, authorize: callerOf });
+  const tools = createTools({ store, baseUrl, authorize: callerOf, strings });
   const rpc = createRpcHandler({ serverName: "artifacts", tools: tools.definitions, call: tools.call });
   const urlOf = (slug) => (baseUrl ? `${baseUrl.replace(/\/+$/, "")}/${slug}` : undefined);
   const withUrl = (m) => ({ ...m, url: urlOf(m.slug) });

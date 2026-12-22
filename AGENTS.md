@@ -88,6 +88,7 @@ src/
     browser-live/   the live reader behind the head's browser panel (`features.browserPanel`, off by default)
     memory-gate/    the memory gate (`gate.mjs`, the model relay Hindsight reaches its model through) and Hindsight's compose and banks
                     (`hindsight-compose.mjs`, `banks.mjs`, docs/servers/hindsight.md)
+    memory-map/     the layout of the whole memory map, per archive (no memory text), read from Hindsight's database from inside its network namespace (docs/servers/hindsight.md, "The map layout")
     secrets-broker/ the one reader of a machine key's value, which it hands out only as a lease bound to a paired machine or a sandbox job, bounded in time and revocable
                     (`features.settings`; docs/servers/secrets-broker.md); a job uses one through `vera-lease` (`deploy/lease`, in the sandbox image)
     settings/       the Settings service (`features.settings`): the git-backed history of a tenant's configuration, the validated, capability-checked, audited
@@ -101,6 +102,7 @@ src/
     artifacts/      the one writer of the artifacts directory: an HTTP API and an MCP server over it, used by the head, the chat voice and a command-line client;
                     `features.artifacts`, off by default (docs/servers/artifacts.md)
     watch/          watches a URL or price and alerts once per change; `features.watch`, off by default (docs/servers/watch.md)
+    code/           Vera Code's service: the one holder of the trackers' tokens, the claims and the queue of delegated cards; `features.code`, off by default (docs/servers/code.md)
     pages/          saves drafts and documents with version-checked writes: a stale `baseRevision` is refused, never merged over; `features.pages`, off by default (docs/servers/pages.md)
     routine-notify/ polls the head's scheduled chats and pushes what they did to the phone; `features.routineNotify`, off by default (docs/scheduling.md)
     budget-guard/   reads every subscription account's limit windows and the per-person spend, and pushes the person (`features.budgetGuard`)

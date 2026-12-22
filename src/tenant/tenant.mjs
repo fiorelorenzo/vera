@@ -1237,6 +1237,30 @@ const FeaturesSchema = z
     // something breaks (two checks in a row) and once when it works again, with the check's own words; Settings shows the last result. Default
     // false. It runs as the `self-monitor` compose service, and it needs `access.ownerUserId`, the person whose devices it pushes to, to say anything.
     selfMonitor: z.boolean().default(false),
+    // `code` service, Vera Code (`src/services/code`, docs/servers/code.md): the one holder of the tracker's
+    // credentials, of the claims and of the queue of delegated cards. Default false; off, the compose project has
+    // no trace of it. Its settings are the `code:` block.
+    code: z.boolean().default(false),
+  })
+  .strict();
+
+// Vera Code's own settings (`features.code`, docs/servers/code.md). Every field has a default.
+export const DEFAULT_CODE_PORT = 8329;
+const CODE_ID = /^[a-z0-9][a-z0-9-]*$/;
+const codeId = () => z.string().regex(CODE_ID, "an id is lowercase letters, digits and hyphens, like `personal-linear`");
+const CodeInstallationSchema = z
+  .object({
+    id: codeId(),
+    // The tracker this installation of the Vera agent is in. Linear is the one there is an adapter for.
+    tracker: z.literal("linear"),
+    // The name, in `credentials`, of the tracker's token. Only the code service is given it.
+    credential: nonEmpty(),
+  })
+  .strict();
+const CodeSchema = z
+  .object({
+    port: z.number().int().min(1024).max(65535).default(DEFAULT_CODE_PORT),
+    installations: z.array(CodeInstallationSchema).default([]),
   })
   .strict();
 
@@ -2142,6 +2166,8 @@ export const TenantSchema = z
     storage: StorageSchema.optional(),
     // The browser panel's settings; read only where `features.browserPanel` is on, defaults otherwise.
     browserPanel: BrowserPanelSchema.prefault({}),
+    // Vera Code's settings; read only where `features.code` is on, defaults otherwise.
+    code: CodeSchema.prefault({}),
     // The quick prompts' settings; read only where `features.quickPrompts` is on, defaults otherwise.
     quickPrompts: QuickPromptsSchema.prefault({}),
     // Which of the product's skill trees the head loads; defaults load all of them.
@@ -2523,6 +2549,15 @@ export const TenantSchema = z
       } else if (pages.auth.kind !== "header" || pages.auth.ref !== "PAGES_API_KEY" || pages.healthcheck?.tool !== "page_list") {
         ctx.addIssue({ code: "custom", path: ["servers"], message: 'server "pages" must use header auth with ref PAGES_API_KEY and healthcheck tool page_list, so doctor can prove it with a real call' });
       }
+    }
+    // Vera Code: each tracker installation names a token of `credentials`, under an id of its own.
+    if (tenant.features.code) {
+      const ids = new Set();
+      tenant.code.installations.forEach((installation, index) => {
+        if (ids.has(installation.id)) ctx.addIssue({ code: "custom", path: ["code", "installations", index, "id"], message: `two installations are both "${installation.id}"` });
+        ids.add(installation.id);
+        if (!credentialRefs.has(installation.credential)) ctx.addIssue({ code: "custom", path: ["code", "installations", index, "credential"], message: `installation "${installation.id}" names the credential "${installation.credential}", which \`credentials\` does not have` });
+      });
     }
     // The artifacts service. Its own block, like the two above.
     if (tenant.features.artifacts) {
