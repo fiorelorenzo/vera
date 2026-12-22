@@ -1,0 +1,18 @@
+{
+  "status": 200,
+  "body": {
+    "errors": [
+      {
+        "message": "conflict on insert of AgentActivity",
+        "path": ["agentActivityCreate"],
+        "extensions": {
+          "type": "invalid input",
+          "code": "INPUT_ERROR",
+          "statusCode": 400,
+          "userError": true,
+          "userPresentableMessage": "Entity AgentActivity with id 00000000-0000-4000-8000-000000000101 already exists."
+        }
+      }
+    ]
+  }
+}

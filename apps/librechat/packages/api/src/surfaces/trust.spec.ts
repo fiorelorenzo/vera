@@ -11,6 +11,7 @@ const sources = (tool: string, output: string): SurfaceSources => ({
   file: async () => null,
   artifact: async () => null,
   workspace: async () => null,
+  drive: async () => null,
 });
 
 const PICTURE = 'https://images.example.com/a.png?w=640';

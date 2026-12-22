@@ -73,4 +73,28 @@ describe('the push of a paused chat', () => {
 
     expect(announcePause.mock.calls[0][1].toolUseIds).toHaveLength(20);
   });
+
+  it('sends a question’s schema when it is asked and its answer when it is resumed', async () => {
+    const pause = {
+      user,
+      conversationId: 'convo-1',
+      pendingAction: {
+        actionId: 'action-4',
+        payload: {
+          type: 'ask_user_question',
+          question: { question: 'Which day?' },
+          questions: [{ id: 'day', question: 'Which day?' }],
+        },
+      },
+    };
+
+    await notifyPauseAsked(pause);
+    await notifyPauseAnswered({ ...pause, resumeValue: { answers: { day: 'Tuesday' } } });
+
+    expect(announcePause.mock.calls[0][1].requestedSchema.properties.day.title).toBe('Which day?');
+    expect(closePausePush.mock.calls[0][1].answer).toEqual({
+      action: 'accept',
+      content: { day: 'Tuesday' },
+    });
+  });
 });

@@ -65,16 +65,20 @@ export interface GateAsk extends AskBase {
   question: string;
   /** Empty when the gate offered none: then it is answered with a line of text. */
   options: string[];
+  /** The question's form schema: one `answer` property, one of its `enum` when it offers options. Absent from an older service. */
+  requestedSchema?: { properties: { answer?: { enum?: string[] } } };
   profile: null;
   run: string | null;
   /** Present when the question is about leasing a key. */
   lease?: LeaseFacts;
+  /** The connected machine that asked, by name; absent for a question of the assistant's own. */
+  from?: string;
 }
 
 export type TenantAsk = PasswordAsk | GateAsk;
 
-/** What an answer can be: an option by position, or a line of text for a gate that offered none. */
-export type GateChoice = { optionIndex: number } | { text: string };
+/** An answer to a gate: what its schema asks for, which the service checks. */
+export type GateChoice = { action: 'accept'; content: { answer: string } };
 
 export const ASKS_QUERY_KEY = ['tenantAsks'] as const;
 const POLL_OPEN_MS = 4000;
@@ -186,8 +190,7 @@ export function useTenantAsks() {
 
   const answerGate = useCallback(
     async (gateId: string, choice: GateChoice): Promise<void> => {
-      const what = 'optionIndex' in choice ? `o${choice.optionIndex}` : `t${choice.text}`;
-      const signature = `${gateId}:${what}`;
+      const signature = `${gateId}:${choice.content.answer}`;
       const key = keys.current.get(signature) ?? newKey();
       keys.current.set(signature, key);
       await send(token, `/api/tenant/asks/${encodeURIComponent(gateId)}/answer`, {

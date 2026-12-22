@@ -1,0 +1,237 @@
+// A project's pages are versioned files: written, refused when stale, undone, listed with their authors, kept inside their project
+// and answered only to the person the project belongs to.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { once } from "node:events";
+import { createRequire } from "node:module";
+import { cpSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
+import { IDENTITY_KEY_FILE_ENV } from "../../secrets/identity-key.mjs";
+import { serviceAccess } from "../../tenant/service-access.mjs";
+import { serveMcp } from "../skills/mcp-http.mjs";
+import { BLOCK_CHARS } from "./context.mjs";
+import { installationFrame } from "./frame.mjs";
+import { createHttp } from "./http.mjs";
+import { createProjects } from "./projects.mjs";
+import { createStore } from "./store.mjs";
+import { createTools } from "./tools.mjs";
+
+// The head's own signer (`apps/librechat`), so that what the head sends is what is tested here.
+const { fillIdentity } = createRequire(import.meta.url)("../../../apps/librechat/api/server/services/tenantIdentity.js");
+
+const tempDir = (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "projects-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+};
+const me = { kind: "person", email: "ada@example.com" };
+const PROJECT = "a".repeat(24);
+
+test("a page written, edited from a stale version, undone and read again from a copy of the state", async (t) => {
+  const dir = tempDir(t);
+  const store = createStore({ root: join(dir, "repos") });
+  const first = await store.write(PROJECT, [{ path: "status.md", content: "## Now\nDrafting.\n" }], me);
+  const [{ version }] = first.files;
+  const second = await store.write(PROJECT, [{ path: "status.md", content: "## Now\nReviewing.\n", base: version }], { kind: "voice", voice: "acme", email: "ada@example.com", chat: "c-1" });
+
+  await assert.rejects(store.write(PROJECT, [{ path: "status.md", content: "mine", base: version }], me), (error) => error.code === "conflict" && error.current === second.files[0].version);
+  await assert.rejects(store.write(PROJECT, [{ path: "status.md", content: "mine" }], me), { code: "conflict" });
+  assert.equal((await store.read(PROJECT, "status.md")).content.toString(), "## Now\nReviewing.\n");
+
+  const [latest] = await store.history(PROJECT, { path: "status.md" });
+  assert.deepEqual({ author: latest.author, actor: latest.actor, voice: latest.voice, chat: latest.chat }, { author: "acme for ada@example.com", actor: "voice", voice: "acme", chat: "c-1" });
+
+  await store.undo(PROJECT, second.commit, me);
+  assert.equal((await store.read(PROJECT, "status.md")).content.toString(), "## Now\nDrafting.\n");
+
+  // A backup carries the state directory as it is: the pages and their history come back with it.
+  cpSync(join(dir, "repos"), join(dir, "restored"), { recursive: true });
+  const restored = createStore({ root: join(dir, "restored") });
+  assert.equal((await restored.read(PROJECT, "status.md")).content.toString(), "## Now\nDrafting.\n");
+  assert.deepEqual((await restored.history(PROJECT)).map((c) => c.op), ["undo", "write", "write"]);
+});
+
+test("an undo that a later change stands on is refused and leaves the page as it was", async (t) => {
+  const store = createStore({ root: tempDir(t) });
+  const first = await store.write(PROJECT, [{ path: "people.md", content: "Ada\n" }], me);
+  await store.write(PROJECT, [{ path: "people.md", content: "Grace\n", base: first.files[0].version }], me);
+  await assert.rejects(store.undo(PROJECT, first.commit, me), { code: "conflict" });
+  assert.equal((await store.read(PROJECT, "people.md")).content.toString(), "Grace\n");
+  assert.equal((await store.history(PROJECT)).length, 2);
+});
+
+test("a path stays inside its project, and a project inside its caps", async (t) => {
+  const store = createStore({ root: tempDir(t), limits: { pageBytes: 100, projectBytes: 2000, files: 3 } });
+  for (const path of [".git/config", "../x.md", "notes/.hidden", "/etc/passwd", "a//b", "a\\b", ""]) {
+    await assert.rejects(store.write(PROJECT, [{ path, content: "x" }], me), { code: "invalid" }, path);
+  }
+  await assert.rejects(store.write("../other", [{ path: "a.md", content: "x" }], me), { code: "not_found" });
+  await assert.rejects(store.write(PROJECT, [{ path: "a.md", content: "x".repeat(101) }], me), { code: "too_large" });
+  await assert.rejects(store.write(PROJECT, [{ path: "documents/b.bin", content: Buffer.alloc(3000, 1) }], me), { code: "too_large" });
+  await store.write(PROJECT, [{ path: "a.md", content: "1" }, { path: "b.md", content: "2" }, { path: "c.md", content: "3" }], me);
+  await assert.rejects(store.write(PROJECT, [{ path: "d.md", content: "4" }], me), { code: "too_large" });
+  await assert.rejects(store.write(PROJECT, [{ path: "a.md/e.md", content: "5" }], me), { code: "invalid" });
+  assert.deepEqual((await store.files(PROJECT)).map((f) => f.path), ["a.md", "b.md", "c.md"]);
+});
+
+const KEY = "k".repeat(64);
+const TOKEN = "t".repeat(40);
+const TENANT = { access: { owner: "ada@example.com", ownerUserId: "uAda", member: { grants: [] } }, roles: [] };
+
+const record = (id, userId, extra = {}) => ({ id, userId, name: id.slice(0, 4), description: "", instructions: "", parentId: null, voice: null, ...extra });
+const RECORDS = [record(PROJECT, "uAda", { voice: "acme" }), record("b".repeat(24), "uAda", { voice: "globex" }), record("c".repeat(24), "uGrace")];
+
+async function service(t, records = RECORDS, extra = {}) {
+  const dir = tempDir(t);
+  writeFileSync(join(dir, "identity.key"), `${KEY}\n`);
+  process.env[IDENTITY_KEY_FILE_ENV] = join(dir, "identity.key");
+  const access = serviceAccess({ aud: "projects", tenant: TENANT, tenantId: "t" });
+  const store = createStore({ root: join(dir, "repos") });
+  const projects = createProjects({ store, records: { list: async (userId) => records.filter((r) => r.userId === userId) }, ...extra });
+  const tools = createTools({ projects, authorize: access.authorize });
+  const server = serveMcp({ port: 0, token: TOKEN, serverName: "projects", tools: tools.definitions, call: tools.call, http: createHttp({ projects, authorize: access.authorize, fileBytes: 1024 }) });
+  await once(server, "listening");
+  t.after(() => {
+    delete process.env[IDENTITY_KEY_FILE_ENV];
+    server.close();
+    server.closeAllConnections();
+  });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const identity = (uid, email, extra = {}) => ({ [IDENTITY_HEADER]: signIdentity({ uid, email, aud: "projects", ...extra }, KEY) });
+  const rest = async (who, method, path, body, { raw } = {}) => {
+    const res = await fetch(base + path, { method, headers: { authorization: `Bearer ${TOKEN}`, ...who }, body: raw ?? (body === undefined ? undefined : JSON.stringify(body)) });
+    return { status: res.status, body: raw === undefined && res.headers.get("content-type") === "application/json" ? await res.json() : await res.arrayBuffer() };
+  };
+  const tool = async (who, name, args = {}) => {
+    const res = await fetch(`${base}/mcp`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${TOKEN}`, ...who }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) });
+    const { result } = await res.json();
+    return { isError: result.isError, text: result.content[0].text };
+  };
+  return { rest, tool, ADA: identity("uAda", "ada@example.com"), GRACE: identity("uGrace", "grace@example.com"), identity };
+}
+
+test("the page's API serves only the signed-in person's projects, with versions and undo", async (t) => {
+  const { rest, ADA, GRACE } = await service(t);
+  const url = `/v1/projects/${PROJECT}`;
+  assert.equal((await rest({}, "GET", "/v1/projects")).status, 401);
+  assert.deepEqual((await rest(GRACE, "GET", "/v1/projects")).body.projects.map((p) => p.id), ["c".repeat(24)]);
+  assert.equal((await rest(GRACE, "GET", `${url}/pages`)).status, 404);
+  assert.equal((await rest(GRACE, "PUT", `${url}/page`, { path: "brief.md", content: "x" })).status, 404);
+
+  const written = await rest(ADA, "PUT", `${url}/page`, { path: "brief.md", content: "# Acme\n" });
+  assert.equal(written.status, 200);
+  const page = (await rest(ADA, "GET", `${url}/page?path=brief.md`)).body;
+  assert.deepEqual({ text: page.text, author: page.author, version: page.version }, { text: "# Acme\n", author: "ada@example.com", version: written.body.files[0].version });
+
+  const stale = await rest(ADA, "PUT", `${url}/page`, { path: "brief.md", content: "other", base: "0".repeat(40) });
+  assert.deepEqual([stale.status, stale.body.code, stale.body.current], [409, "conflict", page.version]);
+
+  const bytes = Buffer.from([0x25, 0x50, 0x44, 0x46, 0x00, 0xff]);
+  assert.equal((await rest(ADA, "PUT", `${url}/file?path=documents%2Fcontract.pdf`, undefined, { raw: bytes })).status, 200);
+  assert.equal((await rest(ADA, "GET", `${url}/page?path=documents%2Fcontract.pdf`)).body.text, null);
+  assert.deepEqual(Buffer.from((await rest(ADA, "GET", `${url}/file?path=documents%2Fcontract.pdf`)).body), bytes);
+
+  const undone = await rest(ADA, "POST", `${url}/undo`, { commit: written.body.commit });
+  assert.equal(undone.status, 200);
+  assert.deepEqual((await rest(ADA, "GET", `${url}/pages`)).body.pages.map((p) => p.path), ["documents/contract.pdf"]);
+});
+
+test("a voice's tool call is signed with its voice by the head, reaches its own projects only and is refused without one", async (t) => {
+  const { tool, ADA } = await service(t);
+  process.env.VERA_IDENTITY_KEY = KEY;
+  process.env.TENANT_VOICE_AGENTS = JSON.stringify({ agent_acme: "acme", agent_chat: "chat" });
+  t.after(() => {
+    delete process.env.VERA_IDENTITY_KEY;
+    delete process.env.TENANT_VOICE_AGENTS;
+  });
+  /** The header exactly as the head fills it for a tool of `agentId`. */
+  const head = (agentId) => ({ [IDENTITY_HEADER]: fillIdentity("{{VERA_IDENTITY:projects}}", { id: "uAda", email: "ada@example.com" }, { agentId }) });
+  const ids = async (who) => JSON.parse((await tool(who, "list_projects")).text).projects.map((p) => p.id);
+
+  assert.deepEqual(await ids(head("agent_acme")), [PROJECT]);
+  assert.deepEqual(await ids(head("agent_chat")), [PROJECT, "b".repeat(24)]);
+  for (const who of [head("agent_of_no_voice"), head(undefined), ADA, {}]) assert.equal((await tool(who, "list_projects")).isError, true);
+});
+
+test("a restart drops a half-done write, and a name too long for the file system or a wildcard version is refused", async (t) => {
+  const root = tempDir(t);
+  const store = createStore({ root });
+  await store.write(PROJECT, [{ path: "status.md", content: "kept\n" }], me);
+  writeFileSync(join(root, PROJECT, "status.md"), "half written\n");
+  execFileSync("git", ["add", "status.md"], { cwd: join(root, PROJECT) });
+  writeFileSync(join(root, PROJECT, ".git", "index.lock"), "");
+
+  const restarted = createStore({ root });
+  await restarted.recover();
+  await restarted.write(PROJECT, [{ path: "people.md", content: "Ada\n" }], me);
+  assert.equal((await restarted.read(PROJECT, "status.md")).content.toString(), "kept\n");
+  assert.deepEqual((await restarted.history(PROJECT, { limit: 1 }))[0].paths, ["people.md"]);
+
+  await assert.rejects(restarted.write(PROJECT, [{ path: "status.md", content: "x", base: "*" }], me), { code: "conflict" });
+  await assert.rejects(restarted.write(PROJECT, [{ path: `notes/${"界".repeat(100)}.md`, content: "x" }], me), { code: "invalid" });
+});
+
+test("a new project starts from the person's frame, else the installation's, and a sub-project reads its parent's brief", async (t) => {
+  const parent = "d".repeat(24);
+  const child = "e".repeat(24);
+  const records = [record(parent, "uAda"), record(child, "uAda", { parentId: parent, voice: "acme" }), record("c".repeat(24), "uGrace")];
+  const { rest, ADA, GRACE } = await service(t, records, { frame: () => ({ "brief.md": "# Brief\n", "status.md": "## Now\n" }) });
+  const paths = async (who, id) => (await rest(who, "GET", `/v1/projects/${id}/pages`)).body.pages.map((p) => p.path);
+
+  assert.deepEqual(await paths(ADA, parent), ["brief.md", "status.md"]);
+
+  // Grace changes her frame: her new projects start from it, Ada's do not.
+  const mine = await rest(GRACE, "PUT", "/v1/projects/frame/page", { path: "journal.md", content: "# Journal\n" });
+  assert.equal(mine.status, 200);
+  assert.deepEqual(await paths(GRACE, "c".repeat(24)), ["brief.md", "journal.md", "status.md"]);
+
+  const base = (await rest(ADA, "GET", `/v1/projects/${parent}/page?path=brief.md`)).body.version;
+  await rest(ADA, "PUT", `/v1/projects/${parent}/page`, { path: "brief.md", content: "# The client\n", base });
+  await paths(ADA, child);
+  const brief = (await rest(ADA, "GET", `/v1/projects/${child}/brief`)).body;
+  assert.equal(brief.brief, "# Brief\n");
+  assert.deepEqual([brief.parent.id, brief.parent.brief], [parent, "# The client\n"]);
+});
+
+test("a linked, oversized or badly named file of the installation's frame is left out, and the rest still starts a project", (t) => {
+  const dir = tempDir(t);
+  writeFileSync(join(dir, "brief.md"), "# Brief\n");
+  writeFileSync(join(dir, "big.md"), "x".repeat(2 * 1024 * 1024));
+  writeFileSync(join(dir, "trailing space .md "), "x");
+  symlinkSync(join(dir, "nowhere"), join(dir, "linked.md"));
+  symlinkSync(tmpdir(), join(dir, "linked-folder"));
+  const left = [];
+  assert.deepEqual(Object.keys(installationFrame({ dir, language: "en", log: (event) => left.push(event.path) })), ["brief.md"]);
+  assert.deepEqual(left.sort(), ["big.md", "linked-folder", "linked.md", "trailing space .md "]);
+});
+
+test("a project chat's block holds the brief, the first section of a long status, the parent's brief and an index, under its cap", async (t) => {
+  const parent = "d".repeat(24);
+  const child = "e".repeat(24);
+  const records = [record(parent, "uAda"), record(child, "uAda", { parentId: parent, voice: "acme", instructions: "Be brief.", name: "Engagement" })];
+  const { rest, ADA, identity } = await service(t, records);
+  const put = (id, path, content) => rest(ADA, "PUT", `/v1/projects/${id}/page`, { path, content });
+  const block = async (who = ADA) => rest(who, "GET", `/v1/projects/${child}/context`);
+
+  assert.equal((await block()).body.block, "", "a project with no pages adds nothing");
+  await put(parent, "brief.md", "The client sells garden tools.\n");
+  await put(child, "brief.md", "A pilot for the buying team.\n");
+  await put(child, "status.md", `## Now\nThe prototype reads the price list.\n${"Detail line.\n".repeat(4000)}## Next\nSECRET-LATER\n`);
+  await put(child, "notes/2026-01-05-kickoff.md", "# Kickoff\nWho does what.\n");
+  await put(child, "notes/2026-02-10-demo.md", "# Demo\n");
+
+  const first = (await block()).body.block;
+  assert.ok(first.length <= BLOCK_CHARS, String(first.length));
+  for (const wanted of ["A pilot for the buying team.", "The prototype reads the price list.", "The client sells garden tools.", "notes/2026-01-05-kickoff.md: Kickoff", "[cut:"]) assert.match(first, new RegExp(wanted.replace("[", "\\[")));
+  assert.doesNotMatch(first, /SECRET-LATER/);
+  assert.ok(first.indexOf("2026-02-10-demo") < first.indexOf("2026-01-05-kickoff"), "the newest note comes first");
+  assert.equal((await block()).body.block, first, "the same pages give the same block on the next turn");
+
+  assert.equal((await block(identity("uAda", "ada@example.com", { voice: "acme" }))).body.block, first);
+  assert.equal((await block(identity("uAda", "ada@example.com", { voice: "globex" }))).status, 404, "another voice's project");
+  // A chat the person filed in a project bound to no voice carries its pages, whichever voice it talks to.
+  assert.equal((await rest(identity("uAda", "ada@example.com", { voice: "globex" }), "GET", `/v1/projects/${parent}/context`)).status, 200);
+});

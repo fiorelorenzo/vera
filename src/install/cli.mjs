@@ -15,14 +15,27 @@ import { withoutOwned } from "./render-compose.mjs";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const IMAGE_REPO = join(HERE, "..", "..");
 
-/** `exec` with the real process: stdin from `input`, output captured (or passed through for a long build). */
-export function realExec(cmd, args, { input, env, cwd, inherit } = {}) {
+/** `exec` with the real process: stdin from `input`, output captured (or passed through for a long build). `onLine` also gets each line as it is written. */
+export function realExec(cmd, args, { input, env, cwd, inherit, onLine } = {}) {
   return new Promise((resolve) => {
     const child = spawn(cmd, args, { cwd, env: withoutOwned(env ? { ...process.env, ...env } : process.env), stdio: inherit ? ["ignore", "inherit", "inherit"] : ["pipe", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";
+    const lines = (stream) => {
+      if (!onLine || !stream) return;
+      let rest = "";
+      stream.setEncoding("utf8");
+      stream.on("data", (d) => {
+        const parts = (rest + d).split("\n");
+        rest = parts.pop();
+        for (const line of parts) onLine(line);
+      });
+      stream.on("end", () => { if (rest) onLine(rest); });
+    };
     child.stdout?.on("data", (d) => { stdout += d; });
     child.stderr?.on("data", (d) => { stderr += d; });
+    lines(child.stdout);
+    lines(child.stderr);
     child.on("error", (err) => resolve({ code: 127, stdout, stderr: err.message }));
     child.on("close", (code) => resolve({ code: code ?? 1, stdout, stderr }));
     // A command that never reads its stdin (git) may exit before the write lands: that is not an error of ours.

@@ -60,6 +60,7 @@ graph TD
 | `settings`, `secrets-broker` | the host side of the Settings area; the one reader of a machine key's value |
 | `skills`, `watch`, `pages`, `artifacts`, `routine-notify`, `websearch` | the learning loop, URL and price watches, saved documents, published artifacts, notices of scheduled chats, web search and page reading |
 | `workspace` | every person's files, one folder per voice, behind the `workspace_*` tools on loopback (the head signs the voice into each call); `features.workspace` |
+| `projects` | the pages of each project, one git repository each ([servers/projects.md](servers/projects.md)); `features.projects` |
 | `budget-guard`, `self-monitor` | scheduled jobs: limit windows and the installation's own check |
 | `code` | Vera Code's service, the one holder of the trackers' tokens, the claims and the queue of delegated cards ([servers/code.md](servers/code.md)); `features.code` |
 
@@ -159,6 +160,7 @@ A fresh machine loses all of this unless it is restored. The paths below are on 
 | browser profile volumes (`vera-browser-<id>--<profile>--profile`, `--workspace`) | Chrome's cookies and logins of every browser | logins are lost (each needs a cookie export or a sign-in again); a made profile ceases to exist |
 | `admin/.config/vera/librechat-vapid.json`, `push/` | the push key pair and the phones' subscriptions | a new key pair makes every phone subscribe again |
 | `home/.local/state/` | the gate store, watches, pages, scheduled-chat notices, the secrets broker's ledger of leases, Vera Code's claims and queue (`vera/<id>/code/`) | ephemeral by design: at worst a question already answered is asked again |
+| `home/.local/state/vera/<id>/projects/` | every project's pages and their history: nothing else holds them |
 
 ### What a backup carries
 

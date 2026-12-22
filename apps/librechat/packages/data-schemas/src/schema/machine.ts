@@ -62,7 +62,14 @@ export const machineSchema: Schema<IMachineDocument> = new Schema<IMachineDocume
     /** Which of the product's hooks are switched on for this machine; an id that is not here is on, as is every hook of a machine made before this. */
     hooks: { type: Map, of: Boolean },
     /** The relay's services switched off for this machine; absent is on. */
-    doors: { browser: Boolean, secrets: Boolean, models: Boolean, code: Boolean },
+    doors: {
+      browser: Boolean,
+      secrets: Boolean,
+      models: Boolean,
+      ask: Boolean,
+      artifacts: Boolean,
+      code: Boolean,
+    },
     servicesChangedAt: { type: Date },
     /** Taken off the person's lists: the row stays so its id is never another machine's. */
     removedAt: { type: Date },

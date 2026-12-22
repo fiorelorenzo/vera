@@ -16,10 +16,12 @@ import {
   useState,
 } from 'react';
 import type { ReactNode, RefObject } from 'react';
-import { useRecoilValue } from 'recoil';
+import { useAtomValue } from 'jotai';
+import { useRecoilState, useRecoilValue } from 'recoil';
+import { activeSubagentPanel } from '@librechat/chat/react';
 import { useMediaQuery } from '@librechat/client';
 import store from '~/store';
-import { PHONE_QUERY, pickMode, readWidth, writeWidth } from './rightPanelModel';
+import { PHONE_QUERY, fitsBeside, pickMode, readWidth, writeWidth } from './rightPanelModel';
 import type { RightPanelId, RightPanelMode } from './rightPanelModel';
 
 export interface RightPanelValue {
@@ -69,6 +71,27 @@ function useRowWidth(sentinel: RefObject<HTMLElement>): number {
   return width;
 }
 
+/**
+ * The panel is always beside the chat from 768px up, so where the narrowest one does not fit beside the open conversation list,
+ * the list folds to its rail while the panel is open (`store.sidebarFold`, never the saved preference). A person who opens the
+ * list again keeps it.
+ */
+function useFoldedList(open: boolean, mode: RightPanelMode, rowWidth: number): void {
+  const [fold, setFold] = useRecoilState(store.sidebarFold);
+  const preferred = useRecoilValue(store.sidebarExpanded);
+  useLayoutEffect(() => {
+    if (!open || mode !== 'column') {
+      setFold('none');
+      return;
+    }
+    if (preferred && fold === 'none' && !fitsBeside(rowWidth)) {
+      setFold('folded');
+    }
+  }, [open, mode, rowWidth, preferred, fold, setFold]);
+  /* Leaving the chat takes the panel with it. */
+  useLayoutEffect(() => () => setFold('none'), [setFold]);
+}
+
 export function RightPanelProvider({ children }: { children: ReactNode }) {
   const phone = useMediaQuery(PHONE_QUERY);
   const sentinel = useRef<HTMLSpanElement>(null);
@@ -76,6 +99,7 @@ export function RightPanelProvider({ children }: { children: ReactNode }) {
   const open = useRecoilValue(store.rightPanel);
   const [widths, setWidths] = useState<Record<RightPanelId, number>>(() => ({
     browser: readWidth(localStorage, 'browser'),
+    subagent: readWidth(localStorage, 'subagent'),
   }));
 
   const setWidth = useCallback((panel: RightPanelId, next: number) => {
@@ -84,7 +108,9 @@ export function RightPanelProvider({ children }: { children: ReactNode }) {
   }, []);
   const width = useCallback((panel: RightPanelId) => widths[panel], [widths]);
 
-  const mode = pickMode(phone, rowWidth, widths[open ?? 'browser']);
+  const subagent = useAtomValue(activeSubagentPanel)?.host === 'conversation';
+  const mode = pickMode(phone);
+  useFoldedList(open != null || subagent, mode, rowWidth);
   const value = useMemo<RightPanelValue>(
     () => ({ mode, rowWidth, width, setWidth }),
     [mode, rowWidth, width, setWidth],

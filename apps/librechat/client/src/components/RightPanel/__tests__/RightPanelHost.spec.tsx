@@ -20,6 +20,7 @@ jest.mock('~/hooks', () => {
 let mockPhone = false;
 let mockReduced = true;
 jest.mock('@librechat/client', () => ({
+  useFocusTrap: jest.requireActual('@librechat/client').useFocusTrap,
   useMediaQuery: (query: string) => (query.includes('reduced-motion') ? mockReduced : mockPhone),
 }));
 
@@ -41,8 +42,10 @@ function Where() {
 function Panel() {
   const [panel, setPanel] = useRecoilState(store.rightPanel);
   const intent = useRecoilValue(store.rightPanelIntent);
+  const listOpen = useRecoilValue(store.sidebarShown);
   return (
     <>
+      <output data-testid="list">{listOpen ? 'open' : 'folded'}</output>
       <output data-testid="panel">{panel ?? 'none'}</output>
       <output data-testid="intent">{intent == null ? 'none' : 'set'}</output>
       <button onClick={() => setPanel('browser')}>open browser</button>
@@ -58,7 +61,17 @@ function Link({ to }: { to: string }) {
 
 function mount(
   entry = '/c/new',
-  { browser = true, extra = null }: { browser?: boolean; extra?: React.ReactNode } = {},
+  {
+    browser = true,
+    extra = null,
+    subagent,
+    onCloseSubagent,
+  }: {
+    browser?: boolean;
+    extra?: React.ReactNode;
+    subagent?: React.ReactNode;
+    onCloseSubagent?: () => void;
+  } = {},
 ) {
   return render(
     <RecoilRoot>
@@ -68,7 +81,7 @@ function mount(
             <Panel />
             <Where />
             {extra}
-            <RightPanelHost />
+            <RightPanelHost subagent={subagent} onCloseSubagent={onCloseSubagent} />
           </BrowserLiveContext.Provider>
         </RightPanelProvider>
       </MemoryRouter>
@@ -215,10 +228,8 @@ describe('the resize handle and the width kept', () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1100 });
     localStorage.setItem(widthKey('browser'), '700');
     const handle = await openWith('open browser');
-    // 1100 - 560 = 540: the stored 700 is held to what fits, and arrows cannot go past it.
-    const column = screen.queryByTestId('right-panel-column');
-    const drawer = screen.queryByTestId('right-panel-drawer');
-    expect(column != null || drawer != null).toBe(true);
+    // 1100 - 360 = 740, past the panel's own 720: the stored 700 is held to what fits, and arrows cannot go past it.
+    expect(screen.getByTestId('right-panel-column')).toBeTruthy();
     for (let i = 0; i < 10; i += 1) {
       fireEvent.keyDown(handle, { key: 'ArrowLeft' });
     }
@@ -251,81 +262,169 @@ describe('how it sits', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('is a drawer over the chat where the row is too narrow for a column', async () => {
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 900 });
+  it('stays a column on a narrow desktop, folding the open conversation list to make room', async () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 600 });
     mount();
     fireEvent.click(screen.getByText('open browser'));
-    const drawer = await screen.findByTestId('right-panel-drawer');
-    expect(slot()).toBeNull();
-    expect(screen.getByRole('dialog', { name: 'Browser' })).toBe(drawer);
-    expect(screen.getByRole('separator')).toBeTruthy();
+    await screen.findByTestId('browser-body');
+    expect(slot()).not.toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByTestId('list').textContent).toBe('folded');
+    fireEvent.click(screen.getByRole('button', { name: 'Close the browser panel' }));
+    await waitFor(() => expect(screen.getByTestId('list').textContent).toBe('open'));
   });
 
-  it('is a bottom sheet with a grab handle on a phone, and the grab handle drags it closed', async () => {
+  it('never writes the folded list to the saved preference, and opens it again when the page is left', async () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 600 });
+    localStorage.setItem('unifiedSidebarExpanded', 'true');
+    const view = mount();
+    fireEvent.click(screen.getByText('open browser'));
+    await screen.findByTestId('browser-body');
+    expect(screen.getByTestId('list').textContent).toBe('folded');
+    expect(localStorage.getItem('unifiedSidebarExpanded')).toBe('true');
+    view.unmount();
+    expect(localStorage.getItem('unifiedSidebarExpanded')).toBe('true');
+  });
+
+  it('shows the list as the person left it after a reload with no panel open', () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 600 });
+    localStorage.setItem('unifiedSidebarExpanded', 'true');
+    mount();
+    expect(screen.getByTestId('list').textContent).toBe('open');
+  });
+
+  it('holds a subagent thread in the same slot, and opening the browser closes it', async () => {
+    const onCloseSubagent = jest.fn();
+    mount('/c/new', { subagent: <div data-testid="thread" />, onCloseSubagent });
+    expect(await screen.findByTestId('thread')).toBeTruthy();
+    expect(slot()?.getAttribute('data-panel')).toBe('subagent');
+    fireEvent.click(screen.getByText('open browser'));
+    expect(onCloseSubagent).toHaveBeenCalled();
+  });
+
+  const openSheet = async () => {
     mockPhone = true;
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 });
     mount();
     fireEvent.click(screen.getByText('open browser'));
     const sheet = await screen.findByTestId('right-panel-sheet');
-    expect(screen.queryByRole('separator')).toBeNull();
     const grab = screen.getByTestId('right-panel-grab');
     grab.setPointerCapture = jest.fn();
-    // A pointer event whose clock is ours (never 0: React reads that as "now"): the dismissal also reads how fast it was pulled.
-    const pointer = (type: string, clientY: number, at: number) => {
-      const event = new window.PointerEvent(type, {
-        bubbles: true,
-        button: 0,
-        clientY,
-        pointerId: 1,
-      });
-      Object.defineProperty(event, 'timeStamp', { value: at });
-      act(() => {
-        grab.dispatchEvent(event);
-      });
+    /* A pointer event whose clock is ours (never 0: React reads that as "now"): a flick is told from its speed. */
+    const drag = (from: number, to: number, ms: number) => {
+      for (const [type, clientY, at] of [
+        ['pointerdown', from, 1000],
+        ['pointermove', to, 1000 + ms],
+        ['pointerup', to, 1000 + ms],
+      ] as const) {
+        const event = new window.PointerEvent(type, {
+          bubbles: true,
+          button: 0,
+          clientY,
+          pointerId: 1,
+        });
+        Object.defineProperty(event, 'timeStamp', { value: at });
+        act(() => {
+          grab.dispatchEvent(event);
+        });
+      }
     };
-    pointer('pointerdown', 100, 1000);
-    pointer('pointermove', 140, 1100);
-    expect(sheet.style.transform).toBe('translateY(40px)');
-    // Let go short of the distance and slowly: it snaps back.
-    pointer('pointerup', 140, 6000);
-    expect(sheet.style.transform).toBe('none');
-    expect(screen.getByTestId('panel').textContent).toBe('browser');
-    // A short but fast flick closes it too.
-    pointer('pointerdown', 100, 7000);
-    pointer('pointerup', 130, 7020);
-    await waitFor(() => expect(screen.getByTestId('panel').textContent).toBe('none'));
-    cleanup();
-    mockPhone = true;
-    mount();
-    fireEvent.click(screen.getByText('open browser'));
-    const again = await screen.findByTestId('right-panel-sheet');
-    const grab2 = screen.getByTestId('right-panel-grab');
-    grab2.setPointerCapture = jest.fn();
-    const drag = (type: string, clientY: number, at: number) => {
-      const event = new window.PointerEvent(type, {
-        bubbles: true,
-        button: 0,
-        clientY,
-        pointerId: 1,
-      });
-      Object.defineProperty(event, 'timeStamp', { value: at });
+    return { sheet, grab, drag };
+  };
+
+  it('is a sheet on a phone that moves between three heights, live over the chat at half', async () => {
+    const { sheet, grab, drag } = await openSheet();
+    expect(screen.queryByRole('separator')).toBeNull();
+    expect(sheet.getAttribute('data-height')).toBe('tall');
+    expect(sheet.getAttribute('aria-modal')).toBe('true');
+
+    drag(200, 440, 3000);
+    expect(sheet.getAttribute('data-height')).toBe('half');
+    expect(sheet.getAttribute('aria-modal')).toBeNull();
+    expect(screen.queryByTestId('right-panel-overlay')).toBeNull();
+    expect(document.documentElement.style.getPropertyValue('--panel-sheet-inset')).toBe('50dvh');
+
+    grab.focus();
+    fireEvent.keyDown(grab, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(grab);
+    fireEvent.keyDown(grab, { key: 'ArrowUp' });
+    expect(sheet.getAttribute('data-height')).toBe('full');
+    expect(grab.getAttribute('aria-valuetext')).toBe('Full height');
+    expect(document.documentElement.style.getPropertyValue('--panel-sheet-inset')).toBe('');
+  });
+
+  it('holds the focus from the first render with reduced motion', async () => {
+    mockReduced = true;
+    const { sheet } = await openSheet();
+    const outside = document.body.appendChild(document.createElement('button'));
+    const focusable = sheet.querySelectorAll<HTMLElement>('button, [tabindex="0"]');
+    focusable[focusable.length - 1].focus();
+    fireEvent.keyDown(focusable[focusable.length - 1], { key: 'Tab' });
+    expect(document.activeElement).toBe(focusable[0]);
+    outside.remove();
+  });
+
+  it('stays aside while the composer is in use and comes back when the keyboard goes', async () => {
+    const keyboard = Object.assign(new EventTarget(), { height: 800 });
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: keyboard });
+    const matchMedia = window.matchMedia;
+    window.matchMedia = () => ({ matches: true }) as MediaQueryList;
+    const resize = (height: number) =>
       act(() => {
-        grab2.dispatchEvent(event);
+        keyboard.height = height;
+        keyboard.dispatchEvent(new Event('resize'));
       });
-    };
-    expect(again).toBeTruthy();
-    // Pulled far enough, slowly: it closes.
-    drag('pointerdown', 100, 1000);
-    drag('pointermove', 260, 4000);
-    drag('pointerup', 260, 7000);
+    const form = document.body.appendChild(document.createElement('form'));
+    const field = form.appendChild(document.createElement('textarea'));
+    const send = form.appendChild(document.createElement('button'));
+    const { sheet, grab } = await openSheet();
+    fireEvent.keyDown(grab, { key: 'Home' });
+    const aside = () => sheet.style.visibility === 'hidden';
+
+    act(() => field.focus());
+    resize(450);
+    expect(aside()).toBe(true);
+    act(() => send.focus());
+    expect(aside()).toBe(true);
+    act(() => field.focus());
+    /* The back gesture: the keyboard goes, the field keeps the focus. */
+    resize(800);
+    expect(document.activeElement).toBe(field);
+    expect(aside()).toBe(false);
+    resize(450);
+    expect(aside()).toBe(true);
+
+    form.remove();
+    window.matchMedia = matchMedia;
+  });
+
+  it('is modal at half while a browser is under the person’s control', async () => {
+    const { sheet, grab } = await openSheet();
+    fireEvent.keyDown(grab, { key: 'Home' });
+    expect(sheet.getAttribute('aria-modal')).toBeNull();
+    const screenView = document.createElement('div');
+    screenView.setAttribute('data-screen-view', '');
+    act(() => {
+      sheet.appendChild(screenView);
+    });
+    await waitFor(() => expect(sheet.getAttribute('aria-modal')).toBe('true'));
+    screenView.remove();
+  });
+
+  it('closes on a drag below half, and a flick moves one step', async () => {
+    const { sheet, drag } = await openSheet();
+    drag(200, 260, 40);
+    expect(sheet.getAttribute('data-height')).toBe('half');
+    drag(400, 560, 4000);
     await waitFor(() => expect(screen.getByTestId('panel').textContent).toBe('none'));
   });
 
-  it('does not remember a browser column open into a window that cannot hold it', async () => {
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 900 });
+  it('does not raise a remembered browser column as a sheet on a phone', async () => {
+    mockPhone = true;
     localStorage.setItem('browserPanelExpanded', 'true');
     mount();
     await waitFor(() => expect(screen.getByTestId('panel').textContent).toBe('none'));
-    expect(screen.queryByTestId('right-panel-drawer')).toBeNull();
+    expect(screen.queryByTestId('right-panel-sheet')).toBeNull();
   });
 
   it('remembers a browser column open where a column fits, and closed otherwise', async () => {
@@ -378,14 +477,6 @@ describe('deep links', () => {
     mount('/c/new?browser=personal', { browser: false });
     await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/c/new'));
     expect(slot()).toBeNull();
-  });
-
-  it('a link wins over a browser column remembered open that does not fit', async () => {
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 900 });
-    localStorage.setItem('browserPanelExpanded', 'true');
-    mount('/c/new?browser=personal');
-    await screen.findByTestId('right-panel-drawer');
-    expect(screen.getByTestId('panel').textContent).toBe('browser');
   });
 });
 

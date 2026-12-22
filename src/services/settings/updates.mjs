@@ -71,7 +71,7 @@ export function createUpdates({ stateDir, audit, can, tenantNow, env = process.e
       outcome = "failed";
       message = "The update stopped answering before it finished. Its log is `update/update.log` in the installation's state directory; `veractl version` says what runs.";
     }
-    return { id: s.id ?? null, kind: s.kind === "rollback" ? "rollback" : "update", to: s.to ?? null, startedAt: s.startedAt ?? null, finishedAt: s.finishedAt ?? null, phase: s.phase ?? "starting", outcome, message: message ?? null, agentsRunning: Number(s.agentsRunning) || 0 };
+    return { id: s.id ?? null, kind: s.kind === "rollback" ? "rollback" : "update", to: s.to ?? null, startedAt: s.startedAt ?? null, finishedAt: s.finishedAt ?? null, phase: s.phase ?? "starting", outcome, message: message ?? null, detail: outcome === "running" && typeof s.detail === "string" ? s.detail : null, agentsRunning: Number(s.agentsRunning) || 0 };
   }
 
   const cached = () => readJson(newestFile(stateDir));

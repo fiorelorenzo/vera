@@ -1,10 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, readdirSync, writeFileSync, statSync, utimesSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, readdirSync, writeFileSync, statSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { answerOf, schemaOfGate } from "../../shared/question.mjs";
 import { createGateBroker, defaultGatesDir, AlreadyResolved, EXPIRED_RESOLUTION } from "./gate-store.mjs";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
@@ -212,4 +213,23 @@ test("the default store is the directory handoffs were written to before the mov
     if (override !== undefined) process.env.ESCALATION_GATES_DIR = override;
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("a gate written before the schema, answered or not, reads as the same record", async () => {
+  const { broker, dir, done } = fresh();
+  mkdirSync(dir, { recursive: true });
+  const id = (n) => `gate-00000000-0000-4000-8000-00000000000${n}`;
+  const old = (n) => JSON.stringify({ id: id(n), runId: null, kind: "gate", question: "Ship?", options: ["ship", "hold"], createdAt: "2026-12-01T00:00:00.000Z" });
+  writeFileSync(join(dir, `${id(1)}.json`), old(1));
+  writeFileSync(join(dir, `${id(2)}.json`), old(2));
+  writeFileSync(join(dir, `${id(2)}.resolved.json`), JSON.stringify({ resolution: "hold", resolvedAt: "2026-12-01T00:01:00.000Z" }));
+  const [open, closed] = (await broker.list({})).gates;
+  assert.deepEqual(schemaOfGate(open).properties.answer.enum, ["ship", "hold"]);
+  assert.equal(answerOf(open), null);
+  assert.deepEqual(answerOf(closed), { action: "accept", content: { answer: "hold" } });
+  await broker.resolve({ gateId: id(1), resolution: "ship", answer: { action: "accept", content: { answer: "ship" } } });
+  const [now] = (await broker.list({ gateId: id(1) })).gates;
+  assert.equal(now.resolution, "ship", "a worker still reads the plain string");
+  assert.deepEqual(now.answer, { action: "accept", content: { answer: "ship" } });
+  done();
 });

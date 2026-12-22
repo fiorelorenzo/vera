@@ -120,3 +120,10 @@ test("a silent gate (a screen the person took from the panel) is recorded as del
   assert.equal(out.silent, true);
   assert.equal("tag" in out, false, "there is no notification to close later");
 });
+
+test("a connected machine's question opens with the machine's name in the push", async () => {
+  const sent = [];
+  const deliver = createGateDelivery({ push: async (payload) => (sent.push(payload), { sent: 1 }), from: () => "Vera" });
+  await deliver({ id: "gate-1", kind: "gate", question: "Ship it?", form: { ask: { machine: "laptop", name: "Work laptop" } } });
+  assert.equal(sent[0].text, "From Work laptop: Ship it?");
+});

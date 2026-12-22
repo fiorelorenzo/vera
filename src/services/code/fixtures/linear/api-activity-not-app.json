@@ -1,0 +1,18 @@
+{
+  "status": 200,
+  "body": {
+    "errors": [
+      {
+        "message": "Access denied",
+        "path": ["agentActivityCreate"],
+        "extensions": {
+          "type": "forbidden",
+          "code": "FORBIDDEN",
+          "statusCode": 403,
+          "userError": true,
+          "userPresentableMessage": "Only app users can create agent activities."
+        }
+      }
+    ]
+  }
+}

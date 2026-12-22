@@ -2,8 +2,12 @@
 // person's phone: the head says when it paused and when it was answered, this sends one push per pause and takes it down.
 // The push path, the tag and the presence routing are those of a held browser action (`browser-gate-route.mjs`), and a pause
 // over a browser call that route already announced is not announced again.
+//
+// A model's question is also a record (`shared/question.mjs`): a silent `ask` gate with its schema, resolved with the answer the
+// chat resumed with. The pause stays the run's own, so a record that cannot be written changes nothing for the chat.
 import { appPath } from "../../shared/push-path.mjs";
 import { browserAskTag, isConversationId, isTag } from "../../shared/push-tags.mjs";
+import { checkContent, resolutionOf } from "../../shared/question.mjs";
 
 const TEXT = {
   en: { approval: "A chat is waiting for your approval. Tap to answer.", question: "A chat is waiting for your answer. Tap to answer." },
@@ -21,9 +25,10 @@ const MAX_CALLS = 20;
  * @param {(toolUseId: string) => boolean} deps.announced - the browser gate already asked and pushed for this call
  * @param {() => string} deps.from - the push title
  * @param {() => string} deps.locale
+ * @param {() => Pick<ReturnType<import("./gate-store.mjs").createGateBroker>, "create"|"list"|"resolve">} deps.gates
  * @param {(line: string) => void} [deps.log]
  */
-export function createChatPauseRoute({ push, close, announced, from, locale, log = () => {} }) {
+export function createChatPauseRoute({ push, close, announced, from, locale, gates, log = () => {} }) {
   const pushed = new Set();
 
   /** The request's conversation and call ids, or null when any of them is not one. */
@@ -35,11 +40,39 @@ export function createChatPauseRoute({ push, close, announced, from, locale, log
     return { conversationId, toolUseIds };
   }
 
+  const recordOf = async (actionId, userId) => {
+    const { gates: open } = await gates().list({ kind: "ask", status: "pending", userId });
+    return open.find((gate) => gate.form?.source === "model" && gate.form.actionId === actionId);
+  };
+
+  /** The record of a model's question, once per pause. */
+  async function keep({ actionId, requestedSchema }, userId) {
+    if (await recordOf(actionId, userId)) return;
+    const question = Object.values(requestedSchema.properties).map((field) => field.title).join("\n").slice(0, 4000);
+    await gates().create({ kind: "ask", question: question || "A question", userId, silent: true, form: { requestedSchema, source: "model", actionId } });
+  }
+
+  async function settle({ actionId, answer }, userId) {
+    const gate = await recordOf(actionId, userId);
+    if (!gate || answer.action !== "accept") return;
+    const why = checkContent(gate.form.requestedSchema, answer.content);
+    if (why !== null) throw new Error(why);
+    await gates().resolve({ gateId: gate.id, resolution: resolutionOf(answer), answer });
+  }
+
+  /** Records are written in the order the head reported, so an answer cannot overtake its question. */
+  let writing = Promise.resolve();
+  const record = (write, payload, userId) => {
+    writing = writing.then(() => write(payload, userId)).catch((err) => log(`chat pause: the question's record was not written (${err.message})`));
+    return writing;
+  };
+
   async function asked(payload, caller) {
     const pause = read(payload);
     const actionId = payload?.actionId;
     if (!pause || !caller?.userId || typeof actionId !== "string" || !actionId) return { ok: false, reason: "malformed request" };
     const { conversationId, toolUseIds } = pause;
+    if (payload.requestedSchema?.properties) await record(keep, payload, caller.userId);
     if (pushed.has(actionId) || toolUseIds.some(announced)) return { ok: true, pushed: false };
     pushed.add(actionId);
     if (pushed.size > REMEMBERED) pushed.delete(pushed.values().next().value);
@@ -55,6 +88,7 @@ export function createChatPauseRoute({ push, close, announced, from, locale, log
   async function answered(payload, caller) {
     const pause = read(payload);
     if (!pause || !caller?.userId) return { ok: false, reason: "malformed request" };
+    if (payload.answer && typeof payload.actionId === "string") await record(settle, payload, caller.userId);
     Promise.resolve()
       .then(() => close(pause.toolUseIds.map(browserAskTag), { userId: caller.userId }))
       .catch((err) => log(`chat pause: closing the push of ${pause.conversationId.slice(0, 12)} failed (${err.message})`));

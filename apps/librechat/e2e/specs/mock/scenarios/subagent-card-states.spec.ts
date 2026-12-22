@@ -17,7 +17,8 @@ const RESULT = 'Child result from the stored run.';
 const childActivityPanel = (page: Page) =>
   page
     .getByRole('region', { name: 'Agent activity' })
-    .or(page.getByRole('dialog', { name: 'Agent activity' }));
+    .or(page.getByRole('dialog', { name: 'Agent activity' }))
+    .first();
 
 /** `stored` is whether the run kept its child activity; without it there is nothing to open. */
 const subagentCall = (
