@@ -54,7 +54,7 @@ test("git on a checkout the run wrote runs in a container with no network and no
   const runs = asked().filter((args) => args[0] === "run");
   for (const args of runs) {
     assert.deepEqual(after(args, "--network"), ["none"]);
-    assert.deepEqual(after(args, "--mount"), [`type=bind,src=${worktree},dst=${worktree}`]);
+    assert.deepEqual(after(args, "--mount"), [`type=bind,src=${worktree},dst=${worktree},readonly`]);
     assert.ok(args.join(" ").includes("git -c core.hooksPath=/dev/null -c core.fsmonitor=false"));
   }
   assert.deepEqual(readdirSync(stateDir), []);
@@ -77,4 +77,9 @@ test("a runner started again removes the containers of the run it finds, and the
   container.unlinkPlanted([join(runDir, "home", ".omp", "agent", "models.yml"), join(runDir, "overlay.yml")]);
   assert.deepEqual([existsSync(join(runDir, "home", ".omp")), existsSync(join(runDir, "overlay.yml"))], [false, false]);
   assert.equal(readFileSync(join(outside, "agent", "models.yml"), "utf8"), "mine", "what they pointed at is untouched");
+});
+
+test("the addon the runs of a machine share cannot be written by one of them", (t) => {
+  const { container } = setup(t, { nativesDir: "/natives" });
+  assert.ok(after(container.command({ command: "omp" }).args, "--mount").includes("type=bind,src=/natives,dst=/natives,readonly"));
 });

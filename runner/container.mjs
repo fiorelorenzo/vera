@@ -51,7 +51,8 @@ function shape({ posture, memory, uid, gid }) {
  * @param {string} args.runDir - the run's directory, mounted and writable by the run.
  * @param {string} args.worktree - the card's checkout, mounted and writable by the run.
  * @param {string} args.stateDir - the runner's own directory for this run, never mounted: the environment files are written there.
- * @param {string} [args.nativesDir]
+ * @param {string} [args.nativesDir] - filled by the runner before a run (an omp outside unpacks its addon there) and read-only in every run: the
+ *   runs of a machine share it, and one that could write it would choose the code the next one loads.
  * @param {"strict" | "nested"} [args.posture]
  * @param {string} [args.memory]
  * @param {string} [args.network]
@@ -68,7 +69,7 @@ export function createRunContainer({ engine = "docker", image, id, runDir, workt
   mkdirSync(stateDir, { recursive: true, mode: 0o700 });
 
   /** `engine run ...` for one command of the run. The environment goes through a file, so no key of the run is on a command line. */
-  function command({ command: inner, args = [], env = {}, cwd }, { interactive = true, mounted = [...bind(runDir), ...bind(worktree), ...(nativesDir ? bind(nativesDir) : []), ...mounts.flatMap((mount) => ["--mount", mount])], network: net = network } = {}) {
+  function command({ command: inner, args = [], env = {}, cwd }, { interactive = true, mounted = [...bind(runDir), ...bind(worktree), ...(nativesDir ? bind(nativesDir, ",readonly") : []), ...mounts.flatMap((mount) => ["--mount", mount])], network: net = network } = {}) {
     const name = `vera-run-${randomUUID()}`;
     const envFile = join(stateDir, `${name}.env`);
     const lines = Object.entries(env).map(([key, value]) => {
@@ -112,7 +113,7 @@ export function createRunContainer({ engine = "docker", image, id, runDir, workt
 
     /** git on a checkout the run has written, synchronously: for what `startRun` reads of it before a start. */
     git(args, { cwd = worktree } = {}) {
-      const run = command(gitArgs(args, cwd), { interactive: false, mounted: bind(cwd), network: "none" });
+      const run = command(gitArgs(args, cwd), { interactive: false, mounted: bind(cwd, ",readonly"), network: "none" });
       try {
         return execFileSync(run.command, run.args, { env: run.env, cwd: run.cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 16 * 1024 * 1024 });
       } finally {
@@ -124,7 +125,7 @@ export function createRunContainer({ engine = "docker", image, id, runDir, workt
 
     /** The same, trimmed and awaited: `inspect` of `createCheckouts`. The checkout is read-only here. */
     async inspect(args, { cwd }) {
-      const run = command(gitArgs(args, cwd), { interactive: false, mounted: bind(cwd), network: "none" });
+      const run = command(gitArgs(args, cwd), { interactive: false, mounted: bind(cwd, ",readonly"), network: "none" });
       try {
         const { stdout } = await promisify(execFile)(run.command, run.args, { env: run.env, cwd: run.cwd, maxBuffer: 16 * 1024 * 1024 });
         return stdout.trim();
