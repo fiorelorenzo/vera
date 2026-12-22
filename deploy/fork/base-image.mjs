@@ -29,6 +29,8 @@
 // nothing when it does not (or the registry cannot say): the release publisher then neither streams nor pushes a base it already has.
 // It asks the registry's API with `VERA_REGISTRY_USER` and `VERA_REGISTRY_TOKEN`, never `docker`'s own login.
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { digestOfPush } from "../../src/install/update/publish.mjs";
@@ -41,6 +43,12 @@ export const IMAGE_REPO = "vera-librechat";
 /** The label a base image carries to say which source it was built from: the git tree hash of
  * `apps/librechat`. `docker build` does not set it by itself. */
 export const REVISION_LABEL = "org.opencontainers.image.revision";
+
+/** The label that says which `/app/mcp` lockfile a base image carries (`deploy/overlay/mcp`, the fork Dockerfile's `mcp-pins`). */
+export const MCP_LABEL = "com.vera.mcp-lock";
+
+/** What `MCP_LABEL` holds for the checkout at `repoRoot`. */
+export const mcpLock = (repoRoot = REPO_ROOT) => createHash("sha256").update(readFileSync(join(repoRoot, "deploy/overlay/mcp/package-lock.json"))).digest("hex");
 
 /** The tag a base built from `tree` always has, whatever else it is called. */
 export function sourceImage(tree) {
@@ -59,8 +67,8 @@ function docker(args, { allowFail = false } = {}) {
 }
 
 /** The revision label of a local image, or `null` when there is no such image. */
-export function imageRevision(ref) {
-  const r = docker(["image", "inspect", "-f", `{{index .Config.Labels "${REVISION_LABEL}"}}`, ref], { allowFail: true });
+export function imageRevision(ref, label = REVISION_LABEL) {
+  const r = docker(["image", "inspect", "-f", `{{index .Config.Labels "${label}"}}`, ref], { allowFail: true });
   return r.status === 0 ? r.stdout : null;
 }
 
@@ -169,12 +177,13 @@ export function main(argv, repoRoot = REPO_ROOT) {
     tags.push(`${IMAGE_REPO}:${baseTag}`);
   }
 
-  if (flags.ensure && imageRevision(src) === tree) {
+  const mcp = mcpLock(repoRoot);
+  if (flags.ensure && imageRevision(src) === tree && imageRevision(src, MCP_LABEL) === mcp) {
     console.log(`${src} is already built from tree ${tree.slice(0, 12)}`);
     for (const t of tags.slice(1)) docker(["tag", src, t]);
   } else {
     console.log(`building ${tags.join(" + ")} from tree ${tree}`);
-    const args = ["build", "--label", `${REVISION_LABEL}=${tree}`];
+    const args = ["build", "--label", `${REVISION_LABEL}=${tree}`, "--label", `${MCP_LABEL}=${mcp}`, "--build-context", `mcp-pins=${join(repoRoot, "deploy/overlay/mcp")}`];
     for (const t of tags) args.push("-t", t);
     args.push(join(repoRoot, FORK_PREFIX));
     const r = spawnSync("docker", args, { stdio: "inherit" });

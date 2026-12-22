@@ -186,8 +186,8 @@ export function createDocker({ bin = "docker", spawn = nodeSpawn, env = process.
   );
 
   /** An empty volume is emptied; a volume is not deleted. */
-  api.emptyVolume = (volume, image) => api.must(
-    ["run", "--rm", "--network", "none", "--user", "0", "--cap-drop", "ALL", "--cap-add", "DAC_OVERRIDE", "--security-opt", "no-new-privileges:true", "-v", `${volume}:/vol`, "--entrypoint", "sh", image, "-c", "find /vol -mindepth 1 -delete"],
+  api.emptyVolume = (volume, image, { keep } = {}) => api.must(
+    ["run", "--rm", "--network", "none", "--user", "0", "--cap-drop", "ALL", "--cap-add", "DAC_OVERRIDE", "--security-opt", "no-new-privileges:true", "-v", `${volume}:/vol`, "--entrypoint", "sh", image, "-c", `find /vol -mindepth 1 -maxdepth 1 ${keep ? `! -name '${keep}' ` : ""}-exec rm -rf {} +`],
     `emptying the volume ${volume}`,
   );
 

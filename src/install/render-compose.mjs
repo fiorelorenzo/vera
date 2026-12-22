@@ -10,6 +10,7 @@
 //
 // The pure parts (`composeProfileLines`, `profilesFor`) are tested on their own; `renderComposeProfile` is the one
 // function that writes.
+import { embeddingIsLocal } from "../services/memory-gate/embedding-model.mjs";
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -376,7 +377,7 @@ export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirn
     };
     const path = hindsightEnvPath(outDir);
     mkdirSync(outDir, { recursive: true });
-    const next = hindsightEnv(tenant, { read });
+    const next = hindsightEnv(tenant, { read, offlineModel: embeddingIsLocal(outDir) });
     // Which model the vectors in the volume belong to is written down before the file can change it, and a render that would configure another one is refused (the update's own is not).
     settleStamp({ state: outDir, previousEnv: existsSync(path) ? readFileSync(path, "utf8") : null, nextEnv: next, allowMove: process.env[ALLOW_MOVE] === "1" });
     writeFileSync(path, next, { mode: 0o600 });

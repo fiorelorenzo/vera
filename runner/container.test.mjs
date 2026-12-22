@@ -84,3 +84,12 @@ test("the addon the runs of a machine share cannot be written by one of them", (
   const { container } = setup(t, { nativesDir: "/natives" });
   assert.ok(after(container.command({ command: "omp" }).args, "--mount").includes("type=bind,src=/natives,dst=/natives,readonly"));
 });
+
+test("a check runs on a clone of its commit, with the checkout read-only and the run's directory out of reach", (t) => {
+  const { root, runDir, worktree, container } = setup(t);
+  const dir = join(root, "check");
+  const { args } = container.check({ script: "pnpm test", head: "abc", dir });
+  assert.deepEqual(after(args, "--mount"), [`type=bind,src=${worktree},dst=${worktree},readonly`, `type=bind,src=${dir},dst=${dir}`]);
+  assert.ok(!args.join(" ").includes(runDir));
+  assert.deepEqual(args.slice(-4), [worktree, dir, "abc", "pnpm test"]);
+});

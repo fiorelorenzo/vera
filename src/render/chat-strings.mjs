@@ -192,6 +192,20 @@ const STRINGS = {
     // fixed vocabulary: the watched server's own words never reach a sentence.
     // What Vera Code asks and says while it delivers a finished card (`services/code/delivery.mjs`): the questions on the phone and the comments on the card.
     code: {
+      surface: {
+        title: "Vera Code",
+        nothing: "No card is delegated.",
+        states: { "waiting-for-you": "Waiting for you", running: "Running", delivering: "Being delivered", queued: "Queued", done: "Done" },
+        columns: { card: "Card", state: "State", project: "Project", runner: "Runner" },
+        steps: { merge: "Merge", preview: "Preview", production: "Production" },
+        delivery: "Delivery",
+        heldUntil: "Held until",
+        finished: "Finished",
+        asked: (card, question) => `${card} asks: ${question}`,
+        pullRequestOf: (card) => `Pull request of ${card}`,
+        runnerOnline: (running) => `online, ${running} running`,
+        runnerOffline: "offline",
+      },
       findings: {
         question: (card, kind, title, body) => `File this ${kind} found while working ${card}?\n\n${title}\n\n${body}`,
         file: "File it",
@@ -401,6 +415,20 @@ const STRINGS = {
       },
     },
     code: {
+      surface: {
+        title: "Vera Code",
+        nothing: "Nessuna scheda delegata.",
+        states: { "waiting-for-you": "In attesa di te", running: "In esecuzione", delivering: "In consegna", queued: "In coda", done: "Fatta" },
+        columns: { card: "Scheda", state: "Stato", project: "Progetto", runner: "Macchina" },
+        steps: { merge: "Unione", preview: "Anteprima", production: "Produzione" },
+        delivery: "Consegna",
+        heldUntil: "Ferma fino a",
+        finished: "Finita",
+        asked: (card, question) => `${card} chiede: ${question}`,
+        pullRequestOf: (card) => `Pull request di ${card}`,
+        runnerOnline: (running) => `online, ${running} in corso`,
+        runnerOffline: "offline",
+      },
       findings: {
         question: (card, kind, title, body) => `Creo una scheda per questa segnalazione (${kind}) emersa lavorando a ${card}?\n\n${title}\n\n${body}`,
         file: "Crea la scheda",

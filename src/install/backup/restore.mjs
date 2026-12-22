@@ -15,10 +15,11 @@
 // Everything that touches the machine goes through `docker` (`docker.mjs`) and the injected `deps`, so the sequence is tested with fakes and
 // proved against a real engine with the same code.
 import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { openArchive, readEntry } from "./format.mjs";
 import { ContextError, installContext, HINDSIGHT_CONTAINER, MONGO_CONTAINER, BROWSER_OWNER_LABEL, BROWSER_TENANT_LABEL } from "./context.mjs";
 import { resetArgs, restoreArgs } from "./hindsight-db.mjs";
+import { HF_HOME } from "../../services/memory-gate/hindsight-compose.mjs";
 import { firstMismatch, validateManifest } from "./manifest.mjs";
 import { LEGACY_EMBEDDING, renderedEmbedding, writeStamp } from "../update/reembed.mjs";
 import { BACKUP_LEFT_OUT } from "../coding-data.mjs";
@@ -349,7 +350,8 @@ async function restorePostgres(entry, ctx, docker, { log, sleep }) {
   const volume = `${ctx.project}_hindsight-data`;
   if ((await docker.volumeLabels(volume)) !== null) {
     await docker.removeContainers([HINDSIGHT_CONTAINER]);
-    await docker.emptyVolume(volume, ctx.helperImage);
+    /* The model's cache stays: a host whose model came from local files could not download it again. */
+    await docker.emptyVolume(volume, ctx.helperImage, { keep: basename(HF_HOME) });
   }
   await docker.must([...ctx.composeArgs, "up", "-d", "hindsight"], "starting Hindsight");
   log("waiting for Hindsight to make its database (it downloads its embedding model the first time) ...");
