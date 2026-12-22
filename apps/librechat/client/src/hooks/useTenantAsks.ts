@@ -65,8 +65,11 @@ export interface GateAsk extends AskBase {
   question: string;
   /** Empty when the gate offered none: then it is answered with a line of text. */
   options: string[];
-  /** The question's form schema: one `answer` property, one of its `enum` when it offers options. Absent from an older service. */
-  requestedSchema?: { properties: { answer?: { enum?: string[] } } };
+  /**
+   * The question's form schema: the `answer` property, one of its `enum` when it offers options, and any text the person may change before
+   * answering, each with the words it starts as (a drafted card's title and description). Absent from an older service.
+   */
+  requestedSchema?: { properties: Record<string, AskField> };
   profile: null;
   run: string | null;
   /** Present when the question is about leasing a key. */
@@ -78,7 +81,9 @@ export interface GateAsk extends AskBase {
 export type TenantAsk = PasswordAsk | GateAsk;
 
 /** An answer to a gate: what its schema asks for, which the service checks. */
-export type GateChoice = { action: 'accept'; content: { answer: string } };
+export type AskField = { title?: string; default?: string; maxLength?: number; enum?: string[] };
+
+export type GateChoice = { action: 'accept'; content: { answer: string } & Record<string, string> };
 
 export const ASKS_QUERY_KEY = ['tenantAsks'] as const;
 const POLL_OPEN_MS = 4000;
@@ -190,7 +195,7 @@ export function useTenantAsks() {
 
   const answerGate = useCallback(
     async (gateId: string, choice: GateChoice): Promise<void> => {
-      const signature = `${gateId}:${choice.content.answer}`;
+      const signature = `${gateId}:${JSON.stringify(choice.content)}`;
       const key = keys.current.get(signature) ?? newKey();
       keys.current.set(signature, key);
       await send(token, `/api/tenant/asks/${encodeURIComponent(gateId)}/answer`, {
