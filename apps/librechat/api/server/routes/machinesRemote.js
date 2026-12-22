@@ -729,7 +729,7 @@ router.all(HANDOFF_ROUTE, jsonBody, bodyError, async (req, res) => {
 
 // ----- a question the machine's coding agent asks its person ---------------------------------------------------------------
 
-const ASK_ROUTE = /^\/ask\/(gate-[0-9a-f-]{36})$/;
+const ASK_ID = /^gate-[0-9a-f-]{36}$/;
 const ASK_DOOR = { door: 'ask' };
 const ASK_FIELDS = ['question', 'options', 'context', 'expiresMin'];
 /** A question and its context are some thousands of characters: more than `JSON_LIMIT` once escaped. */
@@ -782,7 +782,11 @@ router.post(
     );
   },
 );
-router.get(ASK_ROUTE, async (req, res) => {
+router.get('/ask/:id', async (req, res) => {
+  /** The path comes first: an id that cannot be one is a 404 whoever asks. */
+  if (!ASK_ID.test(req.params.id)) {
+    return send(res, 404, { code: 'NOT_FOUND' });
+  }
   const found = await authenticate(req, res, ASK_DOOR);
   if (!found) {
     return undefined;
@@ -790,7 +794,7 @@ router.get(ASK_ROUTE, async (req, res) => {
   return relayAsk(res, () =>
     tenantEscalation.machineAskStatus(found.user, {
       machine: found.machine.id,
-      id: req.params[0],
+      id: req.params.id,
     }),
   );
 });

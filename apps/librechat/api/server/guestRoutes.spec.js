@@ -104,6 +104,8 @@ const REMOTE_AHEAD = [
   'put /api/machines/remote/browser/x/handoff',
   'patch /api/machines/remote/browser/x/handoff',
   'delete /api/machines/remote/browser/x/handoff',
+  'post /api/machines/remote/ask',
+  'get /api/machines/remote/ask/x',
   'get /api/machines/remote/settings',
   'get /api/machines/remote/settings',
   'post /api/machines/remote/settings',
