@@ -151,6 +151,8 @@ import { getOpenAIConfig } from '~/endpoints/openai/config';
 import { subscriptionFetch } from '~/utils/subscriptionPrefix';
 import { createStepBudgetHook } from '~/agents/stepBudget';
 import { keepToolMediaByPreview } from '~/agents/toolMedia'; // TENANT-ONLY
+import { pinSubagentDefinitions } from '~/agents/subagentPins'; // TENANT-ONLY
+import type { SubagentDefinitions } from '~/agents/subagentPins'; // TENANT-ONLY
 import { installRunImageRetention } from '~/agents/runImages';
 import { buildHITLRunWiring } from '~/agents/hitl/runtime';
 import { buildLangfuseConfig } from '~/langfuse/config';
@@ -256,6 +258,13 @@ const runSkillLoadedTools = new WeakMap<object, () => string[]>();
 
 /** TENANT-ONLY: what each subagent of the run loaded, which a pause stores (`discoveryRestore.ts`). */
 const runSubagentTools = new WeakMap<object, () => SubagentTools>();
+
+/** TENANT-ONLY: the definition id of each subagent of the run, which a pause stores (`subagentPins.ts`). */
+const runSubagentDefinitions = new WeakMap<object, () => SubagentDefinitions>();
+
+export function getRunSubagentDefinitions(run: object): SubagentDefinitions {
+  return runSubagentDefinitions.get(run)?.() ?? {};
+}
 
 export function getRunSubagentTools(run: object): SubagentTools {
   return runSubagentTools.get(run)?.() ?? {};
@@ -2319,6 +2328,7 @@ export async function createRun({
   messages,
   discoveredToolNames,
   subagentTools,
+  subagentDefinitions,
   requestBody,
   codeApprovalMode: requestedCodeApprovalMode,
   user,
@@ -2407,6 +2417,8 @@ export async function createRun({
   discoveredToolNames?: string[];
   /** TENANT-ONLY: what each subagent had loaded when the run paused, loaded again as it resumes. */
   subagentTools?: SubagentTools;
+  /** TENANT-ONLY: the definition ids the paused run's subagents resume under. */
+  subagentDefinitions?: SubagentDefinitions;
   summarizationConfig?: SummarizationConfig;
   /**
    * Manual compaction: the primary agent summarizes the history outright and
@@ -3311,6 +3323,8 @@ export async function createRun({
     await preemption.disable?.();
     preemption = undefined;
   }
+  /** TENANT-ONLY: a paused subagent resumes under the definition it paused with. */
+  const usedDefinitions = pinSubagentDefinitions(agentInputs, subagentDefinitions);
   const hostToolHandler = customHandlers?.[GraphEvents.ON_TOOL_EXECUTE];
   /** TENANT-ONLY: a deferred tool a `tool_search` found stays callable when an injected message follows its batch (`discoveryRestore.ts`). */
   const discoveryRestore =
@@ -3456,6 +3470,7 @@ export async function createRun({
     : await Run.create(runConfig);
   if (approvalWiring != null) bindRunToolApprovalSession(run, agentApprovalSession);
   runMCPToolAliases.set(run, mcpToolAliases);
+  runSubagentDefinitions.set(run, usedDefinitions);
   if (runCheckpointer != null) {
     runCheckpointers.set(run, runCheckpointer);
   }

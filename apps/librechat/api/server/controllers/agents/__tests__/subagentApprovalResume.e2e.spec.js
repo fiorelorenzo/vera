@@ -67,6 +67,7 @@ const {
   getAgentCheckpointer,
   createRun,
   LazyMongoSaver,
+  getRunSubagentDefinitions,
   AGENT_STATE_NOT_SAVED,
   LIBRECHAT_CHECKPOINT_NAMESPACE_KEY,
   buildToolApprovalExecutionConfig,
@@ -126,6 +127,8 @@ let readArtifactBytes = 0;
 let readPicture = null;
 /** How many copies of it one read returns. */
 let pictureCopies = 1;
+/** The child's definition id: an update that changes its prompt changes it. */
+let childConfigId = CHILD_CONFIG_ID;
 /** The context window of the run's agents. */
 let contextTokens = 100_000;
 
@@ -238,15 +241,16 @@ const parentAgent = () => ({
       id: CHILD_AGENT_ID,
       name: 'Worker',
       description: 'Creates tickets.',
-      configId: CHILD_CONFIG_ID,
+      configId: childConfigId,
       resolve: async () => childAgent(),
     },
   ],
 });
 
 /** Build the parent run through the REAL createRun, the way AgentClient does on chat and on resume. */
-async function buildRun(conversationId, runId) {
+async function buildRun(conversationId, runId, resumed = {}) {
   const run = await createRun({
+    ...resumed,
     agents: [parentAgent()],
     conversationId,
     runId,
@@ -327,6 +331,7 @@ beforeEach(() => {
   readPicture = null;
   pictureCopies = 1;
   contextTokens = 100_000;
+  childConfigId = CHILD_CONFIG_ID;
   subagentUpdateHandler = null;
   mockSavedMessages.clear();
   jest.clearAllMocks();
@@ -341,7 +346,18 @@ async function pauseJobOn(conversationId, responseMessageId, interrupt) {
     responseMessageId,
     ttlMs: 60_000,
   });
-  expect(await GenerationJobManager.approvals.pause(conversationId, pendingAction)).toBe(true);
+  /** As a chat pauses: behind the persistence barrier, released once the answer is saved. */
+  expect(
+    await GenerationJobManager.approvals.pause(conversationId, pendingAction, {
+      persistencePending: true,
+    }),
+  ).toBe(true);
+  expect(
+    await GenerationJobManager.approvals.finishPausePersistence(
+      conversationId,
+      pendingAction.actionId,
+    ),
+  ).toBe(true);
   return pendingAction;
 }
 
@@ -822,5 +838,81 @@ describe('subagent tool approval resume (full wiring)', () => {
       .flatMap((message) => (Array.isArray(message.content) ? message.content : []));
     expect(blocks.filter((part) => part.type === 'image_url')).toHaveLength(5);
     expect(JSON.stringify(childModelInputs.at(-1))).not.toContain('oversized atomic');
+  });
+
+  test('an approval asked before the head was replaced is answered by the new one and the run continues', async () => {
+    childScript = (toolResults) =>
+      toolResults === 0
+        ? { text: '', toolCalls: toolCallsFor([FIRST_BATCH[0]]) }
+        : { text: 'Done.', toolCalls: [] };
+    const conversationId = `e2e-subagent-restart-${Date.now()}`;
+    const responseMessageId = 'resp-subagent-restart';
+    const job = await GenerationJobManager.createJob(conversationId, USER_ID, conversationId, {
+      initialMetadata: { generationProtocolVersion: 2 },
+    });
+    const { checkpointNamespace } = job.metadata;
+    const configFor = () =>
+      runConfig(conversationId, checkpointNamespace, responseMessageId, job.createdAt);
+    const before = [{ type: 'text', text: 'Working on it.' }];
+    GenerationJobManager.setContentParts(conversationId, before, job.createdAt);
+
+    const run = await buildRun(conversationId, responseMessageId);
+    await run.processStream({ messages: [new HumanMessage('delegate')] }, configFor());
+    const interrupt = run.getInterrupt();
+    expect(interrupt?.payload?.type).toBe('tool_approval');
+    await GenerationJobManager.updateMetadata(conversationId, {
+      endpoint: 'agents',
+      agent_id: 'agent-e2e',
+      responseMessageId,
+    });
+    const pendingAction = buildPendingAction(interrupt.payload, {
+      streamId: conversationId,
+      conversationId,
+      runId: responseMessageId,
+      responseMessageId,
+      ttlMs: 60_000,
+    });
+    pendingAction.subagentDefinitions = getRunSubagentDefinitions(run);
+    expect(await GenerationJobManager.approvals.pause(conversationId, pendingAction)).toBe(true);
+
+    /** The update: this process goes, a new one starts with a changed voice. */
+    await GenerationJobManager.destroy();
+    GenerationJobManager.configure({ ...createStreamServices(), cleanupOnComplete: false });
+    GenerationJobManager.initialize();
+    __resetCheckpointerForTests();
+    await getAgentCheckpointer(MONGO_CFG);
+    childConfigId = 'agent_worker:2:another-fingerprint';
+
+    expect(await GenerationJobManager.getActiveJobIdsForUser(USER_ID)).toContain(conversationId);
+    const state = await GenerationJobManager.getResumeState(conversationId);
+    expect(state.aggregatedContent).toEqual(before);
+
+    const client = {
+      contentParts: [],
+      artifactPromises: [],
+      conversationId,
+      responseMessageId,
+      pendingApproval: null,
+      resumes: 0,
+      async resumeCompletion({ resumeValue, abortController, subagentDefinitions }) {
+        const resumed = await buildRun(conversationId, responseMessageId, { subagentDefinitions });
+        await resumed.resume(resumeValue, {
+          ...configFor(),
+          signal: (abortController ?? new AbortController()).signal,
+        });
+        this.resumes += 1;
+        return resumed;
+      },
+    };
+    await approveAll(
+      mountResumeRoute(client),
+      client,
+      conversationId,
+      pendingAction,
+      interrupt.payload,
+    );
+
+    expect(Object.fromEntries(executions)).toEqual({ 'ticket-0': 1 });
+    expect(childModelInputs.map(toolResultCount)).toEqual([0, 1]);
   });
 });

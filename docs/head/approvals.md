@@ -47,6 +47,16 @@ The gap (21 December): seven mail attachments put 16.6 MB into one step of a sub
 
 Specs: `subagentApprovalResume.e2e.spec.js` (over 15 MB, the save that fails, six pictures), `mongo.spec.ts`, `discoveryRestore.spec.ts`. A merge of upstream must keep the chunk rows in the repository, `saveFailure` and its check, and `subagentTools` on the pause.
 
+### A question survives a restart and an update
+
+The gap (21 December): an approval was waiting when an update replaced the head. Without Redis the head holds its jobs in memory, so the question went with the process and the chat stopped with no line about why.
+
+- **The waiting job is also stored.** `PausedJobStore` (`packages/api/src/stream/implementations/PausedJobStore.ts`, the in-memory store `createStreamServices` builds) writes a job to `agent_paused_jobs` when it pauses, with its answer so far and run steps. Any process reads it (status, active chats, resume, the expiry sweep). Answering marks the record taken, so only one can, and a taken record is never written back; when the database cannot say, the answer is refused with a retry. A turn that replaces it removes it, and a TTL index does after the deadline.
+- **The child resumes under its old definition.** The SDK refuses to resume a subagent whose configured definition changed, and an update changes prompts. The pause stores each subagent's definition id (`pendingAction.subagentDefinitions`, server only) and the resumed run keeps it (`subagentPins.ts`). The tools the approval was given for are still checked.
+- **When nothing holds it** the chat says `com_error_approval_question_lost`, with a button that asks for the step again: a record of a version this build does not read, or an unfinished newest answer whose saved state still holds an interrupt while no job and no record exists (a question asked by an earlier release, one that could not be stored, one that expired while the head was away; `stream/lostQuestion.ts`, read on `GET /api/messages/:conversationId`).
+
+Specs: `pausedJobStore.spec.ts`, `subagentApprovalResume.e2e.spec.js` (the head replaced under a waiting approval), `QuestionLost.spec.tsx`.
+
 ### A subagent's call is answered where it can be seen
 
 A subagent's tool call is not a part of the thread: the thread draws the subagent's one line, and the call sits inside the subagent's panel, which is closed until the person opens it. While the run is live the child's content is held in the subagent's own atoms, not on the message's part, so `applyPendingAction` finds no nested call to tag with the approval; after a reload the saved message carries the nested call and the panel can draw it, once it is open. A composed card (above, "Approval cards a model composes") is drawn under the call that paused, so for a subagent's call it was drawn nowhere while the composer swapped the review panel for the pointer "Vera aspetta la tua risposta". On 2026-12-15 a carousel run of a client voice (a subagent of the chat voice) waited 50 minutes on a pointer to a card nobody could see; the approvals log showed no pending approval, and reloading changed nothing.

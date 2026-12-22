@@ -66,6 +66,7 @@ const {
   hasDurableAgentInterruptCheckpoint,
   getRunCheckpointFailure,
   getRunSubagentTools,
+  getRunSubagentDefinitions,
   AGENT_STATE_NOT_SAVED_TEXT,
   isHITLEnabled,
   resolveToolApprovalPolicy,
@@ -4695,6 +4696,7 @@ class AgentClient extends BaseClient {
       },
     );
     pendingAction.toolApprovalBindings = toolApprovalBindings;
+    pendingAction.subagentDefinitions = getRunSubagentDefinitions(run);
     const subagentTools = getRunSubagentTools(run);
     if (Object.keys(subagentTools).length > 0) {
       pendingAction.subagentTools = subagentTools;
@@ -5671,6 +5673,7 @@ class AgentClient extends BaseClient {
     userMCPAuthMap,
     discoveredToolNames,
     subagentTools,
+    subagentDefinitions,
     authoredSkills,
     activityPhaseSnapshot,
     compactionSemanticIndex,
@@ -6145,6 +6148,7 @@ class AgentClient extends BaseClient {
         // rebuilt model binding. Undefined/empty for non-deferred turns is a no-op.
         discoveredToolNames,
         subagentTools,
+        subagentDefinitions,
         initialSessions,
         ...resolveRunSeeds(this),
         runId: this.responseMessageId,

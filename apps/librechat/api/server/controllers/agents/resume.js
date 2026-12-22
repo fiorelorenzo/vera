@@ -831,7 +831,17 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
     );
   }
 
-  const job = await GenerationJobManager.getJob(streamId);
+  let job;
+  try {
+    job = await GenerationJobManager.getJob(streamId);
+  } catch (error) {
+    if (error?.code !== 'PAUSE_UNAVAILABLE') {
+      throw error;
+    }
+    /** TENANT-ONLY: the stored question could not be read, which is not "no question" (LOR-1611). */
+    res.set('Retry-After', '1');
+    return sendGenerationJson(res, 503, { code: 'SERVER_NOT_READY' }, generationProtocolVersion);
+  }
   if (!job) {
     return sendGenerationJson(
       res,
@@ -1785,6 +1795,16 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
       await releaseScheduleFence();
       await decrementPendingRequest(userId);
       logger.error('[ResumeAgentController] Failed to claim resume', getSafeErrorMetadata(err));
+      /** TENANT-ONLY: the stored question could not be read, so nothing changed: send it again (LOR-1611). */
+      if (err?.code === 'PAUSE_UNAVAILABLE') {
+        res.set('Retry-After', '1');
+        return sendGenerationJson(
+          res,
+          503,
+          { code: 'SERVER_NOT_READY' },
+          generationProtocolVersion,
+        );
+      }
       return sendGenerationJson(res, 500, { error: 'Failed to resume' }, generationProtocolVersion);
     }
     if (!claimed) {
@@ -2117,6 +2137,7 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
           // graph passes `messages: []`, so without these the model would lose their schemas.
           discoveredToolNames: job.metadata?.discoveredTools,
           subagentTools: pendingAction.subagentTools,
+          subagentDefinitions: pendingAction.subagentDefinitions,
           authoredSkills: job.metadata?.authoredSkills,
           activityPhaseSnapshot: job.metadata?.activityPhaseSnapshot,
           compactionSemanticIndex: job.metadata?.compactionSemanticIndex,

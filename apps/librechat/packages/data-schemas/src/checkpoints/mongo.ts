@@ -476,6 +476,13 @@ class MongoCheckpointRepository implements CheckpointRepository {
       await this.db.collection(this.writes).bulkWrite(operations);
     }
   }
+  async hasInterrupt(threadId: string): Promise<boolean> {
+    return (
+      (await this.db
+        .collection<WriteRow>(this.writes)
+        .countDocuments({ thread_id: threadId, channel: '__interrupt__' }, { limit: 1 })) > 0
+    );
+  }
   measureMetadata(metadata: Record<string, unknown>): number {
     return mongoose.mongo.BSON.calculateObjectSize(metadata);
   }
