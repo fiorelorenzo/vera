@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useRecoilValue } from 'recoil';
 import { Link2, X } from 'lucide-react';
 import { Button } from '@librechat/client';
 import type { ProjectWorkLink } from '~/data-provider';
@@ -6,7 +7,9 @@ import type { ReactNode } from 'react';
 import type { TranslationKeys } from '~/hooks';
 import { useProjectWorkQuery, useUnlinkTrackerProject } from '~/data-provider';
 import LinkWorkDialog from './LinkWorkDialog';
+import { formatDay } from '~/utils';
 import { useLocalize } from '~/hooks';
+import store from '~/store';
 
 const HEALTH: Record<string, TranslationKeys> = {
   onTrack: 'com_ui_project_health_on_track',
@@ -22,9 +25,10 @@ const STATE: Record<Exclude<ProjectWorkLink['state'], 'ok'>, TranslationKeys> = 
 
 function Update({ update }: { update: NonNullable<ProjectWorkLink['update']> }) {
   const localize = useLocalize();
+  const lang = useRecoilValue(store.lang);
   const about = [
     update.health && HEALTH[update.health] ? localize(HEALTH[update.health]) : update.health,
-    update.at ? new Date(update.at).toLocaleDateString() : undefined,
+    update.at ? formatDay(update.at, lang) : undefined,
     update.author,
   ].filter(Boolean);
   return (
