@@ -4469,8 +4469,8 @@ class AgentClient extends BaseClient {
       { expectedCreatedAt: this.jobCreatedAt },
     );
     this.exposedApprovalActionId = staged.pendingAction.actionId;
-    /** A scheduled run announces its own pause. */
-    if (this.options.req?._isScheduledFire !== true) {
+    /** A scheduled run announces its first pause itself; one after an answer is pushed here. */
+    if (this.options.req?._isScheduledFire !== true || this.options.req?._pushesOwnPause === true) {
       void notifyPauseAsked({
         user: this.options.req?.user,
         conversationId: this.conversationId,

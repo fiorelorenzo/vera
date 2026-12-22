@@ -58,4 +58,19 @@ describe('the push of a paused chat', () => {
       expect.objectContaining({ toolUseIds: ['action-2'], kind: 'question' }),
     );
   });
+
+  it('reports the first 20 calls of a longer batch', async () => {
+    const calls = Array.from({ length: 25 }, (_, i) => ({ tool_call_id: `toolu_${i}` }));
+
+    await notifyPauseAsked({
+      user,
+      conversationId: 'convo-1',
+      pendingAction: {
+        actionId: 'action-3',
+        payload: { type: 'tool_approval', action_requests: calls },
+      },
+    });
+
+    expect(announcePause.mock.calls[0][1].toolUseIds).toHaveLength(20);
+  });
 });

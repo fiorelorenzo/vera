@@ -407,7 +407,7 @@ const server = createServer(async (req, res) => {
   // the Host check exists: only `127.0.0.1:<port>` and `localhost:<port>` pass it, and the shim's
   // own fetch is the first of them. These are the cheap layer; the claim key is the one that holds.
   const hostOk = req.headers.host === `127.0.0.1:${PORT}` || req.headers.host === `localhost:${PORT}`;
-  if ((String(req.url).startsWith("/browser-gate") || String(req.url).startsWith("/head/") || req.url === "/mcp" || String(req.url).startsWith("/handoff/")) && (!hostOk || req.headers.origin !== undefined || req.headers["sec-fetch-site"] !== undefined)) {
+  if ((String(req.url).startsWith("/browser-gate") || String(req.url).startsWith("/head/") || req.url === "/mcp" || String(req.url).startsWith("/handoff/") || String(req.url).startsWith("/chat-pause/")) && (!hostOk || req.headers.origin !== undefined || req.headers["sec-fetch-site"] !== undefined)) {
     res.writeHead(403, { "content-type": "application/json", "cache-control": "no-store" });
     res.end(JSON.stringify({ ok: false, approved: false, reason: "this route is for the browser guard, not for a page" }));
     return;

@@ -7,11 +7,16 @@
 const { logger } = require('@librechat/data-schemas');
 const { announcePause, closePausePush } = require('~/server/services/TenantEscalationClient');
 
+/** The service reads no longer a report: a pause over more calls is pushed by its first ones. */
+const MAX_CALLS = 20;
+
 /** The calls a pause waits on; a question with no call of its own goes by its action. */
 const waitingCalls = (pendingAction) => {
   const { payload, actionId } = pendingAction;
   if (payload?.type === 'tool_approval') {
-    return (payload.action_requests ?? []).map((request) => request.tool_call_id);
+    return (payload.action_requests ?? [])
+      .slice(0, MAX_CALLS)
+      .map((request) => request.tool_call_id);
   }
   return [payload?.tool_call_id ?? actionId];
 };

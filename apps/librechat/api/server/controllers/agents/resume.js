@@ -890,6 +890,8 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
   // exposed as `requires_action` again.
   if (scheduleId) {
     req._isScheduledFire = true;
+    /** TENANT-ONLY: the run's first pause is the only one announced for it, so a later one pushes like a chat's (LOR-1612). */
+    req._pushesOwnPause = true;
   }
   if (
     scheduleId &&
