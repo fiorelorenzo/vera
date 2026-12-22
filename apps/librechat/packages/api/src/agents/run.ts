@@ -413,20 +413,22 @@ export function overrideDeferLoadingForDiscoveredTools(
 function childClientOptions(
   options: AgentInputs['clientOptions'],
   backgroundToolNames: string[] | undefined,
-): AgentInputs['clientOptions'] {
+): Partial<Pick<AgentInputs, 'clientOptions'>> {
   const { clientOptions } = (options ?? {}) as { clientOptions?: Record<string, unknown> };
   const client = clientOptions?.fetch as Parameters<typeof withDeferredDefinitions>[0];
   return client == null
-    ? options
-    : ({
-        ...options,
+    ? {}
+    : {
         clientOptions: {
-          ...clientOptions,
-          fetch: withDeferredDefinitions(client, (definitions) =>
-            stripBackgroundFromToolDefinitions([...definitions], backgroundToolNames),
-          ),
-        },
-      } as AgentInputs['clientOptions']);
+          ...options,
+          clientOptions: {
+            ...clientOptions,
+            fetch: withDeferredDefinitions(client, (definitions) =>
+              stripBackgroundFromToolDefinitions([...definitions], backgroundToolNames),
+            ),
+          },
+        } as NonNullable<AgentInputs['clientOptions']>,
+      };
 }
 
 /**
@@ -2238,10 +2240,7 @@ function buildSubagentConfigs(
                   ? new Map(sanitizedToolRegistry)
                   : sanitizedToolRegistry,
               /** TENANT-ONLY: and its deferred tools lose the parameter too (`deferredLoading.ts`). */
-              clientOptions: childClientOptions(
-                agentInput.clientOptions,
-                agent.backgroundToolNames,
-              ),
+              ...childClientOptions(agentInput.clientOptions, agent.backgroundToolNames),
             },
           }
         : {}),
