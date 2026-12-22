@@ -1289,6 +1289,49 @@ describe('a machine publishing and telling', () => {
   });
 });
 
+describe("rotating a machine's key, and its calls", () => {
+  const TOKEN = `vr_${'1'.repeat(64)}`;
+  const REMOTE = '/api/machines/remote';
+  const rotate = (id, user = ADA) => request(app).post(`/api/machines/${id}/rotate`).set(asUser(user));
+
+  it('refuses the old key at once, and gives the new one once to the rotation token alone', async () => {
+    const { auth, machineId } = await connected();
+    expect((await rotate(machineId)).body).toEqual({ code: 'CLIENT_TOO_OLD' });
+    await request(app).post(`${REMOTE}/rotation-token`).set(auth).send({ rotationToken: TOKEN });
+    const second = await request(app)
+      .post(`${REMOTE}/rotation-token`)
+      .set(auth)
+      .send({ rotationToken: `vr_${'2'.repeat(64)}` });
+    expect(second.status).toBe(409);
+    expect((await rotate(machineId, SAM)).status).toBe(404);
+    expect((await rotate(machineId)).body.keyPending).toBe(true);
+    expect((await request(app).get(`${REMOTE}/settings`).set(auth)).status).toBe(401);
+
+    const collect = () => request(app).post(`${REMOTE}/rotate`).send({ rotationToken: TOKEN });
+    const { key } = (await collect()).body;
+    expect((await collect()).status).toBe(409);
+    const next = { authorization: `Bearer ${key}` };
+    expect((await request(app).get(`${REMOTE}/settings`).set(next)).body.rotation).toBe('set');
+  });
+
+  it("lists a machine's calls to its person only", async () => {
+    const { machineId } = await connected();
+    const machines = require('~/server/services/machines');
+    await machines.recordCall({
+      user: ADA,
+      machine: { id: machineId },
+      server: 'linear',
+      tool: 'list_issues',
+      result: 'ok',
+    });
+    const read = (user) => request(app).get(`/api/machines/${machineId}/calls`).set(asUser(user));
+    expect((await read(ADA)).body.calls).toEqual([
+      { server: 'linear', tool: 'list_issues', result: 'ok', at: expect.any(String) },
+    ]);
+    expect((await read(SAM)).body.calls).toEqual([]);
+  });
+});
+
 describe('disconnecting, and what the page shows of a machine', () => {
   it('revokes the key and keeps the row, marked revoked, until it is removed by a second delete', async () => {
     const { auth, machineId } = await connected();

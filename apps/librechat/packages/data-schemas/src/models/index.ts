@@ -27,7 +27,7 @@ import { createChannelScopeModel } from './channelScope';
 import { createResourceLockModel } from './resourceLock';
 import { createStoredResponseModel } from './response';
 import { createChatProjectModel } from './chatProject';
-import { createMachineModel, createMachinePairingModel } from './machine';
+import { createMachineCallModel, createMachineModel, createMachinePairingModel } from './machine';
 import { createHookSettingsModel } from './hookSettings';
 import { createAgentApiKeyModel } from './agentApiKey';
 import { createTransactionModel } from './transaction';
@@ -83,6 +83,7 @@ export function createModels(mongoose: typeof import('mongoose')): {
   ChatProject: ReturnType<typeof createChatProjectModel>;
   Machine: ReturnType<typeof createMachineModel>;
   MachinePairing: ReturnType<typeof createMachinePairingModel>;
+  MachineCall: ReturnType<typeof createMachineCallModel>;
   HookSettings: ReturnType<typeof createHookSettingsModel>;
   CodeEnvironment: ReturnType<typeof createCodeEnvironmentModel>;
   Message: ReturnType<typeof createMessageModel>;
@@ -153,6 +154,7 @@ export function createModels(mongoose: typeof import('mongoose')): {
     ChatProject: createChatProjectModel(mongoose),
     Machine: createMachineModel(mongoose),
     MachinePairing: createMachinePairingModel(mongoose),
+    MachineCall: createMachineCallModel(mongoose),
     HookSettings: createHookSettingsModel(mongoose),
     CodeEnvironment: createCodeEnvironmentModel(mongoose),
     Message: createMessageModel(mongoose),

@@ -108,7 +108,8 @@ test("connecting again on a connected machine removes the old setup first", asyn
     relay.state.pollsLeft = 1;
     await connect(ctx, { origin: relay.origin, ticket: TICKET });
     assert.match(ctx.lines.join("\n"), /connected before: removing that first/);
-    const normal = (s) => Object.fromEntries(Object.entries(s).filter(([k]) => !k.endsWith("state.json") && !k.includes("/tree.") && !k.endsWith("/current")));
+    // machine.json holds a rotation token of its own at each pairing.
+    const normal = (s) => Object.fromEntries(Object.entries(s).filter(([k]) => !k.endsWith("state.json") && !k.endsWith("machine.json") && !k.includes("/tree.") && !k.endsWith("/current")));
     assert.deepEqual(normal(snapshot(t.home)), normal(once));
     await disconnect(ctx, { local: true });
     assert.deepEqual(snapshot(t.home), before);

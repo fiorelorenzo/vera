@@ -153,6 +153,34 @@ router.get('/:id/activity', async (req, res) => {
   }
 });
 
+router.get('/:id/calls', async (req, res) => {
+  if (!machines.isMachineId(req.params.id)) {
+    return res.status(404).json({ code: 'MACHINE_NOT_FOUND' });
+  }
+  try {
+    return res.json({ calls: await machines.machineCalls(req.user, req.params.id) });
+  } catch (error) {
+    logger.error(`[machines] could not read a machine's calls: ${error.message}`);
+    return res.status(500).json({ code: 'MACHINES_UNAVAILABLE' });
+  }
+});
+
+router.post('/:id/rotate', async (req, res) => {
+  if (!machines.isMachineId(req.params.id)) {
+    return res.status(404).json({ code: 'MACHINE_NOT_FOUND' });
+  }
+  try {
+    const rotated = await machines.rotateKey(req.user, req.params.id);
+    if (rotated?.refused) {
+      return res.status(409).json({ code: rotated.refused });
+    }
+    return rotated ? res.json(rotated) : res.status(404).json({ code: 'MACHINE_NOT_FOUND' });
+  } catch (error) {
+    logger.error(`[machines] could not rotate a machine's key: ${error.message}`);
+    return res.status(500).json({ code: 'MACHINES_UNAVAILABLE' });
+  }
+});
+
 router.patch('/:id', async (req, res) => {
   const name = machines.cleanName(req.body?.name);
   if (name === null) {

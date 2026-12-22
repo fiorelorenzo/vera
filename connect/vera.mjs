@@ -32,7 +32,7 @@ import { constants as osConstants, homedir, hostname, platform, release } from "
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const CLIENT_VERSION = "1.12.0";
+export const CLIENT_VERSION = "1.13.0";
 export const BLOCK_BEGIN = "<!-- vera:begin -->";
 export const BLOCK_END = "<!-- vera:end -->";
 const AGENT_NAMES = ["omp"];
@@ -1449,10 +1449,12 @@ export async function fetchMachineSettings(ctx, config, { quiet = false, timeout
     return null;
   }
   const hooks = answer.json?.hooks;
+  if (answer.status === 401) return { unauthorized: true };
   if (answer.status !== 200 || hooks === null || typeof hooks !== "object" || Array.isArray(hooks)) return null;
   const settings = { hooks: Object.fromEntries(HOOK_IDS.filter((id) => typeof hooks[id] === "boolean").map((id) => [id, hooks[id]])) };
   const receives = answer.json.receives;
   if (receives !== null && typeof receives === "object") settings.receives = { memory: receives.memory === true, skills: receives.skills === true, rules: receives.rules === true, connectors: receives.connectors === true };
+  if (answer.json.rotation === "unset") settings.rotationUnset = true;
   if (answer.json.hookSettings === null) settings.hookSettings = null;
   else if (normalizeHookSettings(answer.json.hookSettings)) settings.hookSettings = normalizeHookSettings(answer.json.hookSettings);
   return settings;
@@ -1919,6 +1921,51 @@ export async function sync(ctx, options = {}) {
 const QUIET_BUDGET_MS = 8000;
 const QUIET_SETTINGS_MS = 3000;
 
+/** Writes `next` wherever this client put `old`: the files its manifest names and the manifest's own record of what it wrote. */
+function rekey(ctx, old, next) {
+  const manifest = loadManifest(ctx);
+  for (const path of new Set(manifest.entries.map((entry) => entry.path ?? entry.file).filter(Boolean))) {
+    const stat = lstatOrNull(path);
+    if (!stat?.isFile()) continue;
+    const text = readText(path);
+    if (text?.includes(old)) writeFileAtomic(path, text.replaceAll(old, next));
+  }
+  saveManifest(ctx, JSON.parse(JSON.stringify(manifest).replaceAll(old, next)));
+}
+
+/**
+ * Vera refuses the key: the person may have rotated it, and the rotation token collects the next one. `{ config }` with the new key,
+ * `{ gone: true }` when there is nothing to collect (the machine was removed), `{ offline: true }` when Vera could not say.
+ */
+async function collectKey(ctx, config) {
+  if (!config.rotationToken) return { gone: true };
+  let answer;
+  try {
+    answer = await call(ctx, config.origin, "/rotate", { method: "POST", body: { rotationToken: config.rotationToken }, timeout: 8000 });
+  } catch {
+    return { offline: true };
+  }
+  if (answer.status === 409 || answer.status === 404) return { gone: true };
+  if (answer.status !== 200 || !/^vm_[a-f0-9]{64}$/.test(answer.json?.key ?? "")) return { offline: true };
+  // The new key is saved first: losing it would leave the machine with none.
+  const next = { ...config, key: answer.json.key };
+  saveJson(ctx.paths.config, next);
+  rekey(ctx, config.key, next.key);
+  return { config: next };
+}
+
+/** Makes this machine's rotation token and gives Vera its hash, so a rotated key can reach it. Tried again at the next sync if it fails. */
+async function registerRotation(ctx, config) {
+  const next = config.rotationToken ? config : { ...config, rotationToken: `vr_${randomBytes(32).toString("hex")}` };
+  if (next !== config) saveJson(ctx.paths.config, next);
+  try {
+    await call(ctx, next.origin, "/rotation-token", { method: "POST", key: next.key, body: { rotationToken: next.rotationToken }, timeout: 8000 });
+  } catch {
+    /* the next sync offers it again */
+  }
+  return next;
+}
+
 /**
  * Keeps the installed client at the version the installation serves. Asks `/connect/vera.mjs` with the ETag of the copy that is installed (the
  * ETag is the quoted sha256 of the text, so it is only sent while the installed file still hashes to it), and on a 200 checks that it is a
@@ -1986,15 +2033,28 @@ async function updateClient(ctx, { origin, say }) {
 async function syncLocked(ctx, { quiet = false, force = false }) {
   const paired = loadConfig(ctx);
   if (!paired) throw new Error("This machine is not connected. Run the command from Connections, Machines in Vera.");
-  const { origin, key } = paired;
+  const { origin } = paired;
   const say = (line) => (quiet ? undefined : ctx.out(line));
   cleanUpOtherAgents(ctx, say);
   migrateLegacy(ctx, paired, say);
   // First, so the rest of this sync runs on the profile Vera holds now. A quiet sync runs as a session starts, in a hook that is given
   // 10 s: the settings and the bundle share one budget.
   const started = ctx.now();
-  const settings = await fetchMachineSettings(ctx, paired, { quiet, timeout: quiet ? QUIET_SETTINGS_MS : 30000 });
-  const config = syncProfile(ctx, paired, settings?.receives, say);
+  let settings = await fetchMachineSettings(ctx, paired, { quiet, timeout: quiet ? QUIET_SETTINGS_MS : 30000 });
+  let current = paired;
+  if (settings?.unauthorized) {
+    const collected = await collectKey(ctx, paired);
+    if (collected.offline) return { changed: false, revision: loadState(ctx).revision ?? null, offline: true };
+    if (collected.config) {
+      current = collected.config;
+      say("Vera rotated this machine's key: the new one is in place.");
+      settings = await fetchMachineSettings(ctx, current, { quiet });
+    }
+    if (settings?.unauthorized) settings = null;
+  }
+  if (settings?.rotationUnset) current = await registerRotation(ctx, current);
+  const config = syncProfile(ctx, current, settings?.receives, say);
+  const { key } = config;
   const state = loadState(ctx);
   const conditional = !force && state.etag && state.revision && treeInPlace(ctx, state.revision) ? { "if-none-match": state.etag } : {};
   let answer;

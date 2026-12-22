@@ -2,7 +2,7 @@ const crypto = require('node:crypto');
 const http = require('node:http');
 const https = require('node:https');
 const { logger } = require('@librechat/data-schemas');
-const { HookSettings, Machine, MachinePairing, User } = require('~/db/models');
+const { HookSettings, Machine, MachineCall, MachinePairing, User } = require('~/db/models');
 const { accessFromEnv, bankFor } = require('~/server/services/tenantBank');
 const { identityHeaders } = require('~/server/services/tenantIdentity');
 const { canSee } = require('~/server/services/tenantAccess');
@@ -252,6 +252,7 @@ const machineView = (machine) => ({
   hooksChangedAt: machine.hooksChangedAt ?? null,
   services: servicesView(machine),
   servicesChangedAt: machine.servicesChangedAt ?? null,
+  keyPending: machine.keyPending === true,
 });
 
 /**
@@ -396,6 +397,78 @@ async function setMachineServices(user, id, switches) {
     { new: true },
   ).lean();
   return machine ? machineView(machine) : null;
+}
+
+// ----- rotating a key ----------------------------------------------------------------------------------------------------------------
+
+const ROTATION_TOKEN = /^vr_[a-f0-9]{64}$/;
+
+/** Keeps the hash of the token the machine made to collect its next key. The first token stands: a key alone cannot replace it. */
+async function setRotationToken(machine, token) {
+  if (typeof token !== 'string' || !ROTATION_TOKEN.test(token)) {
+    return false;
+  }
+  const { matchedCount } = await Machine.updateOne(
+    { _id: machine._id, $or: [{ rotationHash: null }, { rotationHash: sha256(token) }] },
+    { $set: { rotationHash: sha256(token) } },
+  );
+  return matchedCount === 1;
+}
+
+/**
+ * Ends the machine's key at once; the machine collects a new one with its rotation token at its next sync. The machine's view,
+ * `{ refused: 'CLIENT_TOO_OLD' }` when it never sent a token (rotating would only disconnect it), or null when there is no such machine.
+ */
+async function rotateKey(user, id) {
+  const live = { user: idOf(user), id, revokedAt: null };
+  const machine = await Machine.findOne(live).lean();
+  if (!machine) {
+    return null;
+  }
+  if (!machine.rotationHash) {
+    return { refused: 'CLIENT_TOO_OLD' };
+  }
+  const changed = await Machine.findOneAndUpdate(
+    live,
+    /** A hash no key has: every key is refused until the machine collects the next one. */
+    { $set: { keyHash: sha256(randomHex(32)), keyPending: true } },
+    { new: true },
+  ).lean();
+  return changed ? machineView(changed) : null;
+}
+
+/** The new key of the machine whose rotation is waiting and whose token this is, once; null otherwise. */
+async function collectKey(token) {
+  if (typeof token !== 'string' || !ROTATION_TOKEN.test(token)) {
+    return null;
+  }
+  const key = `vm_${randomHex(32)}`;
+  const machine = await Machine.findOneAndUpdate(
+    { rotationHash: sha256(token), keyPending: true, revokedAt: null },
+    { $set: { keyHash: sha256(key), keyPrefix: key.slice(0, 11), keyPending: false } },
+    { new: true },
+  ).lean();
+  return machine && (await userRecord(machine.user)) ? key : null;
+}
+
+// ----- the audit of relayed calls ----------------------------------------------------------------------------------------------------
+
+/** Notes one relayed connector call. Never fails the call: an audit that cannot be written is logged. */
+async function recordCall({ user, machine, server, tool, result }) {
+  try {
+    await MachineCall.create({ user: idOf(user), machine: machine.id, server, tool, result });
+  } catch (error) {
+    logger.error(`[machines] could not record a call: ${error.message}`);
+  }
+}
+
+/** The last calls of one of the person's machines, newest first. */
+async function machineCalls(user, id) {
+  const rows = await MachineCall.find({ user: idOf(user), machine: id })
+    .sort({ at: -1 })
+    .limit(20)
+    .lean();
+  return rows.map(({ server, tool, result, at }) => ({ server, tool, result, at }));
 }
 
 /**
@@ -911,6 +984,11 @@ module.exports = {
   receivesView,
   parseHookSwitches,
   setMachineHooks,
+  setRotationToken,
+  rotateKey,
+  collectKey,
+  recordCall,
+  machineCalls,
   setMachineServices,
   parseServiceSwitches,
   servicesView,

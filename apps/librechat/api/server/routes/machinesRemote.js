@@ -21,6 +21,8 @@ const {
  *
  *   POST /pair        { ticket, hostname, os, agents } ask to be connected: answers { code, pollToken }
  *   POST /pair/poll   { pollToken } pending, refused, expired, or, once, { key, machineId, base }
+ *   POST /rotation-token { rotationToken } the token the machine made to collect a rotated key; the first one stands (a key)
+ *   POST /rotate      { rotationToken } after the person rotated the key: { key }, once
  *   POST /status      { clientVersion, lastSyncAt, agents, skills, revision, hooks } or { disconnected: true } (a key; a revoked one only for the last)
  *   GET  /settings    { receives, hooks: { <hook id>: boolean }, hookSettings } what the machine is to be sent, which of the product's hooks are on for it, and the person's hook settings (null when none), applied by the client at every sync (a key)
  *   POST /settings/adopt  { hookSettings } a machine's own hooks.json, stored only when the person has no hook settings: { adopted } (a key)
@@ -219,6 +221,41 @@ router.post(
       return res.json(answer.key ? { ...answer, base: baseOf(req) } : answer);
     } catch (error) {
       logger.error(`[machines] could not answer a pairing poll: ${error.message}`);
+      return send(res, 500, { code: 'MACHINES_UNAVAILABLE' });
+    }
+  },
+);
+
+/** A machine whose key was rotated collects the next one here: its rotation token is the credential, never the old key. */
+router.post('/rotate', pollAddressLimiter, jsonBody, bodyError, async (req, res) => {
+  try {
+    const key = await machines.collectKey(req.body?.rotationToken);
+    return key ? send(res, 200, { key }) : send(res, 409, { code: 'NO_ROTATION' });
+  } catch (error) {
+    logger.error(`[machines] could not give a rotated key: ${error.message}`);
+    return send(res, 500, { code: 'MACHINES_UNAVAILABLE' });
+  }
+});
+
+router.post(
+  '/rotation-token',
+  async (req, res, next) => {
+    const found = await authenticate(req, res);
+    if (!found) {
+      return undefined;
+    }
+    req.found = found;
+    return next();
+  },
+  jsonBody,
+  bodyError,
+  async (req, res) => {
+    try {
+      return (await machines.setRotationToken(req.found.machine, req.body?.rotationToken))
+        ? send(res, 200, { ok: true })
+        : send(res, 409, { code: 'TOKEN_REFUSED' });
+    } catch (error) {
+      logger.error(`[machines] could not keep a rotation token: ${error.message}`);
       return send(res, 500, { code: 'MACHINES_UNAVAILABLE' });
     }
   },
@@ -1124,6 +1161,7 @@ router.get('/settings', async (req, res) => {
     const stored = await machines.getHookSettings(found.user);
     return send(res, 200, {
       receives: machines.receivesView(found.machine.receives),
+      rotation: found.machine.rotationHash ? 'set' : 'unset',
       hooks: machines.hooksView(found.machine),
       hookSettings: stored ? { gmail: stored.gmail } : null,
     });

@@ -110,6 +110,9 @@ export async function fakeRelay({ polls = 1, receives = { memory: true, skills: 
     settingsAnswer: null,
     /** `POST /ask` records each question in `asked` (or answers `askRefusal`); each `GET /ask/<id>` takes the next of `askAnswers`, pending when none is left. */
     asked: [],
+    /** The token the machine registered, and the key `POST /rotate` hands it once, when a test rotated it. */
+    rotationToken: null,
+    rotatedKey: null,
     notified: [],
     published: [],
     askRefusal: null,
@@ -166,6 +169,12 @@ export async function fakeRelay({ polls = 1, receives = { memory: true, skills: 
         state.keys.add(state.nextKey);
         return json(200, { status: "approved", key: state.nextKey, machineId: "desk", receives: state.receives, base: `http://x${base}` });
       }
+      if (req.url === `${base}/rotate` && req.method === "POST") {
+        const key = state.rotatedKey;
+        if (key === null || body.rotationToken !== state.rotationToken) return json(409, { code: "NO_ROTATION" });
+        state.rotatedKey = null;
+        return json(200, { key });
+      }
       const presented = String(req.headers.authorization ?? "").slice(7);
       if (!state.keys.has(presented) && !(state.revoked && presented === KEY)) return json(401, { code: "MACHINE_KEY_REQUIRED" });
       if (req.url === `${base}/status` && body?.disconnected === true && !state.revoked) {
@@ -177,6 +186,10 @@ export async function fakeRelay({ polls = 1, receives = { memory: true, skills: 
       if (req.url === `${base}/connectors` && req.method === "GET") {
         if (state.connectorsAnswer) return json(state.connectorsAnswer.status, state.connectorsAnswer.body);
         return json(200, { connectors: state.connectors });
+      }
+      if (req.url === `${base}/rotation-token` && req.method === "POST") {
+        state.rotationToken ??= body.rotationToken;
+        return json(200, { ok: true });
       }
       if (req.url === `${base}/notify` && req.method === "POST") {
         state.notified.push(body);
@@ -194,7 +207,7 @@ export async function fakeRelay({ polls = 1, receives = { memory: true, skills: 
       if (req.url.startsWith(`${base}/ask/`) && req.method === "GET") return json(200, state.askAnswers.shift() ?? { status: "pending" });
       if (req.url === `${base}/settings` && req.method === "GET") {
         if (state.settingsAnswer) return json(state.settingsAnswer.status, state.settingsAnswer.body);
-        return json(200, { ...(state.receives ? { receives: state.receives } : {}), hooks: state.hooks, hookSettings: state.hookSettings });
+        return json(200, { ...(state.receives ? { receives: state.receives } : {}), rotation: state.rotationToken === null ? "unset" : "set", hooks: state.hooks, hookSettings: state.hookSettings });
       }
       if (req.url === `${base}/settings/adopt` && req.method === "POST") {
         if (state.hookSettings !== null) return json(200, { adopted: false });

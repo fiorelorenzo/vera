@@ -99,6 +99,8 @@ const REMOTE_AHEAD = [
   'post /api/machines/remote/pair/poll',
   'post /api/machines/remote/status',
   'post /api/machines/remote/status',
+  'post /api/machines/remote/rotate',
+  'post /api/machines/remote/rotation-token',
   'get /api/machines/remote/browser/x/handoff',
   'post /api/machines/remote/browser/x/handoff',
   'put /api/machines/remote/browser/x/handoff',
