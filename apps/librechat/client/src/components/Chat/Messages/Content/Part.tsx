@@ -54,6 +54,7 @@ import BackgroundTaskCall from './Parts/BackgroundTaskCall';
 import { isError } from './ToolOutput/OutputRenderer';
 import { ErrorMessage } from './MessageContent';
 import AskUserQuestion from './AskUserQuestion';
+import { useLocalize } from '~/hooks';
 import PresentedSurfaceCard, {
   PresentedToolCall,
   RetiredCard,
@@ -579,6 +580,22 @@ const renderAssistantsToolCall: PartRenderers['parts'][ContentTypes.TOOL_CALL] =
   return null;
 };
 
+/** A question a subagent asked, under its name. */
+function AskedBy({ name, children }: { name?: string; children: ReactNode }) {
+  const localize = useLocalize();
+  if (!name) {
+    return children;
+  }
+  return (
+    <>
+      <p className="text-text-secondary mb-1 text-xs">
+        {localize('com_ui_surface_origin', { 0: name })}
+      </p>
+      {children}
+    </>
+  );
+}
+
 /** The app's part renderers: every visual the package `Part` routes to. */
 const renderers: PartRenderers = {
   claim: ({ part }) => {
@@ -594,16 +611,21 @@ const renderers: PartRenderers = {
           presented={presented}
           actionId={askUserQuestion.ask_user_question.actionId}
           toolCallId={askUserQuestion.ask_user_question.tool_call_id}
+          from={askUserQuestion.ask_user_question.from}
         />
       );
     }
     return (
-      <AskUserQuestion
+      <AskedBy
         key={askUserQuestion.ask_user_question.actionId}
-        actionId={askUserQuestion.ask_user_question.actionId}
-        question={askUserQuestion.ask_user_question.question}
-        questions={askUserQuestion.ask_user_question.questions}
-      />
+        name={askUserQuestion.ask_user_question.from}
+      >
+        <AskUserQuestion
+          actionId={askUserQuestion.ask_user_question.actionId}
+          question={askUserQuestion.ask_user_question.question}
+          questions={askUserQuestion.ask_user_question.questions}
+        />
+      </AskedBy>
     );
   },
   parts: {

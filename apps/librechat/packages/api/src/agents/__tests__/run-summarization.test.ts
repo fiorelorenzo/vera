@@ -6018,7 +6018,8 @@ describe('ask_user_question run wiring', () => {
     expect(sharedRegistry.has(ASK)).toBe(true);
   });
 
-  it('strips the tool from subagent child configs even on an HITL-capable run', async () => {
+  /** A child graph saves through the parent's checkpointer (LOR-1551), so under a voice that may ask, its subagent may too. */
+  it('gives a subagent the ask tool in its graph only, under a voice that has it', async () => {
     const child = makeAgent({
       id: 'agent_child',
       name: 'Child',
@@ -6038,13 +6039,16 @@ describe('ask_user_question run wiring', () => {
       'present',
     ]);
     expect(getCheckpointer(config)).toBeDefined();
-    // …the child copy is stripped everywhere, with no graphTools replacement.
+    // …and the child copy has it the same way: in its graph, never on the event-dispatched surfaces.
     const subagentConfigs = firstAgent(config).subagentConfigs as Array<{
       agentInputs: Record<string, unknown>;
     }>;
     expect(subagentConfigs).toHaveLength(1);
     const childInputs = subagentConfigs[0].agentInputs;
-    expect(childInputs.graphTools).toBeUndefined();
+    expect((childInputs.graphTools as Array<{ name: string }>).map((t) => t.name)).toEqual([
+      ASK,
+      'present',
+    ]);
     expect((childInputs.tools as Array<{ name: string }>).map((t) => t.name)).not.toContain(ASK);
     expect((childInputs.toolDefinitions as Array<{ name: string }>).map((d) => d.name)).toEqual([]);
     expect((childInputs.toolRegistry as Map<string, unknown>).has(ASK)).toBe(false);
@@ -6058,6 +6062,10 @@ describe('ask_user_question run wiring', () => {
     });
     const config = await runAndGetConfig(parent, { hitlCapable: true });
     expect(getCheckpointer(config)).toBeUndefined();
+    const [{ agentInputs }] = firstAgent(config).subagentConfigs as Array<{
+      agentInputs: Record<string, unknown>;
+    }>;
+    expect(agentInputs.graphTools).toBeUndefined();
   });
 
   it('excludes ask_user_question from eager event tool execution', async () => {

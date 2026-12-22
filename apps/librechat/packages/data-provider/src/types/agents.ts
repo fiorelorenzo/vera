@@ -588,6 +588,8 @@ export namespace Agents {
      * position when a model emits several ask calls in one turn.
      */
     tool_call_id?: string;
+    /** TENANT-ONLY: the subagent that asked, when it is not the voice the person talks to. */
+    from?: string;
   }
 
   /**
