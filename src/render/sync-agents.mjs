@@ -40,6 +40,7 @@ import { collectSchemas, estimateSet, loadToolCosts, LIBRECHAT_OWN_TOOLS } from 
 import { voiceSharing } from "../tenant/voice-sharing.mjs";
 import { voiceOwner } from "../tenant/capabilities.mjs";
 import { findUserByEmail } from "./sync-roles.mjs";
+import { helperTools, withBrowserHelpers } from "../tenant/browser-helpers.mjs";
 import { loadTenant } from "../tenant/tenant.mjs";
 import { librechatConfigFile, librechatLoginFile, tenantDir } from "../tenant/tenant-dir.mjs";
 import { textIn } from "./tenant-text.mjs";
@@ -60,14 +61,16 @@ import { reportToolContracts } from "../tenant/tool-contracts.mjs";
 const TENANT_DIR = tenantDir();
 const MEASUREMENTS_PATH = join(TENANT_DIR, "measurements.json");
 
-const tenant = loadTenant(TENANT_DIR);
+const declared = loadTenant(TENANT_DIR);
+// With each browser voice's helper (`browser-helpers.mjs`): synced and shared like a voice, never offered in the picker.
+const tenant = withBrowserHelpers(declared);
 // The product's own head skills are in each eligible voice's allowlist next to the team's, so a
 // tenant that turns the skills feature off but keeps the product trees still gets a `selected` list. A person's library skills are in no allowlist.
 const SKILL_SCOPE = tenant.features.skills || tenant.skillTrees.head
   ? skillIdsByVoice(
       // The team's skills (`<working copy>/team`) go to every voice.
-      [...(tenant.features.skills ? readTeamSkillScopes(skillsDirFor(tenant, skillsHomeFor()), tenant.voices.map((v) => v.id)) : []), ...headSkillScopes(tenant)],
-      tenant.voices.map((v) => v.id),
+      [...(tenant.features.skills ? readTeamSkillScopes(skillsDirFor(tenant, skillsHomeFor()), declared.voices.map((v) => v.id)) : []), ...headSkillScopes(declared)],
+      declared.voices.map((v) => v.id),
     )
   : null;
 
@@ -399,13 +402,15 @@ for (const voice of ORDERED_VOICES) {
   const instructions = renderPrompt(tenant, voice.id, { tenantDir: TENANT_DIR });
   promptTexts.push({ where: `prompt of ${voice.id}`, text: instructions });
   // The websearch server's `web_search` is offered only to a voice whose model cannot search the web itself.
-  const mounted = offeredToolKeys(tenant, voice, LIFE.get(voice.id) ?? []);
+  const mounted = helperTools(voice, offeredToolKeys(tenant, voice, LIFE.get(voice.id) ?? []));
   // The voice's own eager list intersected with what it actually mounts: a key the tenant
   // file names as eager but that is not (or is no longer) mounted cannot be eager on this
   // agent, which is what lets a voice inherit exactly the doors it needs without every server
   // rename or reshuffle requiring a matching edit here.
   const autoEager = autoEagerKeys(voice);
-  const eager = mounted.filter((t) => voice.eager.includes(t) || autoEager.includes(t));
+  // A browser helper loads all it has, when that fits under its ceiling: a search for its own browser's tools would be a wasted step.
+  const all = voice.helperOf ? estimateSet(mounted, COSTS, TOOL_COSTS, {}) : null;
+  const eager = all && all.unmeasured.length === 0 && all.total <= voice.ceiling ? mounted : mounted.filter((t) => voice.eager.includes(t) || autoEager.includes(t));
   // A voice that spawns children: their ids are read from `synced`, which this loop
   // has already filled in by the time it reaches a parent, since `ORDERED_VOICES` guarantees
   // children come first. Resolved BEFORE pricing, not after, because whether the spawn tool
@@ -435,7 +440,9 @@ for (const voice of ORDERED_VOICES) {
   };
   // Before the PATCH, deliberately: an agent that is over the ceiling would already be the
   // live one by the time a check after the write noticed.
-  enforceCeiling(voice.id, eager, COSTS, ownTools, voice.ceiling);
+  // The spawn tool a voice has only for its browser helper is not charged to its ceiling, so adding helpers never stops a sync.
+  const { subagent, ...charged } = ownTools;
+  enforceCeiling(voice.id, eager, COSTS, voice.helperOnly ? charged : ownTools, voice.ceiling);
   const agentTools = agentToolKeys(voice, mounted);
   const body = {
     name: voice.label,
@@ -553,7 +560,7 @@ const block = [
   // parent, but a person reads top-to-bottom and expects their own everyday voice first, not
   // last. `softDefault` alone already decides which voice a new chat opens on; this sort only
   // fixes what is SEEN in the picker.
-  ...[...synced].sort((a, b) => (b.softDefault ? 1 : 0) - (a.softDefault ? 1 : 0)).flatMap((s) => [
+  ...synced.filter((s) => !s.helperOf).sort((a, b) => (b.softDefault ? 1 : 0) - (a.softDefault ? 1 : 0)).flatMap((s) => [
     `    - name: ${JSON.stringify(s.id)}`,
     `      label: ${JSON.stringify(s.label)}`,
     `      description: ${JSON.stringify(s.description)}`,

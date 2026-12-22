@@ -58,6 +58,7 @@ const STATE_CHIP: Partial<Record<RowState, { look: Look; text: TranslationKeys }
 const ROUTING_WORDS = {
   chat: 'com_tenant_settings_models_use_chat',
   memoryAgent: 'com_tenant_settings_models_use_memory',
+  browserAgent: 'com_tenant_settings_models_use_browser',
 } as const satisfies Record<string, TranslationKeys>;
 
 /** What a catalog's list of uses reads as ("Vera, the titles"): the voices by name, the rest by what they are for. */
@@ -441,6 +442,7 @@ export function ModelsTable({
   const slotWords = {
     chat: t('com_tenant_settings_pool_slot_chat'),
     memory: t('com_tenant_settings_pool_slot_memory'),
+    browser: t('com_tenant_settings_pool_slot_browser'),
     services: {
       skills: t(SERVICE_NAME.skills),
       research: t(SERVICE_NAME.research),

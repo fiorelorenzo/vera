@@ -232,7 +232,8 @@ export function agentModelFields(tenant, voice, { maxContextTokens, maxOutputTok
   const provider = providerOfRef(tenant, voice.model);
   const { modelId } = splitModelRef(voice.model);
   const name = libreChatProviderName(provider);
-  const native = hasNativeWebSearch(provider);
+  // A browser helper has its browser's tools and nothing else.
+  const native = !voice.helperOf && hasNativeWebSearch(provider);
   return {
     provider: name,
     model: modelId,

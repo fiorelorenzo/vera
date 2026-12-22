@@ -5,6 +5,7 @@
 // A default is always a model some provider lists. It comes from the provider the chat runs on, and from the next provider in the file's order only when
 // that one cannot do the job (research needs a search tool of its own, memory a provider Hindsight speaks to). Under `models.residency: eu` every listed
 // provider already keeps the prompts in the EU (`residency.mjs`), so nothing here widens it.
+import { isBrowserMount } from "../../guard/gated-tools.mjs";
 import { NATIVE_SEARCH_KINDS, splitModelRef } from "./model-providers.mjs";
 
 // How a family's name places a model among its provider's: the small ones, the middle ones, and everything else (the full models). Only the words the
@@ -145,6 +146,14 @@ export function modelJobs(doc) {
     service("skills", capable(canCall), doc?.features?.skills ? {} : { inactive: "skills" }),
     { id: "memory", kind: "memory", path: ["models", "routing", "memoryAgent"], chosen: routing.memoryAgent, fallback: capable(remembers) },
     service("summaries", chatRef, { follows: "conversation" }),
+    {
+      id: "browser",
+      kind: "browser",
+      path: ["models", "routing", "browserAgent"],
+      chosen: routing.browserAgent,
+      fallback: defaultRef(doc, chat, "fast"),
+      ...(doc?.features?.browserHelper !== false && voices.some((voice) => (voice?.servers ?? []).some(isBrowserMount)) ? {} : { inactive: "browser" }),
+    },
   );
   return jobs;
 }
@@ -164,6 +173,8 @@ export function applyModelDefaults(tenant) {
       if (job.kind === "delegated" && job.fallback !== job.direct) voice.delegatedModel = job.fallback;
     } else if (job.kind === "memory") {
       tenant.models.routing.memoryAgent = job.fallback;
+    } else if (job.kind === "browser") {
+      tenant.models.routing.browserAgent = job.fallback;
     } else {
       tenant.models.services[job.id] = { ...tenant.models.services[job.id], model: job.fallback };
     }

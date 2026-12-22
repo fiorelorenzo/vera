@@ -304,6 +304,7 @@ export type Use =
   | { kind: 'voice'; voice: string }
   | { kind: 'chat' }
   | { kind: 'memory' }
+  | { kind: 'browser' }
   | { kind: 'service'; id: ServiceId | 'summaries' };
 
 /** Where a reference is used by name, from the configuration alone: the service refuses to remove a provider or model still used there. */
@@ -314,6 +315,7 @@ export function usesOfRef(config: Config, matches: (ref: unknown) => boolean): U
   }
   if (matches(config.models?.routing?.chat)) uses.push({ kind: 'chat' });
   if (matches(config.models?.routing?.memoryAgent)) uses.push({ kind: 'memory' });
+  if (matches(config.models?.routing?.browserAgent)) uses.push({ kind: 'browser' });
   for (const id of [...SERVICE_IDS, 'summaries' as const]) {
     if (matches(config.models?.services?.[id]?.model)) uses.push({ kind: 'service', id });
   }

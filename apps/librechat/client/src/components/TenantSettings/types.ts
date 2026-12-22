@@ -60,7 +60,7 @@ export type ModelTestRecord = {
 /** What uses a model in the tenant file (the catalog's `uses`): a voice, one of the routing entries, or one of the internal services. */
 export type ModelCatalogUse =
   | { kind: 'voice'; id: string; label: string }
-  | { kind: 'routing'; name: 'chat' | 'memoryAgent' }
+  | { kind: 'routing'; name: 'chat' | 'memoryAgent' | 'browserAgent' }
   | {
       kind: 'service';
       id: 'skills' | 'research' | 'titles' | 'quickPrompts' | 'cards' | 'summaries';
@@ -82,7 +82,7 @@ export type ModelJob = {
   direct?: string | null;
   follows?: 'titles' | 'conversation';
   /** The feature that is off and leaves the job with nothing to do. */
-  inactive?: 'skills' | 'research';
+  inactive?: 'skills' | 'research' | 'browser';
 };
 
 /** Who holds a model in their list under "Who may pick what": a role by name, or everyone else. */
