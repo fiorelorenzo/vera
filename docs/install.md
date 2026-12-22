@@ -177,7 +177,7 @@ An installation made before this release runs its first update with the old code
 | `private` | `proxy` answers plain HTTP on one private address | put a load balancer with the certificate in front; see below |
 | `none` | nothing | the head is on `127.0.0.1:3080`; bring your own proxy |
 
-Behind a load balancer, such as an ALB with an ACM certificate, or on a private network:
+Behind a load balancer, such as an ALB with an ACM certificate. It is for a balancer, or another reverse proxy of yours, that holds the certificate, not for people's devices to reach directly: list its addresses and nobody else's, since whoever is in a listed range can claim any client address.
 
 ```yaml
 deploy:
@@ -185,7 +185,7 @@ deploy:
     kind: private
     address: 10.0.1.5            # this machine's private address; never a public one, never 0.0.0.0
     port: 80                     # optional
-    trustedProxies: [10.0.0.0/24, 10.0.2.0/24]   # the balancer's subnets
+    trustedProxies: [10.0.0.0/24, 10.0.2.0/24]   # the balancer's subnets, and nobody else's
 ```
 
 The proxy listens on that address and port only; everything else of the installation stays on loopback. It answers the listed ranges (and the machine itself, which `doctor` asks from) and refuses anyone else with 403, takes the client's address from their `X-Forwarded-For` and no one else's, and keeps the security headers and the upload ceiling. The balancer must answer on `https://<domain>` and forward to that port; `/health` is its health check. The hop from the balancer to the machine is not encrypted: keep it inside the private network, and limit the security group to the balancer.
@@ -210,6 +210,8 @@ credentials:
 ```
 
 For a remotely managed tunnel, create the tunnel and a public hostname pointing at `http://127.0.0.1:3080`. For a locally managed one, put the credentials file at `<clients dir>/<tenant>/cloudflared-tunnel.json` (0600); `veractl render` writes the routing table itself, `<state>/tunnel/config.yml`, with one rule per hostname of the tenant (`domain`, then `domainAliases`) to the head and a 404 for any other name. The credentials are in `tunnel.env`, not in that file, and a credentials file that is not this tunnel's stops the render. A second connector for the same tunnel id shares traffic with the first, so stop an older one before this one starts.
+
+Whichever the kind, the head is told one client address, the one the proxy in front saw, so its limits on sign-ins and messages and its bans count per client. A proxy of your own (`none`) has to add the client's address at the end of `X-Forwarded-For`.
 
 The proxy sets security headers, an upload ceiling and long timeouts for a streamed answer, and the authorization server's fixed paths for a tenant with an `oauth-user` server (`src/install/caddy.mjs`).
 
