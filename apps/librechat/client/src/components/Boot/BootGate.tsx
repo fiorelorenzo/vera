@@ -5,7 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { SystemRoles, isSystemRoleName } from 'librechat-data-provider';
 import { useGetEndpointsQuery, useGetRole, useGetStartupConfig } from '~/data-provider';
 import { useAuthContext } from '~/hooks';
-import { BOOT_DEADLINE_MS, SETTLE_CAP_MS, SETTLE_MS, useElapsed } from './timing';
+import { BOOT_DEADLINE_MS, BOOT_SETTLE_MS, SETTLE_CAP_MS, useElapsed } from './timing';
 import useFirstBatch from './useFirstBatch';
 import { hasBootCopy } from './bootCopy';
 import BootScreen from './BootScreen';
@@ -46,7 +46,7 @@ export default function BootGate({ onReady }: { onReady: () => void }) {
   const drawable =
     config.data != null && endpoints.data != null && rolesReady && batch.voicesReady && chatReady;
 
-  const settled = useElapsed(SETTLE_MS, drawable && !batch.pending);
+  const settled = useElapsed(BOOT_SETTLE_MS, drawable && !batch.pending);
   const capped = useElapsed(SETTLE_CAP_MS, drawable);
   const overdue = useElapsed(BOOT_DEADLINE_MS, !drawable);
   /* A new chat drawn from the last load's copy is already the screen, unless its quick prompts were not kept and would
