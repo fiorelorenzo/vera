@@ -116,7 +116,7 @@
         0,
         "model"
       ],
-      "restart": "sync"
+      "restart": "render"
     },
     {
       "path": [
@@ -449,7 +449,7 @@
             },
             "model": {
               "x-vera": {
-                "restart": "sync"
+                "restart": "render"
               }
             },
             "avatar": {

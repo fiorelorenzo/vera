@@ -131,6 +131,8 @@ function VoiceEditor({ index, p, onBack }: { index: number; p: AreaProps; onBack
           <div className="py-3">
             <VoiceModelControl
               index={index}
+              voiceId={String(voice.id)}
+              jobs={p.state.modelJobs}
               label={localize('com_tenant_settings_voices_model')}
               config={p.state.config}
               staged={p.staged}

@@ -35,7 +35,7 @@
 import { ALL, modelsOf, canUseVoice, normalizeEmail, ownerEmail, roleOf } from "../../tenant/capabilities.mjs";
 import { ALL_MODELS, MAX_ACCOUNT_NAME, normalizeGrants, normalizeModels, normalizeWho, roleNameOf, whoKind } from "../../providers/model-grants.mjs";
 import { allowsModel, modelChoicesFor, modelsGranted } from "../../providers/model-access.mjs";
-import { ACCOUNT_SERVICE_IDS, SERVICE_HOLDER_PREFIX, serviceHolder, serviceOfHolder, subscriptionProviders } from "../../providers/model-providers.mjs";
+import { ACCOUNT_SERVICE_IDS, RETIRED_HOLDERS, SERVICE_HOLDER_PREFIX, serviceHolder, serviceOfHolder, subscriptionProviders } from "../../providers/model-providers.mjs";
 import { PROXY_SERVICES, accountPrefix, createProxyClient, ownerOfNote, poolNote, poolOfNote, readManagementKey } from "../../providers/subscription-proxy.mjs";
 import { ChangeError } from "./changes.mjs";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -580,6 +580,8 @@ export function createAccounts({ audit, tenantNow, can, credentialRoot, identity
       const object = item !== null && typeof item === "object" && !Array.isArray(item);
       const who = normalizeWho(object ? item.who : item);
       if (who === null) throw fail("Every entry is a person's email address, \"role:<role name>\" or \"service:<id>\".", "invalid", 400);
+      // The page sends back the holders an account already has, one an earlier release wrote included.
+      if (RETIRED_HOLDERS.includes(who)) continue;
       const kind = whoKind(who);
       if (kind === "service" && serviceOfHolder(who) === null) throw fail(`That is not a service that can hold an account (${ACCOUNT_SERVICE_IDS.join(", ")}).`, "invalid", 400);
       if (kind === "role" && !roles.includes(roleNameOf(who))) throw fail(`There is no role called "${roleNameOf(who)}".`, "invalid", 400);

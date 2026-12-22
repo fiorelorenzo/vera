@@ -5,7 +5,7 @@ import { cn } from '~/utils';
 import type { Account, Grant } from '../accounts/types';
 import { useAccountAccess } from '../accounts/useAccounts';
 import type { Staged } from '../ops';
-import type { CredentialRow, ModelCatalog, Path } from '../types';
+import type { CredentialRow, ModelCatalog, Path, ModelJob } from '../types';
 import { CONTROL, Callout, ENTER, FormRow, SAVE } from '../ui';
 import { problemText } from '../useTenantSettings';
 import { AccessGrid } from './AccessGrid';
@@ -30,6 +30,7 @@ type Shared = {
   config: Config;
   staged: Staged;
   catalog: ModelCatalog | undefined;
+  jobs?: readonly ModelJob[];
   lang: string;
   /** `settings.write`: the models of the provider. */
   canWrite: boolean;
@@ -56,6 +57,7 @@ function ModelsSection({ provider, ...rest }: Shared & { provider: Config }) {
         config={rest.config}
         staged={rest.staged}
         catalog={rest.catalog}
+        jobs={rest.jobs}
         lang={rest.lang}
         canWrite={rest.canWrite}
         canManage={rest.canManage}

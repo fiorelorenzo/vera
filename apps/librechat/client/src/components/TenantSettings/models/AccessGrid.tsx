@@ -28,7 +28,7 @@ type Props = {
   people: readonly string[];
   /** Role names that can be added (`member` included). */
   roles: readonly string[];
-  /** Internal services that can be added, as holder strings (`service:translation`): a plan account only. */
+  /** Internal services that can be added, as holder strings (`service:research`): a plan account only. */
   services?: readonly string[];
   /** Said, amber, while nobody is listed. */
   emptyWarning: string;

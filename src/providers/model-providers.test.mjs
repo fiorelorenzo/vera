@@ -25,7 +25,7 @@ function providersTenant({ providers, routing, titles, voiceModels, credentials 
   const doc = parseYaml(readFileSync(join(HERE, "..", "tenant", "tenant.homebase.fixture.yaml"), "utf8"));
   delete doc.credentials.ANTHROPIC_API_KEY;
   Object.assign(doc.credentials, credentials);
-  // `titles` here is `{ model, language }`: the model is the title and translation services' (`models.services`), the language the title block's.
+  // `titles` here is `{ model, language }`: the model is the title service's (`models.services`), the language the title block's.
   // `research` rides in `routing` for the callers that name it and is the research service's model.
   const { research, ...chatRouting } = routing;
   doc.models = {
@@ -33,7 +33,7 @@ function providersTenant({ providers, routing, titles, voiceModels, credentials 
     providers,
     routing: chatRouting,
     titles: { language: titles.language },
-    services: { titles: { model: titles.model }, translation: { model: titles.model }, ...(research ? { research: { model: research } } : {}) },
+    services: { titles: { model: titles.model }, ...(research ? { research: { model: research } } : {}) },
   };
   // A `subscription` provider is served by the subscription proxy, which the tenant loader requires the flag for.
   if (providers.some((provider) => provider.kind === "subscription")) doc.features = { ...doc.features, subscriptionProxy: true };

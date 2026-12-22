@@ -81,6 +81,7 @@ export default function Models(p: AreaProps) {
     credentials: p.state.credentials,
     modelTests: p.state.modelTests,
     catalog: p.state.modelCatalog,
+    jobs: p.state.modelJobs,
     accounts: accounts.data,
     alerts,
     words: {
@@ -174,6 +175,7 @@ export default function Models(p: AreaProps) {
             config={p.state.config}
             staged={p.staged}
             catalog={p.state.modelCatalog}
+            jobs={p.state.modelJobs}
             credentials={p.state.credentials}
             modelTests={p.state.modelTests}
             lang={p.lang}
@@ -204,6 +206,7 @@ export default function Models(p: AreaProps) {
           config={p.state.config}
           staged={p.staged}
           accounts={accounts.data}
+          jobs={p.state.modelJobs}
           canWrite={p.canWrite}
           canManage={canManage}
           onChange={p.onChange}

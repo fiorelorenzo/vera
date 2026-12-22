@@ -19,7 +19,7 @@ const hostOf = (url) => {
   }
 };
 
-const SERVICE_WHO = { translation: "the translation model", skills: "the learner model", research: "the research model", titles: "the title model", quickPrompts: "the quick-prompts model", cards: "the card model" };
+const SERVICE_WHO = { skills: "the learner model", research: "the research model", titles: "the title model", quickPrompts: "the quick-prompts model", cards: "the card model", summaries: "the summary model" };
 const providersOf = (doc) => (Array.isArray(doc?.models?.providers) ? doc.models.providers.filter(isObject) : []);
 const nameOf = (provider) => (typeof provider.label === "string" && provider.label !== "" ? provider.label : String(provider.id));
 

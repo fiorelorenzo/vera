@@ -113,6 +113,7 @@ const AgentClient = require('~/server/controllers/agents/client');
 const { processAddedConvo } = require('./addedConvo');
 const { addReachNote } = require('~/server/services/tenantReach');
 const { resolveTurnModel, addModelNote } = require('~/server/services/tenantModel');
+const { delegatedAgent } = require('~/server/services/tenantDelegatedModel');
 const { getLinkedInstructionsResolver } = require('./linkedInstructions');
 const subagentThreadTaskStore = require('./subagentThreadStore');
 const {
@@ -1324,8 +1325,16 @@ const initializeClientWithProvider = async ({
     );
   };
 
+  /** TENANT-ONLY: a delegated voice's record carries the faster model it runs delegated work on (`tenantDelegatedModel.js`). */
+  const getSubagentRecord = async (agentId) =>
+    delegatedAgent({
+      user: req.user,
+      appConfig,
+      agent: await db.getAgentWithVersionCount({ id: agentId }),
+    });
+
   const loadViewableSubagent = createViewableSubagentLoader({
-    getAgent: (agentId) => db.getAgentWithVersionCount({ id: agentId }),
+    getAgent: getSubagentRecord,
     canView: (agent, agentId) => hasSubagentViewAccess(agent, agentId),
   });
 
@@ -1561,7 +1570,7 @@ const initializeClientWithProvider = async ({
     codeWorkspaceUnavailable,
   }) => {
     throwIfAborted(context.signal);
-    const agent = await waitForAbort(db.getAgentWithVersionCount({ id: agentId }), context.signal);
+    const agent = await waitForAbort(getSubagentRecord(agentId), context.signal);
     return initializeLoadedSubagent({
       agent,
       agentId,

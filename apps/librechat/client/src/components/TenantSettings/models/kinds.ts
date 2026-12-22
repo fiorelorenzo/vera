@@ -76,14 +76,7 @@ export const isService = (value: unknown): value is Service =>
  * The internal services that run with no person at the keyboard (`SERVICE_IDS` of the host), each with a model of its own at
  * `models.services.<id>.model` (`models/services.ts` holds the rules).
  */
-export const SERVICE_IDS = [
-  'translation',
-  'skills',
-  'research',
-  'titles',
-  'quickPrompts',
-  'cards',
-] as const;
+export const SERVICE_IDS = ['skills', 'research', 'titles', 'quickPrompts', 'cards'] as const;
 export type ServiceId = (typeof SERVICE_IDS)[number];
 
 /** The kinds a person may add from the page, in the order they are offered. */

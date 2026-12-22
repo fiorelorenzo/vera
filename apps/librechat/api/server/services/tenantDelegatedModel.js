@@ -1,0 +1,131 @@
+/**
+ * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ *
+ * The faster model a voice runs on when another voice hands it work. A voice is one stored agent with one model, the strong one it
+ * answers a person with; a voice that names no model of its own in the tenant file runs a delegated job on `TENANT_DELEGATED_MODELS`
+ * (`{ "<voice id>": "<provider id>/<model id>" }`, rendered by the host from `src/providers/model-jobs.mjs`). The voice -> agent map is
+ * the rendered `modelSpecs` (the spec's `name` is the voice id). The stored agent is never touched: this is a per-run copy, made where a
+ * subagent's record is read, so its description, its pricing and its run all see one model.
+ *
+ * It is the installation's choice, like a voice's own model, so it needs no listing in the person's role. On a plan it has to be a model
+ * the person's turn could be routed to (`planServes`): where it is not, the voice keeps its own, and so does a title whose model is the
+ * installation's choice (`titleModelFor`), so neither stops working for them.
+ */
+const { accountPrefixes } = require('@librechat/api');
+const { fetchChoices } = require('./tenantChoices');
+const { resolveRef, refOfAgent, parametersFor, mayPick } = require('./tenantModel');
+
+let parsed = { raw: undefined, value: {} };
+
+/** `TENANT_DELEGATED_MODELS`, parsed once per value; an empty map when absent or not a JSON object. */
+function delegatedModels() {
+  const raw = process.env.TENANT_DELEGATED_MODELS;
+  if (parsed.raw !== raw) {
+    let value = {};
+    try {
+      const json = JSON.parse(raw || '{}');
+      value = json !== null && typeof json === 'object' ? json : {};
+    } catch {
+      value = {};
+    }
+    parsed = { raw, value };
+  }
+  return parsed.value;
+}
+
+/** What was already asked for a request: its `user` object lives as long as it. */
+const asked = new WeakMap();
+function once(user, key, ask) {
+  let answers = asked.get(user);
+  if (answers === undefined) {
+    answers = new Map();
+    asked.set(user, answers);
+  }
+  let answer = answers.get(key);
+  if (answer === undefined) {
+    answer = ask();
+    answers.set(key, answer);
+  }
+  return answer;
+}
+
+/**
+ * Whether a call of `user`'s turn on the plan model `target` would find an account, decided the way routing decides it: the Settings
+ * service's route for that model, with the account the person picked for this turn. A picked account of that plan provider has to hold the
+ * model itself, since routing passes over a picked account that does not and spends another.
+ * @param {{ id?: string, _id?: unknown, email?: string, subscriptionAccount?: string } | null | undefined} user
+ * @param {{ ref: string, providerId: string, modelId: string, service?: string }} target
+ */
+async function planServes(user, target) {
+  if (user == null) {
+    return false;
+  }
+  const account = user.subscriptionAccount;
+  if (account != null) {
+    const groups = await once(user, 'choices', () => fetchChoices(user));
+    const picked = groups?.some(
+      (group) => group?.providerId === target.providerId && group.accountId === account,
+    );
+    if (picked && !(await mayPick(user, `${target.ref}#${account}`, groups))) {
+      return false;
+    }
+  }
+  const prefixes = await once(user, `route ${target.ref}`, () =>
+    accountPrefixes({
+      service: target.service ?? '',
+      model: target.modelId,
+      uid: String(user.id ?? user._id ?? ''),
+      email: String(user.email ?? ''),
+      ...(account != null ? { account } : {}),
+    }).catch(() => null),
+  );
+  return prefixes != null && prefixes.length > 0;
+}
+
+/**
+ * The model `user`'s title is written with on `endpoint`: `model`, the configured title model, unless it is on a plan their turn could
+ * not be routed to, then `own`, the conversation's.
+ * @returns {Promise<string>}
+ */
+async function titleModelFor({ user, endpoint, model, own }) {
+  if (model === own) {
+    return model;
+  }
+  const target = resolveRef(refOfAgent({ provider: endpoint, model }));
+  if (target?.providerKind !== 'subscription' || (await planServes(user, target))) {
+    return model;
+  }
+  return own;
+}
+
+/** The reference a delegated run of `agentId` goes to, or null when the agent is no voice or its voice has none. */
+function delegatedRefOf(appConfig, agentId) {
+  const models = delegatedModels();
+  const spec = appConfig?.modelSpecs?.list?.find((entry) => entry?.preset?.agent_id === agentId);
+  return (spec && models[spec.name]) || null;
+}
+
+/**
+ * `agent` as a delegated run of it: the same record on the faster model, or `agent` itself when its voice has none.
+ * @param {object} params
+ * @param {{ email?: string } | null | undefined} params.user the verified session's user
+ * @param {object | undefined} params.appConfig the app config holding `modelSpecs`
+ * @param {object | null | undefined} params.agent the stored agent of the subagent
+ */
+async function delegatedAgent({ user, appConfig, agent }) {
+  const target = resolveRef(delegatedRefOf(appConfig, agent?.id));
+  if (target == null || (agent.provider === target.endpoint && agent.model === target.modelId)) {
+    return agent;
+  }
+  if (target.providerKind === 'subscription' && !(await planServes(user, target))) {
+    return agent;
+  }
+  return {
+    ...agent,
+    provider: target.endpoint,
+    model: target.modelId,
+    model_parameters: parametersFor(target, { ...agent.model_parameters, model: target.modelId }),
+  };
+}
+
+module.exports = { delegatedAgent, delegatedRefOf, titleModelFor };

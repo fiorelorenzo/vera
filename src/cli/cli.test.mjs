@@ -613,6 +613,8 @@ test("checkSkills: passes only when the repo is clean, every voice has an agent 
   assert.equal((await run(healthyStatus)).status, "pass");
   assert.match((await run({ ...healthyStatus, agents: ["chat"] })).reason, /acme/);
   assert.match((await run({ ...healthyStatus, learner: null })).reason, /learner is not running/);
+  // A learner with no model (its entry left empty, no listed model able to do it) is not expected to run.
+  assert.equal((await checkSkills({ ...skillsTenant, models: { services: { skills: {} } } }, { tokenFn: () => "tok\n", fetchFn: statusOf({ ...healthyStatus, learner: null }) })).status, "pass");
   assert.match((await run({ ...healthyStatus, scope: { ...healthyStatus.scope, missing: ["acme"] } })).reason, /no agent document for voice\(s\) acme/);
   assert.match((await run({ ...healthyStatus, scope: { ...healthyStatus.scope, error: "connect ECONNREFUSED" } })).reason, /scope write failed: connect ECONNREFUSED/);
   assert.match((await run({ ...healthyStatus, scope: null })).reason, /not written any agent scope yet/);
