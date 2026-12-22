@@ -84,7 +84,7 @@ export type Slot = {
   id: string;
   path: Path;
   /** `voice` for a voice's `model`; `service` for an internal service's (`serviceId` says which); the others are the routing entries. */
-  kind: 'voice' | 'chat' | 'memory' | 'browser' | 'service';
+  kind: 'voice' | 'chat' | 'memory' | 'browser' | 'reading' | 'service';
   /** Set for a `service` slot. */
   serviceId?: ServiceId;
   /** What it reads as: a voice by its name, a use by its plain name. */
@@ -99,6 +99,7 @@ export type SlotWords = {
   chat: string;
   memory: string;
   browser: string;
+  reading: string;
   services: Record<ServiceId, string>;
 };
 
@@ -137,19 +138,18 @@ export function slotsOf(
     const ref = picked ?? (kind === 'memory' ? jobOf(jobs, 'memory')?.fallback : null) ?? undefined;
     slots.push({ id: kind, path, kind, label: words[kind], ref, chosen: picked !== undefined });
   }
-  /** Only where some voice has a browser to hand work from. */
-  const browser = jobOf(jobs, 'browser');
-  if (browser !== undefined && browser.inactive === undefined) {
-    const path: Path = ['models', 'routing', 'browserAgent'];
+  /** A helper's job only where some voice has one. */
+  const helpers = [
+    ['browser', 'browserAgent'],
+    ['reading', 'readingAgent'],
+  ] as const;
+  for (const [kind, name] of helpers) {
+    const job = jobOf(jobs, kind);
+    if (job === undefined || job.inactive !== undefined) continue;
+    const path: Path = ['models', 'routing', name];
     const picked = read(path);
-    slots.push({
-      id: 'browser',
-      path,
-      kind: 'browser',
-      label: words.browser,
-      ref: picked ?? browser.fallback ?? undefined,
-      chosen: picked !== undefined,
-    });
+    const ref = picked ?? job.fallback ?? undefined;
+    slots.push({ id: kind, path, kind, label: words[kind], ref, chosen: picked !== undefined });
   }
   for (const id of SERVICE_IDS) {
     const picked = serviceModel(config, staged, id);

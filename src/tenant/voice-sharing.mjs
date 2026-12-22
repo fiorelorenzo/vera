@@ -26,7 +26,7 @@ export function voiceSharing(tenant, voiceId, { ownerUserId = null, staleUsers =
   const declared = (tenant.roles ?? []).filter((role) => !role.admin);
   const managed = ["USER", "ADMIN", ...declared.map((role) => role.name)];
   const allowed = new Set();
-  // A voice's browser helper (`browser-helpers.mjs`) is held by whoever holds the voice.
+  // A voice's helper (`helpers.mjs`) is held by whoever holds the voice.
   const held = tenant.voices?.find((voice) => voice.id === voiceId)?.helperOf ?? voiceId;
   if (voiceOwner(tenant, voiceId) === null) {
     allowed.add("ADMIN");

@@ -15,12 +15,13 @@ const { accountPrefixes } = require('@librechat/api');
 const { fetchChoices } = require('./tenantChoices');
 const { resolveRef, refOfAgent, parametersFor, mayPick } = require('./tenantModel');
 
-let parsed = { raw: undefined, value: {} };
+const parsed = new Map();
 
-/** `TENANT_DELEGATED_MODELS`, parsed once per value; an empty map when absent or not a JSON object. */
-function delegatedModels() {
-  const raw = process.env.TENANT_DELEGATED_MODELS;
-  if (parsed.raw !== raw) {
+/** The JSON object of the environment variable `name`, parsed once per value; an empty map when absent or not a JSON object. */
+function envMap(name) {
+  const raw = process.env[name];
+  let entry = parsed.get(name);
+  if (entry === undefined || entry.raw !== raw) {
     let value = {};
     try {
       const json = JSON.parse(raw || '{}');
@@ -28,9 +29,10 @@ function delegatedModels() {
     } catch {
       value = {};
     }
-    parsed = { raw, value };
+    entry = { raw, value };
+    parsed.set(name, entry);
   }
-  return parsed.value;
+  return entry.value;
 }
 
 /** What was already asked for a request: its `user` object lives as long as it. */
@@ -100,7 +102,7 @@ async function titleModelFor({ user, endpoint, model, own }) {
 
 /** The reference a delegated run of `agentId` goes to, or null when the agent is no voice or its voice has none. */
 function delegatedRefOf(appConfig, agentId) {
-  const models = delegatedModels();
+  const models = envMap('TENANT_DELEGATED_MODELS');
   const spec = appConfig?.modelSpecs?.list?.find((entry) => entry?.preset?.agent_id === agentId);
   return (spec && models[spec.name]) || null;
 }
@@ -113,6 +115,16 @@ function delegatedRefOf(appConfig, agentId) {
  * @param {object | null | undefined} params.agent the stored agent of the subagent
  */
 async function delegatedAgent({ user, appConfig, agent }) {
+  const voiceRef = envMap('TENANT_HELPER_MODELS')[agent?.id];
+  if (voiceRef !== undefined) {
+    /** A helper's agent is stored on its own faster model; where the plan does not serve it, it runs on its voice's. */
+    const own = resolveRef(refOfAgent(agent));
+    if (own?.providerKind !== 'subscription' || (await planServes(user, own))) {
+      return agent;
+    }
+    const fallback = resolveRef(voiceRef);
+    return fallback == null ? agent : onModel(agent, fallback);
+  }
   const target = resolveRef(delegatedRefOf(appConfig, agent?.id));
   if (target == null || (agent.provider === target.endpoint && agent.model === target.modelId)) {
     return agent;
@@ -120,6 +132,11 @@ async function delegatedAgent({ user, appConfig, agent }) {
   if (target.providerKind === 'subscription' && !(await planServes(user, target))) {
     return agent;
   }
+  return onModel(agent, target);
+}
+
+/** A per-run copy of `agent` on `target`. */
+function onModel(agent, target) {
   return {
     ...agent,
     provider: target.endpoint,

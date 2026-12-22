@@ -32,6 +32,7 @@ function modelHolders(doc) {
   add("models.routing.chat", "the chat model", doc?.models?.routing?.chat);
   add("models.routing.memoryAgent", "the memory model", doc?.models?.routing?.memoryAgent);
   add("models.routing.browserAgent", "the browser work model", doc?.models?.routing?.browserAgent);
+  add("models.routing.readingAgent", "the reading model", doc?.models?.routing?.readingAgent);
   for (const id of SERVICE_IDS) add(`models.services.${id}.model`, SERVICE_WHO[id], doc?.models?.services?.[id]?.model);
   for (const [index, voice] of (Array.isArray(doc?.voices) ? doc.voices : []).entries()) add(`voices[${index}].model`, `the voice "${voice?.label ?? voice?.id}"`, voice?.model);
   for (const [index, role] of (Array.isArray(doc?.roles) ? doc.roles : []).entries()) for (const [at, ref] of (Array.isArray(role?.models) ? role.models : []).entries()) add(`roles[${index}].models[${at}]`, `the role "${role?.name}"`, ref);
