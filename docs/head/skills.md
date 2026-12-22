@@ -109,19 +109,19 @@ The head's Skills page lists everything that reaches the signed-in person (the p
   answers `{ ok: false, code, message, problems }`, which passes through with its status; the service's own 401 (the head's bearer
   refused) is a 502, as in the library client. An audience change and an undo reload the head's skills registry at once
   (`checkDeploymentSkillsNow`), so the next list has it.
-- **The list** (`sidebar/SkillsSidePanel.tsx`, `lists/SkillListItem.tsx`, `library/RowMeta.tsx`): the page's own list (the database
-  handlers, `libraryPage.list`) is joined by name, for the skills whose `sourceMetadata.person` is set, with `GET /skills` of the library (one
-  query shared by every row, the detail and the rules). A search (the page's, to the server), an origin filter (All, Yours, Your agents',
-  Learned, Team, Product, External: `originOf` in `library/model.ts`, from the library's `origin` for the person's skills and from
-  `classifySkill` for the others) and a destination filter (Everywhere, Voices, Machine agents and one chip per connected machine, from
-  `GET /api/machines`, a disconnected machine left out: `reaches`); both are chips (`library/Chips.tsx`, native radios under one name, wrapped: one tab stop and the arrow keys) and work over the loaded rows, so the list keeps loading pages while one is on. A row shows the origin as a neutral tag and where the skill arrives in words
-  (`library/words.ts`: "Voice Vera", "Machine agents · only on laptop", "Voices and machine agents"); a product skill's reach is its tree's
-  (`readersOf`), the team's is every voice. Order: yours, your agents', learned, external, the team's, the product's. Nothing is said by
-  name until the voices' names (the Connections state's) and the machines are read (`Directory.ready`), so no id shows where a name will.
-  Without the library (`GET /skills` is 404) the list is what it was, with the origin read from the loader's marks and no pinned entry.
-- **The pinned entry** (`library/PinnedRules.tsx`): "Regole sempre attive" / "Always-on rules" above the list, a link to `/skills/rules`, with a badge counting
-  the open proposals (`GET /proposals?state=open`, read again every minute). `/skills/rules` is its own route in `routes/index.tsx`, ahead of
-  `skills/:skillId`, and `SkillsView` shows `library/RulesView.tsx` in the main pane for it.
+- **The list.** The page's own list (the database handlers, `libraryPage.list`) is joined by name, for the skills whose `sourceMetadata.person` is set, with
+  `GET /skills` of the library (`library/useSkillRows.ts`, one query shared by every row, the detail and the rules), and every page of it is read. The origin is
+  `originOf` in `library/model.ts` (the library's `origin` for the person's skills, `classifySkill` for the others); the destination filter (Everywhere,
+  Voices, Machine agents and each connected machine, from `GET /api/machines`, a disconnected one left out: `reaches`) works over the loaded rows.
+  A product skill's reach is its tree's (`readersOf`), the team's is every voice. Nothing is said by name until the voices' names and the machines are read
+  (`Directory.ready`), so no id shows where a name will.
+- **The sidebar panel** (`sidebar/SkillsSidePanel.tsx`, `lists/SkillListItem.tsx`): a search, one destination select, then captioned sections that are always
+  open: "Sempre attive" / "Always on" with the rules entry, and one per origin (yours, your agents', learned, the team's, the product's, external) with its
+  count and one-line rows. The captions and the rules entry are drawn on the first frame; counts and rows fill in, the rows only once the library has said
+  where they come from. Without the library (`GET /skills` is 404) there is no rules entry and the origin is read from the loader's marks.
+- **The rules entry** (`sidebar/RulesEntry.tsx`, `library/PinnedRules.tsx`): a link to `/skills/rules` saying what the texts hold, their size against the limit
+  (`GET /rules`) and, on the same line, the badge of open proposals (`GET /proposals?state=open`). The page's own row above its table is the same component.
+  `/skills/rules` is its own route in `routes/index.tsx`, ahead of `skills/:skillId`, and `SkillsView` shows `library/RulesView.tsx` in the main pane for it.
 - **A skill's detail** (`display/SkillDetail.tsx`, `library/SkillReach.tsx`): under the name, one line (`library/Provenance.tsx`): the
   origin, who wrote it and who last changed it, read from `GET /history?name=<skill>&limit=100` (the actor trailer: `person:`, `agent:<key>/<machine>/<agent>`, `run:`,
   `learner:<key>/<voice>`, `team:`). A history shorter than 100 is the whole of it, so its oldest `create` is the writer; a longer one
@@ -138,19 +138,19 @@ The head's Skills page lists everything that reaches the signed-in person (the p
   machine (its notes). It opens on the proposals when some wait and on the rules otherwise, and keeps the tab once it has landed; the tab is
   `?tab=` in the address. A proposal card (`ProposalCard.tsx`) says who proposed it and when, which text, the reason in the agent's words and a line diff of
   before and after (`lineDiff`, a longest common subsequence by line), with "Applica" and "Rifiuta"; a tool fix the learner opened (`kind: 'tool'`, `ToolFixCard`) shows instead the file, the patch a run made by hand and the change to make, with "L'ho cambiato" and "Scarta", which only record the answer; the service applies a yes in the same commit
-  only if the text it replaces is still in the file exactly once, and the card shows its refusal when it is not. Each file tab (`TextEditor.tsx`) is an
-  editor with Save (a rules file's `PUT /rules/<file>`, a machine's `PUT /machines/<id>/notes`) and its history (`GET /history?file=<target>&limit=10`: the commits that touched
+  only if the text it replaces is still in the file exactly once, and the card shows its refusal when it is not. Each file tab (`TextEditor.tsx`) shows
+  the text formatted, with an Edit button that opens the editor, its Save (a rules file's `PUT /rules/<file>`, a machine's `PUT /machines/<id>/notes`) and its history (`GET /history?file=<target>&limit=10`: the commits that touched
   that file, an approved proposal's among them, which the service finds by path and names with a `Target` trailer). A role without `skills.create` reads and decides nothing.
 - **When the skills service does not answer** (`useLibraryState`: `off` is a 404, the library is not on here and the page is what it was; `unreachable` is any other error;
   the library is asked again every 30 s until it answers): nothing the service knows is shown and nothing is made up in its place. The list shows one notice with Try again, no
-  origin tag and no reach words, the two chip groups are disabled and show everything in the order the page gave, and the pinned rules entry stays with "Non raggiungibile" in
+  origin sections and no reach words, the destination select is disabled, one plain list is in the order the head gave, and the rules entry stays with "Non raggiungibile" in
   place of a count; a skill's detail shows the notice instead of the line, "Arriva a" and "Storia"; the rules view says the service could not be reached.
 - **Undo** reads the library again and then the head's own skill queries (the list, the skill by id, its files); when the undo took the skill away (it undid its creation) those
   queries are forgotten and the page leaves for `/skills`. `SkillBoxes` is keyed by the skill, so an error or a half-made machine choice never shows on the next skill.
   With the boxes the skill's text has no scroller of its own (the page scrolls): a nested scroller was one a keyboard could not reach on a phone.
 - **Tests**: `routes/__tests__/tenantLibrary.spec.js` (identity from the session only, no caller header forwarded, every route's
   shape and what it rebuilds, the refusals as the service said them), and, against mocked routes (`client/test/skillsLibrary.ts`),
-  `sidebar/__tests__/SkillsSidePanel.spec.tsx` (the filters, the pinned entry and its badge), `library/__tests__/SkillReach.spec.tsx` (the
+  `sidebar/__tests__/SkillsSidePanel.spec.tsx` (the sections, the destination select and the rules entry), `library/__tests__/SkillReach.spec.tsx` (the
   audience writes, the history and the undo), `RulesView.spec.tsx` (tabs, apply and refuse, a rules save, a machine's notes) and `model.spec.ts`.
-  A merge of upstream must keep the `rows` of `SkillList`, the `origin` and `reach` props of `SkillListItem`, the filters and pinned entry of `SkillsSidePanel`,
+  A merge of upstream must keep the `rows` of `SkillList`, the sections and the rules entry of `SkillsSidePanel`,
   the `skills/rules` route and its branch in `SkillsView`, and the three additions to `SkillDetail` (the line, the boxes, and Edit and Delete hidden for an external skill).
