@@ -133,13 +133,19 @@ export function localTlsProbe(domain, { port = 443, timeoutMs = 10_000 } = {}) {
 
 /**
  * @param {import("../tenant/tenant.mjs").Tenant} tenant
- * @param {{ probeFn?: typeof localTlsProbe, publicFn: (domain: string) => Promise<{ status: string, reason?: string }>, headFn?: () => Promise<number> }} deps
+ * @param {{ probeFn?: typeof localTlsProbe, publicFn: (domain: string) => Promise<{ status: string, reason?: string }>, headFn?: () => Promise<number>, privateFn?: (url: string) => Promise<number> }} deps
  */
-export async function checkIngress(tenant, { probeFn = localTlsProbe, publicFn, headFn = headHealth }) {
+export async function checkIngress(tenant, { probeFn = localTlsProbe, publicFn, headFn = headHealth, privateFn = httpHealth }) {
   const kind = tenant.deploy.ingress?.kind ?? "acme";
   if (kind === "none") {
     const status = await headFn();
     return status === 200 ? { status: "pass", reason: "no proxy: the head answers on 127.0.0.1:3080" } : { status: "fail", reason: `the head answered ${status || "nothing"} on 127.0.0.1:3080` };
+  }
+  if (kind === "private") {
+    const { address, port = 80 } = tenant.deploy.ingress;
+    const at = `${address.includes(":") ? `[${address}]` : address}:${port}`;
+    const status = await privateFn(`http://${at}/health`);
+    return status === 200 ? { status: "pass", reason: `the proxy answers on ${at} for the load balancer in front of it` } : { status: "fail", reason: `the proxy answered ${status || "nothing"} on ${at}: is ${address} an address of this machine?` };
   }
   if (kind === "internal") {
     const got = await probeFn(tenant.domain);
@@ -149,9 +155,11 @@ export async function checkIngress(tenant, { probeFn = localTlsProbe, publicFn, 
   return publicFn(tenant.domain);
 }
 
-async function headHealth() {
+const headHealth = () => httpHealth("http://127.0.0.1:3080/health");
+
+async function httpHealth(url) {
   try {
-    return (await fetch("http://127.0.0.1:3080/health", { signal: AbortSignal.timeout(5000) })).status;
+    return (await fetch(url, { signal: AbortSignal.timeout(5000) })).status;
   } catch {
     return 0;
   }

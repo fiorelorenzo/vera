@@ -31,7 +31,7 @@ test("every preset and ingress kind builds a tenant the schema loads", () => {
       const answers = {
         ...base,
         features,
-        ingress: kind === "tunnel" ? { kind } : kind === "acme" ? { kind, email: "ops@example.test" } : { kind },
+        ingress: kind === "private" ? { kind, address: "10.0.1.5", trustedProxies: ["10.0.0.0/24"] } : kind === "acme" ? { kind, email: "ops@example.test" } : { kind },
         browserEgress: features === "full" ? ["example.com"] : [],
       };
       const tenant = load(answers);
