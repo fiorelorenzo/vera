@@ -108,8 +108,6 @@ export async function fakeRelay({ polls = 1, receives = { memory: true, skills: 
     /** The person's hook settings the head holds (`{ gmail: { typedClosingServers } }`) or null; `POST /settings/adopt` stores the first offer, as the head does. */
     hookSettings: null,
     settingsAnswer: null,
-    /** What the machine is sent now, as `GET /settings` names it; null as from a head that does not name it. */
-    receives: null,
     /** The keys the head grants this machine: name to `{ type, path, note, value }`; `secretRefusals` maps a name to the `{ status, body }` the head answers it with, and `secretWrites` records each PUT. */
     secrets: {},
     secretRefusals: {},
@@ -124,6 +122,7 @@ export async function fakeRelay({ polls = 1, receives = { memory: true, skills: 
     /** What `/connect/vera.mjs` serves (a string or a Buffer), with the strong ETag the head gives it; null is a 404. */
     client: null,
     pollsLeft: polls,
+    /** What the approval gives the machine and `GET /settings` names afterwards; a test changes it to change the machine's profile. */
     receives,
   };
   const server = createServer((req, res) => {
