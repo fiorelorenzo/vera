@@ -120,12 +120,12 @@ test("a provider or a model that a voice, a routing entry or the title model sti
 
 test("a service row is one change: setting its model, clearing it, and what the schema and the integrity rules say to a bad one", async (t) => {
   const s = await withLocal(t);
-  // Set a service that had none: `skills` and `translation` take the provider's model, kept as a reference.
-  const set = await s.settings.change(EDITOR, { ops: [{ op: "set", path: ["models", "services", "skills", "model"], value: "local/local-1" }, { op: "set", path: ["models", "services", "translation", "model"], value: "local/local-2" }] });
+  // Set two services that had none: `skills` and `cards` take the provider's model, kept as a reference.
+  const set = await s.settings.change(EDITOR, { ops: [{ op: "set", path: ["models", "services", "skills", "model"], value: "local/local-1" }, { op: "set", path: ["models", "services", "cards", "model"], value: "local/local-2" }] });
   assert.equal(set.restart, "render");
   const saved = () => parseYaml(readFileSync(join(s.dir, "tenant.yaml"), "utf8")).models.services;
   assert.equal(saved().skills.model, "local/local-1");
-  assert.equal(saved().translation.model, "local/local-2");
+  assert.equal(saved().cards.model, "local/local-2");
 
   // A service model must be a model some provider lists, and research one a provider with a native search tool.
   await rejects(s.settings.change(EDITOR, { ops: [{ op: "set", path: ["models", "services", "skills", "model"], value: "local/nope" }] }), { status: 422, match: /services\.skills\.model "local\/nope" names model "nope"/ });

@@ -686,6 +686,16 @@ function buildMemory(tenant) {
 }
 
 /**
+ * The top-level `summarization:` block: what the older turns of a long conversation are condensed with (`models.services.summaries`). Nothing is
+ * written while the file names no model, and the head then summarises with the model the conversation runs on.
+ */
+function buildSummarization(tenant) {
+  const ref = tenant.models.services.summaries?.model;
+  if (ref === undefined) return {};
+  return { summarization: { provider: libreChatProviderName(providerOfRef(tenant, ref)), model: splitModelRef(ref).modelId } };
+}
+
+/**
  * The top-level `balance:` block, from `tenant.spend`. Keys are LibreChat's own
  * `balanceSchema` (`packages/data-provider/src/config.ts:2511-2524` on the fork's `product`
  * branch), and `balance:` is a top-level `librechat.yaml` key inside that repo's
@@ -801,6 +811,7 @@ export function renderLibrechat(tenant, { corpusDocsDir = DEFAULT_DOCS_DIR, agen
     // same four.
     mcpSettings: { allowedAddresses: loopbackAddresses(servers) },
     memory: buildMemory(tenant),
+    ...buildSummarization(tenant),
     // Spread conditionally rather than emitting a null `balance:`: `balance` is
     // `.optional()` in the fork's own schema, and an explicit YAML `null` there is not
     // "absent", it is a parse failure at container startup.

@@ -9,7 +9,7 @@
 // entry) keeps them in `models.providers[].grants` of the tenant file. Both are read through `normalizeGrants`, which also reads the
 // shorthand of the first pool notes: a bare email stands for `{ who, models: ["*"] }`, which is how a note from before grants was
 // always read ("these people, every model"). Pure: no I/O, no tenant (`model-access.mjs` is the one that decides whose a grant is).
-import { SERVICE_HOLDER_PREFIX } from "./model-providers.mjs";
+import { SERVICE_HOLDER_PREFIX, RETIRED_HOLDERS } from "./model-providers.mjs";
 
 /** In a grant's `models`: every model of the account. */
 export const ALL_MODELS = "*";
@@ -63,7 +63,7 @@ export function normalizeGrants(list) {
   for (const entry of Array.isArray(list) ? list : []) {
     const object = entry !== null && typeof entry === "object" && !Array.isArray(entry);
     const who = normalizeWho(object ? (entry.who ?? entry.w) : entry);
-    if (who === null) continue;
+    if (who === null || RETIRED_HOLDERS.includes(who)) continue;
     const models = normalizeModels(object ? (entry.models ?? entry.m) : undefined);
     if (models.length === 0) continue;
     const held = byWho.get(who);

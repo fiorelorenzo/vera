@@ -446,6 +446,7 @@ async function resolveTurnModel({
 module.exports = {
   resolveTurnModel,
   resolveRef,
+  refOfAgent,
   mayPick,
   overrideRefusal,
   modelChoicesOf,

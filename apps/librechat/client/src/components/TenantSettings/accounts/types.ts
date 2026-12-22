@@ -53,7 +53,7 @@ export type AccountsAnswer = {
   accounts: Account[];
   /** The people an administrator can give an account to (emails). Only an administrator's answer has it. */
   people?: string[];
-  /** The internal services an account can be given to, as holder strings (`service:translation`). Only an administrator's answer has it. */
+  /** The internal services an account can be given to, as holder strings (`service:research`). Only an administrator's answer has it. */
   serviceHolders?: string[];
   /** The roles an account can be given to, by name (`member` included). Only an administrator's answer has it. */
   roles?: string[];

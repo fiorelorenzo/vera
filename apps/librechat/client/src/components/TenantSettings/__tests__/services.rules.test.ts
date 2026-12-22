@@ -1,19 +1,20 @@
 import { EMPTY_STAGED, buildRequest, stage } from '../ops';
 import type { Staged } from '../ops';
-import type { Path } from '../types';
+import type { ModelJob } from '../types';
 import type { Account, AccountsAnswer } from '../accounts/types';
 import { holdersText } from '../accounts/ops';
 import { modelGroups, providersOf } from '../models/ops';
 import {
+  defaultModel,
   holderName,
   isCandidate,
   payerOf,
   serviceCandidates,
   serviceHolder,
   serviceModel,
+  serviceModelPath,
   serviceOfHolder,
   serviceRows,
-  setServiceModel,
   splitHolders,
 } from '../models/services';
 import type { ServiceId } from '../models/kinds';
@@ -39,7 +40,7 @@ const config = {
       provider('box', 'openai-compatible', { baseURL: 'https://box.example/v1' }),
     ],
     routing: { chat: 'claude/m1', memoryAgent: 'claude/m1' },
-    services: { translation: { model: 'claude/m1' } },
+    services: { research: { model: 'claude/m1' } },
   },
 };
 
@@ -71,87 +72,62 @@ const answer = (accounts: Account[], over: Partial<AccountsAnswer> = {}): Accoun
   services: [],
   accounts,
   people: ['ada@example.com'],
-  serviceHolders: ['service:translation', 'service:skills', 'service:research'],
+  serviceHolders: ['service:skills', 'service:research'],
   ...over,
 });
 
-/** What the foot bar would send after the edits are staged one after the other. */
-function stageAll(base: unknown, from: Staged, edits: Array<{ path: Path; value: unknown }>) {
-  return edits.reduce((staged, edit) => stage(staged, base, edit.path, edit.value), from);
-}
+const stageModel = (from: Staged, id: ServiceId, ref: string | undefined) =>
+  stage(from, config, serviceModelPath(id), ref);
 
-describe('giving a service a model', () => {
-  it('stages the service model path with the reference', () => {
-    const edits = setServiceModel(config, EMPTY_STAGED, 'research', 'claude/m1');
-    expect(edits).toEqual([
-      { path: ['models', 'services', 'research', 'model'], value: 'claude/m1' },
+const job = (id: string, fallback: string | null, over: Partial<ModelJob> = {}): ModelJob => ({
+  id,
+  kind: id,
+  path: ['models', 'services', id, 'model'],
+  fallback,
+  ...over,
+});
+const JOBS = [
+  job('skills', 'gpt/m1', { inactive: 'skills' }),
+  job('research', 'gpt/m1'),
+  job('titles', 'box/m1'),
+  job('cards', 'box/m1'),
+  job('quickPrompts', 'box/m1'),
+];
+
+describe('the model a service runs on', () => {
+  it('stages the chosen model, and back to the default takes only the model out', () => {
+    const chosen = stageModel(EMPTY_STAGED, 'research', 'gpt/m1');
+    expect(serviceModel(config, chosen, 'research')).toBe('gpt/m1');
+    const back = stageModel(chosen, 'research', undefined);
+    expect(buildRequest(back, 'r1').ops).toEqual([
+      { op: 'unset', path: ['models', 'services', 'research', 'model'] },
     ]);
-    const staged = stageAll(config, EMPTY_STAGED, edits);
-    expect(buildRequest(staged, 'r1').ops).toEqual([
-      { op: 'set', path: ['models', 'services', 'research', 'model'], value: 'claude/m1' },
-    ]);
-    expect(serviceModel(config, staged, 'research')).toBe('claude/m1');
+    expect(serviceModel(config, back, 'research')).toBeUndefined();
+    expect(Object.keys(stageModel(EMPTY_STAGED, 'titles', undefined).edits)).toEqual([]);
   });
 
-  it('stages nothing when the model chosen is the one the file already has', () => {
-    const staged = stageAll(
-      config,
-      EMPTY_STAGED,
-      setServiceModel(config, EMPTY_STAGED, 'translation', 'claude/m1'),
-    );
-    expect(Object.keys(staged.edits)).toEqual([]);
+  it("is Vera's default while the file chooses none, and nothing where the feature is off", () => {
+    expect(defaultModel(config, EMPTY_STAGED, 'titles', JOBS)).toBe('box/m1');
+    expect(defaultModel(config, EMPTY_STAGED, 'skills', JOBS)).toBeUndefined();
+    expect(payerOf(config, EMPTY_STAGED, 'titles', answer([]), JOBS)).toEqual({ kind: 'person' });
+    expect(payerOf(config, EMPTY_STAGED, 'skills', answer([]), JOBS)).toEqual({ kind: 'off' });
   });
 
-  it('takes the whole entry away to switch a service off: an entry without a model is not valid', () => {
-    const edits = setServiceModel(config, EMPTY_STAGED, 'translation', undefined);
-    const staged = stageAll(config, EMPTY_STAGED, edits);
-    expect(buildRequest(staged, 'r1').ops).toEqual([
-      { op: 'unset', path: ['models', 'services', 'translation'] },
-    ]);
-    expect(serviceModel(config, staged, 'translation')).toBeUndefined();
+  it('lets the cards and quick prompts follow a title model chosen now', () => {
+    const titles = stageModel(EMPTY_STAGED, 'titles', 'plan/m1');
+    for (const id of ['cards', 'quickPrompts'] as const) {
+      expect(defaultModel(config, titles, id, JOBS)).toBe('plan/m1');
+      expect(defaultModel(config, EMPTY_STAGED, id, JOBS)).toBe('box/m1');
+    }
   });
 
-  it('stages nothing to switch off a service the file already has off, and drops a model staged on it', () => {
-    expect(
-      setServiceModel(config, EMPTY_STAGED, 'skills', undefined).some(
-        (e) => e.value === undefined && e.path.length === 3,
-      ),
-    ).toBe(false);
-    const on = stageAll(
-      config,
-      EMPTY_STAGED,
-      setServiceModel(config, EMPTY_STAGED, 'skills', 'claude/m1'),
-    );
-    expect(Object.keys(on.edits)).toHaveLength(1);
-    const off = stageAll(config, on, setServiceModel(config, on, 'skills', undefined));
-    expect(Object.keys(off.edits)).toEqual([]);
-  });
-
-  it('changes a model that is staged away from the file: back to the file, then away again', () => {
-    const other = stageAll(
-      config,
-      EMPTY_STAGED,
-      setServiceModel(config, EMPTY_STAGED, 'translation', 'gpt/m1'),
-    );
-    expect(serviceModel(config, other, 'translation')).toBe('gpt/m1');
-    const off = stageAll(config, other, setServiceModel(config, other, 'translation', undefined));
-    expect(buildRequest(off, 'r1').ops).toEqual([
-      { op: 'unset', path: ['models', 'services', 'translation'] },
-    ]);
-  });
-
-  it('drops a pending switch-off when a model is chosen again', () => {
-    const off = stageAll(
-      config,
-      EMPTY_STAGED,
-      setServiceModel(config, EMPTY_STAGED, 'translation', undefined),
-    );
-    const back = stageAll(config, off, setServiceModel(config, off, 'translation', 'claude/m1'));
-    expect(Object.keys(back.edits)).toEqual([]);
-    const other = stageAll(config, off, setServiceModel(config, off, 'translation', 'gpt/m1'));
-    expect(buildRequest(other, 'r1').ops).toEqual([
-      { op: 'set', path: ['models', 'services', 'translation', 'model'], value: 'gpt/m1' },
-    ]);
+  it('pays a default on a plan with the accounts given to the service', () => {
+    const jobs = [job('research', 'plan/m1')];
+    const unset = withServices({});
+    expect(payerOf(unset, EMPTY_STAGED, 'research', answer([]), jobs)).toEqual({
+      kind: 'no_account',
+      plan: 'claude',
+    });
   });
 });
 
@@ -161,7 +137,7 @@ describe('which models a service may be given', () => {
     serviceCandidates(service, catalog).map((group) => String(group.provider.id));
 
   it('offers every provider to the services that only have to answer', () => {
-    for (const service of ['translation', 'skills', 'titles'] as const) {
+    for (const service of ['skills', 'titles'] as const) {
       expect(ids(service)).toEqual(['claude', 'gpt', 'plan', 'chatgpt', 'bed', 'vtx', 'box']);
     }
   });
@@ -171,7 +147,7 @@ describe('which models a service may be given', () => {
     for (const kind of ['bedrock', 'vertex', 'openai-compatible']) {
       const group = catalog.find((g) => g.provider.kind === kind)!;
       expect(isCandidate('research', catalog, group.models[0].ref)).toBe(false);
-      expect(isCandidate('translation', catalog, group.models[0].ref)).toBe(true);
+      expect(isCandidate('titles', catalog, group.models[0].ref)).toBe(true);
     }
     expect(isCandidate('research', catalog, 'plan/m1')).toBe(true);
     expect(isCandidate('research', catalog, undefined)).toBe(false);
@@ -179,7 +155,7 @@ describe('which models a service may be given', () => {
 
   it('drops a provider with no model left', () => {
     const empty = modelGroups([{ ...provider('claude', 'anthropic'), models: [] }]);
-    expect(serviceCandidates('translation', empty)).toEqual([]);
+    expect(serviceCandidates('titles', empty)).toEqual([]);
   });
 });
 
@@ -187,11 +163,11 @@ describe('who pays for a service', () => {
   const plan = (services: Record<string, unknown>) => withServices(services);
 
   it('is the provider key for a model on an API-key provider, named', () => {
-    expect(payerOf(config, EMPTY_STAGED, 'translation', answer([]))).toEqual({
+    expect(payerOf(config, EMPTY_STAGED, 'research', answer([]))).toEqual({
       kind: 'key',
       provider: 'CLAUDE',
     });
-    expect(payerOf(config, EMPTY_STAGED, 'translation', undefined).kind).toBe('key');
+    expect(payerOf(config, EMPTY_STAGED, 'research', undefined).kind).toBe('key');
   });
 
   it('is nothing for a service with no model', () => {
@@ -203,7 +179,7 @@ describe('who pays for a service', () => {
       id: 'a',
       grants: everyModel('ada@example.com', serviceHolder('research')),
     });
-    const other = account({ id: 'b', grants: everyModel(serviceHolder('translation')) });
+    const other = account({ id: 'b', grants: everyModel(serviceHolder('skills')) });
     const wrongPlan = account({
       id: 'c',
       service: 'codex',
@@ -267,13 +243,9 @@ describe('who pays for a service', () => {
   });
 
   it('follows the staged model', () => {
-    const staged = stageAll(
-      config,
-      EMPTY_STAGED,
-      setServiceModel(config, EMPTY_STAGED, 'translation', 'plan/m1'),
-    );
-    expect(payerOf(config, staged, 'translation', answer([])).kind).toBe('no_account');
-    expect(payerOf(config, EMPTY_STAGED, 'translation', answer([])).kind).toBe('key');
+    const staged = stageModel(EMPTY_STAGED, 'research', 'plan/m1');
+    expect(payerOf(config, staged, 'research', answer([])).kind).toBe('no_account');
+    expect(payerOf(config, EMPTY_STAGED, 'research', answer([])).kind).toBe('key');
   });
 });
 
@@ -281,7 +253,6 @@ describe('the rows of the services table', () => {
   it('are one per service in order, each with its model, what it may take and who pays', () => {
     const rows = serviceRows(config, EMPTY_STAGED, answer([]));
     expect(rows.map((row) => row.id)).toEqual([
-      'translation',
       'skills',
       'research',
       'titles',
@@ -289,15 +260,14 @@ describe('the rows of the services table', () => {
       'cards',
     ]);
     expect(rows.map((row) => row.ref)).toEqual([
+      undefined,
       'claude/m1',
       undefined,
       undefined,
       undefined,
-      undefined,
-      undefined,
     ]);
-    expect(rows.map((row) => row.payer.kind)).toEqual(['key', 'off', 'off', 'off', 'off', 'off']);
-    expect(rows[2].candidates.map((group) => String(group.provider.id))).toEqual([
+    expect(rows.map((row) => row.payer.kind)).toEqual(['off', 'key', 'off', 'off', 'off']);
+    expect(rows[1].candidates.map((group) => String(group.provider.id))).toEqual([
       'claude',
       'gpt',
       'plan',
@@ -353,7 +323,6 @@ describe('approval cards', () => {
 describe('a service as someone an account is given to', () => {
   const nameOf = (id: HolderId) =>
     ({
-      translation: 'Translation',
       skills: 'Learned skills',
       research: 'Web research',
       memory: 'Memory',
@@ -363,7 +332,7 @@ describe('a service as someone an account is given to', () => {
     })[id];
 
   it('is told apart from a person by its prefix, and only for a service that can hold an account', () => {
-    expect(serviceHolder('translation')).toBe('service:translation');
+    expect(serviceHolder('skills')).toBe('service:skills');
     expect(serviceOfHolder('service:skills')).toBe('skills');
     expect(serviceOfHolder('service:memory')).toBe('memory');
     expect(serviceOfHolder('service:titles')).toBeNull();
@@ -379,9 +348,9 @@ describe('a service as someone an account is given to', () => {
   });
 
   it('splits a holders list into people and services, in the order given', () => {
-    expect(splitHolders(['a@x.io', 'service:skills', 'b@x.io', 'service:translation'])).toEqual({
+    expect(splitHolders(['a@x.io', 'service:skills', 'b@x.io', 'service:research'])).toEqual({
       people: ['a@x.io', 'b@x.io'],
-      services: ['service:skills', 'service:translation'],
+      services: ['service:skills', 'service:research'],
     });
   });
 
@@ -392,11 +361,11 @@ describe('a service as someone an account is given to', () => {
         given: false,
         grants: [
           { who: 'a@x.io', models: ['*'] },
-          { who: 'service:translation', models: ['*'] },
+          { who: 'service:research', models: ['*'] },
         ],
       },
       (holder) => holderName(holder, nameOf),
     );
-    expect(text).toEqual({ key: 'holders', names: 'a@x.io, Translation' });
+    expect(text).toEqual({ key: 'holders', names: 'a@x.io, Web research' });
   });
 });

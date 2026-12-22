@@ -1,0 +1,48 @@
+{
+  "fixtures": [
+    {
+      "match": {
+        "userMessage": "[det:sheet-chart] chart sales.csv by month and give me a cleaned copy",
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_sheet_read",
+            "name": "workspace_read_mcp_sandbox",
+            "arguments": {
+              "path": "sales.csv"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:sheet-chart] chart sales.csv by month and give me a cleaned copy",
+        "toolResultContains": "book,10.00"
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_sheet_run",
+            "name": "workspace_run_mcp_sandbox",
+            "arguments": {
+              "runtime": "python",
+              "code": "import csv, collections\nimport matplotlib.pyplot as plt\nrows = list(csv.DictReader(open(\"sales.csv\")))\nfor r in rows:\n    r[\"item\"] = r[\"item\"].strip().capitalize()\nwith open(\"sales-clean.csv\", \"w\", newline=\"\") as f:\n    w = csv.DictWriter(f, fieldnames=rows[0].keys()); w.writeheader(); w.writerows(rows)\ntotal = collections.Counter()\nfor r in rows:\n    total[r[\"month\"]] += float(r[\"price\"])\nplt.bar(list(total), list(total.values())); plt.ylabel(\"EUR\"); plt.savefig(\"sales.png\", dpi=150)\n"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:sheet-chart] chart sales.csv by month and give me a cleaned copy",
+        "toolResultContains": "exitCode 0"
+      },
+      "response": {
+        "content": "The chart and the cleaned copy are in your workspace: I only made the item names consistent."
+      }
+    }
+  ]
+}

@@ -60,7 +60,7 @@ const config = {
       },
     ],
     services: {
-      translation: { model: 'claude/haiku' },
+      titles: { model: 'claude/haiku' },
       research: { model: 'plan/plan-opus' },
     },
   },
@@ -87,8 +87,22 @@ const answer = (accounts: Account[] = [account()]): AccountsAnswer => ({
   services: ['claude'],
   accounts,
   people: ['ada@example.com'],
-  serviceHolders: ['service:translation', 'service:skills', 'service:research'],
+  serviceHolders: ['service:skills', 'service:research'],
 });
+
+const job = (id: string, fallback: string | null) => ({
+  id,
+  kind: id,
+  path: ['models', 'services', id, 'model'],
+  fallback,
+});
+const jobs = [
+  job('skills', 'claude/opus'),
+  job('research', 'claude/opus'),
+  job('titles', 'claude/haiku'),
+  job('cards', 'claude/haiku'),
+  job('quickPrompts', 'claude/haiku'),
+];
 
 const setup = (over: Partial<React.ComponentProps<typeof ServicesTable>> = {}) => {
   const onChange = jest.fn();
@@ -97,6 +111,7 @@ const setup = (over: Partial<React.ComponentProps<typeof ServicesTable>> = {}) =
       config={config}
       staged={EMPTY_STAGED as Staged}
       accounts={answer()}
+      jobs={jobs}
       canWrite
       canManage
       onChange={onChange}
@@ -118,40 +133,44 @@ describe('the services table', () => {
     const rows = within(screen.getByRole('table', { name: 'Internal services' })).getAllByRole(
       'row',
     );
-    // The header, then the six services.
-    expect(rows).toHaveLength(7);
+    // The header, then the five services.
+    expect(rows).toHaveLength(6);
     expect(screen.getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
       'Service',
       'Model',
       'Who pays',
       'Actions',
     ]);
-    expect(row('translation').textContent).toContain('Translates texts into the language');
     expect(row('titles').textContent).toContain('Gives every conversation a title.');
   });
 
-  it('draws a picker per row: the models of the providers, an Off chip, the model the file names checked', () => {
+  it("checks the model the file names, and Vera's default, by its model, where it names none", () => {
     setup();
-    const picker = within(row('translation')).getByRole('radiogroup', { name: 'Translation' });
+    const picker = within(row('titles')).getByRole('radiogroup', { name: 'Conversation titles' });
     expect(within(picker).getByRole('radio', { name: 'Haiku' })).toBeChecked();
-    expect(within(picker).getByRole('radio', { name: 'Opus' })).not.toBeChecked();
     expect(within(picker).getByRole('radio', { name: 'Llama' })).toBeTruthy();
-    expect(within(picker).getByRole('radio', { name: 'Off' })).not.toBeChecked();
+    expect(
+      within(picker).getByRole('radio', { name: "Vera's default: Haiku (Claude)" }),
+    ).not.toBeChecked();
     const skills = within(row('skills')).getByRole('radiogroup', { name: 'Learned skills' });
-    expect(within(skills).getByRole('radio', { name: 'Off' })).toBeChecked();
+    expect(
+      within(skills).getByRole('radio', { name: "Vera's default: Opus (Claude)" }),
+    ).toBeChecked();
   });
 
-  it('stages a chosen model at the service model path, and Off takes the whole entry away', () => {
+  it('stages a chosen model at the service model path, and the default takes only the model out', () => {
     const { onChange } = setup();
     fireEvent.click(within(row('skills')).getByRole('radio', { name: 'Opus' }));
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange).toHaveBeenCalledWith(['models', 'services', 'skills', 'model'], 'claude/opus');
     onChange.mockClear();
-    fireEvent.click(within(row('translation')).getByRole('radio', { name: 'Off' }));
-    expect(onChange).toHaveBeenLastCalledWith(['models', 'services', 'translation'], undefined);
+    fireEvent.click(
+      within(row('titles')).getByRole('radio', { name: "Vera's default: Haiku (Claude)" }),
+    );
+    expect(onChange).toHaveBeenLastCalledWith(['models', 'services', 'titles', 'model'], undefined);
   });
 
-  it('shows a staged choice over the file, and a pending Off as off', () => {
+  it('shows a staged choice over the file, and a pending return to the default', () => {
     const chosen = stage(
       EMPTY_STAGED,
       config,
@@ -163,12 +182,17 @@ describe('the services table', () => {
       within(within(row('skills')).getByRole('radiogroup')).getByRole('radio', { name: 'Opus' }),
     ).toBeChecked();
     unmount();
-    const off = stage(EMPTY_STAGED, config, ['models', 'services', 'translation'], undefined);
-    setup({ staged: off });
+    const back = stage(EMPTY_STAGED, config, ['models', 'services', 'titles', 'model'], undefined);
+    setup({ staged: back });
     expect(
-      within(within(row('translation')).getByRole('radiogroup')).getByRole('radio', {
-        name: 'Off',
-      }),
+      within(row('titles')).getByRole('radio', { name: "Vera's default: Haiku (Claude)" }),
+    ).toBeChecked();
+  });
+
+  it('says so where no listed model can do the job', () => {
+    setup({ jobs: [job('skills', null)] });
+    expect(
+      within(row('skills')).getByRole('radio', { name: 'No listed model can do this' }),
     ).toBeChecked();
   });
 
@@ -181,18 +205,20 @@ describe('the services table', () => {
     expect(
       within(research).getByText(/Only models on a Claude, OpenAI or Google key/),
     ).toBeTruthy();
-    expect(within(row('translation')).getByRole('radio', { name: 'Llama' })).toBeTruthy();
+    expect(within(row('titles')).getByRole('radio', { name: 'Llama' })).toBeTruthy();
   });
 
   it('changes nothing when the person may not write', () => {
     setup({ canWrite: false });
     expect(within(row('skills')).getByRole('radio', { name: 'Opus' })).toBeDisabled();
-    expect(within(row('skills')).getByRole('radio', { name: 'Off' })).toBeDisabled();
+    expect(
+      within(row('skills')).getByRole('radio', { name: "Vera's default: Opus (Claude)" }),
+    ).toBeDisabled();
   });
 
   it('keeps every touch target at 44px and never scrolls sideways: the chips and the buttons carry min-h-11', () => {
     setup();
-    const chip = within(row('translation'))
+    const chip = within(row('titles'))
       .getByRole('radio', { name: 'Haiku' })
       .parentElement!.querySelector('span');
     expect(chip?.className).toContain('min-h-11');
@@ -200,20 +226,20 @@ describe('the services table', () => {
       within(row('research')).getByRole('button', { name: 'Manage Web research' }).className,
     ).toContain('min-h-11');
     // A row is one column under 768px, and the picker wraps its chips.
-    expect(row('translation').className).toContain('grid-cols-1');
-    expect(within(row('translation')).getByRole('radiogroup').innerHTML).toContain('flex-wrap');
+    expect(row('titles').className).toContain('grid-cols-1');
+    expect(within(row('titles')).getByRole('radiogroup').innerHTML).toContain('flex-wrap');
   });
 });
 
 describe('who pays, per row', () => {
   it("names the provider's key for a model on an API-key provider, with no Manage", () => {
-    setup();
-    expect(row('translation').textContent).toContain("The provider's key (Claude).");
-    expect(within(row('translation')).queryByRole('button', { name: /Manage/ })).toBeNull();
+    setup({ config: { models: { ...config.models, services: {} } } });
+    expect(row('research').textContent).toContain("The provider's key (Claude).");
+    expect(within(row('research')).queryByRole('button', { name: /Manage/ })).toBeNull();
   });
 
-  it('says a service with no model spends nothing', () => {
-    setup();
+  it('says a service with nothing to run on spends nothing', () => {
+    setup({ jobs: [] });
     expect(row('skills').textContent).toContain('Off: it spends nothing.');
   });
 

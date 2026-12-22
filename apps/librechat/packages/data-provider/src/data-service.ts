@@ -2237,6 +2237,8 @@ export function getGraphApiToken(params: q.GraphTokenParams): Promise<q.GraphTok
 /* Active Jobs */
 export interface ActiveJobsResponse {
   activeJobIds: string[];
+  /** The running chats paused until the person approves or answers. */
+  waitingJobIds?: string[];
 }
 
 export const getActiveJobs = (): Promise<ActiveJobsResponse> => {

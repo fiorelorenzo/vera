@@ -30,7 +30,7 @@ import { accessForHead } from "../tenant/access-export.mjs";
 import { artifactsPortFor } from "../tenant/artifacts-config.mjs";
 import { BROWSER_LIVE_PORT } from "../tenant/browser-live.mjs";
 import { clientsDir as installClientsDir, subscriptionProxyPort } from "../tenant/install.mjs";
-import { KIND_SPEC, credentialOf, rendersBuiltInAnthropic, modelChoices, modelProviderMap, nativeEndpoints, providerOfKind, quickPromptsModelRef, cardsModelRef, subscriptionProviders } from "../providers/model-providers.mjs";
+import { KIND_SPEC, credentialOf, rendersBuiltInAnthropic, modelChoices, modelProviderMap, nativeEndpoints, providerOfKind, serviceModelRef, subscriptionProviders } from "../providers/model-providers.mjs";
 import { API_KEY_ENV, ensureProxyKeys, proxyConfig, subscriptionProxyUrl } from "../providers/subscription-proxy.mjs";
 import { PEOPLE_SKILLS_MOUNT, TEAM_SKILLS_MOUNT, containerSkillDirs } from "../tenant/skill-trees.mjs";
 import { credentialAad, readCredential } from "../secrets/vault.mjs";
@@ -158,8 +158,10 @@ function blockFlags(tenant) {
     tenantTexts: tenantTextsOf(tenant) !== undefined,
     // The root voice's face. Off for a tenant that turned `features.face` off, and then no variable reaches the head, which draws the mark.
     face: tenant.features.face === true,
-    // approval cards are composed only where a model is set for them (`models.services.cards`, else the title model).
-    cardComposer: cardsModelRef(tenant) !== undefined,
+    // approval cards are composed only where a model writes them (`models.services.cards`, the loader's default included).
+    cardComposer: serviceModelRef(tenant, "cards") !== undefined,
+    // Each delegated voice with no model of its own, and the faster one it runs on when work is handed to it.
+    delegatedModels: tenant.voices.some((voice) => voice.delegatedModel !== undefined),
     timezone: tenant.locale.timezone !== undefined,
     // The head loads deployment skills when there is any directory to load (the product's trees, the learned ones, or both).
     deploymentSkills: containerSkillDirs(tenant).length > 0,
@@ -197,10 +199,10 @@ function faceValue(tenant) {
 }
 
 /** `TENANT_QUICK_PROMPTS`: the maximum, the model that writes the prompts and the tenant's fixed ones, as one JSON object in single quotes like `TENANT_TEXTS`. */
-const quickPromptsValue = (tenant) => `'${JSON.stringify({ max: tenant.quickPrompts?.max ?? 4, model: quickPromptsModelRef(tenant) ?? null, fallback: tenant.quickPrompts?.fallback ?? [] }).replaceAll("'", "\\u0027")}'`;
+const quickPromptsValue = (tenant) => `'${JSON.stringify({ max: tenant.quickPrompts?.max ?? 4, model: serviceModelRef(tenant, "quickPrompts") ?? null, fallback: tenant.quickPrompts?.fallback ?? [] }).replaceAll("'", "\\u0027")}'`;
 
 /** `TENANT_CARD_COMPOSER`: the model that composes approval cards, `{ model }` as one JSON object in single quotes like `TENANT_TEXTS`. */
-const cardComposerValue = (tenant) => `'${JSON.stringify({ model: cardsModelRef(tenant) }).replaceAll("'", "\\u0027")}'`;
+const cardComposerValue = (tenant) => `'${JSON.stringify({ model: serviceModelRef(tenant, "cards") }).replaceAll("'", "\\u0027")}'`;
 
 /**
  * `TENANT_VOICE_AGENTS`: the voice each of the head's agents is, `{ "<agent id>": "<voice id>" }`, from the voice -> agent map
@@ -215,6 +217,9 @@ const voiceAgentsValue = (tenant, agentIds) => {
   }
   return `'${JSON.stringify(byAgent).replaceAll("'", "\\u0027")}'`;
 };
+
+/** `TENANT_DELEGATED_MODELS`: `{ "<voice id>": "<provider id>/<model id>" }`, what a delegated voice with no model of its own runs on when another voice hands it work (`providers/model-jobs.mjs`). */
+const delegatedModelsValue = (tenant) => `'${JSON.stringify(Object.fromEntries(tenant.voices.filter((voice) => voice.delegatedModel !== undefined).map((voice) => [voice.id, voice.delegatedModel]))).replaceAll("'", "\\u0027")}'`;
 
 /** `TENANT_MODEL_CHOICES`: `modelChoices` as one JSON array in single quotes, quoted like `TENANT_MODEL_PROVIDERS`. */
 const modelChoicesValue = (tenant) => `'${JSON.stringify(modelChoices(tenant)).replaceAll("'", "\\u0027")}'`;
@@ -322,8 +327,9 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     faceJson: faceValue(tenant),
     // Only read inside the `quickPrompts` block, which only renders with `features.quickPrompts`.
     quickPromptsJson: quickPromptsValue(tenant),
-    // Only read inside the `cardComposer` block, which only renders when a card model (`models.services.cards`, else the title model) is set.
+    // Only read inside the `cardComposer` block, which renders with a card model (`models.services.cards`).
     cardComposerJson: cardComposerValue(tenant),
+    delegatedModelsJson: delegatedModelsValue(tenant),
     // Only read inside the `browserPanel` block: the live browser service's loopback address (`browser-live.mjs`).
     browserLiveUrl: `http://127.0.0.1:${BROWSER_LIVE_PORT}`,
     // Only read inside the `browserPanel` block: the browser broker's loopback address, which the machine relay's raw door forwards to.

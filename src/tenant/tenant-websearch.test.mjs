@@ -24,11 +24,10 @@ test("a written research model must sit where the service can search with the pr
   assert.equal(serviceTenant({ providers: [COMPAT, CLAUDE_PLAN], model: "local/qwen-3", research: "claude-plan/claude-sonnet-4-6" }).models.services.research.model, "claude-plan/claude-sonnet-4-6", "a plan searches through the proxy");
 });
 
-test("the translation, skills and research services are model references the providers list", () => {
+test("the skills and research services are model references the providers list", () => {
   const base = { providers: [ANTHROPIC, OPENAI], model: "anthropic/claude-sonnet-5" };
-  assert.equal(serviceTenant({ ...base, translation: "openai/gpt-5" }).models.services.translation.model, "openai/gpt-5");
-  assert.equal(serviceTenant({ ...base, skills: "anthropic/claude-sonnet-5" }).models.services.skills.model, "anthropic/claude-sonnet-5");
-  assert.throws(() => serviceTenant({ ...base, translation: "openai/gpt-9" }), /services\.translation\.model "openai\/gpt-9" names model "gpt-9"/);
+  assert.equal(serviceTenant({ ...base, skills: "openai/gpt-5" }).models.services.skills.model, "openai/gpt-5");
+  assert.throws(() => serviceTenant({ ...base, skills: "openai/gpt-9" }), /services\.skills\.model "openai\/gpt-9" names model "gpt-9"/);
   assert.throws(() => serviceTenant({ ...base, research: "gpt-5" }), /services\.research\.model "gpt-5" is not a model reference/);
 });
 

@@ -98,7 +98,9 @@ The gap: a voice's mount list and `deny` list only decided which tools the model
   gives it. The hook abstains, so the call goes to the policy as before, for a name that does not look like an MCP tool
   (built-ins are never refused, so no list of them is kept), for a call from an agent the run has not seen (a lazy
   subagent still unresolved), and when an agent mounts a whole server by marker. Spec: `hitl/unknownTool.spec.ts`.
-- **No approval card for a scratch file.** `create_file` and `edit_file` are LibreChat's skill authoring tools: a path under
+- **No approval card for a scratch file.** `create_file` and `edit_file` are LibreChat's skill authoring tools. With `features.skills` on, a voice does not
+  have them: skills are written through the skills service into the person's library, and the head offers
+  neither tool when `TENANT_SKILLS_URL` is set (`isAgentSkillAuthoringEnabledForRun`, `skillDeps.js`). Where they are offered (`features.skills` off): a path under
   `skills/` writes a skill, and any other path goes to the code environment, which a Vera voice does not have (its files and
   scripts are the workspace's, `docs/servers/workspace.md`). A voice used them to write a throwaway script instead of
   `write_mcp_workspace`, and the owner was asked to approve a call nobody could explain. The same hook answers `deny` at

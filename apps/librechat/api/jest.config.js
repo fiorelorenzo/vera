@@ -28,6 +28,7 @@ module.exports = {
   maxWorkers,
   workerIdleMemoryLimit,
   testTimeout: 30000, // 30 seconds timeout for all tests
+  globalSetup: '<rootDir>/../config/jest.globalSetup.mongo.cjs',
   setupFiles: ['./test/jestSetup.js', './test/__mocks__/logger.js'],
   moduleNameMapper: {
     '^mongodb-memory-server$': '<rootDir>/../config/jest.mongoMemoryServer.cjs',

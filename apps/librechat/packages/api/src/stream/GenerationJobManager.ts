@@ -9968,6 +9968,12 @@ class GenerationJobManagerClass {
     return this.jobStore.getActiveJobIdsByUser(userId, tenantId, isListedChatJob);
   }
 
+  /** Of the listed running chats, those paused until the person approves or answers. */
+  async getWaitingJobIds(streamIds: readonly string[]): Promise<string[]> {
+    const jobs = await Promise.all(streamIds.map((streamId) => this.jobStore.getJob(streamId)));
+    return streamIds.filter((_, index) => jobs[index]?.status === 'requires_action');
+  }
+
   /** Returns every generation whose provider can still mutate user-owned data,
    * including a terminal generation whose controller is finishing trailing writes. */
   async getCleanupBlockingJobIdsForUser(userId: string, tenantId?: string): Promise<string[]> {

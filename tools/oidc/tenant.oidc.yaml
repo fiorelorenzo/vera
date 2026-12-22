@@ -87,7 +87,6 @@ models:
   titles:
     language: conversation
   services:
-    translation: { model: claude/claude-sonnet-5 }
     titles: { model: claude/claude-sonnet-5 }
   defaults:
     maxContextTokens: 200000

@@ -272,6 +272,7 @@ const { resolveConfigServers, getAccessibleMcpServerNames } = require('~/server/
 const { getMCPServerTools } = require('~/server/services/Config');
 const { waitingCardFor, finishCard } = require('~/server/services/cardComposer');
 const { withoutModelOverride } = require('~/server/services/tenantModel');
+const { titleModelFor } = require('~/server/services/tenantDelegatedModel');
 const { getAccessibleMCPServers } = require('~/server/services/MCP');
 const BaseClient = require('~/app/clients/BaseClient');
 const { describeApprovalFiles } = require('~/server/services/mcpWorkspaceFiles');
@@ -6488,7 +6489,13 @@ class AgentClient extends BaseClient {
     }
 
     if (titleConfig.titleModel && titleConfig.titleModel !== Constants.CURRENT_MODEL) {
-      clientOptions.model = titleConfig.titleModel;
+      /** TENANT-ONLY: a title model on a plan this person cannot be routed to leaves the title on the conversation's own. */
+      clientOptions.model = await titleModelFor({
+        user: req?.user,
+        endpoint,
+        model: titleConfig.titleModel,
+        own: clientOptions.model,
+      });
     }
 
     const options = await titleProviderConfig.getOptions({

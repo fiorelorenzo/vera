@@ -484,14 +484,15 @@ router.get('/chat/stream/:streamId', async (req, res) => {
  * @route GET /chat/active
  * @desc Get all active generation job IDs for the current user
  * @access Private
- * @returns { activeJobIds: string[] }
+ * @returns { activeJobIds: string[], waitingJobIds: string[] }
  */
 router.get('/chat/active', async (req, res) => {
   const activeJobIds = await GenerationJobManager.getActiveJobIdsForUser(
     req.user.id,
     req.user.tenantId,
   );
-  res.json({ activeJobIds });
+  const waitingJobIds = await GenerationJobManager.getWaitingJobIds(activeJobIds);
+  res.json({ activeJobIds, waitingJobIds });
 });
 
 /**

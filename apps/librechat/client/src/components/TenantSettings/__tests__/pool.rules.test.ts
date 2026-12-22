@@ -20,7 +20,6 @@ const words = {
   uses: () => 'Vera',
   service: (id: string) =>
     ({
-      translation: 'Translation',
       skills: 'Learned skills',
       research: 'Web research',
       titles: 'Conversation titles',
@@ -31,7 +30,6 @@ const slotWords = {
   chat: 'Normal turns',
   memory: 'Memory',
   services: {
-    translation: 'Translation',
     skills: 'Learned skills',
     research: 'Web research',
     titles: 'Conversation titles',
@@ -367,7 +365,7 @@ describe('what needs the administrator', () => {
             models: [{ id: 'p', label: 'P' }],
           },
         ],
-        services: { translation: { model: 'plan/p' } },
+        services: { research: { model: 'plan/p' } },
       },
     };
     const read = (who: string[]) => ({
@@ -375,7 +373,7 @@ describe('what needs the administrator', () => {
       services: [],
       accounts: [account({ id: 'plan-a', grants: who.map((w) => ({ who: w, models: ['*'] })) })],
       people: ['ada@example.com'],
-      serviceHolders: ['service:translation', 'service:skills', 'service:research'],
+      serviceHolders: ['service:skills', 'service:research'],
     });
     /** The strip for `config` over `accounts`, with the thresholds out of the way so only the services speak. */
     const strip = (over: Partial<AttentionInput>) =>
@@ -391,30 +389,30 @@ describe('what needs the administrator', () => {
 
     it('is on the strip while no account is given to it, with the service named', () => {
       const items = strip({});
-      expect(items.map((item) => item.id)).toEqual(['service:translation:account']);
+      expect(items.map((item) => item.id)).toEqual(['service:research:account']);
       expect(items[0]).toMatchObject({
         level: 'warn',
         section: 'accounts',
         key: 'com_tenant_settings_pool_att_service_no_account',
-        values: { name: 'Translation' },
+        values: { name: 'Web research' },
       });
     });
 
     it('is not on the strip once an account is given to it', () => {
-      expect(strip({ accounts: read(['ada@example.com', 'service:translation']) })).toEqual([]);
+      expect(strip({ accounts: read(['ada@example.com', 'service:research']) })).toEqual([]);
     });
 
     it('is not on the strip when the account given to it is of the other plan', () => {
-      const other = read(['service:translation']);
+      const other = read(['service:research']);
       other.accounts = [
         account({
           id: 'gpt-a',
           service: 'codex',
-          grants: [{ who: 'service:translation', models: ['*'] }],
+          grants: [{ who: 'service:research', models: ['*'] }],
         }),
       ];
       expect(strip({ accounts: other }).map((item) => item.id)).toEqual([
-        'service:translation:account',
+        'service:research:account',
       ]);
     });
 
@@ -438,7 +436,7 @@ describe('what needs the administrator', () => {
       expect(strip({ config: free, staged }).map((item) => item.id)).toEqual([
         'service:skills:account',
       ]);
-      const off = stage(EMPTY_STAGED, plan, ['models', 'services', 'translation'], undefined);
+      const off = stage(EMPTY_STAGED, plan, ['models', 'services', 'research', 'model'], undefined);
       expect(strip({ staged: off })).toEqual([]);
     });
 
@@ -536,6 +534,8 @@ describe('what a model is the default of', () => {
       'Side',
       'Memory',
       'Conversation titles',
+      'Quick prompts',
+      'Approval cards',
     ]);
     const staged = stage(EMPTY_STAGED, config, ['voices', 1, 'model'], 'claude/opus');
     const next = slotsOf(config, staged, 'en', slotWords);
@@ -546,7 +546,7 @@ describe('what a model is the default of', () => {
     ]);
   });
 
-  it('lists a service only where the installation gives it a model', () => {
+  it('lists a service only where it has a model to run on, chosen or default', () => {
     const slots = slotsOf(config, EMPTY_STAGED, 'en', slotWords);
     expect(slots.map((s) => s.id)).toEqual([
       'voice:main',
@@ -554,26 +554,31 @@ describe('what a model is the default of', () => {
       'chat',
       'memory',
       'service:titles',
+      'service:quickPrompts',
+      'service:cards',
     ]);
-    const set = {
-      ...config,
-      models: {
-        ...config.models,
-        services: { ...config.models.services, translation: { model: 'claude/haiku' } },
+    const jobs = [
+      {
+        id: 'research',
+        kind: 'research',
+        path: ['models', 'services', 'research', 'model'],
+        fallback: 'claude/haiku',
       },
-    };
-    const withTranslation = slotsOf(set, EMPTY_STAGED, 'en', slotWords);
-    expect(withTranslation.map((s) => s.id)).toContain('service:translation');
-    expect(withTranslation.find((s) => s.id === 'service:translation')).toMatchObject({
+    ];
+    const withDefault = slotsOf(config, EMPTY_STAGED, 'en', slotWords, jobs);
+    expect(withDefault.find((s) => s.id === 'service:research')).toMatchObject({
       kind: 'service',
-      serviceId: 'translation',
-      path: ['models', 'services', 'translation', 'model'],
+      serviceId: 'research',
+      path: ['models', 'services', 'research', 'model'],
+      ref: 'claude/haiku',
+      chosen: false,
     });
+    expect(withDefault.find((s) => s.id === 'service:titles')).toMatchObject({ chosen: true });
   });
 
-  it('reads a service switched off in the staged edits as no default', () => {
-    const off = stage(EMPTY_STAGED, config, ['models', 'services', 'titles'], undefined);
-    const slots = slotsOf(config, off, 'en', slotWords);
+  it('reads a service back on its default in the staged edits as no chosen model', () => {
+    const back = stage(EMPTY_STAGED, config, ['models', 'services', 'titles', 'model'], undefined);
+    const slots = slotsOf(config, back, 'en', slotWords);
     expect(slots.map((s) => s.id)).not.toContain('service:titles');
   });
 });

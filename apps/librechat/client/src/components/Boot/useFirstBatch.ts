@@ -1,10 +1,14 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import { EModelEndpoint, PermissionBits, QueryKeys } from 'librechat-data-provider';
 import type { TEndpointsConfig } from 'librechat-data-provider';
-import type { QueryClient } from '@tanstack/react-query';
+import type { Query, QueryClient } from '@tanstack/react-query';
 import { QUICK_PROMPTS_KEY } from '~/data-provider/QuickPrompts';
 
 const VOICES_KEY = [QueryKeys.agents, { requiredPermission: PermissionBits.VIEW }];
+
+/** A read that has nothing to show yet: a screen drawn now would change when it answers. */
+export const isFirstRead = (query: Query): boolean =>
+  query.state.data === undefined && query.state.fetchStatus === 'fetching';
 
 /** What the query cache says about the first read, as one string so it only re-renders on a change. */
 function read(queryClient: QueryClient, routeId: string | null): string {
@@ -17,10 +21,7 @@ function read(queryClient: QueryClient, routeId: string | null): string {
     routeId != null && routeId !== 'new'
       ? queryClient.getQueryState([QueryKeys.conversation, routeId])
       : undefined;
-  const pending = queryClient
-    .getQueryCache()
-    .getAll()
-    .some((query) => query.state.data === undefined && query.state.fetchStatus === 'fetching');
+  const pending = queryClient.getQueryCache().getAll().some(isFirstRead);
   const prompts = queryClient.getQueryState(QUICK_PROMPTS_KEY)?.status;
   return [
     voices?.data !== undefined || refused,

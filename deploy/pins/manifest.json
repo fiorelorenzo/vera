@@ -54,6 +54,7 @@
         { "file": "package.json", "pattern": "\"packageManager\": \"pnpm@(?<version>[0-9.]+)\"" },
         { "file": "deploy/install/Dockerfile", "pattern": "^ARG PNPM_VERSION=(?<version>\\S+)$" },
         { "file": "deploy/sandbox/Dockerfile", "pattern": "^ARG PNPM_VERSION=(?<version>\\S+)$" },
+        { "file": "deploy/runner/Dockerfile", "pattern": "^ARG PNPM_VERSION=(?<version>\\S+)$" },
         { "file": "deploy/install/Dockerfile", "pattern": "^ARG PNPM_INTEGRITY=(?<integrity>sha512-[A-Za-z0-9+/=]+)$" },
         { "file": "deploy/install/Dockerfile", "pattern": "pnpm (?<version>[0-9.]+) itself" }
       ]
@@ -66,7 +67,8 @@
       "notes": "The base of the services and worker images. The tag does not move: its digest does, with Node's patch releases and Debian's security updates. The Dockerfile refuses a git older than 2.40 and `src/agents/safe-git.test.mjs` reads this line.",
       "sites": [
         { "file": "deploy/install/Dockerfile", "pattern": "^ARG NODE_IMAGE=node:26-trixie-slim@sha256:(?<digest>[0-9a-f]{64})$" },
-        { "file": "deploy/sandbox/Dockerfile", "pattern": "^ARG NODE_IMAGE=node:26-trixie-slim@sha256:(?<digest>[0-9a-f]{64})$" }
+        { "file": "deploy/sandbox/Dockerfile", "pattern": "^ARG NODE_IMAGE=node:26-trixie-slim@sha256:(?<digest>[0-9a-f]{64})$" },
+        { "file": "deploy/runner/Dockerfile", "pattern": "^ARG NODE_IMAGE=node:26-trixie-slim@sha256:(?<digest>[0-9a-f]{64})$" }
       ]
     },
     "node-bookworm-slim": {
@@ -234,6 +236,33 @@
       "post": [{ "cwd": ".", "run": ["pnpm", "install", "--lockfile-only", "--ignore-scripts"] }],
       "sites": [
         { "file": "package.json", "pattern": "\"@copilotkit/aimock\": \"(?<version>[0-9.]+)\"" }
+      ]
+    },
+    "omp": {
+      "scope": "harness",
+      "source": { "kind": "github-release", "repo": "can1357/oh-my-pi", "tagPrefix": "v" },
+      "checksums": {
+        "url": "https://github.com/can1357/oh-my-pi/releases/download/{tag}/SHA256SUMS.txt",
+        "signature": "https://github.com/can1357/oh-my-pi/releases/download/{tag}/SHA256SUMS.txt.p7s",
+        "signer": "CN=Stencil Labs\\, Inc.,O=Stencil Labs\\, Inc.,L=Wilmington,ST=Delaware,C=US"
+      },
+      "hashes": {
+        "linuxX64": { "asset": "omp-linux-x64" },
+        "linuxArm64": { "asset": "omp-linux-arm64" },
+        "darwinArm64": { "asset": "omp-darwin-arm64" },
+        "darwinX64": { "asset": "omp-darwin-x64" }
+      },
+      "changelog": "https://github.com/can1357/oh-my-pi/compare/v{from}...v{version}",
+      "notes": "omp ships about 1.3 releases a day: it is bumped when a Vera release is prepared, never per omp release. The contract lane (`runner/contract.test.mjs`) runs on this pull request; where it fails, read the changelog for the RPC frames and commands, `--no-ui`, `set_host_tools`, `open_session`, `prompt_result`, `session_settled`, `set_event_filter`, `--config` precedence, the settings `runner/launch.mjs` writes and the hosts omp calls at start, then record again (`node runner/contract/record.mjs <omp>`) and commit the diff.",
+      "sites": [
+        { "file": "runner/omp-pin.json", "pattern": "\"version\": \"(?<version>[0-9.]+)\"" },
+        { "file": "runner/omp-pin.json", "pattern": "\"linux-x64\": \"(?<linuxX64>[0-9a-f]{64})\"" },
+        { "file": "runner/omp-pin.json", "pattern": "\"linux-arm64\": \"(?<linuxArm64>[0-9a-f]{64})\"" },
+        { "file": "runner/omp-pin.json", "pattern": "\"darwin-arm64\": \"(?<darwinArm64>[0-9a-f]{64})\"" },
+        { "file": "runner/omp-pin.json", "pattern": "\"darwin-x64\": \"(?<darwinX64>[0-9a-f]{64})\"" },
+        { "file": "deploy/runner/Dockerfile", "pattern": "^ARG OMP_VERSION=(?<version>\\S+)$" },
+        { "file": "deploy/runner/Dockerfile", "pattern": "^ARG OMP_SHA256_AMD64=(?<linuxX64>[0-9a-f]{64})$" },
+        { "file": "deploy/runner/Dockerfile", "pattern": "^ARG OMP_SHA256_ARM64=(?<linuxArm64>[0-9a-f]{64})$" }
       ]
     },
     "gitleaks": {
