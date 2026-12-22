@@ -19,12 +19,15 @@ jest.mock('../tenantDelegatedModel', () => ({
   onModel: (agent, target) => ({ ...agent, provider: target.providerId, model: target.modelId }),
 }));
 
-const { scheduledAgent } = require('../tenantScheduleModel');
+const { scheduledAgent, scheduleModelsOf } = require('../tenantScheduleModel');
 
 const agent = { provider: 'a', model: 'voice', model_parameters: { effort: 'xhigh' } };
-const run = (schedule, { scheduled = true, chosen = false, resumed } = {}) =>
+const run = (
+  schedule,
+  { scheduled = true, chosen = false, resumed, body = { scheduleId: 's1' } } = {},
+) =>
   scheduledAgent({
-    req: { scheduled, body: { scheduleId: 's1' }, resumedScheduleId: resumed, user: { id: 'u1' } },
+    req: { scheduled, body, resumedScheduleId: resumed, user: { id: 'u1' } },
     agent,
     voiceAgent: agent,
     chosen,
@@ -59,11 +62,16 @@ it('leaves a turn that is no scheduled fire, and a chosen model, alone', async (
 });
 
 it('keeps a resumed scheduled run on what it was fired with', async () => {
-  const resumed = await run({ modelOverride: 'a/own' }, { scheduled: false, resumed: 's1' });
+  /** As `resume.js` leaves the request: still marked as a scheduled run, with no schedule in its body. */
+  const resumed = await run({ modelOverride: 'a/own' }, { resumed: 's1', body: {} });
   expect(resumed.model).toBe('own');
 });
 
 it("keeps the voice's own model when the schedule names it", async () => {
   mockApply.mockImplementation(async ({ agent: stored }) => ({ agent: stored, applied: null }));
   expect((await run({ modelOverride: 'a/voice' })).model).toBe('voice');
+});
+
+it('tells the schedule form the chosen model and the models with an effort setting', () => {
+  expect(scheduleModelsOf()).toEqual({ model: 'a/cheap', effort: ['a/cheap'] });
 });

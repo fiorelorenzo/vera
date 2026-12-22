@@ -49,8 +49,9 @@ function withEffort(agent, level) {
  * @param {(id: string, userId: string) => Promise<{ modelOverride?: string | null, effort?: string | null } | null>} params.getScheduleById
  */
 async function scheduledAgent({ req, agent, voiceAgent, chosen, getScheduleById }) {
-  /** A fired run names its schedule; one resumed after a pause has it from its job. */
-  const scheduleId = isScheduleFireRequest(req) ? req.body?.scheduleId : req.resumedScheduleId;
+  /** A fired run names its schedule; one resumed after a pause, which reads as fired too, has it from its job. */
+  const scheduleId =
+    req.resumedScheduleId ?? (isScheduleFireRequest(req) ? req.body?.scheduleId : undefined);
   if (typeof scheduleId !== 'string') {
     return agent;
   }
@@ -89,4 +90,9 @@ async function scheduledAgent({ req, agent, voiceAgent, chosen, getScheduleById 
   return withEffort(run, schedule?.effort ?? job.effort);
 }
 
-module.exports = { scheduledAgent };
+/** What the schedule form needs: the model chosen for scheduled chats, and the models that have an effort setting. */
+function scheduleModelsOf() {
+  return { model: scheduleJob().model ?? null, effort: Object.keys(effortModels()) };
+}
+
+module.exports = { scheduledAgent, scheduleModelsOf };
