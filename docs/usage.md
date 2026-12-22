@@ -17,6 +17,8 @@ Each row says what it was for. All five fields are `null` when unknown, never a 
 
 The provider is resolved per row from the row's own endpoint and model, so a subagent or a summarisation call on another model carries its own provider, and one model id served by two providers (an OpenAI key and a ChatGPT plan, both on one model) resolves to the right one. The head reads `TENANT_MODEL_PROVIDERS`, a JSON map rendered into `librechat.env`: `{ "<endpoint>": { "<model id>": { "providerId": "...", "providerKind": "..." } } }`, where the endpoint is the agent's `provider` as the head records it (`anthropic`, `openAI`, `google`, `bedrock`, or a custom endpoint's name). The lookup is by endpoint and model; only when the endpoint is unknown is every endpoint scanned for the model. A model the map does not list, a missing variable and a malformed one all give `null`; the rows are still written. `packages/data-schemas/src/schema/transaction.ts` defines the indexes (by period and person, by voice and period, by project and period, and a unique partial index on `(runId, tokenType, context, tenantId)` for rows that carry a `runId`); the head builds them at start.
 
+A picture made by `generate_picture` writes one row, `context: 'picture'`: `tokenType: 'completion'`, one output unit (`rawAmount` -1), `valueKey` `picture:<size>:<quality>`, the route's provider, and as `tokenValue` the price of the picture from the table in `src/providers/picture-routes.mjs`, read on the day it names (`PICTURE_PRICES_AS_OF`). A model with no listed price (an Azure deployment's name) takes the OpenAI prices; the voice editor says which are assumed. A plan's picture is a `subscription` row: what it would have cost, not billed.
+
 ### Rows from earlier releases
 
 Releases that ran coding agents wrote one set of rows per finished run, with `context: 'coding-agent'` and a `runId`. They stay in the ledger and in the totals below; nothing writes a new one, and an installation that never ran one has none.
@@ -72,7 +74,7 @@ One conversation's cost over all time, for the signed-in person only. It is the 
   - **Voice.** Grouping by `voice`, a row with no `agentId` takes the `agent_id` of its conversation, joined by conversation and person. A conversation that is gone, belongs to another person or has no agent leaves the row under `null`.
   - Person, model, project, conversation and day were always readable from the row.
 - Rows an earlier release wrote for coding runs (`providerKind: 'coding-agent'`) are a subscription ("would have cost") unless their model maps to an API-key provider in the map.
-- Spend that is not a model call (a tool's own fee, a subscription's flat price) has no row.
+- Spend that is not a model call (a tool's own fee, a subscription's flat price) has no row, except a picture a voice makes, which has one.
 - The Assistants API paths keep their old, untagged rows.
 
 ## Limit windows

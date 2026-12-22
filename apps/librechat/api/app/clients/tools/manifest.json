@@ -85,6 +85,13 @@
     "authConfig": []
   },
   {
+    "name": "Pictures",
+    "pluginKey": "generate_picture",
+    "description": "Make a new picture from a description, on the installation's providers.",
+    "agentsOnly": true,
+    "authConfig": []
+  },
+  {
     "name": "Ask User",
     "pluginKey": "ask_user_question",
     "description": "Let the agent pause mid-run to ask you a clarifying question and wait for your answer.",

@@ -323,6 +323,12 @@ export function estimateSet(keys, tools, known = {}, ownTools = LIBRECHAT_OWN_TO
   return { total, perTool: perTool.sort((a, b) => b.cost - a.cost), unmeasured };
 }
 
+// The head's picture tool a voice with `pictures: true` holds: the same estimate over its definition (`apps/librechat/packages/api/src/tools/pictures`).
+export const PICTURE_TOOLS = { generate_picture: 410 };
+
+/** The own tools of `voice` with the picture tool's cost: switched on by name, so it counts against the ceiling like a mounted tool. */
+export const withPictureTool = (voice, ownTools) => (voice.pictures ? { ...ownTools, ...PICTURE_TOOLS } : ownTools);
+
 /**
  * Whether a voice is equipped with `ASK_TOOLS`, and the own tools to price it with. A voice that may ask but has no room for the two under its ceiling
  * is left without them: a tool everyone holds by default must not be what fails a sync. An eager set already over the ceiling still fails it.

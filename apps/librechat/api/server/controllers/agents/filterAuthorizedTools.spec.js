@@ -1,6 +1,6 @@
 const mongoose = require('mongoose');
 const { v4: uuidv4 } = require('uuid');
-const { Constants, actionDelimiter } = require('librechat-data-provider');
+const { Constants, SystemRoles, actionDelimiter } = require('librechat-data-provider');
 const { agentSchema } = require('@librechat/data-schemas');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 
@@ -582,6 +582,65 @@ describe('MCP Tool Authorization', () => {
       const agentInDb = await Agent.findOne({ id: agent.id });
       expect(agentInDb.mcpServerNames).toContain('authorizedServer');
       expect(agentInDb.mcpServerNames).not.toContain('forbiddenServer');
+    });
+  });
+
+  describe('the picture tool spends the installation, so only settings.write gives it', () => {
+    const tenantAccess = {
+      owner: 'owner@example.com',
+      member: { grants: [], voices: ['*'], connectors: ['*'] },
+      roles: [],
+    };
+    let before;
+    beforeEach(() => {
+      before = process.env.TENANT_ACCESS;
+      process.env.TENANT_ACCESS = JSON.stringify(tenantAccess);
+    });
+    afterEach(() => {
+      if (before === undefined) {
+        delete process.env.TENANT_ACCESS;
+      } else {
+        process.env.TENANT_ACCESS = before;
+      }
+    });
+
+    const createAs = async (email) => {
+      mockReq.user.email = email;
+      mockReq.body = {
+        provider: 'openai',
+        model: 'gpt-4',
+        name: 'Painter',
+        tools: ['generate_picture', 'web_search'],
+      };
+      await createAgentHandler(mockReq, mockRes);
+      return mockRes.json.mock.calls.at(-1)[0];
+    };
+
+    it('keeps it on an agent the owner creates, and drops it from a member’s', async () => {
+      expect((await createAs('owner@example.com')).tools).toContain('generate_picture');
+      expect((await createAs('member@example.com')).tools).not.toContain('generate_picture');
+    });
+
+    it('lets the head’s ADMIN, listed nowhere in the tenant file, create and edit a voice with it', async () => {
+      mockReq.user.role = SystemRoles.ADMIN;
+      const agent = await createAs('sync@example.net');
+      expect(agent.tools).toContain('generate_picture');
+
+      await Agent.updateOne({ id: agent.id }, { $set: { tools: ['web_search'] } });
+      mockReq.params.id = agent.id;
+      mockReq.body = { tools: ['web_search', 'generate_picture'] };
+      await updateAgentHandler(mockReq, mockRes);
+      const saved = await Agent.findOne({ id: agent.id }).lean();
+      expect(saved.tools).toEqual(['web_search', 'generate_picture']);
+    });
+
+    it('refuses a member who adds it to their own agent', async () => {
+      const agent = await createAs('member@example.com');
+      mockReq.params.id = agent.id;
+      mockReq.body = { tools: ['web_search', 'generate_picture'] };
+      await updateAgentHandler(mockReq, mockRes);
+      const saved = await Agent.findOne({ id: agent.id }).lean();
+      expect(saved.tools).toEqual(['web_search']);
     });
   });
 

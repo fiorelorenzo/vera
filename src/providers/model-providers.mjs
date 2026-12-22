@@ -165,13 +165,22 @@ export const researchCanSearch = (tenant) => NATIVE_SEARCH_KINDS.includes(provid
  */
 export const webSearchToolOffered = (tenant, voice) => !hasNativeWebSearch(providerOfRef(tenant, voice.model)) && researchCanSearch(tenant);
 
+/** The head's own tool a voice with `pictures: true` holds (`picture-routes.mjs` says where its pictures are made). */
+export const PICTURE_TOOL_KEY = "generate_picture";
+
 /** The agent tool key of the websearch server's `web_search` tool (`<tool>_mcp_<server>`). */
 export const WEB_SEARCH_TOOL_KEY = "web_search_mcp_websearch";
 /** The agent tool key of the websearch server's `web_research` tool. */
 export const WEB_RESEARCH_TOOL_KEY = "web_research_mcp_websearch";
 
-/** The tools an agent is created with: the mounted ones, and `ask_user_question` for a voice that may ask and show cards (`voices[].asks`, resolved against the ceiling), which is what equips it with `present` too. */
-export const agentToolKeys = (voice, mounted) => (voice.asks ? [...mounted, "ask_user_question"] : mounted);
+/**
+ * The tools an agent is created with: the mounted ones, `ask_user_question` for a voice that may ask and show cards (`voices[].asks`, resolved against
+ * the ceiling), which is what equips it with `present` too, and the picture tool for a voice that makes pictures (`voices[].pictures`).
+ */
+export const agentToolKeys = (voice, mounted) => {
+  const own = [...(voice.asks ? ["ask_user_question"] : []), ...(voice.pictures ? [PICTURE_TOOL_KEY] : [])];
+  return own.length > 0 ? [...mounted, ...own] : mounted;
+};
 
 /**
  * `keys`, the tool keys a voice mounts, without the websearch `web_search` tool where the voice is not offered it (`webSearchToolOffered`), and without `web_research`

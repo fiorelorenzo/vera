@@ -16,6 +16,7 @@ export const FIXTURE = fileURLToPath(
 /** The paths the Settings head stages: one per kind of field an area edits, with a list index where the field sits in a list. */
 export const PATHS = [
   ["features", "browser"],
+  ["voices", 0, "pictures"],
   ["containerBrowser", "headed"],
   ["features", "watch"],
   ["memory", "cleanup", "schedule"],

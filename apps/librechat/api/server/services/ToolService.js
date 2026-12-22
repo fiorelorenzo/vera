@@ -43,6 +43,8 @@ const {
   isFileAuthoringToolDefinition,
   normalizeActionToolName,
   ASK_USER_QUESTION_TOOL_NAME,
+  PICTURE_TOOL_NAME,
+  pictureRoutesFrom,
   splitMCPToolKey,
   buildServerNameAliases,
   findShadowedServerNames,
@@ -950,6 +952,10 @@ async function loadToolDefinitionsWrapper({
     if (tool === ASK_USER_QUESTION_TOOL_NAME) {
       return checkCapability(AgentCapabilities.ask_user_question);
     }
+    if (tool === PICTURE_TOOL_NAME) {
+      /** TENANT-ONLY: with no route rendered there is no picture tool. */
+      return areToolsEnabled && pictureRoutesFrom().length > 0;
+    }
     if (isActionTool(tool)) {
       return actionsEnabled;
     }
@@ -1794,6 +1800,8 @@ async function loadAgentTools({
       return checkCapability(AgentCapabilities.memory);
     } else if (tool === ASK_USER_QUESTION_TOOL_NAME) {
       return checkCapability(AgentCapabilities.ask_user_question);
+    } else if (tool === PICTURE_TOOL_NAME) {
+      return areToolsEnabled && pictureRoutesFrom().length > 0;
     } else if (isActionTool(tool)) {
       return actionsEnabled;
     } else if (tool?.includes(Constants.mcp_delimiter)) {

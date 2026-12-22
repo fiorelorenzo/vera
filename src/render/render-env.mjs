@@ -33,6 +33,7 @@ import { artifactsPortFor } from "../tenant/artifacts-config.mjs";
 import { BROWSER_LIVE_PORT } from "../tenant/browser-live.mjs";
 import { clientsDir as installClientsDir, subscriptionProxyPort } from "../tenant/install.mjs";
 import { KIND_SPEC, credentialOf, rendersBuiltInAnthropic, modelChoices, modelProviderMap, nativeEndpoints, providerOfKind, serviceModelRef, splitModelRef, subscriptionProviders, effortParameters, supportsEffort } from "../providers/model-providers.mjs";
+import { anyVoiceMakesPictures, pictureRoutes } from "../providers/picture-routes.mjs";
 import { API_KEY_ENV, ensureProxyKeys, proxyConfig, subscriptionProxyUrl } from "../providers/subscription-proxy.mjs";
 import { PEOPLE_SKILLS_MOUNT, TEAM_SKILLS_MOUNT, containerSkillDirs } from "../tenant/skill-trees.mjs";
 import { credentialAad, readCredential } from "../secrets/vault.mjs";
@@ -167,6 +168,8 @@ function blockFlags(tenant) {
     tenantTexts: tenantTextsOf(tenant) !== undefined,
     // The root voice's face. Off for a tenant that turned `features.face` off, and then no variable reaches the head, which draws the mark.
     face: tenant.features.face === true,
+    // Where a voice makes pictures the head is told its routes; with none switched on it offers no route at all.
+    pictures: anyVoiceMakesPictures(tenant),
     // approval cards are composed only where a model writes them (`models.services.cards`, the loader's default included).
     cardComposer: serviceModelRef(tenant, "cards") !== undefined,
     // Texts in a person's name are written by their own model where one is named (the loader's default included).
@@ -215,6 +218,9 @@ function faceValue(tenant) {
   const face = faceConfigOf(tenant);
   return face === undefined ? "" : `'${JSON.stringify(face).replaceAll("'", "\\u0027")}'`;
 }
+
+/** `TENANT_PICTURE_ROUTES`: `pictureRoutes` as one JSON array in single quotes like `TENANT_TEXTS`. */
+const pictureRoutesValue = (tenant) => `'${JSON.stringify(pictureRoutes(tenant)).replaceAll("'", "\\u0027")}'`;
 
 /** `TENANT_QUICK_PROMPTS`: the maximum, the model that writes the prompts and the tenant's fixed ones, as one JSON object in single quotes like `TENANT_TEXTS`. */
 const quickPromptsValue = (tenant) => `'${JSON.stringify({ max: tenant.quickPrompts?.max ?? 4, model: serviceModelRef(tenant, "quickPrompts") ?? null, fallback: tenant.quickPrompts?.fallback ?? [] }).replaceAll("'", "\\u0027")}'`;
@@ -387,6 +393,8 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     tenantTexts: tenantTextsValue(tenant),
     // Only read inside the `face` block, which only renders with `features.face`.
     faceJson: faceValue(tenant),
+    // Only read inside the `pictures` block, which renders when a voice has `pictures: true`.
+    pictureRoutesJson: pictureRoutesValue(tenant),
     // Only read inside the `quickPrompts` block, which only renders with `features.quickPrompts`.
     quickPromptsJson: quickPromptsValue(tenant),
     // Only read inside the `cardComposer` block, which renders with a card model (`models.services.cards`).

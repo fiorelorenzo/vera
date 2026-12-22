@@ -77,6 +77,19 @@ export type ModelCatalogUse =
         | 'secondRead';
     };
 
+/** One place a picture can be made (`src/providers/picture-routes.mjs`); `credential` is the key it spends, none for a plan. */
+export type PictureRoute = {
+  kind: string;
+  providerId: string;
+  label: string;
+  model: string;
+  credential?: string;
+  /** US dollars a square picture costs by quality; not `listed` where the model has no published price and one is assumed. */
+  price: { listed: boolean; usd: { low: number; medium: number; high: number } };
+  /** The day the prices were read. */
+  pricedOn: string;
+};
+
 /**
  * One job that calls a model, as the Settings service lists it (`modelJobs` of the state, `src/providers/model-jobs.mjs`, which says what each
  * field means). One entry is one row of the jobs table. `path` is where the file names its model; `fallback` is what runs while it names none,
@@ -196,6 +209,8 @@ export type SettingsState = {
   modelCatalog?: ModelCatalog;
   /** Every job that calls a model and what Vera picks when the file names none; absent from a service that predates it. */
   modelJobs?: ModelJob[];
+  /** Where a voice that makes pictures would make one, in the order the head tries them. */
+  pictureRoutes?: PictureRoute[];
   /** The last test of each provider that still exists; a provider never tested has no entry. */
   modelTests?: Record<string, ModelTestRecord>;
   /** The last check of each connector that still exists; absent from a service that predates it. */
