@@ -3,18 +3,28 @@
  *
  * The models of a Vera Code run: `POST /anthropic/v1/messages` and `POST /openai/v1/responses` under the machine relay. The caller is a
  * run, not a machine: its only credential is the run token the code service gave with the claim, sent where a provider key would go. Every
- * call asks the code service whose run it is, so a token stops working with its claim. The person's grants and the project's account
- * apply; a plan is spent through the subscription proxy under the person's account prefixes, an API-key provider with the head's own key.
- * A usage limit is answered with its reset time, and the code service parks the run until then.
+ * call asks the code service whose run it is and is counted there, and a stream still open is asked about again, so a token stops working
+ * with its claim. The person's grants apply; a project that names who pays spends that provider and that account and nothing else. A plan
+ * is spent through the subscription proxy under the person's account prefixes, an API-key provider with the head's own key. Every call is
+ * logged and written in the spend ledger. A usage limit is answered with its reset time, and the code service parks the run until then.
  */
 const express = require('express');
 const { Readable } = require('node:stream');
 const { logger } = require('@librechat/data-schemas');
-const { getProviderConfig, subscriptionFetch } = require('@librechat/api');
+const {
+  accountPrefixes,
+  getProviderConfig,
+  subscriptionFetch,
+  getBalanceConfig,
+  getTransactionsConfig,
+  ledgerTags,
+} = require('@librechat/api');
 const { Machine, User } = require('~/db/models');
 const { isAccessEnded } = require('~/server/services/accessEnded');
 const { getAppConfig } = require('~/server/services/Config/app');
-const { mayPick, resolveRef } = require('~/server/services/tenantModel');
+const { mayPick, resolveRef, speaksAnthropic } = require('~/server/services/tenantModel');
+const { usageReader } = require('~/server/services/codeUsage');
+const machines = require('~/server/services/machines');
 const db = require('~/models');
 
 const TOKEN = /^vr_[a-f0-9]{64}$/;
@@ -22,8 +32,54 @@ const BODY_LIMIT = '32mb';
 const CODE_TIMEOUT_MS = 5000;
 /** A limit that resets this soon is the client's own retry; a later one parks the run. */
 const PARK_AFTER_MS = 2 * 60 * 1000;
-/** For a limit that says nothing about its reset. */
-const UNKNOWN_RESET_MS = 15 * 60 * 1000;
+/** How long a client is told to wait after a limit that says nothing about its reset. */
+const UNKNOWN_RESET_MS = 60 * 1000;
+/** The longest reset that is believed: the longest limit window there is. */
+const MAX_RESET_MS = 7 * 24 * 3600 * 1000;
+/** The calls one run may have open at once: its main turn, its subagents and its side models. */
+const MAX_OPEN_CALLS = 8;
+/** How often an open stream asks whether its claim still lasts. */
+const options = { recheckMs: 5000 };
+/** The fields of a request that are passed on: what omp sends. Nothing that reaches a provider's own tools, stored state or files. */
+const BODY_FIELDS = {
+  anthropic: [
+    'model',
+    'messages',
+    'system',
+    'max_tokens',
+    'stream',
+    'tools',
+    'tool_choice',
+    'thinking',
+    'output_config',
+    'context_management',
+    'temperature',
+    'top_p',
+    'top_k',
+    'stop_sequences',
+    'metadata',
+  ],
+  openai: [
+    'model',
+    'input',
+    'instructions',
+    'max_output_tokens',
+    'stream',
+    'tools',
+    'tool_choice',
+    'parallel_tool_calls',
+    'reasoning',
+    'include',
+    'text',
+    'temperature',
+    'top_p',
+    'truncation',
+    'prompt_cache_key',
+    'prompt_cache_retention',
+  ],
+};
+/** A tool the run executes itself; every other type runs at the provider. */
+const OWN_TOOL = new Set([undefined, 'custom', 'function']);
 const PASSED_HEADERS = [
   'accept',
   'anthropic-version',
@@ -77,7 +133,11 @@ async function authenticate(req, res, next) {
     if (!(await Machine.exists({ user: user.id, id: run.machine, revokedAt: null }))) {
       return send(res, 403, 'MACHINE_NOT_ALLOWED');
     }
-    req.run = { token, user, pays: run.pays };
+    const hidden = machines.hiddenSection(user, 'connectors');
+    if (hidden) {
+      return send(res, 403, 'SECTION_NOT_GRANTED', { section: hidden });
+    }
+    req.run = { ...run, token, user };
     return next();
   } catch (error) {
     logger.error(`[codeModels] the run could not be checked: ${error.message}`);
@@ -93,14 +153,20 @@ function targetOf(protocol, model, pays) {
   } catch {
     return null;
   }
-  for (const [endpoint, models] of Object.entries(providers)) {
+  for (const models of Object.values(providers)) {
     const owner = Object.hasOwn(models, model) ? models[model] : undefined;
+    if (!owner || (pays && owner.providerId !== pays.provider)) {
+      continue;
+    }
+    /** A Claude plan is filed under its provider's own id, so the protocol is read off the target, never off the endpoint's name. */
+    const target = resolveRef(`${owner.providerId}/${model}`);
     const speaks =
-      protocol === 'anthropic'
-        ? endpoint === 'anthropic'
-        : !['anthropic', 'google', 'bedrock'].includes(endpoint);
-    if (owner && speaks && (!pays || owner.providerId === pays.provider)) {
-      return resolveRef(`${owner.providerId}/${model}`);
+      target != null &&
+      (protocol === 'anthropic'
+        ? speaksAnthropic(target)
+        : !speaksAnthropic(target) && !['google', 'bedrock'].includes(target.endpoint));
+    if (speaks) {
+      return target;
     }
   }
   return null;
@@ -111,12 +177,20 @@ async function upstreamOf(protocol, target, user, account) {
   const path = protocol === 'anthropic' ? '/v1/messages' : '/responses';
   if (target.providerKind === 'subscription') {
     const base = (process.env.TENANT_SUBSCRIPTION_PROXY_URL ?? '').replace(/\/+$/, '');
+    const spent = { account: null };
     return {
       url: `${base}${protocol === 'anthropic' ? path : `/v1${path}`}`,
       key: process.env.SUBSCRIPTION_PROXY_API_KEY,
+      spent,
       send: subscriptionFetch({
         endpoint: target.endpoint,
         user: { ...user, ...(account ? { subscriptionAccount: account } : {}) },
+        /** The project's account is the only one: its limit is the run's limit, and no other account of the person is touched. */
+        ...(account ? { routes: (who) => accountPrefixes({ ...who, only: true }) } : {}),
+        baseFetch: (url, init) => {
+          spent.account = String(JSON.parse(init.body).model).split('/')[0].slice(0, 9);
+          return fetch(url, init);
+        },
       }),
     };
   }
@@ -136,17 +210,18 @@ async function upstreamOf(protocol, target, user, account) {
   return {
     url: `${base.replace(/\/+$/, '')}${path}`,
     key: config.apiKey ?? config.openAIApiKey,
+    spent: { account: `api-key:${target.providerId}` },
     send: fetch,
   };
 }
 
-/** When a refused call may be made again, in milliseconds since the epoch, from whatever the provider says. */
+/** When a refused call may be made again, in milliseconds since the epoch, from whatever the provider says; null when it says nothing. */
 function resetOf(headers, text, now = Date.now()) {
   const after = Number(headers.get('retry-after'));
+  const unified = Number(headers.get('anthropic-ratelimit-unified-reset'));
   if (after > 0) {
     return now + after * 1000;
   }
-  const unified = Number(headers.get('anthropic-ratelimit-unified-reset'));
   if (unified > 0) {
     return unified * 1000;
   }
@@ -155,45 +230,171 @@ function resetOf(headers, text, now = Date.now()) {
     if (error?.resets_at > 0) {
       return error.resets_at * 1000;
     }
-    if (error?.resets_in_seconds > 0) {
-      return now + error.resets_in_seconds * 1000;
-    }
+    return error?.resets_in_seconds > 0 ? now + error.resets_in_seconds * 1000 : null;
   } catch {
-    // not JSON: nothing said
+    return null;
   }
-  return now + UNKNOWN_RESET_MS;
 }
 
-async function limited(req, res, response) {
-  const resetAt = resetOf(response.headers, await response.text());
-  const wait = Math.max(1, Math.ceil((resetAt - Date.now()) / 1000));
-  if (resetAt - Date.now() >= PARK_AFTER_MS) {
-    await askCode('/run-token/limit', { token: req.run.token, resetAt }).catch((error) =>
-      logger.error(`[codeModels] the run could not be parked: ${error.message}`),
-    );
-  }
-  res.set('retry-after', String(wait));
+function tooMany(res, resetAt, message) {
+  res.set('retry-after', String(Math.max(1, Math.ceil((resetAt - Date.now()) / 1000))));
   return res.status(429).json({
     type: 'error',
-    error: {
-      type: 'rate_limit_error',
-      message: `A usage limit was reached; it resets at ${new Date(resetAt).toISOString()}.`,
-      resets_at: Math.ceil(resetAt / 1000),
-    },
+    error: { type: 'rate_limit_error', message, resets_at: Math.ceil(resetAt / 1000) },
   });
 }
 
+async function limited(req, res, response, model) {
+  const said = resetOf(response.headers, await response.text());
+  const resetAt = Math.min(said ?? Date.now() + UNKNOWN_RESET_MS, Date.now() + MAX_RESET_MS);
+  if (said != null && resetAt - Date.now() >= PARK_AFTER_MS) {
+    await askCode('/run-token/limit', { token: req.run.token, model, resetAt }).catch((error) =>
+      logger.error(`[codeModels] the run could not be parked: ${error.message}`),
+    );
+  }
+  return tooMany(
+    res,
+    resetAt,
+    `A usage limit was reached; it resets at ${new Date(resetAt).toISOString()}.`,
+  );
+}
+
+/** The request as it is passed on: the fields omp sends, and no tool that would run at the provider. Null when it points at stored files. */
+function forwarded(protocol, body) {
+  const kept = Object.fromEntries(
+    BODY_FIELDS[protocol]
+      .filter((name) => body[name] !== undefined)
+      .map((name) => [name, body[name]]),
+  );
+  if (Array.isArray(kept.tools)) {
+    kept.tools = kept.tools.filter((tool) => OWN_TOOL.has(tool?.type));
+  }
+  if (protocol === 'openai') {
+    kept.store = false;
+  }
+  let stored = false;
+  JSON.stringify([kept.messages, kept.system, kept.input], (key, value) => {
+    stored ||= key === 'file_id' || (key === 'type' && value === 'item_reference');
+    return value;
+  });
+  return stored ? null : kept;
+}
+
+/** Writes what a call used in the spend ledger, like any turn of the person. */
+async function meter(user, target, appConfig, { input, write, read, output }) {
+  if (!input && !write && !read && !output) {
+    return;
+  }
+  await db.spendStructuredTokens(
+    {
+      user: user.id,
+      model: target.modelId,
+      context: 'code',
+      balance: getBalanceConfig(appConfig),
+      transactions: getTransactionsConfig(appConfig),
+      ...ledgerTags({ endpoint: target.endpoint }, target.modelId),
+    },
+    { promptTokens: { input, write, read }, completionTokens: output },
+  );
+}
+
+/** Whether the installation's per-person allowance leaves this person nothing to spend. */
+async function allowanceSpent(user, appConfig) {
+  if (!getBalanceConfig(appConfig)?.enabled) {
+    return false;
+  }
+  const balance = await db.findBalanceByUser(user.id);
+  return balance != null && balance.tokenCredits <= 0;
+}
+
+/** Calls open now, by run. */
+const open = new Map();
+
 const relay = (protocol) => async (req, res) => {
-  const { user, pays } = req.run;
+  const { key: run, token, user, pays, project } = req.run;
   const model = req.body?.model;
   const target = typeof model === 'string' ? targetOf(protocol, model, pays) : null;
   const account = pays?.account;
+  const body = target ? forwarded(protocol, req.body) : null;
+  const log = (outcome, spent) =>
+    logger.info('[codeModels] call', {
+      run,
+      person: user.email,
+      project,
+      model: target?.ref ?? String(model).slice(0, 100),
+      account: spent ?? null,
+      outcome,
+    });
+  const refuse = (status, code) => {
+    log(code);
+    return send(res, status, code);
+  };
   if (!target || !(await mayPick(user, account ? `${target.ref}#${account}` : target.ref))) {
-    return send(res, 403, 'MODEL_NOT_ALLOWED');
+    return refuse(403, 'MODEL_NOT_ALLOWED');
   }
+  if (!body) {
+    return refuse(400, 'STORED_CONTENT_NOT_ALLOWED');
+  }
+  if ((open.get(run) ?? 0) >= MAX_OPEN_CALLS) {
+    log('TOO_MANY_OPEN_CALLS');
+    return tooMany(
+      res,
+      Date.now() + options.recheckMs,
+      'This run has too many calls open at once.',
+    );
+  }
+  open.set(run, (open.get(run) ?? 0) + 1);
   const gone = new AbortController();
-  res.on('close', () => gone.abort());
+  /** A stream outlives no claim: the service is asked again while it runs. */
+  const watch = setInterval(async () => {
+    const still = await askCode('/run-token', { token }).catch(() => null);
+    if (still?.status === 401) {
+      gone.abort();
+      res.destroy();
+    }
+  }, options.recheckMs);
+  let reader = null;
+  let appConfig;
+  let done = false;
+  const finish = (outcome, spent) => {
+    if (done) {
+      return;
+    }
+    done = true;
+    clearInterval(watch);
+    open.set(run, open.get(run) - 1);
+    if (open.get(run) <= 0) {
+      open.delete(run);
+    }
+    log(outcome, spent);
+    if (reader) {
+      meter(user, target, appConfig, reader.usage()).catch((error) =>
+        logger.error(`[codeModels] a call could not be metered: ${error.message}`),
+      );
+    }
+  };
+  let spentOn = null;
+  res.on('close', () => {
+    const cut = !res.writableFinished;
+    gone.abort();
+    finish(cut ? 'cut' : String(res.statusCode), spentOn);
+  });
   try {
+    appConfig = await getAppConfig({ baseOnly: true });
+    if (await allowanceSpent(user, appConfig)) {
+      return send(res, 402, 'ALLOWANCE_SPENT');
+    }
+    const counted = await askCode('/run-token', { token, model: target.modelId });
+    if (counted.status === 429) {
+      return tooMany(
+        res,
+        Date.now() + UNKNOWN_RESET_MS,
+        'This run has made all the model calls it may.',
+      );
+    }
+    if (!counted.ok) {
+      return send(res, 401, 'RUN_TOKEN_INVALID');
+    }
     const upstream = await upstreamOf(protocol, target, user, account);
     const headers = Object.fromEntries(
       PASSED_HEADERS.filter((name) => req.headers[name]).map((name) => [name, req.headers[name]]),
@@ -207,11 +408,12 @@ const relay = (protocol) => async (req, res) => {
     const response = await upstream.send(upstream.url, {
       method: 'POST',
       headers,
-      body: JSON.stringify(req.body),
+      body: JSON.stringify(body),
       signal: gone.signal,
     });
+    spentOn = upstream.spent.account;
     if (response.status === 429) {
-      return limited(req, res, response);
+      return limited(req, res, response, target.modelId);
     }
     res.status(response.status);
     for (const name of ANSWERED_HEADERS) {
@@ -223,9 +425,13 @@ const relay = (protocol) => async (req, res) => {
     if (!response.body) {
       return res.end();
     }
-    return Readable.fromWeb(response.body)
-      .on('error', () => res.destroy())
-      .pipe(res);
+    if (response.ok) {
+      reader = usageReader(response.headers.get('content-type')?.includes('event-stream'));
+    }
+    const answer = Readable.fromWeb(response.body);
+    answer.on('data', (chunk) => reader?.write(chunk));
+    answer.on('error', () => res.destroy());
+    return answer.pipe(res);
   } catch (error) {
     if (gone.signal.aborted) {
       return undefined;
@@ -237,9 +443,10 @@ const relay = (protocol) => async (req, res) => {
 
 const router = express.Router();
 /** The token is checked before a body is read, so a refused call's body is never parsed. */
-const body = express.json({ limit: BODY_LIMIT });
-router.post('/anthropic/v1/messages', authenticate, body, relay('anthropic'));
-router.post('/openai/v1/responses', authenticate, body, relay('openai'));
+const parse = express.json({ limit: BODY_LIMIT });
+router.post('/anthropic/v1/messages', authenticate, parse, relay('anthropic'));
+router.post('/openai/v1/responses', authenticate, parse, relay('openai'));
 router.use((_req, res) => send(res, 404, 'NOT_FOUND'));
 
 module.exports = router;
+module.exports.options = options;

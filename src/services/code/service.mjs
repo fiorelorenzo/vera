@@ -51,13 +51,14 @@ export function createCodeService({ stateDir, installations, trackers, projects 
     handoff: delivery.handoff,
     /** What the head's model route asks about a run's token: who the run is for, on which machine, and how its project pays. */
     runs: {
-      of(token) {
+      /** With `model`, one call of the run is counted: `{ spent: true }` when it may make no more. */
+      of(token, model) {
         const run = board.runOf(token);
         if (!run) return null;
-        const { machine, person, project } = run;
-        return { machine, person, project, pays: projects.find((p) => p.id === project)?.pays ?? null };
+        if (model !== undefined && !board.countCall(token, model)) return { spent: true };
+        return { ...run, pays: projects.find((p) => p.id === run.project)?.pays ?? null };
       },
-      limit: (token, resetAt) => board.park(token, resetAt),
+      limit: (token, model, resetAt) => board.park(token, model, resetAt),
     },
     /** What `doctor` and the installation's own check read: whether each tracker answers its token, and each runner its heartbeat. */
     status() {

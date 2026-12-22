@@ -34,11 +34,13 @@ export function serveCode({ port, status, runs, onListening = () => {} }) {
       const body = await readBody(req).catch(() => null);
       if (typeof body?.token !== "string") return send(res, 400, { error: "a token is required" });
       if (req.url === "/run-token") {
-        const run = runs.of(body.token);
+        const run = runs.of(body.token, typeof body.model === "string" ? body.model : undefined);
+        if (run?.spent) return send(res, 429, { error: "the run has made all the model calls it may" });
         return run ? send(res, 200, run) : send(res, 401, { error: "not the token of a run" });
       }
-      if (!Number.isFinite(body.resetAt)) return send(res, 400, { error: "resetAt is a time in milliseconds" });
-      return runs.limit(body.token, body.resetAt) ? send(res, 200, { parked: true }) : send(res, 401, { error: "not the token of a run" });
+      if (!Number.isFinite(body.resetAt) || typeof body.model !== "string") return send(res, 400, { error: "a model and resetAt, a time in milliseconds, are required" });
+      const parked = runs.limit(body.token, body.model, body.resetAt);
+      return parked === null ? send(res, 401, { error: "not the token of a run" }) : send(res, 200, { parked });
     }
     return send(res, 404, { error: "not found" });
   });

@@ -5,6 +5,12 @@ import { createHash, randomBytes } from "node:crypto";
 import { add } from "./outbox.mjs";
 
 export const HEARTBEAT_MS = 30_000;
+/** A run token is good this long at most, however long its claim is renewed. */
+export const TOKEN_MAX_MS = 8 * 3600_000;
+/** The model calls one claim may make. */
+export const MAX_RUN_CALLS = 3000;
+/** No park is longer than the longest limit window there is, whatever a provider's header says. */
+export const MAX_PARK_MS = 7 * 24 * 3600_000;
 export const leaseMs = (heartbeatMs) => Math.max(60_000, 3 * heartbeatMs);
 /** A runner not heard from for this long is offline: it asks for work or heartbeats every `HEARTBEAT_MS`. */
 export const RUNNER_OFFLINE_MS = 3 * 60_000;
@@ -118,7 +124,7 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
           }
           card.state = "claimed";
           card.epoch += 1;
-          card.claim = { runner, until: now() + lease, tokenHash: hashOf(token) };
+          card.claim = { runner, until: now() + lease, tokenHash: hashOf(token), since: now(), calls: {} };
           return { key, runner, installation, id, project: card.project, branch: card.branch, epoch: card.epoch, run: card.run, sessionId: card.sessionId, token, leaseMs: lease };
         });
         if (claim) return claim;
@@ -151,26 +157,45 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
       return true;
     },
 
-    /** The run a token is of, while its claim lasts; else null. */
+    /** The run a token is of, while its claim lasts and the token is young enough; else null. */
     runOf(token) {
       const hash = hashOf(token);
-      const found = Object.entries(store.state.cards).find(([, card]) => card.claim?.tokenHash === hash && card.claim.until > now());
+      const found = Object.entries(store.state.cards).find(([, card]) => card.claim?.tokenHash === hash && card.claim.until > now() && now() - card.claim.since < TOKEN_MAX_MS);
       if (!found) return null;
       const [key, card] = found;
       return { key, machine: card.claim.runner, person: card.person ?? null, project: card.project ?? null };
     },
 
-    /** A run that met a usage limit: its claim ends, and its card waits until the reset before a runner is given it again. False: the token is of no run. */
-    park(token, until) {
+    /** Counts one model call of the token's run. False when the claim has made all it may. */
+    countCall(token, model) {
       const run = this.runOf(token);
       if (!run) return false;
-      store.update((state) => {
-        const card = state.cards[run.key];
-        card.state = "queued";
-        card.notBefore = until;
-        delete card.claim;
+      return store.update((state) => {
+        const { calls } = state.cards[run.key].claim;
+        if (Object.values(calls).reduce((sum, n) => sum + n, 0) >= MAX_RUN_CALLS) return false;
+        calls[model] = (calls[model] ?? 0) + 1;
+        return true;
       });
-      return true;
+    },
+
+    /**
+     * A run that met a usage limit on the model it works with: its claim ends, and its card waits until the reset before a runner is given
+     * it again. A limit on a side model (one the run has called less than another: a title, a summary, an advisor) parks nothing.
+     *
+     * @returns {boolean | null} whether the card was parked; null when the token is of no run.
+     */
+    park(token, model, until) {
+      const run = this.runOf(token);
+      if (!run) return null;
+      return store.update((state) => {
+        const card = state.cards[run.key];
+        const { calls } = card.claim;
+        if ((calls[model] ?? 0) < Math.max(0, ...Object.values(calls))) return false;
+        card.state = "queued";
+        card.notBefore = Math.min(until, now() + MAX_PARK_MS);
+        delete card.claim;
+        return true;
+      });
     },
 
     /** The card `claim` still holds, or null. */

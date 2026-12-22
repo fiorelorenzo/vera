@@ -1149,8 +1149,8 @@ router.use('/connectors', async (req, res) => {
   }
 });
 
-/** A Vera Code run's model calls, on its run token and no machine key. */
-router.use('/models', require('./codeModels'));
+/** A Vera Code run's model calls, on its run token and no machine key. Loaded at the first call: it reaches the model clients, which this router does not. */
+router.use('/models', (req, res, next) => require('./codeModels')(req, res, next));
 
 router.use(async (req, res) => {
   /** The path comes first: a path that is not relayed is a 404 whoever asks and whatever they hold. */

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createBoard, leaseMs } from "./board.mjs";
+import { MAX_PARK_MS, MAX_RUN_CALLS, TOKEN_MAX_MS, createBoard, leaseMs } from "./board.mjs";
 import { createStore } from "./store.mjs";
 import { fakeTracker } from "./tracker.fixture.mjs";
 
@@ -90,23 +90,39 @@ test("the lease is three heartbeats and never under a minute", () => {
   assert.equal(leaseMs(30_000), 90_000);
 });
 
-test("a run's token names its run while the claim lasts, and a usage limit parks the card until the reset", async (t) => {
+test("a run's token names its run while the claim lasts, and a usage limit on its model parks the card until the reset", async (t) => {
   const { board, clock, store } = setup(t);
   board.enqueue({ installation: "lin", project: "app", person: "ada@example.com", delivery: "d", card: { id: "c", priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
   const claim = await board.assign({ runner: "laptop", capacity: 1 });
   assert.deepEqual(board.runOf(claim.token), { key: claim.key, machine: "laptop", person: "ada@example.com", project: "app" });
   assert.ok(!JSON.stringify(store.state).includes(claim.token), "only its hash is stored");
   assert.equal(board.runOf("vr_other"), null);
-  assert.equal(board.park(claim.token, clock.at + 3600_000), true);
+  for (const model of ["main", "main", "title"]) assert.equal(board.countCall(claim.token, model), true);
+  assert.equal(board.park(claim.token, "title", clock.at + 3600_000), false, "a side model's limit parks nothing");
+  assert.equal(board.park(claim.token, "main", clock.at + 365 * 24 * 3600_000), true);
   assert.equal(board.runOf(claim.token), null);
-  assert.equal(board.park(claim.token, clock.at + 3600_000), false);
+  assert.equal(board.park(claim.token, "main", clock.at), null);
   assert.equal(await board.assign({ runner: "laptop", capacity: 1 }), null);
-  clock.at += 3600_000;
+  clock.at += MAX_PARK_MS;
   const resumed = await board.assign({ runner: "laptop", capacity: 1 });
-  assert.equal(resumed.epoch, claim.epoch + 1);
+  assert.equal(resumed.epoch, claim.epoch + 1, "no park outlasts the longest window");
   clock.at += resumed.leaseMs;
   assert.equal(board.runOf(resumed.token), null, "a lapsed lease ends the token");
   clock.at -= resumed.leaseMs;
   board.release(resumed);
   assert.equal(board.runOf(resumed.token), null);
+});
+
+test("a token ages out however long its claim is renewed, and a claim makes only so many calls", async (t) => {
+  const { board, clock } = setup(t);
+  delegate(board, "c");
+  const claim = await board.assign({ runner: "a", capacity: 1 });
+  for (let i = 0; i < MAX_RUN_CALLS; i += 1) board.countCall(claim.token, "main");
+  assert.equal(board.countCall(claim.token, "main"), false);
+  for (let held = 0; held < TOKEN_MAX_MS; held += claim.leaseMs - 1) {
+    assert.equal(board.heartbeat(claim), true);
+    clock.at += claim.leaseMs - 1;
+  }
+  assert.equal(board.heartbeat(claim), true);
+  assert.equal(board.runOf(claim.token), null);
 });

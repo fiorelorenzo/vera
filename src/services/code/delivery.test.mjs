@@ -8,6 +8,7 @@ import { createGateBroker } from "../escalation/gate-store.mjs";
 import { GitHubError } from "./github.mjs";
 import { createCodeService } from "./service.mjs";
 import { fakeTracker } from "./tracker.fixture.mjs";
+import { TrackerError } from "./tracker.mjs";
 
 const HEAD = "a".repeat(40);
 const MERGED = "c".repeat(40);
@@ -180,4 +181,16 @@ test("an expired token and a base branch that moved are tried again", async (t) 
     clock.at += 60_000;
   }
   assert.equal(github.done[0][0], "merge");
+});
+
+test("a card that can never be read ends its delivery and takes its question away", async (t) => {
+  const { service, claim, github, tracker, questions, card, ticks, clock } = await setup(t, { merge: "ask" });
+  await service.handoff(claim, done);
+  await ticks();
+  tracker.readCard = async () => {
+    throw new TrackerError("permanent", "Entity not found");
+  };
+  clock.at += 60_000;
+  await ticks();
+  assert.deepEqual([github.done, card().state, (await questions.list({ status: "pending" })).gates], [[], "done", []]);
 });
