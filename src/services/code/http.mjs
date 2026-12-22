@@ -7,9 +7,11 @@ const send = (res, status, body) => {
   res.end(JSON.stringify(body));
 };
 
-export function serveCode({ port, onListening = () => {} }) {
+/** `status` answers `GET /status` (`service.mjs`): names of credentials and runners, never a value. */
+export function serveCode({ port, status, onListening = () => {} }) {
   const server = createServer((req, res) => {
     if (req.method === "GET" && req.url === "/health") return send(res, 200, { status: "ok" });
+    if (req.method === "GET" && req.url === "/status") return send(res, 200, status());
     return send(res, 404, { error: "not found" });
   });
   server.listen(port, "127.0.0.1", () => onListening(server.address()));

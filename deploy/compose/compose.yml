@@ -1257,6 +1257,8 @@ services:
       - *svc-home
       - *tenant-mount
       - ${VERA_STATE:-/nonexistent}/svc/code/credentials:/run/vera/credentials:ro
+      # Read-only: a handoff's screenshots are artifacts, and the gate asks whether they exist.
+      - ${VERA_ARTIFACTS:-/nonexistent}:/run/vera/artifacts:ro
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:${VERA_CODE_PORT:-8329}/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
       interval: 30s

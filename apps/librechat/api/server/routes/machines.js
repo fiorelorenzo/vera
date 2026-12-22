@@ -16,6 +16,7 @@ const machines = require('~/server/services/machines');
  *   GET    /hook-settings             what the product's hooks are configured with, for all of the person's machines: { gmail: { typedClosingServers }, updatedAt }
  *   PUT    /hook-settings             { gmail: { typedClosingServers: [name] } } the same, stored (400 INVALID_HOOK_SETTINGS for a name that is not a connector name, or more than 20)
  *   PATCH  /:id/hooks                 { hooks: { <hook id>: boolean } } switch some of the product's hooks on or off for this machine (400 on an unknown id)
+ *   PATCH  /:id/services              { services: { <service id>: boolean } } switch some services of this machine's profile on or off (403 for one the person cannot see)
  *   DELETE /:id                       disconnect (revoke the key at once, keep the row), or remove a row already revoked
  *   DELETE /tickets/:id               burn an unspent ticket
  *   GET    /:id/activity              what the machine wrote to the person's library
@@ -181,6 +182,26 @@ router.patch('/:id/hooks', async (req, res) => {
     return changed ? res.json(changed) : res.status(404).json({ code: 'MACHINE_NOT_FOUND' });
   } catch (error) {
     logger.error(`[machines] could not switch a machine's hooks: ${error.message}`);
+    return res.status(500).json({ code: 'MACHINES_UNAVAILABLE' });
+  }
+});
+
+router.patch('/:id/services', async (req, res) => {
+  const switches = machines.parseServiceSwitches(req.body?.services);
+  if (switches === null) {
+    return res.status(400).json({ code: 'INVALID_SERVICES' });
+  }
+  if (!machines.isMachineId(req.params.id)) {
+    return res.status(404).json({ code: 'MACHINE_NOT_FOUND' });
+  }
+  try {
+    const changed = await machines.setMachineServices(req.user, req.params.id, switches);
+    if (changed?.refused) {
+      return res.status(403).json({ code: 'SECTION_NOT_GRANTED', section: changed.refused });
+    }
+    return changed ? res.json(changed) : res.status(404).json({ code: 'MACHINE_NOT_FOUND' });
+  } catch (error) {
+    logger.error(`[machines] could not switch a machine's services: ${error.message}`);
     return res.status(500).json({ code: 'MACHINES_UNAVAILABLE' });
   }
 });

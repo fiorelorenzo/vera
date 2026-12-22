@@ -8,7 +8,7 @@ const MAX_DESCRIPTION_CHARS = 1024;
 const MAX_TOOL_NAME_CHARS = 256;
 
 export interface ApprovalPreview {
-  kind: 'command' | 'create' | 'edit' | 'email' | 'whatsapp' | 'generic';
+  kind: 'command' | 'create' | 'edit' | 'email' | 'whatsapp' | 'message' | 'generic';
   toolName: string;
   description?: string;
   target?: string;
@@ -85,15 +85,24 @@ export function parseArguments(
   }
 }
 
-export type MessageToolKind = 'email' | 'whatsapp';
+export type MessageToolKind = 'email' | 'whatsapp' | 'message';
 
 /**
- * The send tools that get a message preview, keyed by the mounted name
- * (`<tool>_mcp_<server>`, any server): Gmail send and the WhatsApp text and reply verbs.
+ * The send tools that get a message preview, keyed by the mounted name (`<tool>_mcp_<server>`, any server): Gmail send, the WhatsApp
+ * text, reply, image and document verbs, and `message` for Telegram's and Slack's sends. The head drops a server's name from the
+ * front of its tool's name (`slack_send_message` of a server `slack` is `send_message_mcp_slack`), so which of the two a `message`
+ * is, is read from its arguments, and a tool of another server with one of these names and other arguments keeps the JSON.
  */
 export function messageKindForTool(name: string): MessageToolKind | undefined {
   if (/^send_gmail_message_mcp_.+/.test(name)) return 'email';
-  if (/^(MessageSendText|MessageReply)_mcp_.+/.test(name)) return 'whatsapp';
+  if (/^(MessageSendText|MessageReply|MessageSendImage|MessageSendDocument)_mcp_.+/.test(name)) {
+    return 'whatsapp';
+  }
+  if (
+    /^(slack_)?(send_message|schedule_message|reply_to_message|forward_message)_mcp_.+/.test(name)
+  ) {
+    return 'message';
+  }
   return undefined;
 }
 
@@ -106,23 +115,33 @@ export interface EffectiveArguments {
 }
 
 /**
- * Resolve what the Continue tap will execute: the edit text when Edit is the active decision
- * (the resume route sends it as `updatedInput`), otherwise the arguments of the interrupt.
+ * Resolve what the Continue tap will execute: the edit text when Edit is the active decision (the resume route sends it as
+ * `updatedInput`), and also when Approve is and the text no longer says what the interrupt did, since approving then sends the
+ * edited arguments; otherwise the arguments of the interrupt.
  */
 export function resolveEffectiveArguments(
   original: Agents.ToolApprovalRequest['arguments'],
   draft: { active: string | null; editText: string } | undefined,
 ): EffectiveArguments {
-  if (draft?.active !== 'edit') {
-    return { arguments: original, edited: false, invalid: false };
+  const unchanged = { arguments: original, edited: false, invalid: false };
+  const approving = draft?.active === 'approve';
+  if (draft == null || (draft.active !== 'edit' && !approving)) {
+    return unchanged;
   }
   try {
     const parsed: unknown = JSON.parse(draft.editText);
     if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+      if (approving && JSON.stringify(parsed) === JSON.stringify(parseArguments(original))) {
+        return unchanged;
+      }
       return { arguments: parsed as Record<string, unknown>, edited: true, invalid: false };
     }
   } catch {
     /* invalid JSON falls through to the hidden-preview result */
+  }
+  /** Arguments that never were JSON are seeded as they are: approving them untouched sends them. */
+  if (approving && (draft.editText === '' || draft.editText === original)) {
+    return unchanged;
   }
   return { arguments: original, edited: true, invalid: true };
 }

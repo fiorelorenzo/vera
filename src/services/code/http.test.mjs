@@ -4,7 +4,7 @@ import { once } from "node:events";
 import { serveCode } from "./http.mjs";
 
 test("the code service answers its health check on the loopback and nothing else", async () => {
-  const server = serveCode({ port: 0 });
+  const server = serveCode({ port: 0, status: () => ({}) });
   await once(server, "listening");
   try {
     const { address, port } = server.address();
