@@ -11,6 +11,8 @@ interface ConvoLinkProps {
   isUnseen: boolean;
   /** The avatar's ring is decorative, so the label carries the running state. */
   isGenerating?: boolean;
+  /** The running chat is paused for the person. */
+  isWaiting?: boolean;
   title: string | null;
   onRename: () => void;
   isSmallScreen: boolean;
@@ -45,6 +47,7 @@ const ConvoLink: React.FC<ConvoLinkProps> = ({
   isSharedBadgeVisible,
   isUnseen,
   isGenerating = false,
+  isWaiting = false,
   title,
   onRename,
   isSmallScreen,
@@ -160,7 +163,7 @@ const ConvoLink: React.FC<ConvoLinkProps> = ({
       type="button"
       data-conversation-link=""
       className={cn(
-        'focus-visible:ring-text-primary flex w-full min-w-0 grow cursor-pointer items-center gap-2 self-stretch overflow-hidden rounded-lg px-2 text-start outline-hidden focus-visible:ring-2 focus-visible:ring-inset',
+        'focus-visible:ring-text-primary flex w-full min-w-0 grow cursor-pointer items-center gap-2 self-stretch overflow-hidden rounded-lg ps-1 pe-2 text-start outline-hidden focus-visible:ring-2 focus-visible:ring-inset',
         isActiveConvo || isPopoverActive ? 'bg-surface-nav-selected' : '',
       )}
       aria-current={isActiveConvo ? 'page' : undefined}
@@ -174,17 +177,30 @@ const ConvoLink: React.FC<ConvoLinkProps> = ({
           : localize('com_ui_conversation_label', {
               title: title || localize('com_ui_untitled'),
             })) +
-        (isGenerating ? `, ${localize('com_ui_generating')}` : '') +
+        (isGenerating
+          ? `, ${localize(isWaiting ? 'com_face_line_waiting' : 'com_ui_generating')}`
+          : '') +
         (isUnseen && !isGenerating ? `, ${localize('com_ui_unread')}` : '')
       }
     >
-      <span
-        className="flex size-5 shrink-0 items-center justify-center"
-        data-testid="convo-icon-slot"
-      >
-        {children}
-      </span>
+      {/* Only a running chat has a face: an idle row's title starts where the date headings do. */}
+      {isGenerating && (
+        <span
+          className="flex size-5 shrink-0 items-center justify-center"
+          data-testid="convo-icon-slot"
+        >
+          {children}
+        </span>
+      )}
       {titleSpan}
+      {isUnseen && !isGenerating && (
+        /* The button's name carries the text equivalent of the dot. */
+        <span
+          aria-hidden="true"
+          data-testid="convo-unread-dot"
+          className="bg-status-info size-2 shrink-0 rounded-full"
+        />
+      )}
     </button>
   );
 };
