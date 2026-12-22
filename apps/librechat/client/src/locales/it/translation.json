@@ -7616,6 +7616,7 @@
   "com_ui_project_file_remove_error": "Non è stato possibile rimuovere questo file dal progetto",
   "com_ui_project_file_removed": "File rimosso",
   "com_ui_project_file_unavailable": "Non disponibile",
+  "com_ui_project_entry_for": "Aggiungere a {{page}}",
   "com_ui_project_files": "File",
   "com_ui_project_files_error": "Non è stato possibile caricare i file del progetto",
   "com_ui_project_files_help": "Quando la ricerca nei file è attiva, le chat possono usare estratti pertinenti invece dei file interi.",

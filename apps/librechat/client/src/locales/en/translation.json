@@ -3210,6 +3210,7 @@
   "com_ui_project_file_ready": "Ready",
   "com_ui_project_file_unavailable": "Unavailable",
   "com_ui_project_file_remove_error": "Could not remove this file from the project",
+  "com_ui_project_entry_for": "Add to {{page}}",
   "com_ui_project_files": "Files",
   "com_ui_project_files_error": "Could not load project files",
   "com_ui_project_files_help": "When File Search is enabled, chats can use relevant excerpts rather than whole files.",

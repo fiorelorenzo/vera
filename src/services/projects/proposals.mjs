@@ -18,9 +18,17 @@ export function createProposals({ root, now = () => new Date() }) {
   }
   return {
     list,
-    /** `{ path, content, base, reason, actor }`; the newest waiting proposal for a page replaces the earlier one of the same voice or machine. */
+    /**
+     * `{ path, content, base, reason, actor }`, a whole new page: the newest waiting one for a page replaces the earlier one of the
+     * same voice or machine. `{ kind: "entry", path, entry, quote, date, for, actor }`, a line to add from a chat (`pass.mjs`):
+     * only the same line waiting for the same person is replaced.
+     */
     add(id, proposal) {
-      const kept = list(id).filter((entry) => !(entry.path === proposal.path && entry.actor.voice === proposal.actor.voice && entry.actor.machine === proposal.actor.machine));
+      const same = (entry) =>
+        proposal.kind === "entry"
+          ? entry.kind === "entry" && entry.path === proposal.path && entry.for === proposal.for && entry.entry === proposal.entry
+          : entry.kind !== "entry" && entry.path === proposal.path && entry.actor.voice === proposal.actor.voice && entry.actor.machine === proposal.actor.machine;
+      const kept = list(id).filter((entry) => !same(entry));
       if (kept.length >= MAX_PENDING) throw new ProjectError("too_large", `${MAX_PENDING} proposals are already waiting for this project: the person decides those first`);
       const entry = { id: randomBytes(8).toString("hex"), at: now().toISOString(), ...proposal };
       save(id, [...kept, entry]);
