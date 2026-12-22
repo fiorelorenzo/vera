@@ -11,6 +11,7 @@ import type { KeyboardEvent, MutableRefObject, RefObject } from 'react';
 import type { TChatProject } from 'librechat-data-provider';
 import { useUpdateProjectMutation, useGetStartupConfig } from '~/data-provider';
 import { NotificationSeverity } from '~/common';
+import ProjectParentField from './ProjectParentField';
 import ProjectModelField from '~/components/Chat/Input/ModelChoice/ProjectModelField';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
@@ -58,6 +59,9 @@ export default function ProjectEditor({
     startupConfig?.projects?.maxDescriptionLength ?? MAX_CHAT_PROJECT_DESCRIPTION_LENGTH;
   const { showToast } = useToastContext();
   const [modelOverride, setModelOverride] = useState<string | null>(project.modelOverride ?? null);
+  const [parentProjectId, setParentProjectId] = useState<string | null>(
+    project.parentProjectId ?? null,
+  );
   const ownSavingRef = useRef(false);
   const isSavingRef = savingRef ?? ownSavingRef;
   const nameInputRef = useRef<HTMLInputElement | null>(null);
@@ -140,9 +144,10 @@ export default function ProjectEditor({
     }
 
     const modelChanged = modelOverride !== (project.modelOverride ?? null);
+    const moved = parentProjectId !== (project.parentProjectId ?? null);
     const isOnlyModelChanged =
       trimmedName === project.name && trimmedDescription === (project.description ?? '').trim();
-    const isUnchanged = isOnlyModelChanged && !modelChanged;
+    const isUnchanged = isOnlyModelChanged && !modelChanged && !moved;
     const failureKey = (error: unknown) => {
       if (isModelRefusal(error)) {
         return 'com_ui_model_override_refused';
@@ -161,6 +166,7 @@ export default function ProjectEditor({
         name: trimmedName,
         description: trimmedDescription,
         ...(modelChanged ? { modelOverride } : {}),
+        ...(moved ? { parentProjectId } : {}),
       },
       {
         onSuccess: () => {
@@ -261,6 +267,14 @@ export default function ProjectEditor({
             </p>
           ) : null}
         </div>
+        {!isWorkspace ? (
+          <ProjectParentField
+            projectId={project._id}
+            value={parentProjectId}
+            onChange={setParentProjectId}
+            disabled={isBusy}
+          />
+        ) : null}
         {!isWorkspace ? (
           <ProjectModelField value={modelOverride} onChange={setModelOverride} disabled={isBusy} />
         ) : null}

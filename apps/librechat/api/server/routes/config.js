@@ -213,6 +213,10 @@ function buildPostLoginPayload(appConfig) {
     /** Product patch: the subscription proxy is behind this deployment (`TENANT_SUBSCRIPTION_PROXY_URL`), so the Settings
      * area has an Accounts area where an administrator connects a plan before any provider spends it. */
     subscriptionProxyEnabled: (process.env.TENANT_SUBSCRIPTION_PROXY_URL ?? '') !== '',
+    /** Product patch: the projects service keeps each project's pages (`TENANT_PROJECTS_URL`): the project page shows them
+     * and projects can nest. */
+    projectPagesEnabled:
+      (process.env.TENANT_PROJECTS_URL ?? '') !== '' && (process.env.PROJECTS_API_KEY ?? '') !== '',
     sharedLinksEnabled,
     publicSharedLinksEnabled,
     openidReuseTokens,

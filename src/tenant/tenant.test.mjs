@@ -1,3 +1,4 @@
+import { identityServers } from "./access-export.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
@@ -2132,4 +2133,13 @@ test("the guest limits default to 30 days, at most 90, and 10 per person, and re
   assert.deepEqual([load({ guestDays: 7, guestMaxDays: 14, guestsPerPerson: 3 }).sharing.guestDays], [7]);
   assert.throws(() => load({ guestDays: 100 }), /guestDays must not be more than guestMaxDays/);
   assert.throws(() => load({ guestsPerPerson: 0 }));
+});
+
+test("a third party's server called `projects` loads with features.projects off", () => {
+  const tenant = loadExample((t) => {
+    t.servers.push({ name: "projects", transport: { kind: "streamable-http", url: "https://projects.example.com/mcp" }, auth: { kind: "none" }, chatMenu: false, timeout: 60000, identity: "example-profile" });
+    t.voices[0].servers.push("projects");
+  });
+  assert.equal(tenant.features.projects, false);
+  assert.equal(identityServers(tenant).projects, undefined, "it is handed no signed identity");
 });

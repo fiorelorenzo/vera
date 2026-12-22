@@ -66,6 +66,13 @@ export function checkSlug(slug) {
   return slug;
 }
 
+/** What the head's relay says of a publish from a connected machine: its name, and whether it may push about it. */
+function cleanMachine(value) {
+  if (value === undefined) return null;
+  if (value === null || typeof value !== "object" || typeof value.push !== "boolean") throw fail(400, "invalid_field", "machine must be { name, push }");
+  return { name: cleanText("machine.name", value.name, 60), push: value.push };
+}
+
 function cleanText(name, value, limit) {
   if (typeof value !== "string") throw fail(400, "invalid_field", `${name} is required and must be a string`);
   const v = value.replace(CONTROL_G, " ").trim();
@@ -404,6 +411,7 @@ export function createArtifactStore({ dir, retentionDays = 14, maxBytes = 32 * 1
     const questions = cleanQuestions(input.questions);
     const question = input.question === undefined ? (questions.length ? questions[0].text : "") : cleanText("question", input.question, LIMITS.question);
     const by = cleanText("by", input.by ?? "agent", LIMITS.by);
+    const machine = cleanMachine(input.machine);
     const conversationId = cleanConversationId(ctx?.conversationId ?? input.conversationId);
     if (input.thumbnail !== undefined && typeof input.thumbnail !== "boolean") throw fail(400, "invalid_field", "thumbnail must be true or false");
     if (typeof input.html !== "string" || !input.html) throw fail(400, "invalid_field", "html is required and must be a non-empty string");
@@ -467,7 +475,7 @@ export function createArtifactStore({ dir, retentionDays = 14, maxBytes = 32 * 1
         if (exists && caller !== undefined && !access.owns((await readManifest(slug)) ?? {}, caller)) throw fail(409, "exists", `${slug} is taken: publish under another id`);
         const createdAt = isoSeconds(now());
         const expiresAt = days === null ? null : isoSeconds(now() + days * 86400 * 1000);
-        await writeManifestAtomic(stage, { slug, title, project, question, createdAt, expiresAt, by, ...(questions.length ? { questions } : {}), ...(conversationId ? { conversationId } : {}), ...(caller === undefined ? {} : access.stamp(caller)) });
+        await writeManifestAtomic(stage, { slug, title, project, question, createdAt, expiresAt, by, ...(machine ? { machine } : {}), ...(questions.length ? { questions } : {}), ...(conversationId ? { conversationId } : {}), ...(caller === undefined ? {} : access.stamp(caller)) });
         let old = null;
         if (exists) {
           old = path.join(root, `${STAGING_PREFIX}old-${slug}-${process.pid}`);
