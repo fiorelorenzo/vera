@@ -2272,6 +2272,18 @@ export function resolveSurfaceRefs(body: SurfaceResolveRequest): Promise<Surface
   return request.post(endpoints.surfaceResolve(), body);
 }
 
+export function getSurfaceSites(): Promise<{ sites: string[] }> {
+  return request.get(endpoints.surfaceSites());
+}
+
+export function addSurfaceSite(site: string): Promise<{ sites: string[] }> {
+  return request.put(endpoints.surfaceSites(), { site });
+}
+
+export function removeSurfaceSite(site: string): Promise<{ sites: string[] }> {
+  return request.delete(endpoints.surfaceSite(site));
+}
+
 /**
  * A surface's remote picture through the head: `call` is the tool call it is bound to, `asked` says the person pressed for it. The
  * head answers 409 for one it only fetches on a press.
