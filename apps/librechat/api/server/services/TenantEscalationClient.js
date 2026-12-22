@@ -16,6 +16,8 @@ const { identityHeaders } = require('~/server/services/tenantIdentity');
 
 const DEFAULT_ORIGIN = 'http://127.0.0.1:8321';
 const TIMEOUT_MS = 15_000;
+/** Opening a handoff starts the profile's browser first, which the escalation service gives 90 s (`handoff-tools.mjs`). */
+const HANDOFF_TIMEOUT_MS = 100_000;
 /** One RFB message is a rectangle update at most: far under this. */
 const MAX_FRAME_BYTES = 16 * 1024 * 1024;
 
@@ -48,12 +50,12 @@ function authHeaders(user) {
 /** One POST to a `/head/...` route. Resolves to `{ status, body }` whatever the service decided
  * (a refusal is an answer), and rejects only when the service cannot be reached at all or this
  * head holds no key. */
-async function post(user, path, payload) {
+async function post(user, path, payload, timeoutMs = TIMEOUT_MS) {
   const response = await fetch(`${origin()}${path}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...authHeaders(user) },
     body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(TIMEOUT_MS),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   let body = null;
   try {
@@ -150,12 +152,12 @@ async function requestHandoff(user, { profile, conversationId, page }) {
  */
 async function machineHandoff(user, { profile, machine, name, args }) {
   try {
-    const { status, body } = await post(user, '/head/handoff/machine', {
-      profile,
-      machine,
-      name,
-      args,
-    });
+    const { status, body } = await post(
+      user,
+      '/head/handoff/machine',
+      { profile, machine, name, args },
+      HANDOFF_TIMEOUT_MS,
+    );
     return handoffAnswer(status, body, '/head/handoff/machine');
   } catch (error) {
     if (!error.toolError) {

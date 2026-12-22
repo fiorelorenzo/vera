@@ -3,7 +3,7 @@
 // in the tenant file reaches a container exactly as it reaches every other reader of the same function.
 import { resolveCredentialPath } from "../render/render-env.mjs";
 import { clientsDir as installClientsDir } from "./install.mjs";
-import { ARTIFACTS_CREDENTIAL, DEFAULT_SETTINGS_PORT, WORKSPACE_CREDENTIAL, loopbackServerPort } from "./tenant.mjs";
+import { ARTIFACTS_CREDENTIAL, DEFAULT_CODE_PORT, DEFAULT_SETTINGS_PORT, WORKSPACE_CREDENTIAL, loopbackServerPort } from "./tenant.mjs";
 import { BROWSER_LIVE_PORT } from "./browser-live.mjs";
 import { MEMORY_GATE_PORT } from "../services/memory-gate/gate-key.mjs";
 import { DEFAULT_BROKER_PORT } from "../secrets/broker-key.mjs";
@@ -37,6 +37,8 @@ export const SERVICE_FEATURE = {
   // The secrets broker hands out the machine keys as short-lived leases. It runs wherever the Settings service does: the keys are the ones Settings makes, and a tenant with no Settings has none to lease.
   "secrets-broker": "settings",
   "memory-gate": "memory",
+  // Vera Code: always on with its flag, since the tracker wants an answer within seconds (docs/servers/code.md).
+  code: "code",
 };
 
 /** The tenant's `features` flags that gate a service of `SERVICE_FEATURE`, read from a real tenant (`mergeValues(.., tenant)` reads the tenant's own choice, not the always-on defaults). */
@@ -56,10 +58,10 @@ export function defaultValues() {
     // 8324 and 8325 are the watch and pages servers' own defaults (`src/services/watch/server.mjs`,
     // `src/services/pages/server.mjs`); a tenant's `watch` / `pages` server entry overrides them
     // in `mergeValues`.
-    ports: { escalation: 8321, broker: 8322, websearch: 8320, skills: 8323, watch: 8324, pages: 8325, workspace: 8330, live: BROWSER_LIVE_PORT, artifacts: DEFAULT_ARTIFACTS_PORT, settings: DEFAULT_SETTINGS_PORT, secretsBroker: DEFAULT_BROKER_PORT, memoryGate: MEMORY_GATE_PORT },
+    ports: { escalation: 8321, broker: 8322, websearch: 8320, skills: 8323, watch: 8324, pages: 8325, workspace: 8330, live: BROWSER_LIVE_PORT, artifacts: DEFAULT_ARTIFACTS_PORT, settings: DEFAULT_SETTINGS_PORT, secretsBroker: DEFAULT_BROKER_PORT, memoryGate: MEMORY_GATE_PORT, code: DEFAULT_CODE_PORT },
     // routineNotify and watch default off even here: their services need an inbox user a bare
     // values object does not carry, so a caller that forces them on must pass a tenant.
-    features: { escalation: true, browser: true, budgetGuard: true, selfMonitor: false, skills: true, routineNotify: false, watch: false, pages: false, workspace: false, artifacts: false, browserPanel: false, settings: false, memory: false },
+    features: { escalation: true, browser: true, budgetGuard: true, selfMonitor: false, skills: true, routineNotify: false, watch: false, pages: false, workspace: false, artifacts: false, browserPanel: false, settings: false, memory: false, code: false },
   };
 }
 
@@ -134,7 +136,7 @@ export function mergeValues(overrides = {}, tenant) {
   if (!tenantId) throw new Error("service-values: no tenant: pass a loaded tenant or values.tenant");
   return {
     tenant: tenantId,
-    ports: { ...base.ports, ...(tenant?.skills?.port ? { skills: tenant.skills.port } : {}), ...(tenant?.settings?.port ? { settings: tenant.settings.port } : {}), ...(posting.watchPort ? { watch: posting.watchPort } : {}), ...(pages.pagesPort ? { pages: pages.pagesPort } : {}), ...(workspace.workspacePort ? { workspace: workspace.workspacePort } : {}), ...(artifacts.artifactsPort ? { artifacts: artifacts.artifactsPort } : {}), ...overrides.ports },
+    ports: { ...base.ports, ...(tenant?.skills?.port ? { skills: tenant.skills.port } : {}), ...(tenant?.settings?.port ? { settings: tenant.settings.port } : {}), ...(tenant?.code?.port ? { code: tenant.code.port } : {}), ...(posting.watchPort ? { watch: posting.watchPort } : {}), ...(pages.pagesPort ? { pages: pages.pagesPort } : {}), ...(workspace.workspacePort ? { workspace: workspace.workspacePort } : {}), ...(artifacts.artifactsPort ? { artifacts: artifacts.artifactsPort } : {}), ...overrides.ports },
     features,
     ownerUserId: overrides.ownerUserId ?? posting.ownerUserId,
     inboxTokenFile: overrides.inboxTokenFile ?? posting.inboxTokenFile,
