@@ -24,6 +24,7 @@ export function endCard(card, at) {
     card.doneAt = at;
   }
 }
+const hashOf = (token) => createHash("sha256").update(token).digest("hex");
 const order = (a, b) => rank(a.priority) - rank(b.priority) || a.createdAt.localeCompare(b.createdAt);
 
 export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEARTBEAT_MS, log = () => {} }) {
