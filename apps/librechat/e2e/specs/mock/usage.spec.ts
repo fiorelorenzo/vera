@@ -22,6 +22,12 @@ async function expectGaugeAboveZero(page: Page) {
 /** The popover opens showing the gauge alone; the detail sits behind a
  *  disclosure whose state is remembered per user. Idempotent, so it is safe to
  *  call after a reload that restored an already-expanded preference. */
+/** What the chat has cost: the ledger's table, which says it once for every branch and agent (LOR-1576). */
+async function expectChatCost(popover: Locator) {
+  await expect(popover.getByTestId('spend-total')).toContainText(/\$\d|<\$0\.01/);
+  await expect(popover.getByTestId('usage-cost')).toHaveCount(0);
+}
+
 async function expandBreakdown(popover: Locator) {
   const toggle = popover.getByTestId('context-breakdown-toggle');
   await expect(toggle).toBeVisible({ timeout: 10000 });
@@ -89,28 +95,20 @@ test.describe('context usage gauge', () => {
     await expect(usageSection.getByText('Input (uncached)', { exact: true })).toBeVisible();
     await expect(usageSection.getByText('Output', { exact: true })).toBeVisible();
 
-    /** Cost row: interface.contextCost is enabled in the harness yaml, the
-     *  token-config endpoint prices mock models at the default rate, and the
-     *  fake model emits usage — so a $ value must render. A single (unbranched)
-     *  conversation shows only the branch cost, no all-branches total line. */
-    const costSection = popover.getByTestId('token-usage-totals').getByTestId('usage-cost');
-    await expect(costSection).toBeVisible();
-    await expect(costSection.getByText(/\$\d|<\$0\.01/).first()).toBeVisible();
-    await expect(popover.getByTestId('token-usage-all-branches')).toHaveCount(0);
+    /** The fake model emits usage and the harness prices mock models, so the ledger has a cost to show. */
+    await expectChatCost(popover);
     await page.keyboard.press('Escape');
 
     /** Persistence (Parts A + B): after reload the breakdown rehydrates from
      *  the response message's metadata.contextUsage + metadata.usage — the
-     *  granular rows AND the branch cost survive without generating a turn. */
+     *  granular rows AND the cost survive without generating a turn. */
     await page.reload({ timeout: 15000 });
     await expect(mockReply(page)).toBeVisible({ timeout: 20000 });
     await expectGaugeAboveZero(page);
     const reloaded = await openBreakdown(page);
     await expect(reloaded.getByTestId('context-breakdown')).toBeVisible({ timeout: 10000 });
     await expect(reloaded.getByTestId('token-usage-last-turn')).toContainText('Input (uncached)');
-    const reloadedCost = reloaded.getByTestId('token-usage-totals').getByTestId('usage-cost');
-    await expect(reloadedCost).toBeVisible();
-    await expect(reloadedCost.getByText(/\$\d|<\$0\.01/).first()).toBeVisible();
+    await expectChatCost(reloaded);
   });
 
   test('renders the granular breakdown from the live context snapshot', async ({ page }) => {
@@ -125,17 +123,15 @@ test.describe('context usage gauge', () => {
     await expectGranular(page);
   });
 
-  test('shows branch cost with an all-branches total after regenerating', async ({ page }) => {
+  test('keeps one cost for the whole chat after regenerating', async ({ page }) => {
     test.setTimeout(150000);
     await page.goto(NEW_CHAT_PATH, { timeout: 10000 });
     await selectMockEndpoint(page, MOCK_ENDPOINTS[0]);
 
     await sendAndAwaitReply(page, 'hello');
 
-    /** Single branch: branch cost == total, so no all-branches line renders. */
     let popover = await openBreakdown(page);
-    await expect(popover.getByTestId('token-usage-totals').getByTestId('usage-cost')).toBeVisible();
-    await expect(popover.getByText('All branches')).toHaveCount(0);
+    await expectChatCost(popover);
     await page.keyboard.press('Escape');
 
     /** Regenerate to create a sibling branch (B). */
@@ -152,23 +148,15 @@ test.describe('context usage gauge', () => {
     expect(regen.ok()).toBeTruthy();
     await expect(page.getByText('2 / 2')).toBeVisible({ timeout: 20000 });
 
-    /** Branch cost is shown live for the regenerated branch. */
     popover = await openBreakdown(page);
-    await expect(popover.getByTestId('token-usage-totals').getByTestId('usage-cost')).toBeVisible();
+    await expectChatCost(popover);
     await page.keyboard.press('Escape');
 
-    /** After reload both branches rehydrate from persisted metadata.usage, so
-     *  the cost is branch-scoped and a muted all-branches total appears (it
-     *  exceeds the single viewed branch). */
     await page.reload({ timeout: 15000 });
     await expect(mockReply(page)).toBeVisible({ timeout: 20000 });
     const reloaded = await openBreakdown(page);
-    const costSection = reloaded.getByTestId('token-usage-totals').getByTestId('usage-cost');
-    await expect(costSection).toBeVisible();
-    await expect(costSection).toContainText('Cost (this branch)');
-    await expect(
-      reloaded.getByTestId('token-usage-all-branches').getByTestId('usage-cost'),
-    ).toBeVisible();
+    await expectChatCost(reloaded);
+    await expect(reloaded.getByText('All branches')).toHaveCount(0);
   });
 
   test('preserves the granular breakdown after switching branches', async ({ page }) => {
@@ -205,15 +193,7 @@ test.describe('context usage gauge', () => {
 
     await expectGranular(page);
 
-    /** Branch cost must also survive the switch (live, no reload): branch A's
-     *  flushed usage is restored from the sticky usage history even though its
-     *  cache message lacks metadata.usage and B's regenerate dropped it. */
-    const popover = page.getByRole('region', { name: 'Context usage' });
-    const costSection = popover.getByTestId('token-usage-totals').getByTestId('usage-cost');
-    await expect(costSection).toBeVisible();
-    /** Branch A also has siblings, so both a branch-cost row and an all-branches
-     *  total render — assert at least one cost value is present. */
-    await expect(costSection.getByText(/\$\d|<\$0\.01/).first()).toBeVisible();
+    await expectChatCost(page.getByRole('region', { name: 'Context usage' }));
   });
 
   test('opens to the gauge alone and remembers an expanded breakdown', async ({ page }) => {

@@ -114,15 +114,17 @@ test.describe('required two-factor enrollment', () => {
     await completeButton.click();
 
     await expect(page).toHaveURL(DEEP_LINK_PATTERN);
-    /** The authenticated shell mounts and settles here rather than bouncing back to /login. */
-    await expect(page.getByTestId('nav-user')).toBeVisible();
+    /** The authenticated shell mounts and settles here rather than bouncing back to /login. Attached, not
+     *  visible: only auth is mocked, so the app's own reads are refused and it stays under its loading
+     *  screen (LOR-1623). */
+    await expect(page.getByTestId('nav-user')).toBeAttached();
     /** A fixed window is the point: the destination must survive the follow-up auth traffic. */
     await page.waitForTimeout(3000);
     await expect(page).toHaveURL(DEEP_LINK_PATTERN);
 
     /** A reload now authenticates through the refreshed session and stays on the deep link. */
     await page.reload();
-    await expect(page.getByTestId('nav-user')).toBeVisible();
+    await expect(page.getByTestId('nav-user')).toBeAttached();
     await page.waitForTimeout(3000);
     await expect(page).toHaveURL(DEEP_LINK_PATTERN);
   });
