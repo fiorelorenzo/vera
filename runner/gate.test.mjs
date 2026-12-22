@@ -108,6 +108,17 @@ test("a run's instructions are the repository's own files and imports, and nothi
   const bounded = repositoryInstructions(repo);
   assert.ok(Buffer.byteLength(bounded) < INSTRUCTIONS_LIMIT);
   assert.match(bounded, /Too large to be here.*docs\/more\.md/);
+
+  // The clone's own configuration can hold a token.
+  writeFileSync(join(repo, ".git", "config"), "# a-token\n", { flag: "a" });
+  // Thousands of empty files: nothing to read, and a heading each, past what one argument of a command line takes.
+  mkdirSync(join(repo, "many"));
+  const names = Array.from({ length: 4000 }, (_, index) => `many/${"n".repeat(40)}${index}.md`);
+  for (const name of names) writeFileSync(join(repo, name), "");
+  writeFileSync(join(repo, "AGENTS.md"), `@.git/config\n${names.map((name) => `@${name}`).join("\n")}\n`, { flag: "a" });
+  const many = repositoryInstructions(repo);
+  assert.ok(!many.includes("a-token"));
+  assert.ok(Buffer.byteLength(many) < 128 * 1024, `${Buffer.byteLength(many)} bytes`);
 });
 
 test("the harness files the run is started without are not written while it runs", () => {
