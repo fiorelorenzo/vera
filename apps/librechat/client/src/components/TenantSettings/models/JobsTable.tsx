@@ -121,7 +121,8 @@ function JobLine({
     tag = chosen
       ? t('com_tenant_settings_jobs_tag_staged')
       : t('com_tenant_settings_jobs_tag_staged_default');
-  } else if (chosen) tag = t('com_tenant_settings_jobs_tag_chosen');
+  } else if (row.effort?.staged) tag = t('com_tenant_settings_jobs_tag_staged');
+  else if (chosen) tag = t('com_tenant_settings_jobs_tag_chosen');
   else if (followed) tag = t('com_tenant_settings_jobs_tag_follows', { name: followed });
 
   const holder = job.holder;
