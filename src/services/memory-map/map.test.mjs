@@ -8,6 +8,9 @@ import { createArchiveDatabase, DIMENSIONS } from "./database.mjs";
 import { NEIGHBOURS } from "./layout.mjs";
 import { createMapStore, createWatch, updateLayouts } from "./map.mjs";
 import { connectPostgres } from "./pg.mjs";
+import { gunzipSync } from "node:zlib";
+import { startGate } from "../memory-gate/gate.mjs";
+import { versionOf } from "./payload.mjs";
 
 /** An archive in memory: per bank, rows with a project, a subject (their vector's direction) and a text the map must never see. */
 function world() {
@@ -43,7 +46,11 @@ function world() {
     },
   };
   const members = new Map();
-  const themes = { members: (bank) => members.get(bank) ?? { updatedAt: null, memories: {} }, changedAt: (bank) => Date.parse(members.get(bank)?.updatedAt ?? 0) };
+  const themes = {
+    members: (bank) => members.get(bank) ?? { updatedAt: null, memories: {} },
+    changedAt: (bank) => Date.parse(members.get(bank)?.updatedAt ?? 0),
+    catalogue: () => ({ themes: [{ id: "garden", name: "Garden" }, { id: "kitchen", name: "Kitchen" }], links: [{ a: "garden", b: "kitchen", weight: 3 }, { a: "garden", b: "gone", weight: 1 }] }),
+  };
   const add = (bank, id, { project = "homebase", subject = 0, theme = null } = {}) => {
     const map = banks.get(bank) ?? new Map();
     banks.set(bank, map);
@@ -73,7 +80,7 @@ const setup = () => {
   return { ...w, dir, store, run, logs, write, clock };
 };
 
-/** What a layout says of one memory. */
+/** What a kept layout says of one memory. */
 function point(state, id) {
   const i = state.ids.indexOf(id);
   const [project, theme] = state.cells[state.cell[i]];
@@ -149,6 +156,68 @@ test("with nothing written the database is asked once an hour; a bank written to
   }
   const asked = database.asked() - before;
   assert.ok(asked >= 3 && asked <= 5, `asked ${asked} times in the 40 minutes after one write (the hourly look included)`);
+});
+
+/** The download's bytes back into its header and columns, as the page reads them. */
+function decode(payload) {
+  const body = gunzipSync(payload);
+  assert.equal(body.toString("latin1", 0, 4), "VMAP");
+  const length = body.readUInt32LE(4);
+  const header = JSON.parse(body.toString("utf8", 8, 8 + length));
+  const n = header.points;
+  let at = 8 + length;
+  const u16 = () => Array.from({ length: n }, (_, i) => body.readUInt16LE(at + i * 2));
+  const column = () => {
+    const out = u16();
+    at += n * 2;
+    return out;
+  };
+  const summed = (deltas) => deltas.reduce((all, d) => (all.push(((all.at(-1) ?? 0) + d) % 65536), all), []);
+  const x = summed(column());
+  const y = summed(column());
+  const day = column();
+  const cell = column();
+  return { header, x, y, day, cell, type: [...body.subarray(at, at + n)] };
+}
+
+test("the download draws every point with its project and theme names, and a point of it names its memory and neighbours", async () => {
+  const { store, run } = setup();
+  await run();
+  const payload = store.download("ada");
+  const { header, x, y, day, cell, type } = decode(payload);
+  assert.equal(header.points, 60);
+  assert.deepEqual(header.projects.map((p) => [p.name, p.count]), [["homebase", 60]]);
+  assert.deepEqual(header.themes.map((t) => t.name).sort(), ["Garden", "Kitchen"]);
+  assert.equal(header.links.length, 1, "a link to a theme with no memory here is left out");
+  const state = store.read("ada");
+  assert.equal(state.version, versionOf(payload));
+  // Point 7 of the download is memory 7 of the state: same disc, type and day, and its position is inside that disc.
+  assert.deepEqual([cell[7], type[7], day[7]], [state.cell[7], state.type[7], state.day[7]]);
+  const [, , cx, cy, r] = header.cells[cell[7]];
+  assert.ok(Math.hypot(x[7] - cx, y[7] - cy) <= r * 1.6);
+  const found = store.point("ada", state.version, 7);
+  assert.equal(found.id, state.ids[7]);
+  assert.ok(found.neighbours.length > 0 && found.neighbours.every((n) => state.ids[n.index] === n.id && n.index !== 7));
+  assert.equal(store.point("ada", "older", 7), "stale");
+  assert.equal(store.point("ada", state.version, 60), null);
+});
+
+test("the gate serves a bank's download to the head's key, once per version", async (t) => {
+  const { store, run } = setup();
+  await run();
+  const gate = await startGate({ port: 0, hindsightUrl: "http://127.0.0.1:1", hindsightKey: "h", headKey: "head-key".padEnd(40, "0"), maps: store });
+  t.after(() => gate.close());
+  const get = (path, headers = {}) => fetch(`http://127.0.0.1:${gate.port}${path}`, { headers: { authorization: `Bearer ${"head-key".padEnd(40, "0")}`, ...headers } });
+  const first = await get("/map/ada");
+  assert.equal(first.status, 200);
+  assert.deepEqual(Buffer.from(await first.arrayBuffer()), store.download("ada"));
+  const again = await get("/map/ada", { "if-none-match": first.headers.get("etag") });
+  assert.equal(again.status, 304);
+  const version = first.headers.get("etag").slice(1, -1);
+  assert.equal((await (await get(`/map/ada/points/0?v=${version}`)).json()).id, store.read("ada").ids[0]);
+  assert.equal((await get("/map/ada/points/0?v=old")).status, 409);
+  assert.equal((await get("/map/nobody")).status, 404);
+  assert.equal((await fetch(`http://127.0.0.1:${gate.port}/map/ada`)).status, 401);
 });
 
 /** A Postgres double: asks for the password, answers each query with the rows `answer(sql)` gives, records the queries. */
