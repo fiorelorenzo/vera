@@ -39,9 +39,9 @@ Both postures: `--rm -i --user 1000:1000 --read-only --pids-limit 8192 --shm-siz
 | Posture | For | Adds |
 | --- | --- | --- |
 | strict (the default) | every repository that starts no container | `--cap-drop ALL --security-opt no-new-privileges`, Docker's seccomp profile |
-| nested | a repository whose tests start containers | default capabilities, `--security-opt seccomp=unconfined --security-opt apparmor=unconfined --device /dev/fuse --device /dev/net/tun` |
+| nested | a repository whose tests start containers | default capabilities, `--security-opt seccomp=unconfined --security-opt apparmor=unconfined --security-opt systempaths=unconfined --device /dev/fuse --device /dev/net/tun` |
 
-In the nested posture a command that needs a container engine runs as `vera-nested <command>`: it starts a rootless Podman for that command and sets `DOCKER_HOST` to its Docker-compatible socket. Nested containers have no resource limits of their own and share the run's. Nested ids come from `/etc/subuid`, which names `node`: the run's user is uid 1000 in this posture.
+In the nested posture a command that needs a container engine runs as `vera-nested <command>`: it starts a rootless Podman for that command and sets `DOCKER_HOST` to its Docker-compatible socket. Nested containers have no resource limits of their own and share the run's. `systempaths=unconfined` is for Podman's network, which writes the settings of its own network namespace under `/proc/sys`. Nested ids come from `/etc/subuid`, which names `node`: the run's user is uid 1000 in this posture.
 
 ## Network
 

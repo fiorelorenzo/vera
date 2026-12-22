@@ -3,8 +3,9 @@
 #
 # One image, two postures, chosen by the flags the container is started with (`matrix/matrix.mjs` holds them, and measures both):
 #   strict   `--cap-drop ALL --security-opt no-new-privileges`, Docker's seccomp profile, a read-only root
-#   nested   for repos whose tests start containers: default capabilities, `seccomp=unconfined`, `apparmor=unconfined`, `/dev/fuse` and `/dev/net/tun`; never
-#            `--privileged`, never the host's socket. `vera-nested <command>` runs the command with a rootless Podman's Docker-compatible socket at `DOCKER_HOST`.
+#   nested   for repos whose tests start containers: default capabilities, `seccomp=unconfined`, `apparmor=unconfined`, `systempaths=unconfined`, `/dev/fuse` and
+#            `/dev/net/tun`; never `--privileged`, never the host's socket. `vera-nested <command>` runs the command with a rootless Podman's Docker-compatible
+#            socket at `DOCKER_HOST`.
 #
 # Build from the repo root, which is the build context (`Dockerfile.dockerignore` beside this file sends the daemon only what is copied):
 #   docker build -t vera-code-runner -f deploy/runner/Dockerfile .
@@ -40,7 +41,7 @@ ARG PNPM_VERSION=9.15.9
 ARG PNPM_INTEGRITY=sha512-aARhQYk8ZvrQHAeSMRKOmvuJ74fiaR1p5NQO7iKJiClf1GghgbrlW1hBjDolO95lpQXsfF+UA+zlzDzTfc8lMQ==
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl git jq openssh-client unzip xz-utils build-essential python3 poppler-utils \
-        podman crun uidmap libcap2-bin fuse-overlayfs passt netavark aardvark-dns nftables catatonit \
+        podman podman-docker crun uidmap libcap2-bin fuse-overlayfs passt netavark aardvark-dns nftables catatonit \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir /tmp/pnpm \
     && cd /tmp/pnpm \
@@ -62,6 +63,8 @@ RUN chmod 0755 /usr/local/bin/vera-lease /usr/local/bin/docker-credential-vera-l
 # There is no systemd and no delegated cgroup in the container: nested containers run without limits of their own, within the run container's.
 COPY deploy/runner/containers.conf deploy/runner/storage.conf deploy/runner/registries.conf /etc/containers/
 COPY --chmod=0755 deploy/runner/vera-nested /usr/local/bin/vera-nested
+# `docker` is Podman's stand-in, for tests that call the command; without this file it says so on every call.
+RUN touch /etc/containers/nodocker
 # The two id mappers carry file capabilities instead of Debian's setuid bit: as setuid root they are not the owner of the run user's namespace, and without
 # `CAP_SYS_ADMIN`, which no posture grants, the kernel refuses their write to `uid_map`.
 RUN chmod u-s /usr/bin/newuidmap /usr/bin/newgidmap && setcap cap_setuid+ep /usr/bin/newuidmap && setcap cap_setgid+ep /usr/bin/newgidmap

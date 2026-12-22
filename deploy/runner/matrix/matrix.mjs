@@ -36,7 +36,7 @@ const { values: options } = parseArgs({
 });
 
 /** What both postures share: the run container's shape. A read-only root, the run's worktree and caches the only places that last. */
-const SHAPE = ["--user", "1000:1000", "--read-only", "--pids-limit", "8192", "--shm-size", "1g", "--cpu-shares", "256", "--tmpfs", "/tmp:exec,size=3g", "--tmpfs", "/var/tmp:exec,size=2g", "--tmpfs", "/home/node:exec,uid=1000,gid=1000,size=1g"];
+const SHAPE = ["--user", "1000:1000", "--read-only", "--pids-limit", "8192", "--shm-size", "1g", "--cpu-shares", "256", "--tmpfs", "/tmp:exec,size=8g", "--tmpfs", "/var/tmp:exec,size=2g", "--tmpfs", "/home/node:exec,uid=1000,gid=1000,size=1g"];
 const POSTURES = {
   strict: ["--cap-drop", "ALL", "--security-opt", "no-new-privileges"],
   // `/dev/fuse` for the layers of a nested container, `/dev/net/tun` for its network.
@@ -48,7 +48,7 @@ const CHECKS = {
     title: "Vera host test suite",
     repo: true,
     timeout: 3600,
-    script: "cd /work && pnpm install --frozen-lockfile --prefer-offline --reporter=silent && pnpm test > /tmp/suite.log 2>&1; status=$?; grep -E '^ℹ (tests|pass|fail|skipped|cancelled) ' /tmp/suite.log; grep -E '^✖' /tmp/suite.log | sort -u | head -20; exit $status",
+    script: "cd /work && pnpm install --frozen-lockfile --prefer-offline --reporter=silent && $([ "$MATRIX_CARD" = nested ] && echo vera-nested) pnpm test > /tmp/suite.log 2>&1; status=$?; grep -E '^ℹ (tests|pass|fail|skipped|cancelled) ' /tmp/suite.log; grep -E '^✖' /tmp/suite.log | sort -u | head -20; exit $status",
     summary: (out) => [...out.matchAll(/^ℹ (tests|pass|fail|skipped) (\d+)/gm)].map((m) => `${m[2]} ${m[1]}`).join(", "),
   },
   testcontainers: {
