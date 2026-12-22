@@ -178,6 +178,14 @@ describe('where the files are kept', () => {
     expect(screen.queryByTestId('backup-files-host')).toBeNull();
   });
 
+  it('names the Azure container and says a copy does not carry what is in it', async () => {
+    open({ storage: { files: { kind: 'azure-blob', account: 'acmefiles' } } });
+    const note = await screen.findByTestId('backup-files-container');
+    expect(note).toHaveTextContent('Azure container files');
+    expect(note).toHaveTextContent('A copy does not carry them');
+    expect(screen.queryByTestId('backup-files-host')).toBeNull();
+  });
+
   it("offers no control to change it: it is the operator's", async () => {
     open({ storage: { files: { kind: 's3', bucket: 'acme-vera-files', region: 'eu-central-1' } } });
     await screen.findByTestId('backup-files-bucket');

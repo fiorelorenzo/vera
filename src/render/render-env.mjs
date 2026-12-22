@@ -38,7 +38,7 @@ import { API_KEY_ENV, ensureProxyKeys, proxyConfig, subscriptionProxyUrl } from 
 import { PEOPLE_SKILLS_MOUNT, TEAM_SKILLS_MOUNT, containerSkillDirs } from "../tenant/skill-trees.mjs";
 import { credentialAad, readCredential } from "../secrets/vault.mjs";
 import { BEDROCK_CONFIG_PATH, BEDROCK_PROFILE, bedrockCredentialRef } from "../secrets/bedrock-credentials.mjs";
-import { FILES_ACCESS_KEY_ENV, FILES_SECRET_KEY_ENV, fileStorageOf } from "../tenant/file-storage.mjs";
+import { FILES_ACCESS_KEY_ENV, FILES_SECRET_KEY_ENV, fileStorageOf, azureStorageOf } from "../tenant/file-storage.mjs";
 import { BANK_PLACEHOLDER, groupBank, groupServer, personalServer } from "../tenant/memory-bank.mjs";
 import { helperParent } from "../tenant/helpers.mjs";
 
@@ -188,6 +188,8 @@ function blockFlags(tenant) {
     fileStorage: fileStorageOf(tenant) !== null,
     fileStorageEndpoint: Boolean(fileStorageOf(tenant)?.endpoint),
     fileStoragePathStyle: fileStorageOf(tenant)?.forcePathStyle === true,
+    azureStorage: azureStorageOf(tenant) !== null,
+    azureAccount: Boolean(azureStorageOf(tenant)?.account),
   };
 }
 
@@ -362,6 +364,8 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     fileRegion: fileStorageOf(tenant)?.region ?? "",
     fileEndpoint: fileStorageOf(tenant)?.endpoint ?? "",
     fileUrlExpirySeconds: String(fileStorageOf(tenant)?.urlExpirySeconds ?? ""),
+    azureAccountName: azureStorageOf(tenant)?.account ?? "",
+    azureContainer: azureStorageOf(tenant)?.container ?? "",
     artifactsRetentionDays: String(tenant.artifacts?.retentionDays ?? 14),
     artifactsNoticeDays: String(tenant.artifacts?.noticeDays ?? 10),
     artifactsUrl: `http://127.0.0.1:${artifactsPortFor(tenant)}`,
@@ -599,6 +603,9 @@ export function renderSecrets(tenant, { clientsDir = installClientsDir(), outDir
   // The bucket user's key is consumed like an inbox token: written once, under the names the head's S3 client reads, not also under its own.
   const filesKey = fileStorageOf(tenant)?.credentials ?? null;
   const filesRefs = new Set(filesKey === null ? [] : [filesKey.accessKeyId, filesKey.secretAccessKey]);
+  // Azure's connection string is consumed the same way, under the name the head's client reads.
+  const azureRef = azureStorageOf(tenant)?.connectionString ?? null;
+  if (azureRef !== null) filesRefs.add(azureRef);
   const plainRefs = Object.keys(tenant.credentials).filter((ref) => !inboxTokenRefs.has(ref) && ref !== bedrockRef && !filesRefs.has(ref));
 
   for (const ref of plainRefs) {
@@ -628,6 +635,18 @@ export function renderSecrets(tenant, { clientsDir = installClientsDir(), outDir
       lines.push(`${env}=${value}`);
       refs.push(env);
     }
+  }
+
+  if (azureRef !== null) {
+    const path = resolveCredentialPath(clientsDir, tenant, tenant.credentials[azureRef]);
+    let value;
+    try {
+      value = readSingleLine(path, tenant.id, azureRef);
+    } catch (err) {
+      throw new Error(`render-env: credential "${azureRef}" has no file at ${path} (${err.code ?? err.message})`);
+    }
+    lines.push(`AZURE_STORAGE_CONNECTION_STRING=${value}`);
+    refs.push("AZURE_STORAGE_CONNECTION_STRING");
   }
 
   if (tenant.inbox?.senders?.length) {

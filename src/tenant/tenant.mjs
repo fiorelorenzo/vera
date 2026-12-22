@@ -2077,13 +2077,16 @@ export const S3_BUCKET_NAME = /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/;
 const FILE_TYPES = ["image", "document", "skills"];
 const FilesStorageSchema = z
   .object({
-    kind: z.enum(["local", "s3"]).default("local").describe("`local`: the files stay on the host. `s3`: they go to the bucket below."),
+    kind: z.enum(["local", "s3", "azure-blob"]).default("local").describe("`local`: the files stay on the host. `s3`: they go to the bucket below. `azure-blob`: to a private container of an Azure storage account."),
+    account: z.string().regex(/^[a-z0-9]{3,24}$/, "a storage account name is 3 to 24 lowercase letters and digits").optional().describe("Azure: the storage account, reached with the machine's Managed Identity."),
+    container: z.string().regex(/^[a-z0-9](?:[a-z0-9]|-(?!-)){1,61}[a-z0-9]$/, "a container name is 3 to 63 lowercase letters, digits and single hyphens").optional().describe("Azure: the container, `files` unless set. It is private."),
+    connectionString: nonEmpty().optional().describe("Azure: the name, in `credentials`, of a connection string, instead of Managed Identity."),
     bucket: z.string().regex(S3_BUCKET_NAME, "a bucket name is 3 to 63 lowercase letters, digits, dots and hyphens").optional(),
     region: z.string().regex(/^[a-z]{2,}(?:-[a-z0-9]+)+$/, "a region such as eu-central-1").optional(),
     endpoint: z.string().trim().optional().describe("Another S3-compatible store's address (an origin: https://<host>[:port]). Unset: AWS."),
     forcePathStyle: z.boolean().optional().describe("Address the bucket by path and not by host name, which MinIO and most compatible stores need."),
     urlExpirySeconds: z.number().int().min(300).max(604800).default(600).describe("How long a signed link to a file lives, in seconds. The head signs a new one each time a chat is read, so it is short by default: a link is a bearer URL and outlives whatever is revoked while it lives."),
-    types: keyedRecord(FILE_TYPES, z.enum(["local", "s3"])).optional().describe("A kind of file that stays on the host (or goes to the bucket) whatever `kind` says."),
+    types: keyedRecord(FILE_TYPES, z.enum(["local", "s3", "azure-blob"])).optional().describe("A kind of file that stays on the host (or goes to the bucket) whatever `kind` says."),
     credentials: z
       .object({ accessKeyId: nonEmpty(), secretAccessKey: nonEmpty() })
       .strict()
@@ -2092,10 +2095,18 @@ const FilesStorageSchema = z
   })
   .strict()
   .superRefine((files, ctx) => {
-    if (files.kind === "local") {
-      for (const key of ["bucket", "region", "endpoint", "forcePathStyle", "types", "credentials"]) {
-        if (files[key] !== undefined) ctx.addIssue({ code: "custom", path: [key], message: `storage.files.${key} only means something with kind: s3` });
-      }
+    const S3_KEYS = ["bucket", "region", "endpoint", "forcePathStyle", "credentials"];
+    const AZURE_KEYS = ["account", "container", "connectionString"];
+    const refused = files.kind === "local" ? [...S3_KEYS, ...AZURE_KEYS, "types"] : files.kind === "s3" ? AZURE_KEYS : S3_KEYS;
+    for (const key of refused) {
+      if (files[key] !== undefined) ctx.addIssue({ code: "custom", path: [key], message: `storage.files.${key} does not go with kind: ${files.kind}` });
+    }
+    for (const [type, kind] of Object.entries(files.types ?? {})) {
+      if (kind !== "local" && kind !== files.kind) ctx.addIssue({ code: "custom", path: ["types", type], message: `storage.files.types.${type} is local or ${files.kind}, the one store this installation has` });
+    }
+    if (files.kind === "local") return;
+    if (files.kind === "azure-blob") {
+      if (files.account === undefined && files.connectionString === undefined) ctx.addIssue({ code: "custom", path: ["account"], message: "storage.files with kind: azure-blob needs account (reached with Managed Identity) or connectionString" });
       return;
     }
     for (const key of ["bucket", "region"]) {
@@ -2351,6 +2362,7 @@ export const TenantSchema = z
     // The bucket user's key is two names in `credentials` (what the loader already requires of every credential: a name, never a value). A tenant with a
     // bedrock provider keeps every static AWS key out of the head's environment (`doctor`'s `aws-static-key` row), so it reaches the bucket with the instance role.
     const filesStorage = tenant.storage?.files;
+    if (filesStorage?.connectionString !== undefined && !credentialRefs.has(filesStorage.connectionString)) ctx.addIssue({ code: "custom", path: ["storage", "files", "connectionString"], message: `storage.files.connectionString names "${filesStorage.connectionString}", which is not in credentials` });
     if (filesStorage?.credentials !== undefined) {
       for (const field of ["accessKeyId", "secretAccessKey"]) {
         const name = filesStorage.credentials[field];

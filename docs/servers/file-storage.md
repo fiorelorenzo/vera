@@ -1,4 +1,4 @@
-# File storage: what the head does with S3
+# File storage: S3 and Azure Blob
 
 Where the head keeps the files of its people (uploads, pictures, avatars, what a tool hands back), what happens when that is an S3 bucket instead of the host, and the `storage.files` block of `tenant.yaml` that moves them. The findings come from the spike LOR-1482 and the block was built on them (LOR-1483); a sentence below that says "measured" names a request that was made.
 
@@ -107,6 +107,28 @@ Each file record keeps the source it was saved with, so setting `storage.files` 
 ```
 
 The command runs inside the head (`config/tenant-files-migrate.js`). For each file, skill file and shared-link copy of a file still on the host whose kind now goes to the bucket it writes the object under the key the head itself would use (`images/<user id>/<name>`, `uploads/<user id>/<name>`), compares the size the bucket reports with the file's, rewrites the copies of the path that messages and shared links carry, then the record. A file that fails is listed and left as it was; the command can be run again after it stops, and it removes nothing from the disk. Kinds that `types` keeps on the host stay, and so do avatars. The copy on the disk stays, and deleting a moved file in the chat deletes the bucket object only. Keep the folders until a run reports no failure and the files open in the chat, in your skills and in your shared links; after a backup you may then remove the copies from `<data>/uploads` and `<data>/images`, except the avatars in `images`.
+
+## Azure Blob
+
+```yaml
+storage:
+  files:
+    kind: azure-blob
+    account: acmefiles          # reached with the machine's Managed Identity
+    container: files            # optional, `files` unless set
+    # connectionString: FILES_AZURE_CONNECTION_STRING   # instead of `account`: a name in the tenant's `credentials:` map
+    types: { image: local }     # optional, as with a bucket
+```
+
+The container is private, always. Upstream stores a blob's own URL, which only a public container answers, so a private one showed broken pictures. The head records each file under a path of its own instead, `/images/<user id>/<name>` or `/uploads/<user id>/<name>`, and reads it from the container itself: a picture or an avatar by `/images/…`, behind the same check of who is asking as a file on the host (the table above), and a document by the download route. No link is signed, so nothing expires or outlives a revoked access, a picture in an old chat renders, and Managed Identity needs no delegation key. The bytes go through the head, which is the price against a bucket, whose pictures the browser fetches from the store.
+
+What a render writes: `librechat.yaml` gets `fileStrategy: azure_blob` and `fileStrategies` (a voice's avatar stays `local`), `librechat.env` gets `AZURE_STORAGE_PUBLIC_ACCESS=false`, `AZURE_CONTAINER_NAME` and, with `account`, `AZURE_STORAGE_ACCOUNT_NAME`; with `connectionString` the value is in `secrets.env` as `AZURE_STORAGE_CONNECTION_STRING`. The identity needs the role **Storage Blob Data Contributor** on the account or the container; the head creates the container private when it is missing.
+
+`veractl backup` does not carry what is in the container, and a restore says so: the account's redundancy and soft delete are the operator's backup. `files migrate` moves to a bucket only: an installation that switches to Azure keeps reading its old files from the disk, and only new ones go to the container. A tenant that already used Azure through a `librechat.yaml` of its own with a public container keeps the URLs it recorded, which the head still reads for a download.
+
+Proven against Azurite, a local double of Blob Storage, with public access off: a picture uploaded through the head's Azure strategy answered 200 with its bytes through `/images`, a document came back through the download stream, and an unsigned request to the blob and to the container's listing answered 403. Not proven: a real account, Managed Identity, and a browser.
+
+A merge of upstream must keep the `TENANT-ONLY` lines here too: `Files/Azure/tenantPrivate.js` and its spec, the private branches of `Files/Azure/crud.js`, the middleware in `routes/static.js`, the head path in `packages/api/src/storage/ownedBlobDelete.ts` and the relative base in `packages/api/src/skills/reservation.ts`.
 
 ## The bucket and its policy
 
