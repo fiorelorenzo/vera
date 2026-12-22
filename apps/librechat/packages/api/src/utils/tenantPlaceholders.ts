@@ -22,6 +22,8 @@ import type { IUser } from '@librechat/data-schemas';
 /** What a tool call adds to the placeholders it resolves: the agent whose tool it is (`MCPManager.callTool`), set by the head, never from a tool argument. */
 export type TenantCallContext = {
   agentId?: string;
+  /** The project of the chat that makes the call, resolved by the head (`projects/context.ts`). */
+  projectId?: string;
   /** How long the identity signed for this resolution lives, when the call that holds it needs longer than the default minute (the browser guard's file tools, which upload after a fetch that can take minutes). */
   identityTtlSec?: number;
 };

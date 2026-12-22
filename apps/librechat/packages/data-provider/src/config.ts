@@ -4179,6 +4179,8 @@ export type TStartupConfig = {
   subscriptionProxyEnabled?: boolean;
   /** Product patch: projects keep pages in the projects service, and nest. */
   projectPagesEnabled?: boolean;
+  /** Product patch: `{ <agent id>: <voice id> }`, for binding a project to a voice. */
+  projectVoices?: Record<string, string>;
   /** Product patch: this deployment's text in the languages it speaks, when it speaks more than one. */
   tenantTexts?: TTenantTexts;
   /** Product patch: the root voice's face, when the tenant has it on; absent, the head draws the mark. */

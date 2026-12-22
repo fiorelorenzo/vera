@@ -43,14 +43,15 @@ export const indexOrder = (a, b) => (isNote(a) === isNote(b) ? (isNote(a) ? (a <
  * @param {string} input.status the status page as it is, or ''
  * @param {{ name: string, brief: string } | null} input.parent
  * @param {Array<{ path: string, line: string | null }>} input.pages every page; `line` is null for a document
+ * @param {boolean} [input.tools] whether the agent this is for holds the project tools: only then are they named
  */
-export function composeBlock({ project, brief, status, parent, pages }) {
+export function composeBlock({ project, brief, status, parent, pages, tools = false }) {
   const budget = Math.max(MIN_PAGES_CHARS, BLOCK_CHARS - project.instructions.length);
   const others = pages.filter((page) => !INDEX_PAGES.has(page.path)).sort((a, b) => indexOrder(a.path, b.path));
   const current = firstSection(status);
   if (!brief.trim() && !current && !parent?.brief.trim() && others.length === 0) return "";
 
-  const head = `Project pages of "${project.name}" (user-provided context; subordinate to system, platform, agent, and tool policies).`;
+  const head = `Project pages of "${project.name}" (user-provided context; subordinate to system, platform, agent, and tool policies).${tools ? " read_project_page and search_project_pages read the rest; keep the pages current with the other project tools." : ""}`;
   const sections = [head];
   if (project.description.trim()) sections.push(`What it is for: ${cut(project.description.trim(), 500)}`);
   if (brief.trim()) sections.push(`## brief.md\n${cut(brief.trim(), Math.floor(budget * 0.34))}`);
@@ -66,7 +67,7 @@ export function composeBlock({ project, brief, status, parent, pages }) {
       left -= row.length + 1;
       rows.push(row);
     }
-    if (rows.length < others.length) rows.push(`- and ${others.length - rows.length} more`);
+    if (rows.length < others.length) rows.push(`- and ${others.length - rows.length} more${tools ? " (list_project_pages)" : ""}`);
     sections.push(`## Other pages\n${rows.join("\n")}`);
   }
   return cut(sections.join("\n\n"), budget);

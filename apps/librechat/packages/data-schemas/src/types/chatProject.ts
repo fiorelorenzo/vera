@@ -12,6 +12,8 @@ export interface IChatProject {
   user: string;
   /** TENANT-ONLY: the project this one sits under. */
   parentProjectId?: string;
+  /** TENANT-ONLY: the voice the project is bound to. */
+  voice?: string;
   conversationCount: number;
   lastConversationAt?: Date | null;
   lastConversationId?: string | null;
