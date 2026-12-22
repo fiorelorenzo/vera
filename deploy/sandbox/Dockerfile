@@ -4,7 +4,7 @@
 #   docker build -t vera-sandbox -f deploy/sandbox/Dockerfile .                      # the base image
 #   docker build --target chrome -t vera-sandbox-chrome -f deploy/sandbox/Dockerfile .   # the same with headless Chrome, which an administrator turns on (`sandbox.chrome`)
 #
-# Contents: Python 3 with uv and pandas, numpy, requests, openpyxl, matplotlib (headless, Agg), xlsxwriter, xlrd, python-docx, pillow, pypdf and pdfplumber, so a chart or a document needs no install; Node 26 with npm and pnpm; a compiler toolchain, git, curl, jq, sqlite3, pandoc, ffmpeg,
+# Contents: Python 3 with uv and pandas, numpy, requests, openpyxl, matplotlib (headless, Agg), xlsxwriter, xlrd, python-docx, pillow, pypdf and pdfplumber, so a chart or a document needs no install; tesseract with Italian and English data and ocrmypdf, which turn a scan into text; Node 26 with npm and pnpm; a compiler toolchain, git, curl, jq, sqlite3, pandoc, ffmpeg,
 # poppler-utils and fonts. The pip, uv and npm caches follow HOME (`sandbox-entry`), which a run mounts from the person's own home. A run has no network interface: where the installation runs the
 # sandbox egress service the entry pipes 127.0.0.1:3128 to the person's own socket (`egress-forward.mjs`) and sets the proxy variables, so pip, npm, curl and git reach public sites through it. A run that
 # was given keys (`secrets` of the run tool) also has `vera-lease`, which leases them through a second socket of the same directory (127.0.0.1:3129).
@@ -20,6 +20,7 @@ ARG PNPM_VERSION=9.15.9
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         ca-certificates build-essential git curl jq sqlite3 pandoc ffmpeg poppler-utils unzip zip xz-utils \
+        tesseract-ocr tesseract-ocr-eng tesseract-ocr-ita \
         python3 python3-venv python3-dev fonts-liberation fonts-dejavu-core fonts-noto-core fonts-noto-color-emoji \
     && rm -rf /var/lib/apt/lists/*
 
