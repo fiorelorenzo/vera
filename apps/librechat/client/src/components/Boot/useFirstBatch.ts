@@ -48,7 +48,7 @@ function read(queryClient: QueryClient, routeId: string | null, agentId: string)
 
 /**
  * The reads of the first screen: whether the voices are in (or are not needed: the installation has no agents, the chat
- * on screen is no voice's, or its own voice has been read by id), whether they or the routed chat failed, whether anything is still on
+ * on screen is no voice's, or its own voice has been read by id), whether their list itself is in, whether they or the routed chat failed, whether anything is still on
  * its first read and whether the quick prompts, which sit above the composer, have answered.
  */
 export default function useFirstBatch(
@@ -74,6 +74,8 @@ export default function useFirstBatch(
   const notAVoice = chat != null && !isAgentsEndpoint(chat.endpoint);
   return {
     voicesReady: noVoices || voicesIn || notAVoice || ownVoice,
+    /* The composer's words and the model chip read the list, which starts after the first reads: the voice read by id is enough to draw, not to be done. */
+    listIn: noVoices || voicesIn || notAVoice,
     voicesFailed: voicesFailed && !notAVoice && !ownVoice,
     chatFailed,
     pending,
