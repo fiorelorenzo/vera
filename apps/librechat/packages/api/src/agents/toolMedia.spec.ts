@@ -83,4 +83,26 @@ describe('tool pictures kept as previews', () => {
     expect(shown.length).toBeLessThan(30);
     expect(blocks[blocks.length - 1].text).toContain(`${30 - shown.length} more pictures`);
   }, 120_000);
+
+  it('shows all of ten large pictures, as smaller previews', async () => {
+    const large = await picture(800, 600, 95);
+
+    const [kept] = await compactToolMedia([resultOf(Array.from({ length: 10 }, () => large))]);
+
+    expect(urlsOf(kept)).toHaveLength(10);
+    expect(urlsOf(kept).join('').length).toBeLessThanOrEqual(TOOL_PREVIEW_MAX_CHARS);
+  }, 120_000);
+
+  it('keeps small pictures as they are beside larger ones', async () => {
+    const small = await picture(64, 64, 60);
+    const large = await picture(800, 600, 95);
+
+    const [kept] = await compactToolMedia([
+      resultOf([...Array.from({ length: 20 }, () => small), large]),
+    ]);
+
+    const urls = urlsOf(kept);
+    expect(urls).toHaveLength(21);
+    expect(urls[0]).toBe(small);
+  }, 60_000);
 });

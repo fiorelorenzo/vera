@@ -27,8 +27,11 @@ export const TOOL_PREVIEW_MAX_CHARS: number = 112_000;
 /** The room of a picture block beside its data URL, as the SDK counts it. */
 const BLOCK_CHARS = 200;
 
-/** The smallest share at which a preview can still be read; with more pictures than fit at it, the later ones are left out and said. */
-const READABLE_CHARS = 16_000;
+/** A picture this small is never made smaller or counted against how many larger ones fit: it costs its own size. */
+const SMALL_CHARS = 16_000;
+
+/** The smallest share a larger picture is previewed into; with more of them than fit at it, the later ones are left out and said. */
+const PREVIEW_MIN_CHARS = 8_000;
 
 /** What the pictures of one result may take for an agent whose cap for a tool result is `limit` characters. */
 export const pictureBudget = (limit: number | undefined): number =>
@@ -52,6 +55,8 @@ const PREVIEW_STEPS = [
   [512, 45],
   [384, 40],
   [256, 40],
+  [192, 35],
+  [128, 35],
 ] as const;
 
 const DATA_URL = /^data:image\/[\w.+-]+;base64,/;
@@ -105,13 +110,26 @@ async function preview(
   }
 }
 
-/** How many of `count` pictures stay readable within `budget`, at least one. */
-const readable = (count: number, budget: number): number =>
-  Math.max(1, Math.min(count, Math.floor(budget / (READABLE_CHARS + BLOCK_CHARS))));
+/** The pictures the result keeps within `budget`, in the order it has them, and what is left for the larger ones' previews. */
+function fitting(all: ImageBlock[], budget: number): { large: ImageBlock[]; small: ImageBlock[] } {
+  let remaining = budget;
+  const small = all.filter((block) => {
+    const cost = block.image_url.url.length + BLOCK_CHARS;
+    if (block.image_url.url.length > SMALL_CHARS || cost > remaining) {
+      return false;
+    }
+    remaining -= cost;
+    return true;
+  });
+  const larger = all.filter((block) => block.image_url.url.length > SMALL_CHARS);
+  const fit = Math.floor(remaining / (PREVIEW_MIN_CHARS + BLOCK_CHARS));
+  /** A result never shows nothing. */
+  return { small, large: larger.slice(0, Math.max(small.length > 0 ? 0 : 1, fit)) };
+}
 
 /**
- * The blocks with their pictures brought within the budget they share. Every picture stays while each can be read; past
- * that the first ones do, and one line says how many are missing.
+ * The blocks with their pictures brought within the budget they share. Every picture stays while the larger ones can each
+ * be previewed; past that the first ones do, and one line says how many are missing.
  */
 async function shareBudget(
   blocks: unknown[],
@@ -119,15 +137,17 @@ async function shareBudget(
   budget: number,
 ): Promise<unknown[]> {
   const previews = new Map<unknown, unknown>();
-  const pictures = all.slice(0, readable(all.length, budget));
-  const omitted = new Set<unknown>(all.slice(pictures.length));
-  let remaining = budget - pictures.length * BLOCK_CHARS;
-  let left = pictures.length;
+  const { small, large } = fitting(all, budget);
+  const shownPictures = new Set<ImageBlock>([...small, ...large]);
+  const omitted = new Set<unknown>(all.filter((block) => !shownPictures.has(block)));
+  let remaining =
+    budget -
+    shownPictures.size * BLOCK_CHARS -
+    small.reduce((total, block) => total + block.image_url.url.length, 0);
+  let left = large.length;
   /** Smallest first, so what a small picture does not use goes to the others. One at a time:
    *  each decode holds the whole picture in memory. */
-  for (const block of [...pictures].sort(
-    (a, b) => a.image_url.url.length - b.image_url.url.length,
-  )) {
+  for (const block of [...large].sort((a, b) => a.image_url.url.length - b.image_url.url.length)) {
     const share = Math.floor(remaining / left);
     const kept = block.image_url.url.length <= share ? block : await preview(block, share);
     previews.set(block, kept);
@@ -140,7 +160,7 @@ async function shareBudget(
   if (omitted.size > 0) {
     shown.push({
       type: 'text',
-      text: `(${omitted.size} more pictures of this result are not shown: only the first ${pictures.length} fit what this model can take. Ask for the others a few at a time.)`,
+      text: `(${omitted.size} more pictures of this result are not shown: only ${all.length - omitted.size} fit what this model can take. Ask for the others a few at a time.)`,
     });
   }
   return shown;
