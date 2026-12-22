@@ -56,7 +56,7 @@ export interface IMachine {
   hooksChangedAt?: Date;
   hookStates?: IMachineHookState[];
   /** The relay's services switched off for this machine; absent is on. */
-  doors?: { browser?: boolean; secrets?: boolean; ask?: boolean };
+  doors?: { browser?: boolean; secrets?: boolean; ask?: boolean; artifacts?: boolean };
   servicesChangedAt?: Date;
   /** Taken off the person's lists; the row stays so its id is never another machine's. */
   removedAt?: Date;

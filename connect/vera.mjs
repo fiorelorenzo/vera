@@ -32,7 +32,7 @@ import { constants as osConstants, homedir, hostname, platform, release } from "
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const CLIENT_VERSION = "1.11.0";
+export const CLIENT_VERSION = "1.12.0";
 export const BLOCK_BEGIN = "<!-- vera:begin -->";
 export const BLOCK_END = "<!-- vera:end -->";
 const AGENT_NAMES = ["omp"];
@@ -2760,6 +2760,75 @@ export async function askCommand(ctx, words, { options = [], context, expiresMin
   return awaitAnswer(ctx, config, asked.json.id);
 }
 
+// ===== vera notify, vera artifact ===================================================================================================
+
+const NOTIFY_USAGE = ['Usage: vera notify "<title>" [--class progress|done|problem] [--link <page of the app>]'];
+const ARTIFACT_USAGE = [
+  'Usage: vera artifact publish <page.html> --title "<title>" [--slug <id>] [--project <name>]',
+  "       vera artifact list",
+  "       vera artifact get <id> [--html]",
+];
+
+/** What the head refused, in its own words where it gives them; `what` names the profile's switch for a 403. */
+function refused(ctx, answer, what) {
+  if (answer.status === 403) ctx.err(`refused: this machine may not ${what} (Connections, Machines in Vera switches it).`);
+  else ctx.err(`refused: ${answer.json?.reason ?? answer.json?.error?.message ?? answer.json?.code ?? `Vera answered ${answer.status}`}`);
+  return 2;
+}
+
+function connected(ctx) {
+  const config = loadConfig(ctx);
+  if (!config) throw new Error("This machine is not connected. Run the command from Connections, Machines in Vera.");
+  return config;
+}
+
+/** One push to the phone of the person this machine belongs to. */
+export async function notifyCommand(ctx, words, { kind, link } = {}) {
+  const title = words.join(" ").trim();
+  if (!title) {
+    for (const line of NOTIFY_USAGE) ctx.err(line);
+    return 2;
+  }
+  const config = connected(ctx);
+  // An address of this installation is taken as its page; any other is refused by the head.
+  const page = link?.startsWith(`${config.origin}/`) ? link.slice(config.origin.length) : link;
+  const answer = await call(ctx, config.origin, "/notify", { method: "POST", key: config.key, body: { title, ...(kind ? { class: kind } : {}), ...(page ? { link: page } : {}) } });
+  if (answer.status !== 200) return refused(ctx, answer, "notify");
+  ctx.err("Sent.");
+  return 0;
+}
+
+/** Publishes, lists and reads the person's artifacts. */
+export async function artifactCommand(ctx, [sub, target], { title, slug, project, html = false } = {}) {
+  const usage = () => {
+    for (const line of ARTIFACT_USAGE) ctx.err(line);
+    return 2;
+  };
+  if (sub === "list") {
+    const config = connected(ctx);
+    const answer = await call(ctx, config.origin, "/artifacts", { key: config.key });
+    if (answer.status !== 200) return refused(ctx, answer, "read artifacts");
+    for (const item of answer.json.items ?? []) ctx.out(`${item.slug}\t${item.title}\t${item.url ?? ""}`);
+    return 0;
+  }
+  if (sub === "get" && target) {
+    if (!/^[a-z0-9][a-z0-9-]{1,62}$/.test(target)) return usage();
+    const config = connected(ctx);
+    const answer = await call(ctx, config.origin, `/artifacts/${target}${html ? "?html=1" : ""}`, { key: config.key });
+    if (answer.status !== 200) return refused(ctx, answer, "read artifacts");
+    ctx.out(html ? (answer.json.html ?? "") : JSON.stringify(answer.json, null, 2));
+    return 0;
+  }
+  if (sub !== "publish" || !target || !title) return usage();
+  const page = readFileSync(target, "utf8");
+  const id = slug ?? title.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 63).replace(/-+$/, "");
+  const config = connected(ctx);
+  const answer = await call(ctx, config.origin, "/artifacts", { method: "POST", key: config.key, timeout: 120000, body: { slug: id, title, project: project ?? basename(process.cwd()).slice(0, 64), html: page, by: config.machineId } });
+  if (answer.status !== 201) return refused(ctx, answer, "publish artifacts");
+  ctx.out(answer.json.url ?? answer.json.slug);
+  return 0;
+}
+
 async function browserCommand(ctx, [sub, profile, ...words], flags = {}) {
   if (sub === "list") await browserList(ctx);
   else if (sub === "url") await browserUrl(ctx, profile);
@@ -3156,7 +3225,7 @@ function parseArgs(argv) {
     if (arg.startsWith("--")) {
       const at = arg.indexOf("=");
       const [name, inline] = at === -1 ? [arg.slice(2), undefined] : [arg.slice(2, at), arg.slice(at + 1)];
-      const takes = ["origin", "ticket", "name", "page", "timeout-min", "end", "note", "type", "path", "option", "context", "expires-min", "wait"].includes(name);
+      const takes = ["origin", "ticket", "name", "page", "timeout-min", "end", "note", "type", "path", "option", "context", "expires-min", "wait", "class", "link", "title", "slug", "project"].includes(name);
       flags[name] = takes ? (inline ?? argv[(i += 1)]) : true;
     } else rest.push(arg);
   }
@@ -3181,6 +3250,11 @@ const HELP = `vera ${CLIENT_VERSION}
                                                                   ask the owner a question on their phone and wait: prints the answer,
                                                                   exit 2 when it is refused, 3 when nobody answers in time
   vera ask --wait <id>                                            wait again for a question already sent
+  vera notify "<title>" [--class progress|done|problem] [--link <page>]
+                                                                  a notification on the owner's phone
+  vera artifact publish <page.html> --title "<title>" [--slug <id>] [--project <name>]
+                                                                  publish a page the owner opens in Vera; prints its address
+  vera artifact list | get <id> [--html]                          the owner's artifacts
   vera folders add <client> <path>                                connect a folder of this machine to a client: that client's connectors are written there
                                                                   and in the git checkouts below it (never into your user files)
   vera folders remove <client> <path>                             undo that
@@ -3207,6 +3281,8 @@ export async function main(argv, ctx = makeContext()) {
     } else if (command === "install") await locked(ctx, () => installAll(ctx, detectAgents(ctx), { force: flags.force === true }));
     else if (command === "status") status(ctx);
     else if (command === "ask") return await askCommand(ctx, rest.slice(1), { options: allOf(argv, "--option"), context: flags.context, expiresMin: flags["expires-min"], wait: flags.wait });
+    else if (command === "notify") return await notifyCommand(ctx, rest.slice(1), { kind: flags.class, link: flags.link });
+    else if (command === "artifact") return await artifactCommand(ctx, rest.slice(1), { title: flags.title, slug: flags.slug, project: flags.project, html: flags.html === true });
     else if (command === "browser") return await browserCommand(ctx, rest.slice(1), flags);
     else if (command === "folders") return await foldersCommand(ctx, rest.slice(1));
     else if (command === "secret") return await secretCommand(ctx, rest.slice(1), flags, after);

@@ -47,6 +47,7 @@ import { createArtifactsWatch } from "./artifacts-watch.mjs";
 import { reapHandoffs, requestHandoff, listOpenHandoffs, openHandoffHolds, isHandoffOpen, openHandoffOn, openHandoffOfGate, handoffPathFor, endHandoff, tenantLocale, tenantText, tenantPushTitle, tenantFeature, tenantGateTtl, tenantArtifactsDir, servedTenant } from "./handoff.mjs";
 import { decideGate } from "./approval-decisions.mjs";
 import { createMachineAsks } from "./machine-ask.mjs";
+import { createMachineNotify } from "./machine-notify.mjs";
 import { browserControl, profileForCdpPort } from "./handoff-control.mjs";
 import { createScreenRoute } from "./screen-route.mjs";
 import { createHandoffTools } from "./handoff-tools.mjs";
@@ -216,6 +217,9 @@ const deliverGate = createGateDelivery({
 
 // A connected machine's questions: gates of its person, closed when their window passes.
 const machineAsks = createMachineAsks({ gates: gateBroker, tenant: currentTenant });
+
+// A connected machine's notifications to its person.
+const machineNotify = createMachineNotify({ push: pushToEveryDevice, from: tenantPushTitle, fromMachine: (name) => tenantText().s.fromMachine(name) });
 
 // The questions the head answers in its own cards: a password request, and a gate of the store.
 const headAsks = createHeadAsks({
@@ -572,6 +576,7 @@ const server = createServer(async (req, res) => {
     "/head/ask/machine": [machineAsks.create, undefined],
     "/head/ask/machine/status": [machineAsks.read, undefined],
     "/head/ask/machine/close": [machineAsks.close, undefined],
+    "/head/notify/machine": [machineNotify.send, undefined],
   };
   const [headRoute, headCapability] = headRoutes[req.url] ?? [];
   if (headRoute && req.method === "POST") {

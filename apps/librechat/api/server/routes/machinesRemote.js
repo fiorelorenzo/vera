@@ -32,6 +32,8 @@ const {
  *   browser/<profile>/handoff   POST { reason, page?, timeoutMin? } asks the person to take the profile's screen (a gate, pushed to their phone), GET says whether it is still open, DELETE closes the one this machine opened (a key and `browser.use`)
  *   connectors, connectors/<name>/mcp               the connectors the person has in Vera, listed and served as MCP servers to the machine's coding agents (a key and the `connectors` flag)
  *   ask, ask/<id>                                   POST { question, options?, context?, expiresMin? } asks the person (a gate, pushed to their phone): { id, deadline }; GET: { status, answer, deadline, now } (a key)
+ *   notify                                          POST { title, class?, link? } one push to the person's devices (a key)
+ *   artifacts, artifacts/<id>                       GET lists or reads, POST publishes: the artifacts service, as the person (a key)
  *   secrets                                         GET: the names of the keys granted to this machine for its person (a key)
  *   secrets/<name>                                  GET: { name, type, path, value, lease } of a key granted to this machine and person, `Cache-Control: no-store`, never logged; PUT { value, note?, type?, path? }: sets a value, from a machine whose person holds `secrets.write`, and grants a new name to this machine (a key)
  *   secrets/<name>/lease                            POST { ttlSec? }: a short lease on a key granted to this machine and person, from the secrets broker, with the value it hands back: { name, type, path, value, lease: { id, expiresAt } } (a key)
@@ -793,6 +795,77 @@ router.get(ASK_ROUTE, async (req, res) => {
       id: req.params[0],
     }),
   );
+});
+
+router.post(
+  '/notify',
+  async (req, res, next) => {
+    const found = await authenticate(req, res, ASK_DOOR);
+    if (!found) {
+      return undefined;
+    }
+    req.found = found;
+    return next();
+  },
+  askBody,
+  bodyError,
+  async (req, res) => {
+    const { user, machine } = req.found;
+    const { title, link } = req.body ?? {};
+    return relayAsk(res, () =>
+      tenantEscalation.machineNotify(user, {
+        class: req.body?.class,
+        title,
+        link,
+        machine: machine.id,
+        name: machine.name,
+      }),
+    );
+  },
+);
+
+// ----- the person's artifacts: published, listed and read from the machine ---------------------------------------------------
+
+const ARTIFACTS_DOOR = { door: 'artifacts' };
+const ARTIFACT_PATH = /^\/artifacts(?:\/([a-z0-9][a-z0-9-]{1,62}))?$/;
+/** A publish carries its files as base64: the service takes 32 MiB of them (`ARTIFACTS_MAX_BYTES`). */
+const ARTIFACTS_MAX_BODY_BYTES = 46_000_000;
+
+router.all(ARTIFACT_PATH, async (req, res) => {
+  const slug = req.params[0];
+  if (req.method !== 'GET' && !(req.method === 'POST' && slug === undefined)) {
+    return send(res, 405, { code: 'METHOD_NOT_ALLOWED' });
+  }
+  const found = await authenticate(req, res, ARTIFACTS_DOOR);
+  if (!found) {
+    return undefined;
+  }
+  const { machine, user } = found;
+  const service = originFrom('TENANT_ARTIFACTS_URL');
+  const key = (process.env.ARTIFACTS_API_KEY ?? '').trim();
+  if (service === null || key === '') {
+    return send(res, 404, { code: 'ARTIFACTS_NOT_CONFIGURED' });
+  }
+  const identity = identityHeaders(user, { aud: 'artifacts' });
+  if (Object.keys(identity).length === 0) {
+    logger.error('[machines] the artifacts identity cannot be signed (VERA_IDENTITY_KEY)');
+    return send(res, 503, { code: 'ARTIFACTS_UNAVAILABLE' });
+  }
+  const html = slug !== undefined && req.query.html === '1' ? '?html=1' : '';
+  return pipeToUpstream({
+    req,
+    res,
+    origin: service,
+    path: `/artifacts${slug === undefined ? '' : `/${slug}`}${html}`,
+    headers: { ...callerHeaders(req.headers), authorization: `Bearer ${key}`, ...identity },
+    tag: 'machines-remote',
+    unavailableCode: 'ARTIFACTS_UNAVAILABLE',
+    maxBytes: ARTIFACTS_MAX_BODY_BYTES,
+    watch: {
+      everyMs: options.recheckMs,
+      alive: () => machines.machineExists(machine, ARTIFACTS_DOOR),
+    },
+  });
 });
 
 router.use('/browser', async (req, res) => {

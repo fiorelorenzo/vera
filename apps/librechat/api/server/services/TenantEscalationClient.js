@@ -187,6 +187,16 @@ async function machineAskStatus(user, { machine, id }) {
   }
 }
 
+/** A connected machine's notification to its person: `{ status, body: { ok, sent } }`. */
+async function machineNotify(user, notification) {
+  try {
+    return await post(user, '/head/notify/machine', notification);
+  } catch (error) {
+    logger.error('[TenantEscalationClient] /head/notify/machine failed', error);
+    throw error;
+  }
+}
+
 /** Closes the waiting questions of a machine that may no longer ask. */
 async function machineAskClose(user, machine) {
   try {
@@ -269,6 +279,7 @@ module.exports = {
   machineAsk,
   machineAskStatus,
   machineAskClose,
+  machineNotify,
   screenStatus,
   screenDone,
   screenFit,

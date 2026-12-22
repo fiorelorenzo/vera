@@ -110,6 +110,8 @@ export async function fakeRelay({ polls = 1, receives = { memory: true, skills: 
     settingsAnswer: null,
     /** `POST /ask` records each question in `asked` (or answers `askRefusal`); each `GET /ask/<id>` takes the next of `askAnswers`, pending when none is left. */
     asked: [],
+    notified: [],
+    published: [],
     askRefusal: null,
     askAnswers: [],
     /** The keys the head grants this machine: name to `{ type, path, note, value }`; `secretRefusals` maps a name to the `{ status, body }` the head answers it with, and `secretWrites` records each PUT. */
@@ -175,6 +177,14 @@ export async function fakeRelay({ polls = 1, receives = { memory: true, skills: 
       if (req.url === `${base}/connectors` && req.method === "GET") {
         if (state.connectorsAnswer) return json(state.connectorsAnswer.status, state.connectorsAnswer.body);
         return json(200, { connectors: state.connectors });
+      }
+      if (req.url === `${base}/notify` && req.method === "POST") {
+        state.notified.push(body);
+        return json(200, { sent: 1 });
+      }
+      if (req.url === `${base}/artifacts` && req.method === "POST") {
+        state.published.push(body);
+        return json(201, { slug: body.slug, url: `https://vera.test/artifacts/${body.slug}` });
       }
       if (req.url === `${base}/ask` && req.method === "POST") {
         if (state.askRefusal) return json(state.askRefusal.status, state.askRefusal.body);
