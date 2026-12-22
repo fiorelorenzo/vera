@@ -3822,7 +3822,6 @@
   "com_workspace_undo": "Annulla",
   "com_workspace_moved": "{{name}} spostato in {{path}}",
   "com_workspace_preview": "Anteprima",
-  "com_workspace_preview_none": "Seleziona un file per vederlo qui.",
   "com_workspace_preview_loading": "Carico l'anteprima",
   "com_workspace_preview_unsupported": "Questo tipo di file non ha anteprima. Scaricalo per aprirlo.",
   "com_workspace_preview_too_large": "Questo file è troppo grande per l'anteprima. Scaricalo per aprirlo.",
