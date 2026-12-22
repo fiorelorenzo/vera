@@ -122,6 +122,7 @@ export async function fakeRelay({ polls = 1, receives = { memory: true, skills: 
     /** What `/connect/vera.mjs` serves (a string or a Buffer), with the strong ETag the head gives it; null is a 404. */
     client: null,
     pollsLeft: polls,
+    /** What the approval gives the machine and `GET /settings` names afterwards; a test changes it to change the machine's profile. */
     receives,
   };
   const server = createServer((req, res) => {
@@ -173,7 +174,7 @@ export async function fakeRelay({ polls = 1, receives = { memory: true, skills: 
       }
       if (req.url === `${base}/settings` && req.method === "GET") {
         if (state.settingsAnswer) return json(state.settingsAnswer.status, state.settingsAnswer.body);
-        return json(200, { hooks: state.hooks, hookSettings: state.hookSettings });
+        return json(200, { ...(state.receives ? { receives: state.receives } : {}), hooks: state.hooks, hookSettings: state.hookSettings });
       }
       if (req.url === `${base}/settings/adopt` && req.method === "POST") {
         if (state.hookSettings !== null) return json(200, { adopted: false });

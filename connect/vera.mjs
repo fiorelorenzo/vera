@@ -32,7 +32,7 @@ import { constants as osConstants, homedir, hostname, platform, release } from "
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const CLIENT_VERSION = "1.9.0";
+export const CLIENT_VERSION = "1.10.0";
 export const BLOCK_BEGIN = "<!-- vera:begin -->";
 export const BLOCK_END = "<!-- vera:end -->";
 const AGENT_NAMES = ["omp"];
@@ -1441,16 +1441,18 @@ function normalizeHookSettings(value) {
  * not the shape): the caller then leaves the hooks as they are and keeps what it was last told.
  * @returns {Promise<{ hooks: Record<string, boolean>, hookSettings?: { gmail: { typedClosingServers: string[] } } | null } | null>}
  */
-export async function fetchMachineSettings(ctx, config, { quiet = false } = {}) {
+export async function fetchMachineSettings(ctx, config, { quiet = false, timeout = quiet ? 8000 : 30000 } = {}) {
   let answer;
   try {
-    answer = await call(ctx, config.origin, "/settings", { key: config.key, timeout: quiet ? 8000 : 30000 });
+    answer = await call(ctx, config.origin, "/settings", { key: config.key, timeout });
   } catch {
     return null;
   }
   const hooks = answer.json?.hooks;
   if (answer.status !== 200 || hooks === null || typeof hooks !== "object" || Array.isArray(hooks)) return null;
   const settings = { hooks: Object.fromEntries(HOOK_IDS.filter((id) => typeof hooks[id] === "boolean").map((id) => [id, hooks[id]])) };
+  const receives = answer.json.receives;
+  if (receives !== null && typeof receives === "object") settings.receives = { memory: receives.memory === true, skills: receives.skills === true, rules: receives.rules === true, connectors: receives.connectors === true };
   if (answer.json.hookSettings === null) settings.hookSettings = null;
   else if (normalizeHookSettings(answer.json.hookSettings)) settings.hookSettings = normalizeHookSettings(answer.json.hookSettings);
   return settings;
@@ -1507,11 +1509,26 @@ async function syncHookSettings(ctx, config, manifest, hookSettings, { say }) {
 }
 
 /**
+ * Takes what Vera says this machine is sent, which the person can change after the connection: a change is kept in `machine.json` and the
+ * agents are configured again, so what was switched on is written without pairing. What was switched off is refused by Vera from the next
+ * call, and a connector's entry goes with the connectors below.
+ */
+function syncProfile(ctx, config, receives, say) {
+  const known = config.receives ?? { memory: true, skills: true, rules: true };
+  if (receives === undefined || Object.keys(receives).every((flag) => (known[flag] === true) === receives[flag])) return config;
+  const next = { ...config, receives };
+  saveJson(ctx.paths.config, next);
+  const result = install(ctx, { origin: next.origin, key: next.key, receives, agents: detectAgents(ctx) });
+  say("What this machine receives was changed in Vera.");
+  for (const note of result.notes) say(`Note: ${note}`);
+  return next;
+}
+
+/**
  * Brings the hooks in line with Vera on every sync, not only at the connection, and says what changed: the switches for this machine, then the person's hook settings. A
  * failure to read the settings leaves the hooks and the last settings as they are. @returns {Promise<{ agent: string, hook: string, state: string }[] | null>} the states to report, or null when nothing was reconciled
  */
-async function syncHooks(ctx, config, { quiet, say }) {
-  const settings = await fetchMachineSettings(ctx, config, { quiet });
+async function syncHooks(ctx, config, settings, { say }) {
   if (settings === null) {
     say("Hooks were left as they are (Vera's settings for this machine could not be read).");
     return null;
@@ -1898,6 +1915,10 @@ export async function sync(ctx, options = {}) {
   return outcome;
 }
 
+/** What a quiet sync waits for the settings and the bundle together, and for the settings alone. */
+const QUIET_BUDGET_MS = 8000;
+const QUIET_SETTINGS_MS = 3000;
+
 /**
  * Keeps the installed client at the version the installation serves. Asks `/connect/vera.mjs` with the ETag of the copy that is installed (the
  * ETag is the quoted sha256 of the text, so it is only sent while the installed file still hashes to it), and on a 200 checks that it is a
@@ -1963,17 +1984,22 @@ async function updateClient(ctx, { origin, say }) {
 }
 
 async function syncLocked(ctx, { quiet = false, force = false }) {
-  const config = loadConfig(ctx);
-  if (!config) throw new Error("This machine is not connected. Run the command from Connections, Machines in Vera.");
-  const { origin, key } = config;
-  const state = loadState(ctx);
+  const paired = loadConfig(ctx);
+  if (!paired) throw new Error("This machine is not connected. Run the command from Connections, Machines in Vera.");
+  const { origin, key } = paired;
   const say = (line) => (quiet ? undefined : ctx.out(line));
   cleanUpOtherAgents(ctx, say);
-  migrateLegacy(ctx, config, say);
+  migrateLegacy(ctx, paired, say);
+  // First, so the rest of this sync runs on the profile Vera holds now. A quiet sync runs as a session starts, in a hook that is given
+  // 10 s: the settings and the bundle share one budget.
+  const started = ctx.now();
+  const settings = await fetchMachineSettings(ctx, paired, { quiet, timeout: quiet ? QUIET_SETTINGS_MS : 30000 });
+  const config = syncProfile(ctx, paired, settings?.receives, say);
+  const state = loadState(ctx);
   const conditional = !force && state.etag && state.revision && treeInPlace(ctx, state.revision) ? { "if-none-match": state.etag } : {};
   let answer;
   try {
-    answer = await call(ctx, origin, "/skills/bundle", { key, headers: conditional, timeout: quiet ? 8000 : 30000 });
+    answer = await call(ctx, origin, "/skills/bundle", { key, headers: conditional, timeout: quiet ? Math.max(QUIET_BUDGET_MS - (ctx.now() - started), 1000) : 30000 });
   } catch (error) {
     if (quiet) return { changed: false, revision: state.revision ?? null, offline: true };
     throw error;
@@ -2017,7 +2043,7 @@ async function syncLocked(ctx, { quiet = false, force = false }) {
     say("This machine was disconnected in Vera. What this client had set up here is removed.");
     return { changed, revision, disconnected: true };
   }
-  const hooks = await syncHooks(ctx, config, { quiet, say });
+  const hooks = await syncHooks(ctx, config, settings, { say });
   const manifest = loadManifest(ctx);
   const status = {
     clientVersion: CLIENT_VERSION,
