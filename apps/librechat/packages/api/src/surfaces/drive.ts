@@ -13,7 +13,7 @@ export interface DriveFile extends Record<string, unknown> {
   owner?: string;
   modified?: string;
   size?: number;
-  /** Only an address of Google's own. */
+  /** Only an address of Drive or Docs. */
   url?: string;
   /** A spreadsheet's first rows of its first tab. */
   table?: { tab: string; rows: string[][] };
@@ -27,7 +27,7 @@ const OUTLINE_LEVELS = 3;
 const OUTLINE_HEADINGS = 20;
 const CELL_CHARS = 200;
 
-const GOOGLE_HOST = /(^|\.)google\.com$/;
+const GOOGLE_HOSTS: ReadonlySet<string> = new Set(['drive.google.com', 'docs.google.com']);
 const SHEET = 'application/vnd.google-apps.spreadsheet';
 const DOC = 'application/vnd.google-apps.document';
 
@@ -37,7 +37,7 @@ function googleUrl(value: string | undefined): string | undefined {
   }
   try {
     const url = new URL(value);
-    return url.protocol === 'https:' && GOOGLE_HOST.test(url.hostname) ? url.href : undefined;
+    return url.protocol === 'https:' && GOOGLE_HOSTS.has(url.hostname) ? url.href : undefined;
   } catch {
     return undefined;
   }
@@ -58,7 +58,8 @@ export function readFileMetadata(text: string): DriveFile | null {
   const size = Number.parseInt(field(text, 'Size') ?? '', 10);
   const owner = field(text, 'Owners');
   const modified = field(text, 'Modified');
-  const url = googleUrl(field(text, 'View Link'));
+  /** The last one: the answer's own link closes it, and a name with a line break cannot come after. */
+  const url = googleUrl([...text.matchAll(/^\s*View Link: (\S+)\s*$/gm)].at(-1)?.[1]);
   return {
     name,
     mimeType,
@@ -76,7 +77,18 @@ function pythonStrings(list: string): string[] {
   const escapes: Record<string, string> = { n: '\n', t: '\t', r: '' };
   for (const match of list.matchAll(string)) {
     const body = match[1] ?? match[2] ?? '';
-    cells.push(body.replace(/\\(.)/g, (_all, char: string) => escapes[char] ?? char));
+    cells.push(
+      body.replace(
+        /\\(?:x([0-9a-f]{2})|u([0-9a-f]{4})|U([0-9a-f]{8})|(.))/g,
+        (all, x?: string, u?: string, wide?: string, char?: string) => {
+          if (char != null) {
+            return escapes[char] ?? char;
+          }
+          const point = Number.parseInt(x ?? u ?? wide ?? '', 16);
+          return point <= 0x10ffff ? String.fromCodePoint(point) : all;
+        },
+      ),
+    );
   }
   return cells;
 }
@@ -150,4 +162,45 @@ export async function readDriveFile(fileId: string, call: DriveCall): Promise<Dr
     }
   }
   return file;
+}
+
+/** A surface may name 16 files: each is described, and only so many calls beyond that fetch rows and headings. */
+export const DRIVE_EXTRA_CALLS = 8;
+const CACHE_MS = 60_000;
+const CACHE_FILES = 500;
+
+/**
+ * One head's reader of Drive files: what a person was answered is held for a minute, so drawing the same card again asks Google
+ * nothing. A file that was not found, or was cut short by the drawing's budget, is asked again.
+ */
+export function createDriveReader(now: () => number = Date.now) {
+  const held = new Map<string, { until: number; file: DriveFile }>();
+  /** `drawing` is shared by the references of one surface. */
+  return async function read(
+    drawing: { extra: number },
+    key: string,
+    fileId: string,
+    call: DriveCall,
+  ): Promise<DriveFile | null> {
+    const cached = held.get(key);
+    if (cached != null && cached.until > now()) {
+      return cached.file;
+    }
+    held.delete(key);
+    let cut = false;
+    const file = await readDriveFile(fileId, async (tool, args) => {
+      if (tool !== 'get_drive_file_permissions' && drawing.extra-- <= 0) {
+        cut = true;
+        return null;
+      }
+      return call(tool, args);
+    });
+    if (file != null && !cut) {
+      held.set(key, { until: now() + CACHE_MS, file });
+      if (held.size > CACHE_FILES) {
+        held.delete(held.keys().next().value ?? key);
+      }
+    }
+    return file;
+  };
 }

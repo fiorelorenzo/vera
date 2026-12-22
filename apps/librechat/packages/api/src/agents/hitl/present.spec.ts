@@ -133,6 +133,19 @@ describe('what a voice may show', () => {
     expect(() => checkPresented(input, held)).toThrow(/unknown component "Video"/);
   });
 
+  it('reads a Drive file only through a server whose tools the voice holds, and into no input', () => {
+    const voice = new Set(['get_drive_file_content_mcp_gws-client']);
+    const drive = (account: string, field: object) =>
+      surface([{ id: 'root', ...field }], { refs: { '/f': { drive: 'f1', account } } });
+    const shown = { component: 'vera.ObjectPreview', title: { '@path': '/f/name' } };
+    const typed = { component: 'TextField', label: 'Name', value: { '@path': '/f/name' } };
+    expect(() => checkPresented(drive('gws-client', shown), voice)).not.toThrow();
+    expect(() => checkPresented(drive('gws-personal', shown), voice)).toThrow(
+      'not a Google server',
+    );
+    expect(() => checkPresented(drive('gws-client', typed), voice)).toThrow('reads a Drive');
+  });
+
   it('goes back to the model once, then is shown as its text', async () => {
     const tool = createPresentTool(held);
     const bad = surface([{ id: 'root', component: 'Video' }]);

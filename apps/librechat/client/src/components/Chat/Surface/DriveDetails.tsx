@@ -53,6 +53,8 @@ export default function DriveDetails({ file }: { file: unknown }): ReactNode {
     drive.size != null ? formatBytes(drive.size) : undefined,
   ].filter(Boolean);
   const [header, ...rows] = drive.table?.rows ?? [];
+  /** A title alone in the first row is not the width of the sheet. */
+  const width = Math.max(0, ...(drive.table?.rows ?? []).map((row) => row.length));
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <p className="text-text-secondary flex items-center gap-2 text-xs [overflow-wrap:anywhere]">
@@ -67,7 +69,10 @@ export default function DriveDetails({ file }: { file: unknown }): ReactNode {
             component={{
               id: '_drive',
               component: 'vera.Table',
-              columns: header.map((label, at) => ({ key: String(at), label })),
+              columns: Array.from({ length: width }, (_, at) => ({
+                key: String(at),
+                label: header[at] ?? '',
+              })),
               rows: rows.map((row) => Object.fromEntries(row.map((cell, at) => [at, cell]))),
             }}
           />

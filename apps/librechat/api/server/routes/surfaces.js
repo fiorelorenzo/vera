@@ -9,7 +9,8 @@ const { readRefs } = require('librechat-data-provider');
 const {
   createPersonLimit,
   createPictureRule,
-  readDriveFile,
+  createDriveReader,
+  DRIVE_EXTRA_CALLS,
   fetchSurfaceImage,
   hostListed,
   resolveSurfaceRefs,
@@ -18,7 +19,7 @@ const {
 } = require('@librechat/api');
 const { getMCPServersRegistry } = require('~/config');
 const { requireJwtAuth } = require('~/server/middleware');
-const { canReachConnector, canSee } = require('~/server/services/tenantAccess');
+const { canReachConnector, canSee, isGoogleServer } = require('~/server/services/tenantAccess');
 const { readManifest } = require('~/server/services/publishedArtifacts');
 const { cleanPath, listFolder } = require('~/server/services/workspaceFiles');
 const { approvalOf, invokeTool } = require('~/server/services/tenantMcpCall');
@@ -32,6 +33,7 @@ const MAX_URL_CHARS = 2000;
 const DRIVE_TIMEOUT_MS = 15_000;
 
 const loadsByItself = createPictureRule();
+const readDrive = createDriveReader();
 const takePlace = createPersonLimit();
 
 /** The hosts an operator listed for a server; a server a person added themselves lists none. */
@@ -42,6 +44,7 @@ async function imageHostsOf(server, userId) {
 
 /** The person's own view of one conversation: its stored messages, the running turn, the held calls, their files and artifacts. */
 function sourcesFor(req, conversationId) {
+  const drawing = { extra: DRIVE_EXTRA_CALLS };
   const userId = req.user.id;
   const ownJob = async () => {
     const job = await GenerationJobManager.getJob(conversationId);
@@ -106,8 +109,8 @@ function sourcesFor(req, conversationId) {
       };
     },
     drive: async (fileId, server) => {
-      /** A connector the person's role does not reach, another person's account included, holds nothing for them. */
-      if (!canReachConnector(req.user, server)) {
+      /** A connector the person's role does not reach, another person's account included, or one that is not Google's, holds nothing. */
+      if (!canReachConnector(req.user, server) || !isGoogleServer(server)) {
         return null;
       }
       const config = await getMCPServersRegistry().getServerConfig(server, userId);
@@ -116,7 +119,7 @@ function sourcesFor(req, conversationId) {
       }
       const appConfig = req.config ?? (await getAppConfig({ role: req.user.role }));
       const decide = approvalOf(appConfig?.endpoints?.agents?.toolApproval, server);
-      return readDriveFile(fileId, async (tool, args) => {
+      return readDrive(drawing, `${userId}:${server}:${fileId}`, fileId, async (tool, args) => {
         if ((await decide(tool, args)) !== 'allow') {
           return null;
         }

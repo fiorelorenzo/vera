@@ -14,7 +14,7 @@ A mounted server's result may carry a surface of the card language: `_meta["org.
 
 A voice's own surface gets the same things by reference: `refs` take `{artifact: <slug>}`, `{file: <id>}` and `{workspace: "<voice>/<path>"}`, resolved as the signed-in person: an artifact gives `title` and `url`, a workspace file `name` and `url`, an uploaded file `name` only (no page of the app opens one). A preview whose reference resolves to nothing says "not found".
 
-A Google Drive file goes by reference too: `{drive: <file id>, account: <server name>}`. The head reads it as the signed-in person through that server's own read tools (`surfaces/drive.ts`: the metadata, a sheet's first 20 rows of its first tab, a document's headings), only for a server the person's role reaches (another person's account never) and only with calls that run without asking. The tools answer in words, so a change of their wording shows as "not found". No tool of the server gives a thumbnail, so the preview draws a type icon.
+A Google Drive file goes by reference too: `{drive: <file id>, account: <server name>}`. The head reads it as the signed-in person through that server's own read tools (`surfaces/drive.ts`: the metadata, a sheet's first 20 rows of its first tab, a document's headings), only for a Google Workspace server the person's role reaches (another person's account never) that the voice presenting it holds, and only with calls that run without asking. No input of the surface may read it. One drawing fetches rows or headings at most eight times, and an answer is held for a minute. The tools answer in words, so a change of their wording shows as "not found". No tool of the server gives a thumbnail, so the preview draws a type icon.
 
 ## Reinitialize is a retry
 

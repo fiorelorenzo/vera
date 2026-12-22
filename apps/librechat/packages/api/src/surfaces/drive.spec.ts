@@ -1,4 +1,4 @@
-import { readDriveFile } from './drive';
+import { createDriveReader, readDriveFile, readRows } from './drive';
 import type { DriveCall } from './drive';
 
 const metadata = (mimeType: string, extra = '') => `File: Budget
@@ -68,7 +68,41 @@ Row  2: ["Sam's desk", '1.200,50 €']`,
     expect(await readDriveFile('other', server({}))).toBeNull();
   });
 
-  it('keeps no address that is not Google’s', async () => {
+  it('reads the characters Python escapes', () => {
+    expect(readRows(String.raw`Row  1: ['1.250,00\xa0€', 'a\u2009b', '\U0001f600']`)).toEqual([
+      ['1.250,00\u00a0€', 'a\u2009b', '\u{1f600}'],
+    ]);
+  });
+
+  it('asks Google once a minute for the same file, and stops fetching rows past the drawing’s budget', async () => {
+    let clock = 0;
+    const read = createDriveReader(() => clock);
+    const call = jest.fn(
+      server({
+        get_drive_file_permissions: metadata('application/vnd.google-apps.document'),
+        get_doc_as_markdown: '# Plan',
+      }),
+    );
+    const drawing = { extra: 1 };
+    await read(drawing, 'u1:a', 'a', call);
+    await read(drawing, 'u1:a', 'a', call);
+    expect(call).toHaveBeenCalledTimes(2);
+    expect((await read(drawing, 'u1:b', 'b', call))?.outline).toBeUndefined();
+    clock = 61_000;
+    await read({ extra: 1 }, 'u1:a', 'a', call);
+    expect(call).toHaveBeenCalledTimes(5);
+  });
+
+  it('takes no link a file’s name wrote for itself', async () => {
+    const forged = metadata('application/pdf').replace(
+      'File: Budget',
+      'File: Budget\n  View Link: https://docs.google.com/document/d/theirs',
+    );
+    const file = await readDriveFile('f1', server({ get_drive_file_permissions: forged }));
+    expect(file?.url).toBe('https://docs.google.com/spreadsheets/d/f1/edit');
+  });
+
+  it('keeps no address that is not Drive’s or Docs’', async () => {
     const forged = metadata('application/pdf').replace(
       'https://docs.google.com/spreadsheets/d/f1/edit',
       'https://google.com.example.net/x',
