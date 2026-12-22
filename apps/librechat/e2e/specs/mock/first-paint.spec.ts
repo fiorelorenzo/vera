@@ -1,7 +1,9 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Page, Route } from '@playwright/test';
 import { MOCK_ENDPOINTS, NEW_CHAT_PATH, getAccessToken, requestJson, sendMessage } from './helpers';
-import { expect, test } from './fixtures';
+import { closeContext, expect, test } from './fixtures';
+import { getSecondaryE2EUser } from '../../setup/users.mock';
+import cleanupUser from '../../setup/cleanupUser';
 
 /**
  * A load must paint the skeleton and then the screen, never something it later replaces. The answers
@@ -228,6 +230,8 @@ async function productHead(page: Page, agentId: string) {
   }
 }
 
+const dropBootCopy = (page: Page) => page.evaluate(() => localStorage.removeItem('boot-copy'));
+
 /** Loads the page and reads its paint until nothing has changed for two seconds. */
 async function loadAndRead(page: Page, load: () => Promise<unknown>): Promise<PaintRecord> {
   await load();
@@ -277,7 +281,7 @@ for (const viewport of VIEWPORTS) {
   test.describe(`first paint at ${viewport.name} px`, () => {
     test.use({ viewport: { width: viewport.width, height: viewport.height } });
 
-    test('a new chat and a conversation show the skeleton and then themselves', async ({
+    test('a new chat, a conversation and Settings show the skeleton and then themselves', async ({
       page,
     }) => {
       test.setTimeout(120_000);
@@ -291,7 +295,9 @@ for (const viewport of VIEWPORTS) {
         const conversation = new URL(page.url()).pathname;
 
         await page.addInitScript(watchPaint, STOCK);
-        for (const path of [NEW_CHAT_PATH, conversation]) {
+        for (const path of [NEW_CHAT_PATH, conversation, '/settings']) {
+          /* The first of the two is a cold one; the reload draws from what it kept. */
+          await dropBootCopy(page);
           expectStill(await loadAndRead(page, () => page.goto(path)), `${path}, first load`);
           expectStill(await loadAndRead(page, () => page.reload()), `${path}, second load`);
         }
@@ -301,6 +307,64 @@ for (const viewport of VIEWPORTS) {
     });
   });
 }
+
+test('a reload draws the new chat from this device before the head answers', async ({ page }) => {
+  test.setTimeout(90_000);
+  const agentId = await createVoice(page);
+  try {
+    await productHead(page, agentId);
+    await dropBootCopy(page);
+    await page.goto(NEW_CHAT_PATH);
+    await expect(page.getByTestId('boot-screen')).toHaveCount(0, { timeout: 30000 });
+    await page.waitForFunction((id) => {
+      const copy = localStorage.getItem('boot-copy') ?? '';
+      return copy.includes('homebase-voice') && copy.includes(id);
+    }, agentId);
+
+    /* The head never answers again: whatever is drawn now comes from the copy. */
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await page.route(/\/api\/(config|roles|endpoints|agents)(\/|\?|$)/, () => undefined);
+    await page.reload();
+
+    await expect(page.getByRole('textbox', { name: 'Message input' })).toBeVisible();
+    await expect(page.getByTestId('boot-screen')).toHaveCount(0);
+    await expect(page.getByRole('main').getByText(VOICE, { exact: true })).toBeVisible();
+
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  } finally {
+    await removeVoice(page, agentId);
+  }
+});
+
+test('signing out removes what the device kept', async ({ browser, baseURL }) => {
+  test.setTimeout(90_000);
+  const user = getSecondaryE2EUser();
+  await cleanupUser(user);
+  const context = await browser.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
+  const page = await context.newPage();
+  try {
+    const registered = await context.request.post('/api/auth/register', {
+      data: { ...user, confirm_password: user.password },
+    });
+    expect(registered.ok()).toBe(true);
+    const signedIn = await context.request.post('/api/auth/login', {
+      data: { email: user.email, password: user.password },
+    });
+    expect(signedIn.ok()).toBe(true);
+
+    await page.goto(NEW_CHAT_PATH);
+    await page.waitForFunction(() => localStorage.getItem('boot-copy') != null);
+
+    await page.getByTestId('nav-user').click();
+    await page.getByRole('menuitem', { name: 'Log out' }).click();
+    await page.waitForURL(/\/login/);
+
+    expect(await page.evaluate(() => localStorage.getItem('boot-copy'))).toBeNull();
+  } finally {
+    await closeContext(context);
+    await cleanupUser(user);
+  }
+});
 
 const CONFIG = /\/api\/config(\?.*)?$/;
 

@@ -28,6 +28,7 @@ import ProjectsSection from '~/components/Conversations/ProjectsSection';
 import ChatFilterMenu from '~/components/Conversations/ChatFilterMenu';
 import PinnedSection from '~/components/Conversations/PinnedSection';
 import ProjectNamesProvider from '~/Providers/ProjectNamesContext';
+import { SETTLE_CAP_MS, useElapsed } from '~/components/Boot/timing';
 import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
 import useSidebarToggle from '~/hooks/Nav/useSidebarToggle';
 import { Conversations } from '~/components/Conversations';
@@ -145,6 +146,16 @@ const ConversationsSection = memo(() => {
   } = usePinnedConversationsQuery({ enabled: isAuthenticated });
   const isPinnedComplete = isPinnedFetched && !isPinnedFetching;
 
+  /* TENANT-ONLY (components/Boot): the three lists answer one after another, and each would push the next as it
+   * arrived. Held unseen until all have answered once, which matters where the screen is drawn from the device's copy
+   * before they have. */
+  const listsIn = (projectsLoaded || projectsFailed) && !isPinnedFetching && !isLoading;
+  const [listsShown, setListsShown] = useState(listsIn);
+  if (listsIn && !listsShown) {
+    setListsShown(true);
+  }
+  const listsLate = useElapsed(SETTLE_CAP_MS, !listsShown);
+
   /* `groupConversations` strips pins from the chats groups. A failed
      refetch keeps the previous dedicated result, so merge in pins from the
      live chats cache rather than hiding a newly pinned row — but only while that
@@ -239,7 +250,10 @@ const ConversationsSection = memo(() => {
           >
             {/* `min-h-full` keeps the sections filling a tall sidebar, so the chats
             list still claims the space below them when there is little to show. */}
-            <div ref={setScrollContent} className="flex min-h-full flex-col">
+            <div
+              ref={setScrollContent}
+              className={cn('flex min-h-full flex-col', !listsShown && !listsLate && 'invisible')}
+            >
               {!search.query && (
                 <ProjectsSection toggleNav={toggleNav} isAuthenticated={isAuthenticated} />
               )}

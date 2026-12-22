@@ -6,6 +6,8 @@
 //   scope          the Conventional Commits scope of the pull request, one of `commits.scopes` of `.github/workflow.json`
 //   changelog      the link the pull request gives for the move: {from} and {version}; a floating tag has no version and gives a page that lists it
 //   notes          what a reviewer must do that CI does not (read an upstream's migration notes, re-read a table): the pull request's "look at twice" section
+//   checksums      the release's own signed checksum list (`url`, its detached CMS `signature`, the `signer`'s certificate subject): `hashes` then name an `asset` of
+//                  the list instead of a `url`, the signature is verified and nothing else is downloaded
 //   card           optional, this tool's own card instead of the `--card` the run is given
 //   versionPattern in `source`, holds the tool to a line of versions (pnpm to 9, Meilisearch to its 1.35 patches)
 //   post           commands run after the rewrite, for the files a person would regenerate (`{ cwd, run: [argv...] }`: a lockfile)
@@ -60,7 +62,11 @@ export function problemsOf(manifest, scopes) {
     }
     if (tool.source.kind === "floating-tag" && !tool.image) say("a floating tag needs the image whose digest is the pin");
     if (tool.image && (!tool.image.ref || !tool.image.tag)) say("image needs ref and tag");
-    for (const [name, spec] of Object.entries(tool.hashes ?? {})) if (!spec.url) say(`hashes.${name} needs a url`);
+    if (tool.checksums && !(tool.checksums.url && tool.checksums.signature && tool.checksums.signer)) say("checksums needs url, signature and signer");
+    for (const [name, spec] of Object.entries(tool.hashes ?? {})) {
+      const from = tool.checksums ? "asset" : "url";
+      if (!spec[from]) say(`hashes.${name} needs ${from === "url" ? "a url" : "an asset of the checksum list"}`);
+    }
     if (tool.source.kind !== "floating-tag" && !tool.changelog) say("changelog is missing");
     if (!tool.sites?.length) {
       say("there is no site");

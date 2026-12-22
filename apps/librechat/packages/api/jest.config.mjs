@@ -58,6 +58,7 @@ export default {
   //     lines: 57,
   //   },
   // },
+  globalSetup: '<rootDir>/../../config/jest.globalSetup.mongo.cjs',
   setupFiles: ['<rootDir>/jest.setup.cjs', '<rootDir>/../../config/jest.setup.logging.cjs'],
   maxWorkers,
   workerIdleMemoryLimit,

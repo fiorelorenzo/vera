@@ -1,3 +1,4 @@
+import fs from 'fs';
 import { chromium } from '@playwright/test';
 import type { FullConfig, Page } from '@playwright/test';
 import type { User } from '../types';
@@ -96,7 +97,12 @@ async function authenticate(config: FullConfig, user: User) {
     await page.waitForURL(conversationURL, { timeout });
     console.log('🤖: ✔️  user successfully authenticated');
 
-    await page.context().storageState({ path: storageState });
+    /* Every spec starts cold: a first screen kept here would be drawn ahead of the spec's own answers. */
+    const state = await page.context().storageState();
+    for (const origin of state.origins) {
+      origin.localStorage = origin.localStorage.filter((entry) => entry.name !== 'boot-copy');
+    }
+    fs.writeFileSync(storageState, JSON.stringify(state, null, 2));
     console.log('🤖: ✔️  authentication state successfully saved in', storageState);
     // await browser.close();
     // console.log('🤖: global setup has been finished');
