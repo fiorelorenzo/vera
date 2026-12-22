@@ -10,6 +10,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { cpus, loadavg } from "node:os";
 import { join, resolve } from "node:path";
+import { parse as parseYaml } from "yaml";
 import { layoutFor } from "./install.mjs";
 import { realExec } from "./cli.mjs";
 import { tenantsUnder } from "./backup/context.mjs";
@@ -18,7 +19,7 @@ import { installSettings, installationInfo, isNewer, newestOf, registryOf } from
 import { REGISTRY_LOGIN, readRegistryLogin, withDockerLogin } from "./update/login.mjs";
 import { writeSecretFile } from "./secrets.mjs";
 import { DEFAULTS, UpdateError, runUpdate } from "./update/run.mjs";
-import { updateRefusal, validateRelease } from "./update/release.mjs";
+import { installationPulls, updateRefusal, validateRelease } from "./update/release.mjs";
 import { appendLog, previousRecord, readJson, updatePaths, writeJson } from "./update/state.mjs";
 import { rollbackRefusal } from "./update/data.mjs";
 import { LEGACY_EMBEDDING, needsReembed } from "./update/reembed.mjs";
@@ -122,6 +123,15 @@ const EXIT = { done: 0, failed: 1, "rolled-back": 1, waiting: 3 };
  * @param {"update" | "rollback"} kind
  * @param {{ env: NodeJS.ProcessEnv, log: (line: string) => void, io?: ReturnType<typeof realIo> }} deps
  */
+/** `sandbox.chrome` of the tenant file as it is written: a file that does not read is one that asks for nothing. */
+function wantsSandboxChrome(tenantDir) {
+  try {
+    return parseYaml(readFileSync(join(tenantDir, "tenant.yaml"), "utf8"))?.sandbox?.chrome === true;
+  } catch {
+    return false;
+  }
+}
+
 /** Whether the release that runs now moved Hindsight's embedding model: it says so, or the model its record names is not the one the release before it ran (a record from before the model was written down ran the image's own). */
 const movedEmbedding = (running, previous) => running.reembedded === true || (typeof running.embedding === "string" && running.embedding !== (previous?.embedding ?? LEGACY_EMBEDDING));
 
@@ -185,6 +195,7 @@ export async function runStart(kind, opts, { env, log, io = realIo(log) }) {
 
   mkdirSync(p.dir, { recursive: true });
   status({ to: target.version, phase: "pulling", step: "pull" });
+  const sandboxChrome = wantsSandboxChrome(L.tenantDir);
   // The login the person gave this run, else the one the installer kept. A login given here is kept for the next release and for the Settings area.
   const given = env.VERA_REGISTRY_USER && env.VERA_REGISTRY_TOKEN ? { user: env.VERA_REGISTRY_USER, token: env.VERA_REGISTRY_TOKEN } : null;
   const kept = readRegistryLogin(L.credentialDir);
@@ -192,6 +203,7 @@ export async function runStart(kind, opts, { env, log, io = realIo(log) }) {
   try {
     await withDockerLogin({ registry: installEnv.VERA_REGISTRY, login: given ?? kept, exec: io.exec }, async (dockerEnv) => {
       for (const [name, ref] of Object.entries(target.images)) {
+        if (!installationPulls(name, { sandboxChrome })) continue;
         if ((await io.exec("docker", ["image", "inspect", ref])).code === 0) continue;
         say(`pulling ${name}: ${ref}`);
         const r = await io.exec("docker", ["pull", ref], { env: dockerEnv });
