@@ -20,8 +20,11 @@ const APP_PATHS: readonly RegExp[] = [
   /^\/c\/[A-Za-z0-9_-]{1,64}$/,
   /^\/approvals$/,
   /^\/artifacts(\/[A-Za-z0-9_-]{1,100})?$/,
-  /** The Files page: a folder, and the open file (`?open=`), each name URL encoded and none of them `.` or `..`. */
-  /^\/files(\/(?!\.{1,2}(\/|\?|$))[A-Za-z0-9._~%!'()*-]+)*(\?open=[A-Za-z0-9._~%!'()*-]+)?$/,
+  /**
+   * The Files page: a folder, and the open file (`?open=`), each name URL encoded and none of them `.` or `..`. A dot or a slash
+   * is never encoded in a name, so an encoded one in the path is refused.
+   */
+  /^\/files(\/(?!\.{1,2}(\/|\?|$))([A-Za-z0-9._~!'()*-]|%(?!2[EeFf])[0-9A-Fa-f]{2})+)*(\?open=[A-Za-z0-9._~%!'()*-]+)?$/,
   /^\/schedules$/,
   /^\/skills$/,
   /^\/memory$/,

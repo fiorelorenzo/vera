@@ -59,10 +59,14 @@ describe('the Files page as a place a card opens', () => {
     expect(resolveOpenTarget(url)).toEqual({ kind: 'path', href: url });
   });
 
-  it.each(['/files/..', '/files/chat/../x', '/files/chat?open=a&view=trash'])(
-    'refuses %s',
-    (url) => {
-      expect(resolveOpenTarget(url)).toBeNull();
-    },
-  );
+  it.each([
+    '/files/..',
+    '/files/chat/../x',
+    '/files/%2e%2e',
+    '/files/chat/.%2E',
+    '/files/chat%2f..',
+    '/files/chat?open=a&view=trash',
+  ])('refuses %s', (url) => {
+    expect(resolveOpenTarget(url)).toBeNull();
+  });
 });
