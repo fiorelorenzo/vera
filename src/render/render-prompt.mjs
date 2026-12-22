@@ -163,6 +163,37 @@ function memoryRules(tenant, voice) {
   return `${body.trimEnd()}\n\n## This installation\n\n`;
 }
 
+/** The line under a heading of `prompts/surfaces.md` that names the voices its section is for. */
+const SECTION_VOICES = /^<!--\s*voices:\s*([^>]*?)\s*-->[ \t]*\n?/m;
+
+/**
+ * The sections of a tenant's `prompts/surfaces.md` that `voice` can use. The file is one for every voice, so each `## ` section says whom it is for: by a
+ * `<!-- voices: chat, acme -->` line right under its heading, or else by the servers its heading names in backticks, which a voice has to mount at least one of. A
+ * section that says neither is for every voice, like what comes before the first one. A marker naming a voice the tenant does not have is an error: the section
+ * would silently reach nobody.
+ */
+export function surfacesFor(tenant, voice, text) {
+  const servers = new Set(tenant.servers.map((server) => server.name));
+  const voices = new Set(tenant.voices.map((one) => one.id));
+  return text
+    .split(/^(?=## )/m)
+    .map((section) => {
+      if (!section.startsWith("## ")) return section;
+      const [heading] = section.split("\n", 1);
+      const body = section.slice(heading.length + 1);
+      const marker = SECTION_VOICES.exec(body);
+      if (marker && body.slice(0, marker.index).trim() === "") {
+        const named = marker[1].split(",").map((id) => id.trim()).filter(Boolean);
+        const unknown = named.filter((id) => !voices.has(id));
+        if (named.length === 0 || unknown.length > 0) throw new Error(`prompts/surfaces.md: "${heading}" is for ${unknown.map((id) => `"${id}"`).join(", ") || "no voice"}, which this tenant does not have (voices: ${[...voices].join(", ")})`);
+        return named.includes(voice.id) ? `${heading}\n${body.slice(marker.index + marker[0].length)}` : "";
+      }
+      const mentioned = [...heading.matchAll(/`([^`]+)`/g)].map((match) => match[1]).filter((name) => servers.has(name));
+      return mentioned.length === 0 || mentioned.some((name) => voice.servers.includes(name)) ? section : "";
+    })
+    .join("");
+}
+
 /** What a voice that hands work to other voices needs to know about the brief: the other voice has the skills and the accounts, and a guess about either sends it the wrong way. */
 const BRIEFING = `
 
@@ -188,7 +219,7 @@ const handsScreensOver = (tenant, voice) =>
 /**
  * Renders `voiceId`'s full system prompt for `tenant`, de-wrapped: the header, BLOCK 1 (rules),
  * BLOCK 2 (who Vera works for), this tenant's `prompts/memory.md` and
- * `prompts/surfaces.md`, then the voice's own file (`tenant.voices[].prompt`, e.g.
+ * `prompts/surfaces.md` (the sections this voice can use, `surfacesFor`), then the voice's own file (`tenant.voices[].prompt`, e.g.
  * `prompts/voice/chat.md`).
  *
  * BLOCK 1 is `NEUTRAL_RULES` and BLOCK 2 is the tenant's `persona.description`, each between markers: the head puts the
@@ -210,7 +241,7 @@ export function renderPrompt(tenant, voiceId, { tenantDir } = {}) {
   }
 
   const memoryText = memoryRules(tenant, voice) + readFileSync(join(tenantDir, "prompts", "memory.md"), "utf8");
-  const surfacesText = readFileSync(join(tenantDir, "prompts", "surfaces.md"), "utf8");
+  const surfacesText = surfacesFor(tenant, voice, readFileSync(join(tenantDir, "prompts", "surfaces.md"), "utf8"));
   const voiceText = readFileSync(join(tenantDir, voice.prompt), "utf8");
 
   const isPersona = voice.softDefault === true || tenant.voices.length === 1;

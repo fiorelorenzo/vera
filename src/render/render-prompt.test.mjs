@@ -6,7 +6,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { featureOf, loadTenant } from "../tenant/tenant.mjs";
-import { renderPrompt, VERA_RULES_MARKERS, VERA_PROFILE_MARKERS } from "./render-prompt.mjs";
+import { renderPrompt, surfacesFor, VERA_RULES_MARKERS, VERA_PROFILE_MARKERS } from "./render-prompt.mjs";
 import { dewrap } from "./prompt-dewrap.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -177,6 +177,27 @@ test("only a voice that spawns others is told how to brief them, and only one th
     const own = tenant.servers.filter((server) => (server.transport.args ?? []).includes("--handoff-tools")).map((server) => server.name);
     for (const voice of tenant.voices) assert.equal(hands(voice.id), voice.servers.some((name) => name === "escalation" || own.includes(name)), voice.id);
     assert.ok(tenant.voices.some((voice) => hands(voice.id)) && tenant.voices.some((voice) => !hands(voice.id)), "the fixture has both kinds");
+  });
+});
+
+test("a voice's prompt carries the surface sections it can use: by its marker, by the servers the heading names, or for everybody", () => {
+  const text = [
+    "Intro for all.\n\n",
+    "## Drafts first\n\nEvery voice.\n\n",
+    "## Google, personal (`gws-personal`)\n\nMail of the owner.\n### Attachments\nA subsection goes with its section.\n\n",
+    "## Browsers (`browser-studio`, `browser`)\n\nEither one is enough.\n\n",
+    "## Screen handoff (`request_handoff`)\n<!-- voices: chat -->\n\nOnly where it is marked.\n\n",
+    "## Shared by two (`gws-personal`)\n\n<!-- voices: chat, studio -->\nThe marker wins over the heading.\n",
+  ].join("");
+  withTenant("tenant.homebase.fixture.yaml", {}, (tenant) => {
+    const of = (id) => surfacesFor(tenant, tenant.voices.find((voice) => voice.id === id), text);
+    const chat = of("chat");
+    for (const line of ["Intro for all.", "Every voice.", "Mail of the owner.", "A subsection goes", "Either one is enough.", "Only where it is marked.", "The marker wins"]) assert.ok(chat.includes(line), line);
+    assert.doesNotMatch(chat, /<!-- voices/, "a marker never reaches the model");
+    const studio = of("studio");
+    assert.match(studio, /Intro for all\.[\s\S]*Every voice\.[\s\S]*Either one is enough\.[\s\S]*The marker wins/);
+    assert.doesNotMatch(studio, /Mail of the owner|A subsection goes|Only where it is marked/);
+    assert.throws(() => surfacesFor(tenant, tenant.voices[0], "## X\n<!-- voices: chta -->\ny\n"), /"## X" is for "chta", which this tenant does not have/);
   });
 });
 

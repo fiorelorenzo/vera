@@ -8,6 +8,8 @@ This page is the reference for that file. The schema is `src/tenant/tenant.mjs` 
 
 A tenant is a directory: `tenant.yaml`, `prompts/` (one markdown file per voice and the shared blocks), `legal/` (the privacy policy and the terms), and `brand/` (logos and marks). On an installation it is `<root>/admin/.config/vera/tenants/<id>/`, a git repository of its own: the Settings area commits every change to it, which is the history it shows and undoes. This repository never carries a tenant; the loader and the schema are the product, the tenant is yours.
 
+**`prompts/surfaces.md` is one file, and each voice gets the part it can use.** It says what every surface needs from a voice, in `## ` sections. A section goes only to the voices that mount one of the servers its heading names in backticks (``## The tracker (`linear-studio`)``), or, whatever the heading says, to the voices listed in a `<!-- voices: chat, studio -->` line right under it, which the model never sees. A section that says neither, and what comes before the first one, goes to every voice. A marker naming a voice the tenant does not have stops the render. Write a rule for everybody in a section with no server in its heading.
+
 ### Where a box keeps things
 
 Where a machine keeps files is not part of any tenant. Each setting has a default and one environment variable that overrides it (`src/tenant/install.mjs`):
