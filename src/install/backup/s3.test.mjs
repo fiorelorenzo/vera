@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { fakeS3, KEYS } from "./s3.fixture.mjs";
 import { badS3Destination, filesInBucket, parseS3Url, s3Access, s3Archive, s3Destination } from "./s3.mjs";
-import { buildManifest } from "./manifest.mjs";
+import { buildManifest, isCopyOf } from "./manifest.mjs";
+import { checkBucket } from "./restore.mjs";
 
 const env = { AWS_ACCESS_KEY_ID: KEYS.accessKeyId, AWS_SECRET_ACCESS_KEY: KEYS.secretAccessKey, AWS_REGION: "eu-central-1", AWS_ENDPOINT_URL_S3: "http://127.0.0.1:9000" };
 const NAME = "vera-vera-20261222T030000Z.asbk";
@@ -47,6 +48,34 @@ test("a bucket that refuses or does not answer is said in words", async () => {
   assert.match(await refused.probe(), /the bucket other answered 404 NoSuchBucket/);
   const dead = s3Destination({ url: "s3://copies", access: s3Access({ env: { ...env, AWS_ENDPOINT_URL_S3: "http://127.0.0.1:1" } }) });
   assert.match(await dead.probe(), /does not answer/);
+});
+
+test("a part the bucket refuses fails the writer with the bucket's answer, not a bare abort", async () => {
+  const store = fakeS3();
+  const fetch = async (url, init) => (init?.method === "PUT" ? new Response("<Error><Code>AccessDenied</Code></Error>", { status: 403 }) : store.fetch(url, init));
+  const sink = s3Destination({ url: "s3://copies", access: s3Access({ env, fetch }), partBytes: 1024 }).open(NAME);
+  const failed = new Promise((resolve) => sink.stream.on("error", resolve));
+  sink.stream.write(randomBytes(4096));
+  assert.match((await failed).message, /answered 403 AccessDenied/);
+  await assert.rejects(sink.finish(), /answered 403 AccessDenied/);
+  await sink.abort();
+  assert.equal(store.uploads.size, 0);
+});
+
+test("the files' bucket is checked at the store the copy names, whatever the environment says for reading the copy", async () => {
+  const asked = [];
+  const store = fakeS3({ bucket: "files" });
+  const fetch = async (url, init) => {
+    asked.push(new URL(url).host);
+    return store.fetch(url, init);
+  };
+  await checkBucket({ kind: "s3", bucket: "files", region: "eu-central-1", endpoint: "http://files.internal:9000" }, { env: { ...env, AWS_REGION: "us-east-1" }, fetch });
+  assert.deepEqual(asked, ["files.internal:9000"]);
+});
+
+test("a copy belongs to one tenant, also when another's id starts with its own", () => {
+  assert.ok(isCopyOf(NAME, "vera"));
+  for (const [name, id] of [["vera-acme-eu-20261222T030000Z.asbk", "acme"], ["vera-zeta-20261222T030000Z.asbk", "acme"]]) assert.ok(!isCopyOf(name, id), name);
 });
 
 test("files in a bucket are recorded in the manifest, without any key", () => {

@@ -130,7 +130,11 @@ export function s3Bucket({ bucket, region, endpoint, forcePathStyle, credentials
           size += chunk.length;
           bytes += chunk.length;
           if (size >= partBytes) {
-            await part(Buffer.concat(held));
+            // Destroyed with the bucket's answer before the loop is left, which would otherwise destroy it with a bare `AbortError` for the writer to see.
+            await part(Buffer.concat(held)).catch((err) => {
+              stream.destroy(err);
+              throw err;
+            });
             held = [];
             size = 0;
           }

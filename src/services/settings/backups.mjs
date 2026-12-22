@@ -14,7 +14,7 @@ import { ownerEmail, normalizeEmail } from "../../tenant/capabilities.mjs";
 import { createDocker } from "../../install/backup/docker.mjs";
 import { installContext } from "../../install/backup/context.mjs";
 import { keyFingerprint, parseKeyText } from "../../install/backup/format.mjs";
-import { archiveName } from "../../install/backup/manifest.mjs";
+import { archiveName, isCopyOf } from "../../install/backup/manifest.mjs";
 import { writeBackup } from "../../install/backup/run.mjs";
 import { backupDirectory, badDestination } from "../../install/backup/sink.mjs";
 import { filesInBucket, s3Access } from "../../install/backup/s3.mjs";
@@ -117,7 +117,7 @@ export function createBackups({ stateDir, audit, tenantNow, docker = createDocke
     const key = readKey(ctx);
     let copies = [];
     try {
-      copies = (await directoryFor(ctx, dirOf(ctx, record)).list()).slice(0, MAX_COPIES_LISTED);
+      copies = (await copiesOf(ctx, directoryFor(ctx, dirOf(ctx, record)))).slice(0, MAX_COPIES_LISTED);
     } catch (err) {
       log({ level: "warn", msg: "the backup directory could not be listed", error: String(err.message).slice(0, 200) });
     }
@@ -188,7 +188,7 @@ export function createBackups({ stateDir, audit, tenantNow, docker = createDocke
       // What a step said while it ran that the copy is not a snapshot of (files of a running service that changed as they were read): the copy is whole and restorable, the owner is told.
       if (written.warnings.length) outcome.warnings = written.warnings.slice(0, 10).map((w) => `${w.entry}: ${w.text}`);
       job.phase = "pruning";
-      await prune(directory, scheduleOf(readRecord()).keep);
+      await prune(ctx, directory, scheduleOf(readRecord()).keep);
     } catch (err) {
       await sink?.abort();
       outcome.error = String(err?.message ?? err).replace(/\s+/g, " ").slice(0, 300);
@@ -202,9 +202,12 @@ export function createBackups({ stateDir, audit, tenantNow, docker = createDocke
     }
   }
 
-  /** The newest `keep` copies stay; older ones this product made go. */
-  async function prune(directory, keep) {
-    const copies = await directory.list();
+  /** This installation's copies in `directory`, newest first: another installation's in the same place are not listed and never pruned. */
+  const copiesOf = async (ctx, directory) => (await directory.list()).filter((c) => isCopyOf(c.name, ctx.tenantId));
+
+  /** The newest `keep` copies stay; older ones of this installation go. */
+  async function prune(ctx, directory, keep) {
+    const copies = await copiesOf(ctx, directory);
     await directory.remove(copies.slice(keep).map((c) => c.name));
   }
 

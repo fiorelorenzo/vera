@@ -37,9 +37,13 @@ const PHASE_A = new Set(["history:tenant", "tree:tenant", "tree:config", "tree:c
 const INSTALLER_ACCOUNTS = 2;
 const GIT_IDENTITY = { GIT_AUTHOR_NAME: "Vera Restore", GIT_AUTHOR_EMAIL: "restore@vera.invalid", GIT_COMMITTER_NAME: "Vera Restore", GIT_COMMITTER_EMAIL: "restore@vera.invalid" };
 
-/** Lists one object of the bucket the copy names, with the environment's keys or the host's instance role. */
-async function checkBucket(storage) {
-  await s3Bucket({ ...s3Access({ tenant: { storage: { files: storage } } }), bucket: storage.bucket }).list("", { max: 1 });
+/**
+ * Lists one object of the bucket the copy names, at the store the copy names (the environment's `AWS_ENDPOINT_URL_S3` and `AWS_REGION` are where the COPY is read
+ * from, which may be another store), with the environment's keys or the host's instance role.
+ */
+export async function checkBucket(storage, { env = process.env, fetch: fetchImpl } = {}) {
+  const { credentials } = s3Access({ env, ...(fetchImpl ? { fetch: fetchImpl } : {}) });
+  await s3Bucket({ bucket: storage.bucket, region: storage.region, endpoint: storage.endpoint, forcePathStyle: storage.forcePathStyle, credentials, fetch: fetchImpl }).list("", { max: 1 });
 }
 
 /** Reads the archive end to end and returns its manifest; throws an `ArchiveError` (wrong secret, damaged, incomplete) or a `ManifestError`. */

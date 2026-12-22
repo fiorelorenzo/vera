@@ -225,13 +225,15 @@ export async function runBackupCommand(argv, { env = process.env, log = console.
     const storage = filesInBucket(ctx.tenant);
     const sink = dir.open(name);
     let result;
+    let bytes;
+    // `finish` can fail too (a bucket's last part): what it leaves behind is abandoned like the rest.
     try {
       result = await writeBackup({ about: { tenantId: ctx.tenantId, storage }, steps, sink: sink.stream, secret, log });
+      ({ bytes } = await sink.finish());
     } catch (err) {
       await sink.abort();
       throw err;
     }
-    const { bytes } = await sink.finish();
     log("");
     log(`Backup written: ${bucket ? `${outDir}/${name}` : join(outDir, name)} (${(bytes / 1024 / 1024).toFixed(1)} MiB, ${result.manifest.entries.length} entries).`);
     if (storage) log(`The files of this installation are not in it: they stay in the bucket ${storage.bucket}, which a restore needs as it is now.`);

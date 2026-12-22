@@ -98,5 +98,8 @@ export function archiveName(tenantId, at = new Date()) {
 }
 export const ARCHIVE_NAME = /^vera-[a-z][a-z0-9-]{0,62}-\d{8}T\d{6}Z\.asbk$/;
 
+/** Whether `name` is a copy of tenant `tenantId`, and of no other: two installations may share a directory or a bucket prefix, and neither may prune the other's. */
+export const isCopyOf = (name, tenantId) => ARCHIVE_NAME.test(name) && name.slice(0, -"-YYYYMMDDTHHMMSSZ.asbk".length) === `vera-${tenantId}`;
+
 /** A short stable digest of a manifest's entry list, for a log line. */
 export const manifestDigest = (manifest) => createHash("sha256").update(JSON.stringify(manifest.entries.map((e) => `${e.kind}:${e.key}`))).digest("hex").slice(0, 12);
