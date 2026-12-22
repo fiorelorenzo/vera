@@ -232,6 +232,8 @@ test("a backup carries neither the coding work's run records nor the sealed GitH
   mkdirSync(join(svc, "agent-escalation/gates"), { recursive: true });
   writeFileSync(join(svc, "agent-pickup/runs/eng-1.json"), "{}");
   writeFileSync(join(svc, "agent-escalation/gates/g.json"), "{}");
+  mkdirSync(join(svc, "vera/vera/code"), { recursive: true });
+  writeFileSync(join(svc, "vera/vera/code/claims.json"), "{}");
   mkdirSync(join(state, "settings/github"), { recursive: true });
   writeFileSync(join(state, "settings/github/app.json"), "{}");
   writeFileSync(join(state, "settings/audit.jsonl"), "{}");
@@ -251,6 +253,7 @@ test("a backup carries neither the coding work's run records nor the sealed GitH
   };
   const svcList = await listing("svc-state");
   assert.match(svcList, /agent-escalation\/gates\/g\.json/, "the other services' state is carried");
+  assert.match(svcList, /vera\/vera\/code\/claims\.json/, "Vera Code's claims are carried");
   assert.doesNotMatch(svcList, /agent-pickup/, "the run records, transcripts and worktrees are not");
   const stateList = await listing("state");
   assert.match(stateList, /settings\/audit\.jsonl/, "the Settings service's other files are carried");

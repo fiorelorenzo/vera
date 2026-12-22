@@ -382,6 +382,9 @@ features:
   # Needs a `watch` server entry on http://127.0.0.1:<port>/mcp, the `WATCH_API_KEY`
   # credential and one inbox user. docs/servers/watch.md.
   watch: false
+  # Vera Code (`code` service): takes the tracker cards delegated to Vera and keeps their claims and
+  # queue. Settings in a `code:` block (docs/servers/code.md). Off, nothing of it exists.
+  code: false
   # saved drafts and documents with version-checked writes
   # (`pages` service). Needs a `pages` server entry on http://127.0.0.1:<port>/mcp
   # and the `PAGES_API_KEY` credential; no inbox user. docs/servers/pages.md.
