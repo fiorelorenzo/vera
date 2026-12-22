@@ -203,6 +203,10 @@ What each attachment is now, on the two provider families (specs: `uploadedScans
 - **Eval.** `scan-iban-upload`, `scan-iban-as-text` and `photo-iban-as-text` attach `tools/evals/double/files/scanned-invoice.pdf` and `photo-form.jpg` and ask for the IBAN (`docs/evals-model-double.md`, "Files in a scenario").
 - **A merge of upstream must keep** the `routeScanUpload` call and `let llmDeliveryPath` in `processAgentFileUpload`, the `noTextSentence` in its extraction error, and the `attachedScanPictures` branch of `encodeAndFormatDocuments`, and the `hasActiveFileFieldPolicy` guard in `routeScanUpload` (the reroute skips the content-filter preflight's assumption that a `context` upload's text is inspected).
 
+## A document longer than the provider takes
+
+A provider refuses a document past its limit (100 pages or 32 MB on Anthropic, 10 MB on OpenAI, 4.5 MB on most Bedrock models), and the head used to fail the turn before the model ran, on that message and on every later one that resent it. Now such a document is left out and a line takes its place (`overLimitNote`, `packages/api/src/files/encode/document.ts`): its name, its `file_id`, why it is not shown, and that `workspace_save_attachment` puts it in the voice's folder, where the skill `answering-from-a-long-pdf` reads only the pages the question needs. A broken or password-protected file is still an error. Pages are counted from the page objects, and by opening the file when they are compressed.
+
 ## Files between the chat and the workspace
 
 The gap: an upload sits in LibreChat's store under `/uploads/<userId>/` and a file a tool returns becomes a file of the conversation, but the voice's workspace folder had neither path, and a file the voice made there could reach the person only by being named in the reply. The service's side (the tools, `POST /v1/put`) is `docs/servers/workspace.md`, "Files between the chat and the workspace".

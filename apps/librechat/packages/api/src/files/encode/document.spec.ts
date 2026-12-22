@@ -394,6 +394,60 @@ describe('encodeAndFormatDocuments - fileConfig integration', () => {
     });
   });
 
+  describe('a document longer than the provider takes', () => {
+    it.each([
+      ['Anthropic', Providers.ANTHROPIC],
+      ['OpenAI', Providers.OPENAI],
+      ['Bedrock', Providers.BEDROCK],
+    ])(
+      'is named with its id in place of the file on %s, and the others go through',
+      async (_name, provider) => {
+        const long = { ...createMockFile(1), file_id: 'long-file', filename: 'rules.pdf' };
+        const short = { ...createMockFile(1), file_id: 'short-file', filename: 'note.pdf' };
+        const content = Buffer.from('%PDF-1.4').toString('base64');
+        mockedGetFileStream
+          .mockResolvedValueOnce({ file: long, content, metadata: long })
+          .mockResolvedValueOnce({ file: short, content, metadata: short });
+        const refused = { isValid: false, overLimit: true, error: 'PDF has 300 pages' };
+        const validate =
+          provider === Providers.BEDROCK ? mockedValidateBedrockDocument : mockedValidatePdf;
+        validate.mockResolvedValueOnce(refused).mockResolvedValueOnce({ isValid: true });
+
+        const result = await encodeAndFormatDocuments(
+          createMockRequest() as ServerRequest,
+          [long, short],
+          { provider },
+          mockStrategyFunctions,
+        );
+
+        expect(result.documents).toHaveLength(2);
+        expect(result.documents[0]).toMatchObject({ type: 'text' });
+        const { text } = result.documents[0] as { text: string };
+        expect(text).toContain('rules.pdf');
+        expect(text).toContain('file_id: long-file');
+        expect(text).toContain('PDF has 300 pages');
+        expect(text).toContain('workspace_save_attachment');
+        expect(result.documents[1].type).not.toBe('text');
+        expect(result.files).toEqual([long, short]);
+      },
+    );
+
+    it('is not sent to the workspace when it is over what a workspace file can be', async () => {
+      const file = { ...createMockFile(40), file_id: 'huge', filename: 'atlas.pdf' };
+      mockedGetFileStream.mockResolvedValueOnce({ file, content: 'AAAA', metadata: file });
+      mockedValidatePdf.mockResolvedValueOnce({ isValid: false, overLimit: true, error: '40MB' });
+      const { documents } = await encodeAndFormatDocuments(
+        createMockRequest() as ServerRequest,
+        [file],
+        { provider: Providers.ANTHROPIC },
+        mockStrategyFunctions,
+      );
+      const { text } = documents[0] as { text: string };
+      expect(text).toContain('atlas.pdf');
+      expect(text).not.toContain('workspace_save_attachment');
+    });
+  });
+
   describe('Bug reproduction scenarios', () => {
     it('should respect user-configured lower limit (stricter than provider)', async () => {
       /**

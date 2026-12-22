@@ -4,12 +4,11 @@ import { mbToBytes, isOpenAILikeProvider } from 'librechat-data-provider';
 export interface ValidationResult {
   isValid: boolean;
   error?: string;
+  /** The file is sound and only too long or too large for this provider, so another way to read it can work. */
+  overLimit?: boolean;
 }
 
-export interface PDFValidationResult {
-  isValid: boolean;
-  error?: string;
-}
+export type PDFValidationResult = ValidationResult;
 
 export interface VideoValidationResult {
   isValid: boolean;
@@ -58,6 +57,24 @@ export async function validatePdf(
   return { isValid: true };
 }
 
+/** How many pages pdf.js counts, 0 when it cannot open the file (the provider then says what is wrong with it). */
+async function countPdfPages(pdfBuffer: Buffer): Promise<number> {
+  try {
+    // Imported inline so that Jest can test other routes without failing due to loading ESM
+    const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+    const pdf = await getDocument({
+      data: new Uint8Array(pdfBuffer),
+      isEvalSupported: false,
+      verbosity: 0,
+    }).promise;
+    const pages = pdf.numPages;
+    await pdf.destroy();
+    return pages;
+  } catch {
+    return 0;
+  }
+}
+
 /**
  * Validates if a PDF meets Anthropic's requirements
  * @param pdfBuffer - The PDF file as a buffer
@@ -79,6 +96,7 @@ async function validateAnthropicPdf(
       return {
         isValid: false,
         error: `PDF file size (${Math.round(fileSize / (1024 * 1024))}MB) exceeds the ${limitMB}MB limit`,
+        overLimit: true,
       };
     }
 
@@ -110,12 +128,17 @@ async function validateAnthropicPdf(
     }
 
     const pageMatches = pdfContent.match(/\/Type[\s]*\/Page[^s]/g);
-    const estimatedPages = pageMatches ? pageMatches.length : 1;
+    /** Compressed object streams hide the page objects from the match above, so such a file is opened to be counted. */
+    const estimatedPages = Math.max(
+      pageMatches?.length ?? 1,
+      pdfContent.includes('/ObjStm') ? await countPdfPages(pdfBuffer) : 0,
+    );
 
     if (estimatedPages > 100) {
       return {
         isValid: false,
         error: `PDF has approximately ${estimatedPages} pages, exceeding Anthropic's 100-page limit`,
+        overLimit: true,
       };
     }
 
@@ -210,6 +233,7 @@ export async function validateBedrockDocument(
       return {
         isValid: false,
         error: `File size (${(fileSize / (1024 * 1024)).toFixed(1)}MB) exceeds the ${limitMB}MB limit for Bedrock`,
+        overLimit: true,
       };
     }
 
@@ -258,6 +282,7 @@ async function validateOpenAIPdf(
     return {
       isValid: false,
       error: `PDF file size (${Math.round(fileSize / (1024 * 1024))}MB) exceeds the ${limitMB}MB limit`,
+      overLimit: true,
     };
   }
 
@@ -282,6 +307,7 @@ async function validateGooglePdf(
     return {
       isValid: false,
       error: `PDF file size (${Math.round(fileSize / (1024 * 1024))}MB) exceeds the ${limitMB}MB limit`,
+      overLimit: true,
     };
   }
 

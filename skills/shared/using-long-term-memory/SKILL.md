@@ -121,7 +121,7 @@ progress or status, intermediate steps, tool usage, or anything true only for th
 
 ## Three tools with "reflect" in the name
 
-- `recall`: returns the matching memories as they are stored.
+- `recall`: returns the matching memories, fast; `budget: high` searches deeper after a miss.
 - `reflect` (the memory tool): asks Hindsight to synthesise one answer across many memories ("what do
   you know about this client?"). Use it for open questions, `recall` for a specific fact.
 - `reflect_now` (the head's skills tools, owner's voice only): has the skill learner reflect on the

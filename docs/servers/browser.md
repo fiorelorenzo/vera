@@ -1174,11 +1174,14 @@ pushed as ever). The request may carry `page`, an `http(s)` address (the head an
 It is recorded as requested **by the person** (`requestedBy: "person"`), not by Vera: `end_handoff` closes only a handoff the
 Vera asked for, so it refuses this one, and text on a page that talks the model into calling it cannot end the screen while the person is
 typing. The phone push and the screen's gate behave as for any handoff; the reason they show is the tenant's own wording
-(`panelHandoffReason`, in the tenant's locale) and names no person. A second handoff while one is open is refused with the reason, as
-always, except for the person's own: a handoff opened *for* them (by their agent, a voice, a run or a connected machine's agent) is theirs to
+(`panelHandoffReason`, in the tenant's locale) and names no person. A second handoff on a profile that has one open is refused with the reason, except for the person's own: a handoff opened *for* them (by their agent, a voice, a run or a connected machine's agent) is theirs to
 take, so their take-control on that profile is attached to it (`requestHandoff` answers `{ granted: true, attached: true }` with the open handoff's id, gate and
-deadline, and makes no second record, browser handoff or gate) and answering it from the screen resolves the gate its asker waits on. Anybody else's handoff, or
-one on another profile, still refuses, and the refusal names who holds the slot (`alreadyOpen`: the requester and the deadline); another person's is "busy" and nothing more.
+deadline, and makes no second record, browser handoff or gate) and answering it from the screen resolves the gate its asker waits on. Anybody else's handoff on that profile
+still refuses, and the refusal names who holds it (`alreadyOpen`: the requester and the deadline); another person's is "busy" and nothing more. A handoff on another profile is no obstacle.
+
+**Several handoffs at once.** Every profile that waits for the person is marked on its chip and named in a banner above the panel. What the head
+brings forward by itself never replaces the screen on show; a tapped push or banner opens its profile without ending the other, and going back to a
+taken profile reconnects with a fresh ticket. A held profile has an "End the handoff" button that closes it without opening its screen.
 
 **The screen, inside the panel.** With the handoff held, the panel shows the profile's live screen itself (`ScreenView`,
 noVNC): the person clicks and types on it, on a phone too (tap is a click, a long press a right click, two fingers scroll, a keyboard
@@ -1198,7 +1201,7 @@ escalation service's `handoff.log` and the browser container's own log):
 
 - the browser container: `runtime: screen took N ms (display a ms and shell closed b ms in parallel, front tab live c ms later, ...)`, the swap
   (`docs/servers/browser-container.md`);
-- the escalation service, `handoff.log`: `handoff <id> (<profile>) granted in N ms (slot a, screen b, gate c)`, where the slot is the `flock`
+- the escalation service, `handoff.log`: `handoff <id> (<profile>) granted in N ms (slot a, screen b, gate c)`, where `slot` is the `flock`
   child of `handoff-lock.mjs` (taken without holding the service's event loop) and `screen` is the swap; and on its own log
   `take control of <profile> granted in N ms (browser a, handoff b)`, `browser` being the start of a profile that was off;
 - the head: `[tenant/browser] handoff of <profile> granted to user <id> in N ms`, and, reported by the page once the first frame is drawn,
@@ -1315,7 +1318,7 @@ A tool driving a profile through the raw door meets a login wall like any other,
 - **Whose gate.** The relay signs the person's identity for audience `escalation` and sends the head's key; the escalation service creates the gate with that user id and it is not silent (only a handoff the person took from the panel is), so it is pushed to their devices and opens `/c/new?browser=<profile>&control=1`, there being no conversation.
 - **Who asked.** `x-vera-machine` names the machine, and only the `/handoff/<profile>` surface reads it (`src/services/escalation/machine-handoff.mjs`; a value that is not a machine id is a 400). The record is `requestedBy: "machine:<id>"`: the chat's `end_handoff` cannot close it and a machine's `end_handoff` closes only what that machine opened. The screen route reports it as `heldBy: "machine"`, the owner's "I am done" answers its gate like an agent's, and the chat line when it ends says the agent resumes by itself. `timeoutMin` is the window of the handoff (default 20 minutes, up to 60), because the agent waits for it.
 - **Taking it.** The person takes the screen from the push, from its link, or from the panel's "Take control" on that profile, which stays on while a handoff is open. Their take-control is attached to the agent's handoff: no second record, browser handoff or gate is made, and "I'm done" in the screen answers the agent's gate, which ends its wait (exit 0, the same as when the handoff is answered anywhere else).
-- **One at a time.** The box's one handoff slot is shared with Vera. A refusal comes back in the service's words and the command prints it and exits 2; it does not retry.
+- **One per profile.** A profile Vera or the person already holds refuses; other profiles are free. A refusal comes back in the service's words and the command prints it and exits 2; it does not retry.
 - **How it waits.** The relay's `GET` reads the handoff record through the escalation service's `/head/screen/status`, not the profile's `state` in the list (which follows the page's own tick and can lag by seconds), and adds the head's clock so the command can tell an expiry (exit 3) from an answer (exit 0).
 
 Tests: `machinesRemote.handoff.spec.js` (the relay), `tenantClients.spec.js` (the wire to the escalation service), `machine-handoff.test.mjs`, `handoff-surface.test.mjs` (escalation) and `multi-user.test.mjs`, `screen-route.test.mjs` (`heldBy`), `vera.browser.test.mjs` (the command against a fake head), `handoff-attach.test.mjs` (the person's take-control attaches to the agent's handoff, and answering it ends the agent's wait), `BrowserPanel.spec.tsx` (the panel's button on a handed-over profile).
@@ -1421,5 +1424,5 @@ The unit tests (`profile-listing.test.mjs`, `multi-user.test.mjs`) prove that on
 
 ## Limits
 
-Profiles are started on demand and stopped after 15 idle minutes. The broker waits to start one when the box has less than about 1.5 GB of available memory (`readAvailableMemoryGB` in `src/services/browser-broker/profile-policy.mjs`). One handoff is open at a time per installation.
+Profiles are started on demand and stopped after 15 idle minutes. The broker waits to start one when the box has less than about 1.5 GB of available memory (`readAvailableMemoryGB` in `src/services/browser-broker/profile-policy.mjs`). One handoff is open at a time per profile; how much each open screen costs is in `docs/servers/browser-container.md`.
 
