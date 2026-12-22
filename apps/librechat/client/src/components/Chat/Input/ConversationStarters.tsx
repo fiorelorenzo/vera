@@ -63,7 +63,7 @@ const ConversationStarters = () => {
   const isTemporary = useRecoilValue(temporaryStore.isTemporary);
   const { data: startupConfig } = useGetStartupConfig();
   const enabled = isAuthenticated && startupConfig?.quickPromptsEnabled === true && !isTemporary;
-  const { data } = useQuickPromptsQuery(enabled);
+  const { data, isError } = useQuickPromptsQuery(enabled);
 
   const fillComposer = useCallback(
     (text: string) => {
@@ -87,7 +87,10 @@ const ConversationStarters = () => {
     [navigate],
   );
 
-  const prompts = enabled ? (data?.prompts ?? []) : [];
+  /* The empty cards held from the device's copy go when the head cannot be read: nothing is coming to fill them. */
+  const prompts = enabled
+    ? (data?.prompts ?? []).filter((prompt) => prompt.text !== '' || !isError)
+    : [];
   if (prompts.length === 0) {
     return null;
   }
@@ -113,7 +116,7 @@ const ConversationStarters = () => {
               key={index}
               aria-hidden="true"
               data-testid="quick-prompt-room"
-              className="border-border-light bg-surface-primary h-[5.25rem] rounded-theme-control border"
+              className="border-border-light bg-surface-primary rounded-theme-control h-[5.25rem] border"
             />
           );
         }
@@ -127,7 +130,7 @@ const ConversationStarters = () => {
             type="button"
             title={text}
             onClick={() => (followUp ? continueIn(conversationId, text) : fillComposer(text))}
-            className="border-border-light bg-surface-primary hover:bg-surface-hover focus-visible:ring-ring-primary flex h-[5.25rem] min-w-0 cursor-pointer flex-col justify-center gap-1 rounded-theme-control border px-3 py-2.5 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none"
+            className="border-border-light bg-surface-primary hover:bg-surface-hover focus-visible:ring-ring-primary rounded-theme-control flex h-[5.25rem] min-w-0 cursor-pointer flex-col justify-center gap-1 border px-3 py-2.5 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none"
           >
             <span aria-hidden="true" className="text-text-primary line-clamp-2 text-sm font-medium">
               {text}

@@ -93,6 +93,26 @@ describe('boot copy', () => {
     });
   });
 
+  it('keeps of a saved voice the basic view alone', () => {
+    const client = new QueryClient();
+    const stop = keepBootCopy(client, 'user-a');
+
+    /* What the editor's save writes under the key the chat reads. */
+    client.setQueryData([QueryKeys.agent, 'agent_b'], {
+      id: 'agent_b',
+      model: 'kept-model',
+      instructions: 'secret words',
+      model_parameters: { effort: 'high', additionalModelRequestFields: 'secret fields' },
+      tools: ['secret_tool'],
+    });
+    stop();
+
+    const stored = localStorage.getItem(BOOT_COPY_KEY) ?? '';
+    expect(stored).toContain('kept-model');
+    expect(stored).toContain('high');
+    expect(stored).not.toContain('secret');
+  });
+
   it('keeps the chat’s voice by id and never its expanded form', () => {
     const client = new QueryClient();
     const stop = keepBootCopy(client, 'user-a');

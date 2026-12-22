@@ -40,7 +40,7 @@ export function isKept(key: QueryKey): boolean {
       return key.length === 1;
     case QueryKeys.roles:
       return key.length === 2;
-    /* One voice by id, as the model chip and the greeting read it; never its expanded form, which carries instructions. */
+    /* One voice by id, as the model chip and the greeting read it. Only the fields of `VOICE_FIELDS` are written. */
     case QueryKeys.agent:
       return key.length === 2;
     case 'tenant-accounts':
@@ -55,11 +55,50 @@ export function isKept(key: QueryKey): boolean {
 }
 
 /**
+ * What is written of a voice read by id: the head's basic view and no more. Saving a voice puts the editor's answer,
+ * instructions included, under the same key, so what may be written is named rather than what may not.
+ */
+const VOICE_FIELDS = [
+  '_id',
+  'id',
+  'name',
+  'description',
+  'avatar',
+  'provider',
+  'model',
+  'category',
+  'conversation_starters',
+  'isPublic',
+];
+/** And of its parameters, what the reasoning control draws from. */
+const PARAMETER_FIELDS = [
+  'effort',
+  'reasoning_effort',
+  'thinking',
+  'thinkingBudget',
+  'thinkingLevel',
+];
+
+const only = (record: object, fields: string[]): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(record).filter(([name]) => fields.includes(name)));
+
+function voice(data: object): object {
+  const { model_parameters: parameters } = data as { model_parameters?: object };
+  return {
+    ...only(data, VOICE_FIELDS),
+    ...(parameters ? { model_parameters: only(parameters, PARAMETER_FIELDS) } : {}),
+  };
+}
+
+/**
  * A prompt written for the person (`source`) is made of what their chats say, and names one: such a
  * set is kept without its words, as that many blank prompts, which the screen draws as empty cards of
  * the same size until the head answers.
  */
 function kept(key: QueryKey, data: unknown): unknown {
+  if (key[0] === QueryKeys.agent) {
+    return voice(data as object);
+  }
   if (key[0] !== QUICK_PROMPTS_KEY[0]) {
     return data;
   }

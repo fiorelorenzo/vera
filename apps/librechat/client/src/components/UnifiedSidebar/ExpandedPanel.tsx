@@ -16,7 +16,6 @@ import { COLLAPSED_WIDTH } from './constants';
 import { groupLinks } from './groupLinks';
 import { railLabelKey } from './railLabels';
 import { isPageRoute } from './pageRoutes';
-import store from '~/store';
 
 const NewChatButton = memo(function NewChatButton({
   setActive,
