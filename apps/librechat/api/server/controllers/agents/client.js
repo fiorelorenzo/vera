@@ -426,6 +426,19 @@ function getUserFacingRequestError(baseMessage, error, appConfig) {
   return `${baseMessage}: ${message}`;
 }
 
+/** TENANT-ONLY: writes what is timed to the client's run job, when it has one. */
+function keepTurnTiming(client) {
+  const streamId = client.options.req?._resumableStreamId;
+  const createdAt = client.jobCreatedAt;
+  if (!streamId || createdAt == null) {
+    return undefined;
+  }
+  return (timing) =>
+    void GenerationJobManager.saveTurnTiming?.(streamId, JSON.stringify(timing), createdAt)?.catch(
+      (error) => logger.warn('[AgentClient] Failed to keep the turn timing', error),
+    );
+}
+
 class AgentClient extends BaseClient {
   getModelBoundAttachmentsForEndpoint(attachments) {
     return filterFilesByEndpointRuntimeConfig(this.options.req.config, {
@@ -4807,7 +4820,14 @@ class AgentClient extends BaseClient {
 
   async chatCompletion({ payload, userMCPAuthMap, abortController = null }) {
     /** TENANT-ONLY: the model calls of this answer are timed from the moment the turn was sent. */
-    this.turnTimer = createTurnTimer({ startedAt: this.options.req.turnStartedAt ?? Date.now() });
+    const startedAt = this.options.req.turnStartedAt ?? Date.now();
+    /** A continued answer adds to the times it had; the time between the two runs was the person's. */
+    const earlier = this.continued ? this.currentMessages?.at(-1)?.metadata?.timing : undefined;
+    this.turnTimer = createTurnTimer({
+      startedAt,
+      paused: earlier && { timing: earlier, askedAt: earlier.endedAt ?? startedAt },
+      onChange: keepTurnTiming(this),
+    });
     /** The inherited state is on the job before any abortable setup begins; a
      * publish already started while loading history is simply awaited. */
     await this.publishRunContextMeta?.();
@@ -5732,6 +5752,7 @@ class AgentClient extends BaseClient {
     this.turnTimer = createTurnTimer({
       startedAt: this.options.req.turnStartedAt ?? Date.now(),
       paused,
+      onChange: keepTurnTiming(this),
     });
     restoreAuthoredSkills(
       this.options.eventHandlers?.[GraphEvents.ON_TOOL_EXECUTE],

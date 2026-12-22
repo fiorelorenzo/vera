@@ -8,6 +8,7 @@ import { HumanMessage } from '@librechat/agents/langchain/messages';
 import type { AddressInfo } from 'net';
 import { createTurnTimer, markTurnStartup } from '~/agents/turnTiming';
 import { createRun } from '~/agents/run';
+import { buildAbortedResponseMetadata } from '~/agents/usage';
 
 /** What the provider double answers next: a delegation, or text when the script is empty. */
 const script: Array<Record<string, unknown> | undefined> = [];
@@ -155,4 +156,20 @@ it('keeps how long each step before the first call took, the first time it ends'
 
   expect(req.turnStartup).toEqual({ history: 400, run: 900 });
   jest.restoreAllMocks();
+});
+
+it('reports the calls as they go, for an answer stopped half way', () => {
+  const seen: number[] = [];
+  const timer = createTurnTimer({
+    startedAt: 1,
+    onChange: (timing) => seen.push(timing.calls.length),
+  });
+  const callback = timer.callback(false);
+  callback.handleChatModelStart(null, null, 'run-1');
+  callback.handleLLMNewToken('a', null, 'run-1');
+  callback.handleLLMNewToken('b', null, 'run-1');
+
+  expect(seen).toEqual([1, 1]);
+  const stopped = buildAbortedResponseMetadata({ turnTiming: JSON.stringify(timer.snapshot()) });
+  expect(stopped?.timing?.calls[0].firstTokenAt).toEqual(expect.any(Number));
 });

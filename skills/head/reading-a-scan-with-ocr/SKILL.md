@@ -19,18 +19,20 @@ OUT = SRC.rsplit(".", 1)[0] + "-text.pdf"
 image = not SRC.lower().endswith(".pdf")
 source = OUT if FIRST > 1 and os.path.exists(OUT) else SRC
 run = subprocess.run(
-    ["ocrmypdf", "-l", LANGS, "--jobs", "2", "--output-type", "pdf", "--rotate-pages", "--deskew", "--skip-text", "--invalidate-digital-signatures"]
+    ["ocrmypdf", "-l", LANGS, "--jobs", "2", "--output-type", "pdf", "--rotate-pages", "--deskew", "--skip-text", "--invalidate-digital-signatures", "--sidecar", "/tmp/read.txt"]
     + (["--image-dpi", "200"] if image else ["--pages", f"{FIRST}-{LAST}"]) + [source, OUT],
     capture_output=True, text=True)
 if run.returncode != 0:
     sys.exit(run.stderr[-1500:])
 pages = subprocess.run(["pdftotext", "-layout", OUT, "-"], capture_output=True, text=True).stdout.split("\f")[:-1]
+for i, read in enumerate(open("/tmp/read.txt", encoding="utf-8").read().split("\f")[:len(pages)]):
+    if not read.startswith("[OCR skipped"): pages[i] = read  # the engine's own line order; the copy can break a tilted line in two
 for number in range(FIRST, min(LAST, len(pages)) + 1):
     print(f"--- page {number} ---\n{pages[number - 1].strip()[:3000]}")
 print(f"tesseract, {LANGS}: pages {FIRST}-{min(LAST, len(pages))} of {len(pages)}, {sum(1 for p in pages if p.strip())} with text so far, copy in {OUT}")
 ```
 
-3. **Read the output page by page.** It is cut when long: read the rest with `pdftotext -layout -f N -l N` on the copy. A question on a long scan goes on as in `skill://answering-from-a-long-pdf`, on the copy.
+3. **Read the output page by page.** It is cut when long: read the rest with `pdftotext -layout -f N -l N` on the copy, where a word of a tilted line can land above or below it: put it back in its line before you quote an amount. A question on a long scan goes on as in `skill://answering-from-a-long-pdf`, on the copy.
 4. **Say what it is.** Tell the person the text comes from OCR, with the engine and the languages, and quote page numbers. OCR mistakes digits and names: check every amount, date, IBAN or name you rely on against the picture of its page (`pdftoppm -r 150 -f N -l N -png <copy> out/page`, then `workspace_view_image`) when you can see pictures, and say it is unchecked when you cannot.
 
 ## When it goes wrong

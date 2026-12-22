@@ -333,6 +333,8 @@ export interface SerializableJobData {
 
   /** Serialized token usage events for active-stream resume (cross-replica safe) */
   tokenUsage?: string;
+  /** TENANT-ONLY: what was timed of the answer so far, as JSON. */
+  turnTiming?: string;
 
   /** Endpoint metadata for abort handling - avoids storing functions */
   endpoint?: string;
