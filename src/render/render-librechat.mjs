@@ -440,7 +440,7 @@ function buildToolApproval(servers) {
 const LIBRECHAT_OWN_TOOL_PATTERNS = [
   "tool_search", "subagent", "check_background_task", "lc_transfer_to_*",
   "execute_code", "run_tools_with_code", "run_tools_with_bash", "bash_tool", "read_file", "skill",
-  "web_search", "file_search", "memory", "ask_user_question", "present_card",
+  "web_search", "file_search", "memory", "ask_user_question", "present",
 ];
 
 /**

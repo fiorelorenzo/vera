@@ -2,7 +2,7 @@
  * The action card's pure rules (docs/write-approval-gate.md, "Cards a model composes"): which pending call a composed card
  * belongs to, what each button's effect means on the wire, and how the card's state reads from the approval status.
  */
-import type { Agents, PresentCardEffect } from 'librechat-data-provider';
+import type { Agents } from 'librechat-data-provider';
 import type { CardState } from '@librechat/chat/components';
 import type { TranslationKeys } from '~/hooks';
 
@@ -22,20 +22,16 @@ export const CARD_STATE_KEY: Record<CardState, TranslationKeys> = {
   failed: 'com_ui_action_card_state_failed',
 };
 
-/** Every effect a button of the card can carry: the three of an approval and the four of a voice's own card (`PresentCardEffect`). */
-export type ActionCardEffect = Agents.ApprovalCardEffect | PresentCardEffect;
+/** Every effect a button of an approval card can carry. */
+export type ActionCardEffect = Agents.ApprovalCardEffect;
 
 export interface ActionCardButton {
   id: string;
   effect: ActionCardEffect;
   label: string;
-  /** What the effect names, drawn after its caption: the tool a `call_tool` calls, the host an `open` goes to. */
-  detail?: string;
-  /** The caption under the button when the effect's own would mislead: a voice's `reply` is an answer, not a reason. */
-  captionKey?: TranslationKeys;
 }
 
-/** What the card draws: an approval card the composer wrote, or a card a voice presented. */
+/** What the card draws: an approval card the composer wrote. */
 export interface ActionCardView {
   id: string;
   status: 'composing' | 'composed';
@@ -43,7 +39,7 @@ export interface ActionCardView {
   note: string;
   facts: Agents.ApprovalCardFact[];
   buttons: ActionCardButton[];
-  /** The model that wrote it; empty for a voice's own card, which draws no footer. */
+  /** The model that wrote it; empty draws no footer. */
   model: string;
 }
 

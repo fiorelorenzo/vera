@@ -115,7 +115,7 @@ import {
   ASK_USER_QUESTION_TOOL_NAME,
   createAskUserQuestionTool,
 } from '~/agents/hitl/askUserQuestionTool';
-import { PRESENT_CARD_TOOL_NAME, createPresentCardTool } from '~/agents/hitl/presentCard';
+import { PRESENT_TOOL_NAME, createPresentTool } from '~/agents/hitl/present';
 import {
   createRunFileTools,
   eventOnlyRunFileTools,
@@ -139,9 +139,16 @@ import { buildEffectiveToolApprovalPolicy } from '~/agents/hitl/allow';
 import { prepareQueuedCodeFileContext } from '~/files/code/queued';
 import {
   keepDiscoveredTools,
+  deferredToolsNamedIn,
   createDiscoveryRestore,
+  toolsLoadedBySkillCalls,
   toolsNamedByLoadedSkills,
 } from '~/agents/discoveryRestore'; // TENANT-ONLY
+import {
+  supportsDeferredLoading,
+  withDeferredDefinitions,
+  createDeferredLoadingFetch,
+} from '~/agents/deferredLoading'; // TENANT-ONLY
 import type { SubagentTools } from '~/agents/discoveryRestore'; // TENANT-ONLY
 import { TURN_TIME_NOTE } from '~/agents/currentDateTime'; // TENANT-ONLY
 import { describeDeferredTools } from '~/agents/deferredToolRoster'; // TENANT-ONLY
@@ -247,13 +254,22 @@ export function extractDiscoveredToolsFromHistory(messages: BaseMessage[]): Set<
       continue;
     }
 
-    /** Try JSON format first (new), fall back to regex (legacy) */
-    if (!parseToolSearchJson(content, discoveredTools)) {
-      parseToolSearchLegacy(content, discoveredTools);
+    for (const found of toolNamesInSearchResult(content)) {
+      discoveredTools.add(found);
     }
   }
 
   return discoveredTools;
+}
+
+/** TENANT-ONLY: the tool names a `tool_search` result lists, in either of its formats. */
+function toolNamesInSearchResult(content: string): Set<string> {
+  const names = new Set<string>();
+  /** Try JSON format first (new), fall back to regex (legacy) */
+  if (!parseToolSearchJson(content, names)) {
+    parseToolSearchLegacy(content, names);
+  }
+  return names;
 }
 
 /** MCP key-spelling aliases each run knows, including those its lazy subagents reported. */
@@ -391,6 +407,28 @@ export function overrideDeferLoadingForDiscoveredTools(
     }
   }
   return overrideCount;
+}
+
+/** TENANT-ONLY: the parent's model client for a self-spawned child, whose deferred tools take no `run_in_background`. */
+function childClientOptions(
+  options: AgentInputs['clientOptions'],
+  backgroundToolNames: string[] | undefined,
+): Partial<Pick<AgentInputs, 'clientOptions'>> {
+  const { clientOptions } = (options ?? {}) as { clientOptions?: Record<string, unknown> };
+  const client = clientOptions?.fetch as Parameters<typeof withDeferredDefinitions>[0];
+  return client == null
+    ? {}
+    : {
+        clientOptions: {
+          ...options,
+          clientOptions: {
+            ...clientOptions,
+            fetch: withDeferredDefinitions(client, (definitions) =>
+              stripBackgroundFromToolDefinitions([...definitions], backgroundToolNames),
+            ),
+          },
+        } as NonNullable<AgentInputs['clientOptions']>,
+      };
 }
 
 /**
@@ -2201,6 +2239,8 @@ function buildSubagentConfigs(
                 detachedTasksEnabled && sanitizedToolRegistry != null
                   ? new Map(sanitizedToolRegistry)
                   : sanitizedToolRegistry,
+              /** TENANT-ONLY: and its deferred tools lose the parameter too (`deferredLoading.ts`). */
+              ...childClientOptions(agentInput.clientOptions, agent.backgroundToolNames),
             },
           }
         : {}),
@@ -2837,6 +2877,13 @@ export async function createRun({
     /** TENANT-ONLY: deferred definitions last, so a tool loaded mid-run joins the tool list after the ones already cached. */
     let toolDefinitions = deferredDefinitionsLast(agent.toolDefinitions ?? []);
     let toolRegistry = agent.toolRegistry;
+    /** TENANT-ONLY: what is behind `tool_search` as the run is built, before anything loads. */
+    const behindSearch = toolDefinitions.filter(
+      (definition) =>
+        definition.defer_loading === true &&
+        (definition.allowed_callers == null || definition.allowed_callers.includes('direct')),
+    );
+    const builtRegistry = new Map(agent.toolRegistry);
     if (!isSubagent && discoveredTools.size > 0 && agent.toolRegistry) {
       /**
        * TENANT-ONLY: the SDK binds a discovered tool behind the tool list's cache breakpoint and `keepDiscoveredTools` keeps it
@@ -2892,7 +2939,7 @@ export async function createRun({
     let tools = agent.tools;
     let graphTools: GenericTool[] | undefined;
     if (agentRequestsAskUserQuestion(agent)) {
-      /** What the voice holds, read before the ask tool leaves these surfaces: the tools a presented card may name. */
+      /** What the voice holds, read before the ask tool leaves these surfaces: the tools a presented surface may name. */
       const heldToolNames = new Set<string>();
       for (const held of agent.tools ?? []) {
         const name = (held as { name?: unknown } | undefined)?.name;
@@ -2901,7 +2948,7 @@ export async function createRun({
       for (const def of toolDefinitions) heldToolNames.add(def.name);
       for (const name of toolRegistry?.keys() ?? []) heldToolNames.add(name);
       heldToolNames.delete(ASK_USER_QUESTION_TOOL_NAME);
-      heldToolNames.delete(PRESENT_CARD_TOOL_NAME);
+      heldToolNames.delete(PRESENT_TOOL_NAME);
       tools = tools?.filter(
         (tool) => (tool as { name?: string } | undefined)?.name !== ASK_USER_QUESTION_TOOL_NAME,
       );
@@ -2913,7 +2960,7 @@ export async function createRun({
       if (hitlCapable && !isSubagent && !askToolAdminDisabled) {
         graphTools = [
           createAskUserQuestionTool(toolInputValidationErrors) as unknown as GenericTool,
-          createPresentCardTool(heldToolNames, toolInputValidationErrors) as unknown as GenericTool,
+          createPresentTool(heldToolNames, toolInputValidationErrors) as unknown as GenericTool,
         ];
       }
     }
@@ -2952,6 +2999,40 @@ export async function createRun({
       'promptCache' in llmConfig &&
       llmConfig.promptCache === true &&
       (provider === Providers.ANTHROPIC || provider === Providers.OPENROUTER);
+    /** TENANT-ONLY: the provider loads a found tool where it was found, so the cached prompt before it stays (LOR-1697). */
+    const anthropic = llmConfig as {
+      model?: string;
+      anthropicApiUrl?: string;
+      clientOptions?: Record<string, unknown>;
+    };
+    if (
+      cachedPrompt &&
+      behindSearch.length > 0 &&
+      supportsDeferredLoading({
+        provider,
+        endpoint: agent.endpoint,
+        model: anthropic.model,
+        baseURL: anthropic.anthropicApiUrl ?? (anthropic.clientOptions?.baseURL as string),
+      })
+    ) {
+      anthropic.clientOptions = {
+        ...anthropic.clientOptions,
+        fetch: createDeferredLoadingFetch(
+          {
+            /** A child is never offered `run_in_background` (`buildIsolatedAgentInputs`), deferred tools included. */
+            definitions: isSubagent
+              ? stripBackgroundFromToolDefinitions(behindSearch, agent.backgroundToolNames)
+              : behindSearch,
+            foundNames: toolNamesInSearchResult,
+            skillNames: (body) => deferredToolsNamedIn(body, builtRegistry),
+            loadedBySkillCall: isSubagent
+              ? new Map()
+              : toolsLoadedBySkillCalls(messages ?? [], builtRegistry),
+          },
+          anthropic.clientOptions?.fetch as Parameters<typeof createDeferredLoadingFetch>[1],
+        ),
+      };
+    }
     const agentInput: AgentInputs = {
       provider,
       endpoint: agent.endpoint ?? provider,
@@ -3134,7 +3215,7 @@ export async function createRun({
         buildEffectiveToolApprovalPolicy(toolApprovalPolicy, mcpToolAliases, toolApprovalAllows),
         ASK_USER_QUESTION_TOOL_NAME,
       ),
-      PRESENT_CARD_TOOL_NAME,
+      PRESENT_TOOL_NAME,
     );
   const nativeEditFileAgentIds = collectNativeEditFileAgentIds(agents);
   const agentApprovalSession = createAgentToolApprovalSession({
@@ -3460,7 +3541,7 @@ export async function createRun({
         Constants.EXECUTE_CODE,
         Constants.BASH_TOOL,
         ASK_USER_QUESTION_TOOL_NAME,
-        PRESENT_CARD_TOOL_NAME,
+        PRESENT_TOOL_NAME,
         /**
          * Background-capable tools: eager execution could launch the detached
          * task with speculative/partial args before the final tool call, and a

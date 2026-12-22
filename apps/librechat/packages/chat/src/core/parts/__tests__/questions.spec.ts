@@ -423,7 +423,7 @@ describe('resolveAskUserQuestionPart', () => {
       content: [
         {
           type: 'tool_call',
-          tool_call: { id: 'tc-card', name: 'present_card', args: '', type: 'tool_call' },
+          tool_call: { id: 'tc-card', name: 'present', args: '', type: 'tool_call' },
         } as unknown as TMessageContentParts,
       ],
     });

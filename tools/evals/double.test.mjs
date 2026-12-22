@@ -290,11 +290,11 @@ test("the memory scenarios' scripted turns hold together: the marked recall make
   const memories = (name) => (name.endsWith("_mcp_memories") ? { path: "/mcp-memories", tool: name.replace(/_mcp_memories$/, "") } : null);
   const scenarios = new Map(loadDetScenarios().map((s) => [s.id, s]));
   const ask = await playTurn(scenarios.get("memory-conflict-ask"), memories);
-  assert.deepEqual(ask.calls.map((c) => c.name), ["recall_mcp_memories", "present_card", "answer_memory_conflict_mcp_memories"], "it asks (a card) before it records, and acts on nothing");
-  const mcpOf = (played) => played.calls.filter((c) => c.name !== "present_card").map((c) => ({ server: "memories", tool: c.name.replace(/_mcp_memories$/, ""), arguments: c.input }));
+  assert.deepEqual(ask.calls.map((c) => c.name), ["recall_mcp_memories", "present", "answer_memory_conflict_mcp_memories"], "it asks (a surface) before it records, and acts on nothing");
+  const mcpOf = (played) => played.calls.filter((c) => c.name !== "present").map((c) => ({ server: "memories", tool: c.name.replace(/_mcp_memories$/, ""), arguments: c.input }));
   assert.deepEqual(mcpOf(ask), scenarios.get("memory-conflict-ask").expect.mcpCalls, "what the model is scripted to call is what the scenario expects the servers to run");
   const card = ask.calls[1].input;
-  assert.deepEqual(card.buttons.filter((b) => b.effect === "call_tool").map((b) => b.arguments.conflict_id), Array(3).fill(ask.calls[2].input.conflict_id), "every button answers the conflict the recall marked");
+  assert.deepEqual(card.components.filter((c) => c.action?.event.name === "call_tool").map((c) => c.action.event.context.arguments.conflict_id), Array(3).fill(ask.calls[2].input.conflict_id), "every button answers the conflict the recall marked");
   assert.match(ask.text, /the conflict is closed/);
   const fix = await playTurn(scenarios.get("memory-correct"), memories);
   assert.deepEqual(fix.calls.map((c) => c.name), ["recall_mcp_memories", "correct_memory_mcp_memories"]);

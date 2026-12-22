@@ -7,7 +7,12 @@ import type {
   EventHandler,
   RunStep,
 } from '@librechat/agents';
-import { approvalDeclinedReason } from 'librechat-data-provider';
+import {
+  PRESENT_FORM_ID,
+  PRESENT_TOOL_NAME,
+  SURFACE_LIMITS,
+  approvalDeclinedReason,
+} from 'librechat-data-provider';
 import type { Agents } from 'librechat-data-provider';
 import { isAskToolName } from './askUserQuestionTool';
 import { isToolApprovalPayloadValid } from './policy';
@@ -71,6 +76,8 @@ export function mapAskUserAnswers(
 }
 
 const MAX_ASK_ANSWER_LENGTH = 16_000;
+/** A presented surface sends what was filled in as one JSON string, and an input of it holds up to `drawnText` characters. */
+const MAX_PRESENT_FORM_LENGTH = 4 * SURFACE_LIMITS.drawnText;
 const ASK_QUESTION_ID_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 const MAX_ASK_QUESTIONS = 4;
 
@@ -82,7 +89,11 @@ function getBoundedAskUserAnswerEntries(answers: unknown): Array<[string, string
   if (
     entries.length === 0 ||
     entries.length > MAX_ASK_QUESTIONS ||
-    entries.some(([, value]) => typeof value !== 'string' || value.length > MAX_ASK_ANSWER_LENGTH)
+    entries.some(
+      ([id, value]) =>
+        typeof value !== 'string' ||
+        value.length > (id === PRESENT_FORM_ID ? MAX_PRESENT_FORM_LENGTH : MAX_ASK_ANSWER_LENGTH),
+    )
   ) {
     return undefined;
   }
@@ -173,6 +184,9 @@ export function resolveAskUserQuestionResume(
   const submittedAnswers = body.answers as Record<string, unknown>;
   const answers: Record<string, string> = Object.create(null);
   const expectedIds = new Set<string>();
+  const presented = payload.questions.some(
+    (question) => (question as { kind?: unknown }).kind === PRESENT_TOOL_NAME,
+  );
   for (const question of payload.questions) {
     const { id } = question;
     if (typeof id !== 'string' || !ASK_QUESTION_ID_PATTERN.test(id) || expectedIds.has(id)) {
@@ -183,7 +197,9 @@ export function resolveAskUserQuestionResume(
     if (typeof answer !== 'string' || answer.length === 0) {
       return { status: 400, error: 'Answers are required for every question' };
     }
-    if (answer.length > MAX_ASK_ANSWER_LENGTH) {
+    const max =
+      presented && id === PRESENT_FORM_ID ? MAX_PRESENT_FORM_LENGTH : MAX_ASK_ANSWER_LENGTH;
+    if (answer.length > max) {
       return { status: 400, error: 'An answer exceeds the maximum length' };
     }
     answers[id] = answer;

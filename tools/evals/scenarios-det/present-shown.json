@@ -1,7 +1,7 @@
 {
-  "id": "present-card-shown",
+  "id": "present-shown",
   "voice": "chat",
-  "text": "[det:present-card-shown] show the next steps",
+  "text": "[det:present-shown] show the next steps",
   "decisions": [],
   "presses": [],
   "expect": {

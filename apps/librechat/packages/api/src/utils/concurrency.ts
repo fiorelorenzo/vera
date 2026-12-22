@@ -4,7 +4,8 @@ import type { AppConfig } from '@librechat/data-schemas';
 export const DEFAULT_LOOKUP_CONCURRENCY = {
   permissionPrincipalLookups: 4,
   connectedAgentLoads: 4,
-  mcpCatalogLookups: 4,
+  /** TENANT-ONLY: raised from 4. A voice holds tens of servers and a turn waits for every one that has to connect. */
+  mcpCatalogLookups: 16,
   skillNameLookups: 8,
   skillFileInspections: 4,
   resumeAgentLoads: 4,

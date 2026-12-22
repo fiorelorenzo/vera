@@ -1,7 +1,7 @@
 {
-  "id": "present-card-unmounted-tool",
+  "id": "present-unmounted-tool",
   "voice": "chat",
-  "text": "[det:present-card-unmounted] offer to read the vault",
+  "text": "[det:present-unmounted] offer to read the vault",
   "decisions": [],
   "presses": [],
   "expect": {

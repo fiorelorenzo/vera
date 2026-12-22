@@ -10,10 +10,11 @@ import {
   readAction,
   resolveOpenTarget,
   resolveText,
+  visibleText,
 } from 'librechat-data-provider';
 import type { NodeProps } from './context';
 import CardNote from '~/components/Chat/ActionCard/CardNote';
-import { Children, Node, visibleText } from './Node';
+import { Children, Node } from './Node';
 import SurfaceImage from './SurfaceImage';
 import { InertContext, useSurface } from './context';
 import { cn } from '~/utils';

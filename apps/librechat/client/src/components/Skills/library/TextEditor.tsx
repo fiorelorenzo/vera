@@ -1,16 +1,20 @@
-import { useId, useState } from 'react';
+import { useCallback, useId, useRef, useState } from 'react';
 import { Button } from '@librechat/client';
 import { useLocalize } from '~/hooks';
+import SkillMarkdownRenderer from '../display/SkillMarkdownRenderer';
 import { Callout } from '~/components/TenantSettings/ui';
 import { problemText } from '~/components/TenantSettings/useTenantSettings';
 import type { Directory } from './directory';
 import { HistoryList } from './HistoryList';
 import { useHistory, useSaveText } from './api';
+/** The editor takes focus as it opens, since the person just asked for it. */
+const focusOnOpen = (node: HTMLTextAreaElement | null) => node?.focus();
+
 /** How many of a text's changes are listed. */
 const HISTORY_ROWS = 10;
 
 /**
- * One always-on text: a rules file or a machine's notes, an editor with Save and, under it, its history. What the person saves is what
+ * One always-on text: a rules file or a machine's notes, shown formatted, with Edit opening the editor, and its history under it. What the person saves is what
  * every voice reads from its next answer and every coding agent from its next session (a machine's notes: the agents on that machine).
  */
 export function TextEditor({
@@ -42,6 +46,20 @@ export function TextEditor({
   const id = useId();
   const [draft, setDraft] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [editing, setEditing] = useState(false);
+  /* Save and Cancel take away the button that was pressed: focus goes back to Edit, not to the top of the page. */
+  const returnTo = useRef(false);
+  const focusOnReturn = useCallback((node: HTMLButtonElement | null) => {
+    if (node != null && returnTo.current) {
+      returnTo.current = false;
+      node.focus();
+    }
+  }, []);
+  const close = () => {
+    returnTo.current = true;
+    setDraft(null);
+    setEditing(false);
+  };
   const save = useSaveText();
   const log = useHistory({ file: historyFile, limit: HISTORY_ROWS });
   const entries = log.data?.entries ?? [];
@@ -61,20 +79,31 @@ export function TextEditor({
 
   return (
     <div className="flex flex-col gap-3">
-      <label htmlFor={id} className="sr-only">
-        {label}
-      </label>
-      <textarea
-        id={id}
-        value={value}
-        readOnly={!canWrite}
-        spellCheck={false}
-        onChange={(event) => {
-          setSaved(false);
-          setDraft(event.target.value);
-        }}
-        className="border-border-medium bg-surface-secondary text-text-primary min-h-72 w-full resize-y rounded-lg border p-3 font-mono text-sm"
-      />
+      {editing ? (
+        <>
+          <label htmlFor={id} className="sr-only">
+            {label}
+          </label>
+          <textarea
+            id={id}
+            value={value}
+            ref={focusOnOpen}
+            spellCheck={false}
+            onChange={(event) => {
+              setSaved(false);
+              setDraft(event.target.value);
+            }}
+            className="border-border-medium bg-surface-secondary text-text-primary min-h-72 w-full resize-y rounded-lg border p-3 font-mono text-sm"
+          />
+        </>
+      ) : (
+        <section
+          aria-label={label}
+          className="border-border-light min-w-0 rounded-lg border px-4 py-3"
+        >
+          <SkillMarkdownRenderer content={text} skillId="" currentFilePath="" />
+        </section>
+      )}
       <p className="text-text-secondary text-xs">
         {canWrite ? hint : localize('com_skills_rules_readonly')}
       </p>
@@ -88,8 +117,24 @@ export function TextEditor({
           {localize('com_skills_rules_saved')}
         </Callout>
       ) : null}
-      {canWrite ? (
+      {canWrite && !editing ? (
         <div>
+          <Button
+            ref={focusOnReturn}
+            type="button"
+            variant="outline"
+            className="min-h-11"
+            onClick={() => {
+              setSaved(false);
+              setEditing(true);
+            }}
+          >
+            {localize('com_ui_edit')}
+          </Button>
+        </div>
+      ) : null}
+      {canWrite && editing ? (
+        <div className="flex gap-2">
           <Button
             type="button"
             className="min-h-11"
@@ -99,14 +144,26 @@ export function TextEditor({
                 { path: savePath, text: value },
                 {
                   onSuccess: () => {
-                    setDraft(null);
                     setSaved(true);
+                    close();
                   },
                 },
               )
             }
           >
             {localize('com_ui_save')}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-11"
+            disabled={save.isLoading}
+            onClick={() => {
+              close();
+              save.reset();
+            }}
+          >
+            {localize('com_ui_cancel')}
           </Button>
         </div>
       ) : null}

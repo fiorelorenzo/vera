@@ -68,6 +68,7 @@ jest.mock('../../library/ChangesFeed', () => ({
 jest.mock('../../library/useSkillRows', () => ({
   useSkillRows: () => ({
     rows: mockRows,
+    showRules: true,
     library: { isSuccess: true, isFetching: false, data: { canWrite: true }, refetch: jest.fn() },
     unreachable: mockUnreachable,
     isLoading: false,
