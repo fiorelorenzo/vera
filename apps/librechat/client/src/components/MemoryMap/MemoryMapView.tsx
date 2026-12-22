@@ -12,6 +12,7 @@ import {
 } from '~/components/PageShell/DetailPanel';
 import { useLocalize } from '~/hooks';
 import { formatWhen } from '~/utils/format';
+import { cn } from '~/utils';
 import store from '~/store';
 import { TypeChip } from '../MemoryBrowser/MemoryCards';
 import { cleanMemoryText } from '../MemoryBrowser/text';
@@ -29,9 +30,9 @@ import { counted } from './words';
 
 export type MapFly = FlyTarget & { nonce: number };
 
-/** The room the map takes, what is left of the screen under the page's header and tabs, never less than a phone's worth; loading keeps it, so the page does not jump. */
-const FRAME =
-  'h-[clamp(26rem,calc(100dvh-22rem),52rem)] min-h-104 rounded-xl border border-border-medium bg-surface-secondary';
+/** The room the map takes: what is left of the screen under the page's header, never less than 20rem; loading keeps it, so the page does not jump. */
+const ROOM = 'relative flex min-h-80 flex-1 flex-col';
+const FRAME = 'rounded-xl border border-border-medium bg-surface-secondary';
 
 const TYPES: MemoryType[] = ['world', 'experience', 'observation'];
 const DAY_MS = 86_400_000;
@@ -78,7 +79,7 @@ function Sheet({
       role="dialog"
       aria-label={label}
       data-testid="memory-map-sheet"
-      className="bg-surface-primary text-text-primary border-border-medium fixed inset-x-0 bottom-0 z-40 flex max-h-[65dvh] flex-col rounded-t-2xl border-t"
+      className="bg-surface-primary text-text-primary border-border-medium fixed inset-x-0 bottom-0 z-40 flex h-[55dvh] flex-col rounded-t-2xl border-t"
     >
       <div className="flex justify-end px-2 pt-2">
         <Button
@@ -273,7 +274,13 @@ export default function MemoryMapView({
     [layout, localize],
   );
 
-  const select = useCallback((index: number) => setOpen({ index, id: null }), []);
+  const select = useCallback(
+    (index: number) => {
+      setOpen({ index, id: null });
+      if (!docked) canvas.current?.centre(index);
+    },
+    [docked],
+  );
   const settle = useCallback((cell: number, points: number[], aimed: number) => {
     setMiddle(cell);
     setTarget(aimed);
@@ -322,7 +329,7 @@ export default function MemoryMapView({
   const listButton = (
     <Button type="button" variant="outline" className="min-h-11" onClick={onShowList}>
       <List className="size-4" aria-hidden="true" />
-      {localize('com_memory_map_as_list')}
+      <span className="max-md:sr-only">{localize('com_memory_map_as_list')}</span>
     </Button>
   );
 
@@ -362,58 +369,69 @@ export default function MemoryMapView({
     );
   } else if (!layout) {
     body = (
-      <div className={`${FRAME} flex items-center justify-center`}>
-        <Loading label={localize('com_memory_loading')} />
+      <div className={ROOM}>
+        <div className={`${FRAME} absolute inset-0 flex items-center justify-center`}>
+          <Loading label={localize('com_memory_loading')} />
+        </div>
       </div>
     );
   } else {
     body = (
-      <div className={`${FRAME} relative`}>
-        <MapCanvas
-          ref={canvas}
-          layout={layout}
-          states={states}
-          focusTheme={focusTheme}
-          selected={open?.index ?? -1}
-          neighbours={neighbours}
-          snippets={words}
-          label={localize('com_memory_map_label')}
-          keysHint={localize('com_memory_map_keys')}
-          reducedMotion={reduced}
-          projectName={projectName}
-          themeName={themeName}
-          onSelect={select}
-          onFocusTheme={setFocusTheme}
-          onSettle={settle}
-          onUnsupported={unsupport}
-        />
-        <div className="absolute right-2 bottom-2 flex flex-col gap-1">
-          {(
-            [
-              ['com_memory_map_zoom_in', Plus, () => canvas.current?.zoom(1.6)],
-              ['com_memory_map_zoom_out', Minus, () => canvas.current?.zoom(1 / 1.6)],
+      <div className={ROOM}>
+        {/* Under an open sheet the map takes the top of the screen, so that the point in its middle is never behind it. */}
+        <div
+          data-testid="memory-map-frame"
+          className={cn(
+            FRAME,
+            open != null && !docked ? 'fixed inset-x-0 top-0 z-30 h-[45dvh]' : 'absolute inset-0',
+          )}
+        >
+          <MapCanvas
+            ref={canvas}
+            layout={layout}
+            states={states}
+            focusTheme={focusTheme}
+            selected={open?.index ?? -1}
+            neighbours={neighbours}
+            snippets={words}
+            label={localize('com_memory_map_label')}
+            keysHint={localize('com_memory_map_keys')}
+            reducedMotion={reduced}
+            projectName={projectName}
+            themeName={themeName}
+            onSelect={select}
+            onFocusTheme={setFocusTheme}
+            onSettle={settle}
+            onUnsupported={unsupport}
+          />
+          <div className="absolute right-2 bottom-2 flex flex-col gap-1">
+            {(
               [
-                'com_memory_map_fit',
-                Maximize,
-                () => {
-                  setFocusTheme(-1);
-                  canvas.current?.fit();
-                },
-              ],
-            ] as const
-          ).map(([label, Icon, onClick]) => (
-            <Button
-              key={label}
-              type="button"
-              variant="outline"
-              size="icon"
-              className="size-11"
-              aria-label={localize(label)}
-              onClick={onClick}
-            >
-              <Icon className="size-4" aria-hidden="true" />
-            </Button>
-          ))}
+                ['com_memory_map_zoom_in', Plus, () => canvas.current?.zoom(1.6)],
+                ['com_memory_map_zoom_out', Minus, () => canvas.current?.zoom(1 / 1.6)],
+                [
+                  'com_memory_map_fit',
+                  Maximize,
+                  () => {
+                    setFocusTheme(-1);
+                    canvas.current?.fit();
+                  },
+                ],
+              ] as const
+            ).map(([label, Icon, onClick]) => (
+              <Button
+                key={label}
+                type="button"
+                variant="outline"
+                size="icon"
+                className="size-11"
+                aria-label={localize(label)}
+                onClick={onClick}
+              >
+                <Icon className="size-4" aria-hidden="true" />
+              </Button>
+            ))}
+          </div>
         </div>
       </div>
     );
@@ -434,11 +452,11 @@ export default function MemoryMapView({
   const title = localize('com_memory_map_detail_title');
 
   return (
-    <div className="flex items-start gap-6" data-testid="memory-map">
-      <div className="min-w-0 flex-1">
+    <div className="flex flex-1 items-start gap-6" data-testid="memory-map">
+      <div className="flex min-w-0 flex-1 flex-col self-stretch">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
           <p
-            className="text-text-secondary px-1 text-sm"
+            className="text-text-secondary px-1 text-sm max-md:sr-only"
             role="status"
             data-testid="memory-map-summary"
           >
@@ -450,14 +468,16 @@ export default function MemoryMapView({
                 ].join(', ')
               : ''}
           </p>
-          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-            <div className="w-full min-w-0 sm:w-72">{search}</div>
+          <div className="flex w-full items-center gap-2 sm:w-auto">
+            <div className="min-w-0 flex-1 sm:w-72">{search}</div>
             {listButton}
           </div>
         </div>
         {body}
         {layout && !unsupported ? (
-          <p className="text-text-secondary mt-3 px-1 text-xs">{localize('com_memory_map_hint')}</p>
+          <p className="text-text-secondary mt-3 px-1 text-xs max-md:hidden">
+            {localize('com_memory_map_hint')}
+          </p>
         ) : null}
         <p className="sr-only" role="status" data-testid="memory-map-centre">
           {layout && centre
@@ -471,9 +491,19 @@ export default function MemoryMapView({
         </p>
       </div>
       {open != null && docked ? (
-        <DetailPanel label={title} onClose={close} testId="memory-map-detail">
-          {panel}
-        </DetailPanel>
+        // The panel takes the row's height and scrolls inside it: it must not set it, or the map grows past the screen.
+        <div className="relative w-104 shrink-0 self-stretch">
+          <div className="absolute inset-0">
+            <DetailPanel
+              label={title}
+              onClose={close}
+              testId="memory-map-detail"
+              className="max-h-full"
+            >
+              {panel}
+            </DetailPanel>
+          </div>
+        </div>
       ) : null}
       {open != null && !docked ? (
         <Sheet label={title} onClose={close}>

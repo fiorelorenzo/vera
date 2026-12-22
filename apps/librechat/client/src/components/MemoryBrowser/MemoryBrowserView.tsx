@@ -106,7 +106,14 @@ export default function MemoryBrowserView() {
     hasNextPage,
     fetchNextPage,
     isFetchingNextPage,
-  } = useMemoryBrowser({ type, q: view === 'list' ? q : '', archive, tags, range });
+    // The map filters what it has already downloaded: on it the list's query keeps the whole archive, and a filter asks nothing.
+  } = useMemoryBrowser(
+    view === 'map'
+      ? { type: null, q: '', archive, tags: [], range: 'all' }
+      : { type, q: view === 'list' ? q : '', archive, tags, range },
+  );
+  /** On a phone the map takes the screen: what only introduces the page is left out and the filters are one row. */
+  const compact = phone && view === 'map';
   const { remove, restore } = useMemoryRemoval(archive);
   const { data: tagsPage } = useMemoryTags(archive);
   const hasGroup = startupConfig?.memoryGroupEnabled === true;
@@ -264,6 +271,7 @@ export default function MemoryBrowserView() {
   return (
     <PageShell
       width="wide"
+      bodyClassName={view === 'map' ? 'pb-4 md:pb-6' : undefined}
       actions={archiveSwitch}
       title={
         startupConfig?.appTitle
@@ -271,8 +279,10 @@ export default function MemoryBrowserView() {
           : localize('com_memory_title')
       }
     >
-      <p className="text-text-secondary text-sm">{localize('com_memory_subtitle')}</p>
-      {first?.bank ? (
+      {compact ? null : (
+        <p className="text-text-secondary text-sm">{localize('com_memory_subtitle')}</p>
+      )}
+      {first?.bank && !compact ? (
         <p className="text-text-secondary mt-1 text-xs">
           {localize('com_memory_bank')} <code className="font-mono">{first.bank}</code>
         </p>
@@ -295,14 +305,18 @@ export default function MemoryBrowserView() {
       <div
         role={showTabs ? 'tabpanel' : undefined}
         id={showTabs ? pageTabPanelId('memory-view', view) : undefined}
-        className="flex flex-col"
+        className={cn('flex flex-col', view === 'map' && 'flex-1')}
       >
         {view === 'maintenance' ? (
           <MaintenanceTab archive={archive} questions={questions} />
         ) : (
           <>
             <div
-              className={cn('flex flex-wrap items-center gap-x-6 gap-y-3', showTabs ? '' : 'mt-5')}
+              className={cn(
+                'flex items-center gap-x-6 gap-y-3',
+                compact ? '-mx-4 mt-2 shrink-0 gap-x-2 overflow-x-auto px-4 py-1' : 'flex-wrap',
+                showTabs ? '' : 'mt-5',
+              )}
             >
               {view === 'map' ? null : (
                 <label className="relative w-full min-w-0 lg:w-72">
@@ -325,7 +339,7 @@ export default function MemoryBrowserView() {
                 <div
                   role="group"
                   aria-label={localize('com_memory_filter_label')}
-                  className="flex flex-wrap gap-2"
+                  className={cn('flex gap-2', compact ? 'shrink-0' : 'flex-wrap')}
                 >
                   {(['all', ...MEMORY_TYPES] as const).map((name) => {
                     const selected = (name === 'all' ? null : name) === type;
@@ -337,7 +351,7 @@ export default function MemoryBrowserView() {
                         data-testid={`memory-filter-${name}`}
                         onClick={() => setType(name === 'all' ? null : name)}
                         className={cn(
-                          'text-text-primary inline-flex h-9 items-center gap-2 rounded-lg border px-3 text-sm transition-colors',
+                          'text-text-primary inline-flex h-9 items-center gap-2 rounded-lg border px-3 text-sm whitespace-nowrap transition-colors',
                           'focus-visible:ring-text-primary focus-visible:ring-2 focus-visible:outline-none',
                           selected
                             ? 'border-border-heavy bg-surface-active-alt'
@@ -355,7 +369,7 @@ export default function MemoryBrowserView() {
                 <div
                   role="group"
                   aria-label={localize('com_memory_window_label')}
-                  className="flex flex-wrap gap-2"
+                  className={cn('flex gap-2', compact ? 'shrink-0' : 'flex-wrap')}
                 >
                   {MEMORY_WINDOWS.map((name) => {
                     const selected = name === range;
@@ -367,7 +381,7 @@ export default function MemoryBrowserView() {
                         data-testid={`memory-window-${name}`}
                         onClick={() => setRange(name)}
                         className={cn(
-                          'text-text-primary duration-motion-fast inline-flex h-9 items-center rounded-lg border px-3 text-sm transition-colors',
+                          'text-text-primary duration-motion-fast inline-flex h-9 items-center rounded-lg border px-3 text-sm whitespace-nowrap transition-colors',
                           'focus-visible:ring-text-primary focus-visible:ring-2 focus-visible:outline-none',
                           selected
                             ? 'border-border-heavy bg-surface-active-alt'
@@ -383,7 +397,7 @@ export default function MemoryBrowserView() {
             </div>
 
             {view === 'map' ? (
-              <div className="mt-5">
+              <div className={cn('flex flex-1 flex-col', compact ? 'mt-3' : 'mt-5')}>
                 <MemoryMapView
                   type={type}
                   removedIds={removedIds}
