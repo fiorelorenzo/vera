@@ -1,7 +1,7 @@
 import { currentValue, pathKey } from '../ops';
 import type { Staged } from '../ops';
 import type { Account, AccountsAnswer } from '../accounts/types';
-import type { ModelJob } from '../types';
+import type { ModelJob, Path } from '../types';
 import { isService } from './kinds';
 import type { Service } from './kinds';
 import { modelGroups, providersOf, splitRef } from './ops';
@@ -49,12 +49,32 @@ export type JobRow = {
   /** The models it may be given. */
   candidates: ModelGroup[];
   payer: Payer;
+  /** How long it thinks, where the model it runs on has such a setting; `value` undefined is the model's default. */
+  effort: { path: Path; value: string | undefined; staged: boolean } | undefined;
 };
 
 const chosenOf = (config: Config, staged: Staged, job: ModelJob): string | undefined => {
   const value = currentValue(config, staged, job.path);
   return typeof value === 'string' && value !== '' ? value : undefined;
 };
+
+function effortOf(
+  config: Config,
+  staged: Staged,
+  job: ModelJob,
+  running: string | undefined,
+): JobRow['effort'] {
+  const { effort } = job;
+  if (effort === undefined || running === undefined || !effort.models.includes(running)) {
+    return undefined;
+  }
+  const value = currentValue(config, staged, effort.path);
+  return {
+    path: effort.path,
+    value: typeof value === 'string' && value !== 'normal' && value !== '' ? value : undefined,
+    staged: Object.hasOwn(staged.edits, pathKey(effort.path)),
+  };
+}
 
 /** Who pays while the job runs on `ref`; undefined means the model of the conversation itself. */
 function payerOf(
@@ -113,6 +133,7 @@ export function jobRows(
           (job.kinds === undefined || job.kinds.includes(String(group.provider.kind))),
       ),
       payer: payerOf(config, job, running, accounts),
+      effort: effortOf(config, staged, job, running ?? undefined),
     };
   });
 }

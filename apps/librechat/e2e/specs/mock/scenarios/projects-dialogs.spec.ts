@@ -295,7 +295,7 @@ test.describe('project dialogs', () => {
 
     /** The chat canvas is the chat's own layer (it follows the sidebar); the pages share the frame's page surface. */
     await page.goto('/schedules', { timeout: 10000 });
-    await expect(page.getByRole('heading', { name: 'Scheduled chats' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Scheduled chats', exact: true })).toBeVisible();
     const landing = await surfaceColor(page);
     expect(landing).not.toBe('transparent');
 
