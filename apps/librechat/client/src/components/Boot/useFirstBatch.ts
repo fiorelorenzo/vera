@@ -1,17 +1,27 @@
 import { useCallback, useSyncExternalStore } from 'react';
-import { EModelEndpoint, PermissionBits, QueryKeys } from 'librechat-data-provider';
-import type { TEndpointsConfig } from 'librechat-data-provider';
+import {
+  QueryKeys,
+  EModelEndpoint,
+  PermissionBits,
+  isAgentsEndpoint,
+} from 'librechat-data-provider';
+import type { TConversation, TEndpointsConfig } from 'librechat-data-provider';
 import type { Query, QueryClient } from '@tanstack/react-query';
 import { QUICK_PROMPTS_KEY } from '~/data-provider/QuickPrompts';
 
 const VOICES_KEY = [QueryKeys.agents, { requiredPermission: PermissionBits.VIEW }];
 
-/** A read that has nothing to show yet: a screen drawn now would change when it answers. */
+/**
+ * A read that has nothing to show yet: a screen drawn now would change when it answers. The model lists are not one:
+ * they fill the selector, which is closed, and a slow provider must not hold the app.
+ */
 export const isFirstRead = (query: Query): boolean =>
-  query.state.data === undefined && query.state.fetchStatus === 'fetching';
+  query.queryKey[0] !== QueryKeys.models &&
+  query.state.data === undefined &&
+  query.state.fetchStatus === 'fetching';
 
 /** What the query cache says about the first read, as one string so it only re-renders on a change. */
-function read(queryClient: QueryClient, routeId: string | null): string {
+function read(queryClient: QueryClient, routeId: string | null, agentId: string): string {
   const voices = queryClient.getQueryState(VOICES_KEY);
   const error = voices?.error as { response?: { status?: number } } | null | undefined;
   const status = error?.response?.status;
@@ -23,35 +33,51 @@ function read(queryClient: QueryClient, routeId: string | null): string {
       : undefined;
   const pending = queryClient.getQueryCache().getAll().some(isFirstRead);
   const prompts = queryClient.getQueryState(QUICK_PROMPTS_KEY)?.status;
+  const ownVoice =
+    agentId !== '' && queryClient.getQueryData([QueryKeys.agent, agentId]) !== undefined;
   return [
     voices?.data !== undefined || refused,
     voices?.data === undefined && voices?.status === 'error' && !refused,
     chat?.status === 'error',
     pending,
     prompts === 'success' || prompts === 'error',
+    ownVoice,
   ]
     .map(Number)
     .join('');
 }
 
 /**
- * The reads of the first screen: whether the voices are in (or will never be asked for, where the
- * installation has no agents), whether they or the routed chat failed, whether anything is still on
+ * The reads of the first screen: whether the voices are in (or are not needed: the installation has no agents, the chat
+ * on screen is no voice's, or its own voice has been read by id), whether they or the routed chat failed, whether anything is still on
  * its first read and whether the quick prompts, which sit above the composer, have answered.
  */
 export default function useFirstBatch(
   queryClient: QueryClient,
   endpoints: TEndpointsConfig | undefined,
   routeId: string | null,
+  conversation: TConversation | null,
 ) {
+  const chat = routeId != null && conversation?.conversationId === routeId ? conversation : null;
+  const agentId = chat?.agent_id ?? '';
   const subscribe = useCallback(
     (onChange: () => void) => queryClient.getQueryCache().subscribe(onChange),
     [queryClient],
   );
-  const snapshot = useCallback(() => read(queryClient, routeId), [queryClient, routeId]);
-  const [voicesIn, voicesFailed, chatFailed, pending, promptsIn] = [
+  const snapshot = useCallback(
+    () => read(queryClient, routeId, agentId),
+    [queryClient, routeId, agentId],
+  );
+  const [voicesIn, voicesFailed, chatFailed, pending, promptsIn, ownVoice] = [
     ...useSyncExternalStore(subscribe, snapshot),
   ].map((flag) => flag === '1');
   const noVoices = endpoints != null && !endpoints[EModelEndpoint.agents];
-  return { voicesReady: noVoices || voicesIn, voicesFailed, chatFailed, pending, promptsIn };
+  const notAVoice = chat != null && !isAgentsEndpoint(chat.endpoint);
+  return {
+    voicesReady: noVoices || voicesIn || notAVoice || ownVoice,
+    voicesFailed: voicesFailed && !notAVoice && !ownVoice,
+    chatFailed,
+    pending,
+    promptsIn,
+  };
 }

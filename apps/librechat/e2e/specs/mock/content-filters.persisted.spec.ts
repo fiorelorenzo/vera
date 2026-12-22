@@ -896,6 +896,8 @@ test.describe('persisted source-aware content filters', () => {
           () =>
             requestResult(request, {
               path: `/api/share/${encodeURIComponent(fixtures.messageShareId!)}`,
+              /* A link is never public under the tenant layer (LOR-1471): its owner reads it. */
+              token,
             }),
         );
         expectMessageBlock(blockedShareRead);
@@ -1767,6 +1769,8 @@ test.describe('persisted source-aware content filters', () => {
 
         const restoredShare = await requestResult(request, {
           path: `/api/share/${encodeURIComponent(fixtures.messageShareId!)}`,
+          /* A link is never public under the tenant layer (LOR-1471): its owner reads it. */
+          token,
         });
         expectStoredMarker(restoredShare, markers.messages);
 
@@ -2118,6 +2122,8 @@ test.describe('persisted source-aware content filters', () => {
         () =>
           requestResult(request, {
             path: `/api/share/${encodeURIComponent(fixtures.messageShareId!)}`,
+            /* A link is never public under the tenant layer (LOR-1471): its owner reads it. */
+            token,
           }),
       );
       expectLegacyBlock(blockedShare);

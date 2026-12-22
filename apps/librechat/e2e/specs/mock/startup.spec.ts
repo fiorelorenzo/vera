@@ -194,7 +194,8 @@ for (const interaction of ['pointer', 'keyboard']) {
     await page.goto(`${NEW_CHAT_PATH}?spec=e2e-soft-default`);
     await expect(trigger(page)).toContainText('E2E Soft Default');
     await expect(composer(page)).toBeEditable();
-    expect([...catalogs]).toEqual([]);
+    /* The voices are read with the first screen (LOR-1623); every other catalog still waits. */
+    expect([...catalogs]).toEqual(['agents']);
 
     if (interaction === 'keyboard') {
       await trigger(page).focus();
