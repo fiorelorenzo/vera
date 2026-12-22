@@ -365,6 +365,49 @@
       "response": {
         "content": "You picked the second listing, the garden flat."
       }
+    },
+    {
+      "match": {
+        "userMessage": "[det:ask-by-default] book the studio",
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_ask_default",
+            "name": "present",
+            "arguments": {
+              "title": "Which day?",
+              "components": [
+                {
+                  "id": "root",
+                  "component": "Text",
+                  "text": "The studio has two days free."
+                }
+              ],
+              "questions": [
+                {
+                  "label": "Day",
+                  "options": [
+                    "Tuesday",
+                    "Thursday"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:ask-by-default] book the studio",
+        "toolCallId": "toolu_det_ask_default",
+        "toolResultContains": "\"answers\":{\"Day\":[\"Thursday\"]}"
+      },
+      "response": {
+        "content": "Thursday it is."
+      }
     }
   ]
 }
