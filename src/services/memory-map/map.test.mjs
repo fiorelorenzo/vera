@@ -221,7 +221,7 @@ test("a state with no download, or one of another version, is written again with
   assert.equal(database.calls(), whole);
 });
 
-test("the gate serves a bank's download to the head's key, once per version", async (t) => {
+test("the gate serves a bank's download to the head's key, once per version", { timeout: 60_000 }, async (t) => {
   const { store, run } = setup();
   await run();
   const gate = await startGate({ port: 0, hindsightUrl: "http://127.0.0.1:1", hindsightKey: "h", headKey: "head-key".padEnd(40, "0"), maps: store });
@@ -285,7 +285,7 @@ async function postgres(answer, queries) {
   return server;
 }
 
-test("a quiet connection is not a failed one, a query nobody answers is", async (t) => {
+test("a quiet connection is not a failed one, a query nobody answers is", { timeout: 60_000 }, async (t) => {
   const server = await postgres((sql) => (sql === "silence" ? null : [["1"]]), []);
   const session = await connectPostgres({ port: server.address().port, user: "u", password: "p", database: "d", timeoutMs: 100 });
   t.after(() => {
@@ -299,7 +299,7 @@ test("a quiet connection is not a failed one, a query nobody answers is", async 
   await assert.rejects(session.query("silence"), /did not answer in time/);
 });
 
-test("the database is read over its own protocol: vectors decoded, no query names a memory's text", async (t) => {
+test("the database is read over its own protocol: vectors decoded, no query names a memory's text", { timeout: 60_000 }, async (t) => {
   const floats = Buffer.alloc(4 + DIMENSIONS * 4);
   floats.writeInt16BE(DIMENSIONS, 0);
   floats.writeFloatBE(1, 4);
