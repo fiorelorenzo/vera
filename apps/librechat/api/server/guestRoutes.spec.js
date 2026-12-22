@@ -109,6 +109,8 @@ const REMOTE_AHEAD = [
   'get /api/machines/remote/ask/x',
   'post /api/machines/remote/code/x',
   'post /api/machines/remote/notify',
+  'post /api/machines/remote/projects',
+  'put /api/machines/remote/projects/x/file',
   'get /api/machines/remote/artifacts',
   'get /api/machines/remote/artifacts/x',
   'post /api/machines/remote/artifacts',

@@ -10,7 +10,6 @@ const mongoose = require('mongoose');
 const { registerToolApprovalHook } = require('@librechat/api');
 const { logger, isSharedChatProject } = require('@librechat/data-schemas');
 const { APPROVAL_SHARED_PAGE } = require('librechat-data-provider');
-const db = require('~/models');
 
 /** The projects service's tools that put text where others read it: a page, a note, a proposed brief. */
 const WRITES = '^(write_project_page|add_project_note|propose_brief_change)_mcp_projects$';
@@ -28,6 +27,8 @@ const ASK = {
 function createHook({ userId, projectId, conversationId }) {
   return async (input) => {
     try {
+      /** Loaded at the first call: the models open the database layer, which a module that only registers the hook must not. */
+      const db = require('~/models');
       const filed =
         userId && conversationId
           ? (await db.getConvo(userId, conversationId))?.chatProjectId
