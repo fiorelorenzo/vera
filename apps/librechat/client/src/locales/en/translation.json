@@ -5247,6 +5247,7 @@
   "com_ui_ask_gate_answered": "Answered: {{0}}",
   "com_ui_ask_gate_from": "From {{0}}",
   "com_ui_ask_gate_expired": "This question is closed: it expired or was cancelled. Nothing was sent.",
+  "com_ui_ask_gate_edit": "Edit the draft",
   "com_ui_ask_gate_error_answered": "This question was already answered. Nothing was sent.",
   "com_ui_ask_gate_error_invalid": "That answer cannot be used. Pick one of the buttons or write something.",
   "com_ui_screen_title": "Screen of {{profile}}",

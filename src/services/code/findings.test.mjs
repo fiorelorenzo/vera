@@ -42,11 +42,12 @@ async function setup(t, { findings, open = [] } = {}) {
   });
   const questions = createGateBroker({ dir: () => join(dir, "gates"), now });
   const project = { id: "app", repos: [{ repo: "acme/app", branch: "main" }], findings, delivery: {} };
-  const service = createCodeService({ stateDir: dir, installations: [{ id: "lin" }], trackers: new Map([["lin", tracker]]), projects: [project], questions, strings: chatStrings("en").code, now });
+  const told = [];
+  const service = createCodeService({ stateDir: dir, installations: [{ id: "lin" }], trackers: new Map([["lin", tracker]]), projects: [project], questions, strings: chatStrings("en").code, notify: (text) => told.push(text), now });
   service.board.enqueue({ installation: "lin", project: "app", delivery: "d1", card: { id: "c1", identifier: "APP-1", priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
   const claim = await service.board.assign({ runner: "laptop", capacity: 1 });
   const report = (over = {}) => service.findings.report(claim, { kind: "bug", severity: "high", basis: "ran", title: "Export drops the last row", observed: "o", needed: "n", doneWhen: "d", area: "web", ...over });
-  return { service, claim, report, created, down, tracker, questions, clock };
+  return { service, claim, report, created, down, tracker, questions, clock, told };
 }
 const applied = async (service, tracker) => {
   await service.tick();
@@ -117,4 +118,21 @@ test("a run reports only so many findings, asked or not", async (t) => {
   for (let index = 0; index < 10; index++) await report({ kind: "feature", title: `Feature number${index}` });
   assert.equal((await report({ kind: "feature", title: "One more" })).ok, false);
   assert.equal((await questions.list({ status: "pending" })).gates.length, 10);
+});
+
+test("the drafted card is filed with the person's changes, and only a card filed without asking is told", async (t) => {
+  const { service, report, created, questions, told } = await setup(t);
+  await report({ kind: "feature", title: "Export to CSV" });
+  const [gate] = (await questions.list({ status: "pending" })).gates;
+  const { properties } = gate.form.requestedSchema;
+  assert.deepEqual([properties.answer.enum, properties.title.default], [["File it", "Discard"], "Export to CSV"]);
+  assert.match(properties.description.default, /\*\*Done when\.\*\* d/);
+  const content = { answer: "File it", title: "Export a table to CSV", description: "My own words." };
+  await questions.resolve({ gateId: gate.id, resolution: JSON.stringify(content), answer: { action: "accept", content } });
+  await service.tick();
+  assert.equal(created[0].title, "Export a table to CSV");
+  assert.match(created[0].description, /^My own words\.\n\nFound while working \[APP-1\]/);
+  assert.deepEqual(told, []);
+  await report({ title: "Crash on export" });
+  assert.deepEqual(told, ["Filed APP-3 while working APP-1: Crash on export"]);
 });
