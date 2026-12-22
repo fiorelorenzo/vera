@@ -33,6 +33,7 @@ import useAuthRedirect from './useAuthRedirect';
 import temporaryStore from '~/store/temporary';
 import store from '~/store';
 import { Loading } from '~/components/Loading';
+import { COPIED_AT } from '~/components/Boot/bootCopy';
 
 const isValidChatProjectId = (projectId: string | null): projectId is string =>
   projectId != null && /^[a-f\d]{24}$/i.test(projectId);
@@ -179,7 +180,7 @@ export default function ChatRoute() {
      * picked in the meantime. The copy is marked as never fetched (`updatedAt` 0). */
     let defaultMoved = false;
     const copied = setUpFromCopy.current;
-    if (copied != null && startupQuery.dataUpdatedAt > 0) {
+    if (copied != null && startupQuery.dataUpdatedAt > COPIED_AT) {
       setUpFromCopy.current = null;
       const composer = document.getElementById(mainTextareaId) as HTMLTextAreaElement | null;
       defaultMoved =
@@ -252,7 +253,7 @@ export default function ChatRoute() {
         template: projectTemplate,
         ...(preset ? { preset } : {}),
       });
-      if (startupQuery.dataUpdatedAt === 0 && preset?.spec) {
+      if (startupQuery.dataUpdatedAt === COPIED_AT && preset?.spec) {
         setUpFromCopy.current = { spec: preset.spec, setup: defaultSetup(startupConfig) };
       }
 

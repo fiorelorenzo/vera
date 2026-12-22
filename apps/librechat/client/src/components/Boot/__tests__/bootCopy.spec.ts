@@ -2,6 +2,7 @@ import { QueryClient } from '@tanstack/react-query';
 import { PermissionBits, QueryKeys } from 'librechat-data-provider';
 import {
   BOOT_COPY_KEY,
+  COPIED_AT,
   clearBootCopy,
   hasBootCopy,
   keepBootCopy,
@@ -44,7 +45,18 @@ describe('boot copy', () => {
     expect(hasBootCopy()).toBe(true);
     expect(client.getQueryData(config)).toEqual({ appTitle: 'Homebase' });
     expect(client.getQueryData(voices)).toBeDefined();
-    expect(client.getQueryState(config)?.dataUpdatedAt).toBe(0);
+    expect(client.getQueryState(config)?.dataUpdatedAt).toBe(COPIED_AT);
+  });
+
+  it('gives back reads that stay answered while they are read again', async () => {
+    const client = readScreen('user-a');
+    restoreBootCopy(client, 'user-a');
+
+    const reading = client.fetchQuery(prompts, () => new Promise(() => {}), { staleTime: 0 });
+
+    expect(client.getQueryState(prompts)?.status).toBe('success');
+    void reading.catch(() => undefined);
+    await client.cancelQueries(prompts);
   });
 
   it('knows the person from the refresh answer, which names them by `_id` alone', () => {
