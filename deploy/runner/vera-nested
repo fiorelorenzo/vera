@@ -1,0 +1,22 @@
+#!/bin/sh
+# Runs a command with a Docker-compatible socket of a rootless Podman: `vera-nested <command>...`. The socket is this process's own and goes with it.
+set -eu
+run=${XDG_RUNTIME_DIR:-/tmp/run-$(id -u)}
+mkdir -p "$run"
+chmod 700 "$run"
+export XDG_RUNTIME_DIR="$run"
+podman system service --time=0 "unix://$run/podman.sock" > "$run/podman.log" 2>&1 &
+service=$!
+trap 'podman stop --all --time 5 > /dev/null 2>&1 || true; kill "$service" 2> /dev/null || true' EXIT
+tries=0
+until [ -S "$run/podman.sock" ]; do
+  tries=$((tries + 1))
+  if [ "$tries" -gt 200 ] || ! kill -0 "$service" 2> /dev/null; then
+    echo "vera-nested: podman did not start:" >&2
+    cat "$run/podman.log" >&2
+    exit 1
+  fi
+  sleep 0.1
+done
+export DOCKER_HOST="unix://$run/podman.sock"
+"$@"
