@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
+import { needsBinary } from "../test-sandbox/prerequisites.mjs";
 import { createResolver, fill, NotPublished, parseImageRef } from "./sources.mjs";
 import { compareVersions, newest } from "./versions.mjs";
 
@@ -123,4 +128,45 @@ test("a listing page, a JSON document and Docker Hub's tag list each give their 
   assert.equal((await resolve({ id: "d", source: { kind: "url-listing", url: "https://dl.example/static/", pattern: "docker-(\\d+\\.\\d+\\.\\d+)\\.tgz" } })).version, "29.10.1");
   assert.equal((await resolve({ id: "c", source: { kind: "json", url: "https://versions.example/last.json", path: "channels.Stable.version" } })).version, "158.0.8127.107");
   assert.equal((await resolve({ id: "m", source: { kind: "dockerhub-tags", repository: "mongo", name: "8.0.", versionPattern: "^8\\.0\\." } })).version, "8.0.21");
+});
+
+/** A certificate authority of the test's own, a code-signing certificate of `subject` under it, and a detached CMS signature of `content` by it. */
+function signed(content, subject) {
+  const dir = mkdtempSync(join(tmpdir(), "signed-sums-"));
+  const file = (name) => join(dir, name);
+  const openssl = (...args) => execFileSync("openssl", args, { stdio: "ignore" });
+  openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=Test Authority", "-keyout", file("ca.key"), "-out", file("ca.pem"));
+  openssl("req", "-newkey", "rsa:2048", "-nodes", "-subj", subject, "-keyout", file("leaf.key"), "-out", file("leaf.csr"));
+  writeFileSync(file("ext"), "extendedKeyUsage=codeSigning\n");
+  openssl("x509", "-req", "-days", "1", "-in", file("leaf.csr"), "-CA", file("ca.pem"), "-CAkey", file("ca.key"), "-CAcreateserial", "-extfile", file("ext"), "-out", file("leaf.pem"));
+  writeFileSync(file("content"), content);
+  openssl("cms", "-sign", "-binary", "-in", file("content"), "-signer", file("leaf.pem"), "-inkey", file("leaf.key"), "-outform", "DER", "-out", file("signature"));
+  return { dir, caFile: file("ca.pem"), signature: readFileSync(file("signature")) };
+}
+
+test("a signed checksum list gives each asset's sha256 only when the list is the signer's own", { skip: needsBinary("openssl") }, async () => {
+  const sums = `${"a".repeat(64)}  tool-linux-x64\n${"b".repeat(64)}  tool-darwin-arm64\n`;
+  const { dir, caFile, signature } = signed(sums, "/O=Example Labs/CN=Example Labs");
+  const base = "https://github.com/o/tool/releases/download/v1.1.0";
+  const table = {
+    "https://api.github.com/repos/o/tool/releases?per_page=100": [rel("v1.1.0")],
+    [`${base}/SHA256SUMS.txt`]: sums,
+    [`${base}/SHA256SUMS.txt.p7s`]: () => new Response(signature),
+  };
+  const tool = {
+    id: "tool",
+    source: { kind: "github-release", repo: "o/tool", tagPrefix: "v" },
+    checksums: { url: "https://github.com/o/tool/releases/download/{tag}/SHA256SUMS.txt", signature: "https://github.com/o/tool/releases/download/{tag}/SHA256SUMS.txt.p7s", signer: "CN=Example Labs,O=Example Labs" },
+    hashes: { x64: { asset: "tool-linux-x64" }, arm64: { asset: "tool-darwin-arm64" } },
+  };
+  const resolve = (overrides = {}, spec = tool) => createResolver({ fetch: fakeFetch({ ...table, ...overrides }), caFile })(spec);
+  try {
+    assert.deepEqual((await resolve()).values, { version: "1.1.0", x64: "a".repeat(64), arm64: "b".repeat(64) });
+    await assert.rejects(resolve({ [`${base}/SHA256SUMS.txt`]: sums.replace("a", "c") }), /openssl cms/, "a list that was changed after signing");
+    await assert.rejects(resolve({}, { ...tool, checksums: { ...tool.checksums, signer: "CN=Somebody Else" } }), /signed by/, "a valid signature of somebody else");
+    await assert.rejects(resolve({}, { ...tool, hashes: { x64: { asset: "tool-windows.exe" } } }), NotPublished);
+    await assert.rejects(createResolver({ fetch: fakeFetch(table) })(tool), /openssl cms/, "a chain that ends in no authority this machine trusts");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

@@ -8,6 +8,7 @@ name: Nightly
 #   e2e           every spec of the fork's mock Playwright suite, upstream's included, in eight shards
 #   image         the fork's base image built from this commit, then `boot` (the overlay that ships, booted with every surface requested), `det` (the deterministic scenarios) and `oidc` (company sign-in against a fake provider)
 #   install       the install proof from the registry (`deploy/install/registry-proof.sh`)
+#   runner        the contract lane of the pinned omp (`runner/contract.test.mjs`): a pull request runs it only when the runner or the pin changed
 #
 # A night that fails opens an issue naming the test (`deploy/ci/nightly-report.mjs`), or adds to the one that is open. A test that passed only on a retry does not fail the night it
 # happens on: the mock suite retries a failing test twice, and a test that needed a retry on three of the last fourteen nights fails the night. Jest has no retries here.
@@ -39,6 +40,7 @@ env:
     e2e         on
     image       on
     install     off   # needs a release already published to the registry (`release.yml`): set the repository variable NIGHTLY_INSTALL_RELEASE to its version, then switch on
+    runner      on
 
 concurrency:
   # A night never cancels another run and never waits for one.
@@ -340,13 +342,36 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  # The pinned omp against the recorded RPC transcripts, with a model stub on loopback: no account, no model, no credential.
+  runner:
+    name: runner contract
+    needs: lanes
+    if: contains(fromJSON(needs.lanes.outputs.on), 'runner')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      # `package.json` names pnpm, which setup-node would then look for to cache; the runner has no dependency to install.
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: The pinned omp keeps its contract
+        run: |
+          set -euo pipefail
+          VERA_REAL_OMP="$(node runner/fetch-omp.mjs "$RUNNER_TEMP/omp")"
+          export VERA_REAL_OMP
+          node --import ./deploy/test-sandbox/setup.mjs --test runner/contract.test.mjs
+
   # What the night found, in one place: the failing tests are read from the lanes' result files, and a night that failed opens an issue (or adds to the open one) and fails this job.
   # A lane that is off is skipped, which counts as nothing.
   report:
     name: report
     # A night someone cancelled is not a failed night.
     if: ${{ !cancelled() }}
-    needs: [lanes, fork-lint, fork-jest, e2e, image, install]
+    needs: [lanes, fork-lint, fork-jest, e2e, image, install, runner]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
