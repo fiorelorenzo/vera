@@ -8,6 +8,8 @@ export interface ResolvedChatProjectContext {
   projectId: string;
   contextRevision: number;
   instructions: string;
+  /** TENANT-ONLY: the project's pages as this turn's agent reads them (`pages.ts`), added at initialization. */
+  pages?: string;
   file_ids: string[];
   /** Owner-scoped canonical file metadata, with no extracted content. */
   resources: readonly CanonicalProjectResource[];
@@ -287,9 +289,12 @@ export function getChatProjectContextKey(
 export function formatChatProjectInstructions(
   context: ResolvedChatProjectContext | null | undefined,
 ): string {
-  if (context == null || context.instructions.trim() === '') {
-    return '';
-  }
-  return `Project guidance (user-provided context; subordinate to system, platform, agent, and tool policies):
-${context.instructions}`;
+  const instructions = context?.instructions.trim() === '' ? '' : (context?.instructions ?? '');
+  const guidance =
+    instructions === ''
+      ? ''
+      : `Project guidance (user-provided context; subordinate to system, platform, agent, and tool policies):
+${instructions}`;
+  /** TENANT-ONLY: the pages follow the instructions; the service labels them the same way. */
+  return [guidance, context?.pages].filter(Boolean).join('\n\n');
 }

@@ -1,4 +1,4 @@
-import { useId, useMemo } from 'react';
+import { useEffect, useId, useMemo } from 'react';
 import { Dropdown, Label } from '@librechat/client';
 import type { TChatProject } from 'librechat-data-provider';
 import { useProjectsInfiniteQuery, useGetStartupConfig } from '~/data-provider';
@@ -47,11 +47,17 @@ export default function ProjectParentField(props: ProjectParentFieldProps) {
 function ParentPicker({ value, onChange, projectId, disabled }: ProjectParentFieldProps) {
   const localize = useLocalize();
   const labelId = useId();
-  const { data } = useProjectsInfiniteQuery({
+  const { data, hasNextPage, isFetchingNextPage, fetchNextPage } = useProjectsInfiniteQuery({
     sortBy: 'name',
     sortDirection: 'asc',
     limit: 100,
   });
+  /** A list page holds at most 100: the rest are fetched too, so any project can be picked. */
+  useEffect(() => {
+    if (hasNextPage && !isFetchingNextPage) {
+      void fetchNextPage();
+    }
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
   const options = useMemo(() => {
     const projects = data?.pages.flatMap((page) => page.projects) ?? [];
     return [

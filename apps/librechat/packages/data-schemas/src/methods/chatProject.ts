@@ -15,7 +15,7 @@ import logger from '~/config/winston';
 
 export type ChatProjectSortBy = 'name' | 'createdAt' | 'lastConversationAt';
 export type ChatProjectSortDirection = 'asc' | 'desc';
-import { assertChatProjectParent } from './chatProjectParent';
+import { assertChatProjectParent, oneMoveAtATime } from './chatProjectParent';
 
 export type CreateChatProjectInput = {
   name: string;
@@ -811,10 +811,17 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
   }
 
   return {
-    createChatProject,
+    /** TENANT-ONLY: a write that places a project in the tree waits for the person's other one. */
+    createChatProject: (user, input, limits) =>
+      input.parentProjectId
+        ? oneMoveAtATime(user, () => createChatProject(user, input, limits))
+        : createChatProject(user, input, limits),
     getChatProject,
     listChatProjects,
-    updateChatProject,
+    updateChatProject: (user, projectId, input, limits) =>
+      input.parentProjectId
+        ? oneMoveAtATime(user, () => updateChatProject(user, projectId, input, limits))
+        : updateChatProject(user, projectId, input, limits),
     deleteChatProject,
     deleteUserChatProjects,
     addChatProjectFile,

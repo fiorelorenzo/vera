@@ -3,6 +3,7 @@
 // schema: the code relies only on `brief.md`, the first section of `status.md` and the date in a note's file name.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { LIMITS, checkPath, isPagePath } from "./store.mjs";
 
 const BUILT_IN = {
   en: {
@@ -21,19 +22,34 @@ const BUILT_IN = {
   },
 };
 
-/** The installation's frame, `{ path: content }` of the files under `dir`, or null when it has none. Dot files are not pages. */
-function folder(dir, prefix = "", out = {}) {
+/**
+ * The installation's frame, `{ path: content }` of the files under `dir`, or null when it has none. Dot files are not pages. A file
+ * that cannot be a page (a link, one over a page's size, a name the store refuses, one that cannot be read) is left out and logged:
+ * it must not keep a project from opening.
+ */
+function folder(dir, log, prefix = "", out = {}) {
   let entries;
   try {
     entries = readdirSync(join(dir, prefix), { withFileTypes: true });
-  } catch {
+  } catch (error) {
+    if (error.code !== "ENOENT") log({ level: "warn", msg: "the frame folder cannot be read", path: prefix || ".", error: error.code });
     return null;
   }
   for (const entry of entries) {
     if (entry.name.startsWith(".")) continue;
     const path = prefix ? `${prefix}/${entry.name}` : entry.name;
-    if (entry.isDirectory()) folder(dir, path, out);
-    else if (statSync(join(dir, path)).isFile()) out[path] = readFileSync(join(dir, path));
+    if (entry.isDirectory()) {
+      folder(dir, log, path, out);
+      continue;
+    }
+    try {
+      if (!entry.isFile()) throw new Error("not a plain file");
+      const file = join(dir, path);
+      if (statSync(file).size > (isPagePath(path) ? LIMITS.pageBytes : LIMITS.fileBytes)) throw new Error("too large");
+      out[checkPath(path)] = readFileSync(file);
+    } catch (error) {
+      log({ level: "warn", msg: "a file of the frame is left out", path, error: error.code ?? error.message });
+    }
   }
   return Object.keys(out).length > 0 ? out : null;
 }
@@ -41,4 +57,4 @@ function folder(dir, prefix = "", out = {}) {
 export const builtInFrame = (language) => BUILT_IN[String(language ?? "").startsWith("it") ? "it" : "en"];
 
 /** The installation's frame, else the built-in one in the installation's language. */
-export const installationFrame = ({ dir, language }) => (dir ? folder(dir) : null) ?? builtInFrame(language);
+export const installationFrame = ({ dir, language, log = () => {} }) => (dir ? folder(dir, log) : null) ?? builtInFrame(language);

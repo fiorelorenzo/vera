@@ -74,10 +74,12 @@ export function assertChatProjectInstructions({
   context: ResolvedChatProjectContext | null | undefined;
   filters?: AppConfig['filters'];
 }): void {
-  if (!context?.instructions.trim()) {
+  /** TENANT-ONLY: the pages are model-bound text like the instructions. */
+  const text = [context?.instructions, context?.pages].filter((part) => part?.trim()).join('\n\n');
+  if (text === '') {
     return;
   }
-  assertModelBoundContent({ filters, agents: [{ instructions: context.instructions }] });
+  assertModelBoundContent({ filters, agents: [{ instructions: text }] });
 }
 
 export function joinChatProjectInstructions(
