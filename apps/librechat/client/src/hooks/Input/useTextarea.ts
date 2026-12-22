@@ -230,6 +230,10 @@ export default function useTextarea({
     };
 
     const debouncedSetPlaceholder = debounce(setPlaceholder, 80);
+    /* TENANT-ONLY (components/Boot): the first one is written at once, so the composer's first frame carries it. */
+    if (!textAreaRef.current?.getAttribute('placeholder')) {
+      textAreaRef.current?.setAttribute('placeholder', placeholderText);
+    }
     debouncedSetPlaceholder();
 
     return () => debouncedSetPlaceholder.cancel();

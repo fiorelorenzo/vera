@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRecoilCallback } from 'recoil';
 import { useParams, useSearchParams } from 'react-router-dom';
@@ -28,7 +28,7 @@ import {
 import { useIdChangeEffect, useAppStartup, useNewConvo, useLocalize } from '~/hooks';
 import { ToolCallsMapProvider } from '~/Providers';
 import ChatView from '~/components/Chat/ChatView';
-import { NotificationSeverity } from '~/common';
+import { mainTextareaId, NotificationSeverity } from '~/common';
 import useAuthRedirect from './useAuthRedirect';
 import temporaryStore from '~/store/temporary';
 import store from '~/store';
@@ -36,6 +36,13 @@ import { Loading } from '~/components/Loading';
 
 const isValidChatProjectId = (projectId: string | null): projectId is string =>
   projectId != null && /^[a-f\d]{24}$/i.test(projectId);
+
+/** What a new chat is set up as when nobody picked: the default voice and what it is bound to. */
+const defaultSetup = (startupConfig: Parameters<typeof getDefaultModelSpec>[0]): string => {
+  const result = getDefaultModelSpec(startupConfig);
+  const spec = result?.default ?? result?.last ?? result?.softDefault;
+  return JSON.stringify([spec?.name, spec?.preset]);
+};
 
 export default function ChatRoute() {
   const startupQuery = useGetStartupConfig();
@@ -73,6 +80,8 @@ export default function ChatRoute() {
   }
   useAppStartup({ startupConfig, user });
   const { newConversation } = useNewConvo();
+  /** TENANT-ONLY (components/Boot): the new chat was set up from the device's copy of the config, until the fresh one answers. */
+  const setUpFromCopy = useRef<{ spec: string; setup: string } | null>(null);
   const { showToast } = useToastContext();
   const localize = useLocalize();
   const projectQuery = useProjectQuery(chatProjectId, {
@@ -166,10 +175,23 @@ export default function ChatRoute() {
       : conversation?.chatProjectId != null;
     const newConvoNeedsInit =
       isNewConvo && (!conversation || (isDraftNewConvo && draftProjectMismatch));
+    /* The fresh config no longer names the voice the copy did: set the chat up again, unless the person has typed or
+     * picked in the meantime. The copy is marked as never fetched (`updatedAt` 0). */
+    let defaultMoved = false;
+    const copied = setUpFromCopy.current;
+    if (copied != null && startupQuery.dataUpdatedAt > 0) {
+      setUpFromCopy.current = null;
+      const composer = document.getElementById(mainTextareaId) as HTMLTextAreaElement | null;
+      defaultMoved =
+        isNewConvo &&
+        conversation?.spec === copied.spec &&
+        !composer?.value &&
+        defaultSetup(startupConfig) !== copied.setup;
+    }
     const shouldSetConvo =
       (startupConfig &&
         rolesLoaded &&
-        (!hasSetConversation.current || newConvoNeedsInit || routeState.pending)) ??
+        (!hasSetConversation.current || newConvoNeedsInit || defaultMoved || routeState.pending)) ??
       false;
     // Configuration and permissions resolve independently of discovery.
     if (!shouldSetConvo) {
@@ -230,6 +252,9 @@ export default function ChatRoute() {
         template: projectTemplate,
         ...(preset ? { preset } : {}),
       });
+      if (startupQuery.dataUpdatedAt === 0 && preset?.spec) {
+        setUpFromCopy.current = { spec: preset.spec, setup: defaultSetup(startupConfig) };
+      }
 
       hasSetConversation.current = true;
     } else if (initialConvoQuery.data && endpointsQuery.data) {
@@ -274,6 +299,7 @@ export default function ChatRoute() {
     presetsQuery.data,
     presetsQuery.isFetched,
     startupConfig,
+    startupQuery.dataUpdatedAt,
     initialConvoQuery.data,
     initialConvoQuery.isError,
     endpointsQuery.data,
