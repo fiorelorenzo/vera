@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useIsFetching, useQueryClient } from '@tanstack/react-query';
-import { SETTLE_CAP_MS, SETTLE_MS, useElapsed } from './BootGate';
+import { SETTLE_CAP_MS, SETTLE_MS, useElapsed } from './timing';
 import { isFirstRead } from './useFirstBatch';
 
 /**

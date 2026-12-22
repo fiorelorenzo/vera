@@ -1,4 +1,5 @@
 {
+  "com_error_agent_state_not_saved": "I had to ask you something before going on, but I could not save the state of this run, so I did not ask. The waiting step did not run. Ask me to carry on, or ask an administrator if it keeps happening.",
   "com_tenant_settings_audit_action_guest_end": "ended a guest",
   "com_tenant_settings_audit_action_guest_event": "tried to record a guest action",
   "com_tenant_settings_audit_action_guest_extend": "extended a guest",
@@ -4964,6 +4965,9 @@
   "com_ui_browser_live_done": "I'm done",
   "com_ui_browser_live_control_unavailable": "Control cannot be offered for this profile.",
   "com_ui_browser_live_control_off": "This profile is off. Taking control starts it.",
+  "com_ui_browser_live_waiting_in": "Waiting for you in",
+  "com_ui_browser_live_handoff_end": "End the handoff",
+  "com_ui_browser_live_handoff_end_failed": "The handoff could not be ended.",
   "com_ui_browser_live_connecting": "Waiting for the browser…",
   "com_ui_browser_live_unreachable": "The browser service is not answering. Trying again…",
   "com_ui_browser_live_line_one": "Browser · {{0}}, {{count}} step",

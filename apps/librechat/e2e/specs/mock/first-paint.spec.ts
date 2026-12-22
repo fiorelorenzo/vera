@@ -230,6 +230,8 @@ async function productHead(page: Page, agentId: string) {
   }
 }
 
+const dropBootCopy = (page: Page) => page.evaluate(() => localStorage.removeItem('boot-copy'));
+
 /** Loads the page and reads its paint until nothing has changed for two seconds. */
 async function loadAndRead(page: Page, load: () => Promise<unknown>): Promise<PaintRecord> {
   await load();
@@ -294,6 +296,8 @@ for (const viewport of VIEWPORTS) {
 
         await page.addInitScript(watchPaint, STOCK);
         for (const path of [NEW_CHAT_PATH, conversation, '/settings']) {
+          /* The first of the two is a cold one; the reload draws from what it kept. */
+          await dropBootCopy(page);
           expectStill(await loadAndRead(page, () => page.goto(path)), `${path}, first load`);
           expectStill(await loadAndRead(page, () => page.reload()), `${path}, second load`);
         }
@@ -309,12 +313,13 @@ test('a reload draws the new chat from this device before the head answers', asy
   const agentId = await createVoice(page);
   try {
     await productHead(page, agentId);
+    await dropBootCopy(page);
     await page.goto(NEW_CHAT_PATH);
     await expect(page.getByTestId('boot-screen')).toHaveCount(0, { timeout: 30000 });
-    await page.waitForFunction(
-      (id) => localStorage.getItem('boot-copy')?.includes(id) === true,
-      agentId,
-    );
+    await page.waitForFunction((id) => {
+      const copy = localStorage.getItem('boot-copy') ?? '';
+      return copy.includes('homebase-voice') && copy.includes(id);
+    }, agentId);
 
     /* The head never answers again: whatever is drawn now comes from the copy. */
     await page.unrouteAll({ behavior: 'ignoreErrors' });
@@ -362,24 +367,44 @@ test('signing out removes what the device kept', async ({ browser, baseURL }) =>
 });
 
 const CONFIG = /\/api\/config(\?.*)?$/;
-const HEADS = [
-  { head: 'cannot be read', answer: (route: Route) => route.fulfill({ status: 500, json: {} }) },
-  /* No answer is no error: the deadline ends it, and only a reload asks again. */
-  { head: 'never answers', answer: () => undefined },
-];
 
-for (const { head, answer } of HEADS) {
-  test(`a config that ${head} ends the skeleton with a retry`, async ({ page }) => {
-    test.setTimeout(90_000);
-    await page.route(CONFIG, answer);
-    await page.goto(NEW_CHAT_PATH);
-
+/**
+ * Keeps the config from the app until Retry. The route stays on until then: removing it would let a
+ * held request through, and the app would draw by itself under the test's click.
+ */
+async function breakConfig(page: Page, answer: (route: Route) => Promise<void> | undefined) {
+  let broken = true;
+  await page.route(CONFIG, (route) => (broken ? answer(route) : route.fallback()));
+  return async () => {
     const error = page.getByTestId('boot-error');
-    await expect(error).toBeVisible({ timeout: 45_000 });
-
-    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await expect(error).toBeVisible({ timeout: 30_000 });
+    broken = false;
     await error.getByRole('button', { name: 'Retry' }).click();
     await expect(page.getByRole('textbox', { name: 'Message input' })).toBeVisible();
     await expect(error).toHaveCount(0);
-  });
+  };
 }
+
+test('a config that cannot be read ends the skeleton with a retry', async ({ page }) => {
+  test.setTimeout(60_000);
+  const retry = await breakConfig(page, (route) => route.fulfill({ status: 500, json: {} }));
+  await page.goto(NEW_CHAT_PATH);
+
+  await retry();
+});
+
+/* No answer is no error: the deadline ends it, and only a reload asks again. */
+test('a config that never answers ends the skeleton with a retry', async ({ page }) => {
+  test.setTimeout(60_000);
+  const retry = await breakConfig(page, () => undefined);
+  await page.clock.install();
+  /* Asked with the session's token: the deadline of the signed-in boot is running by then. */
+  const asked = page.waitForRequest(
+    (request) => CONFIG.test(request.url()) && request.headers().authorization != null,
+  );
+  await page.goto(NEW_CHAT_PATH);
+  await asked;
+  await page.clock.fastForward(31_000);
+
+  await retry();
+});

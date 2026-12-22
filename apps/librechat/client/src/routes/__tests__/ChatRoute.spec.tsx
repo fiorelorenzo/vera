@@ -3,6 +3,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { TConversation } from 'librechat-data-provider';
+import { mainTextareaId } from '~/common';
 import ChatRoute from '../ChatRoute';
 
 const mockSetConversation = jest.fn();
@@ -13,8 +14,10 @@ let mockConversation: Partial<TConversation> | null = { conversationId: 'chat-a'
 const mockConfig = {};
 const mockRefetchStartup = jest.fn();
 const mockRefetchEndpoints = jest.fn();
+let mockDefaultSpec: { name: string; preset: object } | undefined;
 let mockStartupQuery = {
   data: mockConfig as object | undefined,
+  dataUpdatedAt: 1,
   isError: false,
   refetch: mockRefetchStartup,
 };
@@ -90,7 +93,11 @@ jest.mock('~/utils', () => ({
   cn: (...classes: unknown[]) => classes.filter(Boolean).join(' '),
   defaultSpecAwaitsAgents: () => false,
   processValidSettings: () => ({}),
-  getDefaultModelSpec: () => ({}),
+  getDefaultModelSpec: () => ({ default: mockDefaultSpec }),
+  getModelSpecPreset: (spec: { name: string; preset: object }) => ({
+    ...spec.preset,
+    spec: spec.name,
+  }),
   getLocalStorageItems: () => ({ lastConversationSetup: {} }),
   hasModelSelection: () => false,
   isNotFoundError: () => false,
@@ -132,7 +139,14 @@ beforeEach(() => {
   mockPrefetchMessages.mockClear();
   mockRefetchStartup.mockReset();
   mockRefetchEndpoints.mockReset();
-  mockStartupQuery = { data: mockConfig, isError: false, refetch: mockRefetchStartup };
+  mockStartupQuery = {
+    data: mockConfig,
+    dataUpdatedAt: 1,
+    isError: false,
+    refetch: mockRefetchStartup,
+  };
+  mockDefaultSpec = undefined;
+  mockNewConversation.mockClear();
   mockEndpointsQuery = {
     data: mockConfig,
     isLoading: false,
@@ -290,7 +304,12 @@ it('renders a cold new-chat composer while configuration and endpoint metadata a
   expect(input).toHaveValue('Written before startup finishes');
   expect(mockNewConversation).not.toHaveBeenCalled();
   act(() => {
-    mockStartupQuery = { data: mockConfig, isError: false, refetch: mockRefetchStartup };
+    mockStartupQuery = {
+      data: mockConfig,
+      dataUpdatedAt: 1,
+      isError: false,
+      refetch: mockRefetchStartup,
+    };
     mockEndpointsQuery = {
       data: mockConfig,
       isLoading: false,
@@ -342,7 +361,12 @@ it('keeps the pane mounted and defers resume until its record, before configurat
   expect(pane).not.toBeVisible();
   expect(mockNewConversation).not.toHaveBeenCalled();
   act(() => {
-    mockStartupQuery = { data: mockConfig, isError: false, refetch: mockRefetchStartup };
+    mockStartupQuery = {
+      data: mockConfig,
+      dataUpdatedAt: 1,
+      isError: false,
+      refetch: mockRefetchStartup,
+    };
     mockEndpointsQuery = {
       data: mockConfig,
       isLoading: false,
@@ -381,3 +405,31 @@ it.each(['startup', 'endpoints'] as const)(
     expect(mockConversation).toMatchObject({ conversationId: 'cold-failure' });
   },
 );
+
+it.each([
+  ['is set up again with the voice the fresh config names', '', 2],
+  ['is left to the person who has started typing', 'Hello', 1],
+])('a new chat set up from the device copy %s', (_case, typed, setups) => {
+  mockNewConversation.mockImplementation(({ preset }: { preset?: Partial<TConversation> } = {}) => {
+    mockConversation = { conversationId: 'new', ...preset };
+    mockSetConversation();
+  });
+  mockConversation = null;
+  mockHasSetConversation.current = false;
+  mockDefaultSpec = { name: 'old-voice', preset: { agent_id: 'agent_old' } };
+  mockStartupQuery = { ...mockStartupQuery, data: {}, dataUpdatedAt: 0 };
+  const composer = document.createElement('textarea');
+  composer.id = mainTextareaId;
+  document.body.appendChild(composer);
+  setup(['/c/new']);
+  composer.value = typed;
+
+  act(() => {
+    mockDefaultSpec = { name: 'new-voice', preset: { agent_id: 'agent_new' } };
+    mockStartupQuery = { ...mockStartupQuery, data: {}, dataUpdatedAt: 2 };
+    mockSetConversation();
+  });
+  composer.remove();
+
+  expect(mockNewConversation).toHaveBeenCalledTimes(setups);
+});

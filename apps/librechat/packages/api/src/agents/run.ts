@@ -137,6 +137,7 @@ import { getAzureCredentials, constructAzureURL } from '~/utils/azure';
 import { buildEffectiveToolApprovalPolicy } from '~/agents/hitl/allow';
 import { prepareQueuedCodeFileContext } from '~/files/code/queued';
 import { createDiscoveryRestore } from '~/agents/discoveryRestore'; // TENANT-ONLY
+import type { SubagentTools } from '~/agents/discoveryRestore'; // TENANT-ONLY
 import { describeDeferredTools } from '~/agents/deferredToolRoster'; // TENANT-ONLY
 import { getBuiltInBaseURL } from '~/endpoints/openai/initialize';
 import { getProviderConfig } from '~/endpoints/config/providers';
@@ -144,10 +145,12 @@ import { createSafeUser, createSafeAgent } from '~/utils/env';
 import { shareDeferredDefinitions } from '~/agents/deferral';
 import { buildToolApprovalHooks } from '~/agents/hitl/hooks';
 import { getAgentCheckpointer } from '~/agents/checkpointer';
+import type { LazyMongoSaver } from '~/agents/checkpointer';
 import { getPluginHookSource } from '~/agents/hooks/source';
 import { getOpenAIConfig } from '~/endpoints/openai/config';
 import { subscriptionFetch } from '~/utils/subscriptionPrefix';
 import { createStepBudgetHook } from '~/agents/stepBudget';
+import { keepToolMediaByPreview } from '~/agents/toolMedia'; // TENANT-ONLY
 import { installRunImageRetention } from '~/agents/runImages';
 import { buildHITLRunWiring } from '~/agents/hitl/runtime';
 import { buildLangfuseConfig } from '~/langfuse/config';
@@ -250,6 +253,21 @@ const runMCPToolAliases = new WeakMap<object, readonly MCPToolAlias[]>();
 
 /** TENANT-ONLY: reads what skills loaded for the run's top-level agents (`discoveryRestore.ts`), which the SDK's own discovered set does not hold. */
 const runSkillLoadedTools = new WeakMap<object, () => string[]>();
+
+/** TENANT-ONLY: what each subagent of the run loaded, which a pause stores (`discoveryRestore.ts`). */
+const runSubagentTools = new WeakMap<object, () => SubagentTools>();
+
+export function getRunSubagentTools(run: object): SubagentTools {
+  return runSubagentTools.get(run)?.() ?? {};
+}
+
+/** The saver each run writes its state with, so a host can tell before asking that a save failed. */
+const runCheckpointers = new WeakMap<object, LazyMongoSaver>();
+
+/** The first state save the run failed (the SDK surfaces none of a subagent's), or undefined. */
+export function getRunCheckpointFailure(run: object): unknown {
+  return runCheckpointers.get(run)?.saveFailure;
+}
 
 /** The run's live alias list, so a pause can be judged against the aliases the run used. */
 export function getRunMCPToolAliases(run: object | null | undefined): readonly MCPToolAlias[] {
@@ -2300,6 +2318,7 @@ export async function createRun({
   agents,
   messages,
   discoveredToolNames,
+  subagentTools,
   requestBody,
   codeApprovalMode: requestedCodeApprovalMode,
   user,
@@ -2386,6 +2405,8 @@ export async function createRun({
    * replayed here. Merged with (not replacing) names extracted from `messages`.
    */
   discoveredToolNames?: string[];
+  /** TENANT-ONLY: what each subagent had loaded when the run paused, loaded again as it resumes. */
+  subagentTools?: SubagentTools;
   summarizationConfig?: SummarizationConfig;
   /**
    * Manual compaction: the primary agent summarizes the history outright and
@@ -3168,12 +3189,14 @@ export async function createRun({
    */
   const asksUserQuestions =
     hitlCapable && !askToolAdminDisabled && agents.some(agentRequestsAskUserQuestion);
+  let runCheckpointer: LazyMongoSaver | undefined;
   if (hitl || asksUserQuestions || eventActorCheckpointing) {
     const checkpointer = await getAgentCheckpointer(
       agentsEndpointConfig?.checkpointer,
       conversationId ?? requestBody?.conversationId,
     );
     graphConfig.compileOptions = { ...graphConfig.compileOptions, checkpointer };
+    runCheckpointer = checkpointer;
   }
 
   /**
@@ -3291,8 +3314,12 @@ export async function createRun({
   const hostToolHandler = customHandlers?.[GraphEvents.ON_TOOL_EXECUTE];
   /** TENANT-ONLY: a deferred tool a `tool_search` found stays callable when an injected message follows its batch (`discoveryRestore.ts`). */
   const discoveryRestore =
-    hostToolHandler != null ? createDiscoveryRestore(agentInputs) : undefined;
-  const toolHandler = hostToolHandler != null ? discoveryRestore?.wrap(hostToolHandler) : undefined;
+    hostToolHandler != null ? createDiscoveryRestore(agentInputs, subagentTools) : undefined;
+  /** TENANT-ONLY: a tool's pictures enter the run state as previews (`toolMedia.ts`, LOR-1609). */
+  const toolHandler =
+    hostToolHandler != null
+      ? discoveryRestore?.wrap(keepToolMediaByPreview(hostToolHandler))
+      : undefined;
   let runHandlers = customHandlers;
   if (toolHandler != null) {
     const interruptible = preemption != null && isSteerPreemptSupported();
@@ -3429,8 +3456,12 @@ export async function createRun({
     : await Run.create(runConfig);
   if (approvalWiring != null) bindRunToolApprovalSession(run, agentApprovalSession);
   runMCPToolAliases.set(run, mcpToolAliases);
+  if (runCheckpointer != null) {
+    runCheckpointers.set(run, runCheckpointer);
+  }
   if (discoveryRestore != null) {
     runSkillLoadedTools.set(run, discoveryRestore.loadedByTopLevelSkills);
+    runSubagentTools.set(run, discoveryRestore.loadedBySubagents);
   }
 
   applyCustomHandoffPromptKeyCompatibility(run, runConfig.graphConfig);

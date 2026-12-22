@@ -73,7 +73,7 @@ Loads the tenant and writes the requested target into `--out` (default `~/.local
 
 ## `sync [--write] [--record]`
 
-Runs `src/render/sync-agents.mjs` for the tenant: it creates or updates one head agent per voice and rewrites the `modelSpecs` block of the rendered `librechat.yaml`, remembering the voice to agent map in `<state>/agents.json`. Without `--write` it only prints what it would do. `--record` forwards to the sync script.
+Runs `src/render/sync-agents.mjs` for the tenant: it creates or updates one head agent per voice and rewrites the `modelSpecs` block of the rendered `librechat.yaml`, remembering the voice to agent map in `<state>/agents.json`. Without `--write` it only prints what it would do. Both also name every prompt and skill that describes a tool as it no longer is ([skills.md](skills.md), "When a tool changes under a skill"). `--record` forwards to the sync script.
 
 ## `up [--compose <path>] [--dry-run]`
 

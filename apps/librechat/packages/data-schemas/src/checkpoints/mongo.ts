@@ -25,6 +25,7 @@ interface CheckpointRow {
   checkpoint: Binary;
   metadata: Binary;
   metadata_search: Record<string, unknown>;
+  lc_chunks?: number | null;
 }
 interface WriteRow {
   thread_id: string;
@@ -36,6 +37,23 @@ interface WriteRow {
   type: string;
   value: Binary;
   lc_owner?: string;
+  lc_chunks?: number | null;
+}
+
+/**
+ * A serialized state larger than this is split into rows of its own, since one MongoDB document
+ * holds 16 MB. The chunk rows live in the writes collection under the identity of the checkpoint
+ * they belong to (thread, namespace, id, owner, root), so every deletion, the ownership indexes and
+ * the TTL index reach them without knowing about them.
+ */
+export const CHECKPOINT_CHUNK_BYTES: number = 8 * 1024 * 1024;
+/** The channel of a chunk row: never a graph channel, and never returned as a pending write. */
+const CHUNK_CHANNEL = '__librechat_chunk__';
+/** The slot a checkpoint's own chunks are filed under; a pending write's is its task and index. */
+const CHECKPOINT_SLOT = 'checkpoint';
+
+function chunkTaskId(slot: string): string {
+  return `${CHUNK_CHANNEL}:${slot}`;
 }
 
 export interface MongoCheckpointRepositoryOptions {
@@ -62,7 +80,11 @@ function physical(key: CheckpointIdentity) {
     ...(key.owner == null ? {} : { lc_owner: key.owner }),
   };
 }
-function decode(row: CheckpointRow, owner?: string): SerializedCheckpoint {
+function decode(
+  row: CheckpointRow,
+  owner: string | undefined,
+  bytes: Uint8Array,
+): SerializedCheckpoint {
   return {
     identity: {
       threadId:
@@ -76,7 +98,7 @@ function decode(row: CheckpointRow, owner?: string): SerializedCheckpoint {
       checkpointId: row.checkpoint_id,
     },
     parentCheckpointId: row.parent_checkpoint_id ?? undefined,
-    checkpoint: { type: row.type, bytes: row.checkpoint.value() },
+    checkpoint: { type: row.type, bytes },
     metadata: { type: row.type, bytes: row.metadata.value() },
     metadataSearch: row.metadata_search,
   };
@@ -206,7 +228,81 @@ class MongoCheckpointRepository implements CheckpointRepository {
         lc_owner: { $exists: false },
       });
     }
-    return row == null ? null : decode(row, key.owner);
+    return row == null ? null : decode(row, key.owner, await this.checkpointBytes(row, options));
+  }
+
+  private async checkpointBytes(
+    row: CheckpointRow,
+    options?: CheckpointReadOptions,
+  ): Promise<Uint8Array> {
+    return row.lc_chunks
+      ? this.readChunks(row, CHECKPOINT_SLOT, row.lc_chunks, options)
+      : row.checkpoint.value();
+  }
+
+  private async readChunks(
+    row: Pick<CheckpointRow, 'thread_id' | 'checkpoint_ns' | 'checkpoint_id'>,
+    slot: string,
+    count: number,
+    options?: CheckpointReadOptions,
+  ): Promise<Uint8Array> {
+    const chunks = await this.db
+      .collection<WriteRow>(this.writes, {
+        ...(options?.consistency === 'authoritative' ? { readPreference: 'primary' } : {}),
+      })
+      .find({
+        thread_id: row.thread_id,
+        checkpoint_ns: row.checkpoint_ns,
+        checkpoint_id: row.checkpoint_id,
+        task_id: chunkTaskId(slot),
+        idx: { $lt: count },
+      })
+      .sort({ idx: 1 })
+      .toArray();
+    if (chunks.length !== count) {
+      throw new Error(
+        `Checkpoint ${row.checkpoint_id} is incomplete: ${chunks.length} of ${count} chunks`,
+      );
+    }
+    return Buffer.concat(chunks.map((chunk) => chunk.value.value()));
+  }
+
+  /** Writes a large value as chunk rows, before the row that names them, and returns their count. */
+  private async writeChunks(
+    key: CheckpointIdentity & { checkpointId: string },
+    slot: string,
+    bytes: Uint8Array,
+    options: { replace: boolean; rootConversationId?: string },
+  ): Promise<number> {
+    const count = Math.ceil(bytes.byteLength / CHECKPOINT_CHUNK_BYTES);
+    const filter = { ...physical(key), task_id: chunkTaskId(slot) };
+    for (let idx = 0; idx < count; idx++) {
+      const fields = {
+        channel: CHUNK_CHANNEL,
+        type: 'bytes',
+        value: bytes.subarray(idx * CHECKPOINT_CHUNK_BYTES, (idx + 1) * CHECKPOINT_CHUNK_BYTES),
+        ...(key.owner == null ? {} : { lc_owner: key.owner }),
+        ...(options.rootConversationId == null || key.threadId === options.rootConversationId
+          ? {}
+          : { lc_parent_thread: options.rootConversationId }),
+      };
+      await this.db.collection(this.writes).updateOne(
+        { ...filter, idx },
+        options.replace
+          ? {
+              $set: fields,
+              ...(this.timestamps ? { $currentDate: { upserted_at: true as const } } : {}),
+            }
+          : {
+              $setOnInsert: {
+                ...fields,
+                ...(this.timestamps ? { upserted_at: new Date() } : {}),
+              },
+            },
+        { upsert: true },
+      );
+    }
+    return count;
   }
   async *list(selection: CheckpointSelection): AsyncGenerator<SerializedCheckpoint> {
     const query: Filter<CheckpointRow> = {
@@ -227,7 +323,9 @@ class MongoCheckpointRepository implements CheckpointRepository {
       .find(query)
       .sort({ checkpoint_id: -1 });
     if (selection.limit != null) cursor = cursor.limit(selection.limit);
-    for await (const row of cursor) yield decode(row, selection.owner);
+    for await (const row of cursor) {
+      yield decode(row, selection.owner, await this.checkpointBytes(row));
+    }
   }
   async readWrites(
     key: CheckpointIdentity & { checkpointId: string },
@@ -240,6 +338,7 @@ class MongoCheckpointRepository implements CheckpointRepository {
       })
       .find({
         checkpoint_id: key.checkpointId,
+        channel: { $ne: CHUNK_CHANNEL },
         $or: [
           physical(key),
           ...(legacy
@@ -260,12 +359,19 @@ class MongoCheckpointRepository implements CheckpointRepository {
       if (!slots.has(slot) || row.checkpoint_ns === `${key.owner ?? ''}${key.checkpointNs}`)
         slots.set(slot, row);
     }
-    return [...slots.values()].map((row) => ({
-      taskId: row.task_id,
-      index: row.idx,
-      channel: row.channel,
-      value: { type: row.type, bytes: row.value.value() },
-    }));
+    return Promise.all(
+      [...slots.values()].map(async (row) => ({
+        taskId: row.task_id,
+        index: row.idx,
+        channel: row.channel,
+        value: {
+          type: row.type,
+          bytes: row.lc_chunks
+            ? await this.readChunks(row, `${row.task_id}:${row.idx}`, row.lc_chunks, options)
+            : row.value.value(),
+        },
+      })),
+    );
   }
   async save(
     key: CheckpointIdentity,
@@ -273,6 +379,15 @@ class MongoCheckpointRepository implements CheckpointRepository {
     context: { rootConversationId?: string; storageOwner?: string },
   ): Promise<void> {
     await this.recordStorage(key, context.storageOwner);
+    const chunks =
+      checkpoint.checkpoint.bytes.byteLength > CHECKPOINT_CHUNK_BYTES
+        ? await this.writeChunks(
+            { ...key, checkpointId: checkpoint.identity.checkpointId },
+            CHECKPOINT_SLOT,
+            checkpoint.checkpoint.bytes,
+            { replace: true, rootConversationId: context.rootConversationId },
+          )
+        : 0;
     await this.db.collection(this.checkpoints).updateOne(
       physical({ ...key, checkpointId: checkpoint.identity.checkpointId }),
       {
@@ -282,7 +397,8 @@ class MongoCheckpointRepository implements CheckpointRepository {
             : { lc_parent_thread: context.rootConversationId }),
           parent_checkpoint_id: checkpoint.parentCheckpointId,
           type: checkpoint.checkpoint.type,
-          checkpoint: checkpoint.checkpoint.bytes,
+          checkpoint: chunks ? new Uint8Array(0) : checkpoint.checkpoint.bytes,
+          lc_chunks: chunks || null,
           metadata: checkpoint.metadata.bytes,
           metadata_search: checkpoint.metadataSearch,
         },
@@ -315,36 +431,46 @@ class MongoCheckpointRepository implements CheckpointRepository {
             .toArray()
         : [];
     const legacySlots = new Set(existing.map((row) => row.idx));
-    const operations = writes
-      .filter((write) => !legacySlots.has(write.index))
-      .map((write) => {
-        const fields = {
-          channel: write.channel,
-          type: write.value.type,
-          value: write.value.bytes,
-          ...(key.owner == null ? {} : { lc_owner: key.owner }),
-          ...(options.rootConversationId == null || key.threadId === options.rootConversationId
-            ? {}
-            : { lc_parent_thread: options.rootConversationId }),
-        };
-        return {
-          updateOne: {
-            filter: { ...physical(key), task_id: write.taskId, idx: write.index },
-            update: options.replace
-              ? {
-                  $set: fields,
-                  ...(this.timestamps ? { $currentDate: { upserted_at: true as const } } : {}),
-                }
-              : {
-                  $setOnInsert: {
-                    ...fields,
-                    ...(this.timestamps ? { upserted_at: new Date() } : {}),
-                  },
+    const pending = writes.filter((write) => !legacySlots.has(write.index));
+    const chunked = new Map<SerializedCheckpointWrite, number>();
+    for (const write of pending) {
+      if (write.value.bytes.byteLength > CHECKPOINT_CHUNK_BYTES) {
+        chunked.set(
+          write,
+          await this.writeChunks(key, `${write.taskId}:${write.index}`, write.value.bytes, options),
+        );
+      }
+    }
+    const operations = pending.map((write) => {
+      const chunks = chunked.get(write);
+      const fields = {
+        channel: write.channel,
+        type: write.value.type,
+        value: chunks == null ? write.value.bytes : new Uint8Array(0),
+        lc_chunks: chunks ?? null,
+        ...(key.owner == null ? {} : { lc_owner: key.owner }),
+        ...(options.rootConversationId == null || key.threadId === options.rootConversationId
+          ? {}
+          : { lc_parent_thread: options.rootConversationId }),
+      };
+      return {
+        updateOne: {
+          filter: { ...physical(key), task_id: write.taskId, idx: write.index },
+          update: options.replace
+            ? {
+                $set: fields,
+                ...(this.timestamps ? { $currentDate: { upserted_at: true as const } } : {}),
+              }
+            : {
+                $setOnInsert: {
+                  ...fields,
+                  ...(this.timestamps ? { upserted_at: new Date() } : {}),
                 },
-            upsert: true,
-          },
-        };
-      });
+              },
+          upsert: true,
+        },
+      };
+    });
     if (operations.length > 0) {
       // eslint-disable-next-line no-restricted-syntax -- Native collection; every operation carries its exact checkpoint ownership.
       await this.db.collection(this.writes).bulkWrite(operations);
