@@ -578,6 +578,8 @@
   "com_insights_total_users": "Utenti unici",
   "com_insights_unknown_user": "Utente sconosciuto",
   "com_insights_user": "Utente",
+  "com_machines_service_code": "Esecutore di codice",
+  "com_machines_service_code_help": "Prendere le schede del tracker delegate a Vera e lavorarle su questa macchina. Serve anche `vera code enable` sulla macchina.",
   "com_machines_service_browser": "Browser",
   "com_machines_service_browser_help": "Guidare i tuoi profili del browser e chiederti di prenderne il controllo.",
   "com_machines_service_connectors_help": "I connettori che hai in Vera, offerti agli agenti della macchina.",

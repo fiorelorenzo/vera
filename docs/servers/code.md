@@ -106,6 +106,18 @@ A handoff that passes ends the run's claim, and the service delivers with the pr
 
 Only what passed the handoff is delivered: a pull request with other commits or another base, merged or not, ends the delivery, and GitHub refuses a merge whose head moved. A pull request that changes `.github/workflows/**` or `.github/actions/**` is asked about even with `merge: auto`, saying why. A card cancelled in the tracker before the merge stops it, and a card delegated again during a delivery is queued when the delivery ends. A `workflow:` production step deploys the head of the base branch, and its question says so. An `ask` is a question in Vera (yes or no), pushed like any other, so a project needs `features.escalation`; a question nobody answers before it expires counts as no. Each outcome is a comment on the card. A refusal from GitHub ends the delivery with its reason; an outage, an expired token or a base branch that moved under the merge is retried. `never` for merge stops there and leaves the pull request to you.
 
+## Runners
+
+A runner is a paired machine that takes cards. It is off until asked twice: the person switches "Code runner" on for the machine (Settings, Machines, "What it can reach"), and runs `vera code enable [--capacity <n>]` on it, which installs a user service (`systemd --user` or launchd) running `vera code run`. `vera code disable` removes it.
+
+The runner listens on nothing. It talks to the head, `/api/machines/remote/code/<op>`, with the machine's key; the head refuses a machine whose switch is off, or whose person cannot see their machines, and passes the request to this service's `POST /runner/<op>` under a key the two share (`code-service.key`, beside the installation's other credentials). The head writes who is asking over whatever the body says, so a machine's key is good for its person's cards only; a card that names no person is the owner's.
+
+- A request for work (`poll`) says the capacity, whether the machine can run a card, why not, and its free memory, and is held for up to 25 seconds.
+- A claim is kept alive by a heartbeat every 30 seconds; a run token lost with a service restart is given again.
+- A runner that stops gives its claims back. A machine whose switch is turned off, which is removed or which disconnects is forgotten, and its cards are queued again.
+
+Running a card (the container, the agent, the push) is not in the client yet: a runner says it cannot run one and is given none.
+
 ## When something stops
 
 `veractl doctor` and the installation's own check (`features.selfMonitor`, which pushes the owner when a row fails twice) add, beside the container's row:

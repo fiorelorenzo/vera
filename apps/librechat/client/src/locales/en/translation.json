@@ -1,6 +1,8 @@
 {
   "com_error_agent_state_not_saved": "I had to ask you something before going on, but I could not save the state of this run, so I did not ask. The waiting step did not run. Ask me to carry on, or ask an administrator if it keeps happening.",
   "com_error_approval_question_lost": "The question I was waiting on was lost when the service restarted. Nothing was approved and the waiting step did not run.",
+  "com_machines_service_code": "Code runner",
+  "com_machines_service_code_help": "Take the tracker cards delegated to Vera and work them on this machine. Also run `vera code enable` on it.",
   "com_machines_service_browser": "Browser",
   "com_machines_service_browser_help": "Drive your browser profiles and ask you to take one over.",
   "com_machines_service_connectors_help": "The connectors you have in Vera, served to the machine's agents.",

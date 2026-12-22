@@ -1356,6 +1356,65 @@ describe('revoking a ticket', () => {
   });
 });
 
+describe("a machine's code runner", () => {
+  const services = (id, body) =>
+    request(app).patch(`/api/machines/${id}/services`).set(asUser(ADA)).send({ services: body });
+  const asked = [];
+
+  beforeEach(() => {
+    asked.length = 0;
+    process.env.TENANT_CODE_URL = 'http://code.test';
+    process.env.CODE_SERVICE_KEY = 'code-head-key';
+    global.fetch = async (url, options) => {
+      if (!String(url).startsWith('http://code.test/')) {
+        return realFetch(url, options);
+      }
+      asked.push({
+        op: String(url).slice('http://code.test/runner/'.length),
+        key: options.headers.authorization,
+        body: JSON.parse(options.body),
+      });
+      return Response.json({ claim: null });
+    };
+  });
+
+  afterEach(() => {
+    global.fetch = realFetch;
+    delete process.env.TENANT_CODE_URL;
+    delete process.env.CODE_SERVICE_KEY;
+  });
+
+  it('is off until switched on, asks as the machine and its person whatever the body says, and is forgotten', async () => {
+    const { auth, machineId } = await connected();
+    const poll = () =>
+      request(app)
+        .post('/api/machines/remote/code/poll')
+        .set(auth)
+        .send({ report: { capacity: 1 }, runner: 'someone/else', person: SAM.email });
+    const refused = await poll();
+    expect([refused.status, refused.body.needs]).toEqual([403, 'code']);
+
+    await services(machineId, { code: true });
+    expect((await poll()).body).toEqual({ claim: null });
+    const who = { runner: `${ADA.id}/${machineId}`, person: ADA.email };
+    expect(asked).toEqual([
+      { op: 'poll', key: 'Bearer code-head-key', body: { report: { capacity: 1 }, ...who } },
+    ]);
+    expect((await request(app).post('/api/machines/remote/code/assign').set(auth)).status).toBe(404);
+
+    mockSections.hidden.add('connections');
+    expect((await poll()).status).toBe(403);
+    mockSections.hidden.delete('connections');
+
+    await services(machineId, { code: false });
+    await request(app).delete(`/api/machines/${machineId}`).set(asUser(ADA));
+    expect(asked.slice(1)).toEqual([
+      { op: 'forget', key: 'Bearer code-head-key', body: who },
+      { op: 'forget', key: 'Bearer code-head-key', body: who },
+    ]);
+  });
+});
+
 describe('a machine named like the relay', () => {
   it('gets an id of its own, and can be renamed and removed like any other', async () => {
     const { isMachineId } = require('~/server/services/machines');

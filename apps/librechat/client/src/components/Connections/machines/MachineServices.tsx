@@ -14,6 +14,7 @@ const SERVICE_WORD = {
   browser: ['com_machines_service_browser', 'com_machines_service_browser_help'],
   secrets: ['com_machines_service_secrets', 'com_machines_service_secrets_help'],
   models: ['com_machines_service_models', 'com_machines_service_models_help'],
+  code: ['com_machines_service_code', 'com_machines_service_code_help'],
 } as const satisfies Record<ServiceId, readonly [string, string]>;
 
 function ServiceRow({ machine, service }: { machine: Machine; service: ServiceId }) {

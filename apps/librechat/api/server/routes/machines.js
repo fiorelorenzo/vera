@@ -199,6 +199,9 @@ router.patch('/:id/services', async (req, res) => {
     if (changed?.refused) {
       return res.status(403).json({ code: 'SECTION_NOT_GRANTED', section: changed.refused });
     }
+    if (changed && switches.code === false) {
+      await require('./codeRunner').forgetRunner(req.user, req.params.id);
+    }
     return changed ? res.json(changed) : res.status(404).json({ code: 'MACHINE_NOT_FOUND' });
   } catch (error) {
     logger.error(`[machines] could not switch a machine's services: ${error.message}`);
@@ -211,9 +214,11 @@ router.delete('/:id', async (req, res) => {
     return res.status(404).json({ code: 'MACHINE_NOT_FOUND' });
   }
   try {
-    return (await machines.removeMachine(req.user, req.params.id))
-      ? res.status(204).end()
-      : res.status(404).json({ code: 'MACHINE_NOT_FOUND' });
+    const removed = await machines.removeMachine(req.user, req.params.id);
+    if (removed) {
+      await require('./codeRunner').forgetRunner(req.user, req.params.id);
+    }
+    return removed ? res.status(204).end() : res.status(404).json({ code: 'MACHINE_NOT_FOUND' });
   } catch (error) {
     logger.error(`[machines] could not remove a machine: ${error.message}`);
     return res.status(500).json({ code: 'MACHINES_UNAVAILABLE' });
