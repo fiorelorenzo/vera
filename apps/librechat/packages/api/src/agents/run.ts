@@ -139,9 +139,12 @@ import { buildEffectiveToolApprovalPolicy } from '~/agents/hitl/allow';
 import { prepareQueuedCodeFileContext } from '~/files/code/queued';
 import {
   keepDiscoveredTools,
+  deferredToolsNamedIn,
   createDiscoveryRestore,
+  toolsLoadedBySkillCalls,
   toolsNamedByLoadedSkills,
 } from '~/agents/discoveryRestore'; // TENANT-ONLY
+import { createDeferredLoadingFetch, supportsDeferredLoading } from '~/agents/deferredLoading'; // TENANT-ONLY
 import type { SubagentTools } from '~/agents/discoveryRestore'; // TENANT-ONLY
 import { TURN_TIME_NOTE } from '~/agents/currentDateTime'; // TENANT-ONLY
 import { describeDeferredTools } from '~/agents/deferredToolRoster'; // TENANT-ONLY
@@ -247,13 +250,22 @@ export function extractDiscoveredToolsFromHistory(messages: BaseMessage[]): Set<
       continue;
     }
 
-    /** Try JSON format first (new), fall back to regex (legacy) */
-    if (!parseToolSearchJson(content, discoveredTools)) {
-      parseToolSearchLegacy(content, discoveredTools);
+    for (const found of toolNamesInSearchResult(content)) {
+      discoveredTools.add(found);
     }
   }
 
   return discoveredTools;
+}
+
+/** TENANT-ONLY: the tool names a `tool_search` result lists, in either of its formats. */
+function toolNamesInSearchResult(content: string): Set<string> {
+  const names = new Set<string>();
+  /** Try JSON format first (new), fall back to regex (legacy) */
+  if (!parseToolSearchJson(content, names)) {
+    parseToolSearchLegacy(content, names);
+  }
+  return names;
 }
 
 /** MCP key-spelling aliases each run knows, including those its lazy subagents reported. */
@@ -2837,6 +2849,13 @@ export async function createRun({
     /** TENANT-ONLY: deferred definitions last, so a tool loaded mid-run joins the tool list after the ones already cached. */
     let toolDefinitions = deferredDefinitionsLast(agent.toolDefinitions ?? []);
     let toolRegistry = agent.toolRegistry;
+    /** TENANT-ONLY: what is behind `tool_search` as the run is built, before anything loads. */
+    const behindSearch = toolDefinitions.filter(
+      (definition) =>
+        definition.defer_loading === true &&
+        (definition.allowed_callers == null || definition.allowed_callers.includes('direct')),
+    );
+    const builtRegistry = new Map(agent.toolRegistry);
     if (!isSubagent && discoveredTools.size > 0 && agent.toolRegistry) {
       /**
        * TENANT-ONLY: the SDK binds a discovered tool behind the tool list's cache breakpoint and `keepDiscoveredTools` keeps it
@@ -2952,6 +2971,28 @@ export async function createRun({
       'promptCache' in llmConfig &&
       llmConfig.promptCache === true &&
       (provider === Providers.ANTHROPIC || provider === Providers.OPENROUTER);
+    /** TENANT-ONLY: the provider loads a found tool where it was found, so the cached prompt before it stays (LOR-1697). */
+    if (
+      cachedPrompt &&
+      behindSearch.length > 0 &&
+      supportsDeferredLoading(provider, (llmConfig as { model?: string }).model)
+    ) {
+      const anthropic = llmConfig as { clientOptions?: Record<string, unknown> };
+      anthropic.clientOptions = {
+        ...anthropic.clientOptions,
+        fetch: createDeferredLoadingFetch(
+          {
+            definitions: behindSearch,
+            foundNames: toolNamesInSearchResult,
+            skillNames: (body) => deferredToolsNamedIn(body, builtRegistry),
+            loadedBySkillCall: isSubagent
+              ? new Map()
+              : toolsLoadedBySkillCalls(messages ?? [], builtRegistry),
+          },
+          anthropic.clientOptions?.fetch as Parameters<typeof createDeferredLoadingFetch>[1],
+        ),
+      };
+    }
     const agentInput: AgentInputs = {
       provider,
       endpoint: agent.endpoint ?? provider,

@@ -37,6 +37,8 @@ const LOOKUP = 'lookup_mcp_docs';
 /** What the provider double answers next: a tool call, or text when the script is empty. */
 let script: Call[] = [];
 const requests: Request[] = [];
+/** The double answers like a gateway that does not take deferred tools. */
+let refuseDeferred = false;
 let skillBody = 'File each invoice by month.';
 
 function events(call: Call | undefined, id: number): string {
@@ -78,6 +80,11 @@ const server = createServer((req, res) => {
   let body = '';
   req.on('data', (chunk) => (body += chunk));
   req.on('end', () => {
+    if (refuseDeferred && body.includes('"defer_loading"')) {
+      res.writeHead(400, { 'content-type': 'application/json' });
+      res.end('{"type":"error","error":{"type":"invalid_request_error","message":"no"}}');
+      return;
+    }
     requests.push(JSON.parse(body) as Request);
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     res.end(events(script.shift(), requests.length));
@@ -96,6 +103,7 @@ afterAll(async () => {
 beforeEach(() => {
   requests.length = 0;
   script = [];
+  refuseDeferred = false;
   skillBody = 'File each invoice by month.';
 });
 
@@ -210,6 +218,13 @@ function prefixes(earlier: Request, later: Request): [string, string] {
   return [span(before), span(after)];
 }
 
+/** The content of each tool result of a request. */
+const toolResults = (request: Request) =>
+  request.messages
+    .flatMap((message) => content(message.content))
+    .filter((block) => block.type === 'tool_result')
+    .map((block) => block.content);
+
 const first = () => new HumanMessage('[Sent Monday, 10:00]\nfile the invoices');
 const second = () => new HumanMessage('[Sent Monday, 10:02]\nand the receipts');
 
@@ -225,16 +240,35 @@ describe('the prompt cache prefix of a chat', () => {
     expect(prefixes(opening, nextMessage)[1]).toBe(prefixes(opening, nextMessage)[0]);
   });
 
-  it('keeps the tools already listed when a skill names a deferred one', async () => {
+  it('refers to a tool a skill names without changing the list of tools', async () => {
     skillBody = `Look things up with ${LOOKUP}.`;
     await turn([first()], [{ name: 'skill', input: { skillName: 'filing' } }]);
 
+    const [opening, afterSkill] = requests;
+    expect(opening.tools.find((tool) => tool.name === LOOKUP)?.defer_loading).toBe(true);
+    expect(afterSkill.tools.map(bare)).toEqual(opening.tools.map(bare));
+    expect(toolResults(afterSkill)).toEqual([[{ type: 'tool_reference', tool_name: LOOKUP }]]);
+  });
+
+  it('appends the tool a skill names for a model without deferred loading', async () => {
+    skillBody = `Look things up with ${LOOKUP}.`;
+    await turn([first()], [{ name: 'skill', input: { skillName: 'filing' } }], {
+      model_parameters: { ...voice().model_parameters, model: 'claude-3-5-haiku-20241022' },
+    });
+
     const [opening, afterSkill] = requests.map(relocate);
-    expect(afterSkill.tools.map((tool) => tool.name)).toEqual([
-      ...opening.tools.map((tool) => tool.name),
-      LOOKUP,
-    ]);
+    expect(opening.tools.map((tool) => tool.name)).not.toContain(LOOKUP);
     expect(afterSkill.tools.slice(0, -1)).toEqual(opening.tools);
+    expect(afterSkill.tools[afterSkill.tools.length - 1].name).toBe(LOOKUP);
+  });
+
+  it('answers without deferred tools when the provider refuses them', async () => {
+    refuseDeferred = true;
+    await turn([first()], [{ name: 'tool_search', input: { query: 'docs' } }]);
+
+    const [, found] = requests;
+    expect(requests).toHaveLength(2);
+    expect(found.tools.map((tool) => tool.name)).toContain(LOOKUP);
   });
 
   it('keeps the tool a skill named listed on the next message', async () => {
@@ -304,8 +338,12 @@ describe('the prompt cache prefix of a chat', () => {
       [],
     );
 
-    const [, found, nextMessage] = requests;
-    expect(found.tools.map((tool) => tool.name)).toContain(LOOKUP);
-    expect(prefixes(found, nextMessage)[1]).toBe(prefixes(found, nextMessage)[0]);
+    const [opening, found, nextMessage] = requests;
+    for (const request of [found, nextMessage]) {
+      expect(request.tools.map(bare)).toEqual(opening.tools.map(bare));
+      expect(toolResults(request)).toEqual([[{ type: 'tool_reference', tool_name: LOOKUP }]]);
+    }
+    expect(prefixes(opening, found)[1]).toBe(prefixes(opening, found)[0]);
+    expect(prefixes(opening, nextMessage)[1]).toBe(prefixes(opening, nextMessage)[0]);
   });
 });
