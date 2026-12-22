@@ -96,6 +96,10 @@ and taking one away stops its use on the next request. How, and why this way (`d
   (else the earliest-added usable one they hold), even when it is at its limit, so the turn fails with that account's own limit message
   instead of moving to another; it answers `[]` when that account is not usable or no longer theirs. Every caller tries only what `route`
   returns, so the head and any other caller honour it without a rule of their own.
+- **While a service restarts.** An update or a Settings change replaces the Settings service or the proxy under chats that are running. A
+  model call that finds one of them away (nothing listens at its address, or the Settings service answers with a 5xx) looks again for up
+  to 90 seconds, a stop of the answer ends the wait at once, and only then the chat says that part of Vera is not answering, never that the
+  person has no account. A request the proxy may have read is not repeated.
 - **Isolation.** A person's turn only ever carries the prefix of an account given to them, since the head takes prefixes from that answer
   and from nowhere else; the proxy would serve any account to a request that named its prefix, but no person can learn a prefix (the head's
   `route` is not forwarded to a browser) or compute one (the identity key is the head's and the host services').

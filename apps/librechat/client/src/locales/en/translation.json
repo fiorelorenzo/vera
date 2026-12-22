@@ -1186,6 +1186,7 @@
   "com_error_stt_limit": "You have reached the speech-to-text limit of {{0}} requests per {{1}}.",
   "com_error_terms_not_accepted": "Accept the terms and conditions to continue, then resend the message.",
   "com_error_subscription_account_missing": "This model runs on a Claude or ChatGPT subscription, and no usable account is given to you for it. Open Settings, Models and accounts, to connect or reconnect your own account, or ask an administrator to give you one, then send the message again.",
+  "com_error_subscription_service_away": "The part of Vera that serves the Claude and ChatGPT subscriptions is not answering, so the model was not asked. It may be restarting: send the message again in a minute.",
   "com_ui_send_after_response": "Send after this response",
   "com_ui_send_after_response_short": "Queue",
   "com_ui_source_number": "Source {{0}}, {{1}}",

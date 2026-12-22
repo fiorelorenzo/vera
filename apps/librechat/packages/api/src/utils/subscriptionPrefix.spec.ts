@@ -3,6 +3,8 @@ import {
   accountPrefixes,
   subscriptionFetch,
   subscriptionKindOf,
+  SUBSCRIPTION_AWAY_CODE,
+  subscriptionRefusalCode,
   SUBSCRIPTION_ACCOUNT_MESSAGE,
 } from './subscriptionPrefix';
 import type { SubscriptionRoutes } from './subscriptionPrefix';
@@ -187,13 +189,7 @@ describe('subscriptionFetch', () => {
 
   it('refuses, and sends nothing, when the accounts of the person cannot be told or there is none', async () => {
     const body = JSON.stringify({ model: 'claude-opus-4-8' });
-    const none: Array<SubscriptionRoutes> = [
-      async () => null,
-      async () => [],
-      async () => {
-        throw new Error('the Settings service is down');
-      },
-    ];
+    const none: Array<SubscriptionRoutes> = [async () => null, async () => []];
     for (const routes of none) {
       const base = ok();
       const response = await make(base, 'anthropic', user, routes)(URL, { method: 'POST', body });
@@ -201,6 +197,78 @@ describe('subscriptionFetch', () => {
       await refusalText(response);
       expect(base).not.toHaveBeenCalled();
     }
+  });
+
+  describe('while a service restarts', () => {
+    const body = JSON.stringify({ model: 'claude-opus-4-8' });
+    const away = () =>
+      Object.assign(new TypeError('fetch failed'), {
+        cause: Object.assign(new Error('connect'), { code: 'ECONNREFUSED' }),
+      });
+
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    it('waits for the Settings service and then sends the call', async () => {
+      let asked = 0;
+      const base = ok();
+      const answer = make(base, 'anthropic', user, async () => {
+        asked += 1;
+        if (asked < 10) {
+          throw away();
+        }
+        return [PREFIX];
+      })(URL, { method: 'POST', body });
+      await jest.advanceTimersByTimeAsync(20_000);
+      expect((await answer).status).toBe(200);
+      expect(asked).toBe(10);
+      expect(base).toHaveBeenCalledTimes(1);
+    });
+
+    it('waits for the proxy when no connection was made, on every address, and never repeats a request that may have been read', async () => {
+      const both = Object.assign(new TypeError('fetch failed'), {
+        cause: Object.assign(new AggregateError([away().cause, away().cause]), {
+          code: 'ECONNREFUSED',
+        }),
+      });
+      const base = ok().mockRejectedValueOnce(away()).mockRejectedValueOnce(both);
+      const answer = make(base)(URL, { method: 'POST', body });
+      await jest.advanceTimersByTimeAsync(5000);
+      expect((await answer).status).toBe(200);
+      expect(base).toHaveBeenCalledTimes(3);
+
+      const cut = Object.assign(new TypeError('fetch failed'), {
+        cause: Object.assign(new Error('reset'), { code: 'ECONNRESET' }),
+      });
+      const once = ok().mockRejectedValue(cut);
+      await expect(make(once)(URL, { method: 'POST', body })).rejects.toBe(cut);
+      expect(once).toHaveBeenCalledTimes(1);
+    });
+
+    it('says what is not answering, not that the person has no account, when it does not come back', async () => {
+      const base = ok();
+      const answer = make(base, 'anthropic', user, async () => {
+        throw away();
+      })(URL, { method: 'POST', body });
+      await jest.advanceTimersByTimeAsync(100_000);
+      const response = await answer;
+      expect(response.status).toBe(400);
+      const said = (await response.json()) as { error: { code: string; message: string } };
+      expect(said.error.code).toBe(SUBSCRIPTION_AWAY_CODE);
+      expect(subscriptionRefusalCode(said)).toBe(SUBSCRIPTION_AWAY_CODE);
+      expect(base).not.toHaveBeenCalled();
+    });
+
+    it('stops waiting at once when the answer is stopped', async () => {
+      const stop = new AbortController();
+      const answer = make(ok(), 'anthropic', user, async () => {
+        throw away();
+      })(URL, { method: 'POST', body, signal: stop.signal });
+      const ended = answer.catch((error: unknown) => error);
+      await jest.advanceTimersByTimeAsync(2000);
+      stop.abort(new Error('stopped'));
+      expect(await ended).toEqual(new Error('stopped'));
+    });
   });
 
   it('asks for the accounts of the session user and the service of the model, never of the request', async () => {
@@ -454,7 +522,7 @@ describe('accountPrefixes', () => {
     );
   });
 
-  it('cannot be asked without the address, the key or the identity key, and says nothing on an error', async () => {
+  it('cannot be asked without the address, the key or the identity key, and throws while the service is away', async () => {
     const spy = answer({ accounts: [{ prefix: PREFIX }] });
     for (const [name, value] of [
       ['TENANT_SETTINGS_URL', ''],
@@ -467,8 +535,10 @@ describe('accountPrefixes', () => {
       process.env[name] = before;
     }
     expect(spy).not.toHaveBeenCalled();
-    spy.mockResolvedValue(new Response('{}', { status: 503 }));
+    spy.mockResolvedValue(new Response('{}', { status: 403 }));
     expect(await accountPrefixes(who)).toBeNull();
+    spy.mockResolvedValue(new Response('{}', { status: 503 }));
+    await expect(accountPrefixes(who)).rejects.toThrow('503');
     spy.mockResolvedValue(new Response(JSON.stringify({ accounts: 'x' })));
     expect(await accountPrefixes(who)).toBeNull();
   });
