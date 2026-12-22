@@ -53,6 +53,8 @@ export interface RightPanelShellProps {
   onClose: () => void;
   /** Where focus goes back to when it closes: the element that opened it. */
   returnFocusId?: string;
+  /** Changes when what the slot shows is switched, so focus goes back to what switched it. */
+  openedBy?: unknown;
   /** The label of the close control. */
   closeLabel: string;
   /** The label of the resize handle. */
@@ -118,6 +120,7 @@ export default function RightPanelShell({
   open,
   onClose,
   returnFocusId,
+  openedBy,
   closeLabel,
   resizeLabel,
   headerExtra,
@@ -151,7 +154,7 @@ export default function RightPanelShell({
     ) {
       opener.current = active;
     }
-  }, [open, panel]);
+  }, [open, panel, openedBy]);
 
   const focusBack = useCallback(() => {
     const fallback = returnFocusId != null ? document.getElementById(returnFocusId) : null;
