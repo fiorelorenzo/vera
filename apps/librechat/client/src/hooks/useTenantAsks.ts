@@ -69,7 +69,7 @@ export interface GateAsk extends AskBase {
    * The question's form schema: the `answer` property, one of its `enum` when it offers options, and any text the person may change before
    * answering, each with the words it starts as (a drafted card's title and description). Absent from an older service.
    */
-  requestedSchema?: { properties: { answer?: { enum?: string[] } } & Record<string, AskField> };
+  requestedSchema?: { properties: Record<string, AskField> };
   profile: null;
   run: string | null;
   /** Present when the question is about leasing a key. */
