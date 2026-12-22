@@ -8179,6 +8179,13 @@ class GenerationJobManagerClass {
     );
   }
 
+  /** TENANT-ONLY: keeps what was timed of the answer on its job, which a stopped answer is saved from. */
+  async saveTurnTiming(streamId: string, turnTiming: string, createdAt: number): Promise<void> {
+    await this.queueJobWrite(this.tokenUsageWriteQueues, streamId, () =>
+      this.jobStore.updateJob(streamId, { turnTiming }, createdAt),
+    );
+  }
+
   /**
    * Persist per-model-call token usage so resuming clients can rebuild
    * usage totals on any replica (the live collectedUsage array only exists
