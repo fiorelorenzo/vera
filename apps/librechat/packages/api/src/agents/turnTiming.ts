@@ -29,9 +29,12 @@ export interface TurnTimer {
 export function createTurnTimer({
   startedAt,
   paused,
+  onChange,
 }: {
   startedAt: number;
   paused?: { timing?: Agents.TurnTiming; askedAt: number };
+  /** Told what is recorded as each call goes, so that an answer stopped half way has it too. */
+  onChange?: (timing: Agents.TurnTiming) => void;
 }): TurnTimer {
   const earlier = paused?.timing;
   const timing: Agents.TurnTiming = {
@@ -43,11 +46,13 @@ export function createTurnTimer({
     timing.waits.push({ askedAt: paused.askedAt, answeredAt: Date.now() });
   }
   const open = new Map<string, Agents.ModelCallTiming>();
+  const changed = (): void => onChange?.(timing);
   const end = (runId: string): void => {
     const call = open.get(runId);
     if (call != null) {
       call.endedAt = Date.now();
       open.delete(runId);
+      changed();
     }
   };
 
@@ -62,11 +67,13 @@ export function createTurnTimer({
         };
         open.set(runId, call);
         timing.calls.push(call);
+        changed();
       },
       handleLLMNewToken: (_token, _indices, runId) => {
         const call = open.get(runId);
-        if (call != null) {
-          call.firstTokenAt ??= Date.now();
+        if (call != null && call.firstTokenAt == null) {
+          call.firstTokenAt = Date.now();
+          changed();
         }
       },
       handleLLMEnd: (_output, runId) => end(runId),
