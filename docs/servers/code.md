@@ -67,8 +67,8 @@ A run that says it is done is checked before anything is merged, and goes back w
 
 - the branch is on GitHub at the commit the run is at, with an open pull request to the project's base branch from the same repository;
 - the pull request is not a draft, no review asks for changes and every review thread is resolved;
-- every check and status of the last commit passed (skipped and neutral count), and at least one reported, unless the project says `ci: false`;
+- every check and status of the last commit passed (skipped and neutral count), at least one reported (unless the project says `ci: false`), and every check the base branch requires is among them;
 - each of the project's `checks` passed on that commit, and, where the project asks for `proofs`, a screenshot of that commit exists as an artifact;
 - the run's plan has no open item.
 
-GitHub's side is read with the project's token. The rest comes from the runner, which observes it: nothing the agent writes counts, and a fact that was not reported is missing.
+GitHub's side is read with the project's token, which needs to read the repository's contents, pull requests, checks and statuses. A pull request that touches `.github/workflows/**` or `.github/actions/**` could have made its own checks pass: the gate notes it, and such a change is never merged without a yes. `proofs: { ui: screenshots }` needs `features.artifacts`. The rest comes from the runner, which observes it: nothing the agent writes counts, and a fact that was not reported is missing.

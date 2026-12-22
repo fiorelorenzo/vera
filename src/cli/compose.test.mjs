@@ -336,7 +336,7 @@ test("only the services that push to a phone get the push key, and only the ones
   // The head's shared key: the two services that answer the head's browser routes, the live reader behind the panel, which answers nobody without it, and the browser broker,
   // which starts browsers only for a caller that holds it.
   assert.deepEqual(Object.keys(SERVICES).filter((n) => has(n, "browser-gate.key")).sort(), ["browser-broker", "browser-live", "escalation"]);
-  assert.deepEqual(Object.keys(SERVICES).filter((n) => has(n, "/run/vera/artifacts")).sort(), ["artifacts", "escalation"]);
+  assert.deepEqual(Object.keys(SERVICES).filter((n) => has(n, "/run/vera/artifacts")).sort(), ["artifacts", "code", "escalation"]);
   assert.ok(compose.services.escalation.volumes.map(String).some((v) => v.endsWith("/run/vera/artifacts:ro")), "escalation only reads them");
 });
 

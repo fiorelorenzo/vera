@@ -17,13 +17,18 @@ const FACTS = `query($owner: String!, $name: String!, $ref: String!, $branch: St
     pullRequests(headRefName: $branch, baseRefName: $base, states: OPEN, first: 10) { nodes {
       number url isDraft isCrossRepository reviewDecision headRefOid
       reviewThreads(first: 100, after: $threads) { nodes { isResolved } pageInfo { hasNextPage endCursor } }
-      commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100, after: $checks) { nodes {
+      commits(last: 1) { nodes { commit { oid statusCheckRollup { contexts(first: 100, after: $checks) { nodes {
         ... on CheckRun { name status conclusion }
         ... on StatusContext { context state }
       } pageInfo { hasNextPage endCursor } } } } } }
     } }
   }
 }`;
+
+/** The files a run could rewrite to make its own checks pass, or to run something with the repository's secrets. */
+const AUTOMATION = /^\.github\/(workflows|actions)\//;
+/** GitHub lists no more files than this for a pull request. */
+const MAX_FILES = 3000;
 
 const PASSED = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
 /** A check run or a commit status, as passed, failed or still running. */
@@ -53,6 +58,30 @@ export function createGitHub({ token, fetch: send = fetch, url = GITHUB_URL }) {
     return data.data;
   }
 
+  /** Whether the pull request adds, changes, renames or removes a workflow or a local action. A list too long to read counts as yes. */
+  async function changesWorkflows(repo, number) {
+    for (let page = 1; page <= MAX_FILES / 100; page += 1) {
+      const { data } = await call("GET", `/repos/${repo}/pulls/${number}/files?per_page=100&page=${page}`);
+      if (data.some((file) => AUTOMATION.test(file.filename) || AUTOMATION.test(file.previous_filename ?? ""))) return true;
+      if (data.length < 100) return false;
+    }
+    return true;
+  }
+
+  /** The checks the base branch requires, from its protection and from the rulesets that reach it. */
+  async function requiredChecks(repo, branch) {
+    const name = encodeURIComponent(branch);
+    const { data: protection } = await call("GET", `/repos/${repo}/branches/${name}`);
+    const required = new Set(protection.protection?.required_status_checks?.contexts ?? []);
+    const { status, data } = await call("GET", `/repos/${repo}/rules/branches/${name}?per_page=100`, undefined, [403, 404]);
+    // A plan without rulesets says so with a 403; any other 403 is not an answer to read as "nothing required".
+    if (status === 403 && !/upgrade/i.test(data.message ?? "")) throw new GitHubError(403, `GitHub answered 403: ${data.message ?? "no reason"}`);
+    for (const rule of status === 200 ? data : []) {
+      if (rule.type === "required_status_checks") for (const check of rule.parameters.required_status_checks) required.add(check.context);
+    }
+    return [...required];
+  }
+
   return {
     call,
 
@@ -71,11 +100,14 @@ export function createGitHub({ token, fetch: send = fetch, url = GITHUB_URL }) {
         const node = repository.pullRequests.nodes.find((candidate) => !candidate.isCrossRepository);
         if (!node) return { head, pull: null };
         const threads = node.reviewThreads;
-        const contexts = node.commits.nodes[0]?.commit.statusCheckRollup?.contexts;
+        const commit = node.commits.nodes[0]?.commit;
+        const contexts = commit?.statusCheckRollup?.contexts;
         unresolved += threads.nodes.filter((thread) => !thread.isResolved).length;
         checks.push(...(contexts?.nodes ?? []).map(checkOf));
-        pull = { number: node.number, url: node.url, head: node.headRefOid, draft: node.isDraft, changesRequested: node.reviewDecision === "CHANGES_REQUESTED" };
-        if (!threads.pageInfo.hasNextPage && !contexts?.pageInfo.hasNextPage) return { head, pull: { ...pull, unresolvedThreads: unresolved, checks } };
+        pull = { number: node.number, url: node.url, head: commit?.oid === node.headRefOid ? node.headRefOid : (commit?.oid ?? null), draft: node.isDraft, changesRequested: node.reviewDecision === "CHANGES_REQUESTED" };
+        if (!threads.pageInfo.hasNextPage && !contexts?.pageInfo.hasNextPage) {
+          return { head, pull: { ...pull, unresolvedThreads: unresolved, checks, required: await requiredChecks(repo, base), changesWorkflows: await changesWorkflows(repo, pull.number) } };
+        }
         variables.threads = threads.pageInfo.endCursor ?? variables.threads;
         variables.checks = contexts?.pageInfo.endCursor ?? variables.checks;
       }
