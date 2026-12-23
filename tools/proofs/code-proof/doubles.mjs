@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Everything of the outside world the code proof has, in one process in one container on the dind's default bridge: a name server that answers for
-// `github.com`, `api.github.com` and `api.linear.app` with this container (and for the installation's domain with the host), those three over TLS, the
+// `github.com`, `api.github.com` and `api.linear.app` with this container, for the installation's domain with the host and for the npm registry with its
+// real address, those three over TLS, the
 // model double on 4410, and a control API on 8000 by which the story delegates a card and reads what each double was told.
 //
 //   node doubles.mjs <config.json>
@@ -28,7 +29,7 @@ const llm = new LLMock({ host: "0.0.0.0", port: 4410, strict: true });
 llm.on({ predicate: () => true }, (request) => model.respond(request));
 await llm.start();
 
-serveDns({ "github.com": config.ip, "api.github.com": config.ip, "api.linear.app": config.ip, [config.domain]: config.gateway });
+serveDns({ "registry.npmjs.org": config.registry, "github.com": config.ip, "api.github.com": config.ip, "api.linear.app": config.ip, [config.domain]: config.gateway });
 
 const bodyOf = async (req) => {
   const chunks = [];

@@ -22,6 +22,7 @@
 //   --log <file>          also write the whole log there
 import { spawn } from "node:child_process";
 import { generateKeyPairSync, randomBytes } from "node:crypto";
+import { lookup } from "node:dns/promises";
 import { copyFileSync, cpSync, createWriteStream, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
@@ -45,6 +46,8 @@ const MACHINE = "/srv/machine";
 const GATEWAY = "172.30.0.1";
 const DOUBLES_IP = "172.30.0.2";
 const FAKED = ["github.com", "api.github.com", "api.linear.app"];
+/** The one real host a name leads to: the head's overlay build installs from it what the head image named with `--head-image` does not carry, when it is of an older tree. */
+const NPM_REGISTRY = "registry.npmjs.org";
 const MODEL = "claude-sonnet-5";
 /** Longer than the two minutes under which a limit is the client's own retry (`codeModels.js`). */
 const RETRY_AFTER_S = 150;
@@ -237,7 +240,7 @@ async function copyProof() {
   cpSync(aimock, join(doubles, "aimock"), { recursive: true, dereference: true });
   copyFileSync(join(REPO, "src/services/code/fixtures/linear/session-created-delegation.json"), join(doubles, "session-created-delegation.json"));
   for (const file of ["ca.crt", "server.crt", "server.key", "github-app.pub", "github-delivery.token", "linear-webhook.secret"]) copyFileSync(join(state.work, file), join(doubles, file));
-  writeFileSync(join(doubles, "config.json"), JSON.stringify({ ip: DOUBLES_IP, gateway: GATEWAY, domain: DOMAIN, owner: OWNER, stranger: "stranger@example.test", appId: APP_ID, retryAfterSeconds: RETRY_AFTER_S, repos: "/tmp/repos" }));
+  writeFileSync(join(doubles, "config.json"), JSON.stringify({ ip: DOUBLES_IP, registry: (await lookup(NPM_REGISTRY, { family: 4 })).address, gateway: GATEWAY, domain: DOMAIN, owner: OWNER, stranger: "stranger@example.test", appId: APP_ID, retryAfterSeconds: RETRY_AFTER_S, repos: "/tmp/repos" }));
   for (const file of [...Object.values(CREDENTIALS), "anthropic-key", "admin-password", "ca.crt", "ca.key"]) copyFileSync(join(state.work, file), join(secretsDir, file));
   await dx(["mkdir", "-p", "/root/proof"], { must: true });
   await docker(["cp", `${stage}/.`, `${name}:/root/proof`], { must: true });
