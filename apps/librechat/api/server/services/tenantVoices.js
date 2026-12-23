@@ -13,13 +13,14 @@
  *
  * An agent that is no voice (a voice's subagent, a person's own agent) is not a voice and is judged as it always was.
  */
+const { personLanguage } = require('@librechat/api');
 const { SystemRoles } = require('librechat-data-provider');
 const { canUseVoice, canPickVoice, canSee } = require('./tenantAccess');
 
 /** @param {{ list?: unknown } | null | undefined} modelSpecs */
 const specsOf = (modelSpecs) => (Array.isArray(modelSpecs?.list) ? modelSpecs.list : []);
 
-/** The strings a refusal is shown as, in the person's language (`Accept-Language`, English by default). */
+/** The strings a refusal is shown as, in the person's language (`personLanguage`). */
 const REFUSAL = {
   en: 'This voice is not available to you.',
   it: 'Questa voce non è disponibile per te.',
@@ -258,14 +259,6 @@ function startVoice(user, modelSpecs) {
   return (held.find((spec) => spec.softDefault === true) ?? held[0])?.name ?? null;
 }
 
-/** The language a refusal is shown in: Italian when `Accept-Language` starts with it, else English. */
-const languageOf = (req) =>
-  String(req.headers?.['accept-language'] ?? '')
-    .toLowerCase()
-    .startsWith('it')
-    ? 'it'
-    : 'en';
-
 /**
  * Whether the request goes on with a conversation that already exists and is the person's, and every voice it names (`voices`) is
  * that conversation's own. A new conversation (no id, or `new`) is not one. A conversation that cannot be read is not one either,
@@ -317,7 +310,7 @@ function createVoiceGate(getConvo) {
     if (refused !== undefined) {
       return res
         .status(403)
-        .json({ error: 'tenant_voice_forbidden', message: REFUSAL[languageOf(req)] });
+        .json({ error: 'tenant_voice_forbidden', message: REFUSAL[personLanguage(req.headers)] });
     }
     // A run the head's own scheduler starts with the routine's stored agent is not a person starting a chat from the picker: it
     // carries the signed trigger identity (`req._isAgentTrigger`, a verified JWT scope) and a schedule occurrence in its body
@@ -335,7 +328,7 @@ function createVoiceGate(getConvo) {
     }
     return res
       .status(403)
-      .json({ error: 'tenant_voice_picker_off', message: PICKER_OFF[languageOf(req)] });
+      .json({ error: 'tenant_voice_picker_off', message: PICKER_OFF[personLanguage(req.headers)] });
   };
 }
 
@@ -375,9 +368,10 @@ function createScheduleVoiceGate(getSchedule) {
         // an unreadable schedule is no schedule that already has the voice
       }
     }
-    return res
-      .status(403)
-      .json({ error: 'tenant_voice_picker_off', message: SCHEDULE_PICKER_OFF[languageOf(req)] });
+    return res.status(403).json({
+      error: 'tenant_voice_picker_off',
+      message: SCHEDULE_PICKER_OFF[personLanguage(req.headers)],
+    });
   };
 }
 
@@ -449,11 +443,7 @@ function tenantVoiceReadOnly(param, getAgent = (filter) => require('~/models').g
     if (agent != null && String(agent.author) === String(req.user?.id ?? req.user?._id)) {
       return next();
     }
-    const language = String(req.headers?.['accept-language'] ?? '')
-      .toLowerCase()
-      .startsWith('it')
-      ? 'it'
-      : 'en';
+    const language = personLanguage(req.headers);
     return res.status(403).json({ error: 'tenant_voice_readonly', message: READ_ONLY[language] });
   };
 }

@@ -37,6 +37,10 @@ The client picked its language from the `lang` cookie, then the stored setting, 
 - **A merge of upstream must keep** the three edits (`api/server/index.js`, `i18n.ts`, `store/language.ts`): a
   dropped one shows as the browser's language winning again for one of the two paths.
 
+## What the server writes to a person
+
+`personLanguage` (`packages/api/src/utils/personLanguage.ts`) is the one place that says which language a person reads: the order is the page's own (above): the `lang` cookie the language setting writes, else `TENANT_DEFAULT_LOCALE`, else the browser's `Accept-Language`, and English for a language the server has no words in. The approval card, the second reader's line, the push of a paused chat, the model and voice refusals and the sign-in test page use it. The choice is kept by the browser alone, so a run no browser started (a scheduled chat, a connected machine) is written in the installation's language, whatever the person chose on their devices. Node's `fetch` sends `Accept-Language: *`, which counts as no preference.
+
 ## Fork server errors: which a person can read
 
 The question: the fork's own routes answer English error strings over HTTP, and a head whose people read Italian must not show them. **Result: no person reads any of these strings, so there is no code to return and no key to add, and this issue shipped no fork patch.**

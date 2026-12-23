@@ -2,7 +2,11 @@ jest.mock('../tenantChoices', () => ({ fetchChoices: jest.fn() }));
 jest.mock('../tenantAccess', () => ({
   canUseVoice: (user, voice) => !user?.denied?.includes(voice),
 }));
-jest.mock('@librechat/api', () => ({ accountPrefixes: jest.fn() }));
+jest.mock('@librechat/api', () => ({
+  accountPrefixes: jest.fn(),
+  personLanguage: jest.requireActual('../../../../packages/api/src/utils/personLanguage.ts')
+    .personLanguage,
+}));
 const { accountPrefixes } = require('@librechat/api');
 const { fetchChoices } = require('../tenantChoices');
 const {

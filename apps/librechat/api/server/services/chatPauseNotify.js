@@ -55,7 +55,7 @@ const waitingCalls = (pendingAction) => {
   return [payload?.tool_call_id ?? actionId];
 };
 
-async function report(send, user, conversationId, pendingAction, resumeValue) {
+async function report(send, user, conversationId, pendingAction, resumeValue, language) {
   /** A head with no key to the service has none to push through. */
   if (!process.env.BROWSER_GATE_KEY || !user || !pendingAction) {
     return;
@@ -66,6 +66,8 @@ async function report(send, user, conversationId, pendingAction, resumeValue) {
       actionId: pendingAction.actionId,
       toolUseIds: waitingCalls(pendingAction),
       kind: pendingAction.payload?.type === 'tool_approval' ? 'approval' : 'question',
+      /** The push is written in it; without one the service writes in the installation's. */
+      language,
       ...recordOf(pendingAction.payload, resumeValue),
     });
   } catch (error) {
@@ -73,8 +75,8 @@ async function report(send, user, conversationId, pendingAction, resumeValue) {
   }
 }
 
-const notifyPauseAsked = ({ user, conversationId, pendingAction }) =>
-  report(announcePause, user, conversationId, pendingAction);
+const notifyPauseAsked = ({ user, conversationId, pendingAction, language }) =>
+  report(announcePause, user, conversationId, pendingAction, undefined, language);
 
 const notifyPauseAnswered = ({ user, conversationId, pendingAction, resumeValue = null }) =>
   report(closePausePush, user, conversationId, pendingAction, resumeValue);

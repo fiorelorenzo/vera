@@ -51,8 +51,8 @@ describe('cardComposer', () => {
   });
 
   /** The stored pause and the lifecycle's one guarded write on it, as the job store does it: a decision that won leaves it alone. */
-  const pause = (acceptLanguage) => {
-    const waiting = waitingCardFor({ payload: PAYLOAD, acceptLanguage });
+  const pause = (language = 'en') => {
+    const waiting = waitingCardFor({ payload: PAYLOAD, language });
     const state = {
       resolved: false,
       pending: {
@@ -83,7 +83,7 @@ describe('cardComposer', () => {
         pendingAction: state.pending,
         payload: PAYLOAD,
         person: PERSON,
-        acceptLanguage,
+        language,
         approvals,
         emit,
         ...extra,
@@ -93,7 +93,7 @@ describe('cardComposer', () => {
 
   it('draws the card at once from the call alone, with no model call and no model needed to build it', () => {
     process.env.TENANT_CARD_COMPOSER = '{"model":"claude/haiku"}';
-    const { waiting } = pause('it-IT');
+    const { waiting } = pause('it');
     expect(waiting.card).toMatchObject({ status: 'composing', title: '', model: 'claude/haiku' });
     expect(waiting.card.buttons.map((b) => [b.id, b.effect, b.label])).toEqual([
       ['b1', 'approve', 'Approva'],
@@ -105,7 +105,7 @@ describe('cardComposer', () => {
   it('fills the card once the model answers, under its own ledger row, and tells the clients without the binding', async () => {
     process.env.TENANT_CARD_COMPOSER = '{"model":"claude/haiku"}';
     const complete = jest.fn(async () => ({ text: ANSWER }));
-    const { state, emitted, finish } = pause('it-IT');
+    const { state, emitted, finish } = pause('it');
     expect(await finish({ complete })).toBe(true);
     expect(state.pending.card).toMatchObject({
       id: state.pending.cardBinding.cardId,

@@ -235,6 +235,7 @@ const {
   hasEntityEmbeddings,
   restoreGoogleThoughtSignatures,
   getGoogleHistoryFormatOptions,
+  personLanguage,
 } = require('@librechat/api');
 const {
   Run,
@@ -482,7 +483,7 @@ function readPause(client, payload) {
     messageId: client.responseMessageId,
     leaves: [client.parentMessageId, client.options.req?.body?.parentMessageId],
     projectId: client.options.chatProjectId,
-    acceptLanguage: client.options.req?.headers?.['accept-language'],
+    language: personLanguage(client.options.req?.headers),
     guardClass: (toolCallId) => client.askClasses?.get(toolCallId),
     turn: () => [
       ...unsavedTurn(client),
@@ -4669,6 +4670,7 @@ class AgentClient extends BaseClient {
         user: this.options.req?.user,
         conversationId: this.conversationId,
         pendingAction: staged.pendingAction,
+        language: personLanguage(this.options.req?.headers),
       });
     }
     logger.debug(
@@ -4936,8 +4938,8 @@ class AgentClient extends BaseClient {
     // The card composer: the pause goes out at once with the card code can draw from the call alone (the facts band and the plain
     // yes and no, each bound to its effect here, server-only), and `finishCard` fills in the composer's words once the pause is on screen.
     // The composer never decides whether the call asks (the pause is already here) and the call waits whatever it does.
-    const acceptLanguage = this.options.req?.headers?.['accept-language'];
-    const waiting = waitingCardFor({ payload: interruptPayload, acceptLanguage });
+    const language = personLanguage(this.options.req?.headers);
+    const waiting = waitingCardFor({ payload: interruptPayload, language });
     if (waiting != null) {
       pendingAction.card = waiting.card;
       pendingAction.cardBinding = waiting.binding;
@@ -4975,7 +4977,7 @@ class AgentClient extends BaseClient {
       cardWords:
         waiting == null
           ? undefined
-          : { payload: interruptPayload, person: this.options.req?.user, acceptLanguage },
+          : { payload: interruptPayload, person: this.options.req?.user, language },
       interruptId: interrupt.interruptId,
       interruptType: interrupt.payload.type,
       discoveredTools,

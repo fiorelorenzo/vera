@@ -378,7 +378,7 @@ describe('a subagent paused on an approval', () => {
       responseMessageId,
       ttlMs: 60_000,
     });
-    const waiting = waitingCardFor({ payload: interrupt.payload });
+    const waiting = waitingCardFor({ payload: interrupt.payload, language: 'en' });
     expect(waiting).not.toBeNull();
     pendingAction.card = waiting.card;
     pendingAction.cardBinding = waiting.binding;

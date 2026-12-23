@@ -85,6 +85,8 @@ module.exports = {
   agents: () => ({ sleep: jest.fn() }),
 
   api: (overrides = {}) => ({
+    personLanguage: jest.requireActual('../../../../packages/api/src/utils/personLanguage.ts')
+      .personLanguage,
     createGetConversationHandler: jest.requireActual(
       '../../../../packages/api/src/conversations/load.ts',
     ).createGetConversationHandler,

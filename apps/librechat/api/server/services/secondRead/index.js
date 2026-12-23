@@ -6,7 +6,7 @@
  * (which calls pay or delete, the request, what the answer may say) is `packages/api/src/agents/hitl/secondRead.ts`.
  */
 const { logger } = require('@librechat/data-schemas');
-const { callsToRead, readSecond, cardLanguage } = require('@librechat/api');
+const { callsToRead, readSecond } = require('@librechat/api');
 const {
   candidatesFor,
   jobSetting,
@@ -47,7 +47,7 @@ async function readerFor({ user, voice, caller, setting }) {
  * @param {string} params.messageId the answer's
  * @param {string[]} params.leaves the message the answer replies to, then that one's parent
  * @param {string} [params.projectId]
- * @param {string} [params.acceptLanguage]
+ * @param {string} params.language the person's (`personLanguage`)
  * @param {(toolCallId: string) => string | undefined} params.guardClass the browser guard's class of a call it asked about
  * @param {() => object[]} params.turn the messages of this turn that are not stored yet
  * @param {(spent: object) => unknown} [params.onUsage]
@@ -61,7 +61,7 @@ async function secondReadFor({
   messageId,
   leaves,
   projectId,
-  acceptLanguage,
+  language,
   guardClass,
   turn,
   onUsage,
@@ -80,7 +80,7 @@ async function secondReadFor({
   const read = await readSecond({
     calls,
     budgetMs,
-    language: cardLanguage(acceptLanguage),
+    language,
     messages: async () => {
       const stored = await db.getMessages(
         { conversationId, user: user.id },

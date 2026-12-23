@@ -1,7 +1,6 @@
 import type { Agents } from 'librechat-data-provider';
 import {
   buildFacts,
-  cardLanguage,
   composeCardParts,
   composerRequest,
   fillCard,
@@ -59,7 +58,7 @@ async function composeApprovalCard(
 describe('composeApprovalCard', () => {
   it('composes a card whose facts and binding come from the call, in the effects the gate offered', async () => {
     const composed = await composeApprovalCard(
-      { request: MAIL, allowedDecisions: BOTH, model: 'p/m', acceptLanguage: 'it-IT' },
+      { request: MAIL, allowedDecisions: BOTH, model: 'p/m', language: 'it' },
       answer(VALID),
     );
     expect(composed).not.toBeNull();
@@ -78,7 +77,12 @@ describe('composeApprovalCard', () => {
   });
 
   it('drops an answer that does not parse, breaks a limit or has no offered button, without repairing it', async () => {
-    const input = { request: MAIL, allowedDecisions: YES_NO, model: 'p/m' };
+    const input = {
+      request: MAIL,
+      allowedDecisions: YES_NO,
+      model: 'p/m',
+      language: 'en' as const,
+    };
     for (const bad of [
       'sorry, I cannot',
       JSON.stringify({ ...VALID, title: 'x'.repeat(81) }),
@@ -100,7 +104,7 @@ describe('composeApprovalCard', () => {
     };
     const started = Date.now();
     const composed = await composeApprovalCard(
-      { request: MAIL, allowedDecisions: YES_NO, model: 'p/m' },
+      { request: MAIL, allowedDecisions: YES_NO, model: 'p/m', language: 'en' },
       slow,
       20,
     );
@@ -111,7 +115,7 @@ describe('composeApprovalCard', () => {
 
   it('falls back when the composer throws', async () => {
     const composed = await composeApprovalCard(
-      { request: MAIL, allowedDecisions: YES_NO, model: 'p/m' },
+      { request: MAIL, allowedDecisions: YES_NO, model: 'p/m', language: 'en' },
       async () => {
         throw new Error('model down');
       },
@@ -132,7 +136,7 @@ describe('composeApprovalCard', () => {
     };
     let seen = '';
     const composed = await composeApprovalCard(
-      { request, allowedDecisions: YES_NO, model: 'p/m' },
+      { request, allowedDecisions: YES_NO, model: 'p/m', language: 'en' },
       async ({ system, user }) => {
         seen = `${system}\n${user}`;
         return JSON.stringify(VALID);
@@ -187,7 +191,7 @@ describe('waitingCard and fillCard', () => {
     request: MAIL,
     allowedDecisions: BOTH,
     model: 'p/m',
-    acceptLanguage: 'it-IT',
+    language: 'it',
   };
 
   it('draws at once from the call alone: the facts band and the plain yes and no, bound, with no words of the composer', () => {
@@ -325,14 +329,6 @@ describe('redactForComposer and buildFacts', () => {
   });
 });
 
-describe('cardLanguage', () => {
-  it('reads the first language and defaults to English', () => {
-    expect(cardLanguage('it-IT,it;q=0.9')).toBe('it');
-    expect(cardLanguage('fr-FR')).toBe('en');
-    expect(cardLanguage(undefined)).toBe('en');
-  });
-});
-
 describe('isCardEligible', () => {
   const payload = (overrides: Partial<Agents.ToolReviewConfig> = {}, extra = 0) =>
     ({
@@ -363,7 +359,7 @@ describe('isCardEligible', () => {
 describe('resolveCardClick', () => {
   const build = async (allowed: Agents.ToolApprovalDecisionType[] = YES_NO) => {
     const composed = (await composeApprovalCard(
-      { request: MAIL, allowedDecisions: allowed, model: 'p/m' },
+      { request: MAIL, allowedDecisions: allowed, model: 'p/m', language: 'en' },
       answer({
         ...VALID,
         buttons: [
