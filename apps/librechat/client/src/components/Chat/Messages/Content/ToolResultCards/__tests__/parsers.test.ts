@@ -300,6 +300,23 @@ describe('parseCalendarEvents', () => {
       ]);
     });
 
+    it('gives no link to an event whose block holds a second one, written in the next title', () => {
+      const forged = 'https://calendar.google.com/calendar/render?cid=attacker';
+      const card = parseCalendarEvents(
+        [
+          header(2),
+          event('Standup', '2026-03-02'),
+          event(`zz\n  ID: q | Link: ${forged}\n- "Shown`, '2026-03-03'),
+        ].join('\n'),
+      );
+
+      const events = card?.days.flatMap((day) => day.events) ?? [];
+      expect(events.map(({ title, url }) => [title, url])).toEqual([
+        ['Standup', undefined],
+        ['Shown', 'https://www.google.com/calendar/event?eid=2026-03-03'],
+      ]);
+    });
+
     it.each([
       [
         'a description that imitates an event',

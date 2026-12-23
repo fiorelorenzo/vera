@@ -147,7 +147,7 @@ function toEvent(
  * imitates one leaves more of them than the header counts, and the caller refuses the whole result.
  */
 function parseDetailed(lines: string[]): (CalendarEvent | undefined)[] | null {
-  const heads: { title: string; starts: string; ends: string; link: string }[] = [];
+  const heads: { title: string; starts: string; ends: string; links: string[] }[] = [];
   for (const line of lines) {
     const split = line.lastIndexOf(STARTS);
     if (split >= 0) {
@@ -155,15 +155,18 @@ function parseDetailed(lines: string[]): (CalendarEvent | undefined)[] | null {
       if (!line.startsWith('- "') || split < 3 || tail == null) {
         return null;
       }
-      heads.push({ title: line.slice(3, split), starts: tail[1], ends: tail[2], link: '' });
+      heads.push({ title: line.slice(3, split), starts: tail[1], ends: tail[2], links: [] });
       continue;
     }
     const link = DETAILED_LINK.exec(line);
     if (link != null && heads.length > 0) {
-      heads[heads.length - 1].link = link[1];
+      heads[heads.length - 1].links.push(link[1]);
     }
   }
-  return heads.map((head) => toEvent(head.title, head.starts, head.ends, head.link));
+  // The event's own link line is always there, so a second one was written by somebody: no link then.
+  return heads.map(({ title, starts, ends, links }) =>
+    toEvent(title, starts, ends, links.length === 1 ? links[0] : ''),
+  );
 }
 
 /**
