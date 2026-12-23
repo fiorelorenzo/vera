@@ -11,6 +11,7 @@ import { SELECT } from '~/components/TenantSettings/ui';
 import { useDirectory } from '../library/directory';
 import { LibraryNotice } from '../library/LibraryNotice';
 import { useSkillRows } from '../library/useSkillRows';
+import { destinationOptions, shownDestination } from '../library/destinations';
 import { ORIGINS, RULES_PATH, reaches } from '../library/model';
 import type { Destination, OriginKey } from '../library/model';
 
@@ -35,10 +36,10 @@ export default function SkillsSidePanel({ className }: SkillsSidePanelProps) {
     useSkillRows(search);
   const directory = useDirectory();
   // With no answer from the skills service there is nothing to filter on: the filter is off and shows everything.
-  const destination = unreachable ? 'everywhere' : chosenDestination;
+  const destination = unreachable ? 'everywhere' : shownDestination(chosenDestination, directory);
   // Where a skill comes from is the library's word: until it has spoken, no row is put in a section it might leave.
   const read = !isLoading && state !== 'loading';
-  const shown = read ? rows.filter((row) => reaches(row.reach, destination)) : [];
+  const shown = read ? rows.filter((row) => reaches(row.reach, destination, directory)) : [];
   const counted = read && !isReading && !isError;
   const filtering = search !== '' || destination !== 'everywhere';
 
@@ -73,12 +74,9 @@ export default function SkillsSidePanel({ className }: SkillsSidePanelProps) {
           disabled={unreachable}
           onChange={(event) => setDestination(event.target.value as Destination)}
         >
-          <option value="everywhere">{localize('com_skills_filter_dest_everywhere')}</option>
-          <option value="voices">{localize('com_skills_filter_dest_voices')}</option>
-          <option value="agents">{localize('com_skills_filter_dest_agents')}</option>
-          {directory.machines.map((machine) => (
-            <option key={machine.id} value={`machine:${machine.id}`}>
-              {machine.name}
+          {destinationOptions(localize, directory).map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
             </option>
           ))}
         </select>

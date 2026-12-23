@@ -18,8 +18,9 @@ export const originTag = (localize: Localize, origin: Origin): string =>
   localize(ORIGIN_TAG[origin.key], { source: origin.source ?? '' });
 
 /**
- * Where a skill arrives, in words: "Voice Vera", "Machine agents · only on devbox", "Voices and machine agents". `voices` all of the tenant's
- * (or the `'all'` of a product skill) is "Voices" and a named few are named.
+ * Where a skill arrives, in words: "Voice Vera", "Coding tools · only on homebase", "Voices and coding tools". `voices` all of the tenant's
+ * (or the `'all'` of a product skill) is "Voices" and a named few are named. A skill narrowed to disconnected computers alone says that
+ * its coding tools get nothing, and never an id.
  */
 export function reachWords(localize: Localize, reach: Reach, directory: Directory): string {
   const ids = reach.voices === 'all' ? [] : reach.voices;
@@ -33,8 +34,17 @@ export function reachWords(localize: Localize, reach: Reach, directory: Director
   if (!hasVoices && !reach.agents) {
     return localize('com_skills_to_nobody');
   }
+  const narrowed = reach.agents && reach.machines !== null ? reach.machines : null;
+  const connected = (narrowed ?? []).filter((id) =>
+    directory.machines.some((machine) => machine.id === id),
+  );
+  const gone = narrowed !== null && directory.machinesKnown && connected.length === 0;
+  if (gone && !hasVoices) {
+    return localize('com_skills_to_gone');
+  }
+  const agents = reach.agents && !gone;
   const parts: string[] = [];
-  if (everyVoice && reach.agents) {
+  if (everyVoice && agents) {
     parts.push(localize('com_skills_to_voices_and_agents'));
   } else {
     if (everyVoice) {
@@ -48,15 +58,19 @@ export function reachWords(localize: Localize, reach: Reach, directory: Director
         }),
       );
     }
-    if (reach.agents) {
+    if (agents) {
       parts.push(localize('com_skills_to_agents'));
     }
   }
-  if (reach.agents && reach.machines !== null) {
+  if (gone) {
+    parts.push(localize('com_skills_to_agents_gone'));
+  } else if (narrowed !== null && !directory.machinesKnown) {
+    parts.push(localize('com_skills_to_only_some'));
+  } else if (narrowed !== null && directory.machines.length > 1) {
+    // The only computer there is needs no name: narrowed to it, the skill is on the coding tools.
     parts.push(
       localize('com_skills_to_only_on', {
-        // By name: an earlier id of a machine, gone from the list, reads as the name the connected one has.
-        names: [...new Set(reach.machines.map((id) => directory.machineName(id)))].join(', '),
+        names: [...new Set(connected.map((id) => directory.machineName(id)))].join(', '),
       }),
     );
   }

@@ -15,8 +15,8 @@ const RADIO =
   'mt-0.5 size-5 shrink-0 cursor-pointer appearance-none rounded-full border border-border-xheavy bg-surface-primary ring-offset-surface-primary checked:border-text-primary checked:bg-text-primary checked:ring-[5px] checked:ring-inset checked:ring-surface-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed';
 
 /**
- * "Arriva a": who gets a skill. For a skill of the person's own library it is the audience itself: the voices, the coding agents, and
- * every machine or some, each change written at once through the audience route and never touching the skill's text. For a product or a
+ * "Arriva a": who gets a skill. For a skill of the person's own library it is the audience itself: the voices, the coding tools, and,
+ * with two or more computers (or a skill already narrowed), every one or some, each change written at once through the audience route and never touching the skill's text. For a product or a
  * team skill, or a role that does not write the library, it is the same facts as words.
  */
 export function AudienceBox({
@@ -93,12 +93,16 @@ export function AudienceBox({
   ];
   const machines = audience.machines;
   const someMachines = machines !== null || choosing;
-  const machineOptions = [
-    ...directory.machines,
-    ...(machines ?? [])
-      .filter((id) => !directory.machines.some((machine) => machine.id === id))
-      .map((id) => ({ id, name: id })),
-  ];
+  const gone = directory.machinesKnown
+    ? (machines ?? []).filter((id) => !directory.machines.some((machine) => machine.id === id))
+    : [];
+  // With one computer there is nothing to choose between, unless the skill is already narrowed and may be widened.
+  const offerMachines = machines !== null || directory.machines.length > 1;
+
+  const goneLabel =
+    gone.length > 1
+      ? localize('com_skills_reach_disconnected_count', { count: gone.length })
+      : localize('com_skills_reach_disconnected');
 
   const toggleVoice = (id: string) =>
     onChange({
@@ -107,12 +111,15 @@ export function AudienceBox({
         : [...audience.voices, id],
     });
 
+  const writeMachines = (next: string[]) => {
+    setChoosing(false);
+    // None left is "every machine" again: a coding tool that gets a skill on no machine gets it nowhere.
+    onChange({ machines: next.length === 0 ? null : next });
+  };
+
   const toggleMachine = (id: string) => {
     const current = machines ?? [];
-    const next = current.includes(id) ? current.filter((m) => m !== id) : [...current, id];
-    setChoosing(false);
-    // None left is "every machine" again: a coding agent that gets a skill on no machine gets it nowhere.
-    onChange({ machines: next.length === 0 ? null : next });
+    writeMachines(current.includes(id) ? current.filter((m) => m !== id) : [...current, id]);
   };
 
   return (
@@ -171,7 +178,8 @@ export function AudienceBox({
             />
             {localize('com_skills_reach_agents_yes')}
           </label>
-          {audience.agents && machineOptions.length > 0 ? (
+          <p className="text-text-secondary text-xs">{localize('com_skills_coding_tools_help')}</p>
+          {audience.agents && offerMachines ? (
             <div
               className="flex flex-wrap items-center gap-x-5"
               role="group"
@@ -203,7 +211,7 @@ export function AudienceBox({
                 {localize('com_skills_reach_some_machines')}
               </label>
               {someMachines
-                ? machineOptions.map((machine) => (
+                ? directory.machines.map((machine) => (
                     <label
                       key={machine.id}
                       className="flex min-h-11 cursor-pointer items-center gap-2 text-sm"
@@ -218,7 +226,25 @@ export function AudienceBox({
                     </label>
                   ))
                 : null}
+              {gone.length > 0 ? (
+                <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
+                  <Checkbox
+                    className={CHECKBOX}
+                    aria-label={goneLabel}
+                    checked
+                    onCheckedChange={() =>
+                      writeMachines((machines ?? []).filter((id) => !gone.includes(id)))
+                    }
+                  />
+                  {goneLabel}
+                </label>
+              ) : null}
             </div>
+          ) : null}
+          {audience.agents && gone.length > 0 && gone.length === machines?.length ? (
+            <p className="text-status-warning text-xs">
+              {localize('com_skills_to_agents_gone')}. {localize('com_skills_reach_widens')}
+            </p>
           ) : null}
         </div>
       </fieldset>

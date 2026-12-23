@@ -52,6 +52,7 @@ const directory: any = {
   ready: true,
   voices: [],
   machines: [],
+  machinesKnown: true,
   voiceName: (id: string) => id,
   machineName: (id: string) => id,
 };

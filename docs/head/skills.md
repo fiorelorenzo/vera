@@ -112,11 +112,11 @@ The head's Skills page lists everything that reaches the signed-in person (the p
 - **The list.** The page's own list (the database handlers, `libraryPage.list`) is joined by name, for the skills whose `sourceMetadata.person` is set, with
   `GET /skills` of the library (`library/useSkillRows.ts`, one query shared by every row, the detail and the rules), and every page of it is read. The origin is
   `originOf` in `library/model.ts` (the library's `origin` for the person's skills, `classifySkill` for the others); the destination filter (Everywhere,
-  Voices, Machine agents and each connected machine, from `GET /api/machines`, a disconnected one left out: `reaches`) works over the loaded rows.
+  Voices, Coding tools and, with two or more computers, each connected one, from `GET /api/machines`, a disconnected one left out: `reaches`, the options in `library/destinations.ts`) works over the loaded rows.
   A product skill's reach is its tree's (`readersOf`), the team's is every voice. Nothing is said by name until the voices' names and the machines are read
   (`Directory.ready`), so no id shows where a name will.
 - **The sidebar panel** (`sidebar/SkillsSidePanel.tsx`, `lists/SkillListItem.tsx`): a search, one destination select, then captioned sections that are always
-  open: "Sempre attive" / "Always on" with the rules entry, and one per origin (yours, your agents', learned, the team's, the product's, external) with its
+  open: "Sempre attive" / "Always on" with the rules entry, and one per origin (yours, from your coding tools, learned, the team's, the product's, external) with its
   count and one-line rows. The captions and the rules entry are drawn on the first frame; counts and rows fill in, the rows only once the library has said
   where they come from. Without the library (`GET /skills` is 404) there is no rules entry and the origin is read from the loader's marks.
 - **The rules entry** (`sidebar/RulesEntry.tsx`, `library/PinnedRules.tsx`): a link to `/skills/rules` saying what the texts hold, their size against the limit

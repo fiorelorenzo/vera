@@ -29,6 +29,7 @@ import { SKILL_TABS, reaches, tabOfOrigin } from '../library/model';
 import type { Destination, SkillTab } from '../library/model';
 import { useChanges } from '../library/useChanges';
 import { useSkillRows } from '../library/useSkillRows';
+import { destinationOptions, shownDestination } from '../library/destinations';
 import type { SkillRow } from '../library/useSkillRows';
 
 const TAB_LABEL = {
@@ -54,7 +55,7 @@ export default function SkillsPage({ skillId }: { skillId?: string }) {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const tab = tabOf(params.get('tab'));
-  const [destination, setDestination] = useState<Destination>('everywhere');
+  const [chosenDestination, setDestination] = useState<Destination>('everywhere');
   const [searchTerm, setSearchTerm] = useState('');
   const search = useDebounce(searchTerm, 250);
   const [writing, setWriting] = useState(false);
@@ -66,6 +67,7 @@ export default function SkillsPage({ skillId }: { skillId?: string }) {
   });
   const { rows, showRules, library, unreachable, isLoading, isReading } = useSkillRows(search);
   const directory = useDirectory();
+  const destination = shownDestination(chosenDestination, directory);
   const changes = useChanges(library.isSuccess);
   const usage = useSkillUsage(library.isSuccess);
   const { isActive } = useSkillActiveState();
@@ -104,7 +106,7 @@ export default function SkillsPage({ skillId }: { skillId?: string }) {
   );
   const inTab = rows
     .filter((row) => unreachable || tabOfOrigin(row.origin) === tab)
-    .filter((row) => reaches(row.reach, unreachable ? 'everywhere' : destination));
+    .filter((row) => reaches(row.reach, unreachable ? 'everywhere' : destination, directory));
   const closeDetail = useCallback(
     () => navigate({ pathname: '/skills', search: `?tab=${tab}` }),
     [navigate, tab],
@@ -168,18 +170,10 @@ export default function SkillsPage({ skillId }: { skillId?: string }) {
                     label={localize('com_skills_filter_dest_label')}
                     value={destination}
                     onChange={setDestination}
-                    options={[
-                      { value: 'everywhere', label: localize('com_skills_filter_dest_everywhere') },
-                      { value: 'voices', label: localize('com_skills_filter_dest_voices') },
-                      { value: 'agents', label: localize('com_skills_filter_dest_agents') },
-                      ...directory.machines.map((machine) => ({
-                        value: `machine:${machine.id}` as const,
-                        label: machine.name,
-                      })),
-                    ]}
+                    options={destinationOptions(localize, directory)}
                   />
                 )}
-                <label className="relative ml-auto min-w-0 flex-1 sm:max-w-xs">
+                <label className="relative ml-auto min-w-48 flex-1 sm:max-w-xs">
                   <span className="sr-only">{localize('com_ui_filter_skills_name')}</span>
                   <Search
                     className="text-text-tertiary pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2"

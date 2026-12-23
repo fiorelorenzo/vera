@@ -103,7 +103,7 @@ describe('the Skills panel', () => {
     expect(captions()).toEqual([
       'Always on',
       'Yours',
-      "Your agents'",
+      'From your coding tools',
       'Learned',
       'Team',
       'Product',
@@ -116,7 +116,7 @@ describe('the Skills panel', () => {
     expect(captions()).toEqual([
       'Always on',
       'Yours · 1',
-      "Your agents' · 1",
+      'From your coding tools · 1',
       'Learned · 1',
       'Team · 1',
       'Product · 3',
@@ -141,13 +141,13 @@ describe('the Skills panel', () => {
         within(destination())
           .getAllByRole('option')
           .map((option) => option.textContent),
-      ).toEqual(['Everywhere', 'Voices', 'Machine agents', 'devbox', 'portatile']),
+      ).toEqual(['Everywhere', 'Voices', 'Coding tools', 'devbox', 'portatile']),
     );
 
     fireEvent.change(destination(), { target: { value: 'machine:portatile' } });
     expect(names()).toContain('wrangler');
     expect(names()).not.toContain('speeding-up-slow-ci');
-    expect(captions()).toContain("Your agents' · 0");
+    expect(captions()).toContain('From your coding tools · 0');
 
     fireEvent.change(destination(), { target: { value: 'everywhere' } });
     expect(names()).toHaveLength(8);

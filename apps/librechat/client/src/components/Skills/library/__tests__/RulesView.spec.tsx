@@ -89,8 +89,8 @@ describe('the always-on rules in the Skills page', () => {
         'Who you are',
         'Rules',
         'How to write',
-        'devbox',
-        'portatile',
+        'Notes of devbox',
+        'Notes of portatile',
       ]),
     );
   });
@@ -312,7 +312,9 @@ describe('the always-on rules in the Skills page', () => {
     show('/skills/rules?tab=machine%3Adevbox');
     const editor = await edit('Notes of devbox');
     expect(editor).toHaveValue('Only 4 GB of memory here.\n');
-    expect(screen.getByText(/What the agents on devbox read in every session/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/What your coding tools on devbox read in every session/),
+    ).toBeInTheDocument();
     expect(world.calls.map((call) => call.url)).toContain(
       '/api/tenant/library/history?file=machines%2Fdevbox%2Fnotes.md&limit=10',
     );
@@ -331,8 +333,22 @@ describe('the always-on rules in the Skills page', () => {
     });
     expect(world.notes.devbox).toBe('Only 4 GB, and no Docker.\n');
     expect(
-      screen.getByText(/Saving changes the next session of every agent on devbox/),
+      screen.getByText(/Saving changes the next session of every coding tool on devbox/),
     ).toBeInTheDocument();
+  });
+
+  it('names a proposal from and for a disconnected computer without its id', async () => {
+    world.proposals[0] = {
+      ...world.proposals[0],
+      target: 'machines/old-attic/notes.md',
+      by: 'agent:u1/old-attic/omp',
+    } as never;
+    show();
+    const card = await screen.findByRole('article', {
+      name: 'Proposal for Notes of a disconnected computer',
+    });
+    expect(card).toHaveTextContent('Proposed by omp on a disconnected computer');
+    expect(card).not.toHaveTextContent('old-attic');
   });
 
   it('chooses a tab and keeps it in the address', async () => {
@@ -344,7 +360,7 @@ describe('the always-on rules in the Skills page', () => {
     );
     expect(tab('How to write')).toHaveAttribute('aria-selected', 'true');
     fireEvent.keyDown(tab('How to write'), { key: 'ArrowRight' });
-    expect(tab('devbox')).toHaveAttribute('aria-selected', 'true');
+    expect(tab('Notes of devbox')).toHaveAttribute('aria-selected', 'true');
     expect(await screen.findByRole('region', { name: 'Notes of devbox' })).toBeInTheDocument();
   });
 
@@ -399,8 +415,8 @@ describe('the always-on rules in the Skills page', () => {
         'Chi sei',
         'Regole',
         'Come scrivere',
-        'devbox',
-        'portatile',
+        'Note di devbox',
+        'Note di portatile',
       ]),
     );
     const card = await screen.findByRole('article', { name: 'Proposta per Regole' });

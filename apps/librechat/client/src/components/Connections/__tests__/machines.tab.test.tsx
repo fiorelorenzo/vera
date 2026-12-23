@@ -429,7 +429,7 @@ describe('the machines table', () => {
     const details = screen.getByTestId('machine-details-devbox');
     expect(details).toHaveTextContent('Skills it receives');
     expect(details).toHaveTextContent('Yours: 3');
-    expect(details).toHaveTextContent('Written by its agents: 1');
+    expect(details).toHaveTextContent('Written by its coding tools: 1');
     expect(details).toHaveTextContent('External: 2');
     expect(details).toHaveTextContent("The product's: 4");
     expect(details).toHaveTextContent("The team's: 2");
@@ -583,7 +583,7 @@ describe('the machines table', () => {
     expect(details).toHaveTextContent('Client version');
     expect(details).toHaveTextContent('Not fully set up on: omp');
     expect(details).toHaveTextContent(
-      'An agent installed after the connection is set up at the next sync.',
+      'A coding tool installed after the connection is set up at the next sync.',
     );
 
     fireEvent.click(toggle);
