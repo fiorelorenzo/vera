@@ -9,6 +9,7 @@ import { createFiled } from "./filed.mjs";
 import { createFindings } from "./findings.mjs";
 import { createHeadApi } from "./head-api.mjs";
 import { createPlans } from "./plans.mjs";
+import { createRounds } from "./rounds.mjs";
 import { find } from "./status.mjs";
 import { createHandoffGate } from "./handoff.mjs";
 import { createJobs } from "./job.mjs";
@@ -36,10 +37,11 @@ export function createCodeService({ stateDir, installations, trackers, owner, pr
   const outbox = createOutbox({ store, tracker, now, log });
   const delivery = createDelivery({ store, board, projects, github, gate: createHandoffGate({ github, artifactExists }), questions, askee, strings, tracker, now, log });
   const tools = createRunTools({ store, board, handoff: delivery.handoff, tracker, questions, askee, strings, now });
-  const intake = createLinearIntake({ store, board, tracker, secretOf: webhookSecret, installations, projects, owner, strings: strings?.intake, flush: () => outbox.flush(), now, log });
+  const intake = createLinearIntake({ store, board, tracker, secretOf: webhookSecret, installations, projects, owner, strings: strings?.intake, reply: (key, id, text) => rounds.reply(key, id, text), flush: () => outbox.flush(), now, log });
   const findings = createFindings({ store, board, projects, installations, tracker, questions, askee, strings, filed: (card) => filed.add(card), now, log });
   const filed = createFiled({ store, strings, notify: (text, person) => notify(text, person, person ? askee.userOf(person) : null), owner, zone, now });
   const plans = createPlans({ store, tracker, questions, strings, notify: (text, person) => notify(text, person, askee.userOf(person)), owner, now, log });
+  const rounds = createRounds({ store, projects, github, tracker, questions, askee, strings, now, log });
   const jobs = createJobs({ board, projects, agent, images, tracker, app, log });
   let archiveAt = 0;
   let checkAt = 0;
@@ -133,6 +135,7 @@ export function createCodeService({ stateDir, installations, trackers, owner, pr
         await tools.collectAnswers();
         await intake.process();
         await delivery.advance();
+        await rounds.advance();
         await findings.advance();
         await plans.advance();
         filed.send();

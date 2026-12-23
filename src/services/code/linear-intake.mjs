@@ -33,7 +33,7 @@ function eventOf(body) {
     const about = { sessionId: session.id, cardId: session.issueId, identifier: session.issue?.identifier, team: session.issue?.team?.key, teamId: session.issue?.teamId };
     // A session the app made itself says so here too: it was made by what is already being handled.
     if (action === "created") return activity?.userId === appUserId ? null : { type: "session", mention: Boolean(session.commentId), email: session.creator?.email, ...about };
-    if (action === "prompted") return { type: activity?.signal === "stop" ? "stop" : "reply", ...about };
+    if (action === "prompted") return { type: activity?.signal === "stop" ? "stop" : "reply", ...(activity?.signal === "stop" ? {} : { userId: activity?.userId, text: activity?.content?.body }), ...about };
     return null;
   }
   if (type === "AppUserNotification") {
@@ -54,7 +54,7 @@ function eventOf(body) {
  * @param {{ store: object, board: object, tracker: (id: string) => object, secretOf: (id: string) => string, installations: { id: string, delegators?: { email: string, person?: string }[] }[], projects: { id: string, installation: string, team?: string }[], owner: string, strings: object, flush: () => Promise<void>, now?: () => number, log?: (event: object) => void }} args
  *   `tracker` gives an installation's adapter, `secretOf` its webhook signing secret, `flush` sends what was just written for the tracker.
  */
-export function createLinearIntake({ store, board, tracker, secretOf, installations, projects, owner, strings, flush, now = Date.now, log = () => {} }) {
+export function createLinearIntake({ store, board, tracker, secretOf, installations, projects, owner, strings, reply = async () => false, flush, now = Date.now, log = () => {} }) {
   const isGitHub = (installation) => installation.tracker === "github";
 
   const signedBy = (raw, header, github) => {
@@ -134,7 +134,14 @@ export function createLinearIntake({ store, board, tracker, secretOf, installati
       if (board.cancel(key) === "cancelled") say(cardId, "response", says.edited, event.id);
       return;
     }
-    if (event.type === "reply") return say(event.sessionId, kindIn(event.sessionId), says.reply, event.id);
+    if (event.type === "reply") {
+      // From somebody who may delegate, on a card whose pull request waits: one more round with their words.
+      if (event.userId && event.text && store.state.cards[key]?.pr) {
+        const { user } = await tracker(installation.id).call("query($id: String!) { user(id: $id) { email } }", { id: event.userId });
+        if (personOf(installation, user?.email) && (await reply(key, event.id, event.text))) return;
+      }
+      return say(event.sessionId, kindIn(event.sessionId), says.reply, event.id);
+    }
 
     const linear = tracker(installation.id);
     // The card as it is now decides, not what an event said of it a moment or an hour ago.

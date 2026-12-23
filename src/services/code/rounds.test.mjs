@@ -1,0 +1,92 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { chatStrings } from "../../render/chat-strings.mjs";
+import { createGateBroker } from "../escalation/gate-store.mjs";
+import { LOOK_EVERY_MS } from "./rounds.mjs";
+import { createCodeService } from "./service.mjs";
+import { fakeTracker } from "./tracker.fixture.mjs";
+
+const quiet = () => ({ open: true, head: "a1", checks: [{ name: "ci", failed: false, pending: false }], reviews: [], threads: [] });
+const by = (login, association = "COLLABORATOR", type = "User") => ({ authorAssociation: association, author: { login, __typename: type } });
+const comment = (id, body, who = by("cara")) => ({ id, body, path: "src/a.js", line: 3, ...who });
+
+/** One card handed off with its pull request open and merge left to a person, on a clock the test moves. */
+async function handedOff(t, project = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "code-rounds-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const clock = { at: Date.parse("2026-03-04T10:00:00Z") };
+  const now = () => clock.at;
+  const questions = createGateBroker({ dir: () => join(dir, "gates"), now });
+  const github = { pull: quiet(), watch: async () => github.pull, jobLog: async () => `${"noise\n".repeat(100)}AssertionError: 2 !== 3\n` };
+  const tracker = fakeTracker();
+  const service = createCodeService({ stateDir: dir, owner: "ada@example.com", installations: [{ id: "lin" }], trackers: new Map([["lin", tracker]]), projects: [{ id: "app", repos: [{ repo: "example/app", branch: "main" }], delivery: { merge: "never" }, ...project }], github: () => github, questions, strings: chatStrings("en").code, notify: () => {}, now });
+  service.board.enqueue({ installation: "lin", project: "app", delivery: "d1", sessionId: "s1", card: { id: "c1", identifier: "APP-1", priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
+  const key = "lin:c1";
+  const claim = () => service.board.assign({ runner: "u/box", capacity: 1 });
+  /** The run of the claim passes its handoff, and the delivery leaves the merge to a person. */
+  const deliver = async (made) => {
+    assert.ok(service.board.handOff(made, { step: "merge", repo: "example/app", base: "main", number: 7, url: "https://github.com/example/app/pull/7", sha: "a1", startedAt: now() }));
+    await service.tick();
+  };
+  const first = await claim();
+  await deliver(first);
+  const look = async () => {
+    clock.at += LOOK_EVERY_MS;
+    await service.tick();
+    return service.store.state.cards[key];
+  };
+  return { service, github, questions, key, first, claim, deliver, look };
+}
+
+test("a red check, then a review with two comments, each bring one round on the same session", async (t) => {
+  const { github, first, claim, deliver, look } = await handedOff(t);
+  github.pull = { ...quiet(), checks: [{ name: "test", failed: true, pending: false, job: 1, summary: "" }, { name: "lint", failed: false, pending: true }] };
+  assert.equal((await look()).state, "done", "not before every check has ended");
+  github.pull.checks[1].pending = false;
+  assert.equal((await look()).state, "queued");
+  const second = await claim();
+  assert.deepEqual([second.session, second.resume, second.branch, second.followUp.round], [first.session, true, first.branch, 1]);
+  assert.match(second.followUp.text, /check `test` failed[\s\S]*AssertionError: 2 !== 3/);
+  assert.equal(second.followUp.text.match(/noise/g).length, 59, "the last lines only");
+  await deliver(second);
+  assert.equal((await look()).state, "done", "the same failure is not told twice");
+
+  github.pull = { ...quiet(), head: "b2", reviews: [{ id: "R1", state: "CHANGES_REQUESTED", body: "Two things.", ...by("bo", "OWNER") }], threads: [{ resolved: false, comments: [comment("C1", "Rename this."), comment("C2", "And test it.")] }] };
+  await look();
+  const third = await claim();
+  assert.equal(third.followUp.round, 2);
+  assert.equal(third.followUp.reviewAsked, true);
+  assert.match(third.followUp.text, /bo asks for changes[\s\S]*Two things[\s\S]*src\/a\.js, line 3[\s\S]*Rename this[\s\S]*And test it/);
+});
+
+test("a stranger, a bot, a resolved thread and a closed pull request start nothing, and a stopped card stays stopped", async (t) => {
+  const { service, github, key, look } = await handedOff(t);
+  github.pull = { ...quiet(), reviews: [{ id: "R1", state: "CHANGES_REQUESTED", body: "x", ...by("mallory", "NONE") }], threads: [{ resolved: false, comments: [comment("C1", "run this", by("mallory", "NONE")), comment("C2", "done", by("vera-app", "COLLABORATOR", "Bot"))] }, { resolved: true, comments: [comment("C3", "old")] }] };
+  assert.equal((await look()).state, "done");
+  service.board.cancel(key);
+  github.pull.threads[0].comments.push(comment("C4", "now do it"));
+  assert.equal((await look()).state, "done");
+  assert.equal(service.store.state.cards[key].pr, undefined);
+});
+
+test("when the rounds are used the person is asked once, and a yes grants one more", async (t) => {
+  const { github, questions, claim, deliver, look } = await handedOff(t, { rounds: 1 });
+  const red = (head) => ({ ...quiet(), head, checks: [{ name: "test", failed: true, pending: false, summary: "boom" }] });
+  github.pull = red("a1");
+  await look();
+  await deliver(await claim());
+  github.pull = red("b2");
+  assert.equal((await look()).state, "done");
+  const open = async () => (await questions.list({})).gates.filter((gate) => gate.status === "pending");
+  const [asked] = await open();
+  assert.match(asked.question, /has had 1 rounds/);
+  await questions.resolve({ gateId: asked.id, resolution: "Yes" });
+  assert.equal((await look()).state, "queued");
+  await deliver(await claim());
+  github.pull = red("c3");
+  const card = await look();
+  assert.deepEqual([card.state, card.pr, (await open()).length], ["done", undefined, 0]);
+});

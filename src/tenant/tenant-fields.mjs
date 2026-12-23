@@ -562,6 +562,7 @@ export const FIELDS = {
   "code.projects[].proofs": f("Proofs", "Prove", "What a handoff must show.", "Cosa deve mostrare una consegna."),
   "code.projects[].proofs.ui": f("Screenshots", "Schermate", "Ask for screenshots of the last commit.", "Richiede le schermate dell'ultimo commit."),
   "code.projects[].ci": f("Has CI", "Ha una CI", "Off for a repository with no checks on GitHub.", "Spento per un repository senza controlli su GitHub."),
+  "code.projects[].rounds": f("Rounds", "Giri", "How many times a failed check, a review or a reply brings a card back before you are asked.", "Quante volte un controllo fallito, una revisione o una risposta riportano in lavoro una scheda prima di chiedertelo."),
   "code.projects[].delivery": f("Delivery", "Consegna", "What happens once a handoff passes.", "Cosa succede quando una consegna passa i controlli."),
   "code.projects[].delivery.merge": f("Merge", "Unione", "auto merges, ask asks you first, never leaves it to you.", "auto unisce, ask chiede prima, never lascia a te."),
   "code.projects[].delivery.method": f("Merge method", "Metodo di unione", "How the pull request is merged.", "Come viene unita la pull request."),

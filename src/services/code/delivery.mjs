@@ -124,7 +124,7 @@ export function createDelivery({ store, board, projects, github, gate, questions
     const project = projectOf(card.project);
     if (!project) return stop(key, { about: step, body: strings.projectGone });
     // A change to workflows or actions could have made its own checks pass: it is never merged without a yes.
-    const risky = step === "merge" && delivery.changesWorkflows;
+    const risky = step === "merge" && Boolean(delivery.changesWorkflows || delivery.reviewPending);
     const configured = step === "merge" ? project.delivery.merge : project.delivery[step].mode;
     const mode = risky && configured === "auto" ? "ask" : configured;
     const [kind, target] = step === "merge" ? ["merge"] : project.delivery[step].trigger.split(/:(.*)/s);
@@ -135,7 +135,8 @@ export function createDelivery({ store, board, projects, github, gate, questions
       if (mode === "ask") {
         const name = cardName(card);
         let question = strings.question[step](name, delivery.url);
-        if (risky) question = strings.question.workflows(name, delivery.url);
+        if (delivery.changesWorkflows && step === "merge") question = strings.question.workflows(name, delivery.url);
+        else if (risky) question = strings.question.reviewed(name, delivery.url);
         else if (step === "production" && kind === "workflow") question = strings.question.deploysBase(name, delivery.url, target, delivery.base);
         // With production automatic, a yes to any step before it releases: those are for who may publish, as a release is.
         const released = project.delivery.production.mode === "auto" && project.delivery.production.trigger !== "none";
@@ -181,9 +182,9 @@ export function createDelivery({ store, board, projects, github, gate, questions
       const project = projectOf(card.project);
       const repo = project && (run.repo ? project.repos.find((r) => r.repo === run.repo) : project.repos[0]);
       if (!repo) return { ok: false, missing: ["The card's repository is not one of a project of Vera Code."] };
-      const { ok, missing, pull } = await gate.check({ project, repo, branch: card.branch, run });
+      const { ok, missing, pull } = await gate.check({ project, repo, branch: card.branch, run, reviewAnswered: card.followUp?.reviewAsked });
       if (!ok) return { ok, missing };
-      const taken = board.handOff(claim, { step: "merge", repo: repo.repo, base: repo.branch, number: pull.number, url: pull.url, sha: run.head, changesWorkflows: pull.changesWorkflows, startedAt: now() });
+      const taken = board.handOff(claim, { step: "merge", repo: repo.repo, base: repo.branch, number: pull.number, url: pull.url, sha: run.head, changesWorkflows: pull.changesWorkflows, reviewPending: pull.changesRequested, startedAt: now() });
       return taken ? { ok, missing } : null;
     },
 

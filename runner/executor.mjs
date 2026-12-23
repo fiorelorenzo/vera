@@ -3,7 +3,7 @@
 // `executeCard` with its claim and `api`, which carries every request to the service under it. This file and what it imports are what the run
 // image carries at `/opt/vera/runner`: the client takes them out of the image the job names, so a runner and its image are of one release.
 import { execFile } from "node:child_process";
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { runCard } from "./card-run.mjs";
@@ -92,6 +92,15 @@ async function check(container, { script, head, dir, signal }) {
 /** The ends of a run that another try would not change; anything else may be the head or a provider being away. */
 const FINAL = new Set(["time-limit", "cost-cap", "no-handoff", "session-lost", "crash"]);
 
+/** A card's session is kept after its handoff, for a round may bring it back; one untouched this long is removed. */
+const SESSIONS_KEPT_MS = 30 * 24 * 3600_000;
+function forgetOldSessions(root, current, now = Date.now()) {
+  for (const name of readdirSync(join(root, "state"))) {
+    if (name === current || now - statSync(join(root, "state", name)).mtimeMs <= SESSIONS_KEPT_MS) continue;
+    for (const dir of ["state", "runs"]) rmSync(join(root, dir, name), { recursive: true, force: true });
+  }
+}
+
 const openItems = (state) => (state.todoPhases ?? []).flatMap((phase) => phase.tasks).filter((task) => !["completed", "abandoned"].includes(task.status)).map((task) => task.content);
 
 /**
@@ -132,6 +141,7 @@ export async function executeCard({ job, claim, api, signal, origin, root, engin
   const checkoutsDir = join(root, "checkouts");
   const nativesDir = join(root, "natives");
   for (const dir of [runDir, stateDir, checkoutsDir, nativesDir]) mkdirSync(dir, { recursive: true, mode: 0o700 });
+  forgetOldSessions(root, name);
   const containerOf = (worktree) => createRunContainer({ engine, network, image: job.image, id: claim.session, runDir, worktree, stateDir, nativesDir, posture: job.posture });
   const inspector = containerOf(join(checkoutsDir, name));
   // The read-only token the runner clones and asks the remote with: leased while the claim holds, and again at the handoff, since the claim
@@ -224,8 +234,7 @@ export async function executeCard({ job, claim, api, signal, origin, root, engin
   else if (result.status === "handed-off") {
     // What is on the remote is not kept twice: the next run of the card clones its branch.
     const left = await checkouts.remove({ key: name, url });
-    if (left.removed) for (const dir of [runDir, stateDir]) rmSync(dir, { recursive: true, force: true });
-    else log(`the checkout of ${claim.key} is kept: ${left.reasons.join("; ")}`);
+    if (!left.removed) log(`the checkout of ${claim.key} is kept: ${left.reasons.join("; ")}`);
   }
   // Stopped: the claim is gone or the runner is, and the client says which.
   return result;

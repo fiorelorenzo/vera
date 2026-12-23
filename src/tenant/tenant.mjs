@@ -1357,6 +1357,8 @@ const CodeProjectSchema = z
     proofs: z.object({ ui: z.literal("screenshots").optional() }).strict().prefault({}),
     // False for a repository with no CI: a handoff then needs no check of GitHub to have reported.
     ci: z.boolean().default(true),
+    // How many times a failed check, a review or a reply brings a card back to its pull request before the person is asked (`docs/servers/code.md`).
+    rounds: z.number().int().min(0).max(20).default(3),
     delivery: CodeDeliverySchema,
     findings: CodeFindingsSchema,
     // How the agent of this project's runs is configured, over `code.agent`: the runner compiles it and refuses a key it does not know.
