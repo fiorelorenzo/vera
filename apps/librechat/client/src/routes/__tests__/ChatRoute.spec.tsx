@@ -1,8 +1,10 @@
 import React from 'react';
+import { getDefaultStore } from 'jotai';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
+import { submissionByIndex } from '@librechat/chat/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import type { TConversation } from 'librechat-data-provider';
+import type { TConversation, TSubmission } from 'librechat-data-provider';
 import { mainTextareaId } from '~/common';
 import ChatRoute from '../ChatRoute';
 
@@ -413,9 +415,10 @@ it.each(['startup', 'endpoints'] as const)(
 );
 
 it.each([
-  ['is set up again with the voice the fresh config names', '', 2],
-  ['is left to the person who has started typing', 'Hello', 1],
-])('a new chat set up from the device copy %s', (_case, typed, setups) => {
+  ['is set up again with the voice the fresh config names', '', 2, false],
+  ['is left to the person who has started typing', 'Hello', 1, false],
+  ['is left to the person who has already sent', '', 1, true],
+])('a new chat set up from the device copy %s', (_case, typed, setups, sent) => {
   mockNewConversation.mockImplementation(({ preset }: NewConversation) => {
     mockConversation = { conversationId: 'new', ...preset };
     mockSetConversation();
@@ -429,6 +432,11 @@ it.each([
   document.body.appendChild(composer);
   setup(['/c/new']);
   composer.value = typed;
+  if (sent) {
+    getDefaultStore().set(submissionByIndex(0), {
+      userMessage: { messageId: 'm1', text: 'hi' },
+    } as TSubmission);
+  }
 
   act(() => {
     mockDefaultSpec = { name: 'new-voice', preset: { agent_id: 'agent_new' } };
@@ -436,6 +444,7 @@ it.each([
     mockSetConversation();
   });
   composer.remove();
+  getDefaultStore().set(submissionByIndex(0), null);
 
   expect(mockNewConversation).toHaveBeenCalledTimes(setups);
 });

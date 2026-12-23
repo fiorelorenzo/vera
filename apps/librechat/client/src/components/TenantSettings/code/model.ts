@@ -1,0 +1,164 @@
+/** The Code area's reading of the `code` block: the file as it would be after the staged edits, and how its values are written. */
+import { pathKey, stage } from '../ops';
+import type { Staged } from '../ops';
+import type { Path } from '../types';
+
+export type Delivery = 'auto' | 'ask' | 'never';
+
+export type CodeProject = {
+  id: string;
+  installation: string;
+  team?: string;
+  repos: { repo: string; branch?: string }[];
+  credential: string;
+  checks?: string[];
+  proofs?: { ui?: 'screenshots' };
+  delivery?: {
+    merge?: Delivery;
+    preview?: { trigger?: string; mode?: Delivery };
+    production?: { trigger?: string; mode?: Delivery };
+  };
+  nestedContainers?: boolean;
+  chrome?: boolean;
+};
+
+export type CodeInstallation = {
+  id: string;
+  tracker: 'linear' | 'github';
+  app: Record<string, string | number>;
+  delegators?: { email?: string; login?: string; person?: string }[];
+};
+
+export type CodeConfig = {
+  installations?: CodeInstallation[];
+  projects?: CodeProject[];
+  agent?: {
+    models?: { roles?: { default?: string; smol?: string; advisor?: string } };
+    advisor?: { enabled?: boolean };
+    limits?: { maxCostUsd?: unknown; wallClockMin?: unknown };
+  };
+  githubApp?: { privateKey: string };
+  image?: string;
+};
+
+const PROJECTS: Path = ['code', 'projects'];
+
+function setIn(node: unknown, path: Path, value: unknown): unknown {
+  if (path.length === 0) {
+    return value;
+  }
+  const [key, ...rest] = path;
+  const copy: any = Array.isArray(node) ? [...node] : { ...(node as object | undefined) };
+  const next = setIn(copy[key], rest, value);
+  if (next === undefined) {
+    delete copy[key];
+  } else {
+    copy[key] = next;
+  }
+  return copy;
+}
+
+/** The `code` block with every staged edit of it applied. */
+export function draftOf(config: unknown, staged: Staged): CodeConfig {
+  const code = (config as { code?: CodeConfig }).code ?? {};
+  return Object.values(staged.edits)
+    .filter(({ path }) => path[0] === 'code')
+    .reduce<CodeConfig>(
+      (out, { path, value }) => setIn(out, path.slice(1), value) as CodeConfig,
+      code,
+    );
+}
+
+/** Stages one value of the block. While a project is being added the whole list is one edit, so a value of it goes inside that edit. */
+export function stageCode(staged: Staged, config: unknown, path: Path, value: unknown): Staged {
+  const list = staged.edits[pathKey(PROJECTS)];
+  if (list && path[0] === 'code' && path[1] === 'projects' && path.length > 2) {
+    return stage(staged, config, PROJECTS, setIn(list.value, path.slice(2), value));
+  }
+  return stage(staged, config, path, value);
+}
+
+/** Adds a project: the list is staged whole, taking in what was already staged of it. */
+export function addProject(staged: Staged, config: unknown, project: CodeProject): Staged {
+  const projects = [...(draftOf(config, staged).projects ?? []), project];
+  const edits = Object.fromEntries(
+    Object.entries(staged.edits).filter(
+      ([, { path }]) => !(path[0] === 'code' && path[1] === 'projects'),
+    ),
+  );
+  return stage({ ...staged, edits }, config, PROJECTS, projects);
+}
+
+/** A project's id from the name a person gave it, not one another project has. */
+export function idFor(name: string, taken: string[]): string {
+  const base =
+    name
+      .normalize('NFKD')
+      .replace(/\p{M}/gu, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'project';
+  let id = base;
+  for (let n = 2; taken.includes(id); n += 1) {
+    id = `${base}-${n}`;
+  }
+  return id;
+}
+
+export const nameOf = (id: string): string =>
+  id
+    .split('-')
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ');
+
+/**
+ * What a passed card does with production, as `delivery.mjs` runs it: the merge comes first, so one that asks is the question before
+ * production, and one left to the person ends the delivery there.
+ */
+export function publishing(project: CodeProject): 'itself' | 'after_merge' | 'asks' | 'never' {
+  const { merge = 'auto', production } = project.delivery ?? {};
+  const mode = production?.mode ?? 'ask';
+  if (merge === 'never' || mode === 'never' || (production?.trigger ?? 'none') === 'none') {
+    return 'never';
+  }
+  if (mode === 'ask') {
+    return 'asks';
+  }
+  return merge === 'ask' ? 'after_merge' : 'itself';
+}
+
+export type TriggerKind = 'none' | 'workflow' | 'branch' | 'tag';
+
+export function parseTrigger(trigger: string | undefined): { kind: TriggerKind; name: string } {
+  const [kind, ...name] = (trigger ?? 'none').split(':');
+  return { kind: kind as TriggerKind, name: name.join(':') };
+}
+
+/**
+ * What was typed as a length of time, in minutes: "90", "90 minutes", "2 hours", "2 ore". What is not one is kept as typed, so the
+ * service refuses it and it stays on screen.
+ */
+export function minutesOf(text: string): number | string | undefined {
+  if (text.trim() === '') {
+    return undefined;
+  }
+  const match = /^\s*(-?\d+(?:[.,]\d+)?)\s*(h|hours?|or[ae]|m|min|minutes?|minut[oi])?\s*$/i.exec(
+    text,
+  );
+  if (!match) {
+    return text;
+  }
+  const amount = Number(match[1].replace(',', '.'));
+  return /^(h|o)/i.test(match[2] ?? '') ? amount * 60 : amount;
+}
+
+export function amountOf(text: string): number | string | undefined {
+  if (text.trim() === '') {
+    return undefined;
+  }
+  const amount = Number(text.trim().replace(',', '.'));
+  return Number.isFinite(amount) ? amount : text;
+}
+
+export const aboveZero = (value: unknown): boolean =>
+  value === undefined || (typeof value === 'number' && value > 0);

@@ -271,7 +271,11 @@ async function listAllMachines() {
   const rows = await Machine.find({ removedAt: null }).sort({ createdAt: -1 }).lean();
   const ids = [...new Set(rows.map((row) => String(row.user)))];
   const owners = await ownersOf(ids);
-  return rows.map((row) => ({ ...machineView(row), owner: owners.get(String(row.user)) ?? null }));
+  return rows.map((row) => ({
+    ...machineView(row),
+    userId: String(row.user),
+    owner: owners.get(String(row.user)) ?? null,
+  }));
 }
 
 /** The person's session as `{ id, email }`, from the database, for the gate's bank (the owner's is the bare identity). */

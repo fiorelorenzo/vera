@@ -6,6 +6,7 @@ import {
   Bot,
   Boxes,
   ChevronRight,
+  CodeXml,
   History as HistoryIcon,
   Palette,
   HardDrive,
@@ -47,6 +48,7 @@ import { areaFor } from './models/pool';
 import type { Staged } from './ops';
 import Connections from './areas/Connections';
 import Features from './areas/Features';
+import Code from './areas/Code';
 import Models from './areas/Models';
 import General from './areas/General';
 import History from './areas/History';
@@ -115,6 +117,13 @@ const AREAS: Area[] = [
     text: 'com_tenant_settings_area_connections_text',
     wide: true,
     View: Connections,
+  },
+  {
+    id: 'code',
+    icon: CodeXml,
+    title: 'com_tenant_settings_area_code',
+    text: 'com_tenant_settings_area_code_text',
+    View: Code,
   },
   {
     id: 'models',
@@ -286,6 +295,7 @@ export default function SettingsView() {
   const areas = AREAS.filter(
     (a) =>
       (a.id !== 'skills' || startupConfig?.teamSkillsEnabled === true) &&
+      (a.id !== 'code' || startupConfig?.codeEnabled === true) &&
       (a.id !== 'backup' || (access?.owner ?? backups.isSuccess)) &&
       (a.id !== 'updates' || (access?.write ?? (updates.isSuccess || updates.data !== undefined))),
   );

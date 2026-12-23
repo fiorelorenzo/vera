@@ -1,4 +1,8 @@
-import { ContentTypes, toolCallPreviewsConfigSchema } from 'librechat-data-provider';
+import {
+  ContentTypes,
+  MAX_CARD_OUTPUT_CHARS,
+  toolCallPreviewsConfigSchema,
+} from 'librechat-data-provider';
 import type { AppConfig } from '@librechat/data-schemas';
 import {
   previewToolCall,
@@ -309,7 +313,7 @@ describe('previewToolCall', () => {
     const check = toolPart({ name: 'check_background_task', output }).tool_call;
     expect(previewToolCall(check, limits).output).toBe(output);
 
-    const other = toolPart({ name: 'list_issues_mcp_linear', output }).tool_call;
+    const other = toolPart({ name: 'get_thread_mcp_gws', output }).tool_call;
     const otherPreview = previewToolCall(other, limits);
     expect(otherPreview.outputTruncated).toBe(true);
     expect(otherPreview.output?.length).toBeLessThanOrEqual(limits.outputChars);
@@ -964,5 +968,99 @@ describe('findSubagentAttachmentCalls', () => {
       { toolCallId: 'outer', calls: [{ id: 'deep' }] },
     ]);
     expect(findSubagentAttachmentCalls(content, [])).toEqual([]);
+  });
+});
+
+describe('what a chat draws survives a reload', () => {
+  const stored = (name: string, fields: { args?: string; output?: string }) =>
+    previewToolCall(
+      { ...toolPart({ output: fields.output ?? 'ok' }).tool_call, name, ...fields },
+      limits,
+    );
+  const args = JSON.stringify({ components: [{ id: 'root', refs: 'x'.repeat(4_000) }] });
+  const output = JSON.stringify({ items: ['y'.repeat(4_000)] });
+
+  it.each(['present', 'present_card'])('keeps the arguments of %s whole', (name) => {
+    expect(stored(name, { args }).args).toBe(args);
+  });
+
+  it('keeps a calendar result whole: its card reads lines of text', () => {
+    expect(stored('get_events_mcp_gws-acme', { output }).output).toBe(output);
+  });
+
+  it.each([
+    ['list_issues_mcp_linear-acme', 'issues', 'title'],
+    ['stripe_api_search_mcp_stripe-acme', 'data', 'description'],
+  ])('keeps of %s every item and what its card reads, and cuts the rest', (name, list, read) => {
+    const items = Array.from({ length: 30 }, (_, i) => ({
+      [read]: `item ${i} ${'r'.repeat(200)}`,
+      body: 'b'.repeat(900),
+    }));
+    const preview = stored(name, { output: JSON.stringify({ [list]: items }) });
+    const sent = JSON.parse(preview.output ?? '')[list] as Array<Record<string, string>>;
+    expect(sent.map((item) => item[read])).toEqual(items.map((item) => item[read]));
+    expect(sent.every((item) => item.body.length < 10)).toBe(true);
+    expect(preview.outputTruncated).toBe(true);
+  });
+
+  it('keeps of a browser page what its card reads, and drops the page', () => {
+    const page = [
+      'Blocked: nothing',
+      ...Array.from({ length: 500 }, (_, i) => `uid=1_${i} link "row ${i}"`),
+      '## Pages',
+      '1: Home (https://example.com/) [selected]',
+      `frame: ${'a'.repeat(32)} page: 1`,
+    ].join('\n');
+    for (const whole of [page, JSON.stringify([{ type: 'text', text: page }])]) {
+      const preview = stored('take_snapshot_mcp_browser-acme', { output: whole });
+      const kept = preview.output ?? '';
+      expect(kept.startsWith('Blocked: ')).toBe(true);
+      expect(kept).toContain('## Pages\n1: Home (https://example.com/) [selected]');
+      expect(kept.endsWith(`frame: ${'a'.repeat(32)} page: 1`)).toBe(true);
+      expect(kept.length).toBeLessThan(limits.outputChars + 200);
+      expect(preview.outputTruncated).toBe(true);
+    }
+  });
+
+  it('still previews a long result no card reads', () => {
+    expect(stored('get_thread_mcp_gws-acme', { output }).outputTruncated).toBe(true);
+  });
+});
+
+describe('a browser question still waiting', () => {
+  const page = `uid=1_1 button "Send"\n${'x'.repeat(5_000)}`;
+  const part = (id: string, name: string, output?: string) => ({
+    type: 'tool_call',
+    tool_call: {
+      id,
+      name,
+      type: 'tool_call',
+      args: '{}',
+      ...(output == null ? { progress: 0.1 } : { output, progress: 1 }),
+    },
+  });
+  const outputs = (content: unknown[]) =>
+    (previewContentToolCalls(content, limits) as Array<{ tool_call: { output?: string } }>).map(
+      (each) => each.tool_call.output,
+    );
+
+  it('keeps the last snapshot before it whole, and cuts the others', () => {
+    const content = [
+      part('a', 'take_snapshot_mcp_browser-acme', page),
+      part('b', 'take_snapshot_mcp_browser-acme', page),
+      part('c', 'take_snapshot_mcp_browser-other', page),
+      part('d', 'click_mcp_browser-acme'),
+    ];
+    const [first, last, other] = outputs(content);
+    expect(last).toBe(page);
+    expect(first?.length).toBeLessThan(page.length);
+    expect(other?.length).toBeLessThan(page.length);
+    expect(outputs(content.slice(0, 3))[1]?.length).toBeLessThan(page.length);
+  });
+
+  it('keeps a card result whole only as long as a card reads it', () => {
+    const output = 'y'.repeat(MAX_CARD_OUTPUT_CHARS + 1);
+    const [cut] = outputs([part('a', 'list_issues_mcp_linear-acme', output)]);
+    expect(cut?.length).toBeLessThan(output.length);
   });
 });
