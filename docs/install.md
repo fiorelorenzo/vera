@@ -110,7 +110,7 @@ Everything stateful is in the root and in the engine's volumes. `veractl backup`
 
 ### Changing the tenant file by hand
 
-Most of it is changed from Settings. Before the first start, or for what Settings does not offer, edit the file and run the installer again with the same arguments (without `--skip-up`): it keeps the tenant and brings the installation to what the file says. On the host, for the default `--root` and `--id`:
+Most of it is changed from Settings. Before the first start, or for what Settings does not offer, edit the file and run the installer again (without `--skip-up`): it keeps the tenant and brings the installation to what the file says. On an installation that is running, **name the release that runs now** (`--release` or `--version` and `--head-image`, as `./deploy/install/install.sh version` says), never the older one of the first install: the installer would put the old images back over data a newer release has migrated. Take a [backup](#backup-and-restore) first. On the host, for the default `--root` and `--id`:
 
 ```sh
 sudo -u '#1000' env HOME=/tmp "${EDITOR:-vi}" /srv/vera/admin/.config/vera/tenants/vera/tenant.yaml

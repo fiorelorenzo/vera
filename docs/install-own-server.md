@@ -162,6 +162,7 @@ Run a server that speaks the OpenAI API (vLLM, Ollama and the like) with models 
 ## Backup and a second server
 
 ```sh
+sudo install -d -o 1000 -g 1000 /mnt/offsite
 ./deploy/install/install.sh backup --out /mnt/offsite --new-key-file ~/keys/vera.key
 ```
 

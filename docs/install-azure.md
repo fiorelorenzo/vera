@@ -34,6 +34,7 @@ The estimates of the installer's preflight, not measurements (the table in [inst
 1. Make the VM with a system-assigned identity and a static address:
 
    ```sh
+   az group create -n vera -l <region>
    az network nsg create -g vera -n vera-nsg
    az network nsg rule create -g vera --nsg-name vera-nsg -n web --priority 100 --access Allow --protocol Tcp --destination-port-ranges 80 443
    az network nsg rule create -g vera --nsg-name vera-nsg -n ssh --priority 110 --access Allow --protocol Tcp --destination-port-ranges 22 --source-address-prefixes <your address>
@@ -131,7 +132,9 @@ The estimates of the installer's preflight, not measurements (the table in [inst
 A backup goes to a directory or to an S3-compatible store, **not to Blob Storage**. Write it to a directory, then copy it off the VM, for example with [AzCopy](https://learn.microsoft.com/en-us/azure/storage/common/storage-use-azcopy-v10) into another storage account. Keep the key file somewhere else.
 
 ```sh
+sudo install -d -o 1000 -g 1000 /mnt/backups
 ./deploy/install/install.sh backup --out /mnt/backups --new-key-file ~/keys/vera.key
+azcopy login --identity      # the VM's identity needs Storage Blob Data Contributor on that account too
 azcopy copy /mnt/backups "https://<account>.blob.core.windows.net/<container>" --recursive
 ```
 
