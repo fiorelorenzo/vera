@@ -82,7 +82,10 @@ function s3Steps({ files, credentials, fetch: fetchImpl }) {
   };
 }
 
-/** The fields of a connection string this product reads, or null when it names no account to reach. */
+/**
+ * The fields of a connection string this product reads, or null when it names no account to reach. `http` only for a store on this machine, as for an S3 endpoint:
+ * anything else would send the account's signature, or its shared access signature, in clear.
+ */
 export function parseConnectionString(text) {
   const fields = new Map();
   for (const part of String(text).split(";")) {
@@ -94,6 +97,8 @@ export function parseConnectionString(text) {
   const key = fields.get("accountkey") ?? "";
   const sas = (fields.get("sharedaccesssignature") ?? "").replace(/^\?/, "");
   if (!endpoint || (!sas && !(name && key)) || !URL.canParse(endpoint)) return null;
+  const url = new URL(endpoint);
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && ["127.0.0.1", "[::1]", "localhost"].includes(url.hostname))) return null;
   return { account: name, key, sas, endpoint: endpoint.replace(/\/+$/, "") };
 }
 
@@ -189,7 +194,7 @@ export function probeSentence({ kind, name, failure }) {
       : `${where} answers a request with no credential: turn on Block Public Access and remove the statement of the bucket policy that lets anyone read`;
     case "no_key": return "no key is saved: type the access key id and its secret";
     case "no_connection_string": return "no connection string is saved: type it";
-    case "bad_connection_string": return "the connection string names no account and key to reach: copy it again from the storage account's access keys";
+    case "bad_connection_string": return "the connection string names no account and key reached over https: copy it again from the storage account's access keys";
     case "no_role": return "no key is set and the machine's role could not be read: give the host an instance role with the bucket's policy, or set a key";
     case "no_identity": return `no connection string is set and the machine has no Managed Identity: give it one with the role ${AZURE_ROLE}, or set a connection string`;
     case "bad_key": return azure ? "Azure did not accept the credential: check the connection string's key" : "the store did not accept the key: check the access key id and its secret";

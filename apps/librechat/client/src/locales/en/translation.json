@@ -159,7 +159,7 @@
   "com_tenant_settings_storage_versioning_bucket": "Turn on versioning on the bucket: that is its safety copy.",
   "com_tenant_settings_storage_versioning_container": "Turn on blob versioning on the storage account: that is its safety copy.",
   "com_tenant_settings_storage_where_title": "Where the files are",
-  "com_tenant_settings_storage_why_bad_connection": "The connection string names no account and key: copy it again from the storage account's access keys.",
+  "com_tenant_settings_storage_why_bad_connection": "The connection string names no account and key reached over https: copy it again from the storage account's access keys.",
   "com_tenant_settings_storage_why_bad_key": "The service did not accept the key: check the key ID and its secret.",
   "com_tenant_settings_storage_why_bad_key_azure": "Azure did not accept the credential: check the connection string.",
   "com_tenant_settings_storage_why_delete": "The key cannot delete from {{name}}. Add the permission {{permission}} to the user and try again.",

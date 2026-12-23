@@ -164,12 +164,22 @@ describe('/api/tenant/settings', () => {
       .send({ ops: [{ op: 'set', path: ['welcome'], value: 'hi' }] })
       .expect(200);
     await request(app).post('/api/tenant/settings/storage/test').send({}).expect(200);
+    await request(app)
+      .post('/api/tenant/settings/changes')
+      .send({ ops: [], credentials: [{ ref: 'FILES_AZURE_CONNECTION_STRING', action: 'set' }] })
+      .expect(200);
+    await request(app)
+      .put('/api/tenant/settings/credentials/FILES_AZURE_CONNECTION_STRING')
+      .send({ value: 'x' })
+      .expect(200);
     expect(upstream.seen.map((r) => r.headers['x-vera-files'])).toEqual([
       counts,
       counts,
       counts,
       undefined,
       undefined,
+      counts,
+      counts,
     ]);
   });
 

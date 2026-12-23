@@ -272,3 +272,18 @@ test("over HTTP the head's count of files reaches the rule, and a count it did n
   assert.equal((await call("/changes", toBucket(store.url), { local: 2, s3: 0, azure_blob: 0 })).body.code, "files_on_host");
   assert.equal((await call("/changes", toBucket(store.url), NONE)).status, 200);
 });
+
+test("once files are in the container, a connection string for another account is refused and a new key of the same one is not", async (t) => {
+  const { s, tenantFile } = await setup(t);
+  const string = (account, endpoint = `https://${account}.blob.core.windows.net`) => `AccountName=${account};AccountKey=${AZURE_KEY};BlobEndpoint=${endpoint};`;
+  const give = (value) => ({ credentials: [{ ref: "FILES_AZURE_CONNECTION_STRING", action: "set", value }] });
+  await assert.rejects(s.settings.change(owner(), { ops: [set("kind", "azure-blob")], ...give(string("acmefiles", "http://acmefiles.example.com")) }), refusedWith("invalid", /over https/));
+  await s.settings.change(owner(), { ops: [set("kind", "azure-blob")], ...give(string("acmefiles")) });
+  const held = owner({ local: 0, s3: 0, azure_blob: 7 });
+  await assert.rejects(s.settings.change(held, give(string("otherfiles"))), refusedWith("files_in_store", /another storage account/));
+  await assert.rejects(s.settings.change(held, give(string("acmefiles", "https://elsewhere.example.com"))), refusedWith("files_in_store"));
+  await assert.rejects(s.settings.change({ ...ADMIN }, give(string("otherfiles"))), refusedWith("files_unknown"));
+  await assert.rejects(s.settings.change(held, { ops: [set("account", "otherfiles"), { op: "unset", path: ["storage", "files", "connectionString"] }] }), refusedWith("files_in_store"));
+  await s.settings.change(held, give(string("acmefiles").replace(AZURE_KEY, Buffer.from("another-key-".repeat(4)).toString("base64"))));
+  assert.equal(tenantFile().storage.files.connectionString, "FILES_AZURE_CONNECTION_STRING");
+});

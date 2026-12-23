@@ -400,7 +400,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
         if (beyond.length > 0) throw new ChangeError(`you can only give what you hold yourself; this change would give ${beyond.join(", ")}`, { code: "forbidden", status: 403, problems: beyond.map((cap) => ({ path: "roles", message: `${cap} is not yours to give` })) });
       }
     }
-    if (!trusted) checkStorageChange({ caller, before: tenantNow, after: verdict.tenant, paths: verdict.paths, creds });
+    if (!trusted) checkStorageChange({ caller, before: tenantNow, after: verdict.tenant, paths: verdict.paths, creds, read: (ref) => credentials.readValue(tenantNow, ref) });
     const caps = new Set(verdict.capabilities);
     if (creds.length > 0) caps.add(CAPABILITY.credentials);
     if (!trusted) for (const cap of caps) need(caller, tenantNow, cap, action);

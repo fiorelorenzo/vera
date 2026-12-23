@@ -136,7 +136,7 @@ The Storage area shows where the files are and how many there are. The owner cho
 
 The key is stored under `FILES_S3_ACCESS_KEY_ID`, `FILES_S3_SECRET_ACCESS_KEY` or `FILES_AZURE_CONNECTION_STRING` in `credentials`. The page shows the access key id's first and last four characters and never a secret. A change may name no other credential for the store, since its value would be sent to the store's address.
 
-Once a store holds files (file and skill file records, avatars aside, which the head counts and sends with the request) its kind, bucket, service address, account and container stay, by change and by undo; the region, the key and the per-kind choice can still change. An installation with files on its own disk is refused too: moving them is `veractl files migrate`, above, after the block is set in the tenant file. How long a signed link lives stays in the tenant file.
+Once a store holds files (file and skill file records, avatars aside, which the head counts and sends with the request) its kind, bucket, service address, account and container stay, by change and by undo; the region, the key and the per-kind choice can still change. A new Azure connection string, or a change between it and Managed Identity, must reach the same storage account and blob address; an `http` address in one is accepted only for a store on this machine. An installation with files on its own disk is refused too: moving them is `veractl files migrate`, above, after the block is set in the tenant file. How long a signed link lives stays in the tenant file.
 
 ## Testing the store
 

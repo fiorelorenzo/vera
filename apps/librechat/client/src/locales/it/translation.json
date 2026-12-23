@@ -1070,7 +1070,7 @@
   "com_tenant_settings_storage_versioning_bucket": "Attiva il versionamento sul bucket: è la sua copia di sicurezza.",
   "com_tenant_settings_storage_versioning_container": "Attiva il versionamento dei blob sull'account: è la sua copia di sicurezza.",
   "com_tenant_settings_storage_where_title": "Dove stanno i file",
-  "com_tenant_settings_storage_why_bad_connection": "La stringa di connessione non ha account e chiave: copiala di nuovo dalle chiavi di accesso dell'account.",
+  "com_tenant_settings_storage_why_bad_connection": "La stringa di connessione non ha un account e una chiave raggiunti in https: copiala di nuovo dalle chiavi di accesso dell'account.",
   "com_tenant_settings_storage_why_bad_key": "Il servizio non ha accettato la chiave: controlla l'ID e il segreto.",
   "com_tenant_settings_storage_why_bad_key_azure": "Azure non ha accettato la credenziale: controlla la stringa di connessione.",
   "com_tenant_settings_storage_why_delete": "La chiave non può cancellare da {{name}}. Aggiungi il permesso {{permission}} all'utente e riprova.",

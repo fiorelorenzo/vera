@@ -2,7 +2,7 @@
 // saved, and the rules of a change to it. The installation's owner alone changes or tests it. The key goes to the vault like every credential, under the
 // names of `FILES_CREDENTIAL_REFS`, and no answer of this module carries it: an access key id is shown by its first and last four characters.
 // How many files the head holds comes with each request from the head (`x-vera-files`), which alone can count them; a store that has files stays.
-import { probeFiles } from "../../install/files-probe.mjs";
+import { parseConnectionString, probeFiles } from "../../install/files-probe.mjs";
 import { FILES_CREDENTIAL_REFS, fileCredentialRefs, storageLock } from "../../tenant/file-storage.mjs";
 import { ownerEmail, normalizeEmail } from "../../tenant/capabilities.mjs";
 import { FilesStorageSchema } from "../../tenant/tenant.mjs";
@@ -63,12 +63,40 @@ export function completeStorageOps(config, ops, creds) {
   return [...entries, ...ops, ...extra];
 }
 
+/** The account and blob address the head reaches with a block of kind `azure-blob`: the connection string's, when it names one, else the account's own. */
+function azurePlace(files, connectionString) {
+  if (files.connectionString === undefined) return { account: files.account, endpoint: `https://${files.account}.blob.core.windows.net` };
+  return connectionString ? parseConnectionString(connectionString) : null;
+}
+
+/**
+ * Why a change may not point the head at another storage account while its container holds files, or null. `storageLock` compares the names of the tenant file;
+ * the connection string carries an account and an address of its own, so replacing it, or going between it and Managed Identity, is compared by what it reaches.
+ */
+function azureMove({ before, after, creds, counts, read }) {
+  const was = before.storage?.files;
+  const now = after.storage?.files;
+  if (was?.kind !== "azure-blob" || now?.kind !== "azure-blob") return null;
+  const typed = creds.find((c) => c.action === "set" && c.ref === now.connectionString)?.value;
+  if (typed === undefined && was.connectionString === now.connectionString) return null;
+  if (counts && !counts.azure_blob) return null;
+  const from = azurePlace(was, was.connectionString === undefined ? null : read(was.connectionString));
+  const to = azurePlace(now, now.connectionString === undefined ? null : (typed ?? read(now.connectionString)));
+  const same =
+    from !== null && to !== null &&
+    from.endpoint.toLowerCase() === to.endpoint.toLowerCase() &&
+    (!from.account || !to.account || from.account === to.account);
+  if (same) return null;
+  if (!counts) return { code: "files_unknown", message: "The files of this installation could not be counted, so where they are kept was not changed. Try again from the page." };
+  return { code: "files_in_store", message: `There are ${counts.azure_blob} files in the container ${was.container ?? "files"}: a credential for another storage account would leave them unreachable. Use a key of the same account.` };
+}
+
 /**
  * Refuses a change to where the files are kept, or to the key that reaches them, that this person or this installation may not have. A change that touches
- * neither passes.
- * @param {{ caller: { email: string, fileCounts?: object }, before: object, after: object, paths: (string|number)[][], creds: { ref: string }[] }} args
+ * neither passes. `read` gives the saved value of a credential of `before`.
+ * @param {{ caller: { email: string, fileCounts?: object }, before: object, after: object, paths: (string|number)[][], creds: { ref: string, action: string, value?: string }[], read: (ref: string) => string | null }} args
  */
-export function checkStorageChange({ caller, before, after, paths, creds }) {
+export function checkStorageChange({ caller, before, after, paths, creds, read }) {
   const refs = new Set([...FIXED, ...fileCredentialRefs(before), ...fileCredentialRefs(after)]);
   if (!paths.some((path) => path[0] === "storage") && !creds.some((c) => refs.has(c.ref))) return;
   const refuse = (code, message, status = 422) => {
@@ -79,7 +107,9 @@ export function checkStorageChange({ caller, before, after, paths, creds }) {
   // A name of the operator's choosing would send another credential's value to the store's address.
   const foreign = fileCredentialRefs(after).find((ref) => !was.has(ref) && !FIXED.includes(ref));
   if (foreign) refuse("forbidden", `The store's key is named ${FIXED.join(", ")}: ${foreign} is another credential.`, 403);
-  const lock = storageLock(before.storage?.files, after.storage?.files, caller.fileCounts);
+  const typed = creds.find((c) => c.action === "set" && c.ref === after.storage?.files?.connectionString)?.value;
+  if (typeof typed === "string" && !parseConnectionString(typed)) refuse("invalid", "The connection string names no account and key reached over https (http only for a store on this machine).");
+  const lock = storageLock(before.storage?.files, after.storage?.files, caller.fileCounts) ?? azureMove({ before, after, creds, counts: caller.fileCounts, read });
   if (lock) refuse(lock.code, lock.message);
 }
 
