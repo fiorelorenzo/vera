@@ -104,3 +104,31 @@ it('can be closed while the memory is still on its way', () => {
   expect(screen.getByTestId('loading')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy();
 });
+
+it('shows the facts written after the sentence as rows, and drops a "When" that only repeats the record', () => {
+  const text =
+    'The kettle is descaled every month. | When: 2026-03-02 | Where: the kitchen | Involving: Sam, Ada | It keeps the taste';
+  mockMemory.mockReturnValue({ data: { ...detail, text }, isLoading: false, isError: false });
+  show();
+
+  expect(screen.getByTestId('memory-detail-text').textContent).toBe(
+    'The kettle is descaled every month.',
+  );
+  const rows = screen.getByTestId('memory-detail').textContent ?? '';
+  expect(rows).toContain('Wherethe kitchen');
+  expect(rows).toContain('InvolvingSam, Ada');
+  expect(rows).toContain('WhyIt keeps the taste');
+  expect(rows).not.toContain('2026-03-02');
+  expect(rows).not.toContain('|');
+});
+
+it('keeps the date of the record beside a "When" that says more', () => {
+  const text = 'The kettle is descaled every month. | When: as of March';
+  mockMemory.mockReturnValue({ data: { ...detail, text }, isLoading: false, isError: false });
+  show();
+
+  const rows = screen.getByTestId('memory-detail');
+  const date = rows.querySelector(`time[dateTime="${detail.at}"]`);
+  expect(date).toBeInTheDocument();
+  expect(rows.textContent).toContain(`When${date?.textContent}as of March`);
+});

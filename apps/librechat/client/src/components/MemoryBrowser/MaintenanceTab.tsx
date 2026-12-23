@@ -8,7 +8,8 @@ import { formatWhen } from '~/utils';
 import store from '~/store';
 import { CleanupPanel } from './CleanupPanel';
 import { tagText } from './tags';
-import { cleanMemoryText } from './text';
+import { cleanMemoryText, splitMemoryText } from './text';
+import { MemoryFacts } from './MemoryCards';
 import { useAnswerQuestion, useMemoryQuestions, useUndoSettlement } from './useMaintenance';
 import type {
   MemoryArchive,
@@ -57,6 +58,7 @@ function Side({
 }) {
   const localize = useLocalize();
   const lang = useRecoilValue(store.lang);
+  const parts = splitMemoryText(side.text);
   return (
     <div data-testid={testId} className="bg-surface-secondary min-w-0 rounded-lg p-3">
       <p className="text-text-secondary flex flex-wrap items-baseline gap-x-2 text-xs">
@@ -71,7 +73,10 @@ function Side({
         dir="auto"
         className="text-text-primary mt-1.5 text-sm leading-relaxed break-words whitespace-pre-wrap"
       >
-        {cleanMemoryText(side.text)}
+        {parts.sentence}
+      </p>
+      <p className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 empty:hidden">
+        <MemoryFacts parts={parts} at={side.date} />
       </p>
       {side.tags.length > 0 ? (
         <ul className="mt-2 flex flex-wrap gap-1.5" aria-label={localize('com_memory_tags')}>

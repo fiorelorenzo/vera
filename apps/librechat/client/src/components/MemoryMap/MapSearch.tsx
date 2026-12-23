@@ -6,7 +6,7 @@ import { useRecoilValue } from 'recoil';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 import store from '~/store';
-import { cleanMemoryText } from '../MemoryBrowser/text';
+import { splitMemoryText } from '../MemoryBrowser/text';
 import { MIN_SEARCH_CHARS, useMapSearch } from './useMemoryMap';
 import { counted } from './words';
 import { themeLabel } from './types';
@@ -50,7 +50,7 @@ function optionsOf(
       (memory): Option => ({
         id: `memory-${memory.id}`,
         group: 'memories',
-        title: cleanMemoryText(memory.text),
+        title: splitMemoryText(memory.text).sentence,
         hint: hint.memory(memory.theme ? themeLabel(memory.theme.name, hint.other) : null),
         target: { kind: 'memory', memoryId: memory.id },
       }),

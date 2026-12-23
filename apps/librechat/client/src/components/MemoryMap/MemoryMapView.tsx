@@ -11,7 +11,7 @@ import { formatWhen } from '~/utils/format';
 import { cn } from '~/utils';
 import store from '~/store';
 import { TypeChip } from '../MemoryBrowser/MemoryCards';
-import { cleanMemoryText } from '../MemoryBrowser/text';
+import { splitMemoryText } from '../MemoryBrowser/text';
 import type { MemoryItem, MemoryType } from '../MemoryBrowser/types';
 import MapCanvas from './MapCanvas';
 import type { MapHandle } from './MapCanvas';
@@ -113,7 +113,7 @@ function Closest({
               className="duration-motion-fast hover:bg-surface-hover focus-visible:ring-text-primary flex w-full flex-col items-start gap-1.5 rounded-md px-2 py-2.5 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset"
             >
               <span dir="auto" className="text-text-primary line-clamp-2 text-sm break-words">
-                {cleanMemoryText(one.text)}
+                {splitMemoryText(one.text).sentence}
               </span>
               <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 {one.type ? <TypeChip type={one.type} /> : null}
@@ -297,7 +297,7 @@ export default function MemoryMapView({
         ? []
         : (snippets.data?.points.map((one) => ({
             index: one.index,
-            text: cleanMemoryText(one.text),
+            text: splitMemoryText(one.text).sentence,
           })) ?? []),
     [wanted, snippets.data],
   );
