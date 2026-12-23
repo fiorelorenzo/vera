@@ -87,7 +87,7 @@ export function createJobs({ board, projects, agent = {}, images = {}, tracker, 
       // Where anybody can edit a card, the words are the delegation's (`github-intake.mjs`).
       const told = { ...(await tracker(card.installation).describeCard(card.id)), ...card.words };
       // Started over, the run is given what was said since the delegation, and nothing of the earlier attempt's session.
-      if (card.attempt) told.comments = told.comments.filter(({ createdAt }) => Date.parse(createdAt) >= card.delegatedAt);
+      if (card.attempt && card.delegatedAt) told.comments = told.comments.filter(({ createdAt }) => Date.parse(createdAt) >= card.delegatedAt);
       return {
         ok: true,
         job: {

@@ -188,6 +188,9 @@ export function createLinearIntake({ store, board, tracker, secretOf, installati
     const held = store.state.cards[key];
     if (event.mention && held && held.state !== "done") return answer(kindIn(sessionId), says.already);
     const { queued } = board.enqueue({ installation: installation.id, project: project.id, delivery: event.id, sessionId, person, card: { id: cardId, identifier: event.identifier, title: card.title, words: event.words, priority: card.priority, createdAt: card.createdAt, team: event.teamId } });
+    // Delegated while already in its rework state: this delegation is the new start.
+    const rework = project.states?.rework;
+    if (rework) board.seenInRework(key, card.state?.toLowerCase() === rework.toLowerCase());
     return answer(kindIn(sessionId), queued ? says.queued : says.already);
   }
 

@@ -22,7 +22,7 @@ async function handedOff(t, project = {}) {
   const questions = createGateBroker({ dir: () => join(dir, "gates"), now });
   const github = { pull: quiet(), watch: async () => github.pull, jobLog: async () => `${"noise\n".repeat(100)}AssertionError: 2 !== 3\n` };
   const tracker = fakeTracker();
-  const service = createCodeService({ stateDir: dir, owner: "ada@example.com", installations: [{ id: "lin" }], trackers: new Map([["lin", tracker]]), projects: [{ id: "app", repos: [{ repo: "example/app", branch: "main" }], delivery: { merge: "never" }, ...project }], github: () => github, questions, strings: chatStrings("en").code, notify: () => {}, now });
+  const service = createCodeService({ stateDir: dir, owner: "ada@example.com", installations: [{ id: "lin" }], trackers: new Map([["lin", tracker]]), projects: [{ id: "app", installation: "lin", repos: [{ repo: "example/app", branch: "main" }], delivery: { merge: "never" }, ...project }], github: () => github, questions, strings: chatStrings("en").code, notify: () => {}, now });
   service.board.enqueue({ installation: "lin", project: "app", delivery: "d1", sessionId: "s1", card: { id: "c1", identifier: "APP-1", priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
   const key = "lin:c1";
   const claim = () => service.board.assign({ runner: "u/box", capacity: 1 });
@@ -38,7 +38,7 @@ async function handedOff(t, project = {}) {
     await service.tick();
     return service.store.state.cards[key];
   };
-  return { service, github, questions, key, first, claim, deliver, look, tracker };
+  return { service, github, questions, key, first, claim, deliver, look, tracker, clock };
 }
 
 test("a red check, then a review with two comments, each bring one round on the same session", async (t) => {
@@ -152,4 +152,31 @@ test("a card moved to the rework state by who may delegate starts over, and its 
   await service.tick();
   assert.deepEqual(said.map(([kind, number]) => [kind, number]), [["close", 7], ["comment", 7]]);
   assert.match(said[1][2], /pull\/8/);
+});
+
+test("a merged card is not started over, delegating a card already in rework keeps its run, and a run cut off is waited for", async (t) => {
+  const { service, github, claim, key, tracker, clock } = await handedOff(t, { states: { rework: "Rework" } });
+  github.pull = { ...quiet(), open: false, merged: true };
+  service.store.update((state) => (state.cards[key].pr.lookAt = 0));
+  await service.rounds.advance();
+  assert.equal(service.board.rework(key), "merged");
+  assert.equal(service.store.state.cards[key].state, "done");
+
+  tracker.readCard = async () => ({ delegated: true, closed: false, state: "Rework", priority: 1, createdAt: "2026-01-01T00:00:00Z" });
+  const event = (id, type) => service.store.update((state) => state.intake.inbox.push({ type, installation: "lin", cardId: "c2", identifier: "APP-2", sessionId: "s2", email: "ada@example.com", id, tries: 0, notBefore: 0 }));
+  event("a1", "session");
+  await service.intake.process();
+  event("a2", "status");
+  await service.intake.process();
+  assert.equal(service.store.state.cards["lin:c2"].attempt, undefined);
+
+  await claim();
+  assert.equal(service.board.rework("lin:c2"), "restarted");
+  let searched = 0;
+  github.facts = async () => (searched += 1, { pull: null });
+  await service.rounds.advance();
+  assert.equal(searched, 0);
+  clock.at += 10 * 60_000;
+  await service.rounds.advance();
+  assert.equal(searched, 1);
 });

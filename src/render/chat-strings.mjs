@@ -234,7 +234,7 @@ const STRINGS = {
         failed: (title, error) => `Found beside this card, but the card was refused (${error}): ${title}`,
       },
       rounds: {
-        replaced: "Closed: the card was moved to rework, so the work starts over on a new branch.",
+        replaced: "Closed: the card was moved to rework, so the work starts over on a new branch. This branch is kept.",
         replacedBy: (url) => `The new attempt is ${url}.`,
         failedCheck: (name) => `The check \`${name}\` failed. Its last lines:`,
         changesAsked: (who, body) => `${who} asks for changes.${body ? ` They wrote:\n\n${body}` : ""}`,
@@ -555,7 +555,7 @@ const STRINGS = {
         failed: (title, error) => `Emerso accanto a questa scheda, ma la nuova scheda è stata rifiutata (${error}): ${title}`,
       },
       rounds: {
-        replaced: "Chiusa: la scheda è stata rimandata indietro, quindi il lavoro ricomincia su un nuovo ramo.",
+        replaced: "Chiusa: la scheda è stata rimandata indietro, quindi il lavoro ricomincia su un nuovo ramo. Questo ramo resta.",
         replacedBy: (url) => `Il nuovo tentativo è ${url}.`,
         failedCheck: (name) => `Il controllo \`${name}\` è fallito. Le sue ultime righe:`,
         changesAsked: (who, body) => `${who} chiede modifiche.${body ? ` Ha scritto:\n\n${body}` : ""}`,

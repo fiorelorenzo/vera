@@ -25,6 +25,8 @@ const DONE_TTL_MS = 30 * 24 * 3600_000;
 const rank = (priority) => priority || 5;
 /** Ends a card's work: done, or queued again when it was delegated anew while it was being delivered. */
 export function endCard(card, at) {
+  // What is on the base branch stays said after the delivery is gone: such a card is not started over.
+  if (card.delivery?.merged) card.merged = true;
   delete card.claim;
   delete card.delivery;
   delete card.ask;
@@ -285,7 +287,7 @@ export function createBoard({ store, tracker, projects = [], architectures = ARC
     rework(key) {
       const known = store.state.cards[key];
       if (!known) return null;
-      if (known.state === "delivering" && known.delivery.merged) return "merged";
+      if (known.merged || known.delivery?.merged) return "merged";
       return store.update((state) => {
         const card = state.cards[key];
         const attempt = (card.attempt ?? 1) + 1;
@@ -293,7 +295,9 @@ export function createBoard({ store, tracker, projects = [], architectures = ARC
         if (gates.length) (state.withdrawn ??= []).push(...gates);
         // A run under way may have opened one the service has not been told of: the branch finds it.
         const open = card.pr ?? card.delivery;
-        (card.replaced ??= []).push({ repo: open?.repo, number: open?.number, url: open?.url, branch: card.branch });
+        // A run cut off may open one until its claim would have lapsed: the branch is searched only then.
+        const after = card.claim && !open?.number ? now() + lease : 0;
+        (card.replaced ??= []).push({ repo: open?.repo, number: open?.number, url: open?.url, branch: card.branch, after });
         for (const field of ["claim", "delivery", "ask", "pinned", "holder", "session", "followUp", "pr", "again", "doneAt", "notBefore", "started", "waits"]) delete card[field];
         card.branch = `${card.branch.replace(/-r\d+$/, "")}-r${attempt}`;
         card.run = `${card.run.split("/")[0]}/a${attempt}`;

@@ -108,6 +108,7 @@ export function createGitHub({ token, fetch: send = fetch, url = GITHUB_URL }) {
       const contexts = pull.commits.nodes[0]?.commit.statusCheckRollup?.contexts.nodes ?? [];
       return {
         open: pull.state === "OPEN",
+        merged: pull.state === "MERGED",
         head: pull.headRefOid,
         checks: contexts.map((node) => {
           const { name: check, state } = checkOf(node);

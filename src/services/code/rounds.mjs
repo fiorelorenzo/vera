@@ -149,7 +149,11 @@ export function createRounds({ store, projects, github, tracker, questions, aske
     const project = projects.find(({ id }) => id === card.project);
     if (!project) return drop(key);
     const pull = await github(project).watch(card.pr.repo, card.pr.number);
-    if (!pull.open) return drop(key);
+    if (!pull.open) {
+      // Merged by a person: as much on the base branch as a merge of the delivery's.
+      if (pull.merged) change(key, (held) => (held.merged = true));
+      return drop(key);
+    }
     const news = newsOf(pull, card.pr.seen ?? [], words);
     if (news.parts.length) await round(key, news);
   }

@@ -57,7 +57,10 @@ export function createJiraIntake({ store, board, tracker, installations, project
   function delegate(installation, card, delivery, person) {
     const project = projects.find((each) => each.installation === installation.id && each.team?.toLowerCase() === card.team.toLowerCase());
     if (!project) return say(installation.id, card.id, "noProject");
+    const rework = project.states?.rework;
     const { queued } = board.enqueue({ installation: installation.id, project: project.id, delivery, person, card: { id: card.id, identifier: card.identifier, title: card.title, words: card.words, priority: card.priority, createdAt: card.createdAt, team: card.team } });
+    // Delegated while already there: this delegation is the new start.
+    if (rework) board.seenInRework(`${installation.id}:${card.id}`, card.state.toLowerCase() === rework.toLowerCase());
     if (queued) say(installation.id, card.id, "queued");
   }
 
