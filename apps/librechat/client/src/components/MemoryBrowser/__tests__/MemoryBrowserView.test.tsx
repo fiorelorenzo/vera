@@ -730,6 +730,29 @@ describe('MemoryBrowserView', () => {
       expect(mockUseMemoryTags).toHaveBeenLastCalledWith('group');
     });
 
+    it('takes one label of a kind at a time, since no memory has two clients, and adds up the rest', () => {
+      mockUseMemoryTags.mockReturnValue({
+        data: {
+          tags: [...TAGS.data.tags, { tag: 'client:globex', count: 2 }, { tag: 'idea', count: 1 }],
+        },
+      });
+      renderView();
+      openLabels();
+      const press = (name: RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+      const asked = (tags: string[]) =>
+        expect(mockUseMemoryBrowser).toHaveBeenLastCalledWith(expect.objectContaining({ tags }));
+
+      press(/^Acme/);
+      press(/^Admin/);
+      press(/^Globex/);
+      asked(['role:admin', 'client:globex']);
+      press(/^lesson/);
+      press(/^idea/);
+      asked(['role:admin', 'client:globex', 'lesson', 'idea']);
+      press(/^Globex/);
+      asked(['role:admin', 'lesson', 'idea']);
+    });
+
     it('keeps every tag that is not a project under "Other labels", folded, grouped and never as prefix:value', () => {
       mockUseMemoryTags.mockReturnValue(TAGS);
       renderView();
