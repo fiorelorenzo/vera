@@ -192,6 +192,8 @@ with `get_*` and `list_*` would ask before every read and fail its own check. On
 that day reads as the entry does now, without the file being rewritten; one changed by hand is left alone. Reason: the person chose the entry,
 not the list.
 
+**The owner turns file storage on from Settings, and a store that has files stays.** The Storage area changes `storage.files` for the installation's owner alone, after a test that writes, reads, deletes and asks without a credential (the same one `veractl doctor` runs). The key is a vault credential under a fixed name; the machine's role is the alternative. Once files exist the kind and the bucket or container are locked and the key stays replaceable, and an installation with files on its disk is refused with `veractl files migrate`: moving them from the page waits until the page can move them and show how many are left.
+
 ## Installing, updating and hosting
 
 **Every server kind the tenant file allows runs from the install itself on a Docker-only box.** A server entry says so: `hosted: { kind: google-workspace | openwa | telegram }` turns the container's compose profile on; a stdio server runs from the head's image, never from a package put into the data volume or a checkout mounted in. `veractl doctor` fails a `deploy.profile: compose` tenant, naming the server, when one names a loopback port nothing of the project serves, an address of the box's network, a path outside the image or anything under `/app/data`. Why: a box that is only Docker has no host unit files and no package dropped into a volume, and a server naming one fails at its first call, in a chat. The rule is on the compose profile alone.

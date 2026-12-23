@@ -64,6 +64,11 @@ export const ADMIN_TERMS: Record<string, TranslationKeys[]> = {
     'com_tenant_settings_feat_cleanup_title',
     'com_tenant_settings_health_title',
   ],
+  storage: [
+    'com_tenant_settings_storage_where_title',
+    'com_tenant_settings_storage_types_title',
+    'com_tenant_settings_storage_test_title',
+  ],
   history: ['com_tenant_settings_undo_heading', 'com_tenant_settings_activity'],
   backup: [
     'com_tenant_settings_backup_now_title',

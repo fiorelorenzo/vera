@@ -12,6 +12,8 @@ export type Staged = {
   images: Record<string, StagedImage>;
   /** The owner's Backup settings the page holds until the bar saves them: they are not in the tenant file, so they go in a call of their own. */
   backup?: StagedBackup;
+  /** The file store's key or connection string as typed, by credential name: sent with the change to the vault and shown nowhere. */
+  secrets?: Record<string, string>;
 };
 
 /** What the Backup area stages: the folder (`null` goes back to the default one) and the whole schedule. A key is present only while it differs from what the service holds. */
@@ -73,7 +75,18 @@ export const unstageImage = (staged: Staged, path: string): Staged => {
   return { ...staged, images };
 };
 
+/** Stages the value typed for a credential; emptying it takes it away again. */
+export function stageSecret(staged: Staged, ref: string, value: string): Staged {
+  const secrets = { ...staged.secrets };
+  if (value.trim() === '') delete secrets[ref];
+  else secrets[ref] = value;
+  const { secrets: _gone, ...rest } = staged;
+  return Object.keys(secrets).length > 0 ? { ...rest, secrets } : rest;
+}
+
+/** A key and its secret are one change. */
 export const stagedCount = (staged: Staged): number =>
+  (staged.secrets ? 1 : 0) +
   Object.keys(staged.edits).length +
   Object.keys(staged.files).length +
   Object.keys(staged.images).length;
@@ -114,6 +127,15 @@ export function buildRequest(staged: Staged, revision: string, note?: string): C
     ops: Object.values(staged.edits).map(({ path, value }) =>
       value === undefined ? { op: 'unset' as const, path } : { op: 'set' as const, path, value },
     ),
+    ...(staged.secrets
+      ? {
+          credentials: Object.entries(staged.secrets).map(([ref, value]) => ({
+            ref,
+            action: 'set' as const,
+            value,
+          })),
+        }
+      : {}),
     files: [
       ...Object.entries(staged.files).map(([path, content]) => ({ path, content })),
       ...Object.entries(staged.images).map(([path, image]) => ({ path, base64: image.base64 })),

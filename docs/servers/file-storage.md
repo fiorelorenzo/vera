@@ -91,7 +91,7 @@ What a render writes:
 - The head's environment (`librechat.env`): `AWS_BUCKET_NAME`, `AWS_REGION`, `S3_URL_EXPIRY_SECONDS`, and `S3_ENDPOINT_URL` and `AWS_FORCE_PATH_STYLE` when set. The store's address is never `AWS_ENDPOINT_URL`: that is the AWS SDK's own variable, which every AWS client of the head follows, Bedrock's included, so it would send a bedrock tenant's model calls to the bucket's store. The fork's S3 client reads `S3_ENDPOINT_URL` first (`cdn/s3.ts`, `storage/s3/s3Config.ts`) and `AWS_ENDPOINT_URL` only when that is not set.
 - `secrets.env` (0600): the two entries of `credentials`, once, as `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. Without `credentials` the head's AWS SDK finds the instance or pod role itself.
 
-Changing the block is an operator's edit of the tenant file and a `veractl up` (the head is recreated, class `render`). The Settings area shows it, read only: Backup says where the uploads and pictures are, and that a copy does not carry them when they are in a bucket; nothing in Settings changes it.
+The block is changed in Settings, under Storage, by the installation's owner (below), or by editing the tenant file and running `veractl up` (the head is recreated, class `render`).
 
 What `types` does not reach: some places read the strategy `kind` itself and not the per-kind one, so with `kind: s3` they go to the bucket even when `types` keeps their kind on the host: the code interpreter's outputs and `convertImage` (Vera runs no code interpreter: `interface.runCode` is off), a non-agent upload (`processFileUpload`), the assistants' picture lookup, and the avatar a company sign-in brings from the provider (it is stored in the bucket and re-signed by `GET /api/user`; an avatar a person uploads, and a voice's, stay on the host). The head's guard in `UserController.js` re-signs only a link, never a host path, so a person's host avatar is left as it is.
 
@@ -129,6 +129,18 @@ What a render writes: `librechat.yaml` gets `fileStrategy: azure_blob` and `file
 Proven against Azurite, a local double of Blob Storage, with public access off: a picture uploaded through the head's Azure strategy answered 200 with its bytes through `/images`, a document came back through the download stream, and an unsigned request to the blob and to the container's listing answered 403. Not proven: a real account, Managed Identity, and a browser.
 
 A merge of upstream must keep the `TENANT-ONLY` lines here too: `Files/Azure/tenantPrivate.js` and its spec, the private branches of `Files/Azure/crud.js`, the middleware in `routes/static.js`, the head path in `packages/api/src/storage/ownedBlobDelete.ts` and the relative base in `packages/api/src/skills/reservation.ts`.
+
+## From Settings
+
+The Storage area shows where the files are and how many there are. The owner chooses the kind, the bucket or container, the region, the address of a compatible service (which also sets `forcePathStyle`), the credential (a key or connection string kept in the vault, or the machine's role or identity) and, per kind of file, the bucket or the server, tests it, and saves with the Settings save bar; the change is in History. Whoever else reads settings sees where the files are and nothing to change.
+
+The key is stored under `FILES_S3_ACCESS_KEY_ID`, `FILES_S3_SECRET_ACCESS_KEY` or `FILES_AZURE_CONNECTION_STRING` in `credentials`. The page shows the access key id's first and last four characters and never a secret. A change may name no other credential for the store, since its value would be sent to the store's address.
+
+Once a store holds files (file and skill file records, avatars aside, which the head counts and sends with the request) its kind, bucket, service address, account and container stay, by change and by undo; the region, the key and the per-kind choice can still change. An installation with files on its own disk is refused too: moving them is `veractl files migrate`, above, after the block is set in the tenant file. How long a signed link lives stays in the tenant file.
+
+## Testing the store
+
+The button in Settings and the `file-storage` row of `veractl doctor` run the same probe (`src/install/files-probe.mjs`). It writes a small object under `vera-probe/`, reads it back (through a signed link for S3; with the key, connection string or identity for Azure, where the head signs no link), checks that a request with no credential is refused, and deletes it. A missing Azure container is created, private, as the head would. A failure names the permission (`s3:PutObject`, `s3:GetObject`, `s3:DeleteObject`, or the role Storage Blob Data Contributor) and no key is printed. It asks nothing about `ListBucket`, multipart uploads or encryption keys.
 
 ## The bucket and its policy
 
