@@ -6880,7 +6880,7 @@
   "com_skills_to_gone": "Ora non arriva a nessuno: solo su un computer scollegato",
   "com_skills_to_only_some": "solo su alcuni computer",
   "com_skills_reach_disconnected": "Un computer scollegato",
-  "com_skills_reach_disconnected_many": "Computer scollegati ({{count}})",
+  "com_skills_reach_disconnected_count": "Computer scollegati ({{count}})",
   "com_skills_history_title": "Storia",
   "com_skills_history_empty": "Non è cambiato ancora nulla.",
   "com_skills_history_unavailable": "La storia non è disponibile in questo momento.",

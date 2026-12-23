@@ -101,7 +101,7 @@ export function AudienceBox({
 
   const goneLabel =
     gone.length > 1
-      ? localize('com_skills_reach_disconnected_many', { count: gone.length })
+      ? localize('com_skills_reach_disconnected_count', { count: gone.length })
       : localize('com_skills_reach_disconnected');
 
   const toggleVoice = (id: string) =>

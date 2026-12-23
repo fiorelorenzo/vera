@@ -7714,7 +7714,7 @@
   "com_skills_to_gone": "Reaches nobody now: only on a disconnected computer",
   "com_skills_to_only_some": "only on some computers",
   "com_skills_reach_disconnected": "A disconnected computer",
-  "com_skills_reach_disconnected_many": "Disconnected computers ({{count}})",
+  "com_skills_reach_disconnected_count": "Disconnected computers ({{count}})",
   "com_skills_history_title": "History",
   "com_skills_history_empty": "Nothing has changed yet.",
   "com_skills_history_unavailable": "The history is not available right now.",
