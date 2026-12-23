@@ -1,0 +1,40 @@
+import { EMPTY_STAGED, buildRequest } from '../ops';
+import { addProject, draftOf, idFor, minutesOf, publishing, stageCode } from '../code/model';
+
+const config = {
+  code: {
+    projects: [
+      { id: 'harbor-notes', installation: 'lin', repos: [{ repo: 'acme/a' }], credential: 'T' },
+    ],
+  },
+};
+
+describe('the Code area’s staged changes', () => {
+  it('keeps what was staged of one project when another is added, and writes the list once', () => {
+    let staged = stageCode(EMPTY_STAGED, config, ['code', 'projects', 0, 'chrome'], true);
+    staged = addProject(staged, config, {
+      id: 'tide-table',
+      installation: 'lin',
+      repos: [{ repo: 'acme/b' }],
+      credential: 'T',
+    });
+    staged = stageCode(staged, config, ['code', 'projects', 1, 'chrome'], true);
+    expect(draftOf(config, staged).projects?.map(({ id, chrome }) => [id, chrome])).toEqual([
+      ['harbor-notes', true],
+      ['tide-table', true],
+    ]);
+    expect(buildRequest(staged, 'r').ops.map(({ path }) => path)).toEqual([['code', 'projects']]);
+  });
+
+  it('gives a new project an id no other has, and keeps what is not a time as typed', () => {
+    expect(idFor('Harbor Notes!', ['harbor-notes'])).toBe('harbor-notes-2');
+    expect([minutesOf('2 hours'), minutesOf('90'), minutesOf('soon')]).toEqual([120, 90, 'soon']);
+  });
+
+  it('says production is reached by itself only when the merge asks nobody either', () => {
+    const production = { mode: 'auto' as const, trigger: 'workflow:deploy.yml' };
+    const of = (merge: 'auto' | 'ask' | 'never') =>
+      publishing({ ...config.code.projects[0], delivery: { merge, production } });
+    expect([of('auto'), of('ask'), of('never')]).toEqual(['itself', 'after_merge', 'never']);
+  });
+});
