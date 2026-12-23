@@ -18,6 +18,8 @@ export async function checkCode(tenant, { fetchFn = fetch } = {}) {
   const trackers = status.trackers.map(({ id, ok, problem, error }) => {
     const name = `code tracker ${id}`;
     if (ok) return { name, status: "pass" };
+    const jira = tenant.code.installations?.some((each) => each.id === id && each.tracker === "jira");
+    if (problem === "auth" && jira) return { name, status: "fail", reason: `Jira does not take the service account's token (${error}): make a new API token for it and store it under the name in app.token` };
     if (problem === "auth") return { name, status: "fail", reason: `the tracker does not take the app's token (${error}): run \`docker exec -it vera-code node src/services/code/linear-app.mjs connect ${id}\`` };
     return { name, status: "fail", reason: `the tracker cannot be reached (${error}): check the machine's way out to it` };
   });

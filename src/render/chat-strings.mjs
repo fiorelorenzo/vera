@@ -204,7 +204,7 @@ const STRINGS = {
         openInTracker: "Open in the tracker",
         trackerDown: (id, problem) =>
           problem === "auth"
-            ? `Vera can no longer sign in to the tracker "${id}", so no card is picked up. Check the client id and secret of its app.`
+            ? `Vera can no longer sign in to the tracker "${id}", so no card is picked up. Check the credentials of its app or service account.`
             : `Vera cannot reach the tracker "${id}" and keeps trying. Nothing is lost; if it lasts, check the tracker's status page.`,
         planNote: "Nothing is in the tracker until you answer the question.",
         title: "Vera Code",
@@ -285,6 +285,29 @@ const STRINGS = {
           noProject: "No project of mine works this repository, so I cannot work on this issue.",
           unassigned: "The `vera` label is gone, so I stopped.",
           edited: "The title or the description was changed by somebody who may not give me work, so I stopped. Add the `vera` label again to have me work it as it is now.",
+        },
+      },
+      // What a client reads on a Jira card, in the project's language (`services/code/jira.mjs`), and what the owner alone is told.
+      jira: {
+        status: {
+          queued: () => "Received. I will start as soon as I can.",
+          working: () => "I am working on this.",
+          waiting: () => "I am waiting for an answer before going on.",
+          ready: () => "The change is ready and on its way:",
+          merged: () => "Done. The change is merged:",
+          notMerged: () => "I stopped here. The change is ready but not merged:",
+          problem: () => "The change is merged, but the release did not pass its check:",
+          failed: () => "I could not finish this.",
+          unassigned: () => "This is no longer assigned to me, so I stopped.",
+          moved: () => "This was moved to another project, so I stopped. Assign it to me again to start.",
+          closed: () => "This was closed, so I stopped.",
+          notAllowed: () => "I cannot start this: whoever assigned it to me is not on the list of people who may give me work.",
+          noProject: () => "I do not work on this project.",
+        },
+        owner: {
+          noTransition: (card, name) => `${card} was not moved: it has no transition called "${name}". Check the states of its project in Vera Code.`,
+          failed: (card, reason) => `The run could not finish ${card}: ${reason}.`,
+          edited: (card) => `The title or description of ${card} was changed by somebody who may not give work. The run keeps the words it was delegated with.`,
         },
       },
       merged: (url) => `Merged ${url}.`,
@@ -483,7 +506,7 @@ const STRINGS = {
         openInTracker: "Apri nel tracker",
         trackerDown: (id, problem) =>
           problem === "auth"
-            ? `Vera non riesce più ad accedere al tracker "${id}", quindi non prende schede. Controlla client id e segreto della sua app.`
+            ? `Vera non riesce più ad accedere al tracker "${id}", quindi non prende schede. Controlla le credenziali della sua app o del suo account di servizio.`
             : `Vera non raggiunge il tracker "${id}" e continua a provare. Non si perde nulla; se dura, guarda la pagina di stato del tracker.`,
         planNote: "Niente va nel tracker finché non rispondi alla domanda.",
         title: "Vera Code",
@@ -562,6 +585,28 @@ const STRINGS = {
           noProject: "Nessun mio progetto lavora su questo repository, quindi non posso lavorare a questa issue.",
           unassigned: "L'etichetta `vera` non c'è più, quindi mi sono fermata.",
           edited: "Il titolo o la descrizione sono stati cambiati da chi non può affidarmi lavoro, quindi mi sono fermata. Rimetti l'etichetta `vera` per farmela lavorare com'è ora.",
+        },
+      },
+      jira: {
+        status: {
+          queued: () => "Ricevuto. Inizio appena posso.",
+          working: () => "Ci sto lavorando.",
+          waiting: () => "Aspetto una risposta prima di proseguire.",
+          ready: () => "La modifica è pronta ed è in consegna:",
+          merged: () => "Fatto. La modifica è stata unita:",
+          notMerged: () => "Mi sono fermata qui. La modifica è pronta ma non è stata unita:",
+          problem: () => "La modifica è unita, ma il rilascio non ha superato il controllo:",
+          failed: () => "Non sono riuscita a completare il lavoro.",
+          unassigned: () => "La scheda non è più assegnata a me, quindi mi sono fermata.",
+          moved: () => "La scheda è stata spostata in un altro progetto, quindi mi sono fermata. Riassegnamela per iniziare.",
+          closed: () => "La scheda è stata chiusa, quindi mi sono fermata.",
+          notAllowed: () => "Non posso iniziare: chi me l'ha assegnata non è nell'elenco di chi può affidarmi lavoro.",
+          noProject: () => "Non lavoro su questo progetto.",
+        },
+        owner: {
+          noTransition: (card, name) => `${card} non è stata spostata: non ha una transizione "${name}". Controlla gli stati del progetto in Vera Code.`,
+          failed: (card, reason) => `Il lavoro non è riuscito a completare ${card}: ${reason}.`,
+          edited: (card) => `Titolo o descrizione di ${card} sono stati cambiati da chi non può affidare lavoro. Il lavoro tiene le parole della delega.`,
         },
       },
       merged: (url) => `Ho unito ${url}.`,

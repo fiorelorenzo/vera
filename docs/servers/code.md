@@ -145,6 +145,49 @@ Questions are answered in Vera, not in the issue: a comment is not read yet.
 
 A run's questions, a delivery's and a finding's go to the person who delegated the card, on their own devices, while the card's installation still lists them and Vera knows which user they are (a machine of theirs says it). Otherwise they go to the owner. A release to production, and a merge that changes workflows or actions, is asked of the delegator only when they hold `users.manage`; else the owner is asked and told whose card it is.
 
+## Cards of Jira
+
+A project tracked in Jira Cloud is an installation with `tracker: jira`, through a [service account](https://support.atlassian.com/user-management/docs/understand-service-accounts/) the site's administrator creates:
+
+```yaml
+code:
+  installations:
+    - id: client-jira
+      tracker: jira
+      site: https://acme.atlassian.net
+      app:
+        token: JIRA_API_TOKEN                 # the service account's scoped API token
+      delegators:                             # required: an account id, and who it is in Vera
+        - { accountId: "712020:00000000-0000-4000-8000-000000000001", person: owner@example.com }
+  projects:
+    - id: shop
+      installation: client-jira
+      team: SHOP                              # required: the Jira project's key
+      states: { started: In Progress, review: In Review, done: Done }   # each optional: a transition, or the status it leads to, by name
+      language: it                            # en or it; unset, the installation's
+      repos: [{ repo: example/shop, branch: main }]
+      credential: GITHUB_TOKEN_SHOP
+```
+
+The administrator creates the service account, gives it the project roles to browse, comment, edit its own comments, transition, create and link issues, and makes an [API token with scopes](https://support.atlassian.com/user-management/docs/manage-api-tokens-for-service-accounts/) `read:jira-work`, `write:jira-work` and `read:jira-user`. The token lasts at most a year. It works only through `https://api.atlassian.com/ex/jira/<cloud id>`, sent as a bearer; the service reads the cloud id from the site's `/_edge/tenant_info`.
+
+Jira is asked every minute, so the installation needs no public address; there is no webhook. Each poll is one [JQL search](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-search/#api-rest-api-3-search-jql-get) of the issues the account has or had that changed since the last poll, plus five minutes, since [search lags behind a change](https://developer.atlassian.com/cloud/jira/platform/search-and-reconcile/); the first reads every open issue assigned to the account. What was acted on is kept in the state, so two polls seeing one change, or a restart, do nothing twice. A `429` is waited out for its [`Retry-After`](https://developer.atlassian.com/cloud/jira/platform/rate-limiting/), and a refused token stops the site's reads and writes and fails its `doctor` row.
+
+| What happens | What the service does |
+| --- | --- |
+| A listed person assigns the issue to the account | the card is queued; who assigned it is read from the issue's changelog |
+| Somebody else assigns it | the status comment refuses; nothing is queued |
+| The issue is assigned away, moved to a status of the done category, or moved to another project | the run is cancelled; assigning it to the account again starts it |
+| A listed person mentions the account while a question is open | the comment, without the mention, is the answer |
+| A listed person mentions the account on a finished or stopped card still assigned to it | the card is queued again |
+| Anybody else comments, mention or not | nothing, and no run reads it |
+| A listed person changes the title or description of a card in hand | the run reads the new words the next time it reads the card |
+| Anybody else changes them | the run keeps the words of the delegation, and the owner is told |
+
+A mention made while a run works is not sent to it: the run sees it only if it reads its card again.
+
+A client reads these cards, so nothing of a run's words is written on them. An issue has one status comment, rewritten as the card moves (received, working, waiting for an answer, ready or merged with the pull request, stopped and why, could not finish), in the project's language; the pull request is also a [remote link](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-remote-links/). Questions are asked in Vera. Why a run failed, and a transition the project does not have from the issue's status, are pushed to the owner. The project's [transitions](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issues/#api-rest-api-3-issue-issueidorkey-transitions-post) are taken when a run starts, at the handoff and after the merge. What a run finds is in the run's own words and the client reads it, so it is asked first, whatever its severity, unless the project sets `findings.<kind>: auto`; it is then filed as a linked issue, and a repeat adds a comment to the open one.
+
 ## State
 
 One file, `board.json`, replaced atomically: the cards and their claims, the writes owed to the tracker, the keys already sent, the writes the tracker refused, and the webhook deliveries seen and still to be handled. A change that touches two of these is one rename, so a crash leaves all of it or none.
