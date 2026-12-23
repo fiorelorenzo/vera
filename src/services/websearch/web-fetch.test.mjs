@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import http, { createServer } from "node:http";
 import { EventEmitter } from "node:events";
 import { Readable } from "node:stream";
+import sharp from "sharp";
 import { isPublicAddress, parseTarget, BlockedTargetError } from "./url-guard.mjs";
-import { fetchPage, webFetchTool, htmlToText, MAX_HTML_CHARS } from "./web-fetch.mjs";
+import { fetchPage, webFetchTool, htmlToText, MAX_HTML_CHARS, MAX_PICTURE_BYTES } from "./web-fetch.mjs";
 
 const PUBLIC_IP = "93.184.216.34";
 
@@ -400,4 +401,58 @@ test("the title is one bounded line and hostile markup does not slow the scan", 
     await pageMeta(hostile, "https://example.com/", publicResolver);
     assert.ok(performance.now() - t0 < 1000, `took ${Math.round(performance.now() - t0)}ms on ${hostile.slice(0, 10)}`);
   }
+});
+
+// --- a picture's address ---------------------------------------------------------------------
+
+async function picture({ body, type = "image/png", status = 200 }) {
+  const transport = { "https:": fakeTransport(() => ({ status, headers: { "content-type": type }, body })) };
+  return webFetchTool({ url: "https://example.com/p" }, { transport, resolver: publicResolver });
+}
+const drawn = (width, height) => sharp({ create: { width, height, channels: 3, background: "#336699" } });
+
+test("web_fetch on a picture answers it made small, upright and without its metadata", async () => {
+  const body = await drawn(3000, 2000).withExif({ IFD0: { Copyright: "someone at example.com" } }).jpeg().toBuffer();
+  const r = await picture({ body, type: "image/jpeg" });
+  assert.equal(r.isError, false);
+  assert.match(r.text, /Picture: 3000x2000/);
+  const out = await sharp(Buffer.from(r.image.data, "base64")).metadata();
+  assert.deepEqual([out.width, out.height, out.exif], [1568, 1045, undefined]);
+  assert.ok(Buffer.from(r.image.data, "base64").length <= 80 * 1024);
+});
+
+test("web_fetch re-encodes a picture already small enough, of every type it takes", async () => {
+  for (const format of ["png", "webp", "gif", "avif", "jpeg"]) {
+    const body = await drawn(40, 30).withExif({ IFD0: { Copyright: "someone" } }).toFormat(format).toBuffer();
+    const r = await picture({ body, type: `image/${format}` });
+    assert.equal(r.isError, false, format);
+    assert.equal((await sharp(Buffer.from(r.image.data, "base64")).metadata()).exif, undefined, format);
+  }
+});
+
+test("web_fetch says why it shows no picture", async () => {
+  const png = await drawn(40, 30).png().toBuffer();
+  const cases = [
+    [{ body: '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>' }, /not one/],
+    // An SVG with AVIF's brand where the brand sits: libvips would read it as the SVG it is.
+    [{ body: '<!--ftypavif--><svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>', type: "image/avif" }, /could not be read/],
+    [{ body: '<?x ftypavif?><svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>', type: "image/avif" }, /could not be read/],
+    [{ body: png.subarray(0, 20) }, /could not be read/],
+    [{ body: await drawn(6000, 4200).png().toBuffer() }, /over 25 million pixels/],
+    [{ body: await drawn(4100, 3000).avif({ effort: 0 }).toBuffer(), type: "image/avif" }, /over 12 million pixels/],
+    [{ body: Buffer.concat([png, Buffer.alloc(MAX_PICTURE_BYTES)]) }, /over 10 MB/],
+    [{ body: png, status: 404 }, /Status: 404/],
+    [{ body: png, type: "image/tiff" }, /unsupported content type/],
+  ];
+  for (const [given, why] of cases) {
+    const r = await picture(given);
+    assert.equal(r.isError, true, String(why));
+    assert.match(r.text, why);
+    assert.equal(r.image, undefined);
+  }
+});
+
+test("a reader that asked for no pictures still refuses one", async () => {
+  const transport = fakeTransport(() => ({ headers: { "content-type": "image/png" }, body: "x" }));
+  await assert.rejects(fetchPage("http://p.example/", { transport: { "http:": transport }, resolver: publicResolver }), /unsupported content type/);
 });
