@@ -32,7 +32,7 @@ function TypeValue({
     >
       <Input
         type="password"
-        autoComplete="off"
+        autoComplete="new-password"
         aria-label={localize('com_tenant_settings_cred_value', { name: title })}
         className="border-border-medium bg-surface-secondary h-11 min-w-0 flex-1 rounded-lg border"
         value={value}

@@ -200,7 +200,7 @@ export function TelegramKey({
           id={`${id}-hash`}
           className={CONTROL}
           type="password"
-          autoComplete="off"
+          autoComplete="new-password"
           autoCapitalize="none"
           spellCheck={false}
           disabled={!canSave}

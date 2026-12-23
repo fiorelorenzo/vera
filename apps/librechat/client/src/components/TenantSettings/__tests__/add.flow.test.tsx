@@ -511,7 +511,7 @@ describe('adding a key', () => {
     expect(dialog()).toHaveTextContent('Step 2 of 3');
     const key = screen.getByLabelText('Key') as HTMLInputElement;
     expect(key.type).toBe('password');
-    expect(key.autocomplete).toBe('off');
+    expect(key.autocomplete).toBe('new-password');
     expect(button('Next')).toBeDisabled();
     typed('Address', 'http://insecure.example.com');
     expect(within(dialog()).getByRole('alert')).toHaveTextContent('https');

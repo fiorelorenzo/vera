@@ -224,7 +224,7 @@ describe('the Telegram wizard', () => {
     await tick();
     const field = screen.getByLabelText('Two-step verification password') as HTMLInputElement;
     expect(field.type).toBe('password');
-    expect(field.getAttribute('autocomplete')).toBe('current-password');
+    expect(field.getAttribute('autocomplete')).toBe('new-password');
     fireEvent.change(field, { target: { value: 'hunter2-pass' } });
     fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
     expect(field.value).toBe('');

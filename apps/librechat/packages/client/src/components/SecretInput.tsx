@@ -101,7 +101,8 @@ const SecretInput: React.ForwardRefExoticComponent<
           ref={ref}
           disabled={disabled}
           value={value}
-          autoComplete="off"
+          // Chrome ignores "off" on a password field: it fills the login saved for this site in it, and its user name in the text field before it.
+          autoComplete="new-password"
           placeholder={isFloating ? ' ' : undefined}
           spellCheck={false}
           {...props}
