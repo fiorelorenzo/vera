@@ -18,15 +18,16 @@ const gone = { ok: false, say: "This run no longer holds its card: stop working.
  * @param {ReturnType<typeof import("./delivery.mjs").createDelivery>["handoff"]} deps.handoff
  * @param {(installation: string) => { describeCard: (id: string) => Promise<object> }} deps.tracker
  * @param {Pick<ReturnType<typeof import("../escalation/gate-store.mjs").createGateBroker>, "create" | "list" | "resolve">} deps.questions
+ * @param {ReturnType<typeof import("./askee.mjs").createAskee>} deps.askee
  * @param {ReturnType<typeof import("../../render/chat-strings.mjs").chatStrings>["code"]} deps.strings
  */
-export function createRunTools({ store, board, handoff, tracker, questions, strings, now = Date.now }) {
+export function createRunTools({ store, board, handoff, tracker, questions, askee, strings, now = Date.now }) {
   /** Says something on the card: in its agent session when it has one, else as a comment. */
   const tell = (claim, event, body, type) => board.say(claim, event, board.holds(claim)?.sessionId ? { kind: "activity", content: { type, body } } : { kind: "comment", body });
 
   /** The cards a question is being made for: two calls of one turn must not make two. */
   const asking = new Set();
-  const PENDING = { ok: false, say: "Your question is already with the owner. End your turn." };
+  const PENDING = { ok: false, say: "Your question is already out. End your turn." };
 
   return {
     async ask(claim, input) {
@@ -40,7 +41,7 @@ export function createRunTools({ store, board, handoff, tracker, questions, stri
       asking.add(claim.key);
       let gateId;
       try {
-        ({ gateId } = await questions.create({ question: body, options: list(input.options).map((option) => option.slice(0, 200)).slice(0, MAX_OPTIONS) }));
+        ({ gateId } = await questions.create({ question: body, options: list(input.options).map((option) => option.slice(0, 200)).slice(0, MAX_OPTIONS), ...askee.of(card) }));
       } finally {
         asking.delete(claim.key);
       }
@@ -50,7 +51,7 @@ export function createRunTools({ store, board, handoff, tracker, questions, stri
         return gone;
       }
       tell(claim, `ask/${gateId}`, body, "elicitation");
-      return { ok: true, say: "Sent to the owner. End your turn now: the answer comes as your next message, maybe hours from now." };
+      return { ok: true, say: "Sent. End your turn now: the answer comes as your next message, maybe hours from now." };
     },
 
     /** What the owner has answered since the last look: a parked card is queued again (`board.answered`). */

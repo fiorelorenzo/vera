@@ -236,6 +236,7 @@ const STRINGS = {
       yes: "Yes",
       no: "No",
       question: {
+        forOwner: (who) => `${who} delegated this card. Publishing needs a right they do not have, so you are asked.`,
         merge: (card, url) => `Merge ${url} for ${card}?`,
         preview: (card, url) => `Open the preview of ${url} for ${card}?`,
         production: (card, url) => `Release ${url} to production for ${card}?`,
@@ -482,6 +483,7 @@ const STRINGS = {
       yes: "Sì",
       no: "No",
       question: {
+        forOwner: (who) => `${who} ha delegato questa scheda. Pubblicare richiede un diritto che non ha, quindi lo chiedo a te.`,
         merge: (card, url) => `Unisco ${url} per ${card}?`,
         preview: (card, url) => `Apro l'anteprima di ${url} per ${card}?`,
         production: (card, url) => `Rilascio ${url} in produzione per ${card}?`,

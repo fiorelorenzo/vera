@@ -136,6 +136,10 @@ An issue is named `app#12`, its branch `vera/app-12`. A run's findings become is
 
 Questions are answered in Vera, not in the issue: a comment is not read yet.
 
+## Who is asked
+
+A run's questions, a delivery's and a finding's go to the person who delegated the card, on their own devices, while the card's installation still lists them and Vera knows which user they are (a machine of theirs says it). Otherwise they go to the owner. A release to production, and a merge that changes workflows or actions, is asked of the delegator only when they hold `users.manage`; else the owner is asked and told whose card it is.
+
 ## State
 
 One file, `board.json`, replaced atomically: the cards and their claims, the writes owed to the tracker, the keys already sent, the writes the tracker refused, and the webhook deliveries seen and still to be handled. A change that touches two of these is one rename, so a crash leaves all of it or none.
