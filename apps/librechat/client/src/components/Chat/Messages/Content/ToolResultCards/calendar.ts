@@ -34,7 +34,9 @@ export interface CalendarCardData {
 }
 
 const HEADER = /^Successfully retrieved (?:(\d{1,5}) events?|event) from calendar '/;
-const LINE_TAIL = /^\(Starts: (\S+), Ends: (\S+)\)(?: Meeting: \S+)? ID: (.+) \| Link: (.*)$/;
+/** The stamp may be followed by its zone and weekday in square brackets, which newer servers add. */
+const LINE_TAIL =
+  /^\(Starts: (\S+)(?: \[[^\]]*\])?, Ends: (\S+)(?: \[[^\]]*\])?\)(?: Meeting: \S+)? ID: (.+) \| Link: (.*)$/;
 const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
 const DATE_TIME =
   /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
