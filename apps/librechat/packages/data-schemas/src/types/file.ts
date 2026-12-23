@@ -251,6 +251,8 @@ export interface IMongoFile extends Omit<Document, 'model'> {
     searchDestination?: boolean;
     /** The user named this destination, so absent ones were declined. */
     destinationChosen?: boolean;
+    /** The stored `text` is only the head of what was extracted, the whole being over the storage limit. */
+    textPartial?: boolean;
     /** The type the delivery route was resolved against, when conversion changed it. */
     routingMimeType?: string;
     /** Copies placed in attached workspaces. */

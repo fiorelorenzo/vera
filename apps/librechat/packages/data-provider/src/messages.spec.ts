@@ -380,6 +380,15 @@ describe('mergeMessageFile', () => {
     expect(mergeMessageFile({ file_id: 'paste' }, stored)).toBe(stored);
   });
 
+  it('keeps that the turn read the file only in part, which the stored record does not know', () => {
+    const stored = { file_id: 'big', filename: 'large.csv' } as TFile;
+    expect(mergeMessageFile({ file_id: 'big', readInPart: true }, stored)).toMatchObject({
+      filename: 'large.csv',
+      readInPart: true,
+    });
+    expect(stored).not.toHaveProperty('readInPart');
+  });
+
   it('keeps the message ref when no owner record exists', () => {
     const file = { file_id: 'paste', textPreview: 'persisted excerpt' };
     expect(mergeMessageFile(file)).toBe(file);

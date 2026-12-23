@@ -585,6 +585,10 @@ export async function uploadViaUnifiedButton(page: Page, file: AttachFile) {
 }
 
 const legacyDestinationRows: Record<string, { key: string; label: string }> = {
+  'Upload as Text': {
+    key: 'local:context',
+    label: 'Upload as Text',
+  },
   'Upload to Code Environment': {
     key: 'local:execute_code',
     label: 'Upload to Code Environment',

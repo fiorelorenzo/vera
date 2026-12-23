@@ -34,6 +34,7 @@ const ASSERT_MANUAL_SKILL_MARKER = 'E2E_ASSERT_MANUAL_SKILL:';
 const INVOKE_SKILL_MARKER = 'E2E_INVOKE_SKILL:';
 const ASSERT_PROVIDER_FILE_MARKER = 'E2E_ASSERT_PROVIDER_FILE:';
 const ASSERT_AGENT_CONTEXT_MARKER = 'E2E_ASSERT_AGENT_CONTEXT:';
+const ASSERT_FILE_HEAD_MARKER = 'E2E_ASSERT_FILE_HEAD:';
 const REPORT_LLM_CONFIG_MARKER = 'E2E_REPORT_LLM_CONFIG';
 const REPORT_CONTEXT_TOKENS_MARKER = 'E2E_REPORT_CONTEXT_TOKENS';
 const ASSERT_HISTORY_MARKER = 'E2E_ASSERT_HISTORY:';
@@ -513,6 +514,28 @@ function providerFileAssertionResponses({ messages, text }) {
       `E2E provider file assertion failed: expected ${filename}; saw ${
         Array.from(providerFileNames).join(', ') || 'no provider files'
       }`,
+    ],
+  };
+}
+
+/** A file too long for the turn reaches the model as its header and first rows: the marker names a row that must not be there. */
+function fileHeadAssertionResponses({ messages, text }) {
+  const absent = getMarkerValue(text, ASSERT_FILE_HEAD_MARKER);
+  if (!absent) {
+    return null;
+  }
+
+  const sent = getContentText(getLatestUserMessage(messages)?.content);
+  const passed =
+    sent.includes('too long to be read here') &&
+    sent.includes('id,name,amount') &&
+    !sent.includes(`homebase item ${absent},`) &&
+    sent.length < 10_000;
+  return {
+    responses: [
+      passed
+        ? 'E2E file head assertion passed'
+        : `E2E file head assertion failed: ${sent.length} characters`,
     ],
   };
 }
@@ -4013,6 +4036,11 @@ function resolveResponses({ graph, messages, text, toolNames }) {
       resolveOnStream: (streamMessages) =>
         historyAssertionResponses({ messages: streamMessages, text }),
     };
+  }
+
+  const fileHeadAssertion = fileHeadAssertionResponses({ messages, text });
+  if (fileHeadAssertion) {
+    return fileHeadAssertion;
   }
 
   const providerFileAssertion = providerFileAssertionResponses({ messages, text });

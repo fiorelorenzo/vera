@@ -13,6 +13,7 @@ const {
   applyForcedTemporaryRequest,
   resolveResumableRetention,
   buildMessageFiles,
+  markFilesReadInPart,
   getReferencedQuotes,
   resolveTitleTiming,
   GenerationJobManager,
@@ -3050,7 +3051,7 @@ const ResumableAgentController = async (req, res, next, initializeClient, addTit
         if (req.body.files && Array.isArray(client.options.attachments)) {
           const files = buildMessageFiles(req.body.files, client.options.attachments);
           if (files.length > 0) {
-            userMessage.files = files;
+            userMessage.files = markFilesReadInPart(req, files);
           }
           delete userMessage.image_urls;
         }

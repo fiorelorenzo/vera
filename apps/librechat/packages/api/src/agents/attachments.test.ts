@@ -140,13 +140,6 @@ describe('agent attachment helpers', () => {
       assertAgentAttachmentLimits({
         attachments: historical,
         historicalFileIds,
-        fileConfig: { fileContextCharLimit: 10 },
-      }),
-    ).toThrow(expect.objectContaining({ limitType: 'extracted_text' }));
-    expect(() =>
-      assertAgentAttachmentLimits({
-        attachments: historical,
-        historicalFileIds,
         fileConfig: { fileContextSizeLimit: 0.00001 },
       }),
     ).toThrow(expect.objectContaining({ limitType: 'bytes' }));
@@ -233,12 +226,6 @@ describe('agent attachment helpers', () => {
       files: [{ file_id: 'file-1', bytes: 2 * 1024 * 1024 }],
       fileConfig: { endpoints: { agents: { totalSizeLimit: 1 } } },
       limitType: 'bytes',
-    },
-    {
-      name: 'aggregate extracted text',
-      files: [{ file_id: 'file-1', bytes: 1, text: 'too long' }],
-      fileConfig: { fileContextCharLimit: 4 },
-      limitType: 'extracted_text',
     },
   ])('rejects turns over the configured $name limit', ({ files, fileConfig, limitType }) => {
     const req = { config: { fileConfig } };
@@ -566,29 +553,6 @@ describe('agent attachment helpers', () => {
     expect(scopedContext.get('agent-a')).toContain('Scoped private context');
     expect(scopedContext.get('agent-a')).not.toContain('Shared duplicate context');
     expect(scopedContext.has('agent-b')).toBe(false);
-  });
-
-  it('counts repeated extracted context once per agent injection', async () => {
-    const repeatedContext = makeTextFile('shared-context', 'shared.txt', 'x'.repeat(600_000));
-    const req = {
-      body: { fileTokenLimit: 1_000_000 },
-      config: { fileConfig: { fileContextCharLimit: 1_000_000 } },
-    } as ServerRequest;
-
-    await expect(
-      buildAgentScopedContext({
-        agentIds: ['agent-a', 'agent-b'],
-        attachmentsByAgentId: new Map([
-          ['agent-a', [repeatedContext]],
-          ['agent-b', [repeatedContext]],
-        ]),
-        req,
-      }),
-    ).rejects.toMatchObject({
-      code: 'AGENT_ATTACHMENT_LIMIT_EXCEEDED',
-      limitType: 'extracted_text',
-      observed: 1_200_000,
-    });
   });
 
   it('applies each agent backing endpoint limit before scoped extraction', async () => {

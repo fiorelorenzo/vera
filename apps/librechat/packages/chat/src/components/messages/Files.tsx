@@ -37,6 +37,16 @@ const MessageFiles: NamedExoticComponent<{ files?: TMessage['files'] }> = memo(
           <FileContainer
             key={file.file_id}
             file={file}
+            subtitle={
+              file.readInPart === true ? (
+                <div
+                  className="text-text-secondary truncate"
+                  title={localize('com_ui_file_read_in_part')}
+                >
+                  {localize('com_ui_file_read_in_part')}
+                </div>
+              ) : undefined
+            }
             buttonClassName="border-surface-user-message max-w-full bg-transparent"
             containerClassName="max-w-full"
             onClick={() => setSelectedFile(file)}

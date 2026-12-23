@@ -6686,7 +6686,6 @@ describe('initializeAgent tool-routed text fallback', () => {
     supportedMimeTypes,
     softFailure = false,
     fileSearchAvailable = true,
-    fileContextCharLimit,
     useResponsesApi,
   }: {
     tools: string[];
@@ -6697,7 +6696,6 @@ describe('initializeAgent tool-routed text fallback', () => {
     supportedMimeTypes?: string[];
     softFailure?: boolean;
     fileSearchAvailable?: boolean;
-    fileContextCharLimit?: number;
     useResponsesApi?: boolean;
   }) {
     const { filterFilesByEndpointRuntimeConfig } = jest.requireMock('~/files') as {
@@ -6731,7 +6729,6 @@ describe('initializeAgent tool-routed text fallback', () => {
     if (softFailure) loadTools.mockResolvedValue(undefined);
     req.config = {
       fileConfig: {
-        fileContextCharLimit,
         endpoints: {
           [provider]: {
             defaultLLMDeliveryPath: { overrides: { 'text/csv': 'none' } },
@@ -6813,17 +6810,6 @@ describe('initializeAgent tool-routed text fallback', () => {
     expect(result.fileConsumers).toEqual({ executeCode: false, fileSearch: false });
     expect(result.requestAttachments).toEqual([{ ...csv, llmDeliveryPath: 'text' }]);
     expect(csv.llmDeliveryPath).toBe('none');
-  });
-
-  it('rejects fallback text that exceeds admission after a reader soft-fails', async () => {
-    await expect(
-      initializeWith({
-        tools: [EToolResources.file_search],
-        csv: routedCsv(),
-        softFailure: true,
-        fileContextCharLimit: 3,
-      }),
-    ).rejects.toMatchObject({ name: 'AgentAttachmentLimitError' });
   });
 
   it('hands endpoint filtering a text copy when the agent runs no tool that can read the file', async () => {
