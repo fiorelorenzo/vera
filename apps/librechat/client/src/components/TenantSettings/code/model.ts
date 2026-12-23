@@ -1,9 +1,17 @@
 /** The Code area's reading of the `code` block: the file as it would be after the staged edits, and how its values are written. */
-import { pathKey, stage } from '../ops';
+import { pathKey, stage, valueAt } from '../ops';
 import type { Staged } from '../ops';
 import type { Path } from '../types';
 
 export type Delivery = 'auto' | 'ask' | 'never';
+
+export type Verify = {
+  check?: unknown;
+  status?: unknown;
+  version?: boolean;
+  withinMin?: unknown;
+  onFail?: 'revert-pr' | 'notify';
+};
 
 export type CodeProject = {
   id: string;
@@ -15,11 +23,15 @@ export type CodeProject = {
   proofs?: { ui?: 'screenshots' };
   delivery?: {
     merge?: Delivery;
-    preview?: { trigger?: string; mode?: Delivery };
-    production?: { trigger?: string; mode?: Delivery };
+    preview?: { trigger?: string; mode?: Delivery; verify?: Verify };
+    production?: { trigger?: string; mode?: Delivery; verify?: Verify };
   };
   nestedContainers?: boolean;
   chrome?: boolean;
+  runners?: string[];
+  memoryMb?: unknown;
+  rounds?: unknown;
+  states?: { rework?: string };
 };
 
 export type CodeInstallation = {
@@ -77,6 +89,39 @@ export function stageCode(staged: Staged, config: unknown, path: Path, value: un
     return stage(staged, config, PROJECTS, setIn(list.value, path.slice(2), value));
   }
   return stage(staged, config, path, value);
+}
+
+/** Takes a whole block away: what was staged inside it goes with it, so nothing writes it back without what it needs. */
+export function unsetCode(staged: Staged, config: unknown, path: Path): Staged {
+  const edits = Object.fromEntries(
+    Object.entries(staged.edits).filter(
+      ([, edit]) => !path.every((part, i) => edit.path[i] === part),
+    ),
+  );
+  return stageCode({ ...staged, edits }, config, path, undefined);
+}
+
+/**
+ * Stages a check's address. A removal staged while the field was empty goes first, so the rest of the check the file holds comes back
+ * with the address, and the file's own address typed again is no change.
+ */
+export function stageCheck(staged: Staged, config: unknown, block: Path, address: unknown): Staged {
+  if (address === undefined) {
+    return unsetCode(staged, config, block);
+  }
+  let next = staged;
+  const removal = staged.edits[pathKey(block)];
+  if (removal && removal.value === undefined) {
+    const { [pathKey(block)]: _gone, ...edits } = staged.edits;
+    next = { ...staged, edits };
+  }
+  const held = valueAt(config, block);
+  const gone = block.slice(1).reduce<any>((node, key) => node?.[key], draftOf(config, next));
+  if (held !== undefined && gone === undefined) {
+    /* While a project is added the removal is inside the staged list. */
+    next = stageCode(next, config, block, held);
+  }
+  return stageCode(next, config, [...block, 'check'], address);
 }
 
 /** Adds a project: the list is staged whole, taking in what was already staged of it. */
@@ -163,3 +208,23 @@ export function amountOf(text: string): number | string | undefined {
 
 export const aboveZero = (value: unknown): boolean =>
   value === undefined || (typeof value === 'number' && value > 0);
+
+/** A whole number within its bounds, or nothing said; anything else the service refuses. */
+export const wholeIn =
+  (least: number, most = Number.MAX_SAFE_INTEGER) =>
+  (value: unknown): boolean =>
+    value === undefined ||
+    (typeof value === 'number' && Number.isInteger(value) && value >= least && value <= most);
+
+/** An http(s) address with no user or password in it; whether it is public is the service's to say. */
+export function webAddress(value: unknown): boolean {
+  if (value === undefined) {
+    return true;
+  }
+  try {
+    const url = new URL(String(value));
+    return /^https?:$/.test(url.protocol) && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
