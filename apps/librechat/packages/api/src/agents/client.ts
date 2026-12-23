@@ -20,6 +20,7 @@ import type { ServerRequest } from '~/types';
 import { getSafeErrorMetadata, mergeQuotedText, formatQuotesAsMarkdown } from '~/utils';
 import { ATTACHMENT_ONLY_TEXT } from '~/files/context';
 import Tokenizer from '~/utils/tokenizer';
+import { createBoundedMemo } from '~/utils/boundedMemo';
 
 export const omitTitleOptions: Set<string> = new Set([
   'stream',
@@ -542,10 +543,21 @@ function createMessageTokenCounter(
   };
 }
 
+/** TENANT-ONLY (LOR-1704): a run counts its instructions and every tool definition several times before the first model call, and
+ * the next turn counts them again. A count follows from the encoding and the text alone, so it is kept. */
+const TOKEN_MEMO_MIN_LENGTH = 128;
+const tokenCounts = {
+  o200k_base: createBoundedMemo<number>(8 * 1024 * 1024),
+  claude: createBoundedMemo<number>(8 * 1024 * 1024),
+};
+
 export async function createCachedTokenCounter(
   encoding: Parameters<typeof Tokenizer.getTokenCount>[1],
 ): Promise<TokenCounter> {
-  const countTokens = await Tokenizer.createExactTokenCounter(encoding ?? 'o200k_base');
+  const exact = await Tokenizer.createExactTokenCounter(encoding ?? 'o200k_base');
+  const counts = tokenCounts[encoding ?? 'o200k_base'];
+  const countTokens = (text: string): number =>
+    text.length < TOKEN_MEMO_MIN_LENGTH ? exact(text) : counts.get(text, () => exact(text));
   return markTokenCounterCacheCompatible(createMessageTokenCounter(encoding, countTokens));
 }
 

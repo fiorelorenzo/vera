@@ -5,6 +5,7 @@ import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import type { MCPClientCapabilityProfile } from './capabilities';
 import type { MCPOptions, ParsedServerConfig } from './types';
 import { STANDARD_MCP_CAPABILITY_PROFILE } from './capabilities';
+import { createBoundedMemo } from '../utils/boundedMemo';
 import { processMCPEnv } from '../utils/env';
 
 const RETRY_BASE_DELAY_MS = 250;
@@ -32,8 +33,26 @@ function sortConfigValue(value: StableConfigValue): StableConfigValue {
   return sorted;
 }
 
+/** TENANT-ONLY (LOR-1704): asked for every server of a voice in every turn, and cloning, parsing and hashing the config each time
+ * held the event loop for tens of milliseconds. */
+const generationMemo = createBoundedMemo<string>(2 * 1024 * 1024);
+const ENV_REFERENCE = /\$\{([^}]+)\}/g;
+
 /** Returns a stable token for the connection-relevant portion of an MCP config. */
 export function getMCPAppToolsPublicationGeneration(config: ParsedServerConfig): string {
+  /** Everything the digest reads: the config and the environment variables it names. The schema drops the inspected tool
+   * functions, so they stay out of the key, which they would fill. */
+  const serialized = JSON.stringify({ ...config, toolFunctions: undefined });
+  const environment = Array.from(serialized.matchAll(ENV_REFERENCE), ([, name]) => [
+    name,
+    process.env[name],
+  ]);
+  return generationMemo.get(`${serialized}${JSON.stringify(environment)}`, () =>
+    digestRuntimeConfig(config),
+  );
+}
+
+function digestRuntimeConfig(config: ParsedServerConfig): string {
   /** App replicas can resolve the same stored config through different process environments during
    * a rolling deployment. Address the catalog by the effective runtime config so an old replica's
    * live connection cannot publish into the new replica's slice. DB-sourced configs deliberately
