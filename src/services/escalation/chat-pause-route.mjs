@@ -76,7 +76,9 @@ export function createChatPauseRoute({ push, close, announced, from, locale, gat
     if (pushed.has(actionId) || toolUseIds.some(announced)) return { ok: true, pushed: false };
     pushed.add(actionId);
     if (pushed.size > REMEMBERED) pushed.delete(pushed.values().next().value);
-    const text = (TEXT[locale()] ?? TEXT.en)[payload.kind === "question" ? "question" : "approval"];
+    /** The head's word for the person who asked, else the installation's tag (`it-IT`). */
+    const language = String(payload.language ?? locale()).split("-")[0].toLowerCase();
+    const text = (TEXT[language] ?? TEXT.en)[payload.kind === "question" ? "question" : "approval"];
     const message = { from: from(), text, conversationId, path: appPath({ conversationId }), tag: browserAskTag(toolUseIds[0]) };
     // Not awaited: the head does not wait for a push service.
     Promise.resolve()

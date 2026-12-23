@@ -62,6 +62,18 @@ test("a question is worded as one, in the installation's language", async () => 
   assert.match(pushes[0].text, /risposta/);
 });
 
+test("the push is in the language the head names, else the installation's, whose tag carries a region", async () => {
+  const named = harness({ locale: "en-US" });
+  const unnamed = harness({ locale: "it-IT" });
+
+  await named.route.asked(pause({ language: "it" }), CALLER);
+  await unnamed.route.asked(pause(), CALLER);
+  await settled();
+
+  assert.match(named.pushes[0].text, /approvazione/);
+  assert.match(unnamed.pushes[0].text, /approvazione/);
+});
+
 test("a request that names no chat, no call or no person sends nothing", async () => {
   const { route, pushes } = harness();
 

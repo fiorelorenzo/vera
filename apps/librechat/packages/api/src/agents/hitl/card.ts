@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'crypto';
 import { Constants } from 'librechat-data-provider';
 import type { Agents } from 'librechat-data-provider';
+import type { ServerLanguage } from '~/utils/personLanguage';
 
 /**
  * Approval cards a model composes (docs/write-approval-gate.md, "Cards a model composes").
@@ -38,20 +39,10 @@ const isEffect = (value: unknown): value is Effect =>
   value === 'approve' || value === 'decline' || value === 'reply';
 
 /** The plain yes and no code puts back when the composer leaves them out, in the person's language. */
-const FIXED_LABELS: Record<string, { approve: string; decline: string }> = {
+const FIXED_LABELS: Record<ServerLanguage, { approve: string; decline: string }> = {
   it: { approve: 'Approva', decline: 'Rifiuta' },
   en: { approve: 'Approve', decline: 'Decline' },
 };
-
-/** `it-IT,it;q=0.9` -> `it`; English unless the person's language is one the head ships a fixed label for. */
-export function cardLanguage(acceptLanguage: string | undefined): string {
-  const first = String(acceptLanguage ?? '')
-    .split(',')[0]
-    ?.trim()
-    .toLowerCase()
-    .split(/[-_;]/)[0];
-  return first != null && first in FIXED_LABELS ? first : 'en';
-}
 
 // ---- what the arguments say ------------------------------------------------------------------------------------------
 
@@ -441,8 +432,8 @@ export interface ComposeCardInput {
   request: Agents.ToolApprovalRequest;
   /** The decisions the interrupt offers for it. */
   allowedDecisions: readonly Agents.ToolApprovalDecisionType[];
-  /** The person's `Accept-Language`. */
-  acceptLanguage?: string;
+  /** The language the person reads (`personLanguage`). */
+  language: ServerLanguage;
   /** The reference of the model that writes the card (`<provider id>/<model id>`). */
   model: string;
 }
@@ -474,7 +465,7 @@ const FIXED_BUTTON_ID = { approve: 'b1', decline: 'b2' } as const;
  * and the note are empty until {@link fillCard}.
  */
 export function waitingCard(input: ComposeCardInput): ComposedCard {
-  const fixed = FIXED_LABELS[cardLanguage(input.acceptLanguage)] ?? FIXED_LABELS.en;
+  const fixed = FIXED_LABELS[input.language];
   const cardId = randomUUID();
   const buttons: Agents.ApprovalCardButton[] = [];
   for (const effect of offeredEffects(input.allowedDecisions)) {
@@ -512,7 +503,7 @@ export async function composeCardParts(
   complete: CardCompleter,
   budgetMs: number = CARD_COMPOSE_BUDGET_MS,
 ): Promise<ComposedParts | null> {
-  const language = cardLanguage(input.acceptLanguage);
+  const { language } = input;
   const allowed = offeredEffects(input.allowedDecisions);
   if (allowed.length === 0) {
     return null;

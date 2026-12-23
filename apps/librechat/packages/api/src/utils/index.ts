@@ -8,6 +8,7 @@ export * from './common';
 export * from './content';
 export * from './email';
 export * from './env';
+export * from './personLanguage';
 export * from './errors';
 export * from './promises';
 export * from './events';

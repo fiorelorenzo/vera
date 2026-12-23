@@ -7,7 +7,7 @@
  * service. A marked state never reaches the sign-in strategy, so a test signs nobody in and makes no account or session.
  */
 const { logger } = require('@librechat/data-schemas');
-const { shouldUseSecureCookie } = require('@librechat/api');
+const { personLanguage, shouldUseSecureCookie } = require('@librechat/api');
 
 const COOKIE = 'vera_signin_test';
 const STATE_PREFIX = 'vera-test.';
@@ -51,7 +51,7 @@ const TEXT = {
 };
 
 function answer(req, res, status, key) {
-  const lang = req.acceptsLanguages('en', 'it') || 'en';
+  const lang = personLanguage(req.headers);
   res
     .status(status)
     .set('Cache-Control', 'no-store')

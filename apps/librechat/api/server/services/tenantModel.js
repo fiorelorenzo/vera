@@ -23,6 +23,7 @@
  * server tool through the omp gateway fails every message), and absent otherwise.
  */
 const { logger } = require('@librechat/data-schemas');
+const { personLanguage } = require('@librechat/api');
 const { humanizeModelId } = require('librechat-data-provider');
 const { fetchChoices } = require('./tenantChoices');
 
@@ -66,7 +67,7 @@ const speaksAnthropic = (target) =>
 const isBedrockClaude = (target) =>
   target.providerKind === 'bedrock' && /claude/.test(target.modelId ?? '');
 
-/** The words the note and the refusal are written in, by the person's language (`Accept-Language`, English by default). */
+/** The words the note and the refusal are written in, by the person's language (`personLanguage`). */
 /** What a refused choice was chosen for, by where it was made. */
 const SUBJECTS = {
   en: { project: 'project', turn: 'answer' },
@@ -85,14 +86,6 @@ const TEXTS = {
       `Scelta del modello: il modello scelto per ${SUBJECTS.it[source] ?? 'questa conversazione'} non è disponibile per questa persona, quindi questo turno usa il modello della voce. Dillo una volta sola, in una frase breve all'inizio della risposta, e non ripeterlo.`,
   },
 };
-
-/** @param {import('express').Request} req */
-const languageOf = (req) =>
-  String(req?.headers?.['accept-language'] ?? '')
-    .toLowerCase()
-    .startsWith('it')
-    ? 'it'
-    : 'en';
 
 /** @type {Record<string, { raw: string | undefined, value: unknown }>} */
 const parsed = {};
@@ -203,7 +196,7 @@ async function mayPick(user, ref, groups) {
 async function overrideRefusal(user, ref, req) {
   return resolveRef(ref) != null && (await mayPick(user, ref))
     ? null
-    : TEXTS[languageOf(req)].refusal;
+    : TEXTS[personLanguage(req?.headers)].refusal;
 }
 
 /**
@@ -342,7 +335,7 @@ async function applyModelOverride({ user, agent, candidates, req }) {
   let skipped = null;
   /** The person's groups, asked once and only when a candidate needs them. */
   let groups;
-  const noteOf = () => (skipped == null ? null : TEXTS[languageOf(req)].note(skipped));
+  const noteOf = () => (skipped == null ? null : TEXTS[personLanguage(req?.headers)].note(skipped));
   for (const { source, ref } of candidates) {
     if (typeof ref !== 'string' || ref === '') {
       continue;
@@ -512,6 +505,5 @@ module.exports = {
   addModelNote,
   withoutModelOverride,
   parametersFor,
-  languageOf,
   speaksAnthropic,
 };

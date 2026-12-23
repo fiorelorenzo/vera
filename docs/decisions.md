@@ -86,6 +86,8 @@ matched loosely would widen on somebody else's rename. What is new and unsorted 
 because a warning nobody reads and a green check let deletions run; a read that both says and calls itself one is let through, so that a maker
 adding reads costs no card. "Looked at" is a button, not a timeout.
 
+**The server writes to a person in the language they chose, else their browser's, else the installation's.** An approval card, the second reader's line, a paused chat's push and a refusal all ask one function. The head keeps no copy of the chosen language (the browser's `lang` cookie is its only record), so a run with no browser, a scheduled chat or a connected machine, is written in the installation's language: before, it was English on every installation.
+
 ## Browsers
 
 **Browser profiles show in a right panel beside the chat, not a card in the thread.** The panel lists a chip for every profile the person may use (marked off when its port does not answer), the chosen profile's tabs (thumbnail, title, address, a badge), one picture of the chosen tab with its age, and that tab's navigation history. In the chat the card collapses to one line per profile per turn that opens the panel on that profile and tab; a gated click's Yes/No stays in the chat as an approval card and also shows in the panel. Why: a card was only as fresh as the last tool call and drew one profile at a time; the panel is a place to leave open and take over from.

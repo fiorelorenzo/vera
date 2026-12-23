@@ -70,7 +70,7 @@ The host half is `docs/multi-user.md`; this is what the head does, and which ups
   `bankOf` follows `memory-bank.mjs` `bankFor` (spec cross-check): the owner, by email or `ownerUserId`, keeps the bare identity.
 - **Voices.** The picker is `modelSpecs` (a voice is a spec whose `name` is the voice id and `preset.agent_id` its agent).
   `api/server/services/tenantVoices.js`: `/api/config` lists only the voices the role allows, and `tenantVoiceGate`, in the agents
-  chat chain right after the agent access checks, answers 403 (`tenant_voice_forbidden`, it/en by `Accept-Language`) to a
+  chat chain right after the agent access checks, answers 403 (`tenant_voice_forbidden`, it/en by the person's language, `docs/head/language.md`) to a
   request naming a forbidden voice by `spec`, `agent_id` or `addedConvo.agent_id` (a scheduled run posts the agent with no
   spec). Not a voice: a voice's subagent, a person's own agent. Not covered: the API-key routes `/v1` and `/v1/responses`.
   **The voice picker switch.** A role's `voicePicker` (off by default, `canPickVoice` in `tenantAccess.js`) is answered by

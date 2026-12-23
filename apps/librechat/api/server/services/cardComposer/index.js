@@ -38,7 +38,7 @@ function cardComposerModel() {
 }
 
 /** What the composer is given for a pause, or null when no card applies: no model, or a pause a card does not word. */
-function composeInput({ payload, acceptLanguage }) {
+function composeInput({ payload, language }) {
   const model = cardComposerModel();
   if (model == null || !isCardEligible(payload)) {
     return null;
@@ -47,7 +47,7 @@ function composeInput({ payload, acceptLanguage }) {
   const config = payload.review_configs.find(
     (entry) => entry.tool_call_id === request.tool_call_id,
   );
-  return { request, allowedDecisions: config.allowed_decisions, acceptLanguage, model };
+  return { request, allowedDecisions: config.allowed_decisions, language, model };
 }
 
 /**
@@ -55,8 +55,8 @@ function composeInput({ payload, acceptLanguage }) {
  * with the binding of both. Built with no model call, so the pause is on screen with it at once; `finishCard` fills it in.
  * @returns {{ card: object, binding: object } | null}
  */
-function waitingCardFor({ payload, acceptLanguage }) {
-  const input = composeInput({ payload, acceptLanguage });
+function waitingCardFor({ payload, language }) {
+  const input = composeInput({ payload, language });
   return input == null ? null : waitingCard(input);
 }
 
@@ -65,7 +65,7 @@ function waitingCardFor({ payload, acceptLanguage }) {
  * Never throws and never waits longer than the card budget. An answer fills the title, the note and the labels (`fillCard`); a slow
  * model, an error or an invalid answer removes the card, so the person is left with today's. Either way the write is the resolve's own
  * compare-and-set: a decision that was pressed first wins, nothing is written and nobody is told, because the call is already running.
- * @param {{ streamId: string, pendingAction: object, payload: object, person: object, acceptLanguage?: string,
+ * @param {{ streamId: string, pendingAction: object, payload: object, person: object, language?: string,
  *   approvals: { amendPending: Function }, emit: (pendingAction: object) => Promise<void>, expectedCreatedAt?: number,
  *   budgetMs?: number, complete?: Function }} input `complete` is the model call, injectable for a spec.
  * @returns {Promise<boolean>} whether the clients were told of a change.
@@ -75,7 +75,7 @@ async function finishCard({
   pendingAction,
   payload,
   person,
-  acceptLanguage,
+  language,
   approvals,
   emit,
   expectedCreatedAt,
@@ -83,7 +83,7 @@ async function finishCard({
   complete = completeForPerson,
 }) {
   try {
-    const input = composeInput({ payload, acceptLanguage });
+    const input = composeInput({ payload, language });
     const parts =
       input == null
         ? null

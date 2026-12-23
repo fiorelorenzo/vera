@@ -1331,7 +1331,9 @@ describe('AgentClient - interrupt discovery persistence', () => {
     const client = new AgentClient({
       req: {
         user: { id: 'user-123' },
-        headers: { 'accept-language': 'it-IT' },
+        /** What a scheduled run's own request carries: no cookie, and the `*` Node's `fetch` sends. */
+        headers: { 'accept-language': '*' },
+        _isScheduledFire: true,
         body: { endpoint: EModelEndpoint.agents, agent_id: 'agent-123' },
         config: { endpoints: { [EModelEndpoint.agents]: {} } },
       },
@@ -1361,6 +1363,10 @@ describe('AgentClient - interrupt discovery persistence', () => {
       ],
     };
 
+    const installation = process.env.TENANT_DEFAULT_LOCALE;
+    process.env.TENANT_DEFAULT_LOCALE = 'it';
+    process.env.SCHEDULES_SINGLE_PROCESS = 'true';
+
     await client.handleRunInterrupt(
       {
         getInterrupt: () => ({ interruptId: 'card-interrupt', threadId: streamId, payload }),
@@ -1369,10 +1375,14 @@ describe('AgentClient - interrupt discovery persistence', () => {
       },
       streamId,
     );
+    if (installation === undefined) {
+      delete process.env.TENANT_DEFAULT_LOCALE;
+    } else {
+      process.env.TENANT_DEFAULT_LOCALE = installation;
+    }
+    delete process.env.SCHEDULES_SINGLE_PROCESS;
 
-    expect(mockWaitingCardFor).toHaveBeenCalledWith(
-      expect.objectContaining({ acceptLanguage: 'it-IT' }),
-    );
+    expect(mockWaitingCardFor).toHaveBeenCalledWith(expect.objectContaining({ language: 'it' }));
     const paused = await GenerationJobManager.getJob(streamId);
     expect(paused?.status).toBe('requires_action');
     expect(paused?.metadata.pendingAction.card).toEqual(card);
@@ -1381,7 +1391,7 @@ describe('AgentClient - interrupt discovery persistence', () => {
     expect(mockFinishCard.mock.calls[0][0]).toMatchObject({
       streamId,
       expectedCreatedAt: job.createdAt,
-      acceptLanguage: 'it-IT',
+      language: 'it',
       pendingAction: { actionId: paused.metadata.pendingAction.actionId },
     });
   });
