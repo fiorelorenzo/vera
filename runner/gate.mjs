@@ -69,20 +69,31 @@ function pathRefusal(raw, cwd, policy) {
 /** Whether there is anything, a broken link included, at `path`. */
 const isThere = (path) => existsSync(path) || lstatSync(path, { throwIfNoEntry: false }) !== undefined;
 
-/** The simple commands of a shell line (split on `;`, `&`, `|` and newlines), each as words, with what `$(...)` and backticks hold as further lines. Nothing is expanded. */
+/**
+ * The simple commands of a shell line (split on `;`, `&`, `|` and newlines), each as `{ words, targets }`, with what `$(...)` and backticks hold as further lines. The
+ * files of a command's redirections are its `targets`, not its words: `2>&1` and `> out.log` are no argument of anything. Nothing is expanded.
+ */
 export function splitShell(line) {
   const commands = [];
   const nested = [];
   let words = [];
+  let targets = [];
   let word = null;
+  /** A redirection was read and its file is the next word. */
+  let redirected = false;
   const endWord = () => {
-    if (word !== null) words.push(word);
+    if (word !== null) {
+      (redirected ? targets : words).push(word);
+      redirected = false;
+    }
     word = null;
   };
   const endCommand = () => {
     endWord();
-    if (words.length) commands.push(words);
+    if (words.length || targets.length) commands.push({ words, targets });
     words = [];
+    targets = [];
+    redirected = false;
   };
   const closing = (from) => {
     let depth = 0;
@@ -118,11 +129,22 @@ export function splitShell(line) {
       word ??= "";
     } else if (c === " " || c === "\t") {
       endWord();
+    } else if (c === ">" || c === "<" || (c === "&" && line[i + 1] === ">")) {
+      // A number written against the operator is the file descriptor it redirects.
+      if (word !== null && /^\d+$/.test(word)) word = null;
+      endWord();
+      const [operator] = /^(&>>?|>>|>\||<<<|<<-?|<>|>|<)/.exec(line.slice(i));
+      i += operator.length - 1;
+      // `>&2` and `<&-` name a descriptor and no file; `>&file` names a file.
+      const descriptor = /^&(\d+-?|-)(?![\w./-])/.exec(line.slice(i + 1));
+      if (descriptor) i += descriptor[0].length;
+      else {
+        if (line[i + 1] === "&") i++;
+        // `<(...)` and `>(...)` hold a command, whose words are its own.
+        redirected = !/^[ \t]*\(/.test(line.slice(i + 1));
+      }
     } else if (c === ";" || c === "\n" || c === "|" || c === "&" || c === "(" || c === ")") {
       endCommand();
-    } else if (c === ">" || c === "<") {
-      // The file of a redirection is a word of its own, so that a write to a protected path is read like any other path.
-      endWord();
     } else {
       word = (word ?? "") + c;
     }
@@ -177,17 +199,17 @@ function commandRefusal(line, cwd, policy, depth = 0) {
     if (refused) return refused;
   }
   let dir = cwd;
-  for (const words of commands) {
+  for (const { words, targets } of commands) {
     const unwrapped = unwrap(words);
     const [head = "", ...args] = unwrapped;
     // What `xargs` runs takes more arguments from a pipe than the line shows.
     const piped = words.slice(0, words.length - unwrapped.length).includes("xargs");
     const name = head.split("/").pop();
     // git reads them from a commit (`git show HEAD:.omp/config.yml`); anything else naming one would make or change it.
-    const harness = name === "git" ? undefined : args.find((arg) => HARNESS_FILES.test(arg));
+    const harness = (name === "git" ? [] : args).concat(targets).find((arg) => HARNESS_FILES.test(arg));
     if (harness) return harnessRefusal(harness);
     if (name === "cd" || name === "pushd") dir = resolvePath(args.find((arg) => !arg.startsWith("-")) ?? policy.home, dir, policy.home);
-    for (const word of [head, ...args]) {
+    for (const word of [head, ...args, ...targets]) {
       const value = word.startsWith("-") && word.includes("=") ? word.slice(word.indexOf("=") + 1) : word;
       // A word that reads as a path, or that names something in the directory the command runs in (a link there leads anywhere).
       if (/^(~|\/|\.\.?\/|\$\{?HOME)/.test(value) || (value && !value.startsWith("-") && isThere(resolvePath(value, dir, policy.home)))) {
@@ -219,7 +241,8 @@ function commandRefusal(line, cwd, policy, depth = 0) {
       }
     }
     if (name === "gh") {
-      const text = args.join(" ");
+      // What a here-string or a file hands the call is part of what it asks.
+      const text = [...args, ...targets].join(" ");
       if (args[0] === "pr" && args[1] === "merge") return "gh pr merge: a run opens a pull request and the installation merges it";
       if (args[0] === "api" && (/\b(mergePullRequest|enablePullRequestAutoMerge|createRef|updateRef|deleteRef)\b/.test(text) || (/\/(merges?|git\/refs)(?=[/?\s]|$)/.test(text) && /(^|\s)(-X|--method|-f|-F|--field|--raw-field|--input)/.test(text)))) {
         return "a GitHub call that merges or moves a branch: a run does not merge";

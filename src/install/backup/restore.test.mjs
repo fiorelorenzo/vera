@@ -4,6 +4,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createReadStream, createWriteStream } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { createDocker } from "./docker.mjs";
 import { ArchiveError, createArchiveWriter } from "./format.mjs";
 import { buildManifest } from "./manifest.mjs";
@@ -334,6 +335,31 @@ test("a backup in the new format is restored: the head's dump goes back with mon
   assert.ok(at(/up -d hindsight$/) < at(/^load .*pg_restore/) && at(/^load .*pg_restore/) < at(/^stop vera-hindsight$/), "loaded between its start and its stop");
   assert.ok(!docker.calls.some((c) => c === "volume vera_hindsight-data"), "its files are not unpacked");
   assert.deepEqual(record, ["render", "buildHead", "up"]);
+});
+
+test("the head's database is loaded only once the server that stays answers, not the temporary one a new data directory is first served by", async () => {
+  const fx = installation();
+  const file = await archiveOf(fx.root, { entries: await databaseEntries() });
+  const bin = mkdtempSync(join(tmpdir(), "restore-mongo-"));
+  // The container while mongod's entrypoint makes the user: the temporary server answers on the loopback; the one that stays, on the container's address, a few asks later.
+  writeFileSync(join(bin, "hostname"), "#!/bin/sh\necho 10.0.0.2\n", { mode: 0o755 });
+  writeFileSync(join(bin, "mongosh"), `#!/bin/sh\ncase "$*" in *"--host 127.0.0.1"*) ;; *) echo ask >> ${bin}/asks; [ "$(wc -l < ${bin}/asks)" -ge 3 ] || exit 1; : > ${bin}/up ;; esac\necho '{"conversations":0,"messages":0,"files":0,"users":1}'\n`, { mode: 0o755 });
+  const docker = databaseEngine();
+  const run = docker.run.bind(docker);
+  docker.run = async (args, opts) => {
+    const script = args.find((a) => /mongosh/.test(a));
+    if (!script) return run(args, opts);
+    const asked = spawnSync("sh", ["-c", script], { env: { ...opts.env, PATH: `${bin}:${process.env.PATH}` }, encoding: "utf8" });
+    return { code: asked.status, stdout: asked.stdout, stderr: asked.stderr };
+  };
+  const sink = docker.sink.bind(docker);
+  let stayed = null;
+  docker.sink = async (args, ...rest) => {
+    if (args.some((a) => /mongorestore/.test(a))) stayed = existsSync(join(bin, "up"));
+    return sink(args, ...rest);
+  };
+  await restoreBackup({ open: () => createReadStream(file), secret: PASS, stateDir: fx.state, docker, deps: deps(), force: true, sleep: async () => {} });
+  assert.equal(stayed, true, "the dump went in after the server that stays had answered");
 });
 
 test("a restore of the new format onto an installation whose Hindsight has no volume yet starts it on a fresh one, and does not empty what is not there", async () => {

@@ -124,7 +124,7 @@ sidecars/         what runs inside the images of the hosted accounts: `gws/` (th
 skills/           the product's own skills, two trees by audience: `shared` (the head's voices and a person's machines), `head` (the head only); one lint
                   (`src/services/skills/lint-trees.mjs`, run by `pnpm run check`); docs/skills.md
 tools/            `evals/` (the deterministic eval run and its model double, docs/evals-model-double.md), `proofs/` (the install, update, registry, sync, connector,
-                  Google and browser-isolation proofs `deploy/install/*-proof.sh` start), `ci-boot.mjs`, `det-stack.mjs`, `oidc-proof.mjs` with its stack and provider double (`oidc/`), `memory-recall-compare.mjs`
+                  Google, browser-isolation and Vera Code proofs `deploy/install/*-proof.sh` start), `ci-boot.mjs`, `det-stack.mjs`, `oidc-proof.mjs` with its stack and provider double (`oidc/`), `memory-recall-compare.mjs`
 deploy/
   compose/        compose.yml (parametric) and the LibreChat config template
   overlay/        brand assets stamped onto the fork image, per tenant

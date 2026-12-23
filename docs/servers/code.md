@@ -57,7 +57,7 @@ credentials:
   GITHUB_TOKEN_APP: github-app.token
 ```
 
-The service is given a copy of the credentials its installations and projects name and no other.
+The service is given a copy of the credentials its installations and projects name and no other, and the head's environment carries none of them (one that a server or a provider also names stays the head's as any other). A GitHub App's private key is its PEM file as GitHub gave it.
 
 ## Vera's app in Linear
 

@@ -103,6 +103,8 @@ export async function fakeRelay({ polls = 1, receives = { memory: true, skills: 
     connectors: [],
     connectorsAnswer: null,
     bundleForbidden: false,
+    /** True: the installation has no skills service, and the bundle is the 404 the head answers then. */
+    noLibrary: false,
     /** `GET /settings`: the hook switches the head answers for this machine (an id that is not there is on), or (when set) the `{ status, body }` it answers instead. */
     hooks: {},
     /** The person's hook settings the head holds (`{ gmail: { typedClosingServers } }`) or null; `POST /settings/adopt` stores the first offer, as the head does. */
@@ -226,6 +228,7 @@ export async function fakeRelay({ polls = 1, receives = { memory: true, skills: 
         return json(200, { adopted: true });
       }
       if (req.url === `${base}/skills/bundle` && req.method === "GET" && state.bundleForbidden) return json(403, { code: "NOT_RECEIVED" });
+      if (req.url === `${base}/skills/bundle` && req.method === "GET" && state.noLibrary) return json(404, { code: "SKILLS_NOT_CONFIGURED" });
       if (req.url === `${base}/skills/bundle` && req.method === "GET") {
         const payload = content(state.bundle.skills, state.bundle.rules);
         const hash = createHash("sha256").update(JSON.stringify(payload)).digest("hex");

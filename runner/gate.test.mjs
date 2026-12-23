@@ -24,6 +24,10 @@ test("a run pushes its own branch, by name", () => {
   for (const command of ["git push -u origin card/1", "git push origin HEAD:refs/heads/card/1", "git push --force-with-lease origin card/1", "git add -A && git commit -m 'x; y' && git push origin card/1", "cd sub && git push origin card/1", "git switch main && git merge card/1 && git push origin card/1"]) {
     assert.equal(bash(command), null, command);
   }
+  // Where the output goes is no argument of the push.
+  for (const command of ["git push origin card/1 2>&1", "git push origin card/1 2>&1 | tail -5", "git push -u origin card/1 > push.log 2>&1", "git push origin card/1 2>/dev/null", "git push origin card/1 &>/dev/null", "git push origin card/1 >&2", "git push origin card/1>>push.log"]) {
+    assert.equal(bash(command), null, command);
+  }
 });
 
 test("nothing else is pushed, however the command is written", () => {
@@ -53,6 +57,12 @@ test("nothing else is pushed, however the command is written", () => {
     "bash -c 'git push origin main'",
     "timeout 60 git push origin main",
     "printf main | xargs git push origin",
+    "git push origin main 2>&1",
+    "git push origin card/1 2>&1 main",
+    "git push origin card/1 > main main",
+    "git push origin 2>&1",
+    "diff <(git push origin main) out.log",
+    "echo x > out.log; git push origin main",
   ]) assert.match(bash(command) ?? "", /publishes|push/, command);
 });
 
@@ -60,6 +70,8 @@ test("a run does not merge and does not update omp", () => {
   assert.match(bash("gh pr merge 12 --merge"), /merge/);
   assert.match(bash("gh api -X PUT repos/acme/homebase/pulls/12/merge"), /merge/);
   assert.match(bash("gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'"), /merge/);
+  assert.match(bash("gh api graphql -F query=@- <<< 'mutation{mergePullRequest(input:{pullRequestId:1}){clientMutationId}}'"), /merge/);
+  assert.match(bash(`gh api graphql --input - <<<'{"query":"mutation{updateRef}"}'`), /merge/);
   assert.match(bash("omp update"), /pinned/);
   assert.equal(bash("gh pr create --fill && gh pr view 12 && git merge origin/main"), null);
 });

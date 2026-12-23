@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, readFileSync, rmSync, mkdirSync, statSync } from "node:fs";
-import { randomBytes } from "node:crypto";
+import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -178,6 +178,32 @@ test("endpoint bedrock with its own credential: the head gets a profile and a co
   // Without a credential of its own the instance role is the credential and none of it is rendered.
   const role = renderEnv(bedrockTenant());
   assert.doesNotMatch(role, /BEDROCK_AWS_PROFILE|AWS_CONFIG_FILE/);
+});
+
+test("renderSecrets leaves what Vera Code's service alone reads out of the head's secrets.env, a private key included, and keeps one a server also names", () => {
+  const tenant = fixtureTenant();
+  const pem = generateKeyPairSync("ed25519").privateKey.export({ type: "pkcs8", format: "pem" });
+  tenant.credentials = { ...tenant.credentials, GITHUB_APP_KEY: "github-app.pem", LINEAR_APP_SECRET: "linear-app.secret", SHARED_GITHUB_TOKEN: "github.token" };
+  tenant.servers = [...tenant.servers, { name: "forge", transport: { kind: "stdio", command: "forge", args: [], env: { FORGE_TOKEN: "${SHARED_GITHUB_TOKEN}" } }, auth: { kind: "none" } }];
+  tenant.code = {
+    ...tenant.code,
+    installations: [{ id: "linear", tracker: "linear", app: { clientSecret: "LINEAR_APP_SECRET" }, delegators: [] }],
+    projects: [{ id: "app", installation: "linear", credential: "SHARED_GITHUB_TOKEN" }],
+    githubApp: { appId: 1, privateKey: "GITHUB_APP_KEY" },
+  };
+  const clientsDir = scratchClientsDir({
+    ...Object.fromEntries(Object.values(tenant.credentials).map((file) => [`homebase/${file}`, "invented-value"])),
+    "homebase/github-app.pem": pem,
+  });
+  const outDir = mkdtempSync(join(tmpdir(), "render-env-out-"));
+  try {
+    const written = readFileSync(renderSecrets(tenant, { clientsDir, outDir }).path, "utf8");
+    assert.doesNotMatch(written, /GITHUB_APP_KEY|BEGIN|LINEAR_APP_SECRET/);
+    assert.match(written, /^SHARED_GITHUB_TOKEN=invented-value$/m);
+  } finally {
+    rmSync(clientsDir, { recursive: true, force: true });
+    rmSync(outDir, { recursive: true, force: true });
+  }
 });
 
 test("renderSecrets leaves the bedrock provider's aws credential out of secrets.env, whatever its name and however many lines it has", () => {

@@ -20,7 +20,7 @@ import { fileURLToPath } from "node:url";
 import { normalizeClientLocale } from "./client-locales.mjs";
 import { textIn, tenantTextsOf } from "./tenant-text.mjs";
 import { faceConfigOf } from "../tenant/face-config.mjs";
-import { DEFAULT_SESSION_DAYS, OIDC_SESSION_SECRET_REF, SETTINGS_CREDENTIAL, oidcIssuer, loopbackServerPort } from "../tenant/tenant.mjs";
+import { DEFAULT_SESSION_DAYS, OIDC_SESSION_SECRET_REF, SETTINGS_CREDENTIAL, appCredentials, oidcIssuer, loopbackServerPort } from "../tenant/tenant.mjs";
 import { oidcButtonLabel } from "./oidc-label.mjs";
 import { isBrowserMount } from "../../guard/gated-tools.mjs";
 import { ensureBrowserGateKey, BROWSER_GATE_KEY_ENV } from "../secrets/browser-gate-key.mjs";
@@ -610,6 +610,17 @@ export function renderSubscriptionProxy(tenant, { clientsDir = installClientsDir
  */
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
+/**
+ * The credentials Vera Code's service alone reads (a tracker app's, a project's delivery token, the runs' GitHub App key): the service is given its own copy of them, the head has no use
+ * for them, and a private key is no line of an environment. One the tenant names anywhere else is the head's as any other.
+ */
+function codeServiceRefs(tenant) {
+  const { installations, projects, githubApp } = tenant.code;
+  const named = [...installations.flatMap(({ app }) => appCredentials(app)), ...projects.map((project) => project.credential), ...(githubApp ? [githubApp.privateKey] : [])];
+  const elsewhere = JSON.stringify({ ...tenant, code: undefined, credentials: undefined });
+  return new Set(named.filter((ref) => !new RegExp(`(?<![A-Za-z0-9_])${ref.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9_])`).test(elsewhere)));
+}
+
 /** A credential's value, read through the vault, which must be one line: a line break would add an environment variable. */
 function readSingleLine(path, tenantId, ref, label = ref) {
   const value = readCredential(path, { aad: credentialAad(tenantId, ref) });
@@ -637,7 +648,8 @@ export function renderSecrets(tenant, { clientsDir = installClientsDir(), outDir
   if (azureRef !== null) filesRefs.add(azureRef);
   // A key Settings keeps for the store (`FILES_CREDENTIAL_REFS`) is never a line of its own, in use or not.
   for (const ref of Object.values(FILES_CREDENTIAL_REFS)) filesRefs.add(ref);
-  const plainRefs = Object.keys(tenant.credentials).filter((ref) => !inboxTokenRefs.has(ref) && ref !== bedrockRef && !filesRefs.has(ref));
+  const codeRefs = codeServiceRefs(tenant);
+  const plainRefs = Object.keys(tenant.credentials).filter((ref) => !inboxTokenRefs.has(ref) && ref !== bedrockRef && !filesRefs.has(ref) && !codeRefs.has(ref));
 
   for (const ref of plainRefs) {
     if (!ENV_NAME.test(CREDENTIAL_ENV_ALIASES[ref] ?? ref)) throw new Error(`render-env: the credential name "${ref}" is not a valid environment variable name`);

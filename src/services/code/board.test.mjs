@@ -139,7 +139,8 @@ test("the limit that parks is the one of the model the run was configured with",
   const { board, clock } = setup(t);
   delegate(board, "c");
   const claim = await board.assign({ runner: "a", capacity: 1 });
-  assert.equal(board.configured(claim, "main"), true);
+  // The runner says the selector it compiled; the head counts and limits by the id the call asks for.
+  assert.equal(board.configured(claim, "anthropic/main:high"), true);
   for (const model of ["main", "advisor", "advisor"]) board.countCall(claim.token, model);
   assert.equal(board.park(claim.token, "advisor", clock.at + 1000), false);
   assert.equal(board.park(claim.token, "main", clock.at + 1000), true);

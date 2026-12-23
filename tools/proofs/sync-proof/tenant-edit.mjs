@@ -11,11 +11,11 @@ export const MEMORY_SERVERS = ["memory", "team-memory"];
 
 /**
  * Turns the features off and removes their servers from the tenant and from each voice's mounts and kept tools. With `memory`, the memory feature and its two servers stay (Hindsight and the memory
- * gate run in the installation, and the voices mount the archives).
+ * gate run in the installation, and the voices mount the archives). Another proof that keeps other services names its own lists.
  */
-export function trimTenant(doc, { memory = false } = {}) {
-  const features = memory ? TRIMMED_FEATURES.filter((flag) => flag !== "memory") : TRIMMED_FEATURES;
-  const trimmedServers = memory ? TRIMMED_SERVERS.filter((name) => !MEMORY_SERVERS.includes(name)) : TRIMMED_SERVERS;
+export function trimTenant(doc, { memory = false, off = TRIMMED_FEATURES, drop = TRIMMED_SERVERS } = {}) {
+  const features = memory ? off.filter((flag) => flag !== "memory") : off;
+  const trimmedServers = memory ? drop.filter((name) => !MEMORY_SERVERS.includes(name)) : drop;
   for (const flag of features) if (doc.hasIn(["features", flag])) doc.setIn(["features", flag], false);
   const servers = doc.get("servers");
   if (servers) {

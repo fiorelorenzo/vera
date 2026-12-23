@@ -47,6 +47,13 @@ test("the same port is the box's until a service of the install sits on it: turn
   assert.deepEqual(named(reach([http("old-artifacts", "http://127.0.0.1:8327/mcp")], { features: "minimal" })), ["old-artifacts"]);
 });
 
+test("Vera Code's own chat server is the install's while the feature is on, and a port of the box when it is off", () => {
+  const code = http("code", "http://127.0.0.1:8329/mcp", { auth: { kind: "header", header: "Authorization", ref: "CODE_API_KEY", scheme: "Bearer" }, healthcheck: { tool: "code_status", args: {} } });
+  const answers = { features: "standard" };
+  assert.deepEqual(named(reach([code], answers, (t) => { t.features.code = true; t.credentials.CODE_API_KEY = "code.token"; })), []);
+  assert.deepEqual(named(reach([code], answers, (t) => { t.credentials.CODE_API_KEY = "code.token"; })), ["code"]);
+});
+
 test("a path of the box, in the command or in a script it runs, is named; so is a package dropped into the head's data volume", () => {
   const dbhub = (path) => stdio("dbhub-staging", "sh", ["-c", `umask 077\nprintf 'dsn = "%s"' "$DSN" > /tmp/dbhub.toml\nexec node ${path} --transport stdio --config=/tmp/dbhub.toml\n`]);
   const found = reach([
