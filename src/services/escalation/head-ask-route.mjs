@@ -40,6 +40,12 @@ function leaseOf(gate) {
 const refuse = (status, code, reason) => ({ status, body: { ok: false, code, reason } });
 const ok = (extra) => ({ status: 200, body: { ok: true, ...extra } });
 
+/**
+ * A question that is the person's whatever their role says: their own machine's, a key's their machine asked for, or one of Vera Code about a card
+ * they delegated (`code`, or the drafted card of a finding). Whose it is, is checked apart from this.
+ */
+const ownAsk = (gate) => Boolean(gate.form?.ask || gate.form?.lease?.machine || gate.form?.code || gate.form?.source === "finding");
+
 const passwordStatus = (status) => ({ pending: "pending", submitted: "answered", filled: "answered", cancelled: "cancelled", expired: "expired", refused: "expired" })[status] ?? "expired";
 
 /**
@@ -61,7 +67,7 @@ export function createHeadAsks({ tenant, secrets, listGates, getGate, resolveGat
 
   /**
    * The caller's open questions (and ones closed in the last minute, so another device sees them end).
-   * `can` says which kinds the caller's role may see: `{ password, gate }`. A question their own machine asked is theirs whatever it says.
+   * `can` says which kinds the caller's role may see: `{ password, gate }`. A question of their own (`ownAsk`) is theirs whatever it says.
    */
   async function list(caller, can = { password: true, gate: true }) {
     const asks = [];
@@ -77,7 +83,7 @@ export function createHeadAsks({ tenant, secrets, listGates, getGate, resolveGat
       }
     }
     for (const gate of await listGates()) {
-        if (gate.kind !== "gate" || !(can.gate || gate.form?.ask || gate.form?.lease?.machine)) continue;
+        if (gate.kind !== "gate" || !(can.gate || ownAsk(gate))) continue;
         if (gate.status !== "pending" && !recent(Date.parse(gate.resolvedAt ?? ""))) continue;
         if (!mine(caller, gate.userId)) continue;
         // A machine's question says it was closed by its flag, so a person's own words are never read as that.
@@ -142,7 +148,7 @@ export function createHeadAsks({ tenant, secrets, listGates, getGate, resolveGat
 
     const gate = await getGate(gateId);
     if (!gate || gate.kind !== "gate") return refuse(404, "no-ask", "there is no such question for you");
-    if (!mine(caller, gate.userId) || (machineOnly && !gate.form?.ask && !gate.form?.lease?.machine)) return refuse(404, "no-ask", "there is no such question for you");
+    if (!mine(caller, gate.userId) || (machineOnly && !ownAsk(gate))) return refuse(404, "no-ask", "there is no such question for you");
     const posted = (state.postedGates[gateId] ??= { runId: gate.runId ?? null, postedAt: new Date(now()).toISOString() });
     const replay = () => (key && posted.resolvedKey === key ? ok({ replay: true, gateId }) : refuse(409, "answered", "this question was already answered"));
     if (posted.resolvedAt || gate.status !== "pending") return replay();

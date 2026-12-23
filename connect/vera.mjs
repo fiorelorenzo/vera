@@ -24,15 +24,12 @@ import { spawn, spawnSync } from "node:child_process";
 import { request as httpRequest, createServer } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { createServer as createNetServer } from "node:net";
-import {
-  chmodSync, closeSync, copyFileSync, existsSync, fchmodSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, readlinkSync, realpathSync,
-  renameSync, rmSync, rmdirSync, statSync, symlinkSync, unlinkSync, writeFileSync, writeSync, fsyncSync,
-} from "node:fs";
+import { chmodSync, closeSync, copyFileSync, existsSync, fchmodSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, symlinkSync, unlinkSync, writeFileSync, writeSync, fsyncSync } from "node:fs";
 import { constants as osConstants, freemem, homedir, hostname, platform, release } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-export const CLIENT_VERSION = "1.18.1";
+export const CLIENT_VERSION = "1.18.2";
 export const BLOCK_BEGIN = "<!-- vera:begin -->";
 export const BLOCK_END = "<!-- vera:end -->";
 const AGENT_NAMES = ["omp"];
@@ -2564,32 +2561,75 @@ export async function removeRunContainers(ctx, engine) {
   if (left.length) await engineRun(ctx, engine, ["rm", "--force", ...left], 60_000);
 }
 
-/** The directory of the runner the image carries, taken out of it once; the image is pulled by the digest the installation names. */
+/** How many runs work with each copy of a runner. One runner a machine (`holdRunner`), so this process knows them all. */
+const inUse = new Map();
+
+/** The image's repository, without its tag or digest. */
+const imageName = (image) => image.replace(/@.*$/, "").replace(/:[^:/]*$/, "");
+
+/** Removes the copies of earlier images of `name`, and the ones kept before copies had a name, that no run works with. */
+function dropOldCopies(root, name, keep) {
+  for (const entry of readdirSync(root)) {
+    const dir = join(root, entry);
+    if (dir === keep || inUse.has(dir) || entry.endsWith(".partial")) continue;
+    const of = existsSync(join(dir, ".image")) ? readFileSync(join(dir, ".image"), "utf8") : null;
+    if (of === null || of === name) removeTree(dir);
+  }
+}
+
+/**
+ * The runner the image carries, taken out of it once for each image and kept under the image's id, so a tag that moved is another copy:
+ * `{ id, dir, release }`. The card runs in the image `id`, and calls `release` when it is over.
+ */
 export async function runnerCode(ctx, engine, image) {
-  const dir = join(ctx.paths.clientHome, "runner", sha256(image).slice(0, 16));
-  if (existsSync(join(dir, "executor.mjs"))) return dir;
   const must = async (args, timeout) => {
     const result = await engineRun(ctx, engine, args, timeout);
     if (result.status !== 0) throw new Error(`${engine} ${args[0]} of the run image failed: ${result.stderr.trim().split("\n").pop()}`);
     return result.stdout.trim();
   };
-  if ((await engineRun(ctx, engine, ["image", "inspect", image], 30_000)).status !== 0) await must(["pull", image], 30 * 60_000);
-  const container = await must(["create", image], 60_000);
-  // Two cards on a new image take it out side by side, each into a directory of its own; the first to finish is kept.
-  const partial = `${dir}.${randomBytes(4).toString("hex")}.partial`;
-  try {
-    ensureDir(dirname(dir), 0o700);
-    await must(["cp", `${container}:/opt/vera/runner`, partial], 120_000);
-    try {
-      renameSync(partial, dir);
-    } catch (error) {
-      if (!existsSync(join(dir, "executor.mjs"))) throw error;
-    }
-  } finally {
-    removeTree(partial);
-    await engineRun(ctx, engine, ["rm", "--force", container], 60_000);
+  const inspect = () => engineRun(ctx, engine, ["image", "inspect", "--format", "{{.Id}}", image], 30_000);
+  // A digest names one image for good. A tag is asked again, and what is here serves where the registry does not answer or has none.
+  if (!image.includes("@")) await engineRun(ctx, engine, ["pull", image], 30 * 60_000);
+  let found = await inspect();
+  if (found.status !== 0) {
+    await must(["pull", image], 30 * 60_000);
+    found = await inspect();
   }
-  return dir;
+  const id = found.stdout.trim();
+  if (found.status !== 0 || !id) throw new Error(`${engine} does not say which image ${image} is`);
+  const root = join(ctx.paths.clientHome, "runner");
+  const dir = join(root, id.replace(/^sha256:/, "").slice(0, 32));
+  inUse.set(dir, (inUse.get(dir) ?? 0) + 1);
+  const release = () => {
+    const left = inUse.get(dir) - 1;
+    if (left) inUse.set(dir, left);
+    else inUse.delete(dir);
+  };
+  try {
+    if (!existsSync(join(dir, "executor.mjs"))) {
+      const container = await must(["create", id], 60_000);
+      // Two cards on a new image take it out side by side, each into a directory of its own; the first to finish is kept.
+      const partial = `${dir}.${randomBytes(4).toString("hex")}.partial`;
+      try {
+        ensureDir(root, 0o700);
+        await must(["cp", `${container}:/opt/vera/runner`, partial], 120_000);
+        writeFileSync(join(partial, ".image"), imageName(image));
+        try {
+          renameSync(partial, dir);
+        } catch (error) {
+          if (!existsSync(join(dir, "executor.mjs"))) throw error;
+        }
+      } finally {
+        removeTree(partial);
+        await engineRun(ctx, engine, ["rm", "--force", container], 60_000);
+      }
+    }
+    dropOldCopies(root, imageName(image), dir);
+  } catch (error) {
+    release();
+    throw error;
+  }
+  return { id, dir, release };
 }
 
 /** Works one claimed card: the job from Vera, the runner out of its image, and that runner for the rest. */
@@ -2601,9 +2641,15 @@ function cardExecutor(ctx, engine) {
     if (!answer.json.ok && answer.json.retry) throw new Error(answer.json.reason);
     if (!answer.json.ok) return api("failed", { reason: answer.json.reason });
     const { job } = answer.json;
-    const dir = await runnerCode(ctx, engine, job.image);
-    const { executeCard } = await import(pathToFileURL(join(dir, "executor.mjs")).href);
-    const result = await executeCard({ job, claim, api, signal, engine, origin: configured(ctx).origin, root: join(ctx.paths.clientHome, "code"), log: (line) => ctx.err(`vera: ${line}`) });
+    const code = await runnerCode(ctx, engine, job.image);
+    let result;
+    try {
+      const { executeCard } = await import(pathToFileURL(join(code.dir, "executor.mjs")).href);
+      // The containers are of the image the runner came out of, whatever its tag names by now.
+      result = await executeCard({ job: { ...job, image: code.id }, claim, api, signal, engine, origin: configured(ctx).origin, root: join(ctx.paths.clientHome, "code"), log: (line) => ctx.err(`vera: ${line}`) });
+    } finally {
+      code.release();
+    }
     ctx.out(`vera: the card ${claim.identifier ?? claim.id}: ${result.status}${result.reason ? ` (${result.reason})` : ""}`);
   };
 }

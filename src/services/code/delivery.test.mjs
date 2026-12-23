@@ -64,7 +64,7 @@ function fakeGitHub() {
   return fake;
 }
 
-async function setup(t, delivery = {}, address = fakeAddress([200])) {
+async function setup(t, delivery = {}, address = fakeAddress([200]), who = {}) {
   const dir = mkdtempSync(join(tmpdir(), "code-delivery-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const clock = { at: Date.parse("2026-03-04T10:00:00Z") };
@@ -77,9 +77,9 @@ async function setup(t, delivery = {}, address = fakeAddress([200])) {
     delivery: { merge: "auto", method: "squash", preview: { trigger: "branch:preview", mode: "auto" }, production: { trigger: "workflow:deploy.yml", mode: "ask" }, ...delivery },
   };
   const notices = [];
-  const open = () => createCodeService({ notify: (text) => notices.push(text), fetching: address.fetching, stateDir: dir, installations: [{ id: "lin" }], trackers: new Map([["lin", tracker]]), projects: [project], github: () => github, questions, strings: chatStrings("en").code, now });
+  const open = () => createCodeService({ notify: (text, _person, userId) => notices.push(userId ? `${userId}: ${text}` : text), fetching: address.fetching, userIdOf: () => who.userId ?? null, stateDir: dir, installations: [{ id: "lin", delegators: who.person ? [{ email: who.person }] : [] }], trackers: new Map([["lin", tracker]]), projects: [project], github: () => github, questions, strings: chatStrings("en").code, now });
   const service = open();
-  service.board.enqueue({ installation: "lin", project: "app", delivery: "d1", card: { id: "c1", identifier: "APP-1", priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
+  service.board.enqueue({ installation: "lin", project: "app", delivery: "d1", person: who.person, card: { id: "c1", identifier: "APP-1", priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
   const claim = await service.board.assign({ runner: "r", capacity: 1 });
   const comments = () => tracker.data.applied.map((entry) => entry.body);
   const card = (s = service) => Object.values(s.store.state.cards)[0];
@@ -265,6 +265,35 @@ test("a workflow that fails is told as such, and with `notify` nothing else is d
   const told = "The check of production failed: the workflow .github/workflows/release.yml ended with failure.";
   assert.deepEqual([run.comments().at(-1), run.notices], [told, [told]]);
   assert.deepEqual([run.card().state, run.address.asked, run.github.done.filter(([kind]) => kind === "revert")], ["done", [], []]);
+});
+
+test("a workflow cancelled by a newer push is followed to the newer run, not taken for a failed release", async (t) => {
+  const run = await setup(t, released({ version: false }));
+  const newer = { path: ".github/workflows/release.yml", status: "in_progress", conclusion: null, sha: "f".repeat(40) };
+  run.github.runs = async (_repo, { sha }) => (sha ? ran("cancelled") : [newer, ...ran("cancelled")]);
+  await run.service.handoff(run.claim, done);
+  await run.ticks();
+  assert.deepEqual([run.card().state, run.address.asked], ["delivering", []]);
+  Object.assign(newer, { status: "completed", conclusion: "success" });
+  await past(run, 30_000);
+  assert.deepEqual([run.card().state, run.address.asked, run.github.done.filter(([kind]) => kind === "revert")], ["done", [HEALTH], []]);
+});
+
+test("a delegator who may not publish is told of a failed release, and the yes on its revert is the owner's", async (t) => {
+  const who = { person: "dev@example.com", userId: "u1" };
+  const told = await setup(t, released({ onFail: "notify" }), fakeAddress([200]), who);
+  told.github.workflowRuns = ran("failure");
+  await told.service.handoff(told.claim, done);
+  await told.ticks();
+  assert.match(told.notices[0], /^u1: The check of production failed/);
+  const asked = await setup(t, released(), fakeAddress([200]), who);
+  asked.github.workflowRuns = ran("failure");
+  await asked.service.handoff(asked.claim, done);
+  await asked.ticks();
+  await asked.ticks();
+  const [gate] = (await asked.questions.list({})).gates;
+  assert.equal(gate.userId, undefined);
+  assert.match(gate.question, /revert/);
 });
 
 test("a service restarted while the release is running goes on checking it", async (t) => {

@@ -23,13 +23,20 @@ const PASSED = new Set(["success", "neutral", "skipped"]);
  */
 export async function triggerEnd({ api, delivery, kind, target, strings, at }) {
   const waited = at - delivery.verify.startedAt;
-  let runs;
-  if (kind === "workflow") {
-    // The oldest since the dispatch is ours; one dispatched by somebody else after it is theirs.
-    runs = (await api.runs(delivery.repo, { workflow: target, event: "workflow_dispatch", branch: delivery.base, since: delivery.since })).slice(-1);
-  } else {
-    const branch = kind === "tag" ? delivery.tag : kind === "branch" ? target : delivery.base;
-    runs = await api.runs(delivery.repo, { event: "push", branch, sha: delivery.merged });
+  const branch = kind === "tag" ? delivery.tag : kind === "branch" ? target : delivery.base;
+  const dispatched = kind === "workflow" ? await api.runs(delivery.repo, { workflow: target, event: "workflow_dispatch", branch: delivery.base, since: delivery.since }) : null;
+  // The oldest since the dispatch is ours; one dispatched by somebody else after it is theirs.
+  let runs = dispatched ? dispatched.slice(-1) : await api.runs(delivery.repo, { event: "push", branch, sha: delivery.merged });
+  // A run cancelled because a newer one took its place (`cancel-in-progress`) did not fail: that one is followed, and what it releases holds ours.
+  let newer = null;
+  if (runs.some((run) => run.conclusion === "cancelled")) {
+    const latest = dispatched ?? (await api.runs(delivery.repo, { event: "push", branch }));
+    runs = runs.map((run) => {
+      if (run.conclusion !== "cancelled") return run;
+      const last = latest.find((each) => each.path === run.path) ?? run;
+      if (last.sha !== run.sha) newer = last.sha;
+      return last;
+    });
   }
   if (!runs.length) {
     if (waited < RUN_APPEAR_MS) return { pending: true };
@@ -39,7 +46,7 @@ export async function triggerEnd({ api, delivery, kind, target, strings, at }) {
   if (broken) return { failed: strings.workflow(broken.path, broken.conclusion) };
   const running = runs.find((run) => run.status !== "completed");
   if (running) return waited < RUN_MAX_MS ? { pending: true } : { failed: strings.stillRunning(running.path) };
-  return { released: kind === "workflow" ? runs[0].sha : delivery.merged };
+  return { released: newer ?? (dispatched ? runs[0].sha : delivery.merged) };
 }
 
 /**

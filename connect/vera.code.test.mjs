@@ -5,6 +5,7 @@ import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { platform } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { codeDisable, codeEnable, holdRunner, loadConfig, main, runRunner, runnerCode } from "./vera.mjs";
 import { KEY, makeRun, makeTestContext, put, tempHome } from "./testkit.mjs";
 
@@ -141,18 +142,51 @@ test("a card that is no longer the runner's is dropped, and a runner with nothin
   await shipped;
 });
 
+/**
+ * A double of the engine. `images.json` says which id each reference names here and in the registry; `cp` writes a runner that says which image it
+ * came out of.
+ */
+function fakeEngine(ctx, images) {
+  const log = join(ctx.home, "engine.log");
+  const state = join(ctx.home, "images.json");
+  const engine = join(ctx.home, "engine");
+  writeFileSync(state, JSON.stringify(images));
+  writeFileSync(engine, `#!${process.execPath}
+const fs = require("node:fs"); const args = process.argv.slice(2); fs.appendFileSync(${JSON.stringify(log)}, args.join(" ") + "\\n");
+const images = JSON.parse(fs.readFileSync(${JSON.stringify(state)}, "utf8"));
+if (args[0] === "image") { const id = images.here[args.at(-1)]; if (!id) process.exit(1); console.log(id); }
+if (args[0] === "pull") { const id = images.registry[args[1]]; if (!id) process.exit(1); images.here[args[1]] = id; fs.writeFileSync(${JSON.stringify(state)}, JSON.stringify(images)); }
+if (args[0] === "create") console.log(args[1]);
+if (args[0] === "cp") { fs.mkdirSync(args[2]); fs.writeFileSync(args[2] + "/executor.mjs", "export const from = '" + args[1].split(":/")[0] + "';\\n"); }
+`);
+  chmodSync(engine, 0o755);
+  return { engine, move: (next) => writeFileSync(state, JSON.stringify(next)), asked: () => readFileSync(log, "utf8").trim().split("\n").map((line) => line.split(" ")[0]) };
+}
+const fromOf = async (code) => (await import(pathToFileURL(join(code.dir, "executor.mjs")).href)).from;
+
 test("the runner is taken out of the run image once, the image pulled when it is not here", async (t) => {
   const { ctx } = await setup(t);
-  const log = join(ctx.home, "engine.log");
-  const engine = join(ctx.home, "engine");
-  // A double of the engine: no image is here, and `cp` writes what the image carries.
-  writeFileSync(engine, `#!${process.execPath}\nconst fs = require("node:fs"); const args = process.argv.slice(2); fs.appendFileSync(${JSON.stringify(log)}, args.join(" ") + "\\n"); if (args[0] === "image") process.exit(1); if (args[0] === "create") console.log("c1"); if (args[0] === "cp") { fs.mkdirSync(args[2]); fs.writeFileSync(args[2] + "/executor.mjs", "export const executeCard = 1;\\n"); }\n`);
-  chmodSync(engine, 0o755);
-  const dir = await runnerCode(ctx, engine, "r/vera-runner@sha256:1");
-  assert.equal(await runnerCode(ctx, engine, "r/vera-runner@sha256:1"), dir);
-  assert.ok(existsSync(join(dir, "executor.mjs")));
-  const asked = readFileSync(log, "utf8").trim().split("\n").map((line) => line.split(" ")[0]);
-  assert.deepEqual(asked, ["image", "pull", "create", "cp", "rm"]);
+  const { engine, asked } = fakeEngine(ctx, { here: {}, registry: { "r/vera-runner@sha256:1": "aaa" } });
+  const first = await runnerCode(ctx, engine, "r/vera-runner@sha256:1");
+  assert.equal((await runnerCode(ctx, engine, "r/vera-runner@sha256:1")).dir, first.dir);
+  assert.deepEqual(asked(), ["image", "pull", "image", "create", "cp", "rm", "image"]);
+});
+
+test("a tag that moved runs the new image's code at the next card, and the old copy goes once no run uses it", async (t) => {
+  const { ctx } = await setup(t);
+  const tag = "r/vera-runner:latest";
+  const { engine, move } = fakeEngine(ctx, { here: {}, registry: { [tag]: "aaa" } });
+  const running = await runnerCode(ctx, engine, tag);
+  move({ here: { [tag]: "aaa" }, registry: { [tag]: "bbb" } });
+  const next = await runnerCode(ctx, engine, tag);
+  assert.deepEqual([next.id, await fromOf(next)], ["bbb", "bbb"]);
+  assert.ok(existsSync(running.dir), "a run still works with it");
+  running.release();
+  (await runnerCode(ctx, engine, tag)).release();
+  assert.equal(existsSync(running.dir), false);
+  // With no registry to ask, what is here serves.
+  move({ here: { [tag]: "bbb" }, registry: {} });
+  assert.equal((await runnerCode(ctx, engine, tag)).dir, next.dir);
 });
 
 test("a card whose run keeps breaking is given back, then failed with what broke it", async (t) => {

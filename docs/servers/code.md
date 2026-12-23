@@ -139,6 +139,10 @@ An issue is named `app#12`, its branch `vera/app-12`. A run's findings become is
 
 Questions are answered in Vera, not in the issue: a comment is not read yet.
 
+## Who is asked
+
+A run's questions, a delivery's and a finding's go to the person who delegated the card, on their own devices, while the card's installation still lists them and Vera knows which user they are (a machine of theirs says it). Otherwise they go to the owner. A release to production, and a merge that changes workflows or actions, is asked of the delegator only when they hold `users.manage`; else the owner is asked and told whose card it is.
+
 ## State
 
 One file, `board.json`, replaced atomically: the cards and their claims, the writes owed to the tracker, the keys already sent, the writes the tracker refused, and the webhook deliveries seen and still to be handled. A change that touches two of these is one rename, so a crash leaves all of it or none.
@@ -264,9 +268,9 @@ delivery:
 | `tag:<pattern>`, `branch:<name>` | the workflow runs the push of the tag or the branch started on the merged commit |
 | `none` | the workflow runs the push to the base branch started on the merged commit |
 
-A run that ends with anything but success, neutral or skipped fails the release, as does one still running after an hour. Two minutes with no run at all means there is none to wait for, and the address is asked at once; a dispatched workflow that never started is a failure. The address is read as `web_fetch` reads a page (public addresses only, every redirect judged again, 10 seconds and 256 KiB at most) every 30 seconds until it answers `status` or `withinMin` is over. `version` is looked for in a text, JSON or XML answer. Nothing else of the answer is kept or told.
+A run cancelled because a newer one of the same workflow took its place is not a failure: the newer one is waited for. Any other run that ends with anything but success, neutral or skipped fails the release, as does one still running after an hour. Two minutes with no run at all means there is none to wait for, and the address is asked at once; a dispatched workflow that never started is a failure. The address is read as `web_fetch` reads a page (public addresses only, every redirect judged again, 10 seconds and 256 KiB at most) every 30 seconds until it answers `status` or `withinMin` is over. `version` is looked for in a text, JSON or XML answer. Nothing else of the answer is kept or told.
 
-With `onFail: revert-pr`, a failed release gets the revert of its merge opened as a pull request, as GitHub's own revert button does, and a question in Vera: merge it? The revert is never merged without a yes, and merging it releases nothing by itself unless the repository releases on merge. A yes given before the base branch's checks finished is waited on for 30 minutes. With `notify`, the person is told and nothing is opened. Either way the delivery ends there: a failed preview asks for no production. The card's comment, the question and `code_status` say what was checked and what it answered. A restart of the service goes on where it was.
+With `onFail: revert-pr`, a failed release gets the revert of its merge opened as a pull request, as GitHub's own revert button does, and a question in Vera: merge it? The revert is never merged without a yes from someone who may publish (`users.manage`), and merging it releases nothing by itself unless the repository releases on merge. A yes given before the base branch's checks finished is waited on for 30 minutes. With `notify`, the person is told and nothing is opened. Either way the delivery ends there: a failed preview asks for no production. The card's comment, the question and `code_status` say what was checked and what it answered. A restart of the service goes on where it was.
 
 The project's token also needs to read Actions; opening and merging a revert needs pull requests and contents write.
 
