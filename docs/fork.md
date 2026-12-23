@@ -26,7 +26,7 @@ A merge conflicts where the fork edited upstream's own lines, so keeping the dif
 | Job | What |
 | -- | -- |
 | `check` | the secret scan (a pinned gitleaks over the tree and the commits the PR adds), the kit's copy and the PR's title and body (`pr_lint.py`), the example tenant, syntax and locale parity, and the whole host suite (`pnpm test`); a draft stops after the first two |
-| `fork` | when `apps/librechat` changed: ESLint on the changed files, the type-check of every workspace, and jest in each of the seven workspaces on the specs `--changedSince` relates to the change (`api`, `client`, `packages/api`, `packages/chat`, `packages/client`, `packages/data-provider`, `packages/data-schemas`) |
+| `fork` | when `apps/librechat` changed: ESLint on the changed files, the type-check of every workspace, and jest in each of the seven workspaces on the specs `--changedSince` relates to the change (`api`, `client`, `packages/api`, `packages/chat`, `packages/client`, `packages/data-provider`, `packages/data-schemas`), plus `client/src/utils/format.guard.spec.ts`, which reads the sources as text and so is related to no change |
 | `e2e` | when `apps/librechat` changed: the smoke specs (`SMOKE_SPECS` in `ci.yml`: the app opens, sign-in, a chat turn, an approval card, Settings) and the mock e2e specs the change edited, against a throwaway head (below) |
 
 A draft pull request runs the first two steps of `check` and nothing else; marking it ready runs the rest. A PR run is cancelled by the next push to the same PR; a push to main or a manual run is never cancelled and does not wait for the run before it (its concurrency group is its run id). Keep the smoke list short: a spec joins it when a night found what a pull request should have caught, not before.

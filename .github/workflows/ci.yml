@@ -4,7 +4,7 @@ name: CI
 #
 #   check  the secret scan, the kit and PR-text lint, the example tenant, the syntax and locale checks, and the whole host suite, in one job.
 #   fork   when the fork (`apps/librechat`) changed: its ESLint on the changed files, the type-check of every workspace, and jest on the specs jest relates to the changed
-#          files (`--changedSince`).
+#          files (`--changedSince`), plus the spec that keeps dates and numbers in one format.
 #   e2e    when the fork changed: a short list of smoke specs (SMOKE_SPECS below) plus the e2e specs the change edited, against a throwaway head.
 #
 # Everything slower runs at night (`nightly.yml`): the whole jest and e2e suites of the fork in shards, the image build, the boot and det scenarios, and the install proofs. A night
@@ -210,6 +210,12 @@ jobs:
         run: |
           if [ ! -s "$RUNNER_TEMP/lint-files" ]; then echo "no lintable file changed"; exit 0; fi
           xargs -a "$RUNNER_TEMP/lint-files" npx eslint --pass-on-unpruned-suppressions
+
+      # This spec reads the client's sources as text, so no import ties it to the file that breaks it and `--changedSince` below never picks it. It takes seconds and builds nothing.
+      - name: Dates and numbers are written in one place
+        if: steps.fork.outputs.changed == 'true'
+        working-directory: apps/librechat/client
+        run: npm run test:ci -- --coverage=false src/utils/format.guard.spec.ts
 
       # The type-check is `bun check` (TypeScript 7's checker, in Bun) when Bun provides it (`scripts/typecheck.mts`), and the repository's `tsc` otherwise; the fork is held to the
       # first, at the version its script names.
