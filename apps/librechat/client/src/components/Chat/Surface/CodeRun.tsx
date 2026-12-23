@@ -58,7 +58,10 @@ export function CodeRun({ component, scope }: NodeProps): ReactNode {
     ? (
         [
           ['com_ui_code_fact_project', run.project],
-          ['com_ui_code_fact_runner', run.machine ?? run.runner?.slice(run.runner.lastIndexOf('/') + 1)],
+          [
+            'com_ui_code_fact_runner',
+            run.machine ?? run.runner?.slice(run.runner.lastIndexOf('/') + 1),
+          ],
           ['com_ui_code_fact_delivery', run.delivery],
           [
             'com_ui_code_fact_finished',
