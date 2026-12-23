@@ -121,6 +121,8 @@ const RULES = [
   ["code.image", null],
   ["code.imageChrome", null],
   ["code.installations[].app", CAPABILITY.credentials],
+  // Where the token of a Jira service account is sent.
+  ["code.installations[].site", CAPABILITY.credentials],
   ["code.githubApp", CAPABILITY.credentials],
   ["code.projects[].credential", CAPABILITY.credentials],
   // A delegator names the person their cards run as, on that person's machine and models; nested containers widen what a run can do on it.

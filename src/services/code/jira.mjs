@@ -1,0 +1,223 @@
+// Jira Cloud as a tracker (`tracker.mjs` is the contract), through a service account the site's administrator made (docs/servers/code.md, "Cards of
+// Jira"). A card is an issue, known by its number. A client reads what is written here, so nothing of a run's own words is: the issue has one status
+// comment, made of the service's sentences in the project's language (`jira-status.mjs`), and the project's transitions. How a delegation is learned
+// is `jira-intake.mjs`.
+import { jiraCall } from "./jira-api.mjs";
+import { jiraIssues, wiki } from "./jira-issues.mjs";
+import { TrackerError } from "./tracker.mjs";
+
+const API = "https://api.atlassian.com/ex/jira";
+/** Marks on a comment of the account's own: the status comment, and one posted for a write of the outbox. */
+const STATUS = "vera.status";
+const COMMENT = "vera.comment";
+const PRIORITIES = { Highest: 1, High: 2, Medium: 3, Low: 4, Lowest: 4 };
+const FIELDS = "assignee,status,resolution,project,summary,priority,created,creator";
+const MAX_PAGES = 20;
+const PAGE = 100;
+
+const same = (a, b) => a?.toLowerCase() === b?.toLowerCase();
+
+/** An ADF document's text, a mention as `@name`. */
+export function textOfAdf(node) {
+  if (!node) return "";
+  if (node.type === "text") return node.text;
+  if (node.type === "mention") return node.attrs?.text ?? "@";
+  if (node.type === "hardBreak") return "\n";
+  const inner = (node.content ?? []).map(textOfAdf);
+  return ["doc", "bulletList", "orderedList"].includes(node.type) ? inner.join("\n") : inner.join("");
+}
+/** The account ids an ADF document mentions. */
+export const mentionsOf = (node) => (node?.type === "mention" ? [node.attrs?.id] : (node?.content ?? []).flatMap(mentionsOf));
+
+const adf = (text, url) => ({
+  type: "doc",
+  version: 1,
+  content: [{ type: "paragraph", content: [{ type: "text", text }, ...(url ? [{ type: "text", text: " " }, { type: "text", text: url, marks: [{ type: "link", attrs: { href: url } }] }] : [])] }],
+});
+
+/**
+ * @param {object} args
+ * @param {string} args.site - the address people open (`https://acme.atlassian.net`).
+ * @param {() => string} args.token - the service account's scoped API token, read on every request.
+ * @param {{ team: string, repos: { repo: string }[], states?: { started?: string, review?: string, done?: string }, language?: string }[]} args.projects - this installation's.
+ * @param {string[]} [args.delegators] - the account ids of who may start work: only their comments reach a run.
+ * @param {(language?: string) => Record<string, (url?: string) => string>} args.words - the status sentences of a language.
+ * @param {(tell: "noTransition" | "failed", ...about: string[]) => void} [args.tellOwner] - what the client is not to read.
+ * @param {typeof fetch} [args.fetch]
+ */
+export function createJira({ site, token, projects, delegators = [], words, tellOwner = () => {}, fetch: send = fetch, now = Date.now }) {
+  const home = site.replace(/\/+$/, "");
+  let cloud = null;
+  const api = async () => {
+    if (!cloud) {
+      let id;
+      try {
+        ({ cloudId: id } = await (await send(`${home}/_edge/tenant_info`, { signal: AbortSignal.timeout(15_000) })).json());
+      } catch (error) {
+        throw new TrackerError("transient", `${home} did not say its cloud id: ${error.message}`);
+      }
+      if (!id) throw new TrackerError("transient", `${home} did not say its cloud id`);
+      cloud = `${API}/${id}`;
+    }
+    return cloud;
+  };
+  const call = jiraCall({ api, authorization: () => `Bearer ${token()}`, fetch: send, now });
+  const issues = jiraIssues({ site: home, call });
+  const listed = new Set(delegators);
+  let self = null;
+  const me = async () => (self ??= (await call("GET", "/rest/api/3/myself")).accountId);
+
+  const issuePath = (card) => `/rest/api/3/issue/${encodeURIComponent(card)}`;
+  const read = (card, fields = FIELDS) => call("GET", `${issuePath(card)}?fields=${fields}`);
+  const projectOf = (issue) => projects.find((project) => same(project.team, issue.fields.project.key));
+
+  /** An issue's latest comments, newest first. */
+  const comments = async (card) => (await call("GET", `${issuePath(card)}/comment?orderBy=-created&maxResults=${PAGE}&expand=properties`)).comments;
+  /** The account's own comment with this property, or undefined: anybody else can set one too. */
+  async function own(card, key, value) {
+    const id = await me();
+    return (await comments(card)).find((comment) => comment.author?.accountId === id && comment.properties?.some((property) => property.key === key && (value === undefined || property.value?.id === value)));
+  }
+
+  /** The one status comment says the latest thing. */
+  async function status({ card, say, url }) {
+    const project = projectOf(await read(card, "project"));
+    const body = adf(words(project?.language)[say](), url);
+    const kept = await own(card, STATUS);
+    if (kept) await call("PUT", `${issuePath(card)}/comment/${kept.id}`, { body });
+    else await call("POST", `${issuePath(card)}/comment`, { body, properties: [{ key: STATUS, value: {} }] });
+  }
+
+  /** The project's transition of that name, taken once. One that is not there is the owner's to hear of, and nothing is written on the card. */
+  async function transition(card, phase = "done") {
+    const issue = await read(card, "project,status");
+    const name = projectOf(issue)?.states?.[phase];
+    if (!name || same(issue.fields.status.name, name)) return;
+    const { transitions } = await call("GET", `${issuePath(card)}/transitions`);
+    const found = transitions.find((each) => same(each.to?.name, name)) ?? transitions.find((each) => same(each.name, name));
+    if (!found) return tellOwner("noTransition", issue.key, name);
+    await call("POST", `${issuePath(card)}/transitions`, { transition: { id: found.id } });
+  }
+
+  /** Whether an address is a pull request's or a branch's of a repository this site's projects work: nothing else is linked on a client's card. */
+  const ofARepo = (url) => projects.some((project) => project.repos.some(({ repo }) => url.toLowerCase().startsWith(`https://github.com/${repo.toLowerCase()}/`)));
+
+  return {
+    ...issues,
+    /** A merged pull request finishes an issue here: nothing else moves it. */
+    closesOnMerge: true,
+
+    /**
+     * What a write of the outbox becomes. The words other parts of the service write for a tracker are a run's, or about one, so of those only a
+     * link to its work, a relation, a repeated finding and a run's failure (told to the owner) do anything.
+     */
+    async write(entry) {
+      const { kind, card, key = "" } = entry;
+      if (entry.say) return status(entry);
+      if (kind === "state") return transition(card, entry.to);
+      if (kind === "relate") return issues.relate(entry);
+      if (kind === "link" && ofARepo(entry.url)) return call("POST", `${issuePath(card)}/remotelink`, { globalId: `vera:${entry.url}`, object: { url: entry.url, title: new URL(entry.url).pathname.slice(1) } });
+      if (key.endsWith("/same") && !(await own(card, COMMENT, entry.id))) return call("POST", `/rest/api/2/issue/${encodeURIComponent(card)}/comment`, { body: wiki(entry.body), properties: [{ key: COMMENT, value: { id: entry.id } }] });
+      if (key.endsWith("/failed")) {
+        tellOwner("failed", (await read(card, "project")).key, entry.content?.body ?? entry.body);
+        return status({ card, say: "failed" });
+      }
+    },
+
+    /** Every write above can be repeated. */
+    exists: async () => false,
+
+    async check() {
+      self = null;
+      await me();
+    },
+
+    me,
+
+    /** Every issue `jql` finds, oldest change first; `complete` false when there were more than are read in one go. */
+    async search(jql) {
+      const found = [];
+      let next;
+      for (let page = 0; page < MAX_PAGES; page += 1) {
+        const data = await call("GET", `/rest/api/3/search/jql?maxResults=${PAGE}&fields=${FIELDS},updated&jql=${encodeURIComponent(jql)}${next ? `&nextPageToken=${encodeURIComponent(next)}` : ""}`);
+        found.push(...data.issues);
+        next = data.nextPageToken;
+        if (data.isLast || !next) return { issues: found, complete: true };
+      }
+      return { issues: found, complete: false };
+    },
+
+    /** The last change that gave the issue to the account: `{ id, by }`. One created already assigned is its creator's. */
+    async delegationOf(issue) {
+      const id = await me();
+      const path = `${issuePath(issue.id)}/changelog?maxResults=${PAGE}`;
+      let page = await call("GET", path);
+      // Oldest first: the latest changes are on the last page.
+      let start = Math.max(0, (page.total ?? 0) - PAGE);
+      if (start) page = await call("GET", `${path}&startAt=${start}`);
+      for (let read = 0; ; read += 1) {
+        const change = page.values.findLast((history) => history.items.some((item) => (item.fieldId ?? item.field) === "assignee" && item.to === id));
+        if (change) return { id: change.id, by: change.author?.accountId };
+        if (!start || read >= MAX_PAGES) return { id: `created-${issue.id}`, by: issue.fields.creator?.accountId };
+        start = Math.max(0, start - PAGE);
+        page = await call("GET", `${path}&startAt=${start}`);
+      }
+    },
+
+    /** The comments that mention the account and are not its own, oldest first: `{ id, by, at, text }`, the mention itself taken out. */
+    async mentions(card) {
+      const id = await me();
+      return (await comments(card))
+        .filter((comment) => comment.author?.accountId !== id && mentionsOf(comment.body).includes(id))
+        .map((comment) => ({ id: comment.id, by: comment.author?.accountId, at: Date.parse(comment.created), text: textOfAdf(withoutMention(comment.body, id)).trim() }))
+        .reverse();
+    },
+
+    /** What the intake and the board read of an issue, from a search or from the issue itself. */
+    cardOf(issue, account) {
+      const { fields } = issue;
+      const project = projectOf(issue);
+      const closed = fields.status.statusCategory.key === "done";
+      return {
+        id: issue.id,
+        identifier: issue.key,
+        title: fields.summary,
+        team: fields.project.key,
+        delegated: fields.assignee?.accountId === account,
+        closed,
+        // Jira has no status of its own for a cancelled card: closed, and not as this project's finished work.
+        canceled: closed && !same(fields.status.name, project?.states?.done) && fields.resolution?.name !== "Done",
+        priority: PRIORITIES[fields.priority?.name] ?? 0,
+        createdAt: new Date(fields.created).toISOString(),
+      };
+    },
+
+    async readCard(card) {
+      let issue;
+      try {
+        issue = await read(card);
+      } catch (error) {
+        // Deleted, or out of the account's sight: the card is over.
+        if (error.status !== 404) throw error;
+        return { delegated: false, closed: true, canceled: true, priority: 0, createdAt: new Date(now()).toISOString() };
+      }
+      return this.cardOf(issue, await me());
+    },
+
+    async describeCard(card) {
+      const issue = await read(card, "summary,description,status");
+      const said = (await comments(card)).filter((comment) => listed.has(comment.author?.accountId)).slice(0, 30).reverse();
+      return { id: issue.key, title: issue.fields.summary, description: textOfAdf(issue.fields.description), url: `${home}/browse/${issue.key}`, state: issue.fields.status.name, comments: said.map((comment) => ({ body: textOfAdf(comment.body), createdAt: comment.created, by: comment.author?.displayName ?? null })) };
+    },
+
+    async unarchived() {
+      return { total: 0, closed: [] };
+    },
+  };
+}
+
+/** The document without the mention of `id`. */
+function withoutMention(node, id) {
+  if (!node?.content) return node;
+  return { ...node, content: node.content.filter((child) => !(child.type === "mention" && child.attrs?.id === id)).map((child) => withoutMention(child, id)) };
+}

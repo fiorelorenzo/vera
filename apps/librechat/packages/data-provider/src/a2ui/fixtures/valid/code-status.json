@@ -129,7 +129,7 @@
           {
             "id": "problems",
             "component": "Text",
-            "text": "Vera can no longer sign in to the tracker \"lin\", so no card is picked up. Check the client id and secret of its app."
+            "text": "Vera can no longer sign in to the tracker \"lin\", so no card is picked up. Check the credentials of its app or service account."
           }
         ]
       }
