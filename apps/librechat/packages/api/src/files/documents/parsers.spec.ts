@@ -4,7 +4,7 @@ import { sanitizeMcpIconPath } from '~/mcp/icons';
 
 /**
  * Every server-side path that hands text nobody here wrote to `parse5` or `domutils`: the document
- * preview (`sanitize-html`), the scraped pages of the agents' web search (`cheerio`) and the MCP
+ * preview (`sanitize-html`), the scraped pages of the agents' web search (`parse5`) and the MCP
  * icon sanitizer (`jsdom`). The lockfile holds those parsers ahead of what some parents ask for.
  */
 
