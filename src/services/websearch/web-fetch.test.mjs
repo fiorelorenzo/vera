@@ -434,8 +434,12 @@ test("web_fetch says why it shows no picture", async () => {
   const png = await drawn(40, 30).png().toBuffer();
   const cases = [
     [{ body: '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>' }, /not one/],
+    // An SVG with AVIF's brand where the brand sits: libvips would read it as the SVG it is.
+    [{ body: '<!--ftypavif--><svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>', type: "image/avif" }, /could not be read/],
+    [{ body: '<?x ftypavif?><svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>', type: "image/avif" }, /could not be read/],
     [{ body: png.subarray(0, 20) }, /could not be read/],
-    [{ body: await drawn(8000, 6000).png().toBuffer() }, /over 40 million pixels/],
+    [{ body: await drawn(6000, 4200).png().toBuffer() }, /over 25 million pixels/],
+    [{ body: await drawn(4100, 3000).avif({ effort: 0 }).toBuffer(), type: "image/avif" }, /over 12 million pixels/],
     [{ body: Buffer.concat([png, Buffer.alloc(MAX_PICTURE_BYTES)]) }, /over 10 MB/],
     [{ body: png, status: 404 }, /Status: 404/],
     [{ body: png, type: "image/tiff" }, /unsupported content type/],

@@ -107,7 +107,9 @@ declares nothing usable, and both are when the status is 400 or above.
 a `Main picture` shows before it puts it in a card. It is the same request under the same address policy.
 
 - The bytes must be the picture the content type says (an SVG or a page calling itself a picture is refused), at most 10 MB and
-  40 million pixels. An animation is its first frame.
+  25 million pixels (12 million for an AVIF, which costs twice as much to decode). An animation is its first frame. libvips has every
+  loader but JPEG, PNG, WebP, GIF and HEIF switched off, what it reads must be the type the bytes were taken for, and a decode
+  is given 10 s.
 - It is always re-encoded, by the code `workspace_view_image` uses (`src/services/workspace/image.mjs`): longest side 1568 px at
   most, at most 80 KiB, turned upright, with no metadata. One picture is decoded at a time.
 - It reaches the model as an MCP image, which the head draws folded in the tool's card (`docs/head/tool-files.md`).

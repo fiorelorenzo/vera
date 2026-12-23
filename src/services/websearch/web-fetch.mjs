@@ -20,7 +20,9 @@ export const MAX_TEXT_CHARS = 100_000;
 /** A picture is read whole or not at all, so its cap is its own: what a photo off a camera weighs. */
 export const MAX_PICTURE_BYTES = 10 * 1024 * 1024;
 /** Decoding costs about four bytes a pixel, in a service held to 512 MiB: one picture at a time, and none above this. */
-export const MAX_PICTURE_PIXELS = 40_000_000;
+export const MAX_PICTURE_PIXELS = 25_000_000;
+/** An AVIF costs twice as much: decoding 25 million pixels of one peaked at 523 MiB, 12 million at 300 MiB. */
+export const MAX_AVIF_PIXELS = 12_000_000;
 
 const TEXT_TYPE = /^(text\/|application\/(json|xml|xhtml\+xml|javascript|ld\+json)|[^;]*\+(json|xml))/i;
 
@@ -208,10 +210,11 @@ async function lookAt(bytes) {
   const { fitForModel, imageTypeOf } = await import("../workspace/image.mjs");
   const type = imageTypeOf(bytes) ?? (/^ftypavi[fs]$/.test(bytes.toString("latin1", 4, 12)) ? "image/avif" : null);
   if (!type) return { error: "the address calls itself a picture, but its bytes are not one" };
-  const turn = decoding.then(() => fitForModel(bytes, type, { strip: true, maxPixels: MAX_PICTURE_PIXELS }));
+  const maxPixels = type === "image/avif" ? MAX_AVIF_PIXELS : MAX_PICTURE_PIXELS;
+  const turn = decoding.then(() => fitForModel(bytes, type, { strip: true, maxPixels }));
   decoding = turn;
   const seen = await turn;
-  if (!seen.ok) return { error: `the picture could not be read: damaged, or over ${MAX_PICTURE_PIXELS / 1_000_000} million pixels` };
+  if (!seen.ok) return { error: `the picture could not be read: damaged, or over ${maxPixels / 1_000_000} million pixels` };
   return { width: seen.width, height: seen.height, image: { data: seen.buffer.toString("base64"), mimeType: seen.mimeType } };
 }
 
