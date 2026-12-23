@@ -68,6 +68,7 @@ export async function rig({ tenant = TENANT, key = true, ...options } = {}) {
     identityKey: () => IDENTITY_KEY,
     preferencesFile: join(dir, "account-preferences.json"),
     port: proxy.port,
+    proxyAuthDir: () => join(dir, "auths"),
     pollMs: 5,
     now: () => clock.at,
     log: (line) => logged.push(line),

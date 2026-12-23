@@ -36,7 +36,7 @@ import { ALL, modelsOf, canUseVoice, normalizeEmail, ownerEmail, roleOf } from "
 import { ALL_MODELS, MAX_ACCOUNT_NAME, normalizeGrants, normalizeModels, normalizeWho, roleNameOf, whoKind } from "../../providers/model-grants.mjs";
 import { allowsModel, modelChoicesFor, modelsGranted } from "../../providers/model-access.mjs";
 import { ACCOUNT_SERVICE_IDS, RETIRED_HOLDERS, SERVICE_HOLDER_PREFIX, serviceHolder, serviceOfHolder, subscriptionProviders } from "../../providers/model-providers.mjs";
-import { PROXY_SERVICES, accountPrefix, createProxyClient, ownerOfNote, poolNote, poolOfNote, readManagementKey, createRenewalCheck } from "../../providers/subscription-proxy.mjs";
+import { PROXY_SERVICES, accountPrefix, createProxyClient, ownerOfNote, poolNote, poolOfNote, readManagementKey, createRenewalCheck, sweepRefreshReceipts } from "../../providers/subscription-proxy.mjs";
 import { ChangeError } from "./changes.mjs";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
@@ -99,6 +99,7 @@ function peopleOfTenant(tenant) {
  *   identityKey: () => string|null,
  *   preferencesFile: string,
  *   port: number,
+ *   proxyAuthDir: (tenant: object) => string,
  *   fetch?: typeof fetch,
  *   now?: () => number,
  *   pollMs?: number, ttlMs?: number, windowsTtlMs?: number, windowsRetryMs?: number,
@@ -107,7 +108,7 @@ function peopleOfTenant(tenant) {
  *   moment it is needed. Timings are the test seams: the proxy's sign-in lasts five minutes (`ttlMs`) and is asked every two seconds
  *   (`pollMs`); an account's windows are asked of the provider at most once per `windowsTtlMs` (the usage endpoints rate limit hard).
  */
-export function createAccounts({ audit, tenantNow, can, credentialRoot, identityKey, preferencesFile, port, fetch: fetchImpl = fetch, now = () => Date.now(), pollMs = 2000, ttlMs = 300_000, windowsTtlMs = 5 * 60_000, windowsRetryMs = 60_000, log = () => {} }) {
+export function createAccounts({ audit, tenantNow, can, credentialRoot, identityKey, preferencesFile, port, proxyAuthDir, fetch: fetchImpl = fetch, now = () => Date.now(), pollMs = 2000, ttlMs = 300_000, windowsTtlMs = 5 * 60_000, windowsRetryMs = 60_000, log = () => {} }) {
   const startLock = new Mutex();
   /** `state` -> the open or recently ended sign-in. Process memory only: a restart ends every open sign-in (the proxy's sessions are process-local too). */
   const sessions = new Map();
@@ -586,6 +587,12 @@ export function createAccounts({ audit, tenantNow, can, credentialRoot, identity
     }
     await proxy.client.remove(account.name);
     cache.delete(`${account.name}|${account.authIndex}`);
+    try {
+      sweepRefreshReceipts(proxyAuthDir(tenant));
+    } catch (error) {
+      // The account is removed; the next render sweeps again.
+      log({ event: "accounts.receipts_not_swept", code: error.code ?? error.name });
+    }
     audit.record({ actor: caller, action, target: account.name, outcome: "ok", detail: { service: account.service, owner: ownerOfNote(account.note)?.id ?? null } });
     return { removed: true, id: account.name };
   }

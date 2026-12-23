@@ -16,12 +16,12 @@
 //
 // Pure of the product's other modules: it takes paths, keys and a fetch.
 import { createHmac, randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ALL_MODELS, MAX_ACCOUNT_NAME, grantsToNote, normalizeGrants } from "./model-grants.mjs";
 
 /** The image, pinned by tag and by the digest of its manifest list (both arches). `deploy/compose/compose.yml` carries the same string; a test keeps them equal. */
-export const SUBSCRIPTION_PROXY_IMAGE = "eceasy/cli-proxy-api:v8.0.40@sha256:0a0ed62b20fa48ad9a5321cef1fbe98a6c02237827b04ee30ecceb8fb39b36e0";
+export const SUBSCRIPTION_PROXY_IMAGE = "eceasy/cli-proxy-api:v8.1.36@sha256:cc04dd9b0833ab67d6648d460adf6d8d8258aba7f13f86bf28df6e20bfa81417";
 
 /** The loopback port of the proxy when the install does not set `VERA_SUBSCRIPTION_PROXY_PORT`. */
 export const DEFAULT_SUBSCRIPTION_PROXY_PORT = 8331;
@@ -150,6 +150,9 @@ const q = (value) => JSON.stringify(String(value));
  * Loopback only: with host networking the head and the host services reach it at 127.0.0.1 and nothing else does.
  * `force-model-prefix` is the isolation: a request whose model carries no prefix is served only by an account with no prefix, and
  * every account is stamped with a prefix of its own (`accountPrefix`) and the head names one per attempt. The management panel, its downloads and its updates are off.
+ * So are two things newer proxies turn on by default: compression of its answers (the callers are on the loopback) and the on-disk
+ * key-value store (`kv.db` in the sign-ins directory, which would then be written beside the tokens and backed up with them).
+ * A Claude sign-in asks for the person's `user:*` scopes only, never `org:create_api_key`, which a newer proxy adds unless told not to.
  */
 export function proxyConfig({ port = DEFAULT_SUBSCRIPTION_PROXY_PORT, apiKey, managementKey, authDir = PROXY_AUTH_DIR }) {
   if (!apiKey || !managementKey) throw new Error("the proxy config needs both keys");
@@ -159,6 +162,10 @@ export function proxyConfig({ port = DEFAULT_SUBSCRIPTION_PROXY_PORT, apiKey, ma
     "server:",
     '  host: "127.0.0.1"',
     `  port: ${Number(port)}`,
+    "  response-compression:",
+    "    enabled: false",
+    "  kv-store:",
+    "    disabled: true",
     "management:",
     "  allow-remote: false",
     `  secret-key: ${q(managementKey)}`,
@@ -174,6 +181,9 @@ export function proxyConfig({ port = DEFAULT_SUBSCRIPTION_PROXY_PORT, apiKey, ma
     "    request-retry: 1",
     "oauth:",
     `  auth-dir: ${q(authDir)}`,
+    "  providers:",
+    "    claude:",
+    "      oauth-include-create-api-key: false",
     "observability:",
     "  logs:",
     "    debug: false",
@@ -183,6 +193,49 @@ export function proxyConfig({ port = DEFAULT_SUBSCRIPTION_PROXY_PORT, apiKey, ma
     "    usage-statistics-enabled: false",
     "",
   ].join("\n");
+}
+
+const readJson = (file) => {
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    return null;
+  }
+};
+
+const entriesOf = (dir) => {
+  try {
+    return readdirSync(dir, { withFileTypes: true });
+  } catch (err) {
+    if (err.code === "ENOENT") return [];
+    throw err;
+  }
+};
+
+/**
+ * Deletes the proxy's receipts of ChatGPT renewals that belong to no account left in `authDir`. From v8.1.36 the proxy writes each renewal, its access, refresh and ID tokens,
+ * to `.codex-refresh/<hash>/receipt` and never deletes it, so removing an account (which deletes its one JSON file) would leave its newest sign-in on disk and in every backup.
+ * A receipt is kept while a ChatGPT account file has its `account_id` and `email` (members of one ChatGPT workspace share the id). A claim with no tokens yet, or a refused one,
+ * is left. Returns how many were deleted.
+ */
+export function sweepRefreshReceipts(authDir) {
+  const journal = join(authDir, ".codex-refresh");
+  const claims = entriesOf(journal).filter((entry) => entry.isDirectory());
+  if (claims.length === 0) return 0;
+  const accounts = entriesOf(authDir)
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".json"))
+    .map((entry) => readJson(join(authDir, entry.name)))
+    .filter((account) => account?.type === "codex");
+  const held = (tokens) => accounts.some((account) => ["account_id", "email"].every((key) => !tokens[key] || tokens[key] === account[key]) && Boolean(tokens.account_id || tokens.email));
+  let deleted = 0;
+  for (const claim of claims) {
+    const dir = join(journal, claim.name);
+    // The receipt, or the temporary file of one that was being written.
+    if (!entriesOf(dir).some((entry) => { const tokens = readJson(join(dir, entry.name))?.value; return tokens && !held(tokens); })) continue;
+    rmSync(dir, { recursive: true, force: true });
+    deleted += 1;
+  }
+  return deleted;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -198,8 +251,11 @@ export function stateOfCredential(entry) {
   return "ok";
 }
 
-/** What the proxy, or the provider through it, says of a sign-in that only a new sign-in mends. A passing failure (`token expired`, a network error) says nothing of this. */
-const REFUSED = /invalid[ _]?grant|refresh token (is )?(expired|invalid|revoked|reused)|^unauthorized/i;
+/**
+ * What the proxy, or the provider through it, says of a sign-in that only a new sign-in mends. A passing failure (`token expired`, a network error) says nothing of this.
+ * `refresh_outcome_unknown` is one: the proxy sent a ChatGPT refresh token, never learnt what came of it, and will not send it again.
+ */
+const REFUSED = /invalid[ _]?grant|refresh token (is )?(expired|invalid|revoked|reused)|refresh_token_reused|refresh_outcome_unknown|^unauthorized/i;
 
 /** How long after a sign-in's last renewal the proxy is to have renewed it: a Claude access token lasts eight hours and the proxy renews it four hours ahead. */
 const RENEWAL_DUE_MS = { claude: 4 * 3600_000 + 60_000 };

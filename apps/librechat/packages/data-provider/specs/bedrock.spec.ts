@@ -441,11 +441,10 @@ describe('requiresExplicitThinkingDisabled', () => {
 });
 
 describe('capsEffortWhenThinkingDisabled', () => {
-  test('returns true for Opus 5 and Sonnet 5.5+', () => {
+  test('returns true for Opus 5 and Sonnet 5.5', () => {
     expect(capsEffortWhenThinkingDisabled('claude-opus-5')).toBe(true);
     expect(capsEffortWhenThinkingDisabled('anthropic.claude-opus-5')).toBe(true);
     expect(capsEffortWhenThinkingDisabled('claude-sonnet-5-5')).toBe(true);
-    expect(capsEffortWhenThinkingDisabled('claude-sonnet-9')).toBe(true);
   });
 
   test('never applies to always-on models, whose thinking cannot be turned off', () => {
@@ -545,13 +544,14 @@ describe('Sonnet 5.5 model gates', () => {
   });
 
   test.each(['claude-sonnet-5-6', 'claude-sonnet-6', 'claude-6-sonnet', 'claude-sonnet-5.10'])(
-    'later Sonnet release %s inherits the 5.5 contract instead of the Sonnet 5 path',
+    'later Sonnet release %s cannot turn thinking off, by either setting',
     (model) => {
-      expect(hasBetweenToolsThinkingFloor(model)).toBe(true);
+      expect(hasAlwaysOnThinking(model)).toBe(true);
+      expect(hasBetweenToolsThinkingFloor(model)).toBe(false);
       expect(bindsThinkingBlocks(model)).toBe(true);
       expect(supportsOutput128k(model)).toBe(true);
       expect(requiresExplicitThinkingDisabled(model)).toBe(false);
-      expect(resolveThinkingOffConfig(model)).toEqual({ type: 'between_tools' });
+      expect(resolveThinkingOffConfig(model)).toBeUndefined();
     },
   );
 

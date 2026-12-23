@@ -493,6 +493,8 @@ Why one language: Vera had eight ways to draw a card or ask a question, each wit
 
 **Dependency pins are bumped by hand.** `deploy/pins/manifest.json` and `deploy/pins/bump.mjs` stay; an operator runs `node deploy/pins/bump.mjs --dry-run` to see what is behind and opens a pull request with the local `gh` login. There is no scheduled bump workflow: a bump is a decision taken when a release is prepared.
 
+**A newer subscription proxy changes nothing a person meets unless it is chosen.** What it turns on by default and somebody would notice is set back in the rendered config: a Claude sign-in asks only for the `user:*` scopes (never to create an API key), answers on the loopback are not compressed, and no `kv.db` is written beside the sign-ins. Claude Sonnet 5.6 cannot turn thinking off, so like Opus 5.5 and later it has no thinking switch; `between_tools` is offered on Sonnet 5.5 alone.
+
 **Chat timestamps use the head's one date format.** A message's time reads like the tables' ("today 14:32", "yesterday 09:10", "2 Nov"), never as an age; the exact day and time are its tooltip. A tool step of the most used connectors reads in Italian when the page is in Italian, from a small table of verbs and objects; anything not in the table keeps the connector's own words, and a name is never half translated. Toasts are drawn like a status badge (the severity's subtle tint, one icon per severity, no shadow) and say what happened, then what to do, with no internal name or id.
 
 **Status icons are fixed.** Approved a circled check, Declined a circled x, Waiting a clock, Failed a warning triangle, Stopped a circle with a small square. Declined and Failed never share an icon, because a person declined one and the other broke.
