@@ -30,6 +30,8 @@ describe('tool names', () => {
     ['list_my_issues_mcp_linear-seaview', true],
     ['get_events_mcp_gws-personal', true],
     ['get_events_mcp_gws-seaview', true],
+    ['get_events_mcp_google-seaview', true],
+    ['get_events_mcp_googlish', false],
     ['stripe_api_read_mcp_stripe-production', true],
     ['stripe_api_search_mcp_stripe-production', true],
     ['stripe_api_write_mcp_stripe-production', false],
