@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, statSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse } from "yaml";
@@ -20,6 +20,7 @@ import {
   poolNote,
   poolOfNote,
   proxyConfig,
+  sweepRefreshReceipts,
   readApiKey,
   readManagementKey,
   stateOfCredential,
@@ -70,6 +71,27 @@ test("the config is loopback only, forces the prefix, keeps the management API l
   assert.equal(config.server["response-compression"].enabled, false);
   assert.equal(config.observability.usage["usage-statistics-enabled"], false);
   assert.throws(() => proxyConfig({ apiKey: "a" }), /both keys/);
+});
+
+test("the renewal receipts of a ChatGPT account that is gone are deleted, those of the accounts left are kept", (t) => {
+  const auths = mkdtempSync(join(tmpdir(), "receipts-"));
+  t.after(() => rmSync(auths, { recursive: true, force: true }));
+  assert.equal(sweepRefreshReceipts(join(auths, "not-made")), 0);
+  writeFileSync(join(auths, "codex-ann.json"), JSON.stringify({ type: "codex", account_id: "workspace", email: "ann@example.com" }));
+  const receipt = (name, body, file = "receipt") => {
+    mkdirSync(join(auths, ".codex-refresh", name), { recursive: true });
+    writeFileSync(join(auths, ".codex-refresh", name, file), JSON.stringify(body));
+  };
+  const tokens = (account_id, email) => ({ value: { access_token: "a", refresh_token: "r", id_token: "i", account_id, email } });
+  receipt("kept", tokens("workspace", "ann@example.com"));
+  receipt("removed", tokens("own", "bob@example.com"));
+  // Another member of the same workspace is another account.
+  receipt("colleague", tokens("workspace", "bob@example.com"));
+  receipt("half-written", tokens("own", "bob@example.com"), ".receipt-123");
+  receipt("refused", { rejected: "invalid_grant" });
+  mkdirSync(join(auths, ".codex-refresh", "claimed"));
+  assert.equal(sweepRefreshReceipts(auths), 3);
+  assert.deepEqual(readdirSync(join(auths, ".codex-refresh")).sort(), ["claimed", "kept", "refused"]);
 });
 
 test("a credential list becomes accounts: claude and codex only, with the state in words and no token", () => {

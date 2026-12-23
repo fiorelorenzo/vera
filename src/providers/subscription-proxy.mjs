@@ -16,7 +16,7 @@
 //
 // Pure of the product's other modules: it takes paths, keys and a fetch.
 import { createHmac, randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ALL_MODELS, MAX_ACCOUNT_NAME, grantsToNote, normalizeGrants } from "./model-grants.mjs";
 
@@ -193,6 +193,49 @@ export function proxyConfig({ port = DEFAULT_SUBSCRIPTION_PROXY_PORT, apiKey, ma
     "    usage-statistics-enabled: false",
     "",
   ].join("\n");
+}
+
+const readJson = (file) => {
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    return null;
+  }
+};
+
+const entriesOf = (dir) => {
+  try {
+    return readdirSync(dir, { withFileTypes: true });
+  } catch (err) {
+    if (err.code === "ENOENT") return [];
+    throw err;
+  }
+};
+
+/**
+ * Deletes the proxy's receipts of ChatGPT renewals that belong to no account left in `authDir`. From v8.1.36 the proxy writes each renewal, its access, refresh and ID tokens,
+ * to `.codex-refresh/<hash>/receipt` and never deletes it, so removing an account (which deletes its one JSON file) would leave its newest sign-in on disk and in every backup.
+ * A receipt is kept while a ChatGPT account file has its `account_id` and `email` (members of one ChatGPT workspace share the id). A claim with no tokens yet, or a refused one,
+ * is left. Returns how many were deleted.
+ */
+export function sweepRefreshReceipts(authDir) {
+  const journal = join(authDir, ".codex-refresh");
+  const claims = entriesOf(journal).filter((entry) => entry.isDirectory());
+  if (claims.length === 0) return 0;
+  const accounts = entriesOf(authDir)
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".json"))
+    .map((entry) => readJson(join(authDir, entry.name)))
+    .filter((account) => account?.type === "codex");
+  const held = (tokens) => accounts.some((account) => ["account_id", "email"].every((key) => !tokens[key] || tokens[key] === account[key]) && Boolean(tokens.account_id || tokens.email));
+  let deleted = 0;
+  for (const claim of claims) {
+    const dir = join(journal, claim.name);
+    // The receipt, or the temporary file of one that was being written.
+    if (!entriesOf(dir).some((entry) => { const tokens = readJson(join(dir, entry.name))?.value; return tokens && !held(tokens); })) continue;
+    rmSync(dir, { recursive: true, force: true });
+    deleted += 1;
+  }
+  return deleted;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------

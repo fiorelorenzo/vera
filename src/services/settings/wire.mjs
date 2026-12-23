@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { defaultStateDir } from "../../secrets/browser-gate-key.mjs";
 import { identityKeyFile, readIdentityKey, IDENTITY_KEY_FILE_ENV } from "../../secrets/identity-key.mjs";
 import { clientsDir, configHome, subscriptionProxyPort } from "../../tenant/install.mjs";
-import { credentialRootFor } from "../../render/render-env.mjs";
+import { credentialRootFor, subscriptionProxyAuthDir } from "../../render/render-env.mjs";
+import { defaultDataDir } from "../../cli/lib/render.mjs";
 import { parseTenantText } from "../../tenant/tenant.mjs";
 import { createAccounts } from "./accounts.mjs";
 import { createBackups } from "./backups.mjs";
@@ -52,6 +53,7 @@ export async function wireSettings({ tenant, tenantDir, can, env = process.env, 
     identityKey: () => readIdentityKey(env[IDENTITY_KEY_FILE_ENV] ?? identityKeyFile(tenant.id, configHome(env))),
     preferencesFile: join(state, "account-preferences.json"),
     port: subscriptionProxyPort(env),
+    proxyAuthDir: (current) => subscriptionProxyAuthDir(env.VERA_DATA ?? defaultDataDir(current)),
     log: (line) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...line })}\n`),
   });
   // The tenant file, read fresh by the services below like the accounts' is.

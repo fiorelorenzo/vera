@@ -2,7 +2,8 @@
 // service, the service stamping the account that appeared, the windows cache, the proxy being off or down, and the audit trail. No network.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { rmSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { can as realCan } from "../../tenant/capabilities.mjs";
 import { ownerOfNote, poolOfNote } from "../../providers/subscription-proxy.mjs";
 import { claudeUsage, codexUsage } from "../../providers/fake-subscription-proxy.fixture.mjs";
@@ -493,7 +494,13 @@ test("an account is removed by its owner or by an administrator, by the proxy's 
     assert.equal(r.proxy.credentials.size, 4);
     assert.equal(r.proxy.requests.some((request) => request.method === "DELETE" && request.path.endsWith("/credentials")), false);
 
+    // What the proxy keeps of a ChatGPT renewal: the tokens, under a name that says nothing of the account.
+    const receipt = join(r.dir, "auths", ".codex-refresh", "ab".repeat(32));
+    mkdirSync(receipt, { recursive: true });
+    writeFileSync(join(receipt, "receipt"), JSON.stringify({ value: { refresh_token: "r", account_id: "gone", email: "b@example.com" } }));
+
     assert.deepEqual(await r.accounts.remove(ANN, annAccount), { removed: true, id: annAccount });
+    assert.equal(existsSync(receipt), false, "a removal takes the receipts of the accounts that are gone with it");
     assert.equal(r.proxy.credentials.has(annAccount), false);
     // A person's own account, even after their role lost the model: the right to remove what is theirs does not depend on it.
     assert.deepEqual(await r.accounts.remove(BOB, bobAccount), { removed: true, id: bobAccount });

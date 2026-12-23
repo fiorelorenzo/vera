@@ -34,7 +34,7 @@ import { BROWSER_LIVE_PORT } from "../tenant/browser-live.mjs";
 import { clientsDir as installClientsDir, subscriptionProxyPort } from "../tenant/install.mjs";
 import { KIND_SPEC, credentialOf, rendersBuiltInAnthropic, modelChoices, modelProviderMap, nativeEndpoints, providerOfKind, serviceModelRef, splitModelRef, subscriptionProviders, effortParameters, supportsEffort } from "../providers/model-providers.mjs";
 import { anyVoiceMakesPictures, pictureRoutes } from "../providers/picture-routes.mjs";
-import { API_KEY_ENV, ensureProxyKeys, proxyConfig, subscriptionProxyUrl } from "../providers/subscription-proxy.mjs";
+import { API_KEY_ENV, ensureProxyKeys, proxyConfig, subscriptionProxyUrl, sweepRefreshReceipts } from "../providers/subscription-proxy.mjs";
 import { PEOPLE_SKILLS_MOUNT, TEAM_SKILLS_MOUNT, containerSkillDirs } from "../tenant/skill-trees.mjs";
 import { credentialAad, readCredential } from "../secrets/vault.mjs";
 import { BEDROCK_CONFIG_PATH, BEDROCK_PROFILE, bedrockCredentialRef } from "../secrets/bedrock-credentials.mjs";
@@ -581,6 +581,8 @@ export function renderSubscriptionProxy(tenant, { clientsDir = installClientsDir
   const auths = subscriptionProxyAuthDir(data);
   mkdirSync(auths, { recursive: true, mode: 0o700 });
   chmodSync(auths, 0o700);
+  // An account removed by any other way than Settings (which sweeps at once) leaves its renewals behind until here.
+  sweepRefreshReceipts(auths);
   return [config, auths];
 }
 
