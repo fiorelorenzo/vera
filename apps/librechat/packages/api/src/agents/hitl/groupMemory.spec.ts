@@ -22,4 +22,17 @@ describe('noteGroupMemory', () => {
       noted.type === 'tool_approval' && noted.action_requests.map((r) => r.description),
     ).toEqual([`This is a write. ${GROUP_MEMORY_REASON}`, 'This is a write.']);
   });
+
+  it('keeps the pause as it was where the servers cannot be read', async () => {
+    const payload: Agents.HumanInterruptPayload = {
+      type: 'tool_approval',
+      action_requests: [call('retain_mcp_team-memory')],
+      review_configs: [],
+    };
+    await expect(
+      noteGroupMemory(payload, async () => {
+        throw new Error('registry down');
+      }),
+    ).resolves.toEqual(payload);
+  });
 });
