@@ -7,6 +7,8 @@ import type { TToolApprovalPolicy } from 'librechat-data-provider';
 import type { HookCallback } from '@librechat/agents';
 import type { ResolvedToolApprovalHook, ToolApprovalHookContext } from './hooks';
 import type { MCPToolAlias } from '~/tools/classification';
+import type { EditedCall } from './edited';
+import { editedNote } from './edited';
 import type { TextWriter } from '../writer';
 import { isHITLEnabled, mapToolApprovalPolicy } from './policy';
 import type { ToolHolder } from './unknownTool';
@@ -72,6 +74,8 @@ export interface HITLRunWiring {
  *
  * With a `writer` (TENANT-ONLY, docs/head/approvals.md, "Text in your name") every hook reads the arguments as the call will run them, with its texts written,
  * so the rules, the browser gate's question and the card are all about the same bytes.
+ *
+ * With `edited` (TENANT-ONLY, a resume whose person changed a call on its card) that call's result opens with what was really sent.
  */
 export function buildHITLRunWiring(
   policy: TToolApprovalPolicy | undefined,
@@ -81,6 +85,7 @@ export function buildHITLRunWiring(
   nativeEditFileAgentIds: ReadonlySet<string> = new Set(),
   toolHolders?: Iterable<ToolHolder>,
   writer?: TextWriter,
+  edited?: ReadonlyMap<string, EditedCall>,
 ): HITLRunWiring | undefined {
   if (!isHITLEnabled(policy)) {
     return undefined;
@@ -154,9 +159,35 @@ export function buildHITLRunWiring(
     registry.register('PostToolUse', {
       hooks: [
         async (input) => {
-          /** A draft surface already answers with its text. */
+          /** A draft surface already answers with its text. An edited call keeps this note: its line names the changed fields alone. */
           const note = input.toolName === PRESENT_TOOL_NAME ? null : writer.note(input);
           return note == null ? {} : { additionalContext: note };
+        },
+      ],
+    });
+  }
+  if (edited != null && edited.size > 0) {
+    /** A call that failed says what was tried, or a retry would go out with the voice's own words. */
+    registry.register('PostToolUseFailure', {
+      hooks: [
+        async (input) => {
+          const call = edited.get(input.toolUseId);
+          return call == null ? {} : { additionalContext: editedNote(call, true) };
+        },
+      ],
+    });
+    registry.register('PostToolUse', {
+      hooks: [
+        async (input) => {
+          const call = edited.get(input.toolUseId);
+          if (call == null) {
+            return {};
+          }
+          const note = editedNote(call);
+          /** A result that is not text (blocks, a picture) keeps its shape, and the note goes beside it. */
+          return typeof input.toolOutput === 'string'
+            ? { updatedOutput: `${note}\n\n${input.toolOutput}` }
+            : { additionalContext: note };
         },
       ],
     });

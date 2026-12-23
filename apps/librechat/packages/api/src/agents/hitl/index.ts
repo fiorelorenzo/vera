@@ -25,3 +25,4 @@ export * from './approvalSummary';
 export * from './unsaved';
 export * from './toolWords';
 export * from './watch';
+export * from './edited';

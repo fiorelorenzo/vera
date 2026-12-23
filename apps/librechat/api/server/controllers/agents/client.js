@@ -232,6 +232,7 @@ const {
   resolvePersistableCodeEnvironmentDecision,
   getChatProjectContextKey,
   isTemporaryTurn,
+  recordEditedArguments,
   hasEntityEmbeddings,
   restoreGoogleThoughtSignatures,
   getGoogleHistoryFormatOptions,
@@ -5937,6 +5938,7 @@ class AgentClient extends BaseClient {
     subagentDefinitions,
     paused,
     writing, // TENANT-ONLY
+    edited, // TENANT-ONLY
     authoredSkills,
     activityPhaseSnapshot,
     compactionSemanticIndex,
@@ -6038,6 +6040,11 @@ class AgentClient extends BaseClient {
       // (Redis aggregates across the pause via its append log; this covers in-memory).
       if (Array.isArray(seedContent) && seedContent.length > 0) {
         this.contentParts.push(...seedContent);
+      }
+      /** TENANT-ONLY: before the subagents' parts are seeded back, so their record of an edited call holds what runs too. */
+      if (edited?.size > 0) {
+        recordEditedArguments(this.contentParts, edited);
+        recordEditedArguments(pausedContent, edited);
       }
       this.restoreSubagentContent(pausedContent);
 
@@ -6380,6 +6387,7 @@ class AgentClient extends BaseClient {
         ),
         turnTimer: this.turnTimer, // TENANT-ONLY
         textWriter: buildTextWriter(this, writing), // TENANT-ONLY
+        edited, // TENANT-ONLY
         onAgent: agentNoter(this), // TENANT-ONLY
         agents,
         conversationId: this.conversationId,

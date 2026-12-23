@@ -60,6 +60,7 @@ const {
   applyForcedTemporaryRequest,
   persistForcedTemporaryMetadata,
   announceReply,
+  editedCalls,
 } = require('@librechat/api');
 const { recordApprovalDecisions } = require('~/server/services/approvalLedger');
 const { notifyBrowserDecisions } = require('~/server/services/browserGateNotify');
@@ -2158,6 +2159,8 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
               pendingAction.payload.tool_call_id,
             ].filter(Boolean),
           },
+          /** TENANT-ONLY: the voice is told what was sent in place of what it wrote, and the thread records it. */
+          edited: editedCalls(pendingAction.payload.action_requests, req.body.decisions),
           authoredSkills: job.metadata?.authoredSkills,
           activityPhaseSnapshot: job.metadata?.activityPhaseSnapshot,
           compactionSemanticIndex: job.metadata?.compactionSemanticIndex,

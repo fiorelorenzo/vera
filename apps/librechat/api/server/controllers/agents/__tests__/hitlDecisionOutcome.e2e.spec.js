@@ -80,6 +80,7 @@ const TENANT_CARD_REASON =
 const STILL_WAITING = /has not happened yet|approve to let it through|reject to stop it/i;
 
 let sends = 0;
+let failing = false;
 const sendTool = tool(async () => 'Email sent! Message ID: 1a0f1d5c0fd572e4', {
   name: GATED_TOOL,
   description: 'Sends an email.',
@@ -87,6 +88,9 @@ const sendTool = tool(async () => 'Email sent! Message ID: 1a0f1d5c0fd572e4', {
 });
 sendTool.func = async () => {
   sends += 1;
+  if (failing) {
+    throw new Error('mail server unreachable');
+  }
   return 'Email sent! Message ID: 1a0f1d5c0fd572e4';
 };
 
@@ -104,12 +108,18 @@ class RecordingModel extends FakeChatModel {
 }
 
 /** A real run with the tenant's approval policy and the durable checkpointer, like `createRun`. */
-async function buildRun({ saver, conversationId, responses, toolCalls, runId, calls }) {
+async function buildRun({ saver, conversationId, responses, toolCalls, runId, calls, edited }) {
   const hitl = buildHITLRunWiring(
     resolveToolApprovalPolicy({
       endpoint: { enabled: true, mode: 'bypass', ask: [GATED_TOOL], reason: TENANT_CARD_REASON },
     }),
     { userId: USER_ID, conversationId, appConfig: {} },
+    [],
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    edited,
   );
   const run = await Run.create({
     runId,
@@ -183,6 +193,7 @@ afterAll(async () => {
 
 beforeEach(() => {
   sends = 0;
+  failing = false;
   jest.clearAllMocks();
 });
 
@@ -261,13 +272,14 @@ async function answer(paused, decisions) {
     conversationId: paused.conversationId,
     responseMessageId: paused.responseMessageId,
     pendingApproval: null,
-    async resumeCompletion({ resumeValue, abortController }) {
+    async resumeCompletion({ resumeValue, abortController, edited }) {
       const resumed = await buildRun({
         saver,
         conversationId: paused.conversationId,
         responses: ['Here is what happened.'],
         runId: paused.responseMessageId,
         calls,
+        edited,
       });
       await resumed.resume(resumeValue, {
         ...runConfig(paused.conversationId, paused.checkpointNamespace),
@@ -379,5 +391,42 @@ describe('a gated write and the person answering its card', () => {
     expect(result.status).not.toBe('error');
     expect(String(result.content)).toContain('Email sent! Message ID: 1a0f1d5c0fd572e4');
     expect(String(result.content)).not.toMatch(STILL_WAITING);
+  });
+
+  test('an edited card opens the result with what was really sent', async () => {
+    const paused = await pauseOnGatedWrite();
+
+    const calls = await answer(paused, [
+      {
+        tool_call_id: TOOL_CALL_ID,
+        decision: 'edit',
+        editedArguments: { to: 'ada@example.com', body: 'hello, at ten' },
+      },
+    ]);
+
+    expect(sends).toBe(1);
+    const [result] = toolMessagesOf(calls[0]);
+    const text = String(result.content);
+    expect(text).toMatch(/^The person edited this call on its card/);
+    expect(text).toContain('{"body":"hello, at ten"}');
+    expect(text).toContain('Email sent! Message ID: 1a0f1d5c0fd572e4');
+  });
+
+  test('an edited call that fails says what was tried', async () => {
+    const paused = await pauseOnGatedWrite();
+    failing = true;
+
+    const calls = await answer(paused, [
+      {
+        tool_call_id: TOOL_CALL_ID,
+        decision: 'edit',
+        editedArguments: { to: 'ada@example.com', body: 'hello, at ten' },
+      },
+    ]);
+
+    const said = calls[0].map((message) => JSON.stringify(message.content)).join('\n');
+    expect(said).toContain('mail server unreachable');
+    expect(said).toContain('it failed. What was tried in the fields they changed');
+    expect(said).toContain('hello, at ten');
   });
 });
