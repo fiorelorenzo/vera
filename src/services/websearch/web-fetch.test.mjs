@@ -379,11 +379,23 @@ test("web_fetch leaves the lines out of a page that declares nothing, of an erro
   assert.deepEqual(await headerOf(`<title>Not found</title>${og("/404.jpg")}`, { status: 404 }), none);
 });
 
+test("a page naming hosts that never resolve gets no picture, and the lookups share one deadline", async () => {
+  const { pageMeta } = await import("./page-meta.mjs");
+  let lookups = 0;
+  const never = () => {
+    lookups += 1;
+    return new Promise(() => {});
+  };
+  const html = `<title>Oaks</title>${og("https://a.example/a.jpg")}${og("https://b.example/b.jpg")}`;
+  assert.deepEqual(await pageMeta(html, "https://example.com/", never, 20), { title: "Oaks" });
+  assert.equal(lookups, 1);
+});
+
 test("the title is one bounded line and hostile markup does not slow the scan", async () => {
   const { title } = await headerOf(`<title>${"x".repeat(5000)}\nStatus: 500</title>`);
   assert.equal(title, `${"x".repeat(200)}…`);
   const { pageMeta } = await import("./page-meta.mjs");
-  for (const hostile of ["<meta ".repeat(150_000), '<a b="'.repeat(150_000), "<!--".repeat(250_000), "<title>".repeat(140_000), "<".repeat(1_000_000), `<meta ${"a ".repeat(400_000)}>`]) {
+  for (const hostile of ["<meta ".repeat(150_000), '<meta name="constructor" content="x"><meta name="__proto__" content="x">', '<a b="'.repeat(150_000), "<!--".repeat(250_000), "<title>".repeat(140_000), "<".repeat(1_000_000), `<meta ${"a ".repeat(400_000)}>`]) {
     const t0 = performance.now();
     await pageMeta(hostile, "https://example.com/", publicResolver);
     assert.ok(performance.now() - t0 < 1000, `took ${Math.round(performance.now() - t0)}ms on ${hostile.slice(0, 10)}`);

@@ -97,7 +97,7 @@ declares nothing usable, and both are when the status is 400 or above.
   `twitter:image`, then the `image` or `thumbnailUrl` of the page's JSON-LD (never an author's or a publisher's). A relative address
   is resolved against the page that was read.
 - Usable means `https`, at most 2,000 characters (what the head draws) and allowed by the address policy below, the name
-  resolved and judged as for a page. The service never fetches the picture.
+  resolved and judged as for a page (3 s for all of a page's lookups, then no picture). The service never fetches the picture.
 - The head's own rules still decide whether it is shown: nothing from a web page loads until the person presses for it or has allowed
   its site (`imageHosts`, `docs/tenants.md`; `websearch` can list none).
 

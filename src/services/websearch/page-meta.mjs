@@ -16,8 +16,11 @@ const MAX_LD_CHARS = 200_000;
 const MAX_LD_NODES = 2_000;
 /** How many declared addresses of each source are judged: each one may cost a name lookup. */
 const MAX_CANDIDATES = 3;
+/** For all the name lookups together: they follow the page's read, outside its deadline, and the page names the hosts. */
+export const PICTURE_TIMEOUT_MS = 3_000;
 
-const PICTURE_PROPERTIES = { "og:image": 0, "og:image:url": 0, "og:image:secure_url": 0, "twitter:image": 1, "twitter:image:src": 1 };
+/** Each `meta` name that declares a picture, with the rank of its source. A Map: the names are the page's, `constructor` among them. */
+const PICTURE_PROPERTIES = new Map([["og:image", 0], ["og:image:url", 0], ["og:image:secure_url", 0], ["twitter:image", 1], ["twitter:image:src", 1]]);
 const SKIPPED_TAGS = new Set(["style", "noscript", "template", "textarea"]);
 /** Whose pictures are not the page's: a byline's face, a publisher's logo. */
 const NOT_THE_PAGE = new Set(["author", "creator", "publisher", "review", "comment"]);
@@ -114,7 +117,7 @@ function declared(html) {
       const property = (tag.property ?? tag.name ?? "").toLowerCase();
       const content = tag.content?.trim();
       if (!content) continue;
-      const source = PICTURE_PROPERTIES[property];
+      const source = PICTURE_PROPERTIES.get(property);
       if (source !== undefined) sources[source].push(content);
       else if (property === "og:title") ogTitle ||= content;
     } else if (name === "script" || name === "title" || SKIPPED_TAGS.has(name)) {
@@ -144,18 +147,26 @@ async function publicPicture(address, pageUrl, resolver) {
 
 /**
  * `{ title?, picture? }` of the page at `pageUrl`, a key absent when the page declares nothing usable for it.
- * `resolver` is `dns.promises.lookup`-shaped, the reader's own.
+ * `resolver` is `dns.promises.lookup`-shaped, the reader's own; past `timeoutMs` of lookups there is no picture.
  */
-export async function pageMeta(html, pageUrl, resolver) {
+export async function pageMeta(html, pageUrl, resolver, timeoutMs = PICTURE_TIMEOUT_MS) {
   const { title, pictures } = declared(html);
   const meta = {};
   if (title) meta.title = title.length > MAX_TITLE_CHARS ? `${title.slice(0, MAX_TITLE_CHARS).toWellFormed()}…` : title;
-  for (const address of pictures) {
-    const picture = await publicPicture(address, pageUrl, resolver);
-    if (picture) {
-      meta.picture = picture;
-      break;
+  if (!pictures.length) return meta;
+  let timer;
+  const late = new Promise((resolve) => (timer = setTimeout(resolve, timeoutMs, false)));
+  try {
+    for (const address of pictures) {
+      const picture = await Promise.race([publicPicture(address, pageUrl, resolver), late]);
+      if (picture === false) break;
+      if (picture) {
+        meta.picture = picture;
+        break;
+      }
     }
+  } finally {
+    clearTimeout(timer);
   }
   return meta;
 }
