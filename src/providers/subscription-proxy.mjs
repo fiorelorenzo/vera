@@ -150,6 +150,9 @@ const q = (value) => JSON.stringify(String(value));
  * Loopback only: with host networking the head and the host services reach it at 127.0.0.1 and nothing else does.
  * `force-model-prefix` is the isolation: a request whose model carries no prefix is served only by an account with no prefix, and
  * every account is stamped with a prefix of its own (`accountPrefix`) and the head names one per attempt. The management panel, its downloads and its updates are off.
+ * So are two things newer proxies turn on by default: compression of its answers (the callers are on the loopback) and the on-disk
+ * key-value store (`kv.db` in the sign-ins directory, which would then be written beside the tokens and backed up with them).
+ * A Claude sign-in asks for the person's `user:*` scopes only, never `org:create_api_key`, which a newer proxy adds unless told not to.
  */
 export function proxyConfig({ port = DEFAULT_SUBSCRIPTION_PROXY_PORT, apiKey, managementKey, authDir = PROXY_AUTH_DIR }) {
   if (!apiKey || !managementKey) throw new Error("the proxy config needs both keys");
@@ -159,6 +162,10 @@ export function proxyConfig({ port = DEFAULT_SUBSCRIPTION_PROXY_PORT, apiKey, ma
     "server:",
     '  host: "127.0.0.1"',
     `  port: ${Number(port)}`,
+    "  response-compression:",
+    "    enabled: false",
+    "  kv-store:",
+    "    disabled: true",
     "management:",
     "  allow-remote: false",
     `  secret-key: ${q(managementKey)}`,
@@ -174,6 +181,9 @@ export function proxyConfig({ port = DEFAULT_SUBSCRIPTION_PROXY_PORT, apiKey, ma
     "    request-retry: 1",
     "oauth:",
     `  auth-dir: ${q(authDir)}`,
+    "  providers:",
+    "    claude:",
+    "      oauth-include-create-api-key: false",
     "observability:",
     "  logs:",
     "    debug: false",
@@ -198,8 +208,11 @@ export function stateOfCredential(entry) {
   return "ok";
 }
 
-/** What the proxy, or the provider through it, says of a sign-in that only a new sign-in mends. A passing failure (`token expired`, a network error) says nothing of this. */
-const REFUSED = /invalid[ _]?grant|refresh token (is )?(expired|invalid|revoked|reused)|^unauthorized/i;
+/**
+ * What the proxy, or the provider through it, says of a sign-in that only a new sign-in mends. A passing failure (`token expired`, a network error) says nothing of this.
+ * `refresh_outcome_unknown` is one: the proxy sent a ChatGPT refresh token, never learnt what came of it, and will not send it again.
+ */
+const REFUSED = /invalid[ _]?grant|refresh token (is )?(expired|invalid|revoked|reused)|refresh_token_reused|refresh_outcome_unknown|^unauthorized/i;
 
 /** How long after a sign-in's last renewal the proxy is to have renewed it: a Claude access token lasts eight hours and the proxy renews it four hours ahead. */
 const RENEWAL_DUE_MS = { claude: 4 * 3600_000 + 60_000 };

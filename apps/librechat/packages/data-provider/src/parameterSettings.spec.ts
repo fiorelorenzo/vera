@@ -109,6 +109,16 @@ describe('applyModelAwareDefaults', () => {
     expect(hasSetting(result, 'effort')).toBe(true);
   });
 
+  it.each(['claude-sonnet-5-6', 'anthropic/claude-sonnet-5.6'])(
+    'offers no thinking toggle for %s, which cannot turn thinking off',
+    (model) => {
+      const result = applyModelAwareDefaults(anthropicParams, EModelEndpoint.anthropic, model);
+
+      expect(hasSetting(result, 'thinking')).toBe(false);
+      expect(hasSetting(result, 'effort')).toBe(true);
+    },
+  );
+
   it.each(['claude-sonnet-5-5', 'claude-sonnet-5.5'])(
     'keeps the thinking toggle but hides budget and sampling controls for %s',
     (model) => {

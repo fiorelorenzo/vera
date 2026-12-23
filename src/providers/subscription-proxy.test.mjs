@@ -64,6 +64,10 @@ test("the config is loopback only, forces the prefix, keeps the management API l
   assert.deepEqual(config.access["api-keys"], ["client"]);
   assert.equal(config.routing["force-model-prefix"], true);
   assert.equal(config.oauth["auth-dir"], "/auths");
+  // What a newer proxy does unless told not to: ask a person's Claude consent for `org:create_api_key`, and write `kv.db` beside their tokens.
+  assert.equal(config.oauth.providers.claude["oauth-include-create-api-key"], false);
+  assert.equal(config.server["kv-store"].disabled, true);
+  assert.equal(config.server["response-compression"].enabled, false);
   assert.equal(config.observability.usage["usage-statistics-enabled"], false);
   assert.throws(() => proxyConfig({ apiKey: "a" }), /both keys/);
 });
@@ -86,6 +90,9 @@ test("a credential list becomes accounts: claude and codex only, with the state 
   assert.equal(stateOfCredential({ status: "active" }), "ok");
   // CLIProxyAPI words a revoked refresh token "invalid grant (retrying)", with a space (v8.0.40, measured 2026-11-30).
   assert.equal(stateOfCredential({ status: "error", status_message: "invalid grant (retrying)" }), "expired");
+  // A ChatGPT refresh the proxy lost the answer of is never sent again (v8.1.36): only a new sign-in mends the account.
+  const lost = "refresh_outcome_unknown: pending; reconcile the refresh result or sign in again";
+  assert.deepEqual(accountsOfCredentials({ files: [{ name: "e.json", provider: "codex", status: "error", status_message: lost }] }).map((a) => [a.state, a.refused]), [["expired", true]]);
   assert.deepEqual(accountsOfCredentials(null), []);
 });
 

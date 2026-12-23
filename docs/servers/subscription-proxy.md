@@ -47,8 +47,8 @@ A `subscription` provider requires `features.subscriptionProxy` and `features.se
 
 | Path | What | Made by |
 | --- | --- | --- |
-| `<state>/subscription-proxy.yaml` (0600) | the proxy's config (`proxyConfig()`): loopback host and port, both keys, `force-model-prefix: true`, panel and usage statistics off. Mounted read-only at `/CLIProxyAPI/config.yaml`. | `veractl render` |
-| `<data>/subscription-proxy` (0700) | the persisted sign-ins (`/auths`, one file per account, holding the upstream tokens). The render user must be uid 1000, like the container: docker would make a missing source root-owned and the container could not write a sign-in. | `veractl render` |
+| `<state>/subscription-proxy.yaml` (0600) | the proxy's config (`proxyConfig()`): loopback host and port, both keys, `force-model-prefix: true`; panel, usage statistics, response compression and the on-disk key-value store off; a Claude sign-in asks for the `user:*` scopes only. Mounted read-only at `/CLIProxyAPI/config.yaml`. | `veractl render` |
+| `<data>/subscription-proxy` (0700) | the persisted sign-ins (`/auths`, one file per account, holding the upstream tokens; after a ChatGPT renewal also `.codex-refresh/`, the proxy's receipts, which hold tokens too). The render user must be uid 1000, like the container: docker would make a missing source root-owned and the container could not write a sign-in. | `veractl render` |
 | `<credential root>/subscription-proxy-api.key` (0600) | the client key the head presents, and each service whose model is on a plan. Reaches the head as `SUBSCRIPTION_PROXY_API_KEY` in `secrets.env`, only when a `subscription` provider exists. | `ensureProxyKeys` at render, never rotated |
 | `<credential root>/subscription-proxy-management.key` (0600) | the management key: Settings (which reads the real credentials directory), the budget guard and each service whose model is on a plan (its own copy under `<state>/svc/<service>/credentials`, through `SERVICE_CREDENTIALS`) present it to `/v8/management/*`, which also needs a loopback client. The head never has it. | `ensureProxyKeys` at render, never rotated |
 
@@ -81,7 +81,7 @@ An administrator connects any number of Claude and ChatGPT accounts and gives ea
 accounts per service and may still connect their own. A turn is routed only across the accounts given to the person whose turn it is,
 and taking one away stops its use on the next request. How, and why this way (`docs/decisions.md`):
 
-- **What CLIProxyAPI offers** (v8.0.40, source read): a credential file has one optional `prefix`; with `force-model-prefix` a request for
+- **What CLIProxyAPI offers** (v8.0.40, source read; prefix isolation seen again on v8.1.36): a credential file has one optional `prefix`; with `force-model-prefix` a request for
   `<prefix>/<model>` is served only by credentials carrying that prefix, and an unprefixed model only by unprefixed ones; credentials
   that share a prefix are balanced round-robin (the routing strategy of the rendered config); a model name carries one prefix, so one
   request can name one prefix, never a set. There is no per-credential access list, and a credential copy kept per person would diverge
@@ -158,6 +158,7 @@ The head asks the Settings service for every turn, so the order is: the Settings
    `GET /v8/management/credentials` with the management key answers `{"files":[]}`, `GET /v8/management/oauth/auth-url?provider=claude`
    returns a `https://claude.ai/oauth/authorize?` URL, and nothing answers on any non-loopback address.
 5. `veractl apply`. Sign-ins persist in `<data>/subscription-proxy`; an account the new version cannot read shows `expired` in Settings and is signed in again.
+6. Rolling back is the same two strings at the earlier tag and digest, or the earlier release. An earlier proxy reads the sign-in files a later one wrote (checked for v8.0.40 over v8.1.36 with made-up accounts: fields it does not know are ignored, `.codex-refresh/` is not read as an account).
 
 ## Checking it
 
@@ -173,4 +174,4 @@ The budget guard (`features.budgetGuard`, every ten minutes) tells whoever signe
 
 ## Signing in again to a broken account
 
-The proxy (v8.0.40) writes the new sign-in's tokens but keeps the earlier error on its record of the account, and nothing routes a turn to it until a restart. So a sign-in that ends on an account still reported broken turns it off and on again (`PATCH /v8/management/credentials/status`), which clears the record; enabling alone does not. The sign-in is done only once the proxy reports the account usable, and says so when it will not.
+The proxy (measured on v8.0.40) writes the new sign-in's tokens but keeps the earlier error on its record of the account, and nothing routes a turn to it until a restart. So a sign-in that ends on an account still reported broken turns it off and on again (`PATCH /v8/management/credentials/status`), which clears the record; enabling alone does not. The sign-in is done only once the proxy reports the account usable, and says so when it will not.
