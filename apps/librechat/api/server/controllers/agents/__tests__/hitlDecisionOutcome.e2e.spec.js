@@ -80,6 +80,7 @@ const TENANT_CARD_REASON =
 const STILL_WAITING = /has not happened yet|approve to let it through|reject to stop it/i;
 
 let sends = 0;
+let failing = false;
 const sendTool = tool(async () => 'Email sent! Message ID: 1a0f1d5c0fd572e4', {
   name: GATED_TOOL,
   description: 'Sends an email.',
@@ -87,6 +88,9 @@ const sendTool = tool(async () => 'Email sent! Message ID: 1a0f1d5c0fd572e4', {
 });
 sendTool.func = async () => {
   sends += 1;
+  if (failing) {
+    throw new Error('mail server unreachable');
+  }
   return 'Email sent! Message ID: 1a0f1d5c0fd572e4';
 };
 
@@ -189,6 +193,7 @@ afterAll(async () => {
 
 beforeEach(() => {
   sends = 0;
+  failing = false;
   jest.clearAllMocks();
 });
 
@@ -405,5 +410,23 @@ describe('a gated write and the person answering its card', () => {
     expect(text).toMatch(/^The person edited this call on its card/);
     expect(text).toContain('{"body":"hello, at ten"}');
     expect(text).toContain('Email sent! Message ID: 1a0f1d5c0fd572e4');
+  });
+
+  test('an edited call that fails says what was tried', async () => {
+    const paused = await pauseOnGatedWrite();
+    failing = true;
+
+    const calls = await answer(paused, [
+      {
+        tool_call_id: TOOL_CALL_ID,
+        decision: 'edit',
+        editedArguments: { to: 'ada@example.com', body: 'hello, at ten' },
+      },
+    ]);
+
+    const said = calls[0].map((message) => JSON.stringify(message.content)).join('\n');
+    expect(said).toContain('mail server unreachable');
+    expect(said).toContain('it failed. What was tried in the fields they changed');
+    expect(said).toContain('hello, at ten');
   });
 });

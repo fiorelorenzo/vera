@@ -33,9 +33,13 @@ export function editedCalls(
   return edited;
 }
 
-/** The line an edited call's result opens with: the voice wrote one text and another one left. */
-export const editedNote = ({ changed }: EditedCall): string =>
-  `The person edited this call on its card before it ran. What was sent in the fields they changed: ${JSON.stringify(changed)}. That is what exists, not what you wrote: use it when you report or remember it.`;
+/** The line an edited call's result opens with, or goes with its failure: the voice wrote one text and another one was run. */
+export function editedNote({ changed }: EditedCall, failed = false): string {
+  const fields = JSON.stringify(changed);
+  return failed
+    ? `The person edited this call on its card before it ran, and it failed. What was tried in the fields they changed: ${fields}. Use these, not what you wrote, if you try again.`
+    : `The person edited this call on its card before it ran. What was sent in the fields they changed: ${fields}. That is what exists, not what you wrote: use it when you report or remember it.`;
+}
 
 /** The thread's record of each edited call holds what ran, in the form it held the voice's arguments. A subagent's calls are inside its own. */
 export function recordEditedArguments(

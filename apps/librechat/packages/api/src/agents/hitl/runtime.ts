@@ -159,17 +159,23 @@ export function buildHITLRunWiring(
     registry.register('PostToolUse', {
       hooks: [
         async (input) => {
-          /** A draft surface already answers with its text, and an edited call says what was sent itself. */
-          const note =
-            input.toolName === PRESENT_TOOL_NAME || edited?.has(input.toolUseId)
-              ? null
-              : writer.note(input);
+          /** A draft surface already answers with its text. An edited call keeps this note: its line names the changed fields alone. */
+          const note = input.toolName === PRESENT_TOOL_NAME ? null : writer.note(input);
           return note == null ? {} : { additionalContext: note };
         },
       ],
     });
   }
   if (edited != null && edited.size > 0) {
+    /** A call that failed says what was tried, or a retry would go out with the voice's own words. */
+    registry.register('PostToolUseFailure', {
+      hooks: [
+        async (input) => {
+          const call = edited.get(input.toolUseId);
+          return call == null ? {} : { additionalContext: editedNote(call, true) };
+        },
+      ],
+    });
     registry.register('PostToolUse', {
       hooks: [
         async (input) => {

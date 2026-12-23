@@ -1,4 +1,6 @@
 import type { Agents } from 'librechat-data-provider';
+import { createTextWriter } from '~/agents/writer';
+import { buildHITLRunWiring } from './runtime';
 import { editedCalls, recordEditedArguments } from './edited';
 
 const request: Agents.ToolApprovalRequest = {
@@ -31,5 +33,50 @@ describe('editedCalls', () => {
     ] as unknown as Agents.MessageContentComplex[];
     recordEditedArguments(content, edit({ message: 'at ten' }));
     expect(inner.args).toBe('{"message":"at ten"}');
+  });
+});
+
+describe('an edited call whose text the writing model wrote', () => {
+  it('tells the voice the whole text that ran, not the changed field alone', async () => {
+    const name = 'send_gmail_message_mcp_google';
+    const writer = createTextWriter({
+      target: async () => null,
+      complete: async () => '',
+      history: async () => [],
+      written: { 'call-1': { model: 'p/m', fields: { body: 'The written body.' } } },
+    });
+    const ran = { to: 'ada@example.com', subject: 'At ten', body: 'The written body.' };
+    const wiring = buildHITLRunWiring(
+      { enabled: true },
+      {},
+      [],
+      undefined,
+      undefined,
+      undefined,
+      writer,
+      editedCalls(
+        [{ name, tool_call_id: 'call-1', arguments: { ...ran, subject: 'At nine' } }],
+        [{ tool_call_id: 'call-1', decision: 'edit', editedArguments: ran }],
+      ),
+    );
+    const said: string[] = [];
+    for (const matcher of wiring?.hooks.getMatchers('PostToolUse') ?? []) {
+      for (const hook of matcher.hooks) {
+        const out = await hook(
+          {
+            hook_event_name: 'PostToolUse',
+            runId: 'run-1',
+            toolName: name,
+            toolInput: ran,
+            toolOutput: 'Sent.',
+            toolUseId: 'call-1',
+          },
+          new AbortController().signal,
+        );
+        said.push(String(out.updatedOutput ?? ''), String(out.additionalContext ?? ''));
+      }
+    }
+    expect(said.join(' ')).toContain('{"subject":"At ten"}');
+    expect(said.join(' ')).toContain('The written body.');
   });
 });
