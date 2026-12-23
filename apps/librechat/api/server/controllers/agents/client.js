@@ -236,7 +236,6 @@ const {
   restoreGoogleThoughtSignatures,
   getGoogleHistoryFormatOptions,
   personLanguage,
-  recordEditedArguments,
 } = require('@librechat/api');
 const {
   Run,
