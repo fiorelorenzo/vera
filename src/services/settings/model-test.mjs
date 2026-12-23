@@ -8,10 +8,13 @@
 // answer is a status, a latency, the model ids the list returned and a sentence of ours. An address is judged by the connector policy
 // (`checkConnectorUrl`: public https only, a name that resolves to public addresses only) and the connection is pinned to what was judged
 // (`post`, `pinnedLookup`), the way a connector test is; the three hosted kinds go to their own fixed host through the same pinned path.
+//
+// Bedrock has no key: a SAVED Bedrock provider is tried with the credentials the services sign with (`createBedrockTest`, `../../providers/bedrock-check.mjs`).
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { lookup as dnsLookup } from "node:dns/promises";
 import https from "node:https";
+import { checkBedrockModels } from "../../providers/bedrock-check.mjs";
 import { BlockedTargetError, parseTarget } from "../websearch/url-guard.mjs";
 import { checkConnectorUrl } from "./changes.mjs";
 import { post } from "./connector-test.mjs";
@@ -26,7 +29,7 @@ const MAX_MODEL_ID = 200;
 const CONTROL = /[\u0000-\u001f\u007f]/;
 const CERTIFICATE_ERRORS = /^(CERT_|DEPTH_ZERO|SELF_SIGNED|UNABLE_TO_(GET|VERIFY)|ERR_TLS_CERT|HOSTNAME_MISMATCH|ERR_SSL_)/;
 
-/** The kinds a test call can reach with a key. The others have no key to test (Bedrock and Vertex use the host's own access, the gateway and the ChatGPT plan are the installation's). */
+/** The kinds a test call can reach with a key. The others have no key to test (Bedrock has its own test, Vertex uses the host's own access, the gateway and the ChatGPT plan are the installation's). */
 export const TESTABLE_KINDS = ["anthropic", "openai", "google", "openai-compatible"];
 
 const upFirst = (text) => (text ? text[0].toUpperCase() + text.slice(1) : text);
@@ -84,7 +87,7 @@ function failure(status) {
 }
 
 const NOT_TESTABLE = {
-  bedrock: "Amazon Bedrock uses the access of the machine the head runs on, so there is no key to try from here",
+  bedrock: "Amazon Bedrock has no key to type here: save the provider, then test it",
   vertex: "Google Vertex AI uses a service account, so there is no key to try from here",
   subscription: "A subscription is each person's own account, signed in under Accounts, so there is nothing to try from here",
 };
@@ -151,6 +154,20 @@ export function createModelTest({ resolveHost = (host) => dnsLookup(host, { all:
       if (CERTIFICATE_ERRORS.test(String(err?.code ?? ""))) return { ok: false, code: "certificate", reason: "The address answers, but its certificate is not one a browser would trust" };
       return { ok: false, code: "unreachable", reason: "Nothing answered at that address" };
     }
+  };
+}
+
+/**
+ * The test of a saved Bedrock provider: one call to each of `modelIds`, in the shape of `createModelTest`'s answer. `ok` when every model answered, else `code` and `reason` are the first
+ * failure's; `checks` has each model's own outcome, `identity` who AWS says is calling.
+ * @param {{ fetchImpl?: typeof fetch, aws?: object, timeoutMs?: number }} [options]
+ */
+export function createBedrockTest({ fetchImpl, aws = {}, timeoutMs = MODEL_TEST_TIMEOUT_MS } = {}) {
+  return async function testBedrock({ provider, modelIds, dir }) {
+    const { region, identity, models } = await checkBedrockModels({ provider, modelIds, fetchImpl, aws: { dir, ...aws }, timeoutMs });
+    const bad = models.find((entry) => !entry.ok);
+    const times = models.flatMap((entry) => (entry.latencyMs === undefined ? [] : [entry.latencyMs]));
+    return { ok: !bad, ...(times.length ? { latencyMs: Math.max(...times) } : {}), ...(bad ? { code: bad.code, reason: bad.reason } : {}), region, ...(identity.arn ? { identity: identity.arn } : {}), checks: models };
   };
 }
 

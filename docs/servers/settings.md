@@ -958,10 +958,18 @@ when it worked or the model was not found, one request for the provider's list (
 seconds in all (a timeout is `code: "timeout"`), no redirect followed, an answer read for at most 256 KB and a list for at most 2 MiB (200
 models kept). The answer is `{ ok, status?, latencyMs?, code?, reason?, models?, modelsListed }`, `code` one of `no_key`, `bad_key`, `no_model`,
 `bad_url`, `blocked`, `certificate`, `unreachable`, `timeout`, `auth`, `not_found`, `rate_limited`, `refused`, `server`, `not_testable`
-(Bedrock, Vertex and the ChatGPT plan have no key to try), `reason` a sentence of ours: nothing the provider said is repeated, and
+(Vertex, the ChatGPT plan and a Bedrock draft have no key to try), `reason` a sentence of ours: nothing the provider said is repeated, and
 the key is not stored, logged, audited or returned (the audit entry `model.test` names the provider id and the status). The outcome of a
 saved provider is kept (`model-tests.json` in the service's state folder: when, whether it passed, the code, the latency, how many models it
 listed) and comes back in `GET /v1/state` as `modelTests`, only for providers that still exist.
+
+**Bedrock.** A saved `bedrock` provider has no key to read: the service makes one Converse call of one token to the model named, or to every model the provider lists (side by side, the
+same fifteen seconds each), with the credentials the other services sign with (the broker's short-lived ones when the provider names a `credential`, else the instance role). The answer adds
+`region`, `identity` (the ARN STS `GetCallerIdentity` returns, asked on the region's own endpoint; absent when it cannot be asked) and `checks`, one `{ model, ok, latencyMs?, code?, reason? }`
+per model; `ok` is true only when all answered, and `code` is the first failure's: `wrong_region`, `unknown_model`, `access_denied`, `expired`, `bad_credential`, `no_credential`,
+`needs_profile`, `timeout`, `unreachable`, `rate_limited`, `server` or `refused`. AWS does not tell a misspelled id from a model the region does not offer (both are "the model identifier
+is invalid"): that is `unknown_model`, and it is `wrong_region` when the id's geography (`eu.`, `us.`, `apac.`) does not contain the region. With an `inferenceProfileArn` every model is sent
+as that profile, so it is called once.
 
 ## The model catalog
 

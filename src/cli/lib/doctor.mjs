@@ -25,6 +25,7 @@
 //   (h) bedrock only: no AWS key anywhere a rendered env or credential ref could carry one - bedrock's own
 //       credential is the instance role, or short-lived credentials made from an `aws` secret the provider names,
 //       and that one is checked too (the value's shape, and the file the head reads not ended);
+//   (h2) bedrock only: each of the provider's models answers one call of one token, with the caller STS names (`../../providers/bedrock-check.mjs`);
 //   (i) when `features.escalation` is on, the escalation service reports no gate that has been
 //       failing to deliver for over a minute: a running service says nothing about
 //       whether a handoff link or a confirmation reaches his phone, and a push no device took
@@ -52,7 +53,8 @@ import { credentialAad, readCredential } from "../../secrets/vault.mjs";
 import { FEATURE_KEYS } from "../../tenant/tenant.mjs";
 import { checkOpenIdConfig } from "./doctor-openid.mjs";
 import { checkSharePoint } from "./doctor-sharepoint.mjs";
-import { providerOfKind } from "../../providers/model-providers.mjs";
+import { credentialOf, providerOfKind } from "../../providers/model-providers.mjs";
+import { PASSING_FAILURES, checkBedrockModels } from "../../providers/bedrock-check.mjs";
 import { attestedProviders } from "../../providers/residency.mjs";
 import { BEDROCK_CREDENTIALS_FILE, FORBIDDEN_HEAD_AWS, bedrockCredentialRef, bedrockCredentialsDir } from "../../secrets/bedrock-credentials.mjs";
 import { parseAwsSecret } from "../../secrets/aws-secret.mjs";
@@ -526,6 +528,32 @@ export function checkBedrockCredential(tenant, { clientsDir, svcHome = process.e
 }
 
 /**
+ * Each model of the bedrock provider, asked once (`../../providers/bedrock-check.mjs`): the row says the region, the latency and who is calling, or why it does not answer. Too many requests and an
+ * error of Bedrock's own are warnings (they pass, and a `doctor` run also judges an update); everything a person has to fix fails. No row at all but a `skipped` one without a bedrock provider or offline.
+ * @param {{ svcHome?: string, offline?: boolean, fetchImpl?: typeof fetch, aws?: object, timeoutMs?: number }} [options]
+ */
+export async function checkBedrockAnswers(tenant, { svcHome = process.env.VERA_SVC_HOME ?? join(dirname(homedir()), "home"), offline = false, fetchImpl, aws = {}, timeoutMs } = {}) {
+  const skipped = (reason) => [{ name: "bedrock-model", status: "skipped", reason }];
+  const provider = providerOfKind(tenant, "bedrock");
+  if (provider === undefined) return skipped("models.providers has no bedrock provider");
+  if (offline) return skipped("offline");
+  const credential = credentialOf(provider);
+  if (credential !== null && !existsSync(svcHome)) return skipped("the services' home is not readable from here, and the provider's credentials are there");
+  const { region, identity, models } = await checkBedrockModels({ provider: { ...provider, credential }, modelIds: provider.models.map((model) => model.id), fetchImpl, aws: { dir: bedrockCredentialsDir(svcHome, tenant.id), ...aws }, timeoutMs });
+  const caller = identity.arn ? `as ${identity.arn}` : `caller unknown: ${identity.reason}`;
+  return models.map(({ model, ok, latencyMs, code, reason }) => ({
+    name: `bedrock-model ${model}`,
+    status: ok ? "pass" : PASSING_FAILURES.includes(code) ? "warn" : "fail",
+    reason: ok ? `${region}, ${latencyMs} ms, ${caller}` : `${reason}; ${caller}`,
+    model,
+    region,
+    ...(latencyMs === undefined ? {} : { latencyMs }),
+    ...(identity.arn ? { identity: identity.arn } : {}),
+    ...(code ? { code } : {}),
+  }));
+}
+
+/**
  * The image sandbox runs execute in: the administrator's own (`sandbox.image`), else the release's, the Chrome variant when `sandbox.chrome` asks for it. A row, never a failure
  * for an installation that predates the image: it says which digest runs, or that the release names none.
  * @param {{ sandbox?: { image?: string, chrome?: boolean } }} tenant
@@ -619,10 +647,12 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
   const workspaceRunTimeout = checkWorkspaceRunTimeout(tenant);
   // After the servers' rows, and awaited on its own: a run takes seconds, and nothing else in the report waits on it.
   const sandboxRun = await checkSandboxRun(tenant, { clientsDir, offline });
+  // Awaited on its own too: the checks above that block the event loop would be counted in a model's latency.
+  const bedrockModels = await checkBedrockAnswers(tenant, { offline });
   // The paths a host firewall cuts, each asked from inside a container, the way an agent and Hindsight reach it.
   const paths = offline ? [{ name: "paths", status: "skipped", reason: "offline" }] : [...(await checkSocketPaths(tenant)), ...(await checkMetadataReach(tenant))];
-  const anyFail = [...features, ...servers, tunnel, ...services, gates, handoffs, ...access, ...skills, ...search, ...gws, ...subscriptionProxy, ...installServers, ...paths, ...code, openid, sharepoint, openidAccounts, peopleAddresses, awsStaticKey, bedrockCredential, residency, sandboxImage, sandboxRun, fileStorage].some((c) => c.status === "fail");
-  const report = { features, servers, tunnel: { name: tenant.domain, ...tunnel }, services, gates, handoffs, access, skills, search, gws, subscriptionProxy, installServers, paths, openid, sharepoint, openidAccounts, peopleAddresses, awsStaticKey, bedrockCredential, residency, sandboxImage, sandboxRun, workspaceRunTimeout, code, fileStorage };
+  const anyFail = [...features, ...servers, tunnel, ...services, gates, handoffs, ...access, ...skills, ...search, ...gws, ...subscriptionProxy, ...installServers, ...paths, ...code, openid, sharepoint, openidAccounts, peopleAddresses, awsStaticKey, bedrockCredential, ...bedrockModels, residency, sandboxImage, sandboxRun, fileStorage].some((c) => c.status === "fail");
+  const report = { features, servers, tunnel: { name: tenant.domain, ...tunnel }, services, gates, handoffs, access, skills, search, gws, subscriptionProxy, installServers, paths, openid, sharepoint, openidAccounts, peopleAddresses, awsStaticKey, bedrockCredential, bedrockModels, residency, sandboxImage, sandboxRun, workspaceRunTimeout, code, fileStorage };
   if (json) {
     log(JSON.stringify(report, null, 2));
   } else {
@@ -649,6 +679,7 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
     log(`workspace-run-timeout: ${workspaceRunTimeout.status}${workspaceRunTimeout.reason ? ` (${workspaceRunTimeout.reason})` : ""}`);
     log(`aws-static-key: ${awsStaticKey.status}${awsStaticKey.reason ? ` (${awsStaticKey.reason})` : ""}`);
     log(`bedrock-credential: ${bedrockCredential.status}${bedrockCredential.reason ? ` (${bedrockCredential.reason})` : ""}`);
+    for (const m of bedrockModels) log(`${m.name}: ${m.status}${m.reason ? ` (${m.reason})` : ""}`);
     log(`file-storage: ${fileStorage.status}${fileStorage.reason ? ` (${fileStorage.reason})` : ""}`);
     log(`residency: ${residency.status}${residency.reason ? ` (${residency.reason})` : ""}`);
   }
