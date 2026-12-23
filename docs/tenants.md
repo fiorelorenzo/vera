@@ -508,6 +508,19 @@ A grant names a person, a role, a surface (`machine:<id>`) or one run, and a rea
 | `quickPrompts` | `max` (4, 1 to 8), `fallback` (fixed prompts for a person with no conversation yet) | `features.quickPrompts` |
 | `skillTrees` | `head` (mount the shared and head trees into the head), `voices` (the voices that see the head's product skills; unset every voice, empty none) | always; it only narrows |
 
+### `code.projects[].delivery`
+
+What Vera Code does with a card whose handoff passed ([servers/code.md](servers/code.md), "Delivery" and "Verification").
+
+| Field | Value |
+| --- | --- |
+| `merge` | `auto` (default), `ask`, `never` |
+| `method` | `merge` (default), `squash`, `rebase` |
+| `preview`, `production` | `trigger` (`none` by default), `mode` (`auto`, `ask`, `never`; preview `auto`, production `ask`) and optionally `verify` |
+| `preview.verify`, `production.verify` | `check` (a public http(s) address with no credentials), `status` (200), `version` (false), `withinMin` (10, 1 to 120), `onFail` (`revert-pr` by default, or `notify`); not with `trigger: pr` |
+
+`verify` is set in `tenant.yaml`: the Code page of Settings has no control for it.
+
 ### Retired fields
 
 A field the product stops reading is listed in `src/tenant/retired-fields.mjs`, only so the refusal can name it. A file that still carries one does not load: the loader fails with one message per such field, all listed (`tenant.yaml: <file> "<path>" was removed and is no longer read; delete it from the file`), and `veractl doctor` reports the tenant as not loading. A change made from Settings that adds one is refused.

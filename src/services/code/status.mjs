@@ -38,6 +38,9 @@ function told(card, at) {
     ...(runner ? { runner } : {}),
     ...(question ? { runAsks: String(question).slice(0, QUESTION_CHARS) } : {}),
     ...(card.delivery ? { delivery: card.delivery.step, pullRequest: card.delivery.url } : {}),
+    ...(card.delivery?.revert?.url ? { revert: card.delivery.revert.url } : {}),
+    // What the check of the release last saw.
+    ...(card.checked ? { checked: card.checked } : {}),
     ...(state === "queued" && card.notBefore > at ? { heldUntil: new Date(card.notBefore).toISOString(), heldFor: "a usage limit" } : {}),
     ...(state === "queued" && card.waits?.why ? { waits: card.waits.why } : {}),
     ...(state === "done" ? { finishedAt: new Date(card.doneAt).toISOString() } : {}),

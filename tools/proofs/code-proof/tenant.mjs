@@ -42,7 +42,7 @@ export function enableCode(doc, { repo, image, model }) {
           repos: [{ repo, branch: "main" }],
           credential: "GITHUB_TOKEN_APP",
           checks: ["sh check.sh"],
-          delivery: { preview: { trigger: "branch:preview" }, production: { trigger: "tag:release-{sha}", mode: "ask" } },
+          delivery: { preview: { trigger: "branch:preview" }, production: { trigger: "tag:release-{sha}", mode: "ask", verify: { check: "https://app.vera.example.test/health" } } },
         },
         // The cards of this team need a browser, which only one of the proof's two machines takes.
         { id: BROWSER_PROJECT, installation: INSTALLATION, team: "WEB", repos: [{ repo, branch: "main" }], credential: "GITHUB_TOKEN_APP", chrome: true, delivery: { merge: "never" } },
