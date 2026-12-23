@@ -43,7 +43,7 @@ export function createCodeService({ stateDir, installations, trackers, owner, pr
   const filed = createFiled({ store, strings, notify: (text, person) => notify(text, person, person ? askee.userOf(person) : null), owner, zone, now });
   const plans = createPlans({ store, tracker, questions, strings, notify: (text, person) => notify(text, person, askee.userOf(person)), owner, now, log });
   const rounds = createRounds({ store, projects, github, tracker, questions, askee, strings, now, log });
-  const jira = createJiraIntake({ store, board, tracker, installations, projects, questions, tellOwner: (tell, card) => notify(strings.jira.owner[tell](card), undefined), now, log });
+  const jira = createJiraIntake({ store, board, tracker, installations, projects, questions, reply: (key, id, text) => rounds.reply(key, id, text), tellOwner: (tell, card) => notify(strings.jira.owner[tell](card), undefined), now, log });
   const jobs = createJobs({ board, projects, agent, images, tracker, app, log });
   let archiveAt = 0;
   let checkAt = 0;
@@ -88,6 +88,8 @@ export function createCodeService({ stateDir, installations, trackers, owner, pr
     },
     /** What a run finds beside its card (`findings.mjs`). */
     findings,
+    /** What brings a card back after its handoff (`rounds.mjs`). */
+    rounds,
     /** What the runners ask, through the head (`runner-api.mjs`). */
     runners: createRunnerApi({ board, tools, findings, jobs, owner }),
     /** What the head's model route asks about a run's token: who the run is for, on which machine, and how its project pays. */

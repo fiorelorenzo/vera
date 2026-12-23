@@ -20,6 +20,8 @@ const tail = (value) => value.trimEnd().split("\n").slice(-LOG_LINES).join("\n")
 /** Whether a card with a pull request waits for somebody, so that a look at it cannot cross a merge being done. */
 const waiting = (card) => card.state === "done" || (card.state === "delivering" && card.delivery.step === "merge" && Boolean(card.delivery.question));
 
+const standing = (pull) => pull.reviews.some((review) => review.state === "CHANGES_REQUESTED" && trusted(review));
+
 /**
  * What is new on the pull request: `{ seen, parts, why, reviewAsked }`, `parts` empty where nothing asks for a round. Failed checks are told once
  * every check has ended, so one push makes one round and not one for each check.
@@ -29,7 +31,8 @@ export function newsOf(pull, known, strings) {
   const seen = [];
   const parts = [];
   const why = [];
-  let reviewAsked = false;
+  // A review the run cannot withdraw stands through every later round, whatever starts it: the handoff passes with it and the merge is asked.
+  const reviewAsked = standing(pull);
   const fresh = (id) => !had.has(id) && seen.push(id) > 0;
 
   if (!pull.checks.some((check) => check.pending)) {
@@ -40,7 +43,6 @@ export function newsOf(pull, known, strings) {
   const reviews = pull.reviews.filter((review) => review.state === "CHANGES_REQUESTED" && trusted(review) && fresh(`review:${review.id}`));
   for (const review of reviews) parts.push({ text: strings.changesAsked(review.author.login, cut(review.body ?? "")) });
   if (reviews.length) {
-    reviewAsked = true;
     why.push(strings.whyReview(reviews.map((review) => review.author.login).join(", ")));
   }
   let comments = 0;
@@ -71,8 +73,11 @@ export function createRounds({ store, projects, github, tracker, questions, aske
   const drop = (key) => change(key, (card) => delete card.pr);
   const tell = (state, card, key, event, body) => add(state, { key: `${key}/${card.run}/${event}`, installation: card.installation, card: card.id, sessionId: card.sessionId, ...(card.sessionId ? { kind: "activity", content: { type: "thought", body } } : { kind: "comment", body }) }, now());
 
-  /** Queues the card again with what happened, or asks once for more when its rounds are used up. */
-  async function round(key, news) {
+  /**
+   * Queues the card again with what happened, or asks once for more when its rounds are used up; `more` is the one the person just granted, counted
+   * only when the round starts. False where the delivery has its answer and has not acted on it yet: the next look finds the same news.
+   */
+  async function round(key, news, more = 0) {
     const card = store.state.cards[key];
     const project = projects.find(({ id }) => id === card.project);
     const fresh = await tracker(card.installation).readCard(card.id);
@@ -81,7 +86,8 @@ export function createRounds({ store, projects, github, tracker, questions, aske
     const limit = project.rounds ?? ROUNDS;
     const done = card.pr.round ?? 0;
     const seen = [...(card.pr.seen ?? []), ...news.seen].slice(-KEPT_SEEN);
-    if (done >= limit + (card.pr.granted ?? 0)) {
+    const granted = (card.pr.granted ?? 0) + more;
+    if (done >= limit + granted) {
       if (card.pr.asked) {
         return change(key, (held, state) => {
           tell(state, held, key, "rounds-used", words.used(done, news.why));
@@ -92,8 +98,16 @@ export function createRounds({ store, projects, github, tracker, questions, aske
       const { gateId } = await questions.create({ question: words.more(cardName(card), done, news.why), options: [strings.yes, strings.no], form: { code: true }, ...(userId ? { userId } : {}) });
       return change(key, (held) => Object.assign(held.pr, { asked: true, seen, waiting: { gate: gateId, news: { ...news, seen: [] } } }));
     }
-    // The question its delivery had open is about work that is changing now.
-    if (card.delivery?.question) await questions.resolve({ gateId: card.delivery.question, resolution: strings.withdrawn }).catch(() => {});
+    // The question its delivery had open is about work that is changing now. One already answered is the delivery's to act on first.
+    if (card.delivery?.question) {
+      try {
+        await questions.resolve({ gateId: card.delivery.question, resolution: strings.withdrawn });
+      } catch (error) {
+        if (error.code !== "ALREADY_RESOLVED") throw error;
+        change(key, (held) => (held.pr.lookAt = 0));
+        return false;
+      }
+    }
     const logs = await Promise.all(
       news.parts.map(async ({ check, text }) => {
         if (!check) return text;
@@ -105,7 +119,7 @@ export function createRounds({ store, projects, github, tracker, questions, aske
     );
     change(key, (held, state) => {
       const number = done + 1;
-      held.pr = { ...held.pr, round: number, seen };
+      held.pr = { ...held.pr, round: number, seen, granted };
       delete held.pr.waiting;
       delete held.delivery;
       delete held.doneAt;
@@ -115,8 +129,9 @@ export function createRounds({ store, projects, github, tracker, questions, aske
       held.session = held.pr.session;
       held.run = `${held.run.split("/r")[0]}/r${number}`;
       held.followUp = { round: number, reviewAsked: news.reviewAsked, text: words.told(held.pr.url, logs.join("\n\n")) };
-      tell(state, held, key, "round", words.started(number, limit + (held.pr.granted ?? 0), news.why));
+      tell(state, held, key, "round", words.started(number, limit + granted, news.why));
     });
+    return true;
   }
 
   /** The answer to "one more round?": yes grants one. */
@@ -125,11 +140,8 @@ export function createRounds({ store, projects, github, tracker, questions, aske
     const found = (await questions.list({})).gates.find((candidate) => candidate.id === gate);
     if (found?.status === "pending") return;
     if (found?.resolution !== strings.yes) return drop(key);
-    change(key, (card) => {
-      card.pr.granted = (card.pr.granted ?? 0) + 1;
-      delete card.pr.waiting;
-    });
-    await round(key, news);
+    // The question stays on the card until the round starts, so one that cannot start now is tried again.
+    await round(key, news, 1);
   }
 
   async function look(key) {
@@ -147,8 +159,11 @@ export function createRounds({ store, projects, github, tracker, questions, aske
     async reply(key, id, text) {
       const card = store.state.cards[key];
       if (!card?.pr || !waiting(card) || card.pr.waiting || (card.pr.seen ?? []).includes(`reply:${id}`)) return false;
-      await round(key, { seen: [`reply:${id}`], parts: [{ text: words.replied(cut(text)) }], why: words.whyReply, reviewAsked: false });
-      return true;
+      const project = projects.find((each) => each.id === card.project);
+      if (!project) return false;
+      const pull = await github(project).watch(card.pr.repo, card.pr.number);
+      if (!pull.open) return false;
+      return (await round(key, { seen: [`reply:${id}`], parts: [{ text: words.replied(cut(text)) }], why: words.whyReply, reviewAsked: standing(pull) })) !== false;
     },
 
     /** Each pull request that is due a look. */

@@ -38,7 +38,7 @@ async function handedOff(t, project = {}) {
     await service.tick();
     return service.store.state.cards[key];
   };
-  return { service, github, questions, key, first, claim, deliver, look };
+  return { service, github, questions, key, first, claim, deliver, look, tracker };
 }
 
 test("a red check, then a review with two comments, each bring one round on the same session", async (t) => {
@@ -89,4 +89,42 @@ test("when the rounds are used the person is asked once, and a yes grants one mo
   github.pull = red("c3");
   const card = await look();
   assert.deepEqual([card.state, card.pr, (await open()).length], ["done", undefined, 0]);
+});
+
+test("a review that still stands is passed by every later round, whatever starts it", async (t) => {
+  const { github, claim, deliver, look } = await handedOff(t);
+  const review = { id: "R1", state: "CHANGES_REQUESTED", body: "x", ...by("bo", "OWNER") };
+  github.pull = { ...quiet(), reviews: [review] };
+  await look();
+  await deliver(await claim());
+  github.pull = { ...quiet(), head: "b2", reviews: [review], checks: [{ name: "test", failed: true, pending: false, summary: "boom" }] };
+  await look();
+  const second = await claim();
+  assert.deepEqual([second.followUp.round, second.followUp.reviewAsked], [2, true]);
+});
+
+test("a yes to the merge that came in meanwhile is not withdrawn by a round", async (t) => {
+  const { service, github, questions, key } = await handedOff(t, { delivery: { merge: "ask", preview: { trigger: "none" }, production: { trigger: "none", mode: "ask" } } });
+  const [gate] = (await questions.list({})).gates;
+  await questions.resolve({ gateId: gate.id, resolution: "Yes" });
+  github.pull = { ...quiet(), checks: [{ name: "test", failed: true, pending: false, summary: "boom" }] };
+  service.store.update((state) => (state.cards[key].pr.lookAt = 0));
+  await service.rounds.advance();
+  assert.equal(service.store.state.cards[key].state, "delivering");
+  assert.equal((await questions.list({})).gates[0].resolution, "Yes");
+  });
+
+test("a granted round that cannot start now is tried again", async (t) => {
+  const { github, questions, look, tracker } = await handedOff(t, { rounds: 0 });
+  github.pull = { ...quiet(), checks: [{ name: "test", failed: true, pending: false, summary: "boom" }] };
+  await look();
+  const [asked] = (await questions.list({})).gates.filter((gate) => gate.status === "pending");
+  await questions.resolve({ gateId: asked.id, resolution: "Yes" });
+  const read = tracker.readCard;
+  tracker.readCard = async () => {
+    throw new Error("the tracker is away");
+  };
+  assert.equal((await look()).state, "done");
+  tracker.readCard = read;
+  assert.equal((await look()).state, "queued");
 });

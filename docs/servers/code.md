@@ -154,7 +154,7 @@ A pull request a run opened brings its card back, as one more round on the same 
 | A check of the last commit failed, once every check has ended | the check's name and the last 60 lines of its job's log, or what the check says of itself where the token may not read logs (`actions: read`) |
 | A review of the owner, a member or a collaborator asks for changes | who, and what they wrote |
 | New comments on an open review thread, from the same people | each with its file and line |
-| A listed person replies in the card's Linear session | their words |
+| A listed person replies in the card's Linear session, or mentions the account on a Jira card | their words |
 
 The service looks at a pull request every five minutes while it waits (the card is done with it still open, or its merge waits for a yes): one GraphQL request each look, so ten open pull requests cost 120 requests an hour, and no webhook of GitHub is needed. What one look finds makes one round. Bots start nothing, the runs' own App among them, and neither does a stranger's comment on a public repository, a closed or merged pull request, or a card that was stopped, taken back or closed. After `rounds` rounds (`code.projects[].rounds`, 3) the person is asked once whether to have one more.
 
