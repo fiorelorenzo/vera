@@ -59,6 +59,7 @@ export function newsOf(pull, known, strings) {
 /**
  * @param {object} deps
  * @param {ReturnType<typeof import("./store.mjs").createStore>} deps.store
+ * @param {ReturnType<typeof import("./board.mjs").createBoard>} deps.board
  * @param {object[]} deps.projects - `code.projects`.
  * @param {(project: object) => ReturnType<typeof import("./github.mjs").createGitHub>} deps.github
  * @param {(installation: string) => { readCard: (id: string) => Promise<{ delegated: boolean, closed: boolean }> }} deps.tracker
@@ -66,7 +67,7 @@ export function newsOf(pull, known, strings) {
  * @param {ReturnType<typeof import("./askee.mjs").createAskee>} deps.askee
  * @param {ReturnType<typeof import("../../render/chat-strings.mjs").chatStrings>["code"]} deps.strings
  */
-export function createRounds({ store, projects, github, tracker, questions, askee, strings, now = Date.now, log = () => {} }) {
+export function createRounds({ store, board, projects, github, tracker, questions, askee, strings, now = Date.now, log = () => {} }) {
   const words = strings?.rounds;
   const change = (key, make) => store.update((state) => make(state.cards[key], state));
   /** No more rounds come from this pull request. */
@@ -158,6 +159,29 @@ export function createRounds({ store, projects, github, tracker, questions, aske
     if (news.parts.length) await round(key, news);
   }
 
+  /**
+   * Starts a card over (`board.rework`), after reading its pull request once: one a person merged since the last look is on the base branch, and is
+   * not started over. `"later"` where GitHub does not answer, and the next look tries again.
+   *
+   * @returns {Promise<"restarted" | "merged" | "later" | null>}
+   */
+  async function rework(key) {
+    const card = store.state.cards[key];
+    if (!card) return null;
+    const open = card.pr ?? card.delivery;
+    const project = projects.find(({ id }) => id === card.project);
+    if (project && open?.number && !card.merged && !open.merged) {
+      try {
+        if ((await github(project).pull(open.repo, open.number)).merged) change(key, (held) => (held.merged = true));
+      } catch (error) {
+        log({ level: "warn", msg: "pull request not read, the card is started over later", card: key, error: error.message });
+        change(key, (held) => (held.rework = { after: now() + LOOK_EVERY_MS }));
+        return "later";
+      }
+    }
+    return board.rework(key);
+  }
+
   /** A card started over has its earlier pull request closed with a sentence, and then told where the new one is. */
   async function replaced(key) {
     const card = store.state.cards[key];
@@ -196,6 +220,8 @@ export function createRounds({ store, projects, github, tracker, questions, aske
   }
 
   return {
+    rework,
+
     /** The person's reply in the card's session: a round, when the card has a pull request waiting. False where it has none. */
     async reply(key, id, text) {
       const card = store.state.cards[key];
@@ -210,6 +236,16 @@ export function createRounds({ store, projects, github, tracker, questions, aske
     /** Each pull request that is due a look. */
     async advance() {
       for (const [key, card] of Object.entries(store.state.cards)) {
+        if (card.rework && !(card.rework.after > now())) {
+          const outcome = await rework(key);
+          if (outcome !== "later") {
+            change(key, (held, state) => {
+              delete held.rework;
+              tell(state, held, key, "rework", outcome === "merged" ? strings.intake.tooLate : strings.intake.restarted);
+            });
+          }
+          continue;
+        }
         if (card.replaced?.some((old) => !old.closed || !old.linked)) await replaced(key);
         if (!card.pr || !waiting(card) || card.pr.lookAt > now()) continue;
         try {

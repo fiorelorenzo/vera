@@ -20,7 +20,7 @@ const KEPT_MS = 400 * 24 * 3600_000;
  * @param {Pick<ReturnType<typeof import("../escalation/gate-store.mjs").createGateBroker>, "resolve">} deps.questions
  * @param {(tell: "edited", card: string) => void} [deps.tellOwner]
  */
-export function createJiraIntake({ store, board, tracker, installations, projects, questions, reply = async () => false, tellOwner = () => {}, now = Date.now, log = () => {} }) {
+export function createJiraIntake({ store, board, tracker, installations, projects, questions, reply = async () => false, rework = async (key) => board.rework(key), tellOwner = () => {}, now = Date.now, log = () => {} }) {
   const sites = installations.filter((each) => each.tracker === "jira");
   const isJira = (id) => sites.some((each) => each.id === id);
   const jira = () => (store.state.jira ??= { polls: {}, cards: {} });
@@ -57,10 +57,10 @@ export function createJiraIntake({ store, board, tracker, installations, project
   function delegate(installation, card, delivery, person) {
     const project = projects.find((each) => each.installation === installation.id && each.team?.toLowerCase() === card.team.toLowerCase());
     if (!project) return say(installation.id, card.id, "noProject");
-    const rework = project.states?.rework;
+    const named = project.states?.rework;
     const { queued } = board.enqueue({ installation: installation.id, project: project.id, delivery, person, card: { id: card.id, identifier: card.identifier, title: card.title, words: card.words, priority: card.priority, createdAt: card.createdAt, team: card.team } });
     // Delegated while already there: this delegation is the new start.
-    if (rework) board.seenInRework(`${installation.id}:${card.id}`, card.state.toLowerCase() === rework.toLowerCase());
+    if (named) board.seenInRework(`${installation.id}:${card.id}`, card.state.toLowerCase() === named.toLowerCase());
     if (queued) say(installation.id, card.id, "queued");
   }
 
@@ -86,10 +86,10 @@ export function createJiraIntake({ store, board, tracker, installations, project
     const card = to.cardOf(issue, me);
     const key = `${installation.id}:${issue.id}`;
     let held = store.state.cards[key];
-    const rework = held && projects.find((each) => each.id === held.project)?.states?.rework;
-    if (rework) {
-      const there = card.state.toLowerCase() === rework.toLowerCase() && card.delegated && !card.closed;
-      if (there && !held.inRework && personOf(installation, (await to.changeOf(card.id, "status"))?.by)) board.rework(key);
+    const named = held && projects.find((each) => each.id === held.project)?.states?.rework;
+    if (named) {
+      const there = card.state.toLowerCase() === named.toLowerCase() && card.delegated && !card.closed;
+      if (there && !held.inRework && personOf(installation, (await to.changeOf(card.id, "status"))?.by)) await rework(key);
       board.seenInRework(key, there);
       held = store.state.cards[key];
     }

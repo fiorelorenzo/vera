@@ -298,7 +298,7 @@ export function createBoard({ store, tracker, projects = [], architectures = ARC
         // A run cut off may open one until its claim would have lapsed: the branch is searched only then.
         const after = card.claim && !open?.number ? now() + lease : 0;
         (card.replaced ??= []).push({ repo: open?.repo, number: open?.number, url: open?.url, branch: card.branch, after });
-        for (const field of ["claim", "delivery", "ask", "pinned", "holder", "session", "followUp", "pr", "again", "doneAt", "notBefore", "started", "waits"]) delete card[field];
+        for (const field of ["claim", "delivery", "ask", "pinned", "holder", "session", "followUp", "pr", "again", "doneAt", "notBefore", "started", "waits", "rework", "merged"]) delete card[field];
         card.branch = `${card.branch.replace(/-r\d+$/, "")}-r${attempt}`;
         card.run = `${card.run.split("/")[0]}/a${attempt}`;
         Object.assign(card, { attempt, state: "queued" });
@@ -329,11 +329,12 @@ export function createBoard({ store, tracker, projects = [], architectures = ARC
     cancel(key) {
       const known = store.state.cards[key];
       // Stopped or taken back: nothing of its pull request starts it again (`rounds.mjs`).
-      if (known?.pr) {
+      if (known?.pr || known?.rework) {
         store.update((state) => {
           const card = state.cards[key];
-          if (card.pr.waiting) (state.withdrawn ??= []).push(card.pr.waiting.gate);
+          if (card.pr?.waiting) (state.withdrawn ??= []).push(card.pr.waiting.gate);
           delete card.pr;
+          delete card.rework;
         });
       }
       if (!known || known.state === "done") return null;
