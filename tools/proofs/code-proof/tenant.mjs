@@ -41,7 +41,7 @@ export function enableCode(doc, { repo, image, model }) {
           repos: [{ repo, branch: "main" }],
           credential: "GITHUB_TOKEN_APP",
           checks: ["sh check.sh"],
-          delivery: { preview: { trigger: "branch:preview" }, production: { trigger: "tag:release-{sha}", mode: "ask" } },
+          delivery: { preview: { trigger: "branch:preview" }, production: { trigger: "tag:release-{sha}", mode: "ask", verify: { check: "https://app.vera.example.test/health" } } },
         },
       ],
       githubApp: { appId: APP_ID, privateKey: "GITHUB_APP_KEY" },

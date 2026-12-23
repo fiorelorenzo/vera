@@ -70,10 +70,23 @@ export function createGitHubDouble({ root, appPublicKey, appId, deliveryToken })
 
   const publicPull = async (pr) => {
     const head = pr.merged ? pr.headSha : await sha(`refs/heads/${pr.head}`);
-    return { number: pr.number, html_url: `https://github.com/${REPO}/pull/${pr.number}`, url: `https://github.com/${REPO}/pull/${pr.number}`, state: pr.state, merged: pr.merged, merge_commit_sha: pr.mergeSha, head: { ref: pr.head, sha: head }, base: { ref: pr.base }, title: pr.title };
+    return { number: pr.number, node_id: `PR_${pr.number}`, html_url: `https://github.com/${REPO}/pull/${pr.number}`, url: `https://github.com/${REPO}/pull/${pr.number}`, state: pr.state, merged: pr.merged, merge_commit_sha: pr.mergeSha, head: { ref: pr.head, sha: head }, base: { ref: pr.base }, title: pr.title };
   };
 
-  async function graphql(variables) {
+  /** A pull request that takes the merge of `source` out of its base again. */
+  async function revert(source) {
+    const base = await sha(`refs/heads/${source.base}`);
+    const tree = (await git("merge-tree", "--write-tree", `--merge-base=${source.mergeSha}`, base, `${source.mergeSha}^1`)).split("\n")[0];
+    const head = `revert-${source.number}-${source.head}`;
+    await git("update-ref", `refs/heads/${head}`, await git("commit-tree", tree, "-p", base, "-m", `Revert pull request #${source.number}`));
+    const pr = { number: pulls.length + 1, head, base: source.base, title: `Revert "${source.title}"`, body: "", state: "open", merged: false, mergeSha: null };
+    pulls.push(pr);
+    const made = await publicPull(pr);
+    return { data: { revertPullRequest: { revertPullRequest: { number: pr.number, url: made.url, headRefOid: made.head.sha } } } };
+  }
+
+  async function graphql({ query, variables }) {
+    if (query.includes("revertPullRequest")) return revert(pulls[Number(variables.id.slice(3)) - 1]);
     const { branch, base, ref } = variables;
     const oid = await sha(ref);
     const nodes = [];
@@ -110,6 +123,12 @@ export function createGitHubDouble({ root, appPublicKey, appId, deliveryToken })
     if (!path.startsWith(`${repo}/`)) return [404, { message: "Not Found" }];
     const rest = path.slice(repo.length + 1);
     const canWrite = (permission) => identity.permissions[permission] === "write";
+    if (method === "GET" && rest === "pulls") {
+      const head = query.get("head")?.split(":")[1];
+      return [200, await Promise.all(pulls.filter((pr) => pr.head === head && pr.base === query.get("base")).map(publicPull))];
+    }
+    // Every push of a tag starts a release workflow here, and it fails.
+    if (rest === "actions/runs") return [200, { workflow_runs: query.get("branch").startsWith("release-") ? [{ path: ".github/workflows/release.yml", status: "completed", conclusion: "failure", head_sha: query.get("head_sha") }] : [] }];
     if (method === "POST" && rest === "pulls") {
       if (!canWrite("pull_requests")) return [403, { message: "Resource not accessible by integration" }];
       if (!(await sha(`refs/heads/${body.head}`))) return [422, { message: "Validation Failed: head does not exist" }];
@@ -247,7 +266,7 @@ export function createGitHubDouble({ root, appPublicKey, appId, deliveryToken })
       }
       const identity = identityOf(authorization);
       if (!identity) return [401, { message: "Bad credentials" }];
-      if (path === "/graphql") return [200, await graphql(body.variables)];
+      if (path === "/graphql") return [200, await graphql(body)];
       return rest(method, path, url.searchParams, identity, body);
     },
 

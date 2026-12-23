@@ -1,15 +1,18 @@
 // What happens to a card whose handoff passed (docs/servers/code.md, "Delivery"): merge, preview and production, each `auto`, `ask` or `never`
 // as the project says, done by the service with the project's token. Every step is written down before the next, and every action can be
-// repeated: a restart half way finishes the delivery and merges, tags or dispatches nothing twice.
-import { cardName } from "./board.mjs";
-import { endCard } from "./board.mjs";
+// repeated: a restart half way finishes the delivery and merges, tags or dispatches nothing twice. A step the project verifies is followed to
+// its end (`verify.mjs`), and a release that fails gets its revert opened, merged only on a yes.
+import { cardName, endCard } from "./board.mjs";
 import { add } from "./outbox.mjs";
 import { TrackerError } from "./tracker.mjs";
+import { POLL_MS, askAddress, triggerEnd } from "./verify.mjs";
 
 const STEPS = ["merge", "preview", "production"];
 const RETRY_MS = 60_000;
 /** How often a card waiting on a merge question is read again, to see whether it was cancelled. */
 const LOOK_MS = 60_000;
+/** A revert somebody said yes to waits this long for the base branch's checks. */
+const REVERT_WAIT_MS = 30 * 60_000;
 
 /**
  * A refusal GitHub will repeat, as opposed to an outage, a spent limit, a token somebody can renew (401) or a base branch that moved between
@@ -27,8 +30,10 @@ const isFinal = (error) => error.kind === "permanent" || (error.status >= 400 &&
  * @param {Pick<ReturnType<typeof import("../escalation/gate-store.mjs").createGateBroker>, "create" | "list">} deps.questions
  * @param {ReturnType<typeof import("../../render/chat-strings.mjs").chatStrings>["code"]} deps.strings
  * @param {(installation: string) => { readCard: (id: string) => Promise<{ canceled: boolean }> }} deps.tracker
+ * @param {(text: string, person?: string) => void} [deps.notify] - to the person's devices.
+ * @param {object} [deps.fetching] - test hooks of the web reader, for the address a release is checked at.
  */
-export function createDelivery({ store, board, projects, github, gate, questions, strings, tracker, now = Date.now, log = () => {} }) {
+export function createDelivery({ store, board, projects, github, gate, questions, strings, tracker, notify = () => {}, fetching, now = Date.now, log = () => {} }) {
   const projectOf = (id) => projects.find((project) => project.id === id);
 
   /** Changes a card's delivery and, with `say`, owes the tracker a comment about it, in one write. */
@@ -47,6 +52,7 @@ export function createDelivery({ store, board, projects, github, gate, questions
           delivery.step = following;
           delete delivery.question;
           delete delivery.since;
+          delete delivery.verify;
         } else {
           endCard(card, now());
         }
@@ -114,19 +120,117 @@ export function createDelivery({ store, board, projects, github, gate, questions
     },
   };
 
+  const later = (key, after) => record(key, (stored) => (stored.notBefore = now() + after));
+  /** Keeps what was last seen of a release on the card, where `code_status` reads it after the delivery too. */
+  const saw = (key, said) => record(key, (_delivery, card) => (card.checked = said));
+  /** Waits for the release of this step to be up, then goes on. */
+  const startVerify = (key, say) =>
+    record(
+      key,
+      (delivery) => {
+        delete delivery.question;
+        delivery.verify = { startedAt: now() };
+      },
+      say,
+    );
+
+  function releaseFailed(key, rules, said) {
+    saw(key, said);
+    const { step } = store.state.cards[key].delivery;
+    if (rules.onFail === "notify") {
+      const body = strings.verify.failed[step](said);
+      const { person } = store.state.cards[key];
+      stop(key, { about: `verify-${step}`, body });
+      return notify(body, person);
+    }
+    record(key, (stored) => (stored.revert = { said }), { about: `verify-${step}`, body: strings.verify.failed[step](said) });
+  }
+
+  async function verify(key, card, project) {
+    const { delivery } = card;
+    const { step } = delivery;
+    const { trigger, verify: rules } = project.delivery[step];
+    // The project stopped verifying while this one waited.
+    if (!rules) return next(key, step);
+    const [kind, target] = trigger.split(/:(.*)/s);
+    let { until, released } = delivery.verify;
+    if (until === undefined) {
+      const end = await triggerEnd({ api: github(project), delivery, kind, target, strings: strings.verify, at: now() });
+      if (end.pending) return later(key, POLL_MS);
+      if (end.failed) return releaseFailed(key, rules, end.failed);
+      until = now() + rules.withinMin * 60_000;
+      released = end.released;
+      record(key, (stored) => Object.assign(stored.verify, { until, released }));
+    }
+    const version = rules.version ? (kind === "tag" ? delivery.tag : released.slice(0, 7)) : null;
+    const { ok, said } = await askAddress(rules, version, strings.verify, fetching);
+    if (ok) {
+      saw(key, said);
+      return next(key, step, { about: `verify-${step}`, body: strings.verify.passed[step](said) });
+    }
+    if (now() >= until) return releaseFailed(key, rules, said);
+    saw(key, said);
+    later(key, POLL_MS);
+  }
+
+  /** Opens the revert of the merge and asks about it. Only a yes merges it. */
+  async function revert(key, card, project) {
+    const { delivery } = card;
+    const api = github(project);
+    let opened = delivery.revert;
+    if (opened.number === undefined) {
+      opened = { ...opened, ...(await api.revert(delivery.repo, delivery.number)) };
+      record(key, (stored) => (stored.revert = opened), { about: "revert", body: strings.verify.opened(opened.url) });
+    }
+    if (opened.yesAt === undefined) {
+      const said = await answer(key, store.state.cards[key].delivery, strings.question.revert(cardName(card), opened.url, opened.said));
+      if (said === null) return;
+      if (said === "no") return stop(key, { about: "revert-answer", body: strings.verify.kept(opened.url) });
+      record(key, (stored) => (stored.revert.yesAt = now()));
+    }
+    if (!(await api.pull(delivery.repo, opened.number)).merged) await api.merge(delivery.repo, opened.number, opened.sha, project.delivery.method);
+    stop(key, { about: "revert-answer", body: strings.verify.reverted(opened.url) });
+  }
+
+  /** A refusal of GitHub while a release is verified or reverted: what is told depends on how far it got. */
+  async function giveUp(key, error) {
+    const { delivery, person } = store.state.cards[key];
+    const { question, step, revert: opened } = delivery;
+    if (question) await questions.resolve({ gateId: question, resolution: strings.no }).catch(() => {});
+    let body = strings.failed[step](error.message);
+    if (opened?.number !== undefined) body = strings.verify.revertFailed(opened.url, error.message);
+    else if (opened) body = strings.verify.noRevert(error.message);
+    else if (delivery.verify) body = strings.verify.unchecked(error.message);
+    stop(key, { about: opened ? "revert-answer" : step, body });
+    if (opened || delivery.verify) notify(body, person);
+  }
+
   async function advance(key) {
     const card = store.state.cards[key];
     const delivery = card.delivery;
     const { step } = delivery;
     const project = projectOf(card.project);
     if (!project) return stop(key, { about: step, body: strings.projectGone });
+    if (delivery.revert || delivery.verify) {
+      try {
+        return await (delivery.revert ? revert : verify)(key, card, project);
+      } catch (error) {
+        log({ level: "warn", msg: "release check failed", card: key, step, error: error.message });
+        const yesAt = store.state.cards[key].delivery?.revert?.yesAt;
+        // GitHub refuses the merge of a revert until the checks the base requires have run.
+        const waiting = error.status === 405 && yesAt !== undefined && now() - yesAt < REVERT_WAIT_MS;
+        if (isFinal(error) && !waiting) return giveUp(key, error);
+        return later(key, RETRY_MS);
+      }
+    }
     // A change to workflows or actions could have made its own checks pass: it is never merged without a yes.
     const risky = step === "merge" && delivery.changesWorkflows;
     const configured = step === "merge" ? project.delivery.merge : project.delivery[step].mode;
     const mode = risky && configured === "auto" ? "ask" : configured;
     const [kind, target] = step === "merge" ? ["merge"] : project.delivery[step].trigger.split(/:(.*)/s);
-    // Nothing to do at this step: no trigger, or the preview is the pull request's own.
-    if (kind === "none" || kind === "pr") return next(key, step);
+    const verified = step !== "merge" && project.delivery[step].verify;
+    // Nothing to do at this step: no trigger, or the preview is the pull request's own. A repository that releases on merge by itself is still checked.
+    if (kind === "none" || kind === "pr") return verified && kind === "none" ? startVerify(key) : next(key, step);
     if (mode === "never") return step === "merge" ? stop(key, { about: "merge", body: strings.leftToMerge(delivery.url) }) : next(key, step);
     try {
       if (mode === "ask") {
@@ -149,15 +253,15 @@ export function createDelivery({ store, board, projects, github, gate, questions
       }
       if (step === "merge" && (await cancelled(card))) return await abandon(key, store.state.cards[key].delivery);
       const body = await ACTIONS[kind]({ key, delivery: store.state.cards[key].delivery, api: github(project), project }, target);
-      next(key, step, { about: step, body });
+      if (verified) startVerify(key, { about: step, body });
+      else next(key, step, { about: step, body });
     } catch (error) {
       log({ level: "warn", msg: "delivery step failed", card: key, step, error: error.message });
       if (isFinal(error)) {
         const { question } = store.state.cards[key].delivery;
         if (question) await questions.resolve({ gateId: question, resolution: strings.no }).catch(() => {});
         stop(key, { about: step, body: strings.failed[step](error.message) });
-      }
-      else record(key, (stored) => (stored.notBefore = now() + RETRY_MS));
+      } else later(key, RETRY_MS);
     }
   }
 

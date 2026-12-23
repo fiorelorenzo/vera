@@ -193,6 +193,11 @@ async function road(first) {
   check("LOR-1667", "preview follows the project's policy: its branch is moved to the merged commit", mid.refs["refs/heads/preview"] === sha, mid.refs);
   check("LOR-1667", "production waits for a yes", !Object.keys(mid.refs).some((ref) => ref.startsWith("refs/tags/")), mid.refs);
   await answer(production, "Yes");
+  // The double fails the workflow the release's tag starts.
+  const revert = await question(/failed its check/);
+  const failed = await github();
+  check("LOR-1757", "a release whose workflow fails is told as such, with its revert open and not merged", /the workflow \.github\/workflows\/release\.yml ended with failure/.test(revert.question) && failed.pulls.some((pr) => pr.head.ref.startsWith("revert-") && !pr.merged) && failed.refs["refs/heads/main"] === sha, { question: revert.question, pulls: failed.pulls });
+  await answer(revert, "No");
   await finished(C);
   const after = await github();
   check("LOR-1667", "after the yes the merged commit is tagged", after.refs[`refs/tags/release-${sha.slice(0, 7)}`] === sha, after.refs);

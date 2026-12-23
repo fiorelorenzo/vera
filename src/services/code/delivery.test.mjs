@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { EventEmitter } from "node:events";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -13,6 +14,27 @@ import { TrackerError } from "./tracker.mjs";
 const HEAD = "a".repeat(40);
 const MERGED = "c".repeat(40);
 const URL_OF_PULL = "https://github.com/acme/app/pull/7";
+const URL_OF_REVERT = "https://github.com/acme/app/pull/8";
+const REVERT_HEAD = "e".repeat(40);
+const HEALTH = "https://app.example.com/health";
+
+/** The project's address on the public internet: each request takes the next of `answers` (a status, or where it redirects), then the last again. */
+function fakeAddress(answers) {
+  const address = { asked: [], answers };
+  const request = (url, _options, receive) => {
+    const req = new EventEmitter();
+    req.end = () => {
+      address.asked.push(url.href);
+      const answer = address.answers.length > 1 ? address.answers.shift() : address.answers[0];
+      const res = Object.assign(new EventEmitter(), { statusCode: typeof answer === "number" ? answer : 302, headers: typeof answer === "number" ? { "content-type": "text/plain" } : { location: answer }, resume() {}, destroy() {} });
+      receive(res);
+      if (typeof answer === "number") res.emit("end");
+    };
+    return req;
+  };
+  address.fetching = { transport: { "https:": request, "http:": request }, resolver: async () => [{ address: "93.184.215.14", family: 4 }] };
+  return address;
+}
 
 /** GitHub as the service sees it: one pull request ready to merge, and what was done to the repository. */
 function fakeGitHub() {
@@ -29,8 +51,11 @@ function fakeGitHub() {
       done.push(call);
     },
     facts: async () => ({ head: HEAD, pull: { number: 7, url: URL_OF_PULL, head: HEAD, draft: false, changesRequested: false, unresolvedThreads: 0, checks: [{ name: "ci", state: "success" }], required: [], changesWorkflows: fake.changesWorkflows } }),
-    pull: async () => ({ merged, mergeSha: MERGED, head: fake.pushed, base: "main" }),
+    workflowRuns: [],
+    pull: async (_repo, number) => ({ merged: number === 7 ? merged : false, mergeSha: MERGED, head: fake.pushed, base: "main" }),
     merge: async (_repo, number, sha, method) => (fake.act("merge", number, sha, method), (merged = true), MERGED),
+    runs: async () => fake.workflowRuns,
+    revert: async (_repo, number) => (fake.act("revert", number), { number: 8, url: URL_OF_REVERT, sha: REVERT_HEAD }),
     setBranch: async (_repo, branch, sha) => fake.act("branch", branch, sha),
     tag: async (_repo, name, sha) => fake.act("tag", name, sha),
     dispatched: async () => done.some(([kind]) => kind === "dispatch"),
@@ -39,7 +64,7 @@ function fakeGitHub() {
   return fake;
 }
 
-async function setup(t, delivery = {}) {
+async function setup(t, delivery = {}, address = fakeAddress([200])) {
   const dir = mkdtempSync(join(tmpdir(), "code-delivery-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const clock = { at: Date.parse("2026-03-04T10:00:00Z") };
@@ -51,7 +76,8 @@ async function setup(t, delivery = {}) {
     id: "app", checks: [], proofs: {}, ci: true, repos: [{ repo: "acme/app", branch: "main" }],
     delivery: { merge: "auto", method: "squash", preview: { trigger: "branch:preview", mode: "auto" }, production: { trigger: "workflow:deploy.yml", mode: "ask" }, ...delivery },
   };
-  const open = () => createCodeService({ stateDir: dir, installations: [{ id: "lin" }], trackers: new Map([["lin", tracker]]), projects: [project], github: () => github, questions, strings: chatStrings("en").code, now });
+  const notices = [];
+  const open = () => createCodeService({ notify: (text) => notices.push(text), fetching: address.fetching, stateDir: dir, installations: [{ id: "lin" }], trackers: new Map([["lin", tracker]]), projects: [project], github: () => github, questions, strings: chatStrings("en").code, now });
   const service = open();
   service.board.enqueue({ installation: "lin", project: "app", delivery: "d1", card: { id: "c1", identifier: "APP-1", priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
   const claim = await service.board.assign({ runner: "r", capacity: 1 });
@@ -65,7 +91,7 @@ async function setup(t, delivery = {}) {
   const ticks = async (s = service, times = 4) => {
     for (let i = 0; i < times; i += 1) await s.tick();
   };
-  return { service, open, claim, github, tracker, questions, comments, card, answer, ticks, clock };
+  return { service, open, claim, github, tracker, questions, comments, card, answer, ticks, clock, address, notices };
 }
 
 const done = { head: HEAD, openItems: [] };
@@ -193,4 +219,73 @@ test("a card that can never be read ends its delivery and takes its question awa
   clock.at += 60_000;
   await ticks();
   assert.deepEqual([github.done, card().state, (await questions.list({ status: "pending" })).gates], [[], "done", []]);
+});
+
+const released = (verify) => ({ preview: { trigger: "none", mode: "auto" }, production: { trigger: "tag:v{sha}", mode: "auto", verify: { check: HEALTH, status: 200, version: false, withinMin: 10, onFail: "revert-pr", ...verify } } });
+const ran = (conclusion) => [{ path: ".github/workflows/release.yml", status: conclusion ? "completed" : "in_progress", conclusion, sha: MERGED }];
+const past = async ({ clock, ticks }, ms) => {
+  clock.at += ms;
+  await ticks();
+};
+
+test("a release whose address keeps answering 500 ends with its revert open and one question, and only a yes merges it", async (t) => {
+  const run = await setup(t, released(), fakeAddress([500]));
+  run.github.workflowRuns = ran("success");
+  await run.service.handoff(run.claim, done);
+  await run.ticks();
+  assert.equal((await run.questions.list({})).gates.length, 0, "it is still tried inside its time");
+  await past(run, 10 * 60_000);
+  await past(run, 0);
+  const { gates } = await run.questions.list({});
+  assert.deepEqual(gates.map((gate) => gate.question), [`The release of APP-1 failed its check: ${HEALTH} answered 500. I opened the revert ${URL_OF_REVERT}. Merge it?`]);
+  assert.deepEqual(run.github.done.filter(([kind]) => kind !== "tag"), [["merge", 7, HEAD, "squash"], ["revert", 7]], "nothing of the revert is merged unasked");
+  await run.answer("Yes");
+  await run.ticks();
+  assert.deepEqual(run.github.done.at(-1), ["merge", 8, REVERT_HEAD, "squash"]);
+  assert.equal(run.card().state, "done");
+  assert.equal(run.card().checked, `${HEALTH} answered 500`);
+});
+
+test("a release that recovers inside its time is delivered, with no revert", async (t) => {
+  const run = await setup(t, released(), fakeAddress([503, 200]));
+  run.github.workflowRuns = ran("success");
+  await run.service.handoff(run.claim, done);
+  await run.ticks();
+  await past(run, 30_000);
+  assert.equal(run.card().state, "done");
+  assert.equal(run.comments().at(-1), `Checked production: ${HEALTH} answered 200.`);
+  assert.equal((await run.questions.list({})).gates.length, 0);
+});
+
+test("a workflow that fails is told as such, and with `notify` nothing else is done", async (t) => {
+  const run = await setup(t, released({ onFail: "notify" }));
+  run.github.workflowRuns = ran("failure");
+  await run.service.handoff(run.claim, done);
+  await run.ticks();
+  const told = "The check of production failed: the workflow .github/workflows/release.yml ended with failure.";
+  assert.deepEqual([run.comments().at(-1), run.notices], [told, [told]]);
+  assert.deepEqual([run.card().state, run.address.asked, run.github.done.filter(([kind]) => kind === "revert")], ["done", [], []]);
+});
+
+test("a service restarted while the release is running goes on checking it", async (t) => {
+  const run = await setup(t, released());
+  run.github.workflowRuns = ran(null);
+  await run.service.handoff(run.claim, done);
+  await run.ticks();
+  assert.deepEqual([run.card().state, run.address.asked], ["delivering", []]);
+  const restarted = run.open();
+  run.github.workflowRuns = ran("success");
+  await past({ clock: run.clock, ticks: () => run.ticks(restarted) }, 30_000);
+  assert.deepEqual([run.card(restarted).state, run.address.asked], ["done", [HEALTH]]);
+  assert.equal(run.github.done.filter(([kind]) => kind === "tag").length, 1);
+});
+
+test("an address that redirects off the public internet is not followed", async (t) => {
+  const run = await setup(t, released({ onFail: "notify", withinMin: 1 }), fakeAddress(["http://169.254.169.254/latest"]));
+  run.github.workflowRuns = ran("success");
+  await run.service.handoff(run.claim, done);
+  await run.ticks();
+  await past(run, 60_000);
+  assert.deepEqual(run.address.asked, [HEALTH, HEALTH]);
+  assert.equal(run.notices[0], `The check of production failed: ${HEALTH} gave no answer: it is not a public address.`);
 });

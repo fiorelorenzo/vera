@@ -22,7 +22,7 @@ const TEXT_TYPE = /^(text\/|application\/(json|xml|xhtml\+xml|javascript|ld\+jso
 
 const defaultTransport = { "http:": http.request, "https:": https.request };
 
-function getOnce(target, { transport, resolver, signal, maxBytes }) {
+function getOnce(target, { transport, resolver, signal, maxBytes, anyType }) {
   return new Promise((resolve, reject) => {
     const request = transport[target.url.protocol];
     const req = request(
@@ -44,6 +44,11 @@ function getOnce(target, { transport, resolver, signal, maxBytes }) {
         const type = String(res.headers["content-type"] || "");
         if (!TEXT_TYPE.test(type)) {
           res.destroy();
+          // Who only asks for the status (a release check) takes the answer without the body.
+          if (anyType) {
+            resolve({ status, type, body: "", truncated: false });
+            return;
+          }
           reject(new Error(`unsupported content type ${type || "(none)"}; only text, JSON and XML pages are read`));
           return;
         }
@@ -79,6 +84,7 @@ function getOnce(target, { transport, resolver, signal, maxBytes }) {
  * Fetches `rawUrl` and returns `{ status, url, type, body, truncated }`. Rejects with
  * BlockedTargetError for a refused target (first hop or any redirect), or Error for timeouts,
  * transport failures, too many redirects and non-text responses.
+ * `anyType` answers a non-text response with its status and an empty body instead of refusing it.
  * Options exist for tests: `transport` ({ "http:": fn, "https:": fn }) and `resolver`.
  */
 export async function fetchPage(rawUrl, opts = {}) {
@@ -88,6 +94,7 @@ export async function fetchPage(rawUrl, opts = {}) {
     maxBytes = MAX_BYTES,
     maxRedirects = MAX_REDIRECTS,
     timeoutMs = TIMEOUT_MS,
+    anyType = false,
   } = opts;
   const signal = AbortSignal.timeout(timeoutMs);
   let current = String(rawUrl);
@@ -95,7 +102,7 @@ export async function fetchPage(rawUrl, opts = {}) {
     const target = parseTarget(current);
     let result;
     try {
-      result = await getOnce(target, { transport, resolver, signal, maxBytes });
+      result = await getOnce(target, { transport, resolver, signal, maxBytes, anyType });
     } catch (e) {
       if (signal.aborted) throw new Error(`timed out after ${timeoutMs}ms`);
       throw e;
